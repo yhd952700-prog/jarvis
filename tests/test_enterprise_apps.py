@@ -93,6 +93,28 @@ def base():
     server.shutdown()
 
 
+def _approved_id(tmp_path, monkeypatch, operation):
+    """真审批单：绑 operation、已批、经消费面一单一次。
+
+    旧夹具只 mock checker 查状态，默认门已改走 consumer
+    （绑 operation+过期+一单一次），mock 不再放行；这里建
+    真台账单走完整消费链，不绕审批门。
+    """
+    from src.workflow.store import WorkflowStore
+
+    store = WorkflowStore(str(tmp_path / "wf.db"))
+    monkeypatch.setattr(
+        "src.workflow.store.get_workflow_store", lambda: store)
+    approval = store.create_approval(
+        run_id="", step_id="", node_id="", def_id="team",
+        title="t", operation=operation, reason="r",
+        approvers=["owner"], submitted_by="owner",
+        owner_account_id="owner", timeout_seconds=3600)
+    aid = str(approval["approval_id"])
+    store.decide_approval(aid, decision="approved", decided_by="owner")
+    return aid
+
+
 def test_status_honest_unconnected():
     out = apps.status()
     assert [s["connected"] for s in out["services"]] == [False] * 3
@@ -105,7 +127,7 @@ def test_ssrf_guard_blocks_loopback_and_http_by_default(base):
     assert ei.value.kind == "ssrf_blocked"
 
 
-def test_jira_project_local_real_server(base, monkeypatch):
+def test_jira_project_local_real_server(base, monkeypatch, tmp_path):
     out = apps.test_connection("jira", base, "u@example.com", "tok",
                                allow_private=True)
     assert out["status"] == "connected"
@@ -118,16 +140,19 @@ def test_jira_project_local_real_server(base, monkeypatch):
         apps.create_item("jira", base, "u@example.com", "tok",
                          title="新议题", project_key="PROJ",
                          allow_private=True)
-    monkeypatch.setattr(
-        "src.integrations.approval_gate.decision_approval_checker",
-        lambda aid: "approved")
+    aid = _approved_id(tmp_path, monkeypatch, "jira.create_issue")
     created = apps.create_item(
         "jira", base, "u@example.com", "tok", title="新议题",
-        project_key="PROJ", approval_id="a1", allow_private=True)
+        project_key="PROJ", approval_id=aid, allow_private=True)
     assert created["item"]["key"] == "PROJ-1"
+    with pytest.raises(ApprovalRequiredError):  # 一单一次重放拒写
+        apps.create_item(
+            "jira", base, "u@example.com", "tok", title="新议题",
+            project_key="PROJ", approval_id=aid,
+            allow_private=True)
 
 
-def test_hubspot_crm_local_real_server(base, monkeypatch):
+def test_hubspot_crm_local_real_server(base, monkeypatch, tmp_path):
     out = apps.test_connection("hubspot", base, "", "tok",
                                allow_private=True)
     assert out["status"] == "connected"
@@ -137,16 +162,19 @@ def test_hubspot_crm_local_real_server(base, monkeypatch):
     with pytest.raises(ApprovalRequiredError):
         apps.create_item("hubspot", base, "", "tok", title="Bob",
                          email="bob@example.com", allow_private=True)
-    monkeypatch.setattr(
-        "src.integrations.approval_gate.decision_approval_checker",
-        lambda aid: "approved")
+    aid = _approved_id(tmp_path, monkeypatch, "hubspot.create_contact")
     created = apps.create_item(
         "hubspot", base, "", "tok", title="Bob",
-        email="bob@example.com", approval_id="a1", allow_private=True)
+        email="bob@example.com", approval_id=aid, allow_private=True)
     assert created["item"]["id"] == "102"
+    with pytest.raises(ApprovalRequiredError):
+        apps.create_item(
+            "hubspot", base, "", "tok", title="Bob",
+            email="bob@example.com", approval_id=aid,
+            allow_private=True)
 
 
-def test_zendesk_support_local_real_server(base, monkeypatch):
+def test_zendesk_support_local_real_server(base, monkeypatch, tmp_path):
     url = base + "/api/v2/"
     out = apps.test_connection("zendesk", url, "agent@example.com",
                                "tok", allow_private=True)
@@ -157,10 +185,13 @@ def test_zendesk_support_local_real_server(base, monkeypatch):
     with pytest.raises(ApprovalRequiredError):
         apps.create_item("zendesk", url, "agent@example.com", "tok",
                          title="新工单", body="内容", allow_private=True)
-    monkeypatch.setattr(
-        "src.integrations.approval_gate.decision_approval_checker",
-        lambda aid: "approved")
+    aid = _approved_id(tmp_path, monkeypatch, "zendesk.create_ticket")
     created = apps.create_item(
         "zendesk", url, "agent@example.com", "tok", title="新工单",
-        body="内容", approval_id="a1", allow_private=True)
+        body="内容", approval_id=aid, allow_private=True)
     assert created["item"]["id"] == 6
+    with pytest.raises(ApprovalRequiredError):
+        apps.create_item(
+            "zendesk", url, "agent@example.com", "tok",
+            title="新工单", body="内容", approval_id=aid,
+            allow_private=True)

@@ -227,7 +227,9 @@ def test_voice_wake_blocking_check_does_not_freeze_loop(monkeypatch) -> None:
     class Upload:
         filename = "recording.wav"
 
-        async def read(self):
+        async def read(self, size=-1):
+            # UploadFile.read(size) capped-read contract
+            assert size > len(b"fake-audio")
             return b"fake-audio"
 
     result, ticks = asyncio.run(_ticks_during(

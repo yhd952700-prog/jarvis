@@ -48946,6 +48946,7 @@ def test_status_orphaned_spawning_held_candidate_confirms_registry(
     import contextlib
     import subprocess
     import sys
+    import threading
 
     from src.dual_engine.supervisor import _Child
 
@@ -49024,6 +49025,13 @@ def test_status_orphaned_spawning_held_candidate_confirms_registry(
         with sup._lock:
             sup._child = serving
             sup._spawning_child = spawning
+            # 316B: spawning+owner are set atomically in
+            # production; a standing candidate here is
+            # owner-alive (136B unlisted), ownerless is
+            # covered by the 316B listed test.
+            sup._spawning_owner = (
+                threading.current_thread()
+                if spawning is not None else None)
             sup._survivors = list(held)
 
     try:
