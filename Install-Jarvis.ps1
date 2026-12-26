@@ -3661,7 +3661,22 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Alibre" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Alibre" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "KeyCreator" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "KeyCreator" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "KeyCreator" }),
+  # MastercamGibbsCAM用户数据根精确同拒（第三百三十五批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：
+  # Documents\Mastercam（模型）、
+  # %APPDATA%\Mastercam（设置）、
+  # Documents\GibbsCAM（模型）与
+  # %APPDATA%\GibbsCAM（设置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 卸载递归删连带删 CAM 模型、刀路与设置，
+  # 再无恢复。精确相等即拒；专用子目录与
+  # 普通同名目录照常放行。
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Mastercam" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Mastercam" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "GibbsCAM" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GibbsCAM" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -7370,7 +7385,22 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Alibre" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Alibre" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "KeyCreator" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "KeyCreator" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "KeyCreator" }),
+  # MastercamGibbsCAM用户数据根精确同拒（第三百三十五批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：
+  # Documents\Mastercam（模型）、
+  # %APPDATA%\Mastercam（设置）、
+  # Documents\GibbsCAM（模型）与
+  # %APPDATA%\GibbsCAM（设置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 卸载递归删连带删 CAM 模型、刀路与设置，
+  # 再无恢复。精确相等即拒；专用子目录与
+  # 普通同名目录照常放行。
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Mastercam" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Mastercam" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "GibbsCAM" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "GibbsCAM" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

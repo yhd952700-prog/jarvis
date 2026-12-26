@@ -26321,3 +26321,79 @@ def test_alibre_keycreator_user_data_roots_rejected() -> None:
         assert needle in macro, (
             f"NSI AlibreKeyCreator用户数据根宏缺 {needle}")
     assert "AlibreKeyCreator用户数据根" in macro
+
+def test_mastercam_gibbscam_user_data_roots_rejected() -> None:
+    """335C: Mastercam/GibbsCAM user data roots.
+
+    Documents\\Mastercam (models),
+    %APPDATA%\\Mastercam (settings),
+    Documents\\GibbsCAM (models) and
+    %APPDATA%\\GibbsCAM (settings) are in no
+    exact set on any face. Chosen as program,
+    data or backup dir, recursive deletion
+    removes CAM models, toolpaths and settings,
+    with no recovery. Reject exactly on all
+    faces; dedicated subdirs and ordinary
+    same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百三十五批 C" in text, (
+            f"{face} MastercamGibbsCAM用户数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\documents\\mastercam",
+        "c:\\users\\u\\appdata\\roaming\\mastercam",
+        "c:\\users\\u\\documents\\gibbscam",
+        "c:\\users\\u\\appdata\\roaming\\gibbscam",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    profile = "C:\\Users\\u"
+    appdata = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(profile + "\\Documents\\Mastercam")
+    assert is_root(appdata + "\\Mastercam\\")
+    assert is_root(profile + "\\Documents\\GibbsCAM")
+    assert is_root(appdata + "\\GibbsCAM")
+    assert not is_root(
+        profile + "\\Documents\\Mastercam\\JarvisData")
+    assert not is_root("D:\\Mastercam")
+    assert not is_root("D:\\GibbsCAM")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in (
+                ("{%USERPROFILE}", "Documents\\Mastercam"),
+                ("{userappdata}", "Mastercam"),
+                ("{%USERPROFILE}", "Documents\\GibbsCAM"),
+                ("{userappdata}", "GibbsCAM")):
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺MastercamGibbsCAM"
+                f"用户数据根 {leaf}")
+        assert "MastercamGibbsCAM用户数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ('"Mastercam"', '"GibbsCAM"'):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺MastercamGibbsCAM"
+                f"用户数据根 {needle}")
+        assert "MastercamGibbsCAM用户数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    for needle in ('"$PROFILE\\Documents\\Mastercam"',
+                   '"$R3\\Mastercam"',
+                   '"$PROFILE\\Documents\\GibbsCAM"',
+                   '"$R3\\GibbsCAM"'):
+        assert needle in macro, (
+            f"NSI MastercamGibbsCAM用户数据根宏缺 {needle}")
+    assert "MastercamGibbsCAM用户数据根" in macro
