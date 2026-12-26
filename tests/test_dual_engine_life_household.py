@@ -41,6 +41,10 @@ def test_budget_report_order_over(tmp_path):
     assert r["rows"][1]["over"] is True
     assert r["rows"][1]["remaining"] == "-50"
     assert r["rows"][0]["over"] is False
+    # 2 月月末界须是真日期（ledger-check 2026-12-26）
+    feb = household.monthly_report(space_id="home", month="2026-02",
+                                   finance_path=fp, path=bp)
+    assert feb["rows"] == []
 
 
 def test_gates_refuse_in_legacy_order(tmp_path):

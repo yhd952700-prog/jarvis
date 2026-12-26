@@ -159,8 +159,17 @@ def monthly_report(*, space_id: str, month: str,
     period = _month_gate("monthly_report", envelope, month)
     budgets = load(_NAME, _ENV, "budgets", path)["budgets"]
     actual: Dict[str, Decimal] = {}
+    # 真月末（ledger-check 2026-12-26）：旧拼 "-31" 在
+    # 2/4/6/9/11 月是非法日期，账本期间界严格判定后
+    # 必须给真日期；闰年算术是事实非新判定面。
+    year, month = int(period[:4]), int(period[5:7])
+    last = (29 if month == 2 and year % 4 == 0
+            and (year % 100 != 0 or year % 400 == 0)
+            else 28 if month == 2
+            else 30 if month in (4, 6, 9, 11) else 31)
     for entry in list_entries(space_id=space, since=f"{period}-01",
-                              until=f"{period}-31", path=finance_path):
+                              until=f"{period}-{last:02d}",
+                              path=finance_path):
         for line in entry["lines"]:
             actual[line["account"]] = actual.get(
                 line["account"], Decimal("0")) + Decimal(line["amount"])

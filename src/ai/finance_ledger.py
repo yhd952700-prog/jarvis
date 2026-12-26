@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import threading
-from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -29,8 +28,12 @@ class FinanceError(ValueError):
 
 
 def _require_space(space_id: Any) -> str:
-    space = str(space_id or "").strip()
-    if not space:
+    # Space id 走 ledger_value 唯一判定：旧 str() 化把
+    # list 变成一个自有 Space，隔离面被垃圾值绕开。
+    from src.common.ledger_value import space_id_or_none
+
+    space = space_id_or_none(space_id)
+    if space is None:
         raise FinanceError("必须带 space_id（Space 隔离，fail-closed）")
     return space
 
@@ -88,7 +91,52 @@ def _load(path: Optional[Path] = None) -> Dict[str, Any]:
         raise FinanceError("财务账本已损坏（accounts 形状非法），原文件保留。")
     if not isinstance(raw.setdefault("entries", []), list):
         raise FinanceError("财务账本已损坏（entries 形状非法），原文件保留。")
+    _validate_rows(raw)
     return raw
+
+
+def _validate_rows(raw: Dict[str, Any]) -> None:
+    """存量行结构校验（ledger-check 2026-12-26）。
+
+    旧 _load 只查根形状，行是垃圾时各读面以
+    AttributeError/KeyError/InvalidOperation 崩，不是
+    本模块承诺的 FinanceError fail-closed。只查不崩所需
+    的结构面：memo/type/currency 存量坏值已有各自宽容
+    面（导出清洗/汇总忽略/入账拒绝），不在此砖账。
+    """
+    from src.common.ledger_value import ledger_date_or_none
+
+    def corrupt(what: str) -> FinanceError:
+        return FinanceError(
+            f"财务账本已损坏（{what} 形状非法），原文件保留。")
+
+    for account in raw["accounts"]:
+        if not isinstance(account, dict):
+            raise corrupt("accounts 行")
+        if not isinstance(account.get("space_id"), str) \
+                or not isinstance(account.get("name"), str):
+            raise corrupt("accounts 行")
+    for entry in raw["entries"]:
+        if not isinstance(entry, dict):
+            raise corrupt("entries 行")
+        if not isinstance(entry.get("space_id"), str) \
+                or ledger_date_or_none(entry.get("date")) is None \
+                or not isinstance(entry.get("lines"), list):
+            raise corrupt("entries 行")
+        for line in entry["lines"]:
+            if not isinstance(line, dict) \
+                    or not isinstance(line.get("account"), str):
+                raise corrupt("entries 分录行")
+            amount = line.get("amount")
+            if isinstance(amount, bool) \
+                    or not isinstance(amount, (str, int)):
+                raise corrupt("entries 分录行")
+            try:
+                parsed = Decimal(str(amount))
+            except InvalidOperation:
+                raise corrupt("entries 分录行")
+            if not parsed.is_finite():
+                raise corrupt("entries 分录行")
 
 
 def _txn(path=None):
@@ -111,9 +159,14 @@ def add_account(*, space_id: str, name: str, account_type: str,
     space = _require_space(space_id)
     if account_type not in ACCOUNT_TYPES:
         raise FinanceError(f"科目类型非法: {account_type}")
-    label = str(name or "").strip()
-    if not label:
-        raise FinanceError("科目名不能为空")
+    # 科目名走 ledger_value 唯一判定：旧 str() 化把 list
+    # 落成 repr、十万字全落盘，换行还能注入 Beancount
+    # 导出假分录（memo 面已界，科目名面此前未界）。
+    from src.common.ledger_value import account_name_or_none
+
+    label = account_name_or_none(name)
+    if label is None:
+        raise FinanceError("科目名非法（须 100 字内单行文本）")
     # 币种走 locale_value 唯一判定：旧 upper()[:3] 把 USDD 截成 USD、
     # True 截成 TRU 静默入账；空值仍回落 USD（既有口径）。
     from src.common.locale_value import currency_code_or_none
@@ -153,12 +206,22 @@ def post_entry(*, space_id: str, entry_date: str, memo: str,
     clean_memo = memo_or_none(memo)
     if clean_memo is None:
         raise FinanceError("备忘非法（须 200 字内单行文本）")
-    try:
-        day = date.fromisoformat(str(entry_date)).isoformat()
-    except ValueError:
+    from src.common.ledger_value import (
+        MAX_ENTRY_LINES, account_name_or_none, ledger_date_or_none)
+
+    day = ledger_date_or_none(entry_date)
+    if day is None:
         raise FinanceError(f"日期非法: {entry_date}")
-    if not lines or len(lines) < 2:
+    # lines 形状先判：dict/str 分录旧面以 AttributeError
+    # 崩，不是 FinanceError 拒入账。
+    if not isinstance(lines, list) or len(lines) < 2:
         raise FinanceError("复式分录至少两行")
+    if len(lines) > MAX_ENTRY_LINES:
+        raise FinanceError(f"复式分录至多 {MAX_ENTRY_LINES} 行")
+    for line in lines:
+        if not isinstance(line, dict) \
+                or account_name_or_none(line.get("account")) is None:
+            raise FinanceError("分录行非法（须含合法科目名）")
     with _txn(path):
         state = _load(path)
         known = {a["name"] for a in state["accounts"]
@@ -170,14 +233,22 @@ def post_entry(*, space_id: str, entry_date: str, memo: str,
         # FX conversion anywhere. One entry, one currency.
         from src.common.locale_value import currency_code_or_none
 
-        currencies = {
-            a["name"]: currency_code_or_none(a.get("currency"))
-            for a in state["accounts"] if a["space_id"] == space}
+        currencies = {}
+        for a in state["accounts"]:
+            if a["space_id"] != space:
+                continue
+            if a["name"] in currencies:
+                # 存量重名科目：币种/类型归属歧义，旧面
+                # dict 后写覆盖静默选一，拒入账待人工清理。
+                raise FinanceError(
+                    f"科目重名（存量歧义）: {a['name']}")
+            currencies[a["name"]] = currency_code_or_none(
+                a.get("currency"))
         parsed = []
         total = Decimal("0")
         entry_currency = None
         for line in lines:
-            account = str(line.get("account") or "").strip()
+            account = account_name_or_none(line.get("account"))
             if account not in known:
                 raise FinanceError(f"科目不存在于本 Space: {account}")
             code = currencies.get(account)
@@ -207,58 +278,128 @@ def list_entries(*, space_id: str, since: Optional[str] = None,
                  until: Optional[str] = None,
                  path: Optional[Path] = None) -> List[Dict[str, Any]]:
     space = _require_space(space_id)
+    # 期间界走 ledger_value 唯一判定：旧面 raw 字符串
+    # 比较，since="garbage" 静默读空账、反转期间静默
+    # 零汇总、非字符串 TypeError 崩。
+    from src.common.ledger_value import ledger_date_or_none
+
+    start = ledger_date_or_none(since) if since is not None else None
+    if since is not None and start is None:
+        raise FinanceError(f"起始日期非法: {since}")
+    end = ledger_date_or_none(until) if until is not None else None
+    if until is not None and end is None:
+        raise FinanceError(f"结束日期非法: {until}")
+    if start is not None and end is not None and start > end:
+        raise FinanceError("期间反转（since 晚于 until），拒读")
     rows = [dict(e) for e in _load(path)["entries"]
             if e.get("space_id") == space]
-    if since:
-        rows = [e for e in rows if e["date"] >= since]
-    if until:
-        rows = [e for e in rows if e["date"] <= until]
+    if start:
+        rows = [e for e in rows if e["date"] >= start]
+    if end:
+        rows = [e for e in rows if e["date"] <= end]
     return sorted(rows, key=lambda e: e["date"])
+
+
+def _account_meta(space: str,
+                  path: Optional[Path]) -> Dict[str, Dict[str, Any]]:
+    """科目名 -> {type, currency}；存量重名歧义拒汇总。"""
+    from src.common.locale_value import currency_code_or_none
+
+    meta: Dict[str, Dict[str, Any]] = {}
+    for account in list_accounts(space_id=space, path=path):
+        name = account["name"]
+        if name in meta:
+            raise FinanceError(f"科目重名（存量歧义）: {name}")
+        meta[name] = {
+            "type": account.get("type"),
+            "currency": currency_code_or_none(
+                account.get("currency"))}
+    return meta
 
 
 def trial_balance(*, space_id: str,
                   path: Optional[Path] = None) -> Dict[str, Any]:
-    """试算平衡：各科目余额 + 总和（恒为零才健康）。"""
+    """试算平衡：各科目余额 + 分币种总和（恒为零才健康）。
+
+    跨币种不相加（ledger-check 2026-12-26，currency
+    扫查登记残留）：多币种时 total 为 None，只给
+    totals_by_currency，不冒充一个总和。
+    """
     space = _require_space(space_id)
+    meta = _account_meta(space, path)
     balances: Dict[str, Decimal] = {}
+    totals: Dict[str, Decimal] = {}
     for entry in list_entries(space_id=space, path=path):
         for line in entry["lines"]:
+            amount = Decimal(str(line["amount"]))
             balances[line["account"]] = (
-                balances.get(line["account"], Decimal("0"))
-                + Decimal(line["amount"]))
-    total = sum(balances.values(), Decimal("0"))
+                balances.get(line["account"], Decimal("0")) + amount)
+            info = meta.get(line["account"])
+            if info is not None and info["currency"] is None:
+                raise FinanceError(
+                    f"科目币种非法（须三字母代码）: "
+                    f"{line['account']}")
+            code = info["currency"] if info else "unknown"
+            totals[code] = totals.get(code, Decimal("0")) + amount
+    balanced = all(v == 0 for v in totals.values())
+    total = (str(next(iter(totals.values())))
+             if len(totals) == 1 else
+             "0" if not totals else None)
     return {"space_id": space,
             "balances": {k: str(v) for k, v in sorted(balances.items())},
-            "total": str(total), "balanced": total == 0}
+            "totals_by_currency": {
+                k: str(v) for k, v in sorted(totals.items())},
+            "total": total, "balanced": balanced}
 
 
 def tax_worksheet(*, space_id: str, since: str, until: str,
                   path: Optional[Path] = None) -> Dict[str, Any]:
     """报税底稿：期间收入/费用科目汇总。仅整理底稿，非税务意见。"""
     space = _require_space(space_id)
-    types = {a["name"]: a["type"]
-             for a in list_accounts(space_id=space, path=path)}
+    meta = _account_meta(space, path)
     income: Dict[str, Decimal] = {}
     expense: Dict[str, Decimal] = {}
+    # 分币种汇总：旧面把 700 CNY 与 100 USD 收入相加成
+    # 800 total_income/net，无汇率换算冒充一个数。
+    by_currency: Dict[str, Dict[str, Decimal]] = {}
     for entry in list_entries(space_id=space, since=since,
                               until=until, path=path):
         for line in entry["lines"]:
-            kind = types.get(line["account"])
-            amount = Decimal(line["amount"])
+            info = meta.get(line["account"])
+            kind = info["type"] if info else None
+            if kind not in ("income", "expense"):
+                continue
+            if info["currency"] is None:
+                raise FinanceError(
+                    f"科目币种非法（须三字母代码）: "
+                    f"{line['account']}")
+            amount = Decimal(str(line["amount"]))
+            bucket = by_currency.setdefault(
+                info["currency"],
+                {"income": Decimal("0"), "expense": Decimal("0")})
             if kind == "income":  # 收入贷方为负，汇总取正
                 income[line["account"]] = (
                     income.get(line["account"], Decimal("0")) - amount)
-            elif kind == "expense":
+                bucket["income"] -= amount
+            else:
                 expense[line["account"]] = (
                     expense.get(line["account"], Decimal("0")) + amount)
-    total_income = sum(income.values(), Decimal("0"))
-    total_expense = sum(expense.values(), Decimal("0"))
+                bucket["expense"] += amount
+    single = len(by_currency) <= 1
+    only = next(iter(by_currency.values()),
+                {"income": Decimal("0"), "expense": Decimal("0")})
     return {"space_id": space, "since": since, "until": until,
             "income": {k: str(v) for k, v in sorted(income.items())},
             "expense": {k: str(v) for k, v in sorted(expense.items())},
-            "total_income": str(total_income),
-            "total_expense": str(total_expense),
-            "net": str(total_income - total_expense),
+            "by_currency": {
+                code: {"total_income": str(b["income"]),
+                       "total_expense": str(b["expense"]),
+                       "net": str(b["income"] - b["expense"])}
+                for code, b in sorted(by_currency.items())},
+            "total_income": str(only["income"]) if single else None,
+            "total_expense": str(only["expense"]) if single else None,
+            "net": (str(only["income"] - only["expense"])
+                    if single else None),
             "disclaimer": "底稿整理，非专业税务意见，不自动申报"}
 
 
@@ -266,15 +407,26 @@ def export_beancount(*, space_id: str,
                      path: Optional[Path] = None) -> str:
     """导出 Beancount 文本格式（互操作，借格式不引 GPL 代码）。"""
     space = _require_space(space_id)
-    out: List[str] = []
-    for account in list_accounts(space_id=space, path=path):
-        out.append(f"2000-01-01 open {account['name']} "
-                   f"{account['currency']}")
+    from src.common.ledger_value import name_for_export
+    from src.common.locale_value import currency_code_or_none
     from src.common.memo_value import memo_for_export
 
+    out: List[str] = []
+    currencies: Dict[str, Optional[str]] = {}
+    for account in list_accounts(space_id=space, path=path):
+        # 存量科目名/币种清洗：换行不得注入假分录行，
+        # 非法币种省略不原样外递。
+        code = currency_code_or_none(account.get("currency"))
+        currencies[account["name"]] = code
+        line = f"2000-01-01 open {name_for_export(account['name'])}"
+        out.append(f"{line} {code}" if code else line)
     for entry in list_entries(space_id=space, path=path):
         memo = memo_for_export(entry.get("memo"))
         out.append(f'{entry["date"]} * "{memo}"')
         for line in entry["lines"]:
-            out.append(f"  {line['account']}  {line['amount']}")
+            # 分录行带币种：多币种账本导出不再靠猜。
+            code = currencies.get(line["account"])
+            posting = (f"  {name_for_export(line['account'])}  "
+                       f"{line['amount']}")
+            out.append(f"{posting} {code}" if code else posting)
     return "\n".join(out) + "\n"
