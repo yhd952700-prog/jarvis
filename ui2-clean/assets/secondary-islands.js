@@ -20368,7 +20368,7 @@ function SP({ snap: e, bridge: t }) {
   return /* @__PURE__ */ l.jsxs(l.Fragment, { children: [
     /* @__PURE__ */ l.jsxs("div", { className: "card", children: [
       /* @__PURE__ */ l.jsx("div", { className: "k", children: "外观" }),
-      /* @__PURE__ */ l.jsx(q, { t: "主题", d: "浅色为默认形态，深色为可选外观", children: /* @__PURE__ */ l.jsxs(
+      /* @__PURE__ */ l.jsx(q, { t: "主题", d: "浅色为默认，深色可选，也可跟随系统自动切换", children: /* @__PURE__ */ l.jsxs(
         Q,
         {
           className: "set-sel",
@@ -20451,10 +20451,7 @@ function SP({ snap: e, bridge: t }) {
     ] }),
     /* @__PURE__ */ l.jsxs("div", { className: "card", "data-set-card": "notify-input", children: [
       /* @__PURE__ */ l.jsx("div", { className: "k", children: "通知与输入" }),
-      /* @__PURE__ */ l.jsxs(q, { t: "通知提醒", d: "做完了 / 卡住了 / 要你拍板 / 预算提醒", children: [
-        /* @__PURE__ */ l.jsx("button", { className: "set-btn", onClick: () => t.onSimple("search"), children: "搜索" }),
-        /* @__PURE__ */ l.jsx("button", { className: "set-btn", onClick: () => t.onSimple("notify"), children: "通知中心" })
-      ] }),
+      /* @__PURE__ */ l.jsx(q, { t: "通知提醒", d: "每位员工单独开关：做完了 / 卡住了 / 要你拍板 / 预算提醒", children: /* @__PURE__ */ l.jsx("button", { className: "set-btn", onClick: () => t.onGroup("bot"), children: "员工设置" }) }),
       /* @__PURE__ */ l.jsx("div", { "data-jc-card": "push" }),
       /* @__PURE__ */ l.jsx(q, { t: "回车发送", d: "输入框按回车发送消息", children: c("jarvis-enter-send", n.enterSend) }),
       /* @__PURE__ */ l.jsx(q, { t: "快捷键", d: "Ctrl/⌘ K 全局搜索 · Esc 关闭弹窗" })
@@ -20610,14 +20607,14 @@ const vw = [
   { label: "未归属目标/员工认领", kw: "未归属 目标 员工 认领", group: "general", fold: "export-claim" }
 ], CP = {
   通用: [
-    "浅色为默认形态，深色为可选外观",
+    "浅色为默认，深色可选，也可跟随系统自动切换",
     "界面语言",
     "通知、生日等日期按此显示",
     "排期与提醒使用的时区",
     "减少界面动画"
   ],
   通知与输入: [
-    "做完了 / 卡住了 / 要你拍板 / 预算提醒",
+    "每位员工单独开关：做完了 / 卡住了 / 要你拍板 / 预算提醒",
     "输入框按回车发送消息",
     "Ctrl/⌘ K 全局搜索 · Esc 关闭弹窗"
   ],
@@ -26277,6 +26274,7 @@ function Lw({ snap: e, bridge: t }) {
     /* @__PURE__ */ l.jsx("div", { className: "k", children: "预算软提醒" }),
     /* @__PURE__ */ l.jsx("div", { className: "big", children: n > 0 ? t.formatCents(Math.round(n * 100)).replace(/\.00$/, "") : "不提醒" }),
     /* @__PURE__ */ l.jsx("p", { children: "超了只提醒，继续干活不中断" }),
+    /* @__PURE__ */ l.jsx("p", { children: "花费上限默认：每位员工每天 $5、每个任务 $1，超了自动停；这里的每月金额只是提醒，不会停工" }),
     /* @__PURE__ */ l.jsxs("label", { className: "usage-soft-label", children: [
       "提醒阈值（每月）",
       /* @__PURE__ */ l.jsx(

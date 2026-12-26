@@ -281,6 +281,7 @@ function SoftCard({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge }
       <div className="k">预算软提醒</div>
       <div className="big">{g > 0 ? bridge.formatCents(Math.round(g * 100)).replace(/\.00$/, "") : "不提醒"}</div>
       <p>超了只提醒，继续干活不中断</p>
+      <p>花费上限默认：每位员工每天 $5、每个任务 $1，超了自动停；这里的每月金额只是提醒，不会停工</p>
       <label className="usage-soft-label">
         提醒阈值（每月）
         <FormSelect value={String(g)} onValueChange={(v) => bridge.onSoftThreshold(Number(v))}

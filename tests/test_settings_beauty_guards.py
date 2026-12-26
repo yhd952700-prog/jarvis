@@ -69,9 +69,9 @@ def test_general_first_screen_and_human_labels():
     # 开关无已开启/已关闭重复药丸
     assert 'className={"set-state-badge" + (on ? " on" : "")}' not in SETTINGS
     assert "已开启，点按关闭" in SETTINGS  # aria 仍报状态
-    # 通知两键同式
-    assert 'onSimple("search")}>搜索</button>' in SETTINGS
-    assert 'className="set-btn" onClick={() => bridge.onSimple("notify")}' in SETTINGS
+    # 通知行真设置（fix H item25）：每位员工单独开关，一键去员工设置，
+    # 不再挂错位的搜索/通知中心键
+    assert 'className="set-btn" onClick={() => bridge.onGroup("bot")}>员工设置</button>' in SETTINGS
     # 首屏精华：开机动画/吉祥物收高级折叠，外观只留五项
     assert 'id="advanced"' in SETTINGS and "<b>高级</b>" in SETTINGS
     assert SETTINGS.index('id="advanced"') > SETTINGS.index("通知与输入")

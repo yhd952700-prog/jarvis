@@ -1648,7 +1648,7 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
   return (
     <>
       <div className="card"><div className="k">外观</div>
-        <Line t="主题" d="浅色为默认形态，深色为可选外观">
+        <Line t="主题" d="浅色为默认，深色可选，也可跟随系统自动切换">
           <FormSelect className="set-sel" aria-label="主题" value={p.theme || "light"}
             onValueChange={(v) => bridge.onPref("jarvis-theme", v)}>
             <option value="light">浅色</option><option value="dark">深色</option><option value="system">跟随系统</option>
@@ -1683,9 +1683,8 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
         <Line t="界面动画" d="减少界面动画">{toggle("jarvis-reduce-motion", p.motion)}</Line>
       </div>
       <div className="card" data-set-card="notify-input"><div className="k">通知与输入</div>
-        <Line t="通知提醒" d="做完了 / 卡住了 / 要你拍板 / 预算提醒">
-          <button className="set-btn" onClick={() => bridge.onSimple("search")}>搜索</button>
-          <button className="set-btn" onClick={() => bridge.onSimple("notify")}>通知中心</button>
+        <Line t="通知提醒" d="每位员工单独开关：做完了 / 卡住了 / 要你拍板 / 预算提醒">
+          <button className="set-btn" onClick={() => bridge.onGroup("bot")}>员工设置</button>
         </Line>
         <div data-jc-card="push" />
         <Line t="回车发送" d="输入框按回车发送消息">
@@ -1861,14 +1860,14 @@ const SET_ANCHORS: { label: string; kw: string; group: string; fold?: string; se
 // source descriptions and fails if a new one is not indexed here.
 const SET_DESC: Record<string, string[]> = {
   "通用": [
-    "浅色为默认形态，深色为可选外观",
+    "浅色为默认，深色可选，也可跟随系统自动切换",
     "界面语言",
     "通知、生日等日期按此显示",
     "排期与提醒使用的时区",
     "减少界面动画",
   ],
   "通知与输入": [
-    "做完了 / 卡住了 / 要你拍板 / 预算提醒",
+    "每位员工单独开关：做完了 / 卡住了 / 要你拍板 / 预算提醒",
     "输入框按回车发送消息",
     "Ctrl/⌘ K 全局搜索 · Esc 关闭弹窗",
   ],
