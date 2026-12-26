@@ -338,15 +338,18 @@ class TranslatePlugin(BasePlugin):
 
         self._cache_misses += 1
 
-        # Perform translation
-        translated = self._do_translate(text, source_language, target_language)
+        # Perform translation; confidence scales with dictionary
+        # coverage (dictionary-sweep 2026-12-26), never flat 0.9
+        # for unknown text.
+        translated, confidence = self._do_translate(
+            text, source_language, target_language)
 
         result = TranslationResult(
             source_text=text,
             translated_text=translated,
             source_language=source_language,
             target_language=target_language,
-            confidence=0.9,
+            confidence=confidence,
             from_cache=False,
         )
 
@@ -603,43 +606,24 @@ class TranslatePlugin(BasePlugin):
                 return variant
         return key
 
-    def _do_translate(self, text: str, source_lang: str, target_lang: str) -> str:
-        """Perform the actual translation.
-
-        Uses dictionary lookup for known phrases, falls back to
-        a simple word-by-word approach, or returns the original
-        text with a marker for unsupported pairs.
-        """
+    def _do_translate(self, text: str, source_lang: str, target_lang: str):
+        """Dictionary translation via the dictionary authority:
+        longest-phrase segmentation for every supported pair
+        (zh unspaced included), punctuation-tolerant keys,
+        confidence scaled by coverage, zero coverage is an
+        honest refusal (dictionary-sweep 2026-12-26)."""
         if source_lang == target_lang:
-            return text
+            return text, 1.0
+        from src.common.dictionary_value import translate_dictionary
 
-        table_key = self._table_key(source_lang, target_lang)
-
-        # Exact match in translation table
-        text_lower = text.strip().lower()
-        table = self._translation_tables.get(table_key, {})
-        if text_lower in table:
-            return table[text_lower]
-
-        # Try word-by-word translation for English-based pairs
-        if source_lang == "en" and target_lang in ["zh-CN", "ja"]:
-            words = text_lower.split()
-            translated_words = []
-            for word in words:
-                if word in table:
-                    translated_words.append(table[word])
-                else:
-                    translated_words.append(word)
-
-            if target_lang == "zh-CN":
-                return "".join(translated_words)
-            elif target_lang == "ja":
-                return "".join(translated_words)
-
-        # No dictionary pair: honest refusal, never the
-        # original dressed up with a language tag.
-        raise ValueError(
-            f"不支持从 {source_lang} 到 {target_lang} 的词典翻译。")
+        table = self._translation_tables.get(
+            self._table_key(source_lang, target_lang), {})
+        joiner = "" if target_lang in ("zh-CN", "zh-TW", "ja") else " "
+        outcome = translate_dictionary(table, text, joiner=joiner)
+        if outcome is None:
+            raise ValueError(
+                f"词典未收录，无法翻译：{text.strip()[:50]}")
+        return outcome
 
     def _make_cache_key(self, text: str, source: str, target: str) -> str:
         """Create a cache key for a translation request."""

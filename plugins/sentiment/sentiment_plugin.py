@@ -12,7 +12,7 @@ Capabilities:
 """
 
 import re
-from typing import Dict, Any, Optional, List, Tuple
+from typing import Dict, Any, Optional, List
 from dataclasses import dataclass, field
 from collections import defaultdict
 
@@ -20,7 +20,6 @@ from ..plugin_base import (
     BasePlugin,
     PluginMetadata,
     PluginStatus,
-    PluginExecutionError,
 )
 
 
@@ -94,18 +93,18 @@ class SentimentPlugin(BasePlugin):
     # Negative sentiment words
     NEGATIVE_WORDS = {
         # General negative
-        "bad": 2.0, "terrible": 3.5, "awful": 3.5, "horrible": 3.5,
+        "bad": 2.0, "terrible": 3.0, "awful": 3.5, "horrible": 3.5,
         "worst": 3.5, "poor": 2.0, "disappointing": 2.5, "disappointed": 2.5,
         "sad": 2.5, "unhappy": 2.5, "angry": 3.0, "upset": 2.5,
         "hate": 3.5, "hated": 3.0, "hateful": 3.0, "dislike": 2.0,
         "ugly": 2.0, "boring": 2.0, "dull": 1.5, "annoying": 2.5,
         "frustrating": 2.5, "frustrated": 2.5, "annoyed": 2.0,
         "fail": 2.5, "failed": 2.5, "failure": 2.5, "lose": 2.0,
-        "lost": 2.5, "broken": 2.0, "broken": 2.0, "wrong": 1.5,
+        "lost": 2.5, "broken": 2.0, "wrong": 1.5,
         "problem": 1.5, "issue": 1.0, "trouble": 1.5, "difficult": 1.5,
         "hard": 1.0, "expensive": 1.0, "cheap": 1.0, "waste": 2.0,
         "useless": 2.5, "worthless": 3.0, "stupid": 2.5, "dumb": 2.0,
-        "terrible": 3.0, "pathetic": 2.5, "shameful": 2.5,
+        "pathetic": 2.5, "shameful": 2.5,
         "scared": 2.0, "afraid": 2.0, "fear": 2.0, "worried": 2.0,
         "nervous": 1.5, "anxious": 2.0, "depressed": 3.0, "miserable": 3.0,
         "no": 1.0, "disagree": 1.5, "never": 1.5, "cannot": 1.0,
@@ -256,6 +255,25 @@ class SentimentPlugin(BasePlugin):
 
     # ==================== Sentiment Analysis Methods ====================
 
+    @staticmethod
+    def _checked_text(text: str) -> str:
+        # Dictionary judgement authority (dictionary-sweep
+        # 2026-12-26): non-str crashed .strip(), unbounded text
+        # tokenized without limit.
+        from src.common.dictionary_value import dictionary_text_or_none
+        checked = dictionary_text_or_none(text)
+        if checked is None:
+            raise ValueError("待分析文本须为字符串且长度有界。")
+        return checked
+
+    @staticmethod
+    def _checked_batch(texts) -> List[str]:
+        from src.common.dictionary_value import dictionary_batch_or_none
+        checked = dictionary_batch_or_none(texts)
+        if checked is None:
+            raise ValueError("批量分析须为文本列表且条数有界。")
+        return checked
+
     def analyze_sentiment(self, text: str) -> SentimentResult:
         """Analyze the sentiment of a text.
 
@@ -267,6 +285,7 @@ class SentimentPlugin(BasePlugin):
         """
         self._ensure_active()
         self._increment_call_count()
+        text = self._checked_text(text)
         self._analysis_count += 1
 
         if not text or not text.strip():
@@ -290,13 +309,9 @@ class SentimentPlugin(BasePlugin):
             multiplier = 1.0
             is_negated = self._is_negated(words, i)
 
-            # Check for intensifiers/diminishers
-            if i > 0:
-                prev = words[i - 1].lower()
-                if prev in self.INTENSIFIERS:
-                    multiplier *= self.INTENSIFIERS[prev]
-                elif prev in self.DIMINISHERS:
-                    multiplier *= self.DIMINISHERS[prev]
+            from src.common.dictionary_value import lexicon_multiplier
+            multiplier = lexicon_multiplier(
+                words, i, self.INTENSIFIERS, self.DIMINISHERS)
 
             # Positive words
             if word_lower in self.POSITIVE_WORDS:
@@ -319,7 +334,7 @@ class SentimentPlugin(BasePlugin):
                     negative_words.append(word)
 
         # Normalize scores
-        word_count = max(len(words), 1)
+        word_count = max(len([w for w in words if w != '.']), 1)
         pos_score = min(1.0, pos_score / (word_count * 0.5))
         neg_score = min(1.0, neg_score / (word_count * 0.5))
 
@@ -376,6 +391,7 @@ class SentimentPlugin(BasePlugin):
         """
         self._ensure_active()
         self._increment_call_count()
+        text = self._checked_text(text)
 
         if not text or not text.strip():
             return EmotionResult(
@@ -392,11 +408,9 @@ class SentimentPlugin(BasePlugin):
             word_lower = word.lower()
             multiplier = 1.0
 
-            # Check for intensifiers
-            if i > 0:
-                prev = words[i - 1].lower()
-                if prev in self.INTENSIFIERS:
-                    multiplier = self.INTENSIFIERS[prev]
+            from src.common.dictionary_value import lexicon_multiplier
+            multiplier = lexicon_multiplier(
+                words, i, self.INTENSIFIERS, {})
 
             # Check against each emotion's word list
             for emotion, word_dict in self.EMOTION_WORDS.items():
@@ -453,6 +467,7 @@ class SentimentPlugin(BasePlugin):
         """
         self._ensure_active()
         self._increment_call_count()
+        text = self._checked_text(text)
 
         if not text or not text.strip():
             return AspectSentimentResult(
@@ -472,8 +487,12 @@ class SentimentPlugin(BasePlugin):
             neg_score = 0.0
 
             for sent in sentences:
-                sent_lower = sent.lower()
-                if any(kw in sent_lower for kw in keywords):
+                from src.common.dictionary_value import (
+                    dictionary_keyword_in_text,
+                    normalize_dictionary_key,
+                )
+                if any(dictionary_keyword_in_text(kw, sent)
+                       for kw in keywords):
                     aspect_sentences.append(sent)
                     # Analyze sentiment of this sentence
                     sent_result = self.analyze_sentiment(sent)
@@ -483,7 +502,7 @@ class SentimentPlugin(BasePlugin):
                     # Extract relevant phrases
                     words = sent.split()
                     for i, word in enumerate(words):
-                        if word.lower() in keywords:
+                        if normalize_dictionary_key(word) in keywords:
                             start = max(0, i - 3)
                             end = min(len(words), i + 4)
                             phrase = " ".join(words[start:end])
@@ -536,7 +555,8 @@ class SentimentPlugin(BasePlugin):
             List of SentimentResult objects.
         """
         self._ensure_active()
-        return [self.analyze_sentiment(t) for t in texts]
+        return [self.analyze_sentiment(t)
+                for t in self._checked_batch(texts)]
 
     def batch_emotions(self, texts: List[str]) -> List[EmotionResult]:
         """Detect emotions in multiple texts.
@@ -548,14 +568,16 @@ class SentimentPlugin(BasePlugin):
             List of EmotionResult objects.
         """
         self._ensure_active()
-        return [self.detect_emotions(t) for t in texts]
+        return [self.detect_emotions(t)
+                for t in self._checked_batch(texts)]
 
     # ==================== Internal Helpers ====================
 
     def _tokenize(self, text: str) -> List[str]:
-        """Simple word tokenization."""
-        words = re.findall(r"[a-zA-Z']+", text.lower())
-        return words
+        """Word tokens with sentence-boundary markers
+        (dictionary authority)."""
+        from src.common.dictionary_value import lexicon_tokens
+        return lexicon_tokens(text)
 
     def _split_sentences(self, text: str) -> List[str]:
         """Split text into sentences."""
@@ -563,15 +585,11 @@ class SentimentPlugin(BasePlugin):
         return [s.strip() for s in sentences if s.strip()]
 
     def _is_negated(self, words: List[str], index: int, window: int = 3) -> bool:
-        """Check if a word is in a negation context.
-
-        Looks up to `window` words before the target for negation words.
-        """
-        start = max(0, index - window)
-        for i in range(start, index):
-            if words[i].lower() in self.NEGATION_WORDS:
-                return True
-        return False
+        """Negation within window, same sentence only
+        (dictionary authority)."""
+        from src.common.dictionary_value import lexicon_negated
+        return lexicon_negated(words, index, self.NEGATION_WORDS,
+                               window=window)
 
     def _get_opposite_emotion(self, emotion: str) -> str:
         """Get the approximate opposite emotion."""
