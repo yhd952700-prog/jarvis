@@ -74,6 +74,7 @@ from fastapi import (
 )
 from pydantic import BaseModel, Field, field_validator
 
+from src.common.query_value import query_offset
 from src.common.input_guard import (
     ensure_json_serializable,
     normalize_required_name,
@@ -529,7 +530,7 @@ def knowledge_list_documents(
     """Paged document ledger (chunk count, ingest time, source, content hash)."""
     try:
         return get_knowledge_service().list_documents(
-            limit=limit, offset=offset, scope=scope
+            limit=limit, offset=query_offset(offset), scope=scope
         )
     except (OSError, sqlite3.Error) as exc:
         raise _storage_error(exc)
@@ -555,7 +556,7 @@ def knowledge_unassigned_documents(
         raise _not_found()
     try:
         return get_knowledge_service().unassigned_documents(
-            limit=limit, offset=offset
+            limit=limit, offset=query_offset(offset)
         )
     except (OSError, sqlite3.Error) as exc:
         raise _storage_error(exc)

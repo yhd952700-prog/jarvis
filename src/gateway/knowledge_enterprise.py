@@ -41,6 +41,7 @@ from pydantic import BaseModel, Field
 
 from src.ai.knowledge import memory as memory_service
 from src.common.error_detail import safe_error_message
+from src.common.query_value import query_offset
 from src.ai.knowledge import service
 from src.ai.knowledge.service import KnowledgeError, Viewer
 from src.ai.knowledge.store import knowledge_files_dir
@@ -485,7 +486,7 @@ def get_documents(
         include_expired=include_expired,
         q=q,
         limit=limit,
-        offset=offset,
+        offset=query_offset(offset),
     )
 
 
@@ -608,7 +609,7 @@ def get_memories(
         q=q,
         include_expired=include_expired,
         limit=limit,
-        offset=offset,
+        offset=query_offset(offset),
     )
 
 

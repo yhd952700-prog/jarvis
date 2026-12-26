@@ -21,13 +21,21 @@ MAX_QUERY_LENGTH = 2000
 
 
 def fold_text(text: object) -> str:
-    """NFC + casefold a haystack (no stripping)."""
-    return unicodedata.normalize("NFC", str(text or "")).casefold()
+    """NFC + casefold a haystack (no stripping).
+
+    Non-strings read empty, never str()-coerced into a repr
+    that could match literal text.
+    """
+    if not isinstance(text, str):
+        return ""
+    return unicodedata.normalize("NFC", text).casefold()
 
 
 def fold_query(query: object) -> str:
     """Normalize a user query: strip, NFC, casefold."""
-    return fold_text(str(query or "").strip())
+    if not isinstance(query, str):
+        return ""
+    return fold_text(query.strip())
 
 
 def contains_folded(haystack: object, folded_needle: str) -> bool:
@@ -45,14 +53,14 @@ def find_folded(
         return (0, 0)
     folded_chars = []
     origins = []
-    for index, char in enumerate(str(text or "")):
+    for index, char in enumerate(text if isinstance(text, str) else ""):
         folded = unicodedata.normalize("NFC", char).casefold()
         # NFC per character misses cross-character composition
         # (e + combining acute); compose with the previous char
         # when it merges into one code point.
         if folded_chars and unicodedata.combining(char):
             merged = unicodedata.normalize(
-                "NFC", str(text)[origins[-1]] + char).casefold()
+                "NFC", text[origins[-1]] + char).casefold()
             if len(merged) == 1:
                 folded_chars[-1] = merged
                 continue
@@ -68,9 +76,16 @@ def find_folded(
 
 
 def like_escape(value: object) -> str:
-    """Escape a literal for SQL LIKE ... ESCAPE '\\'."""
+    """Escape a literal for SQL LIKE ... ESCAPE '\\'.
+
+    Non-strings raise: a repr pattern would match literal
+    text the caller never asked for, and an empty pattern
+    in a contains search would match every row.
+    """
+    if not isinstance(value, str):
+        raise TypeError("like_escape requires str")
     return (
-        str(value)
+        value
         .replace("\\", "\\\\")
         .replace("%", "\\%")
         .replace("_", "\\_")

@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from src._time import epoch_local_text_or_none
 from src.common.filter_value import normalize_filter_text
+from src.common.query_value import query_offset
 from src.common.owner_value import approvers_or_none, owner_principal_or_none
 from src.workflow.engine import get_workflow_runtime
 from .idempotency import idempotent_response
@@ -580,6 +581,7 @@ def build_router(
                 _runtime().expire_overdue()
             except Exception:  # noqa: BLE001 - 过期扫描失败不阻断查看
                 logger.exception("expire approvals before list failed")
+        offset = query_offset(offset)
         owners = _owners_for(viewer)
         approvals = visible_approvals(
             viewer, owners, status=status, run_id=run_id,

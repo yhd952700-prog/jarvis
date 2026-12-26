@@ -38,6 +38,8 @@ from ..common.data_paths import data_store_path
 from ..common.pagination import clamp_offset
 from ..common.filter_value import exact_tag_like_pattern
 from ..common.query_text import like_escape
+from ..common.limit_value import clamped_limit
+from ..common.query_value import capped_query_terms
 from ..kernels.identity import _accounts, get_identity_manager
 from .account_context import (
     AccountContext,
@@ -1928,10 +1930,12 @@ def search_memories_cross_bot(
     自己 + 按部门/Space/公司共享给它的员工记忆，私有/越权条目
     不进结果；不带 reader 是账号本人检索，口径不变。
     """
-    needle = str(query or "").strip()
+    if not isinstance(query, str):
+        return []
+    needle = query.strip()[:2000]
     if not needle:
         return []
-    terms = sorted(_memory_terms(needle))
+    terms = capped_query_terms(sorted(_memory_terms(needle)))
     if not terms:
         return []
     clauses = " OR ".join(["text LIKE ? ESCAPE '\\'"] * len(terms))
@@ -1977,7 +1981,8 @@ def search_memories_cross_bot(
             "score": score,
             "matched_terms": shared,
         }
-        for score, entry, shared in scored[: max(1, int(limit))]
+        for score, entry, shared in scored[
+            : clamped_limit(limit, default=5, low=1, high=200)]
     ]
 
 

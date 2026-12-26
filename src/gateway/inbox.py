@@ -40,6 +40,8 @@ from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from src.common.query_value import query_offset
+
 logger = logging.getLogger(__name__)
 
 # a2a 通知本身没有 channel 字段：channel 标 "a2a" 是存储来源的诚实标注，
@@ -307,6 +309,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
 
         无消息时返回空列表，不编造。total 是过滤后、分页前的总数。
         """
+        offset = query_offset(offset)
         _validate_space_filter(viewer, space_id)
         items = _collect_messages(viewer, space_filter=space_id)
         if channel is not None:

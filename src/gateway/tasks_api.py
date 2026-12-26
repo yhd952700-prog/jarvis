@@ -42,6 +42,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from src.common.coded_error import CodedError
+from src.common.query_value import query_offset
 from src.common.filter_value import enum_filter, normalize_filter_text
 
 from .idempotency import idempotent_response
@@ -546,7 +547,7 @@ def build_router(
                 deferred=deferred,
                 priority=priority,
                 limit=limit,
-                offset=offset,
+                offset=query_offset(offset),
                 space_id=space_id,
                 visible_space_ids=_visible_spaces,
                 sort_by=sort_by,

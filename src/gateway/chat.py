@@ -45,6 +45,7 @@ from ..kernels.identity import _accounts
 from .account_usage import record_usage
 from ..ai.conversation_store import ConversationStoreError
 from ..common.limit_value import clamped_limit
+from ..common.query_value import query_offset
 from ..common.mood_value import mood_for_prompt
 from ..common.profile_value import profile_for_prompt
 from ..common.principal_names import HUMAN_ID_PREFIX, normalize_principal
@@ -2812,6 +2813,7 @@ def chat_sessions(
     ``users`` 给出 会话→主体 归属：成员恒为自己；根账号会看到子树里的会话
     并在这里标出它实际属于哪个账号。归属是服务端派生事实，不接受客户端声明。
     """
+    offset = query_offset(offset)
     space_id = _clean_space_id(space_id)
     if space_id:
         from ..company_space import get_company_space_store
@@ -2975,6 +2977,7 @@ def chat_history(
     显式分页（控制台首屏）则一律返回空历史。两个分支都不依赖"该名字是否
     属于别人"，所以无法据此探测会话是否存在。
     """
+    offset = query_offset(offset)
     owner = _session_owner_for_read(context, session_id)
     space_id = _clean_space_id(space_id)
     # 十五批：实体成员门与自报无关——被移出成员 owner 本人省略
@@ -3079,6 +3082,7 @@ def search_sessions(
 
     根账号合并子树搜索；每条结果的 ``account`` 标出它属于哪个账号。
     """
+    offset = query_offset(offset)
     space_id = _clean_space_id(space_id)
     allowed = None
     if space_id:

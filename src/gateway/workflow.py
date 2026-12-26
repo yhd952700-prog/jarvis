@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from src._time import epoch_local_text_or_none as _iso
 from src.common.coded_error import CodedError
+from src.common.query_value import query_offset
 from src.common.filter_value import normalize_filter_text
 from src.workflow.definition import (
     NODE_TYPES,
@@ -313,7 +314,7 @@ def build_router(
             owners=_owners_for(viewer),
             include_disabled=include_disabled,
             limit=limit,
-            offset=offset,
+            offset=query_offset(offset),
         )
         visible = [r for r in records if _definition_space_ok(viewer, r)]
         return {"definitions": [_definition_summary(record) for record in visible]}
@@ -563,7 +564,7 @@ def build_router(
             def_id=normalize_filter_text(def_id),
             status=status,
             limit=limit,
-            offset=offset,
+            offset=query_offset(offset),
             visible_space_ids=_visible_space_ids(viewer),
         )
         return {"runs": [_run_summary(run) for run in runs]}

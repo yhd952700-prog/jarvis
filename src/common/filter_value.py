@@ -42,11 +42,26 @@ def parse_bool_filter(value: Any, default: Optional[bool] = None
     return default if parsed is None else parsed
 
 
+#: A filter value longer than this is garbage, not a filter.
+MAX_FILTER_TEXT_LENGTH = 1024
+#: A single list-filter item longer than this drops.
+MAX_FILTER_ITEM_LENGTH = 256
+
+
 def normalize_filter_text(value: Any) -> Optional[str]:
-    """Stripped filter text, or None for missing/empty (= no filter)."""
+    """Stripped filter text, or None for missing/empty (= no filter).
+
+    Containers/bools and overlong values raise ``ValueError``:
+    str()-coercing a list into its repr, or silently reading
+    garbage as "no filter", would widen the result set.
+    """
     if value is None:
         return None
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        raise ValueError("filter value must be text")
     text = str(value).strip()
+    if len(text) > MAX_FILTER_TEXT_LENGTH:
+        raise ValueError("filter value too long")
     return text or None
 
 
@@ -78,17 +93,25 @@ def split_filter_list(value: Any, *, cap: int = MAX_FILTER_ITEMS
     """
     if value is None:
         return []
+    if isinstance(cap, bool) or not isinstance(cap, int) or cap < 1:
+        cap = MAX_FILTER_ITEMS
+    cap = min(cap, 500)
     if isinstance(value, str):
         raw: Iterable[Any] = value.split(",")
-    elif isinstance(value, Iterable):
+    elif isinstance(value, (list, tuple, set, frozenset)):
         raw = value
     else:
-        raw = [value]
+        # dict/bytes/scalars are not item lists; never iterate
+        # keys or byte values into filter items.
+        return []
     items: List[str] = []
     seen = set()
     for item in raw:
-        text = str(item).strip()
-        if not text or text in seen:
+        if not isinstance(item, str):
+            continue
+        text = item.strip()
+        if not text or len(text) > MAX_FILTER_ITEM_LENGTH \
+                or text in seen:
             continue
         seen.add(text)
         items.append(text)
@@ -105,4 +128,8 @@ def exact_tag_like_pattern(tag: Any) -> str:
     ``ESCAPE '\\'``) cannot match a longer tag that merely
     contains it, and ``%``/``_`` in the tag stay literal.
     """
+    if not isinstance(tag, str):
+        raise TypeError("tag must be text")
+    if len(tag) > MAX_FILTER_TEXT_LENGTH:
+        raise ValueError("tag too long")
     return like_contains_pattern(f'"{tag}"')

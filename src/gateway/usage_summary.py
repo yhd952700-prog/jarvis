@@ -33,6 +33,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from src._time import utc_now
+from src.common.query_value import query_offset
 
 from .account_usage import usage_events, usage_summary
 
@@ -409,6 +410,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             visible_space_ids=visible,
         ), bot_ids, space_id)
         tasks = _group_tasks(events, space_id)
+        offset = query_offset(offset)
         page = tasks[offset: offset + limit]
         return {
             "principal": principal,

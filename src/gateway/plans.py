@@ -27,6 +27,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from src.common.filter_value import enum_filter
+from src.common.query_value import query_offset
 from src.workflow.engine import get_workflow_runtime
 from src.workflow.store import StoreError, get_workflow_store
 from .approvals import (
@@ -586,7 +587,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 detail={"code": "bad_status", "message": f"没有这个计划状态：{status}"},
             )
         plans = _store().list_plans(
-            status=status, owners=_owners_for(viewer), limit=limit, offset=offset
+            status=status, owners=_owners_for(viewer), limit=limit, offset=query_offset(offset)
         )
         return {"plans": [_view(plan) for plan in plans]}
 

@@ -31,6 +31,7 @@ from .account_context import (
     require_write_account_principal,
 )
 from .space_guard import effective_space_scope, require_owner_admin
+from src.common.filter_value import split_filter_list
 from src.integrations.connections import connection_status, connection_statuses
 from src.integrations.github_digest import github_digest
 from src.integrations.google_workspace import (
@@ -425,7 +426,8 @@ def get_github_digest(
                 "message": "GitHub 还没接通：请先把个人访问令牌填进 JARVIS_GITHUB_TOKEN，或在连接中心连 GitHub（OAuth）。",
             },
         )
-    return github_digest(repos or None, center=center, space_id=space_id)
+    return github_digest(split_filter_list(repos) or None,
+                         center=center, space_id=space_id)
 
 
 # ---------------------------------------------------------------- Notion
