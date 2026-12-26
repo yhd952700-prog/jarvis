@@ -16,8 +16,11 @@
 
 - 长期记忆导出：`jarvis.memory.export.v1`（`memories.json`，见
 `data_portability.build_export_archive`）；单条字段
-`{id, owner, text, source, tags, created_at}`；回导按
-（正文，来源，时间）去重（`POST /v1/memory/import`）。
+`{id, owner, text, source, tags, created_at, space_id, space_scope}`；
+回导按（正文，来源，时间，Space）去重（`POST /v1/memory/import`）。
+Space 归属随导出保留：导入者是该 Space 成员（或 root）才原样落回；
+非成员/Space 不存在 fail-closed 降为 global_legacy 并在回导结果计
+`space_downgraded`，绝不凭导入文件把记忆种进他人 Space（a2a 导入同门）。
 - 决定规则不参与记忆导出（它是“规则”不是“事实”）；决定随账号删除
 一并清除（E11 擦除覆盖 `account_memory_decisions`，按 owner 删）；
 单独忘一条决定走 `DELETE /v1/memory/decisions/{id}`。

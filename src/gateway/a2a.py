@@ -480,13 +480,26 @@ def import_memories(
             errors.append("读已有记忆失败，本次未做去重（导入仍继续）")
     to_add, duplicates = dedup_entries(entries, list(existing_texts))
     from .account_memory import record_entry_for_owner
+    from .space_guard import entity_space_member_ok, principal_is_root
 
+    # Space 门（memory-system-next）：导入文件自报 space_id 不作数，
+    # owner 是该 Space 成员（或 root）才落回该 Space；否则降
+    # global_legacy 并计数，绝不把记忆种进他人 Space。
+    is_root = principal_is_root(str(owner))
+    space_downgraded = 0
     added_ids: List[str] = []
     for entry in to_add:
+        claimed_space = str(entry.get("space_id") or "").strip()[:128]
+        space_id = claimed_space or None
+        if claimed_space and not entity_space_member_ok(
+                str(owner), claimed_space, is_root=is_root):
+            # 显式 '' 阻断 bot:/employee: 标签再推导回该 Space。
+            space_id = ""
+            space_downgraded += 1
         record = record_entry_for_owner(
             str(owner), entry["text"], source=entry.get("source") or "import",
             tags=entry.get("tags") or [],
-            space_id=(str(entry["space_id"]) if entry.get("space_id") else None),
+            space_id=space_id,
         )
         added_ids.append(str(record["id"]))
     result = {
@@ -494,6 +507,7 @@ def import_memories(
         "found": len(entries),
         "imported": len(added_ids),
         "duplicates_skipped": len(duplicates),
+        "space_downgraded": space_downgraded,
         "errors": errors,
         "imported_ids": added_ids,
     }

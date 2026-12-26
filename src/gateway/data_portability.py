@@ -780,13 +780,22 @@ class MemoryImportRequest(BaseModel):
 
 
 def import_memories(context: AccountContext, entries: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """把导出 JSON 的记忆条目写回**当前账号**；按（正文, 来源, 时间）去重。"""
+    """把导出 JSON 的记忆条目写回**当前账号**；按（正文, 来源, 时间, Space）去重。
+
+    Space 归属随导出保留（memory-system-next）：条目带 ``space_id``
+    且导入者是该 Space 成员（或 root）才原样落回该 Space；非成员/
+    Space 不存在一律 fail-closed 降为 global_legacy（``space_id=''``）
+    并计数 ``space_downgraded``，绝不凭导入文件把记忆种进他人 Space，
+    也不静默丢条。旧导出无 ``space_id`` 字段沿 legacy 口径。
+    """
     from .account_memory import _connect
+    from .space_guard import entity_space_member_ok
 
     if not entries:
         raise deny(400, "MEMORY_IMPORT_EMPTY", "没有可导入的记忆")
     imported = 0
     skipped = 0
+    space_downgraded = 0
     with _connect() as connection:
         for row in entries:
             if not isinstance(row, dict):
@@ -795,12 +804,21 @@ def import_memories(context: AccountContext, entries: List[Dict[str, Any]]) -> D
             text = str(row.get("text") or "").strip()
             if not text:
                 skipped += 1
+                continue
             source = str(row.get("source") or "import")[:64]
             created_at = str(row.get("created_at") or "").strip() or _now_iso()
+            claimed_space = str(row.get("space_id") or "").strip()[:128]
+            space_id = claimed_space
+            if claimed_space and not entity_space_member_ok(
+                    context.principal, claimed_space,
+                    is_root=context.is_root):
+                space_id = ""
+                space_downgraded += 1
             existing = connection.execute(
                 "SELECT 1 FROM account_memory_entries "
-                "WHERE owner = ? AND text = ? AND source = ? AND created_at = ? LIMIT 1",
-                (context.principal, text, source, created_at),
+                "WHERE owner = ? AND text = ? AND source = ? AND created_at = ? "
+                "AND space_id = ? LIMIT 1",
+                (context.principal, text, source, created_at, space_id),
             ).fetchone()
             if existing is not None:
                 skipped += 1
@@ -817,8 +835,8 @@ def import_memories(context: AccountContext, entries: List[Dict[str, Any]]) -> D
                     source,
                     json.dumps([str(tag) for tag in tags], ensure_ascii=False),
                     created_at,
-                    "",
-                    _now_iso(),
+                    space_id,
+                    _now_iso() if not space_id else None,
                 ),
             )
             imported += 1
@@ -828,9 +846,11 @@ def import_memories(context: AccountContext, entries: List[Dict[str, Any]]) -> D
         actor=context.principal,
         target=context.principal,
         outcome="allowed",
-        details={"submitted": len(entries), "imported": imported, "skipped": skipped},
+        details={"submitted": len(entries), "imported": imported,
+                 "skipped": skipped, "space_downgraded": space_downgraded},
     )
-    return {"ok": True, "submitted": len(entries), "imported": imported, "skipped": skipped}
+    return {"ok": True, "submitted": len(entries), "imported": imported,
+            "skipped": skipped, "space_downgraded": space_downgraded}
 
 
 # --------------------------------------------------------------------------- #
