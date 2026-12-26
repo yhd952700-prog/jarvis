@@ -17,19 +17,19 @@ dependencies = [
     "openai>=1.0.0",
     "anthropic>=0.25.0",
     "httpx>=0.27.0",
-    "pydantic>=2.7.0",
+    "pydantic>=2.14.4",
     # pydantic-core：Rust 引擎 JSON 编解码底座（2026-12-19 Hughes
     # 引擎令，src/common/json_codec 单出口真替换 stdlib json 热面；
-    # MIT，随包锁 2.50.4、SBOM/许可清单在册，此前仅 pydantic
+    # MIT，随包锁 2.50.5、SBOM/许可清单在册，此前仅 pydantic
     # 传递依赖、src 零直接 import）。锁再生只差直接依赖边。
-    "pydantic-core>=2.50.0",
+    "pydantic-core>=2.50.5",
     # orjson：JSON 序列化主底座（2026-12-19 Hughes 触发候选令分片 C
     # 真装入 src/common/json_codec 单出口，dumps 实测约 3 倍于
     # pydantic-core；解析面仍归 pydantic-core，orjson loads 大整数
     # 静默丢精度且实测更慢，不装。MPL-2.0 AND (Apache-2.0 OR MIT)，
     # 仅未修改轮子、文件级义务登记 oss-registry；此前已出锁零 import）。
     "orjson>=3.10.0",
-    "pydantic-settings>=2.3.0",
+    "pydantic-settings>=2.16.4",
     # structlog：src 唯一结构化日志权威（2026-12-19 全球扩展第三批分片 C
     # 真替换手写 reliability._JsonFormatter；MIT OR Apache-2.0，随包 26.1.0）。
     # python-json-logger 第二结构化日志声明零 import 已删，requirements/
@@ -56,10 +56,10 @@ dependencies = [
     "limits>=5.0.0,<6.0.0",
     # cachetools：内存层 LRU 排序/淘汰唯一权威（2026-12-19 全球扩展第五批
     # 分片 B 真替换 src/performance/cache.py 手写 dict+order list；MIT，
-    # 随包锁 requirements.txt cachetools==8.0.0、SBOM/清单在册，此前仅
+    # 随包锁 requirements.txt cachetools==8.0.5、SBOM/清单在册，此前仅
     # 传递依赖、src 零 import）。锁文件再生归合并协调员（与分片 A SBOM
     # 面同批串行），本片只改声明、不碰锁文件。
-    "cachetools>=7.0.0",
+    "cachetools>=8.0.5",
     # portalocker：唯一 OS 文件锁原语权威（2026-12-19 全球扩展第六批分片 B
     # 真替换四处手写平台锁分支 instance_lock/atomic_write/coordination/
     # ai_management；BSD-3-Clause，随包锁 requirements.txt portalocker==4.4.2、
@@ -105,7 +105,7 @@ dependencies = [
     # MIT，随包锁 requirements.txt wcmatch==13.0.1、SBOM/清单在册，
     # 此前仅 pycasbin 传递依赖、src 零 import）。锁文件再生归合并
     # 协调员（只差直接依赖边），本片只改声明、不碰锁文件。
-    "wcmatch>=13.0.0",
+    "wcmatch>=13.0.2",
     # authlib：唯一 PKCE S256 code_challenge 计算权威（2026-12-19
     # 全球扩展第十三批分片 B 真替换 model_hub/oauth 手写
     # sha256+base64url，单出口 src/common/pkce.py；BSD-3-Clause，
@@ -123,7 +123,7 @@ dependencies = [
     # 贾维斯之间协作；官方 a2a-python，Apache-2.0，锁 1.4.0）。Agent Card
     # 构建/解析与 SendMessage 类型只认 SDK protobuf 类型，禁止手写协议
     # schema 第二实现。enterprise/ee 不涉及。
-    "a2a-sdk>=1.4.0,<2.0.0",
+    "a2a-sdk>=1.4.1,<2.0.0",
     # platformdirs：平台用户数据基目录唯一权威（2026-12-19 全球扩展
     # 第十四批分片 A 真替换三套手写 LOCALAPPDATA/XDG 基目录解析
     # env_compat/device_sessions/lan_relay，单出口
@@ -238,7 +238,7 @@ dependencies = [
     # local_jobs SQLite 单一账本不变；cron 计算仍 croniter，APScheduler
     # cron 型 trigger 不进产品不双跑。MIT，锁 3.11.3，其依赖 tzlocal
     # 同为 MIT；<4 防 4.x 重写版未经审查自动进入）。
-    "apscheduler>=3.11.3,<4",
+    "apscheduler>=3.11.4,<4",
     # yarl：authority URL 校验解析唯一权威（2026-12-19 全球扩展第二十批
     # 分片 A 真替换 security/oauth/webpush/upgrade 四处 urlparse 手写
     # 校验，单出口 src/common/url_parse.py fail-closed；Apache-2.0，
@@ -337,7 +337,7 @@ dependencies = [
     # 与 pytest 同理放在**运行期依赖**而非 dev 组：CI 的 test job 只执行
     # `pip install -e .`，dev 依赖不会安装，否则 CI 收集测试时 ModuleNotFoundError。
     "hypothesis>=6.100",
-    "pyyaml>=6.0.1",
+    "pyyaml>=6.0.5",
     # PyCasbin（Apache-2.0）：Space membership 正式判定
     # （src/company_space/casbin_decision.py，RBAC with domains，
     # domain=space_id，policy 由 space_memberships 派生；默认正式
@@ -365,7 +365,7 @@ dependencies = [
     # 均须常驻集群（MySQL/ClickHouse 等）不装，OTel 仍唯一追踪
     # 权威。锁再生（uv.lock/requirements/SBOM）归合并协调员串行，
     # 本片只改声明、不碰锁文件（与历批同口径）。
-    "opik>=2.5.0,<3.0.0",
+    "opik>=2.5.13,<3.0.0",
     # sacrebleu + rouge-score：文本生成指标唯一权威（2026-12-20
     # oss-niche-be 分片 C 真装入；实测 sacrebleu 2.6.0 / rouge-score
     # 0.1.2，均 Apache-2.0）。src/evaluation/metrics.py 的 bleu_score /
@@ -487,7 +487,7 @@ dependencies = [
     #   在锁，oss-registry used:no 登记保留。
     # sqlalchemy：src/integrations/{orm_models,storage}.py 与 src/knowledge/db.py
     #   在**模块顶层** from sqlalchemy import ...（含 ext.asyncio / orm）。
-    "sqlalchemy>=2.0.0",
+    "sqlalchemy>=2.1.10",
     # starlette：src/gateway/console_static.py 顶层 from starlette.staticfiles /
     #   exceptions。它是 fastapi 的传递依赖，但本仓直接用其符号，应显式声明。
     "starlette>=0.36.3",
@@ -604,7 +604,7 @@ dependencies = [
     #   故显式声明并锁版本，避免上游改依赖树时随包内容漂移。
     #   proxy_tools 在 PyPI 只发 sdist（无 wheel），构建环境需能现场构建；
     #   本机 .venv 已实测装出 0.1.0。
-    "bottle==0.13.4",
+    "bottle==0.13.5",
     "proxy_tools==0.1.0",
     # typing_extensions：桌面壳/桥接代码在运行期用到 4.16 的类型特性，
     #   锁死版本保证离线运行时与构建环境一致。
@@ -615,7 +615,7 @@ dependencies = [
     #   引擎不在包里，Hughes 的 Windows 上永远接不通（只能 pip install，
     #   他不会、也不该让他弄；模型文件仍按需下载，不随包带走）。
     #   因此放运行期依赖而不是 extras（与 pywebview 同款道理）。
-    "sherpa-onnx>=2.0.1",
+    "sherpa-onnx>=2.0.4",
     # PyAV：录音解码/下混/重采样唯一权威（2026-12-19 V3 多模态提前线
     # 分片 A 真替换四份手写 wav 解码+线性插值重采样与两份 ffmpeg
     # 子进程解码，单出口 src/voice/audio_decode.py，fail-closed 不回退
@@ -664,7 +664,7 @@ dependencies = [
     # 版本范围与锁定版一致（pillow 13.0.0 / numpy 2.5.4），上界写法仿照
     #   python-dateutil 的 >=2.9.0,<3.0.0。
     "Pillow>=13.0.0,<14.0.0",
-    "numpy>=2.5.4,<3.0.0",
+    "numpy>=2.5.5,<3.0.0",
     # watchfiles（MIT，锁 1.3.0）：机会与风险雷达文件事件唯一权威
     # （src/ai/opportunity_radar.py collect_file_changes awatch 事件
     # 驱动，事件只作 hint、Go 指纹比对为真相）。此前只作 uvicorn
@@ -676,7 +676,7 @@ dependencies = [
     # 出口 PhoneNumberMatcher+is_valid_number，不手写电话正则）。
     # 此前不在锁内：requirements.txt 已手加 pin
     # phonenumberslite==9.0.45，uv.lock/SBOM/NOTICE 再生归合并协调员。
-    "phonenumberslite>=9.0.0",
+    "phonenumberslite>=9.0.46",
     # 文档生成成熟核心（2026-12-19 后端建议 D 分片 A，Hughes 全部批准；
     # 单出口 src/documents/generate.py，此前仓内无文档生成面、只有解析面，
     # 无手写旧面可删）。选型核许可：
@@ -800,7 +800,7 @@ security = [
 # graphify 优先，缺失回退 sys.executable -m graphify），未装诚实
 # available=False。Apache-2.0 + MIT 双许可文件实查。
 codegraph = [
-    "graphifyy>=0.9.0,<1.0.0",
+    "graphifyy>=0.9.132,<1.0.0",
 ]
 # 工具输出上下文压缩 headroom（2026-12-20 POC 真跑通过裁剪式集成）：
 # headroom-ai==0.46.0（Apache-2.0）声明硬依赖 litellm，全量解析
@@ -820,10 +820,10 @@ codegraph = [
 context-compression = [
     "opentelemetry-api>=1.45.2,<1.46",
     "tiktoken>=0.5.0",
-    "pydantic>=2.0.0",
+    "pydantic>=2.14.4",
     "click>=8.5.0",
     "rich>=13.0.0",
-    "pyyaml>=6.0",
+    "pyyaml>=6.0.5",
     "tomlkit>=0.15.2,<1.0",
     "truststore>=0.10.0",
     "filelock>=4.2.1",

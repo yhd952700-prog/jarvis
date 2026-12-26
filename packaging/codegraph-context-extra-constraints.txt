@@ -19,5 +19,5 @@
 #       --constraint packaging/google-extra-constraints.txt \
 #       --constraint packaging/codegraph-context-extra-constraints.txt \
 #       pyproject.toml -o requirements.txt
-graphifyy==0.9.131
+graphifyy==0.9.133
 filelock==4.3.3

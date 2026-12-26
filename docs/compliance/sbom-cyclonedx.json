@@ -272,7 +272,7 @@
     },
     {
       "bom-ref": "requirements-L3",
-      "description": "requirements line 3: a2a-sdk==1.4.0",
+      "description": "requirements line 3: a2a-sdk==1.4.1",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -281,9 +281,9 @@
         }
       ],
       "name": "a2a-sdk",
-      "purl": "pkg:pypi/a2a-sdk@1.4.0",
+      "purl": "pkg:pypi/a2a-sdk@1.4.1",
       "type": "library",
-      "version": "1.4.0"
+      "version": "1.4.1"
     },
     {
       "bom-ref": "requirements-L7",
@@ -421,7 +421,7 @@
     },
     {
       "bom-ref": "requirements-L35",
-      "description": "requirements line 35: annotated-doc==0.0.6",
+      "description": "requirements line 35: annotated-doc==0.0.7",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -430,9 +430,9 @@
         }
       ],
       "name": "annotated-doc",
-      "purl": "pkg:pypi/annotated-doc@0.0.6",
+      "purl": "pkg:pypi/annotated-doc@0.0.7",
       "type": "library",
-      "version": "0.0.6"
+      "version": "0.0.7"
     },
     {
       "bom-ref": "requirements-L39",
@@ -523,7 +523,7 @@
     },
     {
       "bom-ref": "requirements-L67",
-      "description": "requirements line 67: apscheduler==3.11.3",
+      "description": "requirements line 67: apscheduler==3.11.4",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -532,9 +532,9 @@
         }
       ],
       "name": "apscheduler",
-      "purl": "pkg:pypi/apscheduler@3.11.3",
+      "purl": "pkg:pypi/apscheduler@3.11.4",
       "type": "library",
-      "version": "3.11.3"
+      "version": "3.11.4"
     },
     {
       "bom-ref": "requirements-L71",
@@ -701,7 +701,7 @@
     },
     {
       "bom-ref": "requirements-L113",
-      "description": "requirements line 113: bottle==0.13.4",
+      "description": "requirements line 113: bottle==0.13.5",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -710,13 +710,13 @@
         }
       ],
       "name": "bottle",
-      "purl": "pkg:pypi/bottle@0.13.4",
+      "purl": "pkg:pypi/bottle@0.13.5",
       "type": "library",
-      "version": "0.13.4"
+      "version": "0.13.5"
     },
     {
       "bom-ref": "requirements-L118",
-      "description": "requirements line 118: bracex==3.3",
+      "description": "requirements line 118: bracex==3.4",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -725,9 +725,9 @@
         }
       ],
       "name": "bracex",
-      "purl": "pkg:pypi/bracex@3.3",
+      "purl": "pkg:pypi/bracex@3.4",
       "type": "library",
-      "version": "3.3"
+      "version": "3.4"
     },
     {
       "type": "library",
@@ -755,7 +755,7 @@
     },
     {
       "bom-ref": "requirements-L123",
-      "description": "requirements line 123: cachetools==8.0.0",
+      "description": "requirements line 123: cachetools==8.0.5",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -764,9 +764,9 @@
         }
       ],
       "name": "cachetools",
-      "purl": "pkg:pypi/cachetools@8.0.0",
+      "purl": "pkg:pypi/cachetools@8.0.5",
       "type": "library",
-      "version": "8.0.0"
+      "version": "8.0.5"
     },
     {
       "bom-ref": "requirements-L128",
@@ -1168,7 +1168,7 @@
     },
     {
       "bom-ref": "requirements-L252",
-      "description": "requirements line 252: exceptiongroup==1.3.1",
+      "description": "requirements line 252: exceptiongroup==1.3.2",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -1177,9 +1177,9 @@
         }
       ],
       "name": "exceptiongroup",
-      "purl": "pkg:pypi/exceptiongroup@1.3.1",
+      "purl": "pkg:pypi/exceptiongroup@1.3.2",
       "type": "library",
-      "version": "1.3.1"
+      "version": "1.3.2"
     },
     {
       "bom-ref": "requirements-L256",
@@ -1358,7 +1358,7 @@
     },
     {
       "bom-ref": "requirements-L304",
-      "description": "requirements line 304: graphifyy==0.9.131",
+      "description": "requirements line 304: graphifyy==0.9.133",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -1367,9 +1367,9 @@
         }
       ],
       "name": "graphifyy",
-      "purl": "pkg:pypi/graphifyy@0.9.131",
+      "purl": "pkg:pypi/graphifyy@0.9.133",
       "type": "library",
-      "version": "0.9.131"
+      "version": "0.9.133"
     },
     {
       "bom-ref": "requirements-L309",
@@ -3929,7 +3929,7 @@
     },
     {
       "bom-ref": "requirements-L556",
-      "description": "requirements line 556: numpy==2.5.4",
+      "description": "requirements line 556: numpy==2.5.5",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -3938,9 +3938,9 @@
         }
       ],
       "name": "numpy",
-      "purl": "pkg:pypi/numpy@2.5.4",
+      "purl": "pkg:pypi/numpy@2.5.5",
       "type": "library",
-      "version": "2.5.4"
+      "version": "2.5.5"
     },
     {
       "bom-ref": "requirements-L565",
@@ -5212,7 +5212,7 @@
     },
     {
       "bom-ref": "requirements-L673",
-      "description": "requirements line 673: opik==2.5.7",
+      "description": "requirements line 673: opik==2.5.16",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -5221,9 +5221,9 @@
         }
       ],
       "name": "opik",
-      "purl": "pkg:pypi/opik@2.5.7",
+      "purl": "pkg:pypi/opik@2.5.16",
       "type": "library",
-      "version": "2.5.7"
+      "version": "2.5.16"
     },
     {
       "bom-ref": "requirements-L677",
@@ -32253,7 +32253,7 @@
     },
     {
       "bom-ref": "requirements-L695",
-      "description": "requirements line 695: phonenumberslite==9.0.45",
+      "description": "requirements line 695: phonenumberslite==9.0.46",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -32262,9 +32262,9 @@
         }
       ],
       "name": "phonenumberslite",
-      "purl": "pkg:pypi/phonenumberslite@9.0.45",
+      "purl": "pkg:pypi/phonenumberslite@9.0.46",
       "type": "library",
-      "version": "9.0.45"
+      "version": "9.0.46"
     },
     {
       "bom-ref": "requirements-L699",
@@ -32611,7 +32611,7 @@
     },
     {
       "bom-ref": "requirements-L801",
-      "description": "requirements line 801: pydantic==2.14.3",
+      "description": "requirements line 801: pydantic==2.14.4",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -32620,13 +32620,13 @@
         }
       ],
       "name": "pydantic",
-      "purl": "pkg:pypi/pydantic@2.14.3",
+      "purl": "pkg:pypi/pydantic@2.14.4",
       "type": "library",
-      "version": "2.14.3"
+      "version": "2.14.4"
     },
     {
       "bom-ref": "requirements-L819",
-      "description": "requirements line 819: pydantic-core==2.50.4",
+      "description": "requirements line 819: pydantic-core==2.50.5",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -32635,9 +32635,9 @@
         }
       ],
       "name": "pydantic-core",
-      "purl": "pkg:pypi/pydantic-core@2.50.4",
+      "purl": "pkg:pypi/pydantic-core@2.50.5",
       "type": "library",
-      "version": "2.50.4"
+      "version": "2.50.5"
     },
     {
       "bom-ref": "requirements-L824",
@@ -32656,7 +32656,7 @@
     },
     {
       "bom-ref": "requirements-L828",
-      "description": "requirements line 828: pydantic-settings==2.16.2",
+      "description": "requirements line 828: pydantic-settings==2.16.4",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -32665,13 +32665,13 @@
         }
       ],
       "name": "pydantic-settings",
-      "purl": "pkg:pypi/pydantic-settings@2.16.2",
+      "purl": "pkg:pypi/pydantic-settings@2.16.4",
       "type": "library",
-      "version": "2.16.2"
+      "version": "2.16.4"
     },
     {
       "bom-ref": "requirements-L834",
-      "description": "requirements line 834: pygments==2.21.0",
+      "description": "requirements line 834: pygments==2.21.1",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -32680,9 +32680,9 @@
         }
       ],
       "name": "pygments",
-      "purl": "pkg:pypi/pygments@2.21.0",
+      "purl": "pkg:pypi/pygments@2.21.1",
       "type": "library",
-      "version": "2.21.0"
+      "version": "2.21.1"
     },
     {
       "bom-ref": "requirements-L840",
@@ -32971,7 +32971,7 @@
     },
     {
       "bom-ref": "requirements-L934",
-      "description": "requirements line 934: python-multipart==0.0.33",
+      "description": "requirements line 934: python-multipart==0.0.37",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -32980,9 +32980,9 @@
         }
       ],
       "name": "python-multipart",
-      "purl": "pkg:pypi/python-multipart@0.0.33",
+      "purl": "pkg:pypi/python-multipart@0.0.37",
       "type": "library",
-      "version": "0.0.33"
+      "version": "0.0.37"
     },
     {
       "bom-ref": "requirements-L939",
@@ -33106,7 +33106,7 @@
     },
     {
       "bom-ref": "requirements-L976",
-      "description": "requirements line 976: pyyaml==6.0.3",
+      "description": "requirements line 976: pyyaml==6.0.5",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -33115,9 +33115,9 @@
         }
       ],
       "name": "pyyaml",
-      "purl": "pkg:pypi/pyyaml@6.0.3",
+      "purl": "pkg:pypi/pyyaml@6.0.5",
       "type": "library",
-      "version": "6.0.3"
+      "version": "6.0.5"
     },
     {
       "bom-ref": "requirements-L985",
@@ -34505,7 +34505,7 @@
     },
     {
       "bom-ref": "requirements-L1089",
-      "description": "requirements line 1089: sherpa-onnx==2.0.1",
+      "description": "requirements line 1089: sherpa-onnx==2.0.4",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -34514,13 +34514,13 @@
         }
       ],
       "name": "sherpa-onnx",
-      "purl": "pkg:pypi/sherpa-onnx@2.0.1",
+      "purl": "pkg:pypi/sherpa-onnx@2.0.4",
       "type": "library",
-      "version": "2.0.1"
+      "version": "2.0.4"
     },
     {
       "bom-ref": "requirements-L1093",
-      "description": "requirements line 1093: sherpa-onnx-core==2.0.1",
+      "description": "requirements line 1093: sherpa-onnx-core==2.0.4",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -34529,9 +34529,9 @@
         }
       ],
       "name": "sherpa-onnx-core",
-      "purl": "pkg:pypi/sherpa-onnx-core@2.0.1",
+      "purl": "pkg:pypi/sherpa-onnx-core@2.0.4",
       "type": "library",
-      "version": "2.0.1"
+      "version": "2.0.4"
     },
     {
       "bom-ref": "requirements-L1097",
@@ -34595,7 +34595,7 @@
     },
     {
       "bom-ref": "requirements-L1119",
-      "description": "requirements line 1119: sqlalchemy==2.1.8",
+      "description": "requirements line 1119: sqlalchemy==2.1.10",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -34604,9 +34604,9 @@
         }
       ],
       "name": "sqlalchemy",
-      "purl": "pkg:pypi/sqlalchemy@2.1.8",
+      "purl": "pkg:pypi/sqlalchemy@2.1.10",
       "type": "library",
-      "version": "2.1.8"
+      "version": "2.1.10"
     },
     {
       "bom-ref": "requirements-L1124",
@@ -34757,7 +34757,7 @@
     },
     {
       "bom-ref": "requirements-L1165",
-      "description": "requirements line 1165: tqdm==4.70.1",
+      "description": "requirements line 1165: tqdm==4.70.2",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -34766,9 +34766,9 @@
         }
       ],
       "name": "tqdm",
-      "purl": "pkg:pypi/tqdm@4.70.1",
+      "purl": "pkg:pypi/tqdm@4.70.2",
       "type": "library",
-      "version": "4.70.1"
+      "version": "4.70.2"
     },
     {
       "bom-ref": "requirements-L1170",
@@ -35355,7 +35355,7 @@
     },
     {
       "bom-ref": "requirements-L1355",
-      "description": "requirements line 1355: urllib3==2.8.0",
+      "description": "requirements line 1355: urllib3==2.8.1",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -35364,9 +35364,9 @@
         }
       ],
       "name": "urllib3",
-      "purl": "pkg:pypi/urllib3@2.8.0",
+      "purl": "pkg:pypi/urllib3@2.8.1",
       "type": "library",
-      "version": "2.8.0"
+      "version": "2.8.1"
     },
     {
       "bom-ref": "requirements-L1365",
@@ -35415,7 +35415,7 @@
     },
     {
       "bom-ref": "requirements-L1381",
-      "description": "requirements line 1381: wcmatch==13.0.1",
+      "description": "requirements line 1381: wcmatch==13.0.2",
       "externalReferences": [
         {
           "comment": "implicit dist url",
@@ -35424,9 +35424,9 @@
         }
       ],
       "name": "wcmatch",
-      "purl": "pkg:pypi/wcmatch@13.0.1",
+      "purl": "pkg:pypi/wcmatch@13.0.2",
       "type": "library",
-      "version": "13.0.1"
+      "version": "13.0.2"
     },
     {
       "bom-ref": "requirements-L1386",
