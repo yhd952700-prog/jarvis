@@ -16,14 +16,14 @@ ROOT = Path(__file__).resolve().parents[1]
 INDEX = ROOT / "ui2-clean" / "index.html"
 GLOBAL_SEARCH = ROOT / "ui2-clean" / "assets" / "global-search.js"
 BOOT_SRC = (ROOT / "frontend" / "src" / "workbench"
-            / "jarvis-mascot-family-boot-override.js")
+            / "boot-v5.js")
 BOOT_ASSET = (ROOT / "ui2-clean" / "assets"
-              / "jarvis-mascot-family-boot-override.js")
+              / "boot-v5.js")
 
 
 def _skip_min_height(text):
-    m = re.search(r"\.jm-skip\{[^}]*min-height:(\d+)px", text)
-    assert m, ".jm-skip min-height 未找到"
+    m = re.search(r"\.jb5-skip\{[^}]*min-height:(\d+)px", text)
+    assert m, ".jb5-skip min-height 未找到"
     return int(m.group(1))
 
 
@@ -65,7 +65,7 @@ def test_global_search_approval_opens_pending_not_notify():
 def test_synced_copies_match_source():
     # sync-workbench 双入口逐字节相等（运行时副本不漂移）。
     for rel in ("index.html", "assets/global-search.js",
-                "assets/jarvis-mascot-family-boot-override.js"):
+                "assets/boot-v5.js"):
         src = (ROOT / "ui2-clean" / rel).read_bytes()
         dst = (ROOT / "ui2-workbench" / rel).read_bytes()
         assert src == dst, rel

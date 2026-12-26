@@ -93,3 +93,18 @@ needs Hughes approval after seeing the preview.
   (Pokemon warm choreography + particle reassembly, no blocky
   office). Hughes decides; formal boot unchanged.
 - Verified: headless Chromium, 5 cards, 5 iframes, pageerror 0.
+
+## Formal adoption: fifth version swapped in (2026-12-26)
+- Hughes tentatively picked the fifth version and approved swapping
+  it into the workbench. It is now the sole formal boot animation:
+  source authority `frontend/src/workbench/boot-v5.js`
+  (mountJarvisBootV5), built asset `assets/boot-v5.js` in both
+  entries, loader and standalone builder point at it.
+- The previous mascot-family override code is deleted (source and
+  both built assets), not layered under the new one. Host contract
+  unchanged: fallback mount first, boot-v5 replaces
+  window.__JARVIS_BOOT_MOUNT__, skip/Esc, reduced-motion simple
+  mode, real /v1/health status only, auto-enter workbench.
+- Zero new dependencies. No upstream code copied; choreography
+  learned from Pokemon openings, particle reassembly borrowed as
+  a technique only.

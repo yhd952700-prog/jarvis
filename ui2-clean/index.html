@@ -1823,7 +1823,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     if(window.__JARVIS_BOOT_MOUNT__){mount(window.__JARVIS_BOOT_MOUNT__);return}
     import(base+"assets/boot-animation.js").then(function(m){
      window.__JARVIS_BOOT_MOUNT__=m.mountBootAnimation;
-     return import(base+"assets/jarvis-mascot-family-boot-override.js")
+     return import(base+"assets/boot-v5.js")
        .then(function(){mount(window.__JARVIS_BOOT_MOUNT__)})
        .catch(function(){mount(m.mountBootAnimation)});
     }).catch(kill);

@@ -1,9 +1,9 @@
 import { defineConfig } from "vite";
 import { resolve } from "path";
 // Boot lazy chunks: boot-animation.js is the failure fallback mount
-// (K0); jarvis-mascot-family-boot-override.js is Hughes's
-// 2026-12-21 mascot-family startup animation, loaded right after
-// it by the host loader and replacing window.__JARVIS_BOOT_MOUNT__.
+// (K0); boot-v5.js is the sole formal boot animation (Hughes
+// 2026-12-26 picked preview v5), loaded right after it by the
+// host loader and replacing window.__JARVIS_BOOT_MOUNT__.
 // Both land in ui2-clean/assets/, synced to ui2-workbench/assets/.
 export default defineConfig({
   define: { "process.env.NODE_ENV": '"production"' },
@@ -14,8 +14,7 @@ export default defineConfig({
     lib: {
       entry: {
         "boot-animation": resolve(__dirname, "src/workbench/boot-chunk.ts"),
-        "jarvis-mascot-family-boot-override": resolve(
-          __dirname, "src/workbench/jarvis-mascot-family-boot-override.js"),
+        "boot-v5": resolve(__dirname, "src/workbench/boot-v5.js"),
       },
       formats: ["es"],
       fileName: (_format, entryName) => entryName + ".js",

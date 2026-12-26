@@ -9,7 +9,8 @@ Fixes: ambient motion tokens (values unchanged), every transition
 carries var(--ease-out), dot 13 states -> 5 semantic tiers from the
 single DOT_TIER map (waiting --amber 5.28, muted --ink3 6.23),
 STATES/BADGE text colors deepened likewise, boot timings gathered
-into JM_MOTION constants (values verbatim). Shape/function kept.
+into JM_MOTION constants (values verbatim; boot since swapped
+to v5, see test_boot_swap_v5_guards). Shape/function kept.
 """
 import re
 from pathlib import Path
@@ -19,7 +20,7 @@ INDEX = ROOT / "ui2-clean" / "index.html"
 MIRROR = ROOT / "ui2-workbench" / "index.html"
 ISLANDS = ROOT / "frontend" / "src" / "workbench" / "islands.tsx"
 BOOT = (ROOT / "frontend" / "src" / "workbench"
-        / "jarvis-mascot-family-boot-override.js")
+        / "boot-v5.js")
 
 LS_STATES = ["idle", "listening", "thinking", "planning", "working",
              "tool_running", "awaiting_approval", "waiting_for_input",
@@ -154,18 +155,14 @@ def test_state_text_colors_contrast():
 
 
 def test_boot_motion_constants_values_verbatim():
+    # boot swapped to v5 (Hughes 2026-12-26): choreography timings
+    # pinned verbatim instead of the deleted override constants.
     boot = BOOT.read_text(encoding="utf-8")
-    assert "var JM_MOTION = {" in boot
-    for val in ('brand: ".9s cubic-bezier(.2,.8,.2,1) .12s"',
-                'mascot: ".72s cubic-bezier(.16,1,.3,1)"',
-                'scan: "1.55s ease-in-out"',
-                'progress: ".5s ease 2.08s"'):
+    for val in ("800 + i * 150", "650 + bi * 950",
+                "transition:all .5s cubic-bezier(.2,1.7,.4,1)",
+                "animation:jb5-bob 1.15s ease-in-out infinite alternate"):
         assert val in boot, val
-    # style block references constants, no inline timing literals left
-    style = boot.split("style.textContent = `", 1)[1].split("`;", 1)[0]
-    assert "${JM_MOTION.brand}" in style
-    assert not re.search(r"animation:jm-[a-z-]+ [\d.]", style)
-    assert "transition:opacity ${JM_MOTION.fade}" in style
+    assert "JM_MOTION" not in boot
 
 
 def test_token_ceiling_127():

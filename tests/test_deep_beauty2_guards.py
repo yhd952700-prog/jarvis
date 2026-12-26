@@ -1,7 +1,7 @@
 """深层窗口美化第二批守卫（台账 1/3/11/12/13/19/20/21/22/23，
 2026-12-24）。
 
-开机跳过键 44 + --jm-* 启动屏命名空间登记、手机/桌面创建命名统一
+开机跳过键 44 + 启动屏命名空间登记、手机/桌面创建命名统一
 创建员工、连接应用/技能/工具三页统一规格（分类行 aria-pressed、
 键高 ctl、选中态底色、空态结构化）、审计日志命名统一与行式空态、
 设置深层（主机健康/备份升级通知代码图谱/网络设备记忆/全局权限
@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WB = ROOT / "frontend/src/workbench"
-BOOT = (WB / "jarvis-mascot-family-boot-override.js").read_text(encoding="utf-8")
+BOOT = (WB / "boot-v5.js").read_text(encoding="utf-8")
 MOBILE = (WB / "mobile-island.tsx").read_text(encoding="utf-8")
 APPS = (WB / "apps-island.tsx").read_text(encoding="utf-8")
 SKILLS = (WB / "skills-island.tsx").read_text(encoding="utf-8")
@@ -24,10 +24,11 @@ CSS = INDEX[INDEX.find("<style"):INDEX.find("</style>")]
 
 
 def test_boot_skip_44_and_jm_namespace():
-    # 1 跳过键 >=44 + focus-visible + --jm-* 登记启动屏专用命名空间
-    assert ".jm-skip{" in BOOT and "min-height:44px" in BOOT
-    assert ".jm-skip:focus-visible" in BOOT
-    assert "--jm-* 启动屏专用命名空间登记" in BOOT
+    # 1 跳过键 >=44 + focus-visible + --jb5-* 登记启动屏专用命名空间
+    # (boot swapped to v5 2026-12-26, namespace renamed with it)
+    assert ".jb5-skip{" in BOOT and "min-height:44px" in BOOT
+    assert ".jb5-skip:focus-visible" in BOOT
+    assert "--jb5-* 启动屏专用命名空间登记" in BOOT
     assert "不进全局令牌层" in BOOT
 
 

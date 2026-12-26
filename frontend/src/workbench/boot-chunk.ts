@@ -1,12 +1,11 @@
-// Boot mount fallback (Hughes 2026-12-21 mascot-family override).
-// The sole startup animation is
-// jarvis-mascot-family-boot-override.js, which replaces
+// Boot mount fallback. The sole startup animation is boot-v5.js
+// (Hughes 2026-12-26 picked preview v5), which replaces
 // window.__JARVIS_BOOT_MOUNT__ after the host assignment
 // (window.__JARVIS_BOOT_MOUNT__ = K0). This chunk is only the
 // failure fallback: if the override asset cannot load, remove the
 // overlay so the workbench (already initialising beneath) opens.
-// The previous anime.js + tsParticles implementation was deleted
-// with this change — no second reachable animation system remains.
+// Earlier boot implementations were deleted when replaced —
+// no second reachable animation system remains.
 export type BootMode = "on" | "off" | "simple";
 
 export interface BootOptions {

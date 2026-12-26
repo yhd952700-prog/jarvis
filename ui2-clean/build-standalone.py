@@ -2,11 +2,12 @@
 """构建固定名单文件工作台（真后端版）：源 index.html + standalone
 标记 + 开机动画内联。
 
-开机动画内联形态（Hughes 2026-12-21 契约）：head 内一个 module
-script，依次是 assets/boot-animation.js（失败兜底挂载 K0）、
-window.__JARVIS_BOOT_MOUNT__=K0; 赋值、然后覆盖代码
-frontend/src/workbench/jarvis-mascot-family-boot-override.js 原样
-紧跟赋值之后、同一 script 结束之前，覆盖挂载函数。宿主加载器
+开机动画内联形态：head 内一个 module script，依次是
+assets/boot-animation.js（失败兜底挂载 K0）、
+window.__JARVIS_BOOT_MOUNT__=K0; 赋值、然后第五版开机代码
+frontend/src/workbench/boot-v5.js（Hughes 2026-12-26 暂定第五版，
+唯一权威，旧开机代码已删）原样紧跟赋值之后、同一 script
+结束之前，覆盖挂载函数。宿主加载器
 见到预置的 window.__JARVIS_BOOT_MOUNT__ 直接使用，不再请求
 assets/。
 
@@ -24,8 +25,8 @@ loader 唯一入口 frontend/src/workbench/lazy-chunk.ts 与 index
 import hashlib, importlib.util, json, pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent
-OVERRIDE_SRC = (ROOT.parent / "frontend" / "src" / "workbench"
-                / "jarvis-mascot-family-boot-override.js")
+BOOT_V5_SRC = (ROOT.parent / "frontend" / "src" / "workbench"
+                / "boot-v5.js")
 BOOT_ASSET = ROOT / "assets" / "boot-animation.js"
 LAZY_CHUNKS = [
     "secondary-islands.js", "calendar-island.js", "host-settings.js",
@@ -56,7 +57,7 @@ def lazy_registry(chunks: dict[str, str]) -> str:
             "new Blob([s],{type:\"text/javascript\"}));\n</script>\n")
 
 
-def build(src: str, boot_asset: str, override: str,
+def build(src: str, boot_asset: str, boot_v5: str,
           chunks: dict[str, str]) -> str:
     # 兜底 chunk 必须是自包含模块：只有 mountBootAnimation 一个导出。
     assert not re.search(r"^\s*import[\s({]", boot_asset, re.M), \
@@ -66,15 +67,15 @@ def build(src: str, boot_asset: str, override: str,
     assert m, "boot-animation.js 缺 mountBootAnimation 导出"
     chunk = boot_asset[:m.start()] + boot_asset[m.end():]
     assert "export" not in chunk, "boot-animation.js 还有其他导出"
-    assert "mountJarvisMascotFamilyBoot" in override, "覆盖代码缺挂载函数"
-    assert "repeat(7" in override, "覆盖代码家族网格不是 7 列"
-    assert "</script" not in chunk and "</script" not in override, \
+    assert "mountJarvisBootV5" in boot_v5, "第五版开机代码缺挂载函数"
+    assert "晨会角" in boot_v5, "第五版开机代码缺分屏小场景"
+    assert "</script" not in chunk and "</script" not in boot_v5, \
         "内联代码含 </script>，会截断 script 标签"
     assert "__JARVIS_LAZY__" in src, "index 缺懒加载注册表入口"
     inline = (lazy_registry(chunks)
               + "<script type=\"module\">\n" + chunk.rstrip() + "\n"
               f"window.__JARVIS_BOOT_MOUNT__={m.group(1)};\n"
-              + override.rstrip() + "\n</script>\n")
+              + boot_v5.rstrip() + "\n</script>\n")
     assert src.count("</head>") == 1, "</head> 不唯一"
     out = src.replace("</head>", inline + "</head>", 1)
     marker = "<script>window.__JARVIS_STANDALONE__=true;</script>\n"
@@ -101,7 +102,7 @@ def main(argv: list[str]) -> int:
     assert not _errors, "定版双门未过，禁止交付: " + "; ".join(_errors)
     out = build(src,
                 BOOT_ASSET.read_text(encoding="utf-8"),
-                OVERRIDE_SRC.read_text(encoding="utf-8"),
+                BOOT_V5_SRC.read_text(encoding="utf-8"),
                 chunks)
     dest = pathlib.Path(argv[1]).expanduser()
     dest.parent.mkdir(parents=True, exist_ok=True)
