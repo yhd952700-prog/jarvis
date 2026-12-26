@@ -217,12 +217,21 @@ def _interval_facts(row: Any, errors, prefix):
     fact["end_after_start"] = bool(after)
 
     def refill_row():
+        # naive 日程戳按 UTC（本仓口径）；.timestamp() 直读会按
+        # 本机时区把区间整体挪数小时。
+        from datetime import timezone as _tz
+
+        def _epoch(moment):
+            if moment.tzinfo is None:
+                moment = moment.replace(tzinfo=_tz.utc)
+            return moment.timestamp()
+
         return {
             "label": str(row.get("label") or "日程")[:80],
             "start": str(start_raw),
             "end": str(end_raw),
-            "_start_ts": start.timestamp(),
-            "_end_ts": end.timestamp(),
+            "_start_ts": _epoch(start),
+            "_end_ts": _epoch(end),
         }
 
     refilled, fact["label_error"] = _probe(

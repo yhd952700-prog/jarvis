@@ -2086,15 +2086,15 @@ def build_daily_digest_text(owner: str) -> str:
     """
     lines = ["今天的待办汇总："]
     try:
-        from ..tasks.routines import get_routine_store
+        from ..tasks.routines import _digest_date, _digest_today, get_routine_store
 
         store = get_routine_store()
         routines = store.list_routines(owners=[str(owner)], limit=100)
-        today = datetime.now(timezone.utc).date()
+        today = _digest_today()
         due = []
         for routine in routines:
             nxt = routine.get("next_run_at")
-            if nxt and datetime.fromtimestamp(float(nxt), tz=timezone.utc).date() == today:
+            if nxt and _digest_date(float(nxt)) == today:
                 due.append(str(routine.get("name") or routine.get("routine_id")))
         if due:
             lines.append("今天要跑的例程：" + "、".join(due))

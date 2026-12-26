@@ -30,7 +30,7 @@ import threading
 import time
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from src.common.iso_time import parse_iso_datetime
+from src.common.iso_time import iso_epoch_or_none
 
 logger = logging.getLogger(__name__)
 
@@ -262,13 +262,9 @@ def _legacy_hit(messages: List[Dict[str, Any]],
     for item in messages:
         if str(item.get("id") or "") not in targets:
             continue
-        try:
-            ts: float | None = parse_iso_datetime(
-                str(item.get("created_at"))).timestamp()
-        except (TypeError, ValueError):
-            # Unparseable legacy timestamp: age unprovable, so the
-            # replay block stays (fail-closed dedupe, not success).
-            ts = None
+        # naive 存量戳按 UTC 读（本仓口径）；不可解析时年龄不可证，
+        # 重放拦截保留（fail-closed dedupe, not success）。
+        ts = iso_epoch_or_none(str(item.get("created_at")))
         if ts is None or now - ts <= DEDUPE_DEFAULT_TTL_SECONDS:
             return True
     return False

@@ -57,7 +57,6 @@ from src.common.ids import prefixed_id as _new_id
 from src.common.principal_names import HUMAN_ID_PREFIX, normalize_principal
 from ..common.sqlite_no_mmap import apply_no_mmap
 from src.common.coded_error import CodedError
-from src.common.iso_time import parse_iso_datetime
 from src.common.sqlite_store import SqliteCloseMixin
 from src.common.json_codec import dumps_json as _dumps
 from src.common.json_codec import loads_or as _loads
@@ -1563,6 +1562,21 @@ DIGEST_ROUTINE_SCHEDULE = "0 8 * * *"
 DIGEST_ROUTINE_TIMEZONE = "America/Tijuana"
 
 
+def _digest_date(epoch: float):
+    """epoch 在 digest 时区（例程自身时区）的日历日。
+
+    digest 例程按 America/Tijuana 排程，「今天/明天」就必须按同一
+    时区切日；按 UTC 切会在晚间把今天算成明天、漏掉今晚到点的
+    例程与白天办完的任务。
+    """
+    return datetime.fromtimestamp(
+        float(epoch), tz=resolve_timezone(DIGEST_ROUTINE_TIMEZONE)).date()
+
+
+def _digest_today():
+    return _digest_date(time.time())
+
+
 def build_daily_digest_text(store: "RoutineStore", owner_account_id: str) -> str:
     """今天待办的结果汇总（只报结果，不推过程）。
 
@@ -1570,7 +1584,7 @@ def build_daily_digest_text(store: "RoutineStore", owner_account_id: str) -> str
     老实的“今天没有待办”，不编。
     """
     lines = ["今天的待办汇总："]
-    today = datetime.now(timezone.utc).date()
+    today = _digest_today()
     try:
         routines = store.list_routines(owners=[str(owner_account_id)], limit=100)
     except Exception:  # noqa: BLE001 - 例程库读不到时汇总里如实说
@@ -1580,7 +1594,7 @@ def build_daily_digest_text(store: "RoutineStore", owner_account_id: str) -> str
         if str(routine.get("action_kind") or "") == ACTION_DAILY_DIGEST:
             continue
         nxt = routine.get("next_run_at")
-        if nxt and datetime.fromtimestamp(float(nxt), tz=timezone.utc).date() == today:
+        if nxt and _digest_date(float(nxt)) == today:
             due.append(str(routine.get("name") or routine.get("routine_id")))
     if due:
         lines.append("今天要跑的例程：" + "、".join(due))
@@ -1791,17 +1805,17 @@ def build_evening_digest_text(store: "RoutineStore", owner_account_id: str) -> s
             visible_space_ids=viewer_visible_space_ids_for_principal(
                 str(owner_account_id)))
         items = page.get("items", []) if isinstance(page, dict) else []
-        today = datetime.now(timezone.utc).date()
+        today = _digest_today()
         for task in items:
             if not isinstance(task, dict):
                 continue
             completed = task.get("completed_at") or ""
             if completed:
-                try:
-                    if parse_iso_datetime(str(completed)).date() == today:
-                        done_today += 1
-                except ValueError:
-                    pass
+                from src.common.iso_time import iso_epoch_or_none
+
+                epoch = iso_epoch_or_none(str(completed))
+                if epoch is not None and _digest_date(epoch) == today:
+                    done_today += 1
             if str(task.get("status") or "") == "failed" or task.get("human_hold"):
                 stuck.append(str(task.get("title") or task.get("task_id") or ""))
     except Exception:  # noqa: BLE001 - 台账读不到时如实说，不编数字
@@ -1814,13 +1828,13 @@ def build_evening_digest_text(store: "RoutineStore", owner_account_id: str) -> s
         lines.append("没有卡住的。")
     try:
         routines = store.list_routines(owners=[str(owner_account_id)], limit=100)
-        tomorrow = (datetime.now(timezone.utc) + timedelta(days=1)).date()
+        tomorrow = _digest_today() + timedelta(days=1)
         due = []
         for routine in routines:
             if str(routine.get("action_kind") or "") in (ACTION_DAILY_DIGEST, ACTION_EVENING_DIGEST):
                 continue
             nxt = routine.get("next_run_at")
-            if nxt and datetime.fromtimestamp(float(nxt), tz=timezone.utc).date() == tomorrow:
+            if nxt and _digest_date(float(nxt)) == tomorrow:
                 due.append(str(routine.get("name") or routine.get("routine_id")))
         if due:
             lines.append("明天要跑的：" + "、".join(due))

@@ -356,7 +356,11 @@ def _entry_expired(entry: Dict[str, Optional[str]], *, now: Optional[datetime] =
             # 按已失效处理是 fail-closed（白名单条目作废），不是谎报成功。
             return True  # 解析不出的过期时间按已失效处理
     if moment.tzinfo is None:
-        moment = moment.replace(tzinfo=datetime.now().astimezone().tzinfo)
+        # naive 是用户写的本地墙钟：按本地时区在该日期的偏移盖章
+        # （ZoneInfo 算 DST），不能拿今天的固定偏移快照套未来日期。
+        from src.tasks.reminder_time import local_timezone
+
+        moment = moment.replace(tzinfo=local_timezone())
     return moment <= (now or datetime.now().astimezone())
 
 

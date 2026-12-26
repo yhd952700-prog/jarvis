@@ -96,7 +96,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 
 from src.workflow.engine import get_workflow_runtime
 from .idempotency import idempotent_response
-from src.common.iso_time import parse_iso_datetime
+from src.common.iso_time import iso_epoch_or_none
 from src.workflow.store import (
     APPROVAL_STATUSES,
     get_workflow_store,
@@ -445,19 +445,10 @@ def build_router(
                 if not approval_space_visible(
                         req_space, viewer_space_principals(viewer, owners)):
                     continue
-            created_ts = None
+            # naive 存量行按 UTC 读（本仓口径），不按本机时区挪。
             created_raw = str(row.get("created_at") or "")
-            if created_raw:
-                try:
-                    created_ts = parse_iso_datetime(created_raw).timestamp()
-                except ValueError:
-                    created_ts = None
-            expires_ts = None
-            if expires_at:
-                try:
-                    expires_ts = parse_iso_datetime(expires_at).timestamp()
-                except ValueError:
-                    expires_ts = None
+            created_ts = iso_epoch_or_none(created_raw) if created_raw else None
+            expires_ts = iso_epoch_or_none(expires_at) if expires_at else None
             items.append({
                 "approval_id": str(row.get("request_id") or ""),
                 "run_id": "",

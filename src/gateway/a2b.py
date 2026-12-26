@@ -49,7 +49,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from .account_context import require_account_principal, require_write_account_principal
-from src.common.iso_time import parse_iso_datetime
+from src.common.iso_time import iso_epoch_or_none
 from src._time import utc_now_iso_aware as _now_iso
 
 logger = logging.getLogger(__name__)
@@ -314,12 +314,9 @@ def detect_stalled_tasks(
         task_id = str(task.get("task_id") or "")
         title = str(task.get("title") or task_id)
         updated_raw = task.get("updated_at") or ""
-        updated_epoch: Optional[float] = None
-        if updated_raw:
-            try:
-                updated_epoch = parse_iso_datetime(str(updated_raw)).timestamp()
-            except ValueError:
-                updated_epoch = None
+        # naive 存量戳按 UTC 读（本仓口径），不按本机时区挪。
+        updated_epoch = (iso_epoch_or_none(str(updated_raw))
+                         if updated_raw else None)
         if status == "failed":
             stalled.append({"task_id": task_id, "title": title, "status": status,
                             "reason": "任务失败了，还没人处理",
@@ -1556,7 +1553,9 @@ def collect_overview(owner: str) -> Dict[str, Any]:
         by_status: Dict[str, int] = {}
         done_today = 0
         stuck = 0
-        today = datetime.now(timezone.utc).date()
+        from ..tasks.routines import _digest_date, _digest_today
+
+        today = _digest_today()
         for task in items:
             if not isinstance(task, dict):
                 continue
@@ -1564,11 +1563,9 @@ def collect_overview(owner: str) -> Dict[str, Any]:
             by_status[status] = by_status.get(status, 0) + 1
             completed = task.get("completed_at") or ""
             if completed:
-                try:
-                    if parse_iso_datetime(str(completed)).date() == today:
-                        done_today += 1
-                except ValueError:
-                    pass
+                epoch = iso_epoch_or_none(str(completed))
+                if epoch is not None and _digest_date(epoch) == today:
+                    done_today += 1
             if status == "failed" or task.get("human_hold"):
                 stuck += 1
         tasks = {"total": len(items), "by_status": by_status,

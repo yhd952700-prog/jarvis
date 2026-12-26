@@ -108,10 +108,13 @@ def _epoch(value: Any) -> float:
     always carried ISO created_at; never fabricate ordering)."""
     if isinstance(value, (int, float)):
         return float(value)
-    try:
-        return datetime.fromisoformat(str(value)).timestamp()
-    except (TypeError, ValueError):
+    from src.common.iso_time import iso_epoch_or_none
+
+    # naive 存量行按 UTC（本仓口径），不能按本机时区读偏。
+    epoch = iso_epoch_or_none(str(value))
+    if epoch is None:
         return datetime.now(timezone.utc).timestamp()
+    return epoch
 
 
 def _from_epoch(value: Any) -> datetime:

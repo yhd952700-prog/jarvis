@@ -465,6 +465,10 @@ class FeatureStore:
             # Check expiration
             if cached.expires_at:
                 exp_time = parse_iso_datetime(cached.expires_at)
+                if exp_time.tzinfo is None:
+                    # naive 存量戳按 UTC（本仓口径）；aware/naive
+                    # 直接比会抛 TypeError 拖垮整个取特征面。
+                    exp_time = exp_time.replace(tzinfo=timezone.utc)
                 if datetime.now(timezone.utc) > exp_time:
                     # Expired
                     del self._online_store[cache_key]

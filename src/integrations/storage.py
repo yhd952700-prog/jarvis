@@ -13,7 +13,8 @@ Usage:
 """
 
 from typing import Any, Dict, List, Optional, Type, TypeVar, Generic
-from datetime import datetime
+
+from src._time import utc_now
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy import select, func, and_, or_, desc
 import logging
@@ -114,7 +115,7 @@ class Repository(Generic[T]):
     def delete(self, entity: T) -> None:
         """Soft delete an entity."""
         entity.is_deleted = True
-        entity.deleted_at = datetime.now()
+        entity.deleted_at = utc_now()
         self._session.commit()
 
     def hard_delete(self, entity: T) -> None:
@@ -169,7 +170,7 @@ class StorageManager:
                     APIKey.status == "active",
                     or_(
                         APIKey.expires_at.is_(None),
-                        APIKey.expires_at > datetime.now(),
+                        APIKey.expires_at > utc_now(),
                     ),
                 )
             )
@@ -182,7 +183,7 @@ class StorageManager:
         key = self.api_keys.get(key_id)
         if key:
             key.usage_count += 1
-            key.last_used_at = datetime.now()
+            key.last_used_at = utc_now()
             self._session.commit()
 
     # --- AI Model Management ---

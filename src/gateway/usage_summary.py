@@ -361,9 +361,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             return {"status": "unavailable", "space_id": space_id,
                     "days": days, "note": "任务台账不可用，指标未计算"}
         if since is not None:
-            from datetime import datetime
+            from src.common.iso_time import iso_epoch_or_none
 
-            since_epoch = datetime.fromisoformat(since).timestamp()
+            # _window_since 是 naive UTC 戳，按 UTC 读；按本机时区
+            # 读会把指标窗口整体挪数小时。
+            since_epoch = iso_epoch_or_none(since) or 0.0
             tasks = [t for t in tasks
                      if isinstance(t.get("created_at_epoch"), (int, float))
                      and t["created_at_epoch"] >= since_epoch]

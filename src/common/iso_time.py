@@ -166,6 +166,18 @@ def _or_none(value: Any, *, want_utc: bool) -> datetime | None:
     return parsed
 
 
+def iso_epoch_or_none(value: Any) -> float | None:
+    """ISO 文本 -> epoch 秒，空/非法回落 None（tz-sweep）。
+
+    naive 按 UTC（与 :func:`iso_order_key` 同口径，本仓落盘口径）；
+    直接 ``parse_iso_datetime(...).timestamp()`` 会把 naive 按本机
+    时区读，整点偏移数小时。判定复用 iso_order_key 唯一权威，
+    本出口只把最旧哨兵翻成 None。
+    """
+    key = iso_order_key(value)
+    return key[1] if key[0] else None
+
+
 def parse_iso_or_none(value: Any) -> datetime | None:
     """ISO 文本 -> datetime，空/非法回落 None（backend-five17）。
 

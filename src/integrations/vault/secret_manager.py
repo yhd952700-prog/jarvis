@@ -6,7 +6,7 @@ Integrates with the existing api_keys and ai_models database tables.
 """
 
 from typing import Any, Dict, Optional
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 import secrets as _secrets
@@ -135,7 +135,12 @@ class SecretManager:
         # 也不让可能已过期的凭证继续服役），不是谎报成功。
         try:  # nosemgrep: jarvis-swallow-exception-return-success
             created = datetime.fromisoformat(created_str)
-            return datetime.now() - created > timedelta(days=max_age_days)
+            # aware 戳（外部/新写入面）与 aware now 比；naive 存量
+            # 是本机本地口径，与本地 now 比。混比抛 TypeError 会被
+            # 下方 fail-closed 误判成「需轮换」。
+            now = (datetime.now(timezone.utc) if created.tzinfo is not None
+                   else datetime.now())
+            return now - created > timedelta(days=max_age_days)
         except (ValueError, TypeError):
             return True
 

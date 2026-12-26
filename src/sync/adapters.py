@@ -20,7 +20,7 @@ import os
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from ..common.iso_time import iso_order_key
+from ..common.iso_time import iso_epoch_or_none, iso_order_key
 from ..common.principal_names import HUMAN_ID_PREFIX, normalize_principal
 from . import state as sync_state
 from .engine import entity_sha, make_entity, reconcile_doc
@@ -528,12 +528,13 @@ class SyncAdapter:
             state = sync_state.load_state()
             state["settings_stamp"] = stamp
             sync_state.save_state(state)
-            try:
-                ts = datetime.fromisoformat(stamp).timestamp() if stamp else None
-                if ts:
+            # naive 存量戳按 UTC 读（与 iso_order_key 同口径）。
+            ts = iso_epoch_or_none(stamp) if stamp else None
+            if ts:
+                try:
                     os.utime(path, (ts, ts))
-            except (ValueError, OSError):
-                pass
+                except OSError:
+                    pass
         # Doc 与刚写入的 store 值对账（以合并后 Doc 为基，吸收
         # put 时补的 id/updated_at 等字段差异）。
         doc_b64, _p, _d = reconcile_doc(
