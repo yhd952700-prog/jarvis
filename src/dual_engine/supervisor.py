@@ -13151,13 +13151,43 @@ class SidecarSupervisor:
                     return None
                 confirm = orphan_candidates_locked()
             try:  # nosemgrep: jarvis-swallow-exception-return-success
-                return any(
+                stands = any(
                     self._survivor_alive(candidate)
                     for candidate in confirm)
             except Exception:
                 logger.exception(
                     "dual-engine orphan survivor "
                     "aux confirm verdict failed; "
+                    "retrying")
+                return True
+            if stands:
+                return True
+            # Spawning held (336B): confirm verdict
+            # judged only confirm read; live ownerless
+            # spawning registering during it was never
+            # judged and aux retired (335B twin).
+            # Late outside held-plus-confirm known set
+            # judged here; fence moved = superseding
+            # actor (None), dead late doubts nothing,
+            # failed verdict doubt reads standing.
+            known = {id(c) for c in held_candidates} | {
+                id(c) for c in confirm}
+            with self._lock:
+                if orphan_fenced_locked():
+                    return None
+                late = [
+                    c for c in orphan_candidates_locked()
+                    if id(c) not in known]
+            if not late:
+                return False
+            try:
+                return any(
+                    self._survivor_alive(candidate)
+                    for candidate in late)
+            except Exception:
+                logger.exception(
+                    "dual-engine orphan survivor aux "
+                    "known-check verdict failed; "
                     "retrying")
                 return True
 
@@ -13272,7 +13302,41 @@ class SidecarSupervisor:
                     "handing off")
                 stands = True
             if not stands:
-                return
+                # Spawning held (336B): synchronous
+                # retire confirm judged only confirm
+                # read; live ownerless spawning
+                # registering during it was never
+                # judged, gate returned no reaper /
+                # handoff (335B cleanup twin). Late
+                # outside held-plus-confirm known set
+                # judged here; fence moved returns
+                # (superseding actor), dead late
+                # doubts nothing, failed verdict
+                # doubt stands handoff.
+                known = {
+                    id(c) for c in held_candidates} | {
+                    id(c) for c in confirm}
+                with self._lock:
+                    if orphan_fenced_locked():
+                        return
+                    late = [
+                        c for c in
+                        orphan_candidates_locked()
+                        if id(c) not in known]
+                if not late:
+                    return
+                try:
+                    stands = any(
+                        self._survivor_alive(candidate)
+                        for candidate in late)
+                except Exception:
+                    logger.exception(
+                        "dual-engine orphan survivor "
+                        "known-check verdict failed; "
+                        "handing off")
+                    stands = True
+                if not stands:
+                    return
 
         def handoff_orphan_reaper() -> None:
             next_capture = time.monotonic()

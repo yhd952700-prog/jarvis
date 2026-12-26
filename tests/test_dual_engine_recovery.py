@@ -56355,3 +56355,112 @@ def test_cleanup_retire_gate_known_check_spawning_held_stands(
                 proc.kill()
         with contextlib.suppress(Exception):
             sup.stop()
+
+
+def test_orphan_handoff_retire_known_check_spawning_held_stands(
+        monkeypatch):
+    # 336B: orphan handoff synchronous retire gate
+    # confirm (221B/271B) judged only confirm read;
+    # live ownerless _spawning_child registering
+    # during confirm verdict was never judged, gate
+    # returned with no orphan reaper / handoff aux
+    # (335B cleanup retire twin). Late candidate
+    # outside held-plus-confirm known set must keep
+    # handoff owed; fence moved = superseding actor.
+    import contextlib
+    import inspect
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    hook: dict = {"pid": None, "script": None,
+                  "confirm_stage": False}
+
+    def hooked_alive(cls, proc):
+        if proc.pid == hook["pid"] and hook["script"]:
+            frame = inspect.currentframe()
+            while frame is not None:
+                if frame.f_code.co_name == \
+                        "_stand_orphan_reaper_or_handoff" \
+                        and ((frame.f_lineno > 13200)
+                             == hook["confirm_stage"]):
+                    script, hook["script"] = (
+                        hook["script"], None)
+                    script()
+                    break
+                frame = frame.f_back
+        return real_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(hooked_alive))
+    procs: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        SidecarSupervisor._pin_root_identity(proc)
+        return proc
+
+    def dead_proc():
+        proc = spawn()
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    serving = spawn()
+    dead_child = _Child(proc=dead_proc(), token="")
+    confirm_child = _Child(proc=dead_proc(), token="")
+    spawning = spawn()
+    spawning_child = _Child(proc=spawning, token="")
+    sup = SidecarSupervisor(FAST)
+    with sup._lock:
+        sup._ever_started = True
+        sup._state = SupervisorState.FAILED
+        sup._child = _Child(proc=serving, token="")
+        sup._survivors = [dead_child]
+        sup._spawning_child = None
+        sup._spawning_owner = None
+        sup._monitor = None
+        generation = sup._generation
+    sup._capture_supervised_trees = lambda: None
+
+    def register_confirm():
+        with sup._lock:
+            sup._survivors.append(confirm_child)
+        hook["pid"] = confirm_child.proc.pid
+        hook["script"] = register_spawning
+        hook["confirm_stage"] = True
+
+    def register_spawning():
+        with sup._lock:
+            sup._spawning_child = spawning_child
+            sup._spawning_owner = None
+
+    hook["pid"] = dead_child.proc.pid
+    hook["script"] = register_confirm
+    try:
+        sup._stand_orphan_reaper_or_handoff(generation)
+        assert hook["script"] is None, (
+            "orphan retire gate confirm hook never fired")
+        assert wait_until(
+            lambda: spawning.poll() is not None,
+            timeout_s=10.0), (
+            "orphan retire gate dropped a spawning "
+            "tree registered during the confirm "
+            "verdict with no reaper")
+        assert serving.poll() is None
+    finally:
+        for proc in procs:
+            with contextlib.suppress(Exception):
+                proc.kill()
+        with contextlib.suppress(Exception):
+            sup.stop()
