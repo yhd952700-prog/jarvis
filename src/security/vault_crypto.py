@@ -10,6 +10,7 @@ Wraps the Vault Transit secrets engine to provide:
 Author: Jarvis OS Security Module
 """
 
+import base64
 import hashlib
 import hmac
 import logging
@@ -69,7 +70,8 @@ class VaultTransitCrypto:
             # Vault Transit HMAC: POST /transit/hmac/{key_name}/sha256
             result = self._vault._client.secrets.transit.generate_hmac(
                 name=key_name,
-                hash_input=data,
+                hash_input=base64.b64encode(
+                    data.encode("utf-8")).decode("ascii"),
             )
             return result["data"]["hmac"]
         except Exception as e:
@@ -81,12 +83,14 @@ class VaultTransitCrypto:
         if self._offline:
             return False
         try:
-            self._vault._client.secrets.transit.verify_hmac(
+            result = self._vault._client.secrets.transit.verify_hmac(
                 name=key_name,
                 hmac=hmac_value,
-                input=data,
+                input=base64.b64encode(
+                    data.encode("utf-8")).decode("ascii"),
             )
-            return True
+            # Vault 以 data.valid 回答，不抛错不等于验过。
+            return bool((result or {}).get("data", {}).get("valid"))
         except Exception:
             return False
 
@@ -103,7 +107,6 @@ class VaultTransitCrypto:
         if self._offline:
             return None
         try:
-            import base64
             b64_data = base64.b64encode(data).decode()
             result = self._vault._client.secrets.transit.sign(
                 name=key_name,
@@ -123,16 +126,15 @@ class VaultTransitCrypto:
         if self._offline:
             return False
         try:
-            import base64
             b64_data = base64.b64encode(data).decode()
-            self._vault._client.secrets.transit.verify_signed(
+            result = self._vault._client.secrets.transit.verify_signed(
                 name=key_name,
                 input_data=b64_data,
                 signature=signature,
                 hash_algorithm="sha2-256",
                 signature_algorithm="pkcs1v15",
             )
-            return True
+            return bool((result or {}).get("data", {}).get("valid"))
         except Exception:
             return False
 
@@ -149,7 +151,8 @@ class VaultTransitCrypto:
         try:
             result = self._vault._client.secrets.transit.encrypt(
                 name=key_name,
-                plaintext=plaintext,
+                plaintext=base64.b64encode(
+                    plaintext.encode("utf-8")).decode("ascii"),
             )
             return {
                 "ciphertext": result["data"]["ciphertext"],
@@ -169,7 +172,6 @@ class VaultTransitCrypto:
                 name=key_name,
                 ciphertext=ciphertext,
             )
-            import base64
             return base64.b64decode(result["data"]["plaintext"]).decode()
         except Exception as e:
             logger.debug(f"Vault Transit decrypt failed for '{key_name}': {e}")
@@ -266,8 +268,11 @@ class VaultTransitCrypto:
         if hmac_val:
             return hmac_val
 
-        # Fallback if Vault HMAC fails: SHA256 without pepper
-        return hashlib.sha256(raw_key.encode()).hexdigest()
+        # Vault 在线但 HMAC 失败：绝不降级成无 pepper SHA256——
+        # 那会存下一份与在线口径不一致、且更弱的哈希。抛错让
+        # 调用方 fail-closed（与离线口径区分，离线走上方分支）。
+        raise RuntimeError(
+            "Vault Transit HMAC failed; refusing unpeppered hash fallback")
 
     def verify_api_key_hash(self, raw_key: str, stored_hash: str, key_name: str = "api-key-hash-pepper") -> bool:
         """

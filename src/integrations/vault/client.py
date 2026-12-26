@@ -21,8 +21,11 @@ logger = logging.getLogger(__name__)
 try:
     import hvac
     _HAS_HVAC = True
+    _InvalidPath = hvac.exceptions.InvalidPath
 except ImportError:
     _HAS_HVAC = False
+    # hvac 缺失时 except 子句仍须可求值，否则真错误被 NameError 掩盖。
+    _InvalidPath = ()  # type: ignore[assignment]
     logger.warning("hvac library not installed. Vault integration will run in offline mode.")
 
 
@@ -215,11 +218,16 @@ class VaultClient:
                     mount_point=self._config.mount,
                 )
                 return response["data"]
-        except hvac.exceptions.InvalidPath:
+        except _InvalidPath:
             return None
         except Exception as e:
+            # 后端错误绝不伪装成「密钥不存在」：上游归属读取会把
+            # None 当 legacy-global，Space 密钥随即 widen。
+            from ...security.secret_store import SecretBackendUnavailable
             logger.error("Failed to read secret from Vault: %s", redact_log_text(str(e)))
-            return None
+            raise SecretBackendUnavailable(
+                f"Vault read failed for {path}: {redact_log_text(str(e))}"
+            ) from e
 
     def delete_secret(self, path: str) -> bool:
         """Delete a secret from the KV store."""
@@ -244,9 +252,11 @@ class VaultClient:
             return False
 
     def list_secrets(self, prefix: str = "") -> List[str]:
-        """List secrets under a given prefix."""
+        """List secrets under a given prefix (keys relative to prefix,
+        matching real Vault KV LIST semantics online and offline)."""
         if not self._enforce_usable_backend():
-            return list(self._offline_cache.keys())
+            return [k[len(prefix):] for k in self._offline_cache
+                    if k.startswith(prefix)]
 
         try:
             if self._config.kv_version == 2:
@@ -261,11 +271,14 @@ class VaultClient:
                 )
 
             return response["data"]["keys"]
-        except hvac.exceptions.InvalidPath:
+        except _InvalidPath:
             return []
         except Exception as e:
+            from ...security.secret_store import SecretBackendUnavailable
             logger.error("Failed to list secrets from Vault: %s", redact_log_text(str(e)))
-            return []
+            raise SecretBackendUnavailable(
+                f"Vault list failed for {prefix}: {redact_log_text(str(e))}"
+            ) from e
 
     # --- Transit Secret Engine ---
 
@@ -291,7 +304,8 @@ class VaultClient:
         try:
             response = self._client.secrets.transit.encrypt_data(
                 name=key_name,
-                plaintext=plaintext.encode(),
+                plaintext=base64.b64encode(
+                    plaintext.encode()).decode("ascii"),
             )
             return response["data"]["ciphertext"]
         except Exception as e:

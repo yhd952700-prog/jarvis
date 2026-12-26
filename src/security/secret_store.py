@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import abc
 import base64
+from contextlib import contextmanager
 import hashlib
 import json
 import logging
@@ -54,9 +55,34 @@ from src.common.fs_permissions import ensure_restricted_to_current_user
 logger = logging.getLogger(__name__)
 
 
-#: 同进程内所有 LocalEncryptedSecretStore 实例共享的创建锁。首次初始化与
-#: 轮换都要"检查 → 生成 → 落盘"原子完成；实例锁挡不住多实例同时初始化。
-_MASTER_WRITE_LOCK = threading.Lock()
+#: 同进程内所有 LocalEncryptedSecretStore 实例共享的写锁。首次初始化、
+#: 轮换与普通写/删都要串行：set 与 rotate 并发时，后写者若用轮换前
+#: snapshot/旧 DEK 落盘，值会被覆盖回旧版或 prev 窗口关闭后解不开。
+#: RLock + 线程本地深度让 rotate 内部调用 get/set 可重入，文件锁只在
+#: 最外层取一次（跨进程串行）。
+_MASTER_WRITE_LOCK = threading.RLock()
+_MASTER_LOCK_STATE = threading.local()
+
+
+@contextmanager
+def _master_write_lock(master_path: str):
+    with _MASTER_WRITE_LOCK:
+        depth = getattr(_MASTER_LOCK_STATE, "depth", 0)
+        if depth:
+            _MASTER_LOCK_STATE.depth = depth + 1
+            try:
+                yield
+            finally:
+                _MASTER_LOCK_STATE.depth = depth
+            return
+        with exclusive_file_lock(
+            f"{master_path}.lock", description="密钥库主密钥"
+        ):
+            _MASTER_LOCK_STATE.depth = 1
+            try:
+                yield
+            finally:
+                _MASTER_LOCK_STATE.depth = 0
 
 
 class SecretBackendUnavailable(RuntimeError):
@@ -487,6 +513,7 @@ class InMemorySecretStore(SecretStore):
     def __init__(self) -> None:
         self._store: Dict[str, str] = {}
         self._ownership: Dict[str, Dict[str, str]] = {}
+        self._lock = threading.RLock()
 
     def _read_ownership(self, name: str) -> Optional[Dict[str, str]]:
         meta = self._ownership.get(name)
@@ -500,23 +527,37 @@ class InMemorySecretStore(SecretStore):
             self._ownership[name] = dict(ownership)
 
     def get(self, name: str, space_id: Any = UNSCOPED) -> Optional[str]:
-        if not self._check_visible(name, space_id):
-            return None
-        return self._store.get(name)
+        with self._lock:
+            if not self._check_visible(name, space_id):
+                return None
+            return self._store.get(name)
 
     def set(self, name: str, value: str,
             ownership: Any = PRESERVE_OWNERSHIP) -> None:
         meta = None if ownership is PRESERVE_OWNERSHIP else normalize_ownership(ownership)
-        self._store[name] = value
-        if ownership is not PRESERVE_OWNERSHIP:
-            self._write_ownership(name, meta)
+        with self._lock:
+            existed = name in self._store
+            if ownership is not PRESERVE_OWNERSHIP and meta is not None:
+                self._write_ownership(name, meta)  # 先收窄，后写值
+                self._store[name] = value
+            elif ownership is PRESERVE_OWNERSHIP and not existed:
+                self._write_ownership(name, None)  # 清孤儿绑定
+                self._store[name] = value
+            else:
+                self._store[name] = value
+                if ownership is not PRESERVE_OWNERSHIP:
+                    self._write_ownership(name, meta)  # 显式清除最后 widen
 
     def delete(self, name: str) -> bool:
-        self._ownership.pop(name, None)
-        return self._store.pop(name, None) is not None
+        with self._lock:
+            existed = self._store.pop(name, None) is not None
+            self._ownership.pop(name, None)
+            return existed
 
     def list(self, space_id: Any = UNSCOPED) -> List[str]:
-        return [n for n in self._store if self._check_visible(n, space_id)]
+        with self._lock:
+            return [n for n in self._store
+                    if self._check_visible(n, space_id)]
 
     def health(self) -> bool:
         return True
@@ -579,6 +620,10 @@ class LocalEncryptedSecretStore(SecretStore):
         # prev_wrapped_dek）：轮换中途崩溃/失败时未重加密的密文
         # 仍可读，轮换完成即清除。平时恒 None。
         self._dek_prevs: List[bytes] = []
+        #: 已加载 master.kek 内容摘要；master 被其它实例/进程轮换后，
+        #: 本实例下一次操作先刷新（同口令换 DEK）或 fail-closed
+        #: （口令已换），绝不拿旧 DEK 继续写。
+        self._master_digest: Optional[str] = None
         Path(storage_dir).mkdir(parents=True, exist_ok=True)
         self._load_or_create_master(create=create)
 
@@ -600,18 +645,15 @@ class LocalEncryptedSecretStore(SecretStore):
             )
         # 首次初始化必须串行：两个进程同时"看到没有 → 各自生成 DEK/KEK →
         # 覆盖写"时，先落盘的那份会被后者替换，早期用它加密的密文从此解不开。
-        with _MASTER_WRITE_LOCK:
-            with exclusive_file_lock(
-                f"{master_path}.lock", description="密钥库主密钥"
-            ):
-                # 锁内重查：可能另一个进程/线程刚刚创建完成，必须采纳它，
-                # 而不是用本进程刚生成的密钥覆盖。
-                if os.path.exists(master_path):
-                    self._dek = self._unwrap_existing(master_path)
-                    return
-                self._dek = secrets.token_bytes(32)
-                kek, kek_kind, salt = self._resolve_kek()
-                self._wrap_and_persist_master(kek, kek_kind, salt)
+        with _master_write_lock(master_path):
+            # 锁内重查：可能另一个进程/线程刚刚创建完成，必须采纳它，
+            # 而不是用本进程刚生成的密钥覆盖。
+            if os.path.exists(master_path):
+                self._dek = self._unwrap_existing(master_path)
+                return
+            self._dek = secrets.token_bytes(32)
+            kek, kek_kind, salt = self._resolve_kek()
+            self._wrap_and_persist_master(kek, kek_kind, salt)
 
     def _resolve_kek(self):
         """Return (KEK, kek_kind, salt).
@@ -678,16 +720,26 @@ class LocalEncryptedSecretStore(SecretStore):
         master_path = self._master_path()
         # 主密钥文件是解密整个密钥库的唯一入口：必须是完整替换，崩溃/并发
         # 都不能留下半截 JSON，也不能被另一个写入者的旧内容覆盖。
-        atomic_write_bytes(
-            master_path, json.dumps(payload).encode("utf-8")
-        )
+        raw = json.dumps(payload).encode("utf-8")
+        atomic_write_bytes(master_path, raw)
         _secure_chmod(master_path)
+        self._master_digest = hashlib.sha256(raw).hexdigest()
 
-    def _unwrap_existing(self, master_path: str) -> bytes:
+    def _unwrap_existing(self, master_path: str,
+                         raw: Optional[bytes] = None) -> bytes:
         _secure_chmod(master_path)  # 老装机文件读取时自愈 DACL/0600
-        payload = json.loads(Path(master_path).read_text(encoding="utf-8"))
-        salt = base64.b64decode(payload.get("salt", ""))
-        blob = base64.b64decode(payload["wrapped_dek"])
+        if raw is None:
+            raw = Path(master_path).read_bytes()
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError("master payload is not an object")
+            salt = base64.b64decode(payload.get("salt", ""), validate=True)
+            blob = base64.b64decode(payload["wrapped_dek"], validate=True)
+        except Exception as exc:
+            raise SecretBackendUnavailable(
+                f"master key material is corrupt: {exc}"
+            ) from exc
         nonce, wrapped = blob[:_NONCE_LEN], blob[_NONCE_LEN:]
         if payload.get("kek_kind") == "passphrase":
             if not self._passphrase:
@@ -729,23 +781,48 @@ class LocalEncryptedSecretStore(SecretStore):
             raise SecretBackendUnavailable(
                 f"unable to decrypt master key material: {exc}"
             )
-        self._dek_prevs = []
         prev_blobs_b64 = payload.get("prev_wrapped_deks") or (
             [payload["prev_wrapped_dek"]]
             if payload.get("prev_wrapped_dek") else [])
+        if not isinstance(prev_blobs_b64, list):
+            raise SecretBackendUnavailable(
+                "master key material is corrupt: prev_wrapped_deks")
+        prevs: List[bytes] = []
         for prev_blob_b64 in prev_blobs_b64:
             # 上次轮换未完成：旧 DEK 同以当前 KEK 包裹，解出作回退，
             # 未重加密的密文仍可读；下次轮换完成即清除。
             try:
-                prev_blob = base64.b64decode(prev_blob_b64)
-                self._dek_prevs.append(AESGCM(kek).decrypt(
+                prev_blob = base64.b64decode(prev_blob_b64, validate=True)
+                prevs.append(AESGCM(kek).decrypt(
                     prev_blob[:_NONCE_LEN], prev_blob[_NONCE_LEN:],
                     b"dek-prev"))
             except Exception as exc:
                 raise SecretBackendUnavailable(
                     f"unable to decrypt previous master key material: {exc}"
                 )
+        if len(dek) != 32 or any(len(p) != 32 for p in prevs):
+            raise SecretBackendUnavailable(
+                "master key material is corrupt: DEK length")
+        self._dek_prevs = prevs
+        self._master_digest = hashlib.sha256(raw).hexdigest()
         return dek
+
+    def _refresh_master_if_changed(self) -> None:
+        """master 被轮换后刷新 DEK；旧口令解不开即 fail-closed。
+
+        调用方须持 _master_write_lock。摘要未变是廉价读文件核对。
+        """
+        if self._master_digest is None:
+            return
+        master_path = self._master_path()
+        try:
+            raw = Path(master_path).read_bytes()
+        except OSError as exc:
+            raise SecretBackendUnavailable(
+                f"master key material unreadable: {exc}") from exc
+        if hashlib.sha256(raw).hexdigest() == self._master_digest:
+            return
+        self._dek = self._unwrap_existing(master_path, raw=raw)
 
     # --- secret operations --------------------------------------------------
     def _secret_path(self, name: str) -> str:
@@ -780,91 +857,116 @@ class LocalEncryptedSecretStore(SecretStore):
             {"version": 1, "ownership": ownership}).encode("utf-8"))
         _secure_chmod(path)
 
+    def get_ownership(self, name: str) -> Dict[str, Any]:
+        with _master_write_lock(self._master_path()):
+            self._refresh_master_if_changed()
+            return ownership_view(self._read_ownership(name))
+
+    def set_ownership(self, name: str, ownership: Any) -> Dict[str, Any]:
+        meta = normalize_ownership(ownership)
+        with _master_write_lock(self._master_path()):
+            self._refresh_master_if_changed()
+            self._write_ownership(name, meta)
+            return ownership_view(meta)
+
     def set(self, name: str, value: str,
             ownership: Any = PRESERVE_OWNERSHIP) -> None:
         meta = None if ownership is PRESERVE_OWNERSHIP else normalize_ownership(ownership)
-        if self._dek is None:
-            raise SecretBackendUnavailable("store not initialised")
-        nonce = secrets.token_bytes(_NONCE_LEN)
-        ct = AESGCM(self._dek).encrypt(
-            nonce, value.encode("utf-8"), name.encode("utf-8")
-        )
-        path = self._secret_path(name)
-        existed = os.path.exists(path)
-        atomic_write_bytes(
-            path,
-            json.dumps(
-                {
-                    "nonce": base64.b64encode(nonce).decode("ascii"),
-                    "ct": base64.b64encode(ct).decode("ascii"),
-                }
-            ).encode("utf-8"),
-        )
-        _secure_chmod(path)
-        if ownership is not PRESERVE_OWNERSHIP:
-            self._write_ownership(name, meta)
-        elif not existed:
-            # 值此前不存在：残留的 ownership sidecar 只可能是崩溃删除
-            # 的孤儿，绝不让新密钥继承已删密钥的 Space 绑定。
-            self._write_ownership(name, None)
+        with _master_write_lock(self._master_path()):
+            self._refresh_master_if_changed()
+            if self._dek is None:
+                raise SecretBackendUnavailable("store not initialised")
+            path = self._secret_path(name)
+            existed = os.path.exists(path)
+            # 写序防崩溃窗 widen：显式绑定先收窄归属再落新值；
+            # PRESERVE 新建先清孤儿绑定；显式清除先落值、最后 widen。
+            if ownership is not PRESERVE_OWNERSHIP and meta is not None:
+                self._write_ownership(name, meta)
+            elif ownership is PRESERVE_OWNERSHIP and not existed:
+                self._write_ownership(name, None)
+            nonce = secrets.token_bytes(_NONCE_LEN)
+            ct = AESGCM(self._dek).encrypt(
+                nonce, value.encode("utf-8"), name.encode("utf-8")
+            )
+            atomic_write_bytes(
+                path,
+                json.dumps(
+                    {
+                        "nonce": base64.b64encode(nonce).decode("ascii"),
+                        "ct": base64.b64encode(ct).decode("ascii"),
+                    }
+                ).encode("utf-8"),
+            )
+            _secure_chmod(path)
+            if ownership is not PRESERVE_OWNERSHIP and meta is None:
+                self._write_ownership(name, None)
 
     def get(self, name: str, space_id: Any = UNSCOPED) -> Optional[str]:
-        if not self._check_visible(name, space_id):
-            return None
-        path = self._secret_path(name)
-        if not os.path.exists(path):
-            return None
-        try:
-            blob = json.loads(Path(path).read_text(encoding="utf-8"))
-            nonce = base64.b64decode(blob["nonce"])
-            ct = base64.b64decode(blob["ct"])
+        with _master_write_lock(self._master_path()):
+            self._refresh_master_if_changed()
+            if not self._check_visible(name, space_id):
+                return None
+            path = self._secret_path(name)
+            if not os.path.exists(path):
+                return None
             try:
-                plain = AESGCM(self._dek).decrypt(
-                    nonce, ct, name.encode("utf-8"))
-            except Exception:
-                # 轮换窗口内尚未重加密的密文：旧 DEK 逐个回退。
-                plain = None
-                for prev_dek in self._dek_prevs:
-                    try:
-                        plain = AESGCM(prev_dek).decrypt(
-                            nonce, ct, name.encode("utf-8"))
-                        break
-                    except Exception:
-                        continue
-                if plain is None:
-                    raise
-        except Exception as exc:
-            # Tampered / corrupt / unreadable secret: fail closed (do not
-            # return garbage or fall back to a plaintext source).
-            raise SecretBackendUnavailable(
-                f"secret {name!r} failed integrity check: {exc}"
-            )
-        return plain.decode("utf-8")
+                blob = json.loads(Path(path).read_text(encoding="utf-8"))
+                nonce = base64.b64decode(blob["nonce"], validate=True)
+                ct = base64.b64decode(blob["ct"], validate=True)
+                try:
+                    plain = AESGCM(self._dek).decrypt(
+                        nonce, ct, name.encode("utf-8"))
+                except Exception:
+                    # 轮换窗口内尚未重加密的密文：旧 DEK 逐个回退。
+                    plain = None
+                    for prev_dek in self._dek_prevs:
+                        try:
+                            plain = AESGCM(prev_dek).decrypt(
+                                nonce, ct, name.encode("utf-8"))
+                            break
+                        except Exception:
+                            continue
+                    if plain is None:
+                        raise
+            except Exception as exc:
+                raise SecretBackendUnavailable(
+                    f"secret {name!r} failed integrity check: {exc}"
+                )
+            return plain.decode("utf-8")
 
     def delete(self, name: str) -> bool:
-        path = self._secret_path(name)
-        existed = os.path.exists(path)
-        if existed:
-            os.remove(path)
-        meta_path = self._ownership_path(name)
-        if os.path.exists(meta_path):
-            os.remove(meta_path)
-        return existed
+        with _master_write_lock(self._master_path()):
+            self._refresh_master_if_changed()
+            path = self._secret_path(name)
+            existed = os.path.exists(path)
+            if existed:
+                os.remove(path)
+            meta_path = self._ownership_path(name)
+            if os.path.exists(meta_path):
+                os.remove(meta_path)
+            return existed
 
     def list(self, space_id: Any = UNSCOPED) -> List[str]:
-        out: List[str] = []
-        for fname in os.listdir(self._storage_dir):
-            if fname.endswith(".bin"):
-                try:
-                    name = _filename_to_name(fname[: -len(".bin")])
-                except Exception:
-                    continue
-                if self._check_visible(name, space_id):
-                    out.append(name)
-        return out
+        with _master_write_lock(self._master_path()):
+            self._refresh_master_if_changed()
+            out: List[str] = []
+            for fname in os.listdir(self._storage_dir):
+                if fname.endswith(".bin"):
+                    try:
+                        name = _filename_to_name(fname[: -len(".bin")])
+                    except Exception:
+                        continue
+                    if self._check_visible(name, space_id):
+                        out.append(name)
+            return out
 
     def health(self) -> bool:
         if self._dek is None:
+            return False
+        try:
+            with _master_write_lock(self._master_path()):
+                self._refresh_master_if_changed()
+        except Exception:
             return False
         return os.access(self._storage_dir, os.W_OK)
 
@@ -889,44 +991,41 @@ class LocalEncryptedSecretStore(SecretStore):
         """
         if self._dek is None:
             raise SecretBackendUnavailable("store not initialised")
-        old_passphrase, old_key_file = self._passphrase, self._key_file
-        old_dek = self._dek
-        old_prevs = list(self._dek_prevs)
-        # 轮换同样要串行：否则并发的首次初始化/轮换会各自写出不同的
-        # master.kek，后写者让先写者刚重新加密的密文全部解不开。
-        # 快照也在锁内取，避免锁外并发写入被轮换覆盖回旧值。
         master_path = self._master_path()
-        with _MASTER_WRITE_LOCK:
-            with exclusive_file_lock(
-                f"{master_path}.lock", description="密钥库主密钥"
-            ):
-                snapshot: Dict[str, str] = {}
-                for name in self.list():
-                    value = self.get(name)
-                    if value is None:
-                        continue
-                    snapshot[name] = value
-                self._passphrase = new_passphrase
-                self._key_file = new_key_file
-                try:
-                    # 先解析新 KEK（非 32 字节 key 文件在此拒绝）再换 DEK：
-                    # 解析失败时旧 DEK/旧配置原样保留，活库仍可用。
-                    kek, kek_kind, salt = self._resolve_kek()
-                    self._dek = secrets.token_bytes(32)
-                    self._dek_prevs = [old_dek] + old_prevs
-                    self._wrap_and_persist_master(
-                        kek, kek_kind, salt, prev_deks=self._dek_prevs)
-                except Exception:
-                    # Roll the config back so the live store stays usable.
-                    self._passphrase, self._key_file = old_passphrase, old_key_file
-                    self._dek = old_dek
-                    self._dek_prevs = old_prevs
-                    raise
-                for name, value in snapshot.items():
-                    self.set(name, value)
-                # 全部重加密完成：关 prev 窗口，master 只留新 DEK。
-                self._wrap_and_persist_master(kek, kek_kind, salt)
-                self._dek_prevs = []
+        with _master_write_lock(master_path):
+            # 先刷新：轮换前创建的旧实例若口令已被换掉在此 fail-closed，
+            # 同口令则采纳新 DEK/prev 窗口再轮换，不拿旧 snapshot 覆盖。
+            self._refresh_master_if_changed()
+            old_passphrase, old_key_file = self._passphrase, self._key_file
+            old_dek = self._dek
+            old_prevs = list(self._dek_prevs)
+            snapshot: Dict[str, str] = {}
+            for name in self.list():
+                value = self.get(name)
+                if value is None:
+                    continue
+                snapshot[name] = value
+            self._passphrase = new_passphrase
+            self._key_file = new_key_file
+            try:
+                # 先解析新 KEK（非 32 字节 key 文件在此拒绝）再换 DEK：
+                # 解析失败时旧 DEK/旧配置原样保留，活库仍可用。
+                kek, kek_kind, salt = self._resolve_kek()
+                self._dek = secrets.token_bytes(32)
+                self._dek_prevs = [old_dek] + old_prevs
+                self._wrap_and_persist_master(
+                    kek, kek_kind, salt, prev_deks=self._dek_prevs)
+            except Exception:
+                # Roll the config back so the live store stays usable.
+                self._passphrase, self._key_file = old_passphrase, old_key_file
+                self._dek = old_dek
+                self._dek_prevs = old_prevs
+                raise
+            for name, value in snapshot.items():
+                self.set(name, value)
+            # 全部重加密完成：关 prev 窗口，master 只留新 DEK。
+            self._wrap_and_persist_master(kek, kek_kind, salt)
+            self._dek_prevs = []
 
 
 # --------------------------------------------------------------------------- #
@@ -954,6 +1053,23 @@ class VaultSecretStore(SecretStore):
     def _p(self, name: str) -> str:
         return self._PREFIX + name
 
+    def _validate_name(self, name: str) -> None:
+        # 归属键与值键同命名空间：以归属后缀结尾的密钥名会与另一
+        # 密钥的归属记录碰撞（读到归属 JSON、list 被过滤），拒绝。
+        if not isinstance(name, str) or not name or name.endswith(
+                self._OWNERSHIP_SUFFIX):
+            raise ValueError(f"invalid secret name: {name!r}")
+
+    def get_ownership(self, name: str) -> Dict[str, Any]:
+        self._validate_name(name)
+        return ownership_view(self._read_ownership(name))
+
+    def set_ownership(self, name: str, ownership: Any) -> Dict[str, Any]:
+        self._validate_name(name)
+        meta = normalize_ownership(ownership)
+        self._write_ownership(name, meta)
+        return ownership_view(meta)
+
     def _read_ownership(self, name: str) -> Optional[Dict[str, str]]:
         try:
             data = self._client.read_secret(self._p(name + self._OWNERSHIP_SUFFIX))
@@ -976,6 +1092,7 @@ class VaultSecretStore(SecretStore):
             raise SecretBackendUnavailable("failed to write secret ownership to Vault")
 
     def get(self, name: str, space_id: Any = UNSCOPED) -> Optional[str]:
+        self._validate_name(name)
         if not self._check_visible(name, space_id):
             return None
         data = self._client.read_secret(self._p(name))
@@ -985,18 +1102,22 @@ class VaultSecretStore(SecretStore):
 
     def set(self, name: str, value: str,
             ownership: Any = PRESERVE_OWNERSHIP) -> None:
+        self._validate_name(name)
         meta = None if ownership is PRESERVE_OWNERSHIP else normalize_ownership(ownership)
         existed = bool(self._client.read_secret(self._p(name)))
+        # 写序同本地库：显式绑定先收窄、PRESERVE 新建先清孤儿、
+        # 显式清除最后 widen，崩溃窗不暴露新值于旧归属。
+        if ownership is not PRESERVE_OWNERSHIP and meta is not None:
+            self._write_ownership(name, meta)
+        elif ownership is PRESERVE_OWNERSHIP and not existed:
+            self._write_ownership(name, None)
         if not self._client.write_secret(self._p(name), {"value": value}):
             raise SecretBackendUnavailable(f"failed to write secret {name!r} to Vault")
-        if ownership is not PRESERVE_OWNERSHIP:
-            self._write_ownership(name, meta)
-        elif not existed:
-            # 值此前不存在：残留 ownership 只可能是崩溃删除的孤儿，
-            # 绝不让新密钥继承已删密钥的 Space 绑定。
+        if ownership is not PRESERVE_OWNERSHIP and meta is None:
             self._write_ownership(name, None)
 
     def delete(self, name: str) -> bool:
+        self._validate_name(name)
         # 先删值、后删 ownership：值删失败/崩溃时绑定仍在，绝不把
         # Space 密钥 widen 成 global_legacy；孤儿 ownership 由下次
         # set（值不存在）清掉。
@@ -1006,10 +1127,21 @@ class VaultSecretStore(SecretStore):
         return deleted
 
     def list(self, space_id: Any = UNSCOPED) -> List[str]:
-        keys = self._client.list_secrets(self._PREFIX)
-        names = [k[len(self._PREFIX):] for k in keys
-                 if k.startswith(self._PREFIX)
-                 and not k.endswith(self._OWNERSHIP_SUFFIX)]
+        names: List[str] = []
+
+        def walk(prefix: str, rel_base: str, depth: int) -> None:
+            if depth > 16:
+                return
+            for key in self._client.list_secrets(prefix):
+                # 真 Vault KV LIST 返回相对 prefix 的键；离线缓存/
+                # 旧假客户端返回全路径。两种都归一。
+                rel = key[len(prefix):] if key.startswith(prefix) else key
+                if rel.endswith("/"):
+                    walk(prefix + rel, rel_base + rel, depth + 1)
+                elif rel and not rel.endswith(self._OWNERSHIP_SUFFIX):
+                    names.append(rel_base + rel)
+
+        walk(self._PREFIX, "", 0)
         return [n for n in names if self._check_visible(n, space_id)]
 
     def health(self) -> bool:
@@ -1090,17 +1222,21 @@ def require_secret_backend() -> SecretStore:
 
 
 _store_singleton: Optional[SecretStore] = None
+_store_singleton_lock = threading.Lock()
 
 
 def get_secret_store() -> SecretStore:
     """Process-wide secret store (fail-closed; raises if unconfigured)."""
     global _store_singleton
     if _store_singleton is None:
-        _store_singleton = require_secret_backend()
+        with _store_singleton_lock:
+            if _store_singleton is None:
+                _store_singleton = require_secret_backend()
     return _store_singleton
 
 
 def reset_secret_store() -> None:
     """Drop the cached singleton (testing)."""
     global _store_singleton
-    _store_singleton = None
+    with _store_singleton_lock:
+        _store_singleton = None
