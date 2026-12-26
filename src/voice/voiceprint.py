@@ -192,7 +192,7 @@ def decode_audio(data: bytes, filename: str = "recording.wav") -> Any:
     依赖，不再依赖本机 ffmpeg 二进制）。太短、太长、太轻、太大的
     录音直接报原因，不拿去提特征。
     """
-    npy = _require_numpy()
+    _require_numpy()
     suffix = Path(filename or "recording.wav").suffix.lower()
     if not data:
         raise ValueError("录音是空的，请重新录一段再发。")
@@ -208,7 +208,12 @@ def decode_audio(data: bytes, filename: str = "recording.wav") -> Any:
         raise ValueError(f"录音太短（{seconds:.1f} 秒），至少录 1 秒再试。")
     if seconds > MAX_CLIP_SECONDS:
         raise ValueError(f"录音太长（{seconds:.0f} 秒），单句上限 30 秒，请分段录。")
-    rms = float(npy.sqrt(npy.mean(npy.asarray(samples, dtype=npy.float64) ** 2))) if len(samples) else 0.0
+    # Too-quiet gate loudness is the volume authority: NaN/Inf
+    # samples read as silence and are rejected, never bypass
+    # the gate as maximum loudness (volume-sweep 2026-12-26).
+    from src.common.volume_value import rms_volume
+
+    rms = rms_volume(samples)
     if rms < MIN_RMS:
         raise ValueError("这段录音太轻、几乎没声音，请靠近麦克风再录一段。")
     return samples

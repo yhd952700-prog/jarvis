@@ -73,12 +73,12 @@ def _encode_num(value: Any) -> Any:
 
 
 def rms(chunk: Any) -> float:
-    import numpy as np
+    # Loudness judgement is the volume authority: non-finite
+    # samples read as silence, huge finite samples do not
+    # overflow the square to Inf (volume-sweep 2026-12-26).
+    from src.common.volume_value import rms_volume
 
-    arr = np.asarray(chunk, dtype=np.float32)
-    if arr.size == 0:
-        return 0.0
-    return float(np.sqrt(np.mean(arr * arr)))
+    return rms_volume(chunk)
 
 
 def vad_model_path() -> Path:

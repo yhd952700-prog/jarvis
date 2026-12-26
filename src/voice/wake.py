@@ -695,7 +695,7 @@ def check_recording(data: bytes, filename: str = "recording.wav") -> Dict[str, A
     返回 detected + 时长 + 一句人话说明（不报分数：spots 只给有/没有）。
     """
     _require_kws_available()
-    npy = _require_numpy()
+    _require_numpy()
     if not data:
         raise ValueError("录音是空的，请重新录一段再发。")
     if len(data) > CHECK_MAX_AUDIO_BYTES:
@@ -713,7 +713,12 @@ def check_recording(data: bytes, filename: str = "recording.wav") -> Dict[str, A
         raise ValueError(f"录音太短（{seconds:.1f} 秒），至少录 {CHECK_MIN_SECONDS} 秒再试。")
     if seconds > CHECK_MAX_SECONDS:
         raise ValueError(f"录音太长（{seconds:.0f} 秒），单句上限 30 秒，请分段录。")
-    rms = float(npy.sqrt(npy.mean(npy.asarray(samples, dtype=npy.float64) ** 2))) if len(samples) else 0.0
+    # Too-quiet gate loudness is the volume authority: NaN/Inf
+    # samples read as silence and are rejected, never bypass
+    # the gate as maximum loudness (volume-sweep 2026-12-26).
+    from src.common.volume_value import rms_volume
+
+    rms = rms_volume(samples)
     if rms < CHECK_MIN_RMS:
         raise ValueError("这段录音太轻、几乎没声音，请靠近麦克风再录一段。")
     detected = bool(spot_samples(samples, 16000))

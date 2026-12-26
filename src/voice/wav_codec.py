@@ -21,6 +21,9 @@ def samples_to_wav_bytes(samples: Any, sample_rate: int = 16000) -> bytes:
     import numpy as np
 
     arr = np.asarray(samples, dtype=np.float32)
+    # NaN samples are silence, never an int-cast coin flip
+    # (volume-sweep 2026-12-26); Inf clips to full scale.
+    arr = np.nan_to_num(arr, nan=0.0, posinf=1.0, neginf=-1.0)
     pcm = (np.clip(arr, -1.0, 1.0) * 32767).astype(np.int16)
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wav:
