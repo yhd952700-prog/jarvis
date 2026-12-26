@@ -28,17 +28,23 @@ entry carrying its class, reason and expiry. Design-accepted C
 findings are suppressed the same way (2026-12-26 remaining-18
 batch); fingerprints bind the whole component file, so any edit
 to a listed file requires review and baseline regeneration. The
-gate remains non-blocking: recursive scans do not accept a
-baseline, so it must not be described as a passed scan or turned
-blocking until a per-skill baseline sweep is wired in.
+gate remains non-blocking in CI until the per-skill baseline sweep
+(``--sweep``, wired 2026-12-26) has run green there; the sweep
+itself exits non-zero on any active finding or unsuppressed
+HIGH/CRITICAL, so flipping the CI job to blocking is a deliberate
+one-line batch, never silent.
 """
 from __future__ import annotations
 
 import importlib.metadata
+import json
 import os
+import re
+import tempfile
 import shutil
 import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 
 PINNED_VERSION = "2.14.0"
@@ -108,9 +114,132 @@ def build_command(target: Path, scanner_args: list[str]) -> list[str]:
     return [EXECUTABLE, str(target), *scanner_args]
 
 
+BASELINES_DIR = "scripts/skillspector-baselines"
+_HIGH_SEVERITIES = {"HIGH", "CRITICAL"}
+
+
+def baseline_path(root: Path, skill: str) -> Path | None:
+    path = root / BASELINES_DIR / f"{skill}.yaml"
+    return path if path.is_file() else None
+
+
+def expired_baseline_entries(path: Path, today: date) -> list[str]:
+    """Expiry dates in baseline reasons that are not after today."""
+    text = path.read_text(encoding="utf-8")
+    return [
+        d for d in re.findall(r"expires (\d{4}-\d{2}-\d{2})", text)
+        if date.fromisoformat(d) <= today
+    ]
+
+
+def sweep_command(root: Path, skill: str, output: Path) -> list[str]:
+    cmd = [
+        EXECUTABLE, str(root / "skills" / skill),
+        "--no-llm", "--format", "json", "--output", str(output),
+    ]
+    baseline = baseline_path(root, skill)
+    if baseline is not None:
+        cmd += ["--baseline", str(baseline)]
+    return cmd
+
+
+def _run_scanner(cmd: list[str], output: Path) -> dict:
+    proc = subprocess.run(cmd, env=child_env(), check=False,
+                          capture_output=True, text=True)
+    # Scanner exits 1 when findings exist; the JSON report is the
+    # authority, not the exit code. Missing/unparseable report is
+    # an error, never a pass.
+    try:
+        return json.loads(output.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(
+            f"scanner produced no parseable report (rc={proc.returncode}): "
+            f"{proc.stderr.strip()[-500:]}"
+        ) from exc
+
+
+def sweep(root: Path, runner=None, today: date | None = None) -> tuple[int, dict]:
+    """Per-skill baseline sweep over skills/.
+
+    Fails (rc 1) when any skill has active findings, any
+    unsuppressed HIGH/CRITICAL, an expired baseline entry, or a
+    scanner error. New skills are swept automatically (inventory
+    is directory-driven), so a new skill with findings cannot slip
+    through unnoticed once the CI job is blocking.
+    """
+    runner = runner or _run_scanner
+    today = today or date.today()
+    skills = inventory_skills(root)
+    results, failures = [], []
+    with tempfile.TemporaryDirectory(prefix="skillspector-sweep-") as tmp:
+        for skill in skills:
+            baseline = baseline_path(root, skill)
+            expired = (
+                expired_baseline_entries(baseline, today) if baseline else []
+            )
+            output = Path(tmp) / f"{skill}.json"
+            try:
+                report = runner(sweep_command(root, skill, output), output)
+            except RuntimeError as exc:
+                results.append({"skill": skill, "error": str(exc)})
+                failures.append(skill)
+                continue
+            issues = report.get("issues") or []
+            high = sum(
+                1 for i in issues
+                if str(i.get("severity", "")).upper() in _HIGH_SEVERITIES
+            )
+            row = {
+                "skill": skill,
+                "active": len(issues),
+                "high": high,
+                "suppressed": report.get("suppressed_count", 0),
+                "expired_baseline": expired,
+            }
+            results.append(row)
+            if row["active"] or high or expired:
+                failures.append(skill)
+    summary = {
+        "skills": len(skills),
+        "active_total": sum(r.get("active", 0) for r in results),
+        "high_total": sum(r.get("high", 0) for r in results),
+        "suppressed_total": sum(r.get("suppressed", 0) for r in results),
+        "failures": failures,
+        "results": results,
+    }
+    return (1 if failures else 0), summary
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     root = Path(__file__).resolve().parent.parent
+    if args[:1] == ["--sweep"]:
+        report = preflight(root)
+        if not report["pin_ok"] or not report["executable"]:
+            print(
+                f"skillspector pin mismatch: installed "
+                f"{report['installed_version']!r}, pinned {PINNED_VERSION!r}; "
+                "install the dev extra, never scan with an unpinned build",
+                file=sys.stderr,
+            )
+            return 2
+        rc, summary = sweep(root)
+        for row in summary["results"]:
+            if row.get("error"):
+                print(f"{row['skill']}: ERROR {row['error']}")
+            elif row["active"] or row["expired_baseline"]:
+                print(
+                    f"{row['skill']}: active={row['active']} "
+                    f"high={row['high']} suppressed={row['suppressed']} "
+                    f"expired={row['expired_baseline']}"
+                )
+        print(
+            f"sweep: {summary['skills']} skills, "
+            f"active={summary['active_total']} high={summary['high_total']} "
+            f"suppressed={summary['suppressed_total']} "
+            f"failures={summary['failures']}"
+        )
+        return rc
     if not args or args[0] == "--preflight":
         report = preflight(root)
         for key, value in report.items():

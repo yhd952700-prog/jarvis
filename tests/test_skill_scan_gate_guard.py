@@ -132,7 +132,7 @@ def test_per_skill_baselines_ab_only_with_reason_and_expiry():
                 assert "design-accepted" in flat, (path, flat)
             match = re.search(r"expires (\d{4}-\d{2}-\d{2})", flat)
             assert match, (path, flat)
-            assert date.fromisoformat(match.group(1)) > date(2026, 12, 26)
+            assert date.fromisoformat(match.group(1)) > date.today()
     assert entries == 71
 
 
@@ -229,3 +229,71 @@ def test_c_design_ast_batch_fixes_stay_fixed():
                "request_pricing.py").read_text(encoding="utf-8")
     assert "same-directory module" in pricing
     assert "path.parent != here" in pricing
+
+
+def test_sweep_fails_on_active_high_and_expired(tmp_path):
+    """--sweep: active>0 / unsuppressed HIGH / expired baseline /
+    scanner error all fail; clean sweep passes. Mock runner, no
+    scanner process (gate must stay testable without dev extra)."""
+    gate = _load_gate()
+    for name in ("alpha", "beta", "gamma"):
+        (tmp_path / "skills" / name).mkdir(parents=True)
+    base = tmp_path / "scripts" / "skillspector-baselines"
+    base.mkdir(parents=True)
+    (base / "alpha.yaml").write_text(
+        "reason: 'class A #1 x; expires 2027-06-26'\n", encoding="utf-8")
+    (base / "gamma.yaml").write_text(
+        "reason: 'class B #2 y; expires 2020-01-01'\n", encoding="utf-8")
+
+    def clean(cmd, output):
+        assert "--no-llm" in cmd and "--format" in cmd
+        return {"issues": [], "suppressed_count": 1}
+
+    rc, summary = gate.sweep(tmp_path, runner=clean,
+                             today=date(2026, 12, 26))
+    assert rc == 1  # gamma baseline expired
+    assert summary["failures"] == ["gamma"]
+    assert summary["suppressed_total"] == 3
+
+    (base / "gamma.yaml").write_text(
+        "reason: 'class B #2 y; expires 2027-03-26'\n", encoding="utf-8")
+    rc, summary = gate.sweep(tmp_path, runner=clean,
+                             today=date(2026, 12, 26))
+    assert rc == 0 and summary["failures"] == []
+
+    def dirty(cmd, output):
+        if "beta" in cmd[1]:
+            return {"issues": [{"severity": "HIGH"}], "suppressed_count": 0}
+        return {"issues": [], "suppressed_count": 0}
+
+    rc, summary = gate.sweep(tmp_path, runner=dirty,
+                             today=date(2026, 12, 26))
+    assert rc == 1 and summary["high_total"] == 1
+    assert summary["failures"] == ["beta"]
+    # beta has no baseline file: command must not invent one.
+    assert gate.baseline_path(tmp_path, "beta") is None
+    assert "--baseline" not in gate.sweep_command(
+        tmp_path, "beta", tmp_path / "o.json")
+    assert "--baseline" in gate.sweep_command(
+        tmp_path, "alpha", tmp_path / "o.json")
+
+    def broken(cmd, output):
+        raise RuntimeError("no report")
+
+    rc, summary = gate.sweep(tmp_path, runner=broken,
+                             today=date(2026, 12, 26))
+    assert rc == 1 and len(summary["failures"]) == 3
+
+
+def test_skillspector_ci_job_non_blocking_sweep():
+    """CI job wired non-blocking first; flipping to blocking is a
+    deliberate batch after a green run proves active=0 there."""
+    wf = (ROOT / ".github" / "workflows" / "skillspector.yml").read_text(
+        encoding="utf-8")
+    assert "continue-on-error: true" in wf
+    assert "skill_scan_gate.py --sweep" in wf
+    assert "persist-credentials: false" in wf
+    assert "enable-cache: false" in wf
+    # Locked install only: no bare pip install of the scanner.
+    assert "uv sync --frozen" in wf
+    assert "pip install" not in wf
