@@ -29,7 +29,6 @@ PROMETHEUS_CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 
 #: 端点开关：``JARVIS_PROMETHEUS_METRICS=0/false/off/no`` 时关闭暴露。
 PROMETHEUS_ENV = "JARVIS_PROMETHEUS_METRICS"
-_FALSY = frozenset({"0", "false", "off", "no", "disable", "disabled"})
 
 
 # ============================================================
@@ -53,8 +52,8 @@ class ProductionConfigError(ProductionError):
 def prometheus_enabled(env: Optional[Mapping[str, str]] = None) -> bool:
     """端点是否启用。默认**启用**（导出是只读、可安全被抓取的操作）。"""
     source = env if env is not None else _os_environ()
-    raw = (source.get(PROMETHEUS_ENV) or "").strip().lower()
-    return raw not in _FALSY
+    from src.common.bool_value import parse_bool
+    return parse_bool(source.get(PROMETHEUS_ENV), True)
 
 
 def prometheus_available() -> Tuple[bool, str]:

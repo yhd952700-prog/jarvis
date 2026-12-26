@@ -14,7 +14,7 @@ correlation-aware querying, and full event lifecycle management.
 from __future__ import annotations
 from src.kernels._base import Kernel, KernelLifecycle
 from functools import partial
-from src.common.env_parse import env_int
+from src.common.env_parse import env_flag, env_int
 from src.common.chunking import chunked_batches
 from src.common.hash_chain import HASH_ALGORITHMS, DEFAULT_HASH_ALG
 from .durability import configure_audit_durability, vacuum_into
@@ -197,8 +197,7 @@ def _retention_settings() -> Dict[str, Any]:
     All thresholds are read once per store; changing them takes effect on
     restart, which keeps a running pruner's behaviour predictable.
     """
-    enabled_raw = os.environ.get("JARVIS_AUDIT_RETENTION_ENABLED", "1").strip()
-    enabled = enabled_raw.lower() not in ("0", "false", "no", "off")
+    enabled = env_flag("JARVIS_AUDIT_RETENTION_ENABLED")
     return {
         "enabled": enabled,
         "days": _env_int("JARVIS_AUDIT_RETENTION_DAYS", _DEFAULT_RETENTION_DAYS),
@@ -258,9 +257,7 @@ def _storage_settings() -> Dict[str, Any]:
     ``wal_truncate_min_bytes`` is the WAL size above which the periodic
     checkpoint(TRUNCATE) is attempted.
     """
-    migrate_raw = os.environ.get(
-        "JARVIS_AUDIT_AUTO_VACUUM_MIGRATE", "1").strip()
-    migrate = migrate_raw.lower() not in ("0", "false", "no", "off")
+    migrate = env_flag("JARVIS_AUDIT_AUTO_VACUUM_MIGRATE")
     return {
         "migrate": migrate,
         "retry_sec": float(_env_int(
@@ -320,8 +317,7 @@ def _backup_settings() -> Dict[str, Any]:
     generations older than that (0 disables age pruning; the current backup
     is exempt either way).
     """
-    enabled_raw = os.environ.get("JARVIS_AUDIT_BACKUP_ENABLED", "1").strip()
-    enabled = enabled_raw.lower() not in ("0", "false", "no", "off")
+    enabled = env_flag("JARVIS_AUDIT_BACKUP_ENABLED")
     return {
         "enabled": enabled,
         "interval": float(_env_int(
@@ -1107,9 +1103,7 @@ class AuditStore(Kernel):
         self._gc_queue: List[Dict[str, Any]] = []
         self._gc_leader_active = False
         self._gc_local = threading.local()
-        self._gc_enabled = os.environ.get(
-            "JARVIS_AUDIT_GROUP_COMMIT", "1").strip().lower() not in (
-                "0", "false", "no", "off")
+        self._gc_enabled = env_flag("JARVIS_AUDIT_GROUP_COMMIT")
         self._gc_window_sec = max(0.0, _env_int(
             "JARVIS_AUDIT_GROUP_COMMIT_WINDOW_MS", 2)) / 1000.0
         self._gc_max_batch = max(1, _env_int(

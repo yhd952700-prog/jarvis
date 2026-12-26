@@ -21,8 +21,8 @@ from __future__ import annotations
 import math
 from typing import Any, Optional
 
-TRUE_WORDS = frozenset({"1", "true", "yes", "on", "enabled"})
-FALSE_WORDS = frozenset({"0", "false", "no", "off", "disabled"})
+TRUE_WORDS = frozenset({"1", "true", "yes", "on", "enable", "enabled"})
+FALSE_WORDS = frozenset({"0", "false", "no", "off", "disable", "disabled"})
 
 
 def parse_bool_or_none(value: Any) -> Optional[bool]:

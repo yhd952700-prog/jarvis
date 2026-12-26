@@ -37,7 +37,6 @@ claimed 租约过期懒对账+后台 sweeper 定期回收
 from __future__ import annotations
 
 import logging
-import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -65,8 +64,8 @@ class SecretStr(str):
 
 
 def vault_runtime_enabled() -> bool:
-    raw = os.environ.get(ENV_FLAG, "").strip().lower()
-    return raw not in ("off", "0", "false", "disabled", "disable", "no")
+    from src.common.env_parse import env_flag
+    return env_flag(ENV_FLAG)
 
 
 def parse_vault_refs(args: Dict[str, Any]) -> Optional[List[Dict[str, str]]]:

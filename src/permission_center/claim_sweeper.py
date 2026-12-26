@@ -57,7 +57,6 @@ ENV_AUDIT_RETENTION_MAX_ROWS = "JARVIS_AUDIT_RETENTION_MAX_ROWS"
 _DEFAULT_INTERVAL = 30.0
 _BATCH_LIMIT = 200
 _MAX_ROUNDS = 50
-_OFF_VALUES = ("off", "0", "false", "disabled", "disable", "no")
 
 
 def sweeper_enabled() -> bool:

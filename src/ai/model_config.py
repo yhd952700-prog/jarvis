@@ -1786,8 +1786,9 @@ def _legacy_env(key: str, default: str = "") -> str:
 
 
 def _migration_skipped() -> bool:
-    flag = (os.environ.get(MODEL_CONFIG_MIGRATE_ENV) or "").strip().lower()
-    return flag in {"0", "off", "false", "no"}
+    from src.common.bool_value import parse_bool_or_none
+    return parse_bool_or_none(
+        os.environ.get(MODEL_CONFIG_MIGRATE_ENV)) is False
 
 
 def env_model_configured() -> bool:

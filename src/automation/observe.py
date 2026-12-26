@@ -47,8 +47,6 @@ DEFAULT_MAX_ELEMENTS = 200
 #: 读不到控件树时统一使用的可读说明；不得编造元素或坐标。
 ELEMENTS_UNSUPPORTED_REASON = "该窗口不支持元素级读取"
 
-_FALSY = frozenset({"0", "false", "no", "off"})
-
 _policy_lock = threading.Lock()
 _policy: Optional["ObservationPolicy"] = None
 
@@ -57,7 +55,7 @@ def observation_enabled(env: Optional[Mapping[str, str]] = None) -> bool:
     """只读观察是否启用。默认开启；只有显式假值才关闭。"""
 
     value = env.get(OBSERVE_ENV) if env is not None else os.environ.get(OBSERVE_ENV)
-    return str(value or "").strip().lower() not in _FALSY
+    return parse_bool(value, True)
 
 
 def get_observation_policy() -> "ObservationPolicy":

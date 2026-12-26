@@ -53,8 +53,6 @@ APPROVAL_OPERATION = "skill_draft.approve"
 #: 草稿仍在队列，Hughes 可经直批端点处理或重新产出）。
 APPROVAL_TIMEOUT_SECONDS = 7 * 24 * 3600
 
-_OFF_VALUES = {"0", "false", "no", "off"}
-
 
 def chain_enabled() -> bool:
     from src.common.env_parse import env_flag

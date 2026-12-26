@@ -77,8 +77,6 @@ DEFAULT_TIMEOUT_SECONDS = 8.0
 MAX_SOURCES = 12
 _USER_AGENT = "JarvisAIOS/1.0 (read-only research)"
 
-_TRUTHY = frozenset({"1", "true", "yes", "on", "enable", "enabled"})
-_FALSY = frozenset({"0", "false", "no", "off", "disable", "disabled"})
 
 #: Deterministic Chinese -> English hints. These public endpoints index English
 #: content far better, and we deliberately avoid an extra model round-trip for
@@ -202,12 +200,9 @@ def enabled() -> bool:
     显式环境变量 > 界面保存的选择（明确关才关）> 默认开启。
     环境变量是运维/测试的强制开关；普通用户只在设置页里切换。
     """
-    raw = (os.environ.get(ENABLE_ENV) or "").strip().lower()
-    if raw in _FALSY:
-        return False
-    if raw in _TRUTHY:
-        return True
-    return stored_research_enabled()
+    from src.common.bool_value import parse_bool_or_none
+    parsed = parse_bool_or_none(os.environ.get(ENABLE_ENV))
+    return stored_research_enabled() if parsed is None else parsed
 
 
 #: 四处文案（BEFORE-INSTALL / 首启向导 / 关于页 / 设置页）必须逐字包含这句。
