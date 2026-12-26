@@ -5600,9 +5600,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\Rhino（模型）、
-      {userappdata}\Rhino（设置）、
+      (userappdata)\Rhino（设置）、
       Documents\Fusion360（模型）与
-      {userappdata}\Fusion360（设置）
+      (userappdata)\Fusion360（设置）
       本身三面零覆盖——卸载递归删连带删
       CAD 模型与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -5618,9 +5618,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\SolidEdge（模型）、
-      {userappdata}\SolidEdge（设置）、
+      (userappdata)\SolidEdge（设置）、
       Documents\Inventor（模型）与
-      {userappdata}\Inventor（设置）
+      (userappdata)\Inventor（设置）
       本身三面零覆盖——卸载递归删连带删
       CAD 模型与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -5636,9 +5636,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\CATIA（模型）、
-      {userappdata}\CATIA（设置）、
+      (userappdata)\CATIA（设置）、
       Documents\Creo（模型）与
-      {userappdata}\Creo（设置）
+      (userappdata)\Creo（设置）
       本身三面零覆盖——卸载递归删连带删
       CAD 模型与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -5654,9 +5654,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\NX（模型）、
-      {userappdata}\NX（设置）、
+      (userappdata)\NX（设置）、
       Documents\ZW3D（模型）与
-      {userappdata}\ZW3D（设置）
+      (userappdata)\ZW3D（设置）
       本身三面零覆盖——卸载递归删连带删
       CAD 模型与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -5672,9 +5672,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\TurboCAD（图纸）、
-      {userappdata}\TurboCAD（设置）、
+      (userappdata)\TurboCAD（设置）、
       Documents\IronCAD（模型）与
-      {userappdata}\IronCAD（设置）
+      (userappdata)\IronCAD（设置）
       本身三面零覆盖——卸载递归删连带删
       CAD 图纸、模型与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -5690,9 +5690,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\Alibre（模型）、
-      {userappdata}\Alibre（设置）、
+      (userappdata)\Alibre（设置）、
       Documents\KeyCreator（模型）与
-      {userappdata}\KeyCreator（设置）
+      (userappdata)\KeyCreator（设置）
       本身三面零覆盖——卸载递归删连带删
       CAD 模型、图纸与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -5708,9 +5708,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\Mastercam（模型）、
-      {userappdata}\Mastercam（设置）、
+      (userappdata)\Mastercam（设置）、
       Documents\GibbsCAM（模型）与
-      {userappdata}\GibbsCAM（设置）
+      (userappdata)\GibbsCAM（设置）
       本身三面零覆盖——卸载递归删连带删
       CAM 模型、刀路与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -5726,9 +5726,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\PowerMill（模型）、
-      {userappdata}\PowerMill（设置）、
+      (userappdata)\PowerMill（设置）、
       Documents\FeatureCAM（模型）与
-      {userappdata}\FeatureCAM（设置）
+      (userappdata)\FeatureCAM（设置）
       本身三面零覆盖——卸载递归删连带删
       CAM 模型、刀路与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -9540,9 +9540,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\Rhino（模型）、
-      {userappdata}\Rhino（设置）、
+      (userappdata)\Rhino（设置）、
       Documents\Fusion360（模型）与
-      {userappdata}\Fusion360（设置）
+      (userappdata)\Fusion360（设置）
       本身三面零覆盖——卸载递归删连带删
       CAD 模型与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -9558,9 +9558,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\SolidEdge（模型）、
-      {userappdata}\SolidEdge（设置）、
+      (userappdata)\SolidEdge（设置）、
       Documents\Inventor（模型）与
-      {userappdata}\Inventor（设置）
+      (userappdata)\Inventor（设置）
       本身三面零覆盖——卸载递归删连带删
       CAD 模型与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -9576,9 +9576,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\CATIA（模型）、
-      {userappdata}\CATIA（设置）、
+      (userappdata)\CATIA（设置）、
       Documents\Creo（模型）与
-      {userappdata}\Creo（设置）
+      (userappdata)\Creo（设置）
       本身三面零覆盖——卸载递归删连带删
       CAD 模型与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -9594,9 +9594,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\NX（模型）、
-      {userappdata}\NX（设置）、
+      (userappdata)\NX（设置）、
       Documents\ZW3D（模型）与
-      {userappdata}\ZW3D（设置）
+      (userappdata)\ZW3D（设置）
       本身三面零覆盖——卸载递归删连带删
       CAD 模型与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -9612,9 +9612,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\TurboCAD（图纸）、
-      {userappdata}\TurboCAD（设置）、
+      (userappdata)\TurboCAD（设置）、
       Documents\IronCAD（模型）与
-      {userappdata}\IronCAD（设置）
+      (userappdata)\IronCAD（设置）
       本身三面零覆盖——卸载递归删连带删
       CAD 图纸、模型与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -9630,9 +9630,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\Alibre（模型）、
-      {userappdata}\Alibre（设置）、
+      (userappdata)\Alibre（设置）、
       Documents\KeyCreator（模型）与
-      {userappdata}\KeyCreator（设置）
+      (userappdata)\KeyCreator（设置）
       本身三面零覆盖——卸载递归删连带删
       CAD 模型、图纸与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -9648,9 +9648,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\Mastercam（模型）、
-      {userappdata}\Mastercam（设置）、
+      (userappdata)\Mastercam（设置）、
       Documents\GibbsCAM（模型）与
-      {userappdata}\GibbsCAM（设置）
+      (userappdata)\GibbsCAM（设置）
       本身三面零覆盖——卸载递归删连带删
       CAM 模型、刀路与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -9666,9 +9666,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\PowerMill（模型）、
-      {userappdata}\PowerMill（设置）、
+      (userappdata)\PowerMill（设置）、
       Documents\FeatureCAM（模型）与
-      {userappdata}\FeatureCAM（设置）
+      (userappdata)\FeatureCAM（设置）
       本身三面零覆盖——卸载递归删连带删
       CAM 模型、刀路与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }

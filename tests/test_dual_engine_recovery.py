@@ -55229,9 +55229,17 @@ def test_cleanup_landing_fenced_check_spawning_held_stands(
             import inspect
             frame = inspect.currentframe()
             caller = frame.f_back if frame else None
+            # Line windows drift every dual batch; key on
+            # the landing-lock marker following the
+            # confirm snapshot instead of absolute lines.
+            import linecache
+            near = "".join(linecache.getlines(
+                caller.f_code.co_filename)[
+                caller.f_lineno - 1:caller.f_lineno + 60]) \
+                if caller is not None else ""
             if caller is not None and \
                     caller.f_code.co_name == "_monitor_loop" \
-                    and 15300 < caller.f_lineno < 15450:
+                    and "Landing-lock re-check (227B)" in near:
                 script, hook["script"] = hook["script"], None
                 script()
         return real_snapshot(cls, proc)
@@ -55645,8 +55653,12 @@ def test_cleanup_stopped_landing_known_check_spawning_held_stands(
             import inspect
             frame = inspect.currentframe()
             while frame is not None:
+                import linecache
+                near = "".join(linecache.getlines(
+                    frame.f_code.co_filename)[
+                    frame.f_lineno - 1:frame.f_lineno + 60])
                 if frame.f_code.co_name == "_monitor_loop" \
-                        and 15950 < frame.f_lineno < 16020:
+                        and "Spawning held (329B)" in near:
                     script, hook["script"] = (
                         hook["script"], None)
                     script()
@@ -55749,9 +55761,13 @@ def test_stop_clean_landing_known_check_spawning_held_stands(
             import inspect
             frame = inspect.currentframe()
             while frame is not None:
+                import linecache
+                near = "".join(linecache.getlines(
+                    frame.f_code.co_filename)[
+                    frame.f_lineno - 1:frame.f_lineno + 90])
                 if frame.f_code.co_name == \
                         "_stop_locked_inner" \
-                        and 5140 < frame.f_lineno < 5180:
+                        and "Spawning held (330B)" in near:
                     script, hook["script"] = (
                         hook["script"], None)
                     script()
