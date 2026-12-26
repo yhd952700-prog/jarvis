@@ -26092,3 +26092,79 @@ def test_catia_creo_user_data_roots_rejected() -> None:
         assert needle in macro, (
             f"NSI CATIACreo用户数据根宏缺 {needle}")
     assert "CATIACreo用户数据根" in macro
+
+
+def test_nx_zw3d_user_data_roots_rejected() -> None:
+    """332C: NX/ZW3D user data roots.
+
+    Documents\\NX (models),
+    %APPDATA%\\NX (settings),
+    Documents\\ZW3D (models) and
+    %APPDATA%\\ZW3D (settings) are in no
+    exact set on any face. Chosen as program,
+    data or backup dir, recursive deletion
+    removes CAD models and settings, with
+    no recovery. Reject exactly on all faces;
+    dedicated subdirs and ordinary same-name
+    dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百三十二批 C" in text, (
+            f"{face} NXZW3D用户数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\documents\\nx",
+        "c:\\users\\u\\appdata\\roaming\\nx",
+        "c:\\users\\u\\documents\\zw3d",
+        "c:\\users\\u\\appdata\\roaming\\zw3d",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    profile = "C:\\Users\\u"
+    appdata = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(profile + "\\Documents\\NX")
+    assert is_root(appdata + "\\NX\\")
+    assert is_root(profile + "\\Documents\\ZW3D")
+    assert is_root(appdata + "\\ZW3D")
+    assert not is_root(
+        profile + "\\Documents\\NX\\JarvisData")
+    assert not is_root("D:\\NX")
+    assert not is_root("D:\\ZW3D")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in (
+                ("{%USERPROFILE}", "Documents\\NX"),
+                ("{userappdata}", "NX"),
+                ("{%USERPROFILE}", "Documents\\ZW3D"),
+                ("{userappdata}", "ZW3D")):
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺NXZW3D用户"
+                f"数据根 {leaf}")
+        assert "NXZW3D用户数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ('"NX"', '"ZW3D"'):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺NXZW3D用户"
+                f"数据根 {needle}")
+        assert "NXZW3D用户数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    for needle in ('"$PROFILE\\Documents\\NX"',
+                   '"$R3\\NX"',
+                   '"$PROFILE\\Documents\\ZW3D"',
+                   '"$R3\\ZW3D"'):
+        assert needle in macro, (
+            f"NSI NXZW3D用户数据根宏缺 {needle}")
+    assert "NXZW3D用户数据根" in macro
