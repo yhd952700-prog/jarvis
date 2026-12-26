@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import getpass
 import hashlib
+import os
 import re
 from typing import Any, Dict, List, Tuple
 
@@ -36,7 +37,9 @@ from typing import Any, Dict, List, Tuple
 #: v7（2026-12-25）：邮箱 local-part 点异常形态（首点/尾点/连点/全点，
 #: 如 ``.@0.aa``、``a.@b.aa``）此前整串漏脱敏或残留点段，CI shard9
 #: property 复现；脱敏与自检两层同扩，升版触发旧日志重扫一轮。
-REDACTION_VERSION = "7"
+#: v8（2026-12-26 leak-check）：独立 Basic/Digest 凭据、无 END/小写私钥块、
+#: 间隔手机号此前漏脱敏（自检/扫描闸亦有漏判）；升版触发旧日志重扫一轮。
+REDACTION_VERSION = "8"
 
 REDACTED = "***REDACTED***"
 USER_PLACEHOLDER = "<用户>"
@@ -45,6 +48,22 @@ PATH_PLACEHOLDER = "<程序文件>"
 APP_PLACEHOLDER = "<程序目录>"
 HIERARCHY_PLACEHOLDER = "<层级字段>"
 EMAIL_PLACEHOLDER = "<邮箱>"
+
+
+def _text_or_none(value) -> str | None:
+    """文本形状判定：str 原样、bytes 解码、其余读 None（绝不 str() 化 repr）。
+
+    list/dict 里藏着的秘密被 str() 化后既可能残留、又会把结构伪装成文本；
+    脱敏方向读空、自检方向读「不可扫描」，两边都 fail-closed。
+    """
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value).decode("utf-8", "replace")
+    if isinstance(value, os.PathLike):
+        return os.fspath(value) if isinstance(os.fspath(value), str) else None
+    return None
+
 
 # --------------------------------------------------------------------------- #
 # 1) 路径中的用户名
@@ -81,9 +100,9 @@ def _mask_system_user(text: str) -> str:
 
 def mask_user_path(text: str) -> str:
     """只处理路径里的用户名；供需要单独复用的调用方使用。"""
-    if not text:
+    out = _text_or_none(text)
+    if not out:
         return ""
-    out = str(text)
     for pattern, replacement in _USER_PATH_PATTERNS:
         out = pattern.sub(replacement, out)
     return _mask_system_user(out)
@@ -165,8 +184,31 @@ _HIERARCHY_WORD = re.compile(
 # 5) 密钥与令牌
 # --------------------------------------------------------------------------- #
 
+# 无 END 的截断私钥块（日志轮转/截断常见）与小写标记同样是私钥：
+# END 缺席时吃到文末，宁可多遮不可让密钥体残留。
 _PRIVATE_KEY_BLOCK = re.compile(
-    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?-----END [A-Z0-9 ]*PRIVATE KEY-----", re.S
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?"
+    r"(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)",
+    re.I | re.S,
+)
+
+# 独立 Basic 凭据（无 Authorization 头时错误体/SDK 异常原文常见）。
+# 令牌须像 base64（含数字或大小写混合或 +/=），避免误伤 "Basic understanding"。
+_BASIC_CRED = re.compile(
+    r"(?i)\b(Basic\s+)"
+    r"(?=[A-Za-z0-9+/=]*\d|[A-Za-z0-9+/=]*[+/=]|"
+    r"(?=[A-Za-z0-9+/=]*[a-z])(?=[A-Za-z0-9+/=]*[A-Z]))"
+    r"[A-Za-z0-9+/]{8,}={0,2}"
+)
+
+# Digest 整行参数（username/nonce/response...）都是凭据材料，整段遮掉；
+# 通用 Authorization 规则只吃第一个词，response 哈希会残留。
+_DIGEST_PARAMS = re.compile(
+    r"(?i)\b((?:authorization|proxy-authorization)\s*:\s*Digest\s+)[^\r\n]+"
+)
+_DIGEST_BARE = re.compile(
+    r"(?i)\b(Digest\s+(?:username|realm|nonce|uri|response|qop|nc|cnonce|"
+    r"algorithm|opaque)\s*=)[^\r\n]+"
 )
 
 _KV_SECRET = re.compile(
@@ -197,6 +239,9 @@ _QUERY_CRED = re.compile(
 
 _SECRET_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
     (_PRIVATE_KEY_BLOCK, "***PRIVATE-KEY-REDACTED***"),
+    (_DIGEST_PARAMS, rf"\1{REDACTED}"),
+    (_DIGEST_BARE, rf"\1{REDACTED}"),
+    (_BASIC_CRED, rf"\1{REDACTED}"),
     (_COOKIE_HEADER, rf"\1{REDACTED}"),
     (re.compile(r"(?i)\b(sk-[A-Za-z0-9_-]{8,})"), "sk-***REDACTED***"),
     # Anthropic：``sk-ant-api03-...``（通用 sk- 规则已兜底，这里显式列出，
@@ -254,10 +299,10 @@ _EMAIL_PATTERN = re.compile(rf"(?:{_ATEXT}|\.)+@[A-Za-z0-9.-]+\.[A-Za-z]{{2,}}")
 
 
 def redact_text(text: str) -> str:
-    """把常见敏感形态替换为固定占位串（幂等）。"""
-    if not text:
+    """把常见敏感形态替换为固定占位串（幂等）。非文本形状读空，不 repr。"""
+    out = _text_or_none(text)
+    if not out:
         return ""
-    out = str(text)
     for pattern, replacement in _SECRET_PATTERNS:
         out = pattern.sub(replacement, out)
     out = _EMAIL_PATTERN.sub(EMAIL_PLACEHOLDER, out)
@@ -285,9 +330,9 @@ def redact_log_text(text: str) -> str:
     只要保留"是哪个文件出的问题"。所以这里先把整个绝对路径折叠成
     ``<本地路径>/文件名``，再走通用脱敏（密钥、环境变量、层级字段、政策编号）。
     """
-    if not text:
+    out = _text_or_none(text)
+    if not out:
         return ""
-    out = str(text)
     for pattern, replacement in _ABS_PATH_PATTERNS:
         out = pattern.sub(replacement, out)
     return redact_text(out)
@@ -340,7 +385,7 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         re.compile(r"(?i)\b(parent[_-]?id|root[_-]?id|depth|ancestors?|ancestor[_-]?ids?)\b"),
     ),
     # 密钥与令牌（各家独立模式，避免与脱敏共用同一条正则）
-    ("密钥或令牌", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
+    ("密钥或令牌", re.compile(r"(?i)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
     ("密钥或令牌", re.compile(r"(?i)\bsk-[A-Za-z0-9_-]{8,}")),
     ("密钥或令牌", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{8,}")),
     ("密钥或令牌", re.compile(r"\bxai-[A-Za-z0-9]{16,}")),
@@ -366,7 +411,23 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ("密钥或令牌", re.compile(r"\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{4,}")),
     (
         "密钥或令牌",
-        re.compile(r"(?i)\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=:-]{8,}"),
+        re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=:-]{8,}"),
+    ),
+    (
+        "密钥或令牌",
+        re.compile(
+            r"(?i)\bBasic\s+"
+            r"(?=[A-Za-z0-9+/=]*\d|[A-Za-z0-9+/=]*[+/=]|"
+            r"(?=[A-Za-z0-9+/=]*[a-z])(?=[A-Za-z0-9+/=]*[A-Z]))"
+            r"[A-Za-z0-9+/]{8,}={0,2}"
+        ),
+    ),
+    (
+        "密钥或令牌",
+        re.compile(
+            r"(?i)\bDigest\s+(?:username|realm|nonce|uri|response|qop|nc|"
+            r"cnonce|algorithm|opaque)\s*="
+        ),
     ),
     (
         "密钥或令牌",
@@ -418,7 +479,14 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
 
 
 def leak_violations(text: str) -> List[str]:
-    """返回命中的泄漏类别（去重、稳定顺序）；空列表表示通过。"""
+    """返回命中的泄漏类别（去重、稳定顺序）；空列表表示通过。
+
+    非文本形状读「不可扫描」fail-closed，绝不崩、绝不静默放行。
+    """
+    body = _text_or_none(text)
+    if body is None:
+        return ["不可扫描"] if text else []
+    text = body
     if not text:
         return []
     found: List[str] = []
@@ -429,8 +497,10 @@ def leak_violations(text: str) -> List[str]:
 
 
 def contains_secret(text: str) -> bool:
-    """兼容旧接口：文本里是否仍有疑似密钥形态。"""
-    return any(label == "密钥或令牌" for label in leak_violations(text))
+    """兼容旧接口：文本里是否仍有疑似密钥形态（不可扫描同样读有）。"""
+    return any(
+        label in ("密钥或令牌", "不可扫描") for label in leak_violations(text)
+    )
 
 
 def log_fingerprint(value: object) -> str:
@@ -466,27 +536,66 @@ __all__ = [
 ]
 
 
-def redact_secrets(details: Dict[str, Any]) -> Dict[str, Any]:
-    """Redact sensitive values from a details dictionary.
+_SECRET_KEY_TOKENS = frozenset({
+    "key", "pwd", "passwd", "auth", "private", "cookie", "secret",
+    "token", "password", "passphrase", "credential", "credentials",
+    "authorization",
+})
+_SECRET_KEY_SUBSTRINGS = (
+    "secret", "token", "password", "passphrase", "credential",
+    "authorization", "cookie", "apikey", "privatekey", "accesskey",
+    "clientsecret",
+)
 
-    Moved here 2026-11-12 (audit unification): the helper itself is a
-    generic dict redactor, not audit-specific. Sole authority since
-    backend-five11 shard D -- ``src.security.audit_logger`` re-exports
-    this implementation instead of carrying a second copy. Any key containing 'secret', 'key', 'token', 'password',
-    or 'passphrase' (case-insensitive) has its value replaced with
-    '[REDACTED]'. String values longer than 512 characters are truncated
-    to 128 + '...[truncated]' (142 chars total).
+
+def _is_secret_key(key: str) -> bool:
+    """字段名是否凭据字段：按词元判定，``monkey`` 不因含 key 子串误伤。"""
+    tokens = [t for t in re.split(r"[^a-z0-9]+", key.lower()) if t]
+    if any(t in _SECRET_KEY_TOKENS for t in tokens):
+        return True
+    norm = "".join(tokens)
+    return any(h in norm for h in _SECRET_KEY_SUBSTRINGS)
+
+
+def _redact_value(value: Any, depth: int, seen: frozenset) -> Any:
+    if depth > 20 or id(value) in seen:
+        return "[REDACTED]"
+    if isinstance(value, dict):
+        seen = seen | {id(value)}
+        out: Dict[str, Any] = {}
+        for k, v in value.items():
+            if not isinstance(k, str):
+                continue
+            out[k] = "[REDACTED]" if _is_secret_key(k) else _redact_value(
+                v, depth + 1, seen)
+        return out
+    if isinstance(value, (list, tuple)):
+        seen = seen | {id(value)}
+        return [_redact_value(v, depth + 1, seen) for v in value]
+    text = _text_or_none(value)
+    if text is not None:
+        cleaned = redact_text(text)
+        if len(cleaned) > 512:
+            cleaned = cleaned[:128] + "...[truncated]"
+        return cleaned
+    return value
+
+
+def redact_secrets(details: Dict[str, Any]) -> Dict[str, Any]:
+    """Redact sensitive values from a details dictionary (recursively).
+
+    Sole authority since backend-five11 shard D -- ``src.security.audit_logger``
+    re-exports this implementation instead of carrying a second copy.
+    Credential-named fields (token-aware: ``monkey`` is not a key field)
+    are replaced with '[REDACTED]' at any nesting depth; string values
+    under benign keys still pass through :func:`redact_text` so a secret
+    quoted in a note cannot ride along, then truncate beyond 512 chars
+    to 128 + '...[truncated]'. Non-dict input / non-string keys are
+    shape-judged away instead of crashing the audit path.
     """
-    safe_details: Dict[str, Any] = {}
-    if details:
-        for k, v in details.items():
-            if any(word in k.lower() for word in ("secret", "key", "token", "password", "passphrase")):
-                safe_details[k] = "[REDACTED]"
-            elif isinstance(v, str) and len(v) > 512:
-                safe_details[k] = v[:128] + "...[truncated]"
-            else:
-                safe_details[k] = v
-    return safe_details
+    if not isinstance(details, dict):
+        return {}
+    return _redact_value(details, 0, frozenset())
 
 
 # --------------------------------------------------------------------------- #
@@ -503,7 +612,9 @@ PHONE_PLACEHOLDER = "<电话>"
 ID_CARD_PLACEHOLDER = "<身份证>"
 BANK_CARD_PLACEHOLDER = "<银行卡>"
 
-_PHONE_RE = re.compile(r"(?<![0-9])(?:\+?86[-\s]?)?1[3-9]\d{9}(?![0-9])")
+# 间隔写法（138 0013 8000 / +86 138-0013-8000）同样是手机号。
+_PHONE_RE = re.compile(
+    r"(?<![0-9])(?:\+?86[-\s]?)?1[3-9]\d[-\s]?\d{4}[-\s]?\d{4}(?![0-9])")
 _ID_CARD_RE = re.compile(r"(?<![0-9A-Za-z])\d{17}[\dXx](?![0-9A-Za-z])")
 _BANK_CARD_RE = re.compile(
     r"(?<![0-9])(?:\d[ -]?){12,18}\d(?![0-9])")
@@ -534,9 +645,9 @@ def _luhn_ok(digits: str) -> bool:
 def redact_pii_with_report(text: str) -> Tuple[str, Dict[str, int]]:
     """PII 脱敏 + 计数报告（可审计：只记类别计数，不记原文）。"""
     counts = {"phone": 0, "id_card": 0, "bank_card": 0}
-    if not text:
+    out = _text_or_none(text)
+    if not out:
         return "", counts
-    out = str(text)
 
     def _id_sub(m: "re.Match[str]") -> str:
         if _valid_id_card(m.group(0)):
@@ -566,7 +677,14 @@ def redact_pii_text(text: str) -> str:
 
 
 def pii_violations(text: str) -> List[str]:
-    """独立自检：文本里是否仍有可识别 PII（类别标签，去重）。"""
+    """独立自检：文本里是否仍有可识别 PII（类别标签，去重）。
+
+    非文本形状读「不可扫描」fail-closed。
+    """
+    body = _text_or_none(text)
+    if body is None:
+        return ["不可扫描"] if text else []
+    text = body
     if not text:
         return []
     found: List[str] = []
@@ -584,20 +702,31 @@ _PII_KEY_HINTS = ("phone", "mobile", "id_card", "idcard", "bank_card",
                   "bankcard", "card_no", "身份证", "银行卡", "电话", "手机")
 
 
-def redact_pii_obj(obj: Any) -> Any:
-    """结构化脱敏：递归 dict/list；PII 字段名整值掩码，字符串走文本层。
+def redact_pii_obj(obj: Any, _depth: int = 0, _seen: frozenset = frozenset()) -> Any:
+    """结构化脱敏：递归 dict/list；PII/凭据字段名整值掩码，字符串走文本层。
 
+    dict 键本身也过文本层（手机号作键同样泄漏）；bytes 解码后脱敏；
+    set 读列表；循环/过深读占位符，绝不 RecursionError。
     不改原对象（返回新结构）。"""
+    if _depth > 20 or id(obj) in _seen:
+        return REDACTED
     if isinstance(obj, dict):
+        seen = _seen | {id(obj)}
         out: Dict[Any, Any] = {}
         for key, value in obj.items():
-            if any(h in str(key).lower() for h in _PII_KEY_HINTS):
-                out[key] = REDACTED
+            clean_key = redact_pii_text(key) if isinstance(key, str) else key
+            if isinstance(key, str) and (
+                _is_secret_key(key)
+                or any(h in key.lower() for h in _PII_KEY_HINTS)
+            ):
+                out[clean_key] = REDACTED
             else:
-                out[key] = redact_pii_obj(value)
+                out[clean_key] = redact_pii_obj(value, _depth + 1, seen)
         return out
-    if isinstance(obj, (list, tuple)):
-        return [redact_pii_obj(v) for v in obj]
-    if isinstance(obj, str):
-        return redact_pii_text(obj)
+    if isinstance(obj, (list, tuple, set, frozenset)):
+        seen = _seen | {id(obj)}
+        return [redact_pii_obj(v, _depth + 1, seen) for v in obj]
+    text = _text_or_none(obj)
+    if text is not None:
+        return redact_pii_text(text)
     return obj

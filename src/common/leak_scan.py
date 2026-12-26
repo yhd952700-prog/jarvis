@@ -94,6 +94,25 @@ RULES: tuple[Rule, ...] = (
     ),
     # OpenAI / DeepSeek 风格。``sk-***`` 交给"脱敏残留"判断，这里不重复。
     Rule("sk 明文", re.compile(r"(?i)(?<![A-Za-z0-9_])sk-(?!\*\*\*REDACTED\*\*\*)\*{0,3}[A-Za-z0-9_-]{8,}")),
+    # 裸 Basic（无 Authorization 头时同样是明文凭据；令牌须像 base64，
+    # 含数字或大小写混合或 +/=，避免误伤 "Basic understanding"）。
+    Rule(
+        "Basic 明文",
+        re.compile(
+            r"(?i)\bbasic\s+(?!\*\*\*REDACTED\*\*\*)"
+            r"(?=[A-Za-z0-9+/=]*\d|[A-Za-z0-9+/=]*[+/=]|"
+            r"(?=[A-Za-z0-9+/=]*[a-z])(?=[A-Za-z0-9+/=]*[A-Z]))"
+            r"[A-Za-z0-9+/]{8,}={0,2}"
+        ),
+    ),
+    # Digest 参数（response 哈希/username/nonce 都是凭据材料）。
+    Rule(
+        "Digest 明文",
+        re.compile(
+            r"(?i)\bdigest\s+(?:username|realm|nonce|uri|response|qop|nc|"
+            r"cnonce|algorithm|opaque)\s*="
+        ),
+    ),
     # 裸 Bearer（错误体回显、SDK 异常原文最常见）。
     Rule(
         "Bearer 明文",
