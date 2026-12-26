@@ -54,6 +54,15 @@ class UsageRecord:
     input_tokens: int = 0
     output_tokens: int = 0
 
+    def __post_init__(self) -> None:
+        # Negative/NaN tokens would subtract from the bill and
+        # could pull a capped total back under its ceiling.
+        for name in ("input_tokens", "output_tokens"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) \
+                    or value < 0:
+                raise ValueError(f"{name} must be a non-negative int")
+
 
 @dataclass
 class BudgetPolicy:
@@ -63,6 +72,17 @@ class BudgetPolicy:
     max_cost: float
     provider: Provider
     period: str = "monthly"
+
+    def __post_init__(self) -> None:
+        # Twin of src/cost BudgetPolicy: a NaN/Inf ceiling
+        # compares False against every total and reads "ok"
+        # forever -- the cap must fail closed at construction.
+        from src.common.money_amount import finite_nonnegative
+
+        cap = finite_nonnegative(self.max_cost)
+        if cap is None:
+            raise ValueError("max_cost must be finite and >= 0")
+        self.max_cost = cap
 
 
 class CostManager:

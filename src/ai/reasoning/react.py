@@ -165,8 +165,15 @@ class ReActAgent:
             max_no_progress_steps: Stop if no progress for this many steps.
             action_timeout: Timeout in seconds for each action.
         """
-        self.max_steps = max_steps
-        self.max_no_progress_steps = max_no_progress_steps
+        from src.common.limit_value import clamped_limit
+
+        # Loop caps: inf/NaN crashed range(), huge meant the
+        # loop effectively never stops. Invalid -> shipped
+        # default, finite -> clamped (cap-sweep 2026-12-26).
+        self.max_steps = clamped_limit(
+            max_steps, default=10, low=0, high=1000)
+        self.max_no_progress_steps = clamped_limit(
+            max_no_progress_steps, default=3, low=0, high=1000)
         self.action_timeout = action_timeout
         self._steps: List[ReActStep] = []
 

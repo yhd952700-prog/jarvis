@@ -119,12 +119,25 @@ class AcpRegistry:
                cap_usd: float) -> bool:
         """预算超限自动停（关 session），返回是否放行。"""
         s = self.get_session(session_id, space_id)
-        if s is None or amount < 0:
+        if s is None:
             return False
-        if s.spent_usd + amount > cap_usd:
+        from src.common.money_amount import finite_nonnegative
+
+        amt = finite_nonnegative(amount)
+        cap = finite_nonnegative(cap_usd)
+        spent = finite_nonnegative(s.spent_usd)
+        if amt is None:
+            return False
+        # A NaN/Inf cap compares False against everything and
+        # would read as unlimited; a poisoned spent total does
+        # the same. Both stop the session (fail-closed).
+        if cap is None or spent is None:
             s.state = "closed"
             return False
-        s.spent_usd += amount
+        if spent + amt > cap:
+            s.state = "closed"
+            return False
+        s.spent_usd = spent + amt
         return True
 
 

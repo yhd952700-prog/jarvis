@@ -205,7 +205,10 @@ class ReflectionEngine:
             convergence_threshold: Stop if improvement is below this.
             target_score: Stop if score reaches or exceeds this.
         """
-        self.max_iterations = max_iterations
+        from src.common.limit_value import clamped_limit
+
+        self.max_iterations = clamped_limit(
+            max_iterations, default=5, low=0, high=1000)
         self.convergence_threshold = convergence_threshold
         self.target_score = target_score
         self._journal: List[ReflectionEntry] = []

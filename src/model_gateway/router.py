@@ -75,6 +75,28 @@ class RoutingRequest:
     project_id: Optional[str] = None
     metadata: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        # Hard-constraint caps: NaN compares False against
+        # every estimate, so a NaN max_cost/max_latency let
+        # every model through -- the ceiling silently vanished.
+        from src.common.money_amount import finite_nonnegative
+        from src.common.ratio_value import bounded_ratio
+
+        for name in ("max_cost", "max_latency_ms"):
+            value = getattr(self, name)
+            if value is not None:
+                checked = finite_nonnegative(value)
+                if checked is None:
+                    raise ValueError(f"{name} must be finite and >= 0")
+                setattr(self, name, checked)
+        if self.min_quality_score is not None:
+            checked_q = bounded_ratio(
+                self.min_quality_score, low=0.0, high=1.0)
+            if checked_q is None:
+                raise ValueError(
+                    "min_quality_score must be finite within [0, 1]")
+            self.min_quality_score = checked_q
+
 
 @dataclass
 class RoutingDecision:

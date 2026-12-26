@@ -3688,21 +3688,20 @@ class OpenAIProvider(BaseProvider):
         * ``AI_PROVIDER_MAX_TOKENS`` → 全局可配置上限；
         * 都没有 → **省略该参数**，由模型/服务端按自身最大输出处理。
         """
+        from src.common.limit_value import bounded_limit
+
         explicit = kwargs.get("max_tokens")
         if explicit is not None:
-            try:
-                value = int(explicit)
-            except (TypeError, ValueError):
-                value = 0
-            if value > 0:
+            # int(inf) raises OverflowError; bool/huge caps are
+            # malformed, not a real ceiling. Bad explicit value
+            # falls through to env/omit, as junk always did.
+            value = bounded_limit(explicit, low=1, high=1_000_000)
+            if value is not None:
                 return value
         env = _provider_env("AI_PROVIDER_MAX_TOKENS")
         if env.strip():
-            try:
-                value = int(env)
-            except ValueError:
-                value = 0
-            if value > 0:
+            value = bounded_limit(env.strip(), low=1, high=1_000_000)
+            if value is not None:
                 return value
         return None
 
