@@ -99,13 +99,61 @@ class CalendarStore(SqlitePathConnectMixin):
             account_id=row["account_id"] if "account_id" in row.keys() else "",
         )
 
+    @staticmethod
+    def _validate(event: CalendarEvent) -> None:
+        if not (event.title or "").strip():
+            raise ValueError("日程标题不能为空。")
+        if event.end is not None and event.end < event.start:
+            raise ValueError("日程结束时间不能早于开始时间。")
+
     def add(self, event: CalendarEvent) -> CalendarEvent:
+        self._validate(event)
         with self._connect() as conn:
             conn.execute(
                 "INSERT INTO calendar_events VALUES (?,?,?,?,?,?,?,?,?,?)",
                 self._to_row(event),
             )
         return event
+
+    def upsert_imported(self, event: CalendarEvent) -> CalendarEvent:
+        """导入幂等落库：同账号同 UID 只保留一行，重复导入/重同步
+        更新既有行（保留 id），旧版重复同步复制出的多行一并收敛。
+        无 UID 无从判同，按新日程插入并生成 UID。"""
+        self._validate(event)
+        uid = (event.uid or "").strip()
+        if not uid:
+            event.uid = uuid.uuid4().hex
+            if not event.id or event.id == "ignored-on-upsert":
+                event.id = uuid.uuid4().hex[:16]
+            return self.add(event)
+        event.uid = uid
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id FROM calendar_events"
+                " WHERE account_id = ? AND uid = ? ORDER BY created_at, id",
+                (event.account_id, uid),
+            ).fetchall()
+            if not rows:
+                event.id = uuid.uuid4().hex[:16]
+                conn.execute(
+                    "INSERT INTO calendar_events VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    self._to_row(event),
+                )
+                return event
+            keep = rows[0]["id"]
+            conn.execute(
+                "UPDATE calendar_events SET title = ?, start = ?, end = ?,"
+                " location = ?, description = ?, source = ? WHERE id = ?",
+                (event.title.strip(), event.start.isoformat(),
+                 event.end.isoformat() if event.end else None,
+                 event.location, event.description, event.source, keep),
+            )
+            for extra in rows[1:]:
+                conn.execute(
+                    "DELETE FROM calendar_events WHERE id = ?", (extra["id"],))
+            event.id = keep
+            event.title = event.title.strip()
+            return event
 
     def create(self, title: str, start: datetime, end: Optional[datetime] = None,
                location: str = "", description: str = "",
@@ -202,7 +250,7 @@ class CalendarStore(SqlitePathConnectMixin):
 
     def import_ics(self, data: bytes, source: str = "ics-import",
                    account_id: str = "") -> int:
-        """解析 .ics 字节并入库，返回导入条数。格式坏了抛 ValueError。"""
+        """解析 .ics 字节并幂等入库（同账号同 UID 更新不复制），返回处理条数。格式坏了抛 ValueError。"""
         try:
             from icalendar import Calendar
         except Exception as exc:
@@ -231,13 +279,18 @@ class CalendarStore(SqlitePathConnectMixin):
                 raw_end = dtend.dt
                 if isinstance(raw_end, datetime):
                     end = raw_end if raw_end.tzinfo else raw_end.replace(tzinfo=timezone.utc)
-            self.create(
-                title=summary, start=start, end=end,
+                else:  # 全天日程结束日期同样保留（不丢 DTEND）
+                    end = datetime(raw_end.year, raw_end.month, raw_end.day,
+                                   tzinfo=timezone.utc)
+            if end is not None and end < start:
+                continue  # 倒置时间不入库，不编造修正
+            self.upsert_imported(CalendarEvent(
+                id="", title=summary, start=start, end=end,
                 location=str(component.get("location") or ""),
                 description=str(component.get("description") or ""),
                 source=source, uid=str(component.get("uid") or ""),
                 account_id=account_id,
-            )
+            ))
             count += 1
         return count
 

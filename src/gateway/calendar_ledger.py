@@ -123,11 +123,14 @@ def create_event(
     conflicts = calendar_conflicts(
         _calendar_store().list(account_ids=_visible_accounts(context)),
         start, end)
-    event = _calendar_store().create(
-        title=body.title, start=start, end=end,
-        location=body.location, description=body.description,
-        account_id=context.principal,
-    )
+    try:
+        event = _calendar_store().create(
+            title=body.title, start=start, end=end,
+            location=body.location, description=body.description,
+            account_id=context.principal,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {**_event_out(event), "conflicts": conflicts}
 
 
