@@ -20,6 +20,7 @@ from src.common.data_paths import resolve_store_path
 from src.common.hash_chain import compute_hash, verify_declared_hash, DEFAULT_HASH_ALG
 from .models import Alert, AlertRule, AlertThreshold, AlertSeverity, AlertState, AlertType
 from .sinks import dispatch_alert
+from src.common.bulk_value import rules_container_or_raise
 from src.common.warning_value import alert_id_or_none
 
 logger = logging.getLogger(__name__)
@@ -346,9 +347,14 @@ class AlertStore:
         (content-hash equal) are skipped, so re-registering an unchanged
         rule set performs zero writes (R2 cold-start fix #5).
         """
+        rules = rules_container_or_raise(rules)
         for rule in rules:
+            if not isinstance(rule, AlertRule):
+                raise ValueError("rules must be AlertRule")
             rule.validate()
             rule.id = alert_id_or_none(rule.id)
+        if len({rule.id for rule in rules}) != len(rules):
+            raise ValueError("duplicate rule id in bulk add")
         changed = 0
         with self._lock:
             for rule in rules:

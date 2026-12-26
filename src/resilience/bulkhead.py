@@ -13,6 +13,10 @@ from dataclasses import dataclass
 from typing import Callable, Any, Optional, Dict
 from collections import deque
 
+from src.common.bulk_value import (
+    bulkhead_config_or_raise, bulkhead_name_or_none,
+    bulkhead_timeout_or_raise,
+)
 from src.resilience.decorator import CallDecoratorMixin
 
 
@@ -137,6 +141,9 @@ class Bulkhead(CallDecoratorMixin):
             queue_timeout: Max wait time in queue (None=forever).
             name: Name for this bulkhead instance.
         """
+        (max_concurrent, max_queue_size, queue_timeout,
+         name) = bulkhead_config_or_raise(
+            max_concurrent, max_queue_size, queue_timeout, name)
         self._config = BulkheadConfig(
             max_concurrent=max_concurrent,
             max_queue_size=max_queue_size,
@@ -207,7 +214,9 @@ class Bulkhead(CallDecoratorMixin):
         Raises:
             BulkheadFullError: If queue is full or timeout expires.
         """
-        effective_timeout = timeout if timeout is not None else self._config.queue_timeout
+        effective_timeout = (bulkhead_timeout_or_raise(timeout)
+                             if timeout is not None
+                             else self._config.queue_timeout)
         start_time = time.monotonic()
         queue_entry_time: Optional[float] = None
         queued = False
@@ -412,6 +421,9 @@ class BulkheadRegistry:
         Returns:
             Bulkhead instance.
         """
+        name = bulkhead_name_or_none(name)
+        if name is None:
+            raise ValueError("invalid bulkhead name")
         with self._lock:
             if name not in self._bulkheads:
                 self._bulkheads[name] = Bulkhead(
@@ -431,6 +443,9 @@ class BulkheadRegistry:
         Returns:
             Bulkhead instance, or None if not found.
         """
+        name = bulkhead_name_or_none(name)
+        if name is None:
+            return None
         with self._lock:
             return self._bulkheads.get(name)
 
@@ -443,6 +458,9 @@ class BulkheadRegistry:
         Returns:
             True if removed, False if not found.
         """
+        name = bulkhead_name_or_none(name)
+        if name is None:
+            return False
         with self._lock:
             if name in self._bulkheads:
                 del self._bulkheads[name]

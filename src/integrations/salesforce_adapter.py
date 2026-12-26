@@ -24,6 +24,11 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.bulk_value import (
+    TERMINAL_JOB_STATES, bulk_close_state_or_raise, bulk_job_fields,
+    bulk_job_id_or_raise, bulk_job_payload, bulk_records_or_raise,
+    bulk_wait_or_raise,
+)
 from src.common.path_quote import quote_segment
 from src.common.query_text import like_escape
 
@@ -491,13 +496,8 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         Returns:
             BulkJob object.
         """
-        payload: Dict[str, Any] = {
-            "object": object_type,
-            "operation": operation,
-            "contentType": content_type,
-        }
-        if external_id_field:
-            payload["externalIdFieldName"] = external_id_field
+        payload = bulk_job_payload(object_type, operation,
+                                   external_id_field, content_type)
 
         data = self._api_call(
             "POST", "jobs/ingest", json_body=payload,
@@ -515,9 +515,10 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         Returns:
             True on success.
         """
+        job_id = bulk_job_id_or_raise(job_id)
+        records = bulk_records_or_raise(records)
         # Each record on its own line (NDJSON format for JSON content type)
-        body_lines = [json.dumps(r) for r in records]
-        body = "\n".join(body_lines)
+        body = "\n".join(json.dumps(r) for r in records)
 
         return self._call_bool(
             "PUT", f"jobs/ingest/{quote_segment(job_id)}/batches",
@@ -537,6 +538,8 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         Returns:
             Updated BulkJob.
         """
+        job_id = bulk_job_id_or_raise(job_id)
+        state = bulk_close_state_or_raise(state)
         data = self._api_call(
             "PATCH", f"jobs/ingest/{quote_segment(job_id)}",
             json_body={"state": state},
@@ -545,11 +548,13 @@ class SalesforceAdapter(BaseIntegrationAdapter):
 
     def get_bulk_job(self, job_id: str) -> BulkJob:
         """Get status of a bulk job."""
+        job_id = bulk_job_id_or_raise(job_id)
         data = self._api_call("GET", f"jobs/ingest/{quote_segment(job_id)}")
         return self._parse_bulk_job(data)
 
     def get_bulk_job_results(self, job_id: str) -> Dict[str, Any]:
         """Get successful/failed results of a completed bulk job."""
+        job_id = bulk_job_id_or_raise(job_id)
         return self._api_call("GET", f"jobs/ingest/{quote_segment(job_id)}/successfulResults")
 
     def bulk_insert(self, object_type: str,
@@ -568,13 +573,19 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         Returns:
             Final BulkJob state.
         """
+        wait_for_completion, max_wait_seconds = bulk_wait_or_raise(
+            wait_for_completion, max_wait_seconds)
+        records = bulk_records_or_raise(records)
         job = self.create_bulk_job(object_type, "insert")
-        self.upload_bulk_data(job.id, records)
+        if not job.id:
+            raise RuntimeError("bulk job created without id")
+        if not self.upload_bulk_data(job.id, records):
+            raise RuntimeError("bulk upload failed")
         job = self.close_bulk_job(job.id)
 
         if wait_for_completion:
             start = time.time()
-            while job.state not in ("JobComplete", "Failed"):
+            while job.state not in TERMINAL_JOB_STATES:
                 if time.time() - start > max_wait_seconds:
                     break
                 time.sleep(5)
@@ -757,18 +768,7 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         )
 
     def _parse_bulk_job(self, data: Dict[str, Any]) -> BulkJob:
-        return BulkJob(
-            id=data.get("id", ""),
-            object_type=data.get("object", ""),
-            operation=data.get("operation", ""),
-            state=data.get("state", ""),
-            created_date=data.get("createdDate", ""),
-            system_modstamp=data.get("systemModstamp", ""),
-            number_records_processed=data.get("numberRecordsProcessed", 0),
-            number_records_failed=data.get("numberRecordsFailed", 0),
-            number_records_successful=data.get("numberRecordsSuccessful", 0),
-            extra=data,
-        )
+        return BulkJob(**bulk_job_fields(data))
 
     def _parse_feed_item(self, data: Dict[str, Any]) -> ChatterFeedItem:
         body_segments = data.get("body", {}).get("messageSegments", [])
