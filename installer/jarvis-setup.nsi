@@ -1141,6 +1141,22 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$PROFILE\anaconda3"
     StrCpy $R0 1
   ${EndIf}
+  ; NavicatMobaXterm用户数据根精确同拒（第三百一十三批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert
+  ; 精确根集）：$PROFILE\Documents\Navicat
+  ; （连接配置）、$R3\PremiumSoft\Navicat
+  ; （设置，$R3=APPDATA）、
+  ; $PROFILE\Documents\MobaXterm（会话/宏）与
+  ; $R3\MobaXterm（配置）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删
+  ; 数据库/远程会话与凭证，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ${If} ${DIR} == "$PROFILE\Documents\Navicat"
+  ${OrIf} ${DIR} == "$R3\PremiumSoft\Navicat"
+  ${OrIf} ${DIR} == "$PROFILE\Documents\MobaXterm"
+  ${OrIf} ${DIR} == "$R3\MobaXterm"
+    StrCpy $R0 1
+  ${EndIf}
   ; 通讯与媒体工具数据根精确同拒（第一百九十批 C，
   ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
   ; $R3\Telegram Desktop（Telegram Desktop tdata

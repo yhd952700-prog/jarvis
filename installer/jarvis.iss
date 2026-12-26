@@ -5308,6 +5308,24 @@ begin
       '\miniconda3') or
     SameDir(Full, ExpandConstant('{%USERPROFILE}') +
       '\anaconda3') or
+    { NavicatMobaXterm用户数据根精确同拒（第三百一十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      Documents\Navicat（连接配置）、
+      {userappdata}\PremiumSoft\Navicat（设置）、
+      Documents\MobaXterm（会话/宏）与
+      {userappdata}\MobaXterm（配置）
+      本身三面零覆盖——卸载递归删连带删
+      数据库/远程会话与凭证，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\Navicat') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\PremiumSoft\Navicat') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\MobaXterm') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\MobaXterm') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -8816,6 +8834,24 @@ begin
       '\miniconda3') or
     SameDir(Full, ExpandConstant('{%USERPROFILE}') +
       '\anaconda3') or
+    { NavicatMobaXterm用户数据根精确同拒（第三百一十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      Documents\Navicat（连接配置）、
+      {userappdata}\PremiumSoft\Navicat（设置）、
+      Documents\MobaXterm（会话/宏）与
+      {userappdata}\MobaXterm（配置）
+      本身三面零覆盖——卸载递归删连带删
+      数据库/远程会话与凭证，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\Navicat') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\PremiumSoft\Navicat') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\MobaXterm') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\MobaXterm') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

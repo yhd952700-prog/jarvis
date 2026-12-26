@@ -3331,7 +3331,22 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".jupyter" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "jupyter" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE "miniconda3" }),
-    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE "anaconda3" })
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE "anaconda3" }),
+  # NavicatMobaXterm用户数据根精确同拒（第三百一十三批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：
+  # Documents\Navicat（连接配置）、
+  # %APPDATA%\PremiumSoft\Navicat（设置）、
+  # Documents\MobaXterm（会话/宏）与
+  # %APPDATA%\MobaXterm（配置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 卸载递归删连带删数据库/远程会话与凭证，
+  # 再无恢复。精确相等即拒；专用子目录与
+  # 普通同名目录照常放行。
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Navicat" }),
+    $(if ($env:APPDATA) { Join-Path (Join-Path $env:APPDATA "PremiumSoft") "Navicat" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "MobaXterm" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MobaXterm" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -6710,7 +6725,22 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".jupyter" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "jupyter" }),
     $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE "miniconda3" }),
-    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE "anaconda3" })
+    $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE "anaconda3" }),
+  # NavicatMobaXterm用户数据根精确同拒（第三百一十三批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：
+  # Documents\Navicat（连接配置）、
+  # %APPDATA%\PremiumSoft\Navicat（设置）、
+  # Documents\MobaXterm（会话/宏）与
+  # %APPDATA%\MobaXterm（配置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 卸载递归删连带删数据库/远程会话与凭证，
+  # 再无恢复。精确相等即拒；专用子目录与
+  # 普通同名目录照常放行。
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Navicat" }),
+    $(if ($env:APPDATA) { Join-Path (Join-Path $env:APPDATA "PremiumSoft") "Navicat" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "MobaXterm" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MobaXterm" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
