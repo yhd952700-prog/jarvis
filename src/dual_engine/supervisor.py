@@ -1251,17 +1251,40 @@ class SidecarSupervisor:
                     self._survivor_standing(survivor)
                 for survivor in survivors}
             survivor_ids = {id(s) for s in survivors}
+            held_standing = {
+                id(candidate):
+                    self._survivor_standing(candidate)
+                for candidate in held
+                if id(candidate) not in survivor_ids}
             clean_held = [
                 candidate for candidate in held
-                if id(candidate) not in survivor_ids
-                and not self._survivor_standing(
-                    candidate)]
+                if id(candidate) in held_standing
+                and not held_standing[id(candidate)]]
             for candidate in clean_held:
                 self._survivor_standing(candidate)
             orphaned_pids = [
                 survivor.proc.pid for survivor in survivors
                 if standing[id(survivor)]
                 or self._survivor_standing(survivor)]
+            # Spawning held (316B): orphaned judged
+            # only survivors; ownerless spawning
+            # tree read orphaned=[] beside it
+            # (315B twin), hiding it from health.
+            # Owner-alive spawning stays unlisted:
+            # its spawn thread owns containment
+            # (136B). Listing never signals it.
+            spawning = self._spawning_child
+            owner = self._spawning_owner
+            if spawning is not None \
+                    and spawning is not self._child \
+                    and id(spawning) not in survivor_ids \
+                    and (owner is None
+                         or not owner.is_alive()) \
+                    and held_standing.get(
+                        id(spawning), False) \
+                    and spawning.proc.pid \
+                    not in orphaned_pids:
+                orphaned_pids.append(spawning.proc.pid)
             # Automatic survivor recovery is actually owned by a
             # live monitor (not merely hoped for): a recovery-
             # blocked FAILED will respawn under the same restart

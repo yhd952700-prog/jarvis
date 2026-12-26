@@ -54573,3 +54573,70 @@ def test_orphan_handoff_spawning_held_candidate_stands():
         for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+def test_status_orphaned_spawning_held_candidate_listed():
+    # 316B: status orphaned_pids judged only
+    # _survivors and omitted ownerless
+    # _spawning_child (315B twin): a live
+    # spawning tree nobody owns read
+    # orphaned=[] beside it, hiding it from
+    # every health surface. Owner-alive
+    # spawning stays unlisted (136B: the
+    # spawn thread owns its containment).
+    import contextlib
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    procs: list = []
+    sups: list = []
+
+    def make_sup(owner_alive):
+        sup = SidecarSupervisor(FAST)
+        sups.append(sup)
+        spawning = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(spawning)
+        SidecarSupervisor._pin_root_identity(spawning)
+        release = threading.Event()
+        owner = threading.Thread(
+            target=release.wait, daemon=True)
+        owner.start()
+        if not owner_alive:
+            release.set()
+            owner.join(timeout=5)
+        with sup._lock:
+            sup._state = SupervisorState.FAILED
+            sup._child = None
+            sup._survivors = []
+            sup._spawning_child = _Child(
+                proc=spawning, token="")
+            sup._spawning_owner = owner
+            sup._monitor = None
+        return sup, spawning, release
+
+    try:
+        sup, spawning, _ = make_sup(owner_alive=False)
+        status = sup.status()
+        assert status["orphaned_pids"] == [spawning.pid], (
+            "status hid ownerless spawning candidate")
+        assert spawning.poll() is None
+        sup, spawning, release = make_sup(owner_alive=True)
+        status = sup.status()
+        assert status["orphaned_pids"] == [], status
+        assert spawning.poll() is None
+        release.set()
+    finally:
+        for proc in procs:
+            with contextlib.suppress(Exception):
+                proc.kill()
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()
