@@ -55549,3 +55549,60 @@ def test_loop_top_retire_ownerless_spawning_alone_reaped():
             proc.kill()
         with contextlib.suppress(Exception):
             sup.stop()
+
+
+def test_loop_top_blocked_ownerless_spawning_alone_reaped():
+    # 328B: 327B reap_alone excluded the blocked fence
+    # on the premise it keeps its own owner, but the
+    # blocked owner is this monitor and its blocked
+    # reap branch below is unreachable while child is
+    # None and survivors stay empty: loop-top standing
+    # only continued, so an ownerless live spawning
+    # tree alone under blocked FAILED was never reaped
+    # and the monitor spun over it forever. Blocked
+    # spawning alone falls to the orphan reap on the
+    # reap cadence; STOPPING keeps the stop actor and
+    # a live spawn owner is never signalled.
+    import contextlib
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    proc = subprocess.Popen(
+        [sys.executable, "-c",
+         "import time; time.sleep(60)"],
+        start_new_session=True)
+    sup = SidecarSupervisor(FAST)
+    try:
+        SidecarSupervisor._pin_root_identity(proc)
+        with sup._lock:
+            sup._state = SupervisorState.FAILED
+            sup._recovery_blocked_by_survivor = True
+            sup._child = None
+            sup._survivors = []
+            sup._spawning_child = _Child(
+                proc=proc, token="")
+            sup._spawning_owner = None
+            generation = sup._generation
+        thread = threading.Thread(
+            target=sup._monitor_loop,
+            args=(generation,), daemon=True)
+        with sup._lock:
+            sup._monitor = thread
+        thread.start()
+        thread.join(timeout=10.0)
+        assert proc.poll() is not None, (
+            "blocked loop-top left an ownerless "
+            "spawning tree alone with no reaper")
+        assert not thread.is_alive(), (
+            "monitor wedged over a reaped "
+            "spawning candidate")
+    finally:
+        with contextlib.suppress(Exception):
+            proc.kill()
+        with contextlib.suppress(Exception):
+            sup.stop()

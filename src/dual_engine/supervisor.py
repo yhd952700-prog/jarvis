@@ -15083,8 +15083,14 @@ class SidecarSupervisor:
                         # spawn owner is never
                         # signalled (309B/136B) and
                         # this loop only waits, and a
-                        # STOPPING / blocked fence
-                        # keeps its own owner.
+                        # STOPPING fence keeps the
+                        # stop actor. Blocked alone
+                        # (328B) is this monitor's own
+                        # fence and its blocked reap
+                        # branch below is unreachable
+                        # while child/survivors stay
+                        # empty, so blocked spawning
+                        # alone reaps here too.
                         with self._lock:
                             spawning_now = (
                                 self._spawning_child)
@@ -15098,9 +15104,7 @@ class SidecarSupervisor:
                                      or not owner_now
                                      .is_alive())
                                 and self._state is not
-                                SupervisorState.STOPPING
-                                and not self
-                                ._recovery_blocked_by_survivor)
+                                SupervisorState.STOPPING)
                         if reap_alone:
                             if (time.monotonic()
                                     >= next_reap):
