@@ -528,7 +528,11 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
     " · 权限：" + f.permProfile + " · 审批：" + approvalShort(f.approval);
   const sub = (i: number, title: string, children: React.ReactNode) => (
     <details className="adv-sub" open={openGroup === i}
-      onToggle={(e) => { if ((e.target as HTMLDetailsElement).open) setOpenGroup(i); }}>
+      onToggle={(e) => {
+        const open = (e.target as HTMLDetailsElement).open;
+        if (open) setOpenGroup(i);
+        else if (openGroup === i) setOpenGroup(-1);
+      }}>
       <summary>{title}</summary>{children}
     </details>
   );

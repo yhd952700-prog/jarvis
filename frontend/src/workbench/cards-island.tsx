@@ -256,7 +256,7 @@ function PluginCard({ snap, bridge }: { snap: PluginSnapshot; bridge: CardBridge
       </div>
     );
   return (
-    <details className="adv-group" open={snap.open}
+    <details className="adv-group" data-fold-id="plugin" open={snap.open}
       onToggle={(e) => bridge.onPluginToggle((e.target as HTMLDetailsElement).open)}>
       <summary>插件启动状态</summary>
       {inner}

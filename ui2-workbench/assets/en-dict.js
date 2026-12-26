@@ -3913,6 +3913,8 @@ const e = {
   暂无评估记录: "No evaluation records",
   暂无运行记录: "No run history yet",
   暂无通知: "No notifications yet",
+  搜索设置: "Search settings",
+  没有匹配的设置: "No matching settings",
   暂未开放: "Not yet available",
   "更多 ▾": "More ▾",
   更多员工操作: "More employee actions",
@@ -7701,7 +7703,13 @@ const e = {
   派给谁: "Assign to",
   连接本机后端: "Connect local backend",
   "打开统一派活表单，空间已预填。": "Opens the unified dispatch form with this space prefilled.",
-  "派出后员工开始处理，进度在任务页看；未连接后端时不派出。": "The employee starts after dispatch; track progress on the task page. Nothing is dispatched while disconnected."
+  "派出后员工开始处理，进度在任务页看；未连接后端时不派出。": "The employee starts after dispatch; track progress on the task page. Nothing is dispatched while disconnected.",
+  执行认领: "Execution claim",
+  已认领执行中: "Claimed and running",
+  唤醒已认领: "Wake claimed",
+  排队唤醒等待顺延: "Wake queued, deferred",
+  合并唤醒: "Coalesced wakes",
+  次尝试: "attempt"
 }, t = e;
 export {
   t as dict

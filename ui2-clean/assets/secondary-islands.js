@@ -22191,7 +22191,7 @@ function gD({ bridge: e, data: t, onSaved: n, onCancel: r }) {
       className: "adv-sub",
       open: m === w,
       onToggle: (D) => {
-        D.target.open && d(w);
+        D.target.open ? d(w) : m === w && d(-1);
       },
       children: [
         /* @__PURE__ */ l.jsx("summary", { children: O }),

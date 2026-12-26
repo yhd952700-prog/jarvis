@@ -41,6 +41,10 @@ function pluginLoad(){
 }
 window.pluginToggle=function(open){
  pluginSt.open=!!open;
+ /* Beauty5 batch8: programmatic toggle must re-render when DOM
+    disagrees (same class as batch7 onFold); manual toggle matches. */
+ var el=document.querySelector('details[data-fold-id="plugin"]');
+ if(el&&el.open!==pluginSt.open&&window.renderSettings)window.renderSettings();
  if(!open){clearTimeout(pluginSt.timer);return}
  if(!pluginSt.data&&!pluginSt.err)pluginLoad();
 };
@@ -197,7 +201,12 @@ var settingsBridge={
  onFold:function(id,open){
   if(foldOpen[id]===open)return;foldOpen[id]=open;
   if(id==="system"&&open&&!opsSt.loaded)opsLoad();
-  if(id==="p35f"&&open&&window.p35fHealthStart)p35fHealthStart()},
+  if(id==="p35f"&&open&&window.p35fHealthStart)p35fHealthStart();
+  /* Beauty5 batch7: programmatic open (settings deep-search anchor)
+     must re-render, else the details stays closed while state says
+     open. Manual toggle already matches DOM, so no render there. */
+  var el=document.querySelector('details[data-fold-id="'+id+'"]');
+  if(el&&el.open!==open&&window.renderSettings)window.renderSettings()},
  onPref:function(key,value){
   if(key==="jarvis-tz"){window.setTzSync(value);window.renderSettings();return}
   try{localStorage.setItem(key,value)}catch(e){}

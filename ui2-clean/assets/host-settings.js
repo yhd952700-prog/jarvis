@@ -41,6 +41,10 @@ function pluginLoad(){
 }
 window.pluginToggle=function(open){
  pluginSt.open=!!open;
+ /* Beauty5 batch8: programmatic toggle must re-render when DOM
+    disagrees (same class as batch7 onFold); manual toggle matches. */
+ var el=document.querySelector('details[data-fold-id="plugin"]');
+ if(el&&el.open!==pluginSt.open&&window.renderSettings)window.renderSettings();
  if(!open){clearTimeout(pluginSt.timer);return}
  if(!pluginSt.data&&!pluginSt.err)pluginLoad();
 };
