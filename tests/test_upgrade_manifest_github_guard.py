@@ -206,3 +206,17 @@ def test_redirect_to_unsafe_target_rejected(resolver, new_url, answers):
     handler = sources._ValidatedRedirectHandler()
     with pytest.raises(ManifestError):
         _redirect(handler, MANIFEST_URL, 302, new_url)
+
+
+def test_doc_and_ua_do_not_point_at_deleted_repo():
+    """配套面同口径：文档默认源与代码一致，UA 不指已删仓（2026-12-26）。"""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    doc = (root / "docs" / "self-upgrade.md").read_text(encoding="utf-8")
+    assert DEFAULT_MANIFEST_URL in doc
+    assert "yhd952700-prog/YHD" not in doc
+    radar = (root / "oss-ecosystem" / "pipeline" / "oss_radar.py").read_text(
+        encoding="utf-8"
+    )
+    assert "yhd952700-prog/YHD" not in radar

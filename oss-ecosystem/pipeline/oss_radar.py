@@ -38,7 +38,7 @@ SOURCES_YAML = ROOT / "sources.yaml"
 INTENTS_YAML = ROOT / "intents.yaml"
 STATE_DIR = ROOT / "state"
 
-USER_AGENT = "Jarvis-OSS-Radar/0.1 (+https://github.com/yhd952700-prog/YHD)"
+USER_AGENT = "Jarvis-OSS-Radar/0.1 (+https://github.com/yhd952700-prog/jarvis)"
 
 # 状态字面量 —— 全部显式，禁止用空列表表达失败
 OK = "ok"

@@ -341,7 +341,7 @@ python -m src.selfmod list
 
 #### 2.2.11 默认源（GitHub 发布）落地步骤（V5 转正，2026-11-18）
 
-客户端默认源固定为 `https://github.com/yhd952700-prog/YHD/releases/latest/download/release-manifest.json`（见 `src/upgrade/update_check.py`）。让它真正生效只需发布侧按 2.2.9 做完签名后，多走三步：
+客户端默认源固定为 `https://github.com/yhd952700-prog/jarvis/releases/latest/download/release-manifest.json`（见 `src/upgrade/update_check.py`）。让它真正生效只需发布侧按 2.2.9 做完签名后，多走三步：
 
 1. 在 GitHub 仓库建一个 Release（tag 与版本号对应，如 `v0.5.1`），并设为 latest；
 2. 上传三个资产：发布包 ZIP（`packaging/make_release.py` 的实际产物名 `jarvis-<版本>-upgrade.zip`，清单 `artifact` 已与之同名）、签名后的 `JARVIS_RELEASE.json`，以及**同一份签名清单字节**另存的 `release-manifest.json`——默认 URL 按这个资产名取文件，两个名字内容必须逐字节相同，不要分别生成；
