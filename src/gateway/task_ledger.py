@@ -89,6 +89,7 @@ from src.common.coded_error import CodedError
 from src.common.data_paths import workspace_store_path
 from src.common.iso_time import parse_iso_datetime
 from src.common.json_codec import loads_or as _json_loads
+from src.common.pagination import clamp_limit, clamp_offset
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.sqlite_store import SqliteTxMixin
 from src.common.task_priority import (
@@ -1741,6 +1742,10 @@ class TaskLedger(SqliteTxMixin):
         if int(limit) < 1 or int(offset) < 0:
             raise LedgerError(400, "invalid_pagination",
                               "limit 须 >=1、offset 须 >=0")
+        # 上界钳制：巨 limit/offset 不得溢出 SQLite 绑定（路由层
+        # 已 le 校验，此处是内部调用方的最后一道）。
+        limit = clamp_limit(limit)
+        offset = clamp_offset(offset)
         sort_column = sort_by
         direction = "ASC" if str(sort_order).lower() == "asc" else "DESC"
         # 旧数据没有 completed_at 时读侧退回 created_at，不伪造完成时间。
@@ -1803,7 +1808,7 @@ class TaskLedger(SqliteTxMixin):
                 # 同刻事件以 rowid（插入序）定序，新→旧确定性。
                 "SELECT * FROM task_runs WHERE task_id = ? "
                 "ORDER BY at DESC, rowid DESC LIMIT ?",
-                (task_id, int(limit)),
+                (task_id, clamp_limit(limit)),
             ).fetchall()
         return [self._run_row_to_dict(row) for row in rows]
 

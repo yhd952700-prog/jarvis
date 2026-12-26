@@ -60,6 +60,7 @@ from src.tasks.reminder_time import (
     parse_reminder,
     warm_reminder_core,
 )
+from src.common.pagination import clamp_limit
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.sqlite_store import SqliteCloseMixin
 
@@ -461,13 +462,13 @@ class ReminderStore(SqliteCloseMixin):
                 rows = self._conn.execute(
                     "SELECT id FROM reminders WHERE user_id = ?"
                     " ORDER BY created_at DESC, rowid DESC LIMIT ?",
-                    (user_id, int(limit)),
+                    (user_id, clamp_limit(limit)),
                 ).fetchall()
             else:
                 rows = self._conn.execute(
                     "SELECT id FROM reminders WHERE user_id = ? AND status = ?"
                     " ORDER BY created_at DESC, rowid DESC LIMIT ?",
-                    (user_id, status, int(limit)),
+                    (user_id, status, clamp_limit(limit)),
                 ).fetchall()
         return [item for row in rows if (item := self.get(str(row[0])))]  # type: ignore[misc]
 
@@ -900,7 +901,7 @@ class ReminderStore(SqliteCloseMixin):
             query += " AND status = ?"
             params.append(status)
         query += " ORDER BY id DESC LIMIT ?"
-        params.append(int(limit))
+        params.append(clamp_limit(limit))
         items = self._query_deliveries(query, params)
         return items
 
@@ -1024,7 +1025,7 @@ class ReminderStore(SqliteCloseMixin):
         return self._query_deliveries(
             "SELECT * FROM reminder_deliveries WHERE user_id = ? AND status = 'missed'"
             + clause + " ORDER BY id DESC LIMIT ?",
-            [user_id, *extra, int(limit)],
+            [user_id, *extra, clamp_limit(limit)],
         )
 
     def list_history(self, user_id: str, *, limit: int = 100,
@@ -1035,7 +1036,7 @@ class ReminderStore(SqliteCloseMixin):
             "SELECT * FROM reminder_deliveries WHERE user_id = ?"
             " AND status IN ('delivered', 'missed') AND reminder_id != ?"
             + clause + " ORDER BY id DESC LIMIT ?",
-            [user_id, DIGEST_REMINDER_ID, *extra, int(limit)],
+            [user_id, DIGEST_REMINDER_ID, *extra, clamp_limit(limit)],
         )
 
     def distinct_users(self) -> List[str]:

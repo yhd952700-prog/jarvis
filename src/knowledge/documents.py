@@ -32,6 +32,7 @@ from .embedding import (
     EmbeddingUnavailableError,
     build_embedding_provider_with_local_fallback,
 )
+from ..common.pagination import clamp_limit, clamp_offset
 from .vector_store import get_vector_store
 
 logger = logging.getLogger("jarvis.knowledge.documents")
@@ -1176,6 +1177,8 @@ class KnowledgeDocumentService:
         offset: int = 0,
         scope: Optional[KnowledgeScope] = None,
     ) -> Dict[str, Any]:
+        limit = clamp_limit(limit, max_limit=200)
+        offset = clamp_offset(offset)
         store = self._store()
         store_filter = scope.store_kwargs() if scope is not None else {}
         documents, total = store.list_documents(
@@ -1203,6 +1206,9 @@ class KnowledgeDocumentService:
         这里给出可核对的身份、原因、首块原文预览与删除入口，避免"只有一个计数、
         用户永远不知道是哪一篇"。
         """
+        limit = clamp_limit(limit, max_limit=200)
+        offset = clamp_offset(offset)
+        preview_chars = max(0, min(10000, int(preview_chars or 0)))
         store = self._store()
         # owners=() 只取无归属文档：不读取任何账号的私有文档，隔离语义不变。
         documents = [

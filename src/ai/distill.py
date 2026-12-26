@@ -32,6 +32,7 @@ from contextlib import contextmanager
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from src.tasks.teach import redact_text
+from src.common.pagination import clamp_page
 from src.common.singleton import LazySingleton
 from src.common.sqlite_store import SqliteCloseMixin, open_sqlite_schema
 
@@ -270,7 +271,7 @@ class ExampleStore(SqliteCloseMixin):
             query += " WHERE category = ?"
             params.append(category)
         query += " ORDER BY created_at ASC, example_id ASC LIMIT ? OFFSET ?"
-        params += [int(limit), int(offset)]
+        params += list(clamp_page(limit, offset, max_limit=100000))
         with self._lock:
             rows = self._conn.execute(query, params).fetchall()
         return [self._row_to_dict(r) for r in rows]

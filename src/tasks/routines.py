@@ -60,6 +60,7 @@ from src.common.coded_error import CodedError
 from src.common.sqlite_store import SqliteCloseMixin
 from src.common.json_codec import dumps_json as _dumps
 from src.common.json_codec import loads_or as _loads
+from src.common.pagination import clamp_limit, clamp_page
 
 logger = logging.getLogger(__name__)
 
@@ -814,7 +815,7 @@ class RoutineStore(SqliteCloseMixin):
             clauses.append(f"owner_account_id IN ({placeholders})")
             params.extend(owners)
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
-        params.extend([limit, offset])
+        params.extend(clamp_page(limit, offset))
         with self._lock:
             rows = self._conn.execute(
                 "SELECT * FROM routines" + where
@@ -1094,7 +1095,7 @@ class RoutineStore(SqliteCloseMixin):
             rows = self._conn.execute(
                 "SELECT * FROM routine_runs WHERE routine_id=?"
                 " ORDER BY started_at DESC, run_id DESC LIMIT ? OFFSET ?",
-                (routine_id, limit, offset),
+                (routine_id, *clamp_page(limit, offset)),
             ).fetchall()
         items = []
         for row in rows:
@@ -1112,7 +1113,7 @@ class RoutineStore(SqliteCloseMixin):
                 "SELECT r.* FROM routine_runs r JOIN routines t ON t.routine_id = r.routine_id"
                 " WHERE r.status='failed' AND r.started_at >= ?"
                 " ORDER BY r.started_at DESC LIMIT ?",
-                (moment, limit),
+                (moment, clamp_limit(limit)),
             ).fetchall()
         items = []
         for row in rows:

@@ -34,6 +34,7 @@ from ..common.fulltext_search import (
 from ..common.search_tokens import expand_run as _expand_token_run
 from ..common.search_tokens import segment_text as _segment_text
 from ..common.search_tokens import token_runs as _token_runs
+from ..common.pagination import clamp_limit, clamp_offset
 from ..common.principal_names import HUMAN_ID_PREFIX, normalize_principal
 from ..common.sqlite_no_mmap import apply_no_mmap
 from .observability import observe
@@ -2003,11 +2004,11 @@ class ConversationStore:
         """会话列表分页（``limit=None`` 保持旧的全量语义）。"""
         ids = self.list_session_ids(principal, known_principals, allow_legacy)
         total = len(ids)
-        start = max(0, int(offset or 0))
+        start = clamp_offset(offset)
         if limit is None:
             page = ids[start:]
         else:
-            page = ids[start:start + max(0, int(limit))]
+            page = ids[start:start + clamp_limit(limit, max_limit=1000)]
         return {
             "sessions": page,
             "total": total,
@@ -2184,7 +2185,7 @@ class ConversationStore:
                     (principal_id,),
                 ).fetchone()[0]
             )
-            start = max(0, int(offset or 0))
+            start = clamp_offset(offset)
             if limit is None:
                 rows = self._conn.execute(
                     "SELECT turn, role, content, created_at, status, attachments "
@@ -2208,7 +2209,7 @@ class ConversationStore:
                     "SELECT turn, role, content, created_at, status, attachments "
                     "FROM conversation_turns "
                     "WHERE principal_id = ? ORDER BY seq DESC LIMIT ? OFFSET ?",
-                    (principal_id, max(1, int(limit)), start),
+                    (principal_id, clamp_limit(limit, max_limit=2000), start),
                 ).fetchall()
                 page = [
                     {

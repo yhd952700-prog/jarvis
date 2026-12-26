@@ -40,6 +40,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 from src.common.base64_codec import b64_encode as _b64
+from src.common.pagination import clamp_page
 from src.common.file_hash import sha256_file as _sha256_file
 from src.backup.backup_manager import (
     BackupManager as _FileBackupManager,
@@ -554,6 +555,7 @@ class BackupManager:
             status=_FileBackupStatus(status) if status else None,
         )
         total = len(backups)
+        limit, offset = clamp_page(limit, offset)
         backups = backups[offset: offset + limit]
         return {
             "total": total,

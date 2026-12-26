@@ -312,7 +312,7 @@ class CryptoAuditLogger(HwmSaveMixin, PersistenceHealthMixin):
     def get_events(self, limit: Optional[int] = None) -> List[CryptoAuditEvent]:
         """Get recent audit events (newest first)."""
         events = list(reversed(self._events))
-        return events[:limit] if limit else events
+        return events[:max(0, int(limit))] if limit else events
 
     def verify_chain(self) -> bool:
         """

@@ -25,6 +25,7 @@ from src.common.ids import prefixed_id as _new_id
 from src.common.coded_error import CodedError
 from src.common.data_paths import repo_root, resolve_store_path
 from src.common.json_codec import loads_or as _loads
+from src.common.pagination import clamp_page
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.sqlite_store import SqliteTxMixin
 
@@ -500,7 +501,7 @@ class WorkflowStore(SqliteTxMixin):
         if not include_disabled:
             clauses.append("enabled = 1")
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
-        params.extend([limit, offset])
+        params.extend(clamp_page(limit, offset))
         with self._lock:
             rows = self._connection().execute(
                 "SELECT * FROM workflow_defs" + where + " ORDER BY updated_at DESC, def_id DESC LIMIT ? OFFSET ?",
@@ -665,7 +666,7 @@ class WorkflowStore(SqliteTxMixin):
             clauses.append(space_clause)
             params.extend(space_params)
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
-        params.extend([limit, offset])
+        params.extend(clamp_page(limit, offset))
         with self._lock:
             rows = self._connection().execute(
                 "SELECT * FROM workflow_runs" + where + " ORDER BY created_at DESC, run_id DESC LIMIT ? OFFSET ?",
@@ -1270,7 +1271,7 @@ class WorkflowStore(SqliteTxMixin):
             clauses.append("run_id = ?")
             params.append(run_id)
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
-        params.extend([limit, offset])
+        params.extend(clamp_page(limit, offset))
         with self._lock:
             rows = self._connection().execute(
                 "SELECT * FROM workflow_approvals" + where
@@ -1664,7 +1665,7 @@ class WorkflowStore(SqliteTxMixin):
             clauses.append(f"owner_account_id IN ({placeholders})")
             params.extend(owners)
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
-        params.extend([limit, offset])
+        params.extend(clamp_page(limit, offset))
         with self._lock:
             rows = self._connection().execute(
                 "SELECT * FROM workflow_plans" + where

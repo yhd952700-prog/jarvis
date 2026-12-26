@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Optional
 
+from src.common.pagination import clamp_page
+
 
 # ---------------------------------------------------------------------------
 # Enums
@@ -296,6 +298,7 @@ class InMemoryAuditStore(AuditStore):
 
         # Apply pagination (most recent first)
         results = results[::-1]  # Reverse for newest first
+        limit, offset = clamp_page(limit, offset)
         return results[offset: offset + limit]
 
     def count(

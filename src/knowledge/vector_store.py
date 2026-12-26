@@ -70,6 +70,7 @@ from ..common.cosine import cosine_similarity_batch as _cosine_batch
 from ..common.data_paths import resolve_store_path
 from ..common.input_guard import ensure_json_serializable
 from ..common.sqlite_store import SqliteCloseMixin
+from ..common.pagination import clamp_limit, clamp_offset
 from ..common.sqlite_no_mmap import apply_no_mmap
 
 logger = logging.getLogger("jarvis.knowledge.vector_store")
@@ -562,8 +563,8 @@ class VectorStore:
         space_id: Optional[str] = None,
     ) -> Tuple[List[Dict[str, Any]], int]:
         """Document summaries aggregated from chunks (in-memory store)."""
-        limit = max(1, int(limit))
-        offset = max(0, int(offset))
+        limit = clamp_limit(limit, max_limit=500)
+        offset = clamp_offset(offset)
         with self._lock:
             snapshot = tuple(self._store.items())
             owned_hashes = {
@@ -1103,8 +1104,8 @@ class PersistentVectorStore(SqliteCloseMixin, VectorStore):
         space_id: Optional[str] = None,
     ) -> Tuple[List[Dict[str, Any]], int]:
         """Document summaries with ingest time and content hash from SQLite."""
-        limit = max(1, int(limit))
-        offset = max(0, int(offset))
+        limit = clamp_limit(limit, max_limit=500)
+        offset = clamp_offset(offset)
         with self._lock:
             rows = self._conn.execute(
                 "SELECT doc_id, metadata, updated_at FROM knowledge_vectors"

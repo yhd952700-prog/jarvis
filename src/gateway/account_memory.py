@@ -35,6 +35,7 @@ from ..common.global_legacy import (
 from ..common.input_guard import normalize_required_text, reject_unsafe_text
 from src.common.iso_time import parse_iso_utc_or_none as _parse_time
 from ..common.data_paths import data_store_path
+from ..common.pagination import clamp_offset
 from ..kernels.identity import _accounts, get_identity_manager
 from .account_context import (
     AccountContext,
@@ -483,7 +484,7 @@ def _query_entries(
     sql += " ORDER BY created_at DESC, id DESC"
     if limit is not None:
         sql += " LIMIT ? OFFSET ?"
-        params.extend([max(0, int(limit)), max(0, int(offset))])
+        params.extend([max(0, int(limit)), clamp_offset(offset)])
     with _connect() as connection:
         rows = connection.execute(sql, params).fetchall()
     return [_row_to_entry(row) for row in rows]
@@ -506,7 +507,7 @@ def _query_quarantine(limit: int = 50, offset: int = 0) -> List[Dict[str, Any]]:
             "SELECT id, source, source_ref, reason, owner_hint, payload, created_at "
             "FROM account_memory_quarantine "
             "ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
-            (max(1, int(limit)), max(0, int(offset))),
+            (max(1, int(limit)), clamp_offset(offset)),
         ).fetchall()
     items: List[Dict[str, Any]] = []
     for row in rows:

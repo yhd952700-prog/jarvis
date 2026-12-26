@@ -46,6 +46,7 @@ from src.common.byte_format import ByteFormatError, format_byte_size
 from src.common.sqlite_store import SQLITE_MAGIC as _SQLITE_MAGIC  # noqa: F401 - 旧名保留
 from src.common.sqlite_store import is_sqlite_file as _is_sqlite_file
 from src.common.env_file import parse_env_line
+from src.common.pagination import clamp_limit
 from src.kernels.audit.durability import vacuum_into
 
 logger = logging.getLogger(__name__)
@@ -1489,7 +1490,7 @@ class BackupManager:
         results.sort(key=lambda b: b.timestamp, reverse=True)
 
         if limit is not None:
-            results = results[:limit]
+            results = results[:clamp_limit(limit, max_limit=10000)]
 
         return results
 
