@@ -23,6 +23,7 @@ from typing import Any, Dict, Optional
 from . import state as sync_state
 from .adapters import KINDS, SyncAdapter
 from .engine import build_bundle, bundle_sha, merge_bundle
+from src.common.bool_value import parse_bool
 
 _TIMEOUT_SECONDS = 30
 
@@ -44,7 +45,7 @@ def sync_status(owner: str) -> Dict[str, Any]:
     except Exception:  # noqa: BLE001 - 状态面降级
         offline_queue = None
     return {
-        "enabled": bool(state.get("enabled")),
+        "enabled": parse_bool(state.get("enabled")),
         "node_id": state.get("node_id"),
         "owner": owner,
         "peers": [

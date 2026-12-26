@@ -60,6 +60,7 @@ from ..kernels.policy import (
 )
 from .observability import observe
 from src._time import utc_now
+from src.common.bool_value import parse_bool
 
 
 # ---------------------------------------------------------------------------
@@ -93,7 +94,7 @@ class _LocalDeliveryAdapter(ProtocolAdapter):
         self._handlers[destination] = handler
 
     def _real_transport_configured(self) -> bool:
-        return bool(self._transport.get("enabled")) and bool(self._transport.get("endpoint"))
+        return parse_bool(self._transport.get("enabled")) and bool(self._transport.get("endpoint"))
 
     def send(self, message: Message) -> bool:
         # Real serialization (to bytes) — no shortcuts.

@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 from src.common.ratio_value import ratio_or_default, unit_ratio
 from src.common.singleton import LazySingleton
+from src.common.bool_value import parse_bool
 
 logger = logging.getLogger("jarvis.ai.ops_console")
 
@@ -171,7 +172,7 @@ class OpsStateStore:
             "alert_ratio": ratio_or_default(
                 cfg.get("alert_ratio"), DEFAULT_ALERT_RATIO),
             "spend_cap": cfg.get("spend_cap"),
-            "auto_recharge": bool(cfg.get("auto_recharge", False)),
+            "auto_recharge": parse_bool(cfg.get("auto_recharge", False)),
         }
 
     def set_balance_config(self, provider: str, *, alert_ratio: Optional[float] = None,
@@ -202,7 +203,7 @@ class OpsStateStore:
                 "alert_ratio": ratio_or_default(
                     cfg.get("alert_ratio"), DEFAULT_ALERT_RATIO),
                 "spend_cap": cfg.get("spend_cap"),
-                "auto_recharge": bool(cfg.get("auto_recharge", False)),
+                "auto_recharge": parse_bool(cfg.get("auto_recharge", False)),
             }
         return self._mutate(fn)
 
@@ -1617,7 +1618,7 @@ def _facts_retention() -> Dict[str, Any]:
               ("conversation_days", "knowledge_days",
                "workflow_days", "brief_days")]
     proofs = deletion_proof_status()
-    enabled = bool(settings.get("enabled"))
+    enabled = parse_bool(settings.get("enabled"))
     return {"facts": {"enabled": enabled, "category_values": values},
             "local": {
                 "proof_detail": (

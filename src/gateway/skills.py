@@ -97,6 +97,7 @@ from .skill_runtime import (
     resolve_interpreter,
     sha256_file,
 )
+from src.common.bool_value import parse_bool
 from .skill_store import (
     SkillConflict,
     SkillNotFound,
@@ -302,7 +303,7 @@ def _runtime_view(record: Dict[str, Any]) -> Dict[str, Any]:
             "label": entry.get("label") or entry.get("id"),
             "interpreter": entry.get("interpreter"),
             "script": entry.get("script"),
-            "network": bool(entry.get("network")),
+            "network": parse_bool(entry.get("network")),
             "approved": str(entry.get("id") or "") in approved,
         }
         for entry in declared
@@ -311,7 +312,7 @@ def _runtime_view(record: Dict[str, Any]) -> Dict[str, Any]:
         "declared": bool(entrypoints),
         "installed": bool(installed_dir(str(record.get("id") or ""))),
         "state": status.get("state"),
-        "allowed": bool(status.get("allowed")),
+        "allowed": parse_bool(status.get("allowed")),
         "approved_entrypoints": sorted(approved),
         "entrypoints": entrypoints,
         "limits": dict((package.get("runtime") or {}).get("limits") or {}),
@@ -410,7 +411,7 @@ def _evaluate(
         ),
         "capabilities": capabilities,
         "missing_capabilities": missing,
-        "enabled": bool(record.get("enabled")),
+        "enabled": parse_bool(record.get("enabled")),
         # 真实绑定（员工 ↔ 技能表）；null 表示绑定表读不出来。
         "used_by": used_by,
         "bindings_error": bindings_error,
@@ -1658,7 +1659,7 @@ def enable_skill(
             )
     # 技能启用门：黄金回归 blocked 时拒绝启用（无基线未验放行登记）。
     golden = enforce_golden_gate("启用技能")
-    was_enabled = bool(record.get("enabled"))
+    was_enabled = parse_bool(record.get("enabled"))
     store = _store()
     try:
         with bind_request_principal(principal, kind="human", source="http-request"):
@@ -1691,7 +1692,7 @@ def disable_skill(
 ) -> Dict[str, Any]:
     """停用技能。停用永远不需要确认：收紧权限不该有摩擦。"""
     record = _get_or_404(skill_id)
-    was_enabled = bool(record.get("enabled"))
+    was_enabled = parse_bool(record.get("enabled"))
     store = _store()
     try:
         with bind_request_principal(principal, kind="human", source="http-request"):
@@ -2232,7 +2233,7 @@ def run_skill(
                 "entrypoint": body.get("entrypoint"),
                 "interpreter": body.get("interpreter"),
                 "script": body.get("script"),
-                "network": bool(body.get("network")),
+                "network": parse_bool(body.get("network")),
                 "limits": body.get("limits") or {},
                 "requested_at": body.get("requested_at"),
             },

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import logging
 from typing import Any, Callable, Dict, Optional
+from src.common.bool_value import parse_bool
 
 logger = logging.getLogger(__name__)
 
@@ -104,7 +105,7 @@ def build_probation_gate(
             # No employee record: probation's legacy rule (no record =
             # promoted) — check_dispatch on an empty record says the same.
             verdict = check_dispatch_fn(None, bot_key)
-            return {"allow": bool(verdict.get("allowed")), "reason": verdict.get("reason", "")}
+            return {"allow": parse_bool(verdict.get("allowed")), "reason": verdict.get("reason", "")}
         record = getattr(employee, "probation", None)
         approval_id = str(item.get("probation_approval_id") or "") or None
         if approval_id is None and bot_key in pending_by_bot:
@@ -131,7 +132,7 @@ def build_probation_gate(
                 pass
             save(employee)
         return {
-            "allow": bool(verdict.get("allowed")),
+            "allow": parse_bool(verdict.get("allowed")),
             "reason": verdict.get("reason", ""),
             "approval_id": verdict.get("approval_id"),
         }

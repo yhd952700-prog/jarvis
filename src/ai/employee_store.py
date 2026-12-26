@@ -47,6 +47,7 @@ from src.common.data_paths import (
 
 from .employee import Agent, AgentStatus, Employee, Task, TaskStatus
 from .providers import BaseProvider
+from src.common.bool_value import parse_bool
 
 logger = logging.getLogger(__name__)
 
@@ -491,7 +492,8 @@ class EmployeeStore:
             agent_count=data.get("agent_count", len(data.get("agents", []))),
             agent_types=list(data.get("agent_types", [])) or None,
             system_prompts=data.get("system_prompts") or None,
-            enable_observability=bool(data.get("enable_observability", True)),
+            enable_observability=parse_bool(
+                data.get("enable_observability", True), True),
             # 老数据缺字段时按"在职、无职责、无归属"还原，不报错。
             role_description=data.get("role_description", "") or "",
             default_capabilities=list(data.get("default_capabilities") or []),

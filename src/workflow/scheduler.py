@@ -12,12 +12,12 @@
 from __future__ import annotations
 
 import logging
-import os
 import threading
 from typing import Any, Dict, List, Optional
 
 from .engine import WorkflowRuntime, get_workflow_runtime
 from .store import WorkflowStore, get_workflow_store
+from src.common.env_parse import env_flag
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +82,7 @@ class WorkflowScheduler:
         self._subscribed: set[str] = set()
         self._subscribe_lock = threading.Lock()
         self._tick_lock = threading.Lock()
-        if autostart and os.environ.get(SCHEDULER_ENV_VAR, "1") != "0":
+        if autostart and env_flag(SCHEDULER_ENV_VAR, True):
             self.start()
 
     # ── 生命周期 ────────────────────────────────────────────

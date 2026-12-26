@@ -32,6 +32,7 @@ from .contracts import (
     WindowInfo,
 )
 from .gate import AutomationGate
+from src.common.bool_value import parse_bool
 
 OBSERVE_ENV = "JARVIS_AUTOMATION_OBSERVE_ENABLED"
 
@@ -515,7 +516,7 @@ def _coerce_element(value: ElementInfo | Mapping[str, Any]) -> ElementInfo:
         handle=int(data.get("handle", 0)),
         class_name=str(data.get("class_name", "") or ""),
         control_id=int(control_id) if control_id is not None else None,
-        enabled=bool(data.get("enabled", True)),
+        enabled=parse_bool(data.get("enabled", True), True),
         visible=bool(data.get("visible", True)),
         bounds=bounds,
     )

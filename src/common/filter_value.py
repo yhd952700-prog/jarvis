@@ -22,10 +22,8 @@ from __future__ import annotations
 
 from typing import Any, Iterable, List, Optional, Sequence
 
+from src.common.bool_value import parse_bool_or_none
 from src.common.query_text import like_contains_pattern
-
-_TRUE_WORDS = frozenset({"1", "true", "yes", "on"})
-_FALSE_WORDS = frozenset({"0", "false", "no", "off"})
 
 #: Default cap for a comma/list filter at API boundaries.
 MAX_FILTER_ITEMS = 50
@@ -40,21 +38,8 @@ def parse_bool_filter(value: Any, default: Optional[bool] = None
     yields ``default`` so call sites fail closed by passing
     ``False``.
     """
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, int):
-        if value == 1:
-            return True
-        if value == 0:
-            return False
-        return default
-    if isinstance(value, str):
-        word = value.strip().casefold()
-        if word in _TRUE_WORDS:
-            return True
-        if word in _FALSE_WORDS:
-            return False
-    return default
+    parsed = parse_bool_or_none(value)
+    return default if parsed is None else parsed
 
 
 def normalize_filter_text(value: Any) -> Optional[str]:

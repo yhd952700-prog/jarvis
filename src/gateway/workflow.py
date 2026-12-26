@@ -33,6 +33,7 @@ from src.workflow.scheduler import get_workflow_scheduler
 from src.workflow.store import get_workflow_store
 
 from .idempotency import idempotent_response
+from src.common.bool_value import parse_bool
 
 logger = logging.getLogger(__name__)
 
@@ -173,7 +174,7 @@ def _definition_summary(record: Dict[str, Any]) -> Dict[str, Any]:
         "def_id": record["def_id"],
         "name": record.get("name", ""),
         "description": record.get("description", ""),
-        "enabled": bool(record.get("enabled", True)),
+        "enabled": parse_bool(record.get("enabled", True), True),
         "version": int(record.get("version") or 1),
         "owner_account_id": record.get("owner_account_id", ""),
         "created_by": record.get("created_by", ""),

@@ -45,6 +45,7 @@ import time
 from typing import Any, Callable, Dict, List, Optional
 
 from src.common.duration_value import clamped_duration
+from src.common.bool_value import parse_bool
 
 logger = logging.getLogger(__name__)
 
@@ -344,8 +345,8 @@ class ResidentPump:
         if inspect.isawaitable(out):
             out = await out
         if isinstance(out, dict):
-            return bool(out.get("allow", True))
-        return bool(out)
+            return parse_bool(out.get("allow", True))
+        return parse_bool(out)
 
     def _pressure_level(self) -> str:
         try:

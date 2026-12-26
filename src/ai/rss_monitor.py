@@ -68,6 +68,7 @@ from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urljoin, urlparse
 
 from src.common.redirect_guard import CredentialSafeRedirectHandler
+from src.common.bool_value import parse_bool
 
 logger = logging.getLogger("jarvis.rss_monitor")
 
@@ -658,7 +659,7 @@ def status(*, space_id: str,
     failure_codes = [_rss_code_of(codes, name) for name in FAILURE_STATUSES]
     subs = [{
         "space_code": _rss_code_of(codes, sub.get("space_id")),
-        "enabled": bool(sub.get("enabled")),
+        "enabled": parse_bool(sub.get("enabled")),
         "status_code": _rss_code_of(codes, sub.get("last_status")),
     } for sub in state["subscriptions"]]
     # The old judgement reloaded the ledger for the latest pick

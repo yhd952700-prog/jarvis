@@ -35,6 +35,7 @@ from src.common.data_paths import (
     legacy_store_filename,
     workspace_store_path,
 )
+from src.common.bool_value import parse_bool
 
 logger = logging.getLogger(__name__)
 
@@ -232,7 +233,7 @@ def _normalise_policy(raw: Dict[str, Any], base: Optional[Dict[str, Any]] = None
     # 用户已定的不限，dict 展开后仍为 null，不被默认覆盖。
     policy = {**_empty_policy(task=task), **(base or {})}
     if "enabled" in raw and raw["enabled"] is not None:
-        policy["enabled"] = bool(raw["enabled"])
+        policy["enabled"] = parse_bool(raw["enabled"], True)
     if "calls_limit" in raw:
         policy["calls_limit"] = _optional_int(
             raw["calls_limit"], "调用次数上限", maximum=1_000_000_000
@@ -316,7 +317,7 @@ def _normalise_usage(raw: Any) -> Dict[str, Any]:
         poisoned = cost is None
         usage["cost"] = _POISONED_COST if poisoned else round(cost, 6)
     usage["cost_complete"] = (
-        bool(raw.get("cost_complete", True)) and not poisoned)
+        parse_bool(raw.get("cost_complete", True), True) and not poisoned)
     usage["cost_unknown_calls"] = _stored_count(
         raw.get("cost_unknown_calls"))
     usage["last_source"] = str(raw.get("last_source") or "")
@@ -601,7 +602,7 @@ def _evaluate(employee: str, policy: Dict[str, Any], usage: Dict[str, Any], agen
     remaining: Dict[str, Optional[float]] = {"calls": None, "tokens": None, "cost": None}
     notes: List[str] = []
     evaluations: List[Dict[str, Any]] = []
-    enabled = bool(policy.get("enabled", True))
+    enabled = parse_bool(policy.get("enabled", True), True)
     scope_id = str(agent_id or "").strip() or employee
     space = str(space_id or "").strip()
     if space == "global":
@@ -654,7 +655,7 @@ def _evaluate(employee: str, policy: Dict[str, Any], usage: Dict[str, Any], agen
     cost_limit = policy.get("cost_limit")
     if cost_limit is not None:
         cost_limit = round(float(cost_limit) + extra["extra_cost"], 6)
-    cost_complete = bool(usage.get("cost_complete", True))
+    cost_complete = parse_bool(usage.get("cost_complete", True), True)
     if cost_limit is not None:
         used_cost = float(usage.get("cost") or 0.0)
         result = evaluate_usd_budget(
@@ -794,7 +795,7 @@ def set_employee_budget(name: str, patch: Dict[str, Any], agent_id: str = "", sp
     usage = _normalise_usage(record.get("usage"))
     current = _window_key(policy["period"])
     if (
-        bool(patch.get("reset_usage"))
+        parse_bool(patch.get("reset_usage"))
         or str(record.get("window") or "") != current
         or previous_period != policy["period"]
     ):
@@ -899,7 +900,7 @@ def record_goal_usage(name: str, usage: Optional[Dict[str, Any]], agent_id: str 
         calls = 1
         source = "dispatch"
 
-    merged_complete = bool(usage_state.get("cost_complete", True)) and complete
+    merged_complete = parse_bool(usage_state.get("cost_complete", True), True) and complete
     scored = _empty_usage()
     scored["calls"] = int(usage_state.get("calls") or 0) + max(0, calls)
     scored["tokens"] = int(usage_state.get("tokens") or 0) + max(0, tokens)

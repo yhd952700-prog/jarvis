@@ -72,6 +72,7 @@ from ..version import APP_VERSION  # noqa: E402
 from ..ai.resource_steward import (  # noqa: E402
     note_owner_activity as _note_owner_activity,
 )
+from src.common.bool_value import parse_bool, parse_bool_or_none  # noqa: E402
 # 注意：``..observability.tracing``（OpenTelemetry SDK，实测约 0.3s）**不在**
 # 顶层导入 —— 追踪只服务可观测性，不属于"登录/对话/模型配置"的就绪条件。
 # 它在 lifespan 末尾随后台预热一起初始化，失败会告警并出现在 /v1/startup。
@@ -598,14 +599,9 @@ def _normalize_plugins_config(
         )
 
     def _as_bool(raw: Any, default: bool) -> bool:
-        if isinstance(raw, bool):
-            return raw
-        if isinstance(raw, str):
-            text = raw.strip().lower()
-            if text in {"1", "true", "yes", "on"}:
-                return True
-            if text in {"0", "false", "no", "off"}:
-                return False
+        parsed = parse_bool_or_none(raw)
+        if parsed is not None:
+            return parsed
         if raw is not None:
             logger.warning("插件配置布尔值非法（%r），已回退默认 %s", raw, default)
         return default
@@ -764,7 +760,7 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
         # IP 字面量不会削弱这道闸；域名仍需进白名单（JARVIS_TRUSTED_HOSTS）。
         "host_guard_allow_ip_literals": listen in ("0.0.0.0", "::", "*"),
         "cors": {
-            "enabled": bool(cors_cfg.get("enabled", True)),
+            "enabled": parse_bool(cors_cfg.get("enabled", True), True),
             "allow_origins": allow_origins,
             "allow_methods": list(
                 cors_cfg.get("allow_methods")
@@ -785,14 +781,15 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
                     "X-Jarvis-Reset-Proof",
                 ]
             ),
-            "allow_credentials": bool(cors_cfg.get("allow_credentials", True)),
+            "allow_credentials": parse_bool(
+                cors_cfg.get("allow_credentials", True), True),
             "max_age": int(cors_cfg.get("max_age") or 600),
         },
         # 真正挂到 ASGI 的限流面。默认只覆盖 chat / goals：这两个面成本高、
         # 且是写操作集中区；其它路由要加需显式写进配置（避免"全局限流"
         # 突然把健康探针/指标采集也卡住）。
         "rate_limit": {
-            "enabled": bool(rate_cfg.get("enabled", True)),
+            "enabled": parse_bool(rate_cfg.get("enabled", True), True),
             "paths": list(rate_cfg.get("paths") or ["/v1/chat", "/v1/goals"]),
         },
         # 请求体上限与全局单 IP 限流。此前 ``server.limits.*`` 只存在于

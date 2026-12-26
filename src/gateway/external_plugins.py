@@ -88,6 +88,7 @@ from .policy import require_human_principal
 from .space_guard import effective_space_scope, require_space_context
 from .skill_runtime import _sha256_file, data_root
 from src._time import utc_now_iso_z as _now_iso
+from src.common.bool_value import parse_bool
 
 router = APIRouter(prefix="/v1/external-plugins", tags=["external-plugins"])
 
@@ -160,7 +161,7 @@ def _public(record: Dict[str, Any]) -> Dict[str, Any]:
         "tools": list(record.get("tools") or []),
         "permissions": list(record.get("permissions") or []),
         "network": bool(record.get("network")),
-        "approved": bool(record.get("approved")),
+        "approved": parse_bool(record.get("approved")),
         "approved_network": bool(record.get("approved_network")),
         "entrypoint_sha256": record.get("entrypoint_sha256", ""),
         "installed_at": record.get("installed_at", ""),

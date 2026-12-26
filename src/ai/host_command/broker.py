@@ -59,6 +59,7 @@ from .policy import (
     FullAuthorityPolicy,
     HostCommandPolicy,
 )
+from src.common.bool_value import parse_bool
 
 #: Executor: takes a request, returns an execution result dict.
 CommandExecutor = Callable[["HostCommandRequest"], Dict[str, Any]]
@@ -90,9 +91,9 @@ def _default_sink(event: str, details: Dict[str, Any]) -> None:
             duration_ms=details.get("duration_ms"),
             actor=details.get("actor", "host-command-broker"),
             correlation_id=details.get("correlation_id"),
-            dangerous=bool(details.get("dangerous")),
+            dangerous=parse_bool(details.get("dangerous")),
             confirm_state=str(details.get("confirm_state") or "not_required"),
-            use_shell=bool(details.get("use_shell")),
+            use_shell=parse_bool(details.get("use_shell")),
         )
         return
 
@@ -620,7 +621,7 @@ class HostCommandBroker:
                     "duration_ms": duration_ms,
                     "actor": req.actor,
                     "correlation_id": req.correlation_id,
-                    "dangerous": bool(req.metadata.get("dangerous")),
+                    "dangerous": parse_bool(req.metadata.get("dangerous")),
                     "confirm_state": str(
                         req.metadata.get("confirm_state") or "not_required"
                     ),

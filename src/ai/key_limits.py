@@ -36,6 +36,7 @@ from src.common.data_paths import data_store_path
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src._time import utc_now_iso as _now_iso
 from src.common.singleton import LazySingleton
+from src.common.bool_value import parse_bool
 
 logger = logging.getLogger(__name__)
 
@@ -535,7 +536,7 @@ def key_status_payload(
         "provider": config.get("provider"),
         "vendor": config.get("vendor"),
         "model": config.get("model"),
-        "enabled": bool(config.get("enabled")),
+        "enabled": parse_bool(config.get("enabled")),
         "key_present": present,
         "validity": validity,
         "last_verified_at": config.get("last_verified_at"),

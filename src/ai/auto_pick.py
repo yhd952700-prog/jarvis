@@ -39,6 +39,7 @@ from src.ai.context_budget import estimate_tokens
 from src.ai.cost_routing import grade_turn
 from src.common.data_paths import workspace_store_path
 from src.models.registry import registry_price_per_1k as _registry_price
+from src.common.bool_value import parse_bool
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +65,7 @@ def get_auto_pick_settings(path: Optional[str] = None) -> Dict[str, Any]:
         return {"enabled": False}
     if not isinstance(raw, dict):
         return {"enabled": False}
-    return {"enabled": bool(raw.get("enabled", False))}
+    return {"enabled": parse_bool(raw.get("enabled", False))}
 
 
 def set_auto_pick_settings(enabled: bool, path: Optional[str] = None) -> Dict[str, Any]:

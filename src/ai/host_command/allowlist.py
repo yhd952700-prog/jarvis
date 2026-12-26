@@ -49,6 +49,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from ...common.atomic_write import atomic_write_text, exclusive_file_lock
 from .capability import HostCommandCapability
+from src.common.bool_value import parse_bool
 
 logger = logging.getLogger(__name__)
 
@@ -205,12 +206,14 @@ def entries_to_capabilities(
                 subcommands=item.get("subcommands"),
                 arg_patterns=item.get("arg_patterns"),
                 forbidden_args=item.get("forbidden_args"),
-                allow_shell=bool(item.get("allow_shell", False)),
+                allow_shell=parse_bool(item.get("allow_shell")),
                 allowed_cwds=item.get("allowed_cwds"),
                 max_seconds=item.get("max_seconds"),
                 adapter=item.get("adapter"),
                 require_shell=item.get("require_shell"),
-                requires_approval=bool(item.get("requires_approval", False)),
+                requires_approval=parse_bool(
+                    item.get("requires_approval"),
+                    "requires_approval" in item),
             )
         )
     return caps

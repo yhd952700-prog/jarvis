@@ -28,6 +28,7 @@ import logging
 from datetime import datetime, time, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
 from zoneinfo import ZoneInfo
+from src.common.bool_value import parse_bool
 
 logger = logging.getLogger("jarvis.tasks.briefing")
 
@@ -126,7 +127,7 @@ def _routine_facts(owner, today, yesterday, tz, store):
         if index >= len(rows):
             rows.append(row)
             routine_objs.append(routine)
-        enabled = bool(routine.get("enabled"))
+        enabled = parse_bool(routine.get("enabled"))
         nxt = routine.get("next_run_at") if enabled else None
         is_number = isinstance(nxt, (int, float))
         in_today = False
@@ -454,7 +455,7 @@ def list_template_states(store: Any, owner_account_id: str) -> List[Dict[str, An
         enabled = False
         if matched >= 0:
             routine = routines_by_template[template_index][matched]
-            enabled = bool(routine.get("enabled"))
+            enabled = parse_bool(routine.get("enabled"))
         matched_routines.append(routine)
         state_rows.append({
             "template_index": template_index,

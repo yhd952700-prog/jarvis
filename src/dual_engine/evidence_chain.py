@@ -57,6 +57,7 @@ from .computer import (
     node_oneshot_transport,
     require_space_id,
 )
+from src.common.bool_value import parse_bool
 
 #: Envelope bucket for explicitly unbound calls; mirrors
 #: src.ai.runtime_scope.GLOBAL_SPACE without importing the AI layer.
@@ -260,7 +261,7 @@ def judge_evidence(
             "value_rank": 0,
             "sources": [
                 {
-                    "valid": bool(source.get("valid")),
+                    "valid": parse_bool(source.get("valid")),
                     "stance": str(source.get("stance") or ""),
                     "excerpt_contains_value": bool(
                         source.get("excerpt_contains_value")),

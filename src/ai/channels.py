@@ -52,6 +52,7 @@ from src.common.path_quote import quote_segment
 from src.common.atomic_write import atomic_write_text, read_text_with_retry
 from src.common.data_paths import resolve_store_path
 from src.common.engines import data_dir
+from src.common.bool_value import parse_bool
 
 logger = logging.getLogger(__name__)
 
@@ -418,14 +419,14 @@ def channel_statuses(
         wired = name in WIRED_CHANNELS
         configured = is_configured(name) if wired else False
         members = effective_whitelist(name, whitelist_path) if wired else []
-        live = bool(enabled.get(name, False)) and configured and bool(members)
+        live = parse_bool(enabled.get(name, False)) and configured and bool(members)
         out.append(
             {
                 **dict(item),
                 "wired": wired,
                 "configured": configured,
                 "enabled": live,
-                "switch_on": bool(enabled.get(name, False)),
+                "switch_on": parse_bool(enabled.get(name, False)),
                 "whitelist_count": len(members),
                 "whitelist": members,
                 "status": (
@@ -492,7 +493,7 @@ def is_enabled(name: str, path: Optional[Path] = None) -> bool:
     if key not in WIRED_CHANNELS:
         return False
     return (
-        bool(_load_enabled(path).get(key, False))
+        parse_bool(_load_enabled(path).get(key, False))
         and is_configured(key)
         and bool(effective_whitelist(key))
     )

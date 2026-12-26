@@ -26,6 +26,7 @@ import logging
 import os
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional
+from src.common.bool_value import parse_bool
 
 logger = logging.getLogger(__name__)
 
@@ -220,7 +221,7 @@ def normalize_status(raw: Any, context: str = "") -> GoldenGateDecision:
     if verdict.get("use_detail") and detail:
         reason = detail
     return GoldenGateDecision(
-        bool(verdict.get("allowed")),
+        parse_bool(verdict.get("allowed")),
         str(verdict.get("state") or "unknown"),
         reason,
         baseline_set=bool(verdict.get("baseline_set")),

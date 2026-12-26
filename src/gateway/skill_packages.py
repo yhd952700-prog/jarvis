@@ -48,6 +48,7 @@ from .skill_install import (
 from .skill_manifest import approval_problems, manifest_from_declared
 from .skill_runtime import SkillApprovalStore, SkillRuntime
 from .skill_store import SkillConflict, SkillNotFound, SkillStore
+from src.common.bool_value import parse_bool
 
 logger = logging.getLogger(__name__)
 
@@ -942,7 +943,7 @@ def list_packages() -> List[Dict[str, Any]]:
                 "version": record.get("version") or "",
                 "author": record.get("author") or "",
                 "description": record.get("description") or "",
-                "enabled": bool(record.get("enabled")),
+                "enabled": parse_bool(record.get("enabled")),
                 "source": record.get("source") or "",
                 "source_tier": resolve_source_tier(
                     str(record.get("source_tier") or ""),

@@ -667,9 +667,9 @@ _persist_error: str | None = None
 
 
 def _persistence_enabled() -> bool:
-    import os
+    from src.common.env_parse import env_flag
 
-    return os.environ.get("JARVIS_AVATAR_STATE_PERSIST", "1") != "0"
+    return env_flag("JARVIS_AVATAR_STATE_PERSIST", True)
 
 
 def _avatar_state_db_path() -> str:

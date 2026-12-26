@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from src.common.redirect_guard import CredentialSafeRedirectHandler
+from src.common.bool_value import parse_bool
 
 logger = logging.getLogger("jarvis.evidence_chain")
 
@@ -270,7 +271,7 @@ def _claim_facts(claims):
             "topic": str(claim.get("topic") or "").strip() or "_default",
             "value": value,
             "sources": [{
-                "valid": bool(s.get("valid")),
+                "valid": parse_bool(s.get("valid")),
                 "stance": str(s.get("stance") or ""),
                 "excerpt_contains_value": bool(
                     value and value in _norm_value(s.get("excerpt"))),

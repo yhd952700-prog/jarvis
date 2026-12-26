@@ -53,6 +53,7 @@ from typing import Dict, List, Optional
 from .observability import observe
 from .audit import audited
 from ..common.rate_judgement import judge_rate
+from src.common.bool_value import parse_bool
 
 
 class ExperimentStatus(Enum):
@@ -216,7 +217,7 @@ class EvolutionEngine:
                     approver=row.get("approver"),
                     category=row.get("category", "skill"),
                     proposer=row.get("proposer"),
-                    owner_approved=bool(row.get("owner_approved")),
+                    owner_approved=parse_bool(row.get("owner_approved")),
                     deploy_gate_approval_id=row.get("deploy_gate_approval_id"),
                     deploy_gate_status=str(row.get("deploy_gate_status") or ""),
                     rehearsal=row.get("rehearsal"),
@@ -262,7 +263,7 @@ class EvolutionEngine:
             "owner_approved": e.owner_approved, "created_at": e.created_at,
             "deploy_gate_approval_id": e.deploy_gate_approval_id,
             "deploy_gate_status": e.deploy_gate_status,
-            "rehearsed": bool(e.rehearsal and e.rehearsal.get("passed")),
+            "rehearsed": bool(e.rehearsal) and parse_bool(e.rehearsal.get("passed")),
             "replay_ok": self.replay(e.id)["ok"],
         } for e in sorted(self._experiments.values(),
                           key=lambda x: x.created_at)]
@@ -323,7 +324,7 @@ class EvolutionEngine:
                 if "observed_metric" in rec:
                     state["observed_metric"] = rec["observed_metric"]
             elif ev == "rehearsed":
-                state["rehearsed"] = bool(rec.get("passed"))
+                state["rehearsed"] = parse_bool(rec.get("passed"))
             elif ev == "approved":
                 state["status"] = "APPROVED"
                 state["approver"] = rec.get("approver")
@@ -335,8 +336,9 @@ class EvolutionEngine:
                 state["status"] = "REJECTED"
         ok = (state["status"] == exp.status.value
               and state["approver"] == exp.approver
-              and state["rehearsed"] == bool(
-                  exp.rehearsal and exp.rehearsal.get("passed")))
+              and state["rehearsed"] == (
+                  bool(exp.rehearsal)
+                  and parse_bool(exp.rehearsal.get("passed"))))
         return {"id": exp.id, "ok": ok, "legacy": False,
                 "events": len(exp.history), "state": state,
                 "head_hash": prev}

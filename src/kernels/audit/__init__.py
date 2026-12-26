@@ -54,6 +54,7 @@ import uuid
 from src.common.redaction import redact_text
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.data_paths import default_data_file
+from src.common.bool_value import parse_bool
 
 
 def _redact_details(value: Any) -> Any:
@@ -1996,11 +1997,11 @@ class AuditStore(Kernel):
                 _snapshot_contains(
                     self._backup_path, q_tail, probe.get("tail_hash"))
                 if self._backup_path and q_tail else None)
-            restore = bool(backup_probe.get("verified")) and (
+            restore = parse_bool(backup_probe.get("verified")) and (
                 q_tail is not None and b_tail is not None
                 and b_tail >= q_tail and continuity is not False)
             stale_backup = (
-                bool(backup_probe.get("verified")) and not restore)
+                parse_bool(backup_probe.get("verified")) and not restore)
             try:
                 info = _quarantine_and_maybe_restore(
                     self._db_path, reason=reason,

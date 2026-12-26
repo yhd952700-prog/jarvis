@@ -21,6 +21,7 @@ from datetime import datetime
 import logging
 
 from src.common.duration_value import duration_or_default
+from src.common.bool_value import parse_bool
 
 logger = logging.getLogger(__name__)
 
@@ -292,7 +293,7 @@ class AlertRule:
             evaluation_count=int(data.get("evaluation_count", 1)),
             tags=data.get("tags", {}),
             receiver=data.get("receiver", "console"),
-            enabled=bool(data.get("enabled", True)),
+            enabled=parse_bool(data.get("enabled", True), True),
         )
 
 

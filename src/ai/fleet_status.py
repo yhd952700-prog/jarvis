@@ -20,6 +20,7 @@ from __future__ import annotations
 import logging
 import time
 from typing import Any, Callable, Dict, List, Optional
+from src.common.bool_value import parse_bool
 
 logger = logging.getLogger(__name__)
 
@@ -101,8 +102,8 @@ def _routines_section(routine_store: Any, *, limit: int = 200) -> Dict[str, Any]
         {
             "id": str(r.get("id") or ""),
             "name": str(r.get("name") or ""),
-            "enabled": bool(r.get("enabled")),
-            "auto_paused": bool(r.get("auto_paused")),
+            "enabled": parse_bool(r.get("enabled")),
+            "auto_paused": parse_bool(r.get("auto_paused")),
             "first_run_pending": bool(r.get("first_run_pending")),
             "trigger_type": str(r.get("trigger_type") or ""),
             "action_kind": str(r.get("action_kind") or ""),

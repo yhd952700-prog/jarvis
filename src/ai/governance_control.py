@@ -42,6 +42,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from src.common.coded_error import CodedError
+from src.common.bool_value import parse_bool
 
 logger = logging.getLogger("jarvis.ai.governance_control")
 
@@ -498,7 +499,9 @@ class GovernanceControl:
             if cancellable and cancel_fn is not None:
                 try:
                     out = cancel_fn()
-                    confirmed = bool(out.get("confirmed")) if isinstance(out, dict) else bool(out)
+                    confirmed = (parse_bool(out.get("confirmed"))
+                                 if isinstance(out, dict)
+                                 else parse_bool(out))
                 except Exception as exc:  # noqa: BLE001 - 取消失败如实记未确认
                     error = f"{type(exc).__name__}: {exc}"[:200]
             if confirmed:

@@ -38,6 +38,7 @@ import threading
 import re
 import logging
 import uuid
+from src.common.bool_value import parse_bool
 
 logger = logging.getLogger("jarvis.kernel.policy")
 
@@ -519,7 +520,7 @@ def _audit_safe_actor(context: Dict[str, Any]) -> Dict[str, Any]:
     ref = actor.get("principal") or actor.get("id") or actor.get("identity_id")
     if isinstance(ref, str):
         out["principal"] = ref[:128]
-    out["verified"] = bool(actor.get("verified"))
+    out["verified"] = parse_bool(actor.get("verified"))
     return out
 
 
