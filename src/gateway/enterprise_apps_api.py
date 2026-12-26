@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt, field_validator
 
 from ..company_space import SPACE_WRITE_ROLES
 from ..integrations import enterprise_apps as apps
@@ -31,10 +31,31 @@ class AppConnIn(BaseModel):
     username: str = Field(default="", max_length=255)
     token: str = Field(..., min_length=1, max_length=1024)
 
+    @field_validator("space_id")
+    @classmethod
+    def _space_id_bounded(cls, value: str) -> str:
+        if not value.strip() or len(value) > 256:
+            raise ValueError("invalid space_id")
+        return value
+
+    @field_validator("token")
+    @classmethod
+    def _token_nonblank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("invalid token")
+        return value
+
 
 class AppListIn(AppConnIn):
-    limit: int = 20
+    limit: StrictInt = 20
     query: str = Field(default="", max_length=1000)
+
+    @field_validator("limit")
+    @classmethod
+    def _limit_bounded(cls, value: int) -> int:
+        if not 1 <= value <= 100:
+            raise ValueError("invalid limit")
+        return value
 
 
 class AppCreateIn(AppConnIn):
@@ -43,6 +64,13 @@ class AppCreateIn(AppConnIn):
     project_key: str = Field(default="", max_length=64)
     email: str = Field(default="", max_length=320)
     approval_id: Optional[str] = None
+
+    @field_validator("approval_id")
+    @classmethod
+    def _approval_bounded(cls, value: Optional[str]) -> Optional[str]:
+        if value is not None and len(value) > 256:
+            raise ValueError("invalid approval_id")
+        return value
 
 
 def _call(fn, *args, **kwargs):

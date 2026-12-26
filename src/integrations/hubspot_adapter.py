@@ -28,7 +28,9 @@ from .base_adapter import (
 )
 from src.common.crm_value import (
     crm_amount_or_raise, crm_analytics_or_raise, crm_bool_or_raise,
-    crm_cursor_or_none, crm_date_or_raise, crm_dict_rows,
+    crm_config_base_url, crm_config_text, crm_config_timeout,
+    crm_config_token, crm_cursor_or_none, crm_date_or_raise,
+    crm_deep_copy, crm_dict_rows,
     crm_email_or_raise, crm_error_message, crm_filter_groups_or_raise,
     crm_float_value, crm_form_or_raise, crm_id_or_raise, crm_int_value,
     crm_limit_or_raise, crm_named_properties_or_raise,
@@ -251,8 +253,13 @@ class HubSpotAdapter(BaseIntegrationAdapter):
         """
         if config.auth_type == AuthType.NONE:
             config.auth_type = AuthType.BEARER_TOKEN
-        if not config.base_url:
-            config.base_url = "https://api.hubapi.com/"
+        # 配置形状判定（hubspot-check）：容器/垃圾不再 repr 骑行
+        # 进请求头与 _build_url，超时有限钳制。
+        config.name = crm_config_text(config.name, "hubspot", 64)
+        config.base_url = crm_config_base_url(config.base_url)
+        config.access_token = crm_config_token(config.access_token)
+        config.api_key = crm_config_token(config.api_key)
+        config.timeout = crm_config_timeout(config.timeout)
         super().__init__(config)
         self._hub_id: Optional[int] = None
         self._app_id: Optional[int] = None
@@ -277,7 +284,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                 raise IntegrationError("invalid HubSpot token response")
             self._hub_id = crm_int_value(data.get("hub_id")) or None
             self._app_id = crm_int_value(data.get("app_id")) or None
-            self._token_info = dict(data)
+            self._token_info = crm_deep_copy(data)
             connected = True
         except Exception as e:
             primary_error = e
@@ -856,7 +863,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
         data = self._api_call(
             "GET", f"marketing/v3/emails/{quote_segment(crm_id_or_raise(email_id))}/stats",
         )
-        return dict(data) if isinstance(data, dict) else {}
+        return crm_deep_copy(data) if isinstance(data, dict) else {}
 
     # ------------------------------------------------------------------
     # Analytics
@@ -911,7 +918,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                 report_type=report_type,
                 total=len(rows),
                 data=rows,
-                extra=dict(data) if isinstance(data, dict) else {},
+                extra=crm_deep_copy(data) if isinstance(data, dict) else {},
             )
         except AuthenticationError:
             raise
@@ -986,7 +993,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
             "GET", f"marketing/v3/forms/{quote_segment(crm_id_or_raise(form_id))}/submissions",
             params=params,
         )
-        return dict(data) if isinstance(data, dict) else {}
+        return crm_deep_copy(data) if isinstance(data, dict) else {}
 
     # ------------------------------------------------------------------
     # Webhook verification
@@ -1135,8 +1142,8 @@ class HubSpotAdapter(BaseIntegrationAdapter):
             created=crm_int_value(data.get("created")),
             updated=crm_int_value(data.get("updated")),
             publish_date=crm_int_value(data.get("publishDate")),
-            stats=dict(stats) if isinstance(stats, dict) else {},
-            extra=dict(data),
+            stats=crm_deep_copy(stats) if isinstance(stats, dict) else {},
+            extra=crm_deep_copy(data),
         )
 
     def _parse_form(self, data: Dict[str, Any]) -> HubSpotForm:
@@ -1153,7 +1160,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
             form_field_groups=crm_dict_rows(data, "formFieldGroups"),
             created_at=crm_text_value(data.get("createdAt"), 64),
             updated_at=crm_text_value(data.get("updatedAt"), 64),
-            extra=dict(data),
+            extra=crm_deep_copy(data),
         )
 
     def _parse_pipeline(self, data: Dict[str, Any]) -> HubSpotPipeline:
@@ -1166,7 +1173,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
             archived=data.get("archived") is True,
             created_at=crm_text_value(data.get("createdAt"), 64),
             updated_at=crm_text_value(data.get("updatedAt"), 64),
-            extra=dict(data),
+            extra=crm_deep_copy(data),
         )
 
     def _parse_crm_object(self, data: Dict[str, Any],

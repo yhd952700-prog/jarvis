@@ -14,11 +14,14 @@
 """
 from __future__ import annotations
 
-import dataclasses
 import ipaddress
 import socket
 from typing import Any, Dict, Optional
 
+from src.common.enterprise_value import (
+    ent_allow_private, ent_approval_id, ent_limit, ent_plain,
+    ent_service, ent_text,
+)
 from .base_adapter import AuthType, IntegrationConfig, IntegrationError
 
 SERVICES = ("jira", "hubspot", "zendesk")
@@ -39,7 +42,12 @@ class EnterpriseAppError(Exception):
 
 
 def _guard_base_url(base_url: str, allow_private: bool) -> str:
-    url = (base_url or "").strip()
+    allow_private = ent_allow_private(allow_private)
+    try:
+        url = ent_text(base_url, "base_url", 512)
+    except ValueError:
+        raise EnterpriseAppError(
+            "config_error", "服务地址形状不对") from None
     # 形状归 url_parse 权威：空 userinfo/坏端口/制表剥离此前照收。
     from src.common.url_parse import UrlParseError, parse_absolute_url
 
@@ -80,14 +88,18 @@ def _guard_base_url(base_url: str, allow_private: bool) -> str:
 
 def _adapter(service: str, base_url: str, username: str, token: str,
              allow_private: bool):
-    if service not in SERVICES:
-        raise EnterpriseAppError("config_error", f"不支持的企业应用：{service}")
-    if not token.strip():
-        raise EnterpriseAppError("config_error", "缺少访问令牌")
+    try:
+        service = ent_service(service, SERVICES)
+        token = ent_text(token, "token", 4096, required=True)
+        username = ent_text(username, "username", 255)
+        base_url = ent_text(base_url, "base_url", 512)
+    except ValueError:
+        raise EnterpriseAppError(
+            "config_error", "企业应用连接参数形状不对") from None
     url = _guard_base_url(base_url or _DEFAULT_BASE_URL[service],
                           allow_private)
     if service == "jira":
-        if not username.strip():
+        if not username:
             raise EnterpriseAppError("config_error", "Jira 需要账号邮箱")
         from .jira_adapter import JiraAdapter
         return JiraAdapter(IntegrationConfig(
@@ -99,7 +111,7 @@ def _adapter(service: str, base_url: str, username: str, token: str,
             name="hubspot", base_url=url,
             auth_type=AuthType.BEARER_TOKEN, access_token=token,
             timeout=15, max_retries=0))
-    if not username.strip():
+    if not username:
         raise EnterpriseAppError("config_error", "Zendesk 需要客服邮箱")
     from .zendesk_adapter import ZendeskAdapter
     return ZendeskAdapter(IntegrationConfig(
@@ -108,15 +120,7 @@ def _adapter(service: str, base_url: str, username: str, token: str,
 
 
 def _plain(value: Any) -> Any:
-    if dataclasses.is_dataclass(value):
-        return {k: _plain(v) for k, v in dataclasses.asdict(value).items()}
-    if isinstance(value, (list, tuple)):
-        return [_plain(v) for v in value]
-    if isinstance(value, dict):
-        return {k: _plain(v) for k, v in value.items()}
-    if hasattr(value, "value"):
-        return value.value
-    return value
+    return ent_plain(value)
 
 
 def _run(fn):
@@ -124,6 +128,10 @@ def _run(fn):
         return fn()
     except EnterpriseAppError:
         raise
+    except ValueError as exc:
+        # 适配器本体判定（crm_value 等）垃圾形状是配置错，
+        # 不再原样冒泡成网关 500。
+        raise EnterpriseAppError("config_error", str(exc)) from exc
     except IntegrationError as exc:
         from .approval_gate import ApprovalRequiredError
         if isinstance(exc, ApprovalRequiredError):
@@ -168,12 +176,17 @@ def list_items(service: str, base_url: str, username: str, token: str,
                *, limit: int = 20, query: str = "",
                allow_private: bool = False) -> Dict[str, Any]:
     """读面：Jira 搜议题 / HubSpot 列联系人 / Zendesk 列工单。"""
+    try:
+        limit = ent_limit(limit)
+        query = ent_text(query, "query", 1000)
+    except ValueError:
+        raise EnterpriseAppError(
+            "config_error", "列表参数形状不对") from None
     adapter = _adapter(service, base_url, username, token, allow_private)
-    limit = max(1, min(int(limit), 100))
 
     def _list():
         if service == "jira":
-            jql = query.strip() or "ORDER BY updated DESC"
+            jql = query or "ORDER BY updated DESC"
             result = adapter.search_issues(jql, max_results=limit)
             return {"items": _plain(result.issues),
                     "total": result.total}
@@ -194,31 +207,38 @@ def create_item(service: str, base_url: str, username: str, token: str,
                 email: str = "", approval_id: Optional[str] = None,
                 allow_private: bool = False) -> Dict[str, Any]:
     """写面：恒经审批守卫，未批 fail-closed 不执行。"""
-    if not title.strip():
-        raise EnterpriseAppError("config_error", "标题不能为空")
+    try:
+        title = ent_text(title, "title", 500, required=True)
+        body = ent_text(body, "body", 20000, multiline=True)
+        project_key = ent_text(project_key, "project_key", 64)
+        email = ent_text(email, "email", 320)
+        approval_id = ent_approval_id(approval_id)
+    except ValueError:
+        raise EnterpriseAppError(
+            "config_error", "创建参数形状不对") from None
     adapter = _adapter(service, base_url, username, token, allow_private)
 
     def _create():
         if service == "jira":
-            if not project_key.strip():
+            if not project_key:
                 raise EnterpriseAppError(
                     "config_error", "Jira 建议题需要项目键")
             issue = adapter.create_issue(
-                project_key.strip(), title.strip(),
+                project_key, title,
                 description=body, approval_id=approval_id)
             return {"item": _plain(issue)}
         if service == "hubspot":
-            if not email.strip():
+            if not email:
                 raise EnterpriseAppError(
                     "config_error", "HubSpot 建联系人需要邮箱")
-            parts = title.strip().split(None, 1)
+            parts = title.split(None, 1)
             contact = adapter.create_contact(
-                email.strip(), first_name=parts[0],
+                email, first_name=parts[0],
                 last_name=parts[1] if len(parts) > 1 else "",
                 approval_id=approval_id)
             return {"item": _plain(contact)}
         ticket = adapter.create_ticket(
-            title.strip(), comment_body=body, approval_id=approval_id)
+            title, comment_body=body, approval_id=approval_id)
         return {"item": _plain(ticket)}
 
     out = _run(_create)

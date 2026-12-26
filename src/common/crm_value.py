@@ -412,14 +412,14 @@ def crm_record_fields(data: Any) -> dict:
     if not isinstance(data, dict):
         data = {}
     props = data.get("properties")
-    props = dict(props) if isinstance(props, dict) else {}
+    props = crm_deep_copy(props) if isinstance(props, dict) else {}
     return {
         "id": crm_text_value(data.get("id"), 320),
         "properties": props,
         "created_at": crm_text_value(data.get("createdAt"), 64),
         "updated_at": crm_text_value(data.get("updatedAt"), 64),
         "archived": data.get("archived") is True,
-        "extra": dict(data),
+        "extra": crm_deep_copy(data),
     }
 
 
@@ -454,4 +454,68 @@ def crm_dict_rows(data: Any, key: str) -> list:
     rows = data.get(key) if isinstance(data, dict) else None
     if not isinstance(rows, list):
         return []
-    return [dict(r) for r in rows if isinstance(r, dict)]
+    return [crm_deep_copy(r) for r in rows if isinstance(r, dict)]
+
+
+def crm_deep_copy(value: Any, _depth: int = 0) -> Any:
+    """读面深拷贝：只留 JSON 原生有界形状，嵌套不再别名原载荷
+    （浅 dict() 此前让调用方改 extra/properties 毒化上游行）。"""
+    if _depth > 20:
+        return None
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return value if abs(value) <= 10 ** 15 else 0
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, str):
+        return value[:100000]
+    if isinstance(value, dict):
+        return {str(k)[:256]: crm_deep_copy(v, _depth + 1)
+                for k, v in list(value.items())[:1000]
+                if isinstance(k, str)}
+    if isinstance(value, list):
+        return [crm_deep_copy(v, _depth + 1)
+                for v in value[:1000]]
+    return None
+
+
+def crm_config_text(value: Any, default: str, limit: int = 256) -> str:
+    """适配器配置文字：垃圾形状回默认，绝不 repr 身份骑行。"""
+    text = _clean_text(value, limit)
+    return text if text is not None else default
+
+
+def crm_config_token(value: Any) -> Optional[str]:
+    """配置令牌：只认无空白有界文字，容器/空白读无令牌。"""
+    text = _clean_text(value, 4096)
+    if text is None or any(ch.isspace() for ch in text):
+        return None
+    return text
+
+
+def crm_config_base_url(value: Any) -> str:
+    """配置 base_url：只认 http(s) 有 host 无 userinfo，垃圾回
+    HubSpot 官方默认（此前 list/垃圾原样进 _build_url）。"""
+    text = _clean_text(value, 2048)
+    if text is None or any(ch.isspace() for ch in text):
+        return "https://api.hubapi.com/"
+    from urllib.parse import urlsplit
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        return "https://api.hubapi.com/"
+    if parts.scheme not in ("http", "https") or not parts.hostname \
+            or parts.username or parts.password:
+        return "https://api.hubapi.com/"
+    return text if text.endswith("/") else text + "/"
+
+
+def crm_config_timeout(value: Any, default: float = 30.0) -> float:
+    """配置超时：有限数钳 0.2..600，字符串/NaN/负数回默认。"""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    number = float(value)
+    if not math.isfinite(number):
+        return default
+    return min(max(number, 0.2), 600.0)
