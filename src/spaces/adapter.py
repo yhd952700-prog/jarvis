@@ -27,6 +27,9 @@ from typing import Any, Collection, Dict, List, Optional
 
 from ..company_space.roles import (LEGACY_SPACE_ASSIGNABLE_ROLES,
                                    SPACE_WRITE_ROLES, parse_space_role)
+from ..common.wall_value import (
+    wall_intro_or_none, wall_intro_out, wall_person_or_none,
+    wall_status_or_none, wall_task_out, wall_title_or_none)
 from ..company_space.store import (
     CompanySpaceStore, DuplicateCompanyName, IsolationError)
 from .store import SPACE_TASK_STATUSES, SpaceStore
@@ -74,16 +77,31 @@ class ConvergedSpaces:
 
     # ---------------------------------------------------------- 视图组装
     def _tasks(self, space_id: str) -> List[Dict[str, Any]]:
-        tasks = []
+        # wall-check: payload shape judged by wall_value; one
+        # bad row is not a task and never crashes the view.
+        # Duplicate item_id rows are one wall task (first wins,
+        # the ledger projects one); every backing record id is
+        # kept so update/delete act on all of them and a shadow
+        # row cannot resurrect a deleted task.
+        tasks: List[Dict[str, Any]] = []
+        seen: Dict[str, Dict[str, Any]] = {}
         for rec in self.auth.records(space_id, TASK_KIND):
             try:
-                item = json.loads(rec["payload"])
+                raw = json.loads(rec["payload"])
             except (ValueError, TypeError):
                 continue
-            item.setdefault("space_id", space_id)
-            item["_record_id"] = rec["record_id"]
+            item = wall_task_out(raw, space_id=space_id,
+                                 record_id=rec["record_id"])
+            if item is None:
+                continue
+            first = seen.get(item["item_id"])
+            if first is not None:
+                first["_record_ids"].append(rec["record_id"])
+                continue
+            item["_record_ids"] = [rec["record_id"]]
+            seen[item["item_id"]] = item
             tasks.append(item)
-        tasks.sort(key=lambda t: t.get("created_at") or 0)
+        tasks.sort(key=lambda t: t["created_at"])
         return tasks
 
     @staticmethod
@@ -92,7 +110,7 @@ class ConvergedSpaces:
 
     def _intro(self, space_id: str) -> str:
         recs = self.auth.records(space_id, INTRO_KIND)
-        return str(recs[-1]["payload"]) if recs else ""
+        return wall_intro_out(recs[-1]["payload"]) if recs else ""
 
     def _view(self, sp: Dict[str, Any], *, detail: bool) -> Dict[str, Any]:
         space_id = sp["space_id"]
@@ -212,10 +230,12 @@ class ConvergedSpaces:
 
         同 owner 同名抛 DuplicateCompanyName（权威同名语义，网关 409）。
         """
+        intro = wall_intro_or_none(intro)
+        if intro is None:
+            raise ValueError("空间介绍不合法")
         company = self.auth.create_company(name, owner)
-        if str(intro or "").strip():
-            self.auth.add_record(company["space_id"], INTRO_KIND,
-                                 str(intro).strip())
+        if intro:
+            self.auth.add_record(company["space_id"], INTRO_KIND, intro)
         view = self.get_space(company["space_id"], [owner])
         assert view is not None
         return view
@@ -262,15 +282,19 @@ class ConvergedSpaces:
 
     def add_task(self, space_id: str, title: str, created_by: str,
                  assignee: str = "") -> Optional[Dict[str, Any]]:
-        title = str(title or "").strip()
-        if not title:
+        title = wall_title_or_none(title)
+        if title is None:
             raise ValueError("任务标题不能为空")
+        assignee = wall_person_or_none(assignee)
+        created_by = wall_person_or_none(created_by)
+        if assignee is None or not created_by:
+            raise ValueError("任务负责人/创建人不合法")
         auth_id = self._require_auth(space_id)
         now = time.time()
         item = {
             "item_id": f"stask-{uuid.uuid4().hex[:12]}",
             "space_id": auth_id, "title": title, "status": "todo",
-            "assignee": str(assignee or "").strip(),
+            "assignee": assignee,
             "created_by": created_by, "created_at": now, "updated_at": now,
         }
         self.auth.add_record(auth_id, TASK_KIND, json.dumps(item))
@@ -298,22 +322,29 @@ class ConvergedSpaces:
         if item is None:
             return None
         if "title" in fields:
-            title = str(fields["title"] or "").strip()
-            if not title:
+            title = wall_title_or_none(fields["title"])
+            if title is None:
                 raise ValueError("任务标题不能为空")
             item["title"] = title
         if "status" in fields:
-            status = str(fields["status"] or "").strip()
-            if status not in SPACE_TASK_STATUSES:
+            status = wall_status_or_none(fields["status"])
+            if status is None:
                 raise ValueError(
                     f"任务状态只能是 {', '.join(SPACE_TASK_STATUSES)}")
             item["status"] = status
         if "assignee" in fields:
-            item["assignee"] = str(fields["assignee"] or "").strip()
+            assignee = wall_person_or_none(fields["assignee"])
+            if assignee is None:
+                raise ValueError("任务负责人不合法")
+            item["assignee"] = assignee
         item["updated_at"] = time.time()
-        record_id = item.pop("_record_id")
-        if not self.auth.update_record_payload(
-                record_id, auth_id, json.dumps(item)):
+        record_ids = item.pop("_record_ids")
+        item.pop("_record_id", None)
+        updated = False
+        for record_id in record_ids:
+            updated = self.auth.update_record_payload(
+                record_id, auth_id, json.dumps(item)) or updated
+        if not updated:
             return None
         return self._public_task(item)
 
@@ -322,7 +353,11 @@ class ConvergedSpaces:
         item = self._find_task(auth_id, item_id)
         if item is None:
             return False
-        return self.auth.delete_record(item["_record_id"], auth_id)
+        deleted = False
+        for record_id in item["_record_ids"]:
+            deleted = self.auth.delete_record(
+                record_id, auth_id) or deleted
+        return deleted
 
 
 # -------------------------------------------------------------- 回填迁移
@@ -428,15 +463,19 @@ def migrate_legacy_spaces(auth: CompanySpaceStore, legacy_path: str,
         for task in space["tasks"]:
             if task["item_id"] in existing_tasks:
                 continue
-            item = {k: task[k] for k in (
-                "item_id", "title", "status", "assignee", "created_by",
-                "created_at", "updated_at")}
-            item["space_id"] = auth_id
-            if item["status"] not in SPACE_TASK_STATUSES:
-                item["status"] = "todo"
+            item = wall_task_out(
+                {k: task.get(k) for k in (
+                    "item_id", "title", "status", "assignee",
+                    "created_by", "created_at", "updated_at")},
+                space_id=auth_id, record_id="")
+            if item is None or not item["title"]:
+                report["tasks_skipped_invalid"] = \
+                    report.get("tasks_skipped_invalid", 0) + 1
+                continue
+            item.pop("_record_id", None)
             auth.add_record(auth_id, TASK_KIND, json.dumps(item))
             report["tasks_copied"] += 1
-        intro = str(space.get("intro") or "").strip()
+        intro = wall_intro_out(space.get("intro"))
         if intro and not ConvergedSpaces(auth)._intro(auth_id):
             auth.add_record(auth_id, INTRO_KIND, intro)
     return report
