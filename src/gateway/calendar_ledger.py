@@ -40,7 +40,7 @@ from src.calendar_ledger.ledger import (
     parse_invoice_text,
 )
 from src.common.engines import EngineUnavailableError
-from src.ocr import ocr_image_bytes
+from src.ocr import MAX_IMAGE_BYTES, ocr_image_bytes
 
 calendar_router = APIRouter(prefix="/v1/calendar", tags=["calendar"])
 ledger_router = APIRouter(prefix="/v1/ledger", tags=["ledger"])
@@ -52,6 +52,17 @@ def _calendar_store() -> CalendarStore:
 
 def _ledger_store() -> LedgerStore:
     return LedgerStore()
+
+
+_ICS_MAX_BYTES = 5 * 1024 * 1024
+
+
+async def _read_capped_upload(file: UploadFile, cap: int, detail: str) -> bytes:
+    """上传限读：只读 cap+1 判超限，超大文件不全量入内存（voice 同口径）。"""
+    data = await file.read(cap + 1)
+    if len(data) > cap:
+        raise HTTPException(status_code=413, detail=detail)
+    return data
 
 
 def _visible_accounts(context: AccountContext) -> list:
@@ -180,9 +191,8 @@ async def import_ics(
     file: UploadFile = File(...),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    data = await file.read()
-    if len(data) > 5 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail=".ics 文件太大（上限 5MB）。")
+    data = await _read_capped_upload(
+        file, _ICS_MAX_BYTES, ".ics 文件太大（上限 5MB）。")
     try:
         count = await asyncio.to_thread(
             _calendar_store().import_ics, data, "ics-import", context.principal
@@ -257,7 +267,8 @@ async def expense_from_image(
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """拍照记一笔第 1 步：图片 -> OCR -> 解析草稿（不入账，等确认）。"""
-    data = await file.read()
+    data = await _read_capped_upload(
+        file, MAX_IMAGE_BYTES, "图片太大，单张上限 20MB。")
     try:
         ocr = await asyncio.to_thread(ocr_image_bytes, data, file.filename or "receipt.jpg")
     except EngineUnavailableError as exc:

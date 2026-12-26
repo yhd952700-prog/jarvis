@@ -16,7 +16,7 @@ from typing import Any, Dict
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from src.common.engines import EngineUnavailableError
-from src.ocr import ocr_image_bytes, ocr_status
+from src.ocr import MAX_IMAGE_BYTES, ocr_image_bytes, ocr_status
 
 router = APIRouter(prefix="/v1/ocr", tags=["ocr"])
 
@@ -31,7 +31,11 @@ def ocr_status_endpoint() -> Dict[str, Any]:
 
 @router.post("/recognize")
 async def ocr_recognize(file: UploadFile = File(...)) -> Dict[str, Any]:
-    data = await file.read()
+    # 限读 cap+1：下游 20MB 上限（src.ocr.MAX_IMAGE_BYTES 唯一权威）
+    # 此前全量读入后才查，超大上传先吃满内存；超限 413。
+    data = await file.read(MAX_IMAGE_BYTES + 1)
+    if len(data) > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="图片太大，单张上限 20MB。")
     try:
         result = await asyncio.to_thread(
             ocr_image_bytes, data, file.filename or "image.png"

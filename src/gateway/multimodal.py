@@ -48,7 +48,7 @@ async def multimodal_perceive(
         if modality not in _ALLOWED:
             raise HTTPException(status_code=400,
                                 detail=f"不支持的模态：{modality}")
-        data = await upload.read()
+        data = await upload.read(_MAX_FILE_BYTES + 1)
         if len(data) > _MAX_FILE_BYTES:
             raise HTTPException(status_code=400,
                                 detail="单文件上限 64MB")
