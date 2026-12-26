@@ -4795,6 +4795,16 @@ class AIStateManager(SingletonMixin):
         if removed:
             self._agent_map_cache = None
             self._refresh_agent_pool()
+            # 技能绑定随人走：不清则同名重建继承旧技能（权限残留）。
+            # 清理失败只记日志不回滚删除，残留绑定审计可见可再清。
+            try:
+                from .skill_bindings import SkillBindingStore
+
+                SkillBindingStore().remove_employee_bindings(
+                    name, str(emp.stable_id() or ""))
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "skill bindings cleanup failed for %r: %s", name, exc)
         return removed
 
     def delete_owned_goals(
@@ -5020,8 +5030,19 @@ class AIStateManager(SingletonMixin):
             if renamed_emp is None:
                 raise GoalWorkError(404, "employee_not_found",
                                     f"员工不存在或不在当前可见范围：{name}")
+            old_name = emp.name
             emp = renamed_emp
             renamed = True
+            # 技能绑定名同步改名（无 id 旧行靠名字命中，不同步即失效；
+            # rename_employee 此前零生产调用方）。失败只记日志。
+            try:
+                from .skill_bindings import SkillBindingStore
+
+                SkillBindingStore().rename_employee(old_name, candidate)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "skill bindings rename sync failed %r->%r: %s",
+                    old_name, candidate, exc)
 
         if next_status is not None:
             emp.employment_status = next_status

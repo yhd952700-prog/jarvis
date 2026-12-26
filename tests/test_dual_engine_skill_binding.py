@@ -96,3 +96,27 @@ def test_unbind_remove_rename(tmp_path):
     # unbind already dropped the non-dict row on write.
     assert store.remove_skill("s2") == 1
     assert store.list_all() == []
+
+
+def test_remove_employee_bindings_clears_only_that_employee(tmp_path):
+    store, _ = _store(tmp_path, [
+        {"skill_id": "s1", "employee": "Ada", "employee_id": "emp-1",
+         "created_at": "2026-01-01"},
+        {"skill_id": "s2", "employee": "Ada", "employee_id": "emp-1",
+         "created_at": "2026-01-02"},
+        {"skill_id": "s1", "employee": "Bob", "employee_id": "emp-2",
+         "created_at": "2026-01-03"},
+    ])
+    assert store.remove_employee_bindings("Ada", "emp-1") == 2
+    assert store.skills_for_employee("Ada", "emp-1") == []
+    assert store.skills_for_employee("Bob", "emp-2") == ["s1"]
+    # 同名重建不继承：再清一次零条
+    assert store.remove_employee_bindings("Ada", "emp-1") == 0
+
+
+def test_employee_lifecycle_wiring_guards():
+    import pathlib
+    src = pathlib.Path("src/gateway/ai_management.py").read_text(
+        encoding="utf-8")
+    assert "remove_employee_bindings(" in src
+    assert "rename_employee(old_name, candidate)" in src

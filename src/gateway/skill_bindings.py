@@ -308,6 +308,24 @@ class SkillBindingStore(JsonDocumentStoreMixin):
                 self._write_document(document)
                 return removed
 
+    def remove_employee_bindings(
+        self, employee: str, employee_id: str = ""
+    ) -> int:
+        """员工被删除时清掉他的全部技能绑定，返回清掉的条数。
+
+        不清的后果：同名重建的新员工会继承旧员工的技能（权限残留）。
+        复用既有判定面（skills_for_employee + unbind 逐条），不造
+        第二判定；id 命中优先口径与 unbind 一致。
+        """
+        removed = 0
+        for skill_id in self.skills_for_employee(employee, employee_id):
+            if self.unbind(
+                skill_id=skill_id, employee=employee,
+                employee_id=employee_id,
+            ) is not None:
+                removed += 1
+        return removed
+
     def remove_skill(self, skill_id: str) -> int:
         """技能被删除时清掉它的全部绑定，返回清掉的条数。"""
         with _PROCESS_WRITE_LOCK:
