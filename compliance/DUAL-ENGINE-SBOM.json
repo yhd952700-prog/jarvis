@@ -4374,6 +4374,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/common/pitch_value.py Python judgement deleted (pitch value verdicts moved to TS sole authority; adapter probes typed facts only, value kind plus strict-int strings cross IPC, core unavailable reads None fail closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-pitch-value-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS pitch value judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/pitch-value-judgement.ts (IPC pitch.value; Python adapter src/dual_engine/pitch_value_judgement.py + src/common/pitch_value.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-pitch-value-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/common/volume_value.py Python judgement deleted (volume value verdicts moved to TS sole authority; adapter probes typed facts only, value kind plus float() repr strings cross IPC, core unavailable reads caller safe default/silence fail closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

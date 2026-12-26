@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `7cfb9dace426a101a97093e86ae3547c`, 228159 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `9da21d569b3d7826f8240f455412a098`, 228705 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5555,6 +5555,17 @@ SOFTWARE.
   refused); JARVIS duration-value-judgement
   criteria preserved (2178-case differential vs legacy logic,
   0 mismatches).
+- sidecar/src/pitch-value-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC pitch.value
+  under the global_legacy envelope (payload
+  space_id/pitch_value_space_id cross-space claim
+  refused); JARVIS pitch-value-judgement
+  criteria preserved (2336-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/volume-value-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -6197,7 +6208,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `42e9cb9798d9385ae3a02f8be1652212`, 584634 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `5a65820bcce15c1a2ea93ca874001d3b`, 586117 bytes, verbatim)
 
 ````json
 {
@@ -12260,6 +12271,29 @@ SOFTWARE.
         "src/common/duration_value.py"
       ],
       "wiring_status": "wired default on: ratio value judgement (ops-console/personal-context/kernel-tools/providers-metrics/cost-tracker/a2b/evaluation/identity/voiceprint/advanced-config production callers)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable reads None, fail closed, no fabricated pitch verdict)",
+      "jarvis_path": "src/dual_engine/pitch_value_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/pitch_value_judgement.py",
+        "sidecar/src/pitch-value-judgement.ts",
+        "src/common/pitch_value.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 332nd batch A (2026-12-26): pitch value verdicts (MIDI pitch strict int [0,127], semitones strict int [-127,127], transposed pitch refuses out of range, never clamp/wrap) moved to TS sole authority sidecar/src/pitch-value-judgement.ts (IPC pitch.value); Python adapter probes kind plus strict-int string only (originals never cross IPC), core unavailable reads None fail closed; former Python judgement deleted.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/pitch-value-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/pitch_value.py"
+      ],
+      "wiring_status": "wired default on: pitch value judgement (gateway biz_api semitones production caller)"
     },
     {
       "dependencies_introduced": [],
