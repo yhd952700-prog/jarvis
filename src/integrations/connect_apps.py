@@ -583,8 +583,11 @@ class ConnectAppsService(SqlitePathConnectMixin):
             for a in candidates:
                 if a["space_id"] == space_id:
                     scoped.append(a)
-                elif self._space_grant(a["account_id"], space_id):
-                    scoped.append(a)
+                else:
+                    grant = self._space_grant(a["account_id"], space_id)
+                    if grant and grant["enabled"] \
+                            and grant["max_access"] != "none":
+                        scoped.append(a)
             candidates = scoped
         return candidates[0] if candidates else None
 
@@ -594,7 +597,11 @@ class ConnectAppsService(SqlitePathConnectMixin):
         account = self._account_for_service(service_id, space_id)
         if account is None or not account["credential_ref"]:
             return None
-        return self.vault.get(account["credential_ref"])
+        raw = self.vault.get(account["credential_ref"])
+        if raw and self._is_revoked_fingerprint(credential_fingerprint(
+                account["service_id"], _material_from_stored(raw))):
+            return None
+        return raw
 
     def valid_access_token_for_service(
             self, service_id: str, *,
@@ -626,7 +633,11 @@ class ConnectAppsService(SqlitePathConnectMixin):
         try:
             expires_f = float(expires_at) if expires_at is not None else None
         except (TypeError, ValueError):
-            expires_f = None
+            self._mark_account_invalid(account, actor,
+                                       "corrupt_expires_at")
+            raise TokenRefreshError(
+                f"连接 {service_id} 凭据过期时间损坏，拒绝取 token，"
+                "请重新授权")
         meta = PROVIDERS.get(service_id, {})
         if access and expires_f is not None \
                 and expires_f > time.time() + 60:
@@ -1385,11 +1396,15 @@ class ConnectAppsService(SqlitePathConnectMixin):
         pc_operation = operation_type or f"connected_app_{operation}"
         approval_reason = None
         if self._permission_service is not None:
-            ev = self._permission_service.evaluate(
-                agent_id, "external_mcp", pc_action,
-                operation_type=pc_operation,
-                resource=f"{account['service_id']}/{tool_id}",
-                actor=actor)
+            try:
+                ev = self._permission_service.evaluate(
+                    agent_id, "external_mcp", pc_action,
+                    operation_type=pc_operation,
+                    resource=f"{account['service_id']}/{tool_id}",
+                    actor=actor)
+            except Exception:  # noqa: BLE001 授权面异常 fail-closed
+                return deny("permission_center",
+                            "员工工具授权面异常，拒绝执行")
             decision["permission_center"] = {
                 k: ev.get(k) for k in
                 ("allowed", "requires_approval", "capability_state",
@@ -1571,7 +1586,14 @@ class ConnectAppsService(SqlitePathConnectMixin):
                         {**decision, "allowed": False, "level": "status",
                          "reason": "连接已过期，请重新授权"})
             except (TypeError, ValueError):
-                pass
+                with self._conn() as c:
+                    self._set_status(c, account_id, "invalid",
+                                     health_detail="corrupt_expires_at")
+                self._open_incident(account_id, "corrupt_expires_at",
+                                    "凭据过期时间损坏")
+                raise ToolNotAuthorizedError(
+                    {**decision, "allowed": False, "level": "status",
+                     "reason": "凭据过期时间损坏，请重新授权"})
         if isinstance(doc, dict) and doc.get("access_token"):
             return str(doc["access_token"])
         return raw
