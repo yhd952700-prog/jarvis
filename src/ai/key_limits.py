@@ -23,6 +23,7 @@
 """
 
 from __future__ import annotations
+import math
 
 import json
 import logging
@@ -227,12 +228,28 @@ class KeyLimitStore:
             new_allowed = cleaned or None
         new_period = current["period_days"]
         if period_days is not None:
-            new_period = int(period_days)
+            # int(inf) 抛 OverflowError 漏成 500；bool/非整浮点
+            # 同样不是合法周期。
+            if isinstance(period_days, bool) or (
+                    isinstance(period_days, float)
+                    and not period_days.is_integer()):
+                raise ValueError("统计周期必须是整数天")
+            try:
+                new_period = int(period_days)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError("统计周期必须是整数天") from exc
             if not 1 <= new_period <= 366:
                 raise ValueError("统计周期必须在 1-366 天之间")
         new_cap = current["spend_cap"]
         if spend_cap is not None:
-            new_cap = float(spend_cap)
+            try:
+                new_cap = float(spend_cap)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("花费上限必须是数字") from exc
+            # NaN 穿过负数检查且 SQLite 存 NaN 变 NULL=不限；
+            # Inf 等于无限上限。不限用 None 显式表达。
+            if not math.isfinite(new_cap):
+                raise ValueError("花费上限必须是有限数字，不限请传空")
             if new_cap < 0:
                 raise ValueError("花费上限不能为负数")
         # 管理者显式改限额后，若原状态是"达上限停用"，先回到 active：

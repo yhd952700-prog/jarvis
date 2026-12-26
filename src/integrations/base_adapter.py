@@ -14,6 +14,7 @@ import hmac
 import inspect
 import logging
 import math
+import threading
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -215,6 +216,13 @@ class BaseIntegrationAdapter(ABC):
         self._status = ConnectionStatus.DISCONNECTED
         self._connected_at: Optional[float] = None
         self._rate_limit = RateLimitState()
+        # check/mark 原子化（ratelimit-sweep 2026-12-26）：39 处
+        # 调用点都是 _check_rate_limit() 紧跟 _mark_request()，
+        # 无锁时并发线程全部过 check 后才逐个 mark，每分钟上限
+        # 在并发下失效。_check 持锁（RLock，含节流 sleep——等待
+        # 本就是串行化语义），_mark 计数后释放；check 抛错自释放。
+        self._rate_lock = threading.RLock()
+        self._rate_reserved = threading.local()
         self._requests_sent: int = 0
         self._errors_count: int = 0
         self._rate_limit_hits: int = 0
@@ -597,6 +605,17 @@ class BaseIntegrationAdapter(ABC):
             raise
 
     def _check_rate_limit(self) -> None:
+        depth = getattr(self._rate_reserved, "depth", 0)
+        self._rate_lock.acquire()
+        self._rate_reserved.depth = depth + 1
+        try:
+            self._check_rate_limit_locked()
+        except BaseException:
+            self._rate_reserved.depth = depth
+            self._rate_lock.release()
+            raise
+
+    def _check_rate_limit_locked(self) -> None:
         """
         Check rate limits and throttle if necessary.
 
@@ -667,12 +686,20 @@ class BaseIntegrationAdapter(ABC):
             )
 
     def _mark_request(self) -> None:
-        """Record that a request has been made for rate limiting."""
+        """Record that a request has been made for rate limiting.
+
+        与 _check_rate_limit 配对释放预留锁；无预留的直接调用
+        （存量面）仍只计数，不误放他人的锁。
+        """
         now = time.time()
         self._rate_limit.requests_this_minute += 1
         self._rate_limit.requests_this_hour += 1
         self._rate_limit.last_request_time = now
         self._requests_sent += 1
+        depth = getattr(self._rate_reserved, "depth", 0)
+        if depth > 0:
+            self._rate_reserved.depth = depth - 1
+            self._rate_lock.release()
 
     def _set_rate_limit_cooldown(self, seconds: Any, *,
                                  global_limit: bool = False) -> float:

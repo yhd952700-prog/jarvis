@@ -361,6 +361,7 @@ class RateLimiter:
         default_rate: float = 1.0,
         max_buckets: int = 4096,
         idle_ttl_seconds: float = 600.0,
+        respect_scopes: bool = True,
     ):
         self._buckets: Dict[str, TokenBucket] = {}
         self._counter = RateCounter(namespace="jarvis-gateway")
@@ -369,6 +370,10 @@ class RateLimiter:
         self._default_rate = default_rate
         self._max_buckets = max(1, int(max_buckets))
         self._idle_ttl = max(1.0, float(idle_ttl_seconds))
+        # 全局限流（rate_limit_per_minute）是单客户端总预算：API key
+        # scope 桶（admin 1000/10s）不得覆盖它，否则配置的全局上限
+        # 对持 key 调用方整体失效（ratelimit-sweep 2026-12-26）。
+        self._respect_scopes = bool(respect_scopes)
         self._last_sweep = 0.0
 
     def _sweep_locked(self, now: float) -> None:
@@ -479,20 +484,37 @@ class RateLimiter:
         """Get or create a token bucket for the given key and scopes."""
         with self._lock:
             self._sweep_locked(time.time())
-            # Determine limit based on scopes
+            # Determine limit based on scopes: highest-capacity match
+            # wins regardless of list order ([readonly, admin] is an
+            # admin key, not a readonly one).
             capacity = self._default_capacity
             rate = self._default_rate
 
-            for scope in scopes or []:
-                if scope in self.DEFAULT_LIMITS:
-                    capacity, rate = self.DEFAULT_LIMITS[scope]
-                    break  # Use highest-priority matching scope
+            if self._respect_scopes:
+                best = None
+                for scope in scopes or []:
+                    limit = self.DEFAULT_LIMITS.get(str(scope))
+                    if limit is not None and (best is None or limit[0] > best[0]):
+                        best = limit
+                if best is not None:
+                    capacity, rate = best
 
-            if key_id not in self._buckets:
-                self._buckets[key_id] = TokenBucket(
+            bucket = self._buckets.get(key_id)
+            if bucket is None:
+                bucket = TokenBucket(
                     capacity, rate, _counter=self._counter, _key=key_id)
+                self._buckets[key_id] = bucket
+            elif bucket.capacity != capacity or bucket.refill_rate != rate:
+                # Scope downgrade/upgrade must take effect now: an
+                # active bucket never goes idle, so waiting for the
+                # sweep would keep the old (higher) limit forever.
+                # Clearing the old-shape counter first keeps the
+                # shared RateCounter's seen-set/storage bounded.
+                bucket.clear()
+                bucket.capacity = capacity
+                bucket.refill_rate = rate
 
-            return self._buckets[key_id]
+            return bucket
 
     def check_rate_limit(
         self,
@@ -1190,6 +1212,7 @@ class GlobalRateLimitMiddleware:
             default_rate=max(self.limit, 1) / 60.0,
             max_buckets=max_buckets,
             idle_ttl_seconds=300.0,
+            respect_scopes=False,
         )
 
     def _applies(self, path: str) -> bool:

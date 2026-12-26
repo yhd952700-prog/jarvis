@@ -19,6 +19,7 @@
 """
 
 from __future__ import annotations
+import math
 
 import json
 import logging
@@ -141,9 +142,14 @@ def _optional_int(value: Any, label: str, *, maximum: int) -> Optional[int]:
         return None
     if isinstance(value, bool):
         raise BudgetError(f"{label}必须是整数，收到布尔值。")
+    # NaN/Inf 与非整浮点不得截断成合法上限（ratelimit-sweep）：
+    # int(inf) 抛 OverflowError 漏成 500，int(1.5)=1 静默改限额。
+    if isinstance(value, float) and (
+            not math.isfinite(value) or not value.is_integer()):
+        raise BudgetError(f"{label}必须是整数，收到：{value!r}")
     try:
         number = int(value)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, OverflowError) as exc:
         raise BudgetError(f"{label}必须是整数，收到：{value!r}") from exc
     if number < 0:
         raise BudgetError(f"{label}不能为负数。")
@@ -161,6 +167,10 @@ def _optional_cost(value: Any) -> Optional[float]:
         number = float(value)
     except (TypeError, ValueError) as exc:
         raise BudgetError(f"费用上限必须是数字，收到：{value!r}") from exc
+    # NaN 比较恒 False 会穿过负数/过大检查，落盘后上限永不
+    # 触发（fail-open）；Inf 同理不是合法上限，不限用 null。
+    if not math.isfinite(number):
+        raise BudgetError("费用上限必须是有限数字，不限请传 null。")
     if number < 0:
         raise BudgetError("费用上限不能为负数。")
     if number > 1e9:
@@ -197,12 +207,21 @@ def _empty_policy(task: bool = False) -> Dict[str, Any]:
 
 
 def _safe_policy(raw: Any) -> Optional[Dict[str, Any]]:
-    """磁盘上的策略可能被手改坏：坏值退回默认，不因此整表不可用。"""
+    """磁盘上的策略可能被手改坏：坏值退回默认，不因此整表不可用。
+
+    存量值必须逐字段过同一套归一校验：旧实现把 base 原样展开，
+    cost_limit=NaN/负数/字符串等坏值不被发现，判定面拿到坏
+    上限永不超限（fail-open，ratelimit-sweep 2026-12-26）。
+    显式 null 是用户已定的不限，归一后仍为 null，不被默认覆盖。
+    """
     if not isinstance(raw, dict):
         return None
+    known = ("enabled", "calls_limit", "tokens_limit", "cost_limit",
+             "period", "warn_ratio", "task_calls_limit",
+             "task_tokens_limit", "task_cost_limit")
     try:
-        return _normalise_policy({}, base=raw)
-    except BudgetError:
+        return _normalise_policy({k: raw[k] for k in known if k in raw})
+    except (BudgetError, TypeError, ValueError, OverflowError):
         logger.warning("employee budget: invalid stored policy ignored: %r", raw)
         return _empty_policy()
 
@@ -227,7 +246,10 @@ def _normalise_policy(raw: Dict[str, Any], base: Optional[Dict[str, Any]] = None
     if "period" in raw and raw["period"] not in (None, ""):
         policy["period"] = _clean_period(raw["period"])
     if "warn_ratio" in raw and raw["warn_ratio"] not in (None, ""):
-        ratio = float(raw["warn_ratio"])
+        try:
+            ratio = float(raw["warn_ratio"])
+        except (TypeError, ValueError) as exc:
+            raise BudgetError("接近提醒比例必须是数字。") from exc
         if not 0 < ratio < 1:
             raise BudgetError("接近提醒比例必须在 0 和 1 之间。")
         policy["warn_ratio"] = ratio
@@ -962,6 +984,11 @@ def grant_employee_budget_release(name: str, *, extra_cost: float = 0.0,
                                   agent_id: str = "") -> Dict[str, Any]:
     """到线暂停后由 Hughes 放行：追加临时额度（默认 24 小时），留痕。"""
     employee = _clean_name(name)
+    # NaN 穿过负数检查落盘后 extra 恒 NaN、上限永不触发；
+    # Inf 等于无限放行。两者都不是合法放行额度。
+    if not all(math.isfinite(float(v)) for v in
+               (extra_cost, extra_calls, extra_tokens, hours)):
+        raise BudgetError("放行额度与时长必须是有限数字。")
     if extra_cost < 0 or extra_calls < 0 or extra_tokens < 0:
         raise BudgetError("放行额度不能为负数。")
     if not (extra_cost or extra_calls or extra_tokens):
@@ -1106,8 +1133,17 @@ def grant_task_budget_release(task_id: str, *, extra_cost: float = 0.0,
         rec = {"task_id": tid, "employee": "", "agent_id": "",
                "space_id": "", "policy": _empty_policy(task=True),
                "usage": _empty_usage(), "releases": []}
+    # 与员工放行同口径：负数/NaN/Inf/超长时长都不是合法放行
+    # （旧实现任务面整段缺校验，NaN 落盘后单任务封顶永不触发）。
+    if not all(math.isfinite(float(v)) for v in
+               (extra_cost, extra_calls, extra_tokens, hours)):
+        raise BudgetError("放行额度与时长必须是有限数字。")
+    if extra_cost < 0 or extra_calls < 0 or extra_tokens < 0:
+        raise BudgetError("放行额度不能为负数。")
     if not (extra_cost or extra_calls or extra_tokens):
         raise BudgetError("放行必须给出追加额度。")
+    if not 0 < float(hours) <= 24 * 30:
+        raise BudgetError("放行时长须在 0 到 720 小时之间。")
     now = datetime.now()
     rec["releases"] = _active_releases(rec.get("releases")) + [{
         "extra_cost": round(float(extra_cost), 6),

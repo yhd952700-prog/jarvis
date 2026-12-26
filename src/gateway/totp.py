@@ -337,7 +337,44 @@ def _delete_record(principal: str) -> None:
 # --------------------------------------------------------------------------- #
 
 
+def _reserve_attempt(principal: str) -> float:
+    """原子预留一次校验尝试：检查与计数同一把锁，先到先得。
+
+    旧顺序是锁外 check、校验失败才 record——并发突发全部先过
+    check 再在 _store_lock 后逐个记账，ATTEMPT_LIMIT 在并发下
+    失效（与登录节流 _reserve_login_attempt 同类，
+    ratelimit-sweep 2026-12-26）。预留先记进窗口：真失败留作
+    失败记录，成功整键清零，非猜测结果（未启用/不可用/记录
+    损坏）由调用方 _release_attempt 精确释放自己那条。
+    返回预留时间戳供释放定位。
+    """
+    now = time.time()
+    with _attempts_lock:
+        hits = [t for t in _attempts.get(principal, []) if now - t < ATTEMPT_WINDOW_SECONDS]
+        if len(hits) >= ATTEMPT_LIMIT:
+            _attempts[principal] = hits
+            raise deny(
+                429,
+                "TOTP_RATE_LIMITED",
+                "尝试次数过多，请 5 分钟后再试。",
+            )
+        hits.append(now)
+        _attempts[principal] = hits
+        return now
+
+
+def _release_attempt(principal: str, stamp: float) -> None:
+    """释放自己那条预留（非猜测结果不占失败名额）。"""
+    with _attempts_lock:
+        hits = _attempts.get(principal, [])
+        if stamp in hits:
+            hits.remove(stamp)
+            _attempts[principal] = hits
+
+
 def _check_rate_limit(principal: str) -> None:
+    # 兼容保留：只查不预留的旧入口已无生产调用，新代码走
+    # _reserve_attempt（check/record 分离即并发绕过）。
     now = time.time()
     with _attempts_lock:
         hits = [t for t in _attempts.get(principal, []) if now - t < ATTEMPT_WINDOW_SECONDS]
@@ -442,10 +479,23 @@ def verify_login_second_factor(
     失败抛 :class:`TotpError`（``reason`` 为 ``invalid`` / ``replay`` /
     ``not_enabled`` / ``unavailable``）。
     """
-    # 限流接线（backend-five25 死码核查根修）：_check_rate_limit /
-    # _record_failure 此前定义了却无调用，ATTEMPT_LIMIT 防枚举口径
-    # 从未生效。校验前查限、失败记账、成功清账。
-    _check_rate_limit(principal)
+    # 限流：校验前原子预留（检查+计数同锁），真失败留账、
+    # 成功清账、非猜测结果释放预留。
+    stamp = _reserve_attempt(principal)
+    try:
+        return _verify_reserved(principal, code, now=now)
+    except TotpError as exc:
+        if exc.reason not in ("invalid", "replay"):
+            _release_attempt(principal, stamp)
+        raise
+    except BaseException:
+        _release_attempt(principal, stamp)
+        raise
+
+
+def _verify_reserved(
+    principal: str, code: str, *, now: Optional[float] = None
+) -> Tuple[str, Optional[int]]:
     with _store_lock:
         record = _get_record(principal)
         if not record.get("enabled"):
@@ -469,7 +519,7 @@ def verify_login_second_factor(
         counter = verify_totp_code(secret, code, now=now)
         if counter is not None:
             if last_used is not None and counter <= last_used:
-                _record_failure(principal)
+                # 预留已计作一次失败，不重复记账。
                 raise TotpError("replay")
             record["last_used_step"] = counter
             _put_record(principal, record)
@@ -485,7 +535,7 @@ def verify_login_second_factor(
             _put_record(principal, record)
             _clear_failures(principal)
             return ("backup_code", len(record["backup_hashes"]))
-        _record_failure(principal)
+        # 预留已计作一次失败，不重复记账。
         raise TotpError("invalid")
 
 
