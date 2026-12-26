@@ -4359,6 +4359,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/common/global_legacy.py Python judgement deleted (global-legacy claim-window verdicts moved to TS sole authority; adapter probes typed facts only, space_id/date text never cross IPC, ISO parsing/SQL clause stay Python, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-global-legacy-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS global-legacy judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/global-legacy-judgement.ts (IPC space.legacy_claim; Python adapter src/dual_engine/global_legacy_judgement.py + src/common/global_legacy.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-global-legacy-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/security/upload_scan.py Python judgement deleted (upload-scan verdicts moved to TS sole authority; adapter probes typed facts only, file bytes/filenames never cross IPC, zipfile/tarfile/ClamAV stay Python, core unavailable fails closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

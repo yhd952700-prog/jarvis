@@ -111,6 +111,7 @@ on:
       - "src/intelligence/evaluate_plan.py"
       - "src/ai/context_budget.py"
       - "src/intelligence/decision.py"
+      - "src/common/global_legacy.py"
       - "src/security/upload_scan.py"
       - "src/calendar_ledger/calendar_store.py"
       - "src/office/esign.py"
@@ -492,6 +493,7 @@ on:
       - "src/intelligence/evaluate_plan.py"
       - "src/ai/context_budget.py"
       - "src/intelligence/decision.py"
+      - "src/common/global_legacy.py"
       - "src/security/upload_scan.py"
       - "src/calendar_ledger/calendar_store.py"
       - "src/office/esign.py"
@@ -1106,6 +1108,7 @@ jobs:
             tests/test_dual_engine_intel_evaluate_plan.py \
             tests/test_dual_engine_context_budget.py \
             tests/test_dual_engine_intel_decision.py \
+            tests/test_dual_engine_global_legacy.py \
             tests/test_dual_engine_upload_scan.py \
             tests/test_dual_engine_calendar_store.py \
             tests/test_dual_engine_office_esign.py \

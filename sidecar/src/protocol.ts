@@ -459,6 +459,7 @@ export const METHOD_SCHEMAS: Record<
   "intel.evaluate_plan": opMethod(1),
   "context.budget": opMethod(1),
   "intel.decision": opMethod(1),
+  "space.legacy_claim": opMethod(1),
   "security.upload_scan": opMethod(1),
   "calendar.store": opMethod(1),
   "office.esign": opMethod(1),

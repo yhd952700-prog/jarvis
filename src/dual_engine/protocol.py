@@ -502,6 +502,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "intel.evaluate_plan": _op_method(1),
     "context.budget": _op_method(1),
     "intel.decision": _op_method(1),
+    "space.legacy_claim": _op_method(1),
     "security.upload_scan": _op_method(1),
     "calendar.store": _op_method(1),
     "office.esign": _op_method(1),

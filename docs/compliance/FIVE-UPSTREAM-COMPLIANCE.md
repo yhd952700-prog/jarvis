@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `8f58338f282ee587677d3c608b1177a8`, 218832 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `f1b921d2e0557ab70341cdd1819059ca`, 219390 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5544,6 +5544,17 @@ SOFTWARE.
   refused); JARVIS intel-decision-judgement
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
+- sidecar/src/global-legacy-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC space.legacy_claim
+  under the global_legacy envelope (payload
+  space_id/global_legacy_space_id cross-space claim
+  refused); JARVIS global-legacy-judgement
+  criteria preserved (300-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/upload-scan-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -6008,7 +6019,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `cf890a337dfceb77859623e983dcc3b8`, 556781 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `2073357f8f2b751e24ec66d6506f0db8`, 558367 bytes, verbatim)
 
 ````json
 {
@@ -12045,6 +12056,29 @@ SOFTWARE.
         "src/intelligence/decision.py"
       ],
       "wiring_status": "wired default on: intel-decision judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated global-legacy verdict)",
+      "jarvis_path": "src/dual_engine/global_legacy_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/global_legacy_judgement.py",
+        "sidecar/src/global-legacy-judgement.ts",
+        "src/common/global_legacy.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 315th batch A (2026-12-26): global-legacy claim-window verdicts (30-day window, deadline, visibility, SQL cutoff) moved to TS sole authority sidecar/src/global-legacy-judgement.ts (IPC space.legacy_claim, global_legacy envelope); Python judgement in src/common/global_legacy.py deleted, adapter probes typed facts only, space_id/date text never cross IPC, ISO parsing/SQL clause stay Python, core unavailable fails closed. Validator form after Paperclip MIT packages/shared/src/validators/*, upstream not copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/global-legacy-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/global_legacy.py"
+      ],
+      "wiring_status": "wired default on: global-legacy judgement"
     },
     {
       "dependencies_introduced": [],
