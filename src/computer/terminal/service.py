@@ -98,7 +98,9 @@ class BotTerminalService(WorkflowStoreLazyMixin):
         self._workspace_root = workspace_root or default_workspace_root()
         self._space_resolver = space_resolver or _default_space_resolver
         self._secret_provider = secret_provider
-        self._approval_tier = approval_tier
+        from src.common.terminal_value import tier_or_default
+
+        self._approval_tier = tier_or_default(approval_tier)
         self._sessions: Dict[str, Dict[str, Any]] = {}
         self._consumed_approvals: set = set()
         # In-flight reservations: verify reserves atomically so two
@@ -109,7 +111,9 @@ class BotTerminalService(WorkflowStoreLazyMixin):
 
     # -- state ---------------------------------------------------------
     def state(self, bot_key: str) -> Dict[str, Any]:
-        enabled = bool(self._enabled())
+        from src.common.terminal_value import true_flag
+
+        enabled = true_flag(self._enabled())
         judged_bot = session_id_or_none(bot_key)
         sessions = [self._public(s) for s in self._sessions.values()
                     if judged_bot is not None
@@ -128,7 +132,9 @@ class BotTerminalService(WorkflowStoreLazyMixin):
         }
 
     def _require_enabled(self) -> None:
-        if not self._enabled():
+        from src.common.terminal_value import true_flag
+
+        if not true_flag(self._enabled()):
             raise TerminalDisabledError(
                 f"终端未接通：{ENV_VAR} 未启用（默认关），不执行任何命令")
 
@@ -317,7 +323,12 @@ class BotTerminalService(WorkflowStoreLazyMixin):
                 injected = dict(provided.env or {})
             else:
                 injected = dict(provided or {})
-            injected = {k: v for k, v in injected.items() if k in names}
+            from src.common.terminal_value import env_map_or_none
+
+            judged_injected = env_map_or_none(injected)
+            injected = ({k: v for k, v in judged_injected.items()
+                         if k in names}
+                        if judged_injected is not None else {})
             if set(injected) != set(names):
                 if lease is not None:
                     lease.close()
@@ -342,11 +353,19 @@ class BotTerminalService(WorkflowStoreLazyMixin):
         finally:
             if lease is not None:
                 lease.close()
-        entry = {"command": command, "argv": argv,
+        if not isinstance(result, dict):
+            result = {"exit_code": None, "timed_out": False,
+                      "stdout": {"text": "", "truncated": False, "bytes": 0},
+                      "stderr": {"text": "runner result invalid",
+                                 "truncated": False, "bytes": 0},
+                      "duration_ms": 0}
+        # Fixed identity fields last: a runner result must never
+        # spoof command/space/risk in history.
+        entry = {**result, "command": command, "argv": argv,
                  "approval_id": str(approval_id),
                  "space_id": sess["space_id"], "risk": assessment.risk,
                  "secret_names": names,
-                 "timeout_seconds": timeout, "ts": time.time(), **result}
+                 "timeout_seconds": timeout, "ts": time.time()}
         with self._guard:
             sess["history"] = (sess["history"] + [entry])[-MAX_HISTORY_ENTRIES:]
         return {"status": "executed", "session_id": sess["session_id"],
@@ -379,7 +398,11 @@ class BotTerminalService(WorkflowStoreLazyMixin):
             proposer=sess["bot_key"], action_text=operation,
             space_id=sess.get("space_id", ""),
             agent_id=sess.get("bot_key", ""))
-        aid = str(approval["approval_id"])
+        aid = session_id_or_none(
+            approval.get("approval_id") if isinstance(approval, dict) else None)
+        if aid is None:
+            raise TerminalBlockedError(
+                "审批面返回无效 approval_id，命令不执行（fail-closed）")
         with self._guard:
             sess["pending"][aid] = digest
         return {"status": "pending_approval", "approval_id": aid,
@@ -415,13 +438,14 @@ class BotTerminalService(WorkflowStoreLazyMixin):
             approval = store.get_approval(approval_id)
             if approval is None:
                 raise TerminalBlockedError("approval_not_found：批准单不存在，不执行")
-            if str(approval.get("kind") or "") != APPROVAL_KIND or \
-                    str(approval.get("ref_id") or "") != sess["session_id"]:
+            if not isinstance(approval, dict) \
+                    or approval.get("kind") != APPROVAL_KIND or \
+                    approval.get("ref_id") != sess["session_id"]:
                 raise TerminalBlockedError("approval_not_for_this_session，不执行")
-            approval_space = str(approval.get("space_id") or "")
+            approval_space = approval.get("space_id") or ""
             if approval_space and approval_space != sess.get("space_id", ""):
                 raise TerminalBlockedError("approval_cross_space，不执行")
-            if str(approval.get("status") or "") != "approved":
+            if approval.get("status") != "approved":
                 raise TerminalBlockedError(
                     f"approval_not_approved:{approval.get('status')}，未批不执行")
             from src.common.expiry import epoch_expired

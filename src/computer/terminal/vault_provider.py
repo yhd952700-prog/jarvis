@@ -34,9 +34,16 @@ class VaultSecretLease(CloseContextMixin):
 
     def __init__(self, env: Dict[str, str], claim_ids: List[str],
                  agent_id: str) -> None:
-        self.env = dict(env)
-        self._claim_ids = list(claim_ids)
-        self._agent_id = agent_id
+        from src.common.terminal_value import env_map_or_none, terminal_id_or_none
+
+        judged_env = env_map_or_none(env)
+        if judged_env is None or not isinstance(claim_ids, (list, tuple)) \
+                or len(claim_ids) > 64 \
+                or any(terminal_id_or_none(c) is None for c in claim_ids):
+            raise ValueError("vault lease shape invalid")
+        self.env = judged_env
+        self._claim_ids = [terminal_id_or_none(c) for c in claim_ids]
+        self._agent_id = agent_id if isinstance(agent_id, str) else ""
         self._closed = False
 
     def close(self) -> None:
@@ -57,9 +64,16 @@ def vault_secret_provider(space_id: str, names: List[str], *,
 
     bot_key 即 vault 审批绑定的员工身份（agent_id）；缺身份拒绝。
     """
-    agent_id = str(bot_key or "").strip()
-    space_id = str(space_id or "").strip()
-    wanted = [str(n).strip() for n in (names or ()) if str(n).strip()]
+    from src.common.session_value import secret_names_or_none
+    from src.common.terminal_value import terminal_id_or_none
+
+    agent_id = terminal_id_or_none(bot_key) or ""
+    space_id = terminal_id_or_none(space_id) or ""
+    wanted = secret_names_or_none(names)
+    if wanted is None:
+        raise VaultSecretBlockedError(
+            "vault_secret_names_invalid: secret names shape invalid; "
+            "command not executed")
     if not wanted:
         return VaultSecretLease({}, [], agent_id)
     if not agent_id:
@@ -104,7 +118,11 @@ def vault_secret_provider(space_id: str, names: List[str], *,
     # 前 release 恢复批准，绝不 finalize 后抛错致 claim 永不
     # complete 在途卡死。明文仍只在内存 dict。
     try:
-        env = {name: str(exec_args[name]) for name in wanted}
+        if not isinstance(exec_args, dict) or any(
+                not isinstance(exec_args.get(name), str)
+                or "\x00" in exec_args[name] for name in wanted):
+            raise ValueError("vault env values invalid")
+        env = {name: exec_args[name] for name in wanted}
     except Exception as exc:  # noqa: BLE001 - 构建故障 fail-closed
         release_vault_claims(
             claim_ids, agent_id=agent_id,

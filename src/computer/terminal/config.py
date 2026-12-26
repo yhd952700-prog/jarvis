@@ -22,8 +22,11 @@ LOCAL_BACKEND = "local"
 
 
 def _flag(name: str, env=None) -> bool:
-    raw = (env or os.environ).get(name, "")
-    return str(raw or "").strip().lower() in _TRUE_VALUES
+    source = os.environ if env is None else env
+    if not isinstance(source, dict) and not hasattr(source, "get"):
+        return False
+    raw = source.get(name, "")
+    return isinstance(raw, str) and raw.strip().lower() in _TRUE_VALUES
 
 
 def terminal_enabled(env=None) -> bool:
@@ -47,3 +50,12 @@ class TerminalConfig:
             raise ValueError(
                 f"terminal backend not enabled: {self.backend!r} "
                 "(cloud/docker/ssh backends require a separate ruling)")
+        from src.common.terminal_value import (
+            config_output_bytes_or_none, config_timeout_or_none)
+
+        timeout = config_timeout_or_none(self.max_timeout_seconds)
+        output = config_output_bytes_or_none(self.max_output_bytes)
+        if timeout is None or output is None:
+            raise ValueError("terminal config limits invalid")
+        object.__setattr__(self, "max_timeout_seconds", timeout)
+        object.__setattr__(self, "max_output_bytes", output)

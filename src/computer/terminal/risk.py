@@ -77,12 +77,19 @@ class CommandAssessment:
 
 
 def tier_requires_approval(risk: str, tier: str = "ask_first") -> bool:
-    """四档判定：sensitive/hardline 恒问（共同底线），其余按档位。"""
-    if risk in ("sensitive", "hardline"):
+    """四档判定：sensitive/hardline 恒问（共同底线），其余按档位。
+
+    Unknown/garbage risk asks (fail-closed): it previously read
+    as no-approval-needed.
+    """
+    from src.common.terminal_value import risk_or_unknown, tier_or_default
+
+    judged = risk_or_unknown(risk)
+    if judged in ("sensitive", "hardline", "unknown"):
         return True
-    if risk != "dangerous":
+    if judged != "dangerous":
         return False
-    tier = tier if tier in APPROVAL_TIERS else "ask_first"
+    tier = tier_or_default(tier)
     # run_all 仍确认不可逆类（permission_center delete/deploy 同口径）；
     # purchase_always/never_ask 对 dangerous 自动。
     return tier in ("ask_first", "run_all")
@@ -90,7 +97,14 @@ def tier_requires_approval(risk: str, tier: str = "ask_first") -> bool:
 
 def assess_command(command: str) -> CommandAssessment:
     """纯算法评估一条命令（不执行、不读配置、不建审批）。"""
-    text = str(command or "")
+    from src.common.terminal_value import command_text_or_none
+
+    judged = command_text_or_none(command)
+    if judged is None:
+        return CommandAssessment(
+            "dangerous", "invalid command shape; human approval required",
+            "invalid_shape", scan_incomplete=True)
+    text = judged
     if not text.strip():
         return CommandAssessment("safe", "empty command")
     is_hardline, hardline_desc = detect_hardline_command(text)

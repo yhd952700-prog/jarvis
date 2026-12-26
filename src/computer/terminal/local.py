@@ -16,7 +16,6 @@ from __future__ import annotations
 import os
 import subprocess
 import time
-from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from src.computer.terminal.config import (
@@ -33,6 +32,12 @@ from src.computer.terminal.workspace import resolve_inside
 
 def cap_output(data: bytes, *, secret_values=(),
                max_bytes: int = MAX_OUTPUT_BYTES) -> Dict[str, Any]:
+    from src.common.terminal_value import output_bytes_or_none
+
+    judged = output_bytes_or_none(data)
+    if judged is None:
+        return {"text": "", "truncated": False, "bytes": 0}
+    data = judged
     limit = clamped_size(max_bytes, default=MAX_OUTPUT_BYTES,
                          low=1, high=MAX_OUTPUT_BYTES)
     truncated = len(data) > limit
@@ -64,27 +69,47 @@ class LocalEnvironment:
     def __init__(self, *, workspace, space_id: str, bot_key: str = "",
                  session_id: str = "", config: Optional[TerminalConfig] = None,
                  registry=None):
-        if not str(space_id or "").strip():
+        from src.common.terminal_value import (
+            optional_terminal_id, path_or_none, terminal_id_or_none)
+
+        judged_space = terminal_id_or_none(space_id)
+        judged_bot = optional_terminal_id(bot_key)
+        judged_session = optional_terminal_id(session_id)
+        judged_ws = path_or_none(workspace)
+        if judged_space is None:
             raise PermissionError("space_required: local env has no space_id")
-        self.workspace = Path(workspace).resolve()
-        self.space_id = str(space_id)
-        self.bot_key = str(bot_key or "")
-        self.session_id = str(session_id or "")
+        if judged_bot is None or judged_session is None or judged_ws is None:
+            raise PermissionError("local env identity/workspace invalid")
+        if config is not None and not isinstance(config, TerminalConfig):
+            raise ValueError("terminal config invalid")
+        self.workspace = judged_ws.resolve()
+        self.space_id = judged_space
+        self.bot_key = judged_bot
+        self.session_id = judged_session
         self.config = config or TerminalConfig()
         self._registry = registry or get_process_registry()
 
     def execute(self, argv: List[str], timeout_seconds: Optional[float] = None,
                 *, cwd: Optional[str] = None,
                 injected_env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
-        if not argv:
-            raise ValueError("argv 不能为空")
-        timeout = (DEFAULT_TIMEOUT_SECONDS if timeout_seconds is None
-                   else float(timeout_seconds))
-        timeout = min(max(timeout, 1.0),
-                      float(self.config.max_timeout_seconds))
+        from src.common.terminal_value import (
+            argv_or_none, env_map_or_none, terminal_timeout_or_none)
+
+        judged_argv = argv_or_none(argv)
+        if judged_argv is None:
+            raise ValueError("argv 无效")
+        argv = judged_argv
+        timeout = terminal_timeout_or_none(
+            timeout_seconds, default=DEFAULT_TIMEOUT_SECONDS, low=1.0,
+            high=float(self.config.max_timeout_seconds))
+        if timeout is None:
+            raise ValueError("timeout_seconds 无效")
+        judged_injected = env_map_or_none(injected_env)
+        if judged_injected is None:
+            raise ValueError("injected_env 无效")
         workdir = resolve_inside(self.workspace, cwd)
-        secret_values = list((injected_env or {}).values())
-        env = child_env(injected=injected_env)
+        secret_values = list(judged_injected.values())
+        env = child_env(injected=judged_injected)
         scope = TerminalScope(space_id=self.space_id, bot_key=self.bot_key,
                               session_id=self.session_id)
         started = time.monotonic()
@@ -92,7 +117,7 @@ class LocalEnvironment:
             require_scope(self.space_id)
             try:
                 proc = subprocess.Popen(
-                    [str(a) for a in argv], shell=False,
+                    argv, shell=False,
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                     cwd=str(workdir), env=env,
                     start_new_session=(os.name == "posix"))
@@ -118,6 +143,12 @@ class LocalEnvironment:
                 except Exception:
                     out, err = b"", b""
                 code, timed_out = None, True
+            except Exception:
+                # Never leave a spawned child running on a
+                # communicate failure (NaN timeout once did).
+                self._registry.terminate(proc.pid, space_id=self.space_id,
+                                         grace_seconds=1.0)
+                raise
             finally:
                 self._registry.unregister(proc.pid)
         return {"exit_code": code, "timed_out": timed_out,
@@ -133,7 +164,9 @@ def default_runner(argv: List[str], timeout_seconds: float, *,
                    bot_key: str = "", session_id: str = "",
                    injected_env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """无会话的本地执行入口；缺 space/workspace fail-closed。"""
-    if workspace is None or not str(space_id or "").strip():
+    from src.common.terminal_value import terminal_id_or_none
+
+    if workspace is None or terminal_id_or_none(space_id) is None:
         raise PermissionError(
             "space_required: terminal execution needs space_id + workspace")
     env = LocalEnvironment(workspace=workspace, space_id=space_id,

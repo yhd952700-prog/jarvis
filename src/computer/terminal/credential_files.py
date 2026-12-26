@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import threading
-from pathlib import Path
 from typing import Dict, List
 
 _lock = threading.Lock()
@@ -17,32 +16,46 @@ _registered: Dict[str, List[str]] = {}
 
 def register_credential_file(space_id: str, workspace, relative_path: str) -> bool:
     """登记本 Space 工作目录内的相对凭证文件；越界/绝对路径返回 False。"""
-    space_id = str(space_id or "").strip()
-    rel = str(relative_path or "").strip()
-    if not space_id or not rel:
+    from src.common.terminal_value import (
+        path_or_none, relative_path_or_none, terminal_id_or_none)
+
+    judged_space = terminal_id_or_none(space_id)
+    rel = relative_path_or_none(relative_path)
+    judged_ws = path_or_none(workspace)
+    if judged_space is None or rel is None or judged_ws is None:
         return False
-    candidate = Path(rel)
-    if candidate.is_absolute() or ".." in candidate.parts:
-        return False
-    base = Path(workspace).resolve()
-    resolved = (base / candidate).resolve()
-    if resolved != base and base not in resolved.parents:
+    base = judged_ws.resolve()
+    resolved = (base / rel).resolve()
+    if base not in resolved.parents:
         return False
     with _lock:
-        entries = _registered.setdefault(space_id, [])
+        if judged_space not in _registered and len(_registered) >= 1000:
+            return False
+        entries = _registered.setdefault(judged_space, [])
         if rel not in entries:
+            if len(entries) >= 100:
+                return False
             entries.append(rel)
     return True
 
 
 def credential_files_for(space_id: str) -> List[str]:
+    from src.common.terminal_value import terminal_id_or_none
+
+    judged = terminal_id_or_none(space_id)
+    if judged is None:
+        return []
     with _lock:
-        return list(_registered.get(str(space_id or ""), ()))
+        return list(_registered.get(judged, ()))
 
 
 def clear_credential_files(space_id: str = "") -> None:
+    from src.common.terminal_value import terminal_id_or_none
+
     with _lock:
         if space_id:
-            _registered.pop(str(space_id), None)
+            judged = terminal_id_or_none(space_id)
+            if judged is not None:
+                _registered.pop(judged, None)
         else:
             _registered.clear()

@@ -23,8 +23,19 @@ class TerminalScope:
     session_id: str = ""
 
     def __post_init__(self):
-        if not str(self.space_id or "").strip():
+        from src.common.terminal_value import (
+            optional_terminal_id, terminal_id_or_none)
+
+        space = terminal_id_or_none(self.space_id)
+        bot = optional_terminal_id(self.bot_key)
+        session = optional_terminal_id(self.session_id)
+        if space is None:
             raise ScopeError("space_required: terminal action has no space_id")
+        if bot is None or session is None:
+            raise ScopeError("terminal scope identity invalid")
+        object.__setattr__(self, "space_id", space)
+        object.__setattr__(self, "bot_key", bot)
+        object.__setattr__(self, "session_id", session)
 
 
 _current: ContextVar = ContextVar("jarvis_terminal_scope", default=None)
@@ -36,6 +47,8 @@ def current_scope() -> Optional[TerminalScope]:
 
 @contextmanager
 def bind_scope(scope: TerminalScope) -> Iterator[TerminalScope]:
+    if not isinstance(scope, TerminalScope):
+        raise ScopeError("terminal scope invalid")
     existing = _current.get()
     if existing is not None and existing.space_id != scope.space_id:
         raise ScopeError(
@@ -53,7 +66,9 @@ def require_scope(space_id: str) -> TerminalScope:
     scope = _current.get()
     if scope is None:
         raise ScopeError("space_required: no terminal scope bound")
-    if str(space_id or "").strip() != scope.space_id:
+    from src.common.terminal_value import terminal_id_or_none
+
+    if terminal_id_or_none(space_id) != scope.space_id:
         raise ScopeError(
             f"cross_space: action space {space_id!r} != bound {scope.space_id!r}")
     return scope

@@ -35,7 +35,7 @@ _passthrough: set = set()
 
 
 def is_secret_env_name(name: str) -> bool:
-    upper = str(name or "").upper()
+    upper = name.upper() if isinstance(name, str) else ""
     return upper in BLOCKED_ENV_NAMES or any(m in upper for m in SECRET_MARKERS)
 
 
@@ -43,12 +43,17 @@ def register_env_passthrough(var_names: Iterable[str]) -> list:
     """登记可透传的非密钥变量名；密钥样/非法名拒绝并返回被拒名单。"""
     from src.common.policy_value import str_entries
 
+    from src.common.terminal_value import (
+        MAX_PASSTHROUGH_NAMES, env_name_or_none)
+
     refused = []
     with _lock:
-        for name in str_entries(var_names):
-            name = str(name or "").strip()
-            if not _ENV_NAME_RE.match(name) or is_secret_env_name(name):
-                refused.append(name)
+        for raw in str_entries(var_names):
+            name = env_name_or_none(raw)
+            if name is None or is_secret_env_name(name) \
+                    or (name not in _passthrough
+                        and len(_passthrough) >= MAX_PASSTHROUGH_NAMES):
+                refused.append(raw if isinstance(raw, str) else "")
             else:
                 _passthrough.add(name)
     return refused
@@ -66,19 +71,19 @@ def child_env(*, injected: Optional[Dict[str, str]] = None,
     injected 只接受合法变量名；值原样进 env（调用方负责只在执行瞬间
     从 vault 取、且不把值写进任何持久面）。
     """
-    source = dict(os.environ if base is None else base)
+    from src.common.terminal_value import env_map_clean
+
+    # Garbage base/injected entries are dropped, never repr-ified
+    # into Popen (non-str values / NUL crashed spawn).
+    source = env_map_clean(os.environ if base is None else base)
     env = {k: v for k, v in source.items() if not is_secret_env_name(k)}
     with _lock:
         allowed = set(_passthrough)
     for name in allowed:
         if name in source and not is_secret_env_name(name):
             env[name] = source[name]
-    for name, value in (injected or {}).items():
-        name = str(name or "").strip()
-        # Only real string values inject; None/garbage never becomes
-        # the literal text "None" in a child environment.
-        if _ENV_NAME_RE.match(name) and isinstance(value, str):
-            env[name] = value
+    for name, value in env_map_clean(injected).items():
+        env[name] = value
     return env
 
 
@@ -86,9 +91,8 @@ def scrub_secret_values(text: str, values: Iterable[str]) -> str:
     """把注入密钥的明文值从输出文本里擦除（防命令回显密钥）。"""
     from src.common.policy_value import str_entries
 
-    out = str(text or "")
+    out = text if isinstance(text, str) else ""
     for value in str_entries(values):
-        value = str(value or "")
-        if len(value) >= 4:
+        if isinstance(value, str) and len(value) >= 4:
             out = out.replace(value, "[redacted]")
     return out

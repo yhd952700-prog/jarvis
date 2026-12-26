@@ -22,24 +22,47 @@ class ProcessRegistry:
 
     def register(self, proc: subprocess.Popen, *, space_id: str,
                  bot_key: str = "", session_id: str = "") -> int:
-        if not str(space_id or "").strip():
+        from src.common.terminal_value import (
+            optional_terminal_id, pid_or_none, terminal_id_or_none)
+
+        judged_space = terminal_id_or_none(space_id)
+        judged_bot = optional_terminal_id(bot_key)
+        judged_session = optional_terminal_id(session_id)
+        pid = pid_or_none(getattr(proc, "pid", None))
+        if judged_space is None:
             raise PermissionError("space_required: process has no space_id")
+        if judged_bot is None or judged_session is None or pid is None:
+            raise PermissionError("process registration shape invalid")
         with self._lock:
-            self._procs[int(proc.pid)] = {
-                "pid": int(proc.pid), "space_id": str(space_id),
-                "bot_key": str(bot_key or ""), "session_id": str(session_id or ""),
+            if len(self._procs) >= 1000:
+                for dead in [k for k, v in self._procs.items()
+                             if v["_proc"].poll() is not None]:
+                    self._procs.pop(dead, None)
+            self._procs[pid] = {
+                "pid": pid, "space_id": judged_space,
+                "bot_key": judged_bot, "session_id": judged_session,
                 "started_at": time.time(), "_proc": proc,
             }
-        return int(proc.pid)
+        return pid
 
     def unregister(self, pid: int) -> None:
+        from src.common.terminal_value import pid_or_none
+
+        judged = pid_or_none(pid)
+        if judged is None:
+            return
         with self._lock:
-            self._procs.pop(int(pid), None)
+            self._procs.pop(judged, None)
 
     def list(self, *, space_id: Optional[str] = None) -> List[dict]:
+        from src.common.terminal_value import terminal_id_or_none
+
+        judged = None if space_id is None else terminal_id_or_none(space_id)
+        if space_id is not None and judged is None:
+            return []
         with self._lock:
             rows = [dict(v) for v in self._procs.values()
-                    if space_id is None or v["space_id"] == space_id]
+                    if judged is None or v["space_id"] == judged]
         for row in rows:
             row.pop("_proc", None)
         return rows
@@ -47,11 +70,19 @@ class ProcessRegistry:
     def terminate(self, pid: int, *, space_id: str,
                   grace_seconds: float = 2.0) -> bool:
         """终止登记进程（先进程组 TERM、宽限后 KILL）；跨 Space 拒绝。"""
+        from src.common.terminal_value import (
+            grace_seconds as judged_grace, pid_or_none, terminal_id_or_none)
+
+        judged_pid = pid_or_none(pid)
+        if judged_pid is None:
+            return False
+        pid = judged_pid
+        grace_seconds = judged_grace(grace_seconds)
         with self._lock:
-            row = self._procs.get(int(pid))
+            row = self._procs.get(pid)
         if row is None:
             return False
-        if row["space_id"] != str(space_id or ""):
+        if row["space_id"] != terminal_id_or_none(space_id):
             raise PermissionError(
                 f"cross_space: process {pid} belongs to {row['space_id']}")
         proc = row["_proc"]
@@ -69,7 +100,7 @@ class ProcessRegistry:
             except Exception:
                 pass
         try:
-            proc.wait(timeout=max(grace_seconds, 0.1))
+            proc.wait(timeout=grace_seconds)
         except subprocess.TimeoutExpired:
             try:
                 if os.name == "posix":

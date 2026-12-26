@@ -18,7 +18,13 @@ class LifecycleError(RuntimeError):
 
 
 def transition(session: dict, target: str) -> dict:
-    current = str(session.get("status") or "active")
+    if not isinstance(session, dict) or not isinstance(target, str):
+        raise LifecycleError("terminal session transition shape invalid")
+    current = session.get("status")
+    if current not in TRANSITIONS:
+        # Missing/garbage status never defaults to active.
+        raise LifecycleError(
+            f"terminal session cannot move {current!r} -> {target}")
     if target not in TRANSITIONS.get(current, frozenset()):
         raise LifecycleError(
             f"terminal session cannot move {current} -> {target}")

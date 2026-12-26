@@ -42,29 +42,45 @@ def default_workspace_root() -> Path:
 def space_workspace(root, space_id: str, bot_key: str,
                     *, create: bool = True) -> Path:
     """本 Space 本 Bot 的工作目录；缺 space/bot 直接拒绝。"""
-    space_id = str(space_id or "").strip()
-    bot_key = str(bot_key or "").strip()
-    if not space_id:
+    from src.common.terminal_value import path_or_none, terminal_id_or_none
+
+    judged_space = terminal_id_or_none(space_id)
+    judged_bot = terminal_id_or_none(bot_key)
+    if judged_space is None:
         raise WorkspaceError("space_required: terminal action has no space_id")
-    if not bot_key:
+    if judged_bot is None:
         raise WorkspaceError("bot_key_required: terminal action has no bot")
-    base = Path(root).expanduser() if root else default_workspace_root()
-    path = (base / sanitize_task_id_for_path(space_id)
-            / sanitize_task_id_for_path(bot_key))
-    if create:
-        path.mkdir(parents=True, exist_ok=True)
+    base = path_or_none(root) if root else default_workspace_root()
+    if base is None:
+        raise WorkspaceError("workspace root invalid")
+    path = (base / sanitize_task_id_for_path(judged_space)
+            / sanitize_task_id_for_path(judged_bot))
+    # Escape check BEFORE mkdir: a symlinked component must not
+    # create directories outside the root on its way to refusal.
     resolved = path.resolve()
-    if base.resolve() not in resolved.parents and resolved != base.resolve():
+    if base.resolve() not in resolved.parents:
         raise WorkspaceError("workspace_escape: resolved cwd outside root")
+    if create is True:
+        path.mkdir(parents=True, exist_ok=True)
+        resolved = path.resolve()
+        if base.resolve() not in resolved.parents:
+            raise WorkspaceError("workspace_escape: resolved cwd outside root")
     return resolved
 
 
 def resolve_inside(workspace: Path, candidate: Optional[str]) -> Path:
     """把候选路径解析进工作目录内；越界拒绝（跨 Space 禁读的下层闸）。"""
-    workspace = Path(workspace).resolve()
-    if not candidate:
+    from src.common.terminal_value import path_or_none
+
+    judged_ws = path_or_none(workspace)
+    if judged_ws is None:
+        raise WorkspaceError("workspace invalid")
+    workspace = judged_ws.resolve()
+    if candidate is None or candidate == "":
         return workspace
-    raw = Path(str(candidate)).expanduser()
+    raw = path_or_none(candidate)
+    if raw is None:
+        raise WorkspaceError("workspace_escape: invalid candidate path")
     resolved = (raw if raw.is_absolute() else workspace / raw).resolve()
     if resolved != workspace and workspace not in resolved.parents:
         raise WorkspaceError(

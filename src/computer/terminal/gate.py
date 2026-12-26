@@ -57,19 +57,27 @@ def evaluate_shell(command: str, *, is_owner: bool,
                    shell_enabled: Optional[bool] = None,
                    space_id: str = "",
                    approval_tier: str = "ask_first") -> ShellDecision:
+    from src.common.terminal_value import (
+        command_text_or_none, terminal_id_or_none, true_flag)
+
     if shell_enabled is None:
         shell_enabled = is_shell_enabled()
-    if not shell_enabled:
+    # Only a real True opens the channel / crowns the owner:
+    # "false" previously did both via truthiness.
+    if not true_flag(shell_enabled):
         return ShellDecision(False, False, "shell_disabled")
-    if not command or not str(command).strip():
+    judged_command = command_text_or_none(command)
+    if judged_command is None or not judged_command.strip():
         return ShellDecision(False, False, "empty_command")
-    space_id = str(space_id or "").strip()
-    if not space_id:
+    command = judged_command
+    judged_space = terminal_id_or_none(space_id)
+    if judged_space is None:
         return ShellDecision(False, False, "space_required")
-    if not is_owner:
+    space_id = judged_space
+    if not true_flag(is_owner):
         return ShellDecision(False, False, "shell_owner_only",
                              space_id=space_id)
-    assessment = assess_command(str(command))
+    assessment = assess_command(command)
     if assessment.risk == "hardline":
         return ShellDecision(False, False, "hardline_refused",
                              dangerous=assessment.description,
