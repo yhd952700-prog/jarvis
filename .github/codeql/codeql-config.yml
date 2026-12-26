@@ -1,0 +1,13 @@
+# CodeQL paths-ignore (registered 2026-12-25, implemented 2026-12-26).
+# Register: jarvis-2.0-programme/CODEQL-EXCLUSION-REGISTER-20261225.md
+# Only non-production / vendored / build-output / duplicate-copy paths.
+# NEVER ignore: src/** (vendor subpath excepted), frontend/src/**,
+# ui2-clean/index.html, foundation.inline.js, sidecar/src/**.
+# Guard: tests/test_codeql_config_guard.py pins this list verbatim.
+paths-ignore:
+  - tests/**
+  - scripts/acceptance/**
+  - src/integrations/openclaw/ts_runtime/vendor/**
+  - ui2-clean/assets/**
+  - ui2-workbench/assets/**
+  - ui2-workbench/index.html

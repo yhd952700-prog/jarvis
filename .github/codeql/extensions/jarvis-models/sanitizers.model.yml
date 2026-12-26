@@ -1,0 +1,17 @@
+# Central sanitizer models (2026-12-26).
+# Sampling of the three big alert classes (424 alerts, 108 sinks read)
+# found ~97% false positives: exceptions pass the central handler
+# user_facing_detail, log text passes redact_log_text, file paths pass
+# _resolve/_inside guards, but CodeQL does not know these sanitizers.
+# barrierModel kinds use the documented sink kinds; effect on the
+# stack-trace / clear-text-logging queries is NOT claimed until a
+# public rescan proves the drop (those queries may not consume
+# barrier kinds). Guard: tests/test_codeql_config_guard.py.
+extensions:
+  - addsTo:
+      pack: codeql/python-all
+      extensible: barrierModel
+    data:
+      - ["common", "Member[redaction].Member[redact_log_text].ReturnValue", "log-injection"]
+      - ["gateway", "Member[display].Member[user_facing_detail].ReturnValue", "html-injection"]
+      - ["gateway", "Member[files].Member[_resolve].ReturnValue", "path-injection"]

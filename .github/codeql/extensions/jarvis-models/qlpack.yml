@@ -1,0 +1,6 @@
+name: jarvis/codeql-models
+version: 0.1.0
+library: true
+dependencies:
+  codeql/python-all: "*"
+extractor: python
