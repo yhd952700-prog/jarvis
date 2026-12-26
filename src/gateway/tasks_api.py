@@ -707,6 +707,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 task_id=str(step["step_key"]),
                 principal=principal,
                 viewer=real,
+                dispatch_claimed=bool(dispatch_run_id),
             )
         except (LedgerError, GoalWorkError) as exc:
             renewer.stop()

@@ -1135,6 +1135,73 @@ class AIStateManager(SingletonMixin):
             if claims is not None:
                 claims.discard(goal_id)
 
+
+    def _goal_dispatch_claim(self, goal_id: str, source: str):
+        """Paperclip D: goal 重跑（retry/replan 直达路径）走 dispatch
+        认领，与 tasks retry 同 (space,task) 唯一活认领，防 goal 直跑
+        与 retry 并发双执行。开关关透传旧行为。返回 (run_id, space)。
+        human_hold 以台账为准传 approval_state，不绕过接管门。"""
+        from src.integrations.paperclip.task_dispatch import (
+            dispatch_enabled, get_dispatch_store)
+        if not dispatch_enabled():
+            return "", ""
+        space_id, agent_id, approval = "", "", "approved"
+        ledger = self.task_ledger()
+        if ledger is not None:
+            try:
+                task = ledger.get_task(goal_id) or {}
+            except Exception:
+                task = {}
+            space_id = str(task.get("space_id") or "")
+            assignee = task.get("assignee") or {}
+            agent_id = str(assignee.get("id") or "")
+            if task.get("human_hold"):
+                approval = "human_hold"
+        store = get_dispatch_store()
+        generation = store.settled_claim_count(
+            task_id=goal_id, space_id=space_id)
+        wake = store.request_wake(
+            task_id=goal_id, space_id=space_id, agent_id=agent_id,
+            source=source, reason="",
+            idempotency_key=f"{source}:{goal_id}:{generation}",
+            actor="")
+        claimed = store.claim_dispatch(
+            task_id=goal_id, space_id=space_id, agent_id=agent_id,
+            wake_id=wake["wake_id"], approval_state=approval)
+        if not claimed["claimed"]:
+            raise GoalWorkError(
+                409, "goal_already_dispatched",
+                f"目标 {goal_id} 已在执行中（{claimed['reason']}），"
+                "不能重复派发")
+        return claimed["claim"]["run_id"], space_id
+
+    @staticmethod
+    def _goal_dispatch_settle(run_id: str, space_id: str,
+                              entry: Any = None,
+                              error: str = "") -> None:
+        """终态/异常结算 goal dispatch claim；仍 running 保持 live
+        防双跑（与 tasks retry 同口径）。结算失败只记日志。"""
+        if not run_id:
+            return
+        state = ""
+        if isinstance(entry, dict):
+            state = str(entry.get("state") or "")
+        if state and state not in (
+                "completed", "failed", "cancelled", "interrupted"):
+            return
+        try:
+            from src.integrations.paperclip.task_dispatch import (
+                get_dispatch_store)
+            get_dispatch_store().settle(
+                run_id=run_id, space_id=space_id,
+                outcome=("completed" if state == "completed"
+                         else "failed"),
+                error=error or ("" if state == "completed"
+                                else str((entry or {}).get("error")
+                                         or "goal run failed")))
+        except Exception:
+            logger.exception("goal dispatch settle failed %s", run_id)
+
     def _skill_scope_for(self, pinned_agent: Optional[str]):
         """本次目标所属员工的技能注入作用域。
 
@@ -3132,14 +3199,26 @@ class AIStateManager(SingletonMixin):
         task_id: str,
         principal: str = "",
         viewer: Optional[GoalViewer] = None,
+        dispatch_claimed: bool = False,
     ) -> Dict[str, Any]:
-        """retry 原子认领入口：并发双 retry 只跑一个，另一个 409。"""
+        """retry 原子认领入口：并发双 retry 只跑一个，另一个 409。
+        dispatch_claimed=True 表示 tasks retry 外层已认领，不双认。"""
         self._claim_goal_run(goal_id)
+        run_id, space_id = "", ""
         try:
-            return self._retry_task_claimed(
+            if not dispatch_claimed:
+                run_id, space_id = self._goal_dispatch_claim(
+                    goal_id, "goal_retry")
+            entry = self._retry_task_claimed(
                 goal_id, task_id, principal=principal, viewer=viewer)
+        except Exception:
+            self._goal_dispatch_settle(run_id, space_id,
+                                       error="goal retry failed")
+            raise
         finally:
             self._release_goal_run(goal_id)
+        self._goal_dispatch_settle(run_id, space_id, entry=entry)
+        return entry
 
     def _retry_task_claimed(
         self,
@@ -3563,10 +3642,19 @@ class AIStateManager(SingletonMixin):
     ) -> Dict[str, Any]:
         """replan 原子认领入口（与 retry 共用认领集，防双跑）。"""
         self._claim_goal_run(goal_id)
+        run_id, space_id = "", ""
         try:
-            return self._replan_goal_claimed(goal_id, viewer=viewer)
+            run_id, space_id = self._goal_dispatch_claim(
+                goal_id, "goal_replan")
+            entry = self._replan_goal_claimed(goal_id, viewer=viewer)
+        except Exception:
+            self._goal_dispatch_settle(run_id, space_id,
+                                       error="goal replan failed")
+            raise
         finally:
             self._release_goal_run(goal_id)
+        self._goal_dispatch_settle(run_id, space_id, entry=entry)
+        return entry
 
     def _replan_goal_claimed(
         self, goal_id: str, viewer: Optional[GoalViewer] = None
