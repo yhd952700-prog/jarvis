@@ -1774,6 +1774,56 @@ def _coalesce_stream(tokens, *, interval: Optional[float] = None):
         yield "".join(buffer)
 
 
+def _tools_wire(tools):
+    """host 工具清单 {name,description,parameters} -> OpenAI wire。"""
+    wire=[]
+    for t in tools or []:
+        if not isinstance(t, dict) or not t.get("name"):
+            continue
+        wire.append({"type":"function","function":{
+            "name":str(t["name"]),
+            "description":str(t.get("description") or ""),
+            "parameters":t.get("parameters") or {"type":"object","properties":{}}}})
+    return wire
+
+
+def _messages_wire(messages):
+    """历史 tool_calls {id,name,arguments} -> OpenAI wire；其余逐字。"""
+    out=[]
+    for m in messages or []:
+        if not isinstance(m, dict) or not m.get("tool_calls"):
+            out.append(m); continue
+        calls=[]
+        for c in m["tool_calls"]:
+            if not isinstance(c, dict):
+                continue
+            args=c.get("arguments", {})
+            if not isinstance(args, str):
+                args=json.dumps(args, ensure_ascii=False)
+            calls.append({"id":str(c.get("id") or ""),"type":"function",
+                "function":{"name":str(c.get("name") or ""),"arguments":args}})
+        msg=dict(m); msg["tool_calls"]=calls
+        msg.setdefault("content", None)
+        out.append(msg)
+    return out
+
+
+def _accumulate_tool_call_delta(store, delta_calls):
+    """SSE delta.tool_calls 分片按 index 累积 id/name/arguments。"""
+    for entry in delta_calls or []:
+        if not isinstance(entry, dict):
+            continue
+        idx=entry.get("index", 0)
+        slot=store.setdefault(idx, {"id":"","name":"","arguments":""})
+        if entry.get("id"):
+            slot["id"]=str(entry["id"])
+        fn=entry.get("function") or {}
+        if fn.get("name"):
+            slot["name"]+=str(fn["name"])
+        if fn.get("arguments"):
+            slot["arguments"]+=str(fn["arguments"])
+
+
 def _iter_sse_text(
     lines,
     *,
@@ -1781,6 +1831,7 @@ def _iter_sse_text(
     idle_timeout: float,
     first_token_timeout: Optional[float] = None,
     on_usage=None,
+    collect_tool_calls: bool = False,
 ):
     """把 OpenAI 兼容 SSE 原始行解析成文本 token。
 
@@ -1810,6 +1861,7 @@ def _iter_sse_text(
     # SSE 允许一个事件跨多行 ``data:``，直到空行才算一帧。旧实现逐行
     # json.loads，合法多行帧会被切坏、内容丢失并误判"不完整"。
     data_lines: list[str] = []
+    tool_call_store: dict = {}
 
     def _idle_check() -> None:
         # 首字之前用 first_wait（本地模型冷启动可达 1 分钟），首字之后用 idle：
@@ -1841,6 +1893,10 @@ def _iter_sse_text(
             delta = choice.get("delta") or {}
             if not isinstance(delta, dict):
                 continue
+            if collect_tool_calls and delta.get("tool_calls"):
+                _accumulate_tool_call_delta(
+                    tool_call_store, delta["tool_calls"])
+                last_valid = time.monotonic()
             token = _coerce_content_text(delta.get("content"))
             if token:
                 content_chars += len(token)
@@ -1944,6 +2000,11 @@ def _iter_sse_text(
                 saw_finish = True
                 if finish in TRUNCATED_FINISH_REASONS:
                     truncated_reason = finish
+            if collect_tool_calls:
+                for choice in parsed.get("choices") or []:
+                    msg = (choice or {}).get("message") or {}
+                    _accumulate_tool_call_delta(
+                        tool_call_store, msg.get("tool_calls"))
         else:
             if _looks_like_html(blob):
                 logger.info("%s returned HTML instead of SSE", label)
@@ -1954,7 +2015,14 @@ def _iter_sse_text(
                 )
             _raise_invalid_response(label)
 
-    if content_chars == 0:
+    if collect_tool_calls and tool_call_store:
+        for idx in sorted(tool_call_store):
+            slot = tool_call_store[idx]
+            if slot["id"] and slot["name"]:
+                yield {"type": "tool_call", "id": slot["id"],
+                       "name": slot["name"],
+                       "arguments": slot["arguments"] or "{}"}
+    if content_chars == 0 and not tool_call_store:
         from error_types import ProviderEmptyResponseError
 
         raise ProviderEmptyResponseError(label, detail="流式响应没有产生任何文本")
@@ -4363,6 +4431,9 @@ class OllamaProvider(BaseProvider):
 # chat_stream，差异仅 label/env 名/默认 base/capabilities 数值，
 # 由子类类属性绑定；公开类名与 PROVIDER_KEY 全保留。
 class _OpenAIChatCompletionsMixin:
+    # OpenAI 兼容 function calling 真面（host_model_stream C 面消费）；
+    # 开关 JARVIS_OPENCLAW_MODEL_TOOLS 仍关，本声明不自行启用。
+    supports_tool_calls = True
     _LABEL = ""
     _BASE_URL_ENV = ""
     _DEFAULT_BASE_URL = ""
@@ -4398,7 +4469,11 @@ class _OpenAIChatCompletionsMixin:
                 "POST",
                 f"{base_url}/chat/completions",
                 # S3-3：hard 档合并深度参数，其余逐字不变。
-                json={"model": model, "messages": messages, "stream": stream, **self._reasoning_wire(kwargs)},
+                json={"model": model, "messages": _messages_wire(messages),
+                      "stream": stream, **self._reasoning_wire(kwargs),
+                      **({"tools": _tools_wire(kwargs["tools"]),
+                          "tool_choice": "auto"}
+                         if kwargs.get("tools") else {})},
                 headers=headers,
                 timeout=self.first_token_timeout,
                 trust_env=False,
@@ -4457,6 +4532,7 @@ class _OpenAIChatCompletionsMixin:
                     idle_timeout=self.timeout,
                     first_token_timeout=self.first_token_timeout,
                     on_usage=lambda u: self._note_usage_obj(model, u),
+                    collect_tool_calls=bool(kwargs.get("tools")),
                 ),
                 cancel_token,
             )
