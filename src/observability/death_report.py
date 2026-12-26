@@ -38,6 +38,7 @@ import shutil
 import signal
 import sys
 import tempfile
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -131,8 +132,15 @@ def read_proc_snapshot(pid: int) -> dict[str, Any] | None:
     if not proc.is_dir():
         return None
     try:
-        raw_cmdline = (proc / "cmdline").read_bytes()
-        command = [part for part in raw_cmdline.decode("utf-8", "replace").split("\0") if part]
+        # fork/exec 窗口内 cmdline 可短暂为空（高负载 runner 实测）：
+        # 进程仍在时有界重试，避免把活进程误报成无命令。
+        command = []
+        for _attempt in range(50):
+            raw_cmdline = (proc / "cmdline").read_bytes()
+            command = [part for part in raw_cmdline.decode("utf-8", "replace").split("\0") if part]
+            if command or not proc.is_dir():
+                break
+            time.sleep(0.01)
         status: dict[str, str] = {}
         for line in (proc / "status").read_text(encoding="utf-8").splitlines():
             key, _, value = line.partition(":")
