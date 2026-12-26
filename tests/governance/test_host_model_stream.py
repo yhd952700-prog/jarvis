@@ -252,14 +252,16 @@ def test_real_provider_stream_acceptance():
     assert resp["result"]["chunk_count"] >= 1
 
 
-def test_tool_execute_unassembled_refuses_handler_unwired():
-    # build_host_handlers deliberately does not assemble
-    # tool.execute: even with both gates green it must refuse
-    # handler_unwired, never fake a tool surface.
-    assert "tool.execute" not in build_host_handlers()
+def test_tool_execute_assembled_but_switch_off_refuses(monkeypatch):
+    # Slice B: tool.execute is assembled behind its default-off
+    # switch; even with both gates green it refuses
+    # tool_execute_disabled, never executes by default.
+    monkeypatch.delenv("JARVIS_OPENCLAW_TOOL_EXECUTE", raising=False)
+    assert "tool.execute" in build_host_handlers()
     d = _dispatcher(_FakeProvider())
     assert _reason(d.handle(_frame(
-        "tool.execute", {"category": "read"}))) == "handler_unwired"
+        "tool.execute", {"category": "read", "tool": "echo",
+                         "args": {}}))) == "tool_execute_disabled"
 
 
 def test_check_handlers_raising_gate_and_strict_verdict():

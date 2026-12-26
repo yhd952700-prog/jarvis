@@ -224,16 +224,19 @@ def build_host_handlers(
     service: Any = None,
     budget_checker: Any = None,
     approval_verifier: Any = None,
+    tool_registry_factory: Any = None,
 ) -> dict[str, Handler]:
-    """Assemble the model/approval/budget host handlers.
+    """Assemble model/approval/budget/tool host handlers.
 
-    ``tool.execute`` is deliberately not assembled here: tool
-    execution wiring is its own host surface and must not be faked
-    by this module (dispatcher refuses it handler_unwired until
-    the real tool host installs it, behind the same gates)."""
+    ``tool.execute`` (slice B) is assembled behind its own
+    default-off switch in host_tool_execute; dispatcher budget/
+    approval gates still run first."""
+    from .host_tool_execute import make_tool_execute_handler
+
     return {
         "model.stream": make_model_stream_handler(
             provider_factory, service=service),
         "budget.check": make_budget_check_handler(budget_checker),
         "approval.check": make_approval_check_handler(approval_verifier),
+        "tool.execute": make_tool_execute_handler(tool_registry_factory),
     }
