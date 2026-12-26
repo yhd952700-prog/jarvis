@@ -144,6 +144,21 @@ def translate_text(
     if verdict.get("source_fallback"):
         source = "auto"
 
+    # 语言标签走 locale_value 唯一判定（locale-sweep 2026-12-26）：
+    # 目标/源语种原文直进翻译系统提示，无界字符串即提示注入面；
+    # 合法标签规范化（ZH_cn -> zh-CN），垃圾标签诚实拒绝。
+    from src.common.locale_value import language_tag_or_none
+
+    normalized_target = language_tag_or_none(target)
+    if normalized_target is None:
+        raise ValueError("目标语言须是语言代码（如 zh-CN / en / ja）。")
+    target = normalized_target
+    if source != "auto":
+        normalized_source = language_tag_or_none(source)
+        if normalized_source is None:
+            raise ValueError("源语言须是语言代码（如 zh-CN / en / ja）或 auto。")
+        source = normalized_source
+
     provider_params: dict[str, Any] = {"phase": "provider"}
     if verdict.get("action") == "resolve_provider":
         provider, exc = _resolve_probe(agent_id)

@@ -114,6 +114,13 @@ def add_account(*, space_id: str, name: str, account_type: str,
     label = str(name or "").strip()
     if not label:
         raise FinanceError("科目名不能为空")
+    # 币种走 locale_value 唯一判定：旧 upper()[:3] 把 USDD 截成 USD、
+    # True 截成 TRU 静默入账；空值仍回落 USD（既有口径）。
+    from src.common.locale_value import currency_code_or_none
+
+    code = currency_code_or_none(currency) if currency else "USD"
+    if code is None:
+        raise FinanceError(f"币种非法（须三字母代码）: {currency!r}")
     with _txn(path):
         state = _load(path)
         if any(a["space_id"] == space and a["name"] == label
@@ -121,7 +128,7 @@ def add_account(*, space_id: str, name: str, account_type: str,
             raise FinanceError(f"科目已存在: {label}")
         account = {"id": uuid4().hex[:12], "space_id": space,
                    "name": label, "type": account_type,
-                   "currency": str(currency or "USD").upper()[:3]}
+                   "currency": code}
         state["accounts"].append(account)
         _save(state, path)
     return dict(account)

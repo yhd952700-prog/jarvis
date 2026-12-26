@@ -389,7 +389,14 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         if time_zone:
             params["timeZone"] = time_zone
         if user_locale:
-            params["userLocale"] = user_locale
+            # 可选 locale 走 locale_value 唯一判定（locale-sweep
+            # 2026-12-26）：合法标签规范化，垃圾标签省略不外发，
+            # 不因可选参数打断列表读取。
+            from src.common.locale_value import language_tag_or_none
+
+            normalized_locale = language_tag_or_none(user_locale)
+            if normalized_locale is not None:
+                params["userLocale"] = normalized_locale
         params.update(kwargs)
 
         result = self._api_call(f"{quote_segment(base_id)}/{quote_segment(table_id)}", params=params)

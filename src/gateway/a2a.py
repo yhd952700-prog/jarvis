@@ -311,6 +311,12 @@ def _valid_timezone(name: str) -> bool:
     return True
 
 
+def _ui_language(value: Any) -> str:
+    from src.common.locale_value import ui_language_or_default
+
+    return ui_language_or_default(value)
+
+
 def get_account_settings(account_id: str) -> Dict[str, Any]:
     """账号设置；没存过就返回默认值（语言中文、时区 America/Tijuana）。
 
@@ -321,7 +327,9 @@ def get_account_settings(account_id: str) -> Dict[str, Any]:
     theme = stored.get("theme")
     stored_tz = str(stored.get("timezone") or DEFAULT_TIMEZONE)
     return {
-        "language": str(stored.get("language") or DEFAULT_LANGUAGE),
+        # 存量坏语言（任意字符串/非字符串）回落默认，与时区/主题同口径
+        # （locale-sweep 2026-12-26，locale_value 唯一判定）。
+        "language": _ui_language(stored.get("language")),
         # 存量坏时区（写入校验上线前落盘的任意字符串）回落默认，
         # 不把会让下游 ZoneInfo 崩掉的值继续往外递。
         "timezone": stored_tz if _valid_timezone(stored_tz) else DEFAULT_TIMEZONE,
@@ -344,8 +352,10 @@ def set_account_settings(account_id: str, **fields: Any) -> Dict[str, Any]:
         if int(current.get("version") or 0) != int(expected):
             raise SettingsConflictError(get_account_settings(account_id))
     if "language" in fields and fields["language"] is not None:
-        lang = str(fields["language"]).strip()
-        if lang not in ("zh", "en"):
+        from src.common.locale_value import ui_language_or_none
+
+        lang = ui_language_or_none(fields["language"])
+        if lang is None:
             raise ValueError("语言只支持 zh（中文）或 en（英文）")
         current["language"] = lang
     if "timezone" in fields and fields["timezone"] is not None:
