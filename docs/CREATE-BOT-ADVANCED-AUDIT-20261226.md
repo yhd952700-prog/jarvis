@@ -69,3 +69,19 @@ polish/consistency items for a later UI-owner batch; none blocks
 creation. Unverified: second-Bot Space default when Spaces
 already exist, connected-model selector options, live backend
 creation, CI terminal state.
+
+## Fix batch (2026-12-26, create-bot-fix)
+
+All seven findings fixed in the create island + host bridge, shape
+unchanged: (1) second Bot defaults to next unused avatar via
+bridge `usedAvatarIds`; (2) groups renamed to what they hold
+（技能与插件 / 协作 / 用量提醒） with an honest spend-cap note;
+(3) collaboration defaults to 按名单协作 for CEO / no-Space,
+same-Space only when a Space is chosen; (4) member plugins start
+off (lead/CEO on, manual choice sticks across identity switches);
+(5) single-model state explains connect-first and backup-model
+location; (6) reporting line is identity-specific and the
+collapsed 高级设置 row shows the default summary; (7) CEO form
+has no 随机名字 button. Identity chips also carry a one-line duty
+（管空间派活 / 干活汇报） per Hughes screenshot. Guard:
+tests/test_create_bot_fix_guards.py.

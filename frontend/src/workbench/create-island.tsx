@@ -1,7 +1,7 @@
 // Create-Bot island. Form flow adapted from Rakazo create-bot-dialog and
 // OpenMausBot NewBotDialog (Apache-2.0); JARVIS form: name / one-line
 // duty / mascot family + 高级设置折叠六组（身份组织/模型与记忆/
-// 技能与应用/安全与审批/协作与通知/预算与限制，默认折叠）。
+// 技能与插件/安全与审批/协作/用量提醒，默认折叠；组名只说实有内容）。
 // 第一位默认 CEO（名字职责可改、非预置）；身份三选一；创建时下拉
 // 选已有空间与模型（或继承全局默认）。Live path goes through the
 // backend creation-drafts contract via bridge; Hughes 确认才真创建。
@@ -20,6 +20,7 @@ export interface CreateAdvanced {
 }
 export interface CreateBridge {
   avatars: { id: string; name: string; src: string }[];
+  usedAvatarIds?: string[];
   spaces: { id: string; name: string }[];
   defaultSpaceId: string;
   modelGroups: { label: string; options: string[] }[];
@@ -30,8 +31,8 @@ export interface CreateBridge {
   onClose(): void;
 }
 
-const GROUPS = ["职位与空间", "模型与记忆", "技能与应用",
-  "安全与审批", "协作与通知", "预算与限制"];
+const GROUPS = ["职位与空间", "模型与记忆", "技能与插件",
+  "安全与审批", "协作", "用量提醒"];
 
 const IDENTITY_LABEL: Record<string, string> = {
   chief: "CEO", lead: "空间负责人", member: "成员",
@@ -45,7 +46,9 @@ const IDENTITY_HINT: Record<string, string> = {
 function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean }) {
   const [name, setName] = useState(first ? "贾维斯" : "");
   const [desc, setDesc] = useState(bridge.initialDuty || (first ? "管全部空间，向你汇报" : ""));
-  const [avatarId, setAvatarId] = useState(bridge.avatars[0]?.id ?? "");
+  const [avatarId, setAvatarId] = useState(
+    (bridge.avatars.find((a) => !(bridge.usedAvatarIds ?? []).includes(a.id))
+      ?? bridge.avatars[0])?.id ?? "");
   const [adv, setAdv] = useState<CreateAdvanced>({
     identity: first ? "chief" : "member",
     companyId: bridge.spaces.some((s) => s.id === bridge.defaultSpaceId)
@@ -53,9 +56,11 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
     role: first ? "CEO" : "成员", dept: "",
     model: "继承全局默认", memoryScope: "private",
     approval: "ask_risky", budget: "",
-    pluginsMcp: "on", collabMode: "same_space",
+    pluginsMcp: first ? "on" : "off",
+    collabMode: !first && bridge.defaultSpaceId ? "same_space" : "selected",
   });
   const [openGroup, setOpenGroup] = useState(-1);
+  const pluginsTouched = useRef(false);
   const set = (patch: Partial<CreateAdvanced>) => setAdv({ ...adv, ...patch });
   // Switching identity re-prefills 职位 only while it still holds a
   // default label; a title Hughes typed himself is never overwritten.
@@ -67,6 +72,8 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
     dept: v === "member" ? adv.dept : "",
     memoryScope: v === "member" ? adv.memoryScope
       : adv.memoryScope === "department" ? "private" : adv.memoryScope,
+    pluginsMcp: pluginsTouched.current ? adv.pluginsMcp
+      : v === "member" ? "off" : "on",
   });
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -103,7 +110,7 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
     <>
       <p className="field-hint">CEO 已有，选空间负责人或成员</p>
       <div className="jc-identity-seg" role="radiogroup" aria-label="身份">
-        {([["lead", "空间负责人"], ["member", "成员"]] as const).map(
+        {([["lead", "空间负责人 · 管空间派活"], ["member", "成员 · 干活汇报"]] as const).map(
           ([v, label]) => (
             <button key={v} type="button" role="radio"
               aria-checked={adv.identity === v}
@@ -127,8 +134,9 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
         <span className="jc-name-wrap">
           <input id="fName" value={name} placeholder="例如：小秘"
             onChange={(e) => setName(e.target.value)} />
+          {!first && (
           <button type="button" className="jc-name-random"
-            onClick={() => setName(bridge.suggestName())}>随机名字</button>
+            onClick={() => setName(bridge.suggestName())}>随机名字</button>)}
         </span>
       </FormField>
       <FormField label="一句话职责" htmlFor="fDesc" error={err || undefined}>
@@ -166,7 +174,7 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
       </div>
 
       <details className="adv">
-        <summary>高级设置</summary>
+        <summary>高级设置（默认：{adv.model}模型 · {adv.memoryScope === "private" ? "私有记忆" : adv.memoryScope === "department" ? "部门共享记忆" : "全局共享记忆"} · {adv.approval === "ask_risky" ? "重要动作先批准" : "全部运行"}）</summary>
         {GROUPS.map((g, i) => (
           <details key={g} className="adv-group" open={openGroup === i}
             onToggle={(e) => {
@@ -177,7 +185,11 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
             <summary>{g}</summary>
             {i === 0 && (<>
               <p className="field-hint" role="status">
-                汇报链：成员 → 空间负责人 → CEO → Hughes。
+                {adv.identity === "chief"
+                  ? "汇报链：CEO → Hughes。"
+                  : adv.identity === "lead"
+                    ? "汇报链：空间负责人 → CEO → Hughes。"
+                    : "汇报链：成员 → 空间负责人 → CEO → Hughes。"}
               </p>
               {adv.identity === "chief" ? (
                 <p className="field-hint">归属空间：全部空间（CEO 不选单个空间）。</p>
@@ -219,6 +231,8 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
                     : gr.options.map((o) => <option key={o} value={o}>{o}</option>))}
                 </FormSelect>
               </FormField>
+              {bridge.modelGroups.reduce((n, g) => n + g.options.length, 0) <= 1 && (
+              <p className="field-hint">还没有已连接的模型，先继承全局默认；去连接模型页连上后，这里会出现真实模型。备用模型创建后在员工资料里设。</p>)}
               <FormField label="记忆范围" htmlFor="fMemoryScope">
                 <FormSelect id="fMemoryScope" aria-label="记忆范围" value={adv.memoryScope}
                   onValueChange={(v) => set({ memoryScope: v })}>
@@ -229,11 +243,11 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
               </FormField>
             </>)}
             {i === 2 && (<>
-              <p className="field-hint">全部技能默认可用，创建后在技能页按员工关闭。</p>
+              <p className="field-hint">全部技能默认可用，创建后在技能页按员工关闭。{adv.identity === "member" ? "成员的插件与外部工具默认先关闭，需要时再开。" : ""}</p>
               <FormField label="插件与外部工具接口" htmlFor="fPluginsMcp">
                 <FormSelect id="fPluginsMcp" aria-label="插件与外部工具接口"
                   value={adv.pluginsMcp}
-                  onValueChange={(v) => set({ pluginsMcp: v })}>
+                  onValueChange={(v) => { pluginsTouched.current = true; set({ pluginsMcp: v }); }}>
                   <option value="on">默认开启</option>
                   <option value="off">创建时先关闭</option>
                 </FormSelect>
@@ -253,19 +267,22 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
                 <FormSelect id="fCollabMode" aria-label="协作范围"
                   value={adv.collabMode}
                   onValueChange={(v) => set({ collabMode: v })}>
-                  <option value="same_space">{COPY.sameSpaceCollab}</option>
+                  <option value="selected">按名单协作（创建后勾选具体对象）</option>
+                  {adv.identity !== "chief" && (
+                  <option value="same_space">{COPY.sameSpaceCollab}{adv.companyId ? "" : "（选了空间后生效）"}</option>)}
                   <option value="none">先不协作</option>
                 </FormSelect>
               </FormField>
               <p className="field-hint">创建后在员工详情里勾选具体协作对象。CEO 和空间负责人可提创建草稿，你确认后才真创建。</p>
             </>)}
-            {i === 5 && (
+            {i === 5 && (<>
+              <p className="field-hint">这里只是每月提醒，不中断运行；花费上限在设置里统一管。</p>
               <FormField label="每月用量提醒（tokens，只提醒不中断，留空不设）" htmlFor="fBudget">
                 <input id="fBudget" inputMode="numeric" value={adv.budget}
                   placeholder="例如 1000000 tokens"
                   onChange={(e) => set({ budget: e.target.value })} />
               </FormField>
-            )}
+            </>)}
           </details>
         ))}
       </details>
