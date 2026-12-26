@@ -73,10 +73,14 @@ from ..common.query_text import like_prefix_pattern
 from ..common.sqlite_store import SqliteCloseMixin
 from ..common.pagination import clamp_limit, clamp_offset
 from ..common.chunk_value import (
-    heading_path_or_empty, identity_or_empty, owners_or_none,
-    page_or_none, pages_or_empty, sanitized_chunk_index,
-    text_or_empty, top_k_or_raise, validated_chunk_item,
-    validated_chunk_items,
+    chunk_id_or_none, heading_path_or_empty, identity_or_empty,
+    owners_or_none, page_or_none, pages_or_empty,
+    sanitized_chunk_index, text_or_empty, top_k_or_raise,
+    validated_chunk_item, validated_chunk_items, validated_embedding,
+)
+from ..common.vector_value import (
+    index_meta_items, meta_text_or_none, page_count_or_none,
+    rrf_k_or_raise, threshold_or_raise, token_limit_or_raise,
 )
 from ..common.sqlite_no_mmap import apply_no_mmap
 
@@ -90,7 +94,7 @@ _ASCII_WORD_RE = re.compile(r"[a-z0-9_]+")
 
 def tokenize_for_index(text: str) -> str:
     """Cheap, dependency-free tokenization: ASCII words + CJK bigrams."""
-    lowered = (text or "").lower()
+    lowered = text.lower() if isinstance(text, str) else ""
     tokens: List[str] = list(_ASCII_WORD_RE.findall(lowered))
     for run in _CJK_RUN_RE.findall(lowered):
         if len(run) == 1:
@@ -102,7 +106,10 @@ def tokenize_for_index(text: str) -> str:
 
 def query_tokens(text: str, limit: int = 32) -> List[str]:
     """Deduplicated query terms, capped so a long query cannot blow up FTS."""
+    limit = token_limit_or_raise(limit)
     tokens: List[str] = []
+    if limit == 0:
+        return tokens
     for token in tokenize_for_index(text).split():
         if token not in tokens:
             tokens.append(token)
@@ -112,8 +119,9 @@ def query_tokens(text: str, limit: int = 32) -> List[str]:
 
 
 def _tokens_for_metadata(metadata: Dict[str, Any]) -> str:
-    body = str(metadata.get("text", ""))
-    header = str(metadata.get("context_header") or "").strip()
+    meta = metadata if isinstance(metadata, dict) else {}
+    body = text_or_empty(meta.get("text"))
+    header = text_or_empty(meta.get("context_header")).strip()
     return tokenize_for_index(f"{header}\n{body}" if header else body)
 
 
@@ -307,6 +315,7 @@ class VectorStore:
             similarity descending. Similarity is in [-1, 1] where 1 is identical.
         """
         top_k = top_k_or_raise(top_k)
+        threshold = threshold_or_raise(threshold)
         if not self._store or top_k == 0:
             return []
 
@@ -330,7 +339,7 @@ class VectorStore:
         results: List[Tuple[str, float, Dict[str, Any]]] = []
         for (doc_id, _emb, metadata), similarity in zip(visible, scores):
             if threshold is None or similarity >= threshold:
-                results.append((doc_id, similarity, metadata))
+                results.append((doc_id, similarity, dict(metadata)))
 
         # Sort by similarity descending
         results.sort(key=lambda x: x[1], reverse=True)
@@ -378,7 +387,8 @@ class VectorStore:
             zero_score_allowed=threshold is not None and threshold <= 0.0,
             space_id=space_id or None,
         )
-        gated = abstain and not assessment["confident"]
+        rrf_k = rrf_k_or_raise(rrf_k)
+        gated = abstain is True and not assessment["confident"]
         if gated:
             results = []
         no_relevant = gated or not results
@@ -409,6 +419,8 @@ class VectorStore:
         Returns:
             True if the document was found and deleted, False otherwise.
         """
+        if chunk_id_or_none(doc_id) is None:
+            return False
         with self._lock:
             if doc_id in self._store:
                 del self._store[doc_id]
@@ -420,12 +432,15 @@ class VectorStore:
         return {}
 
     def set_index_meta(self, **values: Any) -> None:
+        index_meta_items(values)
         return None
 
     def dimension_distribution(self) -> Dict[int, int]:
         with self._lock:
             counts: Dict[int, int] = {}
             for embedding, _ in self._store.values():
+                if not isinstance(embedding, (list, tuple)):
+                    continue
                 dimension = len(embedding)
                 counts[dimension] = counts.get(dimension, 0) + 1
             return counts
@@ -450,9 +465,9 @@ class VectorStore:
                 entry = {
                     "document_id": document_id,
                     "owner": _metadata_owner(metadata),
-                    "filename": metadata.get("filename")
-                    or metadata.get("source")
-                    or metadata.get("title"),
+                    "filename": meta_text_or_none(
+                        metadata.get("filename"), metadata.get("source"),
+                        metadata.get("title")),
                     "chunks": 0,
                 }
                 documents[document_id] = entry
@@ -538,6 +553,9 @@ class VectorStore:
         """Content-addressed insert: identical text owned by another doc is skipped."""
         if not isinstance(prefix, str) or not prefix:
             raise ValueError("upsert_document requires a non-empty prefix")
+        if chunk_id_or_none(content_hash) is None \
+                or chunk_id_or_none(document_id) is None:
+            raise ValueError("content_hash/document_id must be strings")
         items = validated_chunk_items(items)
         with self._lock:
             existing = self._content_hashes.get(content_hash)
@@ -572,8 +590,13 @@ class VectorStore:
         Returns:
             Tuple of (embedding, metadata) or None if not found.
         """
+        if chunk_id_or_none(doc_id) is None:
+            return None
         with self._lock:
-            return self._store.get(doc_id)
+            found = self._store.get(doc_id)
+            if found is None:
+                return None
+            return list(found[0]), dict(found[1])
 
     # -- document administration (list / read all chunks / delete) ---------
     def list_documents(
@@ -605,11 +628,13 @@ class VectorStore:
                     "document_id": document_id,
                     "space_id": _metadata_space(meta),
                     "chunks": 0,
-                    "source": meta.get("source") or meta.get("filename"),
-                    "title": meta.get("title"),
-                    "file_type": meta.get("file_type"),
-                    "page_count": meta.get("page_count"),
-                    "content_hash": owned_hashes.get(document_id),
+                    "source": meta_text_or_none(
+                        meta.get("source"), meta.get("filename")),
+                    "title": meta_text_or_none(meta.get("title")),
+                    "file_type": meta_text_or_none(meta.get("file_type")),
+                    "page_count": page_count_or_none(meta.get("page_count")),
+                    "content_hash": meta_text_or_none(
+                        owned_hashes.get(document_id)),
                     "ingested_at": None,
                 }
                 documents[document_id] = entry
@@ -712,7 +737,8 @@ def _chunk_key_belongs_to_document(chunk_key: str, document_id: str) -> bool:
     查不到——企业库镜像（``enterprise:<id>``，入库时必带归属）就是这样在
     向量库里留下孤儿 chunk 的（2026-11-12 审计核实第 15 条）。
     """
-    if not chunk_key or not document_id:
+    if not isinstance(chunk_key, str) or not isinstance(document_id, str) \
+            or not chunk_key or not document_id:
         return False
     if chunk_key.startswith(f"{document_id}#"):
         return True
@@ -723,7 +749,8 @@ def _chunk_key_belongs_to_document(chunk_key: str, document_id: str) -> bool:
 
 def _hash_owner_matches_document(owner: str, document_id: str) -> bool:
     """内容哈希的归属（裸 id 或 ``<owner>--<id>``）是否指向该文档。"""
-    if not owner or not document_id:
+    if not isinstance(owner, str) or not isinstance(document_id, str) \
+            or not owner or not document_id:
         return False
     return owner == document_id or owner.endswith(f"--{document_id}")
 
@@ -822,7 +849,7 @@ class PersistentVectorStore(SqliteCloseMixin, VectorStore):
             "INSERT INTO knowledge_fts (chunk_id, document_id, tokens) VALUES (?, ?, ?)",
             (
                 doc_id,
-                str(metadata.get("document_id", "")),
+                identity_or_empty(metadata.get("document_id")),
                 _tokens_for_metadata(metadata),
             ),
         )
@@ -843,10 +870,13 @@ class PersistentVectorStore(SqliteCloseMixin, VectorStore):
         ).fetchall()
         for row in rows:
             try:
-                embedding = json.loads(row["embedding"])
+                if chunk_id_or_none(row["doc_id"]) is None:
+                    raise ValueError("doc_id is not a valid chunk id")
+                embedding = validated_embedding(
+                    json.loads(row["embedding"]))
+                if not embedding:
+                    raise ValueError("embedding is empty")
                 metadata = json.loads(row["metadata"] or "{}")
-                if not isinstance(embedding, list):
-                    raise ValueError("embedding is not a list")
                 if not isinstance(metadata, dict):
                     raise ValueError("metadata is not an object")
                 # 旧版本可能超过网关的嵌套上限后仍被落库：这类行在检索结果
@@ -897,7 +927,7 @@ class PersistentVectorStore(SqliteCloseMixin, VectorStore):
         dict is only swapped *after* the commit succeeds, so a failure midway
         leaves both the database and the read path on the previous version.
         """
-        if not prefix:
+        if not isinstance(prefix, str) or not prefix:
             raise ValueError("replace_prefix requires a non-empty prefix")
         payload = validated_chunk_items(items)
         with self._lock:
@@ -967,8 +997,11 @@ class PersistentVectorStore(SqliteCloseMixin, VectorStore):
         released on every successful re-import, so editing a document frees its
         previous content.
         """
-        if not prefix:
+        if not isinstance(prefix, str) or not prefix:
             raise ValueError("upsert_document requires a non-empty prefix")
+        if chunk_id_or_none(content_hash) is None \
+                or chunk_id_or_none(document_id) is None:
+            raise ValueError("content_hash/document_id must be strings")
         payload = validated_chunk_items(items)
         with self._lock:
             try:
@@ -1025,19 +1058,24 @@ class PersistentVectorStore(SqliteCloseMixin, VectorStore):
             rows = self._conn.execute(
                 "SELECT key, value FROM knowledge_index_meta"
             ).fetchall()
-        return {str(row["key"]): str(row["value"]) for row in rows}
+        return {
+            row["key"]: row["value"] for row in rows
+            if isinstance(row["key"], str)
+            and isinstance(row["value"], str)
+        }
 
     def set_index_meta(self, **values: Any) -> None:
-        if not values:
+        items = index_meta_items(values)
+        if not items:
             return
         with self._lock:
-            for key, value in values.items():
+            for key, value in items:
                 self._conn.execute(
                     "INSERT INTO knowledge_index_meta (key, value, updated_at) "
                     "VALUES (?, ?, datetime('now')) "
                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value, "
                     "updated_at = datetime('now')",
-                    (str(key), str(value)),
+                    (key, value),
                 )
             self._conn.commit()
 
@@ -1047,7 +1085,8 @@ class PersistentVectorStore(SqliteCloseMixin, VectorStore):
         迁移必须可重入：改名成功后旧 id 不再存在，重复执行是 no-op；若目标
         id 已存在则拒绝（不覆盖另一个文档），由调用方记入 conflict 日志。
         """
-        if not old_id or not new_id or old_id == new_id:
+        if not isinstance(old_id, str) or not isinstance(new_id, str) \
+                or not old_id or not new_id or old_id == new_id:
             return {"renamed": False, "reason": "same_id", "chunks": 0}
         prefix_old = f"{old_id}#"
         prefix_new = f"{new_id}#"
@@ -1161,18 +1200,21 @@ class PersistentVectorStore(SqliteCloseMixin, VectorStore):
                     "document_id": document_id,
                     "space_id": _metadata_space(meta),
                     "chunks": 0,
-                    "source": meta.get("source") or meta.get("filename"),
-                    "title": meta.get("title"),
-                    "file_type": meta.get("file_type"),
-                    "page_count": meta.get("page_count"),
-                    "content_hash": hashes.get(document_id),
-                    "ingested_at": row["updated_at"],
+                    "source": meta_text_or_none(
+                        meta.get("source"), meta.get("filename")),
+                    "title": meta_text_or_none(meta.get("title")),
+                    "file_type": meta_text_or_none(meta.get("file_type")),
+                    "page_count": page_count_or_none(meta.get("page_count")),
+                    "content_hash": meta_text_or_none(
+                        hashes.get(document_id)),
+                    "ingested_at": meta_text_or_none(row["updated_at"]),
                 }
                 documents[document_id] = entry
             entry["chunks"] += 1
             previous = entry["ingested_at"]
-            if row["updated_at"] and (previous is None or row["updated_at"] < previous):
-                entry["ingested_at"] = row["updated_at"]
+            updated = meta_text_or_none(row["updated_at"])
+            if updated and (previous is None or updated < previous):
+                entry["ingested_at"] = updated
         ordered = sorted(
             documents.values(),
             key=lambda item: (item["ingested_at"] or "", item["document_id"]),
@@ -1295,6 +1337,8 @@ class PersistentVectorStore(SqliteCloseMixin, VectorStore):
         """
         if not self._fts_available:
             return []
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
+            return []
         tokens = query_tokens(query_text)
         if not tokens:
             return []
@@ -1318,10 +1362,22 @@ class PersistentVectorStore(SqliteCloseMixin, VectorStore):
         rows = rows[:limit]
         if not rows:
             return []
-        best = min(float(row["score"]) for row in rows)
+        scored = []
+        for row in rows:
+            try:
+                score = float(row["score"])
+            except (TypeError, ValueError):
+                continue
+            if score == score and abs(score) != float("inf") \
+                    and isinstance(row["chunk_id"], str):
+                scored.append((row["chunk_id"], score))
+        if not scored:
+            return []
+        rows = scored
+        best = min(score for _, score in rows)
         if best >= 0.0:
-            return [(row["chunk_id"], 1.0) for row in rows]
-        return [(row["chunk_id"], float(row["score"]) / best) for row in rows]
+            return [(chunk_id, 1.0) for chunk_id, _ in rows]
+        return [(chunk_id, score / best) for chunk_id, score in rows]
 
     def hybrid_search(
         self,
@@ -1358,6 +1414,9 @@ class PersistentVectorStore(SqliteCloseMixin, VectorStore):
         # misranked chunk (vector rank 30) was absent from the vector list, so
         # its fused score was lexical-only and a distractor document took the
         # first citation slot. 40 keeps such a lexical winner in both lists.
+        top_k = top_k_or_raise(top_k)
+        threshold = threshold_or_raise(threshold)
+        rrf_k = rrf_k_or_raise(rrf_k)
         candidate_k = max(40, top_k * 4)
         with self._lock:
             empty_corpus = not any(
@@ -1445,12 +1504,13 @@ class PersistentVectorStore(SqliteCloseMixin, VectorStore):
                 if stored is None:
                     continue
                 ranked.append(
-                    (chunk_id, fused_scores.get(chunk_id, 0.0), stored[1])
+                    (chunk_id, fused_scores.get(chunk_id, 0.0),
+                     dict(stored[1]))
                 )
                 if len(ranked) >= top_k:
                     break
 
-            gated = abstain and not assessment["confident"]
+            gated = abstain is True and not assessment["confident"]
             results = [] if gated else ranked
             no_relevant = gated or not results
             info = {

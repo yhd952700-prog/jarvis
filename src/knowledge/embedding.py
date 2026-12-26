@@ -54,6 +54,10 @@ from error_types import ProviderError
 
 from src.common.json_codec import deep_merge as _merge
 from src.common.redirect_guard import credential_safe_urlopen
+from src.common.vector_value import (
+    dimension_or_raise, texts_or_raise, timeout_or_default,
+    validated_vectors,
+)
 
 from .chunker import chunk_text
 from .vector_store import tokenize_for_index
@@ -91,26 +95,29 @@ def local_ollama_settings() -> Tuple[str, str]:
     environment = (
         os.environ.get("APP_ENV") or os.environ.get("JARVIS_ENV") or "development"
     ).strip().lower()
+    if not environment.replace("-", "").replace("_", "").isalnum():
+        environment = "development"
     document = _merge(
         _read_yaml(_CONFIG_DIR / "default.yaml"),
         _read_yaml(_CONFIG_DIR / f"{environment}.yaml"),
     )
     providers = document.get("providers") if isinstance(document.get("providers"), dict) else {}
     ollama = providers.get("ollama") if isinstance(providers.get("ollama"), dict) else {}
-    base_url = str(ollama.get("base_url") or DEFAULT_OLLAMA_BASE_URL).strip()
+    raw_base = ollama.get("base_url")
+    base_url = raw_base.strip() if isinstance(raw_base, str) \
+        and raw_base.strip() else DEFAULT_OLLAMA_BASE_URL
     memory = document.get("memory") if isinstance(document.get("memory"), dict) else {}
     long_term = memory.get("long_term") if isinstance(memory.get("long_term"), dict) else {}
-    model = str(long_term.get("embedding_model") or DEFAULT_OLLAMA_EMBEDDING_MODEL).strip()
+    raw_model = long_term.get("embedding_model")
+    model = raw_model.strip() if isinstance(raw_model, str) \
+        and raw_model.strip() else DEFAULT_OLLAMA_EMBEDDING_MODEL
     return base_url, model
 
 
 def _probe_timeout() -> float:
-    raw = (os.environ.get(OLLAMA_PROBE_TIMEOUT_ENV) or "").strip()
-    try:
-        value = float(raw) if raw else DEFAULT_PROBE_TIMEOUT
-    except ValueError:
-        value = DEFAULT_PROBE_TIMEOUT
-    return max(0.2, min(value, 10.0))
+    return timeout_or_default(
+        os.environ.get(OLLAMA_PROBE_TIMEOUT_ENV),
+        DEFAULT_PROBE_TIMEOUT, 0.2, 10.0)
 
 
 def _installed_ollama_models(base_url: str) -> Optional[List[str]]:
@@ -123,9 +130,10 @@ def _installed_ollama_models(base_url: str) -> Optional[List[str]]:
         return None
     models = payload.get("models") if isinstance(payload, dict) else None
     return [
-        str(item.get("name") or "").strip()
+        item["name"].strip()
         for item in models or []
-        if isinstance(item, dict) and item.get("name")
+        if isinstance(item, dict) and isinstance(item.get("name"), str)
+        and item["name"].strip()
     ]
 
 
@@ -220,8 +228,8 @@ class EmbeddingPipeline:
         # parse can actually raise; notably it does NOT catch
         # ProviderNotConfiguredError, which must propagate untouched.
         try:
-            return emb["data"][0]["embedding"]
-        except (KeyError, IndexError, TypeError) as exc:
+            return validated_vectors([emb["data"][0]["embedding"]], 1)[0]
+        except (KeyError, IndexError, TypeError, ValueError) as exc:
             raise ProviderError(
                 f"provider {self.provider_key!r} returned a payload without a "
                 "usable embedding; refusing to fabricate a zero vector",
@@ -232,7 +240,7 @@ class EmbeddingPipeline:
 
     def embed_documents(self, texts: List[str]) -> List[List[float]]:
         """Generate embeddings for a list of texts."""
-        return [self.embed(t) for t in texts]
+        return [self.embed(t) for t in texts_or_raise(texts)]
 
 
 def embed_text(
@@ -326,10 +334,8 @@ def mock_embedding_allowed() -> bool:
 
 
 def _timeout() -> float:
-    try:
-        return float(os.environ.get(EMBEDDING_TIMEOUT_ENV) or 30)
-    except ValueError:
-        return 30.0
+    return timeout_or_default(
+        os.environ.get(EMBEDDING_TIMEOUT_ENV), 30.0, 0.2, 600.0)
 
 
 def _post_json(
@@ -372,6 +378,7 @@ class OpenAICompatibleEmbedder:
         return "openai"
 
     def embed(self, texts: Sequence[str]) -> List[List[float]]:
+        texts = texts_or_raise(texts)
         payload = {"model": self.model, "input": list(texts)}
         data = _post_json(
             f"{self.base_url}/embeddings",
@@ -403,12 +410,12 @@ class OpenAICompatibleEmbedder:
             raise EmbeddingUnavailableError(
                 f"provider {self.name!r} returned a payload without embeddings"
             ) from exc
-        if len(vectors) != len(texts):
+        try:
+            return validated_vectors(vectors, len(texts))
+        except ValueError as exc:
             raise EmbeddingUnavailableError(
-                f"provider {self.name!r} returned {len(vectors)} vectors for "
-                f"{len(texts)} inputs"
-            )
-        return vectors
+                f"provider {self.name!r} returned invalid vectors: {exc}"
+            ) from exc
 
 
 class OllamaEmbedder:
@@ -433,6 +440,7 @@ class OllamaEmbedder:
         a time against ``/api/embeddings``. Any other HTTP status (auth,
         upstream 5xx) is a real fault and propagates unchanged.
         """
+        texts = texts_or_raise(texts)
         try:
             data = _post_json(
                 f"{self.base_url}/api/embed",
@@ -443,9 +451,12 @@ class OllamaEmbedder:
                 raise
             return self._embed_legacy(texts)
 
-        embeddings = data.get("embeddings")
+        embeddings = data.get("embeddings") if isinstance(data, dict) else None
         if isinstance(embeddings, list) and len(embeddings) == len(texts):
-            return embeddings
+            try:
+                return validated_vectors(embeddings, len(texts))
+            except ValueError:
+                pass  # 200 wrong shape: legacy fallback below
         # 200 but the payload is not what ``/api/embed`` promises: same fix.
         return self._embed_legacy(texts)
 
@@ -470,26 +481,27 @@ class OllamaEmbedder:
             f"{self.base_url}/api/embeddings",
             {"model": self.model, "prompt": text},
         )
-        vector = data.get("embedding")
-        if not isinstance(vector, list) or not vector:
+        vector = data.get("embedding") if isinstance(data, dict) else None
+        try:
+            return validated_vectors([vector], 1)[0]
+        except ValueError as exc:
             raise EmbeddingUnavailableError(
                 "provider 'ollama' returned a payload without an embedding"
-            )
-        return vector
+            ) from exc
 
 
 class MockEmbedder:
     """Explicit-dev-only zero vectors. Never constructed in production."""
 
     def __init__(self, *, dimension: int = 1536) -> None:
-        self.dimension = dimension
+        self.dimension = dimension_or_raise(dimension)
 
     @property
     def name(self) -> str:
         return "mock"
 
     def embed(self, texts: Sequence[str]) -> List[List[float]]:
-        return [[0.0] * self.dimension for _ in texts]
+        return [[0.0] * self.dimension for _ in texts_or_raise(texts)]
 
 
 class LocalHashingEmbedder:
@@ -524,11 +536,11 @@ class LocalHashingEmbedder:
     local_fallback = True
 
     def __init__(self, dimensions: int = 512) -> None:
-        self.dimensions = dimensions
+        self.dimensions = dimension_or_raise(dimensions)
 
     def embed(self, texts: Sequence[str]) -> List[List[float]]:
         vectors: List[List[float]] = []
-        for text in texts:
+        for text in texts_or_raise(texts):
             vector = [0.0] * self.dimensions
             for token in tokenize_for_index(text).split():
                 digest = hashlib.sha256(token.encode("utf-8")).digest()

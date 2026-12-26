@@ -39,6 +39,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ..common.chunking import chunked_batches
 from ..common.engines import data_dir
+from ..common.vector_value import texts_or_raise, validated_vectors
 from .embedding import EmbeddingUnavailableError
 
 logger = logging.getLogger("jarvis.knowledge.local_embedding")
@@ -364,10 +365,10 @@ class LocalOnnxEmbedder:
             self._session = session
 
     def embed(self, texts: Sequence[str]) -> List[List[float]]:
+        items = texts_or_raise(texts)
         self._ensure_loaded()
         import numpy as np
 
-        items = [str(text or "") for text in texts]
         vectors: List[List[float]] = []
         for batch in chunked_batches(items, _BATCH_SIZE):
             encodings = self._tokenizer.encode_batch(batch)
@@ -382,7 +383,12 @@ class LocalOnnxEmbedder:
             }
             hidden = self._session.run(None, feed)[0]
             vectors.extend(_cls_pool_normalize(hidden, len(batch)))
-        return vectors
+        try:
+            return validated_vectors(vectors, len(items))
+        except ValueError as exc:
+            raise EmbeddingUnavailableError(
+                f"local embedding model returned invalid vectors: {exc}"
+            ) from exc
 
 
 def build_local_embedder() -> LocalOnnxEmbedder:

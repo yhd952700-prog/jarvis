@@ -1,0 +1,139 @@
+"""Vector/embedding shape sole authority (vector-check 20261226).
+
+Chunk record shape stays in ``chunk_value`` (embedding element
+judgement is delegated there, never re-implemented); cosine stays
+in ``cosine``. This module judges the remaining vector surfaces:
+provider input texts and returned vector batches, dimension,
+search threshold, timeout, index-meta and document summary fields.
+Garbage is never str()-ified into a valid identity or vector.
+"""
+from __future__ import annotations
+
+import math
+import re
+from typing import Any, Optional
+
+from .chunk_value import MAX_EMBED_DIM, validated_embedding
+
+MAX_TEXTS = 100_000
+MAX_META_VALUE = 4096
+_META_KEY_RE = re.compile(r"^[A-Za-z0-9_.\-]{1,128}$")
+
+
+def texts_or_raise(value: Any) -> list:
+    """Provider input: a sequence of strings; a bare string is ONE
+    text, never an iterable of characters to embed one by one."""
+    if isinstance(value, (str, bytes)) or value is None:
+        raise ValueError("texts must be a sequence of strings")
+    try:
+        items = list(value)
+    except TypeError:
+        raise ValueError("texts must be a sequence of strings") from None
+    if len(items) > MAX_TEXTS:
+        raise ValueError("too many texts")
+    if any(not isinstance(item, str) for item in items):
+        raise ValueError("texts must be strings")
+    return items
+
+
+def dimension_or_raise(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError("dimension must be a positive integer")
+    if not 1 <= value <= MAX_EMBED_DIM:
+        raise ValueError("dimension must be a positive integer")
+    return value
+
+
+def validated_vectors(value: Any, expected: int) -> list:
+    """Provider-returned batch: count matches inputs, every vector
+    non-empty finite numbers (chunk_value authority), one shared
+    dimension -- mixed dimensions would silently skip in search."""
+    if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)):
+        raise ValueError("vectors must be a list")
+    if len(value) != expected:
+        raise ValueError("vector count does not match input count")
+    out = []
+    dim = None
+    for item in value:
+        vector = validated_embedding(item)
+        if not vector:
+            raise ValueError("embedding must not be empty")
+        if dim is None:
+            dim = len(vector)
+        elif len(vector) != dim:
+            raise ValueError("embedding dimensions differ within batch")
+        out.append(vector)
+    return out
+
+
+def threshold_or_raise(value: Any) -> Optional[float]:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("threshold must be a finite number")
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("threshold must be a finite number")
+    return number
+
+
+def rrf_k_or_raise(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) \
+            or not 1 <= value <= 10000:
+        raise ValueError("rrf_k must be a positive integer")
+    return value
+
+
+def timeout_or_default(raw: Any, default: float,
+                       low: float, high: float) -> float:
+    try:
+        value = float(raw) if isinstance(raw, str) and raw.strip() else default
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(value):
+        return default
+    return max(low, min(value, high))
+
+
+def index_meta_items(values: Any) -> list:
+    """Index-meta write shape: token keys; string/int/finite-float/
+    bool values only (embedding_dim is an int by design). None and
+    containers are rejected, never stored as repr/'None'."""
+    items = []
+    for key, value in dict(values).items():
+        if not isinstance(key, str) or not _META_KEY_RE.match(key):
+            raise ValueError("index meta key must be a token")
+        if isinstance(value, str):
+            text = value
+        elif isinstance(value, bool):
+            text = str(value)
+        elif isinstance(value, int):
+            text = str(value)
+        elif isinstance(value, float) and math.isfinite(value):
+            text = repr(value)
+        else:
+            raise ValueError("index meta value must be a scalar")
+        if len(text) > MAX_META_VALUE:
+            raise ValueError("index meta value too long")
+        items.append((key, text))
+    return items
+
+
+def meta_text_or_none(*values: Any) -> Optional[str]:
+    for value in values:
+        if isinstance(value, str) and value:
+            return value
+    return None
+
+
+def page_count_or_none(value: Any) -> Optional[int]:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 1 <= value <= 10_000_000 else None
+
+
+def token_limit_or_raise(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) \
+            or not 0 <= value <= 1000:
+        raise ValueError("limit must be a non-negative integer")
+    return value
