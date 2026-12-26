@@ -38,7 +38,23 @@ SPACE_WRITE_ROLES = (ROLE_OWNER, ROLE_ADMIN, ROLE_MEMBER)
 #: 旧协作空间兼容面可授予的角色（历史顺序 member 在前）。
 LEGACY_SPACE_ASSIGNABLE_ROLES = (ROLE_MEMBER, ROLE_ADMIN)
 
+
+def parse_space_role(value):
+    """Normalized Space role, or None when invalid.
+
+    Strip + casefold; non-strings and unknown words are
+    invalid, never str()-ified into a role (role-sweep
+    2026-12-26: writes rejected " Owner " instead of
+    normalizing, unlike every other role surface).
+    """
+    if not isinstance(value, str):
+        return None
+    word = value.strip().casefold()
+    return word if word in SPACE_ROLES else None
+
+
 __all__ = [
+    "parse_space_role",
     "ROLE_OWNER",
     "ROLE_ADMIN",
     "ROLE_MEMBER",

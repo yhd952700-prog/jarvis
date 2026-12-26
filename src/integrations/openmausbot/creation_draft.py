@@ -49,6 +49,8 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping
 
+from src.common.role_value import parse_collaboration_role
+
 ENABLED_ENV = "JARVIS_OPENMAUSBOT_CREATION_DRAFT_ENABLED"
 AVATAR_MIN, AVATAR_MAX = 1, 14
 DUTY_MAX_CHARS, NAME_MAX_CHARS = 500, 60
@@ -181,8 +183,13 @@ def _validate_profile(profile: Mapping[str, Any]) -> dict[str, Any]:
             None, "", "same_space", "selected", "none"):
         raise ValueError(
             "collaboration_mode must be same_space, selected or none")
-    if cleaned.get("collaboration_role") not in (None, "", "chief", "lead", "member"):
-        raise ValueError("collaboration_role must be chief, lead or member")
+    if cleaned.get("collaboration_role") not in (None, ""):
+        _role = parse_collaboration_role(
+            cleaned["collaboration_role"], default=None)
+        if _role is None:
+            raise ValueError(
+                "collaboration_role must be chief, lead or member")
+        cleaned["collaboration_role"] = _role
     if cleaned.get("memory_scope") not in (None, "", "private", "department", "global"):
         raise ValueError("memory_scope must be private, department or global")
     return cleaned

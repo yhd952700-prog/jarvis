@@ -26,7 +26,7 @@ import uuid
 from typing import Any, Collection, Dict, List, Optional
 
 from ..company_space.roles import (LEGACY_SPACE_ASSIGNABLE_ROLES,
-                                   SPACE_WRITE_ROLES)
+                                   SPACE_WRITE_ROLES, parse_space_role)
 from ..company_space.store import (
     CompanySpaceStore, DuplicateCompanyName, IsolationError)
 from .store import SPACE_TASK_STATUSES, SpaceStore
@@ -234,6 +234,7 @@ class ConvergedSpaces:
 
     def add_member(self, space_id: str, principal: str,
                    role: str = "member") -> Optional[Dict[str, Any]]:
+        role = parse_space_role(role) or ""
         if role not in LEGACY_SPACE_ASSIGNABLE_ROLES:
             raise ValueError("role 只能是 member 或 admin")
         auth_id = self._require_auth(space_id)

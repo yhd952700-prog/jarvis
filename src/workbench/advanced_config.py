@@ -24,6 +24,7 @@ import copy
 from typing import Any, Dict, List, Optional
 
 from src.common.money_amount import finite_nonnegative
+from src.common.role_value import parse_collaboration_role
 from src.common.ratio_value import bounded_ratio
 
 RESERVED_OPERATIONS = ("payment", "purchase", "contract", "spending", "credential")
@@ -160,10 +161,10 @@ def validate_advanced_config(
 
     ident = _as_dict(data.get("identity"), "invalid_identity")
     cfg["identity"]["position"] = str(ident.get("position") or "")[:200]
-    role = str(ident.get("collaboration_role") or "member").strip()
-    if role == "observer":  # 观察者已删：旧数据归一为成员
-        role = "member"
-    if role not in ("member", "lead", "chief"):
+    # 角色判定唯一权威 role_value：大小写/空白规范化，
+    # observer 旧拼写归一成员，非字符串/未知词拒绝。
+    role = parse_collaboration_role(ident.get("collaboration_role"))
+    if role is None:
         raise _err("invalid_identity", "协作角色不合法")
     cfg["identity"]["collaboration_role"] = role
     # JARVIS 总负责人可由员工担任（管所有空间、向 Hughes 汇报）；

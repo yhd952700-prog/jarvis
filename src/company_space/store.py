@@ -19,7 +19,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from ..common.principal_names import (
     is_reserved_role_principal, normalize_principal)
-from .roles import SPACE_ADMIN_ROLES, SPACE_ROLES
+from .roles import SPACE_ADMIN_ROLES, SPACE_ROLES, parse_space_role
 
 
 class IsolationError(PermissionError):
@@ -572,7 +572,7 @@ class CompanySpaceStore:
         """加成员。actor 给定时须为该 Space owner/admin（服务端验）；
         重复 (space_id,principal_id) 由唯一约束拒绝。"""
         principal_id = normalize_principal(principal_id)
-        role = str(role or "").strip()
+        role = parse_space_role(role) or ""
         if not principal_id:
             raise ValueError("principal_id required")
         if is_reserved_role_principal(principal_id):
@@ -638,7 +638,7 @@ class CompanySpaceStore:
                         role: str,
                         actor: Optional[str] = None) -> Dict[str, Any]:
         principal_id = normalize_principal(principal_id)
-        role = str(role or "").strip()
+        role = parse_space_role(role) or ""
         if role not in SPACE_ROLES:
             raise ValueError(f"invalid space role: {role!r}")
         if actor is not None:
@@ -687,7 +687,15 @@ class CompanySpaceStore:
         bind_bot/assert_bot_in_space，均不在本函数、语义不变。"""
         space_id = str(space_id or "").strip()
         principal_id = normalize_principal(principal_id)
-        required_roles = tuple(required_roles) if required_roles else None
+        if required_roles:
+            # 角色词规范化（大小写/空白）；全非法时保留原词表
+            # 使判定 fail-closed，绝不因规范化变空而放行任意成员。
+            _parsed = tuple(
+                r for r in (parse_space_role(r) for r in required_roles)
+                if r)
+            required_roles = _parsed or tuple(required_roles)
+        else:
+            required_roles = None
         sp = self.get_space(space_id) if space_id else None
         m = (self.get_membership(space_id, principal_id)
              if sp and principal_id else None)

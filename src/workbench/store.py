@@ -28,6 +28,7 @@ from src.common.data_paths import resolve_store_path
 from src._time import utc_now_iso_aware as _now_iso
 from src.common.json_codec import dumps_json, loads_json
 from src.common.mood_value import mood_or_empty, mood_or_none
+from src.common.role_value import is_chief_config
 from src.common.profile_value import (
     PROFILE_CAPS, PROFILE_LABELS, profile_or_empty, profile_or_none)
 from src.common.singleton import LazySingleton
@@ -62,15 +63,12 @@ CHIEF_AVATAR_ID = "jarvis-family-00"
 
 
 def _is_chief_config(cfg: Any) -> bool:
-    """advanced_config 是否声明总负责人（chief）。"""
-    if not isinstance(cfg, dict):
-        return False
-    identity = cfg.get("identity")
-    if not isinstance(identity, dict):
-        return False
-    return identity.get("collaboration_role") == "chief" or bool(
-        identity.get("is_chief")
-    )
+    """advanced_config 是否声明总负责人（chief）。
+
+    判定唯一权威 src/common/role_value：显式角色为准，
+    is_chief 字符串 "false" 等假值旗标绝不授予 chief。
+    """
+    return is_chief_config(cfg)
 
 
 def _registry_field_judge(method, params):

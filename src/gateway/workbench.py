@@ -41,6 +41,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..common.input_guard import normalize_required_text, reject_unsafe_text
+from ..common.role_value import (
+    bot_collaboration_role, parse_collaboration_role)
 from ..workbench.store import (
     JARVIS_ID,
     MAX_AVATAR_BYTES,
@@ -461,8 +463,8 @@ def _assert_advanced_config_refs(context, config, eff_space_id, self_id="") -> N
 
 
 def _bot_role(bot) -> str:
-    return str((((bot or {}).get("advanced_config") or {}).get("identity")
-                or {}).get("collaboration_role") or "")
+    # 角色判定唯一权威 role_value（大小写/空白规范化）。
+    return bot_collaboration_role(bot)
 
 
 def _demote_other_leads(context, bot) -> list:
@@ -527,7 +529,8 @@ def _default_first_lead(context, fields) -> None:
     cfg = fields.get("advanced_config")
     ident = (cfg or {}).get("identity") if isinstance(cfg, dict) else None
     if isinstance(ident, dict) and str(ident.get("collaboration_role") or "").strip():
-        if str(ident.get("collaboration_role")) == "chief":
+        if parse_collaboration_role(
+                ident.get("collaboration_role"), default=None) == "chief":
             cfg = copy.deepcopy(cfg)
             if str(cfg.setdefault("identity", {}).get("position") or "") in (
                     "", "JARVIS"):
@@ -1519,7 +1522,14 @@ def _confirm_draft_once(context: AccountContext, draft_id: str,
         if _stk:
             advanced_config = advanced_config or {}
             advanced_config["skills_tools"] = _stk
-        _role = str(payload.get("collaboration_role") or "").strip()
+        _raw_role = payload.get("collaboration_role")
+        _role = parse_collaboration_role(_raw_role, default=None) or ""
+        if _raw_role not in (None, "") and not _role:
+            # 显式给了非法角色绝不静默忽略（否则首位默认 chief
+            # 会把垃圾角色洗成总负责人）。
+            raise HTTPException(status_code=422, detail={
+                "code": "invalid_identity",
+                "message": "协作角色不合法"})
         if _role in ("chief", "lead", "member"):
             advanced_config = advanced_config or {}
             advanced_config["identity"] = {

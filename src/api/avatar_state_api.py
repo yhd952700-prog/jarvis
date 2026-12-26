@@ -64,6 +64,7 @@ from src.gateway.account_context import (
     require_account_principal,
     require_write_account_principal,
 )
+from src.common.role_value import is_chief_config
 from src.workbench.store import get_workbench_store
 
 logger = logging.getLogger(__name__)
@@ -174,9 +175,8 @@ _JARVIS_STATE_RANK = {
 
 
 def _is_chief_bot(bot: dict[str, Any]) -> bool:
-    cfg = bot.get("advanced_config") or {}
-    ident = cfg.get("identity") or {} if isinstance(cfg, dict) else {}
-    return str(ident.get("collaboration_role") or "") == "chief" \
+    # 角色判定唯一权威 role_value；identity 非 dict 不崩。
+    return is_chief_config(bot.get("advanced_config")) \
         and not bot.get("archived")
 
 
