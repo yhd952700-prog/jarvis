@@ -71,12 +71,7 @@ button:not(:disabled),summary,.comp .screen{cursor:pointer}
 button:disabled{cursor:not-allowed}
 .bot:not(:disabled):active,.node:not(:disabled):active,.chip:not(:disabled):active,.space-item:not(:disabled):active,.comp .screen:active{background:var(--surface-selected)}
 .comp .screen:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
-/* 第二轮美化第1批·全局交互地基（2026-12-25，行1-13壳+L1）：全部按键
-   hover抬升/底色、active按下、focus-visible焦点环、disabled、transition
-   一律复用既有令牌（--dur-fast/--ease-out/--surface-hover/--shadow-card/
-   --focus-ring），不新增令牌（119上限不变）。:where()零特异度打底，
-   组件既有规则优先；hover只在真指针设备生效，触屏不粘hover。
-   prefers-reduced-motion由guarantees层全局规则统一关动画/过渡（见样式尾）。 */
+/* 第二轮美化第1批·全局交互地基（详见 programme 日志） */
 :where(button,a,summary,input,select,textarea,[role="button"],[tabindex]){transition:background-color var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out),border-color var(--dur-fast) var(--ease-out),box-shadow var(--dur-fast) var(--ease-out),transform var(--dur-fast) var(--ease-out),opacity var(--dur-fast) var(--ease-out)}
 @media(hover:hover) and (pointer:fine){
 :where(button:not(:disabled),[role="button"]):hover{background-color:var(--surface-hover);transform:translateY(-1px);box-shadow:var(--shadow-card)}
@@ -123,14 +118,7 @@ p[data-jc-state="offline"]{border-color:var(--border-strong)}
 .jc-state-loading{padding:var(--sp-3) 0}
 .jc-state-loading .jc-skeleton{max-width:var(--win-sm)}
 #liveBanner[data-jc-state="offline"]{border:1px solid var(--err-tint-25);background:var(--kind-error-bg);color:var(--ink)}
-/* 第二轮美化第2批·设置五组+设置深层（2026-12-25，行14-27）：形状不变、
-   功能不删，只收敛不一致（before双端实拍量测）：五组导航键45→ctl44；
-   折叠头两式（adv-fold 73 / jc-adv 47）统一ctl-lg52 border-box；
-   输入/下拉浏览器默认字13.33→fs-14与set-btn同档；用量chip fs-12→13；
-   set-btn禁用.45→地基.55；jc-adv执行键45/fs15→44/fs14；状态标签小药丸
-   →ctl-sm36、vault-badge fs-11→12；审批档位下拉窄条→控件列等宽；
-   四态接入.jc-state规格：空/错误内联态、jc-empty-line、p35未连接注、
-   审计bc-note、empty-state统一虚线rd-16容器（错误红调、未连接暖调）。 */
+/* 第二轮美化第2批（详见 programme 日志） */
 .set-wrap .set-nav button{height:var(--ctl);min-height:var(--ctl);padding:0 var(--sp-4);box-sizing:border-box}
 .set-wrap .adv-fold>summary,.set-wrap details.jc-adv>summary{min-height:var(--ctl-lg);box-sizing:border-box;padding:var(--sp-2) var(--sp-4)}
 .set-wrap details.jc-adv>summary{font-size:var(--fs-14)}
@@ -146,15 +134,7 @@ p[data-jc-state="offline"]{border-color:var(--border-strong)}
 .set-wrap .p35-note{border:1px dashed var(--border-strong);border-radius:var(--rd-16);background:var(--kind-approval-bg);padding:var(--sp-4) var(--sp-5)}
 .set-wrap .empty-state{border:1px dashed var(--border-strong);border-radius:var(--rd-16);background:var(--panel)}
 .set-wrap .empty-state h2,.set-wrap .empty-state h3{font-size:var(--fs-15);font-weight:var(--fw-med)}
-/* 第二轮美化第3批·工作/任务/组织/空间/档案/模型（2026-12-25，行28-45）：
-   形状不变、功能不删，只收敛不一致（before双端实拍量测）：看板 dnd-*
-   类此前零样式（列/卡/柄/员工条裸排）补齐令牌规格；任务标题键27/32→
-   ctl44/fs-14、表头排序键36/fs-12→44/fs-13、表格复选框13→ico20；
-   jc-adv折叠头/执行键45/fs-15→ctl-lg52/44·fs-14（第2批设置内规格
-   推广到任务/组织面板）；输入/文本域浏览器默认字13.33→fs-14、文本域
-   方角→rd-12；chip fs-12→13、状态标签→ctl-sm36；折叠summary方角→
-   rd-12；空间成员行/药丸→44；连接输入46→44、其他订阅方角→药丸；
-   四态空/错误接入.jc-state规格（虚线rd-16/错误红调）。无新令牌无新文案。 */
+/* 第二轮美化第3批（详见 programme 日志） */
 .dnd-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:var(--sp-3);align-items:start}
 .dnd-col{border:1px solid var(--line);border-radius:var(--rd-16);background:var(--panel);padding:var(--sp-3);min-width:0}
 .dnd-col.is-over{border-color:var(--border-strong);background:var(--surface-hover)}
@@ -189,14 +169,7 @@ p[data-jc-state="offline"]{border-color:var(--border-strong)}
 .sp-chip{min-height:var(--ctl);display:inline-flex;align-items:center;box-sizing:border-box}
 #view-models input{min-height:var(--ctl);box-sizing:border-box}
 .jc-sub-other{min-height:var(--ctl);border-radius:var(--rd-pill);padding:0 var(--sp-3);box-sizing:border-box}
-/* 第二轮美化第4批·模型目录/用量/应用技能工具/知识文件日历/弹窗（2026-12-25，
-   行46-70）：形状不变、功能不删，只收敛不一致（before双端实拍量测）：
-   应用/技能/工具/保险库 chip 字号12→fs-13（第3批规格推广）；保险库与
-   弹窗输入浏览器默认字13.33→fs-14、文本域方角→rd-12；查看全部方角
-   文字键→药丸+悬停底；plain details摘要方角→rd-12；页内主/次键45→
-   ctl44与chip等高（弹窗48规格不变）；创建身份分段键36→44；日历
-   FullCalendar键方角→rd-12/fs-13、禁用透明度1→.55与全站一致；
-   订阅键fs-15→14；弹窗主键禁用→.55、弹窗整行次键45→ctl-modal48。无新令牌无新文案。 */
+/* 第二轮美化第4批（详见 programme 日志） */
 #view-apps .chip,#view-skills .chip,#view-tools .chip,#view-vault .chip,#phAppsWrap .chip,#phSkillsWrap .chip,#phToolsWrap .chip,#phVaultWrap .chip{font-size:var(--fs-13);box-sizing:border-box}
 #view-vault input,#view-vault select,#view-vault textarea,#phVaultWrap input,#phVaultWrap select,#phVaultWrap textarea,#modal input,#modal select,#modal textarea{font-size:var(--fs-14)}
 #view-vault textarea,#modal textarea{border:1px solid var(--line);border-radius:var(--rd-12);background:var(--panel);padding:var(--sp-3);box-sizing:border-box}
@@ -227,15 +200,7 @@ body.mobile .jc-table{min-width:620px}
 .jc-task-status{display:block}
 .jc-task-err{display:block;margin-top:var(--spx-2);color:var(--kind-error);font-size:var(--fs-12);line-height:var(--lh-snug);overflow-wrap:anywhere}
 .bc-item .bc-task-err{color:var(--kind-error)}
-/* 第二轮美化第5批·弹窗尾段/抽屉面板/搜索分屏/3D/成果（2026-12-25，
-   行71-95）：形状不变、功能不删，只收敛不一致（before双端实拍量测）：
-   通知toast/中心键32高字16圆角8、关闭×21x19方角→ctl44药丸字13、
-   ×44圆角药丸+悬停底；消息悬浮键31x27不对称→ctl-sm36正方形
-   （手机已ctl44不动）；会话/共享话题搜索输入浏览器默认字13.33
-   →fs-14；聊天/右区/聊天面板/审批/分屏 chip 字12→fs-13（第3/4批
-   规格推广）；日历组键4px角→首尾rd-12、禁用今天opacity1→.55
-   （第4批被.fc高特异性覆盖）；组织缩放键方角→rd-12；左栏菜单/
-   手机返回44方角→rd-12+悬停底。无新令牌、无新文案。 */
+/* 第二轮美化第5批（详见 programme 日志） */
 .nbtn{min-height:var(--ctl);border-radius:var(--rd-pill);padding:0 var(--sp-4);font-size:var(--fs-13);font-weight:var(--fw-med);box-sizing:border-box}
 .nbtn:hover{filter:brightness(1.05)}
 .nbtn:active{transform:scale(.97)}
@@ -251,17 +216,7 @@ body .jc-npanel button{min-height:var(--ctl);box-sizing:border-box}
 body .jc-npanel .hd button{min-width:var(--ctl)}
 .side-brand,.ph-back{border-radius:var(--rd-12)}
 .side-brand:hover,.ph-back:hover{background:var(--surface-hover)}
-/* 第二轮美化第6批·证据终端语音/菜单浮层/表单横幅/折叠展开/
-   空间五卡设置深层（2026-12-25，行96-126）：形状不变、功能不删，
-   只收敛不一致（before双端实拍量测）：安装横幅仍fixed覆盖聊天头
-   （未连接横幅已改占位流式、它漏改）→同改body流式零遮挡；
-   左栏折叠后浮条菜单/员工键36高→ctl44；应用行归属展开区挤在
-   行内破两列网格对齐→整行换行撑满；知识页入库/检索输入被
-   max-width钉死短宽、按钮散落→输入flex撑满同行对齐；空间五卡
-   派活/聊天输入与主按钮45高（内边距撑高）→ctl44定高；
-   手机提及面板按输入框left定位右缘裁切→左右sp-3钳制；
-   手机消息悬浮键42→ctl44（第5批桌面ctl-sm36不动）。
-   无新令牌、无新文案。 */
+/* 第二轮美化第6批（详见 programme 日志） */
 body>#pwaBanner{position:static;transform:none;flex:none;order:-1;margin:var(--sp-2) auto 0}
 .floatbar button{min-height:var(--ctl);box-sizing:border-box}
 .jc-apps-row{flex-wrap:wrap}
@@ -1947,15 +1902,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
 <div class="toast" id="toast" role="status" aria-live="polite"></div><div class="notify-stack" id="notifyStack" aria-live="polite"></div><div class="jc-npanel" id="jcNPanel" role="dialog" aria-label="通知中心"></div><div class="jc-npanel jc-appr" id="jcApprPanel" role="dialog" aria-label="待审批"></div><div class="jc-gs" id="jcGs"></div>
 
 <script>
-/* JarvisClean 地基（清理版基线重做·第一模块，2026-12-18）
-   唯一新全局 window.JarvisClean；后续模块一律挂 JarvisClean.*，
-   禁同名全局覆盖（register 拒绝覆盖并登记冲突）、禁 DOM 变更观察器、
-   禁重复 ID（auditIds 可查）。本文件为源，构建时逐字内联进 index.html
-   首个 script，build-candidate.py 校验内联副本与本文件一致防漂移。
-   职责：①旧 localStorage 安全迁移——备份原文（凭证字段脱敏）+ schema
-   标记 + 坏字段隔离，数据不丢、幂等、绝不抛错杀主脚本；
-   ②真/演示标识机制——mode + features 注册表 + 可见徽标；
-   ③adapter 单接缝模式判定结果登记（判定本身在 adapter 内）。 */
+/* JarvisClean 地基（详见 programme 日志） */
 (function () {
   "use strict";
   if (window.JarvisClean) { /* 同名全局覆盖防护：保留首个，登记冲突 */
@@ -3165,16 +3112,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     return e;
   }
 
-  /* ===== 前端幂等闭环（Idempotency-Key） =====
-     创建类 POST 由 adapter 生成键随头发送：同提交在途双击只发一
-     请求共享结果；失败保留同键，同内容重试复用（首次已落库则后端
-     回放，不建第二份）；成功清键，下次提交换新键；不同内容指纹
-     不同键不同。opts.submissionId 区分同内容两次提交，
-     opts.idempotencyKey 指定键，opts.idempotency=false 退出。
-     指纹只存双哈希+长度，不留正文（含密钥类字段）。
-     跨刷新：未确认提交写前落 localStorage（只存指纹+键+时间戳，
-     TTL 24h、上限 50 最旧淘汰、成功即清），响应丢失后刷新重试
-     仍复用同键。未连接零触碰存储；存储不可用降级纯内存。 */
+  /* 前端幂等闭环（详见 programme 日志） */
   var idemSeq = 0;
   var idemSubmissions = {};   /* fingerprint -> {key, promise, born} */
   var IDEM_MAX_ENTRIES = 200;
@@ -4679,14 +4617,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
       { method: "POST", body: body || {} });
   }
 
-  /* B28 界面迁（2026-12-23）：旧单条目连接面 11 处调用全迁账号面
-     /v1/connect-apps。适配器函数名/入参/回参形态保持不变（定版
-     三区/菜单/文案不动），内部按 service_id 解析连接账号：
-     列表=catalog+accounts 客户端合并；详情=accounts?service_id=
-     +catalog；写操作解析到唯一活账号才执行，多账号同服务同范围
-     时诚实报错请逐账号操作，绝不猜一个撤销/改绑；连接类先
-     建（或复用同归属既有）账号再 connect-*；凭据只进请求体，
-     响应不回显，失败原样上抛不假成功。 */
+  /* B28 界面迁（详见 programme 日志） */
   var CONN_RANK = { connected: 0, degraded: 1, expired: 2, invalid: 3,
     saved_unverified: 4, pending_authorization: 5, disabled: 6,
     not_connected: 7, revoked: 8 };
@@ -7340,18 +7271,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
       { entries: entries || [] });
   }
 
-  /* 前16经营/创作/音乐（2026-12-24，路由已对齐网关实盘
-     src/gateway/biz_api.py）：报价/跟进走存量
-     /v1/external-requests、工单 /v1/support、渠道 /v1/channels；
-     合同到期/供应商比价/社媒排期/批量修图/SEO/歌单/版权素材/
-     编曲八项全走 /v1/biz/*（contracts、supplier-offers、
-     supplier-compare、social-drafts、image-batch/convert、
-     seo/analyze、seo/reports、playlists、audio-metadata/parse、
-     midi/parse、midi/transpose），全带当前 space_id、服务端验
-     成员。文件字节字段恒 data_b64（元数据另带 filename）。
-     发送/发布/下单恒走审批门不真发；后端未接通时 404 如实
-     上抛，页面显示未连接、不编造结果。未建四项（短视频剪辑/
-     直播助手/作曲/混音）无任何路由与按钮，只做诚实登记。 */
+  /* 前16经营/创作/音乐（2026-12-24（详见 programme 日志） */
   function f16Post(prefix, path, spaceId, body) {
     var b = Object.assign({}, body || {});
     b.space_id = needId(spaceId, "当前空间");
@@ -7969,13 +7889,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     getJarvisRoutines: function (p) { p = p || {}; return request("/v1/workbench/jarvis-routines"); },
     saveJarvisRoutines: function (p) { p = p || {}; return request("/v1/workbench/jarvis-routines", { method: "PUT", body: p.body || {} }); },
     migrateWorkbenchSnapshot: function (p) { p = p || {}; return request("/v1/workbench/migrate", { method: "POST", body: p.body || {} }); },
-    /* 接口338 D簇真接（2026-12-23）：主人隐私/保险库、语音、团队任务
-       未接面 58 条（CSV 63 条中 owner/members 4 + a2b/delegate 1 后端
-       已删、测试断言 404，不造假入口）。路径/方法/请求体按后端源码核对；
-       权限与 Space 可见性由后端裁定，前端不做过滤。UI 入口：设置页
-       主人隐私/语音面板（settings island）与工作页团队面板（task
-       island），经宿主 bridge 显式分发到此处。保险库使用申请只建审批，
-       明文永不回传；导出 ZIP 只下载不回显内容。 */
+    /* 接口338 D簇真接（详见 programme 日志） */
     exportPortableData: function (p) { p = p || {}; return requestBlob("/v1/owner/export/portable", { method: "POST", body: p.body || {} }); },
     getOwnerMe: function (p) { p = p || {}; return request("/v1/owner/me"); },
     listNetGuardAllowlist: function (p) { p = p || {}; return request("/v1/owner/net-guard/allowlist"); },
@@ -8154,14 +8068,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     getEnterpriseMemory: getEnterpriseMemory,
     updateEnterpriseMemory: updateEnterpriseMemory,
     deleteEnterpriseMemory: deleteEnterpriseMemory,
-    /* 接口338 E簇真接（2026-12-23）：用量成本/运维审计/工作流例行。
-       CSV 586 中本簇 57 条逐条核：9 条存量已真接（ops observe/
-       takeover/release、routines enable/disable/run/runs/share/
-       skip-next），3 条后端已删不接（109-111 a2a usage，legacy
-       batch5 Hughes 批准删除，e78e8e2b7），本块新接其余 45 条。
-       方法只做路径拼接与诚实上抛；权限/Space 由后端裁定。
-       UI 入口：设置→用量面板、设置→系统运维面板、工作页任务
-       工作流面板，经宿主 jcEActionDispatch 显式分发到此处。 */
+    /* 接口338 E簇真接（详见 programme 日志） */
     upgradeRollbackRecords: function (p) { return request("/v1/upgrade/rollback-records"); },
     costMeteringCap: function (p) { p = p || {}; return request("/v1/cost/metering/cap/" + enc(needId(p.botId, "员工 ID"))); },
     costMeteringSavings: function (p) { p = p || {}; return request("/v1/cost/metering/savings", { method: "POST", body: p.body || {} }); },
@@ -9505,15 +9412,7 @@ JarvisClean.onClick(function(e){
 
  /* 性格自述先隐藏：接真模型自述再开，不显示随机性格 */
 function suggestName(){const names=["小衡","阿澈","小屿","阿澄","小澜","阿默","小霁","阿遥"];const used=new Set(state.employees.map(e=>e.name));return names.find(n=>!used.has(n))||"新员工"}
-/* 唯一 staged 创建流程（corefusion4final 分片 B）：草稿→staged
-   skills/routines 名单明示（modal island staged-confirm）→确认→
-   应用结果（staged-result）；取消丢弃草稿；creation_draft_disabled
-   回退直建不冒充草稿确认。create-island 宿主桥与 leader 草稿流
-   共用这一份（直通 createBotDraft→confirmBotDraft、leader 直建
-   第二实现已删），禁第二份。返回 promise：呈现名单（或回退完成）
-   即 resolve，草稿创建/回退失败 reject 给调用方显示可重试；
-   hooks.onPresent 在 staged 面板接管 modal 前调用，宿主先卸载
-   React island 防根泄漏。 */
+/* 唯一 staged 创建流程（详见 programme 日志） */
 function jcStagedResultSnap(e,meta){
  return {kind:"staged-result",name:e.name,
   leaderName:(meta&&meta.leaderName)||undefined,
@@ -10145,14 +10044,7 @@ async function p35eDo(kind){
   else if(kind==="search"){const q=p35eVal("searchQ");if(!q){p35eState.text="搜索失败：先填搜索词。";renderSettings();return}await p35eRun("搜索记忆/知识/文件",async A=>{const out={};const errs=[];try{const d=await A.searchMemory(q,10);out.memory=d.results||d.items||d.entries||[]}catch(e){errs.push("记忆："+p35eErr(e))}try{const d=await A.searchKnowledge(q,6);out.knowledge=d.results||d.items||d.documents||[]}catch(e){errs.push("知识："+p35eErr(e))}try{const d=await A.searchFiles(q,10,curSpaceId());out.files=d.results||d.items||d.files||[]}catch(e){errs.push("文件："+p35eErr(e))}p35eState.lists.memory=out.memory||[];p35eState.lists.knowledge=out.knowledge||[];p35eState.lists.files=out.files||[];return{errs}},d=>"搜索「"+q+"」：记忆 "+(p35eState.lists.memory||[]).length+" 条，知识 "+(p35eState.lists.knowledge||[]).length+" 篇，文件 "+(p35eState.lists.files||[]).length+" 项"+(d.errs.length?"；没查成的来源（不是没结果）："+d.errs.join("；"):"")+"。记忆/知识结果可删除（二次确认）。")}
   else if(kind==="shared-create"){const title=p35eVal("sharedTitle");const bots=p35eVal("sharedBots").split(/[,，、\s]+/).filter(Boolean);if(!bots.length){p35eState.text="新建共享话题失败：先填参与员工名（逗号分隔，须为真实员工）。";renderSettings();return}if(await p35eRun("新建共享话题",A=>A.createSharedThread(title||"共享话题",bots),"共享话题已新建（后端已确认），参与者："+bots.join("、")+"。")){p35eState.forms.sharedTitle="";await p35eLoad("shared")}}
 }
-/* pages35f 可操作二:处置 pages35e 剩余只读清单——例行新建/改名、验证逐条打勾、
-   共享交接、技能绑定/解绑/导入、白名单增删/回滚、ops 锁/预算、自改批准链
-   (confirm-test→run-on-copy、confirm-promote→finalize 令牌只在内存链式传递不显示)、
-   我的数据导出下载(ZIP/JSON/会话)+删除两段(预览→打字+双确认)、保险库解锁/条目
-   增删/生成密码(一次显示可清除)/强度、连接可见员工/OAuth 发起/token 连接、
-   治理认领+工具名单、工单状态、运行概况真读、全局搜索历史/收藏(本机明示)、
-   HealthBar 30 秒轮询。凭据类输入只读当前端唯一框、用后清空,绝不进
-   forms/localStorage/日志;危险动作二次/双确认;失败诚实;原型明示未连接。 */
+/* pages35f 可操作二（详见 programme 日志） */
 let p35fTransient={secrets:{},file:null}; /* island 密钥/文件只经 bridge payload 瞬态传入,动作后即清,不进 forms/localStorage/日志 */
 function p35fSecret(k){return p35fTransient.secrets[k]||""}
 function p35fClearSecrets(){p35fTransient.secrets={}}
@@ -14472,16 +14364,7 @@ function securityBody(){
   wkBtn("sec6-rate-tiers","看限流分级")));
  f16Detail(card,"sec6");
  return card}
-/* 存量权威16技术工具卡（2026-12-24 B片）：不新增一级入口，
-   进工作页任务内页（安全工具之后）；三区四入口不变。已有真
-   入口的登记指路不重复造（灾备状态/全文+向量搜索/国际化/
-   服务器监控）；缺入口的补真按钮，经既有唯一权威网关面
-   （tech-cluster overview 登记、a2a backup、plugins、
-   observability、ops chaos、upgrade、code-graph），不重造
-   后端。无网关执行面的（性能调优/离线同步/数据迁移/消息
-   队列/断点恢复/自动测试）只核 overview 登记或如实登记，
-   不假装可在此执行；演练类危险色+二次确认，执行恒经后端
-   权限/审批门。未连接诚实空态无假数据。 */
+/* 存量权威16技术工具卡（详见 programme 日志） */
 function stock16DangerBtn(act,label){
  var b=wkBtn(act,label);b.className="chip chip-danger";return b}
 function stock16Sec(card,title,note){
@@ -16193,17 +16076,7 @@ if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("notify",{load:
 </script>
 
 <script>
-/* 主人汇总条（2026-12-24，主人视角四场景修复②）：早上打开一屏
-   五数——待审批/失败/在跑/昨夜完成/未读。数据唯一来源
-   GET /v1/owner-summary（后端复用各域唯一权威，界面不另算、
-   不拿通知/任务列表拼数）。桌面左栏与手机首页同源同快照；
-   两挂载点都渲染（格内无 id，另一端由布局隐藏），缩放切换
-   不丢数。诚实态：未连接显 — + 明示不是真数据（绝不显 0
-   冒充没事）；单数 null（后端读不到）显 —；0 是真 0 照常显。
-   每格 1 点直达：待审批→流程审批待批列表（与计数同口径，
-   行内批准/拒绝）、失败/在跑/昨夜完成→工作任务页对应状态
-   筛选（昨夜完成列表为已完成全量最近在前，非 24h 精确窗）、
-   未读→通知中心。刷新走 live 事件 ambient 单通道，不另开轮询。 */
+/* 主人汇总条（2026-12-24，主人视角（详见 programme 日志） */
 (function(){
 "use strict";const JCOPY=JarvisClean.copy;
 var METRICS=[
@@ -17972,16 +17845,7 @@ async function pairRevoke(id){const A=window.JarvisAdapter;const dev=(pairState.
 function pairClaimInput(v){pairState.claimCode=String(v||"")}
 async function pairClaim(){const A=window.JarvisAdapter;if(!LIVE||!A){toast("还没连接后端，连接后才能输入配对码配对");return}if(pairState.busy)return;const code=String(pairState.claimCode||"").trim();if(code.length<4){pairState.claimError="配对失败：请先输入电脑上显示的配对码（validation_error）";pairState.claimResult="";renderSettings();return}pairState.busy="claim";pairState.claimError="";pairState.claimResult="";renderSettings();try{const d=await A.claimPairingCode(code);pairState.claimCode="";pairState.claimResult=d.boundToRelay?"配对成功：这台设备已与手机中继绑定为同一台设备（bound_to_relay=true），撤销时一并失效。":"配对成功：已建立配对码设备身份，未经手机中继绑定（bound_to_relay=false）。";pairState.busy="";pairState.loaded=false;await pairLoad(true);return}catch(e){pairState.claimError="配对失败："+pairErr(e);pairState.claimResult=""}pairState.busy="";renderSettings()}
 
-/* device-binding-ui + device-binding-xspace 设备-员工绑定入口:
-   桌面/手机共用配对卡同一区。下拉员工源=全部空间(pairLoad 拉
-   listEmployees() 无 space 过滤),选项标所属空间名、重名追加
-   ID 短码;下拉 value 与解绑一律不可变 Agent ID,已绑定员工按
-   ID 在全部空间(含归档)解析名字显示,查不到只显 ID 未按名
-   猜测、重名不猜。发送预期 space_id=员工记录所属 Space,服务
-   端以员工实际 Space 校验,不符(员工已迁空间等)回 422
-   device_binding_space_mismatch 明示跨空间拒绝不冒充成功并
-   刷新全部空间源。连接状态只认后端 connection_state 三态,
-   unknown 明示未确证不代表在线;绑定本身不是在线信号。 */
+/* device-binding-ui（详见 programme 日志） */
 function pairConnText(d){if(d.revoked)return "已撤销（令牌已失效）";const st=String(d.connection_state||"unknown");if(st==="connected")return "已连接（后端已确证）";if(st==="disconnected")return "已断连"+(d.disconnect_reason==="heartbeat_timeout"?"（心跳超时）":d.disconnect_reason?"（"+String(d.disconnect_reason)+"）":"");return "连接状态未确证（尚无真实连接信号，不代表在线）"}
 function pairAllEmps(){const m=new Map();for(const e of(state.employees||[]))if(e&&e.id)m.set(e.id,e);for(const e of(pairState.allEmps||[]))if(e&&e.id)m.set(e.id,e);return[...m.values()]}
 function pairEmpById(agentId){return pairAllEmps().find(x=>x.id===agentId)||(pairState.allArchived||[]).find(x=>x.id===agentId)||(state.archived||[]).find(x=>x.id===agentId)||null}

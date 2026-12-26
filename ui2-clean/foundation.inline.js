@@ -1,12 +1,4 @@
-/* JarvisClean 地基（清理版基线重做·第一模块，2026-12-18）
-   唯一新全局 window.JarvisClean；后续模块一律挂 JarvisClean.*，
-   禁同名全局覆盖（register 拒绝覆盖并登记冲突）、禁 DOM 变更观察器、
-   禁重复 ID（auditIds 可查）。本文件为源，构建时逐字内联进 index.html
-   首个 script，build-candidate.py 校验内联副本与本文件一致防漂移。
-   职责：①旧 localStorage 安全迁移——备份原文（凭证字段脱敏）+ schema
-   标记 + 坏字段隔离，数据不丢、幂等、绝不抛错杀主脚本；
-   ②真/演示标识机制——mode + features 注册表 + 可见徽标；
-   ③adapter 单接缝模式判定结果登记（判定本身在 adapter 内）。 */
+/* JarvisClean 地基（详见 programme 日志） */
 (function () {
   "use strict";
   if (window.JarvisClean) { /* 同名全局覆盖防护：保留首个，登记冲突 */
@@ -396,8 +388,6 @@
     ops: { liveCapable: true, label: "设置运维" }
   };
   var mode = { live: false, reason: "init", standalone: !!window.__JARVIS_STANDALONE__ };
-  // 沙箱/预览环境禁用 serviceWorker 时静默降级：外壳 SW 注册失败静默，
-  // 仅防宿主或旧代码的 SW SecurityError 变成未处理弹窗；其他错误不吞。
   try {
     on(window, "unhandledrejection", function (ev) {
       var r = ev && ev.reason;
