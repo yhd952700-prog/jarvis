@@ -394,21 +394,55 @@ def trial_balance(*, space_id: str,
 
 def tax_worksheet(*, space_id: str, since: str, until: str,
                   path: Optional[Path] = None) -> Dict[str, Any]:
-    """报税底稿：期间收入/费用科目汇总。仅整理底稿，非税务意见。"""
+    """报税底稿：期间收入/费用科目汇总。仅整理底稿，非税务意见。
+
+    税表是给人看的干净底稿，歧义一律拒汇总（tax-check
+    2026-12-26，与坏类型/坏币种同口径）：期间内分录引用
+    本 Space 不存在的科目（存量改名/删除）旧面静默漏掉
+    那笔钱、报 total_income 0；不平/单行/零额/超界存量
+    分录旧面照样汇总成干净数字。期间必填且回显规范日期，
+    旧面 since=None 读全史、带空白原样回显。多币种逐
+    科目数带币种归属（by_currency 内 income/expense），
+    顶层 income/expense 混币种无标注、相加即跨币种。
+    """
     space = _require_space(space_id)
+    from src.common.ledger_value import (
+        MAX_ENTRY_LINES, ledger_date_or_none)
+
+    start = ledger_date_or_none(since)
+    if start is None:
+        raise FinanceError(f"起始日期非法: {since}")
+    end = ledger_date_or_none(until)
+    if end is None:
+        raise FinanceError(f"结束日期非法: {until}")
     meta = _account_meta(space, path)
     income: Dict[str, Decimal] = {}
     expense: Dict[str, Decimal] = {}
     # 分币种汇总：旧面把 700 CNY 与 100 USD 收入相加成
     # 800 total_income/net，无汇率换算冒充一个数。
-    by_currency: Dict[str, Dict[str, Decimal]] = {}
-    for entry in list_entries(space_id=space, since=since,
-                              until=until, path=path):
-        for line in entry["lines"]:
+    by_currency: Dict[str, Dict[str, Any]] = {}
+    for entry in list_entries(space_id=space, since=start,
+                              until=end, path=path):
+        lines = entry["lines"]
+        if len(lines) < 2 or len(lines) > MAX_ENTRY_LINES:
+            raise FinanceError(
+                "期间内分录行数非法，拒汇总（存量损坏）")
+        amounts = [_money(line["amount"]) for line in lines]
+        if sum(amounts, Decimal("0")) != 0:
+            raise FinanceError(
+                "期间内分录借贷不平，拒汇总（存量损坏）")
+        for line, amount in zip(lines, amounts):
             key = _account_key(line["account"])
             info = meta.get(key)
-            kind = info["type"] if info else None
-            if info is not None and kind is None:
+            if info is None:
+                # Orphan line: its type is unknowable, so
+                # skipping it may drop real income/expense
+                # from the worksheet (tax-check).
+                raise FinanceError(
+                    f"分录科目不存在于本 Space，拒汇总: "
+                    f"{line['account']}")
+            kind = info["type"]
+            if kind is None:
                 # Account exists but its type is garbage:
                 # silently skipping drops real money from
                 # the worksheet (account-check).
@@ -420,28 +454,40 @@ def tax_worksheet(*, space_id: str, since: str, until: str,
                 raise FinanceError(
                     f"科目币种非法（须三字母代码）: "
                     f"{line['account']}")
-            amount = Decimal(str(line["amount"]))
             bucket = by_currency.setdefault(
                 info["currency"],
-                {"income": Decimal("0"), "expense": Decimal("0")})
+                {"income": Decimal("0"), "expense": Decimal("0"),
+                 "income_accounts": {}, "expense_accounts": {}})
             if kind == "income":  # 收入贷方为负，汇总取正
                 income[key] = (
                     income.get(key, Decimal("0")) - amount)
                 bucket["income"] -= amount
+                accounts = bucket["income_accounts"]
+                accounts[key] = (
+                    accounts.get(key, Decimal("0")) - amount)
             else:
                 expense[key] = (
                     expense.get(key, Decimal("0")) + amount)
                 bucket["expense"] += amount
+                accounts = bucket["expense_accounts"]
+                accounts[key] = (
+                    accounts.get(key, Decimal("0")) + amount)
     single = len(by_currency) <= 1
     only = next(iter(by_currency.values()),
                 {"income": Decimal("0"), "expense": Decimal("0")})
-    return {"space_id": space, "since": since, "until": until,
+    return {"space_id": space, "since": start, "until": end,
             "income": {k: str(v) for k, v in sorted(income.items())},
             "expense": {k: str(v) for k, v in sorted(expense.items())},
             "by_currency": {
                 code: {"total_income": str(b["income"]),
                        "total_expense": str(b["expense"]),
-                       "net": str(b["income"] - b["expense"])}
+                       "net": str(b["income"] - b["expense"]),
+                       "income": {
+                           k: str(v) for k, v in
+                           sorted(b["income_accounts"].items())},
+                       "expense": {
+                           k: str(v) for k, v in
+                           sorted(b["expense_accounts"].items())}}
                 for code, b in sorted(by_currency.items())},
             "total_income": str(only["income"]) if single else None,
             "total_expense": str(only["expense"]) if single else None,
