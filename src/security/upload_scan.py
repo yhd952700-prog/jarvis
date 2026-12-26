@@ -20,6 +20,8 @@ import tarfile
 import zipfile
 from dataclasses import dataclass, field
 
+from src.common.scan_value import bad_member_name, upload_bytes
+
 EICAR = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
 
 
@@ -30,9 +32,9 @@ class ScanResult:
     scanner: str = "builtin-archive"
 
 
-def _bad_member(name: str) -> bool:
-    """成员名危险事实提取（判定归 TS 核心）。"""
-    return name.startswith(("/", "\\")) or ".." in name.replace("\\", "/").split("/")
+def _bad_member(name) -> bool:
+    """成员名危险事实提取（判定归 scan_value/TS 核心）。"""
+    return bad_member_name(name)
 
 
 def _judge(params):
@@ -41,7 +43,8 @@ def _judge(params):
     return contract.judge("scan", contract.GLOBAL_SPACE, params)
 
 
-def scan_bytes(data: bytes, filename: str = "") -> ScanResult:
+def scan_bytes(data, filename: str = "") -> ScanResult:
+    data = upload_bytes(data)  # 非字节 fail-closed，绝不放行未扫
     kind = "none"
     corrupt = False
     entries = 0
@@ -59,7 +62,8 @@ def scan_bytes(data: bytes, filename: str = "") -> ScanResult:
                 macro = any(
                     i.filename.lower().endswith("vbaproject.bin")
                     for i in infos)
-        except zipfile.BadZipFile:
+        except (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError,
+                NotImplementedError, EOFError, OSError):
             corrupt = True
     elif tarfile.is_tarfile(io.BytesIO(data)):
         kind = "tar"
@@ -67,9 +71,10 @@ def scan_bytes(data: bytes, filename: str = "") -> ScanResult:
             with tarfile.open(fileobj=io.BytesIO(data)) as t:
                 members = t.getmembers()
                 entries = len(members)
+                total = sum(max(m.size, 0) for m in members)
                 bad = any(_bad_member(m.name) or m.issym() or m.islnk()
                           for m in members)
-        except tarfile.TarError:
+        except (tarfile.TarError, EOFError, OSError):
             corrupt = True
     verdict = _judge({
         "phase": "preliminary",

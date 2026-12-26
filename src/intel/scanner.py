@@ -16,6 +16,14 @@ from pathlib import Path
 
 from src._time import utc_now
 from src.common.hash_chain import sha256_text as _sha256
+from src.common.scan_value import (
+    path_or_none,
+    payload_stars,
+    payload_text,
+    payload_topics,
+    repo_urls_clean,
+    single_line,
+)
 from src.intel.capabilities import (
     CAPABILITY_MAP_RELATIVE,
     build_gap_records,
@@ -93,8 +101,8 @@ class IntelScanner:
     ):
         self._store = store
         self._client = client
-        self._repo_root = Path(repo_root) if repo_root is not None else _PROJECT_ROOT
-        self._disclaimer = disclaimer
+        self._repo_root = path_or_none(repo_root) or _PROJECT_ROOT
+        self._disclaimer = single_line(disclaimer, 500) or DISCLAIMER
         # 默认不联网：避免测试或误调用时打到 api.osv.dev；CLI/周报显式注入。
         self._osv = osv_client or OsvClient(allow_network=False, budget=client.budget)
         self._capability_rows_cache = None
@@ -111,22 +119,27 @@ class IntelScanner:
         write_report_file: bool = True,
         generated_at: str | None = None,
     ) -> ScanResult:
-        budget = budget or ScanBudget()
-        category = LicenseCategory(category)
+        if budget is not None and not isinstance(budget, ScanBudget):
+            raise ValueError("budget must be ScanBudget or None")
+        budget = budget if budget is not None else ScanBudget()
+        try:
+            category = LicenseCategory(category)
+        except (ValueError, TypeError):
+            raise ValueError("invalid license category") from None
         result = ScanResult()
-        result.repo_urls = list(repo_urls)
-        timestamp = generated_at or utc_now().isoformat()
+        result.repo_urls = repo_urls_clean(repo_urls)
+        timestamp = single_line(generated_at, 64) or utc_now().isoformat()
 
-        for raw in repo_urls:
+        for raw in result.repo_urls:
             try:
                 owner, name = parse_github_repo(raw)
                 repo_url = canonical_repo_url(raw)
             except ValueError as exc:
                 self._record_unavailable(
                     result,
-                    repo_url=str(raw),
-                    name=str(raw),
-                    reason=f"invalid_repo_url:{exc}",
+                    repo_url=single_line(raw, 500) or "invalid",
+                    name=single_line(raw, 200) or "invalid",
+                    reason=single_line(f"invalid_repo_url:{exc}", 300),
                     category=category,
                     attempted_at=timestamp,
                     timestamp=timestamp,
@@ -174,8 +187,8 @@ class IntelScanner:
             capability_map_source=self._map_path_text(),
             generated_at=timestamp,
         )
-        if write_report_file:
-            destination = Path(report_path) if report_path else default_report_path(timestamp)
+        if write_report_file is True:
+            destination = path_or_none(report_path) or default_report_path(timestamp)
             result.report_path = str(write_report(result.report_text, destination))
         return result
 
@@ -208,29 +221,29 @@ class IntelScanner:
             return
 
         repo_data = repo_rec.payload if isinstance(repo_rec.payload, dict) else {}
-        candidate_name = str(repo_data.get("full_name") or f"{owner}/{name}")
+        candidate_name = payload_text(repo_data.get("full_name"), 200) or f"{owner}/{name}"
         language = repo_data.get("language")
         stars = repo_data.get("stargazers_count")
         description = repo_data.get("description")
-        topics = repo_data.get("topics") if isinstance(repo_data.get("topics"), list) else []
-        last_commit_at = repo_data.get("pushed_at")
+        topics = payload_topics(repo_data.get("topics"))
+        last_commit_at = payload_text(repo_data.get("pushed_at"), 64)
 
         commit_rec = self._client.get_latest_commit(owner, name)
         commit_sha: str | None = None
         if commit_rec.fetched and isinstance(commit_rec.payload, list) and commit_rec.payload:
             first = commit_rec.payload[0] if isinstance(commit_rec.payload[0], dict) else {}
-            commit_sha = first.get("sha")
+            commit_sha = payload_text(first.get("sha"), 128)
             commit_block = first.get("commit") if isinstance(first.get("commit"), dict) else {}
             committer = commit_block.get("committer") if isinstance(commit_block.get("committer"), dict) else {}
-            last_commit_at = committer.get("date") or last_commit_at
+            last_commit_at = payload_text(committer.get("date"), 64) or last_commit_at
 
         release_rec = self._client.get_latest_release(owner, name)
         version: str | None = commit_sha
         tag: str | None = None
         if release_rec.fetched and isinstance(release_rec.payload, dict):
             release_tag = release_rec.payload.get("tag_name")
-            if release_tag:
-                tag = str(release_tag)
+            tag = payload_text(release_tag, 128)
+            if tag:
                 version = tag
 
         license_rec, license_text = self._client.get_license_text(owner, name)
@@ -345,11 +358,11 @@ class IntelScanner:
             name=candidate_name,
             first_seen_at=first_seen,
             last_assessed_at=timestamp,
-            language=str(language) if language else None,
-            stars=int(stars) if isinstance(stars, int) else None,
-            last_commit_at=str(last_commit_at) if last_commit_at else None,
-            description=str(description) if description else None,
-            topics=[str(topic) for topic in topics],
+            language=payload_text(language, 64),
+            stars=payload_stars(stars),
+            last_commit_at=payload_text(last_commit_at, 64),
+            description=payload_text(description, 2000),
+            topics=topics,
             last_status=fetch_status,
             last_error=snapshot.error_reason,
         )
@@ -402,6 +415,11 @@ class IntelScanner:
         source_url: str | None = None,
         detail: FetchRecord | None = None,
     ) -> None:
+        repo_url = single_line(repo_url, 500) or "invalid"
+        name = single_line(name, 200) or "invalid"
+        reason = single_line(reason, 300) or "not_fetched"
+        attempted_at = single_line(attempted_at, 64) or timestamp
+        source_url = payload_text(source_url, 500)
         first_seen = self._first_seen(repo_url, timestamp)
         candidate = Candidate(
             repo_url=repo_url,
@@ -487,8 +505,8 @@ class IntelScanner:
     # ------------------------------------------------------------------ #
     def _first_seen(self, repo_url: str, timestamp: str) -> str:
         existing = self._store.get_candidate(repo_url)
-        if existing and existing.get("first_seen_at"):
-            return str(existing["first_seen_at"])
+        if isinstance(existing, dict) and payload_text(existing.get("first_seen_at"), 64):
+            return payload_text(existing["first_seen_at"], 64)
         return timestamp
 
     def _load_capability_rows(self):

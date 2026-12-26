@@ -11,7 +11,7 @@
   （``Bearer sk-***REDACTED***abc123``）必须算命中——否则"脱敏不彻底"会被
   占位符骗过去。
 
-纯标准库、无项目内依赖，便于打包进安装目录后单独运行。
+纯标准库；形状判定归同目录 scan_value（同为纯标准库），打包单独运行时两文件同拷。
 """
 
 from __future__ import annotations
@@ -19,6 +19,16 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass
+
+from src.common.scan_value import (
+    benign_value,
+    count_or_zero,
+    hits_clean,
+    member_basename,
+    omitted_clean,
+    single_line,
+    text_for_scan,
+)
 
 #: 这些取值是"状态词"而不是凭据（``key=configured`` 在日志里大量出现）。
 #: 只放明确的非秘密取值；像 ``ABCDEF`` 这种看起来像 Key 的一律保留为命中。
@@ -83,37 +93,37 @@ RULES: tuple[Rule, ...] = (
         re.compile(r"(?i)\*\*\*REDACTED\*\*\*[A-Za-z0-9._~+/=-]{4,}"),
     ),
     # OpenAI / DeepSeek 风格。``sk-***`` 交给"脱敏残留"判断，这里不重复。
-    Rule("sk 明文", re.compile(r"(?i)(?<![A-Za-z0-9_])sk-(?!\*\*\*)[A-Za-z0-9_-]{8,}")),
+    Rule("sk 明文", re.compile(r"(?i)(?<![A-Za-z0-9_])sk-(?!\*\*\*REDACTED\*\*\*)\*{0,3}[A-Za-z0-9_-]{8,}")),
     # 裸 Bearer（错误体回显、SDK 异常原文最常见）。
     Rule(
         "Bearer 明文",
-        re.compile(r"(?i)\bbearer\s+(?!\*\*\*)[A-Za-z0-9._~+/=-]{8,}"),
+        re.compile(r"(?i)\bbearer\s+(?!\*\*\*REDACTED\*\*\*)\*{0,3}[A-Za-z0-9._~+/=-]{8,}"),
     ),
     # 带 Authorization 头的完整凭据。
     Rule(
         "Authorization 头",
         re.compile(
             r"(?i)\b(?:authorization|proxy-authorization)\s*:\s*"
-            r"(?:basic|bearer|digest|token)\s+(?!\*\*\*)[A-Za-z0-9._~+/=:-]{6,}"
+            r"(?:basic|bearer|digest|token)\s+(?!\*\*\*REDACTED\*\*\*)\*{0,3}[A-Za-z0-9._~+/=:-]{6,}"
         ),
     ),
     # URL query 里的裸 key（审计 F2 的核心漏点）。
     Rule(
         "?key= 明文",
-        re.compile(r"(?i)[?&]key=(?!\*\*\*)([^\s&\"']{4,})"),
+        re.compile(r"(?i)[?&]key=([^\s&\"']{4,})"),
         value_group=1,
     ),
     # JSON 字段里的裸 key。
     Rule(
         '"key": 明文',
-        re.compile(r'(?i)"key"\s*:\s*"(?!\*\*\*)([^"]{4,})"'),
+        re.compile(r'(?i)"key"\s*:\s*"([^"]{4,})"'),
         value_group=1,
     ),
     # 形如 key=... 的 KV（日志 / 配置文件）。``?key=``/``&key=`` 由上面的规则接管。
     Rule(
         "key= 明文",
         re.compile(
-            r"(?i)(?<![A-Za-z0-9_?&])key\s*=\s*(?!\*\*\*)([^\s&,;\"'）)]{4,})"
+            r"(?i)(?<![A-Za-z0-9_?&])key\s*=\s*([^\s&,;\"'）)]{4,})"
         ),
         value_group=1,
     ),
@@ -123,14 +133,14 @@ RULES: tuple[Rule, ...] = (
         re.compile(
             r"(?i)\b(?:api[_-]?key|access[_-]?key|secret[_-]?key|azure[_-]?key|"
             r"subscription[_-]?key)\b[\"']?\s*[=:]\s*[\"']?"
-            r"(?!\*\*\*)([^\s,;\"'）)}]{4,})"
+            r"([^\s,;\"'）)}]{4,})"
         ),
         value_group=1,
     ),
     # URL 里内嵌的用户名:口令。
     Rule(
         "URL userinfo",
-        re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^:/\s@]+:(?!\*\*\*)[^@/\s]+@"),
+        re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^:/\s@]+:(?!\*\*\*REDACTED\*\*\*)[^@/\s]+@"),
     ),
     # 常见托管平台的令牌前缀。
     Rule(
@@ -152,32 +162,30 @@ RULES: tuple[Rule, ...] = (
             r"(?i)\b(?:set-)?cookie\s*:\s*(?!\s*\*)[^\r\n=]+=[^;\r\n]+;\s*[^=\r\n]+="
         ),
     ),
-    Rule("私钥块", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
+    Rule("私钥块", re.compile(r"(?i)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
 )
 
 
 def _is_benign(value: str) -> bool:
-    """判断 KV 的取值是不是"状态词 / 已脱敏占位符"，而不是真凭据。"""
-    text = value.strip().strip("\"'").strip().lower()
-    if not text:
-        return True
-    if text in BENIGN_VALUES:
-        return True
-    if text.startswith(("***", "<")):
-        return True
-    if set(text) <= set("*<>-_"):
-        return True
-    return False
+    """状态词/纯占位符才良性（判定归 scan_value）。"""
+    return benign_value(value, BENIGN_VALUES)
 
 
-def scan_text(text: str) -> dict[str, int]:
-    """扫描一段文本，返回 ``{特征标签: 命中条数}``（无命中返回空 dict）。"""
+def scan_text(text) -> dict[str, int]:
+    """扫描一段文本，返回 ``{特征标签: 命中条数}``（无命中返回空 dict）。
+
+    bytes 按 latin-1 扫；None/空读无命中；其余不可扫描形状 fail-closed
+    计一处「不可扫描」，导出闸据此拒绝，绝不静默放行。
+    """
+    if text is None or text == "" or text == b"":
+        return {}
+    body = text_for_scan(text)
+    if body is None:
+        return {"不可扫描": 1}
     hits: dict[str, int] = {}
-    if not text:
-        return hits
     for rule in RULES:
         count = 0
-        for match in rule.pattern.finditer(text):
+        for match in rule.pattern.finditer(body):
             if rule.value_group is not None:
                 value = match.group(rule.value_group) or ""
                 if _is_benign(value):
@@ -188,13 +196,13 @@ def scan_text(text: str) -> dict[str, int]:
     return hits
 
 
-def total_hits(hits: dict[str, int]) -> int:
-    return sum(hits.values())
+def total_hits(hits) -> int:
+    return sum(hits_clean(hits).values())
 
 
 def format_hits(hits: dict[str, int]) -> str:
     """把命中字典压成一行可写进日志/文案的文本（不含任何明文值）。"""
-    return "、".join(f"{label}={count}" for label, count in hits.items())
+    return "、".join(f"{label}={count}" for label, count in hits_clean(hits).items())
 
 
 #: 降级导出时写进包内的剔除清单文件名（网关与桌面共用同一名字）。
@@ -222,9 +230,10 @@ LOG_MEMBER_ALIAS_NOTE = (
 )
 
 
-def log_member_name(name: str) -> str:
-    """返回压缩包内使用的日志基名（``error.log`` → ``issue.log``）。"""
-    return LOG_MEMBER_ALIASES.get(name.lower(), name)
+def log_member_name(name) -> str:
+    """包内日志基名（error.log → issue.log）；路径只取基名，垃圾读 unnamed.log。"""
+    base = member_basename(name)
+    return LOG_MEMBER_ALIASES.get(base.lower(), base)
 
 
 def log_bundle_blocked(source: str, omitted, *, hits=None) -> None:
@@ -233,33 +242,29 @@ def log_bundle_blocked(source: str, omitted, *, hits=None) -> None:
     ``source`` 是导出路径（``gateway`` / ``desktop``）；``hits`` 用于「说明文件
     自己命中」这类 ``omitted`` 为空但已知规则的兜底分支。
     """
-    items = list(omitted)
-    merged: dict[str, int] = dict(hits or {})
+    items = omitted_clean(omitted)
+    merged: dict[str, int] = hits_clean(hits)
     for item in items:
-        for label, count in dict(item.get("hits") or {}).items():
-            merged[label] = merged.get(label, 0) + int(count)
+        for label, count in item["hits"].items():
+            merged[label] = merged.get(label, 0) + count
     audit_log.error(
         "evt=%s source=%s files=%s rules=%s",
         BLOCKED_EVENT,
-        source,
-        ",".join(str(item["name"]) for item in items) or "-",
+        single_line(source, 64) or "-",
+        ",".join(item["name"] for item in items) or "-",
         format_hits(merged) or "-",
     )
 
 
 def scan_rule_hit_report(omitted) -> dict:
     """``scan_rule_hit.json`` 的内容：规则 × 文件 × 次数，不含任何命中内容。"""
-    items = list(omitted)
+    items = omitted_clean(omitted)
     return {
         "schema": 1,
         "note": "只记录哪条规则在哪个文件上命中几次，不含任何命中内容。",
         "total_omitted": len(items),
         "hits": [
-            {
-                "file": str(item["name"]),
-                "rules": dict(item.get("hits") or {}),
-                "total": int(item.get("total") or 0),
-            }
+            {"file": item["name"], "rules": item["hits"], "total": item["total"]}
             for item in items
         ],
     }
@@ -267,6 +272,7 @@ def scan_rule_hit_report(omitted) -> dict:
 
 def completeness_line(included: int, omitted: int) -> str:
     """README 里那句「本次包含 N 个文件，未包含 M 个」——N+M 就是计划收集总数。"""
+    included, omitted = count_or_zero(included), count_or_zero(omitted)
     if omitted:
         return (
             f"本次包含 {included} 个文件，未包含 {omitted} 个"
@@ -280,8 +286,8 @@ def omitted_note(omitted, *, log_prefix: str = "logs/") -> str:
 
     ``omitted`` 的每一项至少要有 ``name``；有 ``total`` 时只用于清单，不进这句话。
     """
-    items = list(omitted)
-    log_count = sum(1 for item in items if str(item["name"]).startswith(log_prefix))
+    items = omitted_clean(omitted)
+    log_count = sum(1 for item in items if item["name"].startswith(single_line(log_prefix, 64)))
     if log_count == len(items):
         return (
             f"为保护你的密钥，{len(items)} 个日志文件未包含"
@@ -295,7 +301,7 @@ def omitted_note(omitted, *, log_prefix: str = "logs/") -> str:
 
 def omitted_members_text(omitted) -> str:
     """被剔除成员清单：只有文件名与命中条数，**不写任何命中内容**。"""
-    items = list(omitted)
+    items = omitted_clean(omitted)
     lines = [
         "REDACTED-MEMBERS — 因含明文凭据而未包含的文件",
         "================================================",
@@ -305,9 +311,9 @@ def omitted_members_text(omitted) -> str:
         "",
     ]
     for item in items:
-        name = str(item["name"])
-        total = int(item.get("total") or 0)
-        detail = format_hits(dict(item.get("hits") or {}))
+        name = item["name"]
+        total = item["total"]
+        detail = format_hits(item["hits"])
         lines.append(f"- {name}：命中 {total} 处（{detail or '疑似密钥'}）")
     lines.append("")
     lines.append(
@@ -329,17 +335,19 @@ def omitted_readme(
     member_name: str = OMITTED_MEMBERS_NAME,
 ) -> str:
     """把剔除说明插到 README 的 ``marker`` 之前；找不到 marker 时追加到末尾。"""
-    items = list(omitted)
+    items = omitted_clean(omitted)
     if not items:
         return readme
+    member = member_basename(member_name)
     note = (
         omitted_note(items, log_prefix=log_prefix)
-        + f"清单见 {member_name}。"
-        + f"\n{member_name} 只是一份文本清单（不是病毒或损坏文件），用记事本打开即可。"
+        + f"清单见 {member}。"
+        + f"\n{member} 只是一份文本清单（不是病毒或损坏文件），用记事本打开即可。"
     )
-    if marker and marker in readme:
+    if isinstance(readme, str) and isinstance(marker, str) and marker and marker in readme:
         return readme.replace(marker, f"{note}\n\n{marker}", 1)
-    return f"{readme}\n\n{note}\n"
+    base = readme if isinstance(readme, str) else ""
+    return f"{base}\n\n{note}\n"
 
 
 __all__ = [
