@@ -248,7 +248,9 @@ def test_role_prefixed_principal_cannot_bypass_role_gate(store):
     # P1 收紧：role: 保留名加成员直接拒绝落库
     with pytest.raises(ValueError):
         s.add_member(a["space_id"], "role:owner", "viewer", actor="boss")
-    # 存量直插行（修复前已存在）靠 principal: 前缀+交集兜底不越权
+    # 存量直插行（修复前已存在）：member-check-b 起保留名行读面
+    # fail-closed 整行不认（旧口径 viewer 仍放行已收紧：保留名
+    # 账号不可再建，存量行不得借任何角色进 Space）。
     import sqlite3, time as _time
     conn = sqlite3.connect(s.db_path)
     conn.execute("INSERT INTO space_memberships VALUES(?,?,?,?)",
@@ -256,6 +258,6 @@ def test_role_prefixed_principal_cannot_bypass_role_gate(store):
     conn.commit(); conn.close()
     with pytest.raises(Exception):
         s.resolve_space_context(a["space_id"], "role:owner", ("owner",))
-    # 其 viewer 角色本身仍正常放行
-    ctx = s.resolve_space_context(a["space_id"], "role:owner", ("viewer",))
-    assert ctx.role == "viewer"
+    with pytest.raises(Exception):
+        s.resolve_space_context(a["space_id"], "role:owner", ("viewer",))
+    assert s.get_membership(a["space_id"], "role:owner") is None

@@ -443,9 +443,8 @@ def migrate_legacy_spaces(auth: CompanySpaceStore, legacy_path: str,
             continue
         # 对账补齐（重跑幂等：已有成员/任务/介绍跳过）。
         for member in space["members"]:
-            principal = str(member["principal"])
             from ..common.principal_names import principal_or_none
-            principal = principal_or_none(principal)
+            principal = principal_or_none(member.get("principal"))
             if principal is None:
                 # role: 保留名/坏 principal 不回填进权威 membership
                 # （Casbin 命名空间碰撞 P1）；计数明示，不静默丢、

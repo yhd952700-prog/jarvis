@@ -34,7 +34,8 @@ import logging
 import threading
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from ..common.principal_names import normalize_principal
+from ..common.member_value import member_row_out
+from ..common.principal_names import principal_or_none
 
 log = logging.getLogger("jarvis.casbin_decision")
 
@@ -68,10 +69,14 @@ def reset_decision_cache() -> None:
 def _build_enforcer(memberships: List[Dict[str, Any]], space_id: str,
                     roles: Tuple[str, ...]):
     """由 membership 行派生 Enforcer（带指纹缓存，成员变更即重建）。"""
+    # member-check-b: only canonical membership rows derive
+    # policy (legacy shadow/reserved/garbage rows never grant).
+    memberships = [row for row in
+                   (member_row_out(m) for m in memberships
+                    if isinstance(m, dict)) if row]
     fingerprint = hashlib.sha256(repr((
         space_id,
-        sorted((m["space_id"], normalize_principal(m["principal_id"]),
-                m["role"])
+        sorted((m["space_id"], m["principal_id"], m["role"])
                for m in memberships))).encode()).hexdigest()
     with _lock:
         cached = _enforcer_cache.get(fingerprint)
@@ -88,7 +93,7 @@ def _build_enforcer(memberships: List[Dict[str, Any]], space_id: str,
     for m in memberships:
         if m["role"] in roles:
             enforcer.add_grouping_policy(
-                _principal_subject(normalize_principal(m["principal_id"])),
+                _principal_subject(m["principal_id"]),
                 f"role:{m['role']}", m["space_id"])
     with _lock:
         if len(_enforcer_cache) >= 512:
@@ -108,8 +113,11 @@ def casbin_decide(memberships: List[Dict[str, Any]], space_id: str,
                   roles: Tuple[str, ...]) -> bool:
     """Casbin 判定：该 principal 在该 Space 是否应放行。"""
     enforcer = _build_enforcer(memberships, space_id, roles)
-    subject = _principal_subject(normalize_principal(principal_id))
-    required = [str(r) for r in (required_roles or []) if str(r or "")]
+    subject = _principal_subject(principal_or_none(principal_id) or "")
+    if isinstance(required_roles, str):
+        required_roles = (required_roles,)
+    required = [r for r in (required_roles or [])
+                if isinstance(r, str) and r in roles]
     if not required:
         return bool(enforcer.enforce(subject, space_id,
                                      "space", "access"))

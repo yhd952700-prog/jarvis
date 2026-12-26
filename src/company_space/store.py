@@ -22,8 +22,10 @@ from ..common.pagination import clamp_limit
 from ..common.record_value import (
     record_id_or_none, record_kind_or_none, record_payload_or_none,
     record_row_out)
+from ..common.member_value import (
+    member_row_out, member_space_id_or_none, required_roles_or_none)
 from ..common.principal_names import (
-    normalize_principal, principal_or_none)
+    normalize_principal, principal_or_none, principals_or_empty)
 from .roles import SPACE_ADMIN_ROLES, SPACE_ROLES, parse_space_role
 
 
@@ -542,29 +544,53 @@ class CompanySpaceStore:
             "ON s.company_id=c.company_id WHERE EXISTS("
             "SELECT 1 FROM space_memberships m WHERE m.space_id=s.space_id "
             "AND m.principal_id=?) ORDER BY c.created_at",
-            (normalize_principal(owner),)).fetchall()
+            (principal_or_none(owner) or "",)).fetchall()
         return [dict(r) for r in rows]
 
     # -- space_memberships: 成员增删查 + SpaceContext 校验 --
     def get_membership(self, space_id: str,
                        principal_id: str) -> Optional[Dict[str, Any]]:
+        # member-check-b: judged ids (a list space_id crashed
+        # sqlite binding); legacy shadow/reserved/garbage rows
+        # read missing fail-closed, never promoted.
+        space_id = member_space_id_or_none(space_id)
+        principal_id = principal_or_none(principal_id)
+        if not space_id or not principal_id:
+            return None
         r = self._conn.execute(
             "SELECT * FROM space_memberships WHERE space_id=? "
             "AND principal_id=?",
-            (space_id, normalize_principal(principal_id))).fetchone()
-        return dict(r) if r else None
+            (space_id, principal_id)).fetchone()
+        return member_row_out(dict(r)) if r else None
 
     def list_members(self, space_id: str) -> List[Dict[str, Any]]:
-        return [dict(r) for r in self._conn.execute(
-            "SELECT * FROM space_memberships WHERE space_id=? "
-            "ORDER BY created_at, principal_id", (space_id,))]
+        space_id = member_space_id_or_none(space_id)
+        if not space_id:
+            return []
+        out, seen = [], set()
+        for r in self._conn.execute(
+                "SELECT * FROM space_memberships WHERE space_id=? "
+                "ORDER BY created_at, principal_id", (space_id,)):
+            row = member_row_out(dict(r))
+            if row and row["principal_id"] not in seen:
+                seen.add(row["principal_id"])
+                out.append(row)
+        return out
 
     def list_memberships(self, principal_id: str) -> List[Dict[str, Any]]:
-        return [dict(r) for r in self._conn.execute(
-            "SELECT m.*,s.company_id FROM space_memberships m "
-            "JOIN company_spaces s ON s.space_id=m.space_id "
-            "WHERE m.principal_id=? ORDER BY m.created_at",
-            (normalize_principal(principal_id),))]
+        principal_id = principal_or_none(principal_id)
+        if not principal_id:
+            return []
+        out = []
+        for r in self._conn.execute(
+                "SELECT m.*,s.company_id FROM space_memberships m "
+                "JOIN company_spaces s ON s.space_id=m.space_id "
+                "WHERE m.principal_id=? ORDER BY m.created_at",
+                (principal_id,)):
+            row = member_row_out(dict(r))
+            if row:
+                out.append(row)
+        return out
 
     def _require_space_admin(self, space_id: str, actor: str) -> None:
         m = self.get_membership(space_id, actor)
@@ -582,22 +608,32 @@ class CompanySpaceStore:
         重复 (space_id,principal_id) 由唯一约束拒绝。"""
         # principal 严格判定（principal-check）：非字符串/换行/超长/
         # role: 保留名（Casbin 角色主体命名空间碰撞 P1）一律拒绝落库。
+        # member-check-b: space_id/actor 同判定（list space_id 曾绑参
+        # 崩、role: actor 曾靠存量保留行过门）；actor 校验与写入同锁，
+        # actor 并发被移除后不能再加人。
+        space_id = member_space_id_or_none(space_id)
         principal_id = principal_or_none(principal_id) or ""
         role = parse_space_role(role) or ""
+        if actor is not None:
+            actor = principal_or_none(actor)
+            if actor is None:
+                raise IsolationError("space admin role required")
         if not principal_id:
             raise ValueError("principal_id required")
         if role not in SPACE_ROLES:
             raise ValueError(f"invalid space role: {role!r}")
-        if not self.get_space(space_id):
+        if not space_id:
             raise LookupError("company_or_space_not_found")
-        if actor is not None:
-            self._require_space_admin(space_id, actor)
-            if role == "owner" and not self._is_space_owner(
-                    space_id, actor):
-                raise IsolationError(
-                    "only space owner can grant owner role")
         now = time.time()
         with self._lock:
+            if not self.get_space(space_id):
+                raise LookupError("company_or_space_not_found")
+            if actor is not None:
+                self._require_space_admin(space_id, actor)
+                if role == "owner" and not self._is_space_owner(
+                        space_id, actor):
+                    raise IsolationError(
+                        "only space owner can grant owner role")
             try:
                 self._conn.execute(
                     "INSERT INTO space_memberships VALUES(?,?,?,?)",
@@ -611,28 +647,39 @@ class CompanySpaceStore:
         return {"space_id": space_id, "principal_id": principal_id,
                 "role": role, "created_at": now}
 
+    def _owner_count(self, space_id: str) -> int:
+        # Only canonical owner rows count (legacy 'OWNER' rows are
+        # not memberships and must not keep a Space "owned").
+        return sum(1 for m in self.list_members(space_id)
+                   if m["role"] == "owner")
+
     def remove_member(self, space_id: str, principal_id: str,
                       actor: Optional[str] = None) -> bool:
         """删成员。actor 给定时须 owner/admin；最后一位 owner
         不可删（防 Space 无主）。不存在返回 False。"""
-        principal_id = normalize_principal(principal_id)
+        space_id = member_space_id_or_none(space_id)
+        principal_id = principal_or_none(principal_id)
         if actor is not None:
-            self._require_space_admin(space_id, actor)
-        target = self.get_membership(space_id, principal_id)
-        if not target:
+            actor = principal_or_none(actor)
+            if actor is None:
+                raise IsolationError("space admin role required")
+        if not space_id or not principal_id:
             return False
-        if (target["role"] == "owner" and actor is not None
-                and not self._is_space_owner(space_id, actor)):
-            raise IsolationError(
-                "only space owner can remove owner member")
-        if target["role"] == "owner":
-            n = self._conn.execute(
-                "SELECT COUNT(*) FROM space_memberships "
-                "WHERE space_id=? AND role='owner'",
-                (space_id,)).fetchone()[0]
-            if n <= 1:
-                raise IsolationError("cannot remove last space owner")
+        # Check-then-delete under one lock: two owners removing
+        # each other concurrently must not orphan the Space.
         with self._lock:
+            if actor is not None:
+                self._require_space_admin(space_id, actor)
+            target = self.get_membership(space_id, principal_id)
+            if not target:
+                return False
+            if (target["role"] == "owner" and actor is not None
+                    and not self._is_space_owner(space_id, actor)):
+                raise IsolationError(
+                    "only space owner can remove owner member")
+            if target["role"] == "owner" and \
+                    self._owner_count(space_id) <= 1:
+                raise IsolationError("cannot remove last space owner")
             self._conn.execute(
                 "DELETE FROM space_memberships WHERE space_id=? "
                 "AND principal_id=?", (space_id, principal_id))
@@ -644,38 +691,42 @@ class CompanySpaceStore:
     def set_member_role(self, space_id: str, principal_id: str,
                         role: str,
                         actor: Optional[str] = None) -> Dict[str, Any]:
-        principal_id = normalize_principal(principal_id)
+        space_id = member_space_id_or_none(space_id)
+        principal_id = principal_or_none(principal_id)
         role = parse_space_role(role) or ""
+        if actor is not None:
+            actor = principal_or_none(actor)
+            if actor is None:
+                raise IsolationError("space admin role required")
         if role not in SPACE_ROLES:
             raise ValueError(f"invalid space role: {role!r}")
-        if actor is not None:
-            self._require_space_admin(space_id, actor)
-            if (role == "owner" and not self._is_space_owner(
-                    space_id, actor)):
-                raise IsolationError(
-                    "only space owner can grant owner role")
-        target = self.get_membership(space_id, principal_id)
-        if not target:
+        if not space_id or not principal_id:
             raise LookupError("membership not found")
-        if (target["role"] == "owner" and actor is not None
-                and not self._is_space_owner(space_id, actor)):
-            raise IsolationError(
-                "only space owner can change owner member role")
-        if target["role"] == "owner" and role != "owner":
-            n = self._conn.execute(
-                "SELECT COUNT(*) FROM space_memberships "
-                "WHERE space_id=? AND role='owner'",
-                (space_id,)).fetchone()[0]
-            if n <= 1:
-                raise IsolationError("cannot demote last space owner")
+        # Same lock discipline as remove_member (last-owner race).
         with self._lock:
+            if actor is not None:
+                self._require_space_admin(space_id, actor)
+                if (role == "owner" and not self._is_space_owner(
+                        space_id, actor)):
+                    raise IsolationError(
+                        "only space owner can grant owner role")
+            target = self.get_membership(space_id, principal_id)
+            if not target:
+                raise LookupError("membership not found")
+            if (target["role"] == "owner" and actor is not None
+                    and not self._is_space_owner(space_id, actor)):
+                raise IsolationError(
+                    "only space owner can change owner member role")
+            if target["role"] == "owner" and role != "owner" and \
+                    self._owner_count(space_id) <= 1:
+                raise IsolationError("cannot demote last space owner")
             self._conn.execute(
                 "UPDATE space_memberships SET role=? WHERE space_id=? "
                 "AND principal_id=?", (role, space_id, principal_id))
             self._audit(space_id, actor or "system",
                         "member.role", f"{principal_id}:{role}")
             self._conn.commit()
-        return self.get_membership(space_id, principal_id)
+            return self.get_membership(space_id, principal_id)
 
     def resolve_space_context(
             self, space_id: str, principal_id: str,
@@ -692,22 +743,17 @@ class CompanySpaceStore:
         同样 fail-closed 拒绝。root 等效 owner 例外在网关
         space_guard.require_space_context、jarvis 本体例外在
         bind_bot/assert_bot_in_space，均不在本函数、语义不变。"""
-        space_id = str(space_id or "").strip()
-        principal_id = normalize_principal(principal_id)
-        if required_roles:
-            # 角色词规范化（大小写/空白）；全非法时保留原词表
-            # 使判定 fail-closed，绝不因规范化变空而放行任意成员。
-            _parsed = tuple(
-                r for r in (parse_space_role(r) for r in required_roles)
-                if r)
-            required_roles = _parsed or tuple(required_roles)
-        else:
-            required_roles = None
+        # member-check-b: judged ids; a bare-string required_roles
+        # is ONE role (was iterated per character and refused the
+        # owner); specified-but-all-invalid denies, never widens.
+        space_id = member_space_id_or_none(space_id) or ""
+        principal_id = principal_or_none(principal_id) or ""
+        required_roles = required_roles_or_none(required_roles)
         sp = self.get_space(space_id) if space_id else None
         m = (self.get_membership(space_id, principal_id)
              if sp and principal_id else None)
         membership_allow = bool(sp and m) and (
-            not required_roles or m["role"] in required_roles)
+            required_roles is None or m["role"] in required_roles)
         from .casbin_decision import CasbinDecisionError, decide_space_access
         try:
             allow = decide_space_access(
@@ -881,14 +927,19 @@ class CompanySpaceStore:
         """owners 集合在该 Space 的最高 membership 角色（无=None）。
         owners 沿用既有口径（调用者+子树）；membership 命中任一
         即该 Space 对调用者可见，角色取最高。"""
-        owners = [normalize_principal(o) for o in (owners or [])
-                  if normalize_principal(o)]
+        # member-check-b: a bare string is ONE principal (owners=
+        # 'alice' matched member 'a' character by character).
+        owners = sorted(principals_or_empty(owners))
         if not owners:
+            return None
+        space_id = member_space_id_or_none(space_id)
+        if not space_id:
             return None
         q = ",".join("?" * len(owners))
         roles = [r[0] for r in self._conn.execute(
             f"SELECT role FROM space_memberships WHERE space_id=? "
-            f"AND principal_id IN ({q})", [space_id, *owners])]
+            f"AND principal_id IN ({q})", [space_id, *owners])
+            if r[0] in SPACE_ROLES]
         for role in SPACE_ROLES:
             if role in roles:
                 return role
@@ -931,10 +982,7 @@ class CompanySpaceStore:
         return d
 
     def list_spaces(self, owners):
-        if isinstance(owners, str):
-            owners = [owners]
-        owners = [normalize_principal(o) for o in (owners or [])
-                  if normalize_principal(o)]
+        owners = sorted(principals_or_empty(owners))
         if not owners:
             return []
         q = ",".join("?" * len(owners))

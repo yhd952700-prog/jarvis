@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from ..company_space import (SPACE_ADMIN_ROLES, SPACE_ROLES,
+from ..company_space import (SPACE_ADMIN_ROLES,
                              SPACE_WRITE_ROLES,
                              DuplicateCompanyName, IsolationError, OFFICE_TEMPLATES,
                              get_company_space_store)
@@ -25,7 +25,8 @@ from .idempotency import IdempotencyConflict, idempotent_response, run_idempoten
 from ..company_space.email_policy import validate_allowed_domains
 from ..workbench.store import get_workbench_store
 from .account_context import AccountContext, require_account_principal, require_write_account_principal
-from ..common.principal_names import normalize_principal
+from ..common.principal_names import normalize_principal, principal_or_none
+from ..company_space.roles import parse_space_role
 
 router = APIRouter(prefix="/v1", tags=["company-space"])
 
@@ -336,8 +337,14 @@ def add_member(space_id: str, body: MemberCreate,
                ctx: AccountContext = Depends(require_write_account_principal),
                idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key")) -> Dict[str, Any]:
     sctx = require_space_context(ctx, space_id, SPACE_ADMIN_ROLES)
-    if body.role not in SPACE_ROLES:
+    # member-check-b: role spelling normalized like the store
+    # (role-sweep); a judged-out principal is 422, not a fake 409.
+    role = parse_space_role(body.role)
+    if role is None:
         raise HTTPException(422, detail=f"invalid space role: {body.role!r}")
+    if principal_or_none(body.principal_id) is None:
+        raise HTTPException(422, detail="invalid principal_id")
+    body.role = role
     # 两面共用校验：principal 须真实存在、role: 保留名拒、授
     # owner 仅 owner（admin 授 owner 403）。
     try:
@@ -368,8 +375,10 @@ def add_member(space_id: str, body: MemberCreate,
 def patch_member(space_id: str, principal_id: str, body: MemberPatch,
                  ctx: AccountContext = Depends(require_write_account_principal)):
     sctx = require_space_context(ctx, space_id, SPACE_ADMIN_ROLES)
-    if body.role not in SPACE_ROLES:
+    role = parse_space_role(body.role)
+    if role is None:
         raise HTTPException(422, detail=f"invalid space role: {body.role!r}")
+    body.role = role
     store = get_company_space_store()
     existing = store.get_membership(space_id, principal_id)
     try:
