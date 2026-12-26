@@ -226,7 +226,7 @@
 
 - [policy.py](../src/gateway/policy.py#L522-L525)：`GET /v1/policy/enforcement`
   直接 `return describe_enforcement()`。
-- [_enforcement.py](../src/kernels/_enforcement.py#L201-L218)：`describe()` 返回
+- [_enforcement.py](../src/kernels/_enforcement.py#L188-L205)：`describe()` 返回
   ```python
   {"env_var", "spec", "enabled", "enforced_actions", "count",
    "exempt_actions", "config_error"}

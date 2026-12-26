@@ -90,7 +90,7 @@
 
 ### P0-3：未配置真实 LLM Provider
 
-**根因**：`.env.example` 中 `LLM_PROVIDER=mock` 默认使用 MockProvider（[app.py:95](../../src/api/app.py#L95)）
+**根因**：`.env.example` 中 `LLM_PROVIDER=mock` 默认使用 MockProvider（app.py:95（历史行号））
 **文件**：`src/ai/providers.py:MockProvider` 返回预设响应
 **影响**：所有 AI 功能返回假数据，无法产生真实业务结果
 
@@ -239,7 +239,7 @@ VITE_API_BASE=http://localhost:8001
 
 ### 根因 4：开发环境 CORS 配置正确但无端口限制
 
-**代码**：[app.py:380](../../src/api/app.py#L380)
+**代码**：app.py:380（历史行号）
 ```python
 allow_origins=["*"]
 ```
@@ -294,7 +294,7 @@ allow_origins=["*"]
 ```
 CMD ["uvicorn", "src.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
 ```
-**正确性**：`create_app` 是工厂函数（[app.py:367](../../src/api/app.py#L367)），`--factory` 参数正确。
+**正确性**：`create_app` 是工厂函数（app.py:367（历史行号）），`--factory` 参数正确。
 
 ---
 
