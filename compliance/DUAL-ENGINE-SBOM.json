@@ -4434,6 +4434,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/common/speech_value.py Python verdicts deleted (segment bounds/chunk seconds/setting seconds/speaker count verdicts moved to TS sole authority; adapter probes typed facts only, kind plus float/int repr; no transcript text, audio or settings payload crosses IPC)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-speech-value-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS speech value judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/speech-value-judgement.ts (IPC speech.value; Python adapter src/dual_engine/speech_value_judgement.py + src/common/speech_value.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-speech-value-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/common/callback_value.py Python verdicts deleted (platform epoch/HTTP status/delivered verdicts moved to TS sole authority; adapter probes typed facts only, kind plus float repr/integer string; ids/labels/text/approval id/Telegram secret/webhook URL never cross IPC)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

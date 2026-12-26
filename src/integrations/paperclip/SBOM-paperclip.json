@@ -6153,6 +6153,29 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable reads None/defaults, fail safe, no fabricated speech verdict)",
+      "jarvis_path": "src/dual_engine/speech_value_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/speech_value_judgement.py",
+        "sidecar/src/speech-value-judgement.ts",
+        "src/common/speech_value.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 339th batch A (2026-12-26): speech value verdicts (transcript segment bounds finite 0<=start<=end, recording chunk seconds [0.01,10] else 0.1 default, voice setting ms to seconds junk reads default finite clamps to validated range, diarization speaker count -1 auto or strict int 1..64; bool/NaN/Inf/junk never pass) moved to TS sole authority; Python probes typed facts only (kind plus float/int repr), no transcript text, audio or settings payload crosses IPC; core unavailable bounds/speakers None, chunk/setting shipped defaults, fail safe; 31458-case differential vs legacy logic, 0 mismatches; former Python verdicts deleted",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/speech-value-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/speech_value.py"
+      ],
+      "wiring_status": "wired default on: speech value judgement (simultaneous segment bounds, diarization speaker count, voice session chunk/settings production callers)"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable reads epoch 0/status None/not delivered, fail closed, no fabricated callback verdict)",
       "jarvis_path": "src/dual_engine/callback_value_judgement.py",
       "jarvis_paths": [

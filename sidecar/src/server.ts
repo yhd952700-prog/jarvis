@@ -316,6 +316,7 @@ import { dispatchRateValue } from "./rate-value-judgement.ts";
 import { dispatchDeliveryValue } from "./delivery-value-judgement.ts";
 import { dispatchCallbackValue } from "./callback-value-judgement.ts";
 import { dispatchPriceValue } from "./price-value-judgement.ts";
+import { dispatchSpeechValue } from "./speech-value-judgement.ts";
 import { dispatchWarningValue } from "./warning-value-judgement.ts";
 import { dispatchVolumeValue } from "./volume-value-judgement.ts";
 import { dispatchBoolValue } from "./bool-value-judgement.ts";
@@ -928,6 +929,7 @@ async function dispatch(
     case "delivery.value":
     case "callback.value":
     case "price.value":
+    case "speech.value":
     case "warning.value":
     case "volume.value":
     case "bool.value":
@@ -2597,6 +2599,12 @@ async function dispatch(
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,
                                               })
+                                            : method === "speech.value"
+                                              ? dispatchSpeechValue({
+                                                  space_id: params.space_id as string,
+                                                  method: params.op as string,
+                                                  params: params.payload as Record<string, unknown>,
+                                                })
                                           : method === "warning.value"
                                             ? dispatchWarningValue({
                                                 space_id: params.space_id as string,

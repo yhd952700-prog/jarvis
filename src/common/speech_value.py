@@ -1,4 +1,5 @@
-"""Speech judgement authority (speech-sweep 2026-12-26).
+"""Speech judgement authority (speech-sweep 2026-12-26;
+dual339 A).
 
 Single place for the raw-number speech judgements that had no
 authority: transcript segment bounds, recording chunk size,
@@ -10,10 +11,16 @@ their validated ranges. Already-safe surfaces stay where they
 are: STT/subtitle/briefing/settings judgements in the TS cores,
 TTS voice-name in timbre_value, speech rate in ratio_value,
 amplitude in volume_value, sample rate in rate_value.
+
+Numeric verdicts live in the TS core ``speech.value``
+(sidecar/src/speech-value-judgement.ts); this module keeps
+probes only (kind + float()/int repr; no transcript text,
+audio or settings payload crosses IPC). Core unavailable
+reads fail safe: bounds/speakers None, chunk/setting
+shipped defaults. Former Python verdicts deleted.
 """
 from __future__ import annotations
 
-import math
 from typing import Any, Optional
 
 #: Known-speaker cap for diarization; more speakers than this
@@ -27,14 +34,44 @@ MAX_CHUNK_SECONDS = 10.0
 DEFAULT_CHUNK_SECONDS = 0.1
 
 
-def _finite_number(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+def _judge(method: str, params: dict):
+    from src.dual_engine.speech_value_judgement import judge
+
+    try:
+        verdict = judge(method, "global_legacy", params)
+    except Exception:
+        return None
+    return verdict if isinstance(verdict, dict) else None
+
+
+def _num_fact(value: Any) -> dict:
+    """Probe: kind + float()/int repr string; verdict in TS."""
+    if value is None:
+        return {"kind": "none", "value": None}
+    if isinstance(value, bool):
+        return {"kind": "bool_true" if value else "bool_false",
+                "value": None}
+    if isinstance(value, str):
+        return {"kind": "str", "value": None}
+    if isinstance(value, int):
+        return {"kind": "int", "value": str(value)}
+    if not isinstance(value, float):
+        return {"kind": "invalid", "value": None}
+    try:
+        return {"kind": "value", "value": repr(float(value))}
+    except (TypeError, ValueError, OverflowError):
+        return {"kind": "invalid", "value": None}
+
+
+def _verdict_number(method: str, params: dict) -> Optional[float]:
+    verdict = _judge(method, params)
+    raw = verdict.get("value") if verdict else None
+    if not isinstance(raw, str):
         return None
     try:
-        number = float(value)
-    except (OverflowError, ValueError):
+        return float(raw)
+    except ValueError:
         return None
-    return number if math.isfinite(number) else None
 
 
 def segment_bounds_or_none(start: Any, end: Any) -> Optional[tuple]:
@@ -43,13 +80,16 @@ def segment_bounds_or_none(start: Any, end: Any) -> Optional[tuple]:
     NaN bounds passed the old ``end < start`` gate (False for
     NaN) and landed in subtitles; negative/Inf bounds likewise.
     """
-    start_value = _finite_number(start)
-    end_value = _finite_number(end)
-    if start_value is None or end_value is None:
+    verdict = _judge("segment", {
+        "start": _num_fact(start), "end": _num_fact(end)})
+    raw = verdict.get("value") if verdict else None
+    if not (isinstance(raw, list) and len(raw) == 2
+            and all(isinstance(item, str) for item in raw)):
         return None
-    if start_value < 0.0 or end_value < start_value:
+    try:
+        return float(raw[0]), float(raw[1])
+    except ValueError:
         return None
-    return start_value, end_value
 
 
 def chunk_seconds_or_default(value: Any) -> float:
@@ -58,10 +98,8 @@ def chunk_seconds_or_default(value: Any) -> float:
     NaN/Inf crashed int() in chunking; zero/negative made
     1-sample chunks (unbounded chunk list).
     """
-    number = _finite_number(value)
-    if number is None or not MIN_CHUNK_SECONDS <= number <= MAX_CHUNK_SECONDS:
-        return DEFAULT_CHUNK_SECONDS
-    return number
+    out = _verdict_number("chunk", {"value": _num_fact(value)})
+    return DEFAULT_CHUNK_SECONDS if out is None else out
 
 
 def setting_seconds_or_default(
@@ -77,17 +115,21 @@ def setting_seconds_or_default(
     read as the default; finite values clamp to the validated
     range.
     """
-    number = _finite_number(value_ms)
-    if number is None:
-        number = float(default_ms)
-    clamped = min(max(number, float(low_ms)), float(high_ms))
-    return clamped / 1000.0
+    out = _verdict_number("setting", {
+        "value_ms": _num_fact(value_ms),
+        "default_ms": _num_fact(default_ms),
+        "low_ms": _num_fact(low_ms),
+        "high_ms": _num_fact(high_ms),
+    })
+    if out is not None:
+        return out
+    try:
+        return float(default_ms) / 1000.0
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
 
 
 def num_speakers_or_none(value: Any) -> Optional[int]:
     """-1 (auto) or a known speaker count 1..64, else None."""
-    if isinstance(value, bool) or not isinstance(value, int):
-        return None
-    if value == -1 or 1 <= value <= MAX_KNOWN_SPEAKERS:
-        return value
-    return None
+    out = _verdict_number("speakers", {"value": _num_fact(value)})
+    return None if out is None else int(out)
