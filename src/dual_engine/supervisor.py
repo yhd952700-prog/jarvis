@@ -4270,7 +4270,51 @@ class SidecarSupervisor:
                         standing = True
                         break
                 if not standing:
-                    raise
+                    # Spawning held (333B): the confirm
+                    # verdict above judged only the
+                    # confirm registry read; a live
+                    # ownerless spawning tree (or a
+                    # late survivor) registering
+                    # during that verdict was never
+                    # judged, and the interruption
+                    # re-raised as an already-landed
+                    # clean STOPPED truth with no
+                    # cleanup reaper over it (the
+                    # interrupted-install terminal
+                    # known check, 332B, already
+                    # re-checks the known set at its
+                    # landing). A candidate outside
+                    # the held-plus-confirm known set
+                    # takes the FAILED + cleanup
+                    # landing below, whose reaper
+                    # re-measures it, so a dead late
+                    # candidate doubts nothing there;
+                    # a moved fence is the superseding
+                    # actor's ownership and still
+                    # re-raises.
+                    known = set(held_sets) | {
+                        id(c) for c in confirm
+                        if c is not None}
+                    with self._lock:
+                        fence_moved = (
+                            generation != self._generation
+                            or self._state
+                            is not SupervisorState.STOPPED
+                            or (self._monitor is not None
+                                and self._monitor.is_alive()
+                                and self._monitor is not (
+                                    threading
+                                    .current_thread())))
+                        late = next(
+                            (c for c in (
+                                self._child,
+                                self._spawning_child,
+                                *self._survivors)
+                             if c is not None
+                             and id(c) not in known),
+                            None)
+                    if fence_moved or late is None:
+                        raise
             with self._lock:
                 self._last_error = (
                     f"sidecar stop interrupted "
