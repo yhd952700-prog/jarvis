@@ -184,7 +184,9 @@ def _binding_expired(binding: Optional[Dict[str, Any]]) -> bool:
     if not binding or not binding.get("expires_at"):
         return False
     text = str(binding["expires_at"]).strip()
-    try:
+    # 结辩：True 在此函数是「已过期」，畸形 expires_at 按已过期处理是
+    # fail-closed（临时授权作废），不是谎报成功（与 net_guard 同口径）。
+    try:  # nosemgrep: jarvis-swallow-exception-return-success
         parsed = datetime.fromisoformat(text.replace("Z", "+00:00")
                                         if text.endswith("Z") else text)
     except ValueError:
