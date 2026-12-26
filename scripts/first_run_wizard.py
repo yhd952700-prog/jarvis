@@ -164,8 +164,10 @@ def _has_loginable_human() -> bool:
 def _has_enabled_model() -> bool:
     """True 当且仅当模型配置存储里至少有一个启用中的模型。"""
     try:
+        from src.common.welcome_value import model_item_enabled
+
         store = get_model_config_store()
-        return any(m.get("enabled") for m in store.list_models())
+        return any(model_item_enabled(m) for m in store.list_models())
     except Exception:  # noqa: BLE001 - 探测失败就当没有
         return False
 
@@ -250,12 +252,19 @@ def _save_model(payload: dict[str, Any]) -> dict[str, Any]:
 
 def configure_ollama(model_name: str, base_url: str = OLLAMA_DEFAULT_BASE_URL) -> dict[str, Any]:
     """登记一个 Ollama 模型（本地，无密钥）。"""
+    from src.common.welcome_value import (
+        wizard_base_url_or_none, wizard_text_or_none)
+
+    model = wizard_text_or_none(model_name, 128)
+    url = wizard_base_url_or_none(base_url)
+    if model is None or url is None:
+        raise ValueError("模型名或 Ollama 地址不合法，未保存。")
     return _save_model(
         {
-            "name": f"ollama:{model_name}",
+            "name": f"ollama:{model}",
             "provider": "ollama",
-            "model": model_name,
-            "base_url": base_url,
+            "model": model,
+            "base_url": url,
             "enabled": True,
         }
     )
@@ -265,13 +274,21 @@ def configure_openai_compatible(
     base_url: str, model_name: str, api_key: str,
 ) -> dict[str, Any]:
     """登记一个 OpenAI 兼容模型，API Key 经 AES-256-GCM 加密后落盘。"""
+    from src.common.welcome_value import (
+        wizard_base_url_or_none, wizard_text_or_none)
+
+    model = wizard_text_or_none(model_name, 128)
+    url = wizard_base_url_or_none(base_url)
+    key = wizard_text_or_none(api_key, 512)
+    if model is None or url is None or key is None:
+        raise ValueError("模型名、地址或 API Key 不合法，未保存。")
     return _save_model(
         {
-            "name": model_name,
+            "name": model,
             "provider": "openai",
-            "model": model_name,
-            "base_url": base_url,
-            "api_key": api_key,
+            "model": model,
+            "base_url": url,
+            "api_key": key,
             "enabled": True,
         }
     )

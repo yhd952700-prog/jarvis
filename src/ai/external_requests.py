@@ -524,8 +524,10 @@ def _match_catalog(profile: Dict[str, Any],
 
 def _draft_body(profile: Dict[str, Any], contact: Dict[str, Any],
                 lines: List[Dict[str, Any]]) -> str:
-    greeting_name = (contact.get("name") or "").split(" ")[0] \
-        if contact.get("name") else ""
+    from src.common.welcome_value import (
+        contact_name_or_empty, greeting_first_name)
+
+    greeting_name = greeting_first_name(contact.get("name"))
     greeting = f"Dear {greeting_name}," if greeting_name else "Hello,"
     priced = [ln for ln in lines if ln["unit_price"] is not None]
     if not lines:
@@ -551,7 +553,7 @@ def _draft_body(profile: Dict[str, Any], contact: Dict[str, Any],
     if template:
         return template.format(
             greeting=greeting, lines="\n".join(rows),
-            name=contact.get("name") or "")
+            name=contact_name_or_empty(contact.get("name")))
     extra = ""
     if unpriced:
         extra = ("\n\nWe are still checking: "
