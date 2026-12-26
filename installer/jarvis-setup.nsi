@@ -1221,6 +1221,22 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\Eagle"
     StrCpy $R0 1
   ${EndIf}
+  ; AltiumDipTrace用户数据根精确同拒（第三百一十八批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert
+  ; 精确根集）：$PROFILE\Documents\Altium
+  ; （工程）、$R3\Altium
+  ; （设置，$R3=APPDATA）、
+  ; $PROFILE\Documents\DipTrace（工程）与
+  ; $R3\DipTrace（设置）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删
+  ; 电路板工程与设置，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ${If} ${DIR} == "$PROFILE\Documents\Altium"
+  ${OrIf} ${DIR} == "$R3\Altium"
+  ${OrIf} ${DIR} == "$PROFILE\Documents\DipTrace"
+  ${OrIf} ${DIR} == "$R3\DipTrace"
+    StrCpy $R0 1
+  ${EndIf}
   ; 通讯与媒体工具数据根精确同拒（第一百九十批 C，
   ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
   ; $R3\Telegram Desktop（Telegram Desktop tdata

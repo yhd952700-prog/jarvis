@@ -5398,6 +5398,24 @@ begin
       '\Documents\EAGLE') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Eagle') or
+    { AltiumDipTrace用户数据根精确同拒（第三百一十八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      Documents\Altium（工程）、
+      {userappdata}\Altium（设置）、
+      Documents\DipTrace（工程）与
+      {userappdata}\DipTrace（设置）
+      本身三面零覆盖——卸载递归删连带删
+      电路板工程与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\Altium') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Altium') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\DipTrace') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\DipTrace') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -8996,6 +9014,24 @@ begin
       '\Documents\EAGLE') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Eagle') or
+    { AltiumDipTrace用户数据根精确同拒（第三百一十八批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      Documents\Altium（工程）、
+      {userappdata}\Altium（设置）、
+      Documents\DipTrace（工程）与
+      {userappdata}\DipTrace（设置）
+      本身三面零覆盖——卸载递归删连带删
+      电路板工程与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\Altium') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Altium') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\DipTrace') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\DipTrace') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

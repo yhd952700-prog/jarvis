@@ -25039,3 +25039,79 @@ def test_kicad_eagle_user_data_roots_rejected() -> None:
         assert needle in macro, (
             f"NSI KiCadEAGLE用户数据根宏缺 {needle}")
     assert "KiCadEAGLE用户数据根" in macro
+
+
+def test_altium_diptrace_user_data_roots_rejected() -> None:
+    """318C: Altium/DipTrace user data roots.
+
+    Documents\\Altium (projects),
+    %APPDATA%\\Altium (settings),
+    Documents\\DipTrace (projects) and
+    %APPDATA%\\DipTrace (settings) are in no
+    exact set on any face. Chosen as program,
+    data or backup dir, recursive deletion
+    removes board projects and settings,
+    with no recovery. Reject exactly on all
+    faces; dedicated subdirs and ordinary
+    same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百一十八批 C" in text, (
+            f"{face} AltiumDipTrace用户数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\documents\\altium",
+        "c:\\users\\u\\appdata\\roaming\\altium",
+        "c:\\users\\u\\documents\\diptrace",
+        "c:\\users\\u\\appdata\\roaming\\diptrace",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    profile = "C:\\Users\\u"
+    appdata = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(profile + "\\Documents\\Altium")
+    assert is_root(appdata + "\\Altium\\")
+    assert is_root(profile + "\\Documents\\DipTrace")
+    assert is_root(appdata + "\\DipTrace")
+    assert not is_root(
+        profile + "\\Documents\\Altium\\JarvisData")
+    assert not is_root("D:\\Altium")
+    assert not is_root("D:\\DipTrace")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in (
+                ("{%USERPROFILE}", "Documents\\Altium"),
+                ("{userappdata}", "Altium"),
+                ("{%USERPROFILE}", "Documents\\DipTrace"),
+                ("{userappdata}", "DipTrace")):
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺AltiumDipTrace用户"
+                f"数据根 {leaf}")
+        assert "AltiumDipTrace用户数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ('"Altium"', '"DipTrace"'):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺AltiumDipTrace用户"
+                f"数据根 {needle}")
+        assert "AltiumDipTrace用户数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    for needle in ('"$PROFILE\\Documents\\Altium"',
+                   '"$R3\\Altium"',
+                   '"$PROFILE\\Documents\\DipTrace"',
+                   '"$R3\\DipTrace"'):
+        assert needle in macro, (
+            f"NSI AltiumDipTrace用户数据根宏缺 {needle}")
+    assert "AltiumDipTrace用户数据根" in macro
