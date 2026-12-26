@@ -245,11 +245,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
                         headers={"Cache-Control": "no-store",
                                  "X-Jarvis-Frame-Sha256": str(frame.get("sha256") or "")})
 
-    def _browser_state(bot_key: str) -> Dict[str, Any]:
+    def _browser_state(bot_key: str, space_id: str = "") -> Dict[str, Any]:
         from src.ai.tools.browser_tools import BrowserError, bot_session_state
 
         try:
-            state = bot_session_state(bot_key)
+            state = bot_session_state(bot_key, space_id=space_id)
         except BrowserError as exc:
             return {"bot_id": bot_key, "started": False, "url": "", "title": "",
                     "error": str(exc)}
@@ -311,39 +311,39 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
         }
 
     @router.get("/bots/{bot_key}/browser")
-    def bot_browser(bot_key: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+    def bot_browser(bot_key: str, space_id: str = "", viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         _require_owner(viewer)
-        return {"browser": _browser_state(bot_key)}
+        return {"browser": _browser_state(bot_key, space_id)}
 
     @router.post("/bots/{bot_key}/browser/navigate")
-    def bot_browser_navigate(bot_key: str, payload: BrowserNavigateRequest,
+    def bot_browser_navigate(bot_key: str, payload: BrowserNavigateRequest, space_id: str = "",
                              viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         """Owner 在该 Bot 的专属浏览器里打开网页（只读浏览，复用 SSRF guard）。"""
         _require_owner(viewer)
         from src.ai.tools.browser_tools import BrowserError, get_bot_session
 
         try:
-            result = get_bot_session(bot_key).navigate(payload.url)
+            result = get_bot_session(bot_key, space_id=space_id).navigate(payload.url)
         except BrowserError as exc:
             raise _http(422, "browser_navigate_failed", str(exc))
-        return {"browser": _browser_state(bot_key), "result": result}
+        return {"browser": _browser_state(bot_key, space_id), "result": result}
 
     @router.post("/bots/{bot_key}/browser/close")
-    def bot_browser_close(bot_key: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+    def bot_browser_close(bot_key: str, space_id: str = "", viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         _require_owner(viewer)
         from src.ai.tools.browser_tools import close_bot_session
 
-        closed = close_bot_session(bot_key)
-        return {"closed": closed, "browser": _browser_state(bot_key)}
+        closed = close_bot_session(bot_key, space_id=space_id)
+        return {"closed": closed, "browser": _browser_state(bot_key, space_id)}
 
     @router.get("/bots/{bot_key}/browser/screen")
-    def bot_browser_screen(bot_key: str, viewer: Any = Depends(dependency)) -> Response:
+    def bot_browser_screen(bot_key: str, space_id: str = "", viewer: Any = Depends(dependency)) -> Response:
         """该 Bot 浏览器当前页真截图 PNG；未启动 409 明示。"""
         _require_owner(viewer)
         from src.ai.tools.browser_tools import BrowserError, get_bot_session
 
         try:
-            data = get_bot_session(bot_key).screenshot_png()
+            data = get_bot_session(bot_key, space_id=space_id).screenshot_png()
         except BrowserError as exc:
             raise _http(409, "browser_screen_unavailable", str(exc))
         return Response(content=data, media_type="image/png",
@@ -398,7 +398,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
     @router.get("/bots/{bot_key}/browser/screen/stream")
-    def bot_browser_screen_stream(bot_key: str,
+    def bot_browser_screen_stream(bot_key: str, space_id: str = "",
                                   interval_ms: int = Query(default=1000),
                                   max_frames: int = Query(default=60),
                                   viewer: Any = Depends(dependency)) -> EventSourceResponse:
@@ -407,14 +407,14 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
         from src.ai.tools.browser_tools import BrowserError, get_bot_session
 
         try:
-            get_bot_session(bot_key).screenshot_png()
+            get_bot_session(bot_key, space_id=space_id).screenshot_png()
         except BrowserError as exc:
             raise _http(409, "browser_screen_unavailable", str(exc))
 
         def fetch():
             import hashlib
 
-            data = get_bot_session(bot_key).screenshot_png()
+            data = get_bot_session(bot_key, space_id=space_id).screenshot_png()
             return "image/png", data, hashlib.sha256(data).hexdigest()
 
         return EventSourceResponse(

@@ -1115,10 +1115,13 @@ class BotBrowserHandle:
     "Cannot switch to a different thread"（H1 真网关实测）。故每 Bot
     一条专属单线程 executor 持有会话，外部只投递操作。"""
 
-    def __init__(self, bot_id: str) -> None:
+    def __init__(self, bot_id: str, *, space_id: str = "",
+                 agent_id: str = "") -> None:
         from concurrent.futures import ThreadPoolExecutor
 
         self.bot_id = bot_id
+        self.space_id = space_id
+        self.agent_id = agent_id or bot_id
         # 会话持久与下载按 Bot 隔离落数据根（目录名取 bot_id 哈希，
         # 不暴露/不穿越）；无数据根时纯内存，不悄悄写别处。
         download_dir = storage_state_path = None
@@ -1135,7 +1138,9 @@ class BotBrowserHandle:
                 Path(root) / "browser-sessions" / f"{key}.state")
         self._session = BrowserSession(
             download_dir=download_dir,
-            storage_state_path=storage_state_path)
+            storage_state_path=storage_state_path,
+            space_id=space_id, agent_id=self.agent_id,
+            profile_base=root)
         self._executor = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix=f"bot-browser-{bot_id[:12]}")
         self._closed = False
@@ -1157,39 +1162,12 @@ class BotBrowserHandle:
     def navigate(self, url: str) -> Dict[str, Any]:
         return self._run(lambda: self._session.navigate(url), 60)
 
-    def _hold_secret(self, value: str) -> None:
-        if value and value not in self._held_secrets:
-            self._held_secrets.append(value)
-
-    def _redact_text(self, text: Any) -> Any:
-        if not isinstance(text, str) or not self._held_secrets:
-            return text
-        for secret in self._held_secrets:
-            if secret:
-                text = text.replace(secret, REDACTED)
-        return text
-
-    def _record(self, action: str, ok: bool,
-                detail: Optional[Dict[str, Any]] = None) -> None:
-        """evidence 证据包记一条。detail 只许已脱敏字段（调用方保证
-        不带填入值）；环形保留最近 MAX_EVIDENCE_ACTIONS 条。"""
-        entry = {"ts": time.time(), "action": action, "ok": bool(ok)}
-        if detail:
-            entry.update(detail)
-        self._evidence.append(entry)
-        del self._evidence[:-MAX_EVIDENCE_ACTIONS]
+    def call(self, fn, timeout: float = 60):
+        """在会话专属线程执行 fn(session)（Space 隔离工具面入口）。"""
+        return self._run(lambda: fn(self._session), timeout)
 
     def evidence(self) -> Dict[str, Any]:
-        """browser evidence 证据包：动作流水（无值）+ 下载 + 标签数。
-        未启动也如实回空包，不触发启动。"""
-        with self._lock:
-            return {
-                "actions": list(self._evidence),
-                "action_count": len(self._evidence),
-                "downloads": list(self._downloads),
-                "tabs": len(self._pages),
-                "held_secrets": len(self._held_secrets),
-            }
+        return self._session.evidence()
 
     def tabs(self) -> Dict[str, Any]:
         return self._run(self._session.tabs, 15)
@@ -1220,25 +1198,32 @@ _bot_sessions: Dict[str, BotBrowserHandle] = {}
 _bot_sessions_lock = threading.Lock()
 
 
+def _bot_session_key(bot_id: str, space_id: str = "") -> str:
+    bot = str(bot_id or "").strip()
+    if not bot:
+        raise BrowserError("bot_id 不能为空")
+    if not space_id:
+        return bot
+    from src.gateway.be_suggest_c import browser_isolation_key
+    return browser_isolation_key(space_id=space_id, agent_id=bot)
+
+
 def get_bot_session(bot_id: str, *, space_id: str = "") -> BotBrowserHandle:
     """取（或懒建）某 Bot 的专属浏览器句柄；Space 不同会话不同。"""
-    from src.gateway.be_suggest_c import browser_isolation_key
-    key = browser_isolation_key(
-        space_id=space_id, agent_id=str(bot_id or "").strip()) \
-        if space_id else str(bot_id or "").strip()
-    if not key:
-        raise BrowserError("bot_id 不能为空")
+    key = _bot_session_key(bot_id, space_id)
     with _bot_sessions_lock:
         sess = _bot_sessions.get(key)
         if sess is None:
-            sess = BotBrowserHandle(key)
+            sess = BotBrowserHandle(
+                key, space_id=space_id,
+                agent_id=str(bot_id or "").strip())
             _bot_sessions[key] = sess
         return sess
 
 
-def bot_session_state(bot_id: str) -> Dict[str, Any]:
+def bot_session_state(bot_id: str, *, space_id: str = "") -> Dict[str, Any]:
     """某 Bot 浏览器状态；从未建过会话 = 未启动（不为查询而建）。"""
-    key = str(bot_id or "").strip()
+    key = _bot_session_key(bot_id, space_id)
     with _bot_sessions_lock:
         sess = _bot_sessions.get(key)
     if sess is None:
@@ -1246,9 +1231,9 @@ def bot_session_state(bot_id: str) -> Dict[str, Any]:
     return {"bot_id": key, **sess.state()}
 
 
-def close_bot_session(bot_id: str) -> bool:
+def close_bot_session(bot_id: str, *, space_id: str = "") -> bool:
     """关掉并移除某 Bot 的浏览器会话；本来没有返回 False。"""
-    key = str(bot_id or "").strip()
+    key = _bot_session_key(bot_id, space_id)
     with _bot_sessions_lock:
         sess = _bot_sessions.pop(key, None)
     if sess is None:
@@ -1350,6 +1335,21 @@ def _session(session: Any = None) -> BrowserSession:
     return session if isinstance(session, BrowserSession) else get_default_session()
 
 
+def _dispatch(session: Any, kwargs: Dict[str, Any], fn):
+    """host 注入 space_id/agent_id 时走 per-Space/per-Bot 隔离会话
+    （专属线程执行）；模型参数面不暴露这两键。无注入保持默认会话。"""
+    if isinstance(session, BrowserSession):
+        return fn(session)
+    space_id = str(kwargs.get("space_id") or "").strip()
+    agent_id = str(kwargs.get("agent_id") or kwargs.get("bot_id")
+                   or "").strip()
+    if space_id or agent_id:
+        handle = get_bot_session(agent_id or "default",
+                                 space_id=space_id)
+        return handle.call(fn)
+    return fn(get_default_session())
+
+
 def browser_navigate(
     url: str = "", wait_until: str = "domcontentloaded",
     session: Any = None, **kwargs: Any
@@ -1357,7 +1357,7 @@ def browser_navigate(
     """打开 URL，返回标题与状态（只读浏览，不须审批）。
     wait_until: commit/domcontentloaded/load/networkidle。"""
     try:
-        result = _session(session).navigate(url, wait_until=wait_until)
+        result = _dispatch(session, kwargs, lambda s: s.navigate(url, wait_until=wait_until))
     except Exception as exc:  # noqa: BLE001 - 诚实失败，不编结果
         return _fail("failed", str(exc)[:300])
     return _ok(result)
@@ -1368,7 +1368,7 @@ def browser_read(
 ) -> Dict[str, Any]:
     """读当前页正文与链接（只读浏览，不须审批）。"""
     try:
-        result = _session(session).read(selector)
+        result = _dispatch(session, kwargs, lambda s: s.read(selector))
     except Exception as exc:  # noqa: BLE001 - 诚实失败，不编结果
         return _fail("failed", str(exc)[:300])
     return _ok(result)
@@ -1381,9 +1381,9 @@ def browser_click(
     """点一个元素（selector 或 browser_read 返回的 elements
     index）。撞上提交控件只回 approval_required，绝不点下去。"""
     try:
-        result = _session(session).click(
+        result = _dispatch(session, kwargs, lambda s: s.click(
             selector, index=index if index is not None and index >= 0
-            else None)
+            else None))
     except _ApprovalRequired as exc:
         return _fail("approval_required", str(exc))
     except Exception as exc:  # noqa: BLE001 - 诚实失败，不编结果
@@ -1398,9 +1398,9 @@ def browser_fill(
     """给输入框填值（selector 或 elements index；只改会话内
     状态，不提交）。"""
     try:
-        result = _session(session).fill(
+        result = _dispatch(session, kwargs, lambda s: s.fill(
             selector, value,
-            index=index if index is not None and index >= 0 else None)
+            index=index if index is not None and index >= 0 else None))
     except Exception as exc:  # noqa: BLE001 - 诚实失败，不编结果
         return _fail("failed", str(exc)[:300])
     return _ok(result)
@@ -1415,9 +1415,8 @@ def browser_submit(
 ) -> Dict[str, Any]:
     """提交表单：先验审批（approved 且未过期），验过才点提交。"""
     try:
-        result = _session(session).submit(
-            approval_id, selector=selector, store=store
-        )
+        result = _dispatch(session, kwargs, lambda s: s.submit(
+            approval_id, selector=selector, store=store))
     except _ApprovalRequired as exc:
         # 验批失败的结构化 status（approval_not_found / approval_expired /
         # approval_required）原样带回；无 approval_id、未批、过期一律不动手。
@@ -1434,8 +1433,8 @@ def browser_wait(
 ) -> Dict[str, Any]:
     """等元素/文本出现或消失（只读等待，不须审批）。"""
     try:
-        result = _session(session).wait_for(
-            selector, text, state=state, timeout_ms=timeout_ms)
+        result = _dispatch(session, kwargs, lambda s: s.wait_for(
+            selector, text, state=state, timeout_ms=timeout_ms))
     except Exception as exc:  # noqa: BLE001 - 诚实失败，不编结果
         return _fail("failed", str(exc)[:300])
     return _ok(result)
@@ -1447,16 +1446,17 @@ def browser_tabs(
 ) -> Dict[str, Any]:
     """多标签：action=list/switch/close（只改会话内状态）。"""
     try:
-        sess = _session(session)
-        if action == "list":
-            result = sess.tabs()
-            result["downloads"] = sess.downloads()["downloads"]
-        elif action == "switch":
-            result = sess.switch_tab(index)
-        elif action == "close":
-            result = sess.close_tab(index)
-        else:
+        def _tabs(sess):
+            if action == "list":
+                out = sess.tabs()
+                out["downloads"] = sess.downloads()["downloads"]
+                return out
+            if action == "switch":
+                return sess.switch_tab(index)
+            return sess.close_tab(index)
+        if action not in ("list", "switch", "close"):
             return _fail("failed", f"action 只认 list/switch/close：{action!r}")
+        result = _dispatch(session, kwargs, _tabs)
     except Exception as exc:  # noqa: BLE001
         return _fail("failed", str(exc)[:300])
     return _ok(result)
@@ -1468,9 +1468,9 @@ def browser_select(
 ) -> Dict[str, Any]:
     """下拉框选值（selector 或 elements index；只改会话内状态）。"""
     try:
-        result = _session(session).select_option(
+        result = _dispatch(session, kwargs, lambda s: s.select_option(
             selector, value,
-            index=index if index is not None and index >= 0 else None)
+            index=index if index is not None and index >= 0 else None))
     except Exception as exc:  # noqa: BLE001
         return _fail("failed", str(exc)[:300])
     return _ok(result)
@@ -1482,7 +1482,7 @@ def browser_evidence(
     """browser evidence 证据包（只读）：动作流水/下载/标签，
     填入值永不入包，敏感值只记长度与类别。"""
     try:
-        result = _session(session).evidence()
+        result = _dispatch(session, kwargs, lambda s: s.evidence())
     except Exception as exc:  # noqa: BLE001
         return _fail("failed", str(exc)[:300])
     return _ok(result)
