@@ -37,23 +37,33 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 import time
 import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
 from src.common.atomic_write import atomic_write_text, exclusive_file_lock
+from src.common.trial_value import (
+    approver_or_none,
+    bot_key_or_none,
+    clean_error,
+    clean_output,
+    clean_report,
+    clean_usage,
+    decision_or_none,
+    dir_key,
+    reason_or_none,
+    routine_or_none,
+    run_id_or_none,
+)
 
 logger = logging.getLogger("jarvis.ai.trial_zone")
 
-_SAFE_KEY_RE = re.compile(r"[^A-Za-z0-9_.-]+")
-
 
 def _safe_key(bot_key: str) -> str:
-    """Bot key → 目录名：只留安全字符，其余变横线（防路径穿越）。"""
-    cleaned = _SAFE_KEY_RE.sub("-", str(bot_key or "")).strip("-.")
-    return cleaned or "bot"
+    """Bot key → 目录名（trial_value.dir_key 唯一权威：安全键不变，
+    有损键带哈希后缀，不同 Bot 永不共用同一试跑目录）。"""
+    return dir_key(bot_key)
 
 
 def estimate_cost(usage: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -62,12 +72,15 @@ def estimate_cost(usage: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         return {"cost": 0.0, "complete": True, "unknown_calls": 0, "usage": {}}
     from .budget import _cost_for_usage
 
-    cost, complete, unknown_calls = _cost_for_usage(usage)
+    cost, complete, unknown_calls = _cost_for_usage(clean_usage(usage))
+    cost = float(cost)
+    if cost != cost or cost in (float("inf"), float("-inf")) or cost < 0:
+        cost, complete = 0.0, False
     return {
-        "cost": float(cost),
+        "cost": cost,
         "complete": bool(complete),
-        "unknown_calls": int(unknown_calls),
-        "usage": dict(usage),
+        "unknown_calls": max(0, int(unknown_calls)),
+        "usage": clean_usage(usage),
     }
 
 
@@ -128,6 +141,13 @@ class TrialZone:
         from .employee_store import EmployeeStore
         from .probation import new_probation_record
 
+        bot_key = bot_key_or_none(bot_key)
+        routine = routine_or_none(routine)
+        if bot_key is None or routine is None:
+            raise ValueError("invalid trial bot_key/routine shape")
+        if not callable(executor):
+            raise ValueError("trial executor must be callable")
+
         run_id = f"trial-{uuid.uuid4().hex[:10]}"
         run_dir = self.run_dir(bot_key, run_id)
         workdir = run_dir / "work"
@@ -155,11 +175,13 @@ class TrialZone:
         error = ""
         try:
             result = executor(ctx) or {}
-            output = result.get("output")
+            if not isinstance(result, dict):
+                raise TypeError("trial executor must return a dict")
+            output = clean_output(result.get("output"))
             usage = result.get("usage") if isinstance(result.get("usage"), dict) else None
         except Exception as exc:  # noqa: BLE001 - 试跑失败如实入报告
             status = "failed"
-            error = f"{type(exc).__name__}: {exc}"
+            error = clean_error(f"{type(exc).__name__}: {exc}")
             logger.warning("trial run failed bot=%s run=%s: %s", bot_key, run_id, exc)
         report: Dict[str, Any] = {
             "run_id": run_id,
@@ -180,6 +202,10 @@ class TrialZone:
         return report
 
     def get_report(self, bot_key: str, run_id: str) -> Optional[Dict[str, Any]]:
+        bot_key = bot_key_or_none(bot_key)
+        run_id = run_id_or_none(run_id)
+        if bot_key is None or run_id is None:
+            return None
         path = self.run_dir(bot_key, run_id) / "report.json"
         if not path.is_file():
             return None
@@ -187,14 +213,16 @@ class TrialZone:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
-        return data if isinstance(data, dict) else None
+        return clean_report(data, bot_key, run_id)
 
     def _report_lock(self, bot_key: str, run_id: str):
         path = self.run_dir(bot_key, run_id) / "report.json"
         return exclusive_file_lock(f"{path}.lock", description="试跑报告")
 
-    def _save_report(self, bot_key: str, report: Dict[str, Any]) -> None:
-        path = self.run_dir(bot_key, str(report["run_id"])) / "report.json"
+    def _save_report(self, bot_key: str, run_id: str,
+                     report: Dict[str, Any]) -> None:
+        # run_id 只认调用方寻址值，绝不认报告文件里的字段（防改向写）。
+        path = self.run_dir(bot_key, run_id) / "report.json"
         atomic_write_text(
             path,
             json.dumps(report, ensure_ascii=False, indent=2, default=str))
@@ -216,6 +244,13 @@ class TrialZone:
             return {"ok": False, "reason": "trial_run_not_found"}
         if report.get("status") != "completed":
             return {"ok": False, "reason": "trial_run_not_completed"}
+        if report.get("promotion_status") == "pending":
+            return {"ok": False, "reason": "promotion_already_pending",
+                    "approval_id": report.get("promotion_approval_id")}
+        if report.get("promotion_status") == "promoted":
+            return {"ok": False, "reason": "promotion_already_promoted"}
+        if report.get("promotion_status") == "rejected":
+            return {"ok": False, "reason": "promotion_rejected"}
         gate = self._gate_or_default()
         req = gate.workflow.submit(
             subject=f"试跑放行：{bot_key}",
@@ -225,7 +260,7 @@ class TrialZone:
         )
         report["promotion_status"] = "pending"
         report["promotion_approval_id"] = req.id
-        self._save_report(bot_key, report)
+        self._save_report(bot_key, run_id, report)
         return {"ok": True, "approval_id": req.id, "report": report}
 
     def decide_promotion(
@@ -237,6 +272,11 @@ class TrialZone:
         reason: str = "",
     ) -> Dict[str, Any]:
         """机主决策：批准 → Bot 转正式；驳回 → 留在试跑区，正式面零写入。"""
+        approved = decision_or_none(approved)
+        approver = approver_or_none(approver)
+        reason = reason_or_none(reason)
+        if approved is None or approver is None or reason is None:
+            return {"ok": False, "reason": "invalid_decision_shape"}
         if self.get_report(bot_key, run_id) is None:
             return {"ok": False, "reason": "trial_run_not_found"}
         with self._report_lock(bot_key, run_id):
@@ -263,7 +303,7 @@ class TrialZone:
             report["promotion_status"] = "rejected"
             report["promotion_decided_by"] = approver
             report["promotion_decided_at"] = time.time()
-            self._save_report(bot_key, report)
+            self._save_report(bot_key, run_id, report)
             return {"ok": True, "promoted": False, "report": report}
 
         # 放行：写正式员工库。已存在的同名正式 Bot 不覆盖配置，只把
@@ -295,5 +335,5 @@ class TrialZone:
         report["promotion_status"] = "promoted"
         report["promotion_decided_by"] = approver
         report["promotion_decided_at"] = time.time()
-        self._save_report(bot_key, report)
+        self._save_report(bot_key, run_id, report)
         return {"ok": True, "promoted": True, "report": report}
