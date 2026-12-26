@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from ..ai.personal_context import get_personal_context
@@ -98,12 +98,15 @@ def update_profile(
     if req.preference:
         key = str(req.preference.get("key", "")).strip()
         if key:
-            pref = pcm.set_preference(
-                pid,
-                key,
-                req.preference.get("value"),
-                confidence=float(req.preference.get("confidence", 0.8)),
-            )
+            try:
+                pref = pcm.set_preference(
+                    pid,
+                    key,
+                    req.preference.get("value"),
+                    confidence=req.preference.get("confidence", 0.8),
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
             kernel_synced = kernel_synced and bool(pref.kernel_synced)
             written.append(f"preference:{key}")
 

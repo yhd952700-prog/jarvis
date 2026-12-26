@@ -55,6 +55,7 @@ from src.common.atomic_write import (
     save_principals_store,
 )
 from src.common.cosine import cosine_similarity as _cosine_authority
+from src.common.ratio_value import bounded_ratio, ratio_or_default
 from src.common.engines import EngineUnavailableError, data_dir
 from src.voice.sherpa_probe import sherpa_available as _sherpa_available
 from src.common.fs_permissions import chmod_owner_only as _secure_chmod
@@ -275,6 +276,18 @@ def cosine_similarity(a: Any, b: Any) -> float:
 # --------------------------------------------------------------------------- #
 
 
+def _stored_threshold(record: Dict[str, Any]) -> float:
+    """Stored threshold, fail-closed to the default when unusable.
+
+    Only calibrated/default values in [CALIBRATED_MIN, CALIBRATED_MAX]
+    are ever written; a negative/NaN/percent-shaped stored value must
+    never widen matching (score >= negative always matches).
+    """
+    return ratio_or_default(
+        record.get("threshold"), DEFAULT_THRESHOLD,
+        low=CALIBRATED_MIN, high=CALIBRATED_MAX)
+
+
 def calibrate_threshold(intra_similarities: Sequence[float]) -> Tuple[float, Dict[str, Any]]:
     """按注册样本两两相似度定阈值。
 
@@ -282,7 +295,12 @@ def calibrate_threshold(intra_similarities: Sequence[float]) -> Tuple[float, Dic
     只有 1 句标定不了，回默认阈值并老实说没标定。同人相似度本身就很低
     （< 0.5）时标“不可靠”：录音可能有问题，界面会提示重录。
     """
-    values = [float(v) for v in intra_similarities if v is not None]
+    values = [
+        value for value in (
+            bounded_ratio(v, low=-1.0, high=1.0)
+            for v in intra_similarities
+        ) if value is not None
+    ]
     if len(values) < 1:
         return DEFAULT_THRESHOLD, {
             "calibrated": False, "reliable": False,
@@ -493,13 +511,13 @@ def verify(principal: str, samples: Any) -> Dict[str, Any]:
     if raw is None:
         return {
             "matched": False, "score": None,
-            "threshold": float(record.get("threshold") or DEFAULT_THRESHOLD),
+            "threshold": _stored_threshold(record),
             "enrolled": True, "reason": "decrypt_failed",
             "message": "声纹解不开了（密钥文件可能丢了），请删除后重新注册。",
         }
     query = _extract_embedding_from_samples(npy.asarray(samples, dtype=npy.float32))
     score = cosine_similarity(query, _bytes_to_vec(raw))
-    threshold = float(record.get("threshold") or DEFAULT_THRESHOLD)
+    threshold = _stored_threshold(record)
     matched = bool(score >= threshold)
     return {
         "matched": matched,
@@ -698,7 +716,7 @@ def voiceprint_status(principal: str = "") -> Dict[str, Any]:
         "enrolled": enrolled,
         "enrolled_at": record.get("enrolled_at") if enrolled else None,
         "sample_count": int(record.get("sample_count") or 0) if enrolled else 0,
-        "threshold": float(record.get("threshold") or DEFAULT_THRESHOLD) if enrolled else None,
+        "threshold": _stored_threshold(record) if enrolled else None,
         "calibrated": bool(record.get("calibrated")) if enrolled else False,
         "reliable": bool(record.get("reliable")) if enrolled else False,
         "enrolled_speakers": [principal] if enrolled and principal else [],

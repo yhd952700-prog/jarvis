@@ -50,6 +50,7 @@ from pydantic import BaseModel, Field
 
 from .account_context import require_account_principal, require_write_account_principal
 from src.common.iso_time import iso_epoch_or_none
+from src.common.ratio_value import ratio_or_default, unit_ratio
 from src._time import utc_now_iso_aware as _now_iso
 
 logger = logging.getLogger(__name__)
@@ -896,17 +897,15 @@ def audit_result_only_notices(viewer: Any = None) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 def get_clarify_threshold() -> float:
-    """当前置信度阈值（默认 0.6，可配）。"""
-    try:
-        return float(load_state().get("clarify_threshold") or CLARIFY_DEFAULT_THRESHOLD)
-    except (TypeError, ValueError):
-        return CLARIFY_DEFAULT_THRESHOLD
+    """当前置信度阈值（默认 0.6，可配；存量坏值回默认）。"""
+    return ratio_or_default(
+        load_state().get("clarify_threshold"), CLARIFY_DEFAULT_THRESHOLD)
 
 
 def set_clarify_threshold(value: float) -> Dict[str, Any]:
     """改置信度阈值：只能在 0 到 1 之间。"""
-    threshold = float(value)
-    if not 0.0 <= threshold <= 1.0:
+    threshold = unit_ratio(value)
+    if threshold is None:
         raise ValueError("置信度阈值只能在 0 到 1 之间")
     state = load_state()
     state["clarify_threshold"] = threshold
@@ -928,14 +927,23 @@ def should_clarify(
     度传进来；没传分数时只按文字判断：空指令先问，别的按文字直接执行，
     绝不假装“测过置信度”。
     """
-    limit = float(threshold if threshold is not None else get_clarify_threshold())
+    limit = ratio_or_default(
+        threshold if threshold is not None else get_clarify_threshold(),
+        CLARIFY_DEFAULT_THRESHOLD)
     body = str(text or "").strip()
     if not body:
         return {"needs_clarify": True, "threshold": limit, "confidence": confidence,
                 "question": "刚才那句我没听清，能再说一遍吗？",
                 "reason": "指令是空的，没法猜你要干什么。"}
     if confidence is not None:
-        score = float(confidence)
+        score = unit_ratio(confidence)
+        if score is None:
+            # NaN/Inf/percent-shaped confidence is not "confident":
+            # ask first instead of executing on a broken score.
+            return {"needs_clarify": True, "threshold": limit,
+                    "confidence": None,
+                    "question": f"我没太听清，你是想让我“{body}”吗？是的话说“对”，不是就再说一遍。",
+                    "reason": "置信度分数不合法（须为 0 到 1 之间），先问一句再干。"}
         if score < limit:
             return {"needs_clarify": True, "threshold": limit, "confidence": score,
                     "question": f"我没太听清，你是想让我“{body}”吗？是的话说“对”，不是就再说一遍。",

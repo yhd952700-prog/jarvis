@@ -22,6 +22,8 @@ from typing import Any, Callable, Dict, List, Optional
 import uuid
 import threading
 
+from src.common.money_amount import finite_nonnegative
+from src.common.ratio_value import unit_ratio
 from src.kernels._crosscutting import kernel_action
 
 
@@ -101,6 +103,22 @@ class EvaluationCriteria:
     max_retries: int = 3
     require_all_critical: bool = True   # All critical criteria must pass
     custom_weights: Dict[str, float] = field(default_factory=dict)  # criterion -> weight
+
+    def __post_init__(self) -> None:
+        for name in ("success_threshold", "partial_threshold",
+                     "off_track_threshold"):
+            value = unit_ratio(getattr(self, name))
+            if value is None:
+                raise ValueError(f"{name} must be a finite ratio in [0, 1]")
+            setattr(self, name, value)
+        weights: Dict[str, float] = {}
+        for name, raw in dict(self.custom_weights or {}).items():
+            weight = finite_nonnegative(raw)
+            if weight is None:
+                raise ValueError(
+                    f"custom weight {name!r} must be finite and >= 0")
+            weights[str(name)] = weight
+        self.custom_weights = weights
 
 
 @dataclass

@@ -9,6 +9,7 @@ from typing import Any, List
 from urllib.parse import urlparse
 
 from src.common.close_context import CloseContextMixin
+from src.common.ratio_value import unit_ratio
 from src.tasks._queue_paths import resolve_sqlite_store
 
 
@@ -105,7 +106,7 @@ class ProviderMetricsRepository(CloseContextMixin):
         if parsed.scheme != "sqlite":
             raise ValueError(f"Unsupported DATABASE_URL scheme: {parsed.scheme!r}")
 
-        if parsed.path in ("", ":memory:"):
+        if parsed.path in ("", ":memory:", "/:memory:"):
             return Path(":memory:")
 
         path_value = parsed.path
@@ -152,6 +153,13 @@ class ProviderMetricsRepository(CloseContextMixin):
             self._conn.commit()
 
     def record(self, metric: ProviderMetric) -> ProviderMetric:
+        success_rate = unit_ratio(metric.success_rate)
+        if success_rate is None:
+            raise ValueError("success_rate must be a finite ratio in [0, 1]")
+        metric = ProviderMetric(
+            provider=metric.provider, model=metric.model,
+            timestamp=metric.timestamp, latency_ms=metric.latency_ms,
+            success_rate=success_rate)
         with self._lock:
             self._conn.execute(
                 """

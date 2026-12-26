@@ -23,6 +23,9 @@ from __future__ import annotations
 import copy
 from typing import Any, Dict, List, Optional
 
+from src.common.money_amount import finite_nonnegative
+from src.common.ratio_value import bounded_ratio
+
 RESERVED_OPERATIONS = ("payment", "purchase", "contract", "spending", "credential")
 RESERVED_NOTE = "付款 / 购买 / 合同 / 支出 / API Key 始终需 Hughes 确认，不在「全部开放」范围内"
 
@@ -256,18 +259,14 @@ def validate_advanced_config(
     bud = _as_dict(data.get("budget"), "invalid_budget")
     soft = bud.get("soft_limit_usd")
     if soft is not None:
-        try:
-            soft = float(soft)
-        except (TypeError, ValueError):
+        soft = finite_nonnegative(soft)
+        if soft is None:
             raise _err("invalid_budget", "预算软上限须为数字")
-        if soft < 0 or soft > 1_000_000:
+        if soft > 1_000_000:
             raise _err("invalid_budget", "预算软上限超出合理范围")
-    ratio = bud.get("warn_at_ratio", 0.8)
-    try:
-        ratio = float(ratio)
-    except (TypeError, ValueError):
-        raise _err("invalid_budget", "预算提醒比例须为数字")
-    if not 0 < ratio <= 1:
+    ratio = bounded_ratio(
+        bud.get("warn_at_ratio", 0.8), low=0.0, high=1.0)
+    if ratio is None or ratio == 0:
         raise _err("invalid_budget", "预算提醒比例须在 0-1 之间")
     token_limit = bud.get("monthly_token_limit")
     if token_limit is not None:
@@ -418,14 +417,10 @@ def budget_status(config: Any, *, spent_usd: Optional[float],
     )
 
     bud = (config or {}).get("budget") or {}
-    soft = bud.get("soft_limit_usd")
-    try:
-        soft = float(soft) if soft is not None else None
-    except (TypeError, ValueError):
-        soft = None
-    try:
-        ratio = float(bud.get("warn_at_ratio") or 0.8)
-    except (TypeError, ValueError):
+    soft_raw = bud.get("soft_limit_usd")
+    soft = finite_nonnegative(soft_raw) if soft_raw is not None else None
+    ratio = bounded_ratio(bud.get("warn_at_ratio"), low=0.0, high=1.0)
+    if ratio is None or ratio == 0:
         ratio = 0.8
     warn_percent = max(1, min(99, round(ratio * 100)))
     token_limit = bud.get("monthly_token_limit")

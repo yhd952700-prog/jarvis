@@ -51,6 +51,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 from src._time import utc_now
 from src.common.atomic_write import atomic_write_text, exclusive_file_lock
 from src.common.data_paths import default_data_file
+from src.common.ratio_value import clamped_unit_ratio, unit_ratio
 from src.common.sqlite_no_mmap import apply_no_mmap
 
 logger = logging.getLogger("jarvis.kernel.identity")
@@ -492,13 +493,24 @@ def _stamp_registered_at(entry: Dict[str, Any]) -> str:
 # --------------------------------------------------------------------------- #
 
 def _coerce_trust_number(raw: Any) -> Optional[float]:
-    """Normalise a trust score to ``[0, 1]``, or ``None`` when absent/invalid."""
+    """Normalise a trust score to ``[0, 1]``, or ``None`` when absent/invalid.
+
+    Finite out-of-range values clamp (historical contract); NaN/Inf/
+    bool are invalid -- the old clamp idiom turned NaN into 1.0.
+    """
     if raw is None or raw == "":
         return None
+    if unit_ratio(raw) is not None:
+        return unit_ratio(raw)
+    # Distinguish finite out-of-range (clamp) from invalid (None).
     try:
-        return max(0.0, min(1.0, float(raw)))
-    except (TypeError, ValueError):
+        number = float(raw)
+    except (TypeError, ValueError, OverflowError):
         return None
+    if isinstance(raw, bool) or number != number or number in (
+            float("inf"), float("-inf")):
+        return None
+    return clamped_unit_ratio(raw)
 
 
 def _canonical_trust(raw: Any) -> str:

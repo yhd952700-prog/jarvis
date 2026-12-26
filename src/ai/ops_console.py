@@ -38,6 +38,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
+from src.common.ratio_value import ratio_or_default, unit_ratio
 from src.common.singleton import LazySingleton
 
 logger = logging.getLogger("jarvis.ai.ops_console")
@@ -165,7 +166,10 @@ class OpsStateStore:
         cfg = (self._load().get("balance") or {}).get(str(provider)) or {}
         return {
             "provider": str(provider),
-            "alert_ratio": float(cfg.get("alert_ratio", DEFAULT_ALERT_RATIO)),
+            # Stored/legacy bad ratios fall back to the default alert
+            # point instead of crashing or never alerting.
+            "alert_ratio": ratio_or_default(
+                cfg.get("alert_ratio"), DEFAULT_ALERT_RATIO),
             "spend_cap": cfg.get("spend_cap"),
             "auto_recharge": bool(cfg.get("auto_recharge", False)),
         }
@@ -176,11 +180,11 @@ class OpsStateStore:
         def fn(data: Dict[str, Any]) -> Dict[str, Any]:
             cfg = dict((data.setdefault("balance", {}).get(str(provider)) or {}))
             if alert_ratio is not None:
-                from src.common.money_amount import finite_nonnegative
-                ratio = finite_nonnegative(alert_ratio)
+                ratio = unit_ratio(alert_ratio)
                 if ratio is None:
-                    raise ValueError("alert_ratio must be finite and >= 0")
-                cfg["alert_ratio"] = min(1.0, ratio)
+                    raise ValueError(
+                        "alert_ratio must be a finite ratio in [0, 1]")
+                cfg["alert_ratio"] = ratio
             if spend_cap is not None:
                 from src.common.money_amount import finite_nonnegative
                 cap = finite_nonnegative(spend_cap)
@@ -195,8 +199,8 @@ class OpsStateStore:
             # here would return the pre-write file (stale defaults).
             return {
                 "provider": str(provider),
-                "alert_ratio": float(cfg.get("alert_ratio",
-                                             DEFAULT_ALERT_RATIO)),
+                "alert_ratio": ratio_or_default(
+                    cfg.get("alert_ratio"), DEFAULT_ALERT_RATIO),
                 "spend_cap": cfg.get("spend_cap"),
                 "auto_recharge": bool(cfg.get("auto_recharge", False)),
             }

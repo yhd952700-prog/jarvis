@@ -21,6 +21,7 @@ from ...kernels.memory import (
     filter_memory,
 )
 from ...common.principal_names import HUMAN_ID_PREFIX, normalize_principal
+from ...common.ratio_value import ratio_or_default
 from ..observability import observe
 from ..personal_context import get_personal_context
 from ..tool_registry import Tool
@@ -313,10 +314,7 @@ def make_tools(
         v = value or kwargs.get("v") or ""
         if not k or not v:
             return "请提供 key 与 value 参数。"
-        try:
-            conf = float(confidence)
-        except (TypeError, ValueError):
-            conf = 0.8
+        conf = ratio_or_default(confidence, 0.8)
         p = pcm.set_preference(principal, k, v, confidence=conf)
         return _serialize({"status": "ok", "key": p.key, "value": p.value, "confidence": p.confidence, "kernel_synced": p.kernel_synced})
 

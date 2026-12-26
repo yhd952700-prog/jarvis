@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from ..common.data_paths import resolve_store_path
+from ..common.ratio_value import ratio_or_default, unit_ratio
 from ..common.sqlite_no_mmap import apply_no_mmap
 from .observability import observe
 
@@ -101,6 +102,12 @@ class Preference:
     #: 回执里标 ``kernel_synced=false``，而不是把返回值悄悄丢掉（2026-11-12
     #: 审计核实第 13 条：此前两处调用点都丢弃了 _sync_to_memory 的返回值）。
     kernel_synced: bool = True
+
+    def __post_init__(self) -> None:
+        # Stored/legacy rows: an unusable confidence must not poison
+        # sorting or JSON output (NaN/Inf/>1). New writes are rejected
+        # in set_preference before they reach here.
+        self.confidence = ratio_or_default(self.confidence, 0.5)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -279,8 +286,11 @@ class PersonalContextManager:
         source: str = "explicit",
     ) -> Preference:
         """设置/覆盖一条偏好。"""
+        clean_confidence = unit_ratio(confidence)
+        if clean_confidence is None:
+            raise ValueError("confidence must be a finite ratio in [0, 1]")
         now = time.time()
-        pref = Preference(key=key, value=value, confidence=confidence,
+        pref = Preference(key=key, value=value, confidence=clean_confidence,
                           source=source, updated_at=now)
         with self._lock:
             self._conn.execute(
@@ -288,7 +298,7 @@ class PersonalContextManager:
                 "(principal_id, key, value_json, confidence, source, updated_at) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
                 (principal_id, key, json.dumps(value, ensure_ascii=False, default=str),
-                 confidence, source, now),
+                 clean_confidence, source, now),
             )
             self._conn.commit()
         synced = self._sync_to_memory(principal_id, f"preference:{key}", value)

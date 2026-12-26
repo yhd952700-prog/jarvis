@@ -33,6 +33,7 @@ import uuid
 import threading
 
 from src.common.principal_names import HUMAN_ID_PREFIX, normalize_principal
+from src.common.ratio_value import clamped_unit_ratio
 from src.kernels._crosscutting import kernel_action, mark_action_denied
 from . import _persistence
 from . import _accounts
@@ -910,12 +911,10 @@ class IdentityManager(Kernel):
                                 or IdentityScope.L0.value)
                         except ValueError:
                             incumbent.scope = IdentityScope.L0
-                        try:
-                            incumbent.trust_score = max(0.0, min(1.0, float(
-                                entry.get(_persistence.FIELD_TRUST_SCORE,
-                                          SEEDED_HUMAN_TRUST_SCORE))))
-                        except (TypeError, ValueError):
-                            incumbent.trust_score = SEEDED_HUMAN_TRUST_SCORE
+                        incumbent.trust_score = clamped_unit_ratio(
+                            entry.get(_persistence.FIELD_TRUST_SCORE,
+                                      SEEDED_HUMAN_TRUST_SCORE),
+                            default=SEEDED_HUMAN_TRUST_SCORE)
                         display_name = entry.get(_persistence.FIELD_DISPLAY_NAME)
                         if display_name:
                             incumbent.metadata[METADATA_DISPLAY_NAME_KEY] = display_name
@@ -987,15 +986,11 @@ class IdentityManager(Kernel):
                 # Trust comes from the row and is clamped -- never inherited
                 # from whatever occupied the slot before (A1: trust-inheritance
                 # prohibition).
-                try:
-                    trust_score = float(
-                        entry.get(
-                            _persistence.FIELD_TRUST_SCORE, SEEDED_HUMAN_TRUST_SCORE
-                        )
-                    )
-                except (TypeError, ValueError):
-                    trust_score = SEEDED_HUMAN_TRUST_SCORE
-                trust_score = max(0.0, min(1.0, trust_score))
+                trust_score = clamped_unit_ratio(
+                    entry.get(
+                        _persistence.FIELD_TRUST_SCORE,
+                        SEEDED_HUMAN_TRUST_SCORE),
+                    default=SEEDED_HUMAN_TRUST_SCORE)
                 identity = AgentIdentity(
                     id=identity_id,
                     principal=principal,
@@ -1279,8 +1274,9 @@ class IdentityManager(Kernel):
                 mark_action_denied("principal already has an identity")
                 return None
 
-            # Clamp trust score
-            trust_score = max(0.0, min(1.0, trust_score))
+            # Clamp trust score; NaN/Inf/bool fall back to neutral,
+            # never to maximum trust.
+            trust_score = clamped_unit_ratio(trust_score, default=0.5)
 
             resolved_metadata = dict(metadata or {})
             is_human = resolved_metadata.get(METADATA_KIND_KEY) == HUMAN_KIND

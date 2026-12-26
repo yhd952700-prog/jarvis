@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from fastapi import FastAPI
-from pydantic import BaseModel
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
 
 from ..brand import BRAND_LOCKUP
 from .app import MetricsApplication
@@ -18,8 +18,8 @@ metrics_app = MetricsApplication()
 class ProviderMetricIn(BaseModel):
     provider: str
     model: str
-    latency_ms: float
-    success_rate: float
+    latency_ms: float = Field(ge=0)
+    success_rate: float = Field(ge=0, le=1)
 
 
 @app.get("/health")
@@ -39,9 +39,12 @@ def list_metrics(limit: int = 10) -> dict:
 
 @app.post("/metrics/provider")
 def add_metric(payload: ProviderMetricIn) -> dict:
-    return metrics_app.record_metric(
-        provider=payload.provider,
-        model=payload.model,
-        latency_ms=payload.latency_ms,
-        success_rate=payload.success_rate,
-    )
+    try:
+        return metrics_app.record_metric(
+            provider=payload.provider,
+            model=payload.model,
+            latency_ms=payload.latency_ms,
+            success_rate=payload.success_rate,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

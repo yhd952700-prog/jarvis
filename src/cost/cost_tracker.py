@@ -139,9 +139,13 @@ class Budget:
 
     def evaluate(self, warn_percent: int = 80):
         """Paperclip engine verdict for current spend."""
+        from src.common.ratio_value import percent_value
         from src.integrations.paperclip.budget_policy import (
             BudgetScopeType, BudgetWindowKind, evaluate_usd_budget)
 
+        percent = percent_value(warn_percent)
+        if percent is None:
+            raise ValueError("warn_percent must be a finite percent in [0, 100]")
         space = str(self.space_id or "").strip()
         return evaluate_usd_budget(
             limit_usd=float(self.limit),
@@ -149,7 +153,7 @@ class Budget:
             scope_type=(BudgetScopeType.SPACE if space
                         else BudgetScopeType.AGENT),
             scope_id=space or self.name, space_id=space,
-            warn_percent=max(1, min(99, int(warn_percent))),
+            warn_percent=max(1, min(99, round(percent))),
             window_kind=BudgetWindowKind.LIFETIME)
 
     @property
@@ -268,6 +272,19 @@ class CostTracker:
         default_factory=lambda: [0.5, 0.8, 1.0]
     )
     currency: str = "USD"
+
+    def __post_init__(self) -> None:
+        from src.common.ratio_value import bounded_ratio
+
+        thresholds: List[float] = []
+        for raw in list(self.alert_thresholds or []):
+            threshold = bounded_ratio(raw, low=0.0, high=1.0)
+            if threshold is None or threshold == 0:
+                raise ValueError(
+                    "alert_thresholds must be finite ratios in (0, 1]")
+            if threshold not in thresholds:
+                thresholds.append(threshold)
+        self.alert_thresholds = sorted(thresholds)
 
     # ------------------------------------------------------------------
     # Recording

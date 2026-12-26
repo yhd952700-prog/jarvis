@@ -65,7 +65,7 @@ class MetricsApplication:
             latency_ms=float(latency_ms),
             success_rate=float(success_rate),
         )
-        self.repository.record(metric)
+        metric = self.repository.record(metric)
         return {
             "status": "recorded",
             "metric": {
