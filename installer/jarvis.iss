@@ -5452,6 +5452,24 @@ begin
       '\Documents\Zuken') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Zuken') or
+    { XpeditionDesignSpark用户数据根精确同拒（第三百二十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      Documents\Xpedition（工程）、
+      {userappdata}\Xpedition（设置）、
+      Documents\DesignSpark（工程）与
+      {userappdata}\DesignSpark（设置）
+      本身三面零覆盖——卸载递归删连带删
+      电路板工程与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\Xpedition') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Xpedition') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\DesignSpark') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\DesignSpark') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -9104,6 +9122,24 @@ begin
       '\Documents\Zuken') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Zuken') or
+    { XpeditionDesignSpark用户数据根精确同拒（第三百二十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      Documents\Xpedition（工程）、
+      {userappdata}\Xpedition（设置）、
+      Documents\DesignSpark（工程）与
+      {userappdata}\DesignSpark（设置）
+      本身三面零覆盖——卸载递归删连带删
+      电路板工程与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\Xpedition') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Xpedition') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\DesignSpark') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\DesignSpark') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

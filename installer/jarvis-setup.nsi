@@ -1269,6 +1269,22 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\Zuken"
     StrCpy $R0 1
   ${EndIf}
+  ; XpeditionDesignSpark用户数据根精确同拒（第三百二十一批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert
+  ; 精确根集）：$PROFILE\Documents\Xpedition
+  ; （工程）、$R3\Xpedition
+  ; （设置，$R3=APPDATA）、
+  ; $PROFILE\Documents\DesignSpark（工程）与
+  ; $R3\DesignSpark（设置）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删
+  ; 电路板工程与设置，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ${If} ${DIR} == "$PROFILE\Documents\Xpedition"
+  ${OrIf} ${DIR} == "$R3\Xpedition"
+  ${OrIf} ${DIR} == "$PROFILE\Documents\DesignSpark"
+  ${OrIf} ${DIR} == "$R3\DesignSpark"
+    StrCpy $R0 1
+  ${EndIf}
   ; 通讯与媒体工具数据根精确同拒（第一百九十批 C，
   ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
   ; $R3\Telegram Desktop（Telegram Desktop tdata
