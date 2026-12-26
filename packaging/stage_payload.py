@@ -1186,11 +1186,34 @@ def copy_ui2_workbench(app_dir: Path) -> int:
     """
     for rel in ("index.html", "sw.js",
                 "manifest.webmanifest", "icons/icon-192.png",
+                "icons/icon-512.png",
+                "assets/living-3d.js",
+                "assets/living3d/world/world.json",
+                "assets/living3d/building/building-L1.glb",
+                "assets/living3d/building/building-L2.glb",
+                "assets/living3d/LICENSE",
+                "assets/living3d/NOTICE-kantor-rpg.txt",
                 "rig/rig-engine.js", "rig/assets/rig-00/base.png", "rig/assets/rig-01/base.png", "rig/assets/rig-02/base.png", "rig/assets/rig-03/base.png", "rig/assets/rig-04/base.png", "rig/assets/rig-05/base.png", "rig/assets/rig-06/base.png", "rig/assets/rig-07/base.png", "rig/assets/rig-08/base.png", "rig/assets/rig-09/base.png", "rig/assets/rig-10/base.png", "rig/assets/rig-11/base.png", "rig/assets/rig-12/base.png", "rig/assets/rig-13/base.png", "rig/assets/rig-14/base.png"):
         if not (UI2_WORKBENCH_DIR / rel).is_file():
             raise SystemExit(
                 f"JARVIS 2.0 工作台缺失：{UI2_WORKBENCH_DIR / rel} 不存在，拒绝出包。"
             )
+    # 家具 GLB 按 world.json 布局类型逐一校验：缺一即装完 3D
+    # 办公室静默缺家具，拦包不静默（asset-check 20261226）。
+    try:
+        world = json.loads(
+            (UI2_WORKBENCH_DIR / "assets/living3d/world/world.json")
+            .read_text(encoding="utf-8"))
+        fixture_types = {f["type"] for f in world["fixtures"]}
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise SystemExit(
+            f"JARVIS 3D 办公室布局不可读：{exc}，拒绝出包。") from exc
+    for fixture_type in sorted(fixture_types):
+        rel = f"assets/living3d/furniture/{fixture_type}.glb"
+        if not (UI2_WORKBENCH_DIR / rel).is_file():
+            raise SystemExit(
+                f"JARVIS 3D 办公室家具缺失：{UI2_WORKBENCH_DIR / rel} "
+                "不存在，拒绝出包。")
     return _copy_tree(
         UI2_WORKBENCH_DIR, app_dir / "ui2-workbench",
         extra_ignore=("build-single-file.py", "single-file.html"),
