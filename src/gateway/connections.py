@@ -134,18 +134,16 @@ def sync_gmail(
         matched = apply_mail_rules(message, body.rules)
         if matched is None:
             continue
-        drafts.append(
-            draft_out(
-                store.create(
-                    source="gmail",
-                    title=matched["title"],
-                    detail=matched["detail"],
-                    external_ref=matched["external_ref"],
-                    from_label=matched["from_label"],
-                    account_id=context.principal,
-                )
-            )
+        created = store.create(
+            source="gmail",
+            title=matched["title"],
+            detail=matched["detail"],
+            external_ref=matched["external_ref"],
+            from_label=matched["from_label"],
+            account_id=context.principal,
         )
+        if created.get("_created"):
+            drafts.append(draft_out(created))
     return {
         "read": len(messages),
         "drafts_created": len(drafts),
@@ -193,13 +191,13 @@ def list_gmail_drafts(
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """Gmail 来的待办草稿（按账号过滤；默认只看等确认的）。"""
-    drafts = [
-        draft_out(d)
-        for d in _draft_store().list(
+    try:
+        rows = _draft_store().list(
             account_ids=_visible_accounts(context), status=status
         )
-        if d["source"] == "gmail"
-    ]
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    drafts = [draft_out(d) for d in rows if d["source"] == "gmail"]
     return {"drafts": drafts, "count": len(drafts)}
 
 
@@ -504,13 +502,13 @@ def list_whatsapp_drafts(
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     """WhatsApp 里 Owner 说“任务：…”记下的待办草稿（等确认才建任务）。"""
-    drafts = [
-        draft_out(d)
-        for d in _draft_store().list(
+    try:
+        rows = _draft_store().list(
             account_ids=_visible_accounts(context), status=status
         )
-        if d["source"] == "whatsapp"
-    ]
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    drafts = [draft_out(d) for d in rows if d["source"] == "whatsapp"]
     return {"drafts": drafts, "count": len(drafts)}
 
 

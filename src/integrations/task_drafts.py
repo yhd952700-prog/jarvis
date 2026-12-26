@@ -90,16 +90,45 @@ class TaskDraftStore(SqlitePathConnectMixin):
         draft_id = f"draft-{uuid.uuid4().hex[:12]}"
         now = time.time()
         with self._lock, self._connect() as conn:
-            conn.execute(
-                "INSERT INTO task_drafts(draft_id, source, title, detail,"
-                " external_ref, from_label, status, account_id, created_at,"
-                " updated_at) VALUES(?,?,?,?,?,?,'draft',?,?,?)",
-                (draft_id, source, title, detail, external_ref,
-                 from_label, account_id, now, now),
-            )
-        return self.get(draft_id) or {"draft_id": draft_id, "title": title}
+            # 同一外部事项重复同步（邮件不标已读、webhook 重投）
+            # 不重复建草稿：external_ref 非空时同来源+同账号已有
+            # 行（任何状态，含已驳回）直接回已有行，不复活。
+            # BEGIN IMMEDIATE 跨 store 实例串行化 check+insert。
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                if external_ref:
+                    row = conn.execute(
+                        "SELECT * FROM task_drafts WHERE source = ?"
+                        " AND external_ref = ? AND account_id = ?"
+                        " ORDER BY created_at ASC LIMIT 1",
+                        (source, external_ref, account_id),
+                    ).fetchone()
+                    if row is not None:
+                        conn.commit()
+                        existing = dict(row)
+                        existing["_created"] = False
+                        return existing
+                conn.execute(
+                    "INSERT INTO task_drafts(draft_id, source, title,"
+                    " detail, external_ref, from_label, status,"
+                    " account_id, created_at, updated_at)"
+                    " VALUES(?,?,?,?,?,?,'draft',?,?,?)",
+                    (draft_id, source, title, detail, external_ref,
+                     from_label, account_id, now, now),
+                )
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+        created = self.get(draft_id) or {
+            "draft_id": draft_id, "title": title}
+        created["_created"] = True
+        return created
 
     def get(self, draft_id: str) -> Optional[Dict[str, Any]]:
+        if not isinstance(draft_id, str) or not draft_id \
+                or len(draft_id) > 200:
+            return None
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT * FROM task_drafts WHERE draft_id = ?", (draft_id,)
@@ -107,24 +136,50 @@ class TaskDraftStore(SqlitePathConnectMixin):
         return dict(row) if row else None
 
     def list(
-        self, *, account_ids: Optional[List[str]] = None, status: str = "draft"
+        self, *, account_ids: Optional[List[str]] = None,
+        status: str = "draft", limit: Any = 200,
     ) -> List[Dict[str, Any]]:
+        if status not in DRAFT_STATUSES:
+            raise ValueError(f"待办草稿状态非法：{status!r}")
+        from src.common.pagination import clamp_limit
+
+        limit = clamp_limit(limit, default=200, max_limit=1000)
+        if account_ids is not None:
+            # 空可见集 = 什么都看不见（旧面 IN () 直接 SQL 崩）；
+            # 非字符串条目不绑参（sqlite ProgrammingError）。
+            seen: List[str] = []
+            for item in account_ids:
+                if isinstance(item, str) and item not in seen:
+                    seen.append(item)
+            if not seen:
+                return []
+            account_ids = seen
+        rows: List[Dict[str, Any]] = []
         with self._connect() as conn:
             if account_ids is None:
-                rows = conn.execute(
+                rows = [dict(r) for r in conn.execute(
                     "SELECT * FROM task_drafts WHERE status = ?"
-                    " ORDER BY created_at DESC",
-                    (status,),
-                ).fetchall()
+                    " ORDER BY created_at DESC, draft_id DESC LIMIT ?",
+                    (status, limit),
+                ).fetchall()]
             else:
-                placeholders = ",".join("?" for _ in account_ids)
-                rows = conn.execute(
-                    f"SELECT * FROM task_drafts WHERE status = ?"
-                    f" AND account_id IN ({placeholders})"
-                    " ORDER BY created_at DESC",
-                    (status, *account_ids),
-                ).fetchall()
-        return [dict(r) for r in rows]
+                # 分块绑参，账号再多不撞 sqlite 变量上限。
+                for start in range(0, len(account_ids), 400):
+                    chunk = account_ids[start:start + 400]
+                    placeholders = ",".join("?" for _ in chunk)
+                    rows.extend(dict(r) for r in conn.execute(
+                        f"SELECT * FROM task_drafts WHERE status = ?"
+                        f" AND account_id IN ({placeholders})"
+                        " ORDER BY created_at DESC, draft_id DESC"
+                        " LIMIT ?",
+                        (status, *chunk, limit),
+                    ).fetchall())
+                rows.sort(
+                    key=lambda r: (r.get("created_at") or 0,
+                                   str(r.get("draft_id") or "")),
+                    reverse=True)
+                rows = rows[:limit]
+        return rows
 
     def _transition(self, draft_id: str, status: str,
                     account_ids: Optional[List[str]] = None) -> Optional[Dict[str, Any]]:
@@ -142,14 +197,19 @@ class TaskDraftStore(SqlitePathConnectMixin):
             return None
         if account_ids is not None and draft.get("account_id") not in account_ids:
             return None
-        if draft["status"] != "draft":
-            draft["_transitioned"] = False
-            return draft
+        stored = draft.get("status")
+        if stored != "draft":
+            # 存量垃圾状态：确认绝不放行，但驳回要能清掉，
+            # 否则坏行永远卡在列表里无法处置。
+            if not (status == "dismissed"
+                    and stored not in DRAFT_STATUSES):
+                draft["_transitioned"] = False
+                return draft
         with self._lock, self._connect() as conn:
             cursor = conn.execute(
                 "UPDATE task_drafts SET status=?, updated_at=?"
-                " WHERE draft_id=? AND status='draft'",
-                (status, time.time(), draft_id),
+                " WHERE draft_id=? AND status=?",
+                (status, time.time(), draft_id, stored),
             )
             won = cursor.rowcount > 0
         result = self.get(draft_id)
@@ -163,6 +223,9 @@ class TaskDraftStore(SqlitePathConnectMixin):
         只回退仍为 confirmed 的行；建任务已成功者绝不调用。
         无 task_id 列的现状下这是防「卡死 confirmed 却无任务」
         的唯一非破坏性补偿（加列/直建台账待 Hughes 批）。"""
+        if not isinstance(draft_id, str) or not draft_id \
+                or len(draft_id) > 200:
+            return False
         with self._lock, self._connect() as conn:
             cursor = conn.execute(
                 "UPDATE task_drafts SET status='draft', updated_at=?"
@@ -185,14 +248,29 @@ class TaskDraftStore(SqlitePathConnectMixin):
 
 
 def draft_out(draft: Dict[str, Any]) -> Dict[str, Any]:
-    """草稿的对外形状（不带内部路径，只给前端展示与确认用）。"""
+    """草稿的对外形状（不带内部路径，只给前端展示与确认用）。
+
+    存量坏类型（blob/数字/list）不原样出门——bytes 进 JSON
+    直接崩网关响应；非字符串文本读空、非有限数时间读 None，
+    不编造。"""
+    import math
+
+    def _text(key: str) -> str:
+        value = draft.get(key)
+        return value if isinstance(value, str) else ""
+
+    created = draft.get("created_at")
+    if isinstance(created, bool) \
+            or not isinstance(created, (int, float)) \
+            or not math.isfinite(created):
+        created = None
     return {
-        "draft_id": draft.get("draft_id") or "",
-        "source": draft.get("source") or "",
-        "title": draft.get("title") or "",
-        "detail": draft.get("detail") or "",
-        "external_ref": draft.get("external_ref") or "",
-        "from_label": draft.get("from_label") or "",
-        "status": draft.get("status") or "",
-        "created_at": draft.get("created_at"),
+        "draft_id": _text("draft_id"),
+        "source": _text("source"),
+        "title": _text("title"),
+        "detail": _text("detail"),
+        "external_ref": _text("external_ref"),
+        "from_label": _text("from_label"),
+        "status": _text("status"),
+        "created_at": created,
     }
