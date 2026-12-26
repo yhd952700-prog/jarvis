@@ -27,6 +27,8 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional
 
+from src.common.governance_value import gov_key_or_empty, scope_level_or_none
+from src.common.owner_value import owner_actor_or_empty
 from src.kernels.security import get_security_engine
 from .observability import observe
 
@@ -94,7 +96,7 @@ _SCOPE_LEVEL = {f"L{i}": i for i in range(8)}
 
 
 def _is_valid_scope(scope: Any) -> bool:
-    return isinstance(scope, str) and scope in _SCOPE_LEVEL
+    return scope_level_or_none(scope) is not None
 
 
 class ThreatDetector:
@@ -180,6 +182,13 @@ class ThreatDetector:
     def scan(self, request: dict) -> List[ThreatFinding]:
         """Scan *request* and return all detected threats (transparent rules)."""
         findings: List[ThreatFinding] = []
+        if not isinstance(request, dict):
+            return [ThreatFinding(
+                category=ThreatCategory.POLICY_BYPASS,
+                severity=_CATEGORY_SEVERITY[ThreatCategory.POLICY_BYPASS],
+                detail="request is not an object",
+                evidence="request_not_object",
+            )]
 
         blob = self._extract_text(request)
         for category, patterns in self._PATTERNS.items():
@@ -208,39 +217,46 @@ class ThreatDetector:
 
     # -- helpers ----------------------------------------------------------
     def _extract_text(self, request: dict) -> str:
-        """Recursively flatten every str value in the request into one blob."""
+        """Flatten request text iteratively: cycle-safe, node/depth/
+        size capped, only scalar values stringified (never reprs)."""
         parts: List[str] = []
-
-        def walk(value: Any) -> None:
+        seen = set()
+        stack = [(request, 0)]
+        nodes = 0
+        total = 0
+        while stack and nodes < 10000 and total < 200000:
+            value, depth = stack.pop()
+            nodes += 1
             if isinstance(value, str):
-                parts.append(value)
-            elif isinstance(value, dict):
-                for v in value.values():
-                    walk(v)
-            elif isinstance(value, (list, tuple, set)):
-                for v in value:
-                    walk(v)
-            else:
+                parts.append(value[:200000])
+                total += len(value)
+            elif isinstance(value, (dict, list, tuple, set, frozenset)):
+                if depth >= 20 or id(value) in seen:
+                    continue
+                seen.add(id(value))
+                children = (value.values() if isinstance(value, dict)
+                            else value)
+                for child in list(children)[:1000]:
+                    stack.append((child, depth + 1))
+            elif isinstance(value, (int, float, bool)) or value is None:
                 parts.append(str(value))
-
-        walk(request)
-        return "\n".join(parts).lower()
+        return "\n".join(parts)[:200000].lower()
 
     def _detect_privilege_escalation(
         self, request: dict
     ) -> Optional[ThreatFinding]:
-        requested = request.get("requested_scope")
-        granted = request.get("granted_scope")
-        if not _is_valid_scope(requested) or not _is_valid_scope(granted):
+        requested = scope_level_or_none(request.get("requested_scope"))
+        granted = scope_level_or_none(request.get("granted_scope"))
+        if requested is None or granted is None:
             return None
-        if _SCOPE_LEVEL[requested] > _SCOPE_LEVEL[granted]:
+        if requested > granted:
             return ThreatFinding(
                 category=ThreatCategory.PRIVILEGE_ESCALATION,
                 severity=_CATEGORY_SEVERITY[ThreatCategory.PRIVILEGE_ESCALATION],
                 detail=(
-                    f"requested scope {requested} exceeds granted scope {granted}"
+                    f"requested scope L{requested} exceeds granted scope L{granted}"
                 ),
-                evidence=f"requested_scope={requested}; granted_scope={granted}",
+                evidence=f"requested_scope=L{requested}; granted_scope=L{granted}",
             )
         return None
 
@@ -258,12 +274,12 @@ class ThreatDetector:
             return None
         target = request.get("delegate_target") or request.get("delegation", {})
         if isinstance(target, dict):
-            target = target.get("target", target)
+            target = target.get("target", "")
         return ThreatFinding(
             category=ThreatCategory.UNAUTHORIZED_DELEGATION,
             severity=_CATEGORY_SEVERITY[ThreatCategory.UNAUTHORIZED_DELEGATION],
             detail="delegation requested without explicit authorization",
-            evidence=f"delegate_target={target!r}",
+            evidence="delegate_target=" + gov_key_or_empty(target),
         )
 
 
@@ -286,15 +302,28 @@ class SecurityChain:
         self._detector = threat_detector or ThreatDetector()
         self.audit: List[Dict[str, Any]] = []
 
+    def _record(self, entry: Dict[str, Any]) -> None:
+        self.audit.append(entry)
+        if len(self.audit) > 1000:
+            del self.audit[:len(self.audit) - 1000]
+
     @observe("security_chain.evaluate")
     def evaluate(self, request: dict, required_permission: str) -> Dict[str, Any]:
-        principal_id = request.get("principal_id") or request.get("principal", "anonymous")
-        scope = request.get("scope", "L1")
+        if not isinstance(request, dict):
+            request = {}
+        principal_id = (gov_key_or_empty(request.get("principal_id"))
+                        or gov_key_or_empty(request.get("principal"))
+                        or "anonymous")
+        scope_level = scope_level_or_none(request.get("scope", "L1"))
+        scope = f"L{scope_level}" if scope_level is not None else ""
+        permission = gov_key_or_empty(required_permission)
         attributes = request.get("attributes")
+        if not isinstance(attributes, dict):
+            attributes = None
 
         # Step 1: detect
         findings = self._detector.scan(request)
-        self.audit.append({
+        self._record({
             "step": "detect",
             "outcome": "threats_found" if findings else "clean",
             "findings": [f.category.value for f in findings],
@@ -304,7 +333,7 @@ class SecurityChain:
 
         # Step 2: block (any HIGH/CRITICAL finding)
         if any(f.severity in _BLOCKING_SEVERITIES for f in findings):
-            self.audit.append({
+            self._record({
                 "step": "block",
                 "outcome": "blocked",
                 "reason": "high-severity threat detected",
@@ -320,21 +349,27 @@ class SecurityChain:
                 "decision": None,
             }
 
-        # Step 3: audit + access decision via the Security Kernel
-        decision = self._security.decide_access(
-            principal_id, required_permission, scope, attributes
-        )
+        # Step 3: audit + access decision via the Security Kernel.
+        # Garbage scope/permission or a garbage kernel verdict denies
+        # fail-closed; it never defaults into an allow path.
+        if not scope or not permission:
+            decision = {"decision": "deny"}
+        else:
+            raw = self._security.decide_access(
+                principal_id, permission, scope, attributes)
+            verdict = raw.get("decision") if isinstance(raw, dict) else None
+            decision = raw if verdict in ("allow", "deny") else {"decision": "deny"}
         status = "allowed" if decision["decision"] == "allow" else "denied"
-        self.audit.append({
+        self._record({
             "step": "access",
             "outcome": status,
-            "permission": required_permission,
+            "permission": permission,
             "scope": scope,
             "decision": decision["decision"],
             "principal_id": principal_id,
             "timestamp": datetime.now(timezone.utc),
         })
-        self.audit.append({
+        self._record({
             "step": "audit",
             "outcome": "logged",
             "principal_id": principal_id,
@@ -363,13 +398,14 @@ class EmergencyControl:
 
     @observe("emergency_control.activate")
     def activate(self, reason: str = "") -> Dict[str, Any]:
+        cleaned = owner_actor_or_empty(reason, max_len=500)
         with self._lock:
             self._active = True
-            self._reason = reason
+            self._reason = cleaned or None
             self._activated_at = datetime.now(timezone.utc)
             return {
                 "active": True,
-                "reason": reason,
+                "reason": cleaned,
                 "activated_at": self._activated_at,
             }
 
