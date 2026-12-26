@@ -1095,16 +1095,49 @@ class TwilioWhatsAppSender:
         if not (self._sid and self._token and self._from):
             raise ChannelNotConfiguredError("Twilio 账号信息还没配齐，无法发消息。")
 
-    def send_message(self, to: str, text: str) -> Dict[str, Any]:
+    def _post_message(self, data: Dict[str, Any]) -> Dict[str, Any]:
         import httpx
 
         url = f"https://api.twilio.com/2010-04-01/Accounts/{self._sid}/Messages.json"
+        # post 必须在 with 内：client 关闭后 post 必抛 RuntimeError
+        # （旧缩进错位把 post 放在 with 外，WhatsApp 外发全线必崩，
+        # FakeClient 不查关闭态所以测绿掩盖，2026-12-26 负测实证）。
         with httpx.Client(timeout=15.0, auth=(self._sid, self._token)) as client:
-            body = _truncate_for_channel(text, _WHATSAPP_TEXT_LIMIT)
-        resp = client.post(url, data={"From": self._from, "To": to, "Body": body})
+            resp = client.post(url, data=data)
         resp.raise_for_status()
-        _audit("channel.outbound", details={"channel": "whatsapp", "kind": "message"})
         return resp.json()
+
+    def send_message(self, to: str, text: str) -> Dict[str, Any]:
+        body = _truncate_for_channel(text, _WHATSAPP_TEXT_LIMIT)
+        result = self._post_message(
+            {"From": self._from, "To": to, "Body": body})
+        _audit("channel.outbound", details={"channel": "whatsapp", "kind": "message"})
+        return result
+
+    def send_template_message(
+        self, to: str, text: str, *, content_sid: str
+    ) -> Dict[str, Any]:
+        """24 小时窗口外模板消息（Twilio Content API）。
+
+        窗口外只许模板面：发 ``ContentSid`` + ``ContentVariables``
+        （正文作模板变量 ``{{1}}``），绝不带自由文本 ``Body``。
+        审计只记 kind，不记 SID 与正文。
+        """
+        if not str(content_sid or "").strip():
+            raise ChannelNotConfiguredError(
+                "WhatsApp 模板 Content SID 还没配，窗口外无法发模板消息。")
+        body = _truncate_for_channel(text, _WHATSAPP_TEXT_LIMIT)
+        result = self._post_message({
+            "From": self._from,
+            "To": to,
+            "ContentSid": str(content_sid).strip(),
+            "ContentVariables": json.dumps({"1": body}, ensure_ascii=False),
+        })
+        _audit(
+            "channel.outbound",
+            details={"channel": "whatsapp", "kind": "template_message"},
+        )
+        return result
 
     def send_approval_card(self, to: str, approval: Dict[str, Any]) -> Dict[str, Any]:
         """WhatsApp 审批卡：文字版（按钮模板要另外在 Twilio 配 Content SID，

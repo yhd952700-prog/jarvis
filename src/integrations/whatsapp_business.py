@@ -83,7 +83,9 @@ def send_whatsapp_message(
     """给 WhatsApp 发一条文字消息（Twilio 官方 API）。
 
     ``within_24h_window=False`` 且没配模板 SID 时**拒绝发送**并如实
-    返回 ``template_required``（不编“已发送”）。窗口内直接发。
+    返回 ``template_required``（不编“已发送”）；已配模板 SID 时走
+    Twilio Content 模板面（``ContentSid``，正文作变量 ``{{1}}``），
+    绝不在窗口外发自由文本。窗口内直接发自由文本。
     """
     if not within_24h_window and not _env(WHATSAPP_TEMPLATE_SID_ENV):
         return {
@@ -98,6 +100,14 @@ def send_whatsapp_message(
     from src.ai.channels import TwilioWhatsAppSender
 
     sender = TwilioWhatsAppSender()
+    if not within_24h_window:
+        result = sender.send_template_message(
+            to, text, content_sid=_env(WHATSAPP_TEMPLATE_SID_ENV))
+        return {
+            "sent": True,
+            "sid": str(result.get("sid") or ""),
+            "template": True,
+        }
     result = sender.send_message(to, text)
     return {"sent": True, "sid": str(result.get("sid") or "")}
 
