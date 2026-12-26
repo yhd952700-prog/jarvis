@@ -193,6 +193,7 @@ def _binding_expired(binding: Optional[Dict[str, Any]]) -> bool:
         return True
     return parsed.astimezone(timezone.utc) <= datetime.now(timezone.utc)
 
+
 def empty_grants() -> Dict[str, Dict[str, str]]:
     return {cat: {act: "denied" for act in acts} for cat, acts in CATEGORIES.items()}
 

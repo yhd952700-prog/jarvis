@@ -221,10 +221,10 @@ class ESignStore:
         current = self.get(space, request_id)
         verdict = _gate("record_approval", envelope, "approve",
                         {"exists": current is not None,
-                         "is_creator": bool(current) and
-                         approver == current["created_by"],
-                         "is_requester": bool(current) and
-                         approver == current["requested_by"]}, {})
+                         "is_creator": bool(current)
+                         and approver == current["created_by"],
+                         "is_requester": bool(current)
+                         and approver == current["requested_by"]}, {})
         if verdict.get("action") == "refuse_missing":
             raise OfficeError("签署请求不存在或不在本 Space")
         if verdict.get("action") == "refuse_self_approve":
@@ -249,8 +249,8 @@ class ESignStore:
         raw_signer = str(signer_name or "").strip()
         verdict = _gate("record_signature", envelope, "signer",
                         {"exists": current is not None,
-                         "matches": bool(current) and
-                         raw_signer == current["signer_name"]}, {})
+                         "matches": bool(current)
+                         and raw_signer == current["signer_name"]}, {})
         if verdict.get("action") == "refuse_missing":
             raise OfficeError("签署请求不存在或不在本 Space")
         _text_gate("record_signature", envelope,

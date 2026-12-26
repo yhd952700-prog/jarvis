@@ -97,6 +97,7 @@ def _validate_tool_call(raw: Any) -> dict[str, Any]:
                       "malformed tool_call from provider")
     return {"id": call_id, "name": name, "arguments": args}
 
+
 # provider_factory(employee_id, model_pk) -> provider | None.
 # Default: Model Hub runtime bridge (lazy import keeps this module
 # importable in sparse trees / governance tests without the full

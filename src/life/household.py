@@ -135,7 +135,7 @@ def set_budget(*, space_id: str, account: str, month: str, cap: Any,
     row = {"space_id": space, "account": label,
            "month": _month_gate("set_budget", envelope, month),
            "cap": str(_money_gate("set_budget", envelope, cap,
-                                   "预算上限", allow_zero=False))}
+                                  "预算上限", allow_zero=False))}
     with _lock:
         state = load(_NAME, _ENV, "budgets", path)
         state["budgets"] = [b for b in state["budgets"] if not (

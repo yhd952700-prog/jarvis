@@ -1807,6 +1807,7 @@ def _enforce_takeover_dispatch_block(req: "ChatRequest") -> None:
             },
         )
 
+
 def _clean_space_id(space_id) -> Optional[str]:
     """直调 handler（非 FastAPI 依赖解析）时 space_id 默认值是 Query 对象
     本身；非 str 一律按未传处理，绝不把 Query 对象绑进 SQL。"""

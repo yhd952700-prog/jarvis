@@ -47,6 +47,7 @@ def _apply_enforce(decision: "GoldenGateDecision") -> "GoldenGateDecision":
             baseline_set=False, blocked=True, context=decision.context)
     return decision
 
+
 # A 的契约函数名（按优先级探测；合并时协调员以 A 实际函数对齐本表）。
 _CANDIDATE_FUNCS = (
     "check_gate",

@@ -37,6 +37,7 @@ _CALDAV_HINT = (
     "本项目按 caldav 双许可中的 Apache-2.0 使用（见 THIRD-PARTY-NOTICES）。"
 )
 
+
 def _judge(method, envelope, facts, errors):
     from src.dual_engine.calendar_store_judgement import judge
 

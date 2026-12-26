@@ -1135,7 +1135,6 @@ class AIStateManager(SingletonMixin):
             if claims is not None:
                 claims.discard(goal_id)
 
-
     def _goal_dispatch_claim(self, goal_id: str, source: str):
         """Paperclip D: goal 重跑（retry/replan 直达路径）走 dispatch
         认领，与 tasks retry 同 (space,task) 唯一活认领，防 goal 直跑
