@@ -55000,3 +55000,65 @@ def test_reap_pump_held_candidate_kill_attempted():
     finally:
         release.set()
         pump.join(timeout=5)
+
+
+def test_reaper_start_gates_doubt_reads_standing():
+    # 322B: the cleanup-monitor and orphan-reaper
+    # start gates (and the stop prune / cleanup
+    # still-owed first reads) judged candidates with
+    # bare _survivor_alive while their confirm reads
+    # already read doubt as standing (176B); a
+    # transient verdict failure raised out of the
+    # gate, so no reaper stood over the survivor.
+    # First reads use the one guarded authority.
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    sup = SidecarSupervisor(SidecarConfig(
+        startup_timeout_s=0.01, shutdown_grace_s=0.01,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.05,
+        health_probe_timeout_s=0.01))
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "pass"],
+        start_new_session=True)
+    proc.wait(timeout=5)
+    SidecarSupervisor._pin_root_identity(proc)
+    child = _Child(proc=proc, token="")
+    sup._monitor_thread_main = lambda generation: None
+
+    def boom(candidate):
+        raise RuntimeError("transient verdict failure")
+
+    sup._survivor_alive = boom
+    try:
+        with sup._lock:
+            sup._child = None
+            sup._spawning_child = None
+            sup._survivors = [child]
+            sup._monitor = None
+            generation = sup._generation
+        assert sup._maybe_start_orphan_reaper(
+            generation), (
+            "orphan reaper gate did not stand a "
+            "reaper on a doubted verdict")
+        if sup._monitor is not None:
+            sup._monitor.join(timeout=5)
+        with sup._lock:
+            sup._child = child
+            sup._survivors = []
+            sup._monitor = None
+        assert sup._maybe_start_cleanup_monitor(
+            generation, preserve_failed=False), (
+            "cleanup monitor gate did not stand a "
+            "reaper on a doubted verdict")
+        if sup._monitor is not None:
+            sup._monitor.join(timeout=5)
+    finally:
+        del sup._survivor_alive
+        del sup._monitor_thread_main

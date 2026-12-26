@@ -5234,7 +5234,13 @@ class SidecarSupervisor:
             prune_retained = []
             clean = []
             for candidate in candidates:
-                if self._survivor_alive(candidate):
+                # Doubt reads standing (322B): this
+                # first prune verdict stayed bare
+                # while its confirm below was
+                # guarded; a transient failure
+                # raised out of the stop prune.
+                # Read the one guarded authority.
+                if self._survivor_standing(candidate):
                     prune_retained.append(candidate)
                 else:
                     clean.append(candidate)
@@ -11410,7 +11416,12 @@ class SidecarSupervisor:
         candidates = read_candidates()
         if candidates is None:
             return False
-        if not any(self._survivor_alive(c)
+        # Doubt reads standing (322B): first
+        # verdict stayed bare while the confirm
+        # below was guarded; a transient failure
+        # raised out of the gate and no reaper
+        # stood. Read the one guarded authority.
+        if not any(self._survivor_standing(c)
                    for c in candidates):
             # Clean-candidate confirm (236B): 212B-235B
             # confirmed the group, signal, capture,
@@ -11784,7 +11795,10 @@ class SidecarSupervisor:
             if (spawning is not None
                     and spawning is not self._child
                     and spawning not in self._survivors
-                    and self._survivor_alive(spawning)):
+                    # Doubt reads standing (322B):
+                    # bare verdict inside the lock
+                    # raised before promotion/cleanup.
+                    and self._survivor_standing(spawning)):
                 # A held in-flight spawn is a standing
                 # survivor too; the cleanup candidates
                 # read child + survivors.
@@ -12254,7 +12268,10 @@ class SidecarSupervisor:
                 candidates = [self._child,
                               self._spawning_child,
                               *self._survivors]
-            if any(self._survivor_alive(candidate)
+            # Doubt reads standing (322B): see
+            # the reaper start gates; first read
+            # guarded on the same terms.
+            if any(self._survivor_standing(candidate)
                    for candidate in candidates):
                 return True
             # Clean-candidate confirm (229B): 220B
@@ -12418,7 +12435,12 @@ class SidecarSupervisor:
         candidates = read_candidates()
         if candidates is None:
             return False
-        if not any(self._survivor_alive(c)
+        # Doubt reads standing (322B): first
+        # verdict stayed bare while the confirm
+        # below was guarded; a transient failure
+        # raised out of the gate and no reaper
+        # stood. Read the one guarded authority.
+        if not any(self._survivor_standing(c)
                    for c in candidates):
             # Clean-candidate confirm (237B): 212B-236B
             # confirmed the group, signal, capture,
