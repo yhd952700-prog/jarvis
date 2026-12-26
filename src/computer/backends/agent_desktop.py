@@ -96,12 +96,16 @@ class AgentDesktopBackend:
     def __init__(self, *, binary: Optional[str] = None,
                  space_id: str = "", employee_id: str = "",
                  runner: Optional[Callable[..., Any]] = None,
-                 timeout_s: float = _TIMEOUT_S) -> None:
+                 timeout_s: float = _TIMEOUT_S,
+                 estop_active: Optional[Callable[[], bool]] = None) -> None:
         self._binary = find_agent_desktop_binary(binary)
         digest = hashlib.sha256(
             f"{space_id}\x00{employee_id}".encode()).hexdigest()[:16]
         self._session = f"jarvis-{digest}"
         self._runner = runner
+        # 急停复核可注入（测试）；生产默认进程级 EmergencyStop 单例，
+        # 与会话/工具共享同一取消令牌，不造第二急停权威。
+        self._estop_active = estop_active
         self._timeout_s = timeout_s
         self._lock = threading.Lock()
         self._revision = 0
@@ -122,8 +126,21 @@ class AgentDesktopBackend:
                 "agent-desktop 二进制不在位（未执行任何操作，不降级 fake）")
         return self._binary
 
+    def _check_estop(self) -> None:
+        """写命令发出前紧邻复核急停：会话层检查与 get 复核之间
+        急停触发时，写 CLI 绝不发出（TOCTOU fail-closed）。"""
+        if self._estop_active is not None:
+            active = bool(self._estop_active())
+        else:
+            from ...automation.estop import get_emergency_stop
+            active = get_emergency_stop().active
+        if active:
+            raise AutomationError(
+                "emergency_stopped", "急停已触发，写动作未发出")
+
     def _run_cli(self, args: Sequence[str],
-                 stdin_text: Optional[str] = None) -> Dict[str, Any]:
+                 stdin_text: Optional[str] = None,
+                 *, write: bool = False) -> Dict[str, Any]:
         """跑一条白名单 CLI 命令，解析上游 JSON 信封；超时杀进程如实失败。
 
         上游契约（docs/json-output，合同 2.7）：每命令打印一个信封
@@ -133,6 +150,8 @@ class AgentDesktopBackend:
         fail-closed，绝不凭退出码 0 当成功。返回 data（非对象 data
         包成 {"result": data}）。
         """
+        if write:
+            self._check_estop()
         binary = self._require_binary()
         argv: List[str] = [binary, *args, "--session", self._session]
         if any(str(a).strip().lower() in (
@@ -265,14 +284,14 @@ class AgentDesktopBackend:
             spec = ALLOWED_APPS.get(app)
             if spec is None or not spec.get("exe"):
                 raise AutomationError("app_not_allowed", "程序不在白名单")
-            self._run_cli(["launch", spec["exe"]])
+            self._run_cli(["launch", spec["exe"]], write=True)
             self._focus = spec["label"]
             return "app_opened"
         if action in ("focus", "close"):
             ref = self._ref(request)
             # ref 写动作一律先 get 复核（含 focus/close），不只点击类。
             self._verify_ref(ref)
-            self._run_cli([action, ref])
+            self._run_cli([action, ref], write=True)
             if action == "close":
                 self._focus = None
             return f"{action}_applied"
@@ -283,18 +302,18 @@ class AgentDesktopBackend:
             # ref 是语义定位，元素移动后仍跟随元素本身，不按旧坐标点。
             self._verify_ref(ref)
             if action == "click_ref":
-                self._run_cli(["click", ref])
+                self._run_cli(["click", ref], write=True)
                 return "click_applied"
             if action == "select_ref":
-                self._run_cli(["select", ref])
+                self._run_cli(["select", ref], write=True)
                 return "select_applied"
             if action == "scroll_ref":
                 dy = int(params.get("dy") or 0)
-                self._run_cli(["scroll", ref, "--dy", str(dy)])
+                self._run_cli(["scroll", ref, "--dy", str(dy)], write=True)
                 return "scroll_applied"
             text = str(params.get("text") or "")
             # 文本走 stdin 不进 argv（进程列表可见面不泄输入）。
-            self._run_cli(["type", ref, "--stdin"], stdin_text=text)
+            self._run_cli(["type", ref, "--stdin"], stdin_text=text, write=True)
             return "type_applied"
         raise AutomationError("unsupported_action", action)
 
