@@ -1,0 +1,267 @@
+"""Workflow judgement (workflow check 2026-12-26).
+
+Single authority for the store shape of a workflow as
+``src/workflow/store.py`` owns it: definitions, runs and
+triggers (write faces refuse, read faces clean stored rows
+and never rewrite them).  Definition *graph* judgement
+(nodes/edges/conditions/trigger normalisation) stays with
+the TS core ``sidecar/src/workflow-definition.ts``; this
+module judges only the shape around it, so a definition the
+core normalised always passes, while a direct store caller
+can no longer land a list name (sqlite bind crash), an
+``enabled="false"`` that reads enabled, a garbage interval
+that crashes ``sync_triggers`` *after* the definition row
+landed (half-created definition), a daily ``99:99`` that
+crashes ``_next_daily_due``, an unknown trigger type that
+lands as a dead row, list inputs/payloads, a string
+``def_version``, list owners/space (repr identity), or a
+bare-string owners filter split per character (``"alice"``
+invisible, owner ``"a"`` visible).  Stored bad rows
+(``enabled='false'``, non-dict JSON, garbage version /
+segment / timestamps) crashed or rode out verbatim into
+consumers that call ``.get`` on them.
+
+Primitive shape judgement (id/label/text/int/epoch) is
+delegated to ``src/common/step_value.py`` -- one authority,
+no second copy.
+"""
+from __future__ import annotations
+
+import json
+import re
+from datetime import datetime, timedelta
+from typing import Any, Dict, List, Optional, Tuple
+
+from src.common.step_value import (
+    step_epoch_or_none,
+    step_id_or_none,
+    step_int_or_none,
+    step_label_or_none,
+    step_text_or_none,
+)
+
+WORKFLOW_NAME_MAX_CHARS = 500
+WORKFLOW_VERSION_MAX = 1000000
+WORKFLOW_TRIGGERS_MAX = 200
+WORKFLOW_INTERVAL_MAX_SECONDS = 7 * 24 * 3600
+WORKFLOW_PAYLOAD_MAX_CHARS = 2000000
+WORKFLOW_SEGMENT_MAX = 1000000
+
+TRIGGER_TYPES = ("manual", "interval", "daily", "event")
+DURABLE_STATES = ("", "active", "no_space", "invalid_space")
+
+_TIME_PATTERN = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
+
+
+def workflow_id_or_none(value: Any) -> Optional[str]:
+    return step_id_or_none(value)
+
+
+def workflow_label_or_none(value: Any) -> Optional[str]:
+    """Bounded single-line label; "" is a valid empty label."""
+    return step_label_or_none(value)
+
+
+def workflow_name_or_none(value: Any) -> Optional[str]:
+    if value is None:
+        return ""
+    return step_label_or_none(value)
+
+
+def workflow_text_or_none(value: Any) -> Optional[str]:
+    if value is None:
+        return ""
+    return step_text_or_none(value)
+
+
+def workflow_bool_or_none(value: Any) -> Optional[bool]:
+    """True bool / 0 / 1 only; "false" is never a flag."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    return None
+
+
+def workflow_version_or_none(value: Any) -> Optional[int]:
+    return step_int_or_none(value, 1, WORKFLOW_VERSION_MAX)
+
+
+def workflow_payload_or_none(
+        value: Any) -> Optional[Dict[str, Any]]:
+    """Dict payload of bounded strict JSON; None reads empty."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        return None
+    if any(not isinstance(key, str) for key in value):
+        return None
+    try:
+        encoded = json.dumps(value, ensure_ascii=False)
+    except (TypeError, ValueError):
+        return None
+    if len(encoded) > WORKFLOW_PAYLOAD_MAX_CHARS:
+        return None
+    return value
+
+
+def owners_or_none(value: Any) -> Optional[List[str]]:
+    """Owner filter: bare string is one owner, never split.
+
+    None means the filter shape itself is invalid (callers
+    read empty, fail-closed); a judged list may be empty.
+    """
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        return None
+    owners: List[str] = []
+    for item in value:
+        label = step_label_or_none(item)
+        if label is None:
+            return None
+        if label and label not in owners:
+            owners.append(label)
+    return owners
+
+
+def _next_daily_due(at: str, now: float) -> float:
+    hour, minute = (int(part) for part in at.split(":", 1))
+    current = datetime.fromtimestamp(now)
+    candidate = current.replace(
+        hour=hour, minute=minute, second=0, microsecond=0)
+    if candidate.timestamp() <= now:
+        candidate = candidate + timedelta(days=1)
+    return candidate.timestamp()
+
+
+def trigger_rows_or_none(
+        raw: Any, *, now: float
+) -> Optional[List[Tuple[int, str, Dict[str, Any], Optional[float]]]]:
+    """Judged non-manual trigger rows, None invalid.
+
+    Bounds mirror the TS definition core (interval seconds
+    1..7 days, daily HH:MM, event name bounded); the store
+    refuses what the core would never emit instead of
+    crashing in ``int()`` / ``datetime.replace`` after the
+    definition already landed.
+    """
+    if raw is None:
+        return []
+    if not isinstance(raw, list) \
+            or len(raw) > WORKFLOW_TRIGGERS_MAX:
+        return None
+    rows: List[Tuple[int, str, Dict[str, Any],
+                     Optional[float]]] = []
+    for index, trigger in enumerate(raw):
+        if not isinstance(trigger, dict) \
+                or workflow_payload_or_none(trigger) is None:
+            return None
+        kind = trigger.get("type", "manual")
+        if kind not in TRIGGER_TYPES:
+            return None
+        if kind == "manual":
+            continue
+        next_due: Optional[float] = None
+        if kind == "interval":
+            seconds = step_int_or_none(
+                trigger.get("every_seconds"), 1,
+                WORKFLOW_INTERVAL_MAX_SECONDS)
+            if seconds is None:
+                return None
+            next_due = now + seconds
+        elif kind == "daily":
+            at = trigger.get("at")
+            if not isinstance(at, str) \
+                    or not _TIME_PATTERN.match(at.strip()):
+                return None
+            next_due = _next_daily_due(at.strip(), now)
+        elif kind == "event":
+            event = step_label_or_none(trigger.get("event"))
+            if not event or len(event) > 128:
+                return None
+            filters = trigger.get("filters")
+            if filters is not None:
+                if not isinstance(filters, dict) or any(
+                        not isinstance(key, str)
+                        or step_label_or_none(item) is None
+                        for key, item in filters.items()):
+                    return None
+        rows.append((index, kind, trigger, next_due))
+    return rows
+
+
+def _clean_text(item: Dict[str, Any], key: str) -> None:
+    if key in item and not isinstance(item.get(key), str):
+        item[key] = ""
+
+
+def _clean_epoch(item: Dict[str, Any], key: str) -> None:
+    if key in item:
+        item[key] = step_epoch_or_none(item.get(key))
+
+
+def _clean_dict(item: Dict[str, Any], key: str) -> None:
+    if not isinstance(item.get(key), dict):
+        item[key] = {}
+
+
+def workflow_definition_out(row: Dict[str, Any]) -> Dict[str, Any]:
+    """Clean one stored workflow_defs row; never rewrites."""
+    item = dict(row)
+    item["enabled"] = workflow_bool_or_none(
+        item.get("enabled")) is True
+    version = workflow_version_or_none(item.get("version"))
+    item["version"] = version if version is not None else 1
+    _clean_dict(item, "definition")
+    for key in ("def_id", "name", "description",
+                "owner_account_id", "created_by"):
+        _clean_text(item, key)
+    for key in ("created_at", "updated_at"):
+        _clean_epoch(item, key)
+    return item
+
+
+def workflow_run_out(row: Dict[str, Any]) -> Dict[str, Any]:
+    """Clean one stored workflow_runs row; never rewrites.
+
+    An unknown stored status rides as its string (honest,
+    not invented); summary counts only known statuses.
+    """
+    item = dict(row)
+    for key in ("definition", "inputs", "variables",
+                "trigger_payload"):
+        _clean_dict(item, key)
+    version = workflow_version_or_none(item.get("def_version"))
+    item["def_version"] = version if version is not None else 1
+    segment = step_int_or_none(
+        item.get("durable_segment"), 0, WORKFLOW_SEGMENT_MAX)
+    item["durable_segment"] = segment if segment is not None else 0
+    for key in ("run_id", "def_id", "name", "status",
+                "trigger_type", "owner_account_id",
+                "submitted_by", "space_id", "durable_state",
+                "durable_segment_start", "outcome"):
+        _clean_text(item, key)
+    for key in ("current_node_id", "error", "error_code"):
+        if key in item and not isinstance(item.get(key), str):
+            item[key] = None
+    for key in ("created_at", "started_at", "finished_at",
+                "updated_at"):
+        _clean_epoch(item, key)
+    return item
+
+
+def workflow_trigger_out(row: Dict[str, Any]) -> Dict[str, Any]:
+    """Clean one stored workflow_triggers row; never rewrites."""
+    item = dict(row)
+    _clean_dict(item, "config")
+    if "definition" in item:
+        _clean_dict(item, "definition")
+    for key in ("enabled", "def_enabled"):
+        if key in item:
+            item[key] = workflow_bool_or_none(item.get(key)) is True
+    for key in ("trigger_key", "def_id", "trigger_type"):
+        _clean_text(item, key)
+    for key in ("last_fired_at", "next_due_at", "updated_at"):
+        _clean_epoch(item, key)
+    return item

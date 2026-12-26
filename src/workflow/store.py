@@ -18,7 +18,6 @@ import os
 import sqlite3
 import threading
 import time
-from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Sequence
 
 from src.common.ids import prefixed_id as _new_id
@@ -44,6 +43,22 @@ from src.common.step_value import (
     step_text_or_none as _step_text,
     step_type_or_none as _step_type,
     workflow_step_out as _workflow_step_out,
+)
+from src.common.workflow_value import (
+    DURABLE_STATES as _DURABLE_STATES,
+    TRIGGER_TYPES as _TRIGGER_TYPES,
+    owners_or_none as _owners_or_none,
+    trigger_rows_or_none as _trigger_rows,
+    workflow_bool_or_none as _workflow_bool,
+    workflow_definition_out as _definition_out,
+    workflow_id_or_none as _workflow_id,
+    workflow_label_or_none as _workflow_label,
+    workflow_name_or_none as _workflow_name,
+    workflow_payload_or_none as _workflow_payload,
+    workflow_run_out as _run_out,
+    workflow_text_or_none as _workflow_text,
+    workflow_trigger_out as _trigger_out,
+    workflow_version_or_none as _workflow_version,
 )
 
 logger = logging.getLogger(__name__)
@@ -123,10 +138,6 @@ def _dumps(value: Any) -> str:
 
 def _row(row: Optional[sqlite3.Row]) -> Optional[Dict[str, Any]]:
     return dict(row) if row is not None else None
-
-
-def _bool(value: Any) -> bool:
-    return bool(int(value or 0))
 
 
 _SCHEMA = """
@@ -274,19 +285,6 @@ CREATE INDEX IF NOT EXISTS idx_wf_triggers_due ON workflow_triggers(enabled, nex
 """
 
 
-def _next_daily_due(at: str, now: float) -> float:
-    """把 ``HH:MM`` 换算成"下一次"的 epoch（按本机时区）。"""
-    try:
-        hour, minute = (int(part) for part in str(at).split(":", 1))
-    except (TypeError, ValueError):
-        return now + 86400
-    current = datetime.fromtimestamp(now)
-    candidate = current.replace(hour=hour, minute=minute, second=0, microsecond=0)
-    if candidate.timestamp() <= now:
-        candidate = candidate + timedelta(days=1)
-    return candidate.timestamp()
-
-
 class WorkflowStore(SqliteTxMixin):
     """流程定义 / 运行实例 / 步骤 / 审批 / 触发器 的唯一存储。"""
 
@@ -407,6 +405,42 @@ class WorkflowStore(SqliteTxMixin):
 
     # ── 定义 ────────────────────────────────────────────────
 
+    @staticmethod
+    def _judged_definition(definition, owner_account_id, created_by):
+        """Store shape judgement (workflow_value); graph
+        judgement stays with the TS definition core.  Triggers
+        are judged here, before any row lands, so a garbage
+        interval/daily can no longer crash sync_triggers after
+        the definition was inserted (half-created definition).
+        """
+        payload = _workflow_payload(definition)
+        name = _workflow_name(
+            definition.get("name") if isinstance(definition, dict)
+            else None)
+        description = _workflow_text(
+            definition.get("description")
+            if isinstance(definition, dict) else None)
+        enabled = _workflow_bool(
+            definition.get("enabled", True)
+            if isinstance(definition, dict) else None)
+        owner = _workflow_label(owner_account_id)
+        creator = _workflow_label(created_by)
+        triggers = _trigger_rows(
+            definition.get("triggers")
+            if isinstance(definition, dict) else None,
+            now=time.time())
+        if payload is None or name is None or description is None \
+                or enabled is None or owner is None \
+                or creator is None or triggers is None:
+            raise StoreError(422, "invalid_workflow", "流程形状不合法")
+        payload = dict(payload)
+        payload["name"] = name
+        payload["description"] = description
+        payload["enabled"] = enabled
+        payload["owner_account_id"] = owner
+        payload["created_by"] = creator
+        return payload, name, description, enabled, owner, creator
+
     def create_definition(
         self,
         definition: Dict[str, Any],
@@ -414,11 +448,11 @@ class WorkflowStore(SqliteTxMixin):
         owner_account_id: str = "",
         created_by: str = "",
     ) -> Dict[str, Any]:
+        payload, name, description, enabled, owner, creator = \
+            self._judged_definition(
+                definition, owner_account_id, created_by)
         def_id = _new_id("wf", 10)
         now = time.time()
-        payload = dict(definition)
-        payload["owner_account_id"] = owner_account_id
-        payload["created_by"] = created_by
         with self._tx() as conn:
             conn.execute(
                 "INSERT INTO workflow_defs(def_id, name, description, enabled, version,"
@@ -426,13 +460,13 @@ class WorkflowStore(SqliteTxMixin):
                 " VALUES(?,?,?,?,?,?,?,?,?,?)",
                 (
                     def_id,
-                    payload.get("name", ""),
-                    payload.get("description", ""),
-                    1 if payload.get("enabled", True) else 0,
+                    name,
+                    description,
+                    1 if enabled else 0,
                     1,
                     _dumps(payload),
-                    owner_account_id,
-                    created_by,
+                    owner,
+                    creator,
                     now,
                     now,
                 ),
@@ -449,55 +483,76 @@ class WorkflowStore(SqliteTxMixin):
         版本不符抛 409 ``workflow_version_conflict`` 且零写入——
         图编辑保存不静默覆盖别人（或员工）刚保存的新版。
         """
+        judged_id = _workflow_id(def_id)
+        if judged_id is None:
+            raise StoreError(404, "workflow_not_found", "流程不存在")
+        if expected_version is not None:
+            expected_version = _workflow_version(expected_version)
+            if expected_version is None:
+                raise StoreError(
+                    422, "invalid_workflow", "流程版本不合法")
         now = time.time()
         with self._tx() as conn:
             current = conn.execute(
-                "SELECT * FROM workflow_defs WHERE def_id = ?", (def_id,)
+                "SELECT * FROM workflow_defs WHERE def_id = ?",
+                (judged_id,)
             ).fetchone()
             if current is None:
-                raise StoreError(404, "workflow_not_found", f"流程不存在：{def_id}")
-            if expected_version is not None and int(current["version"]) != int(expected_version):
+                raise StoreError(
+                    404, "workflow_not_found", f"流程不存在：{judged_id}")
+            current_version = _workflow_version(current["version"])
+            if current_version is None:
+                current_version = 1
+            if expected_version is not None \
+                    and current_version != expected_version:
                 raise StoreError(
                     409, "workflow_version_conflict",
-                    f"流程已被修改（当前版本 {int(current['version'])}，"
-                    f"你编辑的是版本 {int(expected_version)}）；"
+                    f"流程已被修改（当前版本 {current_version}，"
+                    f"你编辑的是版本 {expected_version}）；"
                     "请重新加载后再改，保存未覆盖新内容。")
-            payload = dict(definition)
-            payload["owner_account_id"] = current["owner_account_id"]
-            payload["created_by"] = current["created_by"]
-            version = int(current["version"]) + 1
+            payload, name, description, enabled, _o, _c = \
+                self._judged_definition(
+                    definition, current["owner_account_id"]
+                    if isinstance(current["owner_account_id"], str)
+                    else "",
+                    current["created_by"]
+                    if isinstance(current["created_by"], str) else "")
+            version = current_version + 1
             cursor = conn.execute(
                 "UPDATE workflow_defs SET name=?, description=?, enabled=?, version=?,"
                 " definition_json=?, updated_at=? WHERE def_id=? AND version=?",
                 (
-                    payload.get("name", ""),
-                    payload.get("description", ""),
-                    1 if payload.get("enabled", True) else 0,
+                    name,
+                    description,
+                    1 if enabled else 0,
                     version,
                     _dumps(payload),
                     now,
-                    def_id,
-                    int(current["version"]),
+                    judged_id,
+                    current["version"],
                 ),
             )
             if cursor.rowcount != 1:  # 并发竞态下版本已被推进
                 raise StoreError(
                     409, "workflow_version_conflict",
                     "流程已被修改；请重新加载后再改，保存未覆盖新内容。")
-        self.sync_triggers(def_id, payload)
-        return self.get_definition(def_id) or {}
+        self.sync_triggers(judged_id, payload)
+        return self.get_definition(judged_id) or {}
 
     def get_definition(self, def_id: str) -> Optional[Dict[str, Any]]:
+        judged_id = _workflow_id(def_id)
+        if judged_id is None:
+            return None
         with self._lock:
             row = self._connection().execute(
-                "SELECT * FROM workflow_defs WHERE def_id = ?", (def_id,)
+                "SELECT * FROM workflow_defs WHERE def_id = ?",
+                (judged_id,)
             ).fetchone()
         if row is None:
             return None
         item = dict(row)
-        item["enabled"] = _bool(item["enabled"])
         item["definition"] = _loads(item.pop("definition_json"), {})
-        return item
+        return _definition_out(item)
 
     def list_definitions(
         self,
@@ -510,12 +565,13 @@ class WorkflowStore(SqliteTxMixin):
         clauses: List[str] = []
         params: List[Any] = []
         if owners is not None:
-            if not owners:
+            judged = _owners_or_none(owners)
+            if not judged:
                 return []
-            placeholders = ",".join("?" for _ in owners)
+            placeholders = ",".join("?" for _ in judged)
             clauses.append(f"owner_account_id IN ({placeholders})")
-            params.extend(owners)
-        if not include_disabled:
+            params.extend(judged)
+        if _workflow_bool(include_disabled) is not True:
             clauses.append("enabled = 1")
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
         params.extend(clamp_page(limit, offset))
@@ -527,26 +583,36 @@ class WorkflowStore(SqliteTxMixin):
         items = []
         for row in rows:
             item = dict(row)
-            item["enabled"] = _bool(item["enabled"])
             item["definition"] = _loads(item.pop("definition_json"), {})
-            items.append(item)
+            items.append(_definition_out(item))
         return items
 
     def set_definition_enabled(self, def_id: str, enabled: bool) -> Dict[str, Any]:
+        judged_id = _workflow_id(def_id)
+        judged_enabled = _workflow_bool(enabled)
+        if judged_id is None:
+            raise StoreError(404, "workflow_not_found", "流程不存在")
+        if judged_enabled is None:
+            raise StoreError(422, "invalid_workflow", "启用旗标不合法")
         now = time.time()
         with self._tx() as conn:
             row = conn.execute(
-                "SELECT definition_json FROM workflow_defs WHERE def_id = ?", (def_id,)
+                "SELECT definition_json FROM workflow_defs WHERE def_id = ?",
+                (judged_id,)
             ).fetchone()
             if row is None:
-                raise StoreError(404, "workflow_not_found", f"流程不存在：{def_id}")
+                raise StoreError(
+                    404, "workflow_not_found", f"流程不存在：{judged_id}")
             payload = _loads(row["definition_json"], {})
-            payload["enabled"] = bool(enabled)
+            if not isinstance(payload, dict):
+                payload = {}
+            payload["enabled"] = judged_enabled
             conn.execute(
                 "UPDATE workflow_defs SET enabled=?, definition_json=?, updated_at=? WHERE def_id=?",
-                (1 if enabled else 0, _dumps(payload), now, def_id),
+                (1 if judged_enabled else 0, _dumps(payload), now,
+                 judged_id),
             )
-        return self.get_definition(def_id) or {}
+        return self.get_definition(judged_id) or {}
 
     # ── 运行实例 ────────────────────────────────────────────
 
@@ -564,9 +630,28 @@ class WorkflowStore(SqliteTxMixin):
         space_id: str = "",
         durable_state: str = "",
     ) -> Dict[str, Any]:
+        judged_definition = _workflow_payload(definition)
+        name = _workflow_name(
+            definition.get("name")
+            if isinstance(definition, dict) else None)
+        judged_def_id = _workflow_id(def_id)
+        judged_version = _workflow_version(def_version)
+        judged_payload = _workflow_payload(trigger_payload)
+        judged_inputs = _workflow_payload(inputs)
+        owner = _workflow_label(owner_account_id)
+        submitter = _workflow_label(submitted_by)
+        space = _workflow_label(space_id)
+        if judged_definition is None or name is None \
+                or judged_def_id is None or judged_version is None \
+                or trigger_type not in _TRIGGER_TYPES \
+                or judged_payload is None or judged_inputs is None \
+                or owner is None or submitter is None \
+                or space is None or durable_state not in _DURABLE_STATES:
+            raise StoreError(422, "invalid_workflow", "运行形状不合法")
         run_id = _new_id("run", 12)
         now = time.time()
-        variables = {"input": dict(inputs or {}), "steps": {}, "definition": {"name": definition.get("name", "")}}
+        variables = {"input": dict(judged_inputs), "steps": {},
+                     "definition": {"name": name}}
         with self._tx() as conn:
             conn.execute(
                 "INSERT INTO workflow_runs(run_id, def_id, def_version, definition_json, name,"
@@ -576,19 +661,19 @@ class WorkflowStore(SqliteTxMixin):
                 " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     run_id,
-                    def_id,
-                    int(def_version),
-                    _dumps(definition),
-                    definition.get("name", ""),
+                    judged_def_id,
+                    judged_version,
+                    _dumps(judged_definition),
+                    name,
                     "pending",
                     trigger_type,
-                    _dumps(trigger_payload or {}),
-                    _dumps(inputs or {}),
+                    _dumps(judged_payload),
+                    _dumps(judged_inputs),
                     _dumps(variables),
-                    owner_account_id,
-                    submitted_by,
-                    str(space_id or ""),
-                    str(durable_state or ""),
+                    owner,
+                    submitter,
+                    space,
+                    durable_state,
                     None,
                     "",
                     None,
@@ -610,25 +695,38 @@ class WorkflowStore(SqliteTxMixin):
         的分段；已启动分段的段首以 DBOS workflow 参数为准，两者
         由同一写入点保持一致。
         """
+        judged_id = _workflow_id(run_id)
+        judged_segment = _step_int(segment, 0, 1000000)
+        judged_start = _workflow_label(segment_start)
+        if judged_id is None or judged_segment is None \
+                or judged_start is None:
+            raise StoreError(422, "invalid_workflow", "分段形状不合法")
         with self._tx() as conn:
             conn.execute(
                 "UPDATE workflow_runs SET durable_segment=?,"
                 " durable_segment_start=?, updated_at=? WHERE run_id=?",
-                (int(segment), str(segment_start or ""), time.time(), run_id),
+                (judged_segment, judged_start, time.time(), judged_id),
             )
 
     def set_run_durable_state(self, run_id: str, durable_state: str) -> None:
+        judged_id = _workflow_id(run_id)
+        if judged_id is None or durable_state not in _DURABLE_STATES:
+            raise StoreError(422, "invalid_workflow", "durable 状态不合法")
         with self._tx() as conn:
             conn.execute(
                 "UPDATE workflow_runs SET durable_state=?, updated_at=?"
                 " WHERE run_id=?",
-                (str(durable_state or ""), time.time(), run_id),
+                (durable_state, time.time(), judged_id),
             )
 
     def get_run(self, run_id: str) -> Optional[Dict[str, Any]]:
+        judged_id = _workflow_id(run_id)
+        if judged_id is None:
+            return None
         with self._lock:
             row = self._connection().execute(
-                "SELECT * FROM workflow_runs WHERE run_id = ?", (run_id,)
+                "SELECT * FROM workflow_runs WHERE run_id = ?",
+                (judged_id,)
             ).fetchone()
         if row is None:
             return None
@@ -636,8 +734,9 @@ class WorkflowStore(SqliteTxMixin):
         item["definition"] = _loads(item.pop("definition_json"), {})
         item["inputs"] = _loads(item.pop("inputs_json"), {})
         item["variables"] = _loads(item.pop("variables_json"), {})
-        item["trigger_payload"] = _loads(item.pop("trigger_payload_json"), {})
-        return item
+        item["trigger_payload"] = _loads(
+            item.pop("trigger_payload_json"), {})
+        return _run_out(item)
 
     @staticmethod
     def _visible_space_clause(visible_space_ids):
@@ -646,8 +745,9 @@ class WorkflowStore(SqliteTxMixin):
         列表/计数——owner/子树命中不绕成员门。"""
         if visible_space_ids is None:
             return None, []
-        allowed = list(dict.fromkeys(
-            str(i) for i in visible_space_ids if str(i)))
+        # Bare string is one Space, never split per character;
+        # a bad shape sees only no-Space rows (fail-closed).
+        allowed = _owners_or_none(visible_space_ids) or []
         if not allowed:
             return "(space_id IS NULL OR space_id = '')", []
         return ("(space_id IS NULL OR space_id = '' OR space_id IN "
@@ -666,15 +766,20 @@ class WorkflowStore(SqliteTxMixin):
         clauses: List[str] = []
         params: List[Any] = []
         if owners is not None:
-            if not owners:
+            judged = _owners_or_none(owners)
+            if not judged:
                 return []
-            placeholders = ",".join("?" for _ in owners)
+            placeholders = ",".join("?" for _ in judged)
             clauses.append(f"owner_account_id IN ({placeholders})")
-            params.extend(owners)
+            params.extend(judged)
         if def_id:
+            if _workflow_id(def_id) is None:
+                return []
             clauses.append("def_id = ?")
             params.append(def_id)
         if status:
+            if _workflow_label(status) is None:
+                return []
             clauses.append("status = ?")
             params.append(status)
         space_clause, space_params = self._visible_space_clause(
@@ -695,23 +800,36 @@ class WorkflowStore(SqliteTxMixin):
             item["definition"] = _loads(item.pop("definition_json"), {})
             item["inputs"] = _loads(item.pop("inputs_json"), {})
             item["variables"] = _loads(item.pop("variables_json"), {})
-            item["trigger_payload"] = _loads(item.pop("trigger_payload_json"), {})
-            items.append(item)
+            item["trigger_payload"] = _loads(
+                item.pop("trigger_payload_json"), {})
+            items.append(_run_out(item))
         return items
 
     def mark_run_running(self, run_id: str, *, current_node_id: Optional[str] = None) -> None:
+        judged_id = _workflow_id(run_id)
+        judged_node = None if current_node_id is None \
+            else _workflow_id(current_node_id)
+        if judged_id is None or (current_node_id is not None
+                                 and judged_node is None):
+            raise StoreError(422, "invalid_workflow", "运行节点不合法")
         now = time.time()
         with self._tx() as conn:
             conn.execute(
                 "UPDATE workflow_runs SET status='running', started_at=COALESCE(started_at, ?),"
                 " current_node_id=?, updated_at=? WHERE run_id=?",
-                (now, current_node_id, now, run_id),
+                (now, judged_node, now, judged_id),
             )
 
     def _update_run_node(
         self, run_id: str, node_id: Optional[str], *, status: Optional[str] = None
     ) -> None:
         """run 当前节点写唯一判定（backend-five24）。"""
+        judged_id = _workflow_id(run_id)
+        judged_node = None if node_id is None else _workflow_id(node_id)
+        if judged_id is None or (node_id is not None
+                                 and judged_node is None):
+            raise StoreError(422, "invalid_workflow", "运行节点不合法")
+        run_id, node_id = judged_id, judged_node
         with self._tx() as conn:
             if status is None:
                 conn.execute(
@@ -730,10 +848,17 @@ class WorkflowStore(SqliteTxMixin):
         self._update_run_node(run_id, node_id)
 
     def update_run_variables(self, run_id: str, variables: Dict[str, Any]) -> None:
+        judged_id = _workflow_id(run_id)
+        if judged_id is None or not isinstance(variables, dict) \
+                or any(not isinstance(key, str) for key in variables):
+            raise StoreError(422, "invalid_workflow", "运行变量不合法")
+        encoded = _dumps(variables)
+        if len(encoded) > 2000000:
+            raise StoreError(422, "invalid_workflow", "运行变量过大")
         with self._tx() as conn:
             conn.execute(
                 "UPDATE workflow_runs SET variables_json=?, updated_at=? WHERE run_id=?",
-                (_dumps(variables), time.time(), run_id),
+                (encoded, time.time(), judged_id),
             )
 
     def claim_run_variable(
@@ -752,6 +877,14 @@ class WorkflowStore(SqliteTxMixin):
         返回 claimed/already_claimed/not_found/approval_<status>/
         approval_expired。
         """
+        judged_id = _workflow_id(run_id)
+        judged_key = _workflow_label(key)
+        if judged_id is None or not judged_key \
+                or not isinstance(value, dict) \
+                or (approval_id is not None
+                    and _workflow_id(approval_id) is None):
+            raise StoreError(422, "invalid_workflow", "认领形状不合法")
+        run_id, key = judged_id, judged_key
         now = time.time()
         with self._tx() as conn:
             if approval_id is not None:
@@ -791,6 +924,12 @@ class WorkflowStore(SqliteTxMixin):
         """跨进程 CAS 释放认领：仅当现存 claim 的 token 与之一致
         才摘除（同事务读-判-写 + 原值 CAS），他人 claim 绝不误放。
         返回是否真释放。"""
+        judged_id = _workflow_id(run_id)
+        judged_key = _workflow_label(key)
+        if judged_id is None or not judged_key \
+                or not isinstance(token, str) or not token:
+            return False
+        run_id, key = judged_id, judged_key
         with self._tx() as conn:
             row = conn.execute(
                 "SELECT variables_json FROM workflow_runs WHERE run_id=?",
@@ -824,16 +963,32 @@ class WorkflowStore(SqliteTxMixin):
         error: Optional[str] = None,
         error_code: Optional[str] = None,
     ) -> Dict[str, Any]:
-        if status not in RUN_STATUSES:
-            raise StoreError(400, "invalid_status", f"未知运行状态：{status}")
+        judged_id = _workflow_id(run_id)
+        if judged_id is None:
+            raise StoreError(404, "run_not_found", "运行实例不存在")
+        if status not in TERMINAL_RUN_STATUSES:
+            raise StoreError(
+                400, "invalid_status", f"未知运行状态：{status}")
+        judged_outcome = _workflow_label(outcome)
+        judged_error = None if error is None else _workflow_text(error)
+        judged_code = None if error_code is None \
+            else _workflow_label(error_code)
+        if judged_outcome is None or (error is not None
+                                      and judged_error is None) \
+                or (error_code is not None and judged_code is None):
+            raise StoreError(422, "invalid_workflow", "运行收尾不合法")
         now = time.time()
         with self._tx() as conn:
-            conn.execute(
+            cursor = conn.execute(
                 "UPDATE workflow_runs SET status=?, outcome=?, error=?, error_code=?,"
                 " finished_at=?, updated_at=? WHERE run_id=?",
-                (status, outcome, error, error_code, now, now, run_id),
+                (status, judged_outcome, judged_error, judged_code,
+                 now, now, judged_id),
             )
-        return self.get_run(run_id) or {}
+            if cursor.rowcount == 0:
+                raise StoreError(
+                    404, "run_not_found", f"运行实例不存在：{judged_id}")
+        return self.get_run(judged_id) or {}
 
     # ── 步骤 ────────────────────────────────────────────────
 
@@ -1846,30 +2001,31 @@ class WorkflowStore(SqliteTxMixin):
     # ── 触发器 ──────────────────────────────────────────────
 
     def sync_triggers(self, def_id: str, definition: Dict[str, Any]) -> None:
-        """按定义重建触发器行；manual 不落行（它由 API 直接触发）。"""
+        """按定义重建触发器行；manual 不落行（它由 API 直接触发）。
+
+        触发器形状先判定（workflow_value）再删旧行：垃圾
+        interval/daily/未知类型拒绝且旧触发器原样保留，
+        不再 int()/datetime 崩在删行之后。
+        """
+        judged_id = _workflow_id(def_id)
         now = time.time()
-        triggers = definition.get("triggers") or []
+        rows = _trigger_rows(
+            definition.get("triggers")
+            if isinstance(definition, dict) else None, now=now)
+        if judged_id is None or rows is None:
+            raise StoreError(422, "invalid_workflow", "触发器形状不合法")
         with self._tx() as conn:
-            conn.execute("DELETE FROM workflow_triggers WHERE def_id=?", (def_id,))
-            for index, trigger in enumerate(triggers):
-                if not isinstance(trigger, dict):
-                    continue
-                kind = str(trigger.get("type") or "manual")
-                if kind == "manual":
-                    continue
-                next_due: Optional[float] = None
-                if kind == "interval":
-                    seconds = int(trigger.get("every_seconds") or 0)
-                    next_due = now + seconds if seconds > 0 else None
-                elif kind == "daily":
-                    next_due = _next_daily_due(str(trigger.get("at") or ""), now)
+            conn.execute(
+                "DELETE FROM workflow_triggers WHERE def_id=?",
+                (judged_id,))
+            for index, kind, trigger, next_due in rows:
                 conn.execute(
                     "INSERT INTO workflow_triggers(trigger_key, def_id, trigger_type,"
                     " config_json, enabled, last_fired_at, next_due_at, updated_at)"
                     " VALUES(?,?,?,?,1,NULL,?,?)",
                     (
-                        f"{def_id}:{index}",
-                        def_id,
+                        f"{judged_id}:{index}",
+                        judged_id,
                         kind,
                         _dumps(trigger),
                         next_due,
@@ -1878,7 +2034,9 @@ class WorkflowStore(SqliteTxMixin):
                 )
 
     def due_triggers(self, now: Optional[float] = None) -> List[Dict[str, Any]]:
-        moment = float(now if now is not None else time.time())
+        moment = _step_epoch(now) if now is not None else time.time()
+        if moment is None:
+            return []
         with self._lock:
             rows = self._connection().execute(
                 "SELECT t.*, d.enabled AS def_enabled, d.definition_json"
@@ -1892,26 +2050,30 @@ class WorkflowStore(SqliteTxMixin):
             item = dict(row)
             item["config"] = _loads(item.pop("config_json"), {})
             item["definition"] = _loads(item.pop("definition_json"), {})
-            item["def_enabled"] = _bool(item.pop("def_enabled"))
-            items.append(item)
+            items.append(_trigger_out(item))
         return items
 
     def event_triggers(self, event_name: str) -> List[Dict[str, Any]]:
+        judged_event = _workflow_label(event_name)
+        if not judged_event:
+            return []
         with self._lock:
             rows = self._connection().execute(
                 "SELECT t.*, d.definition_json FROM workflow_triggers t"
                 " JOIN workflow_defs d ON d.def_id = t.def_id"
-                " WHERE t.enabled=1 AND d.enabled=1 AND t.trigger_type='event'",
+                " WHERE t.enabled=1 AND d.enabled=1 AND t.trigger_type='event'"
+                " LIMIT 10000",
             ).fetchall()
         items = []
         for row in rows:
             item = dict(row)
             config = _loads(item.pop("config_json"), {})
-            if str(config.get("event") or "") != event_name:
+            if not isinstance(config, dict) \
+                    or config.get("event") != judged_event:
                 continue
             item["config"] = config
             item["definition"] = _loads(item.pop("definition_json"), {})
-            items.append(item)
+            items.append(_trigger_out(item))
         return items
 
     def list_triggers(self, *, kind: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -1921,8 +2083,11 @@ class WorkflowStore(SqliteTxMixin):
         )
         params: List[Any] = []
         if kind:
+            if _workflow_label(kind) is None:
+                return []
             sql += " AND t.trigger_type = ?"
             params.append(kind)
+        sql += " LIMIT 10000"
         with self._lock:
             rows = self._connection().execute(sql, params).fetchall()
         items = []
@@ -1930,33 +2095,34 @@ class WorkflowStore(SqliteTxMixin):
             item = dict(row)
             item["config"] = _loads(item.pop("config_json"), {})
             item["definition"] = _loads(item.pop("definition_json"), {})
-            item["def_enabled"] = _bool(item.pop("def_enabled"))
-            items.append(item)
+            items.append(_trigger_out(item))
         return items
 
     def mark_trigger_fired(
         self, trigger_key: str, *, retire: bool = False
     ) -> None:
+        judged_key = _workflow_label(trigger_key)
+        judged_retire = _workflow_bool(retire)
+        if not judged_key or judged_retire is None:
+            raise StoreError(422, "invalid_workflow", "触发器标记不合法")
         now = time.time()
         with self._tx() as conn:
             row = conn.execute(
                 "SELECT config_json FROM workflow_triggers WHERE trigger_key=?",
-                (trigger_key,),
+                (judged_key,),
             ).fetchone()
             if row is None:
                 return
             config = _loads(row["config_json"], {})
             next_due: Optional[float] = None
-            if not retire:
-                if config.get("type") == "interval":
-                    seconds = int(config.get("every_seconds") or 0)
-                    next_due = now + seconds if seconds > 0 else None
-                elif config.get("type") == "daily":
-                    next_due = _next_daily_due(str(config.get("at") or ""), now)
+            if not judged_retire and isinstance(config, dict):
+                rows = _trigger_rows([config], now=now)
+                if rows:
+                    next_due = rows[0][3]
             conn.execute(
                 "UPDATE workflow_triggers SET last_fired_at=?, next_due_at=?, updated_at=?"
                 " WHERE trigger_key=?",
-                (now, next_due, now, trigger_key),
+                (now, next_due, now, judged_key),
             )
 
     # ── 概览 ────────────────────────────────────────────────
@@ -1968,18 +2134,21 @@ class WorkflowStore(SqliteTxMixin):
         approval_clauses: List[str] = []
         params_runs: List[Any] = []
         params_approvals: List[Any] = []
+        judged_owners = None
         if owners is not None:
-            if not owners:
+            judged_owners = _owners_or_none(owners)
+            if not judged_owners:
                 return {
                     "definitions": 0,
                     "runs": {status: 0 for status in RUN_STATUSES},
                     "pending_approvals": 0,
                 }
-            placeholders = ",".join("?" for _ in owners)
+            placeholders = ",".join("?" for _ in judged_owners)
             run_clauses.append(f"owner_account_id IN ({placeholders})")
-            approval_clauses.append(f"owner_account_id IN ({placeholders})")
-            params_runs.extend(owners)
-            params_approvals.extend(owners)
+            approval_clauses.append(
+                f"owner_account_id IN ({placeholders})")
+            params_runs.extend(judged_owners)
+            params_approvals.extend(judged_owners)
         space_clause, space_params = self._visible_space_clause(
             visible_space_ids)
         if space_clause:
@@ -1996,19 +2165,20 @@ class WorkflowStore(SqliteTxMixin):
                 "SELECT status, COUNT(*) AS n FROM workflow_runs" + run_where + " GROUP BY status",
                 params_runs,
             ).fetchall():
-                counts[str(row["status"])] = int(row["n"])
+                if row["status"] in counts:
+                    counts[row["status"]] = int(row["n"])
             pending_row = conn.execute(
                 "SELECT COUNT(*) AS n FROM workflow_approvals"
                 + (approval_where + " AND " if approval_where else " WHERE ")
                 + "status='pending'",
                 params_approvals,
             ).fetchone()
-            if owners is not None:
-                placeholders = ",".join("?" for _ in owners)
+            if judged_owners is not None:
+                placeholders = ",".join("?" for _ in judged_owners)
                 defs_row = conn.execute(
                     "SELECT COUNT(*) AS n FROM workflow_defs "
                     f"WHERE owner_account_id IN ({placeholders})",
-                    list(owners)).fetchone()
+                    list(judged_owners)).fetchone()
             else:
                 defs_row = conn.execute(
                     "SELECT COUNT(*) AS n FROM workflow_defs").fetchone()
