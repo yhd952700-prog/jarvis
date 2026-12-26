@@ -1004,9 +1004,6 @@ def _refresh_ttl_seconds() -> int:
                     parse_float=True, warn_logger=logger)
 
 
-_HUMAN_ID_PREFIX = "human:"
-
-
 def _normalize_principal(principal: str) -> str:
     """把令牌 ``sub`` 归一成账号树 / 身份库使用的裸主体名。
 
@@ -1015,10 +1012,11 @@ def _normalize_principal(principal: str) -> str:
     ``IdentityManager`` 的 ``identity_id`` 生成规则）。兼容逻辑只此一份，
     身份查询与账号树查询都调用它，避免两处各写一遍再漂移。
     """
-    pid = str(principal or "").strip()
-    if pid.startswith(_HUMAN_ID_PREFIX) and len(pid) > len(_HUMAN_ID_PREFIX):
-        return pid[len(_HUMAN_ID_PREFIX):]
-    return pid
+    # 归一口径只此一份: 委托内核 normalize_principal (重复 human: 前缀
+    # 一并剥掉), 本模块不再手写第二套, 免得与账号树/身份库漂移。
+    from ..kernels.identity import normalize_principal
+
+    return normalize_principal(str(principal or "").strip()).strip()
 
 
 def _human_identity(principal: str):
@@ -1376,7 +1374,8 @@ def _account_node(principal: str):
     try:
         from ..kernels.identity import get_identity_manager
 
-        return get_identity_manager().get_account(principal)
+        return get_identity_manager().get_account(
+            _normalize_principal(principal))
     except Exception:  # noqa: BLE001 - 账号内核不可用按老部署处理
         return None
 
@@ -1390,7 +1389,8 @@ def _account_epoch(principal: str) -> int:
     try:
         from ..kernels.identity import get_identity_manager
 
-        node = get_identity_manager().get_account(principal)
+        node = get_identity_manager().get_account(
+            _normalize_principal(principal))
         return int(node.security_epoch) if node is not None else 0
     except Exception:  # noqa: BLE001 - auth must not fail because of the tree
         return 0
@@ -1786,8 +1786,17 @@ def auth_refresh(req: RefreshRequest) -> Dict[str, Any]:
     identity = _human_identity(principal)
     if identity is None:
         raise HTTPException(status_code=403, detail="该账号不是可登录的账号")
-    metadata = getattr(payload, "metadata", None) or {}
-    if int(metadata.get("account_epoch", 0) or 0) != _account_epoch(principal):
+    metadata = getattr(payload, "metadata", None)
+    # metadata 非 dict / account_epoch 畸形 (非整数、bool) 一律按 epoch
+    # 不符 fail-closed 吊销+401, 与 policy 预检同口径; 此前 int() 抛错
+    # 未捕获回 500, 两面不一致。缺失 account_epoch 是老令牌, 按 0 比。
+    raw_epoch = metadata.get("account_epoch", 0) if isinstance(
+        metadata, dict) else None
+    if isinstance(raw_epoch, bool) or not isinstance(raw_epoch, int):
+        token_epoch = None
+    else:
+        token_epoch = raw_epoch
+    if token_epoch is None or token_epoch != _account_epoch(principal):
         handler.revoke_token(req.refresh_token)
         raise HTTPException(
             status_code=401, detail="账号权限已变更，请重新登录"
@@ -1797,7 +1806,9 @@ def auth_refresh(req: RefreshRequest) -> Dict[str, Any]:
     except Exception as exc:  # noqa: BLE001 - 并发轮换输家/刚被吊销都回 401，不漏 500
         logger.warning("refresh rotation rejected: %s", type(exc).__name__)
         raise HTTPException(status_code=401, detail="登录信息已失效，请重新登录") from exc
-    _audit("token_refreshed", principal, {"client": metadata.get("client", "web")})
+    _audit("token_refreshed", principal, {
+        "client": metadata.get("client", "web")
+        if isinstance(metadata, dict) else "web"})
     return {
         **pair,
         "principal": principal,
@@ -1844,8 +1855,22 @@ def auth_logout(
         revoked = bool(handler.revoke_token(token))
         refresh_revoked = False
         if refresh_token:
+            # refresh 与 access 同防线: 先验签、须为 refresh 类型、归一
+            # 主体须与 access 一致才吊销。此前未验签直入吊销表, 已认证
+            # 调用方可塞他人 refresh 的 jti 或伪造 exp 污染吊销表。
             try:
-                refresh_revoked = bool(handler.revoke_token(refresh_token))
+                refresh_payload = handler.decode_signature_only(
+                    refresh_token, verify_exp=False)
+                refresh_type = str(
+                    getattr(getattr(refresh_payload, "token_type", ""),
+                            "value", getattr(refresh_payload, "token_type", ""))
+                    or "").lower()
+                if (refresh_type.endswith("refresh")
+                        and _normalize_principal(
+                            str(getattr(refresh_payload, "sub", "") or ""))
+                        == _normalize_principal(principal)
+                        and principal):
+                    refresh_revoked = bool(handler.revoke_token(refresh_token))
             except Exception:  # noqa: BLE001 - refresh 吊销失败不掩盖主结果
                 refresh_revoked = False
     except HTTPException:

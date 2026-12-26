@@ -280,10 +280,12 @@ def _account_revocation_precheck(payload) -> None:
     if not subject:
         return
     try:
-        from ..kernels.identity import get_identity_manager
+        from ..kernels.identity import get_identity_manager, normalize_principal
     except Exception:  # noqa: BLE001 - kernel unavailable -> old behaviour
         return
-    node = get_identity_manager().get_account(subject)
+    # 令牌 sub 可能是 human:<name> (脚本签发), 账号树是裸主体名精确键;
+    # 不归一则查不到节点直接放行, 停用/epoch 变更对这类令牌不生效。
+    node = get_identity_manager().get_account(normalize_principal(subject))
     if node is None:
         return
     if node.status != "active":
