@@ -117,10 +117,37 @@ CREATE INDEX IF NOT EXISTS idx_decisions_owner_bot ON account_memory_decisions(o
 """
 
 
+MAX_MEMORY_TAGS = 50
+MAX_MEMORY_TAG_LENGTH = 256
+
+
+def _validate_memory_tags(value):
+    """标签上限（memory-sweep2）：数量/单长/控制字符与正文同闸。
+
+    此前 tags 完全无界，一条记忆可塞任意多任意长标签进库并在
+    列表/导出/召回时全量回吐。内部写入（bot:/employee:/origin:
+    等系统标签）不走请求模型，不受此限。
+    """
+    if value is None:
+        return value
+    cleaned = []
+    for tag in value:
+        text = str(tag).strip()
+        if not text:
+            raise ValueError("标签不能为空")
+        if len(text) > MAX_MEMORY_TAG_LENGTH:
+            raise ValueError(
+                f"单个标签最多 {MAX_MEMORY_TAG_LENGTH} 字")
+        reject_unsafe_text(text, "标签")
+        cleaned.append(text)
+    return cleaned
+
+
 class MemoryWriteRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=8000)
     source: str = Field("user", max_length=64)
-    tags: List[str] = Field(default_factory=list)
+    tags: List[str] = Field(default_factory=list,
+                            max_length=MAX_MEMORY_TAGS)
     space_id: str = Field("", max_length=128,
                           description="条目所属 Space；空=账号级(global_legacy)，不进任何 Space")
 
@@ -136,13 +163,18 @@ class MemoryWriteRequest(BaseModel):
             reject_unsafe_text(value, "来源")
         return value
 
+    @field_validator("tags")
+    @classmethod
+    def _check_tags(cls, value):
+        return _validate_memory_tags(value)
+
 
 class MemoryPatchRequest(BaseModel):
     """纠正一条记忆：只允许改正文/来源/标签，身份与归属不可改。"""
 
     text: Optional[str] = Field(None, min_length=1, max_length=8000)
     source: Optional[str] = Field(None, max_length=64)
-    tags: Optional[List[str]] = None
+    tags: Optional[List[str]] = Field(None, max_length=MAX_MEMORY_TAGS)
 
     @field_validator("text")
     @classmethod
@@ -158,10 +190,15 @@ class MemoryPatchRequest(BaseModel):
             reject_unsafe_text(value, "来源")
         return value
 
+    @field_validator("tags")
+    @classmethod
+    def _check_tags(cls, value):
+        return _validate_memory_tags(value)
+
 
 class MemoryExportRequest(BaseModel):
-    scope: str = Field("self", description="self 或 subtree")
-    format: str = Field("json", description="json 或 md")
+    scope: str = Field("self", max_length=32, description="self 或 subtree")
+    format: str = Field("json", max_length=16, description="json 或 md")
 
 
 class CustodyRequest(BaseModel):
@@ -1057,8 +1094,8 @@ def _assert_decision_entity(decision_id, context) -> None:
 
 @router.get("/entries")
 def list_entries(
-    scope: str = Query("self", description="self 或 subtree"),
-    q: str = Query("", description="关键词；匹配正文/来源/标签（按字面量，不解释通配符）"),
+    scope: str = Query("self", max_length=32, description="self 或 subtree"),
+    q: str = Query("", max_length=2000, description="关键词；匹配正文/来源/标签（按字面量，不解释通配符）"),
     limit: int = Query(100, ge=1, le=500, description="单页条数上限"),
     offset: int = Query(0, ge=0, le=1000000, description="分页偏移"),
     space_id: Optional[str] = Query(None, max_length=128, description="realfix2-B：只看该 Space 员工(bot:<id> tag)产生的记忆"),
@@ -2070,7 +2107,7 @@ def create_decision(
 
 @router.get("/decisions")
 def list_decisions_endpoint(
-    bot_id: Optional[str] = Query(None, description="只看全局 + 该 Bot 的决定"),
+    bot_id: Optional[str] = Query(None, max_length=128, description="只看全局 + 该 Bot 的决定"),
     space_id: Optional[str] = Query(None, max_length=128, description="只看该 Space 的决定(space_id 列过滤,global_legacy不进)"),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
@@ -2091,7 +2128,7 @@ def list_decisions_endpoint(
 @router.get("/decisions/match")
 def match_decisions_endpoint(
     q: str = Query(..., min_length=1, max_length=2000),
-    bot_id: str = Query("", description="该 Bot 的决定 + 全局决定一起匹配"),
+    bot_id: str = Query("", max_length=128, description="该 Bot 的决定 + 全局决定一起匹配"),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
     return {
@@ -2264,7 +2301,7 @@ def claim_global_legacy_decision(
 
 @router.get("/global-legacy")
 def list_global_legacy_endpoint(
-    scope: str = Query("self", description="self 或 subtree（仅主账号）"),
+    scope: str = Query("self", max_length=32, description="self 或 subtree（仅主账号）"),
     limit: int = Query(200, ge=1, le=500),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
@@ -2310,7 +2347,7 @@ def list_global_legacy_endpoint(
 @router.post("/global-legacy/claim")
 def claim_global_legacy_endpoint(
     payload: GlobalLegacyClaimRequest,
-    scope: str = Query("self", description="self 或 subtree（仅主账号）"),
+    scope: str = Query("self", max_length=32, description="self 或 subtree（仅主账号）"),
     context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """认领一条 global_legacy 到指定 Space，认领后按该 Space 恢复可见。

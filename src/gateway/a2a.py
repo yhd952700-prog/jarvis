@@ -408,9 +408,15 @@ def parse_memory_import(content: bytes, filename: str = "") -> Tuple[List[Dict[s
         items = data.get("entries", data.get("memories", data)) if isinstance(data, dict) else data
         if not isinstance(items, list):
             return [], "json", ["JSON 里没有找到条目列表（要的是一个列表，或带 entries/memories 的对象）"]
+        if len(items) > 10000:
+            errors.append("条目超过 10000 条上限，只导入前 10000 条")
+            items = items[:10000]
         entries: List[Dict[str, Any]] = []
         for idx, item in enumerate(items):
             if isinstance(item, str):
+                if len(item.strip()) > 100000:
+                    errors.append(f"第 {idx + 1} 条正文过长，已跳过")
+                    continue
                 entries.append({"text": item, "source": "import", "tags": []})
                 continue
             if not isinstance(item, dict):
@@ -420,10 +426,19 @@ def parse_memory_import(content: bytes, filename: str = "") -> Tuple[List[Dict[s
             if not body:
                 errors.append(f"第 {idx + 1} 条没有内容，已跳过")
                 continue
+            if len(body) > 100000:
+                errors.append(f"第 {idx + 1} 条正文过长，已跳过")
+                continue
+            raw_tags = item.get("tags") if isinstance(
+                item.get("tags"), list) else []
             entries.append({
                 "text": body,
-                "source": str(item.get("source") or "import"),
-                "tags": [str(t) for t in (item.get("tags") or []) if str(t).strip()],
+                "source": str(item.get("source") or "import")[:64],
+                "tags": [str(t)[:256] for t in raw_tags[:50]
+                         if str(t).strip()],
+                # memory-sweep2: 此前 parse 丢弃 space_id，导入侧
+                # Space 成员门在 a2a 路径恒不触发、只能靠标签推导。
+                "space_id": str(item.get("space_id") or "").strip()[:128],
             })
         return entries, "json", errors
     # Markdown 结构（标题分类/无序条目）唯一权威：
@@ -431,9 +446,10 @@ def parse_memory_import(content: bytes, filename: str = "") -> Tuple[List[Dict[s
     # 围栏内 #/- 不冒充、行内标记去净。
     entries = [
         {"text": body, "source": "import",
-         "tags": [category] if category else []}
+         "tags": [category[:256]] if category else []}
         for category, body in categorized_bullet_items(text)
-    ]
+        if len(body) <= 100000
+    ][:10000]
     if not entries:
         errors.append("Markdown 里没有找到可导入的条目（用“- 内容”每行一条，# 标题可作分类）")
     return entries, "markdown", errors

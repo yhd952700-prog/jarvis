@@ -5829,11 +5829,13 @@ components:
         format:
           default: json
           description: json 或 md
+          maxLength: 16
           title: Format
           type: string
         scope:
           default: self
           description: self 或 subtree
+          maxLength: 32
           title: Scope
           type: string
       title: MemoryExportRequest
@@ -5844,6 +5846,7 @@ components:
           items:
             additionalProperties: true
             type: object
+          maxItems: 10000
           title: Entries
           type: array
       title: MemoryImportRequest
@@ -5861,6 +5864,7 @@ components:
           anyOf:
           - items:
               type: string
+            maxItems: 50
             type: array
           - type: 'null'
           title: Tags
@@ -5985,6 +5989,7 @@ components:
         tags:
           items:
             type: string
+          maxItems: 50
           title: Tags
           type: array
         text:
@@ -45270,7 +45275,8 @@ paths:
         required: false
         schema:
           anyOf:
-          - type: string
+          - maxLength: 128
+            type: string
           - type: 'null'
           description: 只看全局 + 该 Bot 的决定
           title: Bot Id
@@ -45398,6 +45404,7 @@ paths:
         schema:
           default: ''
           description: 该 Bot 的决定 + 全局决定一起匹配
+          maxLength: 128
           title: Bot Id
           type: string
       - in: header
@@ -45586,6 +45593,7 @@ paths:
         schema:
           default: self
           description: self 或 subtree
+          maxLength: 32
           title: Scope
           type: string
       - description: 关键词；匹配正文/来源/标签（按字面量，不解释通配符）
@@ -45595,6 +45603,7 @@ paths:
         schema:
           default: ''
           description: 关键词；匹配正文/来源/标签（按字面量，不解释通配符）
+          maxLength: 2000
           title: Q
           type: string
       - description: 单页条数上限
@@ -46003,6 +46012,7 @@ paths:
         schema:
           default: self
           description: self 或 subtree（仅主账号）
+          maxLength: 32
           title: Scope
           type: string
       - in: query
@@ -46073,6 +46083,7 @@ paths:
         schema:
           default: self
           description: self 或 subtree（仅主账号）
+          maxLength: 32
           title: Scope
           type: string
       - in: header

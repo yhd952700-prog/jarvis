@@ -137,6 +137,8 @@ def make_tools(
              or kwargs.get("keyword") or kwargs.get("q") or "")
         if not q:
             return "请提供 query 参数（要搜索的关键词）。"
+        if len(str(q)) > 2000:
+            return "query 过长（最多 2000 字），请缩短关键词。"
         account = (
             principal[len("user-"):]
             if str(principal).startswith("user-")
@@ -218,7 +220,7 @@ def make_tools(
             schema={
                 "type": "object",
                 "properties": {
-                    "query": {"type": "string"},
+                    "query": {"type": "string", "maxLength": 2000},
                     "scope": {
                         "type": "string",
                         "enum": ["self", "subtree"],

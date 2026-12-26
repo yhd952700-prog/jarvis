@@ -775,8 +775,16 @@ def import_knowledge(
 # 记忆：回导
 # --------------------------------------------------------------------------- #
 
+#: 记忆回导上限（memory-sweep2）：条数/单条正文/标签与写入口同闸
+#: 量级。回导是批量恢复，正文上限宽于单条写入口（8000），但绝不
+#: 无界——此前任意大 entries/text/tags 可直落库绕过全部写上限。
+MAX_MEMORY_IMPORT_ENTRIES = 10000
+MAX_MEMORY_IMPORT_TEXT = 100000
+
+
 class MemoryImportRequest(BaseModel):
-    entries: List[Dict[str, Any]] = Field(default_factory=list)
+    entries: List[Dict[str, Any]] = Field(
+        default_factory=list, max_length=MAX_MEMORY_IMPORT_ENTRIES)
 
 
 def import_memories(context: AccountContext, entries: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -793,6 +801,9 @@ def import_memories(context: AccountContext, entries: List[Dict[str, Any]]) -> D
 
     if not entries:
         raise deny(400, "MEMORY_IMPORT_EMPTY", "没有可导入的记忆")
+    if len(entries) > MAX_MEMORY_IMPORT_ENTRIES:
+        raise deny(400, "MEMORY_IMPORT_TOO_MANY",
+                   f"一次最多导入 {MAX_MEMORY_IMPORT_ENTRIES} 条记忆，请分批")
     imported = 0
     skipped = 0
     space_downgraded = 0
@@ -802,11 +813,12 @@ def import_memories(context: AccountContext, entries: List[Dict[str, Any]]) -> D
                 skipped += 1
                 continue
             text = str(row.get("text") or "").strip()
-            if not text:
+            if not text or len(text) > MAX_MEMORY_IMPORT_TEXT:
                 skipped += 1
                 continue
             source = str(row.get("source") or "import")[:64]
-            created_at = str(row.get("created_at") or "").strip() or _now_iso()
+            created_at = str(row.get("created_at") or "").strip()[:64] \
+                or _now_iso()
             claimed_space = str(row.get("space_id") or "").strip()[:128]
             space_id = claimed_space
             if claimed_space and not entity_space_member_ok(
@@ -823,7 +835,10 @@ def import_memories(context: AccountContext, entries: List[Dict[str, Any]]) -> D
             if existing is not None:
                 skipped += 1
                 continue
-            tags = row.get("tags") if isinstance(row.get("tags"), list) else []
+            raw_tags = row.get("tags") if isinstance(
+                row.get("tags"), list) else []
+            tags = [str(tag)[:256] for tag in raw_tags[:50]
+                    if str(tag).strip()]
             connection.execute(
                 "INSERT INTO account_memory_entries "
                 "(id, owner, text, source, tags, created_at, space_id,"
@@ -833,7 +848,7 @@ def import_memories(context: AccountContext, entries: List[Dict[str, Any]]) -> D
                     context.principal,
                     text,
                     source,
-                    json.dumps([str(tag) for tag in tags], ensure_ascii=False),
+                    json.dumps(tags, ensure_ascii=False),
                     created_at,
                     space_id,
                     _now_iso() if not space_id else None,
