@@ -24341,3 +24341,81 @@ def test_audio_plugin_vendor_preset_data_roots_rejected() -> None:
     assert "$JarvisDataArg" in preflight[:200], (
         "NSI /DATA= 未进 PS1 预检，音频插件厂商"
         "预设软件数据根数据目录被绕过")
+
+
+def test_simulator_user_data_roots_rejected() -> None:
+    """309C: simulator user data roots.
+
+    Documents\\iRacing (setups/replays/paints;
+    official iRacing support, grade A),
+    Documents\\Assetto Corsa (setups/replays),
+    Documents\\Automobilista 2 (setups) and
+    Saved Games\\DCS (config/missions) are in
+    no exact set on any face. Chosen as
+    program, data or backup dir, recursive
+    deletion removes user setups and settings,
+    with no recovery. Reject exactly on all
+    faces; dedicated subdirs and ordinary
+    same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百零九批 C" in text, (
+            f"{face} 模拟器用户数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\documents\\iracing",
+        "c:\\users\\u\\documents\\assetto corsa",
+        "c:\\users\\u\\documents\\automobilista 2",
+        "c:\\users\\u\\saved games\\dcs",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    docs = "C:\\Users\\u\\Documents"
+    saved = "C:\\Users\\u\\Saved Games"
+    assert is_root(docs + "\\iRacing")
+    assert is_root(docs + "\\Assetto Corsa\\")
+    assert is_root(docs + "\\Automobilista 2")
+    assert is_root(saved + "\\DCS")
+    assert not is_root(docs + "\\iRacing\\JarvisData")
+    assert not is_root("D:\\iRacing")
+    assert not is_root("D:\\DCS")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for leaf in ("iRacing", "Assetto Corsa",
+                     "Automobilista 2"):
+            assert (f"ExpandConstant('{{userdocs}}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺模拟器用户"
+                f"数据根 {leaf}")
+        assert ("ExpandConstant('{%USERPROFILE}') +\n"
+                "      '\\Saved Games\\DCS')") in pred
+        assert "模拟器用户数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ('"Documents") "iRacing"',
+                       '"Documents") "Assetto Corsa"',
+                       '"Documents") "Automobilista 2"',
+                       '"Saved Games") "DCS"'):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺模拟器用户"
+                f"数据根 {needle}")
+        assert "模拟器用户数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    for needle in ('"$DOCUMENTS\\iRacing"',
+                   '"$DOCUMENTS\\Assetto Corsa"',
+                   '"$DOCUMENTS\\Automobilista 2"',
+                   '"$PROFILE\\Saved Games\\DCS"'):
+        assert needle in macro, (
+            f"NSI 模拟器用户数据根宏缺 {needle}")
+    assert "模拟器用户数据根" in macro

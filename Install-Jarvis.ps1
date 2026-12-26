@@ -3269,7 +3269,22 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Cytomic" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "LiquidSonics" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Sugar Bytes" }),
-    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Sonnox" })
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Sonnox" }),
+  # 模拟器用户数据根精确同拒（第三百零九批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：Documents\iRacing
+  # （setups/replays/paints，iRacing 官方支持
+  # A 级）、Documents\Assetto Corsa
+  # （setups/replays）、Documents\Automobilista 2
+  # （setups）与 Saved Games\DCS
+  # （config/missions）本身三面零覆盖——选作
+  # 程序/数据/备份目录，卸载递归删连带删用户
+  # 调校与设置，再无恢复。精确相等即拒；
+  # 专用子目录与普通同名目录照常放行。
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "iRacing" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Assetto Corsa" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Automobilista 2" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Saved Games") "DCS" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -6586,7 +6601,22 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Cytomic" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "LiquidSonics" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Sugar Bytes" }),
-    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Sonnox" })
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Sonnox" }),
+  # 模拟器用户数据根精确同拒（第三百零九批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：Documents\iRacing
+  # （setups/replays/paints，iRacing 官方支持
+  # A 级）、Documents\Assetto Corsa
+  # （setups/replays）、Documents\Automobilista 2
+  # （setups）与 Saved Games\DCS
+  # （config/missions）本身三面零覆盖——选作
+  # 程序/数据/备份目录，卸载递归删连带删用户
+  # 调校与设置，再无恢复。精确相等即拒；
+  # 专用子目录与普通同名目录照常放行。
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "iRacing" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Assetto Corsa" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Automobilista 2" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Saved Games") "DCS" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
