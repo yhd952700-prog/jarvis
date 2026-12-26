@@ -1704,7 +1704,7 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
         </Line>
         <Line t="界面动画" d="减少界面动画">{toggle("jarvis-reduce-motion", p.motion)}</Line>
       </div>
-      <div className="card"><div className="k">通知与输入</div>
+      <div className="card" data-set-card="notify-input"><div className="k">通知与输入</div>
         <Line t="通知提醒" d="做完了 / 卡住了 / 要你拍板 / 预算提醒">
           <button className="set-btn" onClick={() => bridge.onSimple("search")}>搜索</button>
           <button className="set-btn" onClick={() => bridge.onSimple("notify")}>通知中心</button>
@@ -1777,11 +1777,11 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
       <PairFold snap={snap} bridge={bridge} />
       <PwaFold snap={snap} bridge={bridge} />
       {snap.live && bridge.onOwnerAction ? (
-        <ActionPanel title="语音管理"
+        <div data-set-card="voice"><ActionPanel title="语音管理"
           sub="语音调参、声纹与唤醒都走后端真调用；录入与删除声纹执行前先确认。"
-          actions={VOICE_ACTIONS} onAction={bridge.onOwnerAction} />
+          actions={VOICE_ACTIONS} onAction={bridge.onOwnerAction} /></div>
       ) : (
-        <div className="card">
+        <div className="card" data-set-card="voice">
           <Line t="语音、声纹与唤醒" d="还没连接后端：语音调参、声纹与唤醒状态连接后在这里显示真实情况">
             <Tag t={COPY.unconnected} /></Line>
         </div>
@@ -1850,42 +1850,50 @@ const VOICE_ACTIONS: OrgAction[] = [
 // group and fold; picking a hit switches group, opens the fold and
 // scrolls it into view with a brief highlight. No new entry/shape:
 // the search box lives inside the existing settings nav.
-const SET_ANCHORS: { label: string; kw: string; group: string; fold?: string }[] = [
-  { label: "通用", kw: "日期 时区 动画 回车发送 主题 外观", group: "general" },
-  { label: "手机与设备配对", kw: "配对 手机 设备 二维码", group: "general", fold: "pair" },
-  { label: "安装与离线", kw: "安装 离线 pwa 桌面", group: "general", fold: "pwa" },
-  { label: "指点聊天", kw: "指点 截图 圈选", group: "general", fold: "point" },
-  { label: "系统", kw: "系统 版本 更新 健康", group: "general", fold: "system" },
-  { label: "数据与隐私", kw: "数据 隐私 导出 删除 备份", group: "general", fold: "data" },
-  { label: "员工", kw: "导入 导出 默认模型 记忆 例行 电脑", group: "bot" },
-  { label: "审批与权限", kw: "审批 档位 待审批 例外 应用权限 设备 画像 备份 升级 通知", group: "perm" },
-  { label: "保险库", kw: "保险库 密钥 密码 登录 支付", group: "vault" },
-  { label: "用量", kw: "用量 花费 预算 成本 token", group: "usage" },
+const SET_ANCHORS: { label: string; kw: string; group: string; fold?: string; sel?: string }[] = [
+  { label: "通用", kw: "日期 时区 动画 回车发送 主题 外观 语言 日期格式 界面动画", group: "general" },
+  { label: "手机与设备配对", kw: "配对 手机 设备 二维码 输入配对码 生成配对码 跨设备同步核对 刷新设备列表 绑定员工到这台设备", group: "general", fold: "pair" },
+  { label: "安装与离线", kw: "安装 离线 pwa 桌面 安装 JARVIS 到这台设备 网络与后端健康", group: "general", fold: "pwa" },
+  { label: "指点聊天", kw: "指点 截图 圈选 键盘快捷键唤起 快捷键组合 打开指点聊天时发起语音聊天 试一试", group: "general", fold: "point" },
+  { label: "系统", kw: "系统 版本 更新 健康 订阅监测 外部请求分诊 关于 系统健康 就绪状态 子系统 排程队列 链路追踪 告警通知 条码与 PDF 日志 出网登记 身份账本 身份名单 权限名单 本地模型权重 权重清单 下载权重 插件登记 操作台舰队 操作台日报 操作台待办 企业知识库 临期文档 文档名单 记忆图谱 操作台账本 技能运行 例行运行 主动盯守 审计趋势 电脑操控 会话状态 学习进化 进化中心 外部协作与成本路由 记忆睡眠 机会风险雷达 故障自愈 多模态理解 企业邮箱 推演与孪生 迁移与投递 自我安检 黄金回归 备份清单 浏览器与同步加密 审计日志 诊断包 后端能力 提示 版本更新 运维与审计 审计", group: "general", fold: "system" },
+  { label: "数据与隐私", kw: "数据 隐私 导出 删除 备份 清除本机数据", group: "general", fold: "data" },
+  { label: "员工", kw: "导入 导出 默认模型 记忆 例行 电脑 导入员工 导出员工 默认模型 记忆范围 员工电脑", group: "bot" },
+  { label: "审批与权限", kw: "审批 档位 待审批 例外 应用权限 设备 画像 备份 升级 通知 审批档位 例外名单 主人隐私 主人画像与隐私 网络设备与记忆 全局权限策略、聊天扩展与收件箱 说明 备份、升级、通知与代码图谱 主人与隐私 网络白名单 主人画像", group: "perm" },
+  { label: "保险库", kw: "保险库 密钥 密码 登录 支付 全部条目", group: "vault" },
+  { label: "用量", kw: "用量 花费 预算 成本 token 预算软提醒 提醒阈值 调用次数 总 Token 费用 LLM 评估（本地指标） 分析报表（duckdb 只读聚合） 经营指标（口径可复算） 后端每月总上限（硬上限） 员工后端硬预算（已配置） 按空间筛选 你的 AI 员工", group: "usage" },
+  { label: "通知与输入", kw: "通知与输入 通知提醒 快捷键 回车发送 推送", group: "general", sel: '[data-set-card="notify-input"]' },
+  { label: "语音管理", kw: "语音管理 语音、声纹与唤醒 声纹 唤醒 语音设置 语音处理", group: "general", sel: '[data-set-card="voice"]' },
   // Beauty5 batch15: every remaining General fold gets an anchor
   // (advanced / p35 a-d / ops e-f / claim folds were unsearchable).
-  { label: "高级", kw: "高级 开机动画 吉祥物 动态", group: "general", fold: "advanced" },
-  { label: "例行与提醒", kw: "例行 提醒 收件箱 治理 验证", group: "general", fold: "p35a" },
-  { label: "能力与记忆", kw: "能力 记忆 知识 文件 关于", group: "general", fold: "p35b" },
-  { label: "连接与数据", kw: "连接 操作台 白名单 备份 共享 我的数据", group: "general", fold: "p35c" },
-  { label: "系统类", kw: "时区 全局搜索 主机健康 桌面版", group: "general", fold: "p35d" },
-  { label: "日常操作", kw: "提醒 例行 通知 反馈 治理 连接", group: "general", fold: "p35e" },
-  { label: "高级操作", kw: "白名单 自改审查 我的数据 连接表单", group: "general", fold: "p35f" },
+  { label: "高级", kw: "高级 开机动画 吉祥物 动态 吉祥物全动态", group: "general", fold: "advanced" },
+  { label: "例行与提醒", kw: "例行 提醒 收件箱 治理 验证 例行程序 收件箱与通知 治理状态 验证交付清单", group: "general", fold: "p35a" },
+  { label: "能力与记忆", kw: "能力 记忆 知识 文件 关于 能力中心 知识中心 关于与隐私 系统状态", group: "general", fold: "p35b" },
+  { label: "连接与数据", kw: "连接 操作台 白名单 备份 共享 我的数据 连接中心 主机命令白名单 备份与恢复 共享话题 反馈与支持 运行概况 总览 自改审查", group: "general", fold: "p35c" },
+  { label: "系统类", kw: "时区 全局搜索 主机健康 桌面版 时区与账号设置 全局搜索 主机健康 恢复码 桌面版下载 本机偏好与版本", group: "general", fold: "p35d" },
+  { label: "日常操作", kw: "提醒 例行 通知 反馈 治理 连接 新建提醒 例行程序 全部例行 全部通知 收件箱 反馈与支持 提交反馈 备份与恢复 时区同步到后端 每日摘要 / 成本路由 权限试算 安全簇总览 钓鱼检查 PII 脱敏 安全判定 技术簇总览 功能开关 时区货币 技术判定 成员邮箱检查 按任务用量 吉祥物状态快照 治理 技能启停 记忆 / 知识 / 文件搜索 共享话题 新建话题 发言 连接中心", group: "general", fold: "p35e" },
+  { label: "高级操作", kw: "白名单 自改审查 我的数据 连接表单 新建例行 例行改名/记录 验证清单逐条打勾 共享话题交接 技能绑定/解绑/导入 主机命令白名单 操作台锁 设锁密码 预算/控制 余额告警设置 治理认领/工具名单 自改批准链 我的数据导出/下载 删除我的数据（两段） 备份迁移包 工单状态 运行概况真读 全局搜索（历史/收藏本机）", group: "general", fold: "p35f" },
   { label: "未归属记忆认领", kw: "未归属 记忆 认领", group: "general", fold: "legacy" },
   { label: "未归属目标/员工认领", kw: "未归属 目标 员工 认领", group: "general", fold: "export-claim" },
 ];
 function SettingsSearch({ bridge }: { bridge: SettingsBridge }) {
   const [q, setQ] = useState("");
-  const hits = q.trim()
-    ? SET_ANCHORS.filter((a) => (a.label + a.kw).includes(q.trim()))
+  const toks = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = toks.length
+    ? SET_ANCHORS.filter((a) => {
+        const hay = (a.label + " " + a.kw).toLowerCase();
+        return toks.every((t) => hay.includes(t));
+      })
     : [];
   const go = (a: typeof SET_ANCHORS[number]) => {
     bridge.onGroup(a.group);
     if (a.fold) bridge.onFold(a.fold, true);
     setQ("");
     window.setTimeout(() => {
-      const el = a.fold
-        ? document.querySelector(`[data-fold-id="${a.fold}"]`)
-        : document.querySelector(".set-card");
+      const el = a.sel
+        ? document.querySelector(a.sel)
+        : a.fold
+          ? document.querySelector(`[data-fold-id="${a.fold}"]`)
+          : document.querySelector(".set-card, .set-wrap .card");
       if (el) {
         el.scrollIntoView({ behavior: "smooth", block: "start" });
         el.classList.add("set-anchor-hit");

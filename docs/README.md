@@ -717,4 +717,10 @@ docs/
 - `NO-VISUAL-CHANGE-beauty5-batch8-20261226.md`
 - `NO-VISUAL-CHANGE-beauty5-batch9-20261226.md`
 - `NO-VISUAL-CHANGE-beauty5-batch10-20261226.md`
+- `NO-VISUAL-CHANGE-beauty5-batch11-20261226.md`
+- `NO-VISUAL-CHANGE-beauty5-batch12-20261226.md`
+- `NO-VISUAL-CHANGE-beauty5-batch13-20261226.md`
+- `NO-VISUAL-CHANGE-beauty5-batch14-20261226.md`
+- `NO-VISUAL-CHANGE-beauty5-batch15-20261226.md`
+- `NO-VISUAL-CHANGE-beauty5-batch16-20261226.md`
 - `NO-VISUAL-CHANGE-ci-repair-beauty-fe-20261226.md`
