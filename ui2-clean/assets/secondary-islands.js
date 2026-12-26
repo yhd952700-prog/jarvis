@@ -22178,7 +22178,7 @@ function vD({ bridge: e, data: t, onEdit: n }) {
       /* @__PURE__ */ l.jsx(ue, { k: "职责", v: t.desc || t.role || "—" }),
       /* @__PURE__ */ l.jsx(ue, { k: "状态", v: t.statusLabel }),
       /* @__PURE__ */ l.jsx(ue, { k: "空间", v: m ? "全部空间" : t.spaceLabel }),
-      /* @__PURE__ */ l.jsx(ue, { k: "部门", v: m ? "无部门" : t.dept || "未分部门" }),
+      /* @__PURE__ */ l.jsx(ue, { k: "部门", v: m || p.identity.collaboration_role === "lead" ? "无部门" : t.dept || "未分部门" }),
       /* @__PURE__ */ l.jsx(ue, { k: "汇报对象", v: t.bossLabel }),
       /* @__PURE__ */ l.jsx(ue, { k: "模型", v: t.model || "继承全局默认" }),
       /* @__PURE__ */ l.jsx(ue, { k: "用量", v: "见设置 · 用量" })
@@ -22190,7 +22190,7 @@ function vD({ bridge: e, data: t, onEdit: n }) {
     /* @__PURE__ */ l.jsxs(Pr, { n: 1, title: "1 身份组织", children: [
       /* @__PURE__ */ l.jsx(ue, { k: "身份", v: f }),
       /* @__PURE__ */ l.jsx(ue, { k: "岗位", v: t.role || f }),
-      /* @__PURE__ */ l.jsx(ue, { k: "部门", v: m ? "无部门" : t.dept || "未分部门" }),
+      /* @__PURE__ */ l.jsx(ue, { k: "部门", v: m || p.identity.collaboration_role === "lead" ? "无部门" : t.dept || "未分部门" }),
       /* @__PURE__ */ l.jsx(ue, { k: "归属空间", v: m ? "全部空间" : t.spaceLabel }),
       /* @__PURE__ */ l.jsx(ue, { k: "汇报对象", v: t.bossLabel }),
       /* @__PURE__ */ l.jsx(ue, { k: "汇报链", v: "成员 → 空间负责人 → CEO → Hughes（" + y + "）" })

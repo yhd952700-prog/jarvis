@@ -2037,6 +2037,7 @@ const e = {
   "后端这次没有提供插件启动状态。": "The backend didn't provide plugin startup status this time.",
   "后端（llama_cpp/ollama，空=自动）": "Backend (llama_cpp/ollama, empty = auto)",
   向: "to",
+  "向{{v1}}汇报": "Reports to {{v1}}",
   "向空间负责人汇报。": "Reports to the Space lead.",
   向量模型的英文术语: "English term for vector model",
   否: "No",

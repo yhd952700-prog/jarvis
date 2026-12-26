@@ -237,6 +237,7 @@ function ProfileView({ bridge, data, onEdit }: {
   }, [data.id]);
   const c = advCfgOf(data);
   const isChief = c.identity.collaboration_role === "chief";
+  const isLead = c.identity.collaboration_role === "lead";
   const roleLbl = isChief ? "CEO"
     : c.identity.collaboration_role === "lead" ? "空间负责人" : "成员";
   const chainLbl = isChief
@@ -308,7 +309,7 @@ function ProfileView({ bridge, data, onEdit }: {
         <Row k="职责" v={data.desc || data.role || "—"} />
         <Row k="状态" v={data.statusLabel} />
         <Row k="空间" v={isChief ? "全部空间" : data.spaceLabel} />
-        <Row k="部门" v={isChief ? "无部门" : (data.dept || "未分部门")} />
+        <Row k="部门" v={isChief || isLead ? "无部门" : (data.dept || "未分部门")} />
         <Row k="汇报对象" v={data.bossLabel} />
         <Row k="模型" v={data.model || "继承全局默认"} />
         <Row k="用量" v="见设置 · 用量" />
@@ -317,7 +318,7 @@ function ProfileView({ bridge, data, onEdit }: {
       <Group n={1} title="1 身份组织">
         <Row k="身份" v={roleLbl} />
         <Row k="岗位" v={data.role || roleLbl} />
-        <Row k="部门" v={isChief ? "无部门" : (data.dept || "未分部门")} />
+        <Row k="部门" v={isChief || isLead ? "无部门" : (data.dept || "未分部门")} />
         <Row k="归属空间" v={isChief ? "全部空间" : data.spaceLabel} />
         <Row k="汇报对象" v={data.bossLabel} />
         <Row k="汇报链" v={"成员 → 空间负责人 → CEO → Hughes（" + chainLbl + "）"} />

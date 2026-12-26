@@ -23,7 +23,7 @@ export interface IslandEmployee {
   status: string; statusLabel: string; statusColor: string;
   dotTier: string;
   avatarSrc: string; avatarAlt: string;
-  preview: string; unread: boolean; pinned: boolean;
+  preview: string; unread: boolean; pinned: boolean; indent?: boolean;
 }
 export interface IslandMessage {
   from: string; text: string; time?: string; kind?: string; decided?: string;
@@ -165,7 +165,7 @@ function Roster({ snap, bridge }: { snap: RosterSnapshot; bridge: Bridge }) {
           );
         const e = r.employee;
         return (
-          <button className={"bot" + (snap.sel === e.id ? " sel" : "")} data-bot-id={e.id}
+          <button className={"bot" + (snap.sel === e.id ? " sel" : "") + (e.indent ? " bot-indent" : "")} data-bot-id={e.id}
             onClick={() => pick(e.id)}>
             <Avatar employee={e} picked={pickedId === e.id} />
             <span className="tx">
