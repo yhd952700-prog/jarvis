@@ -130,9 +130,22 @@ class ExportPool:
             self._ensure_workers_locked()
         return future
 
-    def run(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
-        """同步执行一个任务并返回结果（测试/同步调用方用）。"""
-        return self.submit(fn, *args, **kwargs).result()
+    def run(
+        self, fn: Callable[..., Any], *args: Any,
+        timeout: float | None = None, **kwargs: Any,
+    ) -> Any:
+        """同步执行一个任务并返回结果（测试/同步调用方用）。
+
+        ``timeout`` 给同步调用方一个墙钟界：超时抛 ``TimeoutError``，
+        未开始的任务尽力 cancel；已在跑的导出线程杀不掉，其结果丢弃。
+        None = 旧行为（等到完成，调用方自担）。
+        """
+        future = self.submit(fn, *args, **kwargs)
+        try:
+            return future.result(timeout=timeout)
+        except concurrent.futures.TimeoutError:
+            future.cancel()
+            raise TimeoutError(f"export pool run timeout after {timeout}s") from None
 
     @property
     def max_workers(self) -> int:
@@ -165,11 +178,21 @@ class ExportPool:
                 if item is _SHUTDOWN:
                     return
                 fn, args, kwargs, future = item
-                try:
-                    future.set_result(fn(*args, **kwargs))
-                except BaseException as exc:  # noqa: BLE001 - 透传给 Future
-                    future.set_exception(exc)
-                done += 1
+                # 同步调用方超时 cancel 后：未开始的不跑、已取消的不 set
+                # （set_result/set_exception 对 cancelled future 抛
+                # InvalidStateError，会杀 worker 线程）。
+                if not future.set_running_or_notify_cancel():
+                    done += 1
+                else:
+                    try:
+                        result = fn(*args, **kwargs)
+                    except BaseException as exc:  # noqa: BLE001 - 透传给 Future
+                        if not future.cancelled():
+                            future.set_exception(exc)
+                    else:
+                        if not future.cancelled():
+                            future.set_result(result)
+                    done += 1
                 if done >= self._max_tasks:
                     # 回收点：退出即释放本线程的 glibc arena。退出前必须
                     # 把自己从 worker 集里摘掉并补新线程——否则队列里还

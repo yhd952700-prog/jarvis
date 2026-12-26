@@ -27,7 +27,7 @@ import os
 import re
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout, as_completed
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .definition import (
@@ -1587,20 +1587,49 @@ class WorkflowRuntime:
             seq=ctx.next_seq(),
             inputs={"branches": targets},
         )
+        # 分支总等待墙钟界：节点 config.timeout_seconds 优先（直构定义），
+        # 否则环境变量 JARVIS_WORKFLOW_PARALLEL_TIMEOUT_SECONDS（定义判定
+        # TS 唯一权威会剥 parallel config，运营界走 env 不改判定面）。
+        # 未设置时靠分支内节点自身超时（agent 默认 600s）；设置后超时
+        # 置取消标记（分支在节点间/agent should_stop 处停），不陪等迟到分支。
         try:
-            with ThreadPoolExecutor(max_workers=min(8, len(targets))) as pool:
-                if ctx.durable:
-                    # DBOS step 上下文经 contextvar 传播到分支线程，
-                    # 否则分支内 checkpoint 找不到分段上下文。
-                    futures = [
-                        pool.submit(
-                            contextvars.copy_context().run,
-                            self._run_branch, ctx, target,
-                        )
-                        for target in targets
-                    ]
-                else:
-                    futures = [pool.submit(self._run_branch, ctx, target) for target in targets]
+            branch_timeout = float(
+                (node.get("config") or {}).get("timeout_seconds")
+                or os.environ.get("JARVIS_WORKFLOW_PARALLEL_TIMEOUT_SECONDS")
+                or 0
+            )
+        except (TypeError, ValueError):
+            branch_timeout = 0.0
+        pool = ThreadPoolExecutor(max_workers=min(8, len(targets)))
+        try:
+            if ctx.durable:
+                # DBOS step 上下文经 contextvar 传播到分支线程，
+                # 否则分支内 checkpoint 找不到分段上下文。
+                futures = [
+                    pool.submit(
+                        contextvars.copy_context().run,
+                        self._run_branch, ctx, target,
+                    )
+                    for target in targets
+                ]
+            else:
+                futures = [pool.submit(self._run_branch, ctx, target) for target in targets]
+            if branch_timeout > 0:
+                collected = {}
+                try:
+                    for future in as_completed(futures, timeout=branch_timeout):
+                        collected[future] = future.result()
+                except FuturesTimeout:
+                    self._cancelled.add(ctx.run_id)
+                    for future in futures:
+                        future.cancel()
+                    raise NodeFailure(
+                        f"并行分支执行超时（{branch_timeout:g} 秒）未汇聚",
+                        code="parallel_timeout",
+                        retryable=False,
+                    ) from None
+                results.extend(collected[future] for future in futures)
+            else:
                 for future in futures:
                     results.append(future.result())
         except Exception as exc:  # noqa: BLE001
@@ -1608,9 +1637,11 @@ class WorkflowRuntime:
                 branch_step["step_id"],
                 status="failed",
                 error=str(exc),
-                error_code="parallel_failed",
+                error_code=getattr(exc, "code", None) or "parallel_failed",
             )
             raise
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
 
         for status, _, failure in results:
             if status == "failed" and failure is not None:

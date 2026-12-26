@@ -9,7 +9,7 @@ from typing import Dict, List, Any, Optional, Callable
 from dataclasses import dataclass, field
 from enum import Enum
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout, as_completed
 
 from .providers import BaseProvider, get_provider
 
@@ -586,7 +586,12 @@ class Employee:
             tasks = [t for t in self.task_queue if self.tasks[t].status == TaskStatus.PENDING]
 
         distribution = {}
-        available_agents = [a for a in self.agents.values() if a.status == AgentStatus.IDLE]
+        # COMPLETED/FAILED 是上一任务的终态、不是不可用：只认 IDLE 时
+        # 第一波后全员非 IDLE，第二波分派为空，run_workflow 无进展死循环。
+        available_agents = [
+            a for a in self.agents.values()
+            if a.status in (AgentStatus.IDLE, AgentStatus.COMPLETED, AgentStatus.FAILED)
+        ]
 
         agent_idx = 0
         for task_id in tasks:
@@ -677,13 +682,20 @@ class Employee:
         except Exception:  # noqa: BLE001
             pass
 
-    def execute_tasks(self, tasks: Optional[List[str]] = None, max_workers: int = None) -> Dict[str, Any]:
+    def execute_tasks(
+        self,
+        tasks: Optional[List[str]] = None,
+        max_workers: int = None,
+        timeout_seconds: Optional[float] = 3600.0,
+    ) -> Dict[str, Any]:
         """
         Execute distributed tasks in parallel.
 
         Args:
             tasks: Task IDs to execute (defaults to all assigned)
             max_workers: Maximum parallel workers
+            timeout_seconds: 本波墙钟上限（默认 3600s）；超时未归任务按
+                failed 收尾（迟到结果丢弃、整波不陪等）。None = 不启用。
 
         Returns:
             Aggregated results
@@ -698,7 +710,8 @@ class Employee:
         if self.enable_observability:
             track_coordination("distribute", "started")
 
-        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        executor = ThreadPoolExecutor(max_workers=max_workers)
+        try:
             future_to_task = {}
 
             for task_id in tasks:
@@ -716,37 +729,61 @@ class Employee:
                 future = executor.submit(agent.execute, task.description)
                 future_to_task[future] = (task_id, agent.id)
 
-            for future in as_completed(future_to_task):
-                task_id, agent_id = future_to_task[future]
-                try:
-                    result = future.result()
-                    task = self.tasks[task_id]
-                    task.result = result
-                    task.status = TaskStatus.COMPLETED if result["status"] == "completed" else TaskStatus.FAILED
-                    task.completed_at = time.time()
+            collected = set()
+            try:
+                wave = as_completed(
+                    future_to_task,
+                    timeout=timeout_seconds if timeout_seconds else None,
+                )
+                for future in wave:
+                    collected.add(future)
+                    task_id, agent_id = future_to_task[future]
+                    try:
+                        result = future.result()
+                        task = self.tasks[task_id]
+                        task.result = result
+                        task.status = TaskStatus.COMPLETED if result["status"] == "completed" else TaskStatus.FAILED
+                        task.completed_at = time.time()
 
-                    if task.status == TaskStatus.COMPLETED:
-                        self.completed_tasks.append(task_id)
-                        self.total_tasks_completed += 1
-                    else:
+                        if task.status == TaskStatus.COMPLETED:
+                            self.completed_tasks.append(task_id)
+                            self.total_tasks_completed += 1
+                        else:
+                            self.failed_tasks.append(task_id)
+                            self.total_tasks_failed += 1
+
+                        results[task_id] = result
+
+                        # Persist to memory
+                        if self.enable_observability and self._memory:
+                            from ..knowledge.memory import MemoryTier
+
+                            self._memory.remember(
+                                content=f"Task {task_id}: {task.description}",
+                                tier=MemoryTier.EPISODIC,
+                                importance=0.7,
+                                tags=["task", task.status.value],
+                                metadata={"task_id": task_id, "result": str(result)[:500]}
+                            )
+
+                    except Exception as e:
+                        task = self.tasks[task_id]
+                        task.status = TaskStatus.FAILED
+                        task.completed_at = time.time()
                         self.failed_tasks.append(task_id)
                         self.total_tasks_failed += 1
-
-                    results[task_id] = result
-
-                    # Persist to memory
-                    if self.enable_observability and self._memory:
-                        from ..knowledge.memory import MemoryTier
-
-                        self._memory.remember(
-                            content=f"Task {task_id}: {task.description}",
-                            tier=MemoryTier.EPISODIC,
-                            importance=0.7,
-                            tags=["task", task.status.value],
-                            metadata={"task_id": task_id, "result": str(result)[:500]}
-                        )
-
-                except Exception as e:
+                        results[task_id] = {
+                            "agent_id": agent_id,
+                            "task": task.description,
+                            "result": str(e),
+                            "status": "failed",
+                            "error": str(e),
+                        }
+            except FuturesTimeout:
+                for future, (task_id, agent_id) in future_to_task.items():
+                    if future in collected:
+                        continue
+                    future.cancel()
                     task = self.tasks[task_id]
                     task.status = TaskStatus.FAILED
                     task.completed_at = time.time()
@@ -755,10 +792,14 @@ class Employee:
                     results[task_id] = {
                         "agent_id": agent_id,
                         "task": task.description,
-                        "result": str(e),
+                        "result": f"执行超时（{timeout_seconds} 秒）未返回，已按失败收尾",
                         "status": "failed",
-                        "error": str(e),
+                        "error": f"timeout after {timeout_seconds}s",
                     }
+        finally:
+            # 超时收尾后不陪等迟到线程（其结果无人收集、不会改写任务终态）；
+            # 正常路径 future 已收齐，wait 与否无差别。
+            executor.shutdown(wait=False, cancel_futures=True)
 
         # Track coordination complete
         if self.enable_observability:
@@ -838,7 +879,12 @@ class Employee:
             for agent_id, agent in self.agents.items()
         }
 
-    def run_workflow(self, tasks: List[Dict[str, Any]], max_workers: int = None) -> Dict[str, Any]:
+    def run_workflow(
+        self,
+        tasks: List[Dict[str, Any]],
+        max_workers: int = None,
+        timeout_seconds: Optional[float] = 3600.0,
+    ) -> Dict[str, Any]:
         """
         Run a complete workflow: add tasks, distribute, execute, aggregate.
 
@@ -877,10 +923,15 @@ class Employee:
 
             # Distribute ready tasks
             distribution = self.distribute_tasks(ready_tasks)
+            if not distribution:
+                # 无可用 agent（全暂停/停止等）：无进展必须停，绝不忙等死循环。
+                for task_id in sorted(ready_tasks):
+                    self._notify_task_blocked(self.tasks[task_id])
+                break
 
             # Execute
             executed_tasks = list(distribution.values())
-            results = self.execute_tasks(executed_tasks, max_workers)
+            results = self.execute_tasks(executed_tasks, max_workers, timeout_seconds)
             all_results.update(results)
 
             # Remove completed from remaining
@@ -930,12 +981,20 @@ class AgentPool:
 
         return distribution
 
-    def execute_parallel(self, tasks: List[Dict[str, Any]], max_workers: int = None) -> Dict[str, Any]:
+    def execute_parallel(
+        self,
+        tasks: List[Dict[str, Any]],
+        max_workers: int = None,
+        timeout_seconds: Optional[float] = None,
+    ) -> Dict[str, Any]:
         """Execute tasks across all employees in parallel."""
         distribution = self.distribute_workload(tasks)
         all_results = {}
 
-        with ThreadPoolExecutor(max_workers=max_workers or len(self.employees)) as executor:
+        # 内层每波已有界（execute_tasks 默认 3600s）且任务有限，总时长有限；
+        # timeout_seconds 给调用方更紧的总界，超时员工记 error、不陪等迟到线程。
+        executor = ThreadPoolExecutor(max_workers=max_workers or len(self.employees))
+        try:
             future_to_emp = {}
 
             for emp_name, emp_tasks in distribution.items():
@@ -943,13 +1002,29 @@ class AgentPool:
                 future = executor.submit(employee.run_workflow, emp_tasks)
                 future_to_emp[future] = emp_name
 
-            for future in as_completed(future_to_emp):
-                emp_name = future_to_emp[future]
-                try:
-                    result = future.result()
-                    all_results[emp_name] = result
-                except Exception as e:
-                    all_results[emp_name] = {"error": str(e)}
+            collected = set()
+            try:
+                for future in as_completed(
+                    future_to_emp,
+                    timeout=timeout_seconds if timeout_seconds else None,
+                ):
+                    collected.add(future)
+                    emp_name = future_to_emp[future]
+                    try:
+                        result = future.result()
+                        all_results[emp_name] = result
+                    except Exception as e:
+                        all_results[emp_name] = {"error": str(e)}
+            except FuturesTimeout:
+                for future, emp_name in future_to_emp.items():
+                    if future in collected:
+                        continue
+                    future.cancel()
+                    all_results[emp_name] = {
+                        "error": f"timeout after {timeout_seconds}s"
+                    }
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
 
         return all_results
 
