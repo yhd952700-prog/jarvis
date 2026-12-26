@@ -15591,6 +15591,18 @@ class SidecarSupervisor:
                     with self._lock:
                         if generation != self._generation:
                             return
+                        # Spawning held (325B): this
+                        # fenced re-check judged only
+                        # the survivors; an ownerless
+                        # spawning tree (or replacement
+                        # child) registering during the
+                        # confirm verdict was dropped
+                        # with no reaper as the landing
+                        # respawned beside it (the
+                        # cleanup landing fenced check,
+                        # 324B, already judges the
+                        # spawning slot). Judge the
+                        # same set.
                         fenced = (
                             self._cleanup_survivor_only
                             or self._state
@@ -15598,6 +15610,14 @@ class SidecarSupervisor:
                             or not self
                             ._recovery_blocked_by_survivor
                             or self._emergency_stopped
+                            or (self._child is not None
+                                and id(self._child)
+                                not in known)
+                            or (self._spawning_child
+                                is not None
+                                and id(self
+                                       ._spawning_child)
+                                not in known)
                             or any(
                                 id(c) not in known
                                 for c in self._survivors))
