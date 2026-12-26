@@ -45,10 +45,14 @@ from contextlib import contextmanager
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StrictBool, field_validator
 
 from ..common.data_paths import data_store_path
 from ..common.input_guard import validate_description_field, validate_name_field
+from ..common.org_value import (
+    org_epoch, org_flag, org_id, org_kind, org_label_or_none, org_seq,
+    org_sort_order, org_subject_type, org_text, org_title_or_none,
+)
 from .account_context import deny
 from .idempotency import idempotent_response
 from .policy import require_bearer_payload
@@ -306,42 +310,46 @@ def _read(fn):
 
 
 def _node_dict(row: sqlite3.Row) -> Dict[str, Any]:
+    # Legacy bad cells read fail-closed (org_value): one garbage
+    # sort_order must not crash the whole tree load.
     return {
-        "node_id": row["node_id"],
-        "account_id": row["account_id"],
-        "parent_id": row["parent_id"] or None,
-        "kind": row["kind"],
-        "name": row["name"],
-        "description": row["description"],
-        "sort_order": int(row["sort_order"]),
-        "created_at": row["created_at"],
-        "updated_at": row["updated_at"],
-        "created_by": row["created_by"],
+        "node_id": org_id(row["node_id"]),
+        "account_id": org_id(row["account_id"]),
+        "parent_id": org_id(row["parent_id"]) or None,
+        "kind": org_kind(row["kind"]),
+        "name": org_text(row["name"], MAX_NAME),
+        "description": org_text(row["description"], MAX_DESCRIPTION),
+        "sort_order": org_sort_order(row["sort_order"]),
+        "created_at": org_epoch(row["created_at"]),
+        "updated_at": org_epoch(row["updated_at"]),
+        "created_by": org_text(row["created_by"], MAX_LABEL),
     }
 
 
 def _assignment_dict(row: sqlite3.Row) -> Dict[str, Any]:
+    agent_id = org_id(
+        row["subject_agent_id"] if "subject_agent_id" in row.keys() else "")
     return {
-        "assignment_id": row["assignment_id"],
-        "account_id": row["account_id"],
-        "node_id": row["node_id"],
-        "subject_type": row["subject_type"],
-        "subject_id": row["subject_id"],
-        "subject_agent_id": (
-            row["subject_agent_id"] if "subject_agent_id" in row.keys() else ""
-        ) or "",
+        "assignment_id": org_id(row["assignment_id"]),
+        "account_id": org_id(row["account_id"]),
+        "node_id": org_id(row["node_id"]),
+        # Unknown legacy type reads employee (space gate applies),
+        # never human-exempt.
+        "subject_type": org_subject_type(row["subject_type"]),
+        "subject_id": org_text(row["subject_id"], MAX_LABEL),
+        "subject_agent_id": agent_id,
         # 不可变 Agent ID 别名：新调用方认 agent_id，旧 subject_id
         # （员工名）保留兼容，不删列。
-        "agent_id": (
-            row["subject_agent_id"] if "subject_agent_id" in row.keys() else ""
-        ) or "",
-        "subject_label": row["subject_label"],
-        "title": row["title"],
-        "is_lead": bool(row["is_lead"]),
-        "is_primary": bool(row["is_primary"]),
-        "reports_to_assignment_id": row["reports_to_assignment_id"] or None,
-        "created_at": row["created_at"],
-        "updated_at": row["updated_at"],
+        "agent_id": agent_id,
+        "subject_label": org_text(row["subject_label"], MAX_LABEL),
+        "title": org_text(row["title"], MAX_TITLE),
+        # 'false' text in INTEGER column must not read as lead.
+        "is_lead": org_flag(row["is_lead"]),
+        "is_primary": org_flag(row["is_primary"]),
+        "reports_to_assignment_id": org_id(
+            row["reports_to_assignment_id"]) or None,
+        "created_at": org_epoch(row["created_at"]),
+        "updated_at": org_epoch(row["updated_at"]),
     }
 
 
@@ -387,7 +395,7 @@ def _record_version(
 ) -> Dict[str, Any]:
     """写一版快照（append-only）。必须在写事务内调用。"""
     row = connection.execute(
-        "SELECT COALESCE(MAX(seq), 0) + 1 AS next_seq FROM org_versions WHERE account_id = ?",
+        "SELECT COALESCE(MAX(CAST(seq AS INTEGER)), 0) + 1 AS next_seq FROM org_versions WHERE account_id = ?",
         (account_id,),
     ).fetchone()
     seq = int(row["next_seq"])
@@ -479,7 +487,7 @@ def _assignment_space_ok(viewer: Any, item: Dict[str, Any]) -> bool:
     员工时，非 root 调用者须本人是该 Space 成员——祖先借下属
     owner、被移出成员 owner 本人不绕门（space_guard 单权威）；
     human 任职与未绑员工沿账号口径，standalone 本地不回退。"""
-    if str(item.get("subject_type") or "") != "employee":
+    if str(item.get("subject_type") or "") == "human":
         return True
     from .space_guard import agent_name_space_member_ok, agent_space_member_ok
 
@@ -589,12 +597,12 @@ def _ancestor_ids(
 ) -> List[str]:
     by_id = {node["node_id"]: node for node in _load_nodes(connection, account_id)}
     chain: List[str] = []
+    seen: Set[str] = {node_id}
     cursor = by_id.get(node_id, {}).get("parent_id") or ""
-    depth = 0
-    while cursor and depth < MAX_DEPTH:
+    while cursor and cursor not in seen and len(chain) < MAX_DEPTH:
         chain.append(cursor)
+        seen.add(cursor)
         cursor = by_id.get(cursor, {}).get("parent_id") or ""
-        depth += 1
     return chain
 
 
@@ -625,11 +633,15 @@ def _clean_subject(
     重名 Bot 不猜（退回 employee 稳定 id，仍是不可变 id）。
     human 必须存在于身份内核，账号 id 本身即不可变 id。
     """
-    kind = str(subject_type or "").strip().lower()
+    if not isinstance(subject_type, str) or not isinstance(
+            subject_id or "", str) or not isinstance(
+            subject_agent_id or "", str):
+        raise deny(422, "ORG_SUBJECT_INVALID", "成员形状不合法；本次未写入。")
+    kind = subject_type.strip().lower()
     if kind not in SUBJECT_TYPES:
         raise deny(422, "ORG_SUBJECT_TYPE_INVALID", "成员类型只能是 employee（AI 员工）或 human（账号）。")
-    sid = str(subject_id or "").strip()
-    explicit_agent_id = str(subject_agent_id or "").strip()
+    sid = (subject_id or "").strip()
+    explicit_agent_id = (subject_agent_id or "").strip()
     if not sid:
         # 新调用方只给不可变 Agent ID 也可（subject_id 旧字段可空）。
         sid = explicit_agent_id
@@ -805,7 +817,9 @@ def _validate_reports_to(
     reports_to: Optional[str],
 ) -> str:
     """校验汇报对象：同账号、非自身、不成环。返回规范化后的 id（'' 表示无）。"""
-    target = str(reports_to or "").strip()
+    if reports_to is not None and not isinstance(reports_to, str):
+        raise deny(422, "ORG_REPORTS_TO_INVALID", "汇报对象形状不合法；本次未写入。")
+    target = (reports_to or "").strip()
     if not target:
         return ""
     row = _assignment_row(connection, account_id, target)
@@ -1210,11 +1224,30 @@ class NodeMoveRequest(BaseModel):
     parent_id: Optional[str] = Field(None, description="新上级；空表示移到根")
 
 
+def _judged_title(value: Any) -> str:
+    judged = org_title_or_none(value)
+    if judged is None:
+        raise ValueError("岗位称谓须为单行文字且不超过 120 字")
+    return judged
+
+
+def _judged_label(value: Any) -> str:
+    judged = org_label_or_none(value)
+    if judged is None:
+        raise ValueError("成员标签须为单行文字且不超过 200 字")
+    return judged
+
+
 class LeadRequest(BaseModel):
     subject_type: str = Field("employee", description="employee 或 human")
     subject_id: str = ""
     subject_agent_id: str = ""
     title: str = ""
+
+    @field_validator("title")
+    @classmethod
+    def _check_title(cls, value: str) -> str:
+        return _judged_title(value)
 
 
 class AssignmentCreateRequest(BaseModel):
@@ -1223,17 +1256,32 @@ class AssignmentCreateRequest(BaseModel):
     subject_agent_id: str = ""
     subject_label: str = ""
     title: str = ""
-    is_primary: bool = False
-    is_lead: bool = False
+    is_primary: StrictBool = False
+    is_lead: StrictBool = False
     reports_to_assignment_id: Optional[str] = None
+
+    @field_validator("title")
+    @classmethod
+    def _check_title(cls, value: str) -> str:
+        return _judged_title(value)
+
+    @field_validator("subject_label")
+    @classmethod
+    def _check_label(cls, value: str) -> str:
+        return _judged_label(value)
 
 
 class AssignmentPatchRequest(BaseModel):
     title: Optional[str] = None
-    is_primary: Optional[bool] = None
-    is_lead: Optional[bool] = None
+    is_primary: Optional[StrictBool] = None
+    is_lead: Optional[StrictBool] = None
     reports_to_assignment_id: Optional[str] = None
-    clear_reports_to: bool = False
+    clear_reports_to: StrictBool = False
+
+    @field_validator("title")
+    @classmethod
+    def _check_title(cls, value: Optional[str]) -> Optional[str]:
+        return None if value is None else _judged_title(value)
 
 
 class ImpactRequest(BaseModel):
@@ -1241,8 +1289,8 @@ class ImpactRequest(BaseModel):
     node_id: Optional[str] = None
     assignment_id: Optional[str] = None
     target_parent_id: Optional[str] = None
-    cascade: bool = False
-    clear_reports: bool = False
+    cascade: StrictBool = False
+    clear_reports: StrictBool = False
 
     @field_validator("action")
     @classmethod
@@ -1257,32 +1305,58 @@ class ImpactRequest(BaseModel):
 
 
 def _build_tree(nodes: List[Dict[str, Any]], assignments: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Iterative render: deep legacy chains must not RecursionError,
+    and cycle members surface as roots instead of vanishing."""
     children = _children_map(nodes)
     by_node: Dict[str, List[Dict[str, Any]]] = {}
     for item in assignments:
         by_node.setdefault(item["node_id"], []).append(item)
-
-    def _render(node: Dict[str, Any], depth: int = 0) -> Dict[str, Any]:
-        members = by_node.get(node["node_id"], [])
-        lead = next((item for item in members if item["is_lead"]), None)
-        rendered = dict(node)
-        rendered["lead"] = lead
-        rendered["assignments"] = members
-        rendered["depth"] = depth
-        rendered["children"] = [
-            _render(child, depth + 1) for child in children.get(node["node_id"], [])
-        ]
-        return rendered
-
-    roots = [_render(node) for node in children.get("", [])]
-    # 防御：父节点缺失的孤儿节点也要出现在树里，而不是凭空消失。
     known = {node["node_id"] for node in nodes}
-    orphans = [
-        _render(node)
-        for node in nodes
-        if node["parent_id"] and node["parent_id"] not in known
-    ]
-    return roots + orphans
+    roots = [node for node in nodes
+             if not node["parent_id"] or node["parent_id"] not in known]
+    rendered: Dict[str, Dict[str, Any]] = {}
+    order: List[Tuple[Dict[str, Any], int]] = []
+    seen: Set[str] = set()
+    stack = [(node, 0) for node in reversed(roots)]
+    while stack:
+        node, depth = stack.pop()
+        if node["node_id"] in seen:
+            continue
+        seen.add(node["node_id"])
+        order.append((node, depth))
+        for child in reversed(children.get(node["node_id"], [])):
+            stack.append((child, depth + 1))
+    # Cycle members unreachable from roots surface as roots.
+    for node in nodes:
+        if node["node_id"] not in seen:
+            seen.add(node["node_id"])
+            roots.append(node)
+            order.append((node, 0))
+            stack = [(child, 1) for child in
+                     reversed(children.get(node["node_id"], []))]
+            while stack:
+                child, depth = stack.pop()
+                if child["node_id"] in seen:
+                    continue
+                seen.add(child["node_id"])
+                order.append((child, depth))
+                for grand in reversed(children.get(child["node_id"], [])):
+                    stack.append((grand, depth + 1))
+    for node, depth in reversed(order):
+        members = by_node.get(node["node_id"], [])
+        item = dict(node)
+        item["lead"] = next((m for m in members if m["is_lead"]), None)
+        item["assignments"] = members
+        item["depth"] = depth
+        item["children"] = [
+            rendered[child["node_id"]]
+            for child in children.get(node["node_id"], [])
+            if child["node_id"] in rendered
+            and rendered[child["node_id"]]["depth"] == depth + 1
+        ]
+        rendered[node["node_id"]] = item
+    return [rendered[node["node_id"]] for node in roots
+            if node["node_id"] in rendered]
 
 
 def _version_row_to_dict(row: sqlite3.Row, include_snapshot: bool = False) -> Dict[str, Any]:
@@ -1291,13 +1365,13 @@ def _version_row_to_dict(row: sqlite3.Row, include_snapshot: bool = False) -> Di
     except (TypeError, ValueError):
         summary = {}
     payload = {
-        "version_id": row["version_id"],
-        "account_id": row["account_id"],
-        "seq": int(row["seq"]),
-        "created_at": row["created_at"],
-        "actor": row["actor"],
-        "action": row["action"],
-        "target_node_id": row["target_node_id"] or None,
+        "version_id": org_id(row["version_id"]),
+        "account_id": org_id(row["account_id"]),
+        "seq": org_seq(row["seq"]),
+        "created_at": org_epoch(row["created_at"]),
+        "actor": org_text(row["actor"], MAX_LABEL),
+        "action": org_text(row["action"], MAX_LABEL),
+        "target_node_id": org_id(row["target_node_id"]) or None,
         "summary": summary if isinstance(summary, dict) else {},
     }
     if include_snapshot:
@@ -1525,6 +1599,23 @@ def _validate_snapshot(snapshot: Any) -> tuple[list[dict[str, Any]], list[dict[s
 # ── 写操作内部实现 ───────────────────────────────────────────
 
 
+def _subtree_height(connection, account_id: str, node_id: str) -> int:
+    nodes = _load_nodes(connection, account_id)
+    children = _children_map(nodes)
+    best = 0
+    stack = [(node_id, 1)]
+    seen: Set[str] = set()
+    while stack:
+        current, depth = stack.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        best = max(best, depth)
+        for child in children.get(current, []):
+            stack.append((child["node_id"], depth + 1))
+    return best
+
+
 def _insert_node(
     connection: sqlite3.Connection,
     account_id: str,
@@ -1535,7 +1626,9 @@ def _insert_node(
     parent_id: Optional[str],
     description: str = "",
 ) -> Dict[str, Any]:
-    parent = str(parent_id or "").strip()
+    if parent_id is not None and not isinstance(parent_id, str):
+        raise deny(422, "ORG_PARENT_INVALID", "上级节点形状不合法；本次未写入。")
+    parent = (parent_id or "").strip()
     if parent:
         parent_row = connection.execute(
             "SELECT node_id FROM org_nodes WHERE account_id = ? AND node_id = ?",
@@ -1543,8 +1636,10 @@ def _insert_node(
         ).fetchone()
         if parent_row is None:
             raise deny(404, "ORG_PARENT_NOT_FOUND", "资源不存在或无权访问")
+        if len(_ancestor_ids(connection, account_id, parent)) + 2 > MAX_DEPTH:
+            raise deny(422, "ORG_TOO_DEEP", "组织层级已达上限；本次未写入。")
     row = connection.execute(
-        "SELECT COALESCE(MAX(sort_order), 0) + 1 AS next_order FROM org_nodes "
+        "SELECT COALESCE(MAX(CAST(sort_order AS INTEGER)), 0) + 1 AS next_order FROM org_nodes "
         "WHERE account_id = ? AND parent_id = ?",
         (account_id, parent),
     ).fetchone()
@@ -1795,6 +1890,12 @@ def move_node(
             _node_row(connection, account, parent)
         if _would_cycle(connection, account, node_id, parent):
             raise deny(409, "ORG_CYCLE", "不能把节点移动到它自己或它的下级节点下。")
+        parent_depth = (
+            len(_ancestor_ids(connection, account, parent)) + 1
+            if parent else 0)
+        if parent_depth + _subtree_height(
+                connection, account, node_id) > MAX_DEPTH:
+            raise deny(422, "ORG_TOO_DEEP", "移动后组织层级超过上限；本次未写入。")
         try:
             connection.execute(
                 "UPDATE org_nodes SET parent_id = ?, updated_at = ? "
@@ -1898,7 +1999,7 @@ def set_lead(node_id: str, req: LeadRequest, viewer=Depends(_org_write_viewer)) 
     """设置/更换节点负责人。已在岗的成员会被就地提升为负责人，不重复建记录。"""
     account = viewer.principal
     subject_type, subject_id, label, subject_agent_id = _clean_subject(req.subject_type, req.subject_id, req.subject_agent_id, viewer=viewer)
-    title = str(req.title or "").strip()[:MAX_TITLE]
+    title = req.title
     with _tx() as connection:
         _node_row(connection, account, node_id)
         existing_lead = connection.execute(
@@ -2046,8 +2147,8 @@ def add_member(
     """把 AI 员工 / 账号挂到节点上，可设主岗与汇报对象（Idempotency-Key 同键同体回放原任职）。"""
     account = viewer.principal
     subject_type, subject_id, auto_label, subject_agent_id = _clean_subject(req.subject_type, req.subject_id, req.subject_agent_id, viewer=viewer)
-    label = str(req.subject_label or "").strip()[:MAX_LABEL] or auto_label
-    title = str(req.title or "").strip()[:MAX_TITLE]
+    label = req.subject_label or auto_label
+    title = req.title
     _read(lambda connection: _node_row(connection, account, node_id))
 
     def _do():
@@ -2165,7 +2266,7 @@ def patch_assignment(
         _require_assignment_space(viewer, _assignment_dict(current))
         fields: Dict[str, Any] = {}
         if req.title is not None:
-            fields["title"] = str(req.title).strip()[:MAX_TITLE]
+            fields["title"] = req.title
         if req.is_primary is not None:
             fields["is_primary"] = 1 if req.is_primary else 0
         if req.is_lead is not None:
@@ -2407,7 +2508,7 @@ def rollback_version(version_id: str, viewer=Depends(_org_write_viewer)) -> Dict
             target_node_id=row["target_node_id"] or "",
             summary={
                 "rolled_back_to": version_id,
-                "rolled_back_seq": int(row["seq"]),
+                "rolled_back_seq": org_seq(row["seq"]),
                 "restored_nodes": len(nodes),
                 "restored_assignments": len(assignments),
             },
@@ -2418,7 +2519,7 @@ def rollback_version(version_id: str, viewer=Depends(_org_write_viewer)) -> Dict
         viewer.principal,
         version_id,
         {
-            "rolled_back_seq": int(row["seq"]),
+            "rolled_back_seq": org_seq(row["seq"]),
             "restored_nodes": len(nodes),
             "restored_assignments": len(assignments),
             "version_id": version["version_id"],

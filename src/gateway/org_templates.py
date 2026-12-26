@@ -41,6 +41,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from src.common.hash_chain import canonical_json_text as _canonical
+from src.common.org_value import org_flag, org_seq, org_sort_order
 from . import org
 from .account_context import deny
 from .policy import principal_may_write
@@ -580,7 +581,11 @@ def _prefs(connection: sqlite3.Connection, account_id: str) -> Dict[str, Dict[st
         (account_id,),
     ).fetchall()
     return {
-        row["template_key"]: {"hidden": bool(row["hidden"]), "sort_order": row["sort_order"]}
+        row["template_key"]: {
+            "hidden": org_flag(row["hidden"]),
+            "sort_order": (org_sort_order(row["sort_order"])
+                           if row["sort_order"] is not None else None),
+        }
         for row in rows
     }
 
@@ -594,7 +599,7 @@ def _row_template(row: sqlite3.Row) -> Dict[str, Any]:
         "industry": row["industry"],
         "description": row["description"],
         "version": None,
-        "revision": int(row["revision"]),
+        "revision": org_seq(row["revision"]) or 1,
         "sort": 1000,
         "payload": payload,
         "builtin": False,
@@ -658,7 +663,7 @@ def _latest_seq(connection: sqlite3.Connection, account_id: str) -> int:
         "SELECT COALESCE(MAX(seq), 0) AS seq FROM org_versions WHERE account_id = ?",
         (account_id,),
     ).fetchone()
-    return int(row["seq"])
+    return org_seq(row["seq"])
 
 
 def _find_child(nodes: Sequence[Dict[str, Any]], parent_id: str, name: str) -> Optional[Dict[str, Any]]:
@@ -948,7 +953,7 @@ def patch_template(
                 "内置模板只读；请先复制为自定义模板再修改。",
             )
         row = entry["row"]
-        current_revision = int(row["revision"])
+        current_revision = org_seq(row["revision"]) or 1
         if req.revision is not None and int(req.revision) != current_revision:
             raise deny(
                 409,
