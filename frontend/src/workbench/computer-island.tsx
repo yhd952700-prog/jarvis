@@ -50,6 +50,10 @@ export interface ComputerSnapshot {
   // T2 CEO roll-up: real roster counts, CEO only (null otherwise).
   ceoRollup: { spaces: number; leads: number; members: number;
     pending: number } | null;
+  // T3 lead workspace: member list + Space task roll-up, lead only.
+  leadRollup: { spaceLabel: string;
+    members: { id: string; name: string; statusLabel: string }[];
+    waiting: number; blocked: number } | null;
   loading: boolean;
   error: string;
   status: ComputerStatus | null;
@@ -177,6 +181,33 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
           {!snap.live && (
             <div className="bc-note">连接后端后显示各空间待批准与任务汇总；现在只数本机名册，不显示假数。</div>
           )}
+        </section>
+      )}
+      {snap.leadRollup && (
+        <section className="bc-sec" aria-label="负责人工作面">
+          <h4>负责人工作面</h4>
+          {snap.leadRollup.spaceLabel ? (
+            <div className="st">空间「{snap.leadRollup.spaceLabel}」· 成员 {snap.leadRollup.members.length} 位</div>
+          ) : (
+            <>
+              <div className="bc-note">还没指派空间：负责人先有空间，才能管成员和任务。建空间时选上这位负责人，就完成指派。</div>
+              <button type="button" className="bc-btn"
+                onClick={() => bridge.onAction("lead-space")}>建空间并指派</button>
+            </>
+          )}
+          {snap.leadRollup.members.length === 0 ? (
+            <div className="st">还没有成员向这位负责人汇报。</div>
+          ) : snap.leadRollup.members.map((m) => (
+            <div className="bc-item" key={m.id}><b>{m.name}</b>
+              <small>{m.statusLabel}</small>
+              <small><button type="button" className="bc-btn"
+                aria-label={"派活给" + m.name}
+                onClick={() => bridge.onAction("lead-dispatch", m.id)}>派活给{m.name}</button></small>
+            </div>
+          ))}
+          <div className="st">{snap.live
+            ? "本空间任务：等待输入 " + snap.leadRollup.waiting + " 件 · 受阻 " + snap.leadRollup.blocked + " 件"
+            : "连接后端后显示本空间任务汇总；现在只数本机名册，不显示假数。"}</div>
         </section>
       )}
       <div className="jc-comp">
