@@ -26168,3 +26168,80 @@ def test_nx_zw3d_user_data_roots_rejected() -> None:
         assert needle in macro, (
             f"NSI NXZW3D用户数据根宏缺 {needle}")
     assert "NXZW3D用户数据根" in macro
+
+
+def test_turbocad_ironcad_user_data_roots_rejected() -> None:
+    """333C: TurboCAD/IronCAD user data roots.
+
+    Documents\\TurboCAD (drawings),
+    %APPDATA%\\TurboCAD (settings),
+    Documents\\IronCAD (models) and
+    %APPDATA%\\IronCAD (settings) are in no
+    exact set on any face. Chosen as program,
+    data or backup dir, recursive deletion
+    removes CAD drawings, models and settings,
+    with no recovery. Reject exactly on all
+    faces; dedicated subdirs and ordinary
+    same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百三十三批 C" in text, (
+            f"{face} TurboCADIronCAD用户数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\documents\\turbocad",
+        "c:\\users\\u\\appdata\\roaming\\turbocad",
+        "c:\\users\\u\\documents\\ironcad",
+        "c:\\users\\u\\appdata\\roaming\\ironcad",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    profile = "C:\\Users\\u"
+    appdata = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(profile + "\\Documents\\TurboCAD")
+    assert is_root(appdata + "\\TurboCAD\\")
+    assert is_root(profile + "\\Documents\\IronCAD")
+    assert is_root(appdata + "\\IronCAD")
+    assert not is_root(
+        profile + "\\Documents\\TurboCAD\\JarvisData")
+    assert not is_root("D:\\TurboCAD")
+    assert not is_root("D:\\IronCAD")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in (
+                ("{%USERPROFILE}", "Documents\\TurboCAD"),
+                ("{userappdata}", "TurboCAD"),
+                ("{%USERPROFILE}", "Documents\\IronCAD"),
+                ("{userappdata}", "IronCAD")):
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺TurboCADIronCAD"
+                f"用户数据根 {leaf}")
+        assert "TurboCADIronCAD用户数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ('"TurboCAD"', '"IronCAD"'):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺TurboCADIronCAD"
+                f"用户数据根 {needle}")
+        assert "TurboCADIronCAD用户数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    for needle in ('"$PROFILE\\Documents\\TurboCAD"',
+                   '"$R3\\TurboCAD"',
+                   '"$PROFILE\\Documents\\IronCAD"',
+                   '"$R3\\IronCAD"'):
+        assert needle in macro, (
+            f"NSI TurboCADIronCAD用户数据根宏缺 {needle}")
+    assert "TurboCADIronCAD用户数据根" in macro
