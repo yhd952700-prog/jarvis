@@ -54266,3 +54266,77 @@ def test_manual_start_tick_spawning_held_candidate_reaped():
         for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+def test_install_fence_spawning_held_candidate_confirms():
+    # 312B: install fence held set judged only
+    # _survivors and omitted ownerless
+    # _spawning_child (311B twin): fence could land
+    # clean STOPPED beside live spawning tree.
+    import contextlib
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    procs: list = []
+    sups: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def make_sup(owner_alive):
+        sup = SidecarSupervisor(FAST)
+        sups.append(sup)
+        child_proc = spawn()
+        SidecarSupervisor._pin_root_identity(child_proc)
+        child_proc.kill()
+        child_proc.wait(timeout=5)
+        spawning = spawn()
+        SidecarSupervisor._pin_root_identity(spawning)
+        release = threading.Event()
+        owner = threading.Thread(
+            target=release.wait, daemon=True)
+        owner.start()
+        if not owner_alive:
+            release.set()
+            owner.join(timeout=5)
+        with sup._lock:
+            sup._child = None
+            sup._survivors = []
+            sup._spawning_child = _Child(
+                proc=spawning, token="")
+            sup._spawning_owner = owner
+            sup._emergency_stopped = True
+            generation = sup._generation
+        return sup, _Child(proc=child_proc, token=""), \
+            spawning, generation, release
+
+    try:
+        sup, child, spawning, generation, _ = (
+            make_sup(owner_alive=False))
+        assert sup._install_fence_clean(
+            child, generation, latched=True) is False, (
+            "install fence landed clean beside "
+            "ownerless spawning candidate")
+        assert spawning.poll() is None
+        sup, child, spawning, generation, release = (
+            make_sup(owner_alive=True))
+        assert sup._install_fence_clean(
+            child, generation, latched=True) is True
+        release.set()
+    finally:
+        for proc in procs:
+            with contextlib.suppress(Exception):
+                proc.kill()
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()

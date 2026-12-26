@@ -3339,6 +3339,22 @@ class SidecarSupervisor:
         with self._lock:
             serving = self._child
             held = list(self._survivors)
+            # Spawning held (312B): fence judged
+            # only survivors; ownerless spawning
+            # tree could stand beside clean STOPPED
+            # landing (311B twin). Owner-alive
+            # spawning stays its owner's.
+            spawning = self._spawning_child
+            owner = self._spawning_owner
+            if spawning is not None \
+                    and spawning is not child \
+                    and spawning is not serving \
+                    and spawning not in held \
+                    and (owner is None
+                         or not owner.is_alive()):
+                held.append(spawning)
+            else:
+                spawning = None
         candidates = [child, *(
             candidate for candidate in held
             if candidate is not child
@@ -3347,7 +3363,8 @@ class SidecarSupervisor:
         child_standing = False
         for candidate in candidates:
             if self._survivor_standing(candidate):
-                if candidate is child:
+                if candidate is child \
+                        or candidate is spawning:
                     child_standing = True
             else:
                 clean.append(candidate)
