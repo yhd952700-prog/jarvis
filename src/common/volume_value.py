@@ -1,33 +1,80 @@
-"""Volume boundary validation (volume-sweep 2026-12-26).
+"""Volume boundary validation.
 
-Single authority for "how loud is this" at audio boundaries:
-sample amplitude in ``[-1, 1]``, a volume setting in ``[0, 1]``,
-and RMS loudness of a sample chunk. The traps this kills: a NaN
-RMS whose ``rms < MIN_RMS`` check is False, so a corrupt
-recording bypassed the voiceprint/wake "too quiet" gates; Inf or
-huge samples whose square overflowed to Inf and read as maximum
-loudness (VAD speech, gate pass); NaN samples reaching the PCM16
-int cast, which is platform-dependent and warns. Non-finite
-volume reads as silence (0.0), fail-closed; finite loudness is
-computed with max-abs scaling so the square never overflows or
-underflows. Bool is never a volume.
+Single authority for "how loud is this" at
+audio boundaries is the TS core
+``volume.value``
+(sidecar/src/volume-value-judgement.ts,
+dual-engine 331 batch A): amplitude clamps
+to ``[-1, 1]``, a volume setting is finite
+and in ``[low, high]`` (explicit 0 mute
+kept), and RMS loudness of a chunk with any
+non-finite/bool/junk sample reads as silence
+0.0. The traps this kills: a NaN RMS whose
+``rms < MIN_RMS`` check is False, so a
+corrupt recording bypassed the voiceprint/
+wake "too quiet" gates; Inf or huge samples
+whose square overflowed to Inf and read as
+maximum loudness (VAD speech, gate pass).
+Finite RMS scales by max-abs before
+squaring, so huge/tiny amplitudes neither
+overflow to Inf nor underflow to 0. Bool is
+never a volume.
+
+This module keeps probes only (value kind
+plus float() repr string per sample;
+default/low/high as float repr facts;
+originals never cross). Core unavailable
+reads fail closed: the caller's safe
+default, silence for RMS, never a fabricated
+loudness. Former Python judgement deleted.
 """
 from __future__ import annotations
 
-import math
 from typing import Any, Iterable, Optional
 
 
-def _finite(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or value is None:
-        return None
+def _fact(value: Any):
+    """Probe: kind + float() repr string; verdict in TS."""
+    if value is None:
+        return {"kind": "none", "value": None}
+    if isinstance(value, bool):
+        return {"kind": "bool", "value": None}
     if type(value).__name__ in ("bool_", "bool8"):
-        return None
+        return {"kind": "bool", "value": None}
     try:
-        number = float(value)
+        return {"kind": "value", "value": repr(float(value))}
     except (TypeError, ValueError, OverflowError):
+        return {"kind": "invalid", "value": None}
+
+
+def _float_fact(value: Any):
+    """Probe: typed float repr fact for default/low/high.
+
+    A junk default probes invalid; the core
+    refuses and the caller re-raises its own
+    ``float(default)`` error, as before.
+    """
+    try:
+        return {"kind": "float", "value": repr(float(value))}
+    except (TypeError, ValueError, OverflowError):
+        return {"kind": "invalid", "value": None}
+
+
+def _judge(method: str, params: dict) -> Optional[float]:
+    from src.dual_engine.volume_value_judgement import judge
+
+    try:
+        verdict = judge(method, "global_legacy", params)
+    except Exception:
         return None
-    return number if math.isfinite(number) else None
+    volume = verdict.get("volume") if isinstance(
+        verdict, dict) else None
+    if isinstance(volume, str):
+        try:
+            return float(volume)
+        except ValueError:
+            return None
+    return None
 
 
 def clamped_amplitude(value: Any, *, default: float = 0.0) -> float:
@@ -36,10 +83,9 @@ def clamped_amplitude(value: Any, *, default: float = 0.0) -> float:
     Only finite out-of-range values clamp (full-scale clipping);
     NaN/Inf/bool/junk land on the safe default, never full volume.
     """
-    number = _finite(value)
-    if number is None:
-        return float(default)
-    return max(-1.0, min(1.0, number))
+    volume = _judge("clamped_amplitude", {
+        "value": _fact(value), "default": _float_fact(default)})
+    return float(default) if volume is None else volume
 
 
 def volume_or_default(
@@ -51,10 +97,10 @@ def volume_or_default(
     volume lands on the shipped default, never silently on mute
     or maximum.
     """
-    number = _finite(value)
-    if number is None or number < low or number > high:
-        return float(default)
-    return number
+    volume = _judge("volume_or_default", {
+        "value": _fact(value), "default": _float_fact(default),
+        "low": _float_fact(low), "high": _float_fact(high)})
+    return float(default) if volume is None else volume
 
 
 def rms_volume(samples: Iterable[Any]) -> float:
@@ -66,16 +112,6 @@ def rms_volume(samples: Iterable[Any]) -> float:
     so huge/tiny amplitudes neither overflow to Inf nor underflow
     to 0. Empty chunk is silence.
     """
-    values = []
-    for sample in samples:
-        number = _finite(sample)
-        if number is None:
-            return 0.0
-        values.append(number)
-    if not values:
-        return 0.0
-    scale = max(abs(v) for v in values)
-    if scale == 0.0:
-        return 0.0
-    mean_square = math.fsum((v / scale) ** 2 for v in values) / len(values)
-    return scale * math.sqrt(mean_square)
+    facts = [_fact(sample) for sample in samples]
+    volume = _judge("rms", {"samples": facts})
+    return 0.0 if volume is None else volume

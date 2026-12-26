@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `175203a2b385a4f5ac95492a834f4324`, 227609 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `7cfb9dace426a101a97093e86ae3547c`, 228159 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5555,6 +5555,17 @@ SOFTWARE.
   refused); JARVIS duration-value-judgement
   criteria preserved (2178-case differential vs legacy logic,
   0 mismatches).
+- sidecar/src/volume-value-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC volume.value
+  under the global_legacy envelope (payload
+  space_id/volume_value_space_id cross-space claim
+  refused); JARVIS volume-value-judgement
+  criteria preserved (2232-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/bool-value-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -6186,7 +6197,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `34d5a30d74862b1c4c463ac29fe08188`, 583055 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `42e9cb9798d9385ae3a02f8be1652212`, 584634 bytes, verbatim)
 
 ````json
 {
@@ -12249,6 +12260,29 @@ SOFTWARE.
         "src/common/duration_value.py"
       ],
       "wiring_status": "wired default on: ratio value judgement (ops-console/personal-context/kernel-tools/providers-metrics/cost-tracker/a2b/evaluation/identity/voiceprint/advanced-config production callers)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable reads caller safe default/silence, fail closed, no fabricated volume verdict)",
+      "jarvis_path": "src/dual_engine/volume_value_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/volume_value_judgement.py",
+        "sidecar/src/volume-value-judgement.ts",
+        "src/common/volume_value.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 331st batch A (2026-12-26): volume value verdicts (amplitude clamped [-1,1], volume finite in [low,high] with explicit mute kept, RMS corrupt chunk reads silence with max-abs scaling) moved to TS sole authority sidecar/src/volume-value-judgement.ts (IPC volume.value); Python adapter probes kind plus float() repr facts only (originals never cross IPC), core unavailable reads caller safe default/silence fail closed; former Python judgement deleted.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/volume-value-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/volume_value.py"
+      ],
+      "wiring_status": "wired default on: volume value judgement (voice/vad, voice/voiceprint, voice/wake rms_volume production callers)"
     },
     {
       "dependencies_introduced": [],
