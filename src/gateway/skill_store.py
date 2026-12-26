@@ -774,6 +774,31 @@ class SkillStore(JsonDocumentStoreMixin):
                 self._write_document(document)
                 return dict(record)
 
+    def append_metadata_list(
+        self, skill_id: str, key: str, item: Dict[str, Any], *, keep: int = 100,
+    ) -> Dict[str, Any]:
+        """锁内向 metadata 列表追加一条并截尾（并发追加不丢更新）。"""
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError("metadata 的 key 必须是非空字符串")
+        with _PROCESS_WRITE_LOCK:
+            with self._lock:
+                document = self._load_document()
+                record = document["skills"].get(skill_id)
+                if not isinstance(record, dict):
+                    raise SkillNotFound(skill_id)
+                metadata = record.get("metadata")
+                if not isinstance(metadata, dict):
+                    metadata = {}
+                rows = [r for r in (metadata.get(key) or [])
+                        if isinstance(r, dict)]
+                rows.append(item)
+                metadata[key] = rows[-keep:] if keep > 0 else rows
+                record["metadata"] = metadata
+                record["updated_at"] = _now()
+                document["skills"][skill_id] = record
+                self._write_document(document)
+                return dict(record)
+
     def delete(self, skill_id: str) -> Dict[str, Any]:
         with _PROCESS_WRITE_LOCK:
             with self._lock:

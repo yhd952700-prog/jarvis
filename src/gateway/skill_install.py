@@ -530,13 +530,22 @@ def stage_path(path: str, space_id=None) -> StagedPackage:
         return stage_directory(path, space_id)
     if not os.path.isfile(path):
         _fail(f"路径「{path}」既不是文件也不是目录。")
-    _call(
+    kind = _call(
         "classify_upload",
         {"filename": os.path.basename(path), "mode": "path"},
         space_id,
-    )
+    )["kind"]
+    # 上限读：与上传面同口径（TS 核心限额唯一权威），超大本机文件
+    # 不整读进内存再被计划拒绝。zip 压缩体允 max_total+4MiB（同
+    # skills._upload_read_limit），单文件允 max_file_bytes。
+    limits = package_limits(space_id)
+    cap = (limits["max_total_bytes"] + 4 * 1024 * 1024
+           if kind == "zip" else limits["max_file_bytes"])
     with open(path, "rb") as handle:
-        return stage_upload(os.path.basename(path), handle.read(), space_id)
+        data = handle.read(cap + 1)
+    if len(data) > cap:
+        _fail(f"文件「{os.path.basename(path)}」超过安装上限，已拒绝。")
+    return stage_upload(os.path.basename(path), data, space_id)
 
 
 # ---------------------------------------------------------------------- #
@@ -568,16 +577,31 @@ def read_installed_files(skill_id: str, space_id=None) -> Dict[str, bytes]:
     if not root:
         _fail(f"技能「{skill_id}」没有已安装的包目录，无法导出。")
     files = _walk_files(root)
-    _plan_entries(
+    # 真实大小进计划判定（旧实现传 size=0，超限包导出时整读进内存）；
+    # 读取再按计划限额 cap+1 复核，防计划后文件被换大。
+    sizes = {}
+    for rel in files:
+        guarded = _guarded(root, rel)
+        if guarded is None:
+            _fail(f"文件「{rel}」落到了技能目录之外，拒绝导出。")
+        sizes[rel] = os.path.getsize(guarded)
+    _planned, limits = _plan_entries(
         "export",
-        [{"raw": rel, "kind": "file", "size": 0} for rel in files],
+        [{"raw": rel, "kind": "file", "size": sizes[rel]} for rel in files],
         space_id,
     )
     out: Dict[str, bytes] = {}
+    total = 0
     for rel in files:
         guarded = _guarded(root, rel)
         if guarded is None:
             _fail(f"文件「{rel}」落到了技能目录之外，拒绝导出。")
         with open(guarded, "rb") as handle:
-            out[rel] = handle.read()
+            data = handle.read(limits["max_file_bytes"] + 1)
+        if len(data) > limits["max_file_bytes"]:
+            _fail(f"文件「{rel}」超过单文件上限，拒绝导出。")
+        total += len(data)
+        if total > limits["max_total_bytes"]:
+            _fail("技能包总量超过上限，拒绝导出。")
+        out[rel] = data
     return out

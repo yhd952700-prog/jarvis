@@ -1293,6 +1293,23 @@ def update_skill(
     """改名称 / 说明。能力、风险、来源与占用关系不可通过本接口篡改。"""
     if payload.name is None and payload.description is None:
         raise HTTPException(status_code=400, detail="没有需要修改的字段。")
+    if payload.name is not None:
+        # 依赖声明按技能名引用：改名与删除同理，被依赖时不许静默断链。
+        current = _get_or_404(skill_id)
+        old_name = str(current.get("name") or "")
+        if payload.name.strip().casefold() != old_name.strip().casefold():
+            dependents = find_dependents(
+                old_name, _store(), exclude_skill_id=skill_id)
+            if dependents:
+                names = "、".join(
+                    str(row.get("name") or "") for row in dependents)
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"技能「{old_name}」被这些技能声明为依赖：{names}。"
+                        "改名会断开它们的依赖，请先卸载或升级它们，再改名。"
+                    ),
+                )
     store = _store()
     try:
         with bind_request_principal(principal, kind="human", source="http-request"):
@@ -1538,13 +1555,14 @@ def rate_skill(skill_id: str, payload: SkillRatingRequest,
     """E6 513/514: local rating + comment, persisted in skill metadata."""
     if payload.stars < 1 or payload.stars > 5:
         raise HTTPException(status_code=422, detail="评分只能是 1 到 5 星")
-    record = _get_or_404(skill_id)
-    reviews = [r for r in ((record.get("metadata") or {}).get("e6_reviews") or []) if isinstance(r, dict)]
+    _get_or_404(skill_id)
     import datetime as _dt
-    reviews.append({"stars": payload.stars, "comment": payload.comment.strip()[:500],
-                    "by": principal, "at": _dt.datetime.now(_dt.timezone.utc).isoformat()})
+    review = {"stars": payload.stars, "comment": payload.comment.strip()[:500],
+              "by": principal, "at": _dt.datetime.now(_dt.timezone.utc).isoformat()}
     try:
-        updated = _store().set_metadata(skill_id, {"e6_reviews": reviews[-100:]})
+        # 锁内读-追加-写：并发评分不互相覆盖（旧实现锁外读整表再写回丢更新）。
+        updated = _store().append_metadata_list(
+            skill_id, "e6_reviews", review, keep=100)
     except Exception as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return _evaluate_current(updated, principal)
