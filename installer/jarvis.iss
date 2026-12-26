@@ -5488,6 +5488,24 @@ begin
       '\Documents\Pulsonix') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Pulsonix') or
+    { CircuitMakerEPLAN用户数据根精确同拒（第三百二十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      Documents\CircuitMaker（工程）、
+      {userappdata}\CircuitMaker（设置）、
+      Documents\EPLAN（工程）与
+      {userappdata}\EPLAN（设置）
+      本身三面零覆盖——卸载递归删连带删
+      电路板/电气工程与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\CircuitMaker') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\CircuitMaker') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\EPLAN') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\EPLAN') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -9176,6 +9194,24 @@ begin
       '\Documents\Pulsonix') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Pulsonix') or
+    { CircuitMakerEPLAN用户数据根精确同拒（第三百二十三批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      Documents\CircuitMaker（工程）、
+      {userappdata}\CircuitMaker（设置）、
+      Documents\EPLAN（工程）与
+      {userappdata}\EPLAN（设置）
+      本身三面零覆盖——卸载递归删连带删
+      电路板/电气工程与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\CircuitMaker') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\CircuitMaker') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\EPLAN') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\EPLAN') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

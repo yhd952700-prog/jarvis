@@ -1301,6 +1301,22 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\Pulsonix"
     StrCpy $R0 1
   ${EndIf}
+  ; CircuitMakerEPLAN用户数据根精确同拒（第三百二十三批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert
+  ; 精确根集）：$PROFILE\Documents\CircuitMaker
+  ; （工程）、$R3\CircuitMaker
+  ; （设置，$R3=APPDATA）、
+  ; $PROFILE\Documents\EPLAN（工程）与
+  ; $R3\EPLAN（设置）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删
+  ; 电路板/电气工程与设置，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ${If} ${DIR} == "$PROFILE\Documents\CircuitMaker"
+  ${OrIf} ${DIR} == "$R3\CircuitMaker"
+  ${OrIf} ${DIR} == "$PROFILE\Documents\EPLAN"
+  ${OrIf} ${DIR} == "$R3\EPLAN"
+    StrCpy $R0 1
+  ${EndIf}
   ; 通讯与媒体工具数据根精确同拒（第一百九十批 C，
   ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
   ; $R3\Telegram Desktop（Telegram Desktop tdata
