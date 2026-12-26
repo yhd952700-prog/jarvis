@@ -24,6 +24,7 @@ import time
 from contextlib import contextmanager
 from typing import Any, Callable, Dict, Optional
 from src.computer import guard
+from src.common.owner_value import owner_actor_or_empty, owner_flag
 from .backend import BrowserBackend, DesktopBackend
 from .models import (RECORD_KINDS, ActionResult, AuditEntry, BlockedError,
                      DesktopPausedError, LockBusyError,
@@ -51,7 +52,8 @@ class DesktopController:
         if browser is not None and not isinstance(browser, BrowserBackend):
             raise TypeError("browser backend does not implement BrowserBackend protocol")
         self._desktop, self._browser = desktop, browser
-        self.actor, self._approver, self._allowed = actor, approver, allowed_kinds
+        self.actor = owner_actor_or_empty(actor)
+        self._approver, self._allowed = approver, allowed_kinds
         self._record_hook, self._audit_sink = record_hook, audit_sink
         self.audit: list = []
         self._cross_lock = cross_lock  # optional DesktopCrossProcessLock (S3-4)
@@ -106,14 +108,23 @@ class DesktopController:
     def pause(self, reason: str = "manual", origin: str = "manual"):
         # A sticky/physical pause is never downgraded by a later
         # weaker pause call.
-        new_origin = str(origin or "manual").strip().lower()
+        # Garbage origin fails closed as sticky safety pause; only
+        # known vocabulary keeps its (possibly weaker) meaning.
+        if isinstance(origin, str) and origin.strip().lower() in (
+                "manual", "owner", "takeover", "safety", "physical"):
+            new_origin = origin.strip().lower()
+        elif origin is None or origin == "":
+            new_origin = "manual"
+        else:
+            new_origin = "safety"
         if self._paused and self._pause_origin == self._PHYSICAL_ORIGIN:
             return
         if (self._paused and self._pause_origin in self._STICKY_ORIGINS
                 and new_origin not in self._STICKY_ORIGINS
                 and new_origin != self._PHYSICAL_ORIGIN):
             return
-        self._paused, self._pause_reason = True, reason
+        self._paused = True
+        self._pause_reason = owner_actor_or_empty(reason, max_len=500) or "manual"
         self._pause_origin = new_origin
 
     def resume(self, *, by_owner: bool = False):
@@ -123,7 +134,7 @@ class DesktopController:
             raise DesktopPausedError(
                 "physical pause cannot be cleared remotely; "
                 "local clear_physical_pause() required")
-        if self._pause_origin in self._STICKY_ORIGINS and not by_owner:
+        if self._pause_origin in self._STICKY_ORIGINS and not owner_flag(by_owner):
             raise DesktopPausedError(
                 f"paused ({self._pause_origin}: {self._pause_reason}); "
                 "explicit owner resume required")
@@ -153,7 +164,7 @@ class DesktopController:
             raise DesktopPausedError(f"paused ({self._pause_reason}); explicit resume() required")
         if kind in guard.APPROVAL_REQUIRED_KINDS:
             if self._approver is not None:
-                if not self._approver(kind, params):
+                if not owner_flag(self._approver(kind, params)):
                     self._log(kind, params, False, False, "approval_denied")
                     raise BlockedError("approval_denied", kind)
             elif self._allowed is not None:

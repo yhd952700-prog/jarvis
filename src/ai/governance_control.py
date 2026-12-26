@@ -43,6 +43,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from src.common.coded_error import CodedError
 from src.common.bool_value import parse_bool
+from src.common.owner_value import owner_actor_or_empty, owner_flag, stored_flag
 
 logger = logging.getLogger("jarvis.ai.governance_control")
 
@@ -310,6 +311,80 @@ def _inflight_registry_for(path: Path) -> Dict[str, Dict[str, Any]]:
         return _INFLIGHT_REGISTRIES.setdefault(key, {})
 
 
+
+def _clean_state(state: Dict[str, Any]) -> Dict[str, Any]:
+    """Stored-shape judgement (owner-check-b): garbage stop state
+    fails closed, containers never substring-match, whitelist
+    entries are explicit tool lists or explicit-empty."""
+    estop = state.get("estop")
+    if not isinstance(estop, dict):
+        estop = {"active": True, "stop_kind": "human_sovereign",
+                 "reason": "state_shape_invalid_fail_closed",
+                 "triggered_by": "system", "triggered_at": None,
+                 "stop_state": "stop_requested", "pending_ops": [],
+                 "actually_stopped_at": None}
+    else:
+        estop = dict(estop)
+        estop["active"] = stored_flag(estop.get("active"), garbage=True)
+        estop["reason"] = owner_actor_or_empty(estop.get("reason"), max_len=500)
+        estop["triggered_by"] = owner_actor_or_empty(estop.get("triggered_by"))
+        if estop.get("stop_state") not in ("running", "stop_requested", "stopped"):
+            estop["stop_state"] = "stop_requested" if estop["active"] else "running"
+        pending = estop.get("pending_ops")
+        estop["pending_ops"] = [
+            op for op in pending
+            if isinstance(op, dict) and isinstance(op.get("op_id"), str) and op["op_id"]
+        ] if isinstance(pending, list) else []
+    state["estop"] = estop
+    state["paused_all"] = stored_flag(state.get("paused_all"), garbage=True)
+    state["pause_reason"] = owner_actor_or_empty(state.get("pause_reason"), max_len=500)
+    state["paused_by"] = owner_actor_or_empty(state.get("paused_by"))
+    for key in ("paused_bots", "paused_tasks"):
+        raw = state.get(key)
+        if isinstance(raw, dict):
+            state[key] = {k: v for k, v in raw.items()
+                          if isinstance(k, str) and k and isinstance(v, dict)}
+        elif raw:
+            # Garbage container: a pause was recorded somehow; keep
+            # the stop rather than reading it as all-clear.
+            state[key] = {}
+            state["paused_all"] = True
+        else:
+            state[key] = {}
+    raw_wl = state.get("tool_whitelists")
+    if isinstance(raw_wl, dict):
+        cleaned = {}
+        for bot, entry in raw_wl.items():
+            if not isinstance(bot, str) or not bot:
+                continue
+            if isinstance(entry, (list, tuple, set, frozenset)):
+                cleaned[bot] = sorted({t for t in entry
+                                       if isinstance(t, str) and t})
+            else:
+                cleaned[bot] = []  # explicit-empty: deny, never chars
+        state["tool_whitelists"] = cleaned
+    elif raw_wl:
+        state["tool_whitelists"] = {}
+        state["_whitelists_invalid"] = True
+    else:
+        state["tool_whitelists"] = {}
+    if not isinstance(state.get("claims"), dict):
+        state["claims"] = {}
+    return state
+
+
+def _scope_target(scope: Any, target: Any) -> tuple:
+    """(scope, target) or raise: a bot/task resume with no valid
+    target must never fall through to resume-all."""
+    if scope not in ("all", "bot", "task"):
+        raise GovernanceError(400, "INVALID_PAUSE_SCOPE", "暂停范围无效")
+    if scope == "all":
+        return scope, ""
+    if not isinstance(target, str) or not target.strip() or len(target) > 256:
+        raise GovernanceError(400, "INVALID_PAUSE_TARGET", "暂停对象无效")
+    return scope, target.strip()
+
+
 class GovernanceControl:
     """Persisted pause / emergency-stop / whitelist / claim store.
 
@@ -337,7 +412,7 @@ class GovernanceControl:
             if isinstance(data, dict):
                 state = json.loads(json.dumps(_EMPTY_STATE))
                 state.update(data)
-                return state
+                return _clean_state(state)
         except FileNotFoundError:
             pass
         except Exception:  # noqa: BLE001 - corrupt state must not fake "all clear"
@@ -363,13 +438,16 @@ class GovernanceControl:
               reason: str = "") -> Dict[str, Any]:
         """Pause everything, one Bot, or one task. Anyone may pause
         (stopping is always safe); only the Owner may resume."""
+        scope, target = _scope_target(scope, target)
+        actor = owner_actor_or_empty(actor)
+        reason = owner_actor_or_empty(reason, max_len=500)
         with self._lock:
             state = self._load()
-            if scope == "bot" and target:
-                state["paused_bots"][str(target)] = {
+            if scope == "bot":
+                state["paused_bots"][target] = {
                     "reason": reason, "by": actor, "at": time.time()}
-            elif scope == "task" and target:
-                state["paused_tasks"][str(target)] = {
+            elif scope == "task":
+                state["paused_tasks"][target] = {
                     "reason": reason, "by": actor, "at": time.time()}
             else:
                 state["paused_all"] = True
@@ -379,17 +457,19 @@ class GovernanceControl:
             self._save(state)
         self._audit("governance.pause", details={
             "scope": scope, "target": target, "actor": actor, "reason": reason})
-        if scope == "bot" and target:
+        if scope == "bot":
             from ..avatar_state_adapters import notify_agent_paused
 
-            notify_agent_paused(str(target))
+            notify_agent_paused(target)
         return self.status()
 
     def resume(self, *, scope: str = "all", target: str = "", actor: str = "",
                owner: bool = False) -> Dict[str, Any]:
         """Resume after a pause. Owner-only: a Bot or an unattended
         routine must never resume work by itself (正式暂停语义)."""
-        if not owner:
+        scope, target = _scope_target(scope, target)
+        actor = owner_actor_or_empty(actor)
+        if not owner_flag(owner):
             self._audit("governance.resume_denied", outcome="deny", details={
                 "scope": scope, "target": target, "actor": actor,
                 "reason": "resume_requires_owner"})
@@ -397,10 +477,10 @@ class GovernanceControl:
                                   "只有机主能恢复已暂停的工作")
         with self._lock:
             state = self._load()
-            if scope == "bot" and target:
-                state["paused_bots"].pop(str(target), None)
-            elif scope == "task" and target:
-                state["paused_tasks"].pop(str(target), None)
+            if scope == "bot":
+                state["paused_bots"].pop(target, None)
+            elif scope == "task":
+                state["paused_tasks"].pop(target, None)
             else:
                 state["paused_all"] = False
                 state["pause_reason"] = ""
@@ -409,10 +489,10 @@ class GovernanceControl:
             self._save(state)
         self._audit("governance.resume", details={
             "scope": scope, "target": target, "actor": actor})
-        if scope == "bot" and target:
+        if scope == "bot":
             from ..avatar_state_adapters import notify_agent_resumed
 
-            notify_agent_resumed(str(target))
+            notify_agent_resumed(target)
         return self.status()
 
     # -- in-flight registry (急停七项②③: 在途取消 + 停止请求中) --------
@@ -526,6 +606,9 @@ class GovernanceControl:
         清单 exception，V2.0 前补）不受此闸保护，状态面如实列明。
         审计四事件：emergency_stop / estop_cancel_requested /
         estop_actually_stopped / emergency_stop_cleared。"""
+        actor = owner_actor_or_empty(actor)
+        reason = owner_actor_or_empty(reason, max_len=500)
+        owner = owner_flag(owner)
         with self._lock:
             op_ids = sorted(self._inflight.keys())
             state = self._load()
@@ -567,7 +650,8 @@ class GovernanceControl:
     def clear_estop(self, *, actor: str = "", owner: bool = False) -> Dict[str, Any]:
         """解除急停必须由 Owner 明确操作（七项⑤）：非 Owner 拒绝并
         记审计；急停不因重启/超时/排队任务自动解除（七项④）。"""
-        if not owner:
+        actor = owner_actor_or_empty(actor)
+        if not owner_flag(owner):
             self._audit("governance.estop_clear_denied", outcome="deny", details={
                 "actor": actor, "reason": "estop_clear_requires_owner"})
             raise GovernanceError(403, "ESTOP_CLEAR_REQUIRES_OWNER",
@@ -695,6 +779,8 @@ class GovernanceControl:
         state = self._load()
         if (state.get("estop") or {}).get("active"):
             return False
+        if state.get("_whitelists_invalid"):
+            return False
         entry = (state.get("tool_whitelists") or {}).get(str(bot_key))
         if entry is not None:
             return str(tool_name) in set(entry)
@@ -710,7 +796,8 @@ class GovernanceControl:
         """Add one tool to a Bot's whitelist. Owner-only, audited.
         Granting materialises an explicit whitelist seeded with the
         granted tool plus nothing else high-risk."""
-        if not owner:
+        actor = owner_actor_or_empty(actor)
+        if not owner_flag(owner):
             self._audit("governance.tool_grant_denied", outcome="deny", details={
                 "bot_key": bot_key, "tool": tool_name, "actor": actor,
                 "reason": "grant_requires_owner"})
@@ -733,7 +820,8 @@ class GovernanceControl:
 
     def revoke_tool(self, bot_key: str, tool_name: str, *, actor: str = "",
                     owner: bool = False) -> Dict[str, Any]:
-        if not owner:
+        actor = owner_actor_or_empty(actor)
+        if not owner_flag(owner):
             raise GovernanceError(403, "TOOL_REVOKE_REQUIRES_OWNER",
                                   "只有机主能撤销 Bot 的工具授权")
         with self._lock:
@@ -756,6 +844,8 @@ class GovernanceControl:
             state = self._load()
             claims = state.setdefault("claims", {})
             existing = claims.get(str(item_id))
+            if not isinstance(existing, dict):
+                existing = None
             if existing and existing.get("bot_key") != str(bot_key):
                 return {"claimed": False, "item_id": str(item_id),
                         "holder": existing.get("bot_key"),
@@ -769,6 +859,8 @@ class GovernanceControl:
             state = self._load()
             claims = state.setdefault("claims", {})
             existing = claims.get(str(item_id))
+            if not isinstance(existing, dict):
+                existing = None
             if existing and existing.get("bot_key") != str(bot_key):
                 return {"released": False, "item_id": str(item_id),
                         "holder": existing.get("bot_key"),
@@ -780,7 +872,9 @@ class GovernanceControl:
     def claim_holder(self, item_id: str) -> Optional[str]:
         state = self._load()
         existing = (state.get("claims") or {}).get(str(item_id))
-        return str(existing["bot_key"]) if existing else None
+        if isinstance(existing, dict) and isinstance(existing.get("bot_key"), str):
+            return existing["bot_key"]
+        return None
 
     def list_claims(self) -> Dict[str, Any]:
         """Read-only view of all ledger claims (A3 governance face)."""

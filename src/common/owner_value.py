@@ -115,3 +115,32 @@ def channel_sender_or_none(channel: Any, value: Any) -> Optional[str]:
             return None
         return "whatsapp:+" + match.group(1)
     return None
+
+
+def owner_flag(value: Any) -> bool:
+    """Owner authority flag: only the true JSON/Python bool grants.
+
+    ``owner="false"`` / ``1`` / ``"yes"`` previously read truthy and
+    cleared the emergency stop / resumed pauses / granted tools
+    (owner-check-b 2026-12-26)."""
+    return value is True
+
+
+def owner_actor_or_empty(value: Any, *, max_len: int = 200) -> str:
+    """Bounded single-line actor/reason text; garbage reads empty,
+    never a repr riding into audit/state."""
+    if not isinstance(value, str):
+        return ""
+    text = " ".join(value.split())
+    return text[:max_len]
+
+
+def stored_flag(value: Any, *, garbage: bool = False) -> bool:
+    """Stored boolean judgement: canonical True/1 and False/0/None
+    read as themselves; anything else (``"false"`` text included)
+    reads ``garbage`` -- callers pick fail-closed per surface."""
+    if value is True or (type(value) is int and value == 1):
+        return True
+    if value is False or value is None or (type(value) is int and value == 0):
+        return False
+    return garbage

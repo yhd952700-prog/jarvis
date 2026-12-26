@@ -41,6 +41,7 @@ from typing import Any, Callable, Dict, List, Optional
 from src.common.ratio_value import ratio_or_default, unit_ratio
 from src.common.singleton import LazySingleton
 from src.common.bool_value import parse_bool
+from src.common.owner_value import owner_actor_or_empty, owner_flag, stored_flag
 
 logger = logging.getLogger("jarvis.ai.ops_console")
 
@@ -59,7 +60,7 @@ def _audit(action: str, actor: str, outcome: str = "success", **fields: Any) -> 
         from src.ai.audit import emit
 
         emit(action, module="src.ai.ops_console", outcome=outcome,
-             actor=str(actor or "owner"), **fields)
+             actor=owner_actor_or_empty(actor) or "unknown", **fields)
     except Exception:  # noqa: BLE001 - audit failure must not break control
         logger.error("ops audit emit failed action=%s", action, exc_info=True)
 
@@ -124,10 +125,28 @@ class OpsStateStore:
             self._save(data)
             return result
 
+    @staticmethod
+    def _map(data: Dict[str, Any], key: str) -> Dict[str, Any]:
+        raw = data.get(key)
+        if not isinstance(raw, dict):
+            raw = {}
+            data[key] = raw
+        return raw
+
+    @staticmethod
+    def _bot_id(bot_id: Any) -> str:
+        if not isinstance(bot_id, str) or not bot_id.strip() or len(bot_id) > 256:
+            raise ValueError("bot_id is required")
+        return bot_id.strip()
+
     # paused bots ------------------------------------------------------
     def set_paused(self, bot_id: str, paused: bool, actor: str) -> Dict[str, Any]:
+        bot_id = self._bot_id(bot_id)
+        if not isinstance(paused, bool):
+            raise ValueError("paused must be a boolean")
+        actor = owner_actor_or_empty(actor)
         def fn(data: Dict[str, Any]) -> Dict[str, Any]:
-            paused_map = data.setdefault("paused", {})
+            paused_map = self._map(data, "paused")
             if paused:
                 paused_map[bot_id] = {"by": actor, "at": time.time()}
             else:
@@ -136,27 +155,43 @@ class OpsStateStore:
         return self._mutate(fn)
 
     def is_paused(self, bot_id: str) -> bool:
-        return str(bot_id) in (self._load().get("paused") or {})
+        paused = self._load().get("paused")
+        return isinstance(bot_id, str) and isinstance(paused, dict) and bot_id in paused
 
     def paused_bots(self) -> List[str]:
-        return sorted((self._load().get("paused") or {}).keys())
+        paused = self._load().get("paused")
+        if not isinstance(paused, dict):
+            return []
+        return sorted(k for k in paused if isinstance(k, str))
 
     # takeovers (A4) ---------------------------------------------------
     def takeover(self, bot_id: str, actor: str) -> Dict[str, Any]:
+        bot_id = self._bot_id(bot_id)
+        actor = owner_actor_or_empty(actor)
         def fn(data: Dict[str, Any]) -> Dict[str, Any]:
             entry = {"bot_id": bot_id, "by": actor, "at": time.time()}
-            data.setdefault("takeovers", {})[bot_id] = entry
+            self._map(data, "takeovers")[bot_id] = entry
             return dict(entry)
         return self._mutate(fn)
 
     def release(self, bot_id: str) -> bool:
+        if not isinstance(bot_id, str):
+            return False
         def fn(data: Dict[str, Any]) -> bool:
-            return data.setdefault("takeovers", {}).pop(bot_id, None) is not None
+            return self._map(data, "takeovers").pop(bot_id, None) is not None
         return bool(self._mutate(fn))
 
     def takeover_of(self, bot_id: str) -> Optional[Dict[str, Any]]:
-        entry = (self._load().get("takeovers") or {}).get(str(bot_id))
-        return dict(entry) if isinstance(entry, dict) else None
+        takeovers = self._load().get("takeovers")
+        if not isinstance(bot_id, str) or not isinstance(takeovers, dict):
+            return None
+        entry = takeovers.get(bot_id)
+        if not isinstance(entry, dict):
+            return None
+        return {"bot_id": bot_id,
+                "by": owner_actor_or_empty(entry.get("by")),
+                "at": entry.get("at") if isinstance(entry.get("at"), (int, float))
+                and not isinstance(entry.get("at"), bool) else None}
 
     def is_dispatch_blocked(self, bot_id: str) -> bool:
         """Dispatch is blocked while paused or taken over by the owner."""
@@ -187,7 +222,10 @@ class OpsStateStore:
         return cap, False
 
     def balance_config(self, provider: str) -> Dict[str, Any]:
-        cfg = (self._load().get("balance") or {}).get(str(provider)) or {}
+        balance = self._load().get("balance")
+        cfg = balance.get(str(provider)) if isinstance(balance, dict) else None
+        if not isinstance(cfg, dict):
+            cfg = {}
         cap, cap_invalid = self._stored_cap(cfg)
         return {
             "provider": str(provider),
@@ -204,7 +242,9 @@ class OpsStateStore:
                            spend_cap: Optional[float] = None,
                            auto_recharge: Optional[bool] = None) -> Dict[str, Any]:
         def fn(data: Dict[str, Any]) -> Dict[str, Any]:
-            cfg = dict((data.setdefault("balance", {}).get(str(provider)) or {}))
+            balance = self._map(data, "balance")
+            existing = balance.get(str(provider))
+            cfg = dict(existing) if isinstance(existing, dict) else {}
             if alert_ratio is not None:
                 ratio = unit_ratio(alert_ratio)
                 if ratio is None:
@@ -219,7 +259,9 @@ class OpsStateStore:
                         "spend_cap must be finite and >= 0")
                 cfg["spend_cap"] = cap
             if auto_recharge is not None:
-                cfg["auto_recharge"] = bool(auto_recharge)
+                if not isinstance(auto_recharge, bool):
+                    raise ValueError("auto_recharge must be a boolean")
+                cfg["auto_recharge"] = auto_recharge
             if spend_cap is None:
                 # Updating another field must not preserve a
                 # poisoned stored cap (same calibre as ratio).
@@ -228,7 +270,7 @@ class OpsStateStore:
                     cfg.pop("spend_cap", None)
                 elif stored_cap is not None:
                     cfg["spend_cap"] = stored_cap
-            data["balance"][str(provider)] = cfg
+            balance[str(provider)] = cfg
             # _mutate saves after fn returns; reading balance_config
             # here would return the pre-write file (stale defaults).
             cap, cap_invalid = self._stored_cap(cfg)
@@ -243,7 +285,10 @@ class OpsStateStore:
         return self._mutate(fn)
 
     def balance_providers(self) -> List[str]:
-        return sorted((self._load().get("balance") or {}).keys())
+        balance = self._load().get("balance")
+        if not isinstance(balance, dict):
+            return []
+        return sorted(k for k in balance if isinstance(k, str))
 
     # chaos drill reports (backend-D) -----------------------------------
     # 演练报告只进本单账本（同一 JSON 状态文件），不另建第二账本。
@@ -291,11 +336,20 @@ class OpsStateStore:
 
     # lock (A5) ---------------------------------------------------------
     def lock_record(self) -> Dict[str, Any]:
-        rec = self._load().get("lock") or {}
-        cooldown = max(0.0, float(rec.get("cooldown_until") or 0) - time.time())
+        rec = self._load().get("lock")
+        if not isinstance(rec, dict):
+            rec = {}
+        raw_until = rec.get("cooldown_until")
+        until = float(raw_until) if isinstance(raw_until, (int, float)) \
+            and not isinstance(raw_until, bool) else 0.0
+        import math
+        if not math.isfinite(until):
+            until = 0.0
+        cooldown = max(0.0, until - time.time())
         return {
-            "locked": bool(rec.get("locked", False)),
-            "password_set": bool(rec.get("hash")),
+            "locked": stored_flag(rec.get("locked"), garbage=True)
+            if "locked" in rec else False,
+            "password_set": isinstance(rec.get("hash"), str) and bool(rec["hash"]),
             "unlock_cooldown_seconds": int(cooldown + 0.999) if cooldown else 0,
             # Fingerprint: platform hook only. No real hardware is wired;
             # this is stated honestly wherever the status is surfaced.
@@ -311,18 +365,25 @@ class OpsStateStore:
         >=6-char credential). Persisted with the lock record so a
         gateway restart does not reset the brake."""
         def fn(data: Dict[str, Any]) -> float:
-            rec = dict(data.get("lock") or {})
-            fails = int(rec.get("unlock_fails") or 0) + 1
+            raw = data.get("lock")
+            rec = dict(raw) if isinstance(raw, dict) else {}
+            raw_fails = rec.get("unlock_fails")
+            fails = (raw_fails if type(raw_fails) is int and 0 <= raw_fails <= 1000
+                     else 0) + 1
             rec["unlock_fails"] = fails
             if fails >= UNLOCK_FAIL_LIMIT:
                 rec["cooldown_until"] = time.time() + UNLOCK_COOLDOWN_SECONDS
             data["lock"] = rec
-            return max(0.0, float(rec.get("cooldown_until") or 0) - time.time())
+            raw_until = rec.get("cooldown_until")
+            until = float(raw_until) if isinstance(raw_until, (int, float)) \
+                and not isinstance(raw_until, bool) else 0.0
+            return max(0.0, until - time.time())
         return float(self._mutate(fn))
 
     def reset_unlock_failures(self) -> None:
         def fn(data: Dict[str, Any]) -> None:
-            rec = dict(data.get("lock") or {})
+            raw = data.get("lock")
+            rec = dict(raw) if isinstance(raw, dict) else {}
             rec.pop("unlock_fails", None)
             rec.pop("cooldown_until", None)
             data["lock"] = rec
@@ -331,8 +392,9 @@ class OpsStateStore:
     def verify_password(self, password: str) -> bool:
         if not isinstance(password, str) or not password:
             return False
-        rec = self._load().get("lock") or {}
-        if not rec.get("hash"):
+        rec = self._load().get("lock")
+        if not isinstance(rec, dict) or not isinstance(rec.get("hash"), str) \
+                or not rec["hash"]:
             return False
         try:
             salt = bytes.fromhex(str(rec.get("salt") or ""))
@@ -347,7 +409,8 @@ class OpsStateStore:
     def clear_legacy_password(self) -> None:
         """批3迁移：主人凭据接管解锁后清除旧独立锁密码哈希（保留 locked）。"""
         def fn(data: Dict[str, Any]) -> None:
-            rec = dict(data.get("lock") or {})
+            raw = data.get("lock")
+            rec = dict(raw) if isinstance(raw, dict) else {}
             rec.pop("salt", None)
             rec.pop("hash", None)
             data["lock"] = rec
@@ -355,8 +418,11 @@ class OpsStateStore:
 
     def set_locked(self, locked: bool) -> Dict[str, Any]:
         def fn(data: Dict[str, Any]) -> None:
-            rec = dict(data.get("lock") or {})
-            rec["locked"] = bool(locked)
+            raw = data.get("lock")
+            rec = dict(raw) if isinstance(raw, dict) else {}
+            if not isinstance(locked, bool):
+                raise ValueError("locked must be a boolean")
+            rec["locked"] = locked
             data["lock"] = rec
         self._mutate(fn)
         return self.lock_record()
@@ -873,9 +939,8 @@ def control_bot(bot_id: str, action: str, *, actor: str = "owner",
     store (src.ai.budget.set_employee_budget). Every action is audited.
     """
     store = store or get_ops_store()
-    bot_id = str(bot_id or "").strip()
-    if not bot_id:
-        raise ValueError("bot_id is required")
+    bot_id = OpsStateStore._bot_id(bot_id)
+    actor = owner_actor_or_empty(actor)
     result: Dict[str, Any] = {"bot_id": bot_id, "action": action}
     if action == "pause":
         store.set_paused(bot_id, True, actor)
@@ -1343,19 +1408,23 @@ def observe_bot(bot_id: str, *, pump_status: Optional[Dict[str, Any]] = None,
 def takeover_bot(bot_id: str, *, actor: str = "owner",
                  store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
     store = store or get_ops_store()
-    entry = store.takeover(str(bot_id), actor)
-    _audit("ops.takeover", actor, bot_id=str(bot_id))
-    return {"bot_id": str(bot_id), "taken_over": True, "takeover": entry,
+    bot_id = OpsStateStore._bot_id(bot_id)
+    actor = owner_actor_or_empty(actor)
+    entry = store.takeover(bot_id, actor)
+    _audit("ops.takeover", actor, bot_id=bot_id)
+    return {"bot_id": bot_id, "taken_over": True, "takeover": entry,
             "dispatch_blocked": True}
 
 
 def release_bot(bot_id: str, *, actor: str = "owner",
                 store: Optional[OpsStateStore] = None) -> Dict[str, Any]:
     store = store or get_ops_store()
-    released = store.release(str(bot_id))
-    _audit("ops.release", actor, bot_id=str(bot_id), released=released)
-    return {"bot_id": str(bot_id), "taken_over": False, "released": released,
-            "dispatch_blocked": store.is_dispatch_blocked(str(bot_id))}
+    bot_id = OpsStateStore._bot_id(bot_id)
+    actor = owner_actor_or_empty(actor)
+    released = store.release(bot_id)
+    _audit("ops.release", actor, bot_id=bot_id, released=released)
+    return {"bot_id": bot_id, "taken_over": False, "released": released,
+            "dispatch_blocked": store.is_dispatch_blocked(bot_id)}
 
 
 def replay_task(task_id: str, *, audit_events: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
@@ -1435,7 +1504,8 @@ def lock_console(*, actor: str = "owner", can_unlock: bool = False,
     # Anti-lockout: locking requires a way back in -- the owner
     # credential (batch3 single authority) or a not-yet-migrated
     # legacy ops password. Neither -> refuse, never brick.
-    if not can_unlock and not store.lock_record()["password_set"]:
+    actor = owner_actor_or_empty(actor)
+    if not owner_flag(can_unlock) and not store.lock_record()["password_set"]:
         _audit("ops.lock.lock", actor, outcome="denied")
         raise ValueError("set an owner credential before locking")
     result = store.set_locked(True)
@@ -1452,6 +1522,7 @@ def unlock_console(password: str, *, actor: str = "owner", verifier=None,
     cleared on any successful unlock.
     """
     store = store or get_ops_store()
+    actor = owner_actor_or_empty(actor)
     cooldown = store.lock_record()["unlock_cooldown_seconds"]
     if cooldown > 0:
         _audit("ops.lock.unlock", actor, outcome="denied")
@@ -1459,11 +1530,11 @@ def unlock_console(password: str, *, actor: str = "owner", verifier=None,
     ok = False
     if verifier is not None:
         try:
-            ok = bool(verifier(str(password or "")))
+            ok = owner_flag(verifier(password if isinstance(password, str) else ""))
         except Exception:  # noqa: BLE001 - verifier failure is a refusal
             ok = False
     if not ok:
-        ok = store.verify_password(str(password or ""))
+        ok = store.verify_password(password if isinstance(password, str) else "")
     if not ok:
         store.note_unlock_failure()
         _audit("ops.lock.unlock", actor, outcome="denied")
