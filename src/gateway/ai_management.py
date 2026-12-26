@@ -1058,12 +1058,20 @@ class AIStateManager(SingletonMixin):
         if verdict.get("mutated"):
             try:
                 self._save_employee(employee)
-            except Exception:  # noqa: BLE001 - 落盘失败不伪装放行，下面仍按判定走
+            except Exception as exc:  # noqa: BLE001 - 落盘失败 fail-closed
+                # 提交/消费凭单的记录变更没落盘就放行，重启后消费丢失、
+                # 同一批准单可重放派活；与 decide 的 F3 同口径，503 不放行。
                 logger.error(
                     "evt=employee_probation_persist_failed employee=%s",
                     employee.name,
                     exc_info=True,
                 )
+                raise GoalWorkError(
+                    503,
+                    "probation_persist_failed",
+                    f"员工「{employee.name}」试用期记录落盘失败，派活未生效，"
+                    "请稍后重试。",
+                ) from exc
         if not verdict.get("allowed"):
             logger.warning(
                 "evt=employee_probation_blocked employee=%s approval_id=%s",

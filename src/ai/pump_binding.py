@@ -55,12 +55,11 @@ def _resolve_employee(bot_key: str) -> Any:
 
 
 def _save_employee(employee: Any) -> None:
-    try:
-        from src.ai.employee_store import EmployeeStore
+    # Raises on failure: the gate must fail closed, never fake a pass
+    # (a lost slip consumption would allow replay after reload).
+    from src.ai.employee_store import EmployeeStore
 
-        EmployeeStore().save(employee)
-    except Exception:  # noqa: BLE001 - persistence failure must not fake a pass
-        logger.warning("pump gate probation persist failed", exc_info=True)
+    EmployeeStore().save(employee)
 
 
 def build_probation_gate(
@@ -126,11 +125,19 @@ def build_probation_gate(
         if verdict.get("mutated"):
             # check_dispatch may have submitted an approval or consumed
             # a slip on the record copy; write it back onto the employee.
+            # Persist failure fails closed: proceeding as allowed would
+            # lose the consumption on reload and allow slip replay.
             try:
                 employee.probation = record
+                save(employee)
             except Exception:  # noqa: BLE001
-                pass
-            save(employee)
+                logger.warning(
+                    "pump gate probation persist failed", exc_info=True)
+                return {
+                    "allow": False,
+                    "reason": "probation_persist_failed",
+                    "approval_id": verdict.get("approval_id"),
+                }
         return {
             "allow": parse_bool(verdict.get("allowed")),
             "reason": verdict.get("reason", ""),
