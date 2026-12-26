@@ -425,13 +425,22 @@ def _playlist_or_404(store, space, playlist_id):
 @router.post("/playlists", status_code=201)
 def create_playlist(body: PlaylistIn,
                     ctx: AccountContext = Depends(
-                        require_write_account_principal)):
+                        require_write_account_principal),
+                    idempotency_key: Optional[str] = Header(
+                        None, alias="Idempotency-Key")):
+    """建歌单（Idempotency-Key 同键同体只建一份，回放原歌单）。"""
     space = _write_gate(ctx, body.space_id)
-    try:
-        playlist = _playlist_store().create_playlist(space, body.name)
-    except ValueError as exc:
-        raise HTTPException(422, detail=str(exc)) from exc
-    return {"playlist": asdict(playlist)}
+
+    def _do():
+        try:
+            playlist = _playlist_store().create_playlist(space, body.name)
+        except ValueError as exc:
+            raise HTTPException(422, detail=str(exc)) from exc
+        return {"playlist": asdict(playlist)}
+
+    return idempotent_response(
+        ctx.principal, idempotency_key, "POST", "/v1/biz/playlists",
+        body.model_dump(mode="json"), 201, _do)
 
 
 @router.get("/playlists")
@@ -472,20 +481,29 @@ def delete_playlist(playlist_id: str,
 @router.post("/playlists/{playlist_id}/tracks", status_code=201)
 def add_track(playlist_id: str, body: TrackIn,
               ctx: AccountContext = Depends(
-                  require_write_account_principal)):
-    """license_note 随曲目保留；只记录版权备注不判定清白。"""
+                  require_write_account_principal),
+              idempotency_key: Optional[str] = Header(
+                  None, alias="Idempotency-Key")):
+    """加曲目（Idempotency-Key 同键同体只加一首）；license_note 只记录不判定清白。"""
     space = _write_gate(ctx, body.space_id)
     store = _playlist_store()
     _playlist_or_404(store, space, playlist_id)
-    try:
-        track = store.add_track(
-            space, playlist_id, title=body.title, artist=body.artist,
-            album=body.album, duration_seconds=body.duration_seconds,
-            source_path=body.source_path,
-            license_note=body.license_note)
-    except (ValueError, KeyError) as exc:
-        raise HTTPException(422, detail=str(exc)) from exc
-    return {"track": asdict(track), "copyright_cleared": False}
+
+    def _do():
+        try:
+            track = store.add_track(
+                space, playlist_id, title=body.title, artist=body.artist,
+                album=body.album, duration_seconds=body.duration_seconds,
+                source_path=body.source_path,
+                license_note=body.license_note)
+        except (ValueError, KeyError) as exc:
+            raise HTTPException(422, detail=str(exc)) from exc
+        return {"track": asdict(track), "copyright_cleared": False}
+
+    return idempotent_response(
+        ctx.principal, idempotency_key, "POST",
+        f"/v1/biz/playlists/{playlist_id}/tracks",
+        body.model_dump(mode="json"), 201, _do)
 
 
 @router.get("/playlists/{playlist_id}/tracks")

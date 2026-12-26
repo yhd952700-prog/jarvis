@@ -124,14 +124,25 @@ def create_trip(body: TripIn,
 @router.post("/trips/{trip_id}/items", status_code=201)
 def add_trip_item(trip_id: str, body: TripItemIn,
                   ctx: AccountContext = Depends(
-                      require_write_account_principal)):
+                      require_write_account_principal),
+                  idempotency_key: Optional[str] = Header(
+                      None, alias="Idempotency-Key")):
+    """加旅行项（Idempotency-Key 同键同体只加一项，费用不重复计）。"""
     space = _write_gate(ctx, body.space_id)
-    return {"item": _call(trips.add_item, space_id=space, trip_id=trip_id,
-                          kind=body.kind, title=body.title,
-                          start=body.start, end=body.end, cost=body.cost,
-                          currency=body.currency,
-                          booked_ref=body.booked_ref),
-            "booking_placed": False}
+
+    def _do():
+        return {"item": _call(trips.add_item, space_id=space,
+                              trip_id=trip_id, kind=body.kind,
+                              title=body.title, start=body.start,
+                              end=body.end, cost=body.cost,
+                              currency=body.currency,
+                              booked_ref=body.booked_ref),
+                "booking_placed": False}
+
+    return idempotent_response(
+        ctx.principal, idempotency_key, "POST",
+        f"/v1/life/trips/{trip_id}/items",
+        body.model_dump(mode="json"), 201, _do)
 
 
 @router.get("/trips/{trip_id}/summary")
@@ -355,16 +366,25 @@ def list_care_people(space_id: str = Query(min_length=1, max_length=128),
 @router.post("/care/people", status_code=201)
 def add_care_person(body: PersonIn,
                     ctx: AccountContext = Depends(
-                        require_write_account_principal)):
+                        require_write_account_principal),
+                    idempotency_key: Optional[str] = Header(
+                        None, alias="Idempotency-Key")):
+    """加关怀人（Idempotency-Key 同键同体只加一位，回放原记录）。"""
     space = _write_gate(ctx, body.space_id)
-    return {"person": _call(care.add_person, space_id=space,
-                            name=body.name, relation=body.relation,
-                            birthday=body.birthday,
-                            anniversary=body.anniversary,
-                            last_contacted=body.last_contacted,
-                            stale_days=body.stale_days,
-                            min_interval_days=body.min_interval_days),
-            "sent_externally": False}
+
+    def _do():
+        return {"person": _call(care.add_person, space_id=space,
+                                name=body.name, relation=body.relation,
+                                birthday=body.birthday,
+                                anniversary=body.anniversary,
+                                last_contacted=body.last_contacted,
+                                stale_days=body.stale_days,
+                                min_interval_days=body.min_interval_days),
+                "sent_externally": False}
+
+    return idempotent_response(
+        ctx.principal, idempotency_key, "POST", "/v1/life/care/people",
+        body.model_dump(mode="json"), 201, _do)
 
 
 @router.get("/care/due")

@@ -20706,8 +20706,17 @@ paths:
       tags:
       - biz
     post:
+      description: 建歌单（Idempotency-Key 同键同体只建一份，回放原歌单）。
       operationId: create_playlist_v1_biz_playlists_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -20924,7 +20933,7 @@ paths:
       tags:
       - biz
     post:
-      description: license_note 随曲目保留；只记录版权备注不判定清白。
+      description: 加曲目（Idempotency-Key 同键同体只加一首）；license_note 只记录不判定清白。
       operationId: add_track_v1_biz_playlists__playlist_id__tracks_post
       parameters:
       - in: path
@@ -20933,6 +20942,14 @@ paths:
         schema:
           title: Playlist Id
           type: string
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -42798,8 +42815,17 @@ paths:
       tags:
       - life
     post:
+      description: 加关怀人（Idempotency-Key 同键同体只加一位，回放原记录）。
       operationId: add_care_person_v1_life_care_people_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -43734,6 +43760,7 @@ paths:
       - life
   /v1/life/trips/{trip_id}/items:
     post:
+      description: 加旅行项（Idempotency-Key 同键同体只加一项，费用不重复计）。
       operationId: add_trip_item_v1_life_trips__trip_id__items_post
       parameters:
       - in: path
@@ -43742,6 +43769,14 @@ paths:
         schema:
           title: Trip Id
           type: string
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
