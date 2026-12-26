@@ -354,9 +354,18 @@ class HTTPAdapter(ProtocolAdapter):
         return None
 
     def close(self) -> None:
-        """Release the underlying httpx client and its connections."""
-        if self._client is not None:
-            self._client.close()
+        """Release the underlying httpx client and its connections.
+
+        The reference is dropped before closing so a later ``send()``
+        rebuilds a fresh client instead of posting on the closed one
+        (which always raises ``RuntimeError: client has been closed``).
+        ``NetworkBus.shutdown()`` closes adapters and ``initialize()``
+        can return the bus to READY, so close must not brick the
+        channel. Idempotent, mirroring the intel/provider clients.
+        """
+        client, self._client = self._client, None
+        if client is not None:
+            client.close()
 
 
 class WebSocketAdapter(ProtocolAdapter):
