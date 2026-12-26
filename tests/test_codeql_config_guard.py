@@ -66,6 +66,8 @@ def test_sanitizer_models_present():
             "html-injection") in rows
     for path in (
             "Member[gateway].Member[files].Member[_resolve].ReturnValue",
+            "Member[common].Member[path_guard]"
+            ".Member[resolve_guarded].ReturnValue",
             "Member[ai].Member[workspace]"
             ".Member[resolve_in_workspace].ReturnValue",
             "Member[backup].Member[backup_manager]"

@@ -287,10 +287,11 @@ def _resolve(
     根视角（``mode="all"``）再查解析后真实路径：公共区符号链接指向
     子树外账号空间或运行期 ``.data`` 一律 404（词法路径检查看不见链接）。
     """
-    from src.ai.workspace import WorkspaceViolation, resolve_in_workspace
+    from src.ai.workspace import WorkspaceViolation
+    from src.common.path_guard import resolve_guarded
 
     try:
-        resolved = resolve_in_workspace(path, physical_root)
+        resolved = resolve_guarded(path, physical_root)
     except WorkspaceViolation:
         raise _neutral_not_found() if within_account else _invalid_path()
     if mode == "all" and context is not None:

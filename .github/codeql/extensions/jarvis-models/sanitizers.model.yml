@@ -27,6 +27,7 @@ extensions:
       - ["src", "Member[common].Member[redaction].Member[redact_log_text].ReturnValue", "log-injection"]
       - ["src", "Member[gateway].Member[display].Member[user_facing_detail].ReturnValue", "html-injection"]
       - ["src", "Member[gateway].Member[files].Member[_resolve].ReturnValue", "path-injection"]
+      - ["src", "Member[common].Member[path_guard].Member[resolve_guarded].ReturnValue", "path-injection"]
       - ["src", "Member[ai].Member[workspace].Member[resolve_in_workspace].ReturnValue", "path-injection"]
       - ["src", "Member[backup].Member[backup_manager].Member[safe_join].ReturnValue", "path-injection"]
       - ["src", "Member[computer].Member[terminal].Member[workspace].Member[resolve_inside].ReturnValue", "path-injection"]
