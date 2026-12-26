@@ -43,6 +43,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
+from src.common.atomic_write import atomic_write_text, exclusive_file_lock
+
 logger = logging.getLogger("jarvis.ai.trial_zone")
 
 _SAFE_KEY_RE = re.compile(r"[^A-Za-z0-9_.-]+")
@@ -172,10 +174,9 @@ class TrialZone:
             "promotion_status": "none",
             "run_dir": str(run_dir),
         }
-        (run_dir / "report.json").write_text(
-            json.dumps(report, ensure_ascii=False, indent=2, default=str),
-            encoding="utf-8",
-        )
+        atomic_write_text(
+            run_dir / "report.json",
+            json.dumps(report, ensure_ascii=False, indent=2, default=str))
         return report
 
     def get_report(self, bot_key: str, run_id: str) -> Optional[Dict[str, Any]]:
@@ -188,17 +189,28 @@ class TrialZone:
             return None
         return data if isinstance(data, dict) else None
 
+    def _report_lock(self, bot_key: str, run_id: str):
+        path = self.run_dir(bot_key, run_id) / "report.json"
+        return exclusive_file_lock(f"{path}.lock", description="试跑报告")
+
     def _save_report(self, bot_key: str, report: Dict[str, Any]) -> None:
         path = self.run_dir(bot_key, str(report["run_id"])) / "report.json"
-        path.write_text(
-            json.dumps(report, ensure_ascii=False, indent=2, default=str),
-            encoding="utf-8",
-        )
+        atomic_write_text(
+            path,
+            json.dumps(report, ensure_ascii=False, indent=2, default=str))
 
     # -- 放行转正式 --------------------------------------------------
 
     def request_promotion(self, bot_key: str, run_id: str) -> Dict[str, Any]:
         """为一次试跑提交放行审批（既有审批流）；返回带 approval_id 的报告视图。"""
+        # 报告读→改 promotion→整份覆盖跨进程串行：无锁时与
+        # decide 并发会互相覆盖 promotion_status/approval_id。
+        if self.get_report(bot_key, run_id) is None:
+            return {"ok": False, "reason": "trial_run_not_found"}
+        with self._report_lock(bot_key, run_id):
+            return self._request_promotion_locked(bot_key, run_id)
+
+    def _request_promotion_locked(self, bot_key, run_id):
         report = self.get_report(bot_key, run_id)
         if report is None:
             return {"ok": False, "reason": "trial_run_not_found"}
@@ -225,6 +237,14 @@ class TrialZone:
         reason: str = "",
     ) -> Dict[str, Any]:
         """机主决策：批准 → Bot 转正式；驳回 → 留在试跑区，正式面零写入。"""
+        if self.get_report(bot_key, run_id) is None:
+            return {"ok": False, "reason": "trial_run_not_found"}
+        with self._report_lock(bot_key, run_id):
+            return self._decide_promotion_locked(
+                bot_key, run_id, approver, approved, reason)
+
+    def _decide_promotion_locked(self, bot_key, run_id, approver,
+                                 approved, reason=""):
         report = self.get_report(bot_key, run_id)
         if report is None:
             return {"ok": False, "reason": "trial_run_not_found"}

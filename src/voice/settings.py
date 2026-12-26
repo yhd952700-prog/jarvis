@@ -28,6 +28,7 @@ import os
 from pathlib import Path
 from typing import Any, Dict
 
+from src.common.atomic_write import atomic_write_json, exclusive_file_lock
 from src.common.engines import data_dir
 
 #: 7-5 §5.1 的调参办法：min_silence_duration_ms 只在这四档里跑，
@@ -167,17 +168,19 @@ def save_voice_settings(
     if refused == "cooldown":
         raise ValueError(f"打断冷却只能是 0–2000 毫秒，收到 {interrupt_cooldown_ms}。")
     path = settings_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "min_silence_duration_ms": min_silence_duration_ms,
         "interrupt_min_ms": interrupt_min_ms,
         "interrupt_cooldown_ms": interrupt_cooldown_ms,
     }
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
+    # 整值覆盖也须跨进程串行 + 原子替换：裸 write_text 先截断，
+    # 并发读者会读到半份 JSON 回落默认值，两个写者还会互相撕裂。
+    with exclusive_file_lock(f"{path}.lock", description="语音设置"):
+        atomic_write_json(path, payload)
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
     return load_voice_settings(client=client)
 
 

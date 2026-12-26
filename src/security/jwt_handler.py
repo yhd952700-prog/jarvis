@@ -43,6 +43,7 @@ from .encryption import (
 from .secret_store import SecretBackendUnavailable
 from .posture import is_production  # unified posture source of truth
 from .._time import stable_now_epoch
+from ..common.atomic_write import exclusive_file_lock
 from ..common.env_file import parse_env_line
 from ..common.redaction import log_fingerprint
 
@@ -1232,55 +1233,66 @@ def _migrate_app_env_secret(name: str, plain: str) -> bool:
     for path in _app_env_candidates():
         if not path.is_file():
             continue
+        # 与 app_env_secrets 的迁移共用同一把锁（读全量→替换
+        # 自己那行→整份覆盖），防后写者还原先写者的包裹行。
         try:
-            original = path.read_text(encoding="utf-8")
-        except OSError:
-            continue
-        newline = "\r\n" if "\r\n" in original else "\n"
-        prefix = f"{name}="
-        lines = original.splitlines(keepends=True)
-        target = None
-        for index, line in enumerate(lines):
-            parsed = parse_env_line(line.rstrip("\r\n"))
-            if parsed is not None and parsed[0] == name and parsed[1] == plain:
-                target = index
-                break
-        if target is None:
-            continue
-        tmp = None
-        try:
-            wrapped = wrap_machine_bound(
-                plain.encode("utf-8"), purpose=JWT_SECRET_DPAPI_PURPOSE
-            ).decode("ascii")
-            lines[target] = prefix + wrapped + newline
-            tmp = path.with_name(
-                f".{path.name}.migrate-{os.getpid()}-{secrets.token_hex(4)}.tmp"
-            )
-            tmp.write_text("".join(lines), encoding="utf-8", newline="")
-            try:
-                from ..common.windows_acl import tighten_current_user_only
-
-                tighten_current_user_only(tmp)
-            except Exception:  # noqa: BLE001 - ACL 加固失败不阻断迁移
-                pass
-            os.replace(tmp, path)
-            tmp = None
-            logger.info("JWT 签名密钥已迁移为 DPAPI 机器绑定格式：%s", log_fingerprint(path))
-            return True
-        except Exception as exc:  # noqa: BLE001 - 迁移失败不得阻断启动
-            logger.warning(
-                "JWT 签名密钥自动迁移失败（%s）：%s；本次继续使用明文密钥运行，"
-                "原文件未被覆盖。下次启动会再次尝试。",
-                log_fingerprint(path),
-                type(exc).__name__,
-            )
+            lock_ctx = exclusive_file_lock(
+                f"{path}.lock", description="app.env")
+            lock_ctx.__enter__()
+        except Exception:  # noqa: BLE001 - 迁移失败不得阻断启动
             return False
-        finally:
-            if tmp is not None:
+        try:
+            try:
+                original = path.read_text(encoding="utf-8")
+            except OSError:
+                continue
+            newline = "\r\n" if "\r\n" in original else "\n"
+            prefix = f"{name}="
+            lines = original.splitlines(keepends=True)
+            target = None
+            for index, line in enumerate(lines):
+                parsed = parse_env_line(line.rstrip("\r\n"))
+                if parsed is not None and parsed[0] == name and parsed[1] == plain:
+                    target = index
+                    break
+            if target is None:
+                continue
+            tmp = None
+            try:
+                wrapped = wrap_machine_bound(
+                    plain.encode("utf-8"), purpose=JWT_SECRET_DPAPI_PURPOSE
+                ).decode("ascii")
+                lines[target] = prefix + wrapped + newline
+                tmp = path.with_name(
+                    f".{path.name}.migrate-{os.getpid()}-{secrets.token_hex(4)}.tmp"
+                )
+                tmp.write_text("".join(lines), encoding="utf-8", newline="")
                 try:
-                    tmp.unlink(missing_ok=True)
-                except OSError:
+                    from ..common.windows_acl import tighten_current_user_only
+
+                    tighten_current_user_only(tmp)
+                except Exception:  # noqa: BLE001 - ACL 加固失败不阻断迁移
                     pass
+                os.replace(tmp, path)
+                tmp = None
+                logger.info("JWT 签名密钥已迁移为 DPAPI 机器绑定格式：%s", log_fingerprint(path))
+                return True
+            except Exception as exc:  # noqa: BLE001 - 迁移失败不得阻断启动
+                logger.warning(
+                    "JWT 签名密钥自动迁移失败（%s）：%s；本次继续使用明文密钥运行，"
+                    "原文件未被覆盖。下次启动会再次尝试。",
+                    log_fingerprint(path),
+                    type(exc).__name__,
+                )
+                return False
+            finally:
+                if tmp is not None:
+                    try:
+                        tmp.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+        finally:
+            lock_ctx.__exit__(None, None, None)
     return False
 
 

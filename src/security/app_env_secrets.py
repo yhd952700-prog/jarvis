@@ -21,6 +21,7 @@ import secrets
 from pathlib import Path
 from typing import MutableMapping, Optional
 
+from ..common.atomic_write import exclusive_file_lock
 from ..common.env_file import parse_env_line
 from .encryption import (
     MachineBoundKeyError,
@@ -56,6 +57,23 @@ def _migrate_plain_line(path: Path, name: str, plain: str) -> bool:
     """把明文行原子替换成 ``JARVIS-DPAPI-1:`` 形态；失败绝不覆盖原文件。"""
     if os.name != "nt":
         return False
+    # 与 jwt_handler 的 app.env 迁移共用同一把锁：两处都是读全量
+    # →替换自己那行→整份覆盖，无锁时后写者把先写者已包裹的
+    # 另一行还原成明文。读必须在锁内。
+    try:
+        with exclusive_file_lock(f"{path}.lock", description="app.env"):
+            return _migrate_plain_line_locked(path, name, plain)
+    except Exception as exc:  # noqa: BLE001 - 迁移失败不得阻断启动
+        logger.warning(
+            "SECRET_KEY 自动迁移失败（%s）：%s；本次继续使用明文密钥运行，"
+            "原文件未被覆盖。下次启动会再次尝试。",
+            path,
+            exc,
+        )
+        return False
+
+
+def _migrate_plain_line_locked(path: Path, name: str, plain: str) -> bool:
     try:
         original = path.read_text(encoding="utf-8")
     except OSError:

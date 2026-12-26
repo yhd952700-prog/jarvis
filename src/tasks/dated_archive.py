@@ -36,6 +36,8 @@ import operator
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from src.common.atomic_write import atomic_write_text, exclusive_file_lock
+
 __all__ = ["DatedArchive"]
 
 
@@ -81,7 +83,9 @@ class DatedArchive:
         _judge({"phase": "save"}, {})
         self.root.mkdir(parents=True, exist_ok=True)
         path = self.root / f"{date_str}.md"
-        path.write_text(text, encoding="utf-8")
+        # 整值覆盖原子替换：同日并发重跑不撕裂、读者不见半份报告。
+        with exclusive_file_lock(f"{path}.lock", description="按日存档"):
+            atomic_write_text(path, text)
         return path
 
     def load(self, date_str: str) -> Optional[str]:
@@ -144,8 +148,12 @@ class DatedArchive:
         _judge({"phase": "record_run"}, {})
         self.root.mkdir(parents=True, exist_ok=True)
         path = self.root / "runs.jsonl"
-        with path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+        # 与 data_retention 的 runs.jsonl 过期重写共用同一把锁：
+        # 重写是读全量→过滤→整份覆盖，无锁时并发追加会被覆盖丢行。
+        with exclusive_file_lock(f"{path}.lock", description="运行记录"):
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+                handle.flush()
         return path
 
     def list_runs(self, limit: int = 50) -> List[Dict[str, Any]]:

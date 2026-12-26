@@ -50,6 +50,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from ..common.atomic_write import atomic_write_json, exclusive_file_lock
 from .policy import require_admin_principal
 
 #: 环境变量：``off``（默认）或 ``tailscale``。环境变量优先于持久化设置。
@@ -194,16 +195,18 @@ def persist_remote_mode(mode: str) -> Dict[str, Any]:
     if mode not in REMOTE_MODES:
         raise ValueError(f"远程模式只能是 off 或 tailscale，收到：{mode!r}")
     path = _settings_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "mode": mode,
         "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass  # Windows 上 chmod 语义有限，忽略
+    # 整值覆盖跨进程串行 + 原子替换：裸 write_text 截断窗口里
+    # load_persisted_remote_mode 会读到半份 JSON 按 off 处理。
+    with exclusive_file_lock(f"{path}.lock", description="远程模式设置"):
+        atomic_write_json(path, payload, trailing_newline=True)
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass  # Windows 上 chmod 语义有限，忽略
     return payload
 
 

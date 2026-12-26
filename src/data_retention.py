@@ -47,6 +47,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from src.common.atomic_write import atomic_write_text, exclusive_file_lock
+
 logger = logging.getLogger(__name__)
 
 #: 默认保留期（天）：四类统一 365 天，待主线裁定后改环境变量即可。
@@ -388,6 +390,16 @@ def prune_briefs(
     root = Path(archive_dir)
     if not root.exists():
         return {"skipped": True, "briefs": 0, "runs": 0}
+    # runs.jsonl 读全量→过滤→整份覆盖与 dated_archive.record_run
+    # 追加共用同一把锁，整段持锁：判定索引基于锁内读到的行，
+    # 并发追加要么在读前入账、要么等重写完再追加，绝不被覆盖。
+    with exclusive_file_lock(
+            f"{root / 'runs.jsonl'}.lock", description="运行记录清理"):
+        return _prune_briefs_locked(
+            root, cutoff_date, max_delete, client, space_id)
+
+
+def _prune_briefs_locked(root, cutoff_date, max_delete, client, space_id):
     paths = sorted(root.glob("*.md"))
     runs_path = root / "runs.jsonl"
     lines: List[str] = []
@@ -440,16 +452,10 @@ def prune_briefs(
             else:
                 kept.append(line)
         if runs_deleted:
-            tmp_path = runs_path.with_suffix(".jsonl.retention-tmp")
             try:
-                tmp_path.write_text("".join(kept), encoding="utf-8")
-                tmp_path.replace(runs_path)
+                atomic_write_text(runs_path, "".join(kept))
             except OSError as exc:
                 logger.warning("retention: cannot rewrite %s: %s", runs_path, exc)
-                try:
-                    tmp_path.unlink(missing_ok=True)
-                except OSError:
-                    pass
                 runs_deleted = 0
     return {"skipped": False, "briefs": briefs_deleted, "runs": runs_deleted}
 

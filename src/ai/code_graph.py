@@ -31,6 +31,11 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from src.common.atomic_write import (
+    atomic_write_text,
+    exclusive_file_lock,
+)
+
 _TIMEOUT = 600
 
 
@@ -231,6 +236,16 @@ def build(space_id: str, root: str,
     })
     out_dir = _dir_for(space_id, base)
     out_dir.mkdir(parents=True, exist_ok=True)
+    # 同一 Space 并发 build 共用 graphify-out 与 meta.json：
+    # 串行化整段构建（等待上限覆盖单次构建超时），meta 原子写。
+    with exclusive_file_lock(
+            f"{out_dir / 'meta.json'}.lock", timeout=_TIMEOUT + 60,
+            description="代码图构建"):
+        return _build_locked(space_id, root_path, exe, base, out_dir)
+
+
+def _build_locked(space_id, root_path, exe, base, out_dir):
+    errors: dict = {}
     env = dict(os.environ, GRAPHIFY_OUT=str(out_dir / "graphify-out"))
     proc = subprocess.run(
         [*exe, "update", str(root_path), "--no-cluster"],
@@ -267,8 +282,8 @@ def build(space_id: str, root: str,
         raise CodeGraphError(
             f"graphify build failed: {(proc.stderr or proc.stdout)[-500:]}")
     meta = {"space_id": space_id, "root": str(root_path)}
-    (out_dir / "meta.json").write_text(
-        json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+    atomic_write_text(out_dir / "meta.json",
+                      json.dumps(meta, ensure_ascii=False))
     return status(space_id, base)
 
 
