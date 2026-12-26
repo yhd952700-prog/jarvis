@@ -62,8 +62,14 @@ def money(value: Any, field: str = "金额", *, allow_zero: bool = True) -> Deci
 
 
 def currency(value: Any) -> str:
-    code = str(value or "").strip().upper()
-    if len(code) != 3 or not code.isalpha():
+    # Currency judgement (currency-sweep 2026-12-26): the
+    # local isalpha() rule accepted non-ASCII alpha ("ÄBC")
+    # while the locale authority requires [A-Z]{3}; one
+    # judgement, locale_value.
+    from src.common.locale_value import currency_code_or_none
+
+    code = currency_code_or_none(value)
+    if code is None:
         raise LifeError(f"币种非法（须三字母代码）: {value!r}")
     return code
 

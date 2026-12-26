@@ -156,12 +156,33 @@ def post_entry(*, space_id: str, entry_date: str, memo: str,
         state = _load(path)
         known = {a["name"] for a in state["accounts"]
                  if a["space_id"] == space}
+        # Currency judgement (currency-sweep 2026-12-26):
+        # lines carry no currency of their own, so an entry
+        # spanning accounts of different currencies summed
+        # USD and CNY as one money and "balanced" with no
+        # FX conversion anywhere. One entry, one currency.
+        from src.common.locale_value import currency_code_or_none
+
+        currencies = {
+            a["name"]: currency_code_or_none(a.get("currency"))
+            for a in state["accounts"] if a["space_id"] == space}
         parsed = []
         total = Decimal("0")
+        entry_currency = None
         for line in lines:
             account = str(line.get("account") or "").strip()
             if account not in known:
                 raise FinanceError(f"科目不存在于本 Space: {account}")
+            code = currencies.get(account)
+            if code is None:
+                raise FinanceError(
+                    f"科目币种非法（须三字母代码）: {account}")
+            if entry_currency is None:
+                entry_currency = code
+            elif code != entry_currency:
+                raise FinanceError(
+                    f"分录跨币种（{entry_currency} 与 {code}），"
+                    "无汇率换算，拒入账")
             amount = _money(line.get("amount"))
             total += amount
             parsed.append({"account": account, "amount": str(amount)})

@@ -33,7 +33,7 @@ def test_record_validation_and_normalisation(tmp_path):
     offer = sc.record_offer(
         space_id=" sp ", sku=" sku1 ", supplier=" Acme ",
         unit_cost="1.2300", moq=0, freight_per_unit="0.10",
-        lead_days=-3, currency="eurx", path=p)
+        lead_days=-3, currency="eur", path=p)
     assert offer["space_id"] == "sp"
     assert offer["sku"] == "sku1"
     assert offer["supplier"] == "Acme"

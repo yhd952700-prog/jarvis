@@ -44,6 +44,21 @@ class StripeCurrency(str, Enum):
     INR = "inr"
 
 
+def _parse_currency(value: Any) -> str:
+    """Currency code from a Stripe payload, normalized lower.
+
+    Currency judgement (currency-sweep 2026-12-26): parsing
+    through the 10-member StripeCurrency enum crashed the
+    whole list read on any other real Stripe currency
+    (chf, sek, ...). A valid 3-letter code is kept as-is;
+    junk reads as "" (unknown), never a guessed currency.
+    """
+    from src.common.locale_value import currency_code_or_none
+
+    code = currency_code_or_none(value)
+    return code.lower() if code else ""
+
+
 class StripePaymentIntentStatus(str, Enum):
     """Payment intent status values."""
     REQUIRES_PAYMENT_METHOD = "requires_payment_method"
@@ -123,7 +138,7 @@ class StripeCharge:
     application_fee: str = ""
     balance_transaction: str = ""
     captured: bool = False
-    currency: StripeCurrency = StripeCurrency.USD
+    currency: str = "usd"
     customer: str = ""
     description: str = ""
     disputed: bool = False
@@ -192,7 +207,7 @@ class StripeInvoice:
     auto_advance: bool = True
     billing_reason: str = ""
     charge: str = ""
-    currency: StripeCurrency = StripeCurrency.USD
+    currency: str = "usd"
     description: str = ""
     due_date: Optional[int] = None
     ending_balance: int = 0
@@ -242,7 +257,7 @@ class StripePrice:
     object: str = "price"
     product: str = ""
     unit_amount: int = 0
-    currency: StripeCurrency = StripeCurrency.USD
+    currency: str = "usd"
     active: bool = True
     billing_scheme: str = "per_unit"
     created: int = 0
@@ -278,7 +293,7 @@ class StripePaymentIntent:
     client_secret: str = ""
     confirmation_method: str = "automatic"
     created: int = 0
-    currency: StripeCurrency = StripeCurrency.USD
+    currency: str = "usd"
     customer: str = ""
     description: str = ""
     invoice: str = ""
@@ -311,7 +326,7 @@ class StripeRefund:
     balance_transaction: str = ""
     charge: str = ""
     created: int = 0
-    currency: StripeCurrency = StripeCurrency.USD
+    currency: str = "usd"
     description: str = ""
     failure_balance_transaction: str = ""
     failure_reason: str = ""
@@ -605,7 +620,7 @@ class StripeAdapter(BaseIntegrationAdapter):
             application_fee=data.get("application_fee", "") or "",
             balance_transaction=data.get("balance_transaction", "") or "",
             captured=data.get("captured", False),
-            currency=StripeCurrency(data.get("currency", "usd")),
+            currency=_parse_currency(data.get("currency")),
             customer=data.get("customer", "") or "",
             description=data.get("description", ""),
             disputed=data.get("disputed", False),
@@ -836,7 +851,7 @@ class StripeAdapter(BaseIntegrationAdapter):
             auto_advance=data.get("auto_advance", True),
             billing_reason=data.get("billing_reason", ""),
             charge=data.get("charge", "") or "",
-            currency=StripeCurrency(data.get("currency", "usd")),
+            currency=_parse_currency(data.get("currency")),
             description=data.get("description", ""),
             due_date=data.get("due_date"),
             ending_balance=data.get("ending_balance", 0),
@@ -1007,7 +1022,7 @@ class StripeAdapter(BaseIntegrationAdapter):
             id=data.get("id", ""),
             product=data.get("product", "") or "",
             unit_amount=data.get("unit_amount", 0),
-            currency=StripeCurrency(data.get("currency", "usd")),
+            currency=_parse_currency(data.get("currency")),
             active=data.get("active", True),
             billing_scheme=data.get("billing_scheme", "per_unit"),
             created=data.get("created", 0),
@@ -1119,7 +1134,7 @@ class StripeAdapter(BaseIntegrationAdapter):
             client_secret=data.get("client_secret", ""),
             confirmation_method=data.get("confirmation_method", "automatic"),
             created=data.get("created", 0),
-            currency=StripeCurrency(data.get("currency", "usd")),
+            currency=_parse_currency(data.get("currency")),
             customer=data.get("customer", "") or "",
             description=data.get("description", ""),
             invoice=data.get("invoice", "") or "",
@@ -1202,7 +1217,7 @@ class StripeAdapter(BaseIntegrationAdapter):
             balance_transaction=data.get("balance_transaction", "") or "",
             charge=data.get("charge", "") or "",
             created=data.get("created", 0),
-            currency=StripeCurrency(data.get("currency", "usd")),
+            currency=_parse_currency(data.get("currency")),
             description=data.get("description", ""),
             failure_balance_transaction=data.get("failure_balance_transaction", "") or "",
             failure_reason=data.get("failure_reason", ""),

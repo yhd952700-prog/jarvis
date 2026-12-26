@@ -3,7 +3,7 @@
 // src/ai/supplier_compare.py (Space/label
 // gates, Decimal amount validation and
 // positivity, moq/lead floors, currency
-// fallback/truncation, supplier truncation,
+// fallback/3-letter gate, supplier truncation,
 // same Space+SKU+supplier overwrite
 // selection, list filtering and
 // sku/supplier ordering, compare qty gate,
@@ -50,8 +50,10 @@
 // supplier but compare/list sku matches raw,
 // supplier truncates to 200 only in the
 // stored label while overwrite matching uses
-// the full label, currency upper-cases then
-// truncates to 3, ineligible rows rank after
+// the full label, currency blank falls back
+// to USD and non-3-letter refuses
+// (currency-sweep 2026-12-26, was truncation),
+// ineligible rows rank after
 // eligible however cheap, best is the first
 // eligible row in ranked order. Unknown
 // methods and malformed facts are refused.
@@ -444,9 +446,15 @@ function judge(method: string, params: Obj): Verdict {
       const currencyBlank = boolFact(params, "currency_blank");
       const currencyUpper = textFact(params, "currency_upper");
       const supplierLen = intFact(params, "supplier_len");
-      const currency = currencyBlank
-        ? "USD"
-        : [...currencyUpper].slice(0, 3).join("");
+      // Currency judgement (currency-sweep 2026-12-26):
+      // blank falls back to USD; anything else must be a
+      // 3-letter code. Truncating "EURX" to EUR (or "123"
+      // kept verbatim) silently stored a different currency
+      // than asked.
+      if (!currencyBlank && !/^[A-Z]{3}$/.test(currencyUpper)) {
+        return { action: "raise", code: "currency_invalid" };
+      }
+      const currency = currencyBlank ? "USD" : currencyUpper;
       return {
         action: "ok",
         moq: (moq < 1n ? 1n : moq).toString(),

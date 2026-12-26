@@ -13,7 +13,7 @@ profile）每 SKU 只挂单个 supplier，无多供应商报价比较。故补
 字符串，绝不用 float；单一 JSON 原子落盘，同既有小账本机制。
 
 判定唯一权威（双引擎 294A）：Space/labels 门、Decimal 金额
-校验与正数门、moq/lead 下限、currency 回落截断、supplier
+校验与正数门、moq/lead 下限、currency 回落/三字母门、supplier
 截断、同 Space+SKU+供应商覆盖选取、list 过滤与排序、
 compare qty 门/到岸价与总价量化/eligible/排名/best 全部在
 TS 核 sidecar/src/supplier-compare-judgement.ts（IPC
@@ -175,13 +175,17 @@ def record_offer(*, space_id: str, sku: str, supplier: str,
     moq_probe = int(moq or 1)
     lead_probe = int(lead_days or 0)
     currency_raw = currency or ""
-    currency_upper = str(currency_raw).upper() if currency_raw else ""
+    currency_upper = str(currency_raw).strip().upper() \
+        if currency_raw else ""
     verdict = _judge("record_normalize", envelope, {
         "moq_text": str(moq_probe),
         "lead_text": str(lead_probe),
-        "currency_blank": not currency_raw,
+        "currency_blank": not currency_upper,
         "currency_upper": currency_upper,
         "supplier_len": len(supplier_label)})
+    if verdict.get("action") == "raise":
+        raise SupplierCompareError(
+            f"币种非法（须三字母代码）: {currency!r}")
     offer = {
         "id": f"off_{uuid4().hex[:12]}",
         "space_id": space, "sku": sku_label,

@@ -44,16 +44,23 @@ test("amount validation and Decimal normalisation", () => {
     { text: "Infinity", positive: true }).normalized, "Infinity");
 });
 
-test("record normalise floors and truncation", () => {
+test("record normalise floors and currency gate", () => {
   const verdict = judge("record_normalize", {
     moq_text: "0", lead_text: "-3",
-    currency_blank: false, currency_upper: "EURX",
+    currency_blank: false, currency_upper: "EUR",
     supplier_len: 250,
   });
   assert.deepEqual(verdict, {
     action: "ok", moq: "1", lead_days: "0",
     currency: "EUR", supplier_keep: 200,
   });
+  // currency-sweep 2026-12-26: truncation stored a
+  // different currency than asked; junk now refuses.
+  assert.equal(judge("record_normalize", {
+    moq_text: "1", lead_text: "0",
+    currency_blank: false, currency_upper: "EURX",
+    supplier_len: 3,
+  }).code, "currency_invalid");
   assert.equal(judge("record_normalize", {
     moq_text: "5", lead_text: "2",
     currency_blank: true, currency_upper: "",

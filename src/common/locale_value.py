@@ -8,7 +8,8 @@ language falls back to the shipped default, currency and tags
 refuse (None). Already-safe surfaces stay where they are:
 timezone in zoneinfo / the timezone sweep, translate empty
 gates in the TS cores, life
-currency in src/life/_common (same 3-letter rule), supported
+currency via src/life/_common delegating here
+(currency-sweep 2026-12-26), supported
 translation language list in src/knowledge/translation.
 """
 from __future__ import annotations
@@ -60,7 +61,10 @@ def currency_code_or_none(value: Any) -> Optional[str]:
     The finance ledger truncated with ``upper()[:3]``: "USDD"
     silently became USD, "us" became US, True became TRU and
     123 became "123" -- a different currency than asked, no
-    error. Same 3-alpha rule as src/life/_common.currency.
+    error. Sole 3-alpha judgement; supplier offers,
+    finance, life, cost tracker and Stripe parsing all
+    route here or through their TS core gate
+    (currency-sweep 2026-12-26).
     """
     if not isinstance(value, str):
         return None

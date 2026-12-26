@@ -274,7 +274,21 @@ class CostTracker:
     currency: str = "USD"
 
     def __post_init__(self) -> None:
+        from src.common.locale_value import currency_code_or_none
         from src.common.ratio_value import bounded_ratio
+
+        # Currency judgement (currency-sweep 2026-12-26):
+        # any junk label was accepted and amounts exported
+        # under it. Blank falls back to USD; junk refuses.
+        if isinstance(self.currency, str) \
+                and not self.currency.strip():
+            self.currency = "USD"
+        else:
+            code = currency_code_or_none(self.currency)
+            if code is None:
+                raise ValueError(
+                    "currency must be a 3-letter code")
+            self.currency = code
 
         thresholds: List[float] = []
         for raw in list(self.alert_thresholds or []):
