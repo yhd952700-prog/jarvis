@@ -1877,11 +1877,11 @@ const SET_ANCHORS: { label: string; kw: string; group: string; fold?: string; se
   { label: "未归属记忆认领", kw: "未归属 记忆 认领", group: "general", fold: "legacy" },
   { label: "未归属目标/员工认领", kw: "未归属 目标 员工 认领", group: "general", fold: "export-claim" },
 ];
-// Beauty5 batch18: third-layer field words derived at runtime from
-// the action catalogs themselves (single authority, no copied list
-// to drift), so e.g. 静音阈值毫秒/许可证载荷 JSON/审计序号 hit the
-// anchor owning that panel. E_OPS_ACTIONS is declared below; this
-// runs at render time, after module init.
+// Beauty5 batch18+19: third-layer field words and confirm texts
+// derived at runtime from the action catalogs themselves (single
+// authority, no copied list to drift), so field labels and confirm
+// phrases hit the anchor owning that panel. E_OPS_ACTIONS is
+// declared below; this runs at render time, after module init.
 let setFieldKwCache: Record<string, string> | null = null;
 function setFieldKw(label: string): string {
   if (!setFieldKwCache) {
@@ -1896,6 +1896,7 @@ function setFieldKw(label: string): string {
       const words: string[] = [];
       for (const actions of panels) {
         for (const a of actions) {
+          if (a.confirm) words.push(a.confirm);
           for (const f of a.fields ?? []) {
             words.push(f.label, ...(f.options ?? []));
           }

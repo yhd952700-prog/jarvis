@@ -20657,9 +20657,11 @@ function CP(e) {
     for (const [n, r] of Object.entries(t)) {
       const o = [];
       for (const s of r)
-        for (const i of s)
+        for (const i of s) {
+          i.confirm && o.push(i.confirm);
           for (const a of i.fields ?? [])
             o.push(a.label, ...a.options ?? []);
+        }
       vi[n] = o.join(" ");
     }
   }
