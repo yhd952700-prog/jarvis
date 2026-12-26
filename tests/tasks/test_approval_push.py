@@ -282,7 +282,10 @@ def test_sw_opens_payload_url_with_per_approval_tag():
 
     assert "data.url" in PUSH_SW_JS
     assert "event.notification.data" in PUSH_SW_JS
-    assert "data.tag || 'jarvis-push'" in PUSH_SW_JS
+    # push-check 硬化：tag/url/title/body 全经 clean* 判定，同源路径 only
+    assert "tag: cleanText(data.tag, 'jarvis-push', 128)" in PUSH_SW_JS
+    assert "data: { url: cleanUrl(data.url) }" in PUSH_SW_JS
+    assert "cleanUrl(event.notification.data && event.notification.data.url)" in PUSH_SW_JS
 
 
 def test_send_push_carries_url_and_tag(_data_dir):

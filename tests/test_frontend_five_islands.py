@@ -465,7 +465,10 @@ def test_org_stage_island_fourth_batch():
     # CEO 汇报链定版（e1136fddd）：组织图根是 Hughes，旧 JARVIS
     # 首席头 showJarvisRoot 已退役，不得回潮；链文案在 island 在位。
     assert "showJarvisRoot" not in layout_src + src
-    assert "汇报链：成员 → 空间负责人 → CEO → Hughes" in src
+    # 批E(16): 链文字行已删，组织图本身即链；视觉连接线+空态链条段在位。
+    assert "汇报链：成员 → 空间负责人 → CEO → Hughes" not in src
+    assert 'className="org-owner-link"' in src
+    assert 'className="org-empty-chain"' in src
     assert 'from "./org-layout"' in src
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
@@ -1147,8 +1150,9 @@ def test_fe11_buttons_steer_reset_wired():
     # Dark / English connected (fe-dark-i18n): real optional theme + i18next.
     settings = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
         encoding="utf-8")
-    assert "深色为可选外观" in settings
+    assert "浅色为默认，深色可选，也可跟随系统自动切换" in settings
     assert '<option value="en">English</option>' in settings
+    assert '<option value="system">跟随系统</option>' in settings
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     # beauty5批22 Hughes批准跟随系统: 仅 system 显式选项才读系统偏好, 默认浅色
@@ -1190,7 +1194,7 @@ def test_fe12_buttons_gaps_wired():
     # The two formerly disabled fake buttons are gone; dark/English stay.
     assert settings.count("未接通") == 2  # 同一诚实句两份：搜索索引 + 渲染 sub
     assert settings.count("收件箱未接通时后端如实返回未连接") == 2
-    assert "深色为可选外观" in settings and '<option value="en">English</option>' in settings
+    assert "浅色为默认，深色可选，也可跟随系统自动切换" in settings and '<option value="en">English</option>' in settings
     # Host import: live createEmployee into current space, dedupe, counts.
     assert "await JarvisAdapter.createEmployee({" in HTML
     assert "companyId:companyId,spaceId:spaceId" in HTML

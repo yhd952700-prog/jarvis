@@ -31,7 +31,7 @@ def _rule(css, sel):
 def test_left_column_inset_unified_16():
     assert any("padding:var(--sp-1) var(--sp-4)" in r
                for r in _rule(IDX, ".roster"))
-    assert "#jcModeBadge{margin:0 var(--sp-4)}" in IDX
+    assert "#jcModeBadge{margin:0 var(--sp-4);align-self:flex-start}" in IDX
     for r in _rule(IDX, ".owner-summary"):
         assert "var(--sp-2) var(--sp-1)" not in r
         assert "var(--sp-3) var(--sp-2)" not in r

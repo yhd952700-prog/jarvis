@@ -46,9 +46,11 @@ def test_hughes_owner_card_centered_not_one_line():
 
 def test_reporting_chain_text_only_once():
     # 汇报链小字只在 Hughes 卡下出现一处（源码一处定义）
-    assert TSX.count(
-        "汇报链：成员 → 空间负责人 → CEO → Hughes。CEO 管理所有空间负责人。"
-    ) == 1
+    # 批E(16): 汇报链文字行已删（组织图本身即链），只剩一处视觉连接线
+    # + 空态 guide 链条段；旧文字不得回潮重复。
+    assert "汇报链：成员 → 空间负责人 → CEO → Hughes" not in TSX
+    assert TSX.count('className="org-owner-link"') == 1
+    assert TSX.count('className="org-empty-chain"') == 1
     # 空态卡不带 chain（guide 链条段说明，不重复说同一件事）
     assert "<HughesCard chain={snap.employees.length > 0} />" in TSX
     assert "<HughesCard chain />" in TSX

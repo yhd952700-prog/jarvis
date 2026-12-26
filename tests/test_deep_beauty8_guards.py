@@ -37,7 +37,9 @@ def test_reminder_and_trash():
     assert "暂无提醒，在上方写一句就能新建。" in CARDS
     assert "暂无例行，在上方填名字、时间和要做的事就能新建。" in CARDS
     assert 'disabled={!(vals.reminderText ?? "").trim()}' in CARDS
-    assert "!(vals.routineAction ?? \"\").trim()" in CARDS
+    # 例行新建已迁工作页例行面，提醒卡只留提醒新建+示教草案，不再有 routineAction
+    assert "routineAction" not in CARDS
+    assert "例行在工作页例行里管" in CARDS
     # 112 回收站展开 aria、未连接诚实（不冒充后端真列表为空）
     assert "aria-expanded={!!(trash && trash.open)}" in CARDS
     assert "还没连接后端：回收站连接后显示真实列表" in CARDS
@@ -80,7 +82,8 @@ def test_apps_extra_and_office():
     assert ".adv-group[open]>summary::after{transform:rotate(90deg)}" in CSS
     assert '"chip chip-danger":"chip"' in INDEX
     # 126 3D 字样、选具体空间提示、必填标记
-    assert "3D 办公室的成员、任务与记录" in ORG
+    assert 'title="空间办公室管理"' in ORG
+    assert "先选一个具体空间（全部空间不能执行），移除与删除类动作执行前先确认。" in ORG
     assert "必须选一个具体空间，全部空间不能执行这一步。" in ORG
     assert ORG.count('className="jc-adv-req"') >= 4
     assert ".jc-adv-req{color:var(--red)" in CSS

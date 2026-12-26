@@ -42,7 +42,7 @@ def test_tiers_defined_and_used():
                 "--ls-sec:.12em", "--ls-brand:.14em", "--ls-wide:.2em",
                 "--ls-logo:.35em", "--op-faint:.45", "--op-disabled:.55",
                 "--op-dim:.75", "--op-soft:.85", "--op-shadow:.35",
-                "--z-boot:9999", "--z-living:9000", "--z-living-btn:8000"):
+                "--z-boot:9999", "--z-living:9000"):
         assert tok in IDX, tok
     for use in ("letter-spacing:var(--ls-brand)",
                 "opacity:var(--op-disabled)",

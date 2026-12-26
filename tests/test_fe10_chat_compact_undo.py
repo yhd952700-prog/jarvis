@@ -36,7 +36,9 @@ def test_summarize_overflow_keep_counts_messages_not_seq_gap(tmp_path):
     for turn in range(1, 11):
         store.append_turn("jarvis-alice-s1", turn, f"问题{turn}", f"回答{turn}")
         for other in range(20):
-            store.append("jarvis-bob-s2", other, "user", "噪音")
+            # chat-check: turn 须为正整数且逐条唯一（旧 other 从 0 起被拒）
+            store.append("jarvis-bob-s2", (turn - 1) * 20 + other + 1,
+                         "user", "噪音")
     folded = store.summarize_overflow("jarvis-alice-s1", keep_messages=12)
     assert folded == 8  # 20 条 - 保留 12 条
     assert store.get_summary("jarvis-alice-s1")

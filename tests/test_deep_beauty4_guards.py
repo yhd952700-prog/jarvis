@@ -36,7 +36,9 @@ def test_catalog_binding_and_local_honest():
     assert "还没有员工可选：先创建员工" in CONNECT
     assert "还没有可选模型：先连接供应商并发现模型" in CONNECT
     assert 'title="本地模型与离线管理"' in CONNECT
-    assert "还没连接后端：本地模型状态连接后在这里显示" in CONNECT
+    assert "连接后在这里显示本地模型状态。" in CONNECT
+    assert "本地模型管理入口暂未接通。" in CONNECT
+    assert "{COPY.unconnected}" in CONNECT
     assert 'className="card jc-honest"' in CONNECT
     assert ".jc-honest .chip{min-height:var(--ctl)" in CSS
 

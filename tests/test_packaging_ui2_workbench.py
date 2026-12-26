@@ -41,7 +41,26 @@ def test_stage_payload_copies_ui2_and_requires_it():
     # 19 = 基础10 + 双引擎六项（sidecar 入口/go-engine/node.exe/
     # LICENSE/manifest/SBOM，第十九批 C）+ restic 三项（B09）
     # 22 + agent-desktop 三件（exe/LICENSE/manifest，AM 同步漏钉）
-    assert len(required) == 25
+    # 25 已含 Activepieces 三件（piece-http 包/runner/manifest，B15）；
+    # + 图标十件（jarvis.ico/PWA manifest+双图标/xiaotie+托盘五状态，
+    # icon-check）= 35，逐项钉名不只数个数。
+    assert len(required) == 35
+    for rel in (
+        "src/integrations/activepieces/runtime/node_modules/"
+        "@activepieces/piece-http/package.json",
+        "src/integrations/activepieces/runtime/runner.cjs",
+        "packaging/activepieces-manifest.json",
+        "assets/jarvis.ico", "ui2-workbench/manifest.webmanifest",
+        "ui2-workbench/icons/icon-192.png",
+        "ui2-workbench/icons/icon-512.png",
+        "src/desktop/assets/xiaotie.ico",
+        "src/desktop/assets/tray/idle.ico",
+        "src/desktop/assets/tray/working.ico",
+        "src/desktop/assets/tray/waiting.ico",
+        "src/desktop/assets/tray/error.ico",
+        "src/desktop/assets/tray/stopped.ico",
+    ):
+        assert rel in required, rel
 
 
 def test_linux_probe_tree_and_upgrade_zip_carry_ui2():

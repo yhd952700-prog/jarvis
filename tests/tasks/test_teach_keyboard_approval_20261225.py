@@ -69,8 +69,12 @@ def test_keyboard_step_approval_cannot_be_patched_away(service):
     assert len(key_steps) == 3, updated["steps"]
     assert all(s["approval_required"] is True for s in key_steps)
     # 确认成例程后计划步仍必批（回放执行必批）
+    # manual 只是草案 suggested_trigger，例程触发白名单无 manual
+    # （网关只收 schedule/webhook，routine-check fail-closed）；
+    # 用 webhook 确认（网关白名单内），键盘步必批口径不变。
     confirmed = service.confirm_draft(
-        draft["draft_id"], owner_account_id=OWNER, trigger_type="manual")
+        draft["draft_id"], owner_account_id=OWNER, trigger_type="webhook")
+    assert confirmed["routine"]["trigger_type"] == "webhook"
     plan_key = [s for s in confirmed["routine"]["plan_steps"]
                 if s.get("keyboard_step")]
     assert len(plan_key) == 3

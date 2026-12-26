@@ -53,7 +53,7 @@ def test_menus_and_space():
     assert "归档员工" in MENUS and "删除员工" in MENUS
     assert 'className="danger"' in MENUS
     # 103 手机菜单行图标与创建员工文案、行44
-    assert "<NavIcon view={view} />{label}" in MOBILE
+    assert '<NavIcon view={view === "work-tasks" ? "work" : view} />{label}' in MOBILE
     assert 'aria-label="创建员工"' in MOBILE
     assert ".ph-sheet .nav button{min-height:var(--ctl)}" in CSS
 

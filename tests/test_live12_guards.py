@@ -78,5 +78,5 @@ def test_evidence_and_subscription_and_tool_confirm():
 def test_living3d_injected_keys():
     # 92 注入层键44/字号13/圆角12，chip 12
     assert "#jcLiving3D button{" in INDEX
-    assert "min-height:44px;font-size:13px" in INDEX
+    assert "min-height:44px;font-size:var(--fs-13)" in INDEX
     assert "#jcLiving3D .jcL3Chip{display:inline-flex;align-items:center;min-height:32px" in INDEX
