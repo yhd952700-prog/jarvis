@@ -8892,16 +8892,35 @@ class SidecarSupervisor:
         with self._lock:
             serving = self._child
             candidates = list(self._survivors)
+            # Spawning held (313B): clear judged
+            # only survivors; ownerless spawning
+            # tree could stand beside a contained
+            # landing (312B twin). Owner-alive
+            # spawning stays its owner's; a
+            # registered spawning candidate stays
+            # the reap cadence's.
+            spawning = self._spawning_child
+            owner = self._spawning_owner
+            if spawning is None \
+                    or spawning is child \
+                    or spawning is serving \
+                    or spawning in candidates \
+                    or (owner is not None
+                        and owner.is_alive()):
+                spawning = None
         if all(candidate is not child
                for candidate in candidates):
             candidates.append(child)
+        if spawning is not None:
+            candidates.append(spawning)
         clean = []
         child_standing = False
         for candidate in candidates:
             if candidate is serving:
                 continue
             if self._survivor_standing(candidate):
-                if candidate is child:
+                if candidate is child \
+                        or candidate is spawning:
                     child_standing = True
             else:
                 clean.append(candidate)
@@ -8909,11 +8928,15 @@ class SidecarSupervisor:
             return False
         for candidate in (
                 *(candidate for candidate in clean
-                  if candidate is not child),
+                  if candidate is not child
+                  and candidate is not spawning),
+                *(candidate for candidate in clean
+                  if candidate is spawning),
                 *(candidate for candidate in clean
                   if candidate is child)):
             if self._survivor_standing(candidate) \
-                    and candidate is child:
+                    and (candidate is child
+                         or candidate is spawning):
                 return False
         with self._lock:
             self._survivors = [
