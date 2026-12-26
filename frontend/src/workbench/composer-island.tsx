@@ -46,6 +46,7 @@ export interface QueuedItem {
 
 export interface ComposerBridge {
   names(): string[];
+  onAttachClick(): void;
   onFiles(files: File[]): void;
   onDrop(index: number): void;
   onStop(): void;
@@ -235,7 +236,8 @@ function ComposerView({ bridge, input, chipsEl, attachNames, sending, queued, re
   return (
     <>
       <button type="button" className="attach-btn" aria-label="添加附件"
-        onClick={() => fileRef.current?.click()}>+</button>
+        title="添加附件：选好后显示在输入框上方，随下一条消息发送"
+        onClick={() => { bridge.onAttachClick(); fileRef.current?.click(); }}>+</button>
       {sending && (
         <button type="button" className="chip jc-stop-btn"
           aria-label="停止生成" title="停止生成（后端按用户中断收口）"

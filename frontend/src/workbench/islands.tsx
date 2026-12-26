@@ -348,7 +348,7 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
       count={rows.length}
       gap={12}
       estimateSize={(i) => (rows[i].kind === "msg" ? 76
-        : rows[i].kind === "suggest" ? 340 : 48)}
+        : rows[i].kind === "suggest" ? (msgs.length ? 52 : 340) : 48)}
       getItemKey={(i) => {
         const r = rows[i];
         return r.kind === "msg" ? "msg:" + r.index
@@ -380,6 +380,15 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
             </div>
           );
         }
+        if (r.kind === "suggest" && msgs.length > 0)
+          return (
+            <div className="suggest-row quick-actions" aria-label="快捷">
+              <span className="quick-actions-lb">快捷</span>
+              {snap.suggestions.map((t) => (
+                <button className="chip suggest-chip" key={t} onClick={() => bridge.onSuggestion(t)}>{t}</button>
+              ))}
+            </div>
+          );
         if (r.kind === "suggest")
           return (
             <div className="work-empty">

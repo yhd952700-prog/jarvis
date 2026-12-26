@@ -84,7 +84,7 @@ const TIER_LABEL: Record<TrustTier, string> = {
   authoritative: "权威来源",
   secondary: "二手来源",
   community: "社区来源",
-  unknown: "可信度未分档",
+  unknown: "靠不靠谱还没判断",
 };
 const STANCE_LABEL: Record<SourceStance, string> = {
   supports: "支持",
@@ -132,12 +132,12 @@ function SourceCard({ source, bridge }: {
       <div className="jc-ev-src-meta">
         {source.publisher ? <span>{source.publisher}</span> : null}
         {published ? <span>发布 {published}</span> : null}
-        {fetched ? <span>抓取 {fetched}</span> : null}
+        {fetched ? <span>读取 {fetched}</span> : null}
         {source.filePath ? <span>{source.filePath}</span> : null}
         {source.fileVersion ? <span>版本 {source.fileVersion}</span> : null}
         {source.sha256 ? (
           <span title={source.sha256}>
-            sha256 {source.sha256.slice(0, 12)}…
+            文件指纹 {source.sha256.slice(0, 12)}…
           </span>
         ) : null}
       </div>
@@ -149,12 +149,12 @@ function SourceCard({ source, bridge }: {
           {source.excerpt.length > 120 ? (
             <button type="button" className="jc-ev-more"
               aria-expanded={open} onClick={() => setOpen(!open)}>
-              {open ? "收起摘录" : "展开原文摘录"}
+              {open ? "收起原文" : "看原文里的话"}
             </button>
           ) : null}
         </>
       ) : (
-        <p className="jc-ev-noexcerpt">后端未保存原文摘录，点标题打开原文核对。</p>
+        <p className="jc-ev-noexcerpt">没有保存原文里的话，点标题打开原文核对。</p>
       )}
       {source.kind !== "web" && (source.filePath || source.screenshotUrl) ? (
         <button type="button" className="jc-ev-more"
@@ -237,6 +237,7 @@ function EvidenceView({ snap, bridge }: {
   return (
     <section className="bc-sec jc-ev" aria-label="结论证据">
       <h4>结论证据
+        <span className="bc-tag">每条结论从哪来，点开能核对</span>
         <span className="bc-tag">
           {snap.question || snap.taskTitle || "当前任务"}
           {checked ? " · 核查于 " + checked : ""}
@@ -244,16 +245,16 @@ function EvidenceView({ snap, bridge }: {
       </h4>
       {!snap.live ? (
         <NotConnectedState className="jc-ev-empty-state"
-          text="连接后端后，这里显示每条结论的来源链接、原文摘录与可信分档；现在不显示假证据。" />
+          text="连接后，这里会列出每条结论的来源和原文里的话；现在没有假证据。" />
       ) : snap.loading ? (
-        <LoadingSkeleton label="正在读取结论证据…" rows={3} />
+        <LoadingSkeleton label="正在读取证据…" rows={3} />
       ) : snap.noSpace ? (
         <EmptyState className="jc-ev-empty-state" title="未选择空间"
-          text="结论证据按空间隔离，先选择当前空间再看；未选时不发请求、不显示假证据。"
+          text="先选择当前空间再看证据；没选时不读取、不显示假证据。"
           actionLabel="重新检查" onAction={bridge.onRefresh} />
       ) : snap.notWired ? (
-        <EmptyState className="jc-ev-empty-state" title="结论证据未接通或无权读取"
-          text="后端没有结论证据接口，或当前空间不是成员无权读取（404）。这不是查不到，结论先按未核实看待。"
+        <EmptyState className="jc-ev-empty-state" title="证据暂时读不到"
+          text="可能是证据功能还没接通，或你不在当前空间里。这不是查不到，结论先按没核实看待。"
           actionLabel="重新检查" onAction={bridge.onRefresh} />
       ) : snap.error ? (
         <ErrorRetry className="jc-ev-empty-state" title="证据读取失败" text={snap.error}

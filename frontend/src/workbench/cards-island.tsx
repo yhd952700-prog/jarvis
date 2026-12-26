@@ -752,12 +752,20 @@ function FileToolsSection({ snap, bridge }:
 }
 
 function BcTasks({ snap, bridge }: { snap: BcTasksSnapshot; bridge: CardBridge }) {
+  const [expanded, setExpanded] = useState(false);
+  const shown = expanded ? snap.tasks : snap.tasks.slice(0, 8);
   return (
     <section className="bc-sec" data-bc-zone="tasks">
       <div className="bc-sec-head">
         <h4>任务</h4>
-        <button type="button" className="chip bc-alltasks"
-          onClick={() => bridge.onAct("bcAllTasks")}>全部任务 ›</button>
+        {snap.tasks.length > 8 && (
+          <button type="button" className="chip bc-alltasks"
+            aria-expanded={expanded}
+            title="只看这位员工的任务，不跳走"
+            onClick={() => setExpanded(!expanded)}>
+            {expanded ? "收起" : "展开这位员工的全部任务 ›"}
+          </button>
+        )}
       </div>
       <VerificationLine snap={snap.verification} />
       {!snap.live ? (
@@ -769,8 +777,8 @@ function BcTasks({ snap, bridge }: { snap: BcTasksSnapshot; bridge: CardBridge }
           text={snap.error} />
       ) : !snap.tasks.length ? (
         <EmptyState className="bc-note"
-          text="这位员工还没有被指派任务。全部任务（含未指派）点右上「全部任务」看。" />
-      ) : snap.tasks.slice(0, 8).map((t) => (
+          text="这位员工还没有被指派任务。派一个任务后，这里只显示这位员工的任务。" />
+      ) : shown.map((t) => (
         <div className="bc-item" key={t.id}>
           <button type="button" className="bc-task-open"
             title="查看任务详情"
@@ -786,8 +794,8 @@ function BcTasks({ snap, bridge }: { snap: BcTasksSnapshot; bridge: CardBridge }
           )}
         </div>
       ))}
-      {snap.tasks.length > 8 && (
-        <div className="bc-note">共 {snap.tasks.length} 个任务，这里先显示 8 个；点右上「全部任务」看全部。</div>
+      {snap.tasks.length > 8 && !expanded && (
+        <div className="bc-note">这位员工共 {snap.tasks.length} 个任务，这里先显示 8 个；点右上展开看全部。</div>
       )}
       {snap.currentTitle && (
         <div className="bc-note">当前任务：{snap.currentTitle}</div>

@@ -17,6 +17,7 @@ import { menuKeyDown, focusFirstMenuItem, menuFocusRestore } from "./a11y";
 import { GridIcon, SkillIcon, ToolIcon } from "./icons";
 
 export interface BotMenuSnap {
+  employeeCount: number;
   pinned: boolean;
   unread: boolean;
   companyId: string;
@@ -126,8 +127,11 @@ function BotMenuView({ snap, bridge }:
         新窗口打开
       </button>
       <button type="button" role="menuitem"
+        disabled={snap.employeeCount < 2}
+        title={snap.employeeCount < 2
+          ? "至少要有两位员工才能分屏对比，先创建第二位员工" : undefined}
         onClick={() => bridge.onAction("compare")}>
-        分屏对比
+        {snap.employeeCount < 2 ? "分屏对比（先创建第二位员工）" : "分屏对比"}
       </button>
       <button type="button" role="menuitem"
         onClick={() => bridge.onAction("print")}>

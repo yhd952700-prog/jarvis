@@ -37,9 +37,11 @@ def rule(sel):
 def test_central_empty_state_structured_with_real_entries():
     assert 'className="work-empty"' in ISLANDS
     assert "想让" in ISLANDS and "先做什么？" in ISLANDS
-    for kind in ('"tasks"', '"sessions"', '"results"'):
+    # T5 去重：欢迎只留任务/成果入口，会话记录归聊天工具栏唯一入口
+    for kind in ('"tasks"', '"results"'):
         assert "onWorkEntry?.(" + kind + ")" in ISLANDS
-    for label in ("查看全部任务", "会话记录", "成果文件"):
+    assert 'onWorkEntry?.("sessions")' not in ISLANDS
+    for label in ("查看全部任务", "成果文件"):
         assert label in ISLANDS
     # 宿主真路由：任务页/会话面板/文件与成果 tab，不假入口
     assert "onWorkEntry:k=>" in HOST
@@ -69,23 +71,23 @@ def test_session_tools_are_pill_buttons():
 
 
 def test_right_zone_two_cards_no_triple_repeat():
-    # 宿主窄孤儿键已删，全部任务入口并入任务卡头
+    # 宿主窄孤儿键已删；U1 全部任务原地展开这位员工的任务，不跳任务页
     assert 'el("button","bc-alltasks"' not in HOST
-    assert 'bridge.onAct("bcAllTasks")' in CARDS
-    assert "全部任务 ›" in CARDS
+    assert 'bridge.onAct("bcAllTasks")' not in CARDS
+    assert "展开这位员工的全部任务 ›" in CARDS
     # 任务卡常驻 section，不再空态折叠条
     assert 'className="bc-sec bc-fold" data-bc-zone="tasks"' not in CARDS
     assert 'data-bc-zone="tasks"' in CARDS
-    # owner6 bf0df9d22 右区任务空态改按员工口径（全部任务入口提示），旧文案退役
-    assert "这位员工还没有被指派任务。全部任务（含未指派）点右上「全部任务」看。" in CARDS
+    # U1 右区任务空态按员工口径，旧全部任务跳转文案退役
+    assert "这位员工还没有被指派任务。派一个任务后，这里只显示这位员工的任务。" in CARDS
     assert "还没有任务。派出的任务会显示在这里。" not in CARDS
     assert 'text="任务连接后显示。"' in CARDS  # beauty4批2 NotConnectedState标题默认未连接后端
     # 成果卡口径：任务/成果两卡，交付文件标题退役
     assert "<h4>成果</h4>" in FILES
     assert "<h4>交付文件</h4>" not in FILES
     assert 'data-bc-zone="results"' in FILES
-    # 宿主 bridge 真处理全部任务/任务详情
-    assert 'kind==="bcAllTasks"||kind==="bcTaskDetail"' in HOST
+    # 宿主 bridge 真处理任务详情（全部任务 U1 原地展开，无跳转）
+    assert 'kind==="bcTaskDetail"' in HOST
     # 定版右区六键短标签不动
     for label in ('"暂停"', '"停止"', '"接管"', '"成果"', '"日志"', '"刷新"'):
         assert label in HOST
@@ -101,7 +103,9 @@ def test_no_stopped_or_demo_wording_in_work_scope():
         assert '"演示' not in src
         assert "演示本地" not in src
     assert "共享话题还没有连接后端" in ROOM
-    assert "本机会话（未连接后端）" in SESSION
+    # fix J 降噪：可见未连接后端清零，本机会话只说本机
+    assert "本机会话" in SESSION
+    assert "本机会话（未连接后端）" not in SESSION
     for gone in ("会话（演示）", "共享话题（演示）", "演示本地会话",
                  "本机演示数据里没有命中", "已导出演示会话"):
         assert gone not in HOST
