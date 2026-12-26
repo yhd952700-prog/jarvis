@@ -42,7 +42,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { FormSelect } from "./form-island";
 import { COPY, TASK_STATUS_LABEL } from "./copy";
 import { createRoot, type Root } from "react-dom/client";
-import { DataTable, type ColumnDef } from "./data-table";
+import { DataTable, type BatchResult, type ColumnDef } from "./data-table";
 import { RichTextMount } from "./rich-text-mount";
 import { EmptyState, VerificationLine, type VerificationSnap } from "./state-island";
 import { ActionPanel, type OrgAction, type OrgActionFn }
@@ -144,8 +144,11 @@ export interface TaskSnapshot {
   live: boolean;
   employees: { id: string; name: string }[];
   tasks: IslandTask[];
-  // Backend total across pages; tasks holds the latest page only.
+  // Backend total across pages; tasks holds loaded pages only.
   total?: number;
+  loadingMore?: boolean;
+  confirmBatch?: number;
+  batchResult?: { label: string; result: BatchResult } | null;
   statusFilter: string;
   sort: string;
   detail: IslandTaskDetail | null;
@@ -167,8 +170,11 @@ export interface TaskBridge {
   onSetStatus(id: string, status: string): Promise<boolean>;
   onMarketClaim(taskId: string, employeeId: string): void;
   onMarketAutoAssign(taskId: string): void;
-  onBatchCancel(ids: string[]): void;
-  onBatchDemoDone(ids: string[]): void;
+  onBatchCancel(ids: string[]): Promise<BatchResult | void>;
+  onBatchDemoDone(ids: string[]): BatchResult;
+  onLoadMoreTasks?(): void;
+  onRetryBatch?(ids: string[]): void;
+  onCloseBatchResult?(): void;
   // Workflow graph editor (global29 shard C): backend definition
   // truth via adapter single channel; save rejects on failure.
   onLoadWorkflowGraph?(): Promise<IslandWorkflowGraphData>;
@@ -1158,11 +1164,6 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
       ) : (
       <>
       <TaskFilterBar snap={snap} bridge={bridge} />
-      {snap.total != null && snap.total > snap.tasks.length && (
-        <p className="sub">
-          {`共 ${snap.total} 件，本页显最近 50 件`}
-        </p>
-      )}
       {!snap.tasks.length ? (
         <EmptyState variant="page"
           title={snap.statusFilter ? "暂无此状态的任务" : "暂无任务"}
@@ -1179,6 +1180,15 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
           emptyText={snap.statusFilter ? "暂无此状态的任务" : "暂无任务"}
           selectable={(t) => snap.live
             ? CANCELLABLE.includes(t.status) : t.status !== "completed"}
+          serverTotal={snap.live ? snap.total ?? null : null}
+          hasMore={!!snap.live && snap.total != null
+            && snap.total > snap.tasks.length}
+          loadingMore={!!snap.loadingMore}
+          onLoadMore={bridge.onLoadMoreTasks}
+          confirmCount={snap.confirmBatch || 0}
+          externalBatch={snap.batchResult ?? null}
+          onRetryExternal={bridge.onRetryBatch}
+          onCloseExternal={bridge.onCloseBatchResult}
           bulkActions={snap.live
             ? [{ label: "批量取消", onRun: bridge.onBatchCancel }]
             : [{ label: "批量标记完成", onRun: bridge.onBatchDemoDone }]}

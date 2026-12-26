@@ -5047,7 +5047,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
      /v1/goals/assign(顶层 POST /v1/tasks 不存在,不编造)。 */
   function qsOf(pairs){var q=pairs.filter(function(p){return p[1]!==undefined&&p[1]!==""&&p[1]!==null})
     .map(function(p){return p[0]+"="+encodeURIComponent(p[1])});return q.length?"?"+q.join("&"):""}
-  function listTasks(status,spaceId,sort){var sm={priority:["priority","desc"],newest:["created_at","desc"],oldest:["created_at","asc"],updated:["updated_at","desc"],title:["title","asc"]}[sort]||["created_at","desc"];return request("/v1/tasks"+qsOf([["limit",50],["status",status],["space_id",spaceId],["sort_by",sm[0]],["sort_order",sm[1]]]))}
+  function listTasks(status,spaceId,sort,offset,limit){var sm={priority:["priority","desc"],newest:["created_at","desc"],oldest:["created_at","asc"],updated:["updated_at","desc"],title:["title","asc"]}[sort]||["created_at","desc"];return request("/v1/tasks"+qsOf([["limit",limit||50],["offset",offset||0],["status",status],["space_id",spaceId],["sort_by",sm[0]],["sort_order",sm[1]]]))}
   function getTask(id,spaceId,runLimit){return request("/v1/tasks/"+encodeURIComponent(id)+qsOf([["space_id",spaceId],["run_limit",runLimit]]))}
   function retryTask(id,spaceId){return request("/v1/tasks/"+encodeURIComponent(id)+"/retry"+qsOf([["space_id",spaceId]]),{method:"POST",body:{}})}
   function takeoverTask(id,spaceId){return request("/v1/tasks/"+encodeURIComponent(id)+"/takeover"+qsOf([["space_id",spaceId]]),{method:"POST",body:{}})}
@@ -9459,7 +9459,7 @@ function removeProvider(id){if(typeof LIVE!=="undefined"&&LIVE){
   .catch(e=>toast("删除失败："+JarvisAdapter.errorText(e)));return}
  providers=providers.filter(x=>x.provider_id!==id);saveProviders();renderModels();toast("供应商已删除（本地数据）")}
 
-var __toastQ=[],__toastBusy=false;function toast(t){__toastQ.push(String(t));if(__toastQ.length>5)__toastQ.splice(0,__toastQ.length-5);__toastNext()}function __toastNext(){if(__toastBusy||!__toastQ.length)return;__toastBusy=true;const el=$("#toast");const t=__toastQ.shift();const bad=/失败|错误|未连接|拒绝/.test(t);el.setAttribute("role",bad?"alert":"status");el.setAttribute("aria-live",bad?"assertive":"polite");el.textContent=t;el.classList.add("on");clearTimeout(el._t);el._t=setTimeout(()=>{el.classList.remove("on");__toastBusy=false;setTimeout(__toastNext,180)},bad?6000:2600)}
+var __toastQ=[],__toastBusy=false;function toast(t){t=String(t);var dup=__toastQ.filter(function(q){return q.text===t})[0];if(dup){dup.count++;__toastNext();return}__toastQ.push({text:t,count:1});if(__toastQ.length>5){var over=__toastQ.splice(0,__toastQ.length-5);if(window.jcNotifyToast)over.forEach(function(q){jcNotifyToast({title:q.text,level:"info"})})}__toastNext()}function __toastNext(){if(__toastBusy||!__toastQ.length)return;__toastBusy=true;const el=$("#toast");const q=__toastQ.shift();const t=q.text+(q.count>1?"（×"+q.count+"）":"");const bad=/失败|错误|未连接|拒绝/.test(t);el.setAttribute("role",bad?"alert":"status");el.setAttribute("aria-live",bad?"assertive":"polite");el.textContent=t;el.classList.add("on");clearTimeout(el._t);el._t=setTimeout(()=>{el.classList.remove("on");__toastBusy=false;setTimeout(__toastNext,180)},bad?12000:2600)}
 function setMobile(m){if(document.body.classList.contains("mobile")===!!m&&window.__jcMobileInit){JarvisClean.runEnhancers();return;}window.__jcMobileInit=true;document.body.classList.toggle("mobile",!!m);const _mw=$(m?"#models":"#phModels");if(_mw&&_mw.firstChild)_mw.replaceChildren();renderAll();if((typeof view!=="undefined"&&view==="models")||(typeof phView!=="undefined"&&phView==="models"))renderModels();if((typeof view!=="undefined"&&view==="apps")||(typeof phView!=="undefined"&&phView==="apps")){if(window.JarvisApps)JarvisApps.open()}if((typeof view!=="undefined"&&view==="skills")||(typeof phView!=="undefined"&&phView==="skills")){if(window.JarvisSkills)JarvisSkills.open()}if((typeof view!=="undefined"&&view==="settings")||(typeof phView!=="undefined"&&phView==="settings")){if(window.renderSettings)renderSettings()}JarvisClean.runEnhancers()}
 let __modalIslandUnmount=null;
 function jcCloseModalIsland(){if(__modalIslandUnmount){try{__modalIslandUnmount()}catch(e){}__modalIslandUnmount=null}}
@@ -13171,7 +13171,9 @@ function taskSnapshot(){
   employees:emps().filter(function(e){return !window._spaceFilter||
    e.companyId===window._spaceFilter})
    .map(function(e){return{id:e.id,name:e.name}}),
-  total:live()?st.total:null,
+  total:live()?st.total:null,loadingMore:!!st.loadingMore,
+  confirmBatch:st.confirm==="batchcancel"?(st.batchCancelIds||[]).length:0,
+  batchResult:st.batchResult||null,
   tasks:items.map(function(t){return{
    id:String(t.id||t.task_id||""),
    title:t.title||t.name||t.instruction||"未命名任务",
@@ -13269,18 +13271,51 @@ var taskBridge={
   JarvisAdapter.autoAssignMarketTask(taskId)
    .then(function(){note("已自动派工");load()}).catch(fail)},
  onBatchDemoDone:function(ids){
-  st.demoTasks.forEach(function(x){if(ids.indexOf(x.id)>=0)x.status="completed"});
-  note("已批量标记完成 "+ids.length+" 个（本机）");render()},
+  var items=ids.map(function(id){var hit=st.demoTasks.filter(function(x){return x.id===id})[0];
+   if(hit){hit.status="completed";return{id:id,status:"ok"}}
+   return{id:id,status:"error",error:"任务不存在",retryable:false}});
+  var ok=items.filter(function(i){return i.status==="ok"}).length;
+  note("批量标记完成：成功 "+ok+(items.length-ok?"，失败 "+(items.length-ok):"")+"（共 "+items.length+"，本机）");render();
+  return{status:ok===items.length?"success":ok?"partial":"failure",total:items.length,
+   succeeded:ok,failed:items.length-ok,skipped:0,items:items,retryableIds:[]}},
+ onLoadMoreTasks:function(){
+  if(!live()||st.loadingMore||st.total==null||st.tasks.length>=st.total)return;
+  st.loadingMore=true;render();
+  JarvisAdapter.listTasks(st.taskStatus,spaceId(),st.taskSort,st.tasks.length)
+   .then(function(d){var seen={};st.tasks.forEach(function(t){seen[String(t.id||t.task_id)]=true});
+    ((d&&(d.items||d.tasks))||[]).forEach(function(t){
+     if(!seen[String(t.id||t.task_id)])st.tasks.push(t)});
+    if(d&&typeof d.total==="number")st.total=d.total;
+    st.loadingMore=false;render()})
+   .catch(function(e){st.loadingMore=false;fail(e)})},
+ onRetryBatch:function(ids){st.confirm="batchcancel";
+  st.batchCancelIds=ids.slice();taskBridge.onBatchCancel(ids)},
+ onCloseBatchResult:function(){st.batchResult=null;render()},
  onBatchCancel:function(ids){
-  if(!ids.length)return;
+  if(!ids.length&&st.confirm!=="batchcancel")return Promise.resolve();
   if(st.confirm!=="batchcancel"){st.confirm="batchcancel";
    st.batchCancelIds=ids.slice();
-   note("再点一次「批量取消」确认取消 "+ids.length+" 个任务");render();return}
+   note("再点一次「批量取消」确认取消 "+ids.length+" 个任务");render();
+   return Promise.resolve()}
   var list=(st.batchCancelIds||ids).slice();st.confirm="";st.batchCancelIds=[];
-  list.reduce(function(chain,id){return chain.then(function(){
-   return JarvisAdapter.setTaskStatus(id,"cancelled",spaceId())})},Promise.resolve())
-   .then(function(){note("已批量取消 "+list.length+" 个任务");load()})
-   .catch(fail)},
+  var items=[];
+  return list.reduce(function(chain,id){return chain.then(function(){
+   return JarvisAdapter.setTaskStatus(id,"cancelled",spaceId())
+    .then(function(){items.push({id:id,status:"ok"})})
+    .catch(function(e){items.push({id:id,status:"error",
+     error:JarvisAdapter.errorText(e),retryable:true})})})},Promise.resolve())
+   .then(function(){var ok=items.filter(function(i){return i.status==="ok"}).length;
+    var bad=items.filter(function(i){return i.status==="error"});
+    note("批量取消：成功 "+ok+(bad.length?"，失败 "+bad.length:"")+"（共 "+items.length+"）");
+    if(bad.length&&window.jcNotifyToast)jcNotifyToast({level:"error",
+     title:"批量取消部分失败",body:bad.map(function(i){return i.id+"："+i.error}).join("；"),
+     actionLabel:"重试失败项",onAction:function(){
+      st.confirm="batchcancel";st.batchCancelIds=bad.map(function(i){return i.id});
+      taskBridge.onBatchCancel(bad.map(function(i){return i.id}))}});
+    var result={status:bad.length?(ok?"partial":"failure"):"success",total:items.length,
+     succeeded:ok,failed:bad.length,skipped:0,items:items,
+     retryableIds:bad.map(function(i){return i.id})};
+    st.batchResult={label:"批量取消",result:result};load();return result})},
  onTeamAction:function(a,p){return jcTeamActionDispatch(a,p)},
  onLoadWorkflowGraph:function(){
    return JarvisAdapter.workflowGraphDefinitions()},
@@ -14711,12 +14746,12 @@ function loadMarket(){
   function(d){st.market=d||{};st.marketErr=""},
   function(e){st.market=null;st.marketErr=JarvisAdapter.errorText(e)})}
 function load(){
- st.err="";st.confirm="";
+ st.err="";if(st.confirm!=="batchcancel")st.confirm="";
  if(!live()){render();return Promise.resolve()}
  st.loading=true;render();
  var sp=spaceId(),p;
  if(st.tab==="tasks")p=Promise.all([
-  JarvisAdapter.listTasks(st.taskStatus,sp,st.taskSort).then(function(d){
+  JarvisAdapter.listTasks(st.taskStatus,sp,st.taskSort,0,Math.min(200,Math.max(50,st.tasks.length))).then(function(d){
    st.tasks=(d&&(d.items||d.tasks))||[];
    st.total=d&&typeof d.total==="number"?d.total:null}),
   loadMarket(),loadRecovery(),loadInquiry()]);
@@ -15863,15 +15898,15 @@ if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("botmenu",{open
 "use strict";const JCOPY=JarvisClean.copy;
 var KIND={done:"做完了",stuck:"卡住了",needs_decision:"要你拍板",budget:"预算提醒"};
 var items=[],seen={},firstLoad=true,push=null,voice=null,voiceprint=null,ocr=null,panelOpen=false;
-var toasts=[],toastSeq=0,notifyIsland=null;
+var toasts=[],toastSeq=0,notifyIsland=null,localCenter=[];
 function fail(e){toast(JarvisAdapter.errorText(e))}
 function notifyBoot(){if(notifyIsland)return notifyIsland;
  if(!window.JarvisIslandsBoot||!JarvisIslandsBoot.mountNotifyIsland)return null;
  notifyIsland=JarvisIslandsBoot.mountNotifyIsland({
   onClose:function(){openPanel(false)},
-  onAck:function(id){JarvisAdapter.ackNotification(id).then(function(){load(true)}).catch(fail)},
-  onAckAll:function(){JarvisAdapter.ackAllNotifications().then(function(){load(true)}).catch(fail)},
-  onDelete:function(id){JarvisAdapter.deleteNotification(id).then(function(){load(true)}).catch(fail)},
+  onAck:function(id){if(String(id).indexOf("lt")===0){localCenter.forEach(function(n){if(n.id===id)n.acked=true});badge();render();return}JarvisAdapter.ackNotification(id).then(function(){load(true)}).catch(fail)},
+  onAckAll:function(){localCenter.forEach(function(n){n.acked=true});JarvisAdapter.ackAllNotifications().then(function(){load(true)}).catch(fail)},
+  onDelete:function(id){if(String(id).indexOf("lt")===0){localCenter=localCenter.filter(function(n){return n.id!==id});badge();render();return}JarvisAdapter.deleteNotification(id).then(function(){load(true)}).catch(fail)},
   onPushToggle:function(){var on=!(push&&push.enabled);
    JarvisAdapter.pushSetEnabled(on).then(function(){toast(on?"推送已开启":"推送已关闭");loadMeta()}).catch(fail)},
   onPushSubscribe:function(){subscribe()},
@@ -15881,30 +15916,42 @@ function notifyBoot(){if(notifyIsland)return notifyIsland;
    JarvisAdapter.voiceSpeak("你好，我是贾维斯。").then(function(blob){
     var a=new Audio(URL.createObjectURL(blob));a.play()}).catch(fail)},
   onBell:function(){openPanel()},
-  onToastAction:function(id){var t=takeToast(id);if(t&&t.onAction)t.onAction()},
+  onToastAction:function(id){var t=takeToast(id);if(t){t._acted=true;if(t.onAction)t.onAction()}},
   onToastSecondary:function(id){takeToast(id)},
   onToastClose:function(id){takeToast(id)}});
  return notifyIsland}
 function takeToast(id){var i=toasts.findIndex(function(t){return t.id===id});
  if(i<0)return null;var t=toasts.splice(i,1)[0];renderToasts();return t}
 function renderToasts(){var isl=notifyBoot();if(!isl)return;
- isl.renderToasts("notifyStack",toasts.map(function(t){return {id:t.id,title:t.title,
+ isl.renderToasts("notifyStack",toasts.map(function(t){return {id:t.id,title:t.title+(t.count>1?"（×"+t.count+"）":""),
   body:t.body,avatarSrc:t.avatarSrc,avatarAlt:t.avatarAlt,
   actionLabel:t.actionLabel,secondaryLabel:t.secondaryLabel,alert:!!t.alert}}))}
 /* 通知 toast 单通道：员工事件/预算/后端通知都走这里，notify island 渲染。 */
-window.jcNotifyToast=function(o){var t={id:"nt"+(++toastSeq),title:o.title||"通知",
+window.jcNotifyToast=function(o){var level=o.level||(o.alert?"error":"info");
+ var dup=toasts.filter(function(x){return x.title===(o.title||"通知")&&x.body===(o.body||"")})[0];
+ if(dup){dup.count=(dup.count||1)+1;renderToasts();return true}
+ var t={id:"nt"+(++toastSeq),title:o.title||"通知",
   body:o.body||"",avatarSrc:o.avatarSrc||"",avatarAlt:o.avatarAlt||"",
   actionLabel:o.actionLabel||"",secondaryLabel:o.secondaryLabel||"",
-  alert:!!o.alert,onAction:o.onAction||null};
- toasts.push(t);renderToasts();
- setTimeout(function(){takeToast(t.id)},o.ttl||12000);return true};
+  alert:!!o.alert||level==="error",level:level,count:1,onAction:o.onAction||null};
+ toasts.push(t);
+ while(toasts.length>5){var over=toasts.shift();
+  localCenter.unshift({id:"lt"+over.id,title:over.title,body:over.body,
+   kind:"toast",acked:false,created_at:Math.floor(Date.now()/1000)});}
+ renderToasts();badge();
+ var ttl=o.ttl||({info:5000,success:5000,warning:8000,error:12000}[level]||12000);
+ setTimeout(function(){var gone=takeToast(t.id);
+  if(gone&&!gone._acted)localCenter.unshift({id:"lt"+gone.id,title:gone.title,
+   body:gone.body,kind:"toast",acked:false,created_at:Math.floor(Date.now()/1000)}),badge(),render()},ttl);
+ return true};
 function live(){return !!(window.JarvisAdapter&&JarvisAdapter.live)}
-function unread(){return items.filter(function(n){return !n.acked}).length}
+function unread(){return items.filter(function(n){return !n.acked}).length+localCenter.filter(function(n){return !n.acked}).length}
 function badge(){window.__jcNotifyUnread=unread();
  var isl=notifyBoot();if(isl)isl.renderBell("notifyBellDesk",unread());
  if(window.renderMobileChrome)renderMobileChrome();
 }
 function card(n){jcNotifyToast({title:n.title||KIND[n.kind]||"通知",body:n.body||"",
+ level:n.kind==="stuck"?"error":"info",
  actionLabel:"查看",onAction:function(){openPanel(true)}})}
 function load(quiet){
  if(!live()){items=[];badge();render();return Promise.resolve()}
@@ -16039,8 +16086,8 @@ function sttTier(){
 }
 function notifySnapshot(){
  return {live:live(),unread:unread(),
-  items:items.map(function(n){return {id:String(n.id),
-   kindLabel:KIND[n.kind]||n.kind||"通知",title:n.title||"",body:n.body||"",
+  items:localCenter.concat(items).map(function(n){return {id:String(n.id),
+   kindLabel:KIND[n.kind]||(n.kind==="toast"?"提示":n.kind)||"通知",title:n.title||"",body:n.body||"",
    timeLabel:window.jcFmtDateTime?jcFmtDateTime(n.created_at):String(n.created_at||""),
    acked:!!n.acked}}),
   foot:{live:live(),

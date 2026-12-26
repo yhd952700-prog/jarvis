@@ -75,7 +75,7 @@ def test_toast_queue_error_assertive():
     html = _html()
     assert "__toastQ" in html and "__toastNext" in html
     assert 'bad?"alert":"status"' in html
-    assert "bad?6000:2600" in html
+    assert "bad?12000:2600" in html
 
 
 def test_task_detail_scroll_focus():

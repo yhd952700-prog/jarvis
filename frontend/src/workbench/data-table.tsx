@@ -19,6 +19,17 @@ import {
 import { EmptyState } from "./state-island";
 
 export type { ColumnDef };
+// Batch partial-success result shape (backend spec src/common/batch_result.py):
+// never a bare success/failure — counts plus per-item error/retryable.
+export interface BatchItemResult {
+  id: string; status: "ok" | "error" | "skipped";
+  error?: string | null; retryable?: boolean;
+}
+export interface BatchResult {
+  status: "success" | "failure" | "partial" | "empty";
+  total: number; succeeded: number; failed: number; skipped: number;
+  items: BatchItemResult[]; retryableIds?: string[];
+}
 export interface DataTableProps<T> {
   ariaLabel: string;
   data: T[];
@@ -27,9 +38,28 @@ export interface DataTableProps<T> {
   filterPlaceholder?: string;
   pageSize?: number;
   emptyText?: string;
+  // Long-list contract (backend spec src/common/pagination.py): when the
+  // server total exceeds loaded rows the truncation is stated, never
+  // silent, and 加载更多 fetches the next offset page via the caller.
+  serverTotal?: number | null;
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
   // Bulk actions render only when selectable rows exist; the callback
-  // receives selected row ids and must route through the adapter.
-  bulkActions?: { label: string; onRun: (ids: string[]) => void }[];
+  // receives selected row ids and must route through the adapter. It may
+  // return a BatchResult, rendered as the partial-success surface below.
+  // Confirm-first bulk flow: host re-renders remount this table and
+  // selection resets, so a pending confirmation count keeps the
+  // button enabled for the confirming second click (ids held host-side).
+  confirmCount?: number;
+  // Host-persisted batch result (survives island remount on refresh).
+  externalBatch?: { label: string; result: BatchResult } | null;
+  onRetryExternal?: (ids: string[]) => void;
+  onCloseExternal?: () => void;
+  bulkActions?: {
+    label: string;
+    onRun: (ids: string[]) => Promise<BatchResult | void> | BatchResult | void;
+  }[];
   selectable?: (row: T) => boolean;
 }
 
@@ -37,6 +67,30 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [filter, setFilter] = useState("");
   const [selection, setSelection] = useState<RowSelectionState>({});
+  const [batch, setBatch] = useState<{
+    label: string; result: BatchResult;
+    onRun: (ids: string[]) => Promise<BatchResult | void> | BatchResult | void;
+  } | null>(null);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const runBulk = async (
+    a: NonNullable<DataTableProps<T>["bulkActions"]>[number], ids: string[],
+  ) => {
+    if ((!ids.length && !props.confirmCount) || batchBusy) return;
+    setBatchBusy(true);
+    try {
+      const r = await a.onRun(ids);
+      if (r && typeof r === "object" && "items" in r) {
+        setBatch({ label: a.label, result: r, onRun: a.onRun });
+        // Full success clears; partial keeps failed rows selected.
+        const keep: RowSelectionState = {};
+        r.items.filter((i) => i.status === "error")
+          .forEach((i) => { keep[i.id] = true; });
+        setSelection(keep);
+      }
+      // Void actions (e.g. confirm-first) keep selection so the
+      // confirming second click still sees the same ids.
+    } finally { setBatchBusy(false); }
+  };
   const columns = useMemo<ColumnDef<T, any>[]>(() => {
     if (!props.bulkActions?.length) return props.columns;
     const selectCol: ColumnDef<T, any> = {
@@ -80,13 +134,56 @@ export function DataTable<T>(props: DataTableProps<T>) {
           onChange={(e) => { setFilter(e.target.value); table.setPageIndex(0); }} />
         {(props.bulkActions ?? []).map((a) => (
           <button key={a.label} className="chip" type="button"
-            disabled={!selectedIds.length}
-            onClick={() => { a.onRun(selectedIds); setSelection({}); }}>
-            {a.label}{selectedIds.length ? "（" + selectedIds.length + "）" : ""}
+            disabled={(!selectedIds.length && !props.confirmCount) || batchBusy}
+            aria-busy={batchBusy || undefined}
+            onClick={() => void runBulk(a, selectedIds)}>
+            {a.label}{selectedIds.length ? "（" + selectedIds.length + "）"
+              : props.confirmCount ? "（确认" + props.confirmCount + "）" : ""}
           </button>
         ))}
-        <span className="sub">共 {table.getFilteredRowModel().rows.length} 条</span>
+        <span className="sub" role="status">
+          {props.serverTotal != null && props.serverTotal > props.data.length
+            ? `共 ${props.serverTotal} 条，已加载 ${props.data.length} 条，未加载完`
+            : `共 ${table.getFilteredRowModel().rows.length} 条`}
+        </span>
+        {props.hasMore && props.onLoadMore && (
+          <button className="chip" type="button"
+            disabled={!!props.loadingMore}
+            aria-busy={props.loadingMore || undefined}
+            onClick={() => props.onLoadMore?.()}>
+            {props.loadingMore ? "加载中…" : "加载更多"}
+          </button>
+        )}
       </div>
+      {(batch || props.externalBatch) && (() => {
+        const shown = batch ?? {
+          label: props.externalBatch!.label,
+          result: props.externalBatch!.result,
+          onRun: async (ids: string[]) => { props.onRetryExternal?.(ids); },
+        };
+        return (
+        <div className="sub" role={shown.result.failed ? "alert" : "status"}
+          aria-label={shown.label + "结果"}>
+          {shown.label}：成功 {shown.result.succeeded}
+          {shown.result.failed ? `，失败 ${shown.result.failed}` : ""}
+          {shown.result.skipped ? `，跳过 ${shown.result.skipped}` : ""}
+          （共 {shown.result.total}）
+          {shown.result.items.filter((i) => i.status === "error").map((i) => (
+            <div key={i.id}>{i.id}：{i.error || "失败"}</div>
+          ))}
+          {(shown.result.retryableIds?.length ?? 0) > 0 && (
+            <button className="chip" type="button" disabled={batchBusy}
+              onClick={() => void runBulk(
+                { label: shown.label, onRun: shown.onRun },
+                shown.result.retryableIds ?? [])}>
+              重试失败项（{shown.result.retryableIds?.length}）
+            </button>
+          )}
+          <button className="chip" type="button"
+            onClick={() => { setBatch(null); props.onCloseExternal?.(); }}>关闭结果</button>
+        </div>
+        );
+      })()}
       {!table.getFilteredRowModel().rows.length ? (
         <EmptyState className="sub" text={props.emptyText ?? "暂无数据。"} />
       ) : (
