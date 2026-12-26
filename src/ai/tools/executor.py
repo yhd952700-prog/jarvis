@@ -11,6 +11,7 @@ and managing execution.
 from __future__ import annotations
 
 import contextvars
+import math
 import time
 import threading
 from dataclasses import dataclass, field
@@ -116,9 +117,22 @@ class BatchResult:
     failed: int
     total_time_ms: float
 
+    def __post_init__(self):
+        if not isinstance(self.results, list) or any(
+                not isinstance(r, ToolResult) for r in self.results):
+            raise ValueError("batch results must be ToolResult list")
+        ok = sum(1 for r in self.results if r.ok)
+        if self.total_calls != len(self.results) or self.successful != ok \
+                or self.failed != len(self.results) - ok:
+            raise ValueError("batch result counts inconsistent")
+        if isinstance(self.total_time_ms, bool) or not isinstance(
+                self.total_time_ms, (int, float)) \
+                or not math.isfinite(self.total_time_ms) or self.total_time_ms < 0:
+            raise ValueError("batch total_time_ms invalid")
+
     @property
     def all_succeeded(self) -> bool:
-        return self.successful == self.total_calls
+        return self.total_calls > 0 and self.successful == self.total_calls
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -397,6 +411,9 @@ class ToolExecutor:
         Returns:
             BatchResult with all results.
         """
+        from src.common.batch_result import batch_calls_or_raise
+
+        calls = batch_calls_or_raise(calls, stop_on_error, timeout)
         start_time = time.time()
         results: List[ToolResult] = []
         successful = 0

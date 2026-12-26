@@ -1184,12 +1184,29 @@ def build_router(
                 status_code=400,
                 detail={"code": "assignee_required", "message": "批量派活要指定负责人（assignee_id 或 assignee_name）"},
             )
+        from src.common.batch_result import batch_ids_or_raise
+
+        try:
+            task_ids = [str(v) for v in batch_ids_or_raise(req.task_ids)]
+            for value, limit in ((req.assignee_id, 128), (req.assignee_name, 128),
+                                 (req.assignee_type, 32), (req.status, 32)):
+                if value is not None and (
+                        not isinstance(value, str) or len(value) > limit
+                        or "\n" in value or "\r" in value):
+                    raise ValueError("batch field invalid")
+            if req.deferred is not None and not isinstance(req.deferred, bool):
+                raise ValueError("deferred must be bool")
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "invalid_batch", "message": str(exc)},
+            ) from exc
         ledger = _ledger()
         real = _as_viewer(viewer)
         actor = real.principal if real is not None else ""
         results: List[Dict[str, Any]] = []
         goal_sourced_deleted = False
-        for task_id in dict.fromkeys(str(item) for item in req.task_ids):
+        for task_id in dict.fromkeys(task_ids):
             task = _visible_task_or_none(ledger, viewer, task_id)
             if task is not None and space_id and task.get("space_id") != space_id:
                 task = None  # 跨 Space 批量项按 not_found 计（同形）

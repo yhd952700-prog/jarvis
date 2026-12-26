@@ -4703,11 +4703,22 @@ class AIStateManager(SingletonMixin):
         - 校验失败（未知能力等）→ ``failed``，带明确错误码与说明。
         任一条失败都不影响其它条目；全部结果都来自真实的 store 写入。
         """
+        if not isinstance(items, (list, tuple)) or len(items) > 50:
+            raise ValueError("batch hire items must be a bounded list")
         created: List[Dict[str, Any]] = []
         existing: List[Dict[str, Any]] = []
         failed: List[Dict[str, Any]] = []
         for item in items:
-            name = str(item.get("name") or "").strip()
+            if not isinstance(item, dict) or not isinstance(item.get("name"), str) \
+                    or isinstance(item.get("agent_count") or 3, bool) \
+                    or not isinstance(item.get("agent_count") or 3, int) \
+                    or not isinstance(item.get("agent_types") or [], (list, tuple)) \
+                    or not isinstance(item.get("default_capabilities") or [], (list, tuple)) \
+                    or not isinstance(item.get("role_description") or "", str):
+                failed.append({"name": "", "code": "invalid_batch_item",
+                               "message": "批量条目形状不正确，本条没有创建。"})
+                continue
+            name = item["name"].strip()
             if get_trust_manager().is_revoked(name):
                 failed.append({
                     "name": name,
@@ -4721,9 +4732,9 @@ class AIStateManager(SingletonMixin):
             try:
                 result = self.hire_employee(
                     name,
-                    int(item.get("agent_count") or 3),
+                    item.get("agent_count") or 3,
                     list(item.get("agent_types") or []) or None,
-                    role_description=str(item.get("role_description") or ""),
+                    role_description=item.get("role_description") or "",
                     default_capabilities=list(item.get("default_capabilities") or []),
                     owner_account_id=owner_account_id,
                 )
