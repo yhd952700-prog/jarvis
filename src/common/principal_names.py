@@ -12,11 +12,22 @@ Casbin policy 里角色主体写作 ``role:<role>``。若账号名本身可以�
 """
 from __future__ import annotations
 
+import unicodedata
+from typing import Any, FrozenSet, Optional
+
 #: Casbin 角色主体保留前缀；账号名不得以此开头（大小写不敏感）。
 RESERVED_ROLE_PREFIX = "role:"
 
 #: 人类身份 id 保留前缀；``human:<principal>`` 与 ``<principal>`` 同一主体。
 HUMAN_ID_PREFIX = "human:"
+
+#: Principal bound, aligned with the gateway principal_id cap
+#: (principal-check 2026-12-26; owner_value imports this one).
+MAX_PRINCIPAL_CHARS = 128
+
+#: A principals collection larger than this is a caller bug, not a
+#: visibility set; entries past the cap are dropped fail-closed.
+MAX_PRINCIPALS = 1000
 
 
 def normalize_principal(principal: object) -> str:
@@ -29,14 +40,66 @@ def normalize_principal(principal: object) -> str:
     ``" human:role:admin"`` 还绕过 role: 保留名拒绝（2026-12-26 扫查）。
     内部空白保留（``"alice smith"`` 不变），大小写保留（账号名大小写
     敏感，前缀亦然；role: 拒绝的大小写不敏感由谓词单独负责）。
-    非字符串按 ``str()`` 折算与旧口径一致，空/None 归一为空串。
+    NFC 折叠（principal-check 2026-12-26）：NFD/NFC 同一视觉名是同一
+    主体，不再是两个影子账号。非字符串归一为空串，绝不 ``str()`` 化
+    （list 曾变 repr principal ``"['alice']"``、True 变 ``"True"``、
+    123 与 ``"123"`` 碰撞）；写面严格判定走 :func:`principal_or_none`。
     """
-    value = principal if isinstance(principal, str) else str(principal or "")
+    if not isinstance(principal, str):
+        return ""
+    value = principal
     while True:
         value = value.strip()
         if not value.startswith(HUMAN_ID_PREFIX):
-            return value
+            return unicodedata.normalize("NFC", value)
         value = value[len(HUMAN_ID_PREFIX):]
+
+
+def principal_or_none(value: Any) -> Optional[str]:
+    """Strict principal judgement for write surfaces, or None.
+
+    Strings only (never str()-ified), ``human:`` spellings and NFC
+    fold to the canonical principal, reserved ``role:`` names are
+    refused (Casbin role-subject namespace), bounded single line:
+    control/format/surrogate characters (bidi override included,
+    ZWNJ/ZWJ kept) never land in a stored principal.
+    """
+    if not isinstance(value, str):
+        return None
+    canonical = normalize_principal(value)
+    if not canonical or len(canonical) > MAX_PRINCIPAL_CHARS:
+        return None
+    if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
+           and ch not in ("\u200c", "\u200d") for ch in canonical):
+        return None
+    if is_reserved_role_principal(canonical):
+        return None
+    return canonical
+
+
+def principals_or_empty(value: Any) -> FrozenSet[str]:
+    """Principals-collection judgement for visibility/read sets.
+
+    A bare string is ONE principal, never its characters (a space
+    owned by ``"a"`` was visible to ``principals="alice"``).  An
+    iterable contributes its valid entries only; anything else
+    reads empty, fail-closed.
+    """
+    if isinstance(value, str):
+        one = principal_or_none(value)
+        return frozenset({one}) if one else frozenset()
+    if value is None:
+        return frozenset()
+    try:
+        items = list(value)[:MAX_PRINCIPALS]
+    except TypeError:
+        return frozenset()
+    out = set()
+    for item in items:
+        canonical = principal_or_none(item)
+        if canonical:
+            out.add(canonical)
+    return frozenset(out)
 
 
 def is_reserved_role_principal(principal: object) -> bool:
@@ -45,5 +108,6 @@ def is_reserved_role_principal(principal: object) -> bool:
     前后空白先 strip（与各入口的 principal 规范化同口径），
     大小写不敏感（``Role:Admin`` 同样拒绝，防大小写绕过）。
     """
-    value = principal if isinstance(principal, str) else str(principal or "")
-    return value.strip().casefold().startswith(RESERVED_ROLE_PREFIX)
+    if not isinstance(principal, str):
+        return False
+    return principal.strip().casefold().startswith(RESERVED_ROLE_PREFIX)

@@ -32,7 +32,8 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 import uuid
 import threading
 
-from src.common.principal_names import HUMAN_ID_PREFIX, normalize_principal
+from src.common.principal_names import (
+    HUMAN_ID_PREFIX, normalize_principal, principal_or_none)
 from src.common.ratio_value import clamped_unit_ratio
 from src.kernels._crosscutting import kernel_action, mark_action_denied
 from . import _persistence
@@ -1217,7 +1218,7 @@ class IdentityManager(Kernel):
             # nameable subject ("human:None") that is_human_identity() would then
             # accept, so the minting primitive in this kernel could be reached
             # with no principal at all.
-            if not isinstance(principal, str) or not principal.strip():
+            if principal_or_none(principal) is None:
                 self._audit(
                     identity_id=str(principal),
                     operation="create",
@@ -1793,10 +1794,9 @@ class IdentityManager(Kernel):
 
         首个注册者自动成为主账号；此后自助注册根一律关闭。
         """
-        principal = normalize_principal(principal).strip()
+        principal = principal_or_none(principal) or ""
         if not principal:
             raise _accounts.AccountError(400, "ACCOUNT_PRINCIPAL_INVALID", "账号名无效")
-        _reject_reserved_role_principal(principal)
         with self._lock:
             existing_root = self.account_root()
             if existing_root is not None:
@@ -1927,10 +1927,9 @@ class IdentityManager(Kernel):
         * Key 不共用（Hughes 2026-11-14 亲口定，2026-11-15 彻底移除开关）：
           新成员的 Key 共享位恒为关闭，没有任何入口能把它打开。
         """
-        principal = normalize_principal(principal).strip()
+        principal = principal_or_none(principal) or ""
         if not principal:
             raise _accounts.AccountError(400, "ACCOUNT_PRINCIPAL_INVALID", "账号名无效")
-        _reject_reserved_role_principal(principal)
         actor = normalize_principal(actor)
         with self._lock:
             actor_node = self._accounts.get(actor)
@@ -2036,10 +2035,9 @@ class IdentityManager(Kernel):
 
         没有根账号时拒绝（先走 ``register_root_account``）；重名返回 409。
         """
-        principal = normalize_principal(principal).strip()
+        principal = principal_or_none(principal) or ""
         if not principal:
             raise _accounts.AccountError(400, "ACCOUNT_PRINCIPAL_INVALID", "账号名无效")
-        _reject_reserved_role_principal(principal)
         with self._lock:
             root = self.account_root()
             if root is None:

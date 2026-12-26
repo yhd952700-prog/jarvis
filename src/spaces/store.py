@@ -18,7 +18,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Collection, Dict, List, Optional
 
-from ..common.principal_names import normalize_principal
+from ..common.principal_names import (
+    normalize_principal, principal_or_none, principals_or_empty)
 from ..company_space.roles import LEGACY_SPACE_ASSIGNABLE_ROLES
 
 _SCHEMA = """
@@ -86,7 +87,11 @@ class SpaceStore:
     # ------------------------------------------------------------------ 空间
     def create_space(self, owner: str, name: str, intro: str = "") -> Dict[str, Any]:
         name = str(name or "").strip()
-        owner = normalize_principal(owner)
+        # owner 严格判定（principal-check）：空 owner 曾建无主空间、
+        # role: 保留名/list repr 曾落库成 owner。
+        owner = principal_or_none(owner) or ""
+        if not owner:
+            raise ValueError("空间主人不能为空")
         if not name:
             raise ValueError("空间名字不能为空")
         space_id = f"space-{uuid.uuid4().hex[:12]}"
@@ -105,8 +110,7 @@ class SpaceStore:
         return self.get_space(space_id, principals={owner}) or {"space_id": space_id}
 
     def _visible_where(self, principals: Collection[str]) -> tuple[str, List[Any]]:
-        owners = sorted({normalize_principal(item)
-                         for item in principals if normalize_principal(item)})
+        owners = sorted(principals_or_empty(principals))
         if not owners:
             return "1=0", []
         placeholders = ",".join("?" for _ in owners)
@@ -170,8 +174,7 @@ class SpaceStore:
                 ).fetchall()
             ]
         if principals is not None:
-            allowed = {normalize_principal(item) for item in principals
-                       if normalize_principal(item)}
+            allowed = principals_or_empty(principals)
             if space["owner"] not in allowed and not any(
                 str(member.get("principal")) in allowed for member in members
             ):
@@ -193,7 +196,7 @@ class SpaceStore:
     def add_member(
         self, space_id: str, principal: str, role: str = "member"
     ) -> Optional[Dict[str, Any]]:
-        principal = normalize_principal(principal)
+        principal = principal_or_none(principal) or ""
         if not principal:
             raise ValueError("成员不能为空")
         if role not in LEGACY_SPACE_ASSIGNABLE_ROLES:

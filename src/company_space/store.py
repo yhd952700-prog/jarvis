@@ -19,7 +19,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from ..common.owner_value import owner_principal_or_none
 from ..common.principal_names import (
-    is_reserved_role_principal, normalize_principal)
+    normalize_principal, principal_or_none)
 from .roles import SPACE_ADMIN_ROLES, SPACE_ROLES, parse_space_role
 
 
@@ -576,14 +576,12 @@ class CompanySpaceStore:
                    actor: Optional[str] = None) -> Dict[str, Any]:
         """加成员。actor 给定时须为该 Space owner/admin（服务端验）；
         重复 (space_id,principal_id) 由唯一约束拒绝。"""
-        principal_id = normalize_principal(principal_id)
+        # principal 严格判定（principal-check）：非字符串/换行/超长/
+        # role: 保留名（Casbin 角色主体命名空间碰撞 P1）一律拒绝落库。
+        principal_id = principal_or_none(principal_id) or ""
         role = parse_space_role(role) or ""
         if not principal_id:
             raise ValueError("principal_id required")
-        if is_reserved_role_principal(principal_id):
-            # role: 前缀为 Casbin 角色主体保留名，绝不作 principal
-            # 落库（命名空间碰撞 P1；存量行靠 principal: 前缀+交集兜底）。
-            raise ValueError("reserved principal: role: prefix")
         if role not in SPACE_ROLES:
             raise ValueError(f"invalid space role: {role!r}")
         if not self.get_space(space_id):
