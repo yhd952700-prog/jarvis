@@ -26855,3 +26855,79 @@ def test_visi_alphacam_user_data_roots_rejected() -> None:
         assert needle in macro, (
             f"NSI VISIAlphacam用户数据根宏缺 {needle}")
     assert "VISIAlphacam用户数据根" in macro
+
+def test_topsolid_surfcam_user_data_roots_rejected() -> None:
+    """342C: TopSolid/SURFCAM user data roots.
+
+    Documents\\TopSolid (models),
+    %APPDATA%\\TopSolid (settings),
+    Documents\\SURFCAM (models) and
+    %APPDATA%\\SURFCAM (settings) are in no
+    exact set on any face. Chosen as program,
+    data or backup dir, recursive deletion
+    removes CAM models, toolpaths and settings,
+    with no recovery. Reject exactly on all
+    faces; dedicated subdirs and ordinary
+    same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百四十二批 C" in text, (
+            f"{face} TopSolidSURFCAM用户数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\documents\\topsolid",
+        "c:\\users\\u\\appdata\\roaming\\topsolid",
+        "c:\\users\\u\\documents\\surfcam",
+        "c:\\users\\u\\appdata\\roaming\\surfcam",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    profile = "C:\\Users\\u"
+    appdata = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(profile + "\\Documents\\TopSolid")
+    assert is_root(appdata + "\\TopSolid\\")
+    assert is_root(profile + "\\Documents\\SURFCAM")
+    assert is_root(appdata + "\\SURFCAM")
+    assert not is_root(
+        profile + "\\Documents\\TopSolid\\JarvisData")
+    assert not is_root("D:\\TopSolid")
+    assert not is_root("D:\\SURFCAM")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in (
+                ("{%USERPROFILE}", "Documents\\TopSolid"),
+                ("{userappdata}", "TopSolid"),
+                ("{%USERPROFILE}", "Documents\\SURFCAM"),
+                ("{userappdata}", "SURFCAM")):
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺TopSolidSURFCAM"
+                f"用户数据根 {leaf}")
+        assert "TopSolidSURFCAM用户数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ('"TopSolid"', '"SURFCAM"'):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺TopSolidSURFCAM"
+                f"用户数据根 {needle}")
+        assert "TopSolidSURFCAM用户数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    for needle in ('"$PROFILE\\Documents\\TopSolid"',
+                   '"$R3\\TopSolid"',
+                   '"$PROFILE\\Documents\\SURFCAM"',
+                   '"$R3\\SURFCAM"'):
+        assert needle in macro, (
+            f"NSI TopSolidSURFCAM用户数据根宏缺 {needle}")
+    assert "TopSolidSURFCAM用户数据根" in macro
