@@ -25792,3 +25792,78 @@ def test_gstarcad_caxa_user_data_roots_rejected() -> None:
         assert needle in macro, (
             f"NSI GstarCADCAXA用户数据根宏缺 {needle}")
     assert "GstarCADCAXA用户数据根" in macro
+
+def test_autocad_archicad_user_data_roots_rejected() -> None:
+    """328C: AutoCAD/ArchiCAD user data roots.
+
+    Documents\\AutoCAD (drawings),
+    %APPDATA%\\AutoCAD (settings),
+    Documents\\ArchiCAD (drawings) and
+    %APPDATA%\\ArchiCAD (settings) are in no
+    exact set on any face. Chosen as program,
+    data or backup dir, recursive deletion
+    removes CAD drawings and settings, with
+    no recovery. Reject exactly on all faces;
+    dedicated subdirs and ordinary same-name
+    dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百二十八批 C" in text, (
+            f"{face} AutoCADArchiCAD用户数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\documents\\autocad",
+        "c:\\users\\u\\appdata\\roaming\\autocad",
+        "c:\\users\\u\\documents\\archicad",
+        "c:\\users\\u\\appdata\\roaming\\archicad",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    profile = "C:\\Users\\u"
+    appdata = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(profile + "\\Documents\\AutoCAD")
+    assert is_root(appdata + "\\AutoCAD\\")
+    assert is_root(profile + "\\Documents\\ArchiCAD")
+    assert is_root(appdata + "\\ArchiCAD")
+    assert not is_root(
+        profile + "\\Documents\\AutoCAD\\JarvisData")
+    assert not is_root("D:\\AutoCAD")
+    assert not is_root("D:\\ArchiCAD")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in (
+                ("{%USERPROFILE}", "Documents\\AutoCAD"),
+                ("{userappdata}", "AutoCAD"),
+                ("{%USERPROFILE}", "Documents\\ArchiCAD"),
+                ("{userappdata}", "ArchiCAD")):
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺AutoCADArchiCAD用户"
+                f"数据根 {leaf}")
+        assert "AutoCADArchiCAD用户数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ('"AutoCAD"', '"ArchiCAD"'):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺AutoCADArchiCAD用户"
+                f"数据根 {needle}")
+        assert "AutoCADArchiCAD用户数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    for needle in ('"$PROFILE\\Documents\\AutoCAD"',
+                   '"$R3\\AutoCAD"',
+                   '"$PROFILE\\Documents\\ArchiCAD"',
+                   '"$R3\\ArchiCAD"'):
+        assert needle in macro, (
+            f"NSI AutoCADArchiCAD用户数据根宏缺 {needle}")
+    assert "AutoCADArchiCAD用户数据根" in macro

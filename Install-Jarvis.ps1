@@ -3556,7 +3556,22 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "GstarCAD" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "GstarCAD" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "CAXA" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "CAXA" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "CAXA" }),
+  # AutoCADArchiCAD用户数据根精确同拒（第三百二十八批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：
+  # Documents\AutoCAD（图纸）、
+  # %APPDATA%\AutoCAD（设置）、
+  # Documents\ArchiCAD（图纸）与
+  # %APPDATA%\ArchiCAD（设置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 卸载递归删连带删 CAD 图纸与设置，
+  # 再无恢复。精确相等即拒；专用子目录与
+  # 普通同名目录照常放行。
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "AutoCAD" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "AutoCAD" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "ArchiCAD" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ArchiCAD" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -7160,7 +7175,22 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "GstarCAD" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "GstarCAD" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "CAXA" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "CAXA" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "CAXA" }),
+  # AutoCADArchiCAD用户数据根精确同拒（第三百二十八批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：
+  # Documents\AutoCAD（图纸）、
+  # %APPDATA%\AutoCAD（设置）、
+  # Documents\ArchiCAD（图纸）与
+  # %APPDATA%\ArchiCAD（设置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 卸载递归删连带删 CAD 图纸与设置，
+  # 再无恢复。精确相等即拒；专用子目录与
+  # 普通同名目录照常放行。
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "AutoCAD" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "AutoCAD" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "ArchiCAD" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ArchiCAD" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
