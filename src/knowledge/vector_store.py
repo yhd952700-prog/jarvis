@@ -72,6 +72,12 @@ from ..common.input_guard import ensure_json_serializable
 from ..common.query_text import like_prefix_pattern
 from ..common.sqlite_store import SqliteCloseMixin
 from ..common.pagination import clamp_limit, clamp_offset
+from ..common.chunk_value import (
+    heading_path_or_empty, identity_or_empty, owners_or_none,
+    page_or_none, pages_or_empty, sanitized_chunk_index,
+    text_or_empty, top_k_or_raise, validated_chunk_item,
+    validated_chunk_items,
+)
 from ..common.sqlite_no_mmap import apply_no_mmap
 
 logger = logging.getLogger("jarvis.knowledge.vector_store")
@@ -158,11 +164,7 @@ def _document_id_of(chunk_id: str, metadata: Dict[str, Any]) -> str:
 
 
 def _chunk_index_of(chunk_id: str, metadata: Dict[str, Any]) -> int:
-    value = metadata.get("chunk_index")
-    if isinstance(value, int):
-        return value
-    suffix = chunk_id.rsplit("#", 1)[-1]
-    return int(suffix) if suffix.isdigit() else 0
+    return sanitized_chunk_index(chunk_id, metadata)
 
 
 def reciprocal_rank_fusion(
@@ -205,12 +207,12 @@ def weighted_reciprocal_rank_fusion(
 
 def _metadata_owner(metadata: Optional[Dict[str, Any]]) -> str:
     """Chunk 归属账号；没有该字段的历史数据视为"无归属"（老部署公共库）。"""
-    return str((metadata or {}).get("owner_account_id") or "").strip()
+    return identity_or_empty((metadata or {}).get("owner_account_id"))
 
 
 def _metadata_space(metadata: Optional[Dict[str, Any]]) -> str:
     """Chunk 所属 Space；缺失/空 = ``global_legacy``（归属不明，不猜）。"""
-    return str((metadata or {}).get("space_id") or "").strip()
+    return identity_or_empty((metadata or {}).get("space_id"))
 
 
 def _space_visible(
@@ -222,7 +224,9 @@ def _space_visible(
     Space 条目不可见。"""
     if space_id is None:
         return True
-    return _metadata_space(metadata) == str(space_id).strip()
+    if not isinstance(space_id, str):
+        return False
+    return _metadata_space(metadata) == space_id.strip()
 
 
 def _owner_visible(
@@ -239,10 +243,11 @@ def _owner_visible(
         return False
     owner = _metadata_owner(metadata)
     if not owner:
-        return bool(include_unowned)
-    if owners is None:
+        return include_unowned is True
+    allowed = owners_or_none(owners)
+    if allowed is None:
         return True
-    return owner in owners
+    return owner in allowed
 
 
 class VectorStore:
@@ -273,8 +278,10 @@ class VectorStore:
             embedding: Float vector (typically 1536-dimensional for OpenAI).
             metadata: Optional metadata dict (source, title, tags, etc.).
         """
+        clean_id, clean_emb, clean_meta = validated_chunk_item(
+            (doc_id, embedding, metadata))
         with self._lock:
-            self._store[doc_id] = (embedding, metadata if metadata is not None else {})
+            self._store[clean_id] = (clean_emb, clean_meta)
 
     def search(
         self,
@@ -299,7 +306,8 @@ class VectorStore:
             List of (doc_id, similarity_score, metadata) tuples, sorted by
             similarity descending. Similarity is in [-1, 1] where 1 is identical.
         """
-        if not self._store:
+        top_k = top_k_or_raise(top_k)
+        if not self._store or top_k == 0:
             return []
 
         # Take an immutable snapshot under the lock, then score outside it: a
@@ -464,7 +472,8 @@ class VectorStore:
 
     def rename_document(self, old_id: str, new_id: str) -> Dict[str, Any]:
         """单文档改名（原子）；基类内存实现只改读路径。"""
-        if not old_id or not new_id or old_id == new_id:
+        if not isinstance(old_id, str) or not isinstance(new_id, str) \
+                or not old_id or not new_id or old_id == new_id:
             return {"renamed": False, "reason": "same_id", "chunks": 0}
         prefix_old = f"{old_id}#"
         with self._lock:
@@ -475,6 +484,15 @@ class VectorStore:
             ]
             if not rows:
                 return {"renamed": False, "reason": "not_found", "chunks": 0}
+            new_keys = [
+                f"{new_id}#{_chunk_index_of(cid, meta)}"
+                for cid, (_emb, meta) in rows
+            ]
+            if len(set(new_keys)) != len(new_keys) or any(
+                    key in self._store and key not in dict(rows)
+                    for key in new_keys):
+                return {"renamed": False,
+                        "reason": "index_collision", "chunks": 0}
             for key, _ in rows:
                 self._store.pop(key, None)
             for old_chunk, (embedding, metadata) in rows:
@@ -499,13 +517,14 @@ class VectorStore:
 
         Returns the number of prior chunk ids removed.
         """
-        if not prefix:
+        if not isinstance(prefix, str) or not prefix:
             raise ValueError("replace_prefix requires a non-empty prefix")
+        payload = validated_chunk_items(items)
         with self._lock:
             removed = [key for key in self._store if key.startswith(prefix)]
             for key in removed:
                 del self._store[key]
-            for doc_id, embedding, metadata in items:
+            for doc_id, embedding, metadata in payload:
                 self._store[doc_id] = (embedding, metadata)
             return len(removed)
 
@@ -517,6 +536,9 @@ class VectorStore:
         document_id: str,
     ) -> Dict[str, Any]:
         """Content-addressed insert: identical text owned by another doc is skipped."""
+        if not isinstance(prefix, str) or not prefix:
+            raise ValueError("upsert_document requires a non-empty prefix")
+        items = validated_chunk_items(items)
         with self._lock:
             existing = self._content_hashes.get(content_hash)
             if existing is not None and existing != document_id:
@@ -608,25 +630,16 @@ class VectorStore:
             {
                 "chunk_id": chunk_id,
                 "chunk_index": _chunk_index_of(chunk_id, meta),
-                "text": str(meta.get("text", "")),
-                "heading_path": list(meta.get("heading_path") or []),
-                "context_header": str(meta.get("context_header") or ""),
+                "text": text_or_empty(meta.get("text")),
+                "heading_path": heading_path_or_empty(
+                    meta.get("heading_path")),
+                "context_header": text_or_empty(
+                    meta.get("context_header")),
                 "owner_account_id": _metadata_owner(meta),
                 "space_id": _metadata_space(meta),
-                "page": meta.get("page"),
-                "pages": (
-                    meta.get("pages")
-                    or ([meta["page"]] if isinstance(meta.get("page"), int) else [])
-                ),
-                "page_label": (
-                    (
-                        f"第 {meta['pages'][0]}-{meta['pages'][-1]} 页"
-                        if len(meta.get("pages") or []) > 1
-                        else f"第 {meta['page']} 页"
-                    )
-                    if isinstance(meta.get("page"), int)
-                    else None
-                ),
+                "page": page_or_none(meta.get("page")),
+                "pages": pages_or_empty(meta.get("pages"), meta.get("page")),
+                "page_label": _page_label(meta),
             }
             for chunk_id, meta in entries
         ]
@@ -677,6 +690,16 @@ def _like_prefix_pattern(prefix: str) -> str:
     ``\\`` / ``%`` / ``_``，并在调用处显式声明 ``ESCAPE '\\'``。
     """
     return like_prefix_pattern(prefix)
+
+
+def _page_label(meta: Dict[str, Any]) -> Optional[str]:
+    page = page_or_none(meta.get("page"))
+    if page is None:
+        return None
+    pages = pages_or_empty(meta.get("pages"), meta.get("page"))
+    if len(pages) > 1:
+        return f"第 {pages[0]}-{pages[-1]} 页"
+    return f"第 {page} 页"
 
 
 def _chunk_key_belongs_to_document(chunk_key: str, document_id: str) -> bool:
@@ -841,7 +864,8 @@ class PersistentVectorStore(SqliteCloseMixin, VectorStore):
     def insert(
         self, doc_id: str, embedding: List[float], metadata: Optional[Dict[str, Any]] = None
     ) -> None:
-        record_metadata = metadata if metadata is not None else {}
+        doc_id, embedding, record_metadata = validated_chunk_item(
+            (doc_id, embedding, metadata))
         with self._lock:
             self._conn.execute(
                 """
@@ -875,7 +899,7 @@ class PersistentVectorStore(SqliteCloseMixin, VectorStore):
         """
         if not prefix:
             raise ValueError("replace_prefix requires a non-empty prefix")
-        payload = list(items)
+        payload = validated_chunk_items(items)
         with self._lock:
             try:
                 self._write_chunks_locked(prefix, payload)
@@ -945,7 +969,7 @@ class PersistentVectorStore(SqliteCloseMixin, VectorStore):
         """
         if not prefix:
             raise ValueError("upsert_document requires a non-empty prefix")
-        payload = list(items)
+        payload = validated_chunk_items(items)
         with self._lock:
             try:
                 row = self._conn.execute(
@@ -1058,6 +1082,10 @@ class PersistentVectorStore(SqliteCloseMixin, VectorStore):
                         new_meta,
                     )
                 )
+            new_keys = [item[0] for item in payload]
+            if len(set(new_keys)) != len(new_keys):
+                return {"renamed": False,
+                        "reason": "index_collision", "chunks": 0}
             try:
                 self._conn.execute(
                     "DELETE FROM knowledge_vectors WHERE substr(doc_id, 1, ?) = ?",
