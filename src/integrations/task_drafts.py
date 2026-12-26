@@ -70,6 +70,23 @@ class TaskDraftStore(SqlitePathConnectMixin):
         from_label: str = "",
         account_id: str = "",
     ) -> Dict[str, Any]:
+        # External intake (mail subject/sender, WhatsApp title):
+        # clean to bounded safe text; source/title must survive
+        # cleaning or the draft is refused, never stored raw.
+        from src.common.draft_value import (
+            TASK_DRAFT_CAPS, clean_draft_body, clean_draft_label)
+
+        source = clean_draft_label(source, TASK_DRAFT_CAPS["source"])
+        title = clean_draft_label(title, TASK_DRAFT_CAPS["title"])
+        if not source or not title:
+            raise ValueError("待办草稿来源/标题为空或非法")
+        detail = clean_draft_body(detail, TASK_DRAFT_CAPS["detail"])
+        external_ref = clean_draft_label(
+            external_ref, TASK_DRAFT_CAPS["external_ref"])
+        from_label = clean_draft_label(
+            from_label, TASK_DRAFT_CAPS["from_label"])
+        account_id = clean_draft_label(
+            account_id, TASK_DRAFT_CAPS["account_id"])
         draft_id = f"draft-{uuid.uuid4().hex[:12]}"
         now = time.time()
         with self._lock, self._connect() as conn:
@@ -170,12 +187,12 @@ class TaskDraftStore(SqlitePathConnectMixin):
 def draft_out(draft: Dict[str, Any]) -> Dict[str, Any]:
     """草稿的对外形状（不带内部路径，只给前端展示与确认用）。"""
     return {
-        "draft_id": draft["draft_id"],
-        "source": draft["source"],
-        "title": draft["title"],
+        "draft_id": draft.get("draft_id") or "",
+        "source": draft.get("source") or "",
+        "title": draft.get("title") or "",
         "detail": draft.get("detail") or "",
         "external_ref": draft.get("external_ref") or "",
         "from_label": draft.get("from_label") or "",
-        "status": draft["status"],
+        "status": draft.get("status") or "",
         "created_at": draft.get("created_at"),
     }

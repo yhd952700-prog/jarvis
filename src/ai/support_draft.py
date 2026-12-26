@@ -146,10 +146,14 @@ def create_draft(*, space_id: str, channel: str, customer: str,
                  message: str, model_draft: Optional[Callable] = None,
                  path: Optional[Path] = None) -> Dict[str, Any]:
     space = str(space_id or "").strip()
-    msg = str(message or "").strip()
+    # Length probe only (old gate order: Space, empty message);
+    # the text judgement itself runs after the gate, before any
+    # model call, so a bad channel/customer burns no model.
+    msg_probe = message.strip() if isinstance(message, str) \
+        else str(message or "").strip()
     verdict = _judge(space, "create_gate", {
         "space_len": len(space),
-        "msg_len": len(msg),
+        "msg_len": len(msg_probe),
         "model_present": model_draft is not None,
     })
     action = verdict.get("action")
@@ -158,11 +162,27 @@ def create_draft(*, space_id: str, channel: str, customer: str,
             "必须带 space_id（Space 隔离，fail-closed）")
     if action == "raise_empty_message":
         raise SupportDraftError("客户消息为空")
+    from src.ai.governance_control import scrub_credentials
+    from src.common.draft_value import (
+        draft_body_or_none, draft_label_or_none)
+
+    msg = draft_body_or_none(message)
+    channel_judged = draft_label_or_none(channel)
+    customer_judged = draft_label_or_none(customer)
+    if msg is None or channel_judged is None \
+            or customer_judged is None:
+        raise SupportDraftError(
+            "草稿字段非法（须为安全文本，拒绝落盘）")
     if action == "model":
-        text = str(model_draft(msg) or "").strip()
+        raw_text = model_draft(msg)
+        text = draft_body_or_none(
+            scrub_credentials(raw_text)[0]
+            if isinstance(raw_text, str) else raw_text)
+        if text is None:
+            raise SupportDraftError(
+                "模型草稿非法（须为安全文本，拒绝落盘）")
         mode_code = 0
     else:
-        from src.ai.governance_control import scrub_credentials
         from src.common.welcome_value import greeting_quote_or_empty
 
         clean_msg, _findings = scrub_credentials(msg)
@@ -174,12 +194,12 @@ def create_draft(*, space_id: str, channel: str, customer: str,
         mode_code = 1
     # 候选原文长度探针：channel/customer 原文不进 IPC，
     # 默认值与截断长判定在 TS core，本地按判定回填切片。
-    channel_candidate = str(channel) if channel else "manual"
-    customer_candidate = str(customer) if customer else ""
+    channel_candidate = channel_judged or "manual"
+    customer_candidate = customer_judged
     verdict = _judge(space, "create_final", {
         "mode_code": mode_code,
         "text_len": len(text),
-        "channel_present": bool(channel),
+        "channel_present": bool(channel_judged),
         "channel_len": len(channel_candidate),
         "customer_len": len(customer_candidate),
         "msg_len": len(msg),
@@ -248,8 +268,20 @@ def _transition(draft_id, space_id, expect, target, path, edit=None):
 
 def approve_draft(draft_id, *, space_id, edited_text="",
                   path=None):
+    edit = None
+    if edited_text:
+        from src.ai.governance_control import scrub_credentials
+        from src.common.draft_value import draft_body_or_none
+
+        edit = draft_body_or_none(
+            scrub_credentials(edited_text)[0]
+            if isinstance(edited_text, str) else edited_text)
+        if edit is None:
+            raise SupportDraftError(
+                "批准编辑非法（须为安全文本，拒绝落盘）")
+        edit = edit or None
     return _transition(draft_id, space_id, "pending_approval",
-                       "approved", path, edit=edited_text or None)
+                       "approved", path, edit=edit)
 
 
 def reject_draft(draft_id, *, space_id, path=None):

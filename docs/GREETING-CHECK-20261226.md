@@ -53,6 +53,7 @@ JOURNAL-greeting-check-20261226.md。
 
 - 问候称呼仍首词英文式；敬称（Dr./Mr.）后接姓氏的
   称呼口径、中文全名问候未改（welcome-check 残留）。
-- 客服模型草稿（model_draft）文本仍只截断不清洗，
-  属模型输出面，未在本批归一。
+- 客服模型草稿（model_draft）文本只截断不清洗残留
+  已由 draft-check 归一（scrub + 正文判定），见
+  DRAFT-CHECK-20261226.md。
 - CI 终态、常驻旧树未含修复、Hughes 视觉验收未验。

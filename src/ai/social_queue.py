@@ -162,13 +162,16 @@ def add_draft(*, space_id: str, platform: str, text: str,
               path: Optional[Path] = None) -> Dict[str, Any]:
     space = str(space_id or "").strip()
     plat = str(platform or "").strip().lower()
-    body = str(text or "").strip()
+    # Length probe only (old gate order); text judgement runs
+    # after the TS gate, before anything is stored.
+    body_probe = text.strip() if isinstance(text, str) \
+        else str(text or "").strip()
     when, parse_ok, has_tz = _probe_time(scheduled_at)
     verdict = _judge(space, "add", {
         "space_len": len(space),
         "platform_code": (
             _PLATFORM_ORDER.index(plat) if plat in _PLATFORMS else -1),
-        "body_len": len(body),
+        "body_len": len(body_probe),
         "parse_ok": parse_ok,
         "has_tz": has_tz,
     })
@@ -184,6 +187,12 @@ def add_draft(*, space_id: str, platform: str, text: str,
             f"时间格式非法（须 ISO 8601）：{scheduled_at!r}")
     if action == "raise_time_tz":
         raise SocialQueueError("排期时间必须带时区")
+    from src.common.draft_value import draft_body_or_none
+
+    body = draft_body_or_none(text)
+    if body is None:
+        raise SocialQueueError(
+            "草稿正文非法（须为安全文本，拒绝落盘）")
     draft = {"id": uuid4().hex[:12], "space_id": space, "platform": plat,
              "text": body[:verdict["text_len"]],
              "scheduled_at": when.isoformat(),
