@@ -11868,7 +11868,30 @@ class SidecarSupervisor:
             if not any(
                     self._survivor_standing(candidate)
                     for candidate in confirm):
-                return False
+                # Spawning held (338B): confirm verdict
+                # judged only the confirm read; a live
+                # ownerless spawning registering during
+                # it was never judged and the gate
+                # returned False with no reaper standing
+                # over it (337B still-owed twins). Late
+                # outside candidates-plus-confirm known
+                # set judged here; fence/monitor moved
+                # reads no-standing (superseding actor),
+                # dead late doubts nothing.
+                known = {id(c) for c in candidates} | {
+                    id(c) for c in confirm}
+                with self._lock:
+                    if generation != self._generation:
+                        return False
+                late_read = read_candidates()
+                if late_read is None:
+                    return False
+                late = [c for c in late_read
+                        if id(c) not in known]
+                if not any(
+                        self._survivor_standing(candidate)
+                        for candidate in late):
+                    return False
         # Registration and start share the cleanup try
         # (113B): the pointer/flags landed under the lock
         # and only then entered the start try, so a Ctrl-C
@@ -12979,7 +13002,34 @@ class SidecarSupervisor:
             if not any(
                     self._survivor_standing(candidate)
                     for candidate in confirm):
-                return False
+                # Spawning held (338B): confirm verdict
+                # judged only the confirm read; a live
+                # ownerless spawning registering during
+                # it was never judged and the gate
+                # returned False with no reaper standing
+                # over it (337B still-owed twins,
+                # cleanup-monitor start twin above).
+                # Late outside candidates-plus-confirm
+                # known set judged here (serving child
+                # still excluded by the read); fence/
+                # monitor moved reads no-standing
+                # (superseding actor), dead late doubts
+                # nothing.
+                known = {id(c) for c in candidates} | {
+                    id(c) for c in confirm}
+                with self._lock:
+                    if (generation != self._generation
+                            or self._emergency_stopped):
+                        return False
+                late_read = read_candidates()
+                if late_read is None:
+                    return False
+                late = [c for c in late_read
+                        if id(c) not in known]
+                if not any(
+                        self._survivor_standing(candidate)
+                        for candidate in late):
+                    return False
         # Registration and start share the cleanup try
         # (113B cleanup-monitor twin): a Ctrl-C between the
         # pointer landing and the start would leave it

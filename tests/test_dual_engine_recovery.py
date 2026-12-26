@@ -56604,3 +56604,136 @@ def test_still_owed_known_check_spawning_held_stands(
                 proc.kill()
         with contextlib.suppress(Exception):
             sup.stop()
+
+
+def test_reaper_start_known_check_spawning_held_stands(
+        monkeypatch):
+    # 338B: cleanup-monitor / orphan-reaper start
+    # confirm verdicts judged only the confirm
+    # registry read; a live ownerless _spawning_child
+    # registering during that confirm verdict was
+    # never judged and the gate returned False with
+    # no reaper standing over it (337B still-owed
+    # twins). Late candidate outside the
+    # candidates-plus-confirm known set must stand
+    # the reaper; dead late doubts nothing.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    hook: dict = {"pid": None, "script": None}
+
+    def hooked_alive(cls, proc):
+        if proc.pid == hook["pid"] and hook["script"]:
+            script, hook["script"] = hook["script"], None
+            script()
+        return real_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(hooked_alive))
+    procs: list = []
+    sups: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        SidecarSupervisor._pin_root_identity(proc)
+        return proc
+
+    def dead_proc():
+        proc = spawn()
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    def make_sup():
+        sup = SidecarSupervisor(FAST)
+        sups.append(sup)
+        dead_child = _Child(proc=dead_proc(), token="")
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.FAILED
+            sup._child = dead_child
+            sup._survivors = [dead_child]
+            sup._spawning_child = None
+            sup._spawning_owner = None
+            sup._monitor = None
+        return sup, dead_child
+
+    def arm(sup, dead_child, spawning_child):
+        confirm_child = _Child(
+            proc=dead_proc(), token="")
+
+        def register_spawning():
+            with sup._lock:
+                sup._spawning_child = spawning_child
+                sup._spawning_owner = None
+
+        def register_confirm():
+            with sup._lock:
+                sup._survivors.append(confirm_child)
+            hook["pid"] = confirm_child.proc.pid
+            hook["script"] = register_spawning
+
+        hook["pid"] = dead_child.proc.pid
+        hook["script"] = register_confirm
+
+    try:
+        # Cleanup-monitor start face.
+        sup, dead_child = make_sup()
+        spawning = spawn()
+        arm(sup, dead_child,
+            _Child(proc=spawning, token=""))
+        assert sup._maybe_start_cleanup_monitor(
+            sup._generation,
+            preserve_failed=True) is True, (
+            "cleanup monitor start gate dropped a "
+            "spawning tree registered during the "
+            "confirm verdict; no reaper stood")
+        assert hook["script"] is None
+        assert wait_until(
+            lambda: spawning.poll() is not None,
+            timeout_s=10.0), (
+            "cleanup reaper did not reap the "
+            "known-check spawning survivor")
+        # Orphan-reaper start face: serving child
+        # stays untouched.
+        sup, dead_child = make_sup()
+        serving = spawn()
+        with sup._lock:
+            sup._child = _Child(proc=serving, token="")
+        spawning = spawn()
+        arm(sup, dead_child,
+            _Child(proc=spawning, token=""))
+        assert sup._maybe_start_orphan_reaper(
+            sup._generation) is True, (
+            "orphan reaper start gate dropped a "
+            "spawning tree registered during the "
+            "confirm verdict; no reaper stood")
+        assert hook["script"] is None
+        assert wait_until(
+            lambda: spawning.poll() is not None,
+            timeout_s=10.0), (
+            "orphan reaper did not reap the "
+            "known-check spawning survivor")
+        assert serving.poll() is None, (
+            "orphan reaper touched the serving child")
+    finally:
+        hook["script"] = None
+        monkeypatch.undo()
+        for proc in procs:
+            with contextlib.suppress(Exception):
+                proc.kill()
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()
