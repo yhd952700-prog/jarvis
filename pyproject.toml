@@ -946,7 +946,7 @@ calendar = [
 #   95MB，逐文件 SHA-256 校验，见 local_embedding.py 的下载器）。
 knowledge = [
     "onnxruntime>=1.20",
-    "tokenizers>=0.20",
+    "tokenizers>=1.0.0",
 ]
 # 本地小模型离线推理（全球缺口 B）：**可选 extra**，不进运行期依赖
 # （原生轮子体积大，云端/无本地模型用户不该被拖）。llama-cpp-python
