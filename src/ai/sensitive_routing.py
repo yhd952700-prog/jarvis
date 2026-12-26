@@ -14,6 +14,7 @@ import logging
 import os
 import shutil
 import ssl
+import time
 import json
 from urllib.parse import urlsplit
 from dataclasses import dataclass, field
@@ -138,13 +139,20 @@ def _default_fetch(base_url: str) -> List[str]:
 
 
 _ollama_installed_cached: Optional[bool] = None
+_ollama_installed_at: float = 0.0
+_OLLAMA_INSTALLED_TTL_S = 60.0
 
 
 def _ollama_installed() -> bool:
-    # Cached: shutil.which rescans PATH on every status poll.
-    global _ollama_installed_cached
-    if _ollama_installed_cached is None:
+    # Cached 60s: shutil.which rescans PATH on every status poll, but a
+    # permanent cache never sees Ollama installed/removed after start
+    # (cache-sweep 2026-12-26).
+    global _ollama_installed_cached, _ollama_installed_at
+    now = time.monotonic()
+    if _ollama_installed_cached is None \
+            or now - _ollama_installed_at >= _OLLAMA_INSTALLED_TTL_S:
         _ollama_installed_cached = shutil.which("ollama") is not None
+        _ollama_installed_at = now
     return _ollama_installed_cached
 
 

@@ -91,24 +91,37 @@ class ReloadableCache(Generic[T]):
         self._lock = threading.RLock()
         self._key: Any = _MISSING
         self._value: Optional[T] = None
+        # 世代号：set/reload 递增。慢 loader 在锁外计算期间若有新写入/
+        # 失效落盘，旧结果绝不回填覆盖新值（cache-sweep 2026-12-26）。
+        self._generation = 0
 
     def get(self, key: Any, loader: Callable[[], T]) -> T:
         with self._lock:
             if self._key is not _MISSING and self._key == key:
                 return self._value  # type: ignore[return-value]
+            generation = self._generation
         value = loader()
         with self._lock:
+            if self._generation != generation:
+                # 加载期间已被 set/reload：新状态优先，旧结果不回填；
+                # 同键已有新值直接返新值，否则返本次结果但不缓存，
+                # 下次 get 重新加载。
+                if self._key is not _MISSING and self._key == key:
+                    return self._value  # type: ignore[return-value]
+                return value
             self._key = key
             self._value = value
         return value
 
     def set(self, value: T, key: Any = None) -> None:
         with self._lock:
+            self._generation += 1
             self._key = key
             self._value = value
 
     def reload(self) -> None:
         """Drop the cached value (call after changing the environment)."""
         with self._lock:
+            self._generation += 1
             self._key = _MISSING
             self._value = None

@@ -24,6 +24,7 @@ dual-engine 73A）的唯一权威；本模块只做适配：读注册表文件/Y
 
 from __future__ import annotations
 
+import copy
 import logging
 import pathlib
 import threading
@@ -43,8 +44,10 @@ REGISTRY_PATH = _REPO_ROOT / "capability-registry.yaml"
 # 一遍 judgement 就会各自演化，最后名册说 mock 而 ``/v1/health`` 说 real，
 # 那时界面该信谁就没有答案了。
 
-# 注册表解析结果缓存：(mtime, payload)。文件小但每轮轮询都读没必要。
-_cache: tuple[float, dict[str, Any]] | None = None
+# 注册表解析结果缓存：((path, mtime_ns, size), payload)。仅 float
+# mtime 时同时间戳换文件（恢复/复制）读到旧名册；返回深拷贝，
+# 调用方改 kernels/layers 不得毒化缓存（cache-sweep 2026-12-26）。
+_cache: tuple[tuple, dict[str, Any]] | None = None
 
 #: ``EmployeeStore`` 类型对象在首次使用时解析并缓存。
 #: 首次 ``from .employee_store import EmployeeStore`` 会连带导入 provider /
@@ -105,7 +108,8 @@ def load_registry() -> dict[str, Any]:
     global _cache
 
     try:
-        mtime = REGISTRY_PATH.stat().st_mtime
+        stat = REGISTRY_PATH.stat()
+        stamp = (str(REGISTRY_PATH), stat.st_mtime_ns, stat.st_size)
     except OSError as exc:
         logger.warning("capability registry not found: %s", exc)
         return {
@@ -115,8 +119,8 @@ def load_registry() -> dict[str, Any]:
             "layers": [],
         }
 
-    if _cache is not None and _cache[0] == mtime:
-        return _cache[1]
+    if _cache is not None and _cache[0] == stamp:
+        return copy.deepcopy(_cache[1])
 
     try:
         import yaml  # noqa: F401  (config_manager 已依赖，属既有第三方栈)
@@ -235,8 +239,8 @@ def load_registry() -> dict[str, Any]:
         "domains": verdict["domains"],
         "bands": verdict["bands"],
     }
-    _cache = (mtime, payload)
-    return payload
+    _cache = (stamp, payload)
+    return copy.deepcopy(payload)
 
 
 def provider_status() -> dict[str, Any]:

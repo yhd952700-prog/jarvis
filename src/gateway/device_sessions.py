@@ -56,6 +56,10 @@ _ISSUE_MAX = 60
 _secret_lock = threading.Lock()
 _secret_cache: Optional[str] = None
 _secret_mtime: float = 0.0
+# 缓存键 = (路径, mtime_ns, size, inode)：仅 float mtime 时，换数据
+# 目录或同 mtime 轮换（保留时间戳的恢复/复制）会继续发旧密钥、
+# 拒新密钥（cache-sweep 2026-12-26）。
+_secret_stamp: Optional[tuple] = None
 
 _issue_lock = threading.Lock()
 _issue_history: Dict[str, Deque[float]] = {}
@@ -81,14 +85,18 @@ def relay_dir() -> Path:
 
 def load_relay_secret() -> str:
     """读取（必要时创建）中继共享密钥；文件权限收紧到当前用户。"""
-    global _secret_cache, _secret_mtime
+    global _secret_cache, _secret_mtime, _secret_stamp
     path = relay_dir() / SECRET_FILE
     with _secret_lock:
         try:
-            mtime = path.stat().st_mtime
+            stat = path.stat()
+            mtime = stat.st_mtime
+            stamp = (str(path), stat.st_mtime_ns, stat.st_size,
+                     stat.st_ino)
         except OSError:
             mtime = 0.0
-        if _secret_cache and mtime and mtime == _secret_mtime:
+            stamp = None
+        if _secret_cache and stamp is not None and stamp == _secret_stamp:
             return _secret_cache
         try:
             value = (path.read_text(encoding="utf-8") or "").strip()
@@ -102,9 +110,13 @@ def load_relay_secret() -> str:
             except OSError:
                 pass
             restrict_to_current_user(path)
-            mtime = path.stat().st_mtime
+            stat = path.stat()
+            mtime = stat.st_mtime
+            stamp = (str(path), stat.st_mtime_ns, stat.st_size,
+                     stat.st_ino)
         _secret_cache = value
         _secret_mtime = mtime
+        _secret_stamp = stamp
         return value
 
 

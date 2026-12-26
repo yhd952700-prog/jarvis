@@ -290,8 +290,13 @@ def _load_adapter(adapter_path: str):
         raise ExternalRequestError(
             "定价适配器只允许仓库 skills/ 技能层路径，"
             "拒绝其余代码。")
-    key = str(target)
-    if key not in _ADAPTER_CACHE:
+    # 缓存键带文件 stamp：适配器改价/修 bug 后下次报价即重载，
+    # 不再进程生命周期内用旧定价（cache-sweep 2026-12-26）。
+    stat = resolved.stat()
+    key = str(resolved)
+    stamp = (stat.st_mtime_ns, stat.st_size)
+    cached = _ADAPTER_CACHE.get(key)
+    if cached is None or cached[0] != stamp:
         spec = importlib.util.spec_from_file_location(
             f"ext_req_pricing_{abs(hash(key))}", target)
         mod = importlib.util.module_from_spec(spec)
@@ -299,8 +304,9 @@ def _load_adapter(adapter_path: str):
         if not hasattr(mod, "price_line"):
             raise ExternalRequestError(
                 f"定价适配器缺少 price_line：{adapter_path}")
-        _ADAPTER_CACHE[key] = mod
-    return _ADAPTER_CACHE[key]
+        _ADAPTER_CACHE[key] = (stamp, mod)
+        cached = _ADAPTER_CACHE[key]
+    return cached[1]
 
 
 def _price_line(profile: Dict[str, Any], item: Dict[str, Any],

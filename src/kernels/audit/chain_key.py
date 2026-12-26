@@ -73,6 +73,10 @@ _cached_path: Optional[Path] = None
 # 负缓存允许之后的 create=True 重试生成；写失败的负缓存不重试，
 # 避免每次追加都重复尝试写盘+刷警告。
 _cached_missing = False
+# 负缓存对应的文件 stamp：文件被修复/补回（stamp 变）后必须重读，
+# 不能让一次 unreadable/missing 毒化整个进程（cache-sweep
+# 2026-12-26）。正缓存不查 stamp：已知钥匙轮换走重启口径不变。
+_cached_stamp: Optional[tuple] = None
 # 本进程曾经成功读到/生成过密钥的路径。密钥文件在本进程生命周期内
 # 消失（被删/盘掉线）后，绝不静默重造一把新钥匙：新钥匙签出的事件
 # 与旧钥匙的事件同处一链却永远验不过，且 status 会从 missing 翻回
@@ -235,6 +239,14 @@ def _write_file(path: Path, key: bytes) -> bool:
     return True
 
 
+def _file_stamp(path: Path) -> Optional[tuple]:
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return (stat.st_mtime_ns, stat.st_size, stat.st_ino)
+
+
 def get_key(*, create: bool) -> Optional[bytes]:
     """读取（必要时生成）本机密钥。返回 ``None`` 表示不可用。
 
@@ -242,6 +254,7 @@ def get_key(*, create: bool) -> Optional[bytes]:
     那会让旧密钥事件永远无法验证，还会把问题伪装成“已启用”。
     """
     global _cached_key, _cache_loaded, _cached_path, _cached_missing
+    global _cached_stamp
 
     configured = (os.environ.get(_KEY_ENV) or "").strip()
     if configured:
@@ -255,7 +268,9 @@ def get_key(*, create: bool) -> Optional[bytes]:
     with _lock:
         path = key_file_path()
         if _cache_loaded and _cached_path == path:
-            if _cached_key is not None or not create or path.exists() \
+            if _cached_key is None and _file_stamp(path) != _cached_stamp:
+                pass  # 负缓存后文件已修复/补回/消失：落到下面重读
+            elif _cached_key is not None or not create or path.exists() \
                     or not _cached_missing:
                 return _cached_key
             # 负缓存（create=False 时文件不存在）不能挡住之后的生成：
@@ -266,15 +281,18 @@ def get_key(*, create: bool) -> Optional[bytes]:
             if key is not None:
                 _cached_key, _cache_loaded, _cached_path = key, True, path
                 _cached_missing = False
+                _cached_stamp = _file_stamp(path)
                 _known_key_paths.add(path)
                 return key
             # 文件存在但解不开：可能是别的机器/用户加密的，明确不可用。
             _cached_key, _cache_loaded, _cached_path = None, True, path
             _cached_missing = False
+            _cached_stamp = _file_stamp(path)
             return None
         if not create:
             _cached_key, _cache_loaded, _cached_path = None, True, path
             _cached_missing = True
+            _cached_stamp = _file_stamp(path)
             return None
         if path in _known_key_paths:
             # 本进程见过这把钥匙、文件却不见了：这是丢失，不是首次
@@ -285,6 +303,7 @@ def get_key(*, create: bool) -> Optional[bytes]:
                 "（不重造新钥匙，本次退回无密钥追加）", path)
             _cached_key, _cache_loaded, _cached_path = None, True, path
             _cached_missing = False
+            _cached_stamp = _file_stamp(path)
             return None
         key = os.urandom(KEY_BYTES)
         if not _write_file(path, key):
@@ -292,9 +311,11 @@ def get_key(*, create: bool) -> Optional[bytes]:
             # 在下次启动时永远无法验证。本次退回无密钥追加，并在状态里暴露。
             _cached_key, _cache_loaded, _cached_path = None, True, path
             _cached_missing = False
+            _cached_stamp = _file_stamp(path)
             return None
         _cached_key, _cache_loaded, _cached_path = key, True, path
         _cached_missing = False
+        _cached_stamp = _file_stamp(path)
         _known_key_paths.add(path)
         return key
 
@@ -329,11 +350,13 @@ def active_hash_alg(*, create: bool = True) -> str:
 def reset_cache() -> None:
     """测试用：清空进程内缓存（文件/环境变量变化后重新读取）。"""
     global _cached_key, _cache_loaded, _cached_path, _cached_missing, _pad_cache
+    global _cached_stamp
     with _lock:
         _cached_key = None
         _cache_loaded = False
         _cached_path = None
         _cached_missing = False
+        _cached_stamp = None
         _known_key_paths.clear()
         _pad_cache = None
 

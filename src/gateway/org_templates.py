@@ -27,6 +27,7 @@ dry-run 与并发
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import logging
@@ -60,6 +61,10 @@ MAX_SELECTION = 200
 MODES = ("subtree", "merge", "replace")
 
 _builtin_cache: Optional[List[Dict[str, Any]]] = None
+# 目录 stamp（文件名+mtime_ns+size）：内置目录缺失/损坏的负结果
+# 不再永久缓存，升级补文件或修文件后下次请求即生效；返回深拷贝
+# 防调用方改 entry 毒化缓存（cache-sweep 2026-12-26）。
+_builtin_stamp: Any = None
 
 
 # ── 基础工具 ──────────────────────────────────────────────────
@@ -512,16 +517,28 @@ def _stats(root: Dict[str, Any]) -> Dict[str, int]:
 # ── 内置模板 ──────────────────────────────────────────────────
 
 
+def _builtin_dir_stamp(names: List[str]) -> tuple:
+    stamp = []
+    for filename in names:
+        try:
+            stat = os.stat(os.path.join(BUILTIN_DIR, filename))
+            stamp.append((filename, stat.st_mtime_ns, stat.st_size))
+        except OSError:
+            stamp.append((filename, None, None))
+    return (BUILTIN_DIR, tuple(stamp))
+
+
 def _load_builtins() -> List[Dict[str, Any]]:
-    global _builtin_cache
-    if _builtin_cache is not None:
-        return _builtin_cache
-    result: List[Dict[str, Any]] = []
+    global _builtin_cache, _builtin_stamp
     try:
         names = sorted(os.listdir(BUILTIN_DIR))
     except OSError as exc:
         logger.warning("org templates: builtin dir unavailable: %s", exc)
         names = []
+    stamp = _builtin_dir_stamp(names)
+    if _builtin_cache is not None and _builtin_stamp == stamp:
+        return copy.deepcopy(_builtin_cache)
+    result: List[Dict[str, Any]] = []
     for filename in names:
         if not filename.endswith(".json"):
             continue
@@ -550,7 +567,8 @@ def _load_builtins() -> List[Dict[str, Any]]:
             logger.warning("org templates: skip invalid builtin %s: %s", filename, exc)
     result.sort(key=lambda item: (int(item["sort"]), item["name"]))
     _builtin_cache = result
-    return result
+    _builtin_stamp = stamp
+    return copy.deepcopy(result)
 
 
 # ── 存储访问 ──────────────────────────────────────────────────
