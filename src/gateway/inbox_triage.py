@@ -325,7 +325,27 @@ def build_router(
         entry = _find(viewer, message_id)
         triage = entry.get("triage") if isinstance(
             entry.get("triage"), dict) else {}
-        updated = {**triage, "status": "archived",
+        # 归档是终态处置，不是状态覆盖：已发送不可改写成已归档
+        # （与 patch 的 triage_closed 同口径，sent 证据不得丢失）；
+        # 已归档重复归档幂等返回，不刷新时间戳。
+        if triage.get("status") == "sent":
+            raise HTTPException(status_code=409, detail={
+                "code": "triage_closed",
+                "message": "已发送的分诊不可归档改写"})
+        if triage.get("status") == "archived":
+            return {"item": _item(entry)}
+        # 待批/已批未发时归档 = 放弃发送：旧发送审批必须作废并
+        # 清除绑定，否则归档后仍可凭已批单把回复发出去。
+        old_id = str(triage.get("approval_id") or "")
+        if old_id:
+            try:
+                from src.workflow.store import get_workflow_store
+
+                get_workflow_store().supersede_approval(
+                    old_id, comment="分诊已归档，发送审批作废")
+            except Exception:  # noqa: BLE001 - 旧单已终态时无需作废
+                pass
+        updated = {**triage, "status": "archived", "approval_id": "",
                    "archived_at": _now(),
                    "archived_by": _principal(viewer)}
         saved = inbox_store.update_external_message(
@@ -427,6 +447,12 @@ def build_router(
         if triage.get("status") == "sent":
             raise HTTPException(status_code=409, detail={
                 "code": "already_sent", "message": "这条回复已经发送过了"})
+        if triage.get("status") == "archived":
+            # 归档/未申请发送的条目不可发送（归档已作废审批，
+            # 此处再守一层，防旧绑定残留绕过）。
+            raise HTTPException(status_code=409, detail={
+                "code": "not_sendable",
+                "message": "已归档的分诊不可发送"})
         approval_id = str((body.approval_id if body else "") or "")
         if not approval_id or approval_id != str(
                 triage.get("approval_id") or ""):
