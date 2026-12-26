@@ -124,6 +124,7 @@ def main() -> int:
         print(f"[https_proxy] 证书缺失：{CERT} / {KEY}", file=sys.stderr)
         return 2
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.load_cert_chain(CERT, KEY)
 
     socketserver.ThreadingTCPServer.allow_reuse_address = True

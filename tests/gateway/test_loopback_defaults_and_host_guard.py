@@ -66,6 +66,9 @@ def test_https_proxy_defaults_to_loopback(monkeypatch):
     monkeypatch.delenv("JARVIS_TLS_HOST", raising=False)
     module = _load_script("https_proxy_under_test", "scripts/ops/https_proxy.py")
     assert module.LISTEN_HOST == "127.0.0.1"
+    # CodeQL py/insecure-protocol: TLS floor pinned at 1.2.
+    src = (ROOT / "scripts/ops/https_proxy.py").read_text()
+    assert "ctx.minimum_version = ssl.TLSVersion.TLSv1_2" in src
 
 
 def test_explicit_public_bind_warns(monkeypatch, caplog):

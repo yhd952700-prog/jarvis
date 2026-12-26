@@ -2027,10 +2027,12 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   var UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-/i;
   function newUuid() {
     if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
-    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function (c) {
-      var r = Math.random() * 16 | 0;
-      return (c === "x" ? r : (r & 3 | 8)).toString(16);
-    });
+    var bytes = new Uint8Array(16);
+    if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(bytes);
+    else { var seed = Date.now(); for (var i = 0; i < 16; i++) bytes[i] = (seed >> (i % 4 * 8)) & 255; }
+    bytes[6] = (bytes[6] & 15) | 64; bytes[8] = (bytes[8] & 63) | 128;
+    var hex = Array.prototype.map.call(bytes, function (b) { return ("0" + b.toString(16)).slice(-2); }).join("");
+    return hex.slice(0, 8) + "-" + hex.slice(8, 12) + "-" + hex.slice(12, 16) + "-" + hex.slice(16, 20) + "-" + hex.slice(20);
   }
   function normEmployee(e, idx, bucket) {
     var changed = false, path = "employees[" + idx + "]";
@@ -3135,8 +3137,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
       }
     } catch (e) { /* 落到计数+随机兜底 */ }
     idemSeq += 1;
-    return "ui2-" + Date.now().toString(36) + "-" + idemSeq.toString(36) +
-      "-" + Math.floor(Math.random() * 0xffffffff).toString(36);
+    return "ui2-" + Date.now().toString(36) + "-" + idemSeq.toString(36);
   }
   function canonicalJson(v) {
     if (v === null || v === undefined) return "null";

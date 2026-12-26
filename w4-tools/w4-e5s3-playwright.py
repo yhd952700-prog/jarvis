@@ -331,7 +331,7 @@ def main():
             check('439 表格渲染', pg.locator('.wb-msg-user table.wb-table').count() > 0)
             check('439 导出表格 CSV 按钮在位', pg.locator('.wb-msg-user button:has-text("导出表格 CSV")').count() > 0)
             check('443 发链接消息', send_msg(pg, '链接测试 https://example.com/e5test'))
-            check('443 链接卡显示域名', pg.locator('.wb-msg-user .wb-link-card').count() > 0 and 'example.com' in pg.locator('.wb-msg-user .wb-link-card').last.inner_text())
+            check('443 链接卡显示域名', pg.locator('.wb-msg-user .wb-link-card').count() > 0 and pg.evaluate("new URL(document.querySelector('.wb-msg-user .wb-link-card a').href).hostname === 'example.com'"))
             check('443 链接新标签页打开', pg.locator('.wb-msg-user a[target="_blank"]').count() > 0)
 
             # --- 440/441 图片附件 / 442 文件预览 ---

@@ -710,3 +710,4 @@ docs/
 - `NO-VISUAL-CHANGE-gzip-budget-20261226.md`
 - `NO-VISUAL-CHANGE-product-specs-20261225.md`
 - `NO-VISUAL-CHANGE-ci51921715202.md`
+- `NO-VISUAL-CHANGE-codeql-small53-20261226.md`
