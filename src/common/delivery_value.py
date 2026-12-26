@@ -1,13 +1,17 @@
 """投递判定唯一权威（delivery-check 20261226）。
 
-系统告警投递（Apprise）与渠道外发回执（Twilio WhatsApp）的形状
-判定只在这里：超时有界、严重级别/标题/正文单行有界、服务商回执
-必须真确认。渠道 URL 秘密部件提取供日志脱敏（只内部使用）。
+系统告警投递（Apprise）与渠道外发回执（Twilio WhatsApp）的判定：
+超时/严重级别/回执确认/渠道去重序归 TS 核心 ``delivery.value``
+（sidecar/src/delivery-value-judgement.ts，dual-engine 335 batch A），
+本模块只留探针（kind + float() repr、封顶标签串、渠道 sha256；
+告警原文/渠道 URL/秘密不跨 IPC）。标题/正文文本塑形与渠道 URL
+秘密部件提取因此留本地。核心不可用 fail-closed：默认超时、
+UNKNOWN 严重级别、回执未确认、渠道不去重（重复投递胜于不投）。
 出站 webhook 投递判定归 callback_value，不在此重复。
 """
 from __future__ import annotations
 
-import math
+import hashlib
 import re
 from typing import Any, List
 from urllib.parse import parse_qsl, urlsplit
@@ -16,8 +20,29 @@ DEFAULT_TIMEOUT = 5.0
 MAX_TIMEOUT = 60.0
 TITLE_MAX = 200
 BODY_MAX = 8000
-_SEVERITIES = {"LOW", "MEDIUM", "HIGH", "CRITICAL"}
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+
+
+def _fact(value: Any):
+    """Probe: kind + float() repr string; verdict in TS."""
+    if value is None:
+        return {"kind": "none", "value": None}
+    if isinstance(value, bool):
+        return {"kind": "bool", "value": None}
+    try:
+        return {"kind": "value", "value": repr(float(value))}
+    except (TypeError, ValueError, OverflowError):
+        return {"kind": "invalid", "value": None}
+
+
+def _judge(method: str, params: dict):
+    from src.dual_engine.delivery_value_judgement import judge
+
+    try:
+        verdict = judge(method, "global_legacy", params)
+    except Exception:
+        return None
+    return verdict if isinstance(verdict, dict) else None
 
 
 def delivery_timeout_or_default(value: Any,
@@ -25,24 +50,29 @@ def delivery_timeout_or_default(value: Any,
     """单渠道超时：数值/数字串、有限、(0,60]；巨值钳 60，垃圾回默认。
 
     bool 不是超时（True 曾读成 1 秒）；字符串直传曾在 isfinite 崩。
+    判定归 TS delivery.value，核心不可用回默认。
     """
-    if isinstance(value, bool) or value is None:
-        return default
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return default
-    if not math.isfinite(number) or number <= 0:
-        return default
-    return min(number, MAX_TIMEOUT)
+    verdict = _judge("timeout", {
+        "value": _fact(value), "default": _fact(default)})
+    raw = verdict.get("timeout") if verdict else None
+    if isinstance(raw, str):
+        try:
+            return float(raw)
+        except ValueError:
+            pass
+    return float(default)
 
 
 def severity_name(value: Any) -> str:
-    """枚举/存量字符串严重级别 → 规范名；未知读 UNKNOWN 不崩。"""
+    """枚举/存量字符串严重级别 → 规范名；未知读 UNKNOWN 不崩。
+
+    探针只送封顶标签串，判定归 TS；核心不可用读 UNKNOWN。
+    """
     name = getattr(value, "name", value)
-    if isinstance(name, str) and name.strip().upper() in _SEVERITIES:
-        return name.strip().upper()
-    return "UNKNOWN"
+    label = name if isinstance(name, str) and len(name) <= 64 else None
+    verdict = _judge("severity", {"name": label})
+    raw = verdict.get("severity") if verdict else None
+    return raw if isinstance(raw, str) else "UNKNOWN"
 
 
 def _single_line(value: Any, limit: int) -> str:
@@ -70,14 +100,25 @@ def alert_body_or_empty(message: Any) -> str:
 
 
 def dedupe_channels(urls: List[str]) -> List[str]:
-    """渠道去重保序：同一渠道配两遍只投递一次。"""
-    seen = set()
-    out = []
-    for url in urls:
-        if url not in seen:
-            seen.add(url)
-            out.append(url)
-    return out
+    """渠道去重保序：同一渠道配两遍只投递一次。
+
+    探针只送 sha256，URL 原文不跨 IPC；核心不可用不去重
+    （重复投递胜于不投递）。
+    """
+    hashes = [
+        hashlib.sha256(
+            url.encode("utf-8", "surrogatepass")
+            if isinstance(url, str)
+            else repr(url).encode("utf-8", "surrogatepass")
+        ).hexdigest()
+        for url in urls
+    ]
+    verdict = _judge("dedupe", {"hashes": hashes})
+    keep = verdict.get("keep") if verdict else None
+    if isinstance(keep, list) and all(
+            isinstance(i, int) and 0 <= i < len(urls) for i in keep):
+        return [urls[i] for i in keep]
+    return list(urls)
 
 
 def channel_secret_parts(urls: List[str]) -> List[str]:
@@ -105,20 +146,19 @@ def channel_secret_parts(urls: List[str]) -> List[str]:
     return sorted(set(parts), key=len, reverse=True)
 
 
-_FAILED_STATUSES = {"failed", "undelivered", "canceled", "cancelled"}
-
-
 def provider_receipt_ok(result: Any) -> bool:
     """服务商回执真确认：dict + 非空字符串 sid + 状态非失败档。
 
-    空 sid/失败状态曾被外发面报 sent=True（假送达）。
+    空 sid/失败状态曾被外发面报 sent=True（假送达）。探针只送
+    形状事实与封顶状态标签，判定归 TS；核心不可用读未确认。
     """
-    if not isinstance(result, dict):
-        return False
-    sid = result.get("sid")
-    if not isinstance(sid, str) or not sid.strip():
-        return False
-    status = result.get("status")
-    if isinstance(status, str) and status.strip().lower() in _FAILED_STATUSES:
-        return False
-    return True
+    is_dict = isinstance(result, dict)
+    sid = result.get("sid") if is_dict else None
+    status = result.get("status") if is_dict else None
+    verdict = _judge("receipt", {
+        "is_dict": is_dict,
+        "sid_nonempty": isinstance(sid, str) and bool(sid.strip()),
+        "status": status
+        if isinstance(status, str) and len(status) <= 64 else None,
+    })
+    return bool(verdict and verdict.get("ok") is True)

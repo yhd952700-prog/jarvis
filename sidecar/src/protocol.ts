@@ -464,6 +464,7 @@ export const METHOD_SCHEMAS: Record<
   "pitch.value": opMethod(1),
   "timbre.value": opMethod(1),
   "rate.value": opMethod(1),
+  "delivery.value": opMethod(1),
   "volume.value": opMethod(1),
   "bool.value": opMethod(1),
   "count.value": opMethod(1),

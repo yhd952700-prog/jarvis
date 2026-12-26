@@ -6107,6 +6107,29 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable reads default timeout/UNKNOWN/unconfirmed/undeduped, fail closed, no fabricated delivery verdict)",
+      "jarvis_path": "src/dual_engine/delivery_value_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/delivery_value_judgement.py",
+        "sidecar/src/delivery-value-judgement.ts",
+        "src/common/delivery_value.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 335th batch A (2026-12-26): delivery value verdicts (channel timeout finite in (0,60] clamped else caller default, severity canonical name else UNKNOWN, provider receipt non-empty sid + non-failed status, channel dedupe first-occurrence order over sha256 hashes) moved to TS sole authority (IPC delivery.value, global_legacy envelope, payload Space claim refused); Python verdicts deleted, adapter probes only (kind plus float repr strings, capped labels, hashes), originals never cross IPC; title/body shaping and secret extraction stay local; 1621-case differential parity vs deleted Python, 0 mismatches.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/delivery-value-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/delivery_value.py"
+      ],
+      "wiring_status": "wired default on: delivery value judgement (observability alert notify channels, WhatsApp Business production callers)"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable reads None, fail closed, no fabricated pitch verdict)",
       "jarvis_path": "src/dual_engine/pitch_value_judgement.py",
       "jarvis_paths": [
