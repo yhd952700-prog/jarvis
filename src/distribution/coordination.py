@@ -72,6 +72,7 @@ from src.kernels.execution.fence import (
 )
 
 from ..common.sqlite_no_mmap import apply_no_mmap
+from src.common.base64_codec import b64_decode
 
 # --------------------------------------------------------------------------- #
 # Coordinator observability hooks (best-effort; never break coordination)
@@ -1353,7 +1354,7 @@ class _EtcdHttpAdapter:
 
     @classmethod
     def _dec(cls, text: str) -> bytes:
-        return base64.b64decode(text.encode("ascii")) if text else b""
+        return b64_decode(text.encode("ascii")) if text else b""
 
     @staticmethod
     def _prefix_end(prefix: bytes) -> bytes:

@@ -166,7 +166,7 @@ class AgentDesktopBackend:
         else:
             try:
                 proc = subprocess.run(  # noqa: S603 - 白名单 argv，无 shell
-                    argv, input=stdin_text, capture_output=True, text=True,
+                    argv, input=stdin_text, capture_output=True, text=True, encoding="utf-8", errors="replace",
                     timeout=self._timeout_s)
             except subprocess.TimeoutExpired as exc:
                 raise AutomationError(

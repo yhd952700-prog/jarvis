@@ -249,7 +249,7 @@ def _build_locked(space_id, root_path, exe, base, out_dir):
     env = dict(os.environ, GRAPHIFY_OUT=str(out_dir / "graphify-out"))
     proc = subprocess.run(
         [*exe, "update", str(root_path), "--no-cluster"],
-        cwd=str(root_path), env=env, capture_output=True, text=True,
+        cwd=str(root_path), env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
         timeout=_TIMEOUT)
     gp = _graph_file(space_id, base)
     rc_zero, rc_error = _probe(

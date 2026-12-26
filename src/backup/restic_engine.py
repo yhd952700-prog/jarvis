@@ -79,7 +79,7 @@ def _run(binary: str, repo: Path, seed: bytes, args: list[str]) -> subprocess.Co
     env["RESTIC_REPOSITORY"] = str(repo)
     env["RESTIC_PASSWORD"] = _password_from_seed(seed)
     return subprocess.run(
-        [binary, *args], env=env, capture_output=True, text=True, timeout=3600)
+        [binary, *args], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3600)
 
 
 def restic_backup(repo: Path, seed: bytes, sources: list[Path]) -> dict:

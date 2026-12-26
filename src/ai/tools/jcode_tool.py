@@ -274,7 +274,7 @@ class JcodeCodingTool:
                   work: Path):
         proc = subprocess.Popen(  # noqa: S603 - 白名单 argv，无 shell
             list(argv), env=env, cwd=str(work),
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
             start_new_session=True)
         try:
             stdout, stderr = proc.communicate(timeout=self._timeout_s)

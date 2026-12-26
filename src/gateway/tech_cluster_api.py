@@ -18,7 +18,6 @@ Space 隔离 fail-closed：每端点必带 space_id，服务端验成员
 """
 from __future__ import annotations
 
-import base64
 import binascii
 from typing import Any, Dict, List, Optional
 
@@ -41,6 +40,7 @@ from .account_context import (
     require_write_account_principal,
 )
 from .space_guard import require_space_context
+from src.common.base64_codec import b64_decode
 
 router = APIRouter(prefix="/v1/tech-cluster", tags=["tech-cluster"])
 
@@ -231,7 +231,7 @@ def upload_append(upload_id: str, body: UploadAppendIn,
                       require_write_account_principal)):
     space = _write_gate(ctx, body.space_id)
     try:
-        chunk = base64.b64decode(body.chunk_base64, validate=True)
+        chunk = b64_decode(body.chunk_base64)
     except (binascii.Error, ValueError) as exc:
         raise HTTPException(status_code=422,
                             detail="chunk_base64 invalid") from exc

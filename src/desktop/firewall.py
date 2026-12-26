@@ -63,7 +63,7 @@ def _run_powershell(script: str, timeout: float = 20.0) -> tuple[str | None, str
                 script,
             ],
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
             timeout=timeout,
             creationflags=_no_window_flags(),
         )

@@ -58,6 +58,7 @@ from src.common.asn1_der import (
 from .errors import TimestampVerificationError
 from .interfaces import TimestampProvider, TimestampToken, TrustAnchor, artifact_digest
 from . import rfc3161_cms as _cms
+from src.common.base64_codec import b64_decode
 
 
 # DER 编解码唯一权威：src.common.asn1_der（pyasn1，全球扩展第二十六批
@@ -178,7 +179,7 @@ class Rfc3161TimestampProvider(TimestampProvider):
         if token.alg != self.alg:
             return False
         try:
-            cms_der = base64.b64decode(token.token)
+            cms_der = b64_decode(token.token)
         except (ValueError, TypeError):
             return False
         anchor_cert_der = None

@@ -153,7 +153,7 @@ class SubprocessBackend(SandboxBackendBase):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 stdin=subprocess.PIPE if input_data else None,
-                text=True,
+                text=True, encoding="utf-8", errors="replace",
                 cwd=working_directory,
                 env=env,
                 preexec_fn=_set_limits if os.name != 'nt' else None,

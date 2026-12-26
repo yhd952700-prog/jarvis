@@ -51,6 +51,7 @@ from .trusted_timestamp import (
     TimestampTokenBundle,
     TrustedTimestampAuthority,
 )
+from src.common.base64_codec import b64_decode
 
 #: Path (PEM private key) that, when set, arms the Root of Trust. Opt-in.
 ROOT_TRUST_KEY_ENV = "JARVIS_AUDIT_ROT_KEY"
@@ -307,7 +308,7 @@ class ChainRootOfTrust:
                 "(rotated out or unknown): %s" % att.key_id
             )
         try:
-            signature = base64.b64decode(att.signature)
+            signature = b64_decode(att.signature)
         except Exception:
             return False, "attestation signature is not valid base64"
         data = canonical_bytes(att.to_payload())
@@ -345,7 +346,7 @@ class ChainRootOfTrust:
                 "attestation carries a timestamp but no TSA authority is configured",
             )
         token = TimestampToken(
-            token_der=base64.b64decode(att.tsa_token),
+            token_der=b64_decode(att.tsa_token),
             gen_time=None,
             tsa_cert_id=att.tsa_cert_id or "",
         )

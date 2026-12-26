@@ -46,6 +46,7 @@ from src.common.hash_chain import canonical_bytes  # noqa: F401  唯一权威（
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from src.tasks._queue_paths import resolve_sqlite_store
+from src.common.base64_codec import b64_decode
 
 
 # --------------------------------------------------------------------------- #
@@ -187,7 +188,7 @@ def verify_signature_record(
         # Unknown / unsupported algorithm: honest failure, no fallback.
         return False, "unknown"
     try:
-        raw_sig = base64.b64decode(record.signature)
+        raw_sig = b64_decode(record.signature)
     except Exception:
         return False, scheme.identifier
     data = canonical_bytes(record.claims)

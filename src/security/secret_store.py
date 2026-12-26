@@ -51,6 +51,7 @@ from src.common.env_compat import (
     platform_data_dir,
 )
 from src.common.fs_permissions import ensure_restricted_to_current_user
+from src.common.base64_codec import b64_decode, b64_decode_urlsafe
 
 logger = logging.getLogger(__name__)
 
@@ -353,7 +354,7 @@ def _name_to_filename(name: str) -> str:
 
 
 def _filename_to_name(fname: str) -> str:
-    return base64.urlsafe_b64decode(fname.encode("ascii")).decode("utf-8")
+    return b64_decode_urlsafe(fname.encode("ascii")).decode("utf-8")
 
 
 # --------------------------------------------------------------------------- #
@@ -734,8 +735,8 @@ class LocalEncryptedSecretStore(SecretStore):
             payload = json.loads(raw.decode("utf-8"))
             if not isinstance(payload, dict):
                 raise ValueError("master payload is not an object")
-            salt = base64.b64decode(payload.get("salt", ""), validate=True)
-            blob = base64.b64decode(payload["wrapped_dek"], validate=True)
+            salt = b64_decode(payload.get("salt", ""))
+            blob = b64_decode(payload["wrapped_dek"])
         except Exception as exc:
             raise SecretBackendUnavailable(
                 f"master key material is corrupt: {exc}"
@@ -792,7 +793,7 @@ class LocalEncryptedSecretStore(SecretStore):
             # 上次轮换未完成：旧 DEK 同以当前 KEK 包裹，解出作回退，
             # 未重加密的密文仍可读；下次轮换完成即清除。
             try:
-                prev_blob = base64.b64decode(prev_blob_b64, validate=True)
+                prev_blob = b64_decode(prev_blob_b64)
                 prevs.append(AESGCM(kek).decrypt(
                     prev_blob[:_NONCE_LEN], prev_blob[_NONCE_LEN:],
                     b"dek-prev"))
@@ -911,8 +912,8 @@ class LocalEncryptedSecretStore(SecretStore):
                 return None
             try:
                 blob = json.loads(Path(path).read_text(encoding="utf-8"))
-                nonce = base64.b64decode(blob["nonce"], validate=True)
-                ct = base64.b64decode(blob["ct"], validate=True)
+                nonce = b64_decode(blob["nonce"])
+                ct = b64_decode(blob["ct"])
                 try:
                     plain = AESGCM(self._dek).decrypt(
                         nonce, ct, name.encode("utf-8"))

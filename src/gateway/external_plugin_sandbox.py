@@ -116,7 +116,7 @@ def run_external_entrypoint(
     try:
         proc = subprocess.run(
             argv, cwd=run_dir, env=env,
-            capture_output=True, text=True, timeout=int(timeout_seconds),
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=int(timeout_seconds),
         )
         exit_code = proc.returncode
         stdout, stderr = proc.stdout or "", proc.stderr or ""

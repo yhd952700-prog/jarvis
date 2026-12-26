@@ -97,7 +97,7 @@ def _tailscale_ip_from_cli(timeout: float = 5.0) -> List[str]:
         proc = subprocess.run(
             [exe, "ip"],
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
             timeout=timeout,
         )
     except (OSError, subprocess.TimeoutExpired):

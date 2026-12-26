@@ -38,6 +38,7 @@ from src.common.fs_permissions import (
     ensure_restricted_to_current_user,
     is_restricted_to_current_user,
 )
+from src.common.base64_codec import b64_decode, b64_decode_urlsafe
 
 logger = logging.getLogger(__name__)
 
@@ -109,12 +110,12 @@ class EncryptedData:
     def from_dict(cls, data: dict) -> "EncryptedData":
         """Deserialize from a dictionary with base64-encoded binary fields."""
         return cls(
-            ciphertext=base64.b64decode(data["ciphertext"]),
-            nonce=base64.b64decode(data["nonce"]),
+            ciphertext=b64_decode(data["ciphertext"]),
+            nonce=b64_decode(data["nonce"]),
             algorithm=data.get("algorithm", "AES-256-GCM"),
             key_id=data.get("key_id"),
             associated_data=(
-                base64.b64decode(data["associated_data"])
+                b64_decode(data["associated_data"])
                 if data.get("associated_data")
                 else None
             ),
@@ -436,8 +437,8 @@ class HashUtils:
             if hashed.startswith("$pbkdf2-sha256$"):
                 parts = hashed.split("$")
                 rounds = int(parts[2])
-                salt = base64.b64decode(parts[3])
-                expected = base64.b64decode(parts[4])
+                salt = b64_decode(parts[3])
+                expected = b64_decode(parts[4])
                 iterations = 2**rounds
                 dk = hashlib.pbkdf2_hmac(
                     "sha256", password.encode("utf-8"), salt, iterations
@@ -540,8 +541,8 @@ class PasswordHasher:
         if hashed.startswith("$pbkdf2-sha256$"):
             parts = hashed.split("$")
             iterations = int(parts[2])
-            salt = base64.b64decode(parts[3])
-            expected = base64.b64decode(parts[4])
+            salt = b64_decode(parts[3])
+            expected = b64_decode(parts[4])
             dk = hashlib.pbkdf2_hmac(
                 "sha256", password.encode("utf-8"), salt, iterations
             )
@@ -1148,7 +1149,7 @@ class EncryptionManager:
         if len(key_data) == 32:
             return key_data
         elif len(key_data) == 44:  # base64 encoded 32 bytes
-            return base64.urlsafe_b64decode(key_data)
+            return b64_decode_urlsafe(key_data)
         else:
             # Try to derive from password
             return self.derive_key_from_password(key_data.decode())
@@ -1257,7 +1258,7 @@ class EncryptionManager:
         # Check if wrapped with metadata
         try:
             import json
-            decoded = base64.urlsafe_b64decode(token.encode())
+            decoded = b64_decode_urlsafe(token.encode())
             wrapper = json.loads(decoded)
             if isinstance(wrapper, dict) and "data" in wrapper:
                 token = wrapper["data"]
@@ -1322,9 +1323,9 @@ class EncryptionManager:
     ) -> bytes:
         """Decrypt AES-GCM"""
         if isinstance(nonce, str):
-            nonce = base64.urlsafe_b64decode(nonce)
+            nonce = b64_decode_urlsafe(nonce)
         if isinstance(ciphertext, str):
-            ciphertext = base64.urlsafe_b64decode(ciphertext)
+            ciphertext = b64_decode_urlsafe(ciphertext)
 
         return self._aesgcm.decrypt(nonce, ciphertext, associated_data)
 
@@ -1347,7 +1348,7 @@ class EncryptionManager:
     def unwrap_key(self, wrapped_key: Union[str, bytes]) -> bytes:
         """Decrypt a wrapped data encryption key"""
         if isinstance(wrapped_key, str):
-            wrapped_key = base64.urlsafe_b64decode(wrapped_key)
+            wrapped_key = b64_decode_urlsafe(wrapped_key)
         return self._fernet.decrypt(wrapped_key)
 
     # ==================== Key Management ====================
@@ -1602,7 +1603,7 @@ def unwrap_machine_bound(
     dpapi_prefix = next((p for p in _ALL_DPAPI_PREFIXES if text.startswith(p)), None)
     if dpapi_prefix is not None:
         try:
-            blob = base64.b64decode(text[len(dpapi_prefix):], validate=True)
+            blob = b64_decode(text[len(dpapi_prefix):])
         except Exception as exc:  # noqa: BLE001 - 文件损坏
             raise MachineBoundKeyError(
                 "corrupt", "密钥文件已损坏（版本头正确但密文无法解析），请用账号备份包恢复。"
@@ -1616,7 +1617,7 @@ def unwrap_machine_bound(
     raw_prefix = next((p for p in _ALL_RAW_PREFIXES if text.startswith(p)), None)
     if raw_prefix is not None:
         try:
-            return base64.b64decode(text[len(raw_prefix):], validate=True), "raw"
+            return b64_decode(text[len(raw_prefix):]), "raw"
         except Exception as exc:  # noqa: BLE001
             raise MachineBoundKeyError(
                 "corrupt", "密钥文件已损坏（版本头正确但内容无法解析），请用账号备份包恢复。"

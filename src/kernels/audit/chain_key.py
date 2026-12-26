@@ -44,6 +44,7 @@ from pathlib import Path
 from typing import Optional
 
 from src.common.hash_chain import DEFAULT_HASH_ALG, HASH_ALGORITHMS
+from src.common.base64_codec import b64_decode
 
 logger = logging.getLogger("jarvis.kernel.audit.chain_key")
 
@@ -160,7 +161,7 @@ def _decode_env_key(raw: str) -> Optional[bytes]:
     text = raw.strip()
     if not text:
         return None
-    for decoder in (bytes.fromhex, base64.b64decode):
+    for decoder in (bytes.fromhex, b64_decode):
         try:
             candidate = decoder(text)
         except (ValueError, binascii.Error):
@@ -179,7 +180,7 @@ def _read_file(path: Path) -> Optional[bytes]:
     for prefix in (_DPAPI_PREFIX, _LEGACY_DPAPI_PREFIX):
         if payload.startswith(prefix):
             try:
-                blob = base64.b64decode(payload[len(prefix):])
+                blob = b64_decode(payload[len(prefix):])
             except (ValueError, binascii.Error):
                 return None
             plain = _dpapi_unprotect(blob)
@@ -187,7 +188,7 @@ def _read_file(path: Path) -> Optional[bytes]:
     for prefix in (_RAW_PREFIX, _LEGACY_RAW_PREFIX):
         if payload.startswith(prefix):
             try:
-                raw = base64.b64decode(payload[len(prefix):])
+                raw = b64_decode(payload[len(prefix):])
             except (ValueError, binascii.Error):
                 return None
             return raw if len(raw) == KEY_BYTES else None

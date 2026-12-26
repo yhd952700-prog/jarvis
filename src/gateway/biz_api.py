@@ -41,6 +41,7 @@ from .account_context import (AccountContext, require_account_principal,
                               require_write_account_principal)
 from .idempotency import idempotent_response
 from .space_guard import require_space_context
+from src.common.base64_codec import b64_decode
 
 router = APIRouter(prefix="/v1/biz", tags=["biz"])
 
@@ -75,7 +76,7 @@ def _write_gate(ctx: AccountContext, space_id: str) -> str:
 
 def _decode_b64(text: str) -> bytes:
     try:
-        return base64.b64decode(text or "", validate=True)
+        return b64_decode(text or "")
     except (binascii.Error, ValueError) as exc:
         raise HTTPException(422, detail="data_b64 不是合法 base64") \
             from exc
@@ -337,7 +338,7 @@ def convert_image_batch(body: ImageBatchIn,
     images = []
     for item in body.images:
         try:
-            data = base64.b64decode(item.data_b64 or "", validate=True)
+            data = b64_decode(item.data_b64 or "")
         except (binascii.Error, ValueError):
             data = b""  # 坏编码按坏图逐项报错，不拖垮整批
         images.append({"name": item.name, "data": data})

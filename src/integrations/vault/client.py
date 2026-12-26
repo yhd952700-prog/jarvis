@@ -14,6 +14,7 @@ import logging
 from datetime import datetime
 
 from ...common.redaction import redact_log_text
+from src.common.base64_codec import b64_decode
 
 logger = logging.getLogger(__name__)
 
@@ -319,13 +320,13 @@ class VaultClient:
                 "offline-encrypted:"
             ):
                 try:
-                    raw = base64.b64decode(ciphertext[len("offline-encrypted:"):])
+                    raw = b64_decode(ciphertext[len("offline-encrypted:"):])
                     nonce, ct = raw[:12], raw[12:]
                     if self._offline_aesgcm is None:
                         return None
                     return self._offline_aesgcm.decrypt(
                         nonce, ct, key_name.encode()
-                    ).decode()
+                    ).decode("utf-8")
                 except Exception:
                     return None
             return None
@@ -335,8 +336,7 @@ class VaultClient:
                 name=key_name,
                 ciphertext=ciphertext,
             )
-            import base64 as _b64
-            return _b64.b64decode(response["data"]["plaintext"]).decode()
+            return b64_decode(response["data"]["plaintext"]).decode("utf-8")
         except Exception as e:
             logger.error(f"Vault transit decrypt failed: {e}")
             return None

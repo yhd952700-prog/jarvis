@@ -44,6 +44,7 @@ from .dual_signature import (
     canonical_bytes,
     key_id_of,
 )
+from src.common.base64_codec import b64_decode
 
 
 # --------------------------------------------------------------------------- #
@@ -172,7 +173,7 @@ class SignedTreeHead:
         ok = alg.verify(
             external_pub_pem,
             canonical_bytes(self._payload()),
-            base64.b64decode(self.signature),
+            b64_decode(self.signature),
         )
         return ok, ("ok" if ok else "STH signature invalid (log key mismatch / forged)")
 

@@ -262,6 +262,25 @@ def _replay(buffered: list, receive):
     return receive
 
 
+def _contains_lone_surrogate(value: Any) -> bool:
+    """JSON ``\\ud800`` 类孤代理转义解析后是无法 UTF-8 编码的 str，
+    下游 encode/hash/落盘会抛 UnicodeEncodeError 变 500。合法代理对
+    （\\ud83d\\ude00）json.loads 已合并为单码点，不误伤。迭代走，
+    深嵌套不递归。"""
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, str):
+            if any(0xD800 <= ord(ch) <= 0xDFFF for ch in item):
+                return True
+        elif isinstance(item, dict):
+            stack.extend(item.keys())
+            stack.extend(item.values())
+        elif isinstance(item, (list, tuple)):
+            stack.extend(item)
+    return False
+
+
 class JsonBodyGuardMiddleware:
     """在**解析阶段**拦住深嵌套 / 超大容器 / 非法编码的 JSON 请求体。
 
@@ -310,7 +329,7 @@ class JsonBodyGuardMiddleware:
                     await response(scope, _replay(buffered, receive), send)
                     return
             try:
-                json.loads(text)
+                parsed = json.loads(text)
             except RecursionError:
                 response = JSONResponse(
                     _validation_body(
@@ -325,6 +344,15 @@ class JsonBodyGuardMiddleware:
             except json.JSONDecodeError:
                 response = JSONResponse(
                     {"detail": "请求体不是合法的 JSON，请检查格式后重试。"},
+                    status_code=400,
+                )
+                await response(scope, _replay(buffered, receive), send)
+                return
+            # 孤代理只可能来自 \\uD800-\\uDFFF 转义（原始字节已 strict
+            # UTF-8 解码），无此转义时跳过全结构走查。
+            if ("\\ud" in text or "\\uD" in text) and _contains_lone_surrogate(parsed):
+                response = JSONResponse(
+                    {"detail": "请求体含无法编码的孤代理字符，请重新提交。"},
                     status_code=400,
                 )
                 await response(scope, _replay(buffered, receive), send)

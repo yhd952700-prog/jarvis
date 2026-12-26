@@ -70,6 +70,7 @@ from src.common.data_paths import data_root
 from ..kernels.identity import _accounts, get_identity_manager
 from .account_context import deny
 from src.common.fs_permissions import chmod_owner_only as _secure_chmod
+from src.common.base64_codec import b64_decode
 
 logger = logging.getLogger(__name__)
 
@@ -276,7 +277,7 @@ def _decrypt_secret(principal: str, stored: str) -> Optional[str]:
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
     try:
-        raw = base64.b64decode(str(stored or "").encode("ascii"), validate=True)
+        raw = b64_decode(str(stored or "").encode("ascii"))
         nonce, blob = raw[:12], raw[12:]
         key = _load_or_create_key()
         aad = f"totp-secret-v1:{principal}".encode("utf-8")

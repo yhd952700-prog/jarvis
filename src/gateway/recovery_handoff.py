@@ -30,6 +30,7 @@ from ..common.windows_acl import (
     tighten_current_user_only,
 )
 from ..kernels.identity import _accounts, _persistence
+from src.common.base64_codec import b64_decode
 
 logger = logging.getLogger(__name__)
 
@@ -256,7 +257,7 @@ def take_handoff() -> Optional[str]:
             protection = str(wrapper.get("protection") or "")
             if protection == "dpapi-current-user":
                 try:
-                    blob = base64.b64decode(str(wrapper.get("blob") or ""))
+                    blob = b64_decode(str(wrapper.get("blob") or ""))
                 except (ValueError, TypeError):
                     logger.warning("恢复码交接密文损坏，按失效处理并删除：%s", path)
                     return None

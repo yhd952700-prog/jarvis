@@ -669,7 +669,7 @@ def _transcribe_whisper_cpp(
         proc = subprocess.run(
             [binary, "-m", model_path, "-f", str(audio_path), "-l", language,
              "-otxt", "-of", out_prefix, "--no-timestamps"],
-            capture_output=True, text=True, timeout=600,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
         )
         errors = {}
         facts = {"phase": "whisper_result",

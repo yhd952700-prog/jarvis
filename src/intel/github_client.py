@@ -14,7 +14,6 @@
 
 from __future__ import annotations
 
-import base64
 import binascii
 import re
 from dataclasses import dataclass, replace
@@ -25,6 +24,7 @@ import httpx
 from src._time import utc_now
 from src.intel.http_base import BudgetedHttpClient
 from src.intel.models import ScanBudget
+from src.common.base64_codec import b64_decode
 
 _GITHUB_REPO_RE = re.compile(
     r"github\.com[/:](?P<owner>[A-Za-z0-9_.-]+)/(?P<name>[A-Za-z0-9_.-]+)"
@@ -209,7 +209,7 @@ class GitHubClient(BudgetedHttpClient):
                 None,
             )
         try:
-            text = base64.b64decode(content).decode("utf-8")
+            text = b64_decode(content).decode("utf-8")
         except (binascii.Error, UnicodeDecodeError, ValueError):
             return (
                 replace(record, status="not_fetched", reason="content_decode_error"),
@@ -230,7 +230,7 @@ class GitHubClient(BudgetedHttpClient):
         if encoding != "base64":
             return replace(record, status="not_fetched", reason="license_not_base64"), None
         try:
-            text = base64.b64decode(content).decode("utf-8")
+            text = b64_decode(content).decode("utf-8")
         except (binascii.Error, UnicodeDecodeError, ValueError):
             return replace(record, status="not_fetched", reason="license_decode_error"), None
         return record, text

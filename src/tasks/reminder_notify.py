@@ -333,7 +333,7 @@ class WindowsBalloonNotifier:
                     payload_path,
                 ],
                 capture_output=True,
-                text=True,
+                text=True, encoding="utf-8", errors="replace",
                 timeout=self.timeout_seconds,
                 # 网关/桌面壳都是无控制台进程；不加这个标志，每次提醒都会
                 # 闪一个黑色 PowerShell 窗口，比提醒本身更打扰。

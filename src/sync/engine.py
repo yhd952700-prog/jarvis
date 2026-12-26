@@ -43,6 +43,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from pycrdt import Doc, Map
 
 from ..common.iso_time import iso_order_key
+from src.common.base64_codec import b64_decode
 
 BUNDLE_FORMAT = "jarvis.sync.v2"
 APPEND_ONLY_KINDS = {"conversations"}
@@ -115,7 +116,7 @@ def verify_bundle(bundle: Dict[str, Any], *, expected_owner: str | None = None) 
 def _load_doc(update_b64: Optional[str], client_id: Optional[int] = None) -> Doc:
     doc = Doc(client_id=client_id) if client_id else Doc()
     if update_b64:
-        doc.apply_update(base64.b64decode(update_b64))
+        doc.apply_update(b64_decode(update_b64))
     return doc
 
 
@@ -187,9 +188,9 @@ def merge_docs(local_b64: Optional[str], remote_b64: str,
     remote = _load_doc(remote_b64)
     local_state_before = local.get_state()
     remote_state_before = remote.get_state()
-    remote.apply_update(base64.b64decode(_encode(local)))
+    remote.apply_update(b64_decode(_encode(local)))
     local_has_new = remote.get_state() != remote_state_before
-    local.apply_update(base64.b64decode(remote_b64))
+    local.apply_update(b64_decode(remote_b64))
     remote_has_new = local.get_state() != local_state_before
     payload, deleted = _materialize(local)
     return _encode(local), payload, deleted, bool(remote_has_new and local_has_new)

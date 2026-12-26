@@ -215,7 +215,7 @@ def run_entrypoint_sandboxed(
             cwd=run_dir,
             env=env,
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
             timeout=timeout,
         )
         exit_code: Optional[int] = proc.returncode

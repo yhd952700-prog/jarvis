@@ -118,7 +118,7 @@ def _git_fields(root: Path) -> tuple[str | None, str | None]:
             completed = subprocess.run(
                 ["git", "-C", str(root), "log", "-1", "--format=%H%x1f%cI"],
                 capture_output=True,
-                text=True,
+                text=True, encoding="utf-8", errors="replace",
                 timeout=5,
                 creationflags=_no_window_flags(),
             )

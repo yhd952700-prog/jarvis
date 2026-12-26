@@ -70,6 +70,7 @@ from src.common.asn1_der import (
     extract_gen_time,
     extract_token_from_response,
 )
+from src.common.base64_codec import b64_decode
 
 der_generalized_time = encode_generalized_time  # der_* 薄别名面（__all_der__）
 
@@ -347,7 +348,7 @@ class QuorumTimestampAuthority:
                 # Token from an unknown / untrusted TSA -> ignored (fail-closed).
                 continue
             tok = TimestampToken(
-                token_der=base64.b64decode(rec["tsa_token"]),
+                token_der=b64_decode(rec["tsa_token"]),
                 gen_time=None,
                 tsa_cert_id=cid,
             )

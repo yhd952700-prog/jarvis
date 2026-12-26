@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from src.common.url_parse import UrlParseError, parse_absolute_url
+from src.common.base64_codec import b64_decode_urlsafe
 
 logger = logging.getLogger("jarvis.webpush")
 
@@ -222,7 +223,7 @@ def _b64url(data: bytes) -> str:
 
 def _b64url_decode(text: str) -> bytes:
     pad = "=" * (-len(text) % 4)
-    return base64.urlsafe_b64decode(text + pad)
+    return b64_decode_urlsafe(text + pad)
 
 
 def push_dir() -> Path:

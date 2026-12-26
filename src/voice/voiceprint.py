@@ -59,6 +59,7 @@ from src.common.engines import EngineUnavailableError, data_dir
 from src.voice.sherpa_probe import sherpa_available as _sherpa_available
 from src.common.fs_permissions import chmod_owner_only as _secure_chmod
 from src._time import utc_now_iso_aware as _now_iso
+from src.common.base64_codec import b64_decode
 
 # numpy 只在真正解码/提特征时懒加载（_require_numpy）：状态端点
 # （GET /v1/voice/voiceprint/status，工作台一打开就打）绝不能为了报
@@ -341,7 +342,7 @@ def _decrypt_embedding(principal: str, stored: str) -> Optional[bytes]:
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
     try:
-        raw = base64.b64decode(str(stored or "").encode("ascii"), validate=True)
+        raw = b64_decode(str(stored or "").encode("ascii"))
         nonce, blob = raw[:12], raw[12:]
         key = _load_or_create_key()
         aad = f"voiceprint-embedding-v1:{principal}".encode("utf-8")

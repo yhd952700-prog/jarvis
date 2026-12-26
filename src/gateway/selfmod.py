@@ -133,7 +133,7 @@ def _git_snapshot(workspace: Path) -> Dict[str, Any]:
             ["git", *args],
             cwd=str(workspace),
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
             timeout=30,
         )
 

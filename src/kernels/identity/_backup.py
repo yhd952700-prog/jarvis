@@ -40,7 +40,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from cryptography.hazmat.primitives import hashes
 
-from src.common.base64_codec import b64_encode as _b64
+from src.common.base64_codec import b64_encode as _b64, b64_decode
 from src._time import utc_now
 
 BUNDLE_FORMAT = "jarvis.account.bundle.v1"
@@ -65,7 +65,7 @@ def _unb64(text: Any) -> bytes:
     if not isinstance(text, str) or not text:
         raise BundleError("BUNDLE_INVALID", "凭据包无效或口令错误")
     try:
-        return base64.b64decode(text.encode("ascii"), validate=True)
+        return b64_decode(text.encode("ascii"))
     except Exception as exc:  # noqa: BLE001
         raise BundleError("BUNDLE_INVALID", "凭据包无效或口令错误") from exc
 

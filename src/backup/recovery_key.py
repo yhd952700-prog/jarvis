@@ -38,6 +38,7 @@ from src.backup.auto_backup import (
 )
 from src.backup.backup_manager import derive_backup_key
 from src.security.encryption import wrap_machine_bound
+from src.common.base64_codec import b64_decode
 
 RECOVERY_KEY_FORMAT = "jarvis-recovery-key-v1"
 _PBKDF2_ITERATIONS = 600_000
@@ -82,7 +83,7 @@ def _parse_recovery_key(text: str) -> dict:
         if line.strip() and not line.strip().startswith("-----")
     )
     try:
-        payload = json.loads(base64.b64decode(cleaned, validate=True).decode("utf-8"))
+        payload = json.loads(b64_decode(cleaned).decode("utf-8"))
     except Exception as exc:
         raise ValueError("恢复钥匙文本损坏或抄错了，无法解析；请核对手写副本。") from exc
     if not isinstance(payload, dict) or payload.get("format") != RECOVERY_KEY_FORMAT:
@@ -95,8 +96,8 @@ def decrypt_recovery_key(text: str, passphrase: str) -> bytes:
     _require_passphrase(passphrase)
     payload = _parse_recovery_key(text)
     try:
-        salt = base64.b64decode(payload["salt"], validate=True)
-        blob = base64.b64decode(payload["blob"], validate=True)
+        salt = b64_decode(payload["salt"])
+        blob = b64_decode(payload["blob"])
         iterations = int(payload.get("iterations") or _PBKDF2_ITERATIONS)
     except Exception as exc:
         raise ValueError("恢复钥匙文本损坏或抄错了，无法解析；请核对手写副本。") from exc

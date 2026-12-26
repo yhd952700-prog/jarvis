@@ -48,6 +48,7 @@ from src.common.sqlite_store import is_sqlite_file as _is_sqlite_file
 from src.common.env_file import parse_env_line
 from src.common.pagination import clamp_limit
 from src.kernels.audit.durability import vacuum_into
+from src.common.base64_codec import b64_decode
 
 logger = logging.getLogger(__name__)
 
@@ -1800,7 +1801,7 @@ class BackupManager:
         """
         if "content_b64" in entry and entry["content_b64"] is not None:
             try:
-                return base64.b64decode(entry["content_b64"], validate=True)
+                return b64_decode(entry["content_b64"])
             except (ValueError, TypeError) as exc:
                 raise ValueError(
                     "backup entry content_b64 is not valid base64; "

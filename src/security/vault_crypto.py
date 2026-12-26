@@ -15,6 +15,7 @@ import hashlib
 import hmac
 import logging
 from typing import TYPE_CHECKING, Optional, Dict, Any
+from src.common.base64_codec import b64_decode
 
 if TYPE_CHECKING:  # 仅类型检查期导入；运行期在 __init__ 内按需导入
     from ..integrations.vault.client import VaultClient
@@ -172,7 +173,7 @@ class VaultTransitCrypto:
                 name=key_name,
                 ciphertext=ciphertext,
             )
-            return base64.b64decode(result["data"]["plaintext"]).decode()
+            return b64_decode(result["data"]["plaintext"]).decode("utf-8")
         except Exception as e:
             logger.debug(f"Vault Transit decrypt failed for '{key_name}': {e}")
             return None

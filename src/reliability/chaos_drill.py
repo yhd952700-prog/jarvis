@@ -146,7 +146,7 @@ def _drill_process_kill(work: Path) -> Dict[str, Any]:
     def spawn() -> subprocess.Popen:
         proc = subprocess.Popen(
             [sys.executable, "-c", child, str(state)],
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace")
         line = proc.stdout.readline() if proc.stdout else ""
         try:
             _check("spawn_ready", {"ready_present": "ready" in line},

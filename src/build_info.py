@@ -435,7 +435,7 @@ def _from_git() -> Optional[Dict[str, Any]]:
     try:
         proc = subprocess.run(
             ["git", "-C", str(root), "log", "-1", "--format=%H%x1f%cI"],
-            capture_output=True, text=True, timeout=2,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=2,
         )
     except BaseException as exc:  # noqa: BLE001 - TS selects
         errors["git_run_probe"] = exc

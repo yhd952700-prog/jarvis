@@ -18,7 +18,6 @@ list, verify and restore backups written by an earlier process.
 from __future__ import annotations
 
 import argparse
-import base64
 import gzip
 import hashlib
 import json
@@ -39,7 +38,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
-from src.common.base64_codec import b64_encode as _b64
+from src.common.base64_codec import b64_encode as _b64, b64_decode
 from src.common.pagination import clamp_page
 from src.common.file_hash import sha256_file as _sha256_file
 from src.backup.backup_manager import (
@@ -215,9 +214,9 @@ def _open_archive(path: Path, *, password: str) -> bytes:
     if not isinstance(document, dict) or document.get("format") != _ENCRYPTED_FORMAT:
         raise ValueError("不是受支持的加密备份格式（不是本程序导出的 .lhbak 文件）")
     try:
-        payload = base64.b64decode(document["payload"])
-        salt = base64.b64decode(document["kdf"]["salt"])
-        nonce = base64.b64decode(document["nonce"])
+        payload = b64_decode(document["payload"])
+        salt = b64_decode(document["kdf"]["salt"])
+        nonce = b64_decode(document["nonce"])
         iterations = document["kdf"].get("iterations", _KDF_ITERATIONS)
         if isinstance(iterations, bool) or not isinstance(iterations, int) or not (_KDF_MIN_ITERATIONS <= iterations <= _KDF_MAX_ITERATIONS):
             raise ValueError("kdf iterations out of range")

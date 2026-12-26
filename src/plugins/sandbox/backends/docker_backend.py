@@ -46,7 +46,7 @@ class DockerBackend(SandboxBackendBase):
         try:
             result = subprocess.run(
                 [self._docker_cli, "info"],
-                capture_output=True, text=True, timeout=5,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5,
             )
             return result.returncode == 0
         except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
@@ -58,7 +58,7 @@ class DockerBackend(SandboxBackendBase):
         try:
             result = subprocess.run(
                 [self._docker_cli, "--version"],
-                capture_output=True, text=True, timeout=5,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5,
             )
             self._version_cache = result.stdout.strip()
             return self._version_cache
@@ -149,7 +149,7 @@ class DockerBackend(SandboxBackendBase):
             proc = subprocess.run(
                 cmd,
                 capture_output=True,
-                text=True,
+                text=True, encoding="utf-8", errors="replace",
                 timeout=timeout + 10,
                 input=input_data,
             )
@@ -213,7 +213,7 @@ class DockerBackend(SandboxBackendBase):
             listed = subprocess.run(
                 [self._docker_cli, "ps", "-aq",
                  "--filter", "name=jarvis_sandbox_"],
-                capture_output=True, timeout=10, text=True,
+                capture_output=True, timeout=10, text=True, encoding="utf-8", errors="replace",
             )
             ids = [line.strip() for line in listed.stdout.splitlines()
                    if line.strip()]

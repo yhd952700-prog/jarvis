@@ -31,6 +31,7 @@ import secrets
 from datetime import date
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from src.common.base64_codec import b64_decode
 
 #: 演示公钥（Ed25519, base64）。商业发布前替换为正式公钥。
 DEMO_PUBLIC_KEY_B64 = "5cHYks0CxSR7+BF+S/85AFVMuUx7sB3AQX8veCBuY4g="
@@ -55,7 +56,7 @@ def issue_license(
     """用私钥签发一份许可证（离线签发工具函数；私钥由签发方保管）。"""
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-    key = Ed25519PrivateKey.from_private_bytes(base64.b64decode(private_key_b64))
+    key = Ed25519PrivateKey.from_private_bytes(b64_decode(private_key_b64))
     payload: Dict[str, Any] = {
         "licensee": str(licensee),
         "edition": str(edition),
@@ -187,9 +188,9 @@ def verify_license_payload(
 
     try:
         public_key = Ed25519PublicKey.from_public_bytes(
-            base64.b64decode(public_key_b64 or configured_public_key_b64())
+            b64_decode(public_key_b64 or configured_public_key_b64())
         )
-        public_key.verify(base64.b64decode(str(payload["signature"])), _canonical(payload))
+        public_key.verify(b64_decode(str(payload["signature"])), _canonical(payload))
     except (InvalidSignature, ValueError, TypeError):
         return {"status": "invalid", "reason": "签名验不过（文件被改过或不是本方签发的）"}
     revoked_ids = load_revocations() if revoked is None else revoked

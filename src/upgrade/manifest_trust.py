@@ -31,7 +31,6 @@
 
 from __future__ import annotations
 
-import base64
 import binascii
 import hashlib
 import json
@@ -43,6 +42,7 @@ from src.common.atomic_write import atomic_write_text
 
 from .downloader import _decode_public_key
 from .errors import ManifestError, SignatureError
+from src.common.base64_codec import b64_decode
 
 MANIFEST_SIGNATURE_FIELD = "manifest_signature"
 MANIFEST_SIGNATURE_ALGORITHM_FIELD = "manifest_signature_algorithm"
@@ -125,7 +125,7 @@ def verify_manifest_signature(
         return False
     key = _decode_public_key(public_key)
     try:
-        raw = base64.b64decode(signature.encode("utf-8"), validate=True)
+        raw = b64_decode(signature.encode("utf-8"))
     except (ValueError, binascii.Error) as exc:
         raise SignatureError(f"发布清单 manifest_signature 不是合法 base64：{exc}") from exc
     from cryptography.exceptions import InvalidSignature

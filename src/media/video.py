@@ -138,7 +138,7 @@ def _probe_video(path: Path) -> dict:
                 "-show_entries", plan["entries"][1],
                 "-of", "json", str(path),
             ],
-            capture_output=True, text=True, timeout=plan["timeout"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=plan["timeout"],
         )
     except Exception as exc:  # probe outcome; TS selects re-raise
         run_exc = exc
@@ -358,7 +358,7 @@ def image_to_video(
                 "-movflags", plan["movflags"],
                 str(out),
             ],
-            capture_output=True, text=True, timeout=plan["timeout"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=plan["timeout"],
         )
     except Exception as exc:  # probe outcome; TS selects re-raise
         run_exc = exc

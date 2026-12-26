@@ -51,7 +51,7 @@ from .account_context import (
 from .account_context import (
     require_account_principal as _require_account_principal,
 )
-from src.common.base64_codec import b64_encode as _b64
+from src.common.base64_codec import b64_encode as _b64, b64_decode
 from src._time import utc_now_iso as _now_iso
 
 #: 备份与登录令牌的边界：导出只读，不轮换本机签名密钥。
@@ -3629,7 +3629,7 @@ def _restore_workbench(payload: Any) -> Dict[str, int]:
             report["avatars_skipped"] += 1
             continue
         try:
-            raw = base64.b64decode(str(entry.get("content") or ""))
+            raw = b64_decode(str(entry.get("content") or ""))
         except Exception:  # noqa: BLE001
             report["avatars_skipped"] += 1
             continue
@@ -3872,7 +3872,7 @@ def _restore_knowledge_enterprise(payload: Any) -> Dict[str, int]:
             report["files_skipped"] += 1
             continue
         try:
-            raw = base64.b64decode(str(entry.get("content") or ""))
+            raw = b64_decode(str(entry.get("content") or ""))
         except Exception:  # noqa: BLE001
             report["files_skipped"] += 1
             continue
@@ -3990,7 +3990,7 @@ def _restore_files(
             skipped += 1
             continue
         try:
-            raw = base64.b64decode(str(entry.get("content") or ""))
+            raw = b64_decode(str(entry.get("content") or ""))
         except Exception:  # noqa: BLE001
             skipped += 1
             continue

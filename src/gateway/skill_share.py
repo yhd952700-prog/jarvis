@@ -50,6 +50,7 @@ from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 
 from .skill_manifest import SkillManifestError, normalize_permission_manifest
+from src.common.base64_codec import b64_decode
 
 FORMAT = "jarvis-skill-share"
 FORMAT_VERSION = 1
@@ -288,8 +289,8 @@ def verify_share_package(
     if signer.get("alg") != SIGNER_ALG:
         _fail("分享包签名算法未声明或不识别，拒绝整包。")
     try:
-        public_raw = base64.b64decode(str(signer.get("public_key") or ""), validate=True)
-        signature = base64.b64decode(str(manifest.get("signature") or ""), validate=True)
+        public_raw = b64_decode(str(signer.get("public_key") or ""))
+        signature = b64_decode(str(manifest.get("signature") or ""))
     except ValueError:
         _fail("分享包签名材料不是合法 base64，拒绝整包。")
     fingerprint = hashlib.sha256(public_raw).hexdigest()

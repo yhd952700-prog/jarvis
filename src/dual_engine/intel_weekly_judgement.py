@@ -279,7 +279,7 @@ def resident_test_client() -> IntelWeeklyClient:
     node = os.environ.get("JARVIS_NODE_BIN") or "node"
     proc = subprocess.Popen(
         [node, "--input-type=module", "-e", driver],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
     atexit.register(proc.terminate)
     lock = threading.Lock()
 

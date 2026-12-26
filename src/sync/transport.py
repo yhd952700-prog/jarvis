@@ -24,6 +24,7 @@ import json
 import secrets
 import time
 from typing import Any, Dict
+from src.common.base64_codec import b64_decode
 
 ENVELOPE_VERSION = 1
 MAX_CLOCK_SKEW_SECONDS = 300
@@ -40,7 +41,7 @@ def _b64(raw: bytes) -> str:
 
 def _unb64(text: Any, what: str) -> bytes:
     try:
-        return base64.b64decode(str(text or ""), validate=True)
+        return b64_decode(str(text or ""))
     except Exception as exc:
         raise TransportError(f"同步信封 {what} 不是合法 base64") from exc
 

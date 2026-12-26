@@ -12,7 +12,6 @@ Two guarantees, both user-visible:
 
 from __future__ import annotations
 
-import base64
 import binascii
 import http.client
 import os
@@ -36,6 +35,7 @@ from .sources import (
     open_validated_redirect,
     validate_remote_url,
 )
+from src.common.base64_codec import b64_decode
 
 _USER_AGENT = "Jarvis-AI-OS-Updater/1.0"
 _CHUNK = 1024 * 1024
@@ -124,7 +124,7 @@ def _decode_public_key(value: str | bytes) -> ed25519.Ed25519PublicKey:
             key = serialization.load_pem_public_key(raw)
         else:
             key = ed25519.Ed25519PublicKey.from_public_bytes(
-                base64.b64decode(raw, validate=True)
+                b64_decode(raw)
             )
     except (ValueError, TypeError, binascii.Error) as exc:
         raise SignatureError(f"配置的 Ed25519 公钥无法解析：{exc}") from exc
@@ -154,7 +154,7 @@ def verify_signature(
         )
     key = _decode_public_key(public_key)
     try:
-        signature = base64.b64decode(release.signature.encode("utf-8"), validate=True)
+        signature = b64_decode(release.signature.encode("utf-8"))
     except (ValueError, binascii.Error) as exc:
         raise SignatureError(f"发布清单 signature 不是合法 base64：{exc}") from exc
     try:

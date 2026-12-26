@@ -64,6 +64,7 @@ from ..security.encryption import (
 )
 from src._time import utc_now_iso_aware_seconds as _now_iso
 from src.common.singleton import LazySingleton
+from src.common.base64_codec import b64_decode
 
 logger = logging.getLogger("jarvis.ai.model_config")
 
@@ -974,8 +975,8 @@ class ModelConfigStore:
         payload = stored[len(_ENC_PREFIX):]
         nonce_b64, _, body_b64 = payload.partition(":")
         try:
-            nonce = base64.b64decode(nonce_b64)
-            ciphertext = base64.b64decode(body_b64)
+            nonce = b64_decode(nonce_b64)
+            ciphertext = b64_decode(body_b64)
         except Exception as exc:
             raise ModelConfigError(500, f"模型 {model_id} 的密钥密文损坏") from exc
         cipher = self._get_cipher()

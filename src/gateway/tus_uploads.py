@@ -45,7 +45,6 @@ membership（中途被移出 Space 即 404），会话再绑 principal 本人。
 
 from __future__ import annotations
 
-import base64
 import binascii
 import json
 import logging
@@ -68,6 +67,7 @@ from .account_context import (
     require_account_principal,
     require_write_account_principal,
 )
+from src.common.base64_codec import b64_decode
 
 logger = logging.getLogger(__name__)
 
@@ -138,8 +138,8 @@ def _parse_metadata(raw: Optional[str]) -> Dict[str, str]:
             meta[key] = ""
             continue
         try:
-            meta[key] = base64.b64decode(
-                parts[1].strip(), validate=True).decode("utf-8")
+            meta[key] = b64_decode(
+                parts[1].strip()).decode("utf-8")
         except (binascii.Error, UnicodeDecodeError, ValueError):
             raise HTTPException(
                 status_code=400, detail="Upload-Metadata 格式无效")

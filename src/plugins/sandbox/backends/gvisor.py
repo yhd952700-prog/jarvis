@@ -60,7 +60,7 @@ class GVisorBackend(SandboxBackendBase):
         try:
             result = subprocess.run(
                 [self._runsc_path, "--version"],
-                capture_output=True, text=True, timeout=5,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5,
             )
             return result.returncode == 0
         except (subprocess.TimeoutExpired, FileNotFoundError, OSError):
@@ -73,7 +73,7 @@ class GVisorBackend(SandboxBackendBase):
         try:
             result = subprocess.run(
                 [self._runsc_path, "--version"],
-                capture_output=True, text=True, timeout=5,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5,
             )
             # Output like: "runsc version 1.3.0\n..."
             for line in result.stdout.splitlines():
@@ -138,7 +138,7 @@ class GVisorBackend(SandboxBackendBase):
             proc = subprocess.run(
                 cmd,
                 capture_output=True,
-                text=True,
+                text=True, encoding="utf-8", errors="replace",
                 timeout=timeout + 5,  # Extra 5s for gVisor startup
                 input=input_data,
                 env={**os.environ, **(environment or {})},

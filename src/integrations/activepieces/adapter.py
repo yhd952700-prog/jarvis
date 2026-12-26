@@ -292,7 +292,7 @@ def execute_http_request(
     try:
         proc = subprocess.run(
             [node_bin, str(_RUNTIME_DIR / "runner.cjs")],
-            input=json.dumps(payload), capture_output=True, text=True,
+            input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=max(1, int(timeout_s)) + 15, cwd=str(_RUNTIME_DIR),
             env=env)
     except subprocess.TimeoutExpired as exc:

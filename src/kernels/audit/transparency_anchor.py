@@ -55,6 +55,7 @@ from .dual_signature import (
     canonical_bytes,
     key_id_of,
 )
+from src.common.base64_codec import b64_decode
 
 _GENESIS_PREV = "0" * 64
 
@@ -234,7 +235,7 @@ class TransparencyAnchorLog:
         if entry.key_id != self._key_id:
             return False, "entry key_id does not match the anchor key"
         payload = canonical_bytes(entry._linkage_payload())
-        ok = alg.verify(self._pub, payload, base64.b64decode(entry.signature))
+        ok = alg.verify(self._pub, payload, b64_decode(entry.signature))
         if not ok:
             return False, "anchor signature invalid (entry forged or tampered)"
         if entry.compute_digest() != entry.digest:
@@ -271,7 +272,7 @@ class TransparencyAnchorLog:
             if entry.key_id != self._key_id:
                 return False, "key_id mismatch at seq %d" % i
             payload = canonical_bytes(entry._linkage_payload())
-            if not alg.verify(self._pub, payload, base64.b64decode(entry.signature)):
+            if not alg.verify(self._pub, payload, b64_decode(entry.signature)):
                 return False, "invalid anchor signature at seq %d" % i
             if entry.compute_digest() != entry.digest:
                 return False, "digest mismatch at seq %d" % i

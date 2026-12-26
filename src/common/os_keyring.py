@@ -26,6 +26,7 @@ import logging
 import os
 from pathlib import Path
 from typing import Any, Dict, Optional
+from src.common.base64_codec import b64_decode
 
 logger = logging.getLogger(__name__)
 
@@ -109,7 +110,7 @@ def load_kek(storage_dir: str) -> Optional[bytes]:
     if not raw:
         return None
     try:
-        kek = base64.b64decode(raw, validate=True)
+        kek = b64_decode(raw)
     except Exception:  # noqa: BLE001 - 损坏条目不冒充可用
         logger.warning("os keyring entry corrupt (not base64)")
         return None
