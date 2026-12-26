@@ -6,7 +6,8 @@ POST /v1/company-spaces/{space_id}/records（首批）；sup-idempotency
 分组/群聊、子任务、goals/assign/delegate、employees、connect-apps、
 model-hub、connect-apps connect、files upload、审批建卡/决定、
 日程建单、记账/确认入账、biz 合同登记/供应商报价/社媒草稿/
-歌单/曲目、life 旅行/旅行项/学习卡/关怀人、support 工单/反馈）。
+歌单/曲目、life 旅行/旅行项/学习卡/关怀人、support 工单/反馈、
+org 节点/任职、workflow 定义/副本/导入）。
 密钥类载荷（api_key/token/password 等）进指纹前先经
 redact_secret_fields 只留 sha256，幂等库永不落明文密钥。
 

@@ -16,7 +16,7 @@ import logging
 import time
 from typing import Any, Callable, Dict, List, Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from src._time import epoch_local_text_or_none as _iso
@@ -30,6 +30,8 @@ from src.workflow.definition import (
 from src.workflow.engine import get_workflow_runtime
 from src.workflow.scheduler import get_workflow_scheduler
 from src.workflow.store import get_workflow_store
+
+from .idempotency import idempotent_response
 
 logger = logging.getLogger(__name__)
 
@@ -314,24 +316,35 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def create_definition(
         payload: Dict[str, Any] = Body(...),
         viewer: Any = Depends(dependency),
+        idempotency_key: Optional[str] = Header(
+            None, alias="Idempotency-Key"),
     ) -> Dict[str, Any]:
+        """建定义（Idempotency-Key 同键同体只建一份，回放原定义）。"""
         principal = _viewer_identity(viewer)
         owners = _owners_for(viewer)
         owner = principal or (owners[0] if owners else "")
+        fingerprint_body = copy.deepcopy(payload)
         space_id = _claim_space(viewer, payload)
-        try:
-            definition = normalise_definition(
-                payload, owner_account_id=owner, created_by=principal,
-                space_id=space_id or None,
-            )
-            if space_id:
-                definition["space_id"] = space_id
-            record = _store().create_definition(
-                definition, owner_account_id=owner, created_by=principal
-            )
-        except Exception as exc:  # noqa: BLE001 - 统一翻译成 HTTP
-            raise _http_from(exc)
-        return {"definition": _definition_summary(record)}
+
+        def _do():
+            try:
+                definition = normalise_definition(
+                    payload, owner_account_id=owner, created_by=principal,
+                    space_id=space_id or None,
+                )
+                if space_id:
+                    definition["space_id"] = space_id
+                record = _store().create_definition(
+                    definition, owner_account_id=owner,
+                    created_by=principal
+                )
+            except Exception as exc:  # noqa: BLE001 - 统一翻译成 HTTP
+                raise _http_from(exc)
+            return {"definition": _definition_summary(record)}
+
+        return idempotent_response(
+            owner, idempotency_key, "POST", "/v1/workflow/definitions",
+            fingerprint_body, 201, _do)
 
     @router.get("/definitions/{def_id}")
     def get_definition(def_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
@@ -387,29 +400,43 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         def_id: str,
         payload: Optional[DuplicateRequest] = Body(default=None),
         viewer: Any = Depends(dependency),
+        idempotency_key: Optional[str] = Header(
+            None, alias="Idempotency-Key"),
     ) -> Dict[str, Any]:
+        """复制定义（Idempotency-Key 同键同体只复制一份，回放原副本）。"""
         record = _require_definition(def_id, viewer)
         source = copy.deepcopy(record.get("definition") or {})
         source["name"] = (payload.name if payload and payload.name else f"{record.get('name', '')}（副本）")
         principal = _viewer_identity(viewer)
         space_id = _claim_space(viewer, source)
-        try:
-            definition = normalise_definition(
-                source,
-                owner_account_id=str(record.get("owner_account_id") or ""),
-                created_by=principal or str(record.get("created_by") or ""),
-                space_id=space_id or None,
-            )
-            if space_id:
-                definition["space_id"] = space_id
-            created = _store().create_definition(
-                definition,
-                owner_account_id=str(record.get("owner_account_id") or ""),
-                created_by=definition.get("created_by") or principal,
-            )
-        except Exception as exc:  # noqa: BLE001
-            raise _http_from(exc)
-        return {"definition": _definition_summary(created)}
+
+        def _do():
+            try:
+                definition = normalise_definition(
+                    source,
+                    owner_account_id=str(
+                        record.get("owner_account_id") or ""),
+                    created_by=principal or str(
+                        record.get("created_by") or ""),
+                    space_id=space_id or None,
+                )
+                if space_id:
+                    definition["space_id"] = space_id
+                created = _store().create_definition(
+                    definition,
+                    owner_account_id=str(
+                        record.get("owner_account_id") or ""),
+                    created_by=definition.get("created_by") or principal,
+                )
+            except Exception as exc:  # noqa: BLE001
+                raise _http_from(exc)
+            return {"definition": _definition_summary(created)}
+
+        return idempotent_response(
+            principal or str(record.get("owner_account_id") or ""),
+            idempotency_key, "POST",
+            f"/v1/workflow/definitions/{def_id}/duplicate",
+            {"name": source["name"]}, 201, _do)
 
     @router.get("/definitions/{def_id}/export")
     def export_definition(def_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
@@ -428,26 +455,37 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def import_definition(
         payload: Dict[str, Any] = Body(...),
         viewer: Any = Depends(dependency),
+        idempotency_key: Optional[str] = Header(
+            None, alias="Idempotency-Key"),
     ) -> Dict[str, Any]:
+        """导入定义（Idempotency-Key 同键同体只导入一份，回放原定义）。"""
+        fingerprint_body = copy.deepcopy(payload)
         raw = payload.get("definition") if isinstance(payload.get("definition"), dict) else payload
         raw = dict(raw)
         principal = _viewer_identity(viewer)
         owners = _owners_for(viewer)
         owner = principal or (owners[0] if owners else "")
         space_id = _claim_space(viewer, raw)
-        try:
-            definition = normalise_definition(
-                raw, owner_account_id=owner, created_by=principal,
-                space_id=space_id or None,
-            )
-            if space_id:
-                definition["space_id"] = space_id
-            record = _store().create_definition(
-                definition, owner_account_id=owner, created_by=principal
-            )
-        except Exception as exc:  # noqa: BLE001
-            raise _http_from(exc)
-        return {"definition": _definition_summary(record)}
+
+        def _do():
+            try:
+                definition = normalise_definition(
+                    raw, owner_account_id=owner, created_by=principal,
+                    space_id=space_id or None,
+                )
+                if space_id:
+                    definition["space_id"] = space_id
+                record = _store().create_definition(
+                    definition, owner_account_id=owner,
+                    created_by=principal
+                )
+            except Exception as exc:  # noqa: BLE001
+                raise _http_from(exc)
+            return {"definition": _definition_summary(record)}
+
+        return idempotent_response(
+            owner, idempotency_key, "POST", "/v1/workflow/import",
+            fingerprint_body, 201, _do)
 
     # ── 运行实例 ────────────────────────────────────────────
 

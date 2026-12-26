@@ -50,6 +50,7 @@ from pydantic import BaseModel, Field, field_validator
 from ..common.data_paths import data_store_path
 from ..common.input_guard import validate_description_field, validate_name_field
 from .account_context import deny
+from .idempotency import idempotent_response
 from .policy import require_bearer_payload
 
 logger = logging.getLogger(__name__)
@@ -1602,35 +1603,46 @@ def _delete_subtree(
 
 
 @router.post("/nodes", status_code=201)
-def create_node(req: NodeCreateRequest, viewer=Depends(_org_viewer)) -> Dict[str, Any]:
-    """创建一个组织节点（任意层级；不预设任何部门）。"""
+def create_node(req: NodeCreateRequest, viewer=Depends(_org_viewer),
+                idempotency_key: Optional[str] = Header(
+                    None, alias="Idempotency-Key")) -> Dict[str, Any]:
+    """创建一个组织节点（任意层级；不预设任何部门；Idempotency-Key 同键同体回放原节点）。"""
     account = viewer.principal
-    with _tx() as connection:
-        node = _insert_node(
-            connection,
+
+    def _do():
+        with _tx() as connection:
+            node = _insert_node(
+                connection,
+                account,
+                viewer.principal,
+                name=req.name,
+                kind=req.kind,
+                parent_id=req.parent_id,
+                description=req.description,
+            )
+            version = _record_version(
+                connection,
+                account,
+                actor=viewer.principal,
+                action="create_node",
+                target_node_id=node["node_id"],
+                summary={"name": node["name"], "kind": node["kind"],
+                         "parent_id": node["parent_id"]},
+            )
+        audit_ok = _audit(
+            "org.create_node",
             account,
             viewer.principal,
-            name=req.name,
-            kind=req.kind,
-            parent_id=req.parent_id,
-            description=req.description,
+            node["node_id"],
+            {"name": node["name"], "kind": node["kind"],
+             "version_id": version["version_id"]},
         )
-        version = _record_version(
-            connection,
-            account,
-            actor=viewer.principal,
-            action="create_node",
-            target_node_id=node["node_id"],
-            summary={"name": node["name"], "kind": node["kind"], "parent_id": node["parent_id"]},
-        )
-    audit_ok = _audit(
-        "org.create_node",
-        account,
-        viewer.principal,
-        node["node_id"],
-        {"name": node["name"], "kind": node["kind"], "version_id": version["version_id"]},
-    )
-    return {"node": node, "version": version, "audit_written": audit_ok}
+        return {"node": node, "version": version,
+                "audit_written": audit_ok}
+
+    return idempotent_response(
+        account, idempotency_key, "POST", "/v1/org/nodes",
+        req.model_dump(mode="json"), 201, _do)
 
 
 @router.get("/tree")
@@ -2014,97 +2026,107 @@ def clear_lead(
 
 @router.post("/nodes/{node_id}/members", status_code=201)
 def add_member(
-    node_id: str, req: AssignmentCreateRequest, viewer=Depends(_org_viewer)
+    node_id: str, req: AssignmentCreateRequest, viewer=Depends(_org_viewer),
+    idempotency_key: Optional[str] = Header(
+        None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
-    """把 AI 员工 / 账号挂到节点上，可设主岗与汇报对象。"""
+    """把 AI 员工 / 账号挂到节点上，可设主岗与汇报对象（Idempotency-Key 同键同体回放原任职）。"""
     account = viewer.principal
     subject_type, subject_id, auto_label, subject_agent_id = _clean_subject(req.subject_type, req.subject_id, req.subject_agent_id, viewer=viewer)
     label = str(req.subject_label or "").strip()[:MAX_LABEL] or auto_label
     title = str(req.title or "").strip()[:MAX_TITLE]
-    with _tx() as connection:
-        _node_row(connection, account, node_id)
-        reports_to = _validate_reports_to(connection, account, None, req.reports_to_assignment_id)
-        if reports_to:
-            _require_assignment_space(viewer, _assignment_dict(
-                _assignment_row(connection, account, reports_to)))
-        if req.is_lead:
-            existing_lead = connection.execute(
-                "SELECT assignment_id FROM org_assignments "
-                "WHERE account_id = ? AND node_id = ? AND is_lead = 1",
-                (account, node_id),
-            ).fetchone()
-            if existing_lead is not None:
-                raise deny(
-                    409,
-                    "ORG_LEAD_EXISTS",
-                    "该节点已经有负责人；请用 PUT /v1/org/nodes/{id}/lead 更换，避免静默覆盖。",
+    _read(lambda connection: _node_row(connection, account, node_id))
+
+    def _do():
+        with _tx() as connection:
+            _node_row(connection, account, node_id)
+            reports_to = _validate_reports_to(connection, account, None, req.reports_to_assignment_id)
+            if reports_to:
+                _require_assignment_space(viewer, _assignment_dict(
+                    _assignment_row(connection, account, reports_to)))
+            if req.is_lead:
+                existing_lead = connection.execute(
+                    "SELECT assignment_id FROM org_assignments "
+                    "WHERE account_id = ? AND node_id = ? AND is_lead = 1",
+                    (account, node_id),
+                ).fetchone()
+                if existing_lead is not None:
+                    raise deny(
+                        409,
+                        "ORG_LEAD_EXISTS",
+                        "该节点已经有负责人；请用 PUT /v1/org/nodes/{id}/lead 更换，避免静默覆盖。",
+                    )
+            if subject_agent_id:
+                # 同一人改名后旧名行还在：按不可变 id 防重，不靠名字唯一索引。
+                duplicate = connection.execute(
+                    "SELECT assignment_id FROM org_assignments "
+                    "WHERE account_id = ? AND node_id = ? AND subject_type = ? "
+                    "AND subject_agent_id = ?",
+                    (account, node_id, subject_type, subject_agent_id),
+                ).fetchone()
+                if duplicate is not None:
+                    raise deny(
+                        409,
+                        "ORG_ASSIGNMENT_EXISTS",
+                        "该成员已经在这个节点上；如需调整主兼岗或汇报关系，请修改现有任职记录。",
+                    )
+            assignment_id = uuid.uuid4().hex
+            now = time.time()
+            try:
+                connection.execute(
+                    "INSERT INTO org_assignments "
+                    "(assignment_id, account_id, node_id, subject_type, subject_id, subject_agent_id, "
+                    " subject_label, title, is_lead, is_primary, reports_to_assignment_id, "
+                    " created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        assignment_id,
+                        account,
+                        node_id,
+                        subject_type,
+                        subject_id,
+                        subject_agent_id,
+                        label,
+                        title,
+                        1 if req.is_lead else 0,
+                        1 if req.is_primary else 0,
+                        reports_to,
+                        now,
+                        now,
+                    ),
                 )
-        if subject_agent_id:
-            # 同一人改名后旧名行还在：按不可变 id 防重，不靠名字唯一索引。
-            duplicate = connection.execute(
-                "SELECT assignment_id FROM org_assignments "
-                "WHERE account_id = ? AND node_id = ? AND subject_type = ? "
-                "AND subject_agent_id = ?",
-                (account, node_id, subject_type, subject_agent_id),
-            ).fetchone()
-            if duplicate is not None:
+            except sqlite3.IntegrityError:
                 raise deny(
                     409,
                     "ORG_ASSIGNMENT_EXISTS",
                     "该成员已经在这个节点上；如需调整主兼岗或汇报关系，请修改现有任职记录。",
                 )
-        assignment_id = uuid.uuid4().hex
-        now = time.time()
-        try:
-            connection.execute(
-                "INSERT INTO org_assignments "
-                "(assignment_id, account_id, node_id, subject_type, subject_id, subject_agent_id, "
-                " subject_label, title, is_lead, is_primary, reports_to_assignment_id, "
-                " created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    assignment_id,
-                    account,
-                    node_id,
-                    subject_type,
-                    subject_id,
-                    subject_agent_id,
-                    label,
-                    title,
-                    1 if req.is_lead else 0,
-                    1 if req.is_primary else 0,
-                    reports_to,
-                    now,
-                    now,
-                ),
+            assignment = _assignment_dict(_assignment_row(connection, account, assignment_id))
+            version = _record_version(
+                connection,
+                account,
+                actor=viewer.principal,
+                action="add_member",
+                target_node_id=node_id,
+                summary={
+                    "assignment_id": assignment_id,
+                    "subject_type": subject_type,
+                    "subject_id": subject_id,
+                },
             )
-        except sqlite3.IntegrityError:
-            raise deny(
-                409,
-                "ORG_ASSIGNMENT_EXISTS",
-                "该成员已经在这个节点上；如需调整主兼岗或汇报关系，请修改现有任职记录。",
-            )
-        assignment = _assignment_dict(_assignment_row(connection, account, assignment_id))
-        version = _record_version(
-            connection,
+        audit_ok = _audit(
+            "org.add_member",
             account,
-            actor=viewer.principal,
-            action="add_member",
-            target_node_id=node_id,
-            summary={
-                "assignment_id": assignment_id,
-                "subject_type": subject_type,
-                "subject_id": subject_id,
-            },
+            viewer.principal,
+            node_id,
+            {"assignment_id": assignment_id, "subject_id": subject_id, "version_id": version["version_id"]},
         )
-    audit_ok = _audit(
-        "org.add_member",
-        account,
-        viewer.principal,
-        node_id,
-        {"assignment_id": assignment_id, "subject_id": subject_id, "version_id": version["version_id"]},
-    )
-    return {"assignment": assignment, "version": version, "audit_written": audit_ok}
+        return {"assignment": assignment, "version": version, "audit_written": audit_ok}
+
+    return idempotent_response(
+        account, idempotency_key, "POST",
+        f"/v1/org/nodes/{node_id}/members",
+        req.model_dump(mode="json"), 201, _do)
 
 
 @router.patch("/assignments/{assignment_id}")

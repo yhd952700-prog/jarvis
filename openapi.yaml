@@ -49818,7 +49818,7 @@ paths:
       - org
   /v1/org/nodes:
     post:
-      description: 创建一个组织节点（任意层级；不预设任何部门）。
+      description: 创建一个组织节点（任意层级；不预设任何部门；Idempotency-Key 同键同体回放原节点）。
       operationId: create_node_v1_org_nodes_post
       parameters:
       - in: header
@@ -49845,6 +49845,14 @@ paths:
           - type: string
           - type: 'null'
           title: Authorization
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       requestBody:
         content:
           application/json:
@@ -50163,7 +50171,7 @@ paths:
       - org
   /v1/org/nodes/{node_id}/members:
     post:
-      description: 把 AI 员工 / 账号挂到节点上，可设主岗与汇报对象。
+      description: 把 AI 员工 / 账号挂到节点上，可设主岗与汇报对象（Idempotency-Key 同键同体回放原任职）。
       operationId: add_member_v1_org_nodes__node_id__members_post
       parameters:
       - in: path
@@ -50196,6 +50204,14 @@ paths:
           - type: string
           - type: 'null'
           title: Authorization
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       requestBody:
         content:
           application/json:
@@ -73578,6 +73594,7 @@ paths:
       tags:
       - workflow
     post:
+      description: 建定义（Idempotency-Key 同键同体只建一份，回放原定义）。
       operationId: create_definition_v1_workflow_definitions_post
       parameters:
       - in: header
@@ -73604,6 +73621,14 @@ paths:
           - type: string
           - type: 'null'
           title: Authorization
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       requestBody:
         content:
           application/json:
@@ -73743,6 +73768,7 @@ paths:
       - workflow
   /v1/workflow/definitions/{def_id}/duplicate:
     post:
+      description: 复制定义（Idempotency-Key 同键同体只复制一份，回放原副本）。
       operationId: duplicate_definition_v1_workflow_definitions__def_id__duplicate_post
       parameters:
       - in: path
@@ -73775,6 +73801,14 @@ paths:
           - type: string
           - type: 'null'
           title: Authorization
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       requestBody:
         content:
           application/json:
@@ -74033,6 +74067,7 @@ paths:
       - workflow
   /v1/workflow/import:
     post:
+      description: 导入定义（Idempotency-Key 同键同体只导入一份，回放原定义）。
       operationId: import_definition_v1_workflow_import_post
       parameters:
       - in: header
@@ -74059,6 +74094,14 @@ paths:
           - type: string
           - type: 'null'
           title: Authorization
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       requestBody:
         content:
           application/json:
