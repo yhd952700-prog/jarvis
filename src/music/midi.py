@@ -76,6 +76,7 @@ _ERROR_TEXT = {
     "sysex_payload_short": "truncated sysex payload",
     "invalid_channel_payload": "invalid channel event payload",
     "invalid_tempo": "invalid tempo event",
+    "invalid_time_signature": "invalid time signature event",
 }
 
 

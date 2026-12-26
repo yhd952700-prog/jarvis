@@ -9,8 +9,9 @@
 // payload validity, note on/off pairing (FIFO per
 // channel+pitch, velocity-zero off, unclosed notes
 // held to the last tick), tempo-map duration
-// integration, transpose pitch range with the drum
-// channel exempt, and note count / pitch min /
+// integration, time-signature validity, transpose
+// pitch range with the drum channel exempt, and note
+// count / pitch min /
 // pitch max / pitch histogram. The former Python
 // judgement in src/music/midi.py is deleted; this
 // core is the ONE authority. It stores nothing and
@@ -323,6 +324,22 @@ function judgeParseData(data: DataFact): Verdict {
         tempoEvents.push([event.tick, tempoUs]);
         continue;
       }
+      if (event.status === 0xff && event.payload[0] === 0x58) {
+        // Rhythm-sweep 2026-12-26: time signature is exactly
+        // 4 payload bytes (nn dd cc bb) and beats per bar,
+        // clocks per click and 32nds per quarter are never
+        // zero. A malformed signature refuses instead of
+        // being silently ignored like it was never written.
+        if (
+          event.payload.length !== 5
+          || event.payload[1] === 0
+          || event.payload[3] === 0
+          || event.payload[4] === 0
+        ) {
+          midiFail("invalid_time_signature");
+        }
+        continue;
+      }
       const kind = event.status & 0xf0;
       const channel = event.status & 0x0f;
       if (kind === 0x90 && event.payload[1] > 0) {
@@ -339,14 +356,29 @@ function judgeParseData(data: DataFact): Verdict {
         const key = `${channel}:${event.payload[0]}`;
         const stack = open.get(key);
         if (stack && stack.length > 0) {
-          const [startTick, velocity] = stack.shift()!;
-          notes.push({
-            pitch: event.payload[0],
-            velocity,
-            channel,
-            start: startTick,
-            duration: event.tick - startTick,
-          });
+          // Rhythm-sweep 2026-12-26: tracks are walked in
+          // file order but ticks are one timeline, so an
+          // off can precede a same-pitch on from an earlier
+          // track. Only an on that has already started can
+          // close (earliest such first); an off before every
+          // open on is an orphan, never a negative duration.
+          let pick = -1;
+          for (let i = 0; i < stack.length; i += 1) {
+            if (stack[i][0] <= event.tick
+                && (pick < 0 || stack[i][0] < stack[pick][0])) {
+              pick = i;
+            }
+          }
+          if (pick >= 0) {
+            const [startTick, velocity] = stack.splice(pick, 1)[0];
+            notes.push({
+              pitch: event.payload[0],
+              velocity,
+              channel,
+              start: startTick,
+              duration: event.tick - startTick,
+            });
+          }
         }
       }
     }
