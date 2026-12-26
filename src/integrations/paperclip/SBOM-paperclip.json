@@ -6061,6 +6061,29 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable reads None or caller safe default, fail closed, no fabricated size verdict)",
+      "jarvis_path": "src/dual_engine/size_value_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/size_value_judgement.py",
+        "sidecar/src/size-value-judgement.ts",
+        "src/common/size_value.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 328th batch A (2026-12-26): size value verdicts (bounded, or-default, clamped, bool/None/malformed refused, NaN/Inf never silently pick an endpoint) moved to TS sole authority sidecar/src/size-value-judgement.ts (IPC size.value); Python adapter probes value kind plus float() repr strings only, core unavailable reads None or caller safe default fail closed; former Python judgement deleted.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/size-value-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/size_value.py"
+      ],
+      "wiring_status": "wired default on: ratio value judgement (ops-console/personal-context/kernel-tools/providers-metrics/cost-tracker/a2b/evaluation/identity/voiceprint/advanced-config production callers)"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable reads None or caller safe default, fail closed, no fabricated ratio verdict)",
       "jarvis_path": "src/dual_engine/ratio_value_judgement.py",
       "jarvis_paths": [

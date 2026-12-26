@@ -461,6 +461,7 @@ export const METHOD_SCHEMAS: Record<
   "intel.decision": opMethod(1),
   "ratio.value": opMethod(1),
   "duration.value": opMethod(1),
+  "size.value": opMethod(1),
   "money.amount": opMethod(1),
   "list.pagination": opMethod(1),
   "security.expiry": opMethod(1),

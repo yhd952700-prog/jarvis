@@ -4374,6 +4374,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/common/size_value.py Python judgement deleted (size value verdicts moved to TS sole authority; adapter probes typed facts only, value kind plus float() repr strings cross IPC, core unavailable reads None or caller safe default fail closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-size-value-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS size value judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/size-value-judgement.ts (IPC size.value; Python adapter src/dual_engine/size_value_judgement.py + src/common/size_value.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-size-value-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/common/ratio_value.py Python judgement deleted (ratio value verdicts moved to TS sole authority; adapter probes typed facts only, value kind plus float() repr strings cross IPC, core unavailable reads None or caller safe default fail closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

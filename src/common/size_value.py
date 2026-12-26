@@ -1,19 +1,31 @@
-"""Size boundary validation (size-sweep 2026-12-26).
+"""Size boundary validation.
 
-Single Python-side authority for "is this a usable size" at
-input/config/storage boundaries: a size is a finite,
-non-negative integer number of bytes (or entries/dimension),
-never bool. The traps this kills: ``max(0, int(-1))`` turning a
-negative body limit into 0 = "unlimited" (fail-open), NaN caps
-whose comparisons are all False so eviction never runs, inf
-crashing ``int()``, and a zero/negative entry cap spinning an
-eviction loop forever. Judgement stays with TS cores where they
-own it; this only decides whether a submitted/stored size may
-enter, and what safe value replaces one that may not.
+Single authority for "is this a usable size" at
+input/config/storage boundaries is the TS core
+``size.value``
+(sidecar/src/size-value-judgement.ts,
+dual-engine 328 batch A): a usable size is a
+finite integer within ``[low, high]`` (default
+ceiling 2^63-1). Bool is never a size. The
+traps this kills: ``max(0, int(-1))`` turning a
+negative body limit into 0 = "unlimited"
+(fail-open), NaN caps whose comparisons are all
+False so eviction never runs, inf crashing
+``int()``, and a zero/negative entry cap
+spinning an eviction loop forever. Limit caps
+delegate here through ``limit_value``.
+
+This module keeps probes only (value kind plus
+float() repr string; bounds/default as exact
+integer decimal strings, so the 2^63-1 ceiling
+crosses IPC without double rounding; originals
+never cross). Core unavailable reads fail
+closed: None for bounded, the caller's safe
+default otherwise, never a fabricated size.
+Former Python judgement deleted.
 """
 from __future__ import annotations
 
-import math
 from typing import Any, Optional
 
 #: SQLite INTEGER ceiling; a larger "size" cannot be stored or
@@ -21,16 +33,44 @@ from typing import Any, Optional
 MAX_SIZE = 2**63 - 1
 
 
-def _finite_number(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or value is None:
-        return None
+def _fact(value: Any):
+    """Probe: kind + float() repr string; verdict in TS."""
+    if value is None:
+        return {"kind": "none", "value": None}
+    if isinstance(value, bool):
+        return {"kind": "bool", "value": None}
     try:
-        number = float(value)
+        return {"kind": "value", "value": repr(float(value))}
     except (TypeError, ValueError, OverflowError):
+        return {"kind": "invalid", "value": None}
+
+
+def _int_fact(value: Any):
+    """Probe: exact integer decimal string for bounds/default.
+
+    Bounds/default are typed int; a float bound truncates
+    toward zero as ``int()`` did at the call sites.
+    """
+    return {"kind": "int", "value": str(int(value))}
+
+
+def _judge(method: str, value: Any, **extra: Any) -> Optional[int]:
+    from src.dual_engine.size_value_judgement import judge
+
+    try:
+        params = {"value": _fact(value)}
+        params.update({k: _int_fact(v) for k, v in extra.items()})
+        verdict = judge(method, "global_legacy", params)
+    except Exception:
         return None
-    if not math.isfinite(number):
-        return None
-    return number
+    size = verdict.get("size") if isinstance(
+        verdict, dict) else None
+    if isinstance(size, str):
+        try:
+            return int(size)
+        except ValueError:
+            return None
+    return None
 
 
 def bounded_size(
@@ -41,10 +81,7 @@ def bounded_size(
     Numeric strings convert (existing config/storage contract);
     float sizes truncate toward zero as ``int()`` did.
     """
-    number = _finite_number(value)
-    if number is None or number < low or number > high:
-        return None
-    return int(number)
+    return _judge("bounded", value, low=low, high=high)
 
 
 def size_or_default(
@@ -56,7 +93,8 @@ def size_or_default(
     For limits where 0 means "unlimited", an invalid value must
     land on the default cap, never on 0.
     """
-    size = bounded_size(value, low=low, high=high)
+    size = _judge(
+        "or_default", value, low=low, high=high, default=default)
     return int(default) if size is None else size
 
 
@@ -69,7 +107,6 @@ def clamped_size(
     Unlike ``max(low, min(high, value))``, NaN/Inf/bool never
     silently become an endpoint or disable eviction.
     """
-    number = _finite_number(value)
-    if number is None:
-        return int(default)
-    return max(low, min(high, int(number)))
+    size = _judge(
+        "clamped", value, low=low, high=high, default=default)
+    return int(default) if size is None else size

@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `1b67d3f479eff0774aaf960df99727fe`, 225980 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `ce0c699a386b6ea5ec1682abd4580096`, 226522 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5555,6 +5555,17 @@ SOFTWARE.
   refused); JARVIS duration-value-judgement
   criteria preserved (2178-case differential vs legacy logic,
   0 mismatches).
+- sidecar/src/size-value-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC size.value
+  under the global_legacy envelope (payload
+  space_id/size_value_space_id cross-space claim
+  refused); JARVIS size-value-judgement
+  criteria preserved (9828-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/ratio-value-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -6153,7 +6164,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `2ec24fbea39e456b41ecfd86eecab6ae`, 578280 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `1428641e74e000ef04c3d0ba03816e55`, 579858 bytes, verbatim)
 
 ````json
 {
@@ -12214,6 +12225,29 @@ SOFTWARE.
       "vendored_or_third_party": [],
       "wired_into": [
         "src/common/duration_value.py"
+      ],
+      "wiring_status": "wired default on: ratio value judgement (ops-console/personal-context/kernel-tools/providers-metrics/cost-tracker/a2b/evaluation/identity/voiceprint/advanced-config production callers)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable reads None or caller safe default, fail closed, no fabricated size verdict)",
+      "jarvis_path": "src/dual_engine/size_value_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/size_value_judgement.py",
+        "sidecar/src/size-value-judgement.ts",
+        "src/common/size_value.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 328th batch A (2026-12-26): size value verdicts (bounded, or-default, clamped, bool/None/malformed refused, NaN/Inf never silently pick an endpoint) moved to TS sole authority sidecar/src/size-value-judgement.ts (IPC size.value); Python adapter probes value kind plus float() repr strings only, core unavailable reads None or caller safe default fail closed; former Python judgement deleted.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/size-value-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/size_value.py"
       ],
       "wiring_status": "wired default on: ratio value judgement (ops-console/personal-context/kernel-tools/providers-metrics/cost-tracker/a2b/evaluation/identity/voiceprint/advanced-config production callers)"
     },
