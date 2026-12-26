@@ -66,7 +66,7 @@ def test_evidence_and_subscription_and_tool_confirm():
     assert "展开原文摘录" in EVIDENCE
     assert ".jc-ev-more{min-height:var(--ctl);" in CSS
     # 45 订阅入口面：名+状态点、其他订阅44、官方授权说明一处
-    assert "订阅连接" in CONNECT
+    assert "订阅登录" in CONNECT
     assert ".jc-connect-sub .sub-btn{display:flex;align-items:center;gap:var(--sp-2);min-height:var(--ctl-lg)}" in CSS
     assert ".jc-sub-other{" in CSS and "min-height:var(--ctl)" in CSS
     # 73 C档启用确认危险色保留（触发需待启用C档工具）

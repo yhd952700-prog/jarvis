@@ -27,7 +27,7 @@ def rule(sel):
 
 def test_key_three_steps_first_one_screen():
     # API Key 卡在订阅卡之前，三步编号齐全
-    assert PANEL.find("用 API Key 连接") < PANEL.find("订阅连接")
+    assert PANEL.find("用 API Key 连接") < PANEL.find("订阅登录")
     for step in ("选供应商", "粘贴 API Key", "获取模型，点连接"):
         assert step in PANEL, step
     assert PANEL.count('className="stepk"') == 3
@@ -73,8 +73,11 @@ def test_advanced_fields_folded_no_big_empty_box():
 
 
 def test_orphan_other_subscription_in_card_head():
+    # fix-f: single subscription-login entry in head; other
+    # subscriptions live inside the opened entry
     head = PANEL[PANEL.find("jc-sub-head"):PANEL.find("jc-sub-note")]
-    assert "其他订阅" in head and "jc-sub-other" in head
+    assert "进入订阅登录" in head and "jc-sub-other" in head
+    assert PANEL.find("其他订阅") > PANEL.find("sub-grid")
     assert PANEL.count("其他订阅") == 1
 
 
@@ -115,7 +118,7 @@ def test_i18n_and_built_chunk_registered():
                     .read_text(encoding="utf-8"))
     for key in ("用 API Key 连接", "选供应商", "获取模型，点连接",
                 "高级设置（一般不用改）",
-                "还没连接后端，订阅暂时不能用，先用上方 API Key 连接。"):
+                "还没连接后端，订阅登录暂时不能用。"):
         assert key in en, key
     chunk = (ROOT / "ui2-clean/assets/secondary-islands.js").read_text(
         encoding="utf-8")

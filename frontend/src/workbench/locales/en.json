@@ -7872,5 +7872,15 @@
  "个人知识库暂无文档，上传文件或在上面粘贴文本入库。": "No documents in your personal knowledge base yet. Upload a file or paste text above.",
  "暂无企业分类，在上面填名字新建一个。": "No company categories yet. Enter a name above to create one.",
  "暂无企业文档，上传文件或在上面粘贴正文添加。": "No company documents yet. Upload a file or paste the text above.",
- "暂无企业记忆，在上面写一条记住。": "No company memories yet. Write one above to remember it."
+ "暂无企业记忆，在上面写一条记住。": "No company memories yet. Write one above to remember it.",
+ "订阅登录": "Subscription login",
+ "进入订阅登录": "Open subscription login",
+ "请选择供应商（自己选）": "Choose a provider yourself",
+ "先选供应商": "Choose a provider first",
+ "选一家走官方授权登录，授权后自动回本页；灰点表示后端还没提供入口。凭证只进后端加密存储。": "Pick one and log in through official authorization; you return here automatically. A grey dot means the backend entry is not provided yet. Credentials go only into backend encrypted storage.",
+ "还没连接后端，订阅登录暂时不能用。": "Backend not connected yet, so subscription login is unavailable for now.",
+ "还没有已登录的订阅，选一家登录后状态会出现在这里。": "No subscription logged in yet; pick one and its status will appear here.",
+ "断开订阅": "Disconnect subscription",
+ "连接后可读取目录与绑定。": "Connect to read the catalog and bindings.",
+ "连接后在这里显示本地模型状态。": "Local model status appears here after connecting."
 }

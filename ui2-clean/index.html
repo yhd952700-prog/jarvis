@@ -9247,7 +9247,7 @@ function mhBridge(){
    if(typeof LIVE!=="undefined"&&LIVE){
     try{const c=((typeof state!=="undefined"&&state.companies)||[]).find(x=>x.spaceId===form.spaceId);
      const p=await JarvisAdapter.createProvider({type:form.type,
-      displayName:form.name.trim()||PROVIDER_TYPES.find(t=>t[0]===form.type)[1],
+      displayName:form.name.trim()||(PROVIDER_TYPES.find(t=>t[0]===form.type)||[])[1]||form.type,
       baseUrl:form.baseUrl.trim(),protocol:form.protocol,apiKey:key,
       spaceId:form.spaceId||"",companyId:c?(c.companyId||c.id||""):""});
      if(modelId)await JarvisAdapter.createModel(p.provider_id,modelId);
@@ -9256,7 +9256,7 @@ function mhBridge(){
     return}
    const hasKey=!!key||!!form.keyPresent;
    providers.push({provider_id:uuid(),provider_type:form.type,
-    display_name:form.name.trim()||PROVIDER_TYPES.find(t=>t[0]===form.type)[1],
+    display_name:form.name.trim()||(PROVIDER_TYPES.find(t=>t[0]===form.type)||[])[1]||form.type,
     base_url:form.baseUrl.trim(),model_id:modelId,protocol:form.protocol,
     capabilities:["chat","vision","tools","reasoning"],
     credential:{present:hasKey,updated_at:hasKey?new Date().toISOString():null},

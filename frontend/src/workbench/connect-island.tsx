@@ -264,7 +264,7 @@ function ModelExtraCard({ snap, bridge }: { snap: ConnectSnapshot; bridge: Conne
       <p className="sub jc-card-sub">
         {snap.live
           ? "目录、预设、员工绑定与自动选模型都直连后端；未连接/未验证如实显示，Key 只随本次请求发后端加密存储或瞬态探活，不进前端存储、不回显。"
-          : "未连接后端：本区只作入口说明，连接后才能读取目录与绑定，不显示假数据。"}
+          : "连接后可读取目录与绑定。"}
       </p>
       <details className="adv-group">
         <summary>员工模型绑定与自动选模型</summary>
@@ -370,6 +370,7 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
   const [oauthClient, setOauthClient] = useState("");
   const [oauthRedirect, setOauthRedirect] = useState("");
   const [customOpen, setCustomOpen] = useState(false);
+  const [subOpen, setSubOpen] = useState(false);
   const [custom, setCustom] = useState<CustomSubForm>({
     name: "", authorizationUrl: "", tokenUrl: "", clientId: "", scopes: "",
     issuer: "", baseUrl: "", protocol: "openai_chat", spaceId: snap.defaultSpaceId,
@@ -378,7 +379,7 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
     setCustom((c) => ({ ...c, [k]: e.target.value }));
   // API Key path form state. apiKey is memory-only and cleared on use.
   const [key, setKey] = useState<KeyForm>({
-    type: snap.providerTypes[0]?.[0] ?? "openai", name: "", baseUrl: "",
+    type: "", name: "", baseUrl: "",
     protocol: "openai-compatible", apiKey: "", modelId: "",
     spaceId: snap.defaultSpaceId,
   });
@@ -452,6 +453,7 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
           <label><span className="stepk">1</span>选供应商</label>
           <FormSelect value={key.type}
             onValueChange={(v) => { discGen.current++; setDisc(null); setKey((k) => ({ ...k, type: v, apiKey: "", keyPresent: false })); go("reset"); }} searchable aria-label="供应商">
+            <option value="">请选择供应商（自己选）</option>
             {snap.providerTypes.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
           </FormSelect>
         </div>
@@ -464,10 +466,10 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
         <div className="jc-connect-step">
           <label><span className="stepk">3</span>获取模型，点连接</label>
           <div className="jc-connect-actions">
-            <button className="chip disc-btn" disabled={busy} onClick={() => void discover()}>
+            <button className="chip disc-btn" disabled={busy || !key.type} title={!key.type ? "先选供应商" : undefined} onClick={() => void discover()}>
               {phase === "discovering" ? "正在查询可用模型…" : "获取可用模型"}
             </button>
-            <button className="btn-p jc-connect-go" disabled={busy} onClick={() => void add()}>
+            <button className="btn-p jc-connect-go" disabled={busy || !key.type} title={!key.type ? "先选供应商" : undefined} onClick={() => void add()}>
               {phase === "submitting" ? "连接中…" : "连接"}
             </button>
           </div>
@@ -521,13 +523,14 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
       </div>
       <div className="card jc-connect-sub">
         <div className="jc-sub-head">
-          <b className="jc-card-title">订阅连接</b>
-          <button className="jc-sub-other" aria-expanded={customOpen}
-            onClick={() => setCustomOpen((o) => !o)}>其他订阅</button>
+          <b className="jc-card-title">订阅登录</b>
+          <button className="jc-sub-other" aria-expanded={subOpen}
+            onClick={() => setSubOpen((o) => !o)}>{subOpen ? "收起" : "进入订阅登录"}</button>
         </div>
+        {subOpen && (<>
         <p className="jc-sub-note">{snap.live
-          ? "订阅走官方授权 · 授权后自动回本页；灰点表示后端还没提供入口，先用上方 API Key 连接。凭证只进后端加密存储。"
-          : "还没连接后端，订阅暂时不能用，先用上方 API Key 连接。"}</p>
+          ? "选一家走官方授权登录，授权后自动回本页；灰点表示后端还没提供入口。凭证只进后端加密存储。"
+          : "还没连接后端，订阅登录暂时不能用。"}</p>
         <div className="sub-grid">
           {snap.subs.map(({ name, supported }) => (
             <button key={name} className="sub-btn"
@@ -547,6 +550,19 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
               <span>{name}</span>
             </button>
           ))}
+        </div>
+        {snap.providers.filter((p) => p.authKind === "subscription_oauth").length === 0
+          ? <p className="mh-note">还没有已登录的订阅，选一家登录后状态会出现在这里。</p>
+          : snap.providers.filter((p) => p.authKind === "subscription_oauth").map((p) => (
+            <div key={p.id} className="jc-model-row">
+              <span>{p.name} · {p.stateLabel}</span>
+              {snap.live && <button className="chip" onClick={() => bridge.onRefreshOAuth(p.id)}>刷新订阅授权</button>}
+              <button className="chip chip-danger" onClick={() => bridge.onRemove(p.id)}>断开订阅</button>
+            </div>
+          ))}
+        <div className="mh-actions">
+          <button className="jc-sub-other" aria-expanded={customOpen}
+            onClick={() => setCustomOpen((o) => !o)}>其他订阅</button>
         </div>
         <details className="adv-group">
           <summary>订阅高级设置</summary>
@@ -607,6 +623,7 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
             </div>
           </div>
         )}
+        </>)}
       </div>
       {snap.providers.map((p) => (
         <ProviderCard key={p.id} p={p} snap={snap} bridge={bridge} />
@@ -621,7 +638,7 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
           <b className="jc-card-title">本地模型与离线管理</b>
           <p className="sub jc-card-sub">{snap.live
             ? "本地模型管理入口暂未接通。"
-            : "还没连接后端：本地模型状态连接后在这里显示，不显示假数据。"}</p>
+            : "连接后在这里显示本地模型状态。"}</p>
           <span className="chip">{COPY.unconnected}</span>
         </div>
       )}
