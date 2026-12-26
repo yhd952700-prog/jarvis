@@ -42,6 +42,8 @@ from .common.env_parse import env_int
 from .common.atomic_write import atomic_write_text, exclusive_file_lock, read_text_with_retry
 from .common.env_compat import app_data_dir, get_env
 from .common.redaction import REDACTION_VERSION, redact_log_text
+from .common.journal_value import (
+    epoch_or_none, retention_bytes_or_none, retention_days_or_none)
 from .common.stdio import ensure_utf8_streams  # noqa: F401  (re-export，旧调用点不变)
 
 #: Repo-root ``config/logging.yaml``. The installed build copies it into the
@@ -768,16 +770,18 @@ def _read_retention_settings() -> dict[str, Any]:
 
 
 def _stored_int(payload: dict[str, Any], key: str, default: int) -> int:
-    value = payload.get(key)
-    if isinstance(value, bool) or not isinstance(value, int):
-        return default
-    return max(0, value)
+    judge = retention_days_or_none if key == "retention_days" \
+        else retention_bytes_or_none
+    value = judge(payload.get(key))
+    return default if value is None else value
 
 
 def save_retention_limits(retention_days: int, max_total_bytes: int) -> dict[str, int]:
     """持久化界面上的保留设置；重启后仍生效。非法值按 0（不清理）处理。"""
-    days = max(0, int(retention_days))
-    cap = max(0, int(max_total_bytes))
+    days = retention_days_or_none(retention_days)
+    cap = retention_bytes_or_none(max_total_bytes)
+    if days is None or cap is None:
+        raise ValueError("invalid log retention limits")
     payload = _read_retention_settings()
     payload["retention_days"] = days
     payload["max_total_bytes"] = cap
@@ -911,9 +915,13 @@ def prune_log_retention(
         else resolve_log_file(Path("logs") / "jarvis.log").parent
     )
     default_days, default_bytes = retention_limits()
-    days = default_days if retention_days is None else max(0, retention_days)
-    cap = default_bytes if max_total_bytes is None else max(0, max_total_bytes)
-    stamp = time.time() if now is None else now
+    days = default_days if retention_days is None \
+        else retention_days_or_none(retention_days)
+    cap = default_bytes if max_total_bytes is None \
+        else retention_bytes_or_none(max_total_bytes)
+    stamp = time.time() if now is None else epoch_or_none(now)
+    if days is None or cap is None or stamp is None:
+        raise ValueError("invalid log retention prune arguments")
 
     report: dict[str, Any] = {
         "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),

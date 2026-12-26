@@ -30,6 +30,9 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .common.redaction import mask_user_path
+from .common.journal_value import (
+    bootstrap_lines_or_none, log_event_token, log_field_key_or_none,
+    log_field_text)
 
 BOOTSTRAP_LOG_ENV = "JARVIS_BOOTSTRAP_LOG"
 
@@ -61,7 +64,7 @@ def bootstrap_log_path() -> Path:
 def _format_value(value: Any) -> str:
     if value is None:
         return "-"
-    text = str(value).replace("\r", " ").replace("\n", " ")
+    text = log_field_text(value)
     if not text:
         return '""'
     if any(ch.isspace() for ch in text) or '"' in text:
@@ -74,9 +77,9 @@ def write_event(event: str, **fields: Any) -> str:
 
     路径先做用户名脱敏（``C:\\Users\\<用户>\\...``），目录结构与错误码保留。
     """
-    parts = [time.strftime("%Y-%m-%d %H:%M:%S"), f"evt={event}"]
+    parts = [time.strftime("%Y-%m-%d %H:%M:%S"), f"evt={log_event_token(event)}"]
     for key, value in fields.items():
-        if value is None:
+        if value is None or log_field_key_or_none(key) is None:
             continue
         if key in ("path", "log_dir", "data_dir") and isinstance(value, (str, os.PathLike)):
             value = mask_user_path(str(value))
@@ -96,11 +99,16 @@ def write_event(event: str, **fields: Any) -> str:
 
 def read_bootstrap_log(max_lines: int = 20) -> Optional[str]:
     """读回最后若干行（诊断/演练用；不存在返回 None）。"""
+    count = bootstrap_lines_or_none(max_lines)
+    if count is None:
+        return None
+    if count == 0:
+        return ""
     for target in _candidates():
         try:
             if target.is_file():
                 lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
-                return "\n".join(lines[-max_lines:])
+                return "\n".join(lines[-count:])
         except OSError:
             continue
     return None

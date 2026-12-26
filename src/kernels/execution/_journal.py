@@ -85,6 +85,11 @@ from src.common.ids import new_uuid as new_execution_id  # noqa: F401
 from ...common.close_context import CloseContextMixin
 from ...common.sqlite_no_mmap import apply_no_mmap
 from ...common.sqlite_store import SqliteCloseMixin
+from ...common.journal_value import (
+    checkpoint_interval_or_none, checkpoint_row_valid,
+    event_type_or_none, execution_id_or_none, idempotency_key_or_none,
+    older_than_or_none, payload_or_none, stored_payload,
+    task_name_or_none, total_expected_or_none, total_expected_valid)
 
 
 _SCHEMA = """
@@ -140,7 +145,11 @@ def make_idempotency_key(execution_id: str, task_name: str) -> str:
     *ids* do not (``uuid4()`` per run). So the durable key must be built from
     the execution id + task name, never from a task id.
     """
-    return f"{execution_id}::{task_name}"
+    eid = execution_id_or_none(execution_id)
+    name = task_name_or_none(task_name)
+    if eid is None or name is None:
+        raise ValueError("invalid execution_id or task_name for idempotency key")
+    return f"{eid}::{name}"
 
 
 @dataclass(frozen=True)
@@ -209,12 +218,13 @@ class JournalCheckpoint:
 
 def _parse_iso(value: Optional[str]) -> Optional[datetime]:
     """Parse a journal timestamp; unparsable rows degrade to ``None`` age."""
-    if not value:
+    if not isinstance(value, str) or not value or len(value) > 128:
         return None
     try:
-        return datetime.fromisoformat(value)
+        parsed = datetime.fromisoformat(value)
     except ValueError:
         return None
+    return parsed.replace(tzinfo=None) if parsed.tzinfo else parsed
 
 
 class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
@@ -266,16 +276,23 @@ class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
         立即提交是为了对抗硬 kill：进程被 `kill -9` 时没有 flush 机会，
         尚未 commit 的事件会随进程一起消失，那样 journal 就形同虚设。
         """
+        eid = execution_id_or_none(execution_id)
+        etype = event_type_or_none(event_type)
+        tname = task_name_or_none(task_name) if task_name is not None else None
+        clean = payload_or_none(payload)
+        if eid is None or etype is None or clean is None or (
+                task_name is not None and tname is None):
+            raise ValueError("invalid journal event shape")
         with self._lock:
             cur = self._conn.execute(
                 "INSERT INTO journal_events (execution_id, event_type, task_name, ts, payload)"
                 " VALUES (?, ?, ?, ?, ?)",
                 (
-                    execution_id,
-                    event_type,
-                    task_name,
+                    eid,
+                    etype,
+                    tname,
                     utc_now().isoformat(),
-                    json.dumps(payload, ensure_ascii=False, default=str),
+                    json.dumps(clean, ensure_ascii=False),
                 ),
             )
             self._conn.commit()
@@ -284,6 +301,8 @@ class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
     # -- read ------------------------------------------------------------
 
     def events(self, execution_id: str) -> List[JournalEvent]:
+        if execution_id_or_none(execution_id) is None:
+            return []
         with self._lock:
             rows = self._conn.execute(
                 "SELECT seq, execution_id, event_type, task_name, ts, payload"
@@ -292,11 +311,18 @@ class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
             ).fetchall()
         out: List[JournalEvent] = []
         for seq, eid, etype, tname, ts, payload in rows:
+            if not isinstance(seq, int) or isinstance(seq, bool) \
+                    or execution_id_or_none(eid) is None \
+                    or event_type_or_none(etype) is None:
+                continue
             try:
-                data = json.loads(payload) if payload else {}
-            except (TypeError, ValueError):
-                data = {"_raw": payload}
-            out.append(JournalEvent(seq, eid, etype, tname, ts, data))
+                data = json.loads(payload) if isinstance(payload, str) and payload else {}
+            except ValueError:
+                data = {}
+            out.append(JournalEvent(
+                seq, eid, etype, task_name_or_none(tname),
+                ts if isinstance(ts, str) and len(ts) <= 128 else "",
+                stored_payload(data)))
         return out
 
     def executions(self) -> List[str]:
@@ -304,7 +330,7 @@ class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
             rows = self._conn.execute(
                 "SELECT DISTINCT execution_id FROM journal_events ORDER BY execution_id"
             ).fetchall()
-        return [r[0] for r in rows]
+        return [r[0] for r in rows if execution_id_or_none(r[0]) is not None]
 
     def completed_task_names(self, execution_id: str) -> Set[str]:
         """该 execution 中**已经跑完**的任务名字集合。
@@ -319,7 +345,7 @@ class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
                 "   AND task_name IS NOT NULL",
                 (execution_id,),
             ).fetchall()
-        return {r[0] for r in rows if r[0]}
+        return {n for r in rows if (n := task_name_or_none(r[0]))}
 
     def completed_task_artifacts(self, execution_id: str) -> Dict[str, str]:
         """Map each completed task name to the artifact path it recorded.
@@ -337,12 +363,13 @@ class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
                 (execution_id,),
             ).fetchall()
         out: Dict[str, str] = {}
-        for tname, payload in rows:
+        for raw_name, payload in rows:
+            tname = task_name_or_none(raw_name)
             if not tname:
                 continue
             try:
-                data = json.loads(payload) if payload else {}
-            except (TypeError, ValueError):
+                data = json.loads(payload) if isinstance(payload, str) and payload else {}
+            except ValueError:
                 continue
             path = data.get("artifact_path") if isinstance(data, dict) else None
             if isinstance(path, str) and path:
@@ -363,7 +390,7 @@ class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
                 "   AND task_name IS NOT NULL",
                 (execution_id,),
             ).fetchall()
-            failed = {r[0] for r in rows if r[0]}
+            failed = {n for r in rows if (n := task_name_or_none(r[0]))}
             # 一条任务失败后又被重试成功时，以最后一次成功为准 —— 即不再算作失败。
             return failed - self.completed_task_names(execution_id)
 
@@ -383,12 +410,16 @@ class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
                 "   AND task_name IS NOT NULL AND seq <= ?",
                 (execution_id, max_seq),
             ).fetchall()
-        return {r[0] for r in rows if r[0]}
+        return {n for r in rows if (n := task_name_or_none(r[0]))}
 
     def _insert_checkpoint(
         self, execution_id: str, total_expected: Optional[int] = None
     ) -> JournalCheckpoint:
         """Insert a checkpoint row for the *current* replayed state. Caller holds the lock."""
+        if execution_id_or_none(execution_id) is None \
+                or not total_expected_valid(total_expected):
+            raise ValueError("invalid checkpoint shape")
+        total_expected = total_expected_or_none(total_expected)
         completed = self.completed_task_names(execution_id)
         row = self._conn.execute(
             "SELECT MAX(seq) FROM journal_events WHERE execution_id = ?",
@@ -437,8 +468,11 @@ class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
         `kill -9` right after a completion can lose at most ``interval - 1``
         checkpoint watermarks — never the completed events themselves.
         """
-        if interval < 1:
-            raise ValueError(f"checkpoint interval must be >= 1, got {interval}")
+        clean_interval = checkpoint_interval_or_none(interval)
+        if clean_interval is None or not isinstance(force, bool) \
+                or not total_expected_valid(total_expected):
+            raise ValueError(f"checkpoint interval must be >= 1, got {interval!r}")
+        interval = clean_interval
         with self._lock:
             completed = self.completed_task_names(execution_id)
             count = len(completed)
@@ -466,6 +500,10 @@ class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
             ).fetchone()
         if row is None:
             return None
+        if not checkpoint_row_valid(row):
+            raise CheckpointCorruptError(
+                f"stored checkpoint row for execution {execution_id!r} "
+                "has an invalid shape; refusing to trust it")
         return JournalCheckpoint(*row)
 
     def verify_checkpoint(
@@ -482,6 +520,11 @@ class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
         replayed on top by the caller.
         """
         cp = checkpoint or self.latest_checkpoint(execution_id)
+        if cp is not None and not checkpoint_row_valid((
+                cp.id, cp.execution_id, cp.watermark_seq, cp.completed_count,
+                cp.completed_sha256, cp.total_expected, cp.created_at)):
+            raise CheckpointCorruptError(
+                f"checkpoint for execution {execution_id!r} has an invalid shape")
         if cp is None:
             raise CheckpointMissingError(
                 f"no checkpoint for execution {execution_id!r}: refusing to "
@@ -548,6 +591,12 @@ class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
         the atomic primitive: exactly one concurrent caller wins, including
         across processes sharing the same SQLite file.
         """
+        key = idempotency_key_or_none(idempotency_key)
+        eid = execution_id_or_none(execution_id)
+        tname = task_name_or_none(task_name) if task_name is not None else None
+        if key is None or eid is None or (task_name is not None and tname is None):
+            raise ValueError("invalid idempotency claim shape")
+        idempotency_key, execution_id, task_name = key, eid, tname
         with self._lock:
             cur = self._conn.execute(
                 "INSERT OR IGNORE INTO journal_idempotency"
@@ -559,6 +608,8 @@ class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
             return cur.rowcount == 1
 
     def idempotency_claimed(self, idempotency_key: str) -> bool:
+        if idempotency_key_or_none(idempotency_key) is None:
+            return False
         with self._lock:
             row = self._conn.execute(
                 "SELECT 1 FROM journal_idempotency WHERE idempotency_key = ?",
@@ -568,6 +619,8 @@ class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
 
     def idempotent_result(self, idempotency_key: str) -> Optional[Dict[str, Any]]:
         """The recorded outcome of a claimed side effect, if it completed."""
+        if idempotency_key_or_none(idempotency_key) is None:
+            return None
         with self._lock:
             row = self._conn.execute(
                 "SELECT result FROM journal_idempotency WHERE idempotency_key = ?",
@@ -576,10 +629,10 @@ class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
         if not row or row[0] is None:
             return None
         try:
-            parsed = json.loads(row[0])
-        except (TypeError, ValueError):
-            return {"_raw": row[0]}
-        return parsed if isinstance(parsed, dict) else {"value": parsed}
+            parsed = json.loads(row[0]) if isinstance(row[0], str) else None
+        except ValueError:
+            return {}
+        return stored_payload(parsed) if parsed is not None else {}
 
     def remember_idempotent_result(self, idempotency_key: str, **payload: Any) -> None:
         """Persist the result of an already-claimed side effect.
@@ -588,11 +641,14 @@ class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
         remembering a result would let a caller "prove" work it never
         registered, which is exactly the failure mode this ledger prevents.
         """
+        clean = payload_or_none(payload)
+        if idempotency_key_or_none(idempotency_key) is None or clean is None:
+            raise ValueError("invalid idempotent result shape")
         with self._lock:
             cur = self._conn.execute(
                 "UPDATE journal_idempotency SET result = ? WHERE idempotency_key = ?",
                 (
-                    json.dumps(payload, ensure_ascii=False, default=str),
+                    json.dumps(clean, ensure_ascii=False),
                     idempotency_key,
                 ),
             )
@@ -607,6 +663,8 @@ class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
         already out in the world, and letting a retry run it again is the
         duplicate this ledger exists to stop.
         """
+        if idempotency_key_or_none(idempotency_key) is None:
+            return False
         with self._lock:
             cur = self._conn.execute(
                 "DELETE FROM journal_idempotency"
@@ -633,6 +691,11 @@ class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
         ``older_than_seconds`` filters out executions that just started (a
         scan racing a healthy in-flight run should not report it as orphaned).
         """
+        if older_than_seconds is not None:
+            clean_older = older_than_or_none(older_than_seconds)
+            if clean_older is None:
+                raise ValueError("invalid older_than_seconds")
+            older_than_seconds = clean_older
         with self._lock:
             rows = self._conn.execute(
                 "SELECT execution_id,"
@@ -644,7 +707,7 @@ class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
             ).fetchall()
             candidates = []
             for eid, started_seq, completed_seq, cancelled_seq, last_seq in rows:
-                if started_seq is None:
+                if execution_id_or_none(eid) is None or started_seq is None:
                     continue
                 if completed_seq is not None and completed_seq > started_seq:
                     continue
@@ -667,9 +730,11 @@ class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
                 failed: Set[str] = set()
                 started_order: List[str] = []
                 started_at: Optional[str] = None
-                for _seq, tname, etype, ts in detail:
-                    if etype == "execution_started" and started_at is None:
+                for _seq, raw_name, etype, ts in detail:
+                    if etype == "execution_started" and started_at is None \
+                            and isinstance(ts, str) and len(ts) <= 128:
                         started_at = ts
+                    tname = task_name_or_none(raw_name)
                     if not tname:
                         continue
                     if etype == "task_started":
@@ -697,8 +762,9 @@ class ExecutionJournal(SqliteCloseMixin, CloseContextMixin):
                     IncompleteExecution(
                         execution_id=eid,
                         started_at=started_at,
-                        last_event_at=last_row[3],
-                        last_event_type=last_row[2],
+                        last_event_at=last_row[3] if isinstance(last_row[3], str)
+                        and len(last_row[3]) <= 128 else "",
+                        last_event_type=event_type_or_none(last_row[2]) or "unknown",
                         last_seq=last_seq,
                         age_seconds=age,
                         in_flight_tasks=in_flight,
@@ -721,12 +787,16 @@ def derive_state(events: Iterable[JournalEvent]) -> Dict[str, Any]:
     failed: Set[str] = set()
     stages: List[str] = []
     for ev in events:
-        if ev.event_type == "task_completed" and ev.task_name:
-            completed.add(ev.task_name)
-            failed.discard(ev.task_name)
-        elif ev.event_type == "task_failed" and ev.task_name:
-            if ev.task_name not in completed:
-                failed.add(ev.task_name)
-        elif ev.event_type.endswith("_started"):
-            stages.append(ev.event_type)
+        etype = event_type_or_none(getattr(ev, "event_type", None))
+        tname = task_name_or_none(getattr(ev, "task_name", None))
+        if etype is None:
+            continue
+        if etype == "task_completed" and tname:
+            completed.add(tname)
+            failed.discard(tname)
+        elif etype == "task_failed" and tname:
+            if tname not in completed:
+                failed.add(tname)
+        elif etype.endswith("_started"):
+            stages.append(etype)
     return {"completed": completed, "failed": failed, "stages": stages}

@@ -24,6 +24,8 @@ from typing import Any, Dict, MutableMapping
 
 import structlog
 
+from ..common.journal_value import log_field_key_or_none, log_field_text
+
 _DEFAULT_LOGGER = "jarvis.reliability"
 
 
@@ -35,16 +37,22 @@ def _legacy_fields(
     Caller-supplied fields win over the defaults, matching the old
     ``payload.update(extra)`` order.
     """
+    # Reserved fields are ours, never caller-spoofable (journal-check).
     event = event_dict.pop("event", "")
-    event_dict.setdefault("msg", event)
-    event_dict.setdefault("ts", time.time())
-    event_dict.setdefault("level", method_name.upper())
-    event_dict.setdefault("logger", logger.name)
+    for reserved in ("msg", "ts", "level", "logger"):
+        event_dict.pop(reserved, None)
+    event_dict["msg"] = log_field_text(event)
+    event_dict["ts"] = time.time()
+    event_dict["level"] = method_name.upper()
+    event_dict["logger"] = logger.name
     exc_info = event_dict.pop("exc_info", None)
-    if exc_info:
-        event_dict.setdefault(
-            "exc", logging.Formatter().formatException(exc_info)
-        )
+    if isinstance(exc_info, tuple) and len(exc_info) == 3 \
+            and exc_info[0] is not None:
+        try:
+            event_dict["exc"] = log_field_text(
+                logging.Formatter().formatException(exc_info))
+        except Exception:  # noqa: BLE001 - bad exc_info must not crash emit
+            pass
     return event_dict
 
 
@@ -58,6 +66,12 @@ class StructuredLogger:
     """
 
     def __init__(self, name: str = _DEFAULT_LOGGER, level: int = logging.INFO) -> None:
+        if not isinstance(name, str) or not name.strip() or len(name) > 256 \
+                or any(ord(c) < 0x20 for c in name):
+            raise ValueError("invalid structured logger name")
+        if isinstance(level, bool) or not isinstance(level, int) \
+                or not 0 <= level <= 100:
+            raise ValueError("invalid structured logger level")
         self._logger = logging.getLogger(name)
         if not self._logger.handlers:
             self._logger.addHandler(logging.StreamHandler(sys.stderr))
@@ -75,8 +89,13 @@ class StructuredLogger:
         )
 
     def _emit(self, method: str, msg: str, **fields: Any) -> None:
-        clean = {k: v for k, v in fields.items() if v is not None}
-        getattr(self._bound, method)(msg, **clean)
+        clean = {
+            k: (log_field_text(v) if isinstance(v, str) else v)
+            for k, v in fields.items()
+            if v is not None and log_field_key_or_none(k) is not None
+            and k not in ("msg", "ts", "level", "logger", "event")
+        }
+        getattr(self._bound, method)(log_field_text(msg), **clean)
 
     def debug(self, msg: str, **fields: Any) -> None:
         self._emit("debug", msg, **fields)
@@ -98,6 +117,8 @@ _LOGGER_CACHE: Dict[str, StructuredLogger] = {}
 
 
 def get_struct_logger(name: str = _DEFAULT_LOGGER) -> StructuredLogger:
+    if not isinstance(name, str):
+        raise ValueError("invalid structured logger name")
     cached = _LOGGER_CACHE.get(name)
     if cached is None:
         cached = StructuredLogger(name)
