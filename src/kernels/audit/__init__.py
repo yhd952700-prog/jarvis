@@ -5603,9 +5603,48 @@ def verify_chain_integrity(conn) -> Tuple[bool, int]:
     ``PRAGMA query_only=ON``) and hand it here.
 
     Returns ``(is_ok, total_events)``; semantics are identical to
-    :meth:`AuditStore.verify_integrity`.
+    :meth:`AuditStore.verify_integrity` -- including the external
+    retention-anchor gate: a DB rolled back / swapped against its
+    out-of-DB witness (``mismatch``/``corrupt``) refuses fake-green
+    here too, not only on the store path. ``unknown``/``anchor_behind``
+    do not fail the chain check (evidence gaps, surfaced in stats).
+    In-memory / pathless connections have no anchor file to consult.
     """
-    return AuditStore._verify_integrity_on(conn)
+    result = AuditStore._verify_integrity_on(conn)
+    ok, checked = result
+    if not ok:
+        return result
+    try:
+        rows = conn.execute("PRAGMA database_list").fetchall()
+    except sqlite3.Error:
+        return result
+    db_path = next((r[2] for r in rows if r[1] == "main" and r[2]), "")
+    if not db_path:
+        return result
+    floor, floor_hash, _link = AuditStore._retention_state(conn)
+    row = conn.execute(
+        "SELECT last_seq, last_hash FROM chain_state WHERE id = 1"
+    ).fetchone()
+    tail_seq = int(row[0]) if row else 0
+    tail_hash = row[1] if row else None
+
+    def hash_at_seq(seq: int) -> Optional[str]:
+        found = conn.execute(
+            "SELECT event_hash FROM audit_events WHERE seq = ?",
+            (seq,)).fetchone()
+        return found[0] if found else None
+
+    status = _retention_anchor.assess_anchor(
+        db_path, floor_seq=floor, floor_hash=floor_hash,
+        tail_seq=tail_seq, tail_hash=tail_hash,
+        hash_at_seq=hash_at_seq)
+    if status["status"] in ("mismatch", "corrupt"):
+        logger.warning(
+            "audit verify_chain_integrity refused fake-green on %s: "
+            "external retention anchor %s: %s",
+            db_path, status["status"], status.get("reason"))
+        return False, checked
+    return result
 
 
 _AUDIT_FAILURE_ALERT_MAX_BYTES = 1_048_576  # 1MB cap on the alert file (see below).
