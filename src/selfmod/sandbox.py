@@ -28,6 +28,8 @@ from typing import Dict, List, Sequence
 
 import psutil
 
+from src.common.size_value import clamped_size
+
 from .errors import SandboxError
 from .models import ResourceLimits, RunResult
 
@@ -87,6 +89,9 @@ def _build_env(workdir: Path) -> Dict[str, str]:
 
 
 def _tail(path: Path, max_bytes: int) -> str:
+    # NaN 上限比较全 False 曾整文件读入；坏值落默认尾长。
+    max_bytes = clamped_size(max_bytes, default=200_000,
+                             low=1, high=16 * 1024 * 1024)
     try:
         size = path.stat().st_size
         with open(path, "rb") as handle:

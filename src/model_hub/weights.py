@@ -26,6 +26,7 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from src.common.path_guard import resolve_guarded
+from src.common.size_value import bounded_size, size_or_default
 
 #: 权重目录环境变量（默认数据目录下 local-weights/）。
 WEIGHTS_DIR_ENV = "JARVIS_LOCAL_WEIGHTS_DIR"
@@ -41,6 +42,8 @@ WEIGHT_FORMATS = {
 }
 STATUSES = ("available", "partial", "missing", "corrupt")
 _CHUNK = 1024 * 1024
+#: 单权重下载硬上限：无 expected_size 时也绝不无界填盘。
+MAX_WEIGHT_BYTES = 256 * 1024 * 1024 * 1024
 _SHA_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
@@ -204,8 +207,8 @@ class LocalWeightsManager:
             "total": len(rows),
             "available": sum(1 for r in rows if r["available"]),
             "partial": sum(1 for r in rows if r["status"] == "partial"),
-            "total_bytes": sum(int(r.get("size_bytes") or 0) for r in rows
-                               if r["available"]),
+            "total_bytes": sum(size_or_default(r.get("size_bytes"), 0)
+                               for r in rows if r["available"]),
             "root": str(self.root),
         }
 
@@ -308,6 +311,16 @@ class LocalWeightsManager:
         if expected_sha256 and not _SHA_RE.match(expected_sha256):
             raise WeightsError("expected_sha256 必须是 64 位十六进制",
                                code="bad_sha256")
+        # 尺寸判定唯一权威：坏 expected_size 下载前就拒，
+        # 不等写满盘后 int(inf) 才崩。
+        expected = None
+        if expected_size is not None:
+            expected = bounded_size(
+                expected_size, low=1, high=MAX_WEIGHT_BYTES)
+            if expected is None:
+                raise WeightsError(
+                    f"expected_size 不合法: {expected_size!r}",
+                    code="bad_expected_size")
         from src.common.http_client import httpx_client
 
         with self._lock:
@@ -356,10 +369,14 @@ class LocalWeightsManager:
                                 raise WeightsError(
                                     "上游续传区间不符，保留 .part 待重试",
                                     code="range_mismatch")
-                            self._write_stream(resp, part, append=True)
+                            self._write_stream(
+                                resp, part, append=True,
+                                cap=expected or MAX_WEIGHT_BYTES)
                         elif resp.status_code == 200:
                             # 上游不支持 Range：从头写，不拼错位内容
-                            self._write_stream(resp, part, append=False)
+                            self._write_stream(
+                                resp, part, append=False,
+                                cap=expected or MAX_WEIGHT_BYTES)
                         else:
                             raise WeightsError(
                                 f"下载失败：上游 HTTP {resp.status_code}",
@@ -375,7 +392,7 @@ class LocalWeightsManager:
                     f"下载中断（已保留 .part，可续传）: {exc}",
                     code="download_interrupted") from exc
             size = part.stat().st_size if part.is_file() else 0
-            if expected_size is not None and size != int(expected_size):
+            if expected is not None and size != expected:
                 self._mark_partial(name, url, space_id)
                 raise WeightsError(
                     f"下载大小不符：得到 {size}，期望 {expected_size}"
@@ -400,10 +417,19 @@ class LocalWeightsManager:
             return self._public(row)
 
     @staticmethod
-    def _write_stream(resp: Any, part: Path, append: bool) -> None:
+    def _write_stream(resp: Any, part: Path, append: bool,
+                      cap: int = MAX_WEIGHT_BYTES) -> None:
+        # 边写边计数：超过上限立刻停，绝不把整包写满盘再判断。
+        written = part.stat().st_size if append and part.is_file() else 0
         with open(part, "ab" if append else "wb") as fh:
             for chunk in resp.iter_bytes(_CHUNK):
+                if written + len(chunk) > cap:
+                    fh.write(chunk[:max(0, cap - written)])
+                    raise WeightsError(
+                        f"下载大小超过上限 {cap} 字节（保留 .part）",
+                        code="size_mismatch")
                 fh.write(chunk)
+                written += len(chunk)
 
     def _mark_partial(self, name: str, url: str,
                       space_id: Optional[str]) -> None:

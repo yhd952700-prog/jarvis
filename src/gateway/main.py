@@ -48,6 +48,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa
 # 累计约 1.8s），而本模块顶层并不直接用它：唯一的 ``get_jwt_handler``
 # 使用点在 lifespan 内，已改为函数内惰性导入（与相邻 api_keys 的写法一致）。
 from ..common.env_parse import env_clamped_float  # noqa: E402
+from ..common.size_value import size_or_default as _size_or_default  # noqa: E402
 from ..common.json_codec import deep_merge as _deep_merge  # noqa: E402
 from ..common.input_guard import (  # noqa: E402
     body_model_from_field,
@@ -797,10 +798,15 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
         # 请求体上限与全局单 IP 限流。此前 ``server.limits.*`` 只存在于
         # YAML，没有任何代码读取；现在由 BodyLimitMiddleware /
         # GlobalRateLimitMiddleware 真正执行。
+        # 尺寸判定唯一权威：坏值（负/NaN/inf/bool）落 shipped
+        # 默认上限，绝不落 0=无限；显式 0 仍是关闭上限的 opt-out。
         "limits": {
-            "max_body_bytes": int((limits_cfg or {}).get("max_body_bytes") or 0),
-            "max_upload_bytes": int((limits_cfg or {}).get("max_upload_bytes") or 0),
-            "max_backup_bytes": int((limits_cfg or {}).get("max_backup_bytes") or 0),
+            "max_body_bytes": _size_or_default(
+                (limits_cfg or {}).get("max_body_bytes"), 10 * 1024 * 1024),
+            "max_upload_bytes": _size_or_default(
+                (limits_cfg or {}).get("max_upload_bytes"), 50 * 1024 * 1024),
+            "max_backup_bytes": _size_or_default(
+                (limits_cfg or {}).get("max_backup_bytes"), 256 * 1024 * 1024),
             "rate_limit_per_minute": int(
                 (limits_cfg or {}).get("rate_limit_per_minute") or 0
             ),
@@ -3480,9 +3486,9 @@ def get_app() -> FastAPI:
 
     app.add_middleware(
         BodyLimitMiddleware,
-        max_body_bytes=int(limits.get("max_body_bytes") or 0),
-        max_upload_bytes=int(limits.get("max_upload_bytes") or 0),
-        max_backup_bytes=int(limits.get("max_backup_bytes") or 0),
+        max_body_bytes=limits.get("max_body_bytes"),
+        max_upload_bytes=limits.get("max_upload_bytes"),
+        max_backup_bytes=limits.get("max_backup_bytes"),
     )
 
     # 必填字段预检：注册在速率限制之后 => 位于其外层，422 才能抢在

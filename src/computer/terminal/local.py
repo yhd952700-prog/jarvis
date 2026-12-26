@@ -24,6 +24,7 @@ from src.computer.terminal.config import (
     MAX_OUTPUT_BYTES,
     TerminalConfig,
 )
+from src.common.size_value import clamped_size
 from src.computer.terminal.env_policy import child_env, scrub_secret_values
 from src.computer.terminal.process_registry import get_process_registry
 from src.computer.terminal.scope import TerminalScope, bind_scope, require_scope
@@ -32,7 +33,8 @@ from src.computer.terminal.workspace import resolve_inside
 
 def cap_output(data: bytes, *, secret_values=(),
                max_bytes: int = MAX_OUTPUT_BYTES) -> Dict[str, Any]:
-    limit = max(1, int(max_bytes or MAX_OUTPUT_BYTES))
+    limit = clamped_size(max_bytes, default=MAX_OUTPUT_BYTES,
+                         low=1, high=MAX_OUTPUT_BYTES)
     truncated = len(data) > limit
     text = data[:limit].decode("utf-8", errors="replace")
     try:

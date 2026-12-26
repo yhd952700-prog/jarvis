@@ -31,6 +31,7 @@ from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from src.common.cosine import cosine_similarity as _cosine_authority
+from src.common.size_value import clamped_size
 
 
 class CacheBackend(str, Enum):
@@ -178,8 +179,13 @@ class MemoryCache:
             invalidation_strategy: Eviction strategy to use
         """
         self._cache: Dict[str, CacheEntry] = {}
-        self._max_entries = max_entries
-        self._max_size_bytes = max_size_bytes
+        # 尺寸判定唯一权威：0/负条目上限曾让淘汰死循环，
+        # NaN 字节上限比较全 False 曾让缓存无界。
+        self._max_entries = clamped_size(
+            max_entries, default=10000, low=1, high=1_000_000)
+        self._max_size_bytes = clamped_size(
+            max_size_bytes, default=100 * 1024 * 1024,
+            low=1, high=16 * 1024 * 1024 * 1024)
         self._default_ttl = default_ttl_seconds
         self._strategy = invalidation_strategy
         self._stats = CacheStats()
@@ -396,7 +402,9 @@ class DiskCache:
             default_ttl_seconds: Default TTL in seconds
         """
         self._cache_dir = cache_dir
-        self._max_size_bytes = max_size_bytes
+        self._max_size_bytes = clamped_size(
+            max_size_bytes, default=1024 * 1024 * 1024,
+            low=1, high=64 * 1024 * 1024 * 1024)
         self._default_ttl = default_ttl_seconds
         self._stats = CacheStats()
         self._lock = threading.Lock()
@@ -478,14 +486,52 @@ class DiskCache:
             metadata=metadata or {},
         )
 
+        # 尺寸上限真执行：单条超上限不落盘；落盘后按 mtime
+        # 从旧到新淘汰到总量不超上限（此前上限从未执行）。
+        if size_bytes > self._max_size_bytes:
+            return
         try:
             with open(filepath, "wb") as f:
                 pickle.dump(entry, f)
+            self._evict_over_cap(keep=filepath)
             with self._lock:
-                self._stats.total_size_bytes += size_bytes
-                self._stats.total_entries += 1
+                files = [os.path.join(self._cache_dir, name)
+                         for name in os.listdir(self._cache_dir)
+                         if name.endswith(".cache")]
+                self._stats.total_entries = len(files)
+                self._stats.total_size_bytes = sum(
+                    os.path.getsize(name) for name in files
+                    if os.path.exists(name))
         except Exception:
             pass
+
+    def _evict_over_cap(self, keep: str) -> None:
+        try:
+            names = [name for name in os.listdir(self._cache_dir)
+                     if name.endswith(".cache")]
+        except OSError:
+            return
+        sized = []
+        for name in names:
+            path = os.path.join(self._cache_dir, name)
+            try:
+                sized.append((os.path.getmtime(path), path,
+                              os.path.getsize(path)))
+            except OSError:
+                continue
+        total = sum(size for _, _, size in sized)
+        for _, path, size in sorted(sized):
+            if total <= self._max_size_bytes:
+                break
+            if path == keep:
+                continue
+            try:
+                os.remove(path)
+                total -= size
+                with self._lock:
+                    self._stats.evictions += 1
+            except OSError:
+                continue
 
     def delete(self, key: str) -> bool:
         """Delete a cache entry.
@@ -575,7 +621,8 @@ class SemanticCache:
             embedding_fn: Function to compute embeddings
         """
         self._threshold = similarity_threshold
-        self._max_entries = max_entries
+        self._max_entries = clamped_size(
+            max_entries, default=5000, low=1, high=1_000_000)
         self._embedding_fn = embedding_fn
         self._entries: Dict[str, Tuple[List[float], Any, Dict[str, Any]]] = {}
         self._stats = CacheStats()

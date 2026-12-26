@@ -397,11 +397,19 @@ class SpaceOriginalStore:
             "JARVIS_CONTEXT_COMPRESSION_TTL_SECONDS",
             DEFAULT_STORE_TTL_SECONDS, minimum=60,
             maximum=30 * 24 * 3600, clamp_default=True)
-        self._max_entries = max_entries if max_entries is not None else env_int(
+        # 尺寸判定唯一权威：直传坏值（NaN/负/0/bool）与 env 同
+        # 口径钳制，NaN 比较全 False 曾让淘汰永不触发（无界）。
+        from src.common.size_value import clamped_size
+        self._max_entries = clamped_size(
+            max_entries, default=DEFAULT_STORE_MAX_ENTRIES,
+            low=1, high=10000) if max_entries is not None else env_int(
             "JARVIS_CONTEXT_COMPRESSION_MAX_ENTRIES",
             DEFAULT_STORE_MAX_ENTRIES, minimum=1, maximum=10000,
             clamp_default=True)
-        self._max_bytes = max_bytes if max_bytes is not None else env_int(
+        self._max_bytes = clamped_size(
+            max_bytes, default=DEFAULT_STORE_MAX_BYTES,
+            low=1024, high=1024 * 1024 * 1024,
+        ) if max_bytes is not None else env_int(
             "JARVIS_CONTEXT_COMPRESSION_MAX_BYTES",
             DEFAULT_STORE_MAX_BYTES, minimum=1024,
             maximum=1024 * 1024 * 1024, clamp_default=True)

@@ -17,6 +17,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Match
 
 from src.common.http_headers import content_type_main, parse_nonneg_int_header
+from src.common.size_value import size_or_default
 from src.common.input_guard import (
     JsonShapeError,
     body_model_from_field,
@@ -52,6 +53,14 @@ MESSAGE_MAX_CHARS = 8000
 DEFAULT_MESSAGE_BYTES = MESSAGE_MAX_CHARS * 8 + 1024
 
 
+#: Safe caps when a configured limit is malformed (negative/NaN/
+#: inf/bool): fall back to the shipped defaults, never to
+#: 0 = unlimited. Explicit 0 remains the documented opt-out.
+DEFAULT_MAX_BODY_BYTES = 10 * 1024 * 1024
+DEFAULT_MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+DEFAULT_MAX_BACKUP_BYTES = 256 * 1024 * 1024
+
+
 class BodyLimitMiddleware:
     """Enforce ``max_body_bytes`` (ordinary requests) / ``max_upload_bytes``.
 
@@ -71,14 +80,19 @@ class BodyLimitMiddleware:
         message_max_chars: int = MESSAGE_MAX_CHARS,
     ):
         self.app = app
-        self.max_body_bytes = max(0, int(max_body_bytes or 0))
-        self.max_upload_bytes = max(0, int(max_upload_bytes or 0))
+        self.max_body_bytes = size_or_default(
+            max_body_bytes, DEFAULT_MAX_BODY_BYTES)
+        self.max_upload_bytes = size_or_default(
+            max_upload_bytes, DEFAULT_MAX_UPLOAD_BYTES)
         self.upload_prefixes = tuple(upload_prefixes or DEFAULT_UPLOAD_PREFIXES)
-        self.max_backup_bytes = max(0, int(max_backup_bytes or 0))
+        self.max_backup_bytes = size_or_default(
+            max_backup_bytes, DEFAULT_MAX_BACKUP_BYTES)
         self.backup_prefixes = tuple(backup_prefixes or DEFAULT_BACKUP_PREFIXES)
-        self.max_message_bytes = max(0, int(max_message_bytes or 0))
+        self.max_message_bytes = size_or_default(
+            max_message_bytes, DEFAULT_MESSAGE_BYTES)
         self.message_prefixes = tuple(message_prefixes or DEFAULT_MESSAGE_PREFIXES)
-        self.message_max_chars = max(0, int(message_max_chars or 0))
+        self.message_max_chars = size_or_default(
+            message_max_chars, MESSAGE_MAX_CHARS)
 
     @staticmethod
     def _matches(path: str, prefixes: Iterable[str]) -> bool:

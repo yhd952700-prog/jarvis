@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, Dict, List, Optional, Tuple
 
 from src.common.byte_format import ByteFormatError, format_byte_size
+from src.common.size_value import size_or_default
 from src.common.sqlite_store import SQLITE_MAGIC as _SQLITE_MAGIC  # noqa: F401 - 旧名保留
 from src.common.sqlite_store import is_sqlite_file as _is_sqlite_file
 from src.common.env_file import parse_env_line
@@ -569,7 +570,8 @@ class BackupMetadata:
             backup_type=BackupType(data.get("backup_type", BackupType.FULL.value)),
             sources=[BackupSource(s) for s in data.get("sources", [])],
             timestamp=float(data.get("timestamp", 0.0)),
-            size_bytes=int(data.get("size_bytes", 0)),
+            # 存量坏尺寸（负/bool/inf/垃圾）归 0，不崩不毒化统计
+            size_bytes=size_or_default(data.get("size_bytes"), 0),
             checksum=str(data.get("checksum", "")),
             compressed=bool(data.get("compressed", False)),
             encrypted=bool(data.get("encrypted", False)),
