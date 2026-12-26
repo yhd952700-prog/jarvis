@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `39c920a6fe82581078e6a64c74f7a2d9`, 223779 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `16fcc0b764dfc61ca35f0bd8a52a813e`, 224326 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5544,6 +5544,17 @@ SOFTWARE.
   refused); JARVIS intel-decision-judgement
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
+- sidecar/src/pagination-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC list.pagination
+  under the global_legacy envelope (payload
+  space_id/pagination_space_id cross-space claim
+  refused); JARVIS pagination-judgement
+  criteria preserved (4680-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/expiry-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -6109,7 +6120,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `89f43a4650721fdf61c0502e2c191712`, 571911 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `40e12a451604c85a55f05ef116b21d9a`, 573532 bytes, verbatim)
 
 ````json
 {
@@ -12149,6 +12160,29 @@ SOFTWARE.
         "src/intelligence/decision.py"
       ],
       "wiring_status": "wired default on: intel-decision judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable reads limit 1/offset 0 fail closed, paginate raises, no fabricated page verdict)",
+      "jarvis_path": "src/dual_engine/pagination_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/pagination_judgement.py",
+        "sidecar/src/pagination-judgement.ts",
+        "src/common/pagination.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 324th batch A (2026-12-26): pagination verdicts (limit/offset clamp with malformed fallback, paginate total normalisation, has_more, next_offset always progressing, truncated) moved to TS sole authority sidecar/src/pagination-judgement.ts (IPC list.pagination); Python adapter probes value kind plus int() conversion only, item slicing stays Python, core unavailable reads limit 1/offset 0 fail closed and paginate raises; former Python judgement deleted.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/pagination-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/pagination.py"
+      ],
+      "wiring_status": "wired default on: pagination judgement (conversation/distill/backup/account-memory/task-ledger/knowledge/audit/reminders/routines/workflow production callers)"
     },
     {
       "dependencies_introduced": [],

@@ -6038,6 +6038,29 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable reads limit 1/offset 0 fail closed, paginate raises, no fabricated page verdict)",
+      "jarvis_path": "src/dual_engine/pagination_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/pagination_judgement.py",
+        "sidecar/src/pagination-judgement.ts",
+        "src/common/pagination.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 324th batch A (2026-12-26): pagination verdicts (limit/offset clamp with malformed fallback, paginate total normalisation, has_more, next_offset always progressing, truncated) moved to TS sole authority sidecar/src/pagination-judgement.ts (IPC list.pagination); Python adapter probes value kind plus int() conversion only, item slicing stays Python, core unavailable reads limit 1/offset 0 fail closed and paginate raises; former Python judgement deleted.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/pagination-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/pagination.py"
+      ],
+      "wiring_status": "wired default on: pagination judgement (conversation/distill/backup/account-memory/task-ledger/knowledge/audit/reminders/routines/workflow production callers)"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable reads expired/invalid, fail closed, no fabricated expiry verdict)",
       "jarvis_path": "src/dual_engine/expiry_judgement.py",
       "jarvis_paths": [

@@ -4359,6 +4359,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/common/pagination.py Python judgement deleted (pagination verdicts moved to TS sole authority; adapter probes typed facts only, value kind plus int() decimal strings cross IPC, item slicing stays Python on verdict page range, core unavailable reads limit 1/offset 0 fail closed and paginate raises)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-pagination-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS pagination judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/pagination-judgement.ts (IPC list.pagination; Python adapter src/dual_engine/pagination_judgement.py + src/common/pagination.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-pagination-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/common/expiry.py Python judgement deleted (expiry verdicts moved to TS sole authority; adapter probes typed facts only, value kind plus decimal-string epochs / exact ISO micros cross IPC, float()/ISO parse probes stay Python, core unavailable reads expired/invalid fail closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",
