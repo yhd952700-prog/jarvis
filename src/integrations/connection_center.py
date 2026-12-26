@@ -702,8 +702,12 @@ class ConnectionCenter:
         expires_at = token.get("expires_at")
         try:
             expires_at_f = float(expires_at) if expires_at is not None else None
+            if expires_at_f is not None and (
+                    expires_at_f != expires_at_f
+                    or expires_at_f in (float("inf"), float("-inf"))):
+                expires_at_f = 0.0  # 畸形过期按已过期，不走不过期口径
         except (TypeError, ValueError):
-            expires_at_f = None
+            expires_at_f = 0.0  # 畸形过期按已过期，不走不过期口径
         meta = PROVIDERS.get(service_id, {})
         if access and expires_at_f is not None and expires_at_f > time.time() + 60:
             return access
@@ -779,7 +783,9 @@ class ConnectionCenter:
 
     def handle_oauth_callback(self, service_id: str, *, code: str, state: str, token_exchange: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None, visible_bots: Optional[List[str]] = None, actor: str = "", space_id: Optional[str] = None, company_id: Optional[str] = None, agent_id: Optional[str] = None) -> Dict[str, Any]:
         pending = self._states.pop(state, None)
-        if pending is None or pending["service_id"] != service_id or pending["expires"] < time.time():
+        from src.common.expiry import epoch_expired
+
+        if pending is None or pending["service_id"] != service_id or epoch_expired(pending["expires"]):
             raise OAuthStateError("state 校验失败或已过期（fail-closed）")
         # 回调携带归属仅作一致性核对，与发起不一致即拒绝
         claimed = _ownership_from_kwargs(space_id, company_id, agent_id, check_exists=False)

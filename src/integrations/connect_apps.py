@@ -632,6 +632,10 @@ class ConnectAppsService(SqlitePathConnectMixin):
         expires_at = token.get("expires_at")
         try:
             expires_f = float(expires_at) if expires_at is not None else None
+            if expires_f is not None and (
+                    expires_f != expires_f
+                    or expires_f in (float("inf"), float("-inf"))):
+                raise ValueError("non-finite expires_at")
         except (TypeError, ValueError):
             self._mark_account_invalid(account, actor,
                                        "corrupt_expires_at")
@@ -953,8 +957,10 @@ class ConnectAppsService(SqlitePathConnectMixin):
             if pending is not None:
                 c.execute("DELETE FROM connection_oauth_pending"
                           " WHERE state_hash=?", (state_hash,))
+        from src.common.expiry import epoch_expired
+
         if (pending is None or pending["service_id"] != service_id
-                or pending["expires_at"] < time.time()):
+                or epoch_expired(pending["expires_at"])):
             raise OAuthStateError("state 校验失败或已过期（fail-closed）")
         account = self._require(pending["account_id"])
         meta = PROVIDERS[service_id]
@@ -1576,7 +1582,9 @@ class ConnectAppsService(SqlitePathConnectMixin):
             doc = {}
         if isinstance(doc, dict) and doc.get("expires_at"):
             try:
-                if float(doc["expires_at"]) <= time.time():
+                from src.common.expiry import epoch_expired
+
+                if epoch_expired(doc["expires_at"]):
                     with self._conn() as c:
                         self._set_status(c, account_id, "expired",
                                          health_detail="token_expired")
@@ -1666,7 +1674,9 @@ class ConnectAppsService(SqlitePathConnectMixin):
                     doc = {}
                 if isinstance(doc, dict) and doc.get("expires_at"):
                     try:
-                        if float(doc["expires_at"]) <= time.time():
+                        from src.common.expiry import epoch_expired
+
+                        if epoch_expired(doc["expires_at"]):
                             local_ok, detail, kind = (False, "token_expired",
                                                       "token_expired")
                     except (TypeError, ValueError):

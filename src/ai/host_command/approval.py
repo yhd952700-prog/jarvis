@@ -359,7 +359,9 @@ class ApprovalInterface:
             ) from exc
 
     def _is_expired(self, ar: ApprovalRequest) -> bool:
-        return ar.expires_at is not None and float(ar.expires_at) <= self._now()
+        from src.common.expiry import epoch_expired
+
+        return epoch_expired(ar.expires_at, now=self._now())
 
     def _expire_overdue_locked(self) -> None:
         for ar in list(self._pending.values()):

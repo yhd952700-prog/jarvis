@@ -186,12 +186,22 @@ class TokenPayload:
 
     def is_expired(self, leeway: int = 0) -> bool:
         """Check if token is expired（用抗跳变的时钟，见 ``stable_now_epoch``）"""
-        return stable_now_epoch() + leeway >= self.exp
+        from src.common.expiry import epoch_expired
+
+        # exp 必填：0/NaN/inf/畸形按已过期，不被 falsy 跳过
+        return not isinstance(self.exp, (int, float)) \
+            or isinstance(self.exp, bool) or epoch_expired(
+                self.exp, now=stable_now_epoch() + leeway)
 
     def is_valid_now(self, leeway: int = 0) -> bool:
         """Check if token is valid at current time"""
+        from src.common.expiry import epoch_expired, epoch_not_yet_valid
+
         now = stable_now_epoch() + leeway
-        return self.nbf <= now < self.exp
+        return not epoch_not_yet_valid(self.nbf, now=now) and not (
+            not isinstance(self.exp, (int, float))
+            or isinstance(self.exp, bool)
+            or epoch_expired(self.exp, now=now))
 
 
 #: Durable revocation blocklist location. Env-overridable so tests/containers
@@ -883,13 +893,20 @@ class JWTHandler:
         )
 
         payload = TokenPayload.from_dict(payload_data)
-        if verify_exp and payload.exp and stable_now_epoch() >= payload.exp + self.leeway:
+        from src.common.expiry import epoch_expired, epoch_not_yet_valid
+
+        if verify_exp and (not isinstance(payload.exp, (int, float))
+                           or isinstance(payload.exp, bool)
+                           or epoch_expired(
+                               payload.exp,
+                               now=stable_now_epoch() + self.leeway)):
             raise jwt.ExpiredSignatureError("Signature has expired")
 
         # nbf 用与 exp 同一套口径：抗跳变时钟 + leeway 的时钟偏差容忍。
         # 语义：``nbf`` 最多可以比当前稳定时间"快" ``leeway`` 秒；超过才算未来
         # 令牌。这样时间回拨不会把已登录用户锁在门外，也不会放宽真正的伪造。
-        if payload.nbf and stable_now_epoch() + self.leeway < payload.nbf:
+        if epoch_not_yet_valid(payload.nbf, now=stable_now_epoch(),
+                               leeway=self.leeway):
             raise jwt.InvalidTokenError(
                 "Token is not yet valid (nbf is in the future)"
             )
@@ -934,9 +951,16 @@ class JWTHandler:
             leeway=self.leeway,
         )
         payload = TokenPayload.from_dict(payload_data)
-        if verify_exp and payload.exp and stable_now_epoch() >= payload.exp + self.leeway:
+        from src.common.expiry import epoch_expired, epoch_not_yet_valid
+
+        if verify_exp and (not isinstance(payload.exp, (int, float))
+                           or isinstance(payload.exp, bool)
+                           or epoch_expired(
+                               payload.exp,
+                               now=stable_now_epoch() + self.leeway)):
             raise jwt.ExpiredSignatureError("Signature has expired")
-        if payload.nbf and stable_now_epoch() + self.leeway < payload.nbf:
+        if epoch_not_yet_valid(payload.nbf, now=stable_now_epoch(),
+                               leeway=self.leeway):
             raise jwt.InvalidTokenError(
                 "Token is not yet valid (nbf is in the future)"
             )

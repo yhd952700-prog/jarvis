@@ -427,13 +427,12 @@ def build_router(
             return []
         owners = _owners_for(viewer)
         root = _is_root(viewer)
-        from datetime import datetime, timezone
-
-        now_iso = datetime.now(timezone.utc).isoformat()
         items: List[Dict[str, Any]] = []
         for row in rows or []:
+            from src.common.expiry import iso_expired
+
             expires_at = str(row.get("expires_at") or "")
-            if expires_at and expires_at < now_iso:
+            if iso_expired(row.get("expires_at")):
                 continue
             req_space = str(row.get("space_id") or "")
             if owners is not None and not root:

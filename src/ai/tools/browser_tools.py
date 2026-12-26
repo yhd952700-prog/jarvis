@@ -1410,26 +1410,16 @@ def _verify_browser_approval_record(
             record,
             store,
         )
-    expires_at = record.get("expires_at")
-    if expires_at is not None:
-        try:
-            expired = float(expires_at) <= time.time()
-        except (TypeError, ValueError):
-            return (
-                False,
-                "approval_check_failed",
-                f"审批单 {approval_id} 过期时间形状不合格，未提交",
-                record,
-                store,
-            )
-        if expired:
-            return (
-                False,
-                "approval_expired",
-                f"审批单 {approval_id} 已过期，未提交",
-                record,
-                store,
-            )
+    from src.common.expiry import epoch_expired
+
+    if epoch_expired(record.get("expires_at")):
+        return (
+            False,
+            "approval_expired",
+            f"审批单 {approval_id} 已过期，未提交",
+            record,
+            store,
+        )
     return True, "approved", "", record, store
 
 

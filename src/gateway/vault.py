@@ -26,7 +26,6 @@ import secrets
 import string
 import logging
 import uuid
-from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
@@ -559,7 +558,6 @@ def preflight_bot_use(entry_id: str, agent_id: str,
     if _entry_space_denied(entry, effective_space):
         return "vault_entry_other_space"
     resource = _resource_of(entry_id)
-    now = datetime.now(timezone.utc).isoformat()
     svc = _approval_service()
     try:
         # 崩溃遗留 claim 先对账恢复，批准复用不烧不丢。
@@ -586,8 +584,9 @@ def preflight_bot_use(entry_id: str, agent_id: str,
             except Exception:  # noqa: BLE001
                 pass
             continue
-        expires = req.get("expires_at")
-        if expires and str(expires) <= now:
+        from src.common.expiry import iso_expired
+
+        if iso_expired(req.get("expires_at")):
             continue
         return None
     return "vault_use_claimed" if claimed else "vault_use_not_approved"

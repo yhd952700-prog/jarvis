@@ -312,13 +312,9 @@ def approval_is_expired(
     """pending 但已过 expires_at：有效状态已是 expired（落盘扫描前也算）。"""
     if str(approval.get("status") or "") != "pending":
         return False
-    expires_at = approval.get("expires_at")
-    if expires_at is None:
-        return False
-    try:
-        return float(expires_at) <= (time.time() if now is None else now)
-    except (TypeError, ValueError):
-        return False
+    from src.common.expiry import epoch_expired
+
+    return epoch_expired(approval.get("expires_at"), now=now)
 
 
 def approval_effective_status(

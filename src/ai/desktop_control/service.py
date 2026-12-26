@@ -758,16 +758,15 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
                 str(binding.get("fingerprint") or "") != \
                 _params_fingerprint(kind, params):
             raise BlockedError("approval_action_mismatch", kind)
-        binding_expires = binding.get("expires_at")
-        if isinstance(binding_expires, (int, float)) and \
-                float(binding_expires) <= time.time():
+        from src.common.expiry import epoch_expired
+
+        if epoch_expired(binding.get("expires_at")):
             raise BlockedError("approval_expired", kind)
         if str(approval.get("status") or "") != "approved":
             raise BlockedError(f"approval_not_approved:{approval.get('status')}", kind)
         # Approved-but-stale proposals expire: the decision window
         # (expires_at) bounds execution too, not just deciding.
-        expires_at = approval.get("expires_at")
-        if expires_at is not None and float(expires_at) <= time.time():
+        if epoch_expired(approval.get("expires_at")):
             raise BlockedError("approval_expired", kind)
 
 

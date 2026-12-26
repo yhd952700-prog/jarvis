@@ -102,9 +102,10 @@ class ApprovalBindingStore:
                 raise ApprovalBindingError(
                     "approval_binding_store_corrupt",
                     f"bad record for {aid!r}")
-            expires = rec.get("expires_at")
-            if aid != keep_id and isinstance(expires, (int, float)) \
-                    and float(expires) <= now:
+            from src.common.expiry import epoch_expired
+
+            if aid != keep_id and epoch_expired(
+                    rec.get("expires_at"), now=now):
                 del data["bindings"][aid]
                 pruned += 1
         return data, pruned
@@ -164,9 +165,9 @@ class ApprovalBindingStore:
             if rec.get("consumed"):
                 raise ApprovalBindingError(
                     "approval_already_consumed", str(approval_id))
-            expires = rec.get("expires_at")
-            if isinstance(expires, (int, float)) \
-                    and float(expires) <= now:
+            from src.common.expiry import epoch_expired
+
+            if epoch_expired(rec.get("expires_at"), now=now):
                 raise ApprovalBindingError(
                     "approval_expired", str(approval_id))
             if str(rec.get("space_id") or "") != str(space_id or ""):

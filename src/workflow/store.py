@@ -745,13 +745,10 @@ class WorkflowStore(SqliteTxMixin):
                     return "not_found"
                 if str(row[1]) != "approved":
                     return f"approval_{row[1]}"
-                if row[2] is not None:
-                    try:
-                        expired = float(row[2]) <= now
-                    except (TypeError, ValueError):
-                        expired = True  # 畸形过期 fail-closed
-                    if expired:
-                        return "approval_expired"
+                from src.common.expiry import epoch_expired
+
+                if epoch_expired(row[2], now=now):
+                    return "approval_expired"
             row = conn.execute(
                 "SELECT variables_json FROM workflow_runs WHERE run_id=?",
                 (run_id,)).fetchone()
@@ -1325,8 +1322,9 @@ class WorkflowStore(SqliteTxMixin):
                     "approval_not_decidable_here",
                     "该审批须走其专属决定入口，本面不直批",
                 )
-            expires_at = row["expires_at"]
-            if expires_at is not None and float(expires_at) <= now:
+            from src.common.expiry import epoch_expired
+
+            if epoch_expired(row["expires_at"], now=now):
                 # F4：expired 必须真落盘。旧写法在 _tx 内 UPDATE 后
                 # raise，事务回滚把 expired 一并撤销，单仍 pending。
                 # 现只标记并正常退出事务（提交 expired），出事务后

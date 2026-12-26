@@ -188,7 +188,10 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
                 )
                 if cursor.rowcount != 1:
                     self._conn.rollback()
-                    reason = "expired" if float(row["expires_at"]) <= now else "consume_failed"
+                    from src.common.expiry import epoch_expired
+
+                    reason = "expired" if epoch_expired(
+                        row["expires_at"], now=now) else "consume_failed"
                     return TicketConsumeResult(ok=False, reason=reason)
 
                 self._conn.commit()

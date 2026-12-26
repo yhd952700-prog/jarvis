@@ -107,7 +107,9 @@ class APIKey:
     def is_valid(self) -> bool:
         if self.status != KeyStatus.ACTIVE:
             return False
-        if self.expires_at is not None and time.time() > self.expires_at:
+        from src.common.expiry import epoch_expired
+
+        if epoch_expired(self.expires_at):
             return False
         return True
 

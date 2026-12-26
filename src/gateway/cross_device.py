@@ -82,6 +82,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
+from src.common.expiry import epoch_expired
+
 from . import device_connection, device_registry
 from .account_context import (
     AccountContext,
@@ -247,7 +249,8 @@ def create_pairing_code(
         # 同主体旧码作废：任一时刻至多一枚有效码，减小猜测面。
         data["pairing_codes"] = [
             c for c in data["pairing_codes"]
-            if c.get("principal") != ctx.principal and c.get("expires_at", 0) > now
+            if c.get("principal") != ctx.principal
+            and not epoch_expired(c.get("expires_at"), now=now)
         ]
         data["pairing_codes"].append({
             "code_hash": device_registry.hash_value(code),
@@ -302,17 +305,19 @@ def claim_pairing_code(body: PairClaim, request: Request) -> Dict[str, Any]:
         )
         if entry is None:
             # 猜错也计入所有未过期码的尝试数，达上限整批作废（防枚举）。
-            alive = [c for c in data["pairing_codes"] if c.get("expires_at", 0) > now]
+            alive = [c for c in data["pairing_codes"]
+                     if not epoch_expired(c.get("expires_at"), now=now)]
             for c in alive:
                 c["attempts"] = int(c.get("attempts") or 0) + 1
             data["pairing_codes"] = [
                 c for c in data["pairing_codes"]
                 if int(c.get("attempts") or 0) < PAIR_CODE_MAX_ATTEMPTS
-                and c.get("expires_at", 0) > now
+                and not epoch_expired(c.get("expires_at"), now=now)
             ]
             outcome["error"] = "pairing_code_invalid"
             return
-        if entry.get("used_at") or entry.get("expires_at", 0) <= now:
+        if entry.get("used_at") or epoch_expired(
+                entry.get("expires_at"), now=now):
             outcome["error"] = "pairing_code_invalid"
             return
         device_secret = secrets.token_urlsafe(32)

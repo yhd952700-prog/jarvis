@@ -72,14 +72,10 @@ def decision_approval_consumer(operation: str, approval_id: str) -> Optional[str
             "executed": "denied_already_consumed",
             "expired": "denied_expired",
         }.get(status, "denied_unknown_status")
-    expires = record.get("expires_at")
-    if expires is not None:
-        try:
-            expired = float(expires) <= time.time()
-        except (TypeError, ValueError):
-            expired = True  # 畸形过期 fail-closed
-        if expired:
-            return "denied_expired"
+    from src.common.expiry import epoch_expired
+
+    if epoch_expired(record.get("expires_at")):
+        return "denied_expired"
     if not store.consume_approval(str(approval_id), operation=str(operation)):
         return "denied_already_consumed"
     return None

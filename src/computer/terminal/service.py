@@ -371,8 +371,9 @@ class BotTerminalService(WorkflowStoreLazyMixin):
             if str(approval.get("status") or "") != "approved":
                 raise TerminalBlockedError(
                     f"approval_not_approved:{approval.get('status')}，未批不执行")
-            expires_at = approval.get("expires_at")
-            if expires_at is not None and float(expires_at) <= time.time():
+            from src.common.expiry import epoch_expired
+
+            if epoch_expired(approval.get("expires_at")):
                 raise TerminalBlockedError("approval_expired：批准已过期，不执行")
         except Exception:
             self._release_reservation(approval_id)

@@ -225,7 +225,9 @@ class ApiKeyManager:
             if isinstance(key.key_hash, str) and hmac.compare_digest(
                     key.key_hash.encode("utf-8"), key_hash.encode("utf-8")):
                 # Check expiration
-                if key.expires_at and time.time() > key.expires_at:
+                from src.common.expiry import epoch_expired
+
+                if epoch_expired(key.expires_at):
                     return None
                 key.last_used_at = time.time()
                 return key
@@ -493,12 +495,20 @@ class SessionManager:
             return None
 
         now = time.time()
-        # Check absolute expiry
-        if now > session.expires_at:
+        from src.common.expiry import epoch_expired
+
+        # Check absolute expiry（NaN/畸形按已过期；expires_at 必填）
+        if session.expires_at is None or epoch_expired(
+                session.expires_at, now=now):
             session.is_active = False
             return None
         # Check idle timeout
-        if now - session.last_activity_at > self._idle_timeout:
+        idle = now - session.last_activity_at \
+            if isinstance(session.last_activity_at, (int, float)) \
+            and not isinstance(session.last_activity_at, bool) \
+            and session.last_activity_at == session.last_activity_at \
+            else float("inf")
+        if idle > self._idle_timeout:
             session.is_active = False
             return None
 
@@ -538,10 +548,13 @@ class SessionManager:
         Returns the count of cleaned sessions.
         """
         now = time.time()
+        from src.common.expiry import epoch_expired
+
         expired_ids = [
             sid
             for sid, s in self._sessions.items()
-            if not s.is_active or now > s.expires_at
+            if not s.is_active or s.expires_at is None
+            or epoch_expired(s.expires_at, now=now)
         ]
         for sid in expired_ids:
             del self._sessions[sid]

@@ -81,13 +81,10 @@ def _match_reusable_write_call(
             if str(row.get("status") or "") != status:
                 continue
             if status == "pending":
-                expires = row.get("expires_at")
-                if expires is not None:
-                    try:
-                        if float(expires) <= now:
-                            continue
-                    except (TypeError, ValueError):
-                        continue  # 畸形过期 fail-closed，不当恢复点
+                from src.common.expiry import epoch_expired
+
+                if epoch_expired(row.get("expires_at"), now=now):
+                    continue  # 畸形/NaN 过期 fail-closed，不当恢复点
             inputs = row.get("inputs") or {}
             variables = row.get("variables") or {}
             if variables.get(_CLAIM_KEY):
@@ -320,18 +317,14 @@ def execute_write_call(
             "reason": f"approval_{record['status']}",
             "approval_id": approval_id,
         }
-    expires_at = record.get("expires_at")
-    if expires_at is not None:
-        try:
-            expired = float(expires_at) <= time.time()
-        except (TypeError, ValueError):
-            expired = True  # 畸形过期 fail-closed
-        if expired:
-            return {
-                "executed": False,
-                "reason": "approval_expired",
-                "approval_id": approval_id,
-            }
+    from src.common.expiry import epoch_expired
+
+    if epoch_expired(record.get("expires_at")):
+        return {
+            "executed": False,
+            "reason": "approval_expired",
+            "approval_id": approval_id,
+        }
     claim_token = uuid.uuid4().hex
     fresh = record
     # 跨进程 CAS 认领（store 同事务读-判-写+原值 CAS，同事务复核

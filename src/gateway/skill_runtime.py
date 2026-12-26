@@ -209,8 +209,9 @@ class SkillApprovalStore:
         if require_uses and int(row.get("uses_remaining", 0) or 0) == 0:
             # -1 表示"始终允许"，不算用尽。
             return False
-        expires = _parse_iso(row.get("expires_at"))
-        if expires is not None and expires < datetime.now(timezone.utc):
+        from src.common.expiry import iso_expired
+
+        if iso_expired(row.get("expires_at")):
             return False
         return True
 
@@ -342,7 +343,6 @@ class SkillApprovalStore:
 
     def remembered(self, skill_id: Optional[str] = None) -> List[Dict[str, Any]]:
         """列出仍然有效的「记住的授权」；``skill_id`` 为空表示全部技能。"""
-        now = datetime.now(timezone.utc)
         out: List[Dict[str, Any]] = []
         with _APPROVAL_LOCK:
             for row in self._load():
@@ -350,8 +350,9 @@ class SkillApprovalStore:
                     continue
                 if int(row.get("uses_remaining", 0) or 0) == 0:
                     continue
-                expires = _parse_iso(row.get("expires_at"))
-                if expires is not None and expires < now:
+                from src.common.expiry import iso_expired
+
+                if iso_expired(row.get("expires_at")):
                     continue
                 if skill_id and str(row.get("skill_id") or "") != skill_id:
                     continue
@@ -365,13 +366,13 @@ class SkillApprovalStore:
             for row in rows:
                 if str(row.get("approval_id") or "") != approval_id:
                     continue
-                expires = _parse_iso(row.get("expires_at"))
+                from src.common.expiry import iso_expired
+
                 if not (
                     row.get("status") == "approved"
                     and row.get("mode") == "always"
                     and int(row.get("uses_remaining", 0) or 0) != 0
-                    and not (expires is not None
-                             and expires < datetime.now(timezone.utc))
+                    and not iso_expired(row.get("expires_at"))
                 ):
                     # 状态机：只有仍有效的记住授权可撤销（与
                     # remembered/revoke_all 同口径）；pending 走
@@ -389,7 +390,6 @@ class SkillApprovalStore:
     def revoke_all(self, *, revoked_by: str, skill_id: Optional[str] = None) -> int:
         """清除某个技能（或全部技能）记住的授权，返回清除条数。"""
         cleared = 0
-        now = datetime.now(timezone.utc)
         with _APPROVAL_LOCK:
             rows = self._load()
             for row in rows:
@@ -397,8 +397,9 @@ class SkillApprovalStore:
                     continue
                 if int(row.get("uses_remaining", 0) or 0) == 0:
                     continue
-                expires = _parse_iso(row.get("expires_at"))
-                if expires is not None and expires < now:
+                from src.common.expiry import iso_expired
+
+                if iso_expired(row.get("expires_at")):
                     continue
                 if skill_id and str(row.get("skill_id") or "") != skill_id:
                     continue

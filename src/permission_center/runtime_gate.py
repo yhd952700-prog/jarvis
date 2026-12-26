@@ -35,7 +35,6 @@ from __future__ import annotations
 import logging
 import os
 import threading
-from datetime import datetime, timezone
 from typing import Any, Dict, Optional, Tuple
 
 from .service import (
@@ -321,7 +320,6 @@ def _find_gate_request(
             agent_id=agent_id, status=status)
     except Exception:  # noqa: BLE001 - 查不到按无处理，消费仍是判据
         return None
-    now = datetime.now(timezone.utc).isoformat()
     op = normalize_operation(operation)
     for req in rows:
         if req.get("category") != category \
@@ -334,8 +332,9 @@ def _find_gate_request(
             continue
         if req.get("consumed_at"):
             continue
-        expires = req.get("expires_at")
-        if expires and str(expires) <= now:
+        from src.common.expiry import iso_expired
+
+        if iso_expired(req.get("expires_at")):
             continue
         return req
     return None
