@@ -4082,6 +4082,35 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-openclaw-dual-engine-agent-loop-payload@66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b",
+      "name": "openclaw/dual-engine-agent-loop-payload",
+      "version": "66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-openclaw-dual-engine-agent-loop-payload@66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/runtime/openclaw/ (53-file agent-loop closure + 6 type stubs; test-only registered, not reachable from server.ts)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-dual-engine-openclaw-dual-engine-bind-spec@66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b",
       "name": "openclaw/dual-engine-bind-spec",
       "version": "66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b",
@@ -7350,6 +7379,69 @@
         {
           "name": "liuhao:wiring-status",
           "value": "wired default on: byte-format judgement"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/paperclip/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/paperclip/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-paperclip-calendar-store-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/calendar_store_judgement",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Ported from Paperclip (paperclipai/paperclip) as src/dual_engine/calendar_store_judgement.py; see src/integrations/paperclip/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/paperclipai/paperclip"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/paperclipai/paperclip/commit/76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-paperclip-calendar-store-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "paperclipai/paperclip"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/dual_engine/calendar_store_judgement.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/dual_engine/calendar_store_judgement.py; sidecar/src/calendar-store-judgement.ts; src/calendar_ledger/calendar_store.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "packages/shared/src/validators"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated calendar-store verdict)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default on: calendar-store judgement"
         },
         {
           "name": "liuhao:license-file",
@@ -11567,6 +11659,35 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-calendar-store-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/dual-engine-calendar-store-judgement",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-calendar-store-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/calendar-store-judgement.ts (IPC calendar.store; Python adapter src/dual_engine/calendar_store_judgement.py + src/calendar_ledger/calendar_store.py)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-canary-gate-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
       "name": "paperclip/dual-engine-canary-gate-judgement",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
@@ -13510,6 +13631,35 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-global-legacy-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/dual-engine-global-legacy-judgement",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-global-legacy-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/global-legacy-judgement.ts (IPC space.legacy_claim; Python adapter src/dual_engine/global_legacy_judgement.py + src/common/global_legacy.py)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-goal-notify@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
       "name": "paperclip/dual-engine-goal-notify",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
@@ -14670,151 +14820,6 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-life-study-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "name": "paperclip/dual-engine-life-study-judgement",
-      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
-      "purl": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-life-study-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "properties": [
-        {
-          "name": "liuhao:registration",
-          "value": "compliance/DUAL-ENGINE-SBOM.json"
-        },
-        {
-          "name": "liuhao:dual-engine-type",
-          "value": "upstream_core_port"
-        },
-        {
-          "name": "liuhao:ported-into",
-          "value": "sidecar/src/life-study-judgement.ts (IPC life.study; Python adapter src/dual_engine/life_study_judgement.py + src/life/study.py)"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-global-legacy-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "name": "paperclip/dual-engine-global-legacy-judgement",
-      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
-      "purl": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-global-legacy-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "properties": [
-        {
-          "name": "liuhao:registration",
-          "value": "compliance/DUAL-ENGINE-SBOM.json"
-        },
-        {
-          "name": "liuhao:dual-engine-type",
-          "value": "upstream_core_port"
-        },
-        {
-          "name": "liuhao:ported-into",
-          "value": "sidecar/src/global-legacy-judgement.ts (IPC space.legacy_claim; Python adapter src/dual_engine/global_legacy_judgement.py + src/common/global_legacy.py)"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-upload-scan-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "name": "paperclip/dual-engine-upload-scan-judgement",
-      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
-      "purl": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-upload-scan-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "properties": [
-        {
-          "name": "liuhao:registration",
-          "value": "compliance/DUAL-ENGINE-SBOM.json"
-        },
-        {
-          "name": "liuhao:dual-engine-type",
-          "value": "upstream_core_port"
-        },
-        {
-          "name": "liuhao:ported-into",
-          "value": "sidecar/src/upload-scan-judgement.ts (IPC security.upload_scan; Python adapter src/dual_engine/upload_scan_judgement.py + src/security/upload_scan.py)"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-calendar-store-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "name": "paperclip/dual-engine-calendar-store-judgement",
-      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
-      "purl": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-calendar-store-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "properties": [
-        {
-          "name": "liuhao:registration",
-          "value": "compliance/DUAL-ENGINE-SBOM.json"
-        },
-        {
-          "name": "liuhao:dual-engine-type",
-          "value": "upstream_core_port"
-        },
-        {
-          "name": "liuhao:ported-into",
-          "value": "sidecar/src/calendar-store-judgement.ts (IPC calendar.store; Python adapter src/dual_engine/calendar_store_judgement.py + src/calendar_ledger/calendar_store.py)"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-office-esign-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "name": "paperclip/dual-engine-office-esign-judgement",
-      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
-      "purl": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-office-esign-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "properties": [
-        {
-          "name": "liuhao:registration",
-          "value": "compliance/DUAL-ENGINE-SBOM.json"
-        },
-        {
-          "name": "liuhao:dual-engine-type",
-          "value": "upstream_core_port"
-        },
-        {
-          "name": "liuhao:ported-into",
-          "value": "sidecar/src/office-esign-judgement.ts (IPC office.esign; Python adapter src/dual_engine/office_esign_judgement.py + src/office/esign.py)"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ]
-    },
-    {
-      "type": "library",
       "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-life-household-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
       "name": "paperclip/dual-engine-life-household-judgement",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
@@ -14861,6 +14866,35 @@
         {
           "name": "liuhao:ported-into",
           "value": "sidecar/src/life-shopping-judgement.ts (IPC life.shopping; Python adapter src/dual_engine/life_shopping_judgement.py + src/life/shopping.py)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-life-study-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/dual-engine-life-study-judgement",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-life-study-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/life-study-judgement.ts (IPC life.study; Python adapter src/dual_engine/life_study_judgement.py + src/life/study.py)"
         }
       ],
       "licenses": [
@@ -15731,6 +15765,35 @@
         {
           "name": "liuhao:ported-into",
           "value": "sidecar/src/office-doc-comments-judgement.ts (IPC office.doc_comments; Python adapter src/dual_engine/office_doc_comments_judgement.py + src/office/doc_comments.py)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-office-esign-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/dual-engine-office-esign-judgement",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-office-esign-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/office-esign-judgement.ts (IPC office.esign; Python adapter src/dual_engine/office_esign_judgement.py + src/office/esign.py)"
         }
       ],
       "licenses": [
@@ -18788,6 +18851,35 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-upload-scan-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/dual-engine-upload-scan-judgement",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
+      "purl": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-upload-scan-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:registration",
+          "value": "compliance/DUAL-ENGINE-SBOM.json"
+        },
+        {
+          "name": "liuhao:dual-engine-type",
+          "value": "upstream_core_port"
+        },
+        {
+          "name": "liuhao:ported-into",
+          "value": "sidecar/src/upload-scan-judgement.ts (IPC security.upload_scan; Python adapter src/dual_engine/upload_scan_judgement.py + src/security/upload_scan.py)"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-dual-engine-paperclip-dual-engine-upstream-error@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
       "name": "paperclip/dual-engine-upstream-error",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
@@ -20213,6 +20305,69 @@
         {
           "name": "liuhao:wiring-status",
           "value": "wired default on: github-digest judgement"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/paperclip/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/paperclip/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-paperclip-global-legacy-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/global_legacy_judgement",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Ported from Paperclip (paperclipai/paperclip) as src/dual_engine/global_legacy_judgement.py; see src/integrations/paperclip/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/paperclipai/paperclip"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/paperclipai/paperclip/commit/76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-paperclip-global-legacy-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "paperclipai/paperclip"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/dual_engine/global_legacy_judgement.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/dual_engine/global_legacy_judgement.py; sidecar/src/global-legacy-judgement.ts; src/common/global_legacy.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "packages/shared/src/validators"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated global-legacy verdict)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default on: global-legacy judgement"
         },
         {
           "name": "liuhao:license-file",
@@ -22683,321 +22838,6 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:generic/jarvis-port-paperclip-life-study-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "name": "paperclip/life_study_judgement",
-      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "description": "Ported from Paperclip (paperclipai/paperclip) as src/dual_engine/life_study_judgement.py; see src/integrations/paperclip/THIRD_PARTY_NOTICES.md",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/paperclipai/paperclip"
-        },
-        {
-          "type": "distribution",
-          "url": "https://github.com/paperclipai/paperclip/commit/76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
-        }
-      ],
-      "purl": "pkg:generic/jarvis-port-paperclip-life-study-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "properties": [
-        {
-          "name": "liuhao:ported-from",
-          "value": "paperclipai/paperclip"
-        },
-        {
-          "name": "liuhao:upstream-commit",
-          "value": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
-        },
-        {
-          "name": "liuhao:jarvis-path",
-          "value": "src/dual_engine/life_study_judgement.py"
-        },
-        {
-          "name": "liuhao:jarvis-paths",
-          "value": "src/dual_engine/life_study_judgement.py; sidecar/src/life-study-judgement.ts; src/life/study.py"
-        },
-        {
-          "name": "liuhao:upstream-paths",
-          "value": "packages/shared/src/validators"
-        },
-        {
-          "name": "liuhao:feature-flag",
-          "value": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated study verdict)"
-        },
-        {
-          "name": "liuhao:wiring-status",
-          "value": "wired default on: life study judgement"
-        },
-        {
-          "name": "liuhao:license-file",
-          "value": "src/integrations/paperclip/LICENSE.txt"
-        },
-        {
-          "name": "liuhao:notices-file",
-          "value": "src/integrations/paperclip/THIRD_PARTY_NOTICES.md"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:generic/jarvis-port-paperclip-global-legacy-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "name": "paperclip/global_legacy_judgement",
-      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "description": "Ported from Paperclip (paperclipai/paperclip) as src/dual_engine/global_legacy_judgement.py; see src/integrations/paperclip/THIRD_PARTY_NOTICES.md",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/paperclipai/paperclip"
-        },
-        {
-          "type": "distribution",
-          "url": "https://github.com/paperclipai/paperclip/commit/76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
-        }
-      ],
-      "purl": "pkg:generic/jarvis-port-paperclip-global-legacy-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "properties": [
-        {
-          "name": "liuhao:ported-from",
-          "value": "paperclipai/paperclip"
-        },
-        {
-          "name": "liuhao:upstream-commit",
-          "value": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
-        },
-        {
-          "name": "liuhao:jarvis-path",
-          "value": "src/dual_engine/global_legacy_judgement.py"
-        },
-        {
-          "name": "liuhao:jarvis-paths",
-          "value": "src/dual_engine/global_legacy_judgement.py; sidecar/src/global-legacy-judgement.ts; src/common/global_legacy.py"
-        },
-        {
-          "name": "liuhao:upstream-paths",
-          "value": "packages/shared/src/validators"
-        },
-        {
-          "name": "liuhao:feature-flag",
-          "value": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated global-legacy verdict)"
-        },
-        {
-          "name": "liuhao:wiring-status",
-          "value": "wired default on: global-legacy judgement"
-        },
-        {
-          "name": "liuhao:license-file",
-          "value": "src/integrations/paperclip/LICENSE.txt"
-        },
-        {
-          "name": "liuhao:notices-file",
-          "value": "src/integrations/paperclip/THIRD_PARTY_NOTICES.md"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:generic/jarvis-port-paperclip-upload-scan-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "name": "paperclip/upload_scan_judgement",
-      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "description": "Ported from Paperclip (paperclipai/paperclip) as src/dual_engine/upload_scan_judgement.py; see src/integrations/paperclip/THIRD_PARTY_NOTICES.md",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/paperclipai/paperclip"
-        },
-        {
-          "type": "distribution",
-          "url": "https://github.com/paperclipai/paperclip/commit/76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
-        }
-      ],
-      "purl": "pkg:generic/jarvis-port-paperclip-upload-scan-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "properties": [
-        {
-          "name": "liuhao:ported-from",
-          "value": "paperclipai/paperclip"
-        },
-        {
-          "name": "liuhao:upstream-commit",
-          "value": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
-        },
-        {
-          "name": "liuhao:jarvis-path",
-          "value": "src/dual_engine/upload_scan_judgement.py"
-        },
-        {
-          "name": "liuhao:jarvis-paths",
-          "value": "src/dual_engine/upload_scan_judgement.py; sidecar/src/upload-scan-judgement.ts; src/security/upload_scan.py"
-        },
-        {
-          "name": "liuhao:upstream-paths",
-          "value": "packages/shared/src/validators"
-        },
-        {
-          "name": "liuhao:feature-flag",
-          "value": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated upload-scan verdict)"
-        },
-        {
-          "name": "liuhao:wiring-status",
-          "value": "wired default on: upload-scan judgement"
-        },
-        {
-          "name": "liuhao:license-file",
-          "value": "src/integrations/paperclip/LICENSE.txt"
-        },
-        {
-          "name": "liuhao:notices-file",
-          "value": "src/integrations/paperclip/THIRD_PARTY_NOTICES.md"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:generic/jarvis-port-paperclip-calendar-store-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "name": "paperclip/calendar_store_judgement",
-      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "description": "Ported from Paperclip (paperclipai/paperclip) as src/dual_engine/calendar_store_judgement.py; see src/integrations/paperclip/THIRD_PARTY_NOTICES.md",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/paperclipai/paperclip"
-        },
-        {
-          "type": "distribution",
-          "url": "https://github.com/paperclipai/paperclip/commit/76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
-        }
-      ],
-      "purl": "pkg:generic/jarvis-port-paperclip-calendar-store-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "properties": [
-        {
-          "name": "liuhao:ported-from",
-          "value": "paperclipai/paperclip"
-        },
-        {
-          "name": "liuhao:upstream-commit",
-          "value": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
-        },
-        {
-          "name": "liuhao:jarvis-path",
-          "value": "src/dual_engine/calendar_store_judgement.py"
-        },
-        {
-          "name": "liuhao:jarvis-paths",
-          "value": "src/dual_engine/calendar_store_judgement.py; sidecar/src/calendar-store-judgement.ts; src/calendar_ledger/calendar_store.py"
-        },
-        {
-          "name": "liuhao:upstream-paths",
-          "value": "packages/shared/src/validators"
-        },
-        {
-          "name": "liuhao:feature-flag",
-          "value": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated calendar-store verdict)"
-        },
-        {
-          "name": "liuhao:wiring-status",
-          "value": "wired default on: calendar-store judgement"
-        },
-        {
-          "name": "liuhao:license-file",
-          "value": "src/integrations/paperclip/LICENSE.txt"
-        },
-        {
-          "name": "liuhao:notices-file",
-          "value": "src/integrations/paperclip/THIRD_PARTY_NOTICES.md"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:generic/jarvis-port-paperclip-office-esign-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "name": "paperclip/office_esign_judgement",
-      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "description": "Ported from Paperclip (paperclipai/paperclip) as src/dual_engine/office_esign_judgement.py; see src/integrations/paperclip/THIRD_PARTY_NOTICES.md",
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ],
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/paperclipai/paperclip"
-        },
-        {
-          "type": "distribution",
-          "url": "https://github.com/paperclipai/paperclip/commit/76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
-        }
-      ],
-      "purl": "pkg:generic/jarvis-port-paperclip-office-esign-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
-      "properties": [
-        {
-          "name": "liuhao:ported-from",
-          "value": "paperclipai/paperclip"
-        },
-        {
-          "name": "liuhao:upstream-commit",
-          "value": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
-        },
-        {
-          "name": "liuhao:jarvis-path",
-          "value": "src/dual_engine/office_esign_judgement.py"
-        },
-        {
-          "name": "liuhao:jarvis-paths",
-          "value": "src/dual_engine/office_esign_judgement.py; sidecar/src/office-esign-judgement.ts; src/office/esign.py"
-        },
-        {
-          "name": "liuhao:upstream-paths",
-          "value": "packages/shared/src/validators"
-        },
-        {
-          "name": "liuhao:feature-flag",
-          "value": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated office-esign verdict)"
-        },
-        {
-          "name": "liuhao:wiring-status",
-          "value": "wired default on: office-esign judgement"
-        },
-        {
-          "name": "liuhao:license-file",
-          "value": "src/integrations/paperclip/LICENSE.txt"
-        },
-        {
-          "name": "liuhao:notices-file",
-          "value": "src/integrations/paperclip/THIRD_PARTY_NOTICES.md"
-        }
-      ]
-    },
-    {
-      "type": "library",
       "bom-ref": "pkg:generic/jarvis-port-paperclip-life-household-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
       "name": "paperclip/life_household_judgement",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
@@ -23111,6 +22951,69 @@
         {
           "name": "liuhao:wiring-status",
           "value": "wired default on: life-shopping judgement"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/paperclip/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/paperclip/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-paperclip-life-study-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/life_study_judgement",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Ported from Paperclip (paperclipai/paperclip) as src/dual_engine/life_study_judgement.py; see src/integrations/paperclip/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/paperclipai/paperclip"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/paperclipai/paperclip/commit/76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-paperclip-life-study-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "paperclipai/paperclip"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/dual_engine/life_study_judgement.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/dual_engine/life_study_judgement.py; sidecar/src/life-study-judgement.ts; src/life/study.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "packages/shared/src/validators"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated study verdict)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default on: life study judgement"
         },
         {
           "name": "liuhao:license-file",
@@ -25001,6 +24904,69 @@
         {
           "name": "liuhao:wiring-status",
           "value": "wired default on: office doc-comments judgement"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/paperclip/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/paperclip/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-paperclip-office-esign-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/office_esign_judgement",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Ported from Paperclip (paperclipai/paperclip) as src/dual_engine/office_esign_judgement.py; see src/integrations/paperclip/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/paperclipai/paperclip"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/paperclipai/paperclip/commit/76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-paperclip-office-esign-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "paperclipai/paperclip"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/dual_engine/office_esign_judgement.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/dual_engine/office_esign_judgement.py; sidecar/src/office-esign-judgement.ts; src/office/esign.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "packages/shared/src/validators"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated office-esign verdict)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default on: office-esign judgement"
         },
         {
           "name": "liuhao:license-file",
@@ -31692,6 +31658,69 @@
     },
     {
       "type": "library",
+      "bom-ref": "pkg:generic/jarvis-port-paperclip-upload-scan-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "name": "paperclip/upload_scan_judgement",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "description": "Ported from Paperclip (paperclipai/paperclip) as src/dual_engine/upload_scan_judgement.py; see src/integrations/paperclip/THIRD_PARTY_NOTICES.md",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/paperclipai/paperclip"
+        },
+        {
+          "type": "distribution",
+          "url": "https://github.com/paperclipai/paperclip/commit/76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        }
+      ],
+      "purl": "pkg:generic/jarvis-port-paperclip-upload-scan-judgement@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
+      "properties": [
+        {
+          "name": "liuhao:ported-from",
+          "value": "paperclipai/paperclip"
+        },
+        {
+          "name": "liuhao:upstream-commit",
+          "value": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+        },
+        {
+          "name": "liuhao:jarvis-path",
+          "value": "src/dual_engine/upload_scan_judgement.py"
+        },
+        {
+          "name": "liuhao:jarvis-paths",
+          "value": "src/dual_engine/upload_scan_judgement.py; sidecar/src/upload-scan-judgement.ts; src/security/upload_scan.py"
+        },
+        {
+          "name": "liuhao:upstream-paths",
+          "value": "packages/shared/src/validators"
+        },
+        {
+          "name": "liuhao:feature-flag",
+          "value": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated upload-scan verdict)"
+        },
+        {
+          "name": "liuhao:wiring-status",
+          "value": "wired default on: upload-scan judgement"
+        },
+        {
+          "name": "liuhao:license-file",
+          "value": "src/integrations/paperclip/LICENSE.txt"
+        },
+        {
+          "name": "liuhao:notices-file",
+          "value": "src/integrations/paperclip/THIRD_PARTY_NOTICES.md"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pkg:generic/jarvis-port-paperclip-upstream-error@76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
       "name": "paperclip/upstream_error",
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77",
@@ -36118,35 +36147,6 @@
       "purl": "pkg:pypi/zxing-cpp@3.2.2",
       "type": "library",
       "version": "3.2.2"
-    },
-    {
-      "type": "library",
-      "bom-ref": "pkg:generic/jarvis-dual-engine-openclaw-dual-engine-agent-loop-payload@66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b",
-      "name": "openclaw/dual-engine-agent-loop-payload",
-      "version": "66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b",
-      "description": "Dual-engine component registered in compliance/DUAL-ENGINE-SBOM.json (upstream_core_port); bundled via packaging/dual-engine-manifest.json",
-      "purl": "pkg:generic/jarvis-dual-engine-openclaw-dual-engine-agent-loop-payload@66c4daa2e1182e05f4b58a4629e603a9e7b3ce5b",
-      "properties": [
-        {
-          "name": "liuhao:registration",
-          "value": "compliance/DUAL-ENGINE-SBOM.json"
-        },
-        {
-          "name": "liuhao:dual-engine-type",
-          "value": "upstream_core_port"
-        },
-        {
-          "name": "liuhao:ported-into",
-          "value": "sidecar/src/runtime/openclaw/ (53-file agent-loop closure + 6 type stubs; test-only registered, not reachable from server.ts)"
-        }
-      ],
-      "licenses": [
-        {
-          "license": {
-            "id": "MIT"
-          }
-        }
-      ]
     }
   ],
   "dependencies": [

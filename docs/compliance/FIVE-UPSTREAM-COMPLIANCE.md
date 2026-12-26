@@ -6019,7 +6019,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `2073357f8f2b751e24ec66d6506f0db8`, 558367 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `33d18b9534c864b8303f09455f63c49c`, 558477 bytes, verbatim)
 
 ````json
 {
@@ -9727,8 +9727,11 @@ SOFTWARE.
       ],
       "vendored_or_third_party": [],
       "wired_into": [
+        "src/gateway/ai_management.py",
+        "src/gateway/main.py",
         "src/gateway/tasks_api.py",
-        "src/gateway/team.py"
+        "src/gateway/team.py",
+        "src/tasks/local_handlers.py"
       ],
       "wiring_status": "wired default on: task wake/dispatch anti-duplicate execution"
     },

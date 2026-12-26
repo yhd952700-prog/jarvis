@@ -1077,6 +1077,7 @@ import starlette  # noqa: F401
 import structlog  # noqa: F401
 import tantivy  # noqa: F401
 import tenacity  # noqa: F401
+import vobject  # noqa: F401  # vCard 解析（src/office/business_card.py 缺失即抛错）
 import watchfiles  # noqa: F401
 import wcmatch  # noqa: F401
 import yaml  # noqa: F401
