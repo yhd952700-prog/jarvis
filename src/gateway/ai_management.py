@@ -6205,8 +6205,21 @@ def list_team_tasks(
     from src.ai.team_store import TEAM_ROLES, get_team_store
     from src.gateway.task_ledger import get_task_ledger
 
-    if role is not None and role not in TEAM_ROLES:
+    # enum-check: empty role used to 400 and unknown status
+    # silently read as an empty list; judgement via
+    # filter_value.enum_filter (empty = no filter).
+    from src.common.filter_value import enum_filter
+
+    try:
+        role = enum_filter(role, TEAM_ROLES)
+    except ValueError:
         raise HTTPException(status_code=400, detail=f"没有这个队员角色：{role}。")
+    try:
+        status = enum_filter(status, (
+            "pending", "running", "awaiting_approval",
+            "done", "failed", "cancelled"))
+    except ValueError:
+        raise HTTPException(status_code=400, detail=f"没有这个队员任务状态：{status}。")
     tasks = _list_team_member_tasks(
         get_team_store(), get_task_ledger(),
         role=role, status=status, limit=limit)

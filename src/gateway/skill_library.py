@@ -36,8 +36,9 @@ import json
 import os
 from typing import Any, Dict, List, Optional
 
+from ..common.filter_value import enum_filter
 from ..common.query_text import fold_query, fold_text
-from .skill_import import parse_strict_version, resolve_source_tier
+from .skill_import import SOURCE_TIERS, parse_strict_version, resolve_source_tier
 from .skill_runtime import audit_dir, data_root
 from .skill_store import SkillStore
 
@@ -138,7 +139,10 @@ def filter_records(
     """技能库筛选：关键词（名/说明/作者/能力/分类）+ 分类 + 来源分级。"""
     needle = fold_query(q)
     want_cat = fold_query(category)
-    want_tier = (source_tier or "").strip().lower()
+    # enum-check: unknown source_tier used to read as a silent
+    # empty list; judgement via filter_value.enum_filter.
+    # Empty/whitespace = no filter.  Category stays open vocab.
+    want_tier = enum_filter(source_tier, SOURCE_TIERS) or ""
     kept_records: List[Dict[str, Any]] = []
     rows: List[Dict[str, Any]] = []
     for record in records:

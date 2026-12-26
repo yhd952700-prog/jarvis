@@ -277,7 +277,10 @@ def list_memories(
     if employee_id:
         clauses.append("m.employee_id = :employee")
         params["employee"] = employee_id
-    if scope:
+    # enum-check: whitespace scope used to silently become the
+    # personal filter via _normalize_scope's default; empty =
+    # no filter, like every other enum filter surface.
+    if str(scope or "").strip():
         clauses.append("m.scope = :scope")
         params["scope"] = _normalize_scope(scope)
     if not include_expired:

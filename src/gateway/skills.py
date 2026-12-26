@@ -537,9 +537,16 @@ def list_skills(
     if q or category or source_tier:
         from .skill_library import filter_records
 
-        records = filter_records(
-            records, q=q, category=category, source_tier=source_tier
-        )
+        try:
+            records = filter_records(
+                records, q=q, category=category, source_tier=source_tier
+            )
+        except ValueError:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "invalid_source_tier",
+                        "message": "source_tier 只能是 own / official / "
+                                   "third_party。"})
     capability_index, capability_error = _load_capability_index()
     assignments, assignment_error = _load_assignments(
         strict=False, principal=principal)

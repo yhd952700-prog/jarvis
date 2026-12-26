@@ -99,6 +99,7 @@ from src.common.deliverable_value import (
     token_or_empty as _token,
 )
 from src.common.data_paths import workspace_store_path
+from src.common.filter_value import enum_filter
 from src.common.iso_time import parse_iso_datetime
 from src.common.json_codec import loads_or as _json_loads
 from src.common.pagination import clamp_limit, clamp_offset
@@ -1642,6 +1643,19 @@ class TaskLedger(SqliteTxMixin):
             # 任务合一读面：按来源域取实体（如 source=team 队员派活）。
             where.append("source = ?")
             params.append(source)
+        # enum-check: unknown assignee_type used to read as a
+        # silent empty list (and "Employee" matched nothing);
+        # judgement goes through filter_value.enum_filter like
+        # status/priority.  Empty = no filter.
+        try:
+            assignee_type = enum_filter(
+                assignee_type,
+                ("employee", "agent", "bot", "human", "none"))
+        except ValueError:
+            raise LedgerError(
+                400, "invalid_assignee_type",
+                f"未知负责人类型：{assignee_type}；可选 "
+                "employee, agent, bot, human, none")
         if assignee_type:
             where.append("assignee_type = ?")
             params.append(assignee_type)

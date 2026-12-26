@@ -448,6 +448,13 @@ def classify_group_message(kind: str, text: str) -> Tuple[bool, str]:
     clean_kind = str(kind or "text").strip().lower()
     if clean_kind in GROUP_BLOCKED_KINDS:
         return False, GROUP_BLOCKED_KINDS[clean_kind]
+    if clean_kind != "text":
+        # enum-check: unknown kind (e.g. a typo of a blocked
+        # kind, "secrets") used to fail open into the group.
+        # Same fail-closed shape as an unknown channel.
+        return False, (
+            f"不认识的消息类型“{clean_kind}”：只认 text / approval / "
+            "secret / draft / sensitive，先别发进群。")
     body = str(text or "")
     for pattern in _SECRET_PATTERNS:
         if pattern.search(body):

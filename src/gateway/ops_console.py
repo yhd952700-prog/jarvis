@@ -18,6 +18,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from src.ai import ops_console as ops
+from src.common.filter_value import enum_filter
 
 
 class ControlIn(BaseModel):
@@ -153,6 +154,15 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
                    until: Optional[str] = Query(default=None),
                    viewer: Any = Depends(dependency)) -> Response:
         _guard(viewer)
+        # enum-check: unknown format used to silently export
+        # JSON; judgement via filter_value.enum_filter.
+        try:
+            format = enum_filter(format, ("json", "csv")) or "json"
+        except ValueError:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "invalid_format",
+                        "message": "format 只能是 json 或 csv。"})
         result = ops.export_drilldown(format, bot=bot, task=task, model=model,
                                       key_id=key_id, since=since, until=until)
         return Response(content=result["content"], media_type=result["content_type"])
