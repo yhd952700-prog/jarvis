@@ -718,6 +718,85 @@ class WorkflowStore(SqliteTxMixin):
                 (_dumps(variables), time.time(), run_id),
             )
 
+    def claim_run_variable(
+        self, run_id: str, key: str, value: Dict[str, Any], *,
+        approval_id: Optional[str] = None,
+    ) -> str:
+        """跨进程 CAS 认领 run variable（MCP 写 claim 唯一认领面）。
+
+        读-判-写全在同一 BEGIN IMMEDIATE 事务内（``_tx``），且
+        UPDATE 带 ``variables_json`` 原值 CAS 条件：两进程同时认领
+        只许一个 ``claimed``，另一个 ``already_claimed`` 且不覆盖
+        赢家。此前 approval_flow 仅线程锁 + 分离的 get/update，
+        跨进程两网关可双认领双执行，at-most-once 被破。
+        带 ``approval_id`` 时同事务复核该单仍 approved/未过期/
+        属本 run（防认领瞬间被 supersede/invalidate/过期）。
+        返回 claimed/already_claimed/not_found/approval_<status>/
+        approval_expired。
+        """
+        now = time.time()
+        with self._tx() as conn:
+            if approval_id is not None:
+                row = conn.execute(
+                    "SELECT run_id, status, expires_at"
+                    " FROM workflow_approvals WHERE approval_id=?",
+                    (approval_id,)).fetchone()
+                if row is None or str(row[0]) != str(run_id):
+                    return "not_found"
+                if str(row[1]) != "approved":
+                    return f"approval_{row[1]}"
+                if row[2] is not None:
+                    try:
+                        expired = float(row[2]) <= now
+                    except (TypeError, ValueError):
+                        expired = True  # 畸形过期 fail-closed
+                    if expired:
+                        return "approval_expired"
+            row = conn.execute(
+                "SELECT variables_json FROM workflow_runs WHERE run_id=?",
+                (run_id,)).fetchone()
+            if row is None:
+                return "not_found"
+            raw = row[0]
+            variables = _loads(raw, {})
+            if not isinstance(variables, dict):
+                variables = {}
+            if variables.get(key):
+                return "already_claimed"
+            variables[key] = value
+            cur = conn.execute(
+                "UPDATE workflow_runs SET variables_json=?, updated_at=?"
+                " WHERE run_id=? AND variables_json=?",
+                (_dumps(variables), now, run_id, raw))
+            return "claimed" if cur.rowcount == 1 else "already_claimed"
+
+    def release_run_variable_claim(
+        self, run_id: str, key: str, token: str,
+    ) -> bool:
+        """跨进程 CAS 释放认领：仅当现存 claim 的 token 与之一致
+        才摘除（同事务读-判-写 + 原值 CAS），他人 claim 绝不误放。
+        返回是否真释放。"""
+        with self._tx() as conn:
+            row = conn.execute(
+                "SELECT variables_json FROM workflow_runs WHERE run_id=?",
+                (run_id,)).fetchone()
+            if row is None:
+                return False
+            raw = row[0]
+            variables = _loads(raw, {})
+            if not isinstance(variables, dict):
+                return False
+            claim = variables.get(key)
+            if not isinstance(claim, dict) \
+                    or claim.get("token") != token:
+                return False
+            variables.pop(key, None)
+            cur = conn.execute(
+                "UPDATE workflow_runs SET variables_json=?, updated_at=?"
+                " WHERE run_id=? AND variables_json=?",
+                (_dumps(variables), time.time(), run_id, raw))
+            return cur.rowcount == 1
+
     def set_run_waiting_approval(self, run_id: str, node_id: str) -> None:
         self._update_run_node(run_id, node_id, status="waiting_approval")
 

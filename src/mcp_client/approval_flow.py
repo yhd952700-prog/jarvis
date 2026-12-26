@@ -42,7 +42,8 @@ logger = logging.getLogger("jarvis.mcp_client.approval_flow")
 
 MCP_WRITE_DEF_ID = "jarvis-mcp-write"
 _CLAIM_KEY = "mcp_write_claim"
-_CLAIM_LOCK = threading.Lock()
+# claim 认领/释放走 store 跨进程 CAS（claim_run_variable），
+# 不再用进程内线程锁冒充跨进程互斥。
 _REQUEST_LOCK = threading.Lock()
 
 #: executor 签名：(server, tool, arguments) -> 结果文本。
@@ -373,22 +374,20 @@ def execute_write_call(
                 "approval_id": approval_id,
             }
     claim_token = uuid.uuid4().hex
-    with _CLAIM_LOCK:
-        fresh = write_call_status(approval_id, store=st)
-        if fresh is None or fresh["executed"]:
-            return {"executed": False, "reason": "already_executed", "approval_id": approval_id}
-        if fresh["status"] != "approved":
-            return {
-                "executed": False,
-                "reason": f"approval_{fresh['status']}",
-                "approval_id": approval_id,
-            }
-        run = st.get_run(str(fresh["run_id"])) or {}
-        variables = dict(run.get("variables") or {})
-        variables[_CLAIM_KEY] = {
-            "by": actor, "server": fresh["server"], "tool": fresh["tool"],
-            "token": claim_token, "claimed_at": time.time()}
-        st.update_run_variables(str(fresh["run_id"]), variables)
+    fresh = record
+    # 跨进程 CAS 认领（store 同事务读-判-写+原值 CAS，同事务复核
+    # approved/未过期）：线程锁只护本进程，两网关进程双认领曾可
+    # 双执行；现只许一个 claimed，余者 already_executed 不执行。
+    outcome = st.claim_run_variable(
+        str(fresh["run_id"]), _CLAIM_KEY,
+        {"by": actor, "server": fresh["server"], "tool": fresh["tool"],
+         "token": claim_token, "claimed_at": time.time()},
+        approval_id=approval_id)
+    if outcome != "claimed":
+        reason = ("already_executed" if outcome == "already_claimed"
+                  else outcome)
+        return {"executed": False, "reason": reason,
+                "approval_id": approval_id}
     _audit(
         "mcp.write_execute_claimed", actor, "allow",
         {"approval_id": approval_id, "server": fresh["server"], "tool": fresh["tool"]},
@@ -399,14 +398,8 @@ def execute_write_call(
     except pause_exceptions:
         # 暂停且工具确定未执行：只释放自己这枚 token 的认领，
         # 并发下别人已认领/已执行绝不误放。释放后同一写单可恢复。
-        with _CLAIM_LOCK:
-            run = st.get_run(str(fresh["run_id"])) or {}
-            variables = dict(run.get("variables") or {})
-            claim = variables.get(_CLAIM_KEY) or {}
-            if isinstance(claim, dict) \
-                    and claim.get("token") == claim_token:
-                variables.pop(_CLAIM_KEY, None)
-                st.update_run_variables(str(fresh["run_id"]), variables)
+        st.release_run_variable_claim(
+            str(fresh["run_id"]), _CLAIM_KEY, claim_token)
         _audit(
             "mcp.write_claim_released", actor, "pending",
             {"approval_id": approval_id, "server": fresh["server"],
