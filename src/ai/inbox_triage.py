@@ -86,11 +86,30 @@ def _points(verdict: dict[str, Any], title: str,
     return points
 
 
+def _subject_quote(title: Any, subject_max: int) -> str:
+    """Greeting-draft subject reference: scrubbed, single-line.
+
+    The title is untrusted external text; raw it injected extra
+    lines (``RFQ\\nBcc: ...``), control characters, and
+    credential-shaped strings into the outbound greeting draft,
+    and a stored non-string title rode as its repr. Scrub
+    credentials (same as points), then the welcome authority
+    collapses/bounds it; bad titles read as no reference.
+    """
+    from src.ai.governance_control import scrub_credentials
+    from src.common.welcome_value import greeting_quote_or_empty
+
+    if not isinstance(title, str):
+        return ""
+    clean, _findings = scrub_credentials(title)
+    return greeting_quote_or_empty(clean, subject_max)
+
+
 def _draft(variant: str, title: str, subject_max: int) -> str:
     if not variant:
         return ""
-    subject = str(title or "").strip()
-    ref = f' regarding "{subject[:subject_max]}"' if subject else ""
+    subject = _subject_quote(title, subject_max)
+    ref = f' regarding "{subject}"' if subject else ""
     if variant == "inquiry":
         return (f"Hello, thank you for your inquiry{ref}. "
                 "We have received your message and will review the "
@@ -106,7 +125,7 @@ def _draft(variant: str, title: str, subject_max: int) -> str:
 
 
 def _todo(variant: str, title: str, subject_max: int) -> str:
-    subject = str(title or "").strip()[:subject_max]
+    subject = _subject_quote(title, subject_max)
     if variant == "inquiry":
         return f"核对询盘要点并准备报价回复：{subject}"
     if variant == "supplier":

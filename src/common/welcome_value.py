@@ -13,6 +13,12 @@ name/base_url/api_key were stored unvalidated.
 Judgement here is fail-closed and honest: a bad greeting name
 reads as no name (``Hello,``), never a fabricated one; a bad
 wizard input is rejected, never silently stored.
+
+Greeting-check 2026-12-26 extended this authority to the other
+greeting surfaces: quoted references inside greeting drafts
+(inbox triage subject, support template customer quote) are
+single-line bounded here, never raw external text with injected
+lines, control/format characters, or lone surrogates.
 """
 from __future__ import annotations
 
@@ -36,6 +42,8 @@ def _clean_name(value: Any, max_chars: int) -> str:
         if ch in _BAD_FORMAT:
             return ""
         cat = unicodedata.category(ch)
+        if cat == "Cs":
+            return ""
         if cat in ("Cc", "Cf") and ch not in ("\t", "\n", "\r",
                                               "\u200c", "\u200d"):
             return ""
@@ -64,10 +72,41 @@ def greeting_first_name(value: Any) -> str:
                        else "", MAX_CONTACT_NAME)
     if not full:
         return ""
-    first = full.split(" ")[0]
-    if len(first) > MAX_GREETING_NAME:
+    first = full.split(" ")[0].strip("\"'\u201c\u201d\u2018\u2019()[]{}<>")
+    first = first.rstrip(",:;\u3002\uff0e")
+    if not first or len(first) > MAX_GREETING_NAME:
         return ""
     return first
+
+
+def greeting_quote_or_empty(value: Any, max_chars: Any) -> str:
+    """Quoted reference inside a greeting draft, single-line bounded.
+
+    External titles/customer text quoted after ``Hello,`` must
+    not inject extra lines, control/format characters, or lone
+    surrogates into the outbound draft. Whitespace (including
+    newlines) collapses to one space and the quote truncates to
+    ``max_chars``; non-string, control-carrying, or surrogate-
+    carrying values read as empty so the greeting stays honest
+    without a fabricated reference. Credential scrubbing stays
+    with the caller (governance).
+    """
+    if isinstance(max_chars, bool) or not isinstance(max_chars, int):
+        return ""
+    if max_chars < 1 or not isinstance(value, str):
+        return ""
+    text = unicodedata.normalize("NFC", value)
+    for ch in text:
+        if ch in _BAD_FORMAT:
+            return ""
+        cat = unicodedata.category(ch)
+        if cat == "Cs":
+            return ""
+        if cat in ("Cc", "Cf") and ch not in ("\t", "\n", "\r",
+                                              "\u200c", "\u200d"):
+            return ""
+    collapsed = " ".join(text.split())
+    return collapsed[:max_chars].rstrip()
 
 
 def model_item_enabled(item: Any) -> bool:

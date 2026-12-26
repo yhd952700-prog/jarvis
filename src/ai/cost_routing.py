@@ -30,6 +30,26 @@ GREETINGS = (
 )
 
 
+def _has_greeting(text: str) -> bool:
+    """Greeting probe: whole-word for ASCII, substring for CJK.
+
+    Raw substring matched ``hi`` inside ``ship``/``this`` and
+    ``thanks`` inside ``thanksx``, downgrading short hard
+    instructions to the light tier. ASCII greetings must stand
+    as words; CJK greetings have no word boundaries to check.
+    """
+    import re
+
+    for greeting in GREETINGS:
+        if greeting.isascii():
+            if re.search(r"(?<![a-z])" + re.escape(greeting)
+                         + r"(?![a-z])", text):
+                return True
+        elif greeting in text:
+            return True
+    return False
+
+
 def _cost_routing_judge(params: dict) -> dict:
     from src.dual_engine import cost_routing_judgement as contract
 
@@ -97,8 +117,7 @@ def looks_light(message: str) -> bool:
     if action == "probe_greeting":
         action, probe_exc = _staged_bool(
             "light_greeting", "has_greeting",
-            lambda: any(
-                text.startswith(g) or g in text for g in GREETINGS),
+            lambda: _has_greeting(text),
             "light_greeting")
         if action == "return_true":
             return True

@@ -162,8 +162,15 @@ def create_draft(*, space_id: str, channel: str, customer: str,
         text = str(model_draft(msg) or "").strip()
         mode_code = 0
     else:
+        from src.ai.governance_control import scrub_credentials
+        from src.common.welcome_value import greeting_quote_or_empty
+
+        clean_msg, _findings = scrub_credentials(msg)
+        quote = greeting_quote_or_empty(
+            clean_msg, verdict["template_msg_len"])
         text = ("您好，感谢您的消息，我们已收到并会尽快回复。"
-                f"（您的问题：{msg[:verdict['template_msg_len']]}）")
+                + (f"（您的问题：{quote}）"
+                   if quote else ""))
         mode_code = 1
     # 候选原文长度探针：channel/customer 原文不进 IPC，
     # 默认值与截断长判定在 TS core，本地按判定回填切片。
