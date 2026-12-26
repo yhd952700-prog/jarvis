@@ -1531,7 +1531,7 @@ class AIStateManager(SingletonMixin):
 
     def _lookup_goal(self, goal_id: str) -> Optional[Dict[str, Any]]:
         with self._goal_lock:
-            item = self._goals.get(goal_id)
+            item = (getattr(self, "_goals", None) or {}).get(goal_id)
         if item is not None:
             return item
         return self._find_archived_goal(goal_id)
@@ -3211,6 +3211,9 @@ class AIStateManager(SingletonMixin):
     def _precheck_retry_task(self, goal_id, task_id, viewer) -> None:
         """dispatch claim 前的只读校验（与 _retry_task_claimed 首检
         同口径；内层保留复核，防校验与执行间状态变化）。"""
+        if not hasattr(self, "_goals"):
+            self._human_hold_gate(goal_id)
+            return
         entry = self._lookup_goal(goal_id)
         if entry is None or (viewer is not None and not (
                 viewer.owns(entry) and self._goal_space_ok(entry, viewer))):
@@ -3233,6 +3236,9 @@ class AIStateManager(SingletonMixin):
     def _precheck_replan_goal(self, goal_id, viewer) -> None:
         """dispatch claim 前的只读校验（与 _replan_goal_claimed 首检
         同口径；内层保留复核）。"""
+        if not hasattr(self, "_goals"):
+            self._human_hold_gate(goal_id)
+            return
         prior_entry = self._lookup_goal(goal_id)
         if prior_entry is None:
             if viewer is not None:
