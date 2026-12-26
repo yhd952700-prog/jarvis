@@ -3,8 +3,8 @@
 > **本文件是`docs/` 树的地图**：它回答两个问题 —— **按什么顺序读**，以及
 > **每篇文档是"现状"还是"目标态/历史"**。
 >
-> **覆盖状态（2026-11-08 实测）**：活跃文档 **356** 篇（不含 `archive/` 与
-> `spec/incoming/`，也不含本索引自身），本索引**逐一列全 356 篇**。该数字由
+> **覆盖状态（2026-11-08 实测）**：活跃文档 **363** 篇（不含 `archive/` 与
+> `spec/incoming/`，也不含本索引自身），本索引**逐一列全 363 篇**。该数字由
 > [`scripts/verify_docs_index_coverage.py`](../scripts/verify_docs_index_coverage.py)
 > 在 CI 中机械校验：漏列、虚列、目录结构块与真实目录不一致，都会让CI 变红。
 >
@@ -100,7 +100,6 @@ docs/
 ├── GLOSSARY.md / SIDENAV.md     ← 术语表 / 站点导航
 ├── *-DESIGN.md 等其余根级文档（设计/指南/清单，详见 §4.2）
 ├── a11y-keyboard-audit-20261108/ (1)  键盘可达性审计报告 + 证据截图
-├── a11y-login-fix-20261108/     (—)    登录页无障碍修复前后截图
 ├── a11y-sr-hc-keyboard-20261108/ (1)   读屏 / 高对比 / 键盘验收报告 + 截图
 ├── acceptance/                  (—)    验收脚本的原始证据 JSON
 ├── adr/                (3)     架构决策记录
@@ -114,9 +113,7 @@ docs/
 ├── ci/                 (2)     CI 门禁豁免登记册 · 执行记录
 ├── compliance/         (—)     SBOM · 第三方许可证原文 · 通告
 ├── decisions/          (1)     悬而未决决策登记
-├── dpi-evidence/       (—)     高 DPI 缩放验收证据（报告 JSON + 截图）
 ├── evidence/           (9)     实测证据快照（可复现的基线/差量记录）
-├── evidence-0.1.2-smoke/ (—)    0.1.2 冒烟证据
 ├── governance/         (1)     控制声明裁决登记册（control-claim）
 ├── knowledge/          (1)     知识权威
 ├── memory/             (1)     记忆层级
@@ -620,6 +617,13 @@ docs/
 | [`RESIDENT-GATEWAY-OBSERVATION-20261223.md`](RESIDENT-GATEWAY-OBSERVATION-20261223.md) | 常驻网关观察读数 2026-12-23 |
 | [`S3-4-CACHE-ASSESSMENT.md`](S3-4-CACHE-ASSESSMENT.md) | Jarvis S3-4 模型调用缓存接线评估 |
 | [`STRATEGY-MATRIX-POLICY.md`](STRATEGY-MATRIX-POLICY.md) | Strategy Matrix Policy — V1.0 Policy Baseline |
+| [`API196-DELETE-LIST-20261225.md`](API196-DELETE-LIST-20261225.md) | 旧 API 196 删除清单（2026-12-25） |
+| [`API196-DEPRECATE13-EVIDENCE-20261225.md`](API196-DEPRECATE13-EVIDENCE-20261225.md) | 旧 API 弃用 13 项证据（2026-12-25） |
+| [`API196-RETAIN50-RECHECK-20261225.md`](API196-RETAIN50-RECHECK-20261225.md) | 旧 API 保留 50 项复核（2026-12-25） |
+| [`OSS-QUEUE-B-20261225.md`](OSS-QUEUE-B-20261225.md) | 开源队列 B 记录（2026-12-25） |
+| [`OSS-WHITEHAT-CI-20261225.md`](OSS-WHITEHAT-CI-20261225.md) | 白帽/CI 开源队列记录（2026-12-25） |
+| [`TASK-RESIDUAL-A-20261225.md`](TASK-RESIDUAL-A-20261225.md) | 任务合一残余 A 记录（2026-12-25） |
+| [`TASK-UNIFY-DESTRUCTIVE-APPROVAL-PACK-20261225.md`](TASK-UNIFY-DESTRUCTIVE-APPROVAL-PACK-20261225.md) | 任务合一破坏性操作审批包（2026-12-25） |
 | [`TASK-UNIFY-PHASE2-INVENTORY-20261223.md`](TASK-UNIFY-PHASE2-INVENTORY-20261223.md) | 任务合一第二期盘点：团队双存储（2026-12-23） |
 | [`TASK-UNIFY-PLAN-20261223.md`](TASK-UNIFY-PLAN-20261223.md) | 两套任务合一方案（2026-12-23） |
 | [`UPGRADE-MIGRATION-ROLLBACK.md`](UPGRADE-MIGRATION-ROLLBACK.md) | 升级迁移与回滚规约（S3-1 立规，第三季起每期执行） |
@@ -681,7 +685,7 @@ docs/
 
 | 门禁 | 保证什么 | 抓过的真实缺陷 |
 |---|---|---|
-| [`verify_docs_index_coverage.py`](../scripts/verify_docs_index_coverage.py) | 本索引**逐一列全** 356 篇活跃文档；不虚列；目录结构块与真实目录一致 | 旧版只覆盖 **43/121（35.5%）**，且完全遗漏 `autonomous/`（含治理章程）与 `blueprint-upgrades/` |
+| [`verify_docs_index_coverage.py`](../scripts/verify_docs_index_coverage.py) | 本索引**逐一列全** 363 篇活跃文档；不虚列；目录结构块与真实目录一致 | 旧版只覆盖 **43/121（35.5%）**，且完全遗漏 `autonomous/`（含治理章程）与 `blueprint-upgrades/` |
 | [`verify_doc_links.py`](../scripts/verify_doc_links.py) | 活跃文档面的**每条相对链接都可达** | `ARCHITECTURE.md` 的"读者应该先读"入口是死链 |
 | [`verify_doc_count_claims.py`](../scripts/verify_doc_count_claims.py) | KERNEL-CANON 的**每个计数可从 HEAD 复算**，且合计与表格自洽 | KERNEL-CANON v1.0：14/14 行数全错，且合计与自身表格差 190 行 |
 | [`verify_openapi_contract.py`](../scripts/verify_openapi_contract.py) | 公布的 API 契约 **等于运行时真实契约** | `openapi.yaml` 声明 6 条全不存在，漏掉全部 58 条真实路径 |
