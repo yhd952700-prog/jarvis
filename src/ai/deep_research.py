@@ -39,6 +39,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence
 from src._time import utc_now_iso_aware_seconds as _now_iso
 from src.common.as_dict import AsDictMixin
+from src.common import research_value as _rv
 
 MAX_SUB_QUESTIONS = 4
 MAX_ROUNDS = 3
@@ -89,10 +90,11 @@ def _plan(question, sub_questions, max_rounds, max_results):
     """子问题选取 + 参数钳制判定归 TS 核心；只提取事实。"""
     from src.dual_engine import deep_research as contract
 
-    q = (question or "").strip().rstrip("？?。.")
-    explicit = bool(sub_questions)
+    q = _rv.question_or_empty(question).rstrip("？?。.")
+    judged_subs = _rv.sub_questions_or_empty(sub_questions)
+    explicit = bool(judged_subs)
     if explicit:
-        extra = [str(s).strip() for s in sub_questions]
+        extra = judged_subs
     else:
         extra = [part.strip() for part in _SPLIT_RE.split(q)]
     candidates = [q] + extra
@@ -126,8 +128,9 @@ def decompose(question: str, sub_questions: Optional[Sequence[str]] = None) -> L
 def _word_facts(titles, contained_in: str | None = None):
     """跟进词事实提取：词等值码/字典序秩/停用数字含入探针。"""
     words: list[str] = []
-    for title in titles:
-        for word in _WORD_RE.findall(title or ""):
+    rows = titles if isinstance(titles, (list, tuple)) else []
+    for title in rows[:_rv.MAX_SOURCES_IN]:
+        for word in _WORD_RE.findall(_rv.text_or_empty(title, 500)):
             words.append(word.lower() if word.isascii() else word)
     codes, by_word = _codes(words)
     rank = {word: index for index, word in enumerate(sorted(by_word))}
@@ -168,49 +171,12 @@ def _follow_up_terms(titles: Sequence[str], limit: int = 3) -> List[str]:
 
 
 def _as_source_dicts(result: Any, kind: str = "web") -> List[Dict[str, Any]]:
-    """把三种返回形态统一成来源 dict 列表：ResearchReport / SourceItem 列表 / dict 列表。"""
-    items: List[Any] = []
-    if result is None:
-        return []
-    if hasattr(result, "sources"):
-        items = list(result.sources or [])
-    elif isinstance(result, dict) and isinstance(result.get("sources"), list):
-        items = list(result["sources"])
-    elif isinstance(result, (list, tuple)):
-        items = list(result)
-    out: List[Dict[str, Any]] = []
-    for item in items:
-        if isinstance(item, dict):
-            url = str(item.get("url") or "").strip()
-            if not url:
-                continue
-            out.append(
-                {
-                    "title": str(item.get("title") or item.get("text") or "")[:200],
-                    "url": url,
-                    "site": str(item.get("site") or ""),
-                    "published_at": str(item.get("published_at") or item.get("created_at") or ""),
-                    "snippet": str(item.get("snippet") or item.get("text") or "")[:500],
-                    "kind": str(item.get("kind") or kind),
-                    "live": bool(item.get("live", True)),
-                }
-            )
-        elif hasattr(item, "url") and hasattr(item, "title"):
-            url = str(getattr(item, "url") or "").strip()
-            if not url:
-                continue
-            out.append(
-                {
-                    "title": str(getattr(item, "title") or "")[:200],
-                    "url": url,
-                    "site": str(getattr(item, "site") or ""),
-                    "published_at": str(getattr(item, "published_at") or ""),
-                    "snippet": str(getattr(item, "snippet") or "")[:500],
-                    "kind": kind,
-                    "live": True,
-                }
-            )
-    return out
+    """把三种返回形态统一成来源 dict 列表：ResearchReport / SourceItem 列表 / dict 列表。
+
+    形状判定归 research_value：repr URL、非 http(s) 链接、裸字符串
+    结果一律不读成来源，注入结果封顶。
+    """
+    return _rv.source_dicts_or_empty(result, kind)
 
 
 def _default_search(query: str, limit: int) -> Any:
@@ -273,7 +239,7 @@ def run(
     from src.dual_engine import deep_research as contract
 
     fetched_at = _now_iso()
-    q = (question or "").strip()
+    q = _rv.question_or_empty(question)
     subs, rounds_wanted, limit = _plan(
         q, sub_questions, max_rounds, max_results)
 
@@ -373,7 +339,9 @@ def run(
         for url in list(by_url)[:deep_verdict["limit"]]:
             try:
                 page = read(url)
-                text = str((page or {}).get("text") or "").strip()
+                raw_text = page.get("text") if isinstance(page, dict) else ""
+                text = _rv.text_or_empty(
+                    raw_text, DEEP_READ_EXCERPT_CHARS).strip()
                 by_url[url]["deep_read"] = bool(text)
                 by_url[url]["deep_read_excerpt"] = text[:DEEP_READ_EXCERPT_CHARS]
                 if not text:
@@ -433,43 +401,52 @@ def run(
 
 def format_report(report: DeepResearchReport) -> str:
     """确定性 Markdown 报告：结论按子问题分组、每条带 [n] 引用；无模型参与。"""
-    lines = [f"# 研究报告：{report.question}", ""]
-    if not report.ok:
-        lines.append(f"未完成：{report.error or '没有返回任何来源'}。")
+    question = _rv.question_or_empty(getattr(report, "question", ""))
+    sources = _rv.source_dicts_or_empty(getattr(report, "sources", []))
+    findings = _rv.dict_rows_or_empty(getattr(report, "findings", []))
+    unconfirmed = _rv.sub_questions_or_empty(
+        getattr(report, "unconfirmed", []))
+    lines = [f"# 研究报告：{question}", ""]
+    if not getattr(report, "ok", False):
+        error = _rv.text_or_empty(getattr(report, "error", ""), 500)
+        lines.append(f"未完成：{error or '没有返回任何来源'}。")
         lines.append("")
-    index = {url: n for n, url in enumerate([s["url"] for s in report.sources], start=1)}
-    for finding in report.findings:
-        sq = finding["sub_question"]
-        urls = finding["source_urls"]
+    index = {src["url"]: n for n, src in enumerate(sources, start=1)}
+    for finding in findings:
+        sq = _rv.text_or_empty(finding.get("sub_question"), 500)
+        urls = [u for u in _rv.sub_questions_or_empty(
+            finding.get("source_urls")) if u in index]
         lines.append(f"## {sq}")
         if not urls:
             lines.append("- 未找到来源，见「未确认项」。")
         else:
             for url in urls:
-                src = next((s for s in report.sources if s["url"] == url), None)
+                src = next((s for s in sources if s["url"] == url), None)
                 title = (src or {}).get("title") or url
                 lines.append(f"- [{index[url]}] {title}")
         lines.append("")
     lines.append("## 来源")
-    if not report.sources:
+    if not sources:
         lines.append("- 无")
     else:
-        for src in report.sources:
+        for src in sources:
             n = index[src["url"]]
-            deep = "（已深读全文）" if src.get("deep_read") else ""
-            published = f"，发布于 {src['published_at']}" if src.get("published_at") else ""
+            deep = "（已深读全文）" if src.get("deep_read") is True else ""
+            published = f"，发布于 {src['published_at']}" \
+                if src.get("published_at") else ""
             lines.append(
-                f"{n}. {src['title']} — {src.get('site') or ''} — {src['url']}{published}{deep}"
+                f"{n}. {src['title']} — {src.get('site') or ''} — "
+                f"{src['url']}{published}{deep}"
             )
     lines.append("")
     lines.append("## 未确认项")
-    if not report.unconfirmed:
+    if not unconfirmed:
         lines.append("- 无")
     else:
-        for item in report.unconfirmed:
+        for item in unconfirmed:
             lines.append(f"- {item}")
     lines.append("")
-    lines.append(
-        f"抓取时间 {report.fetched_at}；X 实时未提供。"
-    )
+    stamp = _rv.text_or_empty(getattr(report, "fetched_at", ""), 64,
+                              single_line=True)
+    lines.append(f"抓取时间 {stamp}；X 实时未提供。")
     return "\n".join(lines)

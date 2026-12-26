@@ -1,0 +1,187 @@
+"""Research shape sole authority (research-check 20261226).
+
+Covers web/deep research query, provider selection, source and
+report shapes. Evidence-chain shapes stay in ``evidence_value``
+(text/bounds delegated, not redone); orchestration judgement
+(sub-question selection, rounds, dedupe counts) stays in the TS
+deep-research core. Garbage is never str()-ified into an outbound
+query or a citable source: a repr URL, a ``javascript:`` link, or
+a bare string split per character must never read as research.
+"""
+from __future__ import annotations
+
+import math
+import urllib.parse
+from typing import Any, Dict, List, Optional
+
+from src.common import evidence_value as _ev
+
+MAX_QUESTION = 2000
+MAX_SUB_QUESTIONS_IN = 64
+MAX_SUB_QUESTION = 500
+MAX_PROVIDERS = 8
+MAX_PROVIDER_NAME = 64
+MAX_SOURCES_IN = 50
+MAX_TITLE = 200
+MAX_SNIPPET = 500
+MAX_SITE = 255
+MAX_KIND = 32
+MAX_STAMP = 64
+
+
+def text_or_empty(value: Any, max_len: int, *,
+                  single_line: bool = False) -> str:
+    return _ev.text_or_empty(value, max_len, single_line=single_line)
+
+
+def question_or_empty(value: Any) -> str:
+    return _ev.text_or_empty(value, MAX_QUESTION)
+
+
+def sub_questions_or_empty(value: Any) -> List[str]:
+    """Explicit sub-questions: a bare string is ONE sub-question
+    (never split per character); only string items count."""
+    if isinstance(value, str):
+        text = _ev.text_or_empty(value, MAX_SUB_QUESTION)
+        return [text] if text else []
+    if not isinstance(value, (list, tuple)):
+        return []
+    out = []
+    for item in value[:MAX_SUB_QUESTIONS_IN]:
+        text = _ev.text_or_empty(item, MAX_SUB_QUESTION)
+        if text:
+            out.append(text)
+    return out
+
+
+def phrase_limit(value: Any, default: int = 48) -> int:
+    return _ev.bounded_int(value, default, 1, 1000)
+
+
+def limit_or_default(value: Any, default: int = 6) -> int:
+    return _ev.bounded_int(value, default, 1, 50)
+
+
+def timeout_or_default(value: Any, default: float = 8.0) -> float:
+    """Finite research timeout, 2..60s; inf/NaN/garbage default."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    number = float(value)
+    if not math.isfinite(number):
+        return default
+    return max(2.0, min(number, 60.0))
+
+
+def enabled_value_or_none(value: Any) -> Optional[bool]:
+    """Stored toggle: only explicit true/false shapes count;
+    ``"false"`` must never read as enabled."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return bool(value) if value in (0, 1) else None
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in ("true", "1", "yes", "on"):
+            return True
+        if text in ("false", "0", "no", "off"):
+            return False
+    return None
+
+
+def provider_names_or_empty(value: Any) -> List[str]:
+    """Provider selection: bare string is one provider; only
+    string names, deduped, capped."""
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        return []
+    out: List[str] = []
+    for item in value[:MAX_PROVIDERS * 4]:
+        if not isinstance(item, str):
+            continue
+        name = item.strip().lower()
+        if name and len(name) <= MAX_PROVIDER_NAME and name not in out:
+            out.append(name)
+        if len(out) >= MAX_PROVIDERS:
+            break
+    return out
+
+
+def http_url_or_empty(value: Any) -> str:
+    """Citable source URL: http(s) with a host only."""
+    text = _ev.text_or_empty(value, _ev.MAX_URL, single_line=True)
+    if not text or " " in text:
+        return ""
+    try:
+        parts = urllib.parse.urlsplit(text)
+    except ValueError:
+        return ""
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        return ""
+    return text
+
+
+def source_dict_or_none(item: Any, kind: str = "web") -> Optional[Dict[str, Any]]:
+    """One injected/provider source row, judged; garbage dropped."""
+    if isinstance(item, dict):
+        get = item.get
+        title = get("title") or get("text")
+        snippet = get("snippet") or get("text")
+        published = get("published_at") or get("created_at")
+        live = get("live", True)
+        row_kind = get("kind") or kind
+        url, site = get("url"), get("site")
+    elif hasattr(item, "url") and hasattr(item, "title"):
+        title = getattr(item, "title")
+        snippet = getattr(item, "snippet", "")
+        published = getattr(item, "published_at", "")
+        live = getattr(item, "live", True)
+        row_kind, url, site = kind, getattr(item, "url"), \
+            getattr(item, "site", "")
+    else:
+        return None
+    clean_url = http_url_or_empty(url)
+    if not clean_url:
+        return None
+    return {
+        "title": text_or_empty(title, MAX_TITLE, single_line=True),
+        "url": clean_url,
+        "site": text_or_empty(site, MAX_SITE, single_line=True),
+        "published_at": text_or_empty(published, MAX_STAMP,
+                                      single_line=True),
+        "snippet": text_or_empty(snippet, MAX_SNIPPET),
+        "kind": text_or_empty(row_kind, MAX_KIND, single_line=True) or "web",
+        "live": live is True,
+        "deep_read": get("deep_read") is True
+        if isinstance(item, dict) else False,
+        "deep_read_excerpt": text_or_empty(
+            get("deep_read_excerpt"), 2000)
+        if isinstance(item, dict) else "",
+    }
+
+
+def source_dicts_or_empty(value: Any, kind: str = "web") -> List[Dict[str, Any]]:
+    if value is None:
+        return []
+    if hasattr(value, "sources"):
+        value = getattr(value, "sources")
+    elif isinstance(value, dict):
+        value = value.get("sources")
+    if not isinstance(value, (list, tuple)):
+        return []
+    out = []
+    for item in value[:MAX_SOURCES_IN]:
+        row = source_dict_or_none(item, kind)
+        if row is not None:
+            out.append(row)
+    return out
+
+
+def dict_rows_or_empty(value: Any, cap: int = MAX_SOURCES_IN) -> List[Dict[str, Any]]:
+    return _ev.dict_rows(value, cap)
+
+
+def count_or_none(value: Any) -> Optional[int]:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 0 <= value <= 1_000_000_000 else None

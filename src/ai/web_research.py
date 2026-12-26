@@ -53,6 +53,7 @@ from ..common.atomic_write import atomic_write_text, read_text_with_retry
 from src.common.iso_time import parse_iso_datetime
 from src.common.redirect_guard import CredentialSafeRedirectHandler
 from src.common.xml_parse import XmlParseError, parse_xml
+from src.common import research_value as _rv
 
 logger = logging.getLogger("jarvis.ai.web_research")
 
@@ -179,18 +180,23 @@ def stored_research_enabled() -> bool:
     持久尊重。缺失/损坏的偏好文件按默认开启（与 enabled() 一致，
     界面开关显示与真实生效值不许两样）。
     """
-    return _read_settings().get("web_research_enabled") is not False
+    return _enabled_value(_read_settings().get("web_research_enabled")) is not False
+
+
+def _enabled_value(value):
+    return _rv.enabled_value_or_none(value)
 
 
 def set_research_enabled(value: bool) -> bool:
     """持久化界面上的开关；返回写入后的真实值。"""
     path = _settings_path()
     payload = _read_settings()
-    payload["web_research_enabled"] = bool(value)
+    parsed = _enabled_value(value)
+    payload["web_research_enabled"] = bool(parsed)
     payload["updated_at"] = _now_iso()
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
-    return bool(value)
+    return bool(parsed)
 
 
 def enabled() -> bool:
@@ -215,7 +221,8 @@ DISCLOSURE_CORE = (
 
 def disclosure_text(providers: Optional[Sequence[str]] = None) -> str:
     """开启前给用户看的一句人话：检索词会发到哪些站点、不会发什么。"""
-    names = list(providers) if providers is not None else provider_names()
+    names = _rv.provider_names_or_empty(providers) \
+        if providers is not None else provider_names()
     hosts = [PROVIDER_HOSTS.get(name, name) for name in names if name]
     unique = list(dict.fromkeys(hosts))
     if not unique:
@@ -234,19 +241,19 @@ def timeout_seconds() -> float:
         value = float(raw) if raw else DEFAULT_TIMEOUT_SECONDS
     except (TypeError, ValueError):
         value = DEFAULT_TIMEOUT_SECONDS
-    return max(2.0, value)
+    return _rv.timeout_or_default(value, DEFAULT_TIMEOUT_SECONDS)
 
 
 def provider_names() -> List[str]:
     raw = os.environ.get(PROVIDERS_ENV, "")
     if not raw:
         return list(DEFAULT_PROVIDERS)
-    return [name.strip().lower() for name in raw.split(",") if name.strip()]
+    return _rv.provider_names_or_empty(raw.split(","))
 
 
 # --------------------------------------------------------------------- helpers
 def is_time_sensitive(query: str) -> bool:
-    lowered = (query or "").lower()
+    lowered = _rv.question_or_empty(query).lower()
     return any(word in lowered for word in _TIME_SENSITIVE)
 
 
@@ -275,7 +282,7 @@ def scrub_personal_data(text: str) -> str:
     :func:`sanitize_phrase` 的邮箱正则就匹配不到残片了。凡是需要在
     "分词/切句"之前做清洗的路径，都必须先用这个函数。
     """
-    value = str(text or "")
+    value = _rv.text_or_empty(text, 10000)
     for pattern, replacement in _PII_PATTERNS:
         value = pattern.sub(replacement, value)
     return re.sub(r"\s+", " ", value).strip()
@@ -284,7 +291,7 @@ def scrub_personal_data(text: str) -> str:
 def sanitize_phrase(text: str, limit: int = MAX_PHRASE_CHARS) -> str:
     """保守清洗：去掉邮箱/电话/密钥/URL/控制字符，再截断。"""
     value = scrub_personal_data(text)
-    value = value[:limit].strip()
+    value = value[:_rv.phrase_limit(limit)].strip()
     return value.strip(" \t,，。;；:：、-—")
 
 
@@ -336,13 +343,13 @@ def _site_of(url: str) -> str:
 
 
 def _clean(text: Any, limit: int = 240) -> str:
-    value = re.sub(r"\s+", " ", str(text or "")).strip()
-    return value[:limit]
+    value = re.sub(r"\s+", " ", _rv.text_or_empty(text, 10000)).strip()
+    return value[:_rv.phrase_limit(limit, 240)]
 
 
 def _iso(value: Any) -> str:
     """Keep a provider timestamp only when it is parseable; never fabricate one."""
-    raw = str(value or "").strip()
+    raw = _rv.text_or_empty(value, 64, single_line=True)
     if not raw:
         return ""
     try:
@@ -490,11 +497,13 @@ def _hackernews(phrase: str, limit: int, timeout: float, since_days: Optional[in
     url = "https://hn.algolia.com/api/v1/search_by_date?" + urllib.parse.urlencode(params)
     payload = json.loads(http_get(url, timeout))
     results: List[SourceItem] = []
-    for hit in payload.get("hits") or []:
+    hits = payload.get("hits") if isinstance(payload, dict) else None
+    for hit in _rv.dict_rows_or_empty(hits):
         title = _clean(hit.get("title") or hit.get("story_title"))
-        link = str(hit.get("url") or "").strip()
-        object_id = str(hit.get("objectID") or "").strip()
-        if not link and object_id:
+        link = _rv.http_url_or_empty(hit.get("url"))
+        object_id = _rv.text_or_empty(hit.get("objectID"), 32,
+                                      single_line=True)
+        if not link and object_id.isdigit():
             link = f"https://news.ycombinator.com/item?id={object_id}"
         if not title or not link:
             continue
@@ -518,12 +527,13 @@ def _github(phrase: str, limit: int, timeout: float, since_days: Optional[int]) 
     body = http_get(url, timeout, headers={"Accept": "application/vnd.github+json"})
     payload = json.loads(body)
     results: List[SourceItem] = []
-    for item in payload.get("items") or []:
+    items = payload.get("items") if isinstance(payload, dict) else None
+    for item in _rv.dict_rows_or_empty(items):
         name = _clean(item.get("full_name") or item.get("name"), 120)
-        link = str(item.get("html_url") or "").strip()
+        link = _rv.http_url_or_empty(item.get("html_url"))
         if not name or not link:
             continue
-        stars = item.get("stargazers_count")
+        stars = _rv.count_or_none(item.get("stargazers_count"))
         description = _clean(item.get("description"), 160)
         snippet = f"{description}（★{stars}）" if stars is not None else description
         results.append(SourceItem(
@@ -598,8 +608,8 @@ def _ddgs(phrase: str, limit: int, timeout: float, since_days: Optional[int]) ->
         if not isinstance(row, dict):
             continue
         title = _clean(row.get("title"), 200)
-        link = str(row.get("href") or row.get("url") or "").strip()
-        if not title or not link.startswith(("http://", "https://")):
+        link = _rv.http_url_or_empty(row.get("href") or row.get("url"))
+        if not title or not link:
             continue
         results.append(SourceItem(
             title=title,
@@ -620,35 +630,61 @@ PROVIDERS: Dict[str, Provider] = {
 
 def register_provider(name: str, provider: Provider) -> None:
     """Replace/extend a provider (the supported extension seam)."""
-    key = (name or "").strip().lower()
-    if key:
-        PROVIDERS[key] = provider
+    names = _rv.provider_names_or_empty(name)
+    if names and callable(provider):
+        PROVIDERS[names[0]] = provider
 
 
 # ---------------------------------------------------------------------- search
 def _resolve_providers(
     providers: Optional[Sequence[Any]],
 ) -> List[tuple[str, Optional[Provider]]]:
-    names = list(providers) if providers is not None else provider_names()
+    if providers is None:
+        entries: List[Any] = list(provider_names())
+    elif isinstance(providers, str) or callable(providers):
+        entries = [providers]
+    elif isinstance(providers, (list, tuple)):
+        entries = list(providers[:_rv.MAX_PROVIDERS * 4])
+    else:
+        entries = []
     resolved: List[tuple[str, Optional[Provider]]] = []
-    for entry in names:
+    seen: set = set()
+    for entry in entries:
         if callable(entry):
-            resolved.append((getattr(entry, "__name__", "custom"), entry))
+            label = _rv.text_or_empty(
+                getattr(entry, "__name__", "custom"), 64,
+                single_line=True) or "custom"
+            key = ("fn", id(entry))
+            if key in seen:
+                continue
+            seen.add(key)
+            resolved.append((label, entry))
         else:
-            key = str(entry).strip().lower()
-            resolved.append((key, PROVIDERS.get(key)))
-    return resolved
+            for name in _rv.provider_names_or_empty(entry):
+                if name in seen:
+                    continue
+                seen.add(name)
+                resolved.append((name, PROVIDERS.get(name)))
+        if len(resolved) >= _rv.MAX_PROVIDERS:
+            break
+    return resolved[:_rv.MAX_PROVIDERS]
 
 
 def _dedupe(items: Sequence[SourceItem]) -> List[SourceItem]:
     seen: set[str] = set()
     unique: List[SourceItem] = []
-    for item in items:
-        key = item.url.rstrip("/")
-        if not item.url or key in seen:
+    rows = items if isinstance(items, (list, tuple)) else []
+    for item in rows[:_rv.MAX_SOURCES_IN * 4]:
+        row = _rv.source_dict_or_none(item)
+        if row is None or not row["title"]:
+            continue
+        key = row["url"].rstrip("/")
+        if key in seen:
             continue
         seen.add(key)
-        unique.append(item)
+        unique.append(SourceItem(
+            title=row["title"], url=row["url"], site=row["site"],
+            published_at=row["published_at"], snippet=row["snippet"]))
     unique.sort(key=lambda item: item.published_at or "", reverse=True)
     return unique
 
@@ -662,8 +698,11 @@ def search(
 ) -> ResearchReport:
     """Run the configured providers with isolated deadlines. Never raises."""
     started = time.monotonic()
+    query = _rv.question_or_empty(query)
+    limit = _rv.limit_or_default(limit)
     phrase = build_search_phrase(query)
-    budget = timeout if timeout is not None else timeout_seconds()
+    budget = _rv.timeout_or_default(timeout, timeout_seconds()) \
+        if timeout is not None else timeout_seconds()
     since_days = 7 if is_time_sensitive(query) else None
     resolved = _resolve_providers(providers)
     provider_labels = [name for name, _fn in resolved]
@@ -695,9 +734,14 @@ def search(
                     name, submitted = futures[future]
                     elapsed_ms = int((time.monotonic() - submitted) * 1000)
                     try:
+                        raw_items = future.result()
                         items = [
-                            item for item in future.result()
-                            if item.url and item.title
+                            item for item in (
+                                raw_items[:_rv.MAX_SOURCES_IN]
+                                if isinstance(raw_items, (list, tuple))
+                                else [])
+                            if _rv.source_dict_or_none(item)
+                            and _rv.source_dict_or_none(item)["title"]
                         ]
                     except BaseException as exc:  # noqa: BLE001 - isolation is the point
                         safe = _safe_error(exc)
@@ -767,7 +811,7 @@ def _audit_search(
             module="src.ai.web_research",
             outcome="success" if report.ok else "failure",
             reason="" if report.ok else report.error[:200],
-            query=report.query[:300],
+            query=_rv.text_or_empty(report.query, 300),
             search_phrase=report.search_phrase[:200],
             providers=list(report.providers)[:8],
             sites=sites[:8],
@@ -795,6 +839,7 @@ def answer_with_verification(
     来源 URL；检索不到任何来源时结论就是“查不到”，依据写“没找到依据”，
     绝不编造来源和数字。调用方直接用这份回答，不再让模型凭空补结论。
     """
+    query = _rv.question_or_empty(query)
     report = search(query, limit=limit, timeout=timeout, providers=providers)
     sources = [
         {
@@ -828,10 +873,16 @@ def answer_with_verification(
 
 def format_sources(sources: Sequence[SourceItem], fetched_at: str) -> str:
     """A deterministic, citable source block. No model involvement."""
-    if not sources:
+    rows = _rv.source_dicts_or_empty(sources)
+    if not rows:
         return ""
-    lines = [f"来源（抓取时间 {fetched_at}）："]
-    for index, item in enumerate(sources, start=1):
+    stamp = _rv.text_or_empty(fetched_at, 64, single_line=True)
+    lines = [f"来源（抓取时间 {stamp}）："]
+    for index, row in enumerate(rows, start=1):
+        item = SourceItem(title=row["title"], url=row["url"],
+                          site=row["site"],
+                          published_at=row["published_at"],
+                          snippet=row["snippet"])
         published = f"，发布于 {item.published_at}" if item.published_at else ""
         lines.append(f"{index}. {item.title} — {item.site} — {item.url}{published}")
     return "\n".join(lines)
@@ -842,17 +893,7 @@ def format_source_dicts(
     fetched_at: str = "",
 ) -> str:
     """Same as :func:`format_sources` for already-serialized sources."""
-    items = [
-        SourceItem(
-            title=str(item.get("title") or ""),
-            url=str(item.get("url") or ""),
-            site=str(item.get("site") or ""),
-            published_at=str(item.get("published_at") or ""),
-        )
-        for item in sources
-        if isinstance(item, dict) and str(item.get("url") or "").strip()
-    ]
-    return format_sources(items, fetched_at)
+    return format_sources(_rv.source_dicts_or_empty(sources), fetched_at)
 
 
 __all__ = [
