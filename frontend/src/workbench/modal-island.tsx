@@ -533,7 +533,8 @@ export function mountModalIsland(el: HTMLElement, snap: ModalSnap,
 // existing pickerPlacement contract and outside-click dismissal;
 // the island renders the structured items and emits the pick intent.
 export interface SpaceMenuSnap {
-  items: { val: string; name: string; sub?: string; on?: boolean }[];
+  items: { val: string; name: string; sub?: string; on?: boolean;
+    disabled?: boolean }[];
 }
 export function mountSpaceMenu(el: HTMLElement, snap: SpaceMenuSnap,
   bridge: { onPick(val: string): void; onClose?: () => void }) {
@@ -550,6 +551,7 @@ export function mountSpaceMenu(el: HTMLElement, snap: SpaceMenuSnap,
           + (it.val === "__new" ? " jc-space-new" : "")
           + (it.on ? " on" : "")}
         aria-current={it.on ? "true" : undefined}
+        disabled={it.disabled}
         onClick={() => bridge.onPick(it.val)}>
         <span>{it.name}</span>
         {it.sub ? <small>{it.sub}</small> : null}

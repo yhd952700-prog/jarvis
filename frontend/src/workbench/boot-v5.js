@@ -398,17 +398,17 @@
           }
           if (done) return;
           status.dataset.state = "ok";
-          statusText.textContent = "服务接口已响应 · 正在进入工作台";
+          statusText.textContent = "已准备好 · 正在进入工作台";
         }).catch(function () {
           if (done) return;
           status.dataset.state = "offline";
-          statusText.textContent = "后端暂不可达 · 仍将打开工作台";
+          statusText.textContent = "正在打开工作台";
         }).finally(function () {
           if (healthTimer) window.clearTimeout(healthTimer);
         });
       } catch (_) {
         status.dataset.state = "offline";
-        statusText.textContent = "后端暂不可达 · 仍将打开工作台";
+        statusText.textContent = "正在打开工作台";
       }
     }
 

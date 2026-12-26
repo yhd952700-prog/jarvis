@@ -56,7 +56,7 @@ def test_apps_pop_icons_row_height_selected_shallow():
 
 def test_notify_empty_centered_and_panel_wider():
     assert "jc-nempty-ico" in NOTIFY
-    assert "有新通知时会出现在这里" in NOTIFY
+    assert "待审批、任务结果和提醒会出现在这里" in NOTIFY  # fix批D项10
     empty = rule(".jc-nempty")
     assert "flex-direction:column" in empty
     assert "align-items:center" in empty
@@ -80,7 +80,7 @@ def test_space_menu_visible_feedback():
 
 def test_owner_summary_offline_one_line_and_appr_anchored():
     assert "os-offline" in INDEX
-    assert "未连接/读取失败/读取中：收成一行提示" in INDEX
+    assert "未连接只由连接条说一次" in INDEX  # fix批D项3
     off = rule(".owner-summary .os-offline")
     assert "display:flex" in off and "white-space:nowrap" in off
     # 连接态五格与点击直达保留
@@ -156,7 +156,7 @@ def test_verification_line_projection_four_states():
 
 
 def test_new_copy_i18n_registered():
-    for k in ("依据计数", "有新通知时会出现在这里",
+    for k in ("依据计数", "待审批、任务结果和提醒会出现在这里",
               "会话进行中 · 每命令逐条审批",
               "已启用 · 每命令逐条审批",
               "未启用 · 后端开关默认关",

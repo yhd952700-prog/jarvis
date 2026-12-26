@@ -115,15 +115,9 @@ function Roster({ snap, bridge }: { snap: RosterSnapshot; bridge: Bridge }) {
           <BrandAnchor className="roster-empty-brand" />
           <b>还没有员工</b>
           <p>创建第一位员工后，他会出现在这里。</p>
-          {/* Honest structure preview (no fake employees): the
-              reporting chain the roster will follow. Desktop only;
-              mobile already carries the welcome text above. */}
-          <div className="roster-empty-guide" aria-label="汇报链">
-            <span>你</span><i aria-hidden="true">↓</i>
-            <span>CEO</span><i aria-hidden="true">↓</i>
-            <span>空间负责人</span><i aria-hidden="true">↓</i>
-            <span>成员</span>
-          </div>
+          {/* No org-chain card here (fix batch D item 5): the
+              org page carries the reporting chain once; home
+              already explains the CEO in the welcome panel. */}
           {/* Mobile list view hides the centre empty-create panel, so
               the roster note carries the big create button there
               (CSS shows it only under body.mobile; desktop already

@@ -125,7 +125,7 @@ export function NotifyPanelView({ snap, bridge }: { snap: NotifySnapshot; bridge
         ? (<div className="jc-nempty" data-jc-state="empty">
             <span className="jc-nempty-ico" aria-hidden="true"><BellIcon /></span>
             <span>暂无通知</span>
-            <small>有新通知时会出现在这里</small>
+            <small>待审批、任务结果和提醒会出现在这里</small>
           </div>)
         : snap.items.map((n) => (
           <div className={"jc-nitem" + (n.acked ? "" : " unread")} key={n.id}>

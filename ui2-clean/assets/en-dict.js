@@ -1957,7 +1957,7 @@ const e = {
   "后端推送总开关默认关；点「开启推送并订阅本机」会先开开关再登记这台设备。": 'Backend master push switch is off by default; tapping "Turn on push and subscribe this device" turns it on first, then registers this device.',
   后端搜索未连接: "Backend search not connected",
   "后端时区/语言/摘要/成本路由真查看（保存时区已接后端接口）": "Real backend timezone/language/summary/cost-routing view (saving timezone wired to backend API)",
-  "后端暂不可达 · 仍将打开工作台": "Backend unreachable · opening the workbench anyway",
+  正在打开工作台: "Opening the workbench",
   "后端暂无「": "Backend has no “",
   "后端未下发空间文件区（无所属空间或旧数据），保持旧账号区。": "Backend didn't issue a space file area (no space or old data); keeping the old account area.",
   "后端未保存原文摘录，点标题打开原文核对。": "The backend did not save a source excerpt; click the title to open the original and check.",
@@ -4019,7 +4019,7 @@ const e = {
   "服务商侧+本地撤销结果": "Provider-side + local revocation result",
   "服务器确认内容未变化，没有新条目。": "Server confirmed content unchanged; no new items.",
   服务地址: "Service address",
-  "服务接口已响应 · 正在进入工作台": "Service responding · entering the workbench",
+  "已准备好 · 正在进入工作台": "Ready · entering the workbench",
   "服务真列表（OAuth/撤销/可见员工/token 连接已接后端接口）": "Real service list (OAuth/revoke/visible employees/token connection wired to backend API)",
   期望版本号: "Expected version number",
   未分部门: "No department",
@@ -6868,7 +6868,7 @@ const e = {
   员工做事前要不要先问你: "Whether employees ask you before acting",
   "新员工默认使用的模型（还没连接后端，连接后显示真实默认）": "Default model for new employees (backend not connected yet; the real default shows once connected)",
   依据计数: "Basis counts",
-  有新通知时会出现在这里: "New notifications will appear here",
+  "待审批、任务结果和提醒会出现在这里": "Approvals, task results and reminders will appear here",
   "会话进行中 · 每命令逐条审批": "Session active · each command approved separately",
   "已启用 · 每命令逐条审批": "Enabled · each command approved separately",
   "未启用 · 后端开关默认关": "Not enabled · backend switch off by default",
@@ -7861,7 +7861,8 @@ const e = {
   "跑一次故障演练？只在隔离目录里练，不碰真数据。": "Run a failure drill? It runs in an isolated folder and never touches real data.",
   故障演练: "Failure drill",
   "故障演练完成（后端确认，见下方）。": "Failure drill finished (backend confirmed, see below).",
-  看上次故障演练: "View last failure drill"
+  看上次故障演练: "View last failure drill",
+  "先创建 CEO，再建空间": "Create the CEO first, then build a space"
 }, t = e;
 export {
   t as dict

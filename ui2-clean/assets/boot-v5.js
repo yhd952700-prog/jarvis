@@ -320,14 +320,14 @@
         }).then(function(a) {
           if (!a.ok)
             throw new Error("health endpoint returned " + a.status);
-          d || (L.dataset.state = "ok", g.textContent = "服务接口已响应 · 正在进入工作台");
+          d || (L.dataset.state = "ok", g.textContent = "已准备好 · 正在进入工作台");
         }).catch(function() {
-          d || (L.dataset.state = "offline", g.textContent = "后端暂不可达 · 仍将打开工作台");
+          d || (L.dataset.state = "offline", g.textContent = "正在打开工作台");
         }).finally(function() {
           l && window.clearTimeout(l);
         });
       } catch {
-        L.dataset.state = "offline", g.textContent = "后端暂不可达 · 仍将打开工作台";
+        L.dataset.state = "offline", g.textContent = "正在打开工作台";
       }
     }
     return window.addEventListener("resize", p), p(), j ? (o.classList.add("jb5-simple", "jb5-visible"), Y(), g.textContent = "JARVIS 正在打开工作台…", f.push(window.setTimeout(u, 1050))) : (window.requestAnimationFrame(function() {

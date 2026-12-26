@@ -51,7 +51,7 @@ def test_islands_use_shared_state_no_handrolled_surfaces():
             # 文案），等强钉死该唯一空态面，不许再手写第二套。
             assert src.count('className="jc-nempty"') == 1, f
             assert 'data-jc-state="empty"' in src, f
-            assert "暂无通知" in src and "有新通知时会出现在这里" in src, f
+            assert "暂无通知" in src and "待审批、任务结果和提醒会出现在这里" in src, f  # fix批D项10
         else:
             assert 'from "./state-island"' in src, f
         assert 'className="empty-state"' not in src, f
