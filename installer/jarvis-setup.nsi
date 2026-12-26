@@ -1317,6 +1317,22 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\EPLAN"
     StrCpy $R0 1
   ${EndIf}
+  ; LibreCADQCAD用户数据根精确同拒（第三百二十四批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert
+  ; 精确根集）：$PROFILE\Documents\LibreCAD
+  ; （图纸）、$R3\LibreCAD
+  ; （设置，$R3=APPDATA）、
+  ; $PROFILE\Documents\QCAD（图纸）与
+  ; $R3\QCAD（设置）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删
+  ; CAD 图纸与设置，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ${If} ${DIR} == "$PROFILE\Documents\LibreCAD"
+  ${OrIf} ${DIR} == "$R3\LibreCAD"
+  ${OrIf} ${DIR} == "$PROFILE\Documents\QCAD"
+  ${OrIf} ${DIR} == "$R3\QCAD"
+    StrCpy $R0 1
+  ${EndIf}
   ; 通讯与媒体工具数据根精确同拒（第一百九十批 C，
   ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
   ; $R3\Telegram Desktop（Telegram Desktop tdata

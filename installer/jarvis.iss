@@ -5506,6 +5506,24 @@ begin
       '\Documents\EPLAN') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\EPLAN') or
+    { LibreCADQCAD用户数据根精确同拒（第三百二十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      Documents\LibreCAD（图纸）、
+      {userappdata}\LibreCAD（设置）、
+      Documents\QCAD（图纸）与
+      {userappdata}\QCAD（设置）
+      本身三面零覆盖——卸载递归删连带删
+      CAD 图纸与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\LibreCAD') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\LibreCAD') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\QCAD') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\QCAD') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -9212,6 +9230,24 @@ begin
       '\Documents\EPLAN') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\EPLAN') or
+    { LibreCADQCAD用户数据根精确同拒（第三百二十四批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      Documents\LibreCAD（图纸）、
+      {userappdata}\LibreCAD（设置）、
+      Documents\QCAD（图纸）与
+      {userappdata}\QCAD（设置）
+      本身三面零覆盖——卸载递归删连带删
+      CAD 图纸与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\LibreCAD') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\LibreCAD') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\QCAD') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\QCAD') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

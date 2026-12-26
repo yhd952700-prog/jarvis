@@ -25491,3 +25491,79 @@ def test_circuitmaker_eplan_user_data_roots_rejected() -> None:
         assert needle in macro, (
             f"NSI CircuitMakerEPLAN用户数据根宏缺 {needle}")
     assert "CircuitMakerEPLAN用户数据根" in macro
+
+
+def test_librecad_qcad_user_data_roots_rejected() -> None:
+    """324C: LibreCAD/QCAD user data roots.
+
+    Documents\\LibreCAD (drawings),
+    %APPDATA%\\LibreCAD (settings),
+    Documents\\QCAD (drawings) and
+    %APPDATA%\\QCAD (settings) are in no
+    exact set on any face. Chosen as program,
+    data or backup dir, recursive deletion
+    removes CAD drawings and settings, with
+    no recovery. Reject exactly on all faces;
+    dedicated subdirs and ordinary same-name
+    dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百二十四批 C" in text, (
+            f"{face} LibreCADQCAD用户数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\documents\\librecad",
+        "c:\\users\\u\\appdata\\roaming\\librecad",
+        "c:\\users\\u\\documents\\qcad",
+        "c:\\users\\u\\appdata\\roaming\\qcad",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    profile = "C:\\Users\\u"
+    appdata = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(profile + "\\Documents\\LibreCAD")
+    assert is_root(appdata + "\\LibreCAD\\")
+    assert is_root(profile + "\\Documents\\QCAD")
+    assert is_root(appdata + "\\QCAD")
+    assert not is_root(
+        profile + "\\Documents\\LibreCAD\\JarvisData")
+    assert not is_root("D:\\LibreCAD")
+    assert not is_root("D:\\QCAD")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in (
+                ("{%USERPROFILE}", "Documents\\LibreCAD"),
+                ("{userappdata}", "LibreCAD"),
+                ("{%USERPROFILE}", "Documents\\QCAD"),
+                ("{userappdata}", "QCAD")):
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺LibreCADQCAD用户"
+                f"数据根 {leaf}")
+        assert "LibreCADQCAD用户数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ('"LibreCAD"', '"QCAD"'):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺LibreCADQCAD用户"
+                f"数据根 {needle}")
+        assert "LibreCADQCAD用户数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    for needle in ('"$PROFILE\\Documents\\LibreCAD"',
+                   '"$R3\\LibreCAD"',
+                   '"$PROFILE\\Documents\\QCAD"',
+                   '"$R3\\QCAD"'):
+        assert needle in macro, (
+            f"NSI LibreCADQCAD用户数据根宏缺 {needle}")
+    assert "LibreCADQCAD用户数据根" in macro
