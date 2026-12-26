@@ -25,6 +25,7 @@ from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from ..common.filter_value import enum_filter
 from ..company_space.roles import SPACE_ADMIN_ROLES
 from .approvals import _no_viewer
 
@@ -116,17 +117,18 @@ def build_router(
     ) -> dict:
         scheduler = _scheduler(request)
         scope = _scope(viewer, space_id)
-        if status is not None:
-            from src.tasks.local_scheduler import JOB_STATUSES
+        from src.tasks.local_scheduler import JOB_STATUSES
 
-            if status not in JOB_STATUSES:
-                raise HTTPException(
-                    status_code=422,
-                    detail={
-                        "code": "invalid_job_status",
-                        "message": f"未知调度作业状态：{status}（可选 {'/'.join(JOB_STATUSES)}）",
-                    },
-                )
+        try:
+            status = enum_filter(status, JOB_STATUSES)
+        except ValueError:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "invalid_job_status",
+                    "message": f"未知调度作业状态：{status}（可选 {'/'.join(JOB_STATUSES)}）",
+                },
+            )
         return {"jobs": scheduler.list_jobs(status=status, limit=limit, space_id=scope)}
 
     @router.get("/jobs/{job_id}")

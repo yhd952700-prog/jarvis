@@ -18,6 +18,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from src._time import epoch_local_text_or_none
+from src.common.filter_value import normalize_filter_text
 from src.workflow.engine import get_workflow_runtime
 from .idempotency import idempotent_response
 from src.workflow.store import (
@@ -428,6 +429,11 @@ def visible_approvals(
     # root 只放行 Space 门（approval_space_gate_visible 内），
     # owner 子树口径不变：root 计数不吞他人单。owners=None 仅
     # 内部无 viewer 调用才是全集。
+    status = normalize_filter_text(status)
+    if status is not None:
+        status = status.casefold()
+    kind = normalize_filter_text(kind)
+    run_id = normalize_filter_text(run_id)
     raw_status = status
     if status in ("pending", "expired"):
         raw_status = None  # 两桶同源：原始 pending 行按有效状态分桶

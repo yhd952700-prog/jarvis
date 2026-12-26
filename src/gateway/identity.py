@@ -51,6 +51,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from ..common.filter_value import normalize_filter_text
 from .display import UserReadableHTTPException
 from .policy import require_bearer_payload, require_human_principal
 
@@ -362,6 +363,14 @@ def list_principals(
     manager = _manager()
     registry, warnings = _registry_report(manager)
 
+    kind = normalize_filter_text(kind)
+    if kind is not None:
+        kind = kind.casefold()
+    principal = normalize_filter_text(principal)
+    status = normalize_filter_text(status)
+    if status is not None:
+        status = status.casefold()
+    scope = normalize_filter_text(scope)
     selected = identities
     if kind is not None:
         selected = [i for i in selected if i.namespace == kind]
@@ -482,6 +491,12 @@ def list_permissions(
     manager = _manager()
     registry, warnings = _registry_report(manager)
 
+    principal = normalize_filter_text(principal)
+    resource = normalize_filter_text(resource)
+    permission = normalize_filter_text(permission)
+    kind = normalize_filter_text(kind)
+    if kind is not None:
+        kind = kind.casefold()
     if principal is not None:
         identities = [i for i in identities
                       if i.principal == principal or i.id == principal]

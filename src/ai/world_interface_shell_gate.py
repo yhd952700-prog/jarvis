@@ -41,6 +41,7 @@ import logging
 import shlex
 from typing import Any, Callable, Dict, Optional
 
+from ..common.filter_value import parse_bool_filter
 from .world_interface import WorldInterface, WorldRequest
 
 _LOG = logging.getLogger(__name__)
@@ -86,7 +87,7 @@ def _gate_authorize(
                     actor, request.action,
                 )
                 return False
-            if request.params.get("shell"):
+            if parse_bool_filter(request.params.get("shell"), False):
                 token = request.metadata.get(_HUMAN_ARM_KEY)
                 if not token:
                     _LOG.warning(
@@ -101,7 +102,7 @@ def _gate_authorize(
                 "command=%r token=%s",
                 permitted,
                 actor,
-                bool(request.params.get("shell")),
+                bool(parse_bool_filter(request.params.get("shell"), False)),
                 request.params.get("command"),
                 _mask_token(str(request.metadata.get(_HUMAN_ARM_KEY, ""))),
             )

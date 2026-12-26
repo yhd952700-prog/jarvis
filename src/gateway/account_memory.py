@@ -36,6 +36,7 @@ from ..common.input_guard import normalize_required_text, reject_unsafe_text
 from src.common.iso_time import parse_iso_utc_or_none as _parse_time
 from ..common.data_paths import data_store_path
 from ..common.pagination import clamp_offset
+from ..common.filter_value import exact_tag_like_pattern
 from ..common.query_text import like_escape
 from ..kernels.identity import _accounts, get_identity_manager
 from .account_context import (
@@ -1495,9 +1496,10 @@ def delete_entry(
             "DELETE FROM account_memory_entries WHERE id = ? AND owner = ?",
             (str(entry_id), context.principal),
         )
-        marker = '%"origin:' + str(entry_id) + '"%'
+        marker = exact_tag_like_pattern(f"origin:{entry_id}")
         derived = connection.execute(
-            "DELETE FROM account_memory_entries WHERE owner = ? AND tags LIKE ?",
+            "DELETE FROM account_memory_entries WHERE owner = ? "
+            "AND tags LIKE ? ESCAPE '\\'",
             (context.principal, marker),
         )
         connection.commit()
@@ -1579,9 +1581,10 @@ def adopt_entries(
     adopted_at = _now_iso()
     with _connect() as connection:
         for entry in entries:
-            marker = '%"origin:' + str(entry["id"]) + '"%'
+            marker = exact_tag_like_pattern(f"origin:{entry['id']}")
             existing = connection.execute(
-                "SELECT 1 FROM account_memory_entries WHERE owner = ? AND tags LIKE ? LIMIT 1",
+                "SELECT 1 FROM account_memory_entries WHERE owner = ? "
+                "AND tags LIKE ? ESCAPE '\\' LIMIT 1",
                 (context.principal, marker),
             ).fetchone()
             if existing is not None:

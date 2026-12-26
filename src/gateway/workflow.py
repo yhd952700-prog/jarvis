@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 
 from src._time import epoch_local_text_or_none as _iso
 from src.common.coded_error import CodedError
+from src.common.filter_value import normalize_filter_text
 from src.workflow.definition import (
     NODE_TYPES,
     NODE_TYPE_LABELS,
@@ -553,9 +554,12 @@ def build_router(
         offset: int = Query(default=0, ge=0),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
+        status = normalize_filter_text(status)
+        if status is not None:
+            status = status.casefold()
         runs = _store().list_runs(
             owners=_owners_for(viewer),
-            def_id=def_id,
+            def_id=normalize_filter_text(def_id),
             status=status,
             limit=limit,
             offset=offset,

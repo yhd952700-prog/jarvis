@@ -56,6 +56,7 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
+from ..common.filter_value import exact_tag_like_pattern
 from ..common.input_guard import normalize_required_text
 from .account_context import (
     AccountContext,
@@ -689,8 +690,9 @@ def delete_correction(owner: str, entry_id: str) -> Dict[str, Any]:
         marker = f"superseded-by:{entry_id}"
         restored = 0
         rows = connection.execute(
-            "SELECT id, tags FROM account_memory_entries WHERE owner = ? AND tags LIKE ?",
-            (str(owner), f"%{marker}%"),
+            "SELECT id, tags FROM account_memory_entries WHERE owner = ? "
+            "AND tags LIKE ? ESCAPE '\\'",
+            (str(owner), exact_tag_like_pattern(marker)),
         ).fetchall()
         for other in rows:
             try:

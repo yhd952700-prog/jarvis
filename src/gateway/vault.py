@@ -31,6 +31,7 @@ from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
+from ..common.filter_value import normalize_filter_text
 from ..common.query_text import contains_folded, fold_query
 from .idempotency import idempotent_response
 
@@ -918,8 +919,9 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     ) -> Dict[str, Any]:
         _require_owner(viewer)
         _check_space_query(space_id)
+        type = normalize_filter_text(type)
         if type is not None:
-            type = canonical_type(type)
+            type = canonical_type(type.casefold())
         if type is not None and type not in ENTRY_TYPES:
             raise HTTPException(
                 status_code=422,

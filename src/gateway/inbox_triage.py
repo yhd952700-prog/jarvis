@@ -21,6 +21,8 @@ from email.utils import parseaddr
 from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+
+from ..common.filter_value import normalize_filter_text
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
@@ -230,6 +232,12 @@ def build_router(
                     limit: int = Query(default=100, ge=1, le=500),
                     ) -> Dict[str, Any]:
         _validate_space(viewer, space_id)
+        status = normalize_filter_text(status)
+        if status is not None:
+            status = status.casefold()
+        category = normalize_filter_text(category)
+        if category is not None:
+            category = category.casefold()
         items = [_item(e) for e in _visible_messages(viewer, space_id)]
         # 日历无 Space 归属：指定 Space 时不混入，避免串空间。
         if not space_id:

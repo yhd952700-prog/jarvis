@@ -15,6 +15,7 @@ Usage:
 from typing import Any, Dict, List, Optional, Type, TypeVar, Generic
 
 from src._time import utc_now
+from src.common.query_text import like_contains_pattern
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy import select, func, and_, or_, desc
 import logging
@@ -46,9 +47,39 @@ class Repository(Generic[T]):
         stmt = select(self._model).where(self._model.uuid == uuid)
         return self._session.execute(stmt).scalar_one_or_none()
 
+    def _column(self, key: str):
+        columns = self._model.__table__.columns
+        if key not in columns:
+            # Unknown filter column must fail closed: silently
+            # ignoring it returned every row (fail-open filter).
+            raise ValueError(f"unknown filter column: {key!r}")
+        return columns[key]
+
+    @staticmethod
+    def _clamp_limit(limit: Any, default: int = 100) -> int:
+        if isinstance(limit, bool):
+            return default
+        try:
+            value = int(limit)
+        except (TypeError, ValueError, OverflowError):
+            return default
+        return max(1, min(value, 1000))
+
+    @staticmethod
+    def _clamp_offset(offset: Any) -> int:
+        if isinstance(offset, bool):
+            return 0
+        try:
+            value = int(offset)
+        except (TypeError, ValueError, OverflowError):
+            return 0
+        return max(0, min(value, 1_000_000))
+
     def get_all(self, limit: int = 100, offset: int = 0) -> List[T]:
         """Get all entities."""
-        stmt = select(self._model).offset(offset).limit(limit)
+        stmt = (select(self._model)
+                .offset(self._clamp_offset(offset))
+                .limit(self._clamp_limit(limit)))
         return self._session.execute(stmt).scalars().all()
 
     def get_active(self, limit: int = 100) -> List[T]:
@@ -57,7 +88,7 @@ class Repository(Generic[T]):
             select(self._model)
             .where(not self._model.is_deleted)
             .order_by(desc(self._model.created_at))
-            .limit(limit)
+            .limit(self._clamp_limit(limit))
         )
         return self._session.execute(stmt).scalars().all()
 
@@ -65,16 +96,16 @@ class Repository(Generic[T]):
         """Filter entities by column values."""
         stmt = select(self._model)
         for key, value in kwargs.items():
-            if hasattr(self._model, key):
-                stmt = stmt.where(getattr(self._model, key) == value)
+            stmt = stmt.where(self._column(key) == value)
         return self._session.execute(stmt).scalars().all()
 
     def search(self, field: str, pattern: str, limit: int = 50) -> List[T]:
-        """Search entities by field pattern (LIKE)."""
+        """Search entities by literal substring (LIKE, escaped)."""
         stmt = (
             select(self._model)
-            .where(getattr(self._model, field).ilike(f"%{pattern}%"))
-            .limit(limit)
+            .where(self._column(field).ilike(
+                like_contains_pattern(pattern), escape="\\"))
+            .limit(self._clamp_limit(limit, default=50))
         )
         return self._session.execute(stmt).scalars().all()
 
@@ -82,8 +113,7 @@ class Repository(Generic[T]):
         """Count entities matching criteria."""
         stmt = select(func.count()).select_from(self._model)
         for key, value in kwargs.items():
-            if hasattr(self._model, key):
-                stmt = stmt.where(getattr(self._model, key) == value)
+            stmt = stmt.where(self._column(key) == value)
         return self._session.execute(stmt).scalar()
 
     def create(self, **kwargs) -> T:

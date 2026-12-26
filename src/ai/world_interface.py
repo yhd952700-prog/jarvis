@@ -38,6 +38,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
+from ..common.filter_value import parse_bool_filter
 from ..common.text_decode import TextDecodeError, decode_text_bytes
 from ..kernels.execution import ActionResult
 from .observability import observe as _observe
@@ -357,7 +358,8 @@ class WorldInterface:
 
             if not is_enabled():
                 return False  # global default-DENY gate OFF => shell denied.
-            if self._actor == "autonomous" and request.params.get("shell"):
+            if self._actor == "autonomous" and parse_bool_filter(
+                    request.params.get("shell"), False):
                 # autonomous raw-shell requires explicit human arming (keep+extend).
                 if self._authorize_fn is None or not self._authorize_fn(request):
                     return False
@@ -547,7 +549,8 @@ class WorldInterface:
             command=request.params.get("command", ""),
             actor=self._actor,
             adapter="shell",
-            use_shell=bool(request.params.get("shell", False)),
+            use_shell=bool(parse_bool_filter(
+                request.params.get("shell", False), False)),
             cwd=request.params.get("cwd"),
             capabilities_required=list(
                 request.params.get("capabilities_required", []) or []

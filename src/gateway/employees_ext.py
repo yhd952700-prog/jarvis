@@ -30,6 +30,7 @@ from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, Body, Depends, HTTPException
 from pydantic import BaseModel, Field
 from src.common.name_clean import clean_required_name
+from src.common.query_text import like_escape
 from src._time import utc_now_iso_z as _now_iso
 
 logger = logging.getLogger(__name__)
@@ -645,7 +646,7 @@ def _quality_for(
         base["notes"].append("台账文件不存在或无记录，无法计算质量指标。")
         return base
 
-    pattern = f"{name}-a%"
+    pattern = f"{like_escape(name)}-a%"
     ids = [str(i).strip() for i in (stable_id, *(agent_ids or ()))
            if str(i or "").strip()]
     ids = list(dict.fromkeys(ids))
@@ -655,7 +656,8 @@ def _quality_for(
         id_clause = f" OR assignee_id IN ({','.join('?' for _ in ids)})"
         id_params = list(ids)
     match = (
-        "(assignee_name = ? OR assignee_id = ? OR assignee_id LIKE ?"
+        "(assignee_name = ? OR assignee_id = ? "
+        "OR assignee_id LIKE ? ESCAPE '\\'"
         f"{id_clause})"
     )
     match_params = [name, name, pattern, *id_params]

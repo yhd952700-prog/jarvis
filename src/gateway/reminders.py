@@ -42,6 +42,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from src._time import utc_now
+from ..common.filter_value import enum_filter
 from ..tasks.reminder_time import NeedsClarification, ReminderTimeUnavailable
 from ..tasks.reminders import ReminderService, get_reminder_service
 from .a2a import get_account_settings
@@ -475,18 +476,20 @@ def list_deliveries(
 ) -> Dict[str, Any]:
     service = _service(request)
     allowed = _allowed_space_ids(principal)
-    if kind == "missed":
-        items = service.store.list_missed(
-            principal, limit=limit, space_ids=allowed)
-    elif kind == "history":
-        items = service.store.list_history(
-            principal, limit=limit, space_ids=allowed)
-    else:
+    try:
+        kind = enum_filter(kind, ("history", "missed")) or "history"
+    except ValueError:
         raise HTTPException(
             status_code=422,
             detail={"code": "REMINDER_INVALID_KIND",
                     "message": "kind 只能是 history 或 missed。"},
         )
+    if kind == "missed":
+        items = service.store.list_missed(
+            principal, limit=limit, space_ids=allowed)
+    else:
+        items = service.store.list_history(
+            principal, limit=limit, space_ids=allowed)
     return {
         "deliveries": [_enrich(service, principal, item) for item in items],
     }

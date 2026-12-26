@@ -96,6 +96,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 
 from src.workflow.engine import get_workflow_runtime
 from .idempotency import idempotent_response
+from src.common.filter_value import normalize_filter_text
 from src.common.iso_time import iso_epoch_or_none
 from src.workflow.store import (
     APPROVAL_STATUSES,
@@ -785,6 +786,11 @@ def build_router(
         offset: int = Query(default=0, ge=0),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
+        status = normalize_filter_text(status)
+        if status is not None:
+            status = status.casefold()
+        kind = normalize_filter_text(kind)
+        run_id = normalize_filter_text(run_id)
         if status == "pending":
             try:
                 _runtime().expire_overdue()

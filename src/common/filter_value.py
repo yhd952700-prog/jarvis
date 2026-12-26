@@ -1,0 +1,123 @@
+"""Filter judgement: the single authority (filter-sweep 2026-12-26).
+
+Filter predicates were hand-judged per endpoint and disagreed:
+
+* ``bool(value)`` on a filter flag makes the string ``"false"``
+  true (shell gate demanded a human arm token for shell="false",
+  and ``use_shell`` turned on).
+* Enum filters rejected ``""`` / ``" Pending "`` instead of
+  reading empty as "no filter" and case/whitespace-normalizing
+  to the canonical value, while other endpoints silently
+  returned an empty list for the same input.
+* Tag/id LIKE patterns were built unescaped, so an id or name
+  containing ``%``/``_`` matched (and in the memory derived-copy
+  cleanup, deleted) other rows.
+
+All filter normalization goes through here.  Unknown enum values
+raise ``ValueError``; callers map that to their existing
+400/422 shape.  Empty always means "no filter", never a literal
+empty-string match.
+"""
+from __future__ import annotations
+
+from typing import Any, Iterable, List, Optional, Sequence
+
+from src.common.query_text import like_contains_pattern
+
+_TRUE_WORDS = frozenset({"1", "true", "yes", "on"})
+_FALSE_WORDS = frozenset({"0", "false", "no", "off"})
+
+#: Default cap for a comma/list filter at API boundaries.
+MAX_FILTER_ITEMS = 50
+
+
+def parse_bool_filter(value: Any, default: Optional[bool] = None
+                      ) -> Optional[bool]:
+    """Boolean filter value, or ``default`` when missing/invalid.
+
+    Accepts real bools, int 0/1, and the usual string spellings
+    (case/whitespace-insensitive).  Anything else is invalid and
+    yields ``default`` so call sites fail closed by passing
+    ``False``.
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        if value == 1:
+            return True
+        if value == 0:
+            return False
+        return default
+    if isinstance(value, str):
+        word = value.strip().casefold()
+        if word in _TRUE_WORDS:
+            return True
+        if word in _FALSE_WORDS:
+            return False
+    return default
+
+
+def normalize_filter_text(value: Any) -> Optional[str]:
+    """Stripped filter text, or None for missing/empty (= no filter)."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def enum_filter(value: Any, allowed: Sequence[str]) -> Optional[str]:
+    """Canonical enum filter value, None for no filter.
+
+    Empty/whitespace reads as no filter; case and surrounding
+    whitespace normalize to the allowed spelling.  An unknown
+    non-empty value raises ``ValueError`` (never silently
+    ignored, which would widen the result set, and never a
+    silent empty list the caller cannot distinguish).
+    """
+    text = normalize_filter_text(value)
+    if text is None:
+        return None
+    folded = text.casefold()
+    for candidate in allowed:
+        if candidate.casefold() == folded:
+            return candidate
+    raise ValueError(f"unknown filter value: {text!r}")
+
+
+def split_filter_list(value: Any, *, cap: int = MAX_FILTER_ITEMS
+                      ) -> List[str]:
+    """Comma/list filter as deduped stripped items, capped.
+
+    Accepts a comma-separated string or an iterable of items;
+    empty items drop, first occurrence wins.
+    """
+    if value is None:
+        return []
+    if isinstance(value, str):
+        raw: Iterable[Any] = value.split(",")
+    elif isinstance(value, Iterable):
+        raw = value
+    else:
+        raw = [value]
+    items: List[str] = []
+    seen = set()
+    for item in raw:
+        text = str(item).strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        items.append(text)
+        if len(items) >= cap:
+            break
+    return items
+
+
+def exact_tag_like_pattern(tag: Any) -> str:
+    """LIKE pattern matching a JSON-list tag exactly.
+
+    Tags are stored as a JSON array; matching the quoted tag as a
+    literal substring (wildcards escaped, use with
+    ``ESCAPE '\\'``) cannot match a longer tag that merely
+    contains it, and ``%``/``_`` in the tag stay literal.
+    """
+    return like_contains_pattern(f'"{tag}"')

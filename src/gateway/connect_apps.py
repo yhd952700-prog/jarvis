@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from src.common.filter_value import enum_filter
 from src.company_space import IsolationError
 from src.integrations.connect_apps import (
     ACCOUNT_STATUSES,
@@ -195,7 +196,9 @@ def list_accounts(service_id: Optional[str] = Query(default=None),
                                                   max_length=200),
                   context: AccountContext = Depends(
                       require_account_principal)) -> Dict[str, Any]:
-    if status and status not in ACCOUNT_STATUSES:
+    try:
+        status = enum_filter(status, ACCOUNT_STATUSES)
+    except ValueError:
         raise HTTPException(400, detail={
             "code": "validation_error",
             "message": f"status 只能 {'|'.join(ACCOUNT_STATUSES)}"})

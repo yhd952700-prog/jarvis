@@ -42,6 +42,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from src.common.coded_error import CodedError
+from src.common.filter_value import enum_filter, normalize_filter_text
 
 from .idempotency import idempotent_response
 from .task_ledger import ALL_STATUSES, PRIORITIES, LedgerError, get_task_ledger
@@ -506,7 +507,9 @@ def build_router(
         space_id: Optional[str] = Query(default=None, max_length=128),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
-        if status is not None and status not in ALL_STATUSES:
+        try:
+            status = enum_filter(status, ALL_STATUSES)
+        except ValueError:
             raise HTTPException(
                 status_code=400,
                 detail={
@@ -514,6 +517,7 @@ def build_router(
                     "message": f"未知状态：{status}；可选 {', '.join(ALL_STATUSES)}",
                 },
             )
+        priority = normalize_filter_text(priority)
         # realfix2-B：space_id 真列过滤（tasks.space_id）；存量 NULL 行
         # 先按员工绑定回填一次（幂等），无主行留 NULL 不进任何 Space。
         if space_id:

@@ -10,6 +10,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from src.common.filter_value import normalize_filter_text
 from src.support import tickets as store
 
 from .account_context import (
@@ -99,6 +100,9 @@ def list_tickets(
     status: Optional[str] = Query(default=None),
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
+    status = normalize_filter_text(status)
+    if status is not None:
+        status = status.casefold()
     try:
         items = [t for t in store.list_tickets(status=status)
                  if _visible(context, t)]

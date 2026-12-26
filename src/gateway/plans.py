@@ -26,6 +26,7 @@ from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from src.common.filter_value import enum_filter
 from src.workflow.engine import get_workflow_runtime
 from src.workflow.store import StoreError, get_workflow_store
 from .approvals import (
@@ -577,7 +578,9 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         offset: int = Query(default=0, ge=0),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
-        if status is not None and status not in PLAN_STATUSES:
+        try:
+            status = enum_filter(status, PLAN_STATUSES)
+        except ValueError:
             raise HTTPException(
                 status_code=422,
                 detail={"code": "bad_status", "message": f"没有这个计划状态：{status}"},

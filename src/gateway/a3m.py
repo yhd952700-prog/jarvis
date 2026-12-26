@@ -84,6 +84,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
+from ..common.filter_value import split_filter_list
 from ..kernels.identity import _accounts, get_identity_manager
 from .account_context import AccountContext, deny, require_account_principal
 from src._time import utc_now_iso_aware as _now_iso
@@ -1349,7 +1350,8 @@ def http_my_export(
     context: AccountContext = Depends(_principal),
 ) -> Dict[str, Any]:
     """一键导出自己的东西（第 11 条）：通用格式，不带 Key、不含别人的数据。"""
-    return export_self(context.principal, [item for item in types.split(",") if item.strip()])
+    return export_self(context.principal,
+                       [item.casefold() for item in split_filter_list(types)])
 
 
 @router.get("/me/usage-policy")
