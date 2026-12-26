@@ -4359,6 +4359,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/common/duration_value.py Python judgement deleted (duration value verdicts moved to TS sole authority; adapter probes typed facts only, value kind plus float() repr strings cross IPC, core unavailable reads None or caller safe default fail closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-duration-value-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS duration value judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/duration-value-judgement.ts (IPC duration.value; Python adapter src/dual_engine/duration_value_judgement.py + src/common/duration_value.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-duration-value-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/common/ratio_value.py Python judgement deleted (ratio value verdicts moved to TS sole authority; adapter probes typed facts only, value kind plus float() repr strings cross IPC, core unavailable reads None or caller safe default fail closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

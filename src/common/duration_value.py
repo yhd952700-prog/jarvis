@@ -1,21 +1,31 @@
-"""Duration boundary validation (duration-sweep 2026-12-26).
+"""Duration boundary validation.
 
-Single Python-side authority for "is this a usable duration" at
-input/storage/env boundaries. The trap this kills: NaN comparisons
-are all False, so the common clamp idioms silently pick an endpoint
--- ``max(1.0, min(900.0, nan))`` is 900 (longest confirmation TTL),
-``max(30.0, nan)`` is 30 (shortest audit retention, evidence purged
-early), ``max(0.05, nan)`` is 0.05 (busiest poll). Inf is the other
-endpoint: a lease/TTL that never expires, or a timedelta OverflowError.
+Single authority for "is this a usable duration" at
+input/storage/env boundaries is the TS core
+``duration.value``
+(sidecar/src/duration-value-judgement.ts,
+dual-engine 327 batch A): a usable duration is
+finite and within ``[low, high]`` (default ceiling
+10 years in seconds). Bool is never a duration.
+The trap this kills: NaN comparisons are all
+False, so clamp idioms silently pick an endpoint
+-- longest confirmation TTL, shortest audit
+retention (evidence purged early), busiest poll;
+Inf is a lease/TTL that never expires. Non-finite
+values fall back to the caller's safe default,
+only finite out-of-range values clamp.
 
-Bool is never a duration. Numeric strings convert (existing
-setter/storage contract). Judgement stays with TS cores where they
-own it; this only decides whether a submitted/stored duration may
-enter, and what safe value replaces one that may not.
+This module keeps probes only (value kind plus
+float() conversion to repr strings for value,
+bounds and default, so exact IEEE doubles cross
+IPC as text; originals never cross). Core
+unavailable reads fail closed: None for bounded,
+the caller's safe default otherwise, never a
+fabricated duration. Former Python judgement
+deleted.
 """
 from __future__ import annotations
 
-import math
 from typing import Any, Optional
 
 #: Hard ceiling for any single duration judgement: 10 years in
@@ -24,26 +34,45 @@ from typing import Any, Optional
 MAX_DURATION_SECONDS = 10 * 365 * 86400.0
 
 
-def _finite_number(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or value is None:
-        return None
+def _fact(value: Any):
+    """Probe: kind + float() repr string; verdict in TS."""
+    if value is None:
+        return {"kind": "none", "value": None}
+    if isinstance(value, bool):
+        return {"kind": "bool", "value": None}
     try:
-        number = float(value)
+        return {"kind": "value", "value": repr(float(value))}
     except (TypeError, ValueError, OverflowError):
+        return {"kind": "invalid", "value": None}
+
+
+def _judge(method: str, value: Any, **extra: Any) -> Optional[float]:
+    from src.dual_engine.duration_value_judgement import judge
+
+    params = {"value": _fact(value)}
+    params.update({k: _fact(v) for k, v in extra.items()})
+    try:
+        verdict = judge(method, "global_legacy", params)
+    except Exception:
         return None
-    if not math.isfinite(number):
-        return None
-    return number
+    duration = verdict.get("duration") if isinstance(
+        verdict, dict) else None
+    if isinstance(duration, str):
+        try:
+            return float(duration)
+        except ValueError:
+            return None
+    return None
 
 
 def bounded_duration(
     value: Any, *, low: float = 0.0, high: float = MAX_DURATION_SECONDS
 ) -> Optional[float]:
-    """Float duration if finite and within ``[low, high]``, else None."""
-    number = _finite_number(value)
-    if number is None or number < low or number > high:
-        return None
-    return number
+    """Float duration if finite and within ``[low, high]``, else None.
+
+    Numeric strings convert (existing setter/storage contract).
+    """
+    return _judge("bounded", value, low=low, high=high)
 
 
 def duration_or_default(
@@ -51,8 +80,9 @@ def duration_or_default(
     low: float = 0.0, high: float = MAX_DURATION_SECONDS,
 ) -> float:
     """Stored/configured duration if usable, else the safe ``default``."""
-    number = bounded_duration(value, low=low, high=high)
-    return float(default) if number is None else number
+    duration = _judge(
+        "or_default", value, low=low, high=high, default=default)
+    return float(default) if duration is None else duration
 
 
 def clamped_duration(
@@ -64,7 +94,6 @@ def clamped_duration(
     Unlike ``max(low, min(high, value))``, NaN/Inf/bool never
     silently become an endpoint.
     """
-    number = _finite_number(value)
-    if number is None:
-        return float(default)
-    return max(low, min(high, number))
+    duration = _judge(
+        "clamped", value, low=low, high=high, default=default)
+    return float(default) if duration is None else duration

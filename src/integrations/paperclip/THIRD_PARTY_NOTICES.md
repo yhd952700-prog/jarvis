@@ -3673,6 +3673,17 @@ SOFTWARE.
   refused); JARVIS intel-decision-judgement
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
+- sidecar/src/duration-value-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC duration.value
+  under the global_legacy envelope (payload
+  space_id/duration_value_space_id cross-space claim
+  refused); JARVIS duration-value-judgement
+  criteria preserved (2178-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/ratio-value-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
