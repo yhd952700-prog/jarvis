@@ -31,6 +31,8 @@ from typing import Any, Dict, Iterator, List, Optional
 from src.common.data_paths import repo_root, resolve_store_path
 from src.common.duration_value import bounded_duration, clamped_duration
 from src.common.json_codec import loads_or as _loads
+from src.common.permission_value import (
+    claim_ids_or_empty, clamped_limit, flag_is_true, id_or_none)
 
 DB_ENV_VAR = "JARVIS_PERMISSION_CENTER_DB"
 DB_FILENAME = "permission_center.db"
@@ -131,6 +133,23 @@ def target_summary(args) -> str:
 
 def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _dict_or_empty(value: Any) -> Dict[str, Any]:
+    """Stored JSON shape: only a dict is grants/rules/detail."""
+    return value if isinstance(value, dict) else {}
+
+
+def _text_or_empty(value: Any) -> str:
+    """Stored text shape: non-string (blob/list) reads empty,
+    never str()-ified into a repr on a read face."""
+    return value if isinstance(value, str) else ""
+
+
+def _flag_int(value: Any) -> int:
+    """Write-face flag: only canonical True/1 stores 1;
+    "false" must not land as a set flag."""
+    return 1 if flag_is_true(value) else 0
 
 
 _SCHEMA = """
@@ -305,13 +324,15 @@ class PermissionCenterStore:
                 "ON CONFLICT(profile_id) DO UPDATE SET name=excluded.name,"
                 "description=excluded.description,grants=excluded.grants,"
                 "is_template=excluded.is_template,updated_at=excluded.updated_at",
-                (row["profile_id"], row["name"], row.get("description", ""),
-                 json.dumps(row.get("grants", {})), 1 if row.get("is_template") else 0,
+                (row["profile_id"], _text_or_empty(row.get("name")), _text_or_empty(row.get("description")),
+                 json.dumps(_dict_or_empty(row.get("grants"))), _flag_int(row.get("is_template")),
                  row["created_at"], row["updated_at"]),
             )
         return self.get_profile(row["profile_id"])
 
     def get_profile(self, profile_id: str) -> Optional[Dict[str, Any]]:
+        if id_or_none(profile_id) is None:
+            return None
         with self._tx() as conn:
             r = conn.execute(
                 "SELECT * FROM permission_profiles WHERE profile_id=?", (profile_id,)
@@ -325,6 +346,8 @@ class PermissionCenterStore:
         return [self._profile_row(r) for r in rows]
 
     def count_profile_references(self, profile_id: str) -> int:
+        if id_or_none(profile_id) is None:
+            return 0
         with self._tx() as conn:
             row = conn.execute(
                 "SELECT COUNT(*) AS n FROM agent_permissions "
@@ -335,6 +358,8 @@ class PermissionCenterStore:
         # 原子守卫：仍被 agent 绑定引用时不删（NOT EXISTS 同事务判定，
         # 并发绑定也造不出悬空 profile_id）；rowcount 0 由 service
         # 复查区分不存在/被引用。
+        if id_or_none(profile_id) is None:
+            return False
         with self._tx() as conn:
             cur = conn.execute(
                 "DELETE FROM permission_profiles WHERE profile_id=? "
@@ -345,8 +370,10 @@ class PermissionCenterStore:
     @staticmethod
     def _profile_row(r: sqlite3.Row) -> Dict[str, Any]:
         d = dict(r)
-        d["grants"] = _loads(d["grants"], {})
-        d["is_template"] = bool(d["is_template"])
+        d["grants"] = _dict_or_empty(_loads(d["grants"], {}))
+        d["is_template"] = flag_is_true(d["is_template"])
+        d["name"] = _text_or_empty(d.get("name"))
+        d["description"] = _text_or_empty(d.get("description"))
         return d
 
     # -- agent permissions --------------------------------------------------
@@ -361,7 +388,7 @@ class PermissionCenterStore:
                 "granted_at=excluded.granted_at,expires_at=excluded.expires_at,"
                 "scope_summary=excluded.scope_summary,updated_at=excluded.updated_at",
                 (row["agent_id"], row["mode"], row.get("profile_id"),
-                 json.dumps(row.get("grants", {})), 1 if row.get("paused") else 0,
+                 json.dumps(_dict_or_empty(row.get("grants"))), _flag_int(row.get("paused")),
                  row.get("granted_by"), row.get("granted_at"), row.get("expires_at"),
                  row.get("scope_summary", ""), row["updated_at"]),
             )
@@ -374,12 +401,15 @@ class PermissionCenterStore:
         out = []
         for r in rows:
             d = dict(r)
-            d["grants"] = _loads(d["grants"], {})
-            d["paused"] = bool(d["paused"])
+            d["grants"] = _dict_or_empty(_loads(d["grants"], {}))
+            d["paused"] = flag_is_true(d["paused"])
+            d["scope_summary"] = _text_or_empty(d.get("scope_summary"))
             out.append(d)
         return out
 
     def get_agent_permission(self, agent_id: str) -> Optional[Dict[str, Any]]:
+        if id_or_none(agent_id) is None:
+            return None
         with self._tx() as conn:
             r = conn.execute(
                 "SELECT * FROM agent_permissions WHERE agent_id=?", (agent_id,)
@@ -387,8 +417,9 @@ class PermissionCenterStore:
         if not r:
             return None
         d = dict(r)
-        d["grants"] = _loads(d["grants"], {})
-        d["paused"] = bool(d["paused"])
+        d["grants"] = _dict_or_empty(_loads(d["grants"], {}))
+        d["paused"] = flag_is_true(d["paused"])
+        d["scope_summary"] = _text_or_empty(d.get("scope_summary"))
         return d
 
     # -- approval policies ----------------------------------------------------
@@ -400,8 +431,8 @@ class PermissionCenterStore:
                 "ON CONFLICT(policy_id) DO UPDATE SET name=excluded.name,"
                 "description=excluded.description,mode=excluded.mode,"
                 "rules=excluded.rules,updated_at=excluded.updated_at",
-                (row["policy_id"], row["name"], row.get("description", ""),
-                 row["mode"], json.dumps(row.get("rules", {})),
+                (row["policy_id"], _text_or_empty(row.get("name")), _text_or_empty(row.get("description")),
+                 row["mode"], json.dumps(_dict_or_empty(row.get("rules"))),
                  row["created_at"], row["updated_at"]),
             )
         return self.get_policy(row["policy_id"])
@@ -414,6 +445,8 @@ class PermissionCenterStore:
         get_policy/get_agent_approval 此前逐字复制；table/key_column
         只许内部字面量。
         """
+        if id_or_none(key) is None:
+            return None
         with self._tx() as conn:
             r = conn.execute(
                 f"SELECT * FROM {table} WHERE {key_column}=?", (key,)
@@ -421,7 +454,10 @@ class PermissionCenterStore:
         if not r:
             return None
         d = dict(r)
-        d["rules"] = _loads(d["rules"], {})
+        d["rules"] = _dict_or_empty(_loads(d["rules"], {}))
+        if "name" in d:
+            d["name"] = _text_or_empty(d.get("name"))
+            d["description"] = _text_or_empty(d.get("description"))
         return d
 
     def get_policy(self, policy_id: str) -> Optional[Dict[str, Any]]:
@@ -434,11 +470,15 @@ class PermissionCenterStore:
         out = []
         for r in rows:
             d = dict(r)
-            d["rules"] = _loads(d["rules"], {})
+            d["rules"] = _dict_or_empty(_loads(d["rules"], {}))
+            d["name"] = _text_or_empty(d.get("name"))
+            d["description"] = _text_or_empty(d.get("description"))
             out.append(d)
         return out
 
     def count_policy_references(self, policy_id: str) -> int:
+        if id_or_none(policy_id) is None:
+            return 0
         with self._tx() as conn:
             row = conn.execute(
                 "SELECT COUNT(*) AS n FROM agent_approvals "
@@ -447,6 +487,8 @@ class PermissionCenterStore:
 
     def delete_policy(self, policy_id: str) -> bool:
         # 原子守卫同 delete_profile：被引用不删，不留悬空 policy_id。
+        if id_or_none(policy_id) is None:
+            return False
         with self._tx() as conn:
             cur = conn.execute(
                 "DELETE FROM approval_policies WHERE policy_id=? "
@@ -464,7 +506,7 @@ class PermissionCenterStore:
                 "rules=excluded.rules,granted_by=excluded.granted_by,"
                 "granted_at=excluded.granted_at,updated_at=excluded.updated_at",
                 (row["agent_id"], row["mode"], row.get("policy_id"),
-                 row.get("policy_mode"), json.dumps(row.get("rules", {})),
+                 row.get("policy_mode"), json.dumps(_dict_or_empty(row.get("rules"))),
                  row.get("granted_by"), row.get("granted_at"), row["updated_at"]),
             )
         return self.get_agent_approval(row["agent_id"])
@@ -484,7 +526,7 @@ class PermissionCenterStore:
                 (row["request_id"], row["agent_id"], row.get("session_id"),
                  row.get("category"), row.get("action"),
                  row.get("operation_type", "general"), row["title"],
-                 row.get("detail", ""), 1 if row.get("reserved") else 0,
+                 _text_or_empty(row.get("detail")), _flag_int(row.get("reserved")),
                  row["created_at"], row.get("expires_at"),
                  row.get("resource"), row.get("space_id"),
                  row.get("args_fingerprint"), row.get("target_summary")),
@@ -492,6 +534,8 @@ class PermissionCenterStore:
         return self.get_request(row["request_id"])
 
     def get_request(self, request_id: str) -> Optional[Dict[str, Any]]:
+        if id_or_none(request_id) is None:
+            return None
         with self._tx() as conn:
             r = conn.execute(
                 "SELECT * FROM approval_requests WHERE request_id=?", (request_id,)
@@ -499,12 +543,17 @@ class PermissionCenterStore:
         if not r:
             return None
         d = dict(r)
-        d["reserved"] = bool(d["reserved"])
+        d["reserved"] = flag_is_true(d["reserved"])
         return d
 
     def list_requests(self, agent_id: Optional[str] = None,
                       status: Optional[str] = None,
                       session_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        # A garbage-typed filter matches nothing, never binds
+        # crash and never widens to the whole table.
+        for value in (agent_id, status, session_id):
+            if value is not None and not isinstance(value, str):
+                return []
         sql = "SELECT * FROM approval_requests WHERE 1=1"
         args: List[Any] = []
         if agent_id:
@@ -522,12 +571,17 @@ class PermissionCenterStore:
         out = []
         for r in rows:
             d = dict(r)
-            d["reserved"] = bool(d["reserved"])
+            d["reserved"] = flag_is_true(d["reserved"])
             out.append(d)
         return out
 
     def decide_request(self, request_id: str, status: str, decided_by: str,
                        note: str, decided_at: str) -> Optional[Dict[str, Any]]:
+        if id_or_none(request_id) is None or status not in (
+                "approved", "rejected", "expired", "cancelled"):
+            return None
+        if not isinstance(decided_by, str) or not isinstance(note, str):
+            return None
         with self._tx() as conn:
             cur = conn.execute(
                 "UPDATE approval_requests SET status=?,decided_at=?,decided_by=?,"
@@ -651,7 +705,7 @@ class PermissionCenterStore:
         args: List[Any] = [now]
         if limit is not None:
             sql += " LIMIT ?"
-            args.append(max(1, int(limit)))
+            args.append(clamped_limit(limit, default=200, high=10000))
         with self._tx(immediate=True) as conn:
             rows = conn.execute(sql, args).fetchall()
             for r in rows:
@@ -733,7 +787,7 @@ class PermissionCenterStore:
         now = now or utc_now_iso()
         done: List[str] = []
         with self._tx(immediate=True) as conn:
-            for claim_id in claim_ids or []:
+            for claim_id in claim_ids_or_empty(claim_ids):
                 r = conn.execute(
                     "SELECT * FROM approval_claims WHERE claim_id=?",
                     (claim_id,)).fetchone()
@@ -770,7 +824,7 @@ class PermissionCenterStore:
         finalize 后租约顺延为执行窗口（在途重复提交识别用），
         过期后只失去在途标记，批准绝不恢复。
         """
-        ids = list(dict.fromkeys(c for c in (claim_ids or []) if c))
+        ids = claim_ids_or_empty(claim_ids)
         if not ids:
             return {"ok": True, "outcome": "finalized", "states": {}}
         now = now or utc_now_iso()
@@ -854,7 +908,7 @@ class PermissionCenterStore:
         才是本调用实际删掉的行（DELETE 带终态守卫+rowcount 核）。
         """
         now = now or utc_now_iso()
-        limit = max(1, int(limit))
+        limit = clamped_limit(limit, default=200, high=10000)
         days = bounded_duration(retention_days, low=0.0, high=36500.0)
         if days is None:
             raise ValueError("retention_days must be finite and >= 0")
@@ -917,7 +971,7 @@ class PermissionCenterStore:
         now = now or utc_now_iso()
         done: List[str] = []
         with self._tx(immediate=True) as conn:
-            for claim_id in claim_ids or []:
+            for claim_id in claim_ids_or_empty(claim_ids):
                 cur = conn.execute(
                     "UPDATE approval_claims SET state='completed',"
                     "completed_at=? WHERE claim_id=? "
@@ -934,6 +988,8 @@ class PermissionCenterStore:
         重复提交据此复用同单号暂停，不刷新卡。先对账过期
         claimed（崩溃遗留恢复后本批准即不再在途）。
         """
+        if id_or_none(request_id) is None:
+            return None
         now = now or utc_now_iso()
         self.reconcile_expired_claims(now)
         with self._tx() as conn:
@@ -947,6 +1003,9 @@ class PermissionCenterStore:
 
     def list_claims(self, request_id: Optional[str] = None,
                     state: Optional[str] = None) -> List[Dict[str, Any]]:
+        for value in (request_id, state):
+            if value is not None and not isinstance(value, str):
+                return []
         sql = "SELECT * FROM approval_claims WHERE 1=1"
         args: List[Any] = []
         if request_id:
@@ -968,8 +1027,10 @@ class PermissionCenterStore:
             return {"permission_grants": {}, "approval_mode": "ask_risky",
                     "approval_tier": None, "approval_rules": {}}
         d = dict(r)
-        d["permission_grants"] = _loads(d["permission_grants"], {})
-        d["approval_rules"] = _loads(d["approval_rules"], {})
+        d["permission_grants"] = _dict_or_empty(
+            _loads(d["permission_grants"], {}))
+        d["approval_rules"] = _dict_or_empty(
+            _loads(d["approval_rules"], {}))
         d.setdefault("approval_tier", None)
         return d
 
@@ -984,14 +1045,21 @@ class PermissionCenterStore:
                 "approval_mode=excluded.approval_mode,"
                 "approval_tier=excluded.approval_tier,"
                 "approval_rules=excluded.approval_rules,updated_at=excluded.updated_at",
-                (json.dumps(grants), approval_mode, approval_tier,
-                 json.dumps(approval_rules), utc_now_iso()),
+                (json.dumps(_dict_or_empty(grants)), approval_mode, approval_tier,
+                 json.dumps(_dict_or_empty(approval_rules)), utc_now_iso()),
             )
         return self.get_global_default()
 
     # -- audit ------------------------------------------------------------------
     def append_audit(self, event_id: str, actor: str, agent_id: Optional[str],
                      kind: str, detail: Dict[str, Any]) -> None:
+        if id_or_none(event_id) is None:
+            return
+        actor = _text_or_empty(actor) or "system"
+        kind = _text_or_empty(kind) or "unknown"
+        if agent_id is not None and not isinstance(agent_id, str):
+            agent_id = None
+        detail = _dict_or_empty(detail)
         with self._tx() as conn:
             conn.execute(
                 "INSERT INTO audit_events(audit_event_id,ts,actor,agent_id,kind,detail) "
@@ -1001,19 +1069,21 @@ class PermissionCenterStore:
 
     def list_audit(self, agent_id: Optional[str] = None,
                    limit: int = 100) -> List[Dict[str, Any]]:
+        if agent_id is not None and not isinstance(agent_id, str):
+            return []
         sql = "SELECT * FROM audit_events"
         args: List[Any] = []
         if agent_id:
             sql += " WHERE agent_id=?"
             args.append(agent_id)
         sql += " ORDER BY ts DESC LIMIT ?"
-        args.append(max(1, min(limit, 500)))
+        args.append(clamped_limit(limit))
         with self._tx() as conn:
             rows = conn.execute(sql, args).fetchall()
         out = []
         for r in rows:
             d = dict(r)
-            d["detail"] = _loads(d["detail"], {})
+            d["detail"] = _dict_or_empty(_loads(d["detail"], {}))
             out.append(d)
         return out
 
@@ -1033,7 +1103,7 @@ class PermissionCenterStore:
         事件由 service 层记（audit_retention_purged，脱敏）。
         """
         now = now or utc_now_iso()
-        limit = max(1, int(limit))
+        limit = clamped_limit(limit, default=200, high=10000)
         days = bounded_duration(retention_days, low=0.0, high=36500.0)
         if days is None:
             raise ValueError("retention_days must be finite and >= 0")

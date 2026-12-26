@@ -25,7 +25,7 @@ import threading
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from ..permission_center.service import (
     PermissionCenterError,
@@ -85,7 +85,7 @@ class ProfileCreate(BaseModel):
     name: str
     description: str = ""
     grants: Optional[Dict[str, Any]] = None
-    is_template: bool = True
+    is_template: StrictBool = True
 
 
 class ProfilePatch(BaseModel):
@@ -116,7 +116,7 @@ class AgentPermissionPut(BaseModel):
 
 
 class GrantAllPost(BaseModel):
-    confirm: bool = False
+    confirm: StrictBool = False
     expires_at: Optional[str] = None
 
 
@@ -132,7 +132,7 @@ class EvaluatePost(BaseModel):
     action: str
     operation_type: Optional[str] = None
     resource: Optional[str] = None
-    create_request: bool = False
+    create_request: StrictBool = False
     session_id: Optional[str] = None
     title: Optional[str] = None
 

@@ -17,6 +17,11 @@ from typing import Any, Callable, Dict, List, Optional
 
 from src.common.note_value import (
     MAX_DECISION_NOTE_CHARS, note_or_none)
+from src.common.permission_value import (
+    actor_or_none, agent_ids_or_empty, claim_ids_or_empty,
+    description_or_none, detail_or_none, flag_is_true, flag_or_none,
+    grants_or_empty, id_or_none, name_or_none, operation_or_none,
+    rules_or_empty, stricter_decision, title_or_none)
 
 from .store import (PermissionCenterStore, args_fingerprint,
                     target_summary, utc_now_iso)
@@ -233,15 +238,35 @@ def validate_rules(rules: Any) -> Dict[str, str]:
     for op, decision in rules.items():
         if decision not in ("auto", "ask", "deny"):
             raise ValidationError(f"审批规则只能 auto|ask|deny: {decision}")
-        nop = normalize_operation(op)
+        judged = operation_or_none(op)
+        if judged is None:
+            raise ValidationError(f"审批规则操作名无效: {op!r}")
+        nop = RESERVED_ALIASES.get(judged, judged)
         if nop in RESERVED_OPERATIONS and decision == "auto":
             raise ValidationError(
                 f"保留边界 {nop} 不可设为免批（付款/购买/合同/支出/API Key 始终须 Hughes 审批）")
         if nop in SENSITIVE_OPERATIONS and decision == "auto":
             raise ValidationError(
                 f"敏感类 {nop} 不可设为免批（对外发送/发布始终须先批准）")
-        out[nop] = decision
+        # Duplicate normalised keys keep the stricter decision:
+        # {"delete": "deny", "DELETE": "auto"} must not downgrade.
+        if nop in out:
+            out[nop] = stricter_decision(out[nop], decision)
+        else:
+            out[nop] = decision
     return out
+
+
+def _clean_grants(grants: Any) -> Dict[str, Dict[str, str]]:
+    """Stored grants read face (fail-closed, never crash)."""
+    return grants_or_empty(grants, CATEGORIES)
+
+
+def _clean_rules(rules: Any) -> Dict[str, str]:
+    """Stored rules read face (deny survives case drift/dupes)."""
+    return rules_or_empty(rules, reserved=RESERVED_OPERATIONS,
+                          sensitive=SENSITIVE_OPERATIONS,
+                          aliases=RESERVED_ALIASES)
 
 
 class PermissionCenterService(RequireAgentMixin):
@@ -260,10 +285,12 @@ class PermissionCenterService(RequireAgentMixin):
         # 类别可用性：工具未接入 = unconnected。默认全部可用，
         # 部署侧可按实际连接情况注入（如无 MCP 时 external_mcp=False）。
         self.availability = {cat: True for cat in CATEGORIES}
-        if availability:
+        if isinstance(availability, dict):
             for cat, ok in availability.items():
                 if cat in self.availability:
-                    self.availability[cat] = bool(ok)
+                    # Only canonical True is available; "false"
+                    # must not read as a connected capability.
+                    self.availability[cat] = flag_is_true(ok)
         self._push_notifier = push_notifier
 
     # -- helpers ------------------------------------------------------------
@@ -271,10 +298,14 @@ class PermissionCenterService(RequireAgentMixin):
         """员工是否在权威注册表（workbench bots / 固定 jarvis）。"""
         from src.workbench.agent_registry import default_agent_exists
 
-        value = str(agent_id or "").strip()
+        if not isinstance(agent_id, str):
+            return False
+        value = agent_id.strip()
+        if not value:
+            return False
         if self._agent_exists is not None:
-            return bool(self._agent_exists(value))
-        return default_agent_exists(value)
+            return flag_is_true(self._agent_exists(value))
+        return flag_is_true(default_agent_exists(value))
 
     def configuration_state(self, agent_id: str) -> Dict[str, bool]:
         """双轴各自是否已配置（Runtime 兼容语义判据，W1）。
@@ -289,20 +320,18 @@ class PermissionCenterService(RequireAgentMixin):
         已配置轴严格按 evaluate 双轴结果拦截/请示。
         """
         g = self.store.get_global_default()
-        grants = g.get("permission_grants") or {}
+        grants = _clean_grants(g.get("permission_grants"))
         permission_configured = (
             self.store.get_agent_permission(agent_id) is not None
-            or any(
-                state == "granted"
-                for acts in grants.values() if isinstance(acts, dict)
-                for state in acts.values()
-            )
+            or any(state == "granted"
+                   for acts in grants.values()
+                   for state in acts.values())
         )
         approval_configured = (
             self.store.get_agent_approval(agent_id) is not None
-            or bool(g.get("approval_rules"))
+            or bool(_clean_rules(g.get("approval_rules")))
             or g.get("approval_mode", "ask_risky") != "ask_risky"
-            or g.get("approval_tier") is not None
+            or g.get("approval_tier") in APPROVAL_TIERS
         )
         return {
             "permission_configured": bool(permission_configured),
@@ -317,14 +346,13 @@ class PermissionCenterService(RequireAgentMixin):
     def _resolve_actor(actor: Optional[str]) -> str:
         """真实操作者优先；确无上下文才 system（审计 detail 标注
         actor_source，绝不冒充 hughes）。"""
-        value = str(actor or "").strip()
-        return value or "system"
+        return actor_or_none(actor) or "system"
 
     def _audit(self, actor: Optional[str], agent_id: Optional[str],
                kind: str, detail: Dict[str, Any]) -> None:
         resolved = self._resolve_actor(actor)
-        detail = dict(detail or {})
-        if resolved == "system" and not str(actor or "").strip():
+        detail = dict(detail) if isinstance(detail, dict) else {}
+        if resolved == "system" and actor_or_none(actor) is None:
             detail.setdefault("actor_source", "system_default_no_context")
         self.store.append_audit(_uuid(), resolved, agent_id, kind, detail)
 
@@ -365,13 +393,21 @@ class PermissionCenterService(RequireAgentMixin):
     def create_profile(self, name: str, grants: Any = None,
                        description: str = "", is_template: bool = True,
                        actor: Optional[str] = None) -> Dict[str, Any]:
-        if not str(name or "").strip():
-            raise ValidationError("name 必填")
+        judged_name = name_or_none(name)
+        if judged_name is None:
+            raise ValidationError("name 必填（单行，≤128 字）")
+        judged_desc = description_or_none(description)
+        if judged_desc is None:
+            raise ValidationError("description 无效（≤2000 字）")
+        judged_template = flag_or_none(is_template)
+        if judged_template is None:
+            raise ValidationError("is_template 只能 true|false")
         now = utc_now_iso()
         row = self.store.upsert_profile({
-            "profile_id": _uuid(), "name": name.strip(),
-            "description": description, "grants": validate_grants(grants),
-            "is_template": is_template, "created_at": now, "updated_at": now})
+            "profile_id": _uuid(), "name": judged_name,
+            "description": judged_desc, "grants": validate_grants(grants),
+            "is_template": judged_template,
+            "created_at": now, "updated_at": now})
         self._audit(actor, None, "profile_created",
                     {"profile_id": row["profile_id"], "name": row["name"]})
         return self._profile_view(row)
@@ -383,11 +419,17 @@ class PermissionCenterService(RequireAgentMixin):
         if not row:
             raise NotFoundError(f"permission profile 不存在: {profile_id}")
         if name is not None:
-            row["name"] = name
+            judged_name = name_or_none(name)
+            if judged_name is None:
+                raise ValidationError("name 必填（单行，≤128 字）")
+            row["name"] = judged_name
         if grants is not None:
             row["grants"] = validate_grants(grants)
         if description is not None:
-            row["description"] = description
+            judged_desc = description_or_none(description)
+            if judged_desc is None:
+                raise ValidationError("description 无效（≤2000 字）")
+            row["description"] = judged_desc
         row["updated_at"] = utc_now_iso()
         row = self.store.upsert_profile(row)
         self._audit(actor, None, "profile_updated", {"profile_id": profile_id})
@@ -395,8 +437,9 @@ class PermissionCenterService(RequireAgentMixin):
 
     def _profile_view(self, row: Dict[str, Any]) -> Dict[str, Any]:
         view = dict(row)
-        view["grants"] = self._grants_with_state(row["grants"])
-        view["counts"] = self._count_granted(row["grants"])
+        grants = _clean_grants(row.get("grants"))
+        view["grants"] = self._grants_with_state(grants)
+        view["counts"] = self._count_granted(grants)
         return view
 
     def list_profiles(self) -> List[Dict[str, Any]]:
@@ -418,11 +461,16 @@ class PermissionCenterService(RequireAgentMixin):
                       actor: Optional[str] = None) -> Dict[str, Any]:
         if mode not in APPROVAL_MODES:
             raise ValidationError(f"approval mode 只能 {APPROVAL_MODES}")
-        if not str(name or "").strip():
-            raise ValidationError("name 必填")
+        judged_name = name_or_none(name)
+        if judged_name is None:
+            raise ValidationError("name 必填（单行，≤128 字）")
+        judged_desc = description_or_none(description)
+        if judged_desc is None:
+            raise ValidationError("description 无效（≤2000 字）")
         now = utc_now_iso()
         row = self.store.upsert_policy({
-            "policy_id": _uuid(), "name": name.strip(), "description": description,
+            "policy_id": _uuid(), "name": judged_name,
+            "description": judged_desc,
             "mode": mode, "rules": validate_rules(rules),
             "created_at": now, "updated_at": now})
         self._audit(actor, None, "approval_policy_created",
@@ -443,9 +491,15 @@ class PermissionCenterService(RequireAgentMixin):
         if rules is not None:
             row["rules"] = validate_rules(rules)
         if name is not None:
-            row["name"] = name
+            judged_name = name_or_none(name)
+            if judged_name is None:
+                raise ValidationError("name 必填（单行，≤128 字）")
+            row["name"] = judged_name
         if description is not None:
-            row["description"] = description
+            judged_desc = description_or_none(description)
+            if judged_desc is None:
+                raise ValidationError("description 无效（≤2000 字）")
+            row["description"] = judged_desc
         row["updated_at"] = utc_now_iso()
         row = self.store.upsert_policy(row)
         self._audit(actor, None, "approval_policy_updated", {"policy_id": policy_id})
@@ -454,6 +508,9 @@ class PermissionCenterService(RequireAgentMixin):
     @staticmethod
     def _policy_view(row: Dict[str, Any]) -> Dict[str, Any]:
         view = dict(row)
+        if view.get("mode") not in APPROVAL_MODES:
+            view["mode"] = "ask_risky"
+        view["rules"] = _clean_rules(row.get("rules"))
         view["reserved_operations"] = sorted(RESERVED_OPERATIONS)
         view["reserved_note"] = "付款/购买/合同/支出/API Key 始终须 Hughes 审批，不随全部开放取消"
         return view
@@ -475,13 +532,16 @@ class PermissionCenterService(RequireAgentMixin):
     # -- global defaults ------------------------------------------------------
     def get_global_default(self) -> Dict[str, Any]:
         g = self.store.get_global_default()
-        grants = validate_grants(g.get("permission_grants") or None)
+        grants = _clean_grants(g.get("permission_grants"))
         tier = g.get("approval_tier")
         if tier not in APPROVAL_TIERS:
             tier = None
+        mode = g.get("approval_mode", "ask_risky")
+        if mode not in APPROVAL_MODES:
+            mode = "ask_risky"
         return {
             "permission_grants": self._grants_with_state(grants),
-            "approval_mode": g.get("approval_mode", "ask_risky"),
+            "approval_mode": mode,
             # 未设档时回默认档 ask_first（与既有默认 ask_risky 同义），
             # approval_tier_set=False 供前端迁移旧本地偏好判据。
             "approval_tier": tier or "ask_first",
@@ -489,7 +549,7 @@ class PermissionCenterService(RequireAgentMixin):
             "approval_tier_semantics": APPROVAL_TIER_SEMANTICS[
                 tier or "ask_first"],
             "approval_tier_set": tier is not None,
-            "approval_rules": g.get("approval_rules", {}),
+            "approval_rules": _clean_rules(g.get("approval_rules")),
             "counts": self._count_granted(grants),
             "reserved_operations": sorted(RESERVED_OPERATIONS),
             "sensitive_operations": sorted(SENSITIVE_OPERATIONS),
@@ -502,9 +562,11 @@ class PermissionCenterService(RequireAgentMixin):
                            actor: Optional[str] = None) -> Dict[str, Any]:
         cur = self.store.get_global_default()
         new_grants = (validate_grants(grants) if grants is not None
-                      else validate_grants(cur.get("permission_grants") or None))
+                      else _clean_grants(cur.get("permission_grants")))
         tier = approval_tier if approval_tier is not None \
             else cur.get("approval_tier")
+        if approval_tier is None and tier not in APPROVAL_TIERS:
+            tier = None
         if tier is not None and tier not in APPROVAL_TIERS:
             raise ValidationError(f"approval tier 只能 {APPROVAL_TIERS}")
         if approval_tier is not None:
@@ -515,7 +577,10 @@ class PermissionCenterService(RequireAgentMixin):
                 raise ValidationError(
                     "approval_mode 与 approval_tier 不一致，以档位为准请勿双写")
         else:
-            mode = approval_mode or cur.get("approval_mode", "ask_risky")
+            cur_mode = cur.get("approval_mode", "ask_risky")
+            if cur_mode not in APPROVAL_MODES:
+                cur_mode = "ask_risky"
+            mode = approval_mode or cur_mode
             if approval_mode is not None and tier is not None \
                     and APPROVAL_TIER_MODES.get(tier) != mode:
                 # 直接改 mode 使档位失效：清档，避免档位与执行脱节。
@@ -523,7 +588,7 @@ class PermissionCenterService(RequireAgentMixin):
         if mode not in APPROVAL_MODES:
             raise ValidationError(f"approval mode 只能 {APPROVAL_MODES}")
         rules = (validate_rules(approval_rules) if approval_rules is not None
-                 else cur.get("approval_rules", {}))
+                 else _clean_rules(cur.get("approval_rules")))
         self.store.set_global_default(new_grants, mode, rules,
                                       approval_tier=tier)
         self._audit(actor, None, "global_default_updated",
@@ -534,25 +599,29 @@ class PermissionCenterService(RequireAgentMixin):
     # -- agent permission -------------------------------------------------------
     def _resolve_grants(self, binding: Optional[Dict[str, Any]]
                         ) -> Dict[str, Dict[str, str]]:
-        if binding is None or binding["mode"] == "inherit_global":
+        if binding is None or binding.get("mode") == "inherit_global":
             g = self.store.get_global_default()
-            return validate_grants(g.get("permission_grants") or None)
-        if binding["mode"] == "all_open":
+            return _clean_grants(g.get("permission_grants"))
+        if binding.get("mode") == "all_open":
             return self._all_open_grants()
-        if binding["mode"] == "readonly":
+        if binding.get("mode") == "readonly":
             return self._readonly_grants()
-        if binding["mode"] == "template" and binding.get("profile_id"):
+        if binding.get("mode") == "template" and binding.get("profile_id"):
             profile = self.store.get_profile(binding["profile_id"])
             if profile:
-                base = validate_grants(profile["grants"])
-                # 模板后逐项微调：binding.grants 覆盖模板
-                for cat, acts in (binding.get("grants") or {}).items():
-                    if cat in base and isinstance(acts, dict):
-                        for act, state in acts.items():
-                            if act in base[cat] and state in ("granted", "denied"):
-                                base[cat][act] = state
+                base = _clean_grants(profile.get("grants"))
+                # 模板后逐项微调：binding.grants 覆盖模板（存量
+                # 微调只认精确 granted/denied，其余不覆盖）
+                overrides = binding.get("grants")
+                if isinstance(overrides, dict):
+                    for cat, acts in overrides.items():
+                        if cat in base and isinstance(acts, dict):
+                            for act, state in acts.items():
+                                if act in base[cat] and state in (
+                                        "granted", "denied"):
+                                    base[cat][act] = state
                 return base
-        return validate_grants(binding.get("grants") or None)
+        return _clean_grants(binding.get("grants"))
 
     def get_agent_permission(self, agent_id: str) -> Dict[str, Any]:
         binding = self.store.get_agent_permission(agent_id)
@@ -583,9 +652,11 @@ class PermissionCenterService(RequireAgentMixin):
         （其权限为 inherit_global，单查端点仍可查）。"""
         rows = self.store.list_agent_permissions()
         if agent_ids is not None:
-            keep = {str(a) for a in agent_ids}
-            rows = [r for r in rows if str(r.get("agent_id")) in keep]
-        return [self.get_agent_permission(str(r["agent_id"])) for r in rows]
+            # A bare string is ONE agent id, never its characters.
+            keep = agent_ids_or_empty(agent_ids)
+            rows = [r for r in rows if r.get("agent_id") in keep]
+        return [self.get_agent_permission(r["agent_id"]) for r in rows
+                if isinstance(r.get("agent_id"), str)]
 
     def set_agent_permission(self, agent_id: str, mode: str,
                              profile_id: Optional[str] = None,
@@ -594,6 +665,10 @@ class PermissionCenterService(RequireAgentMixin):
                              actor: Optional[str] = None) -> Dict[str, Any]:
         if mode not in PERMISSION_MODES:
             raise ValidationError(f"permission mode 只能 {PERMISSION_MODES}")
+        if profile_id is not None:
+            profile_id = id_or_none(profile_id)
+            if profile_id is None:
+                raise ValidationError("profile_id 无效")
         if mode == "template":
             if not profile_id or not self.store.get_profile(profile_id):
                 raise ValidationError("template 模式须提供存在的 profile_id")
@@ -627,6 +702,8 @@ class PermissionCenterService(RequireAgentMixin):
                   expires_at: Optional[str] = None,
                   actor: Optional[str] = None) -> Dict[str, Any]:
         """一键全部开放：未确认只返回范围预览，不生效。"""
+        # Only canonical True confirms; "false"/1 stay a preview.
+        confirm = flag_or_none(confirm) is True
         agent_id = self._require_agent(agent_id)
         grants = self._all_open_grants()
         counts = self._count_granted(grants)
@@ -664,6 +741,10 @@ class PermissionCenterService(RequireAgentMixin):
 
     def set_paused(self, agent_id: str, paused: bool,
                    actor: Optional[str] = None) -> Dict[str, Any]:
+        judged_paused = flag_or_none(paused)
+        if judged_paused is None:
+            raise ValidationError("paused 只能 true|false")
+        paused = judged_paused
         agent_id = self._require_agent(agent_id)
         cur = self.store.get_agent_permission(agent_id)
         if cur is None:
@@ -685,19 +766,25 @@ class PermissionCenterService(RequireAgentMixin):
     # -- agent approval ---------------------------------------------------------
     def _resolve_approval(self, agent_id: str) -> Dict[str, Any]:
         binding = self.store.get_agent_approval(agent_id)
-        if binding is None or binding["mode"] == "inherit_global":
+        if binding is None or binding.get("mode") == "inherit_global":
             g = self.store.get_global_default()
-            return {"mode": g.get("approval_mode", "ask_risky"),
-                    "rules": g.get("approval_rules", {}),
-                    "tier": g.get("approval_tier"),
+            mode = g.get("approval_mode", "ask_risky")
+            tier = g.get("approval_tier")
+            return {"mode": mode if mode in APPROVAL_MODES else "ask_risky",
+                    "rules": _clean_rules(g.get("approval_rules")),
+                    "tier": tier if tier in APPROVAL_TIERS else None,
                     "source": "global_default", "policy_id": None}
-        if binding["mode"] == "policy" and binding.get("policy_id"):
+        if binding.get("mode") == "policy" and binding.get("policy_id"):
             policy = self.store.get_policy(binding["policy_id"])
             if policy:
-                return {"mode": policy["mode"], "rules": policy["rules"],
+                mode = policy.get("mode")
+                return {"mode": mode if mode in APPROVAL_MODES
+                        else "ask_risky",
+                        "rules": _clean_rules(policy.get("rules")),
                         "source": "policy", "policy_id": policy["policy_id"]}
-        return {"mode": binding.get("policy_mode") or "ask_risky",
-                "rules": binding.get("rules", {}),
+        mode = binding.get("policy_mode")
+        return {"mode": mode if mode in APPROVAL_MODES else "ask_risky",
+                "rules": _clean_rules(binding.get("rules")),
                 "source": "custom", "policy_id": None}
 
     def get_agent_approval(self, agent_id: str) -> Dict[str, Any]:
@@ -722,6 +809,10 @@ class PermissionCenterService(RequireAgentMixin):
                            policy_id: Optional[str] = None,
                            rules: Any = None,
                            actor: Optional[str] = None) -> Dict[str, Any]:
+        if policy_id is not None:
+            policy_id = id_or_none(policy_id)
+            if policy_id is None:
+                raise ValidationError("policy_id 无效")
         if policy_id:
             if not self.store.get_policy(policy_id):
                 raise ValidationError(f"approval policy 不存在: {policy_id}")
@@ -758,13 +849,26 @@ class PermissionCenterService(RequireAgentMixin):
                  title: Optional[str] = None,
                  actor: Optional[str] = None) -> Dict[str, Any]:
         """执行前双轴评估。Runtime 在工具执行前调用，真实拦截/放行。"""
-        if category not in CATEGORIES:
+        if not isinstance(category, str) or category not in CATEGORIES:
             raise ValidationError(f"未知权限类别: {category}")
-        if action not in CATEGORIES[category]:
+        if not isinstance(action, str) or action not in CATEGORIES[category]:
             raise ValidationError(f"类别 {category} 未知动作: {action}")
+        if operation_type is not None and operation_or_none(
+                operation_type) is None:
+            raise ValidationError(f"operation_type 无效: {operation_type!r}")
+        if resource is not None and id_or_none(resource) is None \
+                and not (isinstance(resource, str)
+                         and len(resource) <= 512
+                         and "\n" not in resource and "\x00" not in resource):
+            raise ValidationError("resource 无效")
+        if session_id is not None and id_or_none(session_id) is None:
+            raise ValidationError("session_id 无效")
+        if title is not None and title_or_none(title) is None:
+            raise ValidationError("title 无效")
+        create_request = flag_or_none(create_request) is True
         op = union_operation(operation_type, action)
         reserved = op in RESERVED_OPERATIONS
-        agent_id = str(agent_id or "").strip()
+        agent_id = agent_id.strip() if isinstance(agent_id, str) else ""
         exists = self.agent_exists(agent_id)
         binding = self.store.get_agent_permission(agent_id)
         paused = bool(binding and binding.get("paused"))
@@ -897,6 +1001,37 @@ class PermissionCenterService(RequireAgentMixin):
                                 space_id: Optional[str] = None,
                                 args: Optional[Dict[str, Any]] = None,
                                 ) -> Dict[str, Any]:
+        judged_title = title_or_none(title)
+        if judged_title is None:
+            raise ValidationError("title 必填（单行，≤1000 字）")
+        title = judged_title
+        judged_detail = detail_or_none(detail)
+        if judged_detail is None:
+            raise ValidationError("detail 无效（≤5000 字）")
+        detail = judged_detail
+        # Category/action are matching keys here, not only the
+        # eight permission categories (vault/use is a real
+        # internal pair): judge token shape, not vocabulary.
+        if category is not None and operation_or_none(category) is None:
+            raise ValidationError(f"category 无效: {category!r}")
+        if action is not None and operation_or_none(action) is None:
+            raise ValidationError(f"action 无效: {action!r}")
+        if operation_type is not None and operation_or_none(
+                operation_type) is None:
+            raise ValidationError(f"operation_type 无效: {operation_type!r}")
+        if session_id is not None:
+            session_id = id_or_none(session_id)
+            if session_id is None:
+                raise ValidationError("session_id 无效")
+        if resource is not None and not (
+                isinstance(resource, str) and resource.strip()
+                and len(resource) <= 512 and "\n" not in resource
+                and "\x00" not in resource):
+            raise ValidationError("resource 无效")
+        if space_id is not None and space_id != "":
+            space_id = id_or_none(space_id)
+            if space_id is None:
+                raise ValidationError("space_id 无效")
         agent_id = self._require_agent(agent_id)
         op = union_operation(operation_type, action)
         from src.common.duration_value import clamped_duration
@@ -921,7 +1056,9 @@ class PermissionCenterService(RequireAgentMixin):
             except Exception:  # noqa: BLE001 - 解析不可用不伪造归属
                 resolved_space = None
         if resolved_space:
-            stored_space: Optional[str] = str(resolved_space)
+            stored_space: Optional[str] = id_or_none(resolved_space)
+            if stored_space is None and resource:
+                stored_space = ""
         elif resource:
             stored_space = ""
         else:
@@ -993,6 +1130,18 @@ class PermissionCenterService(RequireAgentMixin):
                                 note: str = "",
                                 approver_authorized: bool = False,
                                 ) -> Dict[str, Any]:
+        # Only canonical bools decide: approve="false" must not
+        # approve, approver_authorized="false" must not bypass
+        # the Hughes-only decider check.
+        judged_approve = flag_or_none(approve)
+        if judged_approve is None:
+            raise ValidationError("approve 只能 true|false")
+        approve = judged_approve
+        approver_authorized = flag_or_none(approver_authorized) is True
+        judged_by = actor_or_none(decided_by)
+        if judged_by is None:
+            raise ValidationError("审批人只能是 Hughes")
+        decided_by = judged_by
         row = self.store.get_request(request_id)
         if not row:
             raise NotFoundError(f"approval request 不存在: {request_id}")
@@ -1029,6 +1178,26 @@ class PermissionCenterService(RequireAgentMixin):
              "request_id": request_id})
         return self._request_view(decided)
 
+    @staticmethod
+    def _consume_shape_ok(agent_id: Any, category: Any, action: Any,
+                          operation_type: Any, resource: Any,
+                          space_id: Any) -> bool:
+        """Consume/claim binding shape: garbage matches nothing
+        (fail-closed None, never a sqlite bind crash)."""
+        if id_or_none(agent_id) is None:
+            return False
+        for value in (category, action, operation_type):
+            if value is not None and operation_or_none(value) is None:
+                return False
+        if resource is not None and not (
+                isinstance(resource, str) and len(resource) <= 512
+                and "\n" not in resource and "\x00" not in resource):
+            return False
+        if space_id is not None and space_id != "" \
+                and id_or_none(space_id) is None:
+            return False
+        return True
+
     def consume_approved_request(
         self, agent_id: str, category: Optional[str],
         action: Optional[str], operation_type: Optional[str],
@@ -1043,6 +1212,9 @@ class PermissionCenterService(RequireAgentMixin):
         不是长期免批。无匹配返回 None。resource 非空时只消费绑该
         资源且 Space 全等的批准；为空时只消费未绑资源的批准。
         """
+        if not self._consume_shape_ok(agent_id, category, action,
+                                      operation_type, resource, space_id):
+            return None
         row = self.store.consume_approved_request(
             agent_id, category, action,
             union_operation(operation_type, action),
@@ -1073,6 +1245,12 @@ class PermissionCenterService(RequireAgentMixin):
         注入/复核失败批量 release 恢复，执行前批量 finalize。
         审计只记单号/claim/kind，绝不记明文。
         """
+        judged_kind = operation_or_none(kind)
+        if judged_kind is None or not self._consume_shape_ok(
+                agent_id, category, action, operation_type,
+                resource, space_id):
+            return None
+        kind = judged_kind
         row = self.store.claim_approved_request(
             agent_id, category, action,
             union_operation(operation_type, action),
@@ -1098,7 +1276,7 @@ class PermissionCenterService(RequireAgentMixin):
                                 agent_id: Optional[str] = None,
                                 reason: str = "") -> List[str]:
         """补偿 release：批准恢复未消费、重试复用同单。幂等。"""
-        done = self.store.release_claims(list(claim_ids or []))
+        done = self.store.release_claims(claim_ids_or_empty(claim_ids))
         for claim_id in done:
             self._audit(f"bot:{agent_id}" if agent_id else None,
                         agent_id, "approval_claim_released",
@@ -1119,7 +1297,7 @@ class PermissionCenterService(RequireAgentMixin):
         审计只记 claim_id/outcome，绝不记明文；重复 finalize
         记 approval_claim_finalize_rejected，不冒充已 release。
         """
-        ids = list(dict.fromkeys(c for c in (claim_ids or []) if c))
+        ids = claim_ids_or_empty(claim_ids)
         try:
             result = self.store.finalize_claims_detailed(ids)
         except RuntimeError:
@@ -1139,7 +1317,7 @@ class PermissionCenterService(RequireAgentMixin):
 
     def complete_approval_claims(self, claim_ids: List[str],
                                  agent_id: Optional[str] = None) -> List[str]:
-        done = self.store.complete_claims(list(claim_ids or []))
+        done = self.store.complete_claims(claim_ids_or_empty(claim_ids))
         for claim_id in done:
             self._audit(f"bot:{agent_id}" if agent_id else None,
                         agent_id, "approval_claim_completed",
@@ -1165,6 +1343,28 @@ class PermissionCenterService(RequireAgentMixin):
                          "kind": claim.get("kind")})
         return released
 
+    @staticmethod
+    def _retention_params(retention_days: Any, max_rows: Any,
+                          default_days: float, default_cap: int):
+        """Retention params: real numbers only (bool excluded);
+        garbage raises ValueError before anything is purged."""
+        import math
+
+        if retention_days is None:
+            days = default_days
+        elif type(retention_days) in (int, float) and math.isfinite(
+                retention_days):
+            days = float(retention_days)
+        else:
+            raise ValueError("retention_days must be a finite number")
+        if max_rows is None:
+            cap = default_cap
+        elif type(max_rows) is int:
+            cap = max_rows
+        else:
+            raise ValueError("max_rows must be an integer")
+        return days, cap
+
     def purge_terminal_claims(
             self, retention_days: Optional[float] = None,
             max_rows: Optional[int] = None,
@@ -1178,10 +1378,9 @@ class PermissionCenterService(RequireAgentMixin):
         """
         from .store import (DEFAULT_CLAIM_RETENTION_DAYS,
                             DEFAULT_CLAIM_RETENTION_MAX_ROWS)
-        days = (DEFAULT_CLAIM_RETENTION_DAYS if retention_days is None
-                else float(retention_days))
-        cap = (DEFAULT_CLAIM_RETENTION_MAX_ROWS if max_rows is None
-               else int(max_rows))
+        days, cap = self._retention_params(
+            retention_days, max_rows, DEFAULT_CLAIM_RETENTION_DAYS,
+            DEFAULT_CLAIM_RETENTION_MAX_ROWS)
         purged = self.store.purge_terminal_claims(
             retention_days=days, max_rows=cap, limit=limit)
         if purged:
@@ -1212,10 +1411,9 @@ class PermissionCenterService(RequireAgentMixin):
         """
         from .store import (DEFAULT_AUDIT_RETENTION_DAYS,
                             DEFAULT_AUDIT_RETENTION_MAX_ROWS)
-        days = (DEFAULT_AUDIT_RETENTION_DAYS if retention_days is None
-                else float(retention_days))
-        cap = (DEFAULT_AUDIT_RETENTION_MAX_ROWS if max_rows is None
-               else int(max_rows))
+        days, cap = self._retention_params(
+            retention_days, max_rows, DEFAULT_AUDIT_RETENTION_DAYS,
+            DEFAULT_AUDIT_RETENTION_MAX_ROWS)
         result = self.store.purge_audit_events(
             retention_days=days, max_rows=cap, limit=limit)
         purged = result["purged"]

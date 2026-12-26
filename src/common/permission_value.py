@@ -1,0 +1,217 @@
+"""Permission centre judgement (permission-check 2026-12-26).
+
+Single authority for the permission centre's *shape* fields --
+strict flags, profile/policy names and descriptions, approval
+request text, stored grants/rules cleaning, id collections and
+list limits. Whether an operation is reserved/sensitive stays
+with ``reserved_boundary``/the service vocabularies; who may
+decide stays with the owner/decider authority. This module only
+judges what a permission record may carry.
+
+Defects this closes: ``confirm="false"`` / ``approve="false"`` /
+``approver_authorized="false"`` were truthy, so a false-string
+granted all permissions, approved a request and bypassed the
+Hughes-only decider check; a bare-string ``agent_ids="alice"``
+character-split into {a,l,i,c,e} and listed agent "a" instead
+of alice; duplicate normalised rules (``delete: deny`` then
+``DELETE: auto``) silently downgraded deny to auto; stored
+rules ``{"Delete": "DENY"}`` never matched the evaluate lookup,
+so deny was lost under auto_all; stored bad grants/rules
+crashed evaluate/configuration views instead of reading
+fail-closed; profile/policy/request text landed unbounded or
+crashed sqlite binding on list values. Write faces refuse
+(None), legacy read faces keep valid entries only -- never
+str()-ified, never character-split, never bool()-read.
+"""
+from __future__ import annotations
+
+import re
+import unicodedata
+from typing import Any, Dict, List, Mapping, Optional, Set
+
+from src.common.profile_value import judge_single_line
+
+MAX_NAME_CHARS = 128
+MAX_DESCRIPTION_CHARS = 2000
+MAX_TITLE_CHARS = 1000
+MAX_DETAIL_CHARS = 5000
+MAX_ID_CHARS = 256
+MAX_OPERATION_CHARS = 64
+MAX_ACTOR_CHARS = 128
+
+# One token, no whitespace/control; non-ASCII operation names
+# (e.g. Chinese) stay valid -- only shape is judged here.
+_OPERATION_RE = re.compile(r"^[^\s\x00-\x1f\x7f]+$")
+_DECISION_STRICTNESS = {"auto": 0, "ask": 1, "deny": 2}
+
+
+def flag_or_none(value: Any) -> Optional[bool]:
+    """Only a real JSON bool is a flag; "false"/1/None are not."""
+    if value is True or value is False:
+        return value
+    return None
+
+
+def flag_is_true(value: Any) -> bool:
+    """Stored/callback flag read: only canonical True counts."""
+    return value is True or (type(value) is int and value == 1)
+
+
+def name_or_none(value: Any) -> Optional[str]:
+    """Profile/policy name: non-empty single line, trimmed."""
+    judged = judge_single_line(value, MAX_NAME_CHARS)
+    return judged or None
+
+
+def _multiline_or_none(value: Any, max_chars: int) -> Optional[str]:
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if len(text) > max_chars:
+        return None
+    for char in text:
+        code = ord(char)
+        if char in "\n\t":
+            continue
+        if code < 0x20 or code == 0x7F or 0xD800 <= code <= 0xDFFF:
+            return None
+        if unicodedata.category(char) == "Cc":
+            return None
+    return text
+
+
+def description_or_none(value: Any) -> Optional[str]:
+    return _multiline_or_none(value, MAX_DESCRIPTION_CHARS)
+
+
+def title_or_none(value: Any) -> Optional[str]:
+    judged = judge_single_line(value, MAX_TITLE_CHARS)
+    return judged or None
+
+
+def detail_or_none(value: Any) -> Optional[str]:
+    return _multiline_or_none(value, MAX_DETAIL_CHARS)
+
+
+def id_or_none(value: Any) -> Optional[str]:
+    """One id/token: single line, no inner whitespace."""
+    judged = judge_single_line(value, MAX_ID_CHARS)
+    if not judged or any(char.isspace() for char in judged):
+        return None
+    return judged
+
+
+def actor_or_none(value: Any) -> Optional[str]:
+    judged = judge_single_line(value, MAX_ACTOR_CHARS)
+    return judged or None
+
+
+def operation_or_none(value: Any) -> Optional[str]:
+    """Normalised operation token (strip + casefold), or None."""
+    if not isinstance(value, str):
+        return None
+    op = value.strip().lower()
+    if len(op) > MAX_OPERATION_CHARS or not _OPERATION_RE.match(op):
+        return None
+    return op
+
+
+def grants_or_empty(grants: Any,
+                    categories: Mapping[str, Any]
+                    ) -> Dict[str, Dict[str, str]]:
+    """Stored grants read face: known category/action only, and
+    only the exact state "granted" grants; anything else (bad
+    shape, unknown names, case drift) reads denied, never crash
+    and never fail-open."""
+    out = {cat: {act: "denied" for act in acts}
+           for cat, acts in categories.items()}
+    if not isinstance(grants, dict):
+        return out
+    for cat, acts in grants.items():
+        if cat not in out or not isinstance(acts, dict):
+            continue
+        for act, state in acts.items():
+            if act in out[cat] and state == "granted":
+                out[cat][act] = "granted"
+    return out
+
+
+def rules_or_empty(rules: Any, *, reserved: Any = (),
+                   sensitive: Any = (),
+                   aliases: Optional[Mapping[str, str]] = None
+                   ) -> Dict[str, str]:
+    """Stored approval rules read face: keys/decisions normalised
+    (strip + casefold + alias), duplicate normalised keys keep
+    the stricter decision, reserved/sensitive "auto" dropped,
+    garbage entries ignored. A stored deny can no longer be
+    lost to case drift or a later duplicate auto."""
+    out: Dict[str, str] = {}
+    if not isinstance(rules, dict):
+        return out
+    for op, decision in rules.items():
+        nop = operation_or_none(op)
+        if nop is None or not isinstance(decision, str):
+            continue
+        if aliases:
+            nop = aliases.get(nop, nop)
+        judged = decision.strip().lower()
+        if judged not in _DECISION_STRICTNESS:
+            continue
+        if judged == "auto" and (nop in reserved or nop in sensitive):
+            continue
+        current = out.get(nop)
+        if current is None or (_DECISION_STRICTNESS[judged]
+                               > _DECISION_STRICTNESS[current]):
+            out[nop] = judged
+    return out
+
+
+def stricter_decision(first: str, second: str) -> str:
+    """The stricter of two approval decisions (deny > ask > auto)."""
+    if _DECISION_STRICTNESS.get(second, -1) > _DECISION_STRICTNESS.get(
+            first, -1):
+        return second
+    return first
+
+
+def agent_ids_or_empty(value: Any) -> Set[str]:
+    """Agent id filter: a bare string is ONE id, never its
+    characters; collections keep valid string ids only."""
+    if isinstance(value, str):
+        judged = id_or_none(value)
+        return {judged} if judged else set()
+    if isinstance(value, (list, tuple, set, frozenset)):
+        out = set()
+        for item in value:
+            judged = id_or_none(item)
+            if judged:
+                out.add(judged)
+        return out
+    return set()
+
+
+def claim_ids_or_empty(value: Any) -> List[str]:
+    """Claim id list: a bare string is ONE claim id; collections
+    keep valid string ids, de-duplicated in order."""
+    if isinstance(value, str):
+        judged = id_or_none(value)
+        return [judged] if judged else []
+    if isinstance(value, (list, tuple)):
+        out: List[str] = []
+        for item in value:
+            judged = id_or_none(item)
+            if judged and judged not in out:
+                out.append(judged)
+        return out
+    return []
+
+
+def clamped_limit(value: Any, *, default: int = 100,
+                  low: int = 1, high: int = 500) -> int:
+    """List limit: only a real int counts (bool excluded),
+    garbage reads the default, result clamped to [low, high]."""
+    if type(value) is not int:
+        return default
+    return max(low, min(value, high))
