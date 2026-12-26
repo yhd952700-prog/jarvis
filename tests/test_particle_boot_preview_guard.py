@@ -34,3 +34,10 @@ def test_second_version_register_present():
     for needle in ("Second version preview", "staggered", "own work",
                    "choreography only", "f83d8863"):
         assert needle in text, needle
+
+
+def test_third_version_register_present():
+    text = DOC.read_text(encoding="utf-8")
+    for needle in ("Third version preview", "3D office", "camera push-in",
+                   "Day/night follows local time", "4fc29d7c"):
+        assert needle in text, needle

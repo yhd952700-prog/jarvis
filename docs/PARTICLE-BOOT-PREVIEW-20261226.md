@@ -34,3 +34,17 @@ needs Hughes approval after seeing the preview.
   prefers-reduced-motion, low-spec density. Preview only.
 - Verified: headless Chromium, 14 cards in, caption in, pageerror 0,
   replay+skip ok, mid/end screenshots boot-v2-20261226/.
+
+## Third version preview (2026-12-26, Hughes: make several versions, he decides)
+- Deliverable: `JARVIS-14吉祥物粒子开机预览-第三版.html` in
+  your_files, 151,865B, md5 4fc29d7c, single-file no CDN.
+  CSS 3D office: back wall with windows, perspective floor, two desk
+  rows at different depths, 14 mascots at desks each with own work;
+  camera push-in + orbit (rotateY sweep) over ~4.2s, floating
+  particles, group freeze + JARVIS. Day/night follows local time
+  (06:00-18:00 day) with manual toggle; night shows moon, stars and
+  desk lamps. Skippable, replay, prefers-reduced-motion, low-spec
+  particle density. Preview only; formal boot unchanged.
+- Verified: headless Chromium, 14 desks in, 14 images loaded, caption
+  in, pageerror 0, day/night toggle flips, replay+skip ok,
+  screenshots boot-v3-20261226/{mid,end,toggled}.png eyeballed.
