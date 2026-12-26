@@ -24,4 +24,8 @@ regexes = [
   # for these shifted on every UI batch (2493->2711->2986->3022).
   '''^jarvis-(idem-pending|companies)-v1$''',
   '''^policy-stock16$''',
+  # CI 51940794984: GitHub secret REFERENCES (not values) and the RFC6455
+  # sample nonce; baseline fingerprints are line-based and drift on edits.
+  '''secrets\.(JARVIS|LIUHAO)_E2E_API_KEY''',
+  '''^dGhlIHNhbXBsZSBub25jZQ==$''',
 ]
