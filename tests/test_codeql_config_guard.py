@@ -46,18 +46,44 @@ def test_sanitizer_models_present():
     model = yaml.safe_load((
         ROOT / ".github/codeql/extensions/jarvis-models"
         / "sanitizers.model.yml").read_text("utf-8"))
-    ext = model["extensions"][0]
-    assert ext["addsTo"] == {"pack": "codeql/python-all",
-                             "extensible": "barrierModel"}
-    rows = {tuple(r) for r in ext["data"]}
-    assert ("common",
-            "Member[redaction].Member[redact_log_text].ReturnValue",
+    exts = {e["addsTo"]["extensible"]: e for e in model["extensions"]}
+    for e in exts.values():
+        assert e["addsTo"]["pack"] == "codeql/python-all"
+    rows = {tuple(r) for r in exts["barrierModel"]["data"]}
+    # Type must be "src": CodeQL scans the source tree where
+    # src/__init__.py makes "src" the importable package and every
+    # import is "src.*" or relative. The first version used the
+    # installed-wheel top-level names ("common"/"gateway") and no
+    # row ever matched a call (path-injection 158 -> 159 on rescan).
+    assert all(r[0] == "src" for r in rows)
+    assert ("src",
+            "Member[common].Member[redaction]"
+            ".Member[redact_log_text].ReturnValue",
             "log-injection") in rows
-    assert ("gateway",
-            "Member[display].Member[user_facing_detail].ReturnValue",
+    assert ("src",
+            "Member[gateway].Member[display]"
+            ".Member[user_facing_detail].ReturnValue",
             "html-injection") in rows
-    assert ("gateway", "Member[files].Member[_resolve].ReturnValue",
-            "path-injection") in rows
+    for path in (
+            "Member[gateway].Member[files].Member[_resolve].ReturnValue",
+            "Member[ai].Member[workspace]"
+            ".Member[resolve_in_workspace].ReturnValue",
+            "Member[backup].Member[backup_manager]"
+            ".Member[safe_join].ReturnValue",
+            "Member[computer].Member[terminal].Member[workspace]"
+            ".Member[resolve_inside].ReturnValue",
+            "Member[model_hub].Member[weights]"
+            ".Member[_safe_filename].ReturnValue"):
+        assert ("src", path, "path-injection") in rows
+    guards = {tuple(r) for r in exts["barrierGuardModel"]["data"]}
+    assert all(r[0] == "src" for r in guards)
+    assert ("src",
+            "Member[ai].Member[workspace].Member[is_inside].Argument[1]",
+            "true", "path-injection") in guards
+    assert ("src",
+            "Member[gateway].Member[skill_install]"
+            ".Member[_inside].Argument[1]",
+            "true", "path-injection") in guards
     pack = yaml.safe_load((
         ROOT / ".github/codeql/extensions/jarvis-models"
         / "qlpack.yml").read_text("utf-8"))

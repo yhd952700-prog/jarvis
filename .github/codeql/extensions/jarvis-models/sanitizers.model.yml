@@ -1,17 +1,39 @@
-# Central sanitizer models (2026-12-26).
+# Central sanitizer models (2026-12-26, type fix same day).
 # Sampling of the three big alert classes (424 alerts, 108 sinks read)
 # found ~97% false positives: exceptions pass the central handler
 # user_facing_detail, log text passes redact_log_text, file paths pass
 # _resolve/_inside guards, but CodeQL does not know these sanitizers.
-# barrierModel kinds use the documented sink kinds; effect on the
-# stack-trace / clear-text-logging queries is NOT claimed until a
-# public rescan proves the drop (those queries may not consume
-# barrier kinds). Guard: tests/test_codeql_config_guard.py.
+#
+# Root cause of the first version having no effect on path-injection
+# (158 -> 159 on rescan): the type column was the installed-wheel
+# top-level package ("common"/"gateway", src-layout flattened by
+# package-dir). CodeQL scans the source tree, where src/__init__.py
+# makes the importable package "src" and every import in the tree is
+# "src.*" or relative -- nothing imports top-level "common"/"gateway",
+# so no barrier row ever matched a call. Rows now start at "src".
+# The stack-trace / clear-text-logging drops seen on rescan came from
+# paths-ignore and the named true-residual fixes, not these barriers.
+#
+# barrierModel/barrierGuardModel kinds use the documented sink kinds
+# (path-injection is a documented kind; there is no stack-trace or
+# clear-text-logging kind, so those two queries may not consume these
+# rows at all). No drop is claimed until a public rescan proves it.
+# Guard: tests/test_codeql_config_guard.py.
 extensions:
   - addsTo:
       pack: codeql/python-all
       extensible: barrierModel
     data:
-      - ["common", "Member[redaction].Member[redact_log_text].ReturnValue", "log-injection"]
-      - ["gateway", "Member[display].Member[user_facing_detail].ReturnValue", "html-injection"]
-      - ["gateway", "Member[files].Member[_resolve].ReturnValue", "path-injection"]
+      - ["src", "Member[common].Member[redaction].Member[redact_log_text].ReturnValue", "log-injection"]
+      - ["src", "Member[gateway].Member[display].Member[user_facing_detail].ReturnValue", "html-injection"]
+      - ["src", "Member[gateway].Member[files].Member[_resolve].ReturnValue", "path-injection"]
+      - ["src", "Member[ai].Member[workspace].Member[resolve_in_workspace].ReturnValue", "path-injection"]
+      - ["src", "Member[backup].Member[backup_manager].Member[safe_join].ReturnValue", "path-injection"]
+      - ["src", "Member[computer].Member[terminal].Member[workspace].Member[resolve_inside].ReturnValue", "path-injection"]
+      - ["src", "Member[model_hub].Member[weights].Member[_safe_filename].ReturnValue", "path-injection"]
+  - addsTo:
+      pack: codeql/python-all
+      extensible: barrierGuardModel
+    data:
+      - ["src", "Member[ai].Member[workspace].Member[is_inside].Argument[1]", "true", "path-injection"]
+      - ["src", "Member[gateway].Member[skill_install].Member[_inside].Argument[1]", "true", "path-injection"]
