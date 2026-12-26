@@ -28,6 +28,23 @@ from src.common.json_codec import loads_or as _loads
 from src.common.pagination import clamp_page
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.sqlite_store import SqliteTxMixin
+from src.common.step_value import (
+    PLAN_STATUSES as _PLAN_STATUSES,
+    STEP_ATTEMPT_MAX as _STEP_ATTEMPT_MAX,
+    STEP_SEQ_MAX as _STEP_SEQ_MAX,
+    plan_goal_or_none as _plan_goal,
+    plan_steps_in as _plan_steps_in,
+    plan_steps_out as _plan_steps_out,
+    plan_title_or_none as _plan_title,
+    step_epoch_or_none as _step_epoch,
+    step_id_or_none as _step_id,
+    step_int_or_none as _step_int,
+    step_label_or_none as _step_label,
+    step_payload_or_none as _step_payload,
+    step_text_or_none as _step_text,
+    step_type_or_none as _step_type,
+    workflow_step_out as _workflow_step_out,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -829,12 +846,27 @@ class WorkflowStore(SqliteTxMixin):
         inputs: Dict[str, Any],
         attempt: int = 1,
     ) -> Dict[str, Any]:
+        # Step shape judgement: src/common/step_value.py.
+        run_id = _step_id(run_id)
+        node_id = _step_id(node.get("id")) \
+            if isinstance(node, dict) else None
+        name = _step_label(node.get("name", "")) \
+            if isinstance(node, dict) else None
+        node_type = _step_type(node.get("type", "")) \
+            if isinstance(node, dict) else None
+        seq = _step_int(seq, 0, _STEP_SEQ_MAX)
+        attempt = _step_int(attempt, 1, _STEP_ATTEMPT_MAX)
+        inputs = _step_payload(inputs)
+        if run_id is None or node_id is None or name is None \
+                or node_type is None or seq is None \
+                or attempt is None or inputs is None:
+            raise StoreError(422, "invalid_step", "步骤形状不合法")
         now = time.time()
         step_id = _new_id("st", 12)
         with self._tx() as conn:
             existing = conn.execute(
                 "SELECT step_id FROM workflow_steps WHERE run_id=? AND node_id=?",
-                (run_id, node["id"]),
+                (run_id, node_id),
             ).fetchone()
             if existing is not None:
                 step_id = str(existing["step_id"])
@@ -848,8 +880,8 @@ class WorkflowStore(SqliteTxMixin):
                         _dumps(inputs),
                         now,
                         now,
-                        node.get("name", ""),
-                        node.get("type", ""),
+                        name,
+                        node_type,
                         step_id,
                     ),
                 )
@@ -861,9 +893,9 @@ class WorkflowStore(SqliteTxMixin):
                     (
                         step_id,
                         run_id,
-                        node["id"],
-                        node.get("type", ""),
-                        node.get("name", ""),
+                        node_id,
+                        node_type,
+                        name,
                         seq,
                         "running",
                         attempt,
@@ -885,8 +917,24 @@ class WorkflowStore(SqliteTxMixin):
         error_code: Optional[str] = None,
         retryable: Optional[bool] = None,
     ) -> Dict[str, Any]:
-        if status not in STEP_STATUSES:
+        if not isinstance(status, str) or status not in STEP_STATUSES:
             raise StoreError(400, "invalid_status", f"未知步骤状态：{status}")
+        step_id = _step_id(step_id)
+        if step_id is None:
+            raise StoreError(404, "step_not_found", "步骤不存在")
+        outputs = _step_payload(outputs)
+        if outputs is None:
+            raise StoreError(422, "invalid_step", "步骤输出必须是对象")
+        if error is not None:
+            error = _step_text(error)
+            if error is None:
+                raise StoreError(422, "invalid_step", "步骤错误文本不合法")
+        if error_code is not None:
+            error_code = _step_type(error_code)
+            if error_code is None:
+                raise StoreError(422, "invalid_step", "步骤错误码不合法")
+        if retryable is not None and not isinstance(retryable, bool):
+            raise StoreError(422, "invalid_step", "retryable 必须是布尔")
         now = time.time()
         with self._tx() as conn:
             row = conn.execute(
@@ -894,9 +942,9 @@ class WorkflowStore(SqliteTxMixin):
             ).fetchone()
             if row is None:
                 raise StoreError(404, "step_not_found", f"步骤不存在：{step_id}")
-            started_at = row["started_at"]
+            started_at = _step_epoch(row["started_at"])
             duration_ms = (
-                max(0.0, (now - float(started_at)) * 1000.0)
+                max(0.0, (now - started_at) * 1000.0)
                 if started_at is not None
                 else None
             )
@@ -905,7 +953,7 @@ class WorkflowStore(SqliteTxMixin):
                 " retryable=?, finished_at=?, duration_ms=?, updated_at=? WHERE step_id=?",
                 (
                     status,
-                    _dumps(outputs or {}),
+                    _dumps(outputs),
                     error,
                     error_code,
                     None if retryable is None else (1 if retryable else 0),
@@ -918,14 +966,23 @@ class WorkflowStore(SqliteTxMixin):
         return self.get_step(step_id) or {}
 
     def mark_step_waiting(self, step_id: str) -> Dict[str, Any]:
+        step_id = _step_id(step_id)
+        if step_id is None:
+            raise StoreError(404, "step_not_found", "步骤不存在")
         with self._tx() as conn:
-            conn.execute(
+            cursor = conn.execute(
                 "UPDATE workflow_steps SET status='waiting_approval', updated_at=? WHERE step_id=?",
                 (time.time(), step_id),
             )
+            if cursor.rowcount == 0:
+                raise StoreError(404, "step_not_found",
+                                 f"步骤不存在：{step_id}")
         return self.get_step(step_id) or {}
 
     def get_step(self, step_id: str) -> Optional[Dict[str, Any]]:
+        step_id = _step_id(step_id)
+        if step_id is None:
+            return None
         with self._lock:
             row = self._connection().execute(
                 "SELECT * FROM workflow_steps WHERE step_id=?", (step_id,)
@@ -935,9 +992,13 @@ class WorkflowStore(SqliteTxMixin):
         item = dict(row)
         item["inputs"] = _loads(item.pop("inputs_json"), {})
         item["outputs"] = _loads(item.pop("outputs_json"), {})
-        return item
+        return _workflow_step_out(item)
 
     def get_step_by_node(self, run_id: str, node_id: str) -> Optional[Dict[str, Any]]:
+        run_id = _step_id(run_id)
+        node_id = _step_id(node_id)
+        if run_id is None or node_id is None:
+            return None
         with self._lock:
             row = self._connection().execute(
                 "SELECT * FROM workflow_steps WHERE run_id=? AND node_id=?",
@@ -948,12 +1009,16 @@ class WorkflowStore(SqliteTxMixin):
         item = dict(row)
         item["inputs"] = _loads(item.pop("inputs_json"), {})
         item["outputs"] = _loads(item.pop("outputs_json"), {})
-        return item
+        return _workflow_step_out(item)
 
     def list_steps(self, run_id: str) -> List[Dict[str, Any]]:
+        run_id = _step_id(run_id)
+        if run_id is None:
+            return []
         with self._lock:
             rows = self._connection().execute(
-                "SELECT * FROM workflow_steps WHERE run_id=? ORDER BY seq ASC, started_at ASC",
+                "SELECT * FROM workflow_steps WHERE run_id=? "
+                "ORDER BY seq ASC, started_at ASC LIMIT 10000",
                 (run_id,),
             ).fetchall()
         items = []
@@ -961,7 +1026,7 @@ class WorkflowStore(SqliteTxMixin):
             item = dict(row)
             item["inputs"] = _loads(item.pop("inputs_json"), {})
             item["outputs"] = _loads(item.pop("outputs_json"), {})
-            items.append(item)
+            items.append(_workflow_step_out(item))
         return items
 
     # ── 审批 ────────────────────────────────────────────────
@@ -1603,18 +1668,19 @@ class WorkflowStore(SqliteTxMixin):
         owner_account_id: str,
         steps: Sequence[Dict[str, Any]],
     ) -> Dict[str, Any]:
-        """建草稿计划。步骤只做结构归一化（编号/初始状态/失败计数），
-        内容校验（四角色、必填字段）在网关层做。"""
+        """建草稿计划。步骤容器形状（1..50 步/编号/初始状态/失败
+        计数）由 step_value 判定；内容校验（四角色、必填字段）
+        在网关层 TS 核心做。"""
+        title = _plan_title(title)
+        goal = _plan_goal(goal)
+        created_by = _step_label(created_by)
+        owner_account_id = _step_label(owner_account_id)
+        normalized = _plan_steps_in(steps, fresh=True)
+        if title is None or goal is None or created_by is None \
+                or owner_account_id is None or normalized is None:
+            raise StoreError(422, "invalid_plan", "计划形状不合法")
         plan_id = _new_id("pl", 12)
         now = time.time()
-        normalized = []
-        for index, step in enumerate(steps):
-            item = dict(step)
-            item["n"] = index + 1
-            item["status"] = "pending"
-            item["fail_count"] = 0
-            item["note"] = ""
-            normalized.append(item)
         with self._tx() as conn:
             conn.execute(
                 "INSERT INTO workflow_plans(plan_id, title, goal, created_by,"
@@ -1635,6 +1701,9 @@ class WorkflowStore(SqliteTxMixin):
         return self.get_plan(plan_id) or {}
 
     def get_plan(self, plan_id: str) -> Optional[Dict[str, Any]]:
+        plan_id = _step_id(plan_id)
+        if plan_id is None:
+            return None
         with self._lock:
             row = self._connection().execute(
                 "SELECT * FROM workflow_plans WHERE plan_id=?", (plan_id,)
@@ -1642,7 +1711,8 @@ class WorkflowStore(SqliteTxMixin):
         if row is None:
             return None
         item = dict(row)
-        item["steps"] = _loads(item.pop("steps_json"), [])
+        item["steps"] = _plan_steps_out(
+            _loads(item.pop("steps_json"), []))
         return item
 
     def list_plans(
@@ -1656,14 +1726,22 @@ class WorkflowStore(SqliteTxMixin):
         clauses: List[str] = []
         params: List[Any] = []
         if status:
+            if not isinstance(status, str):
+                return []
             clauses.append("status = ?")
             params.append(status)
         if owners is not None:
-            if not owners:
+            # Bare string is one owner, never split per character.
+            if isinstance(owners, str):
+                owners = [owners]
+            if not isinstance(owners, (list, tuple)) or not owners:
                 return []
-            placeholders = ", ".join("?" for _ in owners)
+            judged = [_step_label(owner) for owner in owners]
+            if any(owner is None for owner in judged):
+                return []
+            placeholders = ", ".join("?" for _ in judged)
             clauses.append(f"owner_account_id IN ({placeholders})")
-            params.extend(owners)
+            params.extend(judged)
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
         params.extend(clamp_page(limit, offset))
         with self._lock:
@@ -1675,7 +1753,8 @@ class WorkflowStore(SqliteTxMixin):
         items = []
         for row in rows:
             item = dict(row)
-            item["steps"] = _loads(item.pop("steps_json"), [])
+            item["steps"] = _plan_steps_out(
+                _loads(item.pop("steps_json"), []))
             items.append(item)
         return items
 
@@ -1692,7 +1771,41 @@ class WorkflowStore(SqliteTxMixin):
         started_at: Optional[float] = None,
         finished_at: Optional[float] = None,
     ) -> Dict[str, Any]:
-        """只写字段，不校验状态机——状态机在网关层。"""
+        """只写字段，不校验状态机——状态机在网关层。字段形状
+        （状态词表/步骤容器/版本/时刻）由 step_value 判定。"""
+        plan_id = _step_id(plan_id)
+        if plan_id is None:
+            raise StoreError(404, "plan_not_found", "计划不存在")
+        if status is not None and status not in _PLAN_STATUSES:
+            raise StoreError(422, "invalid_plan", f"未知计划状态：{status}")
+        if steps is not None:
+            steps = _plan_steps_in(steps, fresh=False)
+            if steps is None:
+                raise StoreError(422, "invalid_plan", "计划步骤形状不合法")
+        if title is not None:
+            title = _plan_title(title)
+            if title is None:
+                raise StoreError(422, "invalid_plan", "计划标题不合法")
+        if goal is not None:
+            goal = _plan_goal(goal)
+            if goal is None:
+                raise StoreError(422, "invalid_plan", "计划目标不合法")
+        if approval_id is not None and approval_id != "":
+            approval_id = _step_id(approval_id)
+            if approval_id is None:
+                raise StoreError(422, "invalid_plan", "审批编号不合法")
+        if version is not None:
+            version = _step_int(version, 1, 1000000)
+            if version is None:
+                raise StoreError(422, "invalid_plan", "计划版本不合法")
+        if started_at is not None:
+            started_at = _step_epoch(started_at)
+            if started_at is None:
+                raise StoreError(422, "invalid_plan", "开始时刻不合法")
+        if finished_at is not None:
+            finished_at = _step_epoch(finished_at)
+            if finished_at is None:
+                raise StoreError(422, "invalid_plan", "结束时刻不合法")
         now = time.time()
         sets: List[str] = ["updated_at=?"]
         params: List[Any] = [now]
