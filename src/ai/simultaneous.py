@@ -68,6 +68,14 @@ class SentenceInterpreter:
                 bound_state = 1 if end < start else 0
             except TypeError:
                 bound_state = 2
+            if bound_state == 0:
+                # NaN/Inf/negative/bool bounds pass end < start
+                # (False for NaN); the speech authority refuses
+                # them as illegal bounds (speech-sweep 2026-12-26).
+                from src.common.speech_value import segment_bounds_or_none
+
+                if segment_bounds_or_none(start, end) is None:
+                    bound_state = 1
         verdict = _judge("commit_gate", {
             "src_len": len(src), "bound_state": bound_state})
         action = verdict.get("action")

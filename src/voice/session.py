@@ -179,7 +179,9 @@ def wav_bytes_to_chunks(data: bytes, chunk_seconds: float = 0.1) -> List[Any]:
     from .audio_decode import decode_to_16k_mono
 
     pcm = decode_to_16k_mono(data)
-    step = max(1, int(16000 * chunk_seconds))
+    from src.common.speech_value import chunk_seconds_or_default
+
+    step = max(1, int(16000 * chunk_seconds_or_default(chunk_seconds)))
     return [pcm[i: i + step] for i in range(0, len(pcm), step)]
 
 
@@ -457,10 +459,16 @@ class VoiceSession:
         未达持续阈值的零星声响丢弃（咳嗽/碰麦不算插话）。
         """
         settings = self._settings()
-        cooldown = float(settings.get("interrupt_cooldown_ms") or 0) / 1000.0
+        from src.common.speech_value import setting_seconds_or_default
+
+        cooldown = setting_seconds_or_default(
+            settings.get("interrupt_cooldown_ms"),
+            default_ms=0, low_ms=0, high_ms=2000)
         if self._clock() - speaking_since < cooldown:
             return None
-        need = float(settings.get("interrupt_min_ms") or 300) / 1000.0
+        need = setting_seconds_or_default(
+            settings.get("interrupt_min_ms"),
+            default_ms=300, low_ms=100, high_ms=1000)
         detector = self._detector()
         captured: List[Any] = []
         speech_run = 0.0
@@ -499,7 +507,11 @@ class VoiceSession:
         wake_at = self._clock()
         self._set_state(STATE_AWAKE, turn)
         settings = self._settings()
-        end_silence = float(settings.get("min_silence_duration_ms") or 800) / 1000.0
+        from src.common.speech_value import setting_seconds_or_default
+
+        end_silence = setting_seconds_or_default(
+            settings.get("min_silence_duration_ms"),
+            default_ms=800, low_ms=400, high_ms=1200)
         detector = self._detector()
         detector.reset()
 

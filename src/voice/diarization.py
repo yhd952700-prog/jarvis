@@ -235,14 +235,23 @@ def diarize_audio(data: bytes, num_speakers: int = -1) -> tuple:
         too_big = _probe(
             errors, "too_big_bool", lambda gt_result=gt_result: bool(gt_result)) or False
     if not data_empty and not too_big:
-        eq_result = _probe(errors, "num_eq", lambda: num_speakers == 0)
-        num_zero = _probe(
-            errors, "num_eq_bool", lambda: bool(eq_result)) or False
-        if not num_zero:
-            lt_result = _probe(
-                errors, "num_lt", lambda: num_speakers < -1)
-            num_below = _probe(
-                errors, "num_lt_bool", lambda: bool(lt_result)) or False
+        # Speech authority first (type-safe, no comparison):
+        # float/bool/str/huge counts refuse as raise_num instead
+        # of crashing probes or reaching sherpa num_clusters.
+        from src.common.speech_value import num_speakers_or_none
+
+        if num_speakers_or_none(num_speakers) is None:
+            num_below = True
+        else:
+            eq_result = _probe(errors, "num_eq", lambda: num_speakers == 0)
+            num_zero = _probe(
+                errors, "num_eq_bool", lambda: bool(eq_result)) or False
+            if not num_zero:
+                lt_result = _probe(
+                    errors, "num_lt", lambda: num_speakers < -1)
+                num_below = _probe(
+                    errors, "num_lt_bool",
+                    lambda: bool(lt_result)) or False
     verdict = _judge("diarize", {
         "phase": "gate",
         "error_source": next(iter(errors), None),
