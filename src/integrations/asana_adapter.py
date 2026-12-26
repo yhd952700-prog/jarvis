@@ -14,6 +14,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from .base_adapter import (
+    BoundedTtlDict,
     AuthType,
     BaseIntegrationAdapter,
     ConnectionStatus,
@@ -220,8 +221,8 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         self._user_name: Optional[str] = None
         self._user_email: Optional[str] = None
         self._workspace_gid: Optional[str] = None
-        self._cached_tasks: Dict[str, AsanaTask] = {}
-        self._cached_projects: Dict[str, AsanaProject] = {}
+        self._cached_tasks: Dict[str, AsanaTask] = BoundedTtlDict()
+        self._cached_projects: Dict[str, AsanaProject] = BoundedTtlDict()
 
     # ------------------------------------------------------------------
     # Base interface
@@ -254,7 +255,7 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             raise self._handle_error(f"Connection error: {e}")
 
     _disconnect_label = 'Asana'
-    _disconnect_resets = {"_user_gid": None, "_user_name": None, "_user_email": None, "_workspace_gid": None, "_cached_tasks": dict, "_cached_projects": dict, "_session": None}
+    _disconnect_resets = {"_user_gid": None, "_user_name": None, "_user_email": None, "_workspace_gid": None, "_cached_tasks": BoundedTtlDict, "_cached_projects": BoundedTtlDict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({

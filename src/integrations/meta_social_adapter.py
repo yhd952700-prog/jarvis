@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any, Callable, Dict, Optional
 
 from .approval_gate import WriteApprovalGate, default_gate
@@ -32,6 +33,8 @@ GRAPH_BASE = "https://graph.facebook.com/v21.0"
 DEFAULT_VAULT_PATH = "integrations/meta_social"
 #: 写类操作清单（全部为对外发布）。
 WRITE_OPERATIONS = ("post_to_page", "create_ig_container", "publish_ig_container", "publish_ig_photo")
+#: vault 凭据缓存 TTL（秒）：保管箱轮换令牌后免重启生效（cache-sweep2）。
+_VAULT_CACHE_TTL_S = 300.0
 
 
 def _human_error(status_code: int, body: Any) -> str:
@@ -84,6 +87,7 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
             # 默认门带消费面：绑 operation、过期、一单一次。
             self._approval_gate = default_gate()
         self._vault_cache: Optional[Dict[str, Any]] = None
+        self._vault_cache_at = 0.0
 
     # ------------------------------------------------------------------
     # 凭据（integrations vault）
@@ -92,8 +96,10 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
     def _vault_secret(self) -> Dict[str, Any]:
         if self._token_resolver is not None:
             return dict(self._token_resolver() or {})
-        if self._vault_cache is not None:
-            return self._vault_cache
+        if (self._vault_cache is not None
+                and time.monotonic() - self._vault_cache_at
+                <= _VAULT_CACHE_TTL_S):
+            return dict(self._vault_cache)
         path = str(self.config.extra.get("vault_path") or DEFAULT_VAULT_PATH)
         try:
             from .vault.client import VaultClient
@@ -105,7 +111,8 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
                 adapter_name=self.config.name,
             ) from exc
         self._vault_cache = dict(data or {})
-        return self._vault_cache
+        self._vault_cache_at = time.monotonic()
+        return dict(self._vault_cache)
 
     def _token(self) -> str:
         token = (self.config.access_token or self.config.api_key or "").strip()
@@ -149,7 +156,7 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
     def connect(self) -> bool:
         return self._connect_via_token()
 
-    _disconnect_resets = {"_vault_cache": None}
+    _disconnect_resets = {"_vault_cache": None, "_vault_cache_at": 0.0}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({

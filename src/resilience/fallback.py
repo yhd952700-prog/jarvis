@@ -139,6 +139,7 @@ class FallbackHandler:
         cache_ttl: float = 300.0,
         catch_exceptions: Tuple[Type[Exception], ...] = (Exception,),
         name: str = "default",
+        cache_max_entries: int = 1024,
     ):
         """Initialize the fallback handler.
 
@@ -147,6 +148,7 @@ class FallbackHandler:
             default_value: Final default value if all fallbacks fail.
             use_cache: Whether to cache successful results.
             cache_ttl: Time-to-live for cached results in seconds.
+            cache_max_entries: Hard cap on cached entries (FIFO evict).
             catch_exceptions: Exception types that trigger fallback.
             name: Name for this fallback handler.
         """
@@ -154,6 +156,10 @@ class FallbackHandler:
         self._default_value = default_value
         self._use_cache = use_cache
         self._cache_ttl = cache_ttl
+        # Hard cap (cache-sweep2): unbounded cache grew forever on
+        # distinct args; expired entries for never-re-read keys also
+        # lingered. Both pruned on write.
+        self._cache_max_entries = max(1, int(cache_max_entries))
         self._catch_exceptions = catch_exceptions
         self._name = name
 
@@ -191,7 +197,11 @@ class FallbackHandler:
         Returns:
             Cache key string.
         """
-        key_parts = [func.__qualname__ if hasattr(func, '__qualname__') else str(func)]
+        # Module included (cache-sweep2): same qualname in different
+        # modules must not serve each other's cached result.
+        qualname = getattr(func, '__qualname__', None) or str(func)
+        module = getattr(func, '__module__', '') or ''
+        key_parts = [f"{module}:{qualname}"]
         key_parts.extend(repr(a) for a in args)
         key_parts.extend(f"{k}={repr(v)}" for k, v in sorted(kwargs.items()))
         return "|".join(key_parts)
@@ -236,7 +246,15 @@ class FallbackHandler:
         """
         if not self._use_cache:
             return
-        self._cache[key] = (value, time.monotonic())
+        now = time.monotonic()
+        expired = [k for k, (_v, ts) in self._cache.items()
+                   if now - ts > self._cache_ttl]
+        for k in expired:
+            del self._cache[k]
+        self._cache.pop(key, None)
+        self._cache[key] = (value, now)
+        while len(self._cache) > self._cache_max_entries:
+            del self._cache[next(iter(self._cache))]
 
     def call(
         self,

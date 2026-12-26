@@ -13,6 +13,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from .base_adapter import (
+    BoundedTtlDict,
     AuthType,
     BaseIntegrationAdapter,
     ConnectionStatus,
@@ -178,8 +179,8 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         super().__init__(config)
         self._user_id: Optional[str] = None
         self._user_email: Optional[str] = None
-        self._cached_bases: Dict[str, AirtableBase] = {}
-        self._cached_tables: Dict[str, AirtableTable] = {}
+        self._cached_bases: Dict[str, AirtableBase] = BoundedTtlDict()
+        self._cached_tables: Dict[str, AirtableTable] = BoundedTtlDict()
         self._webhooks: List[AirtableWebhook] = []
 
     # ------------------------------------------------------------------
@@ -208,7 +209,7 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             raise self._handle_error(f"Connection error: {e}")
 
     _disconnect_label = 'Airtable'
-    _disconnect_resets = {"_user_id": None, "_user_email": None, "_cached_bases": dict, "_cached_tables": dict, "_webhooks": list, "_session": None}
+    _disconnect_resets = {"_user_id": None, "_user_email": None, "_cached_bases": BoundedTtlDict, "_cached_tables": BoundedTtlDict, "_webhooks": list, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({

@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional
 
 from src.common.multipart_form import MultipartField, encode_multipart_form
 from .base_adapter import (
+    BoundedTtlDict,
     AuthType,
     BaseIntegrationAdapter,
     ConnectionStatus,
@@ -223,8 +224,8 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
         self._user_account_id: Optional[str] = None
         self._user_email: Optional[str] = None
         self._user_display_name: Optional[str] = None
-        self._cached_pages: Dict[str, ConfluencePage] = {}
-        self._cached_spaces: Dict[str, ConfluenceSpace] = {}
+        self._cached_pages: Dict[str, ConfluencePage] = BoundedTtlDict()
+        self._cached_spaces: Dict[str, ConfluenceSpace] = BoundedTtlDict()
         self._base_url = config.base_url
 
     # ------------------------------------------------------------------
@@ -254,7 +255,7 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
             raise self._handle_error(f"Connection error: {e}")
 
     _disconnect_label = 'Confluence'
-    _disconnect_resets = {"_user_account_id": None, "_user_email": None, "_user_display_name": None, "_cached_pages": dict, "_cached_spaces": dict, "_session": None}
+    _disconnect_resets = {"_user_account_id": None, "_user_email": None, "_user_display_name": None, "_cached_pages": BoundedTtlDict, "_cached_spaces": BoundedTtlDict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({

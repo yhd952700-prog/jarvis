@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional
 
 from src.common.multipart_form import MultipartField, encode_multipart_form
 from .base_adapter import (
+    BoundedTtlDict,
     AuthType,
     BaseIntegrationAdapter,
     ConnectionStatus,
@@ -267,8 +268,8 @@ class BoxAdapter(BaseIntegrationAdapter):
         self._user_name: Optional[str] = None
         self._user_login: Optional[str] = None
         self._enterprise_id: Optional[str] = None
-        self._cached_files: Dict[str, BoxFile] = {}
-        self._cached_folders: Dict[str, BoxFolder] = {}
+        self._cached_files: Dict[str, BoxFile] = BoundedTtlDict()
+        self._cached_folders: Dict[str, BoxFolder] = BoundedTtlDict()
         self._upload_url = "https://upload.box.com/api/2.0"
 
     # ------------------------------------------------------------------
@@ -299,7 +300,7 @@ class BoxAdapter(BaseIntegrationAdapter):
             raise self._handle_error(f"Connection error: {e}")
 
     _disconnect_label = 'Box'
-    _disconnect_resets = {"_user_id": None, "_user_name": None, "_user_login": None, "_enterprise_id": None, "_cached_files": dict, "_cached_folders": dict, "_session": None}
+    _disconnect_resets = {"_user_id": None, "_user_name": None, "_user_login": None, "_enterprise_id": None, "_cached_files": BoundedTtlDict, "_cached_folders": BoundedTtlDict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({

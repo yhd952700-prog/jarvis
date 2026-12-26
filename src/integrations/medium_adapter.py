@@ -14,6 +14,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from .base_adapter import (
+    BoundedTtlDict,
     AuthType,
     BaseIntegrationAdapter,
     ConnectionStatus,
@@ -128,7 +129,7 @@ class MediumAdapter(BaseIntegrationAdapter):
         super().__init__(config)
         self._user: Optional[MediumUser] = None
         self._publications: List[MediumPublication] = []
-        self._cached_posts: Dict[str, MediumPost] = {}
+        self._cached_posts: Dict[str, MediumPost] = BoundedTtlDict()
 
     # ------------------------------------------------------------------
     # Base interface implementation
@@ -172,7 +173,7 @@ class MediumAdapter(BaseIntegrationAdapter):
             raise self._handle_error(f"Connection error: {e}")
 
     _disconnect_label = 'Medium'
-    _disconnect_resets = {"_user": None, "_publications": list, "_cached_posts": dict, "_session": None}
+    _disconnect_resets = {"_user": None, "_publications": list, "_cached_posts": BoundedTtlDict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         """

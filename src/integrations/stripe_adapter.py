@@ -17,6 +17,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from .base_adapter import (
+    BoundedTtlDict,
     AuthType,
     BaseIntegrationAdapter,
     ConnectionStatus,
@@ -347,8 +348,8 @@ class StripeAdapter(BaseIntegrationAdapter):
         self._account_id: Optional[str] = None
         self._account_email: Optional[str] = None
         self._livemode: bool = False
-        self._cached_customers: Dict[str, StripeCustomer] = {}
-        self._cached_products: Dict[str, StripeProduct] = {}
+        self._cached_customers: Dict[str, StripeCustomer] = BoundedTtlDict()
+        self._cached_products: Dict[str, StripeProduct] = BoundedTtlDict()
         self._webhook_secret: str = config.webhook_secret or ""
 
     # ------------------------------------------------------------------
@@ -378,7 +379,7 @@ class StripeAdapter(BaseIntegrationAdapter):
             raise self._handle_error(f"Connection error: {e}")
 
     _disconnect_label = 'Stripe'
-    _disconnect_resets = {"_account_id": None, "_account_email": None, "_livemode": False, "_cached_customers": dict, "_cached_products": dict, "_session": None}
+    _disconnect_resets = {"_account_id": None, "_account_email": None, "_livemode": False, "_cached_customers": BoundedTtlDict, "_cached_products": BoundedTtlDict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({

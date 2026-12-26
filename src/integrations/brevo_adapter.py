@@ -15,6 +15,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from .base_adapter import (
+    BoundedTtlDict,
     AuthType,
     BaseIntegrationAdapter,
     ConnectionStatus,
@@ -254,8 +255,8 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         self._account_first_name: Optional[str] = None
         self._account_last_name: Optional[str] = None
         self._account_email: Optional[str] = None
-        self._cached_contacts: Dict[str, BrevoContact] = {}
-        self._cached_lists: Dict[int, BrevoList] = {}
+        self._cached_contacts: Dict[str, BrevoContact] = BoundedTtlDict()
+        self._cached_lists: Dict[int, BrevoList] = BoundedTtlDict()
         self._webhooks: List[BrevoWebhook] = []
 
     # ------------------------------------------------------------------
@@ -287,7 +288,7 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             raise self._handle_error(f"Connection error: {e}")
 
     _disconnect_label = 'Brevo'
-    _disconnect_resets = {"_account_first_name": None, "_account_last_name": None, "_account_email": None, "_cached_contacts": dict, "_cached_lists": dict, "_webhooks": list, "_session": None}
+    _disconnect_resets = {"_account_first_name": None, "_account_last_name": None, "_account_email": None, "_cached_contacts": BoundedTtlDict, "_cached_lists": BoundedTtlDict, "_webhooks": list, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({

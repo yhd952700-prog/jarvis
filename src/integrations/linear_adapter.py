@@ -14,6 +14,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from .base_adapter import (
+    BoundedTtlDict,
     AuthType,
     BaseIntegrationAdapter,
     ConnectionStatus,
@@ -210,8 +211,8 @@ class LinearAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         self._user_name: Optional[str] = None
         self._org_id: Optional[str] = None
         self._org_name: Optional[str] = None
-        self._cached_issues: Dict[str, LinearIssue] = {}
-        self._cached_teams: Dict[str, LinearTeam] = {}
+        self._cached_issues: Dict[str, LinearIssue] = BoundedTtlDict()
+        self._cached_teams: Dict[str, LinearTeam] = BoundedTtlDict()
 
     # ------------------------------------------------------------------
     # Base interface implementation
@@ -266,7 +267,7 @@ class LinearAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             raise self._handle_error(f"Connection error: {e}")
 
     _disconnect_label = 'Linear'
-    _disconnect_resets = {"_user_id": None, "_user_name": None, "_org_id": None, "_org_name": None, "_cached_issues": dict, "_cached_teams": dict, "_session": None}
+    _disconnect_resets = {"_user_id": None, "_user_name": None, "_org_id": None, "_org_name": None, "_cached_issues": BoundedTtlDict, "_cached_teams": BoundedTtlDict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         """

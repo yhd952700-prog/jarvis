@@ -15,6 +15,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from .base_adapter import (
+    BoundedTtlDict,
     AuthType,
     BaseIntegrationAdapter,
     ConnectionStatus,
@@ -184,7 +185,7 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         self._team_id: Optional[str] = None
         self._team_name: Optional[str] = None
         self._content_url = "https://content.dropboxapi.com/2"
-        self._cached_metadata: Dict[str, DropboxFileMetadata] = {}
+        self._cached_metadata: Dict[str, DropboxFileMetadata] = BoundedTtlDict()
 
     # ------------------------------------------------------------------
     # Base interface
@@ -221,7 +222,7 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             raise self._handle_error(f"Connection error: {e}")
 
     _disconnect_label = 'Dropbox'
-    _disconnect_resets = {"_user_account_id": None, "_user_email": None, "_user_name": None, "_team_id": None, "_team_name": None, "_cached_metadata": dict, "_session": None}
+    _disconnect_resets = {"_user_account_id": None, "_user_email": None, "_user_name": None, "_team_id": None, "_team_name": None, "_cached_metadata": BoundedTtlDict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({

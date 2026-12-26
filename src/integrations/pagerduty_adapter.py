@@ -17,6 +17,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from .base_adapter import (
+    BoundedTtlDict,
     AuthType,
     BaseIntegrationAdapter,
     ConnectionStatus,
@@ -244,8 +245,8 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
         self._user_id: Optional[str] = None
         self._user_name: Optional[str] = None
         self._user_email: Optional[str] = None
-        self._cached_incidents: Dict[str, PagerDutyIncident] = {}
-        self._cached_services: Dict[str, PagerDutyService] = {}
+        self._cached_incidents: Dict[str, PagerDutyIncident] = BoundedTtlDict()
+        self._cached_services: Dict[str, PagerDutyService] = BoundedTtlDict()
         self._webhook_secret: str = config.webhook_secret or ""
 
     # ------------------------------------------------------------------
@@ -276,7 +277,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
             raise self._handle_error(f"Connection error: {e}")
 
     _disconnect_label = 'PagerDuty'
-    _disconnect_resets = {"_user_id": None, "_user_name": None, "_user_email": None, "_cached_incidents": dict, "_cached_services": dict, "_session": None}
+    _disconnect_resets = {"_user_id": None, "_user_name": None, "_user_email": None, "_cached_incidents": BoundedTtlDict, "_cached_services": BoundedTtlDict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({

@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional
 
 from src.common.multipart_form import MultipartField, encode_multipart_form
 from .base_adapter import (
+    BoundedTtlDict,
     AuthType,
     BaseIntegrationAdapter,
     ConnectionStatus,
@@ -220,8 +221,8 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         self._user_id: Optional[int] = None
         self._username: Optional[str] = None
         self._workspace_id: Optional[str] = None
-        self._cached_tasks: Dict[str, ClickUpTask] = {}
-        self._cached_lists: Dict[str, ClickUpList] = {}
+        self._cached_tasks: Dict[str, ClickUpTask] = BoundedTtlDict()
+        self._cached_lists: Dict[str, ClickUpList] = BoundedTtlDict()
 
     # ------------------------------------------------------------------
     # Base interface implementation
@@ -255,7 +256,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
             raise self._handle_error(f"Connection error: {e}")
 
     _disconnect_label = 'ClickUp'
-    _disconnect_resets = {"_user_id": None, "_username": None, "_workspace_id": None, "_cached_tasks": dict, "_cached_lists": dict, "_session": None}
+    _disconnect_resets = {"_user_id": None, "_username": None, "_workspace_id": None, "_cached_tasks": BoundedTtlDict, "_cached_lists": BoundedTtlDict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({

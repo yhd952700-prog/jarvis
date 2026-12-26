@@ -15,6 +15,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from .base_adapter import (
+    BoundedTtlDict,
     AuthType,
     BaseIntegrationAdapter,
     ConnectionStatus,
@@ -220,8 +221,8 @@ class MondayAdapter(BaseIntegrationAdapter):
         self._user_name: Optional[str] = None
         self._user_email: Optional[str] = None
         self._account_id: Optional[str] = None
-        self._cached_boards: Dict[str, MondayBoard] = {}
-        self._cached_items: Dict[str, MondayItem] = {}
+        self._cached_boards: Dict[str, MondayBoard] = BoundedTtlDict()
+        self._cached_items: Dict[str, MondayItem] = BoundedTtlDict()
 
     # ------------------------------------------------------------------
     # Base interface
@@ -266,7 +267,7 @@ class MondayAdapter(BaseIntegrationAdapter):
             raise self._handle_error(f"Connection error: {e}")
 
     _disconnect_label = 'Monday.com'
-    _disconnect_resets = {"_user_id": None, "_user_name": None, "_user_email": None, "_account_id": None, "_cached_boards": dict, "_cached_items": dict, "_session": None}
+    _disconnect_resets = {"_user_id": None, "_user_name": None, "_user_email": None, "_account_id": None, "_cached_boards": BoundedTtlDict, "_cached_items": BoundedTtlDict, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({

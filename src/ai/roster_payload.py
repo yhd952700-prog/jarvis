@@ -53,8 +53,12 @@ _cache: tuple[tuple, dict[str, Any]] | None = None
 #: 首次 ``from .employee_store import EmployeeStore`` 会连带导入 provider /
 #: observability 等依赖；放在请求路径里就是首屏那 5–12 秒。这里改为
 #: 「模块级懒加载 + 启动后台预热」：结果缓存、失败也缓存，绝不每请求重试。
+#: 失败只冷却不永久（cache-sweep2）：升级中途文件暂缺/依赖后装等
+#: 瞬时失败，冷却期后重试导入，免重启恢复；冷却内仍不每请求重试。
+_EMPLOYEE_STORE_RETRY_COOLDOWN_S = 300.0
 _employee_store_class: Any = None
 _employee_store_failed = False
+_employee_store_failed_at = 0.0
 _employee_store_lock = threading.Lock()
 
 
@@ -71,21 +75,30 @@ def _typed_str(value: Any) -> dict[str, Any]:
 
 
 def _employee_store() -> Any:
-    """返回 ``EmployeeStore`` 类；首次调用时导入并缓存，失败后不再重试。"""
+    """返回 ``EmployeeStore`` 类；首次调用时导入并缓存。
+
+    导入失败在冷却期内直接抛（不每请求重试昂贵导入），冷却期后
+    重试一次（cache-sweep2），瞬时失败免重启恢复。
+    """
     global _employee_store_class, _employee_store_failed
+    global _employee_store_failed_at
     if _employee_store_class is not None:
         return _employee_store_class
     with _employee_store_lock:
         if _employee_store_class is not None:
             return _employee_store_class
-        if _employee_store_failed:
+        if (_employee_store_failed
+                and time.monotonic() - _employee_store_failed_at
+                < _EMPLOYEE_STORE_RETRY_COOLDOWN_S):
             raise ImportError("employee_store unavailable")
         try:
             from .employee_store import EmployeeStore
         except Exception:
             _employee_store_failed = True
+            _employee_store_failed_at = time.monotonic()
             raise
         _employee_store_class = EmployeeStore
+        _employee_store_failed = False
         return _employee_store_class
 
 

@@ -99,6 +99,7 @@ class IntelScanner:
         self._osv = osv_client or OsvClient(allow_network=False, budget=client.budget)
         self._capability_rows_cache = None
         self._capability_map_path: Path | None = None
+        self._capability_map_stamp: tuple | None = None
 
     def scan(
         self,
@@ -491,14 +492,25 @@ class IntelScanner:
         return timestamp
 
     def _load_capability_rows(self):
-        if self._capability_rows_cache is None:
-            candidate_paths = [
-                self._repo_root / CAPABILITY_MAP_RELATIVE,
-                _PROJECT_ROOT / CAPABILITY_MAP_RELATIVE,
-            ]
-            map_path = next((path for path in candidate_paths if path.is_file()), candidate_paths[0])
-            self._capability_rows_cache = load_capability_map(map_path)
+        # stamp 键缓存（cache-sweep2）：长驻 scanner 实例不得永久
+        # 拿旧能力地图；文件改/删/补回（候选路径切换）都重载，
+        # 加载失败不缓存、下次重试（load_capability_map 如实抛）。
+        candidate_paths = [
+            self._repo_root / CAPABILITY_MAP_RELATIVE,
+            _PROJECT_ROOT / CAPABILITY_MAP_RELATIVE,
+        ]
+        map_path = next((path for path in candidate_paths if path.is_file()), candidate_paths[0])
+        try:
+            stat = map_path.stat()
+            stamp = (str(map_path), stat.st_mtime_ns, stat.st_size)
+        except OSError:
+            stamp = (str(map_path), None, None)
+        if (self._capability_rows_cache is None
+                or stamp != self._capability_map_stamp):
+            rows = load_capability_map(map_path)
+            self._capability_rows_cache = rows
             self._capability_map_path = map_path
+            self._capability_map_stamp = stamp
         return self._capability_rows_cache
 
     def _map_path_text(self) -> str:

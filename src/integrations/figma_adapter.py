@@ -16,6 +16,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from .base_adapter import (
+    BoundedTtlDict,
     AuthType,
     BaseIntegrationAdapter,
     ConnectionStatus,
@@ -189,7 +190,7 @@ class FigmaAdapter(BaseIntegrationAdapter):
         self._user_id: Optional[str] = None
         self._handle: Optional[str] = None
         self._team_id: Optional[str] = None
-        self._cached_files: Dict[str, FigmaFile] = {}
+        self._cached_files: Dict[str, FigmaFile] = BoundedTtlDict()
         self._webhook_endpoints: List[FigmaWebhook] = []
 
     # ------------------------------------------------------------------
@@ -227,7 +228,7 @@ class FigmaAdapter(BaseIntegrationAdapter):
             raise self._handle_error(f"Connection error: {e}")
 
     _disconnect_label = 'Figma'
-    _disconnect_resets = {"_user_id": None, "_handle": None, "_team_id": None, "_cached_files": dict, "_webhook_endpoints": list, "_session": None}
+    _disconnect_resets = {"_user_id": None, "_handle": None, "_team_id": None, "_cached_files": BoundedTtlDict, "_webhook_endpoints": list, "_session": None}
 
     def get_status(self) -> IntegrationStatus:
         """

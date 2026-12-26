@@ -23,6 +23,7 @@ from typing import Any, Callable, ClassVar, Dict, Optional, Tuple
 from urllib.parse import urljoin
 
 from src.common.redaction import redact_log_text
+from src.common.ttl_cache import BoundedTtlDict  # noqa: F401  (适配器 _cached_* 唯一缓存权威，cache-sweep2)
 
 
 class AuthType(str, Enum):

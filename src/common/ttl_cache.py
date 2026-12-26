@@ -1,0 +1,133 @@
+"""有界 TTL 缓存 dict 唯一权威（cache-sweep2 2026-12-26）。
+
+integrations 13 个适配器的 ``_cached_*`` 此前是裸 dict：外部系统
+（Airtable/Asana/Box/...）是真相源，他端改了/删了，本端 ``get_*``
+永远回旧值，且条目只增不减。统一走本类：写入打 monotonic 时间戳，
+读/查/计数时过期即失效（下次 get 回源），条目数有硬顶、超顶按
+写入序淘汰最旧。dict 子类保持既有 ``in``/``[]``/``del``/``len``
+调用面不变；disconnect 重置也必须用本类工厂，不得退回裸 dict。
+"""
+
+from __future__ import annotations
+
+import math
+import time
+from typing import Any, Callable, Dict, Iterator
+
+#: 适配器外部真相缓存默认 TTL（秒）：与 fallback 缓存同口径 300。
+DEFAULT_TTL_SECONDS = 300.0
+#: 默认条目硬顶：防长驻网关无界增长。
+DEFAULT_MAX_ENTRIES = 1024
+
+
+class BoundedTtlDict(dict):
+    """dict + per-entry TTL + FIFO cap. Expired == absent."""
+
+    def __init__(
+        self,
+        ttl_seconds: float = DEFAULT_TTL_SECONDS,
+        max_entries: int = DEFAULT_MAX_ENTRIES,
+        *,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        ttl = float(ttl_seconds)
+        if not math.isfinite(ttl) or ttl <= 0:
+            raise ValueError("ttl_seconds must be finite and > 0")
+        if int(max_entries) < 1:
+            raise ValueError("max_entries must be >= 1")
+        super().__init__()
+        self._ttl = ttl
+        self._max_entries = int(max_entries)
+        self._clock = clock
+        self._stamps: Dict[Any, float] = {}
+
+    # -- internal -----------------------------------------------------
+    def _prune_expired(self) -> None:
+        now = self._clock()
+        expired = [k for k, at in self._stamps.items()
+                   if now - at > self._ttl]
+        for key in expired:
+            self._stamps.pop(key, None)
+            super().pop(key, None)
+
+    def _is_live(self, key: Any) -> bool:
+        at = self._stamps.get(key)
+        if at is None:
+            return False
+        if self._clock() - at > self._ttl:
+            self._stamps.pop(key, None)
+            super().pop(key, None)
+            return False
+        return True
+
+    # -- writes -------------------------------------------------------
+    def __setitem__(self, key: Any, value: Any) -> None:
+        self._prune_expired()
+        # Re-insert so FIFO order tracks last write.
+        super().pop(key, None)
+        super().__setitem__(key, value)
+        self._stamps[key] = self._clock()
+        while super().__len__() > self._max_entries:
+            oldest = next(iter(self))
+            super().__delitem__(oldest)
+            self._stamps.pop(oldest, None)
+
+    def __delitem__(self, key: Any) -> None:
+        super().__delitem__(key)
+        self._stamps.pop(key, None)
+
+    def clear(self) -> None:
+        super().clear()
+        self._stamps.clear()
+
+    def pop(self, key: Any, *default: Any) -> Any:
+        if not self._is_live(key):
+            if default:
+                return default[0]
+            raise KeyError(key)
+        self._stamps.pop(key, None)
+        return super().pop(key)
+
+    def setdefault(self, key: Any, default: Any = None) -> Any:
+        if self._is_live(key):
+            return super().__getitem__(key)
+        self[key] = default
+        return default
+
+    def update(self, *args: Any, **kwargs: Any) -> None:
+        for key, value in dict(*args, **kwargs).items():
+            self[key] = value
+
+    # -- reads --------------------------------------------------------
+    def __getitem__(self, key: Any) -> Any:
+        if not self._is_live(key):
+            raise KeyError(key)
+        return super().__getitem__(key)
+
+    def __contains__(self, key: Any) -> bool:
+        return self._is_live(key)
+
+    def get(self, key: Any, default: Any = None) -> Any:
+        if not self._is_live(key):
+            return default
+        return super().__getitem__(key)
+
+    def __len__(self) -> int:
+        self._prune_expired()
+        return super().__len__()
+
+    def __iter__(self) -> Iterator[Any]:
+        self._prune_expired()
+        return super().__iter__()
+
+    def keys(self):  # type: ignore[override]
+        self._prune_expired()
+        return super().keys()
+
+    def items(self):  # type: ignore[override]
+        self._prune_expired()
+        return super().items()
+
+    def values(self):  # type: ignore[override]
+        self._prune_expired()
+        return super().values()

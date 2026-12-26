@@ -78,7 +78,11 @@ _CPU_SAMPLE_INTERVAL_S = 0.1
 #: 任一测量不可用时的标记值（调用方据此知道\"没测到\"，而不是 0%）。
 _UNAVAILABLE = -1.0
 
-_readiness_cache: Dict[str, Any] = {"at": 0.0, "status": "degraded"}
+# 缓存按接线键隔离（cache-sweep2）：未接线/不同 app.state 的就绪态
+# 绝不共用；seq 为探针启动序号，慢探针后完成不得覆盖更新结果。
+_readiness_cache: Dict[str, Any] = {
+    "at": 0.0, "status": "degraded", "key": None, "seq": 0}
+_readiness_seq = 0
 
 
 # ─── CPU / 内存 ────────────────────────────────────────────────
@@ -171,16 +175,41 @@ def _readiness_kwargs(request: Optional[Request]) -> Dict[str, Any]:
     return kwargs
 
 
+def _readiness_wiring_key(kwargs: Dict[str, Any]) -> tuple:
+    """接线指纹：对象身份 + 接线旗 + 截止参数（内容变化走 TTL）。"""
+    return (
+        id(kwargs.get("scheduler_host")),
+        id(kwargs.get("scheduler_boot_thread")),
+        bool(kwargs.get("scheduler_wired")),
+        kwargs.get("scheduler_start_deadline"),
+        kwargs.get("scheduler_start_timeout_s"),
+        id(kwargs.get("kernel_report")),
+        bool(kwargs.get("kernel_wired")),
+    )
+
+
 async def _readiness_overall(request: Optional[Request]) -> str:
-    """就绪总体：``ready`` → ``ok``，其余 → ``degraded``（10 秒缓存）。"""
+    """就绪总体：``ready`` → ``ok``，其余 → ``degraded``（10 秒缓存）。
+
+    缓存只对同一接线指纹有效（cache-sweep2）：未接线请求采到的
+    degraded 不得喂给已接线 app，反之亦然。慢探针后完成时凭启动
+    序号让位，绝不覆盖更新探针已写入的结果。
+    """
+    global _readiness_seq
+    kwargs = _readiness_kwargs(request)
+    key = _readiness_wiring_key(kwargs)
     now = time.monotonic()
-    if now - float(_readiness_cache.get("at") or 0.0) < _READINESS_CACHE_TTL_S:
+    if (_readiness_cache.get("key") == key
+            and now - float(_readiness_cache.get("at") or 0.0)
+            < _READINESS_CACHE_TTL_S):
         return str(_readiness_cache.get("status") or "degraded")
+    _readiness_seq += 1
+    seq = _readiness_seq
     status = "degraded"
     try:
         # 与 readiness_probe 同一采集入口、同一 2 秒探针池预算。
         payload, _code = await _run_probe(
-            lambda: _readiness_payload_sync("system-health", **_readiness_kwargs(request))
+            lambda: _readiness_payload_sync("system-health", **kwargs)
         )
         status = "ok" if payload.get("status") == "ready" else "degraded"
     except ProbeTimeout:
@@ -189,8 +218,19 @@ async def _readiness_overall(request: Optional[Request]) -> str:
     except Exception as exc:  # noqa: BLE001 - 就绪采集失败≠网关已死，如实降级
         logger.warning("system health: readiness check failed: %s", exc)
         status = "degraded"
-    _readiness_cache["at"] = now
-    _readiness_cache["status"] = status
+    # 只写同键且序号不旧于已存结果；at 取完成时刻，TTL 不被探针耗时吃掉。
+    if (_readiness_cache.get("key") != key
+            or seq >= int(_readiness_cache.get("seq") or 0)):
+        _readiness_cache["at"] = time.monotonic()
+        _readiness_cache["status"] = status
+        _readiness_cache["key"] = key
+        _readiness_cache["seq"] = seq
+        # 强引用接线对象，防 id() 在对象回收后被新对象复用误命中。
+        _readiness_cache["refs"] = (
+            kwargs.get("scheduler_host"),
+            kwargs.get("scheduler_boot_thread"),
+            kwargs.get("kernel_report"),
+        )
     return status
 
 
