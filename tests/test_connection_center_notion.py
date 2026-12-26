@@ -22,6 +22,8 @@ Notion 账号。
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 import pathlib
 
 import pytest
@@ -38,6 +40,12 @@ from src.integrations.notion_connect import (
     notion_status,
     search_notion,
 )
+
+
+def _secure_tmp_db() -> str:
+    fd, path = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    return path
 
 
 @pytest.fixture()
@@ -57,9 +65,8 @@ def _connect_notion(center, token="ntn_fake-token", visible_bots=None):
 def _StubCenter(entry=None, token="__stub_unset__"):
     """真中心（B14 账号面）：entry 已连接或 token 给定时建旧条目，
     执行面迁移后账号取用；token=None 表示未接通。"""
-    import tempfile
     center = ConnectionCenter(
-        path=tempfile.mktemp(suffix=".db"),
+        path=_secure_tmp_db(),
         vault=InMemoryCredentialVault())
     _explicit = token != "__stub_unset__"
     if token is not None and (_explicit or (entry is not None and entry.get("status") == "connected")):

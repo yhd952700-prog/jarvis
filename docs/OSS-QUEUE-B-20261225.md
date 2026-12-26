@@ -12,9 +12,12 @@ unilaterally; no UI, fixed-name, staging, releases/latest, enterprise.
   fixed: workflow_dispatch inputs templated into run blocks
   (multiuser-acceptance port_base, windows-installer version/old_ref)
   now pass via env:. Guard test forbids recurrence. unpinned-uses
-  (115) and cache-poisoning (7) baseline remains OPEN - zizmor gate
-  is not yet blocking; pinning 115 actions needs SHA verification
-  batch, not done here, not claimed.
+  (115) baseline CLOSED 2026-12-25: all 115 tag pins SHA-pinned
+  (12 actions, tag resolved via GitHub API, annotated tags
+  dereferenced, tag kept as trailing comment; Dependabot
+  github-actions maintains SHAs; guard
+  tests/test_zizmor_action_pin_guard.py). cache-poisoning (7)
+  remains OPEN - zizmor gate is not yet blocking.
 - hypothesis: ALREADY integrated before this slice (runtime dep
   >=6.100 for CI collection, registry MPL-2.0, policy property
   tests) - duplicate pin/registry entry caught by guard and

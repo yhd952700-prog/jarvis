@@ -8237,7 +8237,7 @@ if(window.JarvisAdapter&&JarvisAdapter.apiRejected)setTimeout(()=>toast("已拒�
 if(LIVE)state={employees:[],chats:{},archived:[],_schemaVersion:2}; /* live 不读本地数据，未连接时诚实为空 */
 let sel="",view="chat",phView="chat";
 const JARVIS_ID="jarvis";
-function uuid(){return (crypto.randomUUID?crypto.randomUUID():"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==="x"?r:(r&3|8)).toString(16)}))}
+function uuid(){return (crypto.randomUUID?crypto.randomUUID():"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{const r=crypto.getRandomValues(new Uint8Array(1))[0]&15;return(c==="x"?r:(r&3|8)).toString(16)}))}
 /* E 线状态规格（Hughes 2026-12-15 定版 11 状态，C/E 共用命名）：
    键 = 运行环境 状态名（snake_case），n = 中文显示名（与 E 线 Living Mascots 一致），
    en = 规格英文名；awaiting_approval/error 为锁定态，completed 为瞬态回落 idle。
@@ -9377,7 +9377,7 @@ function mhBridge(){
        if(sp)b.space_id=sp;
        return show("供应商账号已添加（未验证，点测试连接验证）",
         await A.createProviderAccount(form.providerId,b,
-         "mh-acct-"+Date.now()+"-"+Math.random().toString(36).slice(2,10)))}
+         "mh-acct-"+Date.now()+"-"+Array.from(crypto.getRandomValues(new Uint8Array(6)),b=>(b%36).toString(36)).join("")))}
       case "providerModels":return show("供应商模型",
        await A.listProviderModels(form.providerId,sp));
       case "catalogList":return show("模型目录",await A.listCatalogModels());
@@ -12171,7 +12171,7 @@ function closeAppsModal(){
  if(m)m.replaceChildren();if(sc)sc.classList.remove("on");
 }
 function find(id){return (live()?st.accounts:st.demo).filter(function(a){return a.account_id===id})[0]}
-function idem(){return "apps-"+Date.now()+"-"+Math.random().toString(36).slice(2,10)}
+function idem(){return "apps-"+Date.now()+"-"+Array.from(crypto.getRandomValues(new Uint8Array(6)),b=>(b%36).toString(36)).join("")}
 function addForm(){
  openModal({kind:"add",
   services:CATALOG.filter(function(c){return c[2]!=="drive"}).map(function(c){

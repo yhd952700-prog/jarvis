@@ -40,8 +40,13 @@ MAX_QUESTIONS = 100
 MAX_RESPONSES = 10000
 MAX_SAMPLES = 5
 _TYPES = ("choice", "scale", "text")
-_EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
-_PHONE_RE = re.compile(r"(?<!\d)(?:\+?\d[\d -]{6,}\d)(?!\d)")
+# 有界正则防 ReDoS：本地部分/域名标签/电话长度全封顶（RFC 5321/1035/E.164
+# 量级），长 \w 或数字空格串不再多项式回溯。
+_EMAIL_RE = re.compile(
+    r"[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}")
+_PHONE_RE = re.compile(r"(?<!\d)(?:\+?\d[\d -]{6,20}\d)(?!\d)")
+# 脱敏样本最终只展示前 200 字；先截断再跑正则，无界文本不进引擎。
+_REDACT_MAX_CHARS = 4000
 
 
 class SurveyError(ValueError):
@@ -49,7 +54,7 @@ class SurveyError(ValueError):
 
 
 def _redact(text: str) -> str:
-    text = _EMAIL_RE.sub("[已脱敏]", text)
+    text = _EMAIL_RE.sub("[已脱敏]", text[:_REDACT_MAX_CHARS])
     return _PHONE_RE.sub("[已脱敏]", text)
 
 

@@ -609,6 +609,30 @@ def is_public_5xx_detail_safe(text: Any) -> bool:
     return not any(pattern.search(raw) for pattern in _FORBIDDEN_PUBLIC_5XX_RE)
 
 
+#: 异常原文泄漏特征（CodeQL py/stack-trace-exposure 161 条的统一口径）：
+#: 4xx 的 ``detail=str(exc)`` 与 dict 直返 ``{"error": str(exc)}`` 此前只
+#: 拦路径/治理术语，数据库/SQL/连接串/密钥样式的异常原文会原样上屏。
+_EXCEPTION_LEAK_RE: Tuple[re.Pattern[str], ...] = _FORBIDDEN_PUBLIC_5XX_RE + (
+    re.compile(r"(?i)\bno such (?:table|column|index)\b"),
+    re.compile(r"(?i)\b(?:unique|foreign key|not null|check) constraint\b"),
+    re.compile(r"(?i)\b(?:operational|integrity|programming|database)error\b"),
+    re.compile(r"(?i)\b(?:insert into|update\s+\w+\s+set|delete from|drop table|alter table)\b"),
+    re.compile(r"(?i)\b\w+://[^\s/@:]+:[^\s/@]+@"),
+    re.compile(r"(?i)\b(?:password|passwd|api[_-]?key|secret|token)\s*[:=]\s*\S+"),
+    re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._\-]{8,}"),
+    re.compile(r"\bsk-[A-Za-z0-9_\-]{8,}"),
+    re.compile(r"(?i)\bline \d+, in \w+"),
+)
+
+
+def contains_exception_leak(text: Any) -> bool:
+    """文案是否含异常原文泄漏特征（堆栈/SQL/连接串/密钥样式）。"""
+    raw = str(text or "")
+    if not raw:
+        return False
+    return any(pattern.search(raw) for pattern in _EXCEPTION_LEAK_RE)
+
+
 #: 未连模型标记：配置问题、重试不会自愈，分类必须压过「重试耗尽」
 #: （旧文案里两者同现时，上屏只剩多次重试、真正原因被覆盖）。
 _MODEL_UNAVAILABLE_MARKERS: Tuple[str, ...] = (
@@ -668,8 +692,45 @@ _DEFAULT_TASK_ERROR_COPY = (
 _TIMEOUT_SECONDS_RE = re.compile(r"(\d+(?:\.\d+)?)\s*s(?:ec(?:onds?)?)?\b", re.IGNORECASE)
 
 
+def scrub_technical_detail(text: Any) -> str:
+    """技术详情清洗：保留可读原文，剥堆栈块/绝对路径/密钥样式。
+
+    ``technical_detail`` 是折叠展示的诊断信息，不是免检通道：完整
+    traceback、``File "...", line N``、连接串与密钥样式一律不进响应体，
+    原文只进服务端日志。
+    """
+    raw = str(text or "")
+    if not raw:
+        return ""
+    lines = []
+    in_traceback = False
+    for line in raw.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("Traceback (most recent call last)"):
+            in_traceback = True
+            continue
+        if in_traceback:
+            if line[:1] in (" ", "\t") or stripped.startswith("File \""):
+                continue
+            in_traceback = False
+        if re.match(r'(?i)file\s+"[^"]+",\s*line\s+\d+', stripped):
+            continue
+        lines.append(line)
+    out = "\n".join(lines)
+    out = _ABSOLUTE_PATH_RE.sub("相关位置", out)
+    out = re.sub(r"(?i)\b\w+://[^\s/@:]+:[^\s/@]+@", "连接地址已隐藏", out)
+    out = re.sub(
+        r"(?i)\b(password|passwd|api[_-]?key|secret|token)(\s*[:=]\s*)\S+",
+        r"\1\2已隐藏", out,
+    )
+    out = re.sub(r"(?i)\bbearer\s+[A-Za-z0-9._\-]{8,}", "Bearer 已隐藏", out)
+    out = re.sub(r"\bsk-[A-Za-z0-9_\-]{8,}", "已隐藏", out)
+    return out.strip()
+
+
 def _task_technical_copy(raw: str) -> str:
-    """技术详情：英文原文照留；超时类补一行中文说明，让支持人员一眼看懂。"""
+    """技术详情：英文原文清洗后留；超时类补一行中文说明。"""
+    raw = scrub_technical_detail(raw)
     if "timeout" in raw.lower() or "超时" in raw:
         match = _TIMEOUT_SECONDS_RE.search(raw)
         if match:
@@ -742,7 +803,26 @@ def sanitize_user_copy(text: Any) -> str:
     return out.strip(" ，,;；")
 
 
+def public_error_text(text: Any, status_code: int = 400) -> str:
+    """异常/错误文本对外统一脱敏（dict 直返与 4xx detail 共用唯一口径）。
+
+    含堆栈/SQL/连接串/密钥样式 -> 按状态码中文兜底；其余过
+    :func:`sanitize_user_copy` 剥路径与内部术语。领域校验文案
+    （中文可照做）原样保留，不因统一脱敏吃掉可行动信息。
+    """
+    raw = str(text or "").strip()
+    if not raw:
+        return _neutral_fallback(status_code)
+    if contains_exception_leak(raw):
+        return _neutral_fallback(status_code)
+    return _sanitize_string(raw, status_code)
+
+
 def _sanitize_string(text: str, status_code: int) -> str:
+    # 异常泄漏特征（堆栈/SQL/连接串/密钥）与路径同级：命中即兜底，
+    # 不因句子里有中文就放行夹带的内部原文。
+    if contains_exception_leak(text):
+        return _neutral_fallback(status_code)
     # 绝对路径与内部术语一样，是"用户不该看到"的东西：即便句子里有中文，
     # 也不能因为它读起来通顺就把 ``C:\\Users\\...`` 原样带上屏。
     if not contains_internal_copy(text) and not _ABSOLUTE_PATH_RE.search(text):
@@ -760,10 +840,13 @@ def user_facing_detail(detail: Any, status_code: int = 400) -> Any:
         return _sanitize_string(detail, status_code)
     if isinstance(detail, dict):
         out = dict(detail)
-        for key in ("message", "detail"):
+        for key in ("message", "detail", "error"):
             value = out.get(key)
             if isinstance(value, str):
                 out[key] = _sanitize_string(value, status_code)
+        technical = out.get("technical_detail")
+        if isinstance(technical, str):
+            out["technical_detail"] = scrub_technical_detail(technical)
         return out
     if isinstance(detail, (list, tuple)):
         return [

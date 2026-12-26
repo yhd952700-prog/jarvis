@@ -123,7 +123,7 @@ function classifyTier(host: string, provider: string): string {
     PRIMARY_SUFFIXES.some((suffix) => host.endsWith(suffix)) ||
     host === "wikipedia.org"
   ) {
-    return host.endsWith("wikipedia.org") ? "secondary" : "primary";
+    return host === "wikipedia.org" ? "secondary" : "primary";
   }
   if (COMMUNITY_HOSTS.has(host) || host.endsWith(".github.io")) {
     return "community";

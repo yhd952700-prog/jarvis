@@ -15,6 +15,12 @@ import pytest
 from src.cli import build_parser, main
 
 
+def _secure_tmp_db() -> str:
+    fd, path = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    return path
+
+
 def _make_audit_db(path: str, *, forked: bool = False) -> None:
     conn = sqlite3.connect(path)
     try:
@@ -67,7 +73,7 @@ def test_build_parser_returns_parser():
 
 
 def test_cli_audit_detect_clean(capsys):
-    db = tempfile.mktemp(suffix=".db")
+    db = _secure_tmp_db()
     _make_audit_db(db, forked=False)
     try:
         rc = main(["audit", "detect", "--db", db])
@@ -84,7 +90,7 @@ def test_cli_audit_detect_clean(capsys):
 
 
 def test_cli_audit_detect_forked(capsys):
-    db = tempfile.mktemp(suffix=".db")
+    db = _secure_tmp_db()
     _make_audit_db(db, forked=True)
     try:
         rc = main(["audit", "detect", "--db", db])

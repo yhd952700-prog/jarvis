@@ -1,5 +1,8 @@
 name: Deployed Stack Verification
 
+permissions:
+  contents: read
+
 # NIGHTLY + MANUAL ONLY -- declared in tests/test_guardrail_scripts.py
 # (SCHEDULED_ONLY_GATES). Both gates below need a LIVE stack that a per-push job
 # cannot stand up inside its budget:
@@ -24,15 +27,15 @@ jobs:
     timeout-minutes: 30
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
           version: "0.13.13"
 
@@ -108,17 +111,17 @@ jobs:
     timeout-minutes: 45
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
 
       # playwright lives in the optional `deploy-closure` extra; it is
       # deliberately NOT a runtime dependency (it would weigh down the image).
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
           version: "0.13.13"
 

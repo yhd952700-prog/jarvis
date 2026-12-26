@@ -414,7 +414,11 @@ class SpaceOriginalStore:
         with self._lock:
             path = self._path(space_id, token)
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps({
+            # 原文+取回令牌明文落盘：atomic_write 经 mkstemp（0600）
+            # 创建，不留默认 umask 可读窗口。
+            from src.common.atomic_write import atomic_write_text
+
+            atomic_write_text(path, json.dumps({
                 "space_id": space_id,
                 "token": token,
                 "created_at": now,

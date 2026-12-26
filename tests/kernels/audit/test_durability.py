@@ -16,6 +16,12 @@ from src.kernels.audit.durability import (
 )
 
 
+def _secure_tmp_db() -> str:
+    fd, path = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    return path
+
+
 def _make_db(path: str, *, wal: bool = False) -> None:
     conn = sqlite3.connect(path)
     try:
@@ -68,8 +74,8 @@ def test_configure_durability_invalid_level():
 
 
 def test_snapshot_matches_counts_journal():
-    src = tempfile.mktemp(suffix=".db")
-    dst = tempfile.mktemp(suffix=".db")
+    src = _secure_tmp_db()
+    dst = _secure_tmp_db()
     if os.path.exists(dst):
         os.remove(dst)
     try:
@@ -89,8 +95,8 @@ def test_snapshot_matches_counts_journal():
 def test_snapshot_matches_counts_wal():
     """The real evidence-store scenario is WAL mode. VACUUM INTO must still
     produce a transaction-consistent copy."""
-    src = tempfile.mktemp(suffix=".db")
-    dst = tempfile.mktemp(suffix=".db")
+    src = _secure_tmp_db()
+    dst = _secure_tmp_db()
     if os.path.exists(dst):
         os.remove(dst)
     try:
@@ -105,8 +111,8 @@ def test_snapshot_matches_counts_wal():
 
 
 def test_snapshot_rejects_existing_dst():
-    src = tempfile.mktemp(suffix=".db")
-    dst = tempfile.mktemp(suffix=".db")
+    src = _secure_tmp_db()
+    dst = _secure_tmp_db()
     try:
         _make_db(src, wal=False)
         # Pre-create dst so it exists.

@@ -1308,7 +1308,13 @@ class AIStateManager(SingletonMixin):
     @staticmethod
     def _write_archive_lines(path: str, lines: List[str]) -> None:
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-        with open(path, "a", encoding="utf-8") as fh:
+        # 归档含目标全文：新文件以 0600 创建，存量文件收紧，
+        # 不留默认 umask 可读窗口。
+        from src.common.fs_permissions import chmod_owner_only
+
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        chmod_owner_only(path)
+        with os.fdopen(fd, "a", encoding="utf-8") as fh:
             for line in lines:
                 fh.write(line)
                 fh.write("\n")

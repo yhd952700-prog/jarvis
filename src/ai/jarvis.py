@@ -539,7 +539,11 @@ def _persist_tool_output(text: str, tool_name: str) -> Optional[str]:
             f"{uuid.uuid4().hex[:8]}.txt"
         )
         path = base / filename
-        path.write_text(text, encoding="utf-8")
+        # 工具输出原文可能含敏感内容：atomic_write 经 mkstemp
+        # （0600）创建，不留默认 umask 可读窗口。
+        from src.common.atomic_write import atomic_write_text
+
+        atomic_write_text(path, text, encoding="utf-8")
         return str(path)
     except Exception as exc:  # noqa: BLE001 - 落盘失败只降级为纯截断
         _log.warning("工具结果落盘失败（tool=%s）：%s", tool_name, exc)

@@ -208,7 +208,7 @@ export function parseNaturalSchedule(text: unknown): NaturalScheduleResult {
   if (!raw) fail("bad_schedule_text", HINT);
   // Already a 5-field cron: pass through (caller re-validates).
   if (
-    /^[0-9*,/-a-zA-Z]+\s+[0-9*,/-a-zA-Z]+\s+[0-9*,/-a-zA-Z]+\s+[0-9*,/-a-zA-Z]+\s+[0-9*,/-a-zA-Z]+$/
+    /^[0-9*,/\-a-zA-Z]+\s+[0-9*,/\-a-zA-Z]+\s+[0-9*,/\-a-zA-Z]+\s+[0-9*,/\-a-zA-Z]+\s+[0-9*,/\-a-zA-Z]+$/
       .test(raw)
   ) {
     return {

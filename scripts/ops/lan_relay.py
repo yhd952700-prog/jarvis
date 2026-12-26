@@ -106,6 +106,18 @@ _BLOCKED_EXACT = {"/v1/ready"}
 
 COOKIE_NAME = "jarvis_relay_device"
 
+#: 头名只允许 RFC 7230 token；头值禁止 CR/LF/NUL 及其余控制字符（tab 除外）。
+#: BaseHTTPRequestHandler.send_header 不做校验，上游头原样转发前必须过这一关，
+#: 否则含 CRLF 的值会把响应拆成两段（http-response-splitting）。
+_HEADER_NAME_RE = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$")
+_HEADER_VALUE_BAD_RE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
+
+
+def _safe_header(name: str, value: str) -> bool:
+    return bool(_HEADER_NAME_RE.match(name or "")) and not _HEADER_VALUE_BAD_RE.search(
+        value or ""
+    )
+
 
 def _data_dir() -> Path:
     """与网关 device_sessions 共用同一出口（两处必须指向同一目录）。
@@ -916,7 +928,8 @@ class RelayHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         for key, value in (extra or {}).items():
-            self.send_header(key, value)
+            if _safe_header(key, value):
+                self.send_header(key, value)
         self.end_headers()
         self.wfile.write(raw)
 
@@ -1356,7 +1369,8 @@ class RelayHandler(BaseHTTPRequestHandler):
         for name, value in response.getheaders():
             if name.lower() in _HOP_BY_HOP or name.lower() == "content-length":
                 continue
-            self.send_header(name, value)
+            if _safe_header(name, value):
+                self.send_header(name, value)
         # 页面里带着设备令牌：不允许缓存，换设备/踢掉后不能从缓存里恢复。
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(raw)))
@@ -1431,10 +1445,13 @@ class RelayHandler(BaseHTTPRequestHandler):
         status = response.status
         self.send_response(status)
         length_header = response.getheader("Content-Length")
+        if length_header is not None and not length_header.strip().isdigit():
+            length_header = None
         for name, value in response.getheaders():
             if name.lower() in _HOP_BY_HOP:
                 continue
-            self.send_header(name, value)
+            if _safe_header(name, value):
+                self.send_header(name, value)
 
         if self.command == "HEAD" or status in (204, 304):
             self.send_header("Content-Length", "0")

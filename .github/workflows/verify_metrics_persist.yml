@@ -1,5 +1,8 @@
 name: Verify Metrics Persistence
 
+permissions:
+  contents: read
+
 on:
   workflow_dispatch: {}
   schedule:
@@ -31,8 +34,8 @@ jobs:
       METRICS_PERSIST: '1'
       DATABASE_URL: postgresql+psycopg://jarvis_ci:jarvis-ci-ephemeral@localhost:5432/jarvis_ci
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
       - name: Ephemeral PostgreSQL target
@@ -41,7 +44,7 @@ jobs:
           # 只报目标形态, 绝不打印完整 URL。
           echo "Ephemeral CI PostgreSQL service container (destroyed after job)."
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
           version: "0.13.13"
 
@@ -77,7 +80,7 @@ jobs:
           PY
       - name: Upload verification database artifact
         if: ${{ always() && hashFiles('verify_metrics.db') != '' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: verify-metrics-db
           path: verify_metrics.db

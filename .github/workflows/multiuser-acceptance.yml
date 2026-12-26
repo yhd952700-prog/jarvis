@@ -1,5 +1,8 @@
 name: Single-User + Space Acceptance
 
+permissions:
+  contents: read
+
 # 单人 + Space 隔离验收（legacy12 重定向，文件名保留）：真实 HTTP 检查，输出分组表 +
 # 失败明细」并归档 JSON。默认不参与 PR 门禁（耗时且依赖 Windows 能力：
 # taskkill 杀进程树、DPAPI 一次性证明），用 schedule / 手动触发。
@@ -26,10 +29,10 @@ jobs:
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
 
@@ -38,12 +41,12 @@ jobs:
       # 判定面全 500/503（run 50828368096）。与 dual-engine-contract
       # 同钉版。
       - name: Set up Node (pinned, dual-engine sidecar)
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: "24.24.0"
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
           version: "0.13.13"
 
@@ -75,7 +78,7 @@ jobs:
 
       - name: Archive acceptance report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: multiuser-acceptance-report
           path: |

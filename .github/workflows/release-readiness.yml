@@ -1,5 +1,8 @@
 name: Release Readiness
 
+permissions:
+  contents: read
+
 # RELEASE-READINESS-CONTRACT.md gate battery (scripts/verify_readiness.py).
 # Wired here on purpose: an unwired verify_*.py fails tests/test_guardrail_scripts.py,
 # which is the meta-guardrail that keeps the 25+ gate scripts from silently decaying.
@@ -73,15 +76,15 @@ jobs:
           --health-retries 5
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
           version: "0.13.13"
 
@@ -166,7 +169,7 @@ jobs:
           --health-retries 5
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       # CRITICAL-5 watchdog: fail loudly if the required 'readiness' job did not succeed.
       - name: CRITICAL-5 gate watchdog (readiness)
         if: always()
@@ -176,12 +179,12 @@ jobs:
           upstream-result: ${{ needs.readiness.result }}
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
           version: "0.13.13"
 
@@ -197,7 +200,7 @@ jobs:
         run: python scripts/independent_verification.py --emit verification_record.json
 
       - name: Upload verification record
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: independent-verification-record
           path: verification_record.json

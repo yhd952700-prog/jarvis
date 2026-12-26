@@ -1,5 +1,8 @@
 name: CI/CD Pipeline
 
+permissions:
+  contents: read
+
 # CD / release is a DELIBERATE, human-triggered path — never an automatic
 # per-push path. The old `push: [main, develop]` / `pull_request: [main]`
 # triggers could never fire for our work: the repo default branch is
@@ -25,13 +28,13 @@ jobs:
       matrix:
         python-version: ["3.12"]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
           version: "0.13.13"
 
@@ -59,7 +62,7 @@ jobs:
       - name: Check coverage
         run: python -m pytest tests/ --cov=src --cov-report=xml --cov-fail-under=80
       - name: Upload coverage
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7
 
   security:
     runs-on: ubuntu-latest
@@ -67,9 +70,9 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
       # 这个 job 以前**根本没有装项目**（唯一的 pip 调用是装 bandit），
@@ -79,7 +82,7 @@ jobs:
       # 以 ImportError 退出（exit 1）。也就是说该 job 从来不可能变绿。
       # 由 scripts/verify_dependency_declaration_surface.py 检查 B 守住。
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
           version: "0.13.13"
 
@@ -98,7 +101,7 @@ jobs:
           uv tool run --from "bandit==1.9.4" bandit -r src/ --severity-level high -f json -o bandit-results.json
       - name: Upload Bandit Results
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: bandit-results
           path: bandit-results.json
@@ -117,7 +120,7 @@ jobs:
             | tee pip-audit-results.txt
       - name: Upload pip-audit Results
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: pip-audit-results
           path: pip-audit-results.txt
@@ -134,7 +137,7 @@ jobs:
             --report-format json --report-path gitleaks-results.json
       - name: Upload Gitleaks Results
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: gitleaks-results
           path: gitleaks-results.json
@@ -143,6 +146,9 @@ jobs:
   build:
     needs: [test, security]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     # CRITICAL-5: run even if 'test'/'security' failed, so downstream deploy gates
     # FAIL loudly instead of being silently SKIPPED. NOTE: the CRITICAL-5 watchdog
     # (scripts/verify_critical5_watchdog.py) requires a literal `always()` here;
@@ -167,7 +173,7 @@ jobs:
       # Do NOT simplify this to a constant.
       JARVIS_HOLD: ${{ vars.JARVIS_HOLD || '1' }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       # CRITICAL-5 watchdog: fail loudly if a required upstream did not succeed.
       - name: CRITICAL-5 gate watchdog (test)
         if: always()
@@ -182,16 +188,16 @@ jobs:
           upstream-name: security
           upstream-result: ${{ needs.security.result }}
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Log in to Container Registry
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Extract metadata
         id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
@@ -200,7 +206,7 @@ jobs:
             type=sha
             type=raw,value=latest,enable={{is_default_branch}}
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
         with:
           version: "0.13.13"
 
@@ -229,7 +235,7 @@ jobs:
         # `success()` preserves that protection and `!cancelled()` additionally
         # skips the push when the whole run is cancelled mid-way.
         if: ${{ success() && !cancelled() }}
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           push: true
@@ -247,7 +253,7 @@ jobs:
     runs-on: ubuntu-latest
     if: always()
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       # CRITICAL-5: needs 为 [test, security]，两个上游都要 watchdog；
       # 原先只有 test 一步且漏传 upstream-result（空值恒判红、本 job
       # 永不可能绿），security 更无 watchdog（红了只会静默放行）。
@@ -339,7 +345,7 @@ jobs:
     # Must stay a literal `always()` for that watchdog.
     if: always()
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       # CRITICAL-5 watchdog: fail loudly if the required 'build' job did not succeed.
       - name: CRITICAL-5 gate watchdog (build)
         if: always()
@@ -367,7 +373,7 @@ jobs:
     # Must stay a literal `always()` for that watchdog.
     if: always()
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       # CRITICAL-5 watchdog: fail loudly if the required 'deploy-staging' job did not succeed.
       - name: CRITICAL-5 gate watchdog (deploy-staging)
         if: always()

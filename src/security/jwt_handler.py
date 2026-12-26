@@ -621,7 +621,15 @@ class JWTHandler:
         path.mkdir(parents=True, exist_ok=True)
 
         if self._private_key:
-            (path / "private.pem").write_bytes(self._private_key)
+            # 私钥明文落盘必须 owner-only：atomic_write 经 mkstemp
+            # 创建（0600）再 replace，不留默认 umask 的可读窗口；
+            # Windows 再走 fs_permissions 唯一入口收紧 ACL。
+            from src.common.atomic_write import atomic_write_bytes
+            from src.common.fs_permissions import restrict_to_current_user
+
+            private_path = path / "private.pem"
+            atomic_write_bytes(private_path, self._private_key)
+            restrict_to_current_user(private_path)
         if self._public_key:
             (path / "public.pem").write_bytes(self._public_key)
 

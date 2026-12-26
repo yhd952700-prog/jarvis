@@ -597,26 +597,32 @@ class WebScraperPlugin(BasePlugin):
             stripper.feed(html)
             return stripper.get_text()
         except Exception:
-            # Simple regex fallback
-            text = re.sub(r"<script.*?</script>", "", html, flags=re.DOTALL | re.I)
-            text = re.sub(r"<style.*?</style>", "", text, flags=re.DOTALL | re.I)
-            text = re.sub(r"<[^>]+>", " ", text)
+            # Regex fallback, bounded against ReDoS: cap input, require a
+            # real opening tag (word boundary + bounded attrs), bound tag
+            # length. Unclosed <script> floods no longer backtrack.
+            text = html[:1_000_000]
+            text = re.sub(r"<script\b[^>]{0,1000}>.*?</script\s*>", "",
+                          text, flags=re.DOTALL | re.I)
+            text = re.sub(r"<style\b[^>]{0,1000}>.*?</style\s*>", "",
+                          text, flags=re.DOTALL | re.I)
+            text = re.sub(r"<[^>]{1,1000}>", " ", text)
             text = re.sub(r"\s+", " ", text)
             text = re.sub(r"\n{3,}", "\n\n", text)
             return text.strip()
 
     def _extract_metadata_regex(self, html: str, base_url: str) -> PageMetadata:
         """Extract metadata using regex."""
+        html = html[:1_000_000]  # ReDoS bound, same cap as text fallback
         meta = PageMetadata()
 
         # Title
-        title_match = re.search(r"<title>(.*?)</title>", html, re.I | re.DOTALL)
+        title_match = re.search(r"<title>(.{0,10000}?)</title>", html, re.I | re.DOTALL)
         if title_match:
-            meta.title = re.sub(r"<[^>]+>", "", title_match.group(1)).strip()
+            meta.title = re.sub(r"<[^>]{1,1000}>", "", title_match.group(1)).strip()
 
         # Meta description
         desc_match = re.search(
-            r'<meta[^>]+name=["\']description["\'][^>]+content=["\']([^"\']+)["\']',
+            r'<meta[^>]{1,1000}name=["\']description["\'][^>]{0,1000}content=["\']([^"\']+)["\']',
             html, re.I,
         )
         if desc_match:
@@ -624,7 +630,7 @@ class WebScraperPlugin(BasePlugin):
 
         # Meta keywords
         kw_match = re.search(
-            r'<meta[^>]+name=["\']keywords["\'][^>]+content=["\']([^"\']+)["\']',
+            r'<meta[^>]{1,1000}name=["\']keywords["\'][^>]{0,1000}content=["\']([^"\']+)["\']',
             html, re.I,
         )
         if kw_match:
@@ -632,21 +638,21 @@ class WebScraperPlugin(BasePlugin):
 
         # OG tags
         og_title = re.search(
-            r'<meta[^>]+property=["\']og:title["\'][^>]+content=["\']([^"\']+)["\']',
+            r'<meta[^>]{1,1000}property=["\']og:title["\'][^>]{0,1000}content=["\']([^"\']+)["\']',
             html, re.I,
         )
         if og_title:
             meta.og_title = og_title.group(1)
 
         og_desc = re.search(
-            r'<meta[^>]+property=["\']og:description["\'][^>]+content=["\']([^"\']+)["\']',
+            r'<meta[^>]{1,1000}property=["\']og:description["\'][^>]{0,1000}content=["\']([^"\']+)["\']',
             html, re.I,
         )
         if og_desc:
             meta.og_description = og_desc.group(1)
 
         og_image = re.search(
-            r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']',
+            r'<meta[^>]{1,1000}property=["\']og:image["\'][^>]{0,1000}content=["\']([^"\']+)["\']',
             html, re.I,
         )
         if og_image:

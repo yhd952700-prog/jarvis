@@ -8,6 +8,7 @@ Integrates with the existing api_keys and ai_models database tables.
 from typing import Any, Dict, Optional
 from datetime import datetime, timedelta
 import hashlib
+import hmac
 import secrets as _secrets
 import logging
 
@@ -52,7 +53,8 @@ class SecretManager:
         secret = self.retrieve_api_key(key_id)
         if not secret:
             return False
-        return self._hash_key(provided_key) == secret.get("key_hash")
+        return hmac.compare_digest(
+            self._hash_key(provided_key), secret.get("key_hash") or "")
 
     def rotate_api_key(self, key_id: str, new_key: Optional[str] = None) -> str:
         """Rotate an API key. Generates new key if not provided.

@@ -11,11 +11,18 @@
 from __future__ import annotations
 
 import importlib
+import os
 import tempfile
 
 import pytest
 
 from src.ai.delegation_registry import REGISTRY, run_with_chain
+
+
+def _secure_tmp_db() -> str:
+    fd, path = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    return path
 
 
 class _EchoProvider:
@@ -32,7 +39,7 @@ def _make_service():
     from src.ai.team_store import TeamStore
 
     provider = _EchoProvider()
-    store = TeamStore(tempfile.mktemp(suffix=".db"))
+    store = TeamStore(_secure_tmp_db())
     service = TeamService(provider=provider, store=store)
     manager = service.manager_id
     researcher = service._members["researcher"].id

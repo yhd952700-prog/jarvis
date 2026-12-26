@@ -18,7 +18,8 @@
 
 密钥来源（按优先级）：
 
-1. ``JARVIS_MODEL_CONFIG_KEY``：任意长度口令，内部用 SHA-256 派生 32 字节密钥；
+1. ``JARVIS_MODEL_CONFIG_KEY``：任意长度口令，内部用 PBKDF2-HMAC-SHA256
+   （600k 轮、域盐）派生 32 字节密钥；旧 SHA-256 派生的存量密文解密时自动回退兼容，新写入只用强派生；
 2. ``JARVIS_MODEL_CONFIG_KEY_FILE`` 指向的密钥文件（默认 ``data/model_config.key``）：
    首次保存密钥时自动生成，权限 0600；文件不存在且需要加密时创建。
 
@@ -277,7 +278,20 @@ def is_masked_placeholder(value: Any) -> bool:
 
 
 def _derive_key(passphrase: str) -> bytes:
+    """历史兼容派生（裸 SHA-256）：仅用于解开旧密文/旧密钥文件，禁止新写入使用。"""
     return hashlib.sha256(passphrase.encode("utf-8")).digest()
+
+
+_ENV_KDF_SALT = b"jarvis-model-config-env-key-v2"
+_ENV_KDF_ITERATIONS = 600_000
+
+
+def _derive_env_key(passphrase: str) -> bytes:
+    """环境口令强派生：PBKDF2-HMAC-SHA256 600k 轮 + 域盐（OWASP 2023 口径）。"""
+    return hashlib.pbkdf2_hmac(
+        "sha256", passphrase.encode("utf-8"), _ENV_KDF_SALT,
+        _ENV_KDF_ITERATIONS, dklen=32,
+    )
 
 
 #: API Key 长度上限。真实 Key 远短于此；上限只用来把"整段粘贴错内容"挡在
@@ -878,7 +892,7 @@ class ModelConfigStore:
         """
         configured = os.environ.get(MODEL_CONFIG_KEY_ENV)
         if configured:
-            return _derive_key(configured)
+            return _derive_env_key(configured)
         path = Path(self._key_path)
         if path.exists():
             # 老安装留下的密钥文件也要补收紧：Windows 的 0600 只是只读位，
@@ -965,17 +979,27 @@ class ModelConfigStore:
         except Exception as exc:
             raise ModelConfigError(500, f"模型 {model_id} 的密钥密文损坏") from exc
         cipher = self._get_cipher()
+        data = EncryptedData(
+            ciphertext=ciphertext,
+            nonce=nonce,
+            algorithm="AES-256-GCM",
+            key_id="model-config",
+            associated_data=f"ai-model:{model_id}".encode(),
+        )
         try:
-            return cipher.decrypt(
-                EncryptedData(
-                    ciphertext=ciphertext,
-                    nonce=nonce,
-                    algorithm="AES-256-GCM",
-                    key_id="model-config",
-                    associated_data=f"ai-model:{model_id}".encode(),
-                )
-            ).decode("utf-8")
+            return cipher.decrypt(data).decode("utf-8")
         except Exception as exc:  # noqa: BLE001 - InvalidTag/解码失败统一收敛
+            # 存量兼容：环境口令旧版裸 SHA-256 派生的密文回退解一次；
+            # 新写入已走 PBKDF2 强派生，回退只读不写。
+            configured = os.environ.get(MODEL_CONFIG_KEY_ENV)
+            if configured:
+                from src.security.encryption import AesGcmCipher
+
+                legacy = AesGcmCipher(_derive_key(configured))
+                try:
+                    return legacy.decrypt(data).decode("utf-8")
+                except Exception:
+                    pass
             # 典型场景：换机器、恢复旧数据，或数据目录里的密钥文件被替换，
             # 导致密文与完整性密钥不匹配。给用户下一步动作，不抛内部异常。
             raise ModelConfigError(
