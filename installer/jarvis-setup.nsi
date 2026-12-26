@@ -1557,6 +1557,22 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\CAMWorks"
     StrCpy $R0 1
   ${EndIf}
+  ; hyperMILLWorkNC用户数据根精确同拒（第三百三十九批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert
+  ; 精确根集）：$PROFILE\Documents\hyperMILL
+  ; （模型）、$R3\hyperMILL
+  ; （设置，$R3=APPDATA）、
+  ; $PROFILE\Documents\WorkNC（模型）与
+  ; $R3\WorkNC（设置）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删
+  ; CAM 模型、刀路与设置，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ${If} ${DIR} == "$PROFILE\Documents\hyperMILL"
+  ${OrIf} ${DIR} == "$R3\hyperMILL"
+  ${OrIf} ${DIR} == "$PROFILE\Documents\WorkNC"
+  ${OrIf} ${DIR} == "$R3\WorkNC"
+    StrCpy $R0 1
+  ${EndIf}
   ; 通讯与媒体工具数据根精确同拒（第一百九十批 C，
   ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
   ; $R3\Telegram Desktop（Telegram Desktop tdata
