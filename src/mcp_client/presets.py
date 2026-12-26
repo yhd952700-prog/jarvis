@@ -152,7 +152,7 @@ def _status_facts(preset: dict[str, Any],
     for server in servers:
         matched = server.get("name") == preset["name"]
         server_match.append(matched)
-        server_enabled.append(bool(server.get("enabled")))
+        server_enabled.append(server.get("enabled") is True)
         if matched:
             # Legacy next() short-circuit: entries after the first
             # same-name match were never touched.

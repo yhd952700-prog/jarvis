@@ -462,7 +462,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             raise HTTPException(status_code=404, detail={
                 "code": "no_such_server",
                 "message": f"没有叫「{name}」的 MCP server。"})
-        if not cfg.get("enabled"):
+        if not store.server_enabled(cfg):
             raise HTTPException(status_code=409, detail={
                 "code": "server_disabled",
                 "message": f"MCP server「{name}」还没启用，先启用再做工具发现。"})
@@ -509,7 +509,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             raise HTTPException(status_code=404, detail={
                 "code": "no_such_server",
                 "message": f"没有叫「{name}」的 MCP server。"})
-        if not cfg.get("enabled"):
+        if not store.server_enabled(cfg):
             raise HTTPException(status_code=409, detail={
                 "code": "server_disabled",
                 "message": f"MCP server「{name}」处于停用状态，不能调用。"})
@@ -818,7 +818,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             # 下一次回调即拒且不烧 claim（撤销即失效）。
             _fresh = store.get_server(name)
             _exec_agent = agent_id if agent_id != owner else ""
-            if _fresh is None or not _fresh.get("enabled") or \
+            if _fresh is None or not store.server_enabled(_fresh) or \
                     not store.server_visible_to(
                         _fresh, _exec_agent,
                         space_id if _exec_agent else None):

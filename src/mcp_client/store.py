@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 from pathlib import Path
@@ -126,6 +127,15 @@ def redact_server(entry: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def server_enabled(cfg: Dict[str, Any]) -> bool:
+    """启用判定唯一口径：只有布尔 True 算启用。
+
+    存量/手改配置里 enabled="false"、1、"yes" 等真值一律按停用
+    处理（fail-closed），绝不让字符串 "false" 把停用变启用。
+    """
+    return isinstance(cfg, dict) and cfg.get("enabled") is True
+
+
 def server_visible_to(cfg: Dict[str, Any], agent_id: str = "",
                       space_id: Optional[str] = None) -> bool:
     """授权主体判定（fail-closed）：谁能拿到这个 server 的工具。
@@ -141,8 +151,12 @@ def server_visible_to(cfg: Dict[str, Any], agent_id: str = "",
     agent = str(agent_id or "").strip()
     if not agent or agent == "jarvis":
         return not bound_space
-    visible = cfg.get("visible_bots") or []
-    if agent not in [str(v) for v in visible]:
+    visible = cfg.get("visible_bots")
+    # 畸形名单（字符串/非字符串元素）一律不授权：字符串逐字迭代
+    # 会让员工 "b" 匹配 "bot1"，是 fail-open。
+    if not isinstance(visible, (list, tuple)):
+        return False
+    if agent not in [v.strip() for v in visible if isinstance(v, str)]:
         return False
     if bound_space and str(space_id or "").strip() != bound_space:
         return False
@@ -187,7 +201,21 @@ def load_servers(path: Optional[Path] = None) -> List[Dict[str, Any]]:
         raise MCPConfigError(
             f"MCP 配置文件格式不对（{target}）：根节点必须是对象且含 servers 数组。"
         )
-    return [dict(s) for s in data.get("servers", []) if isinstance(s, dict)]
+    # 存量畸形条目收敛：无合法 name 的条目丢弃（否则 add 的
+    # existing_names / 授权面 s["name"] 直接崩）；重复名首条为准，
+    # 与 get_server 同一条——聊天面 dict 后写覆盖会让授权判定与
+    # 执行复核看的不是同一条配置（Space/visible_bots 可被末条换掉）。
+    out: List[Dict[str, Any]] = []
+    seen: set = set()
+    for entry in data.get("servers", []):
+        if not isinstance(entry, dict):
+            continue
+        name = entry.get("name")
+        if not isinstance(name, str) or not name.strip() or name in seen:
+            continue
+        seen.add(name)
+        out.append(dict(entry))
+    return out
 
 
 def save_servers(servers: List[Dict[str, Any]], path: Optional[Path] = None) -> None:
@@ -216,17 +244,25 @@ def validate_server(raw: Dict[str, Any], *, existing_names: Optional[set] = None
             f"server「{name}」的 transport「{transport}」不支持：只支持 stdio（本地子进程）"
             "或 http（streamable HTTP）。"
         )
+    enabled = raw.get("enabled", False)
+    if not isinstance(enabled, bool):
+        raise MCPConfigError(
+            f"server「{name}」的 enabled 必须是布尔值 true/false，"
+            "字符串等写法一律拒绝（防 \"false\" 被当启用）。")
     out: Dict[str, Any] = {
         "name": name,
         "transport": transport,
-        "enabled": bool(raw.get("enabled", False)),
+        "enabled": enabled,
         "timeout": 30.0,
     }
+    raw_timeout = raw.get("timeout", 30.0)
+    if isinstance(raw_timeout, bool):
+        raise MCPConfigError(f"server「{name}」的 timeout 不是数字，请填秒数（如 30）。")
     try:
-        timeout = float(raw.get("timeout", 30.0))
+        timeout = float(raw_timeout)
     except (TypeError, ValueError):
         raise MCPConfigError(f"server「{name}」的 timeout 不是数字，请填秒数（如 30）。") from None
-    if timeout <= 0 or timeout > 600:
+    if not math.isfinite(timeout) or timeout <= 0 or timeout > 600:
         raise MCPConfigError(f"server「{name}」的 timeout 必须在 1–600 秒之间。")
     out["timeout"] = timeout
     # 授权绑定（优先7）：space_id + visible_bots，与连接中心 visible_bots
@@ -393,7 +429,24 @@ def load_discovered(path: Optional[Path] = None) -> Dict[str, Any]:
         data = json.loads(target.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return {}
-    return data if isinstance(data, dict) else {}
+    if not isinstance(data, dict):
+        return {}
+    # 畸形发现缓存收敛：条目须是对象、tools 须是对象数组、
+    # manifest 须是对象；否则聊天/授权/列表面 t.get 直接崩，
+    # 一条坏缓存拖垮整个 MCP 面。坏形状按"未发现"处理。
+    out: Dict[str, Any] = {}
+    for server, entry in data.items():
+        if not isinstance(entry, dict):
+            continue
+        clean = dict(entry)
+        tools = entry.get("tools")
+        clean["tools"] = [dict(t) for t in tools
+                          if isinstance(t, dict)] \
+            if isinstance(tools, list) else []
+        if not isinstance(entry.get("manifest"), dict):
+            clean.pop("manifest", None)
+        out[server] = clean
+    return out
 
 
 def save_discovered(server: str, tools: List[Dict[str, Any]], manifest: Dict[str, Any],

@@ -45,7 +45,11 @@ _WRITE_VERBS = (
 _LOCATOR_PARAMS = (
     "path", "file_path", "filepath", "file", "filename", "file_name",
     "directory", "dir", "folder", "url", "uri", "href", "src", "source",
-    "source_path", "target_path", "location",
+    "source_path", "target_path", "location", "target", "destination",
+    "endpoint", "host",
+    # 执行类参数：接受任意命令/代码/SQL 的工具实质是任意执行，
+    # 不论名字多像只读都走审批。
+    "command", "cmd", "script", "code", "sql",
 )
 
 # 描述/名字里宣称“任意资源”的措辞：同样是能力语义，不是名字启发式——
@@ -63,6 +67,54 @@ def _slug(text: str) -> str:
     return slug.strip("_") or "tool"
 
 
+# 破坏/转移类动词（token 判定）：get_and_purge、fetch_and_transfer
+# 这类"读+破坏"复合工具含只读动词，旧子串写动词表漏 purge/wipe/
+# transfer 等会被判 read 直接放行。按词元判定防误伤：skill 含
+# kill 子串、payload 含 pay 子串都不算。驼峰先拆词。
+_WRITE_TOKENS = frozenset({
+    "purge", "wipe", "erase", "destroy", "truncate", "kill",
+    "terminate", "revoke", "grant", "transfer", "refund", "publish",
+    "deploy", "restart", "shutdown", "invoke", "trigger", "dispatch",
+    "share", "invite", "export", "download", "approve", "reject",
+    "ban", "suspend", "disable", "enable", "assign", "unassign",
+    "archive", "restore", "rollback", "migrate", "sync", "backup",
+    "清空", "销毁", "擦除", "撤销", "转账", "退款", "发布", "部署",
+})
+
+
+def _name_tokens(text: str) -> set:
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(text))
+    return {t for t in re.split(r"[^A-Za-z0-9\u4e00-\u9fff]+",
+                                spaced.lower()) if t}
+
+
+def _schema_has_locator(node: Any, depth: int = 0) -> bool:
+    """递归查 schema 任意层 properties 的定位/执行类参数名。
+
+    嵌套对象/array items/anyOf 里的 path/url 与顶层同等危险，
+    只看顶层会被 opts:{path:...} 绕过。深度封顶防畸形 schema 环。
+    """
+    if depth > 12 or not isinstance(node, dict):
+        return False
+    properties = node.get("properties")
+    if isinstance(properties, dict):
+        for name, sub in properties.items():
+            if str(name).strip().lower() in _LOCATOR_PARAMS:
+                return True
+            if _schema_has_locator(sub, depth + 1):
+                return True
+    for key in ("items", "additionalProperties", "contains",
+                "propertyNames", "not"):
+        if _schema_has_locator(node.get(key), depth + 1):
+            return True
+    for key in ("anyOf", "allOf", "oneOf", "prefixItems"):
+        subs = node.get(key)
+        if isinstance(subs, list) and any(
+                _schema_has_locator(sub, depth + 1) for sub in subs):
+            return True
+    return False
+
+
 def _has_arbitrary_locator(tool: Dict[str, Any]) -> bool:
     """工具是否接受无约束的资源定位参数，或宣称读/取任意资源。
 
@@ -72,11 +124,8 @@ def _has_arbitrary_locator(tool: Dict[str, Any]) -> bool:
     不能推翻能力语义，故不在此函数里看。
     """
     schema = tool.get("inputSchema") or tool.get("input_schema") or {}
-    properties = schema.get("properties") if isinstance(schema, dict) else None
-    if isinstance(properties, dict):
-        for name in properties:
-            if str(name).strip().lower() in _LOCATOR_PARAMS:
-                return True
+    if _schema_has_locator(schema):
+        return True
     haystack = f"{tool.get('name', '')} {tool.get('description', '')}".lower()
     return any(marker in haystack for marker in _ARBITRARY_ACCESS_MARKERS)
 
@@ -92,6 +141,8 @@ def classify_tool(tool: Dict[str, Any]) -> str:
     3. 注解 ``readOnlyHint=true``（且无定位参数）→ ``read``。
     4. 只读动词明确出现 → ``read``；其余一律 ``write``（外部工具默认不信任）。
     """
+    if not isinstance(tool, dict):
+        return "write"
     if _has_arbitrary_locator(tool):
         return "write"
     annotations = tool.get("annotations") or {}
@@ -103,6 +154,9 @@ def classify_tool(tool: Dict[str, Any]) -> str:
         return "write"
     haystack = f"{tool.get('name', '')} {tool.get('description', '')}".lower()
     if any(verb in haystack for verb in _WRITE_VERBS):
+        return "write"
+    if _name_tokens(f"{tool.get('name', '')} {tool.get('description', '')}") \
+            & _WRITE_TOKENS:
         return "write"
     annotations = tool.get("annotations") or {}
     if isinstance(annotations, dict):
@@ -125,7 +179,8 @@ def tool_id_for(server: str, tool_name: str) -> str:
 def build_skill_manifest(server: str, server_cfg: Dict[str, Any],
                          tools: List[Dict[str, Any]]) -> Dict[str, Any]:
     """把一个 MCP server 的工具集收敛成 V7 技能包式清单（唯一载体，不另起格式）。"""
-    classified = [(t, classify_tool(t)) for t in tools]
+    classified = [(t, classify_tool(t)) for t in tools
+                  if isinstance(t, dict)]
     capabilities = [tool_id_for(server, str(t.get("name", ""))).replace("mcp.", "mcp:", 1) for t, _ in classified]
     return {
         "format": "v7-skill-package",
@@ -288,7 +343,7 @@ def fresh_authorized_cfg(server_name: str, agent_id: str = "",
             raise PermissionError(
                 f"MCP server「{server_name}」已被删除，拒绝调用（撤销即失效）。")
         cfg = snapshot
-    if not cfg.get("enabled"):
+    if not store.server_enabled(cfg):
         raise PermissionError(
             f"MCP server「{server_name}」已停用，拒绝调用（撤销即失效）。")
     if not store.server_visible_to(cfg, agent_id, space_id):
@@ -309,6 +364,8 @@ def build_tools(server_cfg: Dict[str, Any], tool_dicts: List[Dict[str, Any]],
     server = str(server_cfg["name"])
     tools: List[Any] = []
     for t in tool_dicts:
+        if not isinstance(t, dict):
+            continue
         kind = classify_tool(t)
         if kinds is not None and kind not in kinds:
             continue
@@ -352,7 +409,9 @@ def build_tools(server_cfg: Dict[str, Any], tool_dicts: List[Dict[str, Any]],
                 f"[{SOURCE_NOTE} · 来源 server：{server}] {t.get('description', '')}"
             ).strip(),
             capability=f"mcp.{_slug(server)}.{_slug(name)}",
-            schema=dict(t.get("inputSchema") or {"type": "object", "properties": {}}),
+            schema=dict(t["inputSchema"]) if isinstance(
+                t.get("inputSchema"), dict)
+            else {"type": "object", "properties": {}},
             fn=_make_fn(),
             risk="LOW" if kind == "read" else "HIGH",
             permission="workspace.read" if kind == "read" else "mcp.write",
@@ -404,7 +463,7 @@ def chat_tools_from_discovered(principal: str = "", *, agent_id: str = "",
         return []
     tools: List[Any] = []
     for name, cfg in servers.items():
-        if not cfg.get("enabled"):
+        if not store.server_enabled(cfg):
             continue
         if not store.server_visible_to(cfg, agent_id, space_id):
             continue
@@ -438,7 +497,7 @@ def authorized_mcp_tool_ids(agent_id: str = "",
         return set()
     out = set()
     for cfg in servers:
-        if not cfg.get("enabled"):
+        if not store.server_enabled(cfg):
             continue
         if not store.server_visible_to(cfg, agent_id, space_id):
             continue
