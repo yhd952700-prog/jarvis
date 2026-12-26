@@ -163,15 +163,40 @@ class OpsStateStore:
         return self.is_paused(bot_id) or self.takeover_of(bot_id) is not None
 
     # balance flags (A2) ----------------------------------------------
+    @staticmethod
+    def _stored_cap(cfg: Dict[str, Any]) -> Any:
+        """(usable cap or None, stored cap was present but bad).
+
+        Stored/legacy bad caps (NaN/Inf/negative/bool/garbage)
+        never echo raw: a NaN cap never alerts, an Inf cap is
+        unlimited wearing a cap's clothes.
+        """
+        raw = cfg.get("spend_cap")
+        if raw is None:
+            return None, False
+        if isinstance(raw, bool):
+            return None, True
+        try:
+            cap = float(raw)
+        except (TypeError, ValueError, OverflowError):
+            return None, True
+        import math
+
+        if not math.isfinite(cap) or cap < 0:
+            return None, True
+        return cap, False
+
     def balance_config(self, provider: str) -> Dict[str, Any]:
         cfg = (self._load().get("balance") or {}).get(str(provider)) or {}
+        cap, cap_invalid = self._stored_cap(cfg)
         return {
             "provider": str(provider),
             # Stored/legacy bad ratios fall back to the default alert
             # point instead of crashing or never alerting.
             "alert_ratio": ratio_or_default(
                 cfg.get("alert_ratio"), DEFAULT_ALERT_RATIO),
-            "spend_cap": cfg.get("spend_cap"),
+            "spend_cap": cap,
+            "spend_cap_invalid": cap_invalid,
             "auto_recharge": parse_bool(cfg.get("auto_recharge", False)),
         }
 
@@ -195,14 +220,24 @@ class OpsStateStore:
                 cfg["spend_cap"] = cap
             if auto_recharge is not None:
                 cfg["auto_recharge"] = bool(auto_recharge)
+            if spend_cap is None:
+                # Updating another field must not preserve a
+                # poisoned stored cap (same calibre as ratio).
+                stored_cap, cap_invalid = self._stored_cap(cfg)
+                if cap_invalid:
+                    cfg.pop("spend_cap", None)
+                elif stored_cap is not None:
+                    cfg["spend_cap"] = stored_cap
             data["balance"][str(provider)] = cfg
             # _mutate saves after fn returns; reading balance_config
             # here would return the pre-write file (stale defaults).
+            cap, cap_invalid = self._stored_cap(cfg)
             return {
                 "provider": str(provider),
                 "alert_ratio": ratio_or_default(
                     cfg.get("alert_ratio"), DEFAULT_ALERT_RATIO),
-                "spend_cap": cfg.get("spend_cap"),
+                "spend_cap": cap,
+                "spend_cap_invalid": cap_invalid,
                 "auto_recharge": parse_bool(cfg.get("auto_recharge", False)),
             }
         return self._mutate(fn)

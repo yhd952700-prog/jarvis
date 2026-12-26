@@ -375,8 +375,19 @@ class TeamService:
         cached_at, cap, state = self._cap_cache
         if now - cached_at < 30.0 and cached_at > 0:
             return cap, state
-        cap, state = self._budget_cap_provider()
-        cap = max(1, min(MAX_MEMBERS_PER_ROLE, int(cap)))
+        try:
+            cap, state = self._budget_cap_provider()
+            # Bad provider output (bool/float/str/NaN/Inf) must
+            # not crash dispatch or silently widen the cap:
+            # fail closed to the primary member only.
+            if isinstance(cap, bool) or not isinstance(cap, int):
+                raise ValueError(f"dynamic cap not an int: {cap!r}")
+        except Exception:  # noqa: BLE001 - fail-closed, no scale-out
+            logger.warning(
+                "budget dynamic cap provider bad output; cap=1",
+                exc_info=True)
+            cap, state = 1, "unavailable"
+        cap = max(1, min(MAX_MEMBERS_PER_ROLE, cap))
         self._cap_cache = (now, cap, str(state))
         return cap, str(state)
 

@@ -97,6 +97,67 @@ def _audit(action: str, actor: str, config_id: str, outcome: str, **fields: Any)
         )
 
 
+def _cap_or_none(value: Any) -> Optional[float]:
+    """Usable spend cap or None: finite, >= 0, never bool.
+
+    Numeric strings keep the existing setter contract, but
+    Python-only float forms (``1_0``) are not money text.
+    Boundary validation only; over/under judgement stays in
+    the TS key-limit core.
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        text = value.strip()
+        if not text or "_" in text:
+            return None
+        value = text
+    try:
+        cap = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(cap) or cap < 0:
+        return None
+    return cap
+
+
+def _period_or_none(value: Any) -> Optional[int]:
+    """Usable period days (1..366) or None; never bool."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, float) and not value.is_integer():
+        return None
+    if isinstance(value, str):
+        text = value.strip()
+        if not text.lstrip("+-").isdigit():
+            return None
+        value = int(text)
+    try:
+        period = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return period if 1 <= period <= 366 else None
+
+
+def _allowed_or_none(value: Any) -> Optional[List[str]]:
+    """Cleaned allowed-model list, or None when shape is bad.
+
+    A bare string is one model name typed wrong, never a list
+    of single characters; non-string items are not model ids.
+    Empty list reads as no restriction (existing contract).
+    """
+    if not isinstance(value, (list, tuple)):
+        return None
+    cleaned: List[str] = []
+    for item in value:
+        if not isinstance(item, str):
+            return None
+        name = item.strip()
+        if name and name not in cleaned:
+            cleaned.append(name)
+    return cleaned
+
+
 class KeyLimitStore:
     """限额表读写（线程安全、单文件 SQLite）。"""
 
@@ -167,23 +228,45 @@ class KeyLimitStore:
     def _row_to_dict(row: Optional[sqlite3.Row]) -> Optional[Dict[str, Any]]:
         if row is None:
             return None
+        # Stored/legacy bad rows fail closed, never crash (both
+        # routing callers allow on exception) and never read as
+        # unrestricted: corrupt scope JSON used to become
+        # allowed=None, a garbage cap crashed get(), a garbage
+        # status judged as non-revoked in the TS core.
+        invalid_fields: List[str] = []
         allowed: Optional[List[str]] = None
         raw = row["allowed_models"]
         if raw:
             try:
                 parsed = json.loads(raw)
-                if isinstance(parsed, list):
-                    allowed = [str(item) for item in parsed if str(item).strip()]
             except (TypeError, ValueError):
-                allowed = None
+                parsed = None
+            cleaned = _allowed_or_none(parsed)
+            if cleaned is None:
+                invalid_fields.append("allowed_models")
+            else:
+                allowed = cleaned or None
+        period = _period_or_none(row["period_days"])
+        if period is None:
+            invalid_fields.append("period_days")
+            period = DEFAULT_PERIOD_DAYS
+        cap = None
+        if row["spend_cap"] is not None:
+            cap = _cap_or_none(row["spend_cap"])
+            if cap is None:
+                invalid_fields.append("spend_cap")
+        status = str(row["status"] or "")
+        if status not in _KEY_STATUSES:
+            invalid_fields.append("status")
+            status = STATUS_ACTIVE
         return {
             "config_id": row["config_id"],
             "allowed_models": allowed,
-            "period_days": int(row["period_days"] or DEFAULT_PERIOD_DAYS),
-            "spend_cap": (
-                float(row["spend_cap"]) if row["spend_cap"] is not None else None
-            ),
-            "status": str(row["status"] or STATUS_ACTIVE),
+            "period_days": period,
+            "spend_cap": cap,
+            "status": status,
+            "invalid": bool(invalid_fields),
+            "invalid_fields": invalid_fields,
             "status_reason": str(row["status_reason"] or ""),
             "updated_at": str(row["updated_at"] or ""),
             "updated_by": str(row["updated_by"] or ""),
@@ -222,37 +305,38 @@ class KeyLimitStore:
             "spend_cap": None,
             "status": STATUS_ACTIVE,
             "status_reason": "",
+            "invalid": False,
         }
+        if current.get("invalid") and (
+                allowed_models is None or spend_cap is None):
+            # Repairing a corrupt row by partial update would
+            # silently drop the unreadable scope/cap to
+            # unrestricted; the manager must restate both.
+            raise ValueError(
+                "这把 Key 的限额记录已损坏，重新设置时必须同时"
+                "给出可用模型范围与花费上限")
         new_allowed = current["allowed_models"]
         if allowed_models is not None:
-            cleaned = [str(m).strip() for m in allowed_models if str(m).strip()]
+            cleaned = _allowed_or_none(allowed_models)
+            if cleaned is None:
+                raise ValueError("可用模型范围必须是模型名列表")
             new_allowed = cleaned or None
         new_period = current["period_days"]
         if period_days is not None:
-            # int(inf) 抛 OverflowError 漏成 500；bool/非整浮点
-            # 同样不是合法周期。
-            if isinstance(period_days, bool) or (
-                    isinstance(period_days, float)
-                    and not period_days.is_integer()):
-                raise ValueError("统计周期必须是整数天")
-            try:
-                new_period = int(period_days)
-            except (TypeError, ValueError, OverflowError) as exc:
-                raise ValueError("统计周期必须是整数天") from exc
-            if not 1 <= new_period <= 366:
+            parsed_period = _period_or_none(period_days)
+            if parsed_period is None:
                 raise ValueError("统计周期必须在 1-366 天之间")
+            new_period = parsed_period
         new_cap = current["spend_cap"]
         if spend_cap is not None:
-            try:
-                new_cap = float(spend_cap)
-            except (TypeError, ValueError) as exc:
-                raise ValueError("花费上限必须是数字") from exc
-            # NaN 穿过负数检查且 SQLite 存 NaN 变 NULL=不限；
+            # Bool is not money (True stored as a 1.0 cap);
+            # NaN穿过负数检查且 SQLite 存 NaN 变 NULL=不限，
             # Inf 等于无限上限。不限用 None 显式表达。
-            if not math.isfinite(new_cap):
-                raise ValueError("花费上限必须是有限数字，不限请传空")
-            if new_cap < 0:
-                raise ValueError("花费上限不能为负数")
+            parsed_cap = _cap_or_none(spend_cap)
+            if parsed_cap is None:
+                raise ValueError(
+                    "花费上限必须是有限的非负数字，不限请传空")
+            new_cap = parsed_cap
         # 管理者显式改限额后，若原状态是"达上限停用"，先回到 active：
         # 下一次路由评估若仍超限会再次停用并审计。
         new_status = current["status"]
@@ -412,6 +496,16 @@ def evaluate_key(
     limits = limit_store.get(cid)
     if limits is None:
         return None
+    if limits.get("invalid"):
+        # Corrupt stored row: block, never crash into the
+        # callers' allow-on-exception path, never unrestricted.
+        return {
+            "code": CODE_EVALUATION_UNAVAILABLE,
+            "detail": (
+                "这把 Key 的限额记录已损坏，已按安全口径暂时"
+                "停用该 Key；请重新设置可用模型范围与花费上限。"
+            ),
+        }
     model = str(model_name or "").strip()
     facts: dict[str, Any] = {
         "status": limits["status"],
@@ -541,6 +635,7 @@ def key_status_payload(
         "validity": validity,
         "last_verified_at": config.get("last_verified_at"),
         "limit_status": limit_status,
+        "limits_invalid": bool(limits and limits.get("invalid")),
         "allowed_models": limits["allowed_models"] if limits else None,
         "period_days": period_days,
         "spend_cap": limits["spend_cap"] if limits else None,
