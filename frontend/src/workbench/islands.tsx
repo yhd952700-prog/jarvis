@@ -393,7 +393,7 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
                 {e ? "想让" + e.name + "先做什么？" : "想先做什么？"}
               </h3>
               <p className="work-empty-p">
-                直接在下面说，或点一个建议开始；任务进度、会话记录和成果都在这里找得到。
+                直接在下面说，或点一个建议开始。
               </p>
               <div className="suggest-row work-empty-suggest">
                 {snap.suggestions.map((t) => (
@@ -405,10 +405,6 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
                   <button type="button" className="work-empty-entry"
                     onClick={() => bridge.onWorkEntry?.("tasks")}>
                     <b>查看全部任务</b><span>进度与详情 ›</span>
-                  </button>
-                  <button type="button" className="work-empty-entry"
-                    onClick={() => bridge.onWorkEntry?.("sessions")}>
-                    <b>会话记录</b><span>搜索与导出 ›</span>
                   </button>
                   <button type="button" className="work-empty-entry"
                     onClick={() => bridge.onWorkEntry?.("results")}>

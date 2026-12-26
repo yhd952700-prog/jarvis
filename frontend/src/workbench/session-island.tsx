@@ -89,16 +89,29 @@ export function reconcileSessions(
   ];
 }
 
-export function SessionToolsView({ bridge }: { bridge: SessionToolsBridge }) {
+export interface SessionToolsState { hasMessages: boolean; live: boolean }
+
+// T5: session history lives only here (welcome entry removed);
+// search/export are disabled with a reason before the first message
+// instead of opening an empty dead end.
+export function SessionToolsView({ bridge, state }:
+  { bridge: SessionToolsBridge; state?: SessionToolsState }) {
+  const st = state ?? { hasMessages: true, live: true };
   return (
     <>
       <button type="button" className="chip jc-tool-pill"
+        title="会话记录（搜索与导出都在里面）"
         onClick={() => bridge.onSessions()}>会话</button>
       <button type="button" className="chip jc-tool-pill"
+        disabled={!st.hasMessages}
+        title={st.hasMessages ? "搜索消息" : "还没有消息，先发第一条再搜索"}
         onClick={() => bridge.onSearch()}>搜索消息</button>
       <button type="button" className="chip jc-tool-pill"
+        disabled={!st.hasMessages}
+        title={st.hasMessages ? "导出会话记录" : "还没有消息，先发第一条再导出"}
         onClick={() => bridge.onExportAll()}>导出</button>
       <button type="button" className="chip jc-tool-pill"
+        title={st.live ? "共享话题" : "共享话题连接后端后可用，点开看说明"}
         onClick={() => bridge.onShared()}>共享话题</button>
     </>
   );
@@ -265,8 +278,8 @@ export function mountSessionIsland(bridge: SessionBridge, tools: SessionToolsBri
     renderSessions(id: string, snap: SessionSnapshot) {
       return renderInto(id, <SessionIslandView snap={snap} bridge={bridge} />);
     },
-    renderTools(id: string) {
-      return renderInto(id, <SessionToolsView bridge={tools} />);
+    renderTools(id: string, state?: SessionToolsState) {
+      return renderInto(id, <SessionToolsView bridge={tools} state={state} />);
     },
     reconcileSessions,
   };

@@ -7934,7 +7934,16 @@ const e = {
   "{{v1}}；对外发送/发布始终先批准；付款/购买/合同/支出/API Key 仍需 Hughes 确认": "{{v1}}; outbound sends/publishing always need approval first; payments/purchases/contracts/spending/API keys still need Hughes to confirm",
   "权限模式 {{v1}}": "Permission mode: {{v1}}",
   "开放该员工全部可用权限（{{v1}} 项可用，未连接能力不计入）；保留边界付款/购买/合同/支出/API Key 仍须 Hughes 审批；可随时暂停/撤销": "All available permissions for this employee are open ({{v1}} available; unconnected capabilities excluded); reserved boundaries — payments/purchases/contracts/spending/API keys — still need Hughes approval; can be paused/revoked anytime",
-  已撤销全部权限: "All permissions revoked"
+  已撤销全部权限: "All permissions revoked",
+  "还没有消息，先发第一条再搜索": "No messages yet — send the first one, then search",
+  "还没有消息，先发第一条再导出": "No messages yet — send the first one, then export",
+  "会话记录（搜索与导出都在里面）": "Session history (search and export inside)",
+  "共享话题连接后端后可用，点开看说明": "Shared topics need the backend connected — tap for details",
+  导出会话记录: "Export session history",
+  全员电脑状态: "Everyone's computer status",
+  "直接在下面说，或点一个建议开始。": "Type below, or tap a suggestion to start.",
+  连接后端后才能停止任务: "Connect the backend to stop tasks",
+  连接后端后才能接管: "Connect the backend to take over"
 }, t = e;
 export {
   t as dict

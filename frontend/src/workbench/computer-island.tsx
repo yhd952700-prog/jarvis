@@ -114,7 +114,7 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
       <>
         <div className="comp-h">
           <div><h2>团队电脑区</h2>
-            <p>{snap.spaceLabel || "全部空间全员"} · 点成员看个人电脑</p></div>
+            <p>{snap.spaceLabel || "全部空间全员"} · 全员电脑状态 · 点成员看个人电脑</p></div>
           <button type="button" className="bc-comp-close" aria-label="关闭电脑区"
             onClick={() => bridge.onClose()}>×</button>
         </div>
