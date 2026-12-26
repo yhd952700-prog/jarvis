@@ -55372,3 +55372,105 @@ def test_blocked_resume_fenced_check_spawning_held_stands(
         for proc in procs:
             with __import__("contextlib").suppress(Exception):
                 proc.kill()
+
+
+def test_failed_retire_known_check_spawning_held_stands(
+        monkeypatch):
+    # 326B: the FAILED retire gate's confirm verdict
+    # (223B) had no landing-lock known re-check; an
+    # ownerless _spawning_child registering during the
+    # confirm verdict itself was never judged, so the
+    # monitor returned and dropped the live spawning
+    # tree with no reaper (the monitor death / cleanup
+    # landing / blocked resume known checks, 323B-325B,
+    # already re-check the known set). Judge the same
+    # candidate set before retiring.
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    hook: dict = {"pid": None, "script": None}
+
+    def hooked_alive(cls, proc):
+        if proc.pid == hook["pid"] and hook["script"]:
+            import inspect
+            frame = inspect.currentframe()
+            while frame is not None:
+                if frame.f_code.co_name == "_monitor_loop" \
+                        and 15180 < frame.f_lineno < 15210:
+                    script, hook["script"] = (
+                        hook["script"], None)
+                    script()
+                    break
+                frame = frame.f_back
+        return real_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(hooked_alive))
+    procs: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    dead_child = spawn()
+    dead_child.kill()
+    assert dead_child.wait(timeout=5) == -signal.SIGKILL
+    dead = spawn()
+    dead.kill()
+    assert dead.wait(timeout=5) == -signal.SIGKILL
+    dead_spawning = spawn()
+    dead_spawning.kill()
+    assert dead_spawning.wait(timeout=5) == -signal.SIGKILL
+    spawning = spawn()
+    sup = SidecarSupervisor(SidecarConfig(
+        startup_timeout_s=0.01, shutdown_grace_s=0.01,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.2,
+        health_probe_timeout_s=0.01))
+    spawning_child = _Child(proc=spawning, token="")
+
+    def register_spawning():
+        with sup._lock:
+            sup._spawning_child = spawning_child
+            sup._spawning_owner = None
+
+    hook["pid"] = dead_spawning.pid
+    hook["script"] = register_spawning
+    try:
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.FAILED
+            sup._cleanup_survivor_only = False
+            sup._recovery_blocked_by_survivor = False
+            sup._emergency_stopped = False
+            sup._child = _Child(proc=dead_child, token="")
+            sup._spawning_child = _Child(
+                proc=dead_spawning, token="")
+            sup._spawning_owner = None
+            sup._survivors = [_Child(proc=dead, token="")]
+            sup._monitor = threading.current_thread()
+            generation = sup._generation
+        sup._monitor_loop(generation)
+        assert hook["script"] is None, (
+            "failed retire confirm hook never fired")
+        assert spawning.poll() is not None, (
+            "failed retire gate dropped a spawning "
+            "tree registered during the confirm "
+            "verdict with no reaper")
+    finally:
+        for proc in procs:
+            with __import__("contextlib").suppress(Exception):
+                proc.kill()

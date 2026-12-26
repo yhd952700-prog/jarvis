@@ -15198,7 +15198,43 @@ class SidecarSupervisor:
                                 judged.append(candidate)
                             if not self._any_survivor_standing(
                                     judged):
-                                return
+                                # Spawning held (326B):
+                                # this retire gate had
+                                # no landing-lock known
+                                # re-check; an ownerless
+                                # spawning tree (or a
+                                # late survivor)
+                                # registering during
+                                # the confirm verdict
+                                # was dropped with no
+                                # reaper as the monitor
+                                # returned (the monitor
+                                # death / cleanup
+                                # landing / blocked
+                                # resume known checks,
+                                # 323B-325B, already
+                                # re-check the known
+                                # set). A candidate
+                                # outside the confirm
+                                # known set falls
+                                # through to the
+                                # orphan reap below
+                                # instead of retiring
+                                # over it.
+                                known = {
+                                    id(c) for c in confirm
+                                    if c is not None}
+                                with self._lock:
+                                    late = any(
+                                        c is not None
+                                        and id(c) not in known
+                                        for c in (
+                                            self
+                                            ._spawning_child,
+                                            *self
+                                            ._survivors))
+                                if not late:
+                                    return
                         # Orphan-only FAILED (121B): the orphan
                         # beside the serving child was this
                         # monitor's reap-tick ownership (29B),
