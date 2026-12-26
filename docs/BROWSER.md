@@ -48,7 +48,10 @@ Bot 工具调用
         （consume_approval：approved → executed，一单一次；
         重放/并发第二单 → approval_already_executed 不点击；
         点击失败审批已消费，须重新申请）
-      → 消费成功才点提交控件（给定 selector 或页内第一个提交控件）
+      → 先验控件形状：给定 selector 指向非提交控件（删除/普通按钮）
+        回 not_submit_control 拒绝且不消费审批单；无 selector 找页内
+        第一个 form 关联的真提交控件
+      → 消费成功才点提交控件
 ```
 
 ## 安全边界（硬写进代码，不是口头约定）
@@ -109,7 +112,13 @@ Bot 工具调用
 - secret-hold：敏感字段填入值扣在会话进程内，`browser_fill`
   返回 `[redacted]` 永不回显（vault_ref 注入同样）；后续
   read/elements 里出现同一值一律脱敏。普通字段照常回显，
-  但误填已扣住的 secret 也不回显。
+  但误填已扣住的 secret 也不回显。出口递归脱敏（sweep2）：
+  URL/title/links/href/placeholder/downloads/tabs/state/evidence
+  流水任一字段出现同一 secret 都不回模型上下文（GET 表单提交后
+  URL 带值同口径）；快照内部 selector 保留原值供编号定位。
+- `browser_click` 拒绝 `javascript:`/`data:`/`file:`/`vbscript:`
+  链接（与 navigate 只认 http/https 同口径），脚本链接不能绕过
+  提交审批直接执行页面脚本提交。
 - evidence 证据包 `browser_evidence`（只读）：动作流水
   （navigate/click/fill/submit，环形最近 200 条）+ 下载 + 标签数；
   填入值永不入包，敏感填入只记类别与长度；提交未批的拒绝

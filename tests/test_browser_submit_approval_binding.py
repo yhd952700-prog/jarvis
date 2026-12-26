@@ -26,6 +26,9 @@ class _FakeLocator:
     def count(self):
         return 1
 
+    def evaluate(self, js):
+        return True  # 真提交控件形状（sweep2 起 submit 先验形状）
+
     def click(self, timeout=None):
         self._page.clicks += 1
 

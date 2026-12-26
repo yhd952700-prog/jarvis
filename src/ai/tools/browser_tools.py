@@ -121,6 +121,11 @@ _IS_SUBMIT_JS = """(e) => {
   return false;
 }"""
 
+#: 取元素 href（click 前查危险 scheme；非链接为空串）。
+_HREF_JS = "(e) => e.href || ''"
+#: click 绝不执行的链接 scheme（与 navigate 只认 http/https 同口径）。
+_BLOCKED_CLICK_SCHEMES = ("javascript:", "data:", "file:", "vbscript:")
+
 #: 找表单提交控件（browser_submit 无 selector 时用）。
 _SUBMIT_SELECTOR = (
     "input[type=submit], input[type=image], button[type=submit]"
@@ -615,10 +620,11 @@ class BrowserSession:
                 return {"started": False, "url": "", "title": "",
                         "tabs": 0, "downloads": len(self._downloads)}
             try:
-                return {"started": True, "url": self._page.url or "",
-                        "title": self._page.title() or "",
-                        "tabs": len(self._pages),
-                        "downloads": len(self._downloads)}
+                return self._redact_obj(
+                    {"started": True, "url": self._page.url or "",
+                     "title": self._page.title() or "",
+                     "tabs": len(self._pages),
+                     "downloads": len(self._downloads)})
             except Exception as exc:  # 页面已崩/已关：诚实报错不编状态
                 raise BrowserError(f"浏览器状态读取失败：{exc}") from exc
 
@@ -634,13 +640,25 @@ class BrowserSession:
                 text = text.replace(secret, REDACTED)
         return text
 
+    def _redact_obj(self, obj: Any) -> Any:
+        """递归脱敏出口结构（dict/list/str）：held secret 出现在
+        URL/title/links/href/downloads/流水任一字段都不回模型上下文。
+        返回副本，不改会话内原值（快照 selector 等内部定位不受影响）。"""
+        if isinstance(obj, str):
+            return self._redact_text(obj)
+        if isinstance(obj, dict):
+            return {k: self._redact_obj(v) for k, v in obj.items()}
+        if isinstance(obj, (list, tuple)):
+            return [self._redact_obj(v) for v in obj]
+        return obj
+
     def _record(self, action: str, ok: bool,
                 detail: Optional[Dict[str, Any]] = None) -> None:
         """evidence 证据包记一条。detail 只许已脱敏字段（调用方保证
         不带填入值）；环形保留最近 MAX_EVIDENCE_ACTIONS 条。"""
         entry = {"ts": time.time(), "action": action, "ok": bool(ok)}
         if detail:
-            entry.update(detail)
+            entry.update(self._redact_obj(detail))
         self._evidence.append(entry)
         del self._evidence[:-MAX_EVIDENCE_ACTIONS]
 
@@ -648,13 +666,13 @@ class BrowserSession:
         """browser evidence 证据包：动作流水（无值）+ 下载 + 标签数。
         未启动也如实回空包，不触发启动。"""
         with self._lock:
-            return {
+            return self._redact_obj({
                 "actions": list(self._evidence),
                 "action_count": len(self._evidence),
                 "downloads": list(self._downloads),
                 "tabs": len(self._pages),
                 "held_secrets": len(self._held_secrets),
-            }
+            })
 
     def tabs(self) -> Dict[str, Any]:
         """全部标签（index/url/title/active）；未启动诚实报空。"""
@@ -668,7 +686,7 @@ class BrowserSession:
                 except Exception:
                     out.append({"index": index, "url": "", "title": "",
                                 "active": page is self._page})
-            return {"tabs": out, "count": len(out)}
+            return self._redact_obj({"tabs": out, "count": len(out)})
 
     def switch_tab(self, index: int) -> Dict[str, Any]:
         with self._lock:
@@ -680,8 +698,9 @@ class BrowserSession:
                 self._page.bring_to_front()
             except Exception:
                 pass
-            return {"index": index, "url": self._page.url or "",
-                    "title": self._page.title() or ""}
+            return self._redact_obj(
+                {"index": index, "url": self._page.url or "",
+                 "title": self._page.title() or ""})
 
     def close_tab(self, index: int) -> Dict[str, Any]:
         with self._lock:
@@ -693,13 +712,15 @@ class BrowserSession:
             page.close()  # close 事件清理 _pages/_page
             if page in self._pages:  # 假页面无事件时手动清
                 self._on_page_close(page)
-            return {"closed": index, "tabs": len(self._pages),
-                    "url": self._page.url if self._page else ""}
+            return self._redact_obj(
+                {"closed": index, "tabs": len(self._pages),
+                 "url": self._page.url if self._page else ""})
 
     def downloads(self) -> Dict[str, Any]:
         """本会话下载记录（文件名/落盘路径/大小/失败原因）。"""
-        return {"downloads": list(self._downloads),
-                "count": len(self._downloads)}
+        return self._redact_obj(
+            {"downloads": list(self._downloads),
+             "count": len(self._downloads)})
 
     def screenshot_png(self) -> bytes:
         """当前页真截图（PNG 字节）。未启动/无页面诚实报错，不触发启动。"""
@@ -745,12 +766,12 @@ class BrowserSession:
             self._record("navigate", True, {
                 "url": page.url,
                 "status": response.status if response is not None else None})
-            return {
+            return self._redact_obj({
                 "url": page.url,
                 "title": page.title(),
                 "status": response.status if response is not None else None,
                 "tabs": len(self._pages),
-            }
+            })
 
     def wait_for(self, selector: str = "", text: str = "",
                  state: str = "visible",
@@ -770,9 +791,11 @@ class BrowserSession:
                 locator.wait_for(state=state, timeout=timeout)
             except Exception as exc:
                 raise BrowserError(
-                    f"等待超时（{state}）：{selector or text!r}") from exc
-            return {"url": page.url, "title": page.title(),
-                    "waited": selector or text, "state": state}
+                    f"等待超时（{state}）："
+                    f"{self._redact_text(selector or text)!r}") from exc
+            return self._redact_obj(
+                {"url": page.url, "title": page.title(),
+                 "waited": selector or text, "state": state})
 
     def read(self, selector: str = "") -> Dict[str, Any]:
         """读当前页：标题 + 正文 + 链接。未打开页面时诚实报错。"""
@@ -796,16 +819,16 @@ class BrowserSession:
                 )
             truncated = len(text) > MAX_TEXT_CHARS
             elements = [] if selector else self._elements_locked(page)
-            return {
+            return self._redact_obj({
                 "url": page.url,
                 "title": page.title(),
-                "text": self._redact_text(text[:MAX_TEXT_CHARS]),
+                "text": text[:MAX_TEXT_CHARS],
                 "text_truncated": truncated,
                 "links": links[:MAX_LINKS],
                 "elements": elements,
                 "tabs": len(self._pages),
                 "downloads": list(self._downloads),
-            }
+            })
 
     def _elements_locked(self, page) -> List[Dict[str, Any]]:
         elements = page.evaluate(_ELEMENTS_JS, MAX_ELEMENTS)
@@ -820,10 +843,11 @@ class BrowserSession:
             })
             item["sensitive"] = verdict["sensitive"]
             item["sensitive_kind"] = verdict["kind"]
-            for key in ("text", "label", "name"):
-                item[key] = self._redact_text(item.get(key))
-        self._snapshot = {"url": page.url, "elements": elements}
-        return elements
+        # 快照内部保留原 selector 供编号定位；出口全字段脱敏副本
+        # （href/placeholder/name_attr/id_attr/selector 同口径）。
+        self._snapshot = {"url": page.url,
+                          "elements": [dict(i) for i in elements]}
+        return self._redact_obj(elements)
 
     def elements(self) -> Dict[str, Any]:
         """可见可交互元素编号快照（页面理解原语）。index 供
@@ -833,8 +857,9 @@ class BrowserSession:
             if not page.url or page.url == "about:blank":
                 raise BrowserError(
                     "还没有打开页面：先用 browser_navigate 打开一个链接")
-            return {"url": page.url, "title": page.title(),
-                    "elements": self._elements_locked(page)}
+            return self._redact_obj(
+                {"url": page.url, "title": page.title(),
+                 "elements": self._elements_locked(page)})
 
     @staticmethod
     def _strict_locator(page, selector: str):
@@ -934,6 +959,14 @@ class BrowserSession:
                     "这是提交控件，不能直接点：先填好表单，再用 "
                     "browser_submit + 已批的 approval_id 提交"
                 )
+            try:
+                href = locator.evaluate(_HREF_JS)
+            except Exception:  # noqa: BLE001 - 取不到 href 不拦普通元素
+                href = ""
+            if isinstance(href, str) and href.strip().lower().startswith(
+                    _BLOCKED_CLICK_SCHEMES):
+                raise BrowserError(
+                    "这个链接是脚本/本地文件链接，出于安全已拒绝点击。")
             locator.click(timeout=ACTION_TIMEOUT_MS)
             try:
                 page.wait_for_load_state(
@@ -943,9 +976,10 @@ class BrowserSession:
                 pass  # 单页内点击不导航是正常的，不当失败
             self._record("click", True,
                          {"url": page.url, "healed": healed})
-            return {"url": page.url, "title": page.title(),
-                    "healed": healed, "tabs": len(self._pages),
-                    "downloads": list(self._downloads)}
+            return self._redact_obj(
+                {"url": page.url, "title": page.title(),
+                 "healed": healed, "tabs": len(self._pages),
+                 "downloads": list(self._downloads)})
 
     def fill(self, selector: str = "", value: str = "",
              index: Optional[int] = None) -> Dict[str, Any]:
@@ -980,7 +1014,7 @@ class BrowserSession:
                 "url": page.url, "sensitive": sensitive,
                 "sensitive_kind": verdict["kind"],
                 "value_length": len(value or "")})
-            return {
+            return self._redact_obj({
                 "url": page.url,
                 "selector": selector,
                 "value": REDACTED if sensitive
@@ -990,7 +1024,7 @@ class BrowserSession:
                 "sensitive_kind": verdict["kind"],
                 "filled": True,
                 "healed": healed,
-            }
+            })
 
     def select_option(self, selector: str = "", value: str = "",
                       index: Optional[int] = None) -> Dict[str, Any]:
@@ -1017,8 +1051,29 @@ class BrowserSession:
                         label=value, timeout=ACTION_TIMEOUT_MS)
                 except Exception as exc:
                     raise BrowserError(
-                        f"下拉框没有这个选项：{value!r}") from exc
-            return {"url": page.url, "selected": chosen, "healed": healed}
+                        "下拉框没有这个选项："
+                        f"{self._redact_text(value)!r}") from exc
+            self._record("select", True, {"url": page.url})
+            return self._redact_obj(
+                {"url": page.url, "selected": chosen, "healed": healed})
+
+    def _find_submit_locked(self, page):
+        """页内第一个真提交控件（form 关联）；表单外 submit 形状
+        元素点下去不提交，跳过继续找，全无返回 None。"""
+        for sel in (_SUBMIT_SELECTOR, "form button:not([type])"):
+            group = page.locator(sel)
+            try:
+                count = group.count()
+            except Exception:  # noqa: BLE001
+                continue
+            for i in range(min(count, 20)):
+                cand = group.nth(i) if hasattr(group, "nth") else group.first
+                try:
+                    if bool(cand.evaluate(_IS_SUBMIT_JS)):
+                        return cand
+                except Exception:  # noqa: BLE001 - 验不了跳过
+                    continue
+        return None
 
     # ------------------------------------------------------------------
     # 提交（须审批）
@@ -1046,13 +1101,24 @@ class BrowserSession:
             if selector:
                 locator = self._strict_locator(page, selector)
             else:
-                locator = page.locator(_SUBMIT_SELECTOR).first
-                if locator.count() == 0:
-                    # button 无 type 时表单内默认即提交
-                    locator = page.locator("form button:not([type])").first
-                if locator.count() == 0:
+                locator = self._find_submit_locked(page)
+                if locator is None:
                     raise BrowserError("当前页面找不到提交控件")
             locator.wait_for(state="visible", timeout=ACTION_TIMEOUT_MS)
+            # 审批只授权提交表单，不授权点任意元素：给定 selector
+            # 指向非提交控件（删除/普通按钮等）拒绝且不消费审批单。
+            try:
+                is_submit = bool(locator.evaluate(_IS_SUBMIT_JS))
+            except Exception:  # noqa: BLE001 - 验不了形状 fail-closed
+                is_submit = False
+            if not is_submit:
+                self._record("submit", False, {
+                    "approval_id": approval_id,
+                    "status": "not_submit_control"})
+                raise _ApprovalRequired(
+                    "这个元素不是表单提交控件，未提交、审批单未消费："
+                    "请指向真正的提交按钮",
+                    status="not_submit_control")
             # 一次批准只提交一次：控件已定位、点击前原子消费
             # （approved -> executed）；并发/重放的第二单在此拒绝，
             # 绝不点下去。点击本身失败审批已消费，须重新申请
@@ -1076,12 +1142,12 @@ class BrowserSession:
                 pass
             self._record("submit", True, {
                 "url": page.url, "approval_id": approval_id})
-            return {
+            return self._redact_obj({
                 "url": page.url,
                 "title": page.title(),
                 "submitted": True,
                 "approval_id": approval_id,
-            }
+            })
 
 
 class _ApprovalRequired(BrowserError):
