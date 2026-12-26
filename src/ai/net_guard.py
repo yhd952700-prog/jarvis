@@ -45,6 +45,7 @@ import ipaddress
 import json
 import logging
 import os
+import re
 import socket
 import threading
 import time
@@ -156,11 +157,42 @@ def _normalize_host(host: Optional[str]) -> str:
 
 
 def _is_ip_literal(host: str) -> bool:
+    # 非规范数字形态也是字面量：走代理时跳过 DNS 层的前提是
+    # 「域名」，2130706433 这类形态代理会直连回环，必须走第 2 层。
     try:
-        ipaddress.ip_address(host.strip().strip("[]"))
+        return literal_ip_address(host) is not None
     except ValueError:
-        return False
-    return True
+        return True
+
+
+_NUMERIC_HOST_RE = re.compile(
+    r"(?:0[xX][0-9a-fA-F]+|[0-9]+)"
+    r"(?:\.(?:0[xX][0-9a-fA-F]+|[0-9]+))*")
+
+
+def literal_ip_address(host: Optional[str]):
+    """字面 IP 唯一权威：规范形 + inet_aton 数字形态。
+
+    ``2130706433`` / ``0xc0a80001`` / ``127.1`` / ``127.0x1`` /
+    ``0177.0.0.1`` 等形态 ipaddress 不认，但系统解析器与浏览器
+    会当 IP 建连——守卫只认规范形即 SSRF 绕过面（url-sweep
+    实证浏览器 route guard 放行 3232235521=192.168.0.1）。
+    非字面主机名返回 None；数字形态但非法（999.1）抛 ValueError
+    让调用方 fail-closed。IPv4-mapped IPv6 按 IPv4 返回。
+    """
+    value = (host or "").strip().strip("[]").lower().rstrip(".")
+    if not value:
+        return None
+    try:
+        return _coerce_address(ipaddress.ip_address(value))
+    except ValueError:
+        pass
+    if _NUMERIC_HOST_RE.fullmatch(value):
+        try:
+            return ipaddress.ip_address(socket.inet_aton(value))
+        except OSError as exc:
+            raise ValueError(f"invalid numeric host: {value!r}") from exc
+    return None
 
 
 def _classify_address(address) -> Tuple[str, str]:
@@ -748,6 +780,15 @@ def _pin_resolution(host: str, addresses) -> None:
     while len(current) > _PIN_MAX_ENTRIES:
         current.pop(next(iter(current)))
     _PIN_STATE.pins = current
+
+
+def pin_validated_resolution(host: str, addresses) -> None:
+    """公开版 pin：调用方已按更严口径校验过的解析结果钉到本线程。
+
+    供 enterprise_apps 等自有分类口径（只许 C 类）的面复用同一
+    pin 机制，适配器建连时 getaddrinfo 只拿到校验过的地址。
+    """
+    _pin_resolution(host, addresses)
 
 
 def assert_safe_runtime_target(

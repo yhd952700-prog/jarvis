@@ -18,7 +18,6 @@ import dataclasses
 import ipaddress
 import socket
 from typing import Any, Dict, Optional
-from urllib.parse import urlparse
 
 from .base_adapter import AuthType, IntegrationConfig, IntegrationError
 
@@ -41,30 +40,41 @@ class EnterpriseAppError(Exception):
 
 def _guard_base_url(base_url: str, allow_private: bool) -> str:
     url = (base_url or "").strip()
-    parsed = urlparse(url)
-    if parsed.scheme not in ("https", "http") or not parsed.hostname:
-        raise EnterpriseAppError("config_error", "服务地址必须是完整的 https 地址")
+    # 形状归 url_parse 权威：空 userinfo/坏端口/制表剥离此前照收。
+    from src.common.url_parse import UrlParseError, parse_absolute_url
+
+    try:
+        parsed = parse_absolute_url(url, allowed_schemes=("https", "http"))
+    except UrlParseError:
+        raise EnterpriseAppError(
+            "config_error", "服务地址必须是完整的 https 地址") from None
     if parsed.scheme != "https" and not allow_private:
         raise EnterpriseAppError("ssrf_blocked", "服务地址必须使用 https")
-    if parsed.username or parsed.password:
+    if parsed.has_userinfo:
         raise EnterpriseAppError("config_error", "服务地址里不要带账号密码")
     if allow_private:
         return url if url.endswith("/") else url + "/"
-    from src.ai.net_guard import classify_address
+    from src.ai.net_guard import classify_address, pin_validated_resolution
 
     try:
-        infos = socket.getaddrinfo(parsed.hostname, None,
+        infos = socket.getaddrinfo(parsed.host_ascii, None,
                                    proto=socket.IPPROTO_TCP)
     except OSError as exc:
         raise EnterpriseAppError(
             "network_error", f"服务域名解析失败：{exc}") from exc
     if not infos:
         raise EnterpriseAppError("network_error", "服务域名解析为空")
+    addresses = []
     for info in infos:
-        cls, _seg = classify_address(ipaddress.ip_address(info[4][0]))
+        address = ipaddress.ip_address(info[4][0])
+        cls, _seg = classify_address(address)
         if cls != "C":
             raise EnterpriseAppError(
                 "ssrf_blocked", "服务地址不是公网地址，已被安全守卫拒绝")
+        addresses.append(address)
+    # 校验过的解析钉到本线程：适配器随后建连不再二次解析，
+    # 消 DNS rebinding 的校验-建连窗口（同 net_guard pin）。
+    pin_validated_resolution(parsed.host_ascii, addresses)
     return url if url.endswith("/") else url + "/"
 
 

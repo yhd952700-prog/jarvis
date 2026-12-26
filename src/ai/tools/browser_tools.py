@@ -233,15 +233,17 @@ def _assert_browsable(url: str) -> None:
     域名解析到私网也照样直连。浏览器自行解析带来的 TOCTOU 残余
     风险靠无凭据的隔离上下文兜底，提交动作另有审批闸。
     """
-    from ..net_guard import classify_address, normalize_host
+    from ..net_guard import classify_address, literal_ip_address, normalize_host
 
     parsed = urlparse(url)
     host = parsed.hostname or ""
     normalized = normalize_host(host)
     try:
-        literal = ipaddress.ip_address(normalized.strip("[]"))
-    except ValueError:
-        literal = None
+        # 非规范数字形态（3232235521=192.168.0.1）也是字面量，
+        # 浏览器会直连；非法数字形态 fail-closed。
+        literal = literal_ip_address(normalized)
+    except ValueError as exc:
+        raise BrowserError("这个链接的主机名不合法，已拒绝打开。") from exc
     if literal is not None:
         addresses = [literal]
     else:
@@ -277,12 +279,15 @@ def _route_guard(route) -> None:
     :func:`_assert_browsable`，这里堵页面脚本直连内网 IP 的路。
     """
     try:
-        from ..net_guard import classify_address, normalize_host
+        from ..net_guard import classify_address, literal_ip_address
 
         host = urlparse(route.request.url).hostname or ""
         try:
-            address = ipaddress.ip_address(normalize_host(host).strip("[]"))
+            address = literal_ip_address(host)
         except ValueError:
+            route.abort()
+            return
+        if address is None:
             route.continue_()
             return
         if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:

@@ -110,17 +110,42 @@ def _validate_base_url(base: str) -> str:
 
     http 局域网地址可接受——数据与令牌都走加密信封（transport.py），
     明文上网的只有临时公钥与 HMAC 证明；https 同样走信封（双层）。
+    形状判定归 url_parse 权威：空 userinfo/坏端口/反斜杠/制表
+    剥离此前 urlparse 全照收（url-sweep）。
     """
-    from urllib.parse import urlparse
+    from src.common.url_parse import UrlParseError, parse_absolute_url
 
-    parsed = urlparse(base)
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
-        raise RuntimeError("对端地址必须是 http/https 链接")
-    if parsed.username or parsed.password:
+    try:
+        parsed = parse_absolute_url(
+            str(base or "").strip(), allowed_schemes=("http", "https"))
+    except UrlParseError:
+        raise RuntimeError("对端地址必须是 http/https 链接") from None
+    if parsed.has_userinfo:
         raise RuntimeError("对端地址里不能带用户名或密码")
-    if parsed.fragment:
+    if parsed.has_fragment:
         raise RuntimeError("对端地址不能带 # 片段")
-    return base.rstrip("/")
+    return str(base).strip().rstrip("/")
+
+
+class _SameOriginRedirect(urllib.request.HTTPRedirectHandler):
+    """重定向只许同源：urllib 默认把全部请求头（含 HMAC 证明头）
+    原样带到跨源目标，对端 302 即可把证明头送去任意主机。"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        from src.common.url_parse import UrlParseError, parse_absolute_url
+        from urllib.parse import urljoin
+
+        target = urljoin(req.full_url, newurl)
+        try:
+            old = parse_absolute_url(req.full_url,
+                                     allowed_schemes=("http", "https"))
+            new = parse_absolute_url(target,
+                                     allowed_schemes=("http", "https"))
+        except UrlParseError:
+            return None
+        if new.origin != old.origin or new.has_userinfo:
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, target)
 
 
 def _http_raw(method: str, url: str, headers: Dict[str, str],
@@ -132,7 +157,8 @@ def _http_raw(method: str, url: str, headers: Dict[str, str],
     if data is not None:
         request.add_header("Content-Type", "application/json")
     try:
-        with urllib.request.urlopen(request, timeout=_TIMEOUT_SECONDS) as response:
+        opener = urllib.request.build_opener(_SameOriginRedirect())
+        with opener.open(request, timeout=_TIMEOUT_SECONDS) as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         raise RuntimeError(f"对端返回 HTTP {exc.code}") from exc

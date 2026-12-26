@@ -156,9 +156,15 @@ def classify_tier(url: str, provider: str = "", *,
 
 
 def _valid_url(url: str) -> bool:
-    parsed = urllib.parse.urlsplit(url or "")
-    return (parsed.scheme in ("http", "https") and bool(parsed.hostname)
-            and not parsed.username and not parsed.password)
+    # 判定归 url_parse 唯一权威：空 userinfo/坏端口/制表剥离/
+    # 反斜杠/非规范 IP 此前 urlsplit 全照收（url-sweep）。
+    from src.common.url_parse import UrlParseError, parse_absolute_url
+
+    try:
+        parsed = parse_absolute_url(url or "", allowed_schemes=("http", "https"))
+    except UrlParseError:
+        return False
+    return not parsed.has_userinfo
 
 
 def normalize_source(raw: Dict[str, Any], *, fetched_at: str = "",

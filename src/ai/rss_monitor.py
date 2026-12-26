@@ -282,24 +282,15 @@ def _require_space(space_id: Any) -> str:
 def _literal_address(host: str):
     """字面 IP（含 inet_aton 数字形态）解析；非字面主机名返回 None。
 
-    ``2130706433`` / ``0x7f000001`` / ``0177.0.0.1`` 等形态
-    ipaddress 不认，但系统解析器会当 127.0.0.1——登记与守卫
-    必须同口径识别，否则是 SSRF 绕过面。
+    判定归 net_guard.literal_ip_address 唯一权威（url-sweep 收敛：
+    旧本地正则漏 127.0x1 混合形态）。
     """
-    value = host.strip("[]").lower().rstrip(".")
+    from src.ai.net_guard import literal_ip_address
+
     try:
-        address = ipaddress.ip_address(value)
+        return literal_ip_address(host)
     except ValueError:
-        address = None
-    if address is None and re.fullmatch(
-            r"\d+(\.\d+)*|0x[0-9a-f]+(\.(0x[0-9a-f]+|\d+))*", value):
-        try:
-            address = ipaddress.ip_address(socket.inet_aton(value))
-        except OSError:
-            raise RssError("订阅源地址主机名不合法，已拒绝。") from None
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
-        address = address.ipv4_mapped
-    return address
+        raise RssError("订阅源地址主机名不合法，已拒绝。") from None
 
 
 def validate_feed_url(url: Any) -> str:

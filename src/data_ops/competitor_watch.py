@@ -172,26 +172,37 @@ def _url_gate(envelope: str, url: Any) -> Any:
     try:
         text = str(url or "").strip()
         parsed = urlparse(text)
-        host = (parsed.hostname or "").lower()
-        facts["scheme_https"] = bool(parsed.scheme == "https")
+        # 探针归一（url-sweep）：尾点/localhost 后缀/空 userinfo/
+        # 坏端口/反斜杠/控制字符/非规范 IP 此前全绕过事实面——
+        # amazon.com. 绕电商、127.1 绕私网、@ 绕凭据。
+        host = (parsed.hostname or "").lower().rstrip(".")
+        shape_ok = not any(
+            ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in text) \
+            and "\\" not in text
+        try:
+            parsed.port
+        except ValueError:
+            shape_ok = False
+        facts["scheme_https"] = bool(parsed.scheme == "https" and shape_ok)
         if facts["scheme_https"]:
             facts["host_nonempty"] = bool(host)
         if facts["scheme_https"] and facts["host_nonempty"]:
-            facts["has_username"] = bool(parsed.username)
+            facts["has_username"] = bool(parsed.username) or "@" in parsed.netloc
             if not facts["has_username"]:
                 facts["has_password"] = bool(parsed.password)
             if not facts["has_username"] \
                     and not facts["has_password"]:
-                facts["host_localhost"] = bool(host == "localhost")
+                facts["host_localhost"] = bool(host == "localhost" or host.endswith(".localhost"))
                 if not facts["host_localhost"]:
                     facts["host_dot_local"] = bool(
                         host.endswith(".local"))
                 if not facts["host_localhost"] \
                         and not facts["host_dot_local"]:
+                    from src.ai.net_guard import literal_ip_address
                     try:
-                        addr = ipaddress.ip_address(host)
+                        addr = literal_ip_address(host)
                     except ValueError:
-                        addr = None
+                        addr = ipaddress.ip_address("0.0.0.0")
                     facts["ip_parsed"] = addr is not None
                     if addr is not None:
                         facts["ip_global"] = bool(addr.is_global)

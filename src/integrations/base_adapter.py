@@ -780,18 +780,39 @@ class BaseIntegrationAdapter(ABC):
         )
 
     def _build_url(self, path: str) -> str:
-        """
-        Build a full URL from a path.
+        """Build a full URL from a path (same-origin only).
 
-        Args:
-            path: API path (relative or absolute).
-
-        Returns:
-            Full URL string.
+        绝对链接此前原样直通且请求带本适配器凭据——上游分页
+        next 链接/调用方传入的跨源 URL 会把 Bearer/Basic 凭据
+        发给任意主机（url-sweep）。绝对链接只许与 base_url
+        同源（scheme+host+有效端口，url_parse 权威判定）；
+        scheme-relative、反斜杠、控制字符一律拒绝。
         """
-        if path.startswith("http://") or path.startswith("https://"):
-            return path
-        return urljoin(self.config.base_url.rstrip("/") + "/", path.lstrip("/"))
+        text = str(path or "")
+        if any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in text) \
+                or "\\" in text:
+            raise IntegrationError(
+                "API path contains whitespace/control/backslash",
+                adapter_name=self.config.name)
+        if "://" in text or text.startswith("//"):
+            from src.common.url_parse import UrlParseError, parse_absolute_url
+
+            try:
+                target = parse_absolute_url(
+                    text, allowed_schemes=("http", "https"))
+                base = parse_absolute_url(
+                    self.config.base_url, allowed_schemes=("http", "https"))
+            except UrlParseError as exc:
+                raise IntegrationError(
+                    f"API URL rejected: {exc.reason}",
+                    adapter_name=self.config.name) from exc
+            if target.origin != base.origin or target.has_userinfo:
+                raise IntegrationError(
+                    "API URL is cross-origin; refusing to send "
+                    "adapter credentials there",
+                    adapter_name=self.config.name)
+            return text
+        return urljoin(self.config.base_url.rstrip("/") + "/", text.lstrip("/"))
 
     def _get_auth_headers(self) -> Dict[str, str]:
         """
