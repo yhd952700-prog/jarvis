@@ -20,4 +20,4 @@
 #       --constraint packaging/codegraph-context-extra-constraints.txt \
 #       pyproject.toml -o requirements.txt
 graphifyy==0.9.133
-filelock==4.3.3
+filelock==4.7.0

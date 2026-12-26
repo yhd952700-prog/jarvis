@@ -14,9 +14,9 @@ license = { text = "Proprietary" }
 # 详见 docs/audit/findings-deps-license.md（DEP-01）。
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "openai>=1.0.0",
-    "anthropic>=0.25.0",
-    "httpx>=0.27.0",
+    "openai>=3.76.1",
+    "anthropic>=2.25.0",
+    "httpx>=0.29.0",
     "pydantic>=2.14.4",
     # pydantic-core：Rust 引擎 JSON 编解码底座（2026-12-19 Hughes
     # 引擎令，src/common/json_codec 单出口真替换 stdlib json 热面；
@@ -40,7 +40,7 @@ dependencies = [
     # requirements.txt tenacity==9.1.4、SBOM 在册，此前仅传递依赖+
     # libs/jarvis-core 声明、src 零 import。锁文件再生归第四批分片 A/
     # 合并时，本片不碰锁文件。backoff 仍只是传递依赖，不作第二重试权威。
-    "tenacity>=9.0.0",
+    "tenacity>=9.2.1",
     # pybreaker：熔断判定唯一权威（2026-12-19 trigger 分片A 真装入
     # 删 src/resilience/circuit_breaker 手写状态机 + model_gateway
     # router/load_balancer 两面，单出口 src/common/circuit_breaking.py；
@@ -65,7 +65,7 @@ dependencies = [
     # ai_management；BSD-3-Clause，随包锁 requirements.txt portalocker==4.4.2、
     # SBOM 在册，此前仅传递依赖、src 零 import）。锁文件再生归合并协调员
     # （只差直接依赖边），本片只改声明、不碰锁文件。
-    "portalocker>=3.0.0",
+    "portalocker>=4.5.0",
     # simpleeval：唯一安全数学求值权威（2026-12-19 全球扩展第七批分片 A
     # 真替换两处手写 AST 求值器 CalculatorTool/reference_server；MIT，
     # 随包锁 requirements.txt simpleeval==1.0.8、SBOM/清单在册，此前仅
@@ -84,7 +84,7 @@ dependencies = [
     # SBOM/清单在册，此前仅传递依赖、src 零 import）。
     # check_deliverability=False 只验语法不查 DNS。锁文件再生归合并
     # 协调员（只差直接依赖边），本片只改声明、不碰锁文件。
-    "email-validator>=2.0.0",
+    "email-validator>=2.4.0",
     # charset-normalizer：唯一文本字节解码权威（2026-12-19 全球扩展第十批
     # 分片 B 真替换三处手写 utf-8-sig->gb18030 回退链 + 纯文本只认 UTF-8，
     # 单出口 src/common/text_decode.py；MIT，随包锁 requirements.txt
@@ -98,7 +98,7 @@ dependencies = [
     # requirements.txt idna==3.20、SBOM/清单在册，此前仅传递依赖、
     # src 零 import）。锁文件再生归合并协调员（只差直接依赖边），
     # 本片只改声明、不碰锁文件。
-    "idna>=3.0.0",
+    "idna>=3.22",
     # wcmatch：受保护路径 glob 唯一权威（2026-12-19 全球扩展第十三批
     # 分片 A 真替换两套手写实现 archive.is_protected 字面前缀/后缀 +
     # separation._protected fnmatch 整串，单出口 src/common/path_glob.py；
@@ -112,7 +112,7 @@ dependencies = [
     # 随包锁 requirements.txt authlib==1.9.5、SBOM 在册，此前仅
     # fastmcp-slim 传递依赖、src 零 import）。锁文件再生归合并
     # 协调员（只差直接依赖边），本片只改声明、不碰锁文件。
-    "authlib>=1.9.0,<2.0.0",
+    "authlib>=1.10.0,<2.0.0",
     # pycrdt：跨设备同步冲突合并唯一权威（2026-12-19 V3 提前线 D
     # 分片 B 真替换 src/sync/engine.py 手写墙钟 LWW；Yrs Rust 绑定，
     # MIT，abi3 wheel。Automerge Python 绑定停在 0.1.2、Yjs 仅 JS
@@ -131,7 +131,7 @@ dependencies = [
     # requirements.txt platformdirs==4.14.5、SBOM/清单在册，此前仅
     # 传递依赖、src 零 import）。锁文件再生归合并协调员（只差直接
     # 依赖边），本片只改声明、不碰锁文件。
-    "platformdirs>=4.0.0",
+    "platformdirs>=4.16.0",
     # jsonpointer：点号路径取值唯一遍历权威（2026-12-19 全球扩展
     # 第十四批分片 B 真替换三处手写 split(".") 遍历 pipelines
     # FileSource/APISource + workflow resolve_field，单出口
@@ -147,7 +147,7 @@ dependencies = [
     # markdown-it-py==4.3.0、compliance 清单在册，此前仅 rich 链
     # 传递依赖、src 零 import）。锁文件再生归合并协调员（只差直接
     # 依赖边），本片只改声明、不碰锁文件。
-    "markdown-it-py>=4.0.0",
+    "markdown-it-py>=4.4.0",
     # requests-toolbelt：multipart/form-data 编码唯一权威（2026-12-19
     # 全球扩展第十六批分片 A 真替换五处手拼 multipart box/clickup/
     # confluence/wordpress 适配器+验收脚本，单出口
@@ -164,7 +164,7 @@ dependencies = [
     # HTML 文本提取唯一权威（单出口 src/common/html_text.py 委托
     # lxml.html，删 knowledge/extractors 手写回调状态机；声明已在位，
     # 无需锁再生）。
-    "lxml>=6.0.0",
+    "lxml>=6.2.1",
     # trafilatura：网页正文提取唯一权威（2026-12-20 后端新增分片 C
     # 真装入；Apache-2.0，实测 2.4.0，单出口
     # src/common/web_extract.py：文章页正文 markdown + 标题/作者/
@@ -221,7 +221,7 @@ dependencies = [
     # 2026-12-19 全球扩展第十八批分片 A 起 reliability/metrics 外壳均委托
     # 它，手写第二套 Prometheus exposition 已删；Apache-2.0，锁 0.26.0
     # requirements/uv.lock/SBOM 在册，声明已在位无需锁再生）。
-    "prometheus-client>=0.19.0",
+    "prometheus-client>=0.27.0",
     # cron 唯一权威（例程 CronSchedule 校验/匹配/到点与 workers 调度器
     # 排期）：完善第二轮 D-R4 引入算到点（手搓三处真分歧：单值带步长
     # 语义错、闰日被 366 天扫描上限误拒、稀疏表达式约 0.76s 分钟扫描）；
@@ -277,7 +277,7 @@ dependencies = [
     # requirements.txt regex==2026.11.9、uv.lock 在册，此前仅传递
     # 依赖、src 零 import）。锁文件再生归合并协调员（只差直接依赖
     # 边），本片只改声明、不碰锁文件。
-    "regex>=2024.0.0",
+    "regex>=2026.12.19",
     # more-itertools：分批切片唯一权威（2026-12-19 全球扩展第二十四批
     # 分片 A 真替换 audit/local_embedding/sinks/aggregation 四处手写
     # range+切片分批，单出口 src/common/chunking.py fail-closed；
@@ -294,7 +294,7 @@ dependencies = [
     # Apache-2.0，随包锁 requirements.txt multidict==7.2.1、uv.lock
     # 在册，此前仅 aiohttp/yarl 链传递依赖、src 零 import）。锁文件
     # 再生归合并协调员（只差直接依赖边），本片只改声明、不碰锁文件。
-    "multidict>=6.0.0",
+    "multidict>=7.3.0",
     # pyasn1：ASN.1 DER 编解码唯一权威（2026-12-19 全球扩展第二十六批
     # 分片 A 真替换 trusted_timestamp/rfc3161_cms/rfc3161_provider
     # 三套手写 DER，单出口 src/common/asn1_der.py fail-closed；
@@ -317,12 +317,12 @@ dependencies = [
     # 1.45.1 是安全基线：opentelemetry-api <1.45.1 命中 CVE-2026-114603
     # （TraceState.from_header ReDoS）。三个包必须同档：sdk 1.45.1 硬依赖
     # api==1.45.1 与 semantic-conventions==0.66b1，instrumentation 同步 0.66b1。
-    "opentelemetry-api>=1.45.1",
-    "opentelemetry-sdk>=1.45.1",
-    "opentelemetry-exporter-otlp>=1.45.1",
-    "opentelemetry-instrumentation-fastapi>=0.66b1",
-    "fastapi>=0.110.0",
-    "uvicorn>=0.29.0",
+    "opentelemetry-api>=1.46.2",
+    "opentelemetry-sdk>=1.46.2",
+    "opentelemetry-exporter-otlp>=1.46.2",
+    "opentelemetry-instrumentation-fastapi>=0.67b2",
+    "fastapi>=0.168.4",
+    "uvicorn>=0.58.0",
     # Windows 桌面集成（系统托盘）使用 pywin32 直接调用 Win32；
     # 仅 Windows 安装（Linux CI/Docker 不拉取），由 src/desktop/tray.py 平台限定加载。
     "pywin32>=306; sys_platform == 'win32'",
@@ -336,7 +336,7 @@ dependencies = [
     # hypothesis 驱动 Policy 执法链的属性测试（tests/test_policy_properties.py）。
     # 与 pytest 同理放在**运行期依赖**而非 dev 组：CI 的 test job 只执行
     # `pip install -e .`，dev 依赖不会安装，否则 CI 收集测试时 ModuleNotFoundError。
-    "hypothesis>=6.100",
+    "hypothesis>=6.177.3",
     "pyyaml>=6.0.5",
     # PyCasbin（Apache-2.0）：Space membership 正式判定
     # （src/company_space/casbin_decision.py，RBAC with domains，
@@ -392,14 +392,14 @@ dependencies = [
     # 传递链"碰巧"带进来：上游一旦取消该 extra，或解析结果换档，模块就会 ImportError。
     #
     # 2026-11-05（阶段 B1）上界收到 2.x：适配层已改用 FastMCP，而
-    # `fastmcp-slim[client,server]==4.1.2` 明确要求 `mcp>=2.2.0,<3.0`；requirements.txt
+    # `fastmcp-slim[client,server]==4.2.11` 明确要求 `mcp>=2.2.0,<3.0`；requirements.txt
     # 锁定的也正是 mcp==2.3.0（与 uv.lock 一致；此前注释写 2.1.1 已过期，
     # 2026-11-13 按 requirements.txt 与 uv.lock 2.3.0 改对）。⚠️ 本机 .venv 原为 mcp 1.29.0（由 CI 用的独立扫描器
     # semgrep 1.183.0 的 `mcp==1.29.0` 硬钉造成漂移），升级后 semgrep CLI 在本机
     # .venv 内会因 `import mcp.server.fastmcp` 失败；semgrep 不是本项目的声明依赖
     # （CI 的 architecture-gate 在**独立 job 独立环境**里 `pip install semgrep`），
     # 故不影响门禁。本地要用 semgrep 请装到独立环境（如 pipx）。
-    "mcp>=2.0.0,<3.0.0",
+    "mcp>=2.4.1,<3.0.0",
     # FastMCP：MCP 适配层的客户端（stdio / streamable HTTP）与服务端实现。
     # Apache-2.0，已登记 oss-registry.yaml。必须显式声明：mcp_adapter.py 顶层
     # `from fastmcp import Client` / `from fastmcp.server import FastMCP`。
@@ -409,7 +409,7 @@ dependencies = [
     # 满足）。旧注释称“不钉会随 phoenix 的 <5,>=4 约束漂到其它 4.x；
     # 不能降到 3.x（phoenix 要求 >=4）”是过期理由——phoenix 已移除，
     # 该约束来源已不存在；钉死只为“用实测过的版本”，放宽须先跑通 MCP 测试。
-    "fastmcp-slim[client,server]==4.1.2",
+    "fastmcp-slim[client,server]==4.2.11",
     "hvac>=2.0.0",
     # cryptography（Apache-2.0/BSD）：技能分享包 Ed25519 签名/验签唯一
     # 权威（src/gateway/skill_share.py，V3 提前线 D 分片 C 删手写市场
@@ -419,7 +419,7 @@ dependencies = [
     # （2026-12-20 备份线真装入 src/backup/age_crypto.py 单出口，
     # 新备份 age 加密、旧 LHBAK1/LHBAK2 只读解密删新写面；
     # age 上游 BSD-3-Clause，pyrage 本体 MIT，锁 1.3.0）。
-    "pyrage>=1.3.0,<2.0.0",
+    "pyrage>=1.4.0,<2.0.0",
     # Playwright（Apache-2.0）：唯一浏览器自动化引擎（browser_tools /
     # desktop 面共用），此前只在 deploy-closure extra，产品运行时
     # 浏览器工具会因缺包不可用，现升运行期依赖。驱动包本身不带
@@ -455,16 +455,16 @@ dependencies = [
     # gateway/security 两处手写 RFC 6238 并存。升基础依赖，单出口
     # src/common/totp_core.py 全委托、删手写 HMAC 回退（锁已有 2.10.0，
     # 锁再生只差直接依赖边，归合并协调员）。
-    "pyotp>=2.9.0",
+    "pyotp>=2.12.5",
     # 密码散列是核心路径（src/security/encryption.py 主路径用 bcrypt；
     # 缺失时才退到 PBKDF2-SHA256），不是可选项：2026-11-13 D 组门禁
     # NO-GO 修复轮把它从 [security] extra 加回基础依赖——新包默认不含
     # bcrypt 时密码哈希只能走回退，见 packaging/dropped-packages.md。
-    "bcrypt>=4.1.0",
+    "bcrypt>=5.1.0",
     # kernel foundation（Jarvis-O/packages/kernel）显式依赖：
     # redis 是 config 里的必填项；qdrant-client 此前只靠传递依赖"碰巧可 import"。
-    "redis>=5.0.0",
-    "qdrant-client>=1.9.0",
+    "redis>=8.2.1",
+    "qdrant-client>=1.21.0",
     # 异步引擎回归测试用 sqlite+aiosqlite 驱动（直接声明，不靠传递带入）。
     "aiosqlite>=0.20.0",
     # RestrictedPython：受限执行面（src/plugins/sandbox/backends/restricted_python_backend.py）。
@@ -490,7 +490,7 @@ dependencies = [
     "sqlalchemy>=2.1.10",
     # starlette：src/gateway/console_static.py 顶层 from starlette.staticfiles /
     #   exceptions。它是 fastapi 的传递依赖，但本仓直接用其符号，应显式声明。
-    "starlette>=0.36.3",
+    "starlette>=1.11.2",
     # sse-starlette（BSD-3-Clause，oss-registry 已登记）：三处 SSE
     # （chat/avatar/desktop）的帧/心跳/断连层，替代手搓帧
     # （replace9）。此前仅为传递依赖，现为直接 import 须显式声明。
@@ -520,7 +520,7 @@ dependencies = [
     #   from packaging.version import Version/InvalidVersion（插件版本
     #   解析）；技能分享包版本归一/兼容 SpecifierSet 亦归它
     #   （src/gateway/skill_share.py），不再手写版本比较。
-    "packaging>=23.0",
+    "packaging>=26.4",
     #
     # ---- 以下 4 个同样是直接 import，但**藏在函数体里**（含 try: 内的缩进块），
     # 所以初版扫描没看到。补上后 verify_dependency_declaration_surface.py 才会安静。
@@ -538,7 +538,7 @@ dependencies = [
     "psutil>=5.9.0",
     # pydantic-monty-client（import pydantic_monty）：
     #   src/plugins/sandbox/backends/monty_backend.py —— 受限执行后端。
-    "pydantic-monty-client>=0.0.20",
+    "pydantic-monty-client>=1.7.0",
     # ---- 知识库文件导入（src/knowledge/extractors.py）----
     # pypdf：PDF 文本层提取 + 逐页页码。BSD-3-Clause（PyPI 元数据实测
     #   License-Expression，无 copyleft）。选择它而不是 pymupdf（AGPL，本项目
@@ -560,7 +560,7 @@ dependencies = [
     # pdfium 文本 API 不暴露不双写；扫描 PDF 渲染+OCR、文档预览走
     # 此面。体积评估：安装约 8MB、知识摄入生产路径，入核心依赖不
     # 设 extra 分档；懒导入缺失 503。锁/SBOM 再生归合并协调员。
-    "pypdfium2>=5.0.0,<6.0.0",
+    "pypdfium2>=5.16.0,<6.0.0",
     "python-docx>=1.1.0",
     # ---- 文档全格式解析（全球新缺口分片 A，2026-12-19；单一提取出口
     # src/knowledge/extractors.py，企业 KB 手写 XLSX 解析已删）----
@@ -818,7 +818,7 @@ codegraph = [
 # 回退原文截断。升级须重跑裁剪审
 # docs/compliance/headroom-trim-audit-20261220.md。
 context-compression = [
-    "opentelemetry-api>=1.45.2,<1.46",
+    "opentelemetry-api>=1.46.2,<1.47",
     "tiktoken>=0.5.0",
     "pydantic>=2.14.4",
     "click>=8.5.0",
@@ -826,14 +826,14 @@ context-compression = [
     "pyyaml>=6.0.5",
     "tomlkit>=0.15.2,<1.0",
     "truststore>=0.10.0",
-    "filelock>=4.2.1",
+    "filelock>=4.7.0",
 ]
 # src/ai/providers.py `GoogleProvider.generate()` 惰性导入 `google.genai`
 # （google-genai 新 SDK）。旧版 `google-generativeai` 已从依赖面移除：它把
 # `protobuf<6` 钉死，与随包实装的 protobuf 6.x（googleapis-common-protos 要求）
 # 直接冲突，安装期即 ResolutionImpossible。google-genai 自身不依赖 protobuf。
 google = [
-    "google-genai>=2.22.0",
+    "google-genai>=3.12.0",
 ]
 # 数据库迁移工具 alembic。**可选**，且不进运行期依赖：网关启动时
 # src/upgrade/startup_migration.py 只在真需迁移时才在函数内懒加载 alembic
@@ -897,7 +897,7 @@ dbos = [
 # SDK/graph 传递依赖，默认安装不为校验背整套 Agent 框架；不用
 # Logfire/Gateway。
 pydantic-ai = [
-    "pydantic-ai-slim==2.82.0",
+    "pydantic-ai-slim==2.84.0",
 ]
 # langgraph-checkpoint extra 已随 B-15 shadow 删除。
 # 0.4.6 F 组（语音 / OCR / 日历记账）：全部**可选 extra**，不进运行期依赖。
