@@ -4497,8 +4497,14 @@ class SidecarSupervisor:
                     # below keeps a still-live survivor
                     # standing.
                     try:
-                        if self._process_group_alive(
-                                candidate.proc):
+                        # Pump held (321B): kill gate
+                        # judged only process-group
+                        # alive (319B/320B twin); a
+                        # pump-held dead candidate was
+                        # never kill-attempted. Read
+                        # the one survivor truth.
+                        if self._survivor_standing(
+                                candidate):
                             self._kill_child(
                                 candidate, wait_s=0.25)
                     except Exception:
@@ -13586,7 +13592,9 @@ class SidecarSupervisor:
                 # it. Guard per survivor; the prune below
                 # keeps a still-live survivor standing.
                 try:
-                    if self._process_group_alive(survivor.proc):
+                    # Pump held (321B): see stop reap
+                    # tick; gate on survivor truth.
+                    if self._survivor_standing(survivor):
                         self._kill_child(survivor, wait_s=0.25)
                 except Exception:
                     logger.exception(
@@ -13999,7 +14007,9 @@ class SidecarSupervisor:
                 # guard (160B): same transient kill
                 # failure, same dropped owner.
                 try:
-                    if self._process_group_alive(candidate.proc):
+                    # Pump held (321B): see stop reap
+                    # tick; gate on survivor truth.
+                    if self._survivor_standing(candidate):
                         self._kill_child(candidate, wait_s=0.25)
                 except Exception:
                     logger.exception(

@@ -54941,3 +54941,62 @@ def test_survivors_all_dead_pump_held_candidate_stands():
     finally:
         release.set()
         pump.join(timeout=5)
+
+
+def test_reap_pump_held_candidate_kill_attempted():
+    # 321B: the three reap loops (orphan reap,
+    # blocked-survivor reap, stop reap tick) gated
+    # _kill_child only on process-group alive
+    # (319B/320B twin); a dead candidate whose pump
+    # stands blocked on a pipe an uncaptured
+    # descendant holds (98B survivor truth) was
+    # never kill-attempted, so the captured pipe
+    # holder was never signalled and the survivor
+    # wedged standing forever. Gate on the one
+    # survivor truth instead.
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    sup = SidecarSupervisor(SidecarConfig(
+        startup_timeout_s=0.01, shutdown_grace_s=0.01,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.05,
+        health_probe_timeout_s=0.01))
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "pass"],
+        start_new_session=True)
+    proc.wait(timeout=5)
+    SidecarSupervisor._pin_root_identity(proc)
+    release = threading.Event()
+    pump = threading.Thread(
+        target=release.wait, daemon=True)
+    pump.start()
+    child = _Child(proc=proc, token="",
+                   pump_threads=(pump,))
+    killed = []
+    sup._kill_child = (
+        lambda c, wait_s=5.0: killed.append(c) or True)
+    try:
+        with sup._lock:
+            sup._child = None
+            sup._spawning_child = None
+            sup._survivors = [child]
+            generation = sup._generation
+        sup._reap_orphans_pass(generation)
+        assert child in killed, (
+            "orphan reap never kill-attempted a "
+            "pump-held dead survivor")
+        killed.clear()
+        sup._reap_blocked_survivor(child)
+        assert child in killed, (
+            "blocked reap never kill-attempted a "
+            "pump-held dead survivor")
+    finally:
+        release.set()
+        pump.join(timeout=5)
