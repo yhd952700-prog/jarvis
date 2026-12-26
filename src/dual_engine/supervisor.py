@@ -8771,26 +8771,49 @@ class SidecarSupervisor:
         with self._lock:
             serving = self._child
             held = list(self._survivors)
+            # Spawning held (314B): stand judged
+            # only survivors; ownerless spawning
+            # tree could stand beside a nowhere
+            # landing (313B twin). Owner-alive
+            # spawning stays its owner's; a
+            # registered spawning candidate stays
+            # the reap cadence's.
+            spawning = self._spawning_child
+            owner = self._spawning_owner
+            if spawning is None \
+                    or spawning is child \
+                    or spawning is serving \
+                    or spawning in held \
+                    or (owner is not None
+                        and owner.is_alive()):
+                spawning = None
         candidates = [child, *(
             candidate for candidate in held
             if candidate is not child
             and candidate is not serving)]
+        if spawning is not None:
+            candidates.append(spawning)
         clean = []
         child_standing = False
         for candidate in candidates:
             if self._survivor_standing(candidate):
-                if candidate is child:
+                if candidate is child \
+                        or candidate is spawning:
                     child_standing = True
             else:
                 clean.append(candidate)
         if not child_standing:
             for candidate in (
                     *(candidate for candidate in clean
-                      if candidate is not child),
+                      if candidate is not child
+                      and candidate is not spawning),
+                    *(candidate for candidate in clean
+                      if candidate is spawning),
                     *(candidate for candidate in clean
                       if candidate is child)):
                 if self._survivor_standing(candidate) \
-                        and candidate is child:
+                        and (candidate is child
+                             or candidate is spawning):
                     child_standing = True
         if child_standing:
             with self._lock:

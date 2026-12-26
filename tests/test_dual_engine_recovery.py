@@ -54413,3 +54413,81 @@ def test_containment_clear_spawning_held_candidate_confirms():
         for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+def test_containment_stand_spawning_held_candidate_confirms():
+    # 314B: containment stand held set judged only
+    # _survivors and omitted ownerless
+    # _spawning_child (313B twin): a dead target stood
+    # nowhere beside live spawning tree nobody owns,
+    # so no reaper ever stood over it.
+    import contextlib
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    procs: list = []
+    sups: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def make_sup(owner_alive):
+        sup = SidecarSupervisor(FAST)
+        sups.append(sup)
+        child_proc = spawn()
+        SidecarSupervisor._pin_root_identity(child_proc)
+        child_proc.kill()
+        child_proc.wait(timeout=5)
+        spawning = spawn()
+        SidecarSupervisor._pin_root_identity(spawning)
+        release = threading.Event()
+        owner = threading.Thread(
+            target=release.wait, daemon=True)
+        owner.start()
+        if not owner_alive:
+            release.set()
+            owner.join(timeout=5)
+        child = _Child(proc=child_proc, token="")
+        with sup._lock:
+            sup._child = None
+            sup._survivors = []
+            sup._spawning_child = _Child(
+                proc=spawning, token="")
+            sup._spawning_owner = owner
+            sup._emergency_stopped = True
+        return sup, child, spawning, release
+
+    try:
+        sup, child, spawning, _ = make_sup(
+            owner_alive=False)
+        sup._stand_containment_survivor(child)
+        with sup._lock:
+            stood = list(sup._survivors)
+        assert child in stood, (
+            "containment stand landed nowhere beside "
+            "ownerless spawning candidate")
+        assert spawning.poll() is None
+        sup, child, spawning, release = make_sup(
+            owner_alive=True)
+        sup._stand_containment_survivor(child)
+        with sup._lock:
+            stood = list(sup._survivors)
+        assert child not in stood
+        release.set()
+    finally:
+        for proc in procs:
+            with contextlib.suppress(Exception):
+                proc.kill()
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()
