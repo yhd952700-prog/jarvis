@@ -7,6 +7,7 @@ retained 嵌套内容进回执；tier/claim 与残留不一致的回执验证
 """
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import shutil
@@ -46,7 +47,9 @@ def test_single_baseline_spike_must_not_mask_last_day(ts_cores):
     # 28 天 $1 + 历史单日 $100 污染 mean/std：最近一日 $20（20x
     # 中位）全样本 z=0.82 漏报。移除基线内自身 outlier 的单日
     # 后复判必须报 anomaly，并标明判定依据。
-    report = scan_cost_anomaly(_rows("bot-a", [1.0] * 28 + [100.0, 20.0]))
+    report = scan_cost_anomaly(
+        _rows("bot-a", [1.0] * 28 + [100.0, 20.0]),
+        today=datetime.date(2026, 12, 30))
     assert [a["bot_id"] for a in report["anomalies"]] == ["bot-a"]
     assert report["anomalies"][0]["judgement_basis"] == (
         "leave_one_out_baseline_outlier")

@@ -43,6 +43,11 @@ SCHEMA = "jarvis.cost-anomaly/v1"
 MIN_DAYS = 7
 Z_THRESHOLD = 2.0
 ABSOLUTE_FLOOR_USD = 1.0
+# Bounded series (2026-12-26): zero-fill span is capped so one
+# corrupt far-past/far-future ledger date cannot inflate the
+# daily series to millions of zeros (IPC/memory blow-up that
+# kills the scan) -- see scan_cost_anomaly.
+MAX_SERIES_DAYS = 366
 
 
 def _day(row: Dict[str, Any]) -> str:
@@ -81,8 +86,15 @@ def scan_cost_anomaly(
     min_days: int = MIN_DAYS,
     threshold: float = Z_THRESHOLD,
     rows_truncated: bool = False,
+    today: datetime.date | None = None,
 ) -> Dict[str, Any]:
     """按员工日花费序列判突增；只读判定，不执行暂停。"""
+    # Future-dated spend is a corrupt ledger row, never the
+    # judged last day: it counts unattributed/degrading like
+    # other corrupt rows. One grace day covers timezone edges
+    # in created_at stamps.
+    horizon = (today or datetime.datetime.now(
+        datetime.timezone.utc).date()) + datetime.timedelta(days=1)
     per_bot: Dict[str, Dict[str, float]] = {}
     unknown_rows = 0
     unattributed_rows = 0
@@ -95,7 +107,8 @@ def scan_cost_anomaly(
         actor = row.get("actor")
         bot = actor.strip() if isinstance(actor, str) else ""
         day = _day(row)
-        if not bot or not day:
+        if not bot or not day or (
+                datetime.date.fromisoformat(day) > horizon):
             # Spend that cannot be attributed to a bot/day must
             # not vanish from the scan (it degrades the tier).
             unknown_rows += 1
@@ -117,11 +130,21 @@ def scan_cost_anomaly(
     # separately and degrade; they are never filled as 0.
     series_by_bot = {}
     zero_filled_days = 0
+    series_windowed_bots = 0
     for bot in ordered:
         days = sorted(per_bot[bot])
         first = datetime.date.fromisoformat(days[0])
         last = datetime.date.fromisoformat(days[-1])
         span = (last - first).days + 1
+        if span > MAX_SERIES_DAYS:
+            # Window to the most recent MAX_SERIES_DAYS calendar
+            # days; older history dropping out degrades the tier
+            # via the rows_truncated fact, never reads ready.
+            first = last - datetime.timedelta(
+                days=MAX_SERIES_DAYS - 1)
+            span = MAX_SERIES_DAYS
+            series_windowed_bots += 1
+            rows_truncated = True
         series = []
         for offset in range(span):
             day = (first + datetime.timedelta(days=offset)).isoformat()
@@ -200,6 +223,7 @@ def scan_cost_anomaly(
         "unknown_price_rows": unknown_rows,
         "unattributed_rows": unattributed_rows,
         "rows_truncated": bool(rows_truncated),
+        "series_windowed_bots": series_windowed_bots,
         "judgement": (
             "z-score outlier on per-bot daily known-price cost "
             "(descriptive-stats core, leave-one-out re-judgement "
@@ -239,5 +263,6 @@ def scan_and_pause(
     return report
 
 
-__all__ = ["MIN_DAYS", "SCHEMA", "Z_THRESHOLD", "scan_and_pause",
+__all__ = ["MAX_SERIES_DAYS", "MIN_DAYS", "SCHEMA",
+           "Z_THRESHOLD", "scan_and_pause",
            "scan_cost_anomaly"]
