@@ -30,8 +30,9 @@ emotion_value/sentiment_value，本批只判心情字段本身。
 状态非心情判定；情绪词典/分诊归 emotion sweep。
 
 ## 登记残留
-- 相邻档案字段（personality/idea/direction 等）内部
-  store 仍 str() 化，属档案字段面未在本批归一。
+- 相邻档案字段残留已由 profile sweep 清（见
+  PROFILE-SWEEP-20261226.md），单行判定同走
+  profile_value 权威。
 - 存量坏心情行不回写清洗，读面/提示词面已防伪造，
   下次编辑/同步时清掉。
 - 心情无枚举口径（自由标签），枚举化属产品决策。

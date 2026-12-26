@@ -21,40 +21,18 @@ forge prompt lines or bloat the prompt.
 """
 from __future__ import annotations
 
-import unicodedata
 from typing import Any, Optional
+
+from src.common.profile_value import (
+    judge_single_line, single_line_for_prompt)
 
 #: Same cap as the gateway BotCreate/BotPatch payloads.
 MAX_MOOD_CHARS = 100
 
-# Bidi/format controls that can visually reorder a label;
-# ZWNJ/ZWJ stay (legitimate in some scripts/emoji).
-_FORMAT_REJECT = frozenset(
-    "\u200e\u200f\u202a\u202b\u202c\u202d\u202e"
-    "\u2066\u2067\u2068\u2069\ufeff"
-)
-
 
 def mood_or_none(value: Any) -> Optional[str]:
     """Trimmed single-line mood, "" when unset, None invalid."""
-    if value is None:
-        return ""
-    if not isinstance(value, str):
-        return None
-    trimmed = value.strip()
-    if len(trimmed) > MAX_MOOD_CHARS:
-        return None
-    for char in trimmed:
-        code = ord(char)
-        if code < 0x20 or code == 0x7F:
-            return None
-        if 0xD800 <= code <= 0xDFFF:
-            return None
-        if char in _FORMAT_REJECT:
-            return None
-        if unicodedata.category(char) == "Cc":
-            return None
-    return trimmed
+    return judge_single_line(value, MAX_MOOD_CHARS)
 
 
 def mood_or_empty(value: Any) -> str:
@@ -65,13 +43,4 @@ def mood_or_empty(value: Any) -> str:
 
 def mood_for_prompt(value: Any) -> str:
     """Legacy stored row -> one safe prompt line, capped."""
-    if not isinstance(value, str):
-        return ""
-    cleaned = "".join(
-        char if (ord(char) >= 0x20 and ord(char) != 0x7F
-                 and not 0xD800 <= ord(char) <= 0xDFFF
-                 and char not in _FORMAT_REJECT)
-        else " "
-        for char in value
-    )
-    return " ".join(cleaned.split())[:MAX_MOOD_CHARS].strip()
+    return single_line_for_prompt(value, MAX_MOOD_CHARS)

@@ -28,6 +28,8 @@ from src.common.data_paths import resolve_store_path
 from src._time import utc_now_iso_aware as _now_iso
 from src.common.json_codec import dumps_json, loads_json
 from src.common.mood_value import mood_or_empty, mood_or_none
+from src.common.profile_value import (
+    PROFILE_CAPS, PROFILE_LABELS, profile_or_empty, profile_or_none)
 from src.common.singleton import LazySingleton
 
 _log = logging.getLogger(__name__)
@@ -860,6 +862,17 @@ class WorkbenchStore:
         if mood is None:
             raise RegistryFieldError(
                 "invalid_mood", "心情须为 100 字内单行文本。")
+        # 档案判定（profile_value 唯一权威）：名字/职责/性格/想法/
+        # 方向/性别/配色/配件非字符串/超界/换行控制字符一律拒绝，
+        # 不 str() 化落库、不进提示词伪造行。
+        profile = {}
+        for _field, _cap in PROFILE_CAPS.items():
+            _judged = profile_or_none(_field, fields.get(_field))
+            if _judged is None:
+                raise RegistryFieldError(
+                    f"invalid_{_field}",
+                    f"{PROFILE_LABELS[_field]}须为 {_cap} 字内单行文本。")
+            profile[_field] = _judged
         # Registry 增量字段先校验再落库：avatar_id 非法、parent 自指/
         # 不存在/跨账号/成环一律 RegistryFieldError，不建半成品 Bot。
         avatar_id = validate_avatar_id(
@@ -935,15 +948,15 @@ class WorkbenchStore:
                 (
                     bot_id,
                     owner,
-                    str(fields.get("name") or ""),
-                    str(fields.get("job") or ""),
-                    str(fields.get("personality") or ""),
-                    str(fields.get("idea") or ""),
-                    str(fields.get("direction") or ""),
+                    profile["name"],
+                    profile["job"],
+                    profile["personality"],
+                    profile["idea"],
+                    profile["direction"],
                     mood,
-                    str(fields.get("gender") or ""),
-                    str(fields.get("color") or ""),
-                    str(fields.get("accessory") or ""),
+                    profile["gender"],
+                    profile["color"],
+                    profile["accessory"],
                     str(fields.get("shape") or ""),
                     str(fields.get("model_id") or ""),
                     str(fields.get("system_prompt") or ""),
@@ -1022,6 +1035,14 @@ class WorkbenchStore:
                 raise RegistryFieldError(
                     "invalid_mood", "心情须为 100 字内单行文本。")
             patch = {**patch, "mood": _mood}
+        for _field, _cap in PROFILE_CAPS.items():
+            if _field in patch and patch[_field] is not None:
+                _judged = profile_or_none(_field, patch[_field])
+                if _judged is None:
+                    raise RegistryFieldError(
+                        f"invalid_{_field}",
+                        f"{PROFILE_LABELS[_field]}须为 {_cap} 字内单行文本。")
+                patch = {**patch, _field: _judged}
         _allow_chief_avatar = _is_chief_config(
             patch.get("advanced_config")
         ) or _is_chief_config(existing.get("advanced_config"))
@@ -1507,15 +1528,15 @@ class WorkbenchStore:
                 (
                     bot_id,
                     owner,
-                    str(row.get("name") or ""),
-                    str(row.get("job") or ""),
-                    str(row.get("personality") or ""),
-                    str(row.get("idea") or ""),
-                    str(row.get("direction") or ""),
+                    profile_or_empty("name", row.get("name")),
+                    profile_or_empty("job", row.get("job")),
+                    profile_or_empty("personality", row.get("personality")),
+                    profile_or_empty("idea", row.get("idea")),
+                    profile_or_empty("direction", row.get("direction")),
                     mood_or_empty(row.get("mood")),
-                    str(row.get("gender") or ""),
-                    str(row.get("color") or ""),
-                    str(row.get("accessory") or ""),
+                    profile_or_empty("gender", row.get("gender")),
+                    profile_or_empty("color", row.get("color")),
+                    profile_or_empty("accessory", row.get("accessory")),
                     str(row.get("shape") or ""),
                     str(row.get("model_id") or ""),
                     str(row.get("system_prompt") or ""),
@@ -1907,15 +1928,17 @@ class WorkbenchStore:
                     (
                         bot_id,
                         owner,
-                        str(merged.get("name") or "未命名 Bot"),
-                        str(merged.get("job") or ""),
-                        str(merged.get("personality") or ""),
-                        str(merged.get("idea") or ""),
-                        str(merged.get("direction") or ""),
+                        profile_or_empty("name", merged.get("name"))
+                        or "未命名 Bot",
+                        profile_or_empty("job", merged.get("job")),
+                        profile_or_empty(
+                            "personality", merged.get("personality")),
+                        profile_or_empty("idea", merged.get("idea")),
+                        profile_or_empty("direction", merged.get("direction")),
                         mood_or_empty(merged.get("mood")),
-                        str(merged.get("gender") or ""),
-                        str(merged.get("color") or ""),
-                        str(merged.get("accessory") or ""),
+                        profile_or_empty("gender", merged.get("gender")),
+                        profile_or_empty("color", merged.get("color")),
+                        profile_or_empty("accessory", merged.get("accessory")),
                         str(merged.get("shape") or ""),
                         str(merged.get("model_id") or ""),
                         str(merged.get("system_prompt") or ""),
