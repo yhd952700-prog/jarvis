@@ -23,6 +23,7 @@ capabilities/allowed-tools/declared_risk，与 ``skill_import`` 的清单字段�
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import json
 import re
 import threading
@@ -223,14 +224,37 @@ class _LoopRunner:
         self._thread = threading.Thread(target=self._loop.run_forever, daemon=True, name="mcp-bridge-loop")
         self._thread.start()
         self._adapters: Dict[str, Any] = {}
+        # 同名 server 调用串行：fingerprint 切换 disconnect 旧会话
+        # 绝不能打断在途调用；不同 server 仍并行。锁只在 loop
+        # 线程内创建/使用（_call 在 loop 里跑）。
+        self._server_locks: Dict[str, asyncio.Lock] = {}
 
     def run(self, coro_factory: Callable[[], Any], timeout: float = 60.0) -> Any:
         fut = asyncio.run_coroutine_threadsafe(coro_factory(), self._loop)
-        return fut.result(timeout=timeout)
+        try:
+            return fut.result(timeout=timeout)
+        except concurrent.futures.TimeoutError:
+            # 超时必须取消协程：只放弃等待会让外部工具在后台续跑
+            # （有副作用的写工具超时后仍可能执行完，且占着会话锁）。
+            fut.cancel()
+            raise
 
     async def _call(self, server_cfg: Dict[str, Any], tool_name: str,
                     arguments: Dict[str, Any], *, agent_id: str = "",
                     space_id: Optional[str] = None) -> str:
+        name = str(server_cfg["name"])
+        lock = self._server_locks.get(name)
+        if lock is None:
+            lock = self._server_locks[name] = asyncio.Lock()
+        async with lock:
+            return await self._call_locked(
+                server_cfg, tool_name, arguments,
+                agent_id=agent_id, space_id=space_id)
+
+    async def _call_locked(self, server_cfg: Dict[str, Any], tool_name: str,
+                           arguments: Dict[str, Any], *,
+                           agent_id: str = "",
+                           space_id: Optional[str] = None) -> str:
         from src.adapters.mcp.mcp_adapter import MCPAdapter, MCPServerConfig
 
         from .store import resolve_server_secrets

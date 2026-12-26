@@ -218,8 +218,27 @@ def load_servers(path: Optional[Path] = None) -> List[Dict[str, Any]]:
     return out
 
 
+def _write_lock(target: Path):
+    """跨进程写事务锁（portalocker 唯一权威）：读-改-写全程串行。
+
+    原子写只保证单次写不撕裂；两网关进程并发 add/update/remove
+    各自读旧全量再整份覆盖，后写者会吞掉先写者的改动（撤销
+    停用/删 server 也可能被并发旧快照复活）。所有 RMW 面共用
+    同一把 <文件>.lock。
+    """
+    from src.common.atomic_write import exclusive_file_lock
+
+    return exclusive_file_lock(f"{target}.lock", description="MCP 配置")
+
+
+def _save_servers_unlocked(servers: List[Dict[str, Any]], target: Path) -> None:
+    _atomic_write_json(target, {"servers": list(servers)})
+
+
 def save_servers(servers: List[Dict[str, Any]], path: Optional[Path] = None) -> None:
-    _atomic_write_json(path or config_path(), {"servers": list(servers)})
+    target = path or config_path()
+    with _write_lock(target):
+        _save_servers_unlocked(servers, target)
 
 
 def validate_server(raw: Dict[str, Any], *, existing_names: Optional[set] = None,
@@ -346,15 +365,25 @@ def validate_server(raw: Dict[str, Any], *, existing_names: Optional[set] = None
 
 
 def add_server(raw: Dict[str, Any], path: Optional[Path] = None) -> Dict[str, Any]:
-    servers = load_servers(path)
-    entry = validate_server(raw, existing_names={s["name"] for s in servers})
-    servers.append(entry)
-    save_servers(servers, path)
-    return entry
+    target = path or config_path()
+    with _write_lock(target):
+        servers = load_servers(target)
+        entry = validate_server(
+            raw, existing_names={s["name"] for s in servers})
+        servers.append(entry)
+        _save_servers_unlocked(servers, target)
+        return entry
 
 
 def update_server(name: str, patch: Dict[str, Any], path: Optional[Path] = None) -> Dict[str, Any]:
-    servers = load_servers(path)
+    target = path or config_path()
+    with _write_lock(target):
+        return _update_server_locked(name, patch, target)
+
+
+def _update_server_locked(name: str, patch: Dict[str, Any],
+                          target: Path) -> Dict[str, Any]:
+    servers = load_servers(target)
     for i, s in enumerate(servers):
         if s.get("name") == name:
             merged = {**s, **patch, "name": name}
@@ -384,33 +413,37 @@ def update_server(name: str, patch: Dict[str, Any], path: Optional[Path] = None)
                                     f"server「{name}」改绑 Space 时保险库"
                                     f"归属同步失败（{exc}），未保存。") from exc
             servers[i] = entry
-            save_servers(servers, path)
+            _save_servers_unlocked(servers, target)
             return entry
     raise MCPConfigError(f"没有叫「{name}」的 MCP server，无法修改。")
 
 
 def set_enabled(name: str, enabled: bool, path: Optional[Path] = None) -> Dict[str, Any]:
     # 启停不走 validate/迁移：停用是撤销路径，保险库不可用也必须能停。
-    servers = load_servers(path)
-    for i, s in enumerate(servers):
-        if s.get("name") == name:
-            entry = {**s, "enabled": bool(enabled)}
-            # 存量配置补齐绑定字段形状（值不变，仍是未绑定=机主专用）。
-            entry.setdefault("space_id", "")
-            entry.setdefault("visible_bots", [])
-            servers[i] = entry
-            save_servers(servers, path)
-            return entry
+    target = path or config_path()
+    with _write_lock(target):
+        servers = load_servers(target)
+        for i, s in enumerate(servers):
+            if s.get("name") == name:
+                entry = {**s, "enabled": bool(enabled)}
+                # 存量配置补齐绑定字段形状（值不变，仍是未绑定=机主专用）。
+                entry.setdefault("space_id", "")
+                entry.setdefault("visible_bots", [])
+                servers[i] = entry
+                _save_servers_unlocked(servers, target)
+                return entry
     raise MCPConfigError(f"没有叫「{name}」的 MCP server，无法修改。")
 
 
 def remove_server(name: str, path: Optional[Path] = None) -> bool:
-    servers = load_servers(path)
-    kept = [s for s in servers if s.get("name") != name]
-    if len(kept) == len(servers):
-        return False
-    save_servers(kept, path)
-    return True
+    target = path or config_path()
+    with _write_lock(target):
+        servers = load_servers(target)
+        kept = [s for s in servers if s.get("name") != name]
+        if len(kept) == len(servers):
+            return False
+        _save_servers_unlocked(kept, target)
+        return True
 
 
 def get_server(name: str, path: Optional[Path] = None) -> Optional[Dict[str, Any]]:
@@ -452,14 +485,17 @@ def load_discovered(path: Optional[Path] = None) -> Dict[str, Any]:
 def save_discovered(server: str, tools: List[Dict[str, Any]], manifest: Dict[str, Any],
                     path: Optional[Path] = None) -> None:
     target = path or discovered_path()
-    data = load_discovered(target)
-    data[server] = {"discovered_at": _now(), "tools": tools, "manifest": manifest}
-    _atomic_write_json(target, data)
+    with _write_lock(target):
+        data = load_discovered(target)
+        data[server] = {"discovered_at": _now(), "tools": tools,
+                        "manifest": manifest}
+        _atomic_write_json(target, data)
 
 
 def drop_discovered(server: str, path: Optional[Path] = None) -> None:
     target = path or discovered_path()
-    data = load_discovered(target)
-    if server in data:
-        del data[server]
-        _atomic_write_json(target, data)
+    with _write_lock(target):
+        data = load_discovered(target)
+        if server in data:
+            del data[server]
+            _atomic_write_json(target, data)
