@@ -3526,7 +3526,22 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "DraftSight" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "DraftSight" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "ZWCAD" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ZWCAD" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ZWCAD" }),
+  # nanoCADSolidWorks用户数据根精确同拒（第三百二十六批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：
+  # Documents\nanoCAD（图纸）、
+  # %APPDATA%\nanoCAD（设置）、
+  # Documents\SolidWorks（图纸）与
+  # %APPDATA%\SolidWorks（设置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 卸载递归删连带删 CAD 图纸与设置，
+  # 再无恢复。精确相等即拒；专用子目录与
+  # 普通同名目录照常放行。
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "nanoCAD" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "nanoCAD" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "SolidWorks" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SolidWorks" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -7100,7 +7115,22 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "DraftSight" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "DraftSight" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "ZWCAD" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ZWCAD" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ZWCAD" }),
+  # nanoCADSolidWorks用户数据根精确同拒（第三百二十六批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：
+  # Documents\nanoCAD（图纸）、
+  # %APPDATA%\nanoCAD（设置）、
+  # Documents\SolidWorks（图纸）与
+  # %APPDATA%\SolidWorks（设置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 卸载递归删连带删 CAD 图纸与设置，
+  # 再无恢复。精确相等即拒；专用子目录与
+  # 普通同名目录照常放行。
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "nanoCAD" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "nanoCAD" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "SolidWorks" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "SolidWorks" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

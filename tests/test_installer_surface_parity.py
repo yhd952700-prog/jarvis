@@ -25642,3 +25642,78 @@ def test_draftsight_zwcad_user_data_roots_rejected() -> None:
         assert needle in macro, (
             f"NSI DraftSightZWCAD用户数据根宏缺 {needle}")
     assert "DraftSightZWCAD用户数据根" in macro
+
+def test_nanocad_solidworks_user_data_roots_rejected() -> None:
+    """326C: nanoCAD/SolidWorks user data roots.
+
+    Documents\\nanoCAD (drawings),
+    %APPDATA%\\nanoCAD (settings),
+    Documents\\SolidWorks (drawings) and
+    %APPDATA%\\SolidWorks (settings) are in no
+    exact set on any face. Chosen as program,
+    data or backup dir, recursive deletion
+    removes CAD drawings and settings, with
+    no recovery. Reject exactly on all faces;
+    dedicated subdirs and ordinary same-name
+    dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百二十六批 C" in text, (
+            f"{face} nanoCADSolidWorks用户数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\documents\\nanocad",
+        "c:\\users\\u\\appdata\\roaming\\nanocad",
+        "c:\\users\\u\\documents\\solidworks",
+        "c:\\users\\u\\appdata\\roaming\\solidworks",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    profile = "C:\\Users\\u"
+    appdata = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(profile + "\\Documents\\nanoCAD")
+    assert is_root(appdata + "\\nanoCAD\\")
+    assert is_root(profile + "\\Documents\\SolidWorks")
+    assert is_root(appdata + "\\SolidWorks")
+    assert not is_root(
+        profile + "\\Documents\\nanoCAD\\JarvisData")
+    assert not is_root("D:\\nanoCAD")
+    assert not is_root("D:\\SolidWorks")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in (
+                ("{%USERPROFILE}", "Documents\\nanoCAD"),
+                ("{userappdata}", "nanoCAD"),
+                ("{%USERPROFILE}", "Documents\\SolidWorks"),
+                ("{userappdata}", "SolidWorks")):
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺nanoCADSolidWorks用户"
+                f"数据根 {leaf}")
+        assert "nanoCADSolidWorks用户数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ('"nanoCAD"', '"SolidWorks"'):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺nanoCADSolidWorks用户"
+                f"数据根 {needle}")
+        assert "nanoCADSolidWorks用户数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    for needle in ('"$PROFILE\\Documents\\nanoCAD"',
+                   '"$R3\\nanoCAD"',
+                   '"$PROFILE\\Documents\\SolidWorks"',
+                   '"$R3\\SolidWorks"'):
+        assert needle in macro, (
+            f"NSI nanoCADSolidWorks用户数据根宏缺 {needle}")
+    assert "nanoCADSolidWorks用户数据根" in macro
