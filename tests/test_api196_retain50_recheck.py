@@ -3,7 +3,7 @@
 对账表 docs/API196-RETAIN50-RECHECK-20261225.md：原 retain 50 +
 selfmod 6 转 retain = 56 ops，retain 39 / 零引用候选 1 / 已删核销 16。
 本测试只钉两件可机检事实：已删 16 不在 openapi 登记内（防静默复活），
-零引用候选 cap-policy 仍登记在位（登记不删，删除须 Hughes 批准）。
+零引用候选 cap-policy 已于 2026-12-26 经 Hughes 批准删除、不得复活。
 """
 
 from __future__ import annotations
@@ -55,6 +55,6 @@ def test_retain50_deleted16_absent_from_openapi():
         assert (method, path) not in ops, f"已删核销面复活：{method} {path}"
 
 
-def test_cap_policy_zero_ref_candidate_registered_not_deleted():
-    # 零引用只登记不删：仍在 openapi，删除须走加速门+Hughes 批准。
-    assert ("GET", "/v1/a3s/usage/cap-policy") in _openapi_ops()
+def test_cap_policy_deleted_after_hughes_approval():
+    # 2026-12-26 Hughes 批准删除：不在 openapi，防静默复活。
+    assert ("GET", "/v1/a3s/usage/cap-policy") not in _openapi_ops()

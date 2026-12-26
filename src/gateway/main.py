@@ -4455,8 +4455,8 @@ def get_app() -> FastAPI:
     from .a3s import upgrade_records_router as a3s_upgrade_records_router
 
     app.include_router(a3s_router, dependencies=[Depends(_require_human)])
-    # api196 R1b 备面：GET /v1/upgrade/rollback-records 与旧面同 handler
-    # 双挂、同 _require_human 闸门；旧面保留不删（界面迁完再入删除批）。
+    # api196 R1b：GET /v1/upgrade/rollback-records 唯一正式面
+    # （旧面 2026-12-26 Hughes 批准已删），同 _require_human 闸门。
     app.include_router(
         a3s_upgrade_records_router, dependencies=[Depends(_require_human)]
     )

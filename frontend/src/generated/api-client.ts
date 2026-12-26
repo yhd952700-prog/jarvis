@@ -94,8 +94,6 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   putsettingsv1a2asettingsput: { method: "PUT", path: "/v1/a2a/settings" },
   httpmyexportv1a3mmeexportget: { method: "GET", path: "/v1/a3m/me/export" },
   httpmyusagepolicyv1a3mmeusagepolicyget: { method: "GET", path: "/v1/a3m/me/usage-policy" },
-  httprollbackrecordsv1a3supgraderollbackrecordsget: { method: "GET", path: "/v1/a3s/upgrade/rollback-records" },
-  httpcappolicyv1a3susagecappolicyget: { method: "GET", path: "/v1/a3s/usage/cap-policy" },
   aboutv1aboutget: { method: "GET", path: "/v1/about" },
   backupexportv1accountsbackupexportpost: { method: "POST", path: "/v1/accounts/backup/export" },
   backupimportv1accountsbackupimportpost: { method: "POST", path: "/v1/accounts/backup/import" },
@@ -1139,4 +1137,4 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   getworkspacenamev1workspacenameget: { method: "GET", path: "/v1/workspace/name" },
   updateworkspacenamev1workspacenameput: { method: "PUT", path: "/v1/workspace/name" },
 };
-export const API_OPERATION_COUNT = 1137;
+export const API_OPERATION_COUNT = 1135;

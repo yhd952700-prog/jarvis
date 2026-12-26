@@ -67,9 +67,8 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/v1/a3s", tags=["a3s"], deprecated=True)
 
-#: api196 R1b 备面（2026-12-25）：回滚记录的正式面挂 /v1/upgrade，
-#: 与旧面 /v1/a3s/upgrade/rollback-records 同 handler 双挂；旧面保留
-#: 不删，等界面/脚本迁完再入删除批（docs/API196-DELETE-LIST-20261225.md）。
+#: api196 R1b（2026-12-26 Hughes 批准删除旧面）：回滚记录正式面
+#: GET /v1/upgrade/rollback-records 为唯一面，旧面已删。
 upgrade_records_router = APIRouter(prefix="/v1/upgrade", tags=["upgrade"])
 
 _STATE_ENV = "JARVIS_A3S_STATE_FILE"
@@ -1387,7 +1386,6 @@ class AutoRollbackBody(BaseModel):
 
 
 @upgrade_records_router.get("/rollback-records")
-@router.get("/upgrade/rollback-records")
 def http_rollback_records(context: AccountContext = Depends(_principal)) -> Dict[str, Any]:
     return {"records": list_rollback_records(),
             "count": len(list_rollback_records())}
@@ -1395,12 +1393,6 @@ def http_rollback_records(context: AccountContext = Depends(_principal)) -> Dict
 
 class OwnerCapBody(BaseModel):
     cap_usd: Optional[float] = Field(None, description="每月总上限（美元）；null=取消")
-
-
-@router.get("/usage/cap-policy")
-def http_cap_policy() -> Dict[str, Any]:
-    """用量封顶的书面规矩：主账号有总上限，子账号什么都不封。"""
-    return CAP_POLICY
 
 
 class VoiceCommandBody(BaseModel):

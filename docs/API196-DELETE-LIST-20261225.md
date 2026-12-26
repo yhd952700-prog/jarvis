@@ -1,5 +1,10 @@
 # API196 剩余候选删除清单证据包（2026-12-25 A/B/C 三片合并后复核）
 
+> 执行更新（2026-12-26）：Hughes 批准「1好的」，R1b 旧面
+> GET /v1/a3s/upgrade/rollback-records 与 cap-policy
+> GET /v1/a3s/usage/cap-policy 已删除（CAP_POLICY 常量保留）；
+> openapi ops 1137→1135、deprecated 35→33。下文为删除前历史证据。
+
 基线：初版 integration/jarvis-2.0 @ ab96c32a5（C 片骨架）；
 A/B/C 三片已合并（7c96c38c9），2026-12-25 后端残留 A 片在
 integration @ 90b4cc677（较初版 +78 提交）逐项复核存活 4 +
