@@ -402,16 +402,26 @@ def test_real_browser_tabs_download_select_wait_heal(tmp_path):
         clicked = sess.click(index=go["index"])
         assert clicked["healed"] is True
         assert sess.read("#msg")["text"].strip() == "ok"
-        # 下载捕获落盘
+        # 下载捕获落盘。ci-51892158702 shard6:固定 500ms 等待在 CI
+        # 负载下下载事件未及登记即断言空列表——改有界轮询等事件
+        # 落地(断言强度不变,只是等满真实完成而非猜时长)。
+        import time as _time
+
         sess.click("#dl")
-        sess._page.wait_for_timeout(500)
+        deadline = _time.monotonic() + 15
         downloads = sess.downloads()["downloads"]
+        while not downloads and _time.monotonic() < deadline:
+            sess._page.wait_for_timeout(100)
+            downloads = sess.downloads()["downloads"]
         assert downloads and downloads[-1]["saved"] is True
         assert open(downloads[-1]["path"], "rb").read() == b"report-body"
-        # 弹窗多标签
+        # 弹窗多标签(同理有界轮询,不猜固定时长)
         sess.click("#pop")
-        sess._page.wait_for_timeout(500)
+        deadline = _time.monotonic() + 15
         tabs = sess.tabs()
+        while tabs["count"] != 2 and _time.monotonic() < deadline:
+            sess._page.wait_for_timeout(100)
+            tabs = sess.tabs()
         assert tabs["count"] == 2
         assert sess.switch_tab(0)["title"] == "home"
         # 会话持久：保存为包装形态（非明文 JSON）
