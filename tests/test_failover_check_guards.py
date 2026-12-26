@@ -147,6 +147,10 @@ def test_load_balancer_lifecycle_and_failover():
                                   health=EndpointHealth.HEALTHY))
     lb.add_endpoint(ModelEndpoint(endpoint_id="e2", model_id="m",
                                   health=EndpointHealth.HEALTHY))
+    # loadbalance-check: failure_threshold=3 consecutive failures
+    # to unhealthy (single failure only degrades).
+    assert lb.run_health_check("e1") is EndpointHealth.DEGRADED
+    assert lb.run_health_check("e1") is EndpointHealth.DEGRADED
     assert lb.run_health_check("e1") is EndpointHealth.UNHEALTHY
     lb.begin_request("e2")
     lb.end_request("e2", success="false", latency_ms=float("inf"))

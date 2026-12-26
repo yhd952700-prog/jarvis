@@ -15,6 +15,7 @@ read available.
 """
 from __future__ import annotations
 
+import copy
 import math
 from typing import Any, Dict, Optional
 
@@ -205,4 +206,38 @@ def seconds(value: Any, default: float, low: float = 0.01,
 def metadata(value: Any) -> Dict[str, Any]:
     if not isinstance(value, dict):
         return {}
-    return dict(value)
+    items = list(value.items())[:1000]
+    try:
+        return copy.deepcopy(dict(items))
+    except Exception:
+        return {}
+
+
+def latency_rank(value: Any) -> float:
+    """Unknown latency (0/garbage) ranks last, never first."""
+    judged = latency_ms(value)
+    return judged if judged > 0 else float("inf")
+
+
+def request_key(value: Any) -> str:
+    return _single_line(value, 1024)
+
+
+def health_transition(current: str, ok: bool, consecutive_failures: int,
+                      consecutive_successes: int, failure_threshold: int,
+                      success_threshold: int) -> str:
+    """Health state after one judged check (loadbalance-check).
+
+    A single failure degrades; only ``failure_threshold``
+    consecutive failures mark unhealthy. Recovery from unhealthy
+    needs ``success_threshold`` consecutive successes; from any
+    other state one success is healthy (existing contract).
+    """
+    if ok:
+        if current == "unhealthy" and consecutive_successes < max(
+                1, success_threshold):
+            return "unhealthy"
+        return "healthy"
+    if consecutive_failures >= max(1, failure_threshold):
+        return "unhealthy"
+    return "degraded"

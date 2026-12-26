@@ -175,13 +175,16 @@ class ConnectionPool:
     last_used: float = 0.0
 
     def __post_init__(self) -> None:
+        if not hasattr(self, "_lock"):
+            self._lock = threading.Lock()
         self.endpoint_id = _fv.endpoint_id(self.endpoint_id)
         self.pool_size = _fv.max_connections(self.pool_size)
-        self.active_connections = min(
-            _fv.count(self.active_connections), self.pool_size)
+        # Active may legitimately exceed a shrunk pool; never clamp
+        # in-flight count away (acquire gates on >= pool_size).
+        self.active_connections = _fv.count(self.active_connections)
         self.idle_connections = min(
             _fv.count(self.idle_connections),
-            self.pool_size - self.active_connections)
+            max(0, self.pool_size - self.active_connections))
         self.total_created = _fv.count(self.total_created)
         self.total_reused = _fv.count(self.total_reused)
         self.last_used = _fv.timestamp(self.last_used)
@@ -204,28 +207,28 @@ class ConnectionPool:
         Returns:
             True if connection was acquired, False if pool is full
         """
-        self.__post_init__()
-        if self.active_connections >= self.pool_size:
-            return False
-
-        if self.idle_connections > 0:
-            self.idle_connections -= 1
-            self.total_reused += 1
-        else:
-            self.total_created += 1
-
-        self.active_connections += 1
-        self.last_used = time.time()
-        return True
+        with self._lock:
+            self.__post_init__()
+            if self.active_connections >= self.pool_size:
+                return False
+            if self.idle_connections > 0:
+                self.idle_connections -= 1
+                self.total_reused += 1
+            else:
+                self.total_created += 1
+            self.active_connections += 1
+            self.last_used = time.time()
+            return True
 
     def release(self) -> None:
         """Release a connection back to the pool."""
-        self.__post_init__()
-        if self.active_connections > 0:
-            self.active_connections -= 1
-            self.idle_connections = min(
-                self.idle_connections + 1, self.pool_size
-            )
+        with self._lock:
+            self.__post_init__()
+            if self.active_connections > 0:
+                self.active_connections -= 1
+                self.idle_connections = min(
+                    self.idle_connections + 1,
+                    max(0, self.pool_size - self.active_connections))
 
 
 @dataclass
@@ -315,6 +318,7 @@ class EndpointCircuitBreaker(BreakerShellMixin):
         self.last_failure_time = 0.0
         self.last_success_time = 0.0
         self.half_open_requests = 0
+        self._lock = threading.Lock()
         self._core = BreakerCore(
             fail_max=self.config.failure_threshold,
             reset_timeout=self.config.reset_timeout_seconds,
@@ -322,7 +326,9 @@ class EndpointCircuitBreaker(BreakerShellMixin):
             name=f"endpoint:{self.endpoint_id}",
         )
 
-    def allow_request(self) -> bool:
+    def peek_allow(self) -> bool:
+        """Non-consuming availability probe (selection must not
+        burn half-open slots; only begin_request consumes)."""
         if not _fv.flag(getattr(self.config, "enabled", None)):
             return True
         state = self.state
@@ -330,12 +336,24 @@ class EndpointCircuitBreaker(BreakerShellMixin):
             return True
         if state == CircuitBreakerState.OPEN:
             return False
-        if _fv.count(self.half_open_requests) < _fv.threshold(
-                getattr(self.config, "half_open_limit", None), 3):
-            self.half_open_requests = _fv.count(
-                self.half_open_requests) + 1
+        return _fv.count(self.half_open_requests) < _fv.threshold(
+            getattr(self.config, "half_open_limit", None), 3)
+
+    def allow_request(self) -> bool:
+        if not _fv.flag(getattr(self.config, "enabled", None)):
             return True
-        return False
+        with self._lock:
+            state = self.state
+            if state == CircuitBreakerState.CLOSED:
+                return True
+            if state == CircuitBreakerState.OPEN:
+                return False
+            if _fv.count(self.half_open_requests) < _fv.threshold(
+                    getattr(self.config, "half_open_limit", None), 3):
+                self.half_open_requests = _fv.count(
+                    self.half_open_requests) + 1
+                return True
+            return False
 
     def record_success(self) -> None:
         self.last_success_time = time.time()
@@ -403,6 +421,7 @@ class ModelLoadBalancer:
             else CircuitBreakerConfig())
         self._cb_config.__post_init__()
         self._round_robin_counters: Dict[str, int] = {}
+        self._health_streaks: Dict[str, Any] = {}
         self._lock = threading.Lock()
         self._latency_history: Dict[str, List[float]] = {}
 
@@ -430,6 +449,8 @@ class ModelLoadBalancer:
         if not isinstance(endpoint, ModelEndpoint):
             raise TypeError("endpoint must be a ModelEndpoint")
         endpoint.__post_init__()
+        if not endpoint.model_id:
+            raise ValueError("endpoint model_id required")
         with self._lock:
             if (endpoint.endpoint_id not in self._endpoints
                     and len(self._endpoints) >= _fv.MAX_ENDPOINTS):
@@ -438,9 +459,13 @@ class ModelLoadBalancer:
             # the old model never selects the moved endpoint.
             for model_id, eids in list(self._model_endpoints.items()):
                 if model_id != endpoint.model_id:
-                    self._model_endpoints[model_id] = [
-                        eid for eid in eids
-                        if eid != endpoint.endpoint_id]
+                    kept = [eid for eid in eids
+                            if eid != endpoint.endpoint_id]
+                    if kept:
+                        self._model_endpoints[model_id] = kept
+                    else:
+                        del self._model_endpoints[model_id]
+                        self._round_robin_counters.pop(model_id, None)
             self._endpoints[endpoint.endpoint_id] = endpoint
 
             if endpoint.model_id not in self._model_endpoints:
@@ -448,11 +473,18 @@ class ModelLoadBalancer:
             if endpoint.endpoint_id not in self._model_endpoints[endpoint.model_id]:
                 self._model_endpoints[endpoint.model_id].append(endpoint.endpoint_id)
 
-            if endpoint.endpoint_id not in self._pools:
+            pool = self._pools.get(endpoint.endpoint_id)
+            if pool is None:
                 self._pools[endpoint.endpoint_id] = ConnectionPool(
                     endpoint_id=endpoint.endpoint_id,
                     pool_size=endpoint.max_connections,
                 )
+            else:
+                # Re-registration resizes the pool; a shrunk
+                # max_connections must actually take effect.
+                pool.pool_size = endpoint.max_connections
+                pool.__post_init__()
+            self._health_streaks.pop(endpoint.endpoint_id, None)
 
             if endpoint.endpoint_id not in self._circuit_breakers:
                 self._circuit_breakers[endpoint.endpoint_id] = (
@@ -479,13 +511,17 @@ class ModelLoadBalancer:
             if endpoint:
                 model_id = endpoint.model_id
                 if model_id in self._model_endpoints:
-                    self._model_endpoints[model_id] = [
-                        eid for eid in self._model_endpoints[model_id]
-                        if eid != endpoint_id
-                    ]
+                    kept = [eid for eid in self._model_endpoints[model_id]
+                            if eid != endpoint_id]
+                    if kept:
+                        self._model_endpoints[model_id] = kept
+                    else:
+                        del self._model_endpoints[model_id]
+                        self._round_robin_counters.pop(model_id, None)
             self._pools.pop(endpoint_id, None)
             self._circuit_breakers.pop(endpoint_id, None)
             self._latency_history.pop(endpoint_id, None)
+            self._health_streaks.pop(endpoint_id, None)
 
     def get_endpoint(self, endpoint_id: str) -> Optional[ModelEndpoint]:
         """Get an endpoint by ID.
@@ -564,7 +600,7 @@ class ModelLoadBalancer:
             return self._select_random(available)
         elif effective_strategy == LoadBalancingStrategy.IP_HASH:
             return self._select_ip_hash(
-                model_id, available, _fv.endpoint_id(request_id))
+                model_id, available, _fv.request_key(request_id))
         else:
             return self._select_round_robin(model_id, available)
 
@@ -581,7 +617,7 @@ class ModelLoadBalancer:
             if not endpoint or not endpoint.is_available:
                 continue
             cb = self._circuit_breakers.get(eid)
-            if cb and not cb.allow_request():
+            if cb and not cb.peek_allow():
                 continue
             available.append(endpoint)
 
@@ -616,10 +652,9 @@ class ModelLoadBalancer:
             return available[0]
 
         pick = random.uniform(0, total_weight)
-        current = 0.0
         for endpoint in available:
-            current += _fv.weight(endpoint.weight)
-            if current >= pick:
+            pick -= _fv.weight(endpoint.weight)
+            if pick < 0:
                 return endpoint
         return available[-1]
 
@@ -627,11 +662,8 @@ class ModelLoadBalancer:
         self, available: List[ModelEndpoint]
     ) -> ModelEndpoint:
         """Select using least average latency."""
-        return min(
-            available,
-            key=lambda e: _fv.latency_ms(e.avg_latency_ms)
-            if _fv.latency_ms(e.avg_latency_ms) > 0 else float("inf"),
-        )
+        return min(available,
+                   key=lambda e: _fv.latency_rank(e.avg_latency_ms))
 
     def _select_random(
         self, available: List[ModelEndpoint]
@@ -669,21 +701,25 @@ class ModelLoadBalancer:
             True if request was accepted, False otherwise
         """
         endpoint_id = _fv.endpoint_id(endpoint_id)
-        endpoint = self._endpoints.get(endpoint_id)
-        if not endpoint:
-            return False
-
-        pool = self._pools.get(endpoint_id)
-        if pool and not pool.acquire():
-            return False
-
         with self._lock:
+            endpoint = self._endpoints.get(endpoint_id)
+            if not endpoint or not endpoint.is_available:
+                return False
+            cb = self._circuit_breakers.get(endpoint_id)
+            if cb and not cb.peek_allow():
+                return False
+            pool = self._pools.get(endpoint_id)
+            if pool and not pool.acquire():
+                return False
+            if cb and not cb.allow_request():
+                if pool:
+                    pool.release()
+                return False
             endpoint.current_connections = _fv.count(
                 endpoint.current_connections) + 1
             endpoint.total_requests = _fv.count(
                 endpoint.total_requests) + 1
-
-        return True
+            return True
 
     def end_request(
         self,
@@ -761,32 +797,59 @@ class ModelLoadBalancer:
         Returns:
             Health status after check
         """
-        endpoint = self._endpoints.get(_fv.endpoint_id(endpoint_id))
+        endpoint_id = _fv.endpoint_id(endpoint_id)
+        endpoint = self._endpoints.get(endpoint_id)
         if not endpoint:
             return EndpointHealth.UNKNOWN
+        self._health_config.__post_init__()
+        if not _fv.flag(self._health_config.enabled):
+            # Health checking disabled: never call check_fn, never
+            # rewrite health behind the operator's back.
+            health = endpoint.health
+            if isinstance(health, EndpointHealth):
+                return health
+            try:
+                return EndpointHealth(str(health).strip().lower())
+            except ValueError:
+                return EndpointHealth.UNKNOWN
 
         endpoint.last_health_check = time.time()
-
         check_fn = getattr(self._health_config, "check_fn", None)
+        degraded = False
         if callable(check_fn):
             try:
-                healthy = check_fn(endpoint)
-                if healthy is True:
-                    endpoint.health = EndpointHealth.HEALTHY
-                else:
-                    endpoint.health = EndpointHealth.UNHEALTHY
+                ok = check_fn(endpoint) is True
             except Exception:
-                endpoint.health = EndpointHealth.UNHEALTHY
+                ok = False
         else:
-            # Default: based on failure rate
             if endpoint.failure_rate > 0.5:
-                endpoint.health = EndpointHealth.UNHEALTHY
+                ok = False
             elif endpoint.failure_rate > 0.1:
+                ok = True
+                degraded = True
+            else:
+                ok = True
+        with self._lock:
+            fails, successes = self._health_streaks.get(
+                endpoint_id, (0, 0))
+            if ok:
+                fails, successes = 0, successes + 1
+            else:
+                fails, successes = fails + 1, 0
+            self._health_streaks[endpoint_id] = (fails, successes)
+            current = endpoint.health
+            current = (current.value if isinstance(
+                current, EndpointHealth) else "unknown")
+            if degraded:
                 endpoint.health = EndpointHealth.DEGRADED
             else:
-                endpoint.health = EndpointHealth.HEALTHY
-
-        return endpoint.health
+                endpoint.health = EndpointHealth(_fv.health_transition(
+                    current, ok, fails, successes,
+                    _fv.threshold(
+                        self._health_config.failure_threshold, 3),
+                    _fv.threshold(
+                        self._health_config.success_threshold, 2)))
+            return endpoint.health
 
     def run_all_health_checks(self) -> Dict[str, EndpointHealth]:
         """Run health checks on all endpoints.
@@ -835,10 +898,10 @@ class ModelLoadBalancer:
                 if _fv.region(e.region) == _fv.region(failed.region)]
             if same_region:
                 return min(same_region,
-                           key=lambda e: _fv.latency_ms(e.avg_latency_ms))
+                           key=lambda e: _fv.latency_rank(e.avg_latency_ms))
 
         return min(available,
-                   key=lambda e: _fv.latency_ms(e.avg_latency_ms))
+                   key=lambda e: _fv.latency_rank(e.avg_latency_ms))
 
     # ------------------------------------------------------------------
     # Statistics
@@ -887,9 +950,8 @@ class ModelLoadBalancer:
                 self._default_strategy).value,
             "total_endpoints": len(self._endpoints),
             "healthy_endpoints": sum(
-                1
-                for e in self._endpoints.values()
-                if e.health == EndpointHealth.HEALTHY
+                1 for stats in endpoint_stats.values()
+                if stats["health"] == EndpointHealth.HEALTHY.value
             ),
             "endpoints": endpoint_stats,
         }
