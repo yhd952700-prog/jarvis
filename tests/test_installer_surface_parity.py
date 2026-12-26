@@ -25717,3 +25717,78 @@ def test_nanocad_solidworks_user_data_roots_rejected() -> None:
         assert needle in macro, (
             f"NSI nanoCADSolidWorks用户数据根宏缺 {needle}")
     assert "nanoCADSolidWorks用户数据根" in macro
+
+def test_gstarcad_caxa_user_data_roots_rejected() -> None:
+    """327C: GstarCAD/CAXA user data roots.
+
+    Documents\\GstarCAD (drawings),
+    %APPDATA%\\GstarCAD (settings),
+    Documents\\CAXA (drawings) and
+    %APPDATA%\\CAXA (settings) are in no
+    exact set on any face. Chosen as program,
+    data or backup dir, recursive deletion
+    removes CAD drawings and settings, with
+    no recovery. Reject exactly on all faces;
+    dedicated subdirs and ordinary same-name
+    dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百二十七批 C" in text, (
+            f"{face} GstarCADCAXA用户数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\documents\\gstarcad",
+        "c:\\users\\u\\appdata\\roaming\\gstarcad",
+        "c:\\users\\u\\documents\\caxa",
+        "c:\\users\\u\\appdata\\roaming\\caxa",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    profile = "C:\\Users\\u"
+    appdata = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(profile + "\\Documents\\GstarCAD")
+    assert is_root(appdata + "\\GstarCAD\\")
+    assert is_root(profile + "\\Documents\\CAXA")
+    assert is_root(appdata + "\\CAXA")
+    assert not is_root(
+        profile + "\\Documents\\GstarCAD\\JarvisData")
+    assert not is_root("D:\\GstarCAD")
+    assert not is_root("D:\\CAXA")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in (
+                ("{%USERPROFILE}", "Documents\\GstarCAD"),
+                ("{userappdata}", "GstarCAD"),
+                ("{%USERPROFILE}", "Documents\\CAXA"),
+                ("{userappdata}", "CAXA")):
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺GstarCADCAXA用户"
+                f"数据根 {leaf}")
+        assert "GstarCADCAXA用户数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ('"GstarCAD"', '"CAXA"'):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺GstarCADCAXA用户"
+                f"数据根 {needle}")
+        assert "GstarCADCAXA用户数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    for needle in ('"$PROFILE\\Documents\\GstarCAD"',
+                   '"$R3\\GstarCAD"',
+                   '"$PROFILE\\Documents\\CAXA"',
+                   '"$R3\\CAXA"'):
+        assert needle in macro, (
+            f"NSI GstarCADCAXA用户数据根宏缺 {needle}")
+    assert "GstarCADCAXA用户数据根" in macro

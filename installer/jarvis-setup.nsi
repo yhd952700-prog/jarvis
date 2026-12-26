@@ -1365,6 +1365,22 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\SolidWorks"
     StrCpy $R0 1
   ${EndIf}
+  ; GstarCADCAXA用户数据根精确同拒（第三百二十七批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert
+  ; 精确根集）：$PROFILE\Documents\GstarCAD
+  ; （图纸）、$R3\GstarCAD
+  ; （设置，$R3=APPDATA）、
+  ; $PROFILE\Documents\CAXA（图纸）与
+  ; $R3\CAXA（设置）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删
+  ; CAD 图纸与设置，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ${If} ${DIR} == "$PROFILE\Documents\GstarCAD"
+  ${OrIf} ${DIR} == "$R3\GstarCAD"
+  ${OrIf} ${DIR} == "$PROFILE\Documents\CAXA"
+  ${OrIf} ${DIR} == "$R3\CAXA"
+    StrCpy $R0 1
+  ${EndIf}
   ; 通讯与媒体工具数据根精确同拒（第一百九十批 C，
   ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
   ; $R3\Telegram Desktop（Telegram Desktop tdata
