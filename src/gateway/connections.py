@@ -435,7 +435,7 @@ def get_github_digest(
 
 @router.get("/notion/search")
 def search_notion_pages(
-    query: str = Query(default=""),
+    query: str = Query(default="", max_length=2000),
     page_size: int = Query(default=20, ge=1, le=100),
     space_id: Optional[str] = Query(default=None, max_length=200),
     context: AccountContext = Depends(require_account_principal),

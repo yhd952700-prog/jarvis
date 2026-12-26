@@ -69,6 +69,7 @@ from ..common.cosine import cosine_similarity as _cosine_authority
 from ..common.cosine import cosine_similarity_batch as _cosine_batch
 from ..common.data_paths import resolve_store_path
 from ..common.input_guard import ensure_json_serializable
+from ..common.query_text import like_prefix_pattern
 from ..common.sqlite_store import SqliteCloseMixin
 from ..common.pagination import clamp_limit, clamp_offset
 from ..common.sqlite_no_mmap import apply_no_mmap
@@ -675,8 +676,7 @@ def _like_prefix_pattern(prefix: str) -> str:
     向量还在，只有词法行消失，检索质量下降却没有任何报错。所以这里逐个转义
     ``\\`` / ``%`` / ``_``，并在调用处显式声明 ``ESCAPE '\\'``。
     """
-    escaped = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return f"{escaped}%"
+    return like_prefix_pattern(prefix)
 
 
 def _chunk_key_belongs_to_document(chunk_key: str, document_id: str) -> bool:

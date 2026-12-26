@@ -523,9 +523,9 @@ class SkillApprovalRequest(BaseModel):
 @router.get("")
 def list_skills(
     principal: str = Depends(require_human_principal),
-    q: str = "",
-    category: str = "",
-    source_tier: str = "",
+    q: str = Query("", max_length=500),
+    category: str = Query("", max_length=100),
+    source_tier: str = Query("", max_length=100),
 ) -> Dict[str, Any]:
     """技能清单：风险、所需权限、使用员工都在这里现算，不读缓存、不读死值。
 

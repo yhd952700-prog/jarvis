@@ -36,6 +36,7 @@ from ..common.input_guard import normalize_required_text, reject_unsafe_text
 from src.common.iso_time import parse_iso_utc_or_none as _parse_time
 from ..common.data_paths import data_store_path
 from ..common.pagination import clamp_offset
+from ..common.query_text import like_escape
 from ..kernels.identity import _accounts, get_identity_manager
 from .account_context import (
     AccountContext,
@@ -431,13 +432,8 @@ def _visible_owners(context: AccountContext, scope: str) -> Tuple[str, ...]:
 
 
 def _escape_like(value: str) -> str:
-    """把 LIKE 通配符转成字面量；先转义反斜杠自身，顺序不能颠倒。"""
-    return (
-        str(value)
-        .replace("\\", "\\\\")
-        .replace("%", "\\%")
-        .replace("_", "\\_")
-    )
+    """LIKE 字面量转义唯一权威 src.common.query_text.like_escape。"""
+    return like_escape(value)
 
 
 def _query_entries(

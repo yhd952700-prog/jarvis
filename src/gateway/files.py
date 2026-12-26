@@ -63,6 +63,7 @@ from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+from ..common.query_text import contains_folded, find_folded, fold_query
 from ..company_space.roles import SPACE_ADMIN_ROLES
 from ..kernels.identity import _accounts
 from . import file_space
@@ -186,11 +187,12 @@ def _content_snippet(abs_path: str, needle: str) -> Optional[str]:
         text = raw.decode("utf-8")
     except UnicodeDecodeError:
         return None
-    index = text.lower().find(needle)
-    if index < 0:
+    span = find_folded(text, needle)
+    if span is None:
         return None
+    index, match_end = span
     start = max(0, index - 40)
-    end = min(len(text), index + len(needle) + 80)
+    end = min(len(text), match_end + 80)
     snippet = text[start:end].replace("\n", " ").replace("\r", " ")
     return ("…" if start > 0 else "") + snippet + ("…" if end < len(text) else "")
 
@@ -845,8 +847,8 @@ def _search_workspace_files(
             if mode == "all" and rel.split("/")[0] == ".data":
                 continue
             logical = f"{prefix}/{rel}".strip("/") if prefix else rel
-            name_hit = needle in name.lower()
-            path_hit = needle in logical.lower()
+            name_hit = contains_folded(name, needle)
+            path_hit = contains_folded(logical, needle)
             match = "文件名命中" if name_hit else ("路径命中" if path_hit else None)
             snippet: Optional[str] = None
             if match is None and os.path.isfile(abs_child):
@@ -948,7 +950,7 @@ def _run_search_roots(needle, roots, limit, context):
 
 @router.get("/search")
 def search_files(
-    q: str = Query("", description="关键词；匹配文件名、路径与文件内容"),
+    q: str = Query("", max_length=2000, description="关键词；匹配文件名、路径与文件内容"),
     limit: int = Query(_SEARCH_LIMIT, ge=1, le=_SEARCH_LIMIT),
     account: Optional[str] = Query(
         None, description="根账号可指定子树成员；成员只能省略或填自己"
@@ -965,7 +967,7 @@ def search_files(
     以下 UTF-8 文本；数据库等运行期存储不返回，工作区根一级内部
     状态/密钥名同样不返回（用户区同名文件照常可搜）；上限 200 条。
     """
-    needle = q.strip().lower()
+    needle = fold_query(q)
     if not needle:
         raise HTTPException(status_code=400, detail="请输入要搜的关键词")
     roots, owner, mode, route = _search_roots(context, account, space_id)
@@ -1105,7 +1107,7 @@ def _search_enterprise_library(
 
 @router.get("/search-all")
 def search_all_files(
-    q: str = Query("", description="关键词；三库一次搜全"),
+    q: str = Query("", max_length=2000, description="关键词；三库一次搜全"),
     limit: int = Query(60, ge=1, le=_SEARCH_LIMIT, description="三库合计返回上限"),
     account: Optional[str] = Query(
         None, description="根账号可指定子树成员；成员只能省略或填自己"
@@ -1122,7 +1124,7 @@ def search_all_files(
     汇报状态与条数，查不成的库如实写原因。工作区这一路就是本地搜索
     （``GET /v1/files/search``）同一套走查逻辑，不是另起一套假搜索。
     """
-    needle = q.strip().lower()
+    needle = fold_query(q)
     if not needle:
         raise HTTPException(status_code=400, detail="请输入要搜的关键词")
     space_id = space_id.strip() if isinstance(space_id, str) and space_id.strip() else None

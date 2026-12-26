@@ -19,6 +19,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any, Dict, List, Optional, Sequence
 
+from src.common.query_text import like_contains_pattern
 from src.common.global_legacy import (
     legacy_deadline,
     legacy_sql_visible_clause,
@@ -284,8 +285,7 @@ def list_memories(
         params["now"] = _now()
     if q.strip():
         clauses.append("(m.title LIKE :kw ESCAPE '\\' OR m.content LIKE :kw ESCAPE '\\')")
-        keyword = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        params["kw"] = f"%{keyword}%"
+        params["kw"] = like_contains_pattern(q.strip())
     where = " AND ".join(clauses)
     with open_memory() as connection:
         total = connection.execute(

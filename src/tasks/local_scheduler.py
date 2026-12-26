@@ -118,6 +118,7 @@ from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.dead_letter import DeadLetterHook, DeadLetterHooksMixin
 from src.common.duration_value import bounded_duration
 from src.common.env_parse import env_failfast_int
+from src.common.query_text import like_escape
 from src.common.input_guard import (
     normalize_optional_space_id as _validate_space_id,
 )
@@ -1205,9 +1206,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         now = self._now().isoformat()
         # LIKE 通配符必须转义：prefix 里的 %/_ 若原样进 LIKE，
         # 一条提醒的取消能误伤 key 相近的其他 job（跨归属同理）。
-        escaped = (
-            prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        )
+        escaped = like_escape(prefix)
         scope_sql, scope_params = _scope_clause(space_id)
         with self._lock:
             # 先圈出 running 行：落库后要向这些 handler 投递取消信号。

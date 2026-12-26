@@ -31,6 +31,7 @@ from typing import Any, Callable, Dict, List, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
+from ..common.query_text import contains_folded, fold_query
 from .idempotency import idempotent_response
 
 from .approvals import (
@@ -930,11 +931,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         entries = [e for e in _list_entries(store, corrupt_ids)
                    if _visible_to_space(e, space_id)]
         if q.strip():
-            needle = q.strip().lower()
-            entries = [e for e in entries if needle in str(e.get("label") or "").lower()
-                       or needle in str((e.get("fields") or {}).get("username") or "").lower()
-                       or needle in str((e.get("fields") or {}).get("url") or "").lower()
-                       or needle in str((e.get("fields") or {}).get("name") or "").lower()]
+            needle = fold_query(q)
+            entries = [e for e in entries if contains_folded(e.get("label"), needle)
+                       or contains_folded((e.get("fields") or {}).get("username"), needle)
+                       or contains_folded((e.get("fields") or {}).get("url"), needle)
+                       or contains_folded((e.get("fields") or {}).get("name"), needle)]
         if type is not None:
             entries = [e for e in entries if e["type"] == type]
         return {

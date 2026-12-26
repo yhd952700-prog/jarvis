@@ -73,6 +73,7 @@ from src.kernels.execution.fence import (
 
 from ..common.sqlite_no_mmap import apply_no_mmap
 from src.common.base64_codec import b64_decode
+from src.common.query_text import like_escape
 
 # --------------------------------------------------------------------------- #
 # Coordinator observability hooks (best-effort; never break coordination)
@@ -632,7 +633,7 @@ class _SqliteStore:
 
     def count_live(self, prefix: Optional[str], now: float) -> int:
         if prefix:
-            esc = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            esc = like_escape(prefix)
             rows = self._execute(
                 "SELECT COUNT(*) FROM leases WHERE name LIKE ? ESCAPE '\\' "
                 "AND holder IS NOT NULL AND released_at IS NULL AND expires_at > ?",

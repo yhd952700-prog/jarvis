@@ -25,6 +25,7 @@ from .base_adapter import (
     RateLimitError,
 )
 from src.common.path_quote import quote_segment
+from src.common.query_text import like_escape
 
 
 def _escape_soql_literal(value: Any) -> str:
@@ -33,13 +34,7 @@ def _escape_soql_literal(value: Any) -> str:
     SOQL 用反斜杠转义；先处理反斜杠自身，再处理引号与 LIKE 通配符，
     顺序不能颠倒（否则 ``\\'`` 会被二次解码）。
     """
-    return (
-        str(value)
-        .replace("\\", "\\\\")
-        .replace("'", "\\'")
-        .replace("%", "\\%")
-        .replace("_", "\\_")
-    )
+    return like_escape(value).replace("'", "\\'")
 
 
 class SObjectType(str, Enum):

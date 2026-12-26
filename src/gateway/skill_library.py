@@ -36,6 +36,7 @@ import json
 import os
 from typing import Any, Dict, List, Optional
 
+from ..common.query_text import fold_query, fold_text
 from .skill_import import parse_strict_version, resolve_source_tier
 from .skill_runtime import audit_dir, data_root
 from .skill_store import SkillStore
@@ -135,8 +136,8 @@ def filter_records(
     source_tier: str = "",
 ) -> List[Dict[str, Any]]:
     """技能库筛选：关键词（名/说明/作者/能力/分类）+ 分类 + 来源分级。"""
-    needle = (q or "").strip().casefold()
-    want_cat = (category or "").strip().casefold()
+    needle = fold_query(q)
+    want_cat = fold_query(category)
     want_tier = (source_tier or "").strip().lower()
     kept_records: List[Dict[str, Any]] = []
     rows: List[Dict[str, Any]] = []
@@ -160,13 +161,13 @@ def filter_records(
             row["caps_present"] = probe["caps_present"]
             if probe["category_nonempty"]:
                 row["category_eq"] = (
-                    probe["category_text"].casefold() == want_cat)
+                    fold_text(probe["category_text"]) == want_cat)
                 keep = row["category_eq"]
             elif probe["caps_present"]:
-                row["cap_eq"] = probe["cap_text"].casefold() == want_cat
+                row["cap_eq"] = fold_text(probe["cap_text"]) == want_cat
                 keep = row["cap_eq"]
             else:
-                row["general_eq"] = "general".casefold() == want_cat
+                row["general_eq"] = fold_text("general") == want_cat
                 keep = row["general_eq"]
         if keep and needle:
             haystack = " ".join(
@@ -177,8 +178,8 @@ def filter_records(
                     _display_text(_display_probe(record)),
                     " ".join(str(c) for c in (record.get("capabilities") or [])),
                 ]
-            ).casefold()
-            row["needle_match"] = needle in haystack
+            )
+            row["needle_match"] = needle in fold_text(haystack)
         kept_records.append(record)
         rows.append(row)
     verdict = _judge({

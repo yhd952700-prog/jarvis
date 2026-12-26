@@ -34,6 +34,7 @@ from src.common.fulltext_search import (
 )
 from src.common.hash_chain import sha256_text as _sha256
 from src.common.iso_time import parse_iso_datetime
+from src.common.query_text import like_escape
 
 from .store import (
     knowledge_db_path,
@@ -261,7 +262,7 @@ def expiry_state(expires_at: Optional[str], notice_days: int) -> Tuple[str, Opti
 
 
 def _like_escape(term: str) -> str:
-    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return like_escape(term)
 
 
 # ---------------------------------------------------------------------------

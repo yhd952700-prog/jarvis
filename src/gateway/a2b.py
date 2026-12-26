@@ -50,6 +50,7 @@ from pydantic import BaseModel, Field
 
 from .account_context import require_account_principal, require_write_account_principal
 from src.common.iso_time import iso_epoch_or_none
+from src.common.query_text import contains_folded, fold_query
 from src.common.ratio_value import ratio_or_default, unit_ratio
 from src._time import utc_now_iso_aware as _now_iso
 
@@ -1006,7 +1007,7 @@ def universal_search(
 
             physical_root, file_owner, mode = _account_space(context, None)
             prefix = _logical_prefix(file_owner, mode)
-            needle = q.lower()
+            needle = fold_query(q)
             hits = 0
             if os.path.isdir(physical_root):
                 for dirpath, dirnames, filenames in os.walk(physical_root):
@@ -1021,9 +1022,9 @@ def universal_search(
                         logical = f"{prefix}/{rel}".strip("/") if prefix else rel
                         match = None
                         snippet = None
-                        if needle in name.lower():
+                        if contains_folded(name, needle):
                             match = "文件名命中"
-                        elif needle in logical.lower():
+                        elif contains_folded(logical, needle):
                             match = "路径命中"
                         elif os.path.isfile(abs_child):
                             snippet = _content_snippet(abs_child, needle)
