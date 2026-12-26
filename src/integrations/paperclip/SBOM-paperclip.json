@@ -6199,6 +6199,29 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable reads None, fail closed, no fabricated cost verdict, never read within budget or free)",
+      "jarvis_path": "src/dual_engine/cost_value_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/cost_value_judgement.py",
+        "sidecar/src/cost-value-judgement.ts",
+        "src/common/cost_value.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 342nd batch A (2026-12-26): cost numeric verdicts (token count strict true int 0..1e12, timestamp finite epoch [0,4102444800], accumulated total finite >=0; bool/NaN/Inf/huge/junk never pass and never read within budget or free) moved to TS sole authority; Python probes typed facts only (kind plus int/float repr), label/period/provider text never crosses IPC and stays local, max_cost stays money.amount; core unavailable reads None, fail closed; 6408-case differential vs legacy logic, 0 mismatches; former Python numeric verdicts deleted",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/cost-value-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/cost_value.py"
+      ],
+      "wiring_status": "wired default on: cost value judgement (twin CostManagers src/cost + src/sre/cost production callers)"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable reads defaults/zero/None, fail safe, no fabricated voice verdict)",
       "jarvis_path": "src/dual_engine/voice_value_judgement.py",
       "jarvis_paths": [

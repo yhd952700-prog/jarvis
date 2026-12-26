@@ -4464,6 +4464,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/common/cost_value.py Python numeric verdicts deleted (token count strict int 0..1e12, timestamp finite [0,4102444800], accumulated total finite >=0 moved to TS sole authority; adapter probes typed facts only, kind plus int/float repr; label/period/provider text never crosses IPC)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-cost-value-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS cost value judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/cost-value-judgement.ts (IPC cost.value; Python adapter src/dual_engine/cost_value_judgement.py + src/common/cost_value.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-cost-value-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/common/voice_value.py Python verdicts deleted (session latency budget/transcribe budget/TTS spend/char count/turn timing verdicts moved to TS sole authority; adapter probes typed facts only, kind plus float repr; ledger/env text never crosses IPC)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

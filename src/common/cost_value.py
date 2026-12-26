@@ -14,21 +14,24 @@ subtracted from the bill; garbage policy fields were
 accepted and crashed status reads; a NaN total crashed
 the budget verdict instead of failing closed.
 
-Token range reuses the token authority's 1e12 ceiling,
-money amounts reuse ``money_amount.finite_nonnegative``,
+Numeric verdicts (tokens/timestamp/total) live in the
+TS core ``cost.value``
+(sidecar/src/cost-value-judgement.ts, dual342 A); this
+module keeps probes only (kind plus int/float repr).
+Money amounts reuse ``money_amount.finite_nonnegative``,
 labels reuse the usage-ledger label judgement -- this
 module only names the cost faces' caps and vocabularies.
+Core unavailable reads None, fail closed. Former Python
+numeric verdicts deleted.
 Invalid shapes read None / raise ValueError at the
 dataclass boundary; read faces fail closed, never crash
 and never read garbage as within budget or free.
 """
 from __future__ import annotations
 
-import math
 import unicodedata
 from typing import Any, Optional
 
-from .limit_value import MAX_TOKEN_LIMIT
 from .usage_value import usage_label_or_none
 
 MAX_COST_MODEL_CHARS = 200
@@ -49,6 +52,46 @@ def cost_label_or_none(value: Any, cap: int,
     return label
 
 
+def _fact(value: Any) -> dict:
+    """Probe: kind + int/float repr; verdict in TS.
+
+    Only true int/float shapes carry facts (bool, str,
+    Decimal and containers are invalid, as before)."""
+    if value is None:
+        return {"kind": "none", "int": None, "float": None}
+    if isinstance(value, bool):
+        return {"kind": "bool", "int": None, "float": None}
+    if isinstance(value, int):
+        text = str(value)
+        int_fact = text if len(text.lstrip("-")) <= 19 else (
+            "overflow_neg" if value < 0 else "overflow_pos")
+        try:
+            float_fact = repr(float(value))
+        except OverflowError:
+            float_fact = "overflow"
+        return {"kind": "int", "int": int_fact,
+                "float": float_fact}
+    if isinstance(value, float):
+        return {"kind": "float", "int": None,
+                "float": repr(value)}
+    return {"kind": "invalid", "int": None, "float": None}
+
+
+def _judge(method: str, value: Any):
+    from src.dual_engine.cost_value_judgement import judge
+
+    try:
+        verdict = judge(method, "global_legacy",
+                        {"value": _fact(value)})
+    except Exception:
+        return None
+    if not isinstance(verdict, dict) \
+            or verdict.get("ok") is not True:
+        return None
+    raw = verdict.get("value")
+    return raw if isinstance(raw, str) else None
+
+
 def cost_tokens_or_none(value: Any) -> Optional[int]:
     """Strict token count: true int within the token bound.
 
@@ -56,22 +99,14 @@ def cost_tokens_or_none(value: Any) -> Optional[int]:
     not a count the caller measured, and 10**400 must not
     OverflowError the pricing arithmetic.
     """
-    if isinstance(value, bool) or not isinstance(value, int):
-        return None
-    return value if 0 <= value <= MAX_TOKEN_LIMIT else None
+    raw = _judge("tokens", value)
+    return None if raw is None else int(raw)
 
 
 def cost_timestamp_or_none(value: Any) -> Optional[float]:
     """Finite epoch seconds in [0, 2100], else None."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    try:
-        stamp = float(value)
-    except OverflowError:
-        return None
-    if not math.isfinite(stamp) or not 0 <= stamp <= MAX_COST_TIMESTAMP:
-        return None
-    return stamp
+    raw = _judge("timestamp", value)
+    return None if raw is None else float(raw)
 
 
 def cost_period_or_none(value: Any) -> Optional[str]:
@@ -194,10 +229,5 @@ def cost_total_or_none(value: Any) -> Optional[float]:
     verdict closed, not crash it or read within budget.
     Numeric strings are not an accumulated total.
     """
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    try:
-        total = float(value)
-    except OverflowError:
-        return None
-    return total if math.isfinite(total) and total >= 0 else None
+    raw = _judge("total", value)
+    return None if raw is None else float(raw)
