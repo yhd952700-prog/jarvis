@@ -27379,6 +27379,10 @@ function NT({ snap: e, bridge: t }) {
             c.name,
             /* @__PURE__ */ l.jsx("small", { children: c.statusLabel })
           ] }) }, "s" + u)),
+          e.detail.wakeLabel && /* @__PURE__ */ l.jsx("div", { className: "work-row", children: /* @__PURE__ */ l.jsxs("div", { children: [
+            "执行认领",
+            /* @__PURE__ */ l.jsx("small", { children: e.detail.wakeLabel })
+          ] }) }),
           (e.detail.reviews || []).map((c, u) => /* @__PURE__ */ l.jsx("div", { className: "work-row", children: /* @__PURE__ */ l.jsxs("div", { children: [
             "审查辩论 · ",
             c.verdictLabel,

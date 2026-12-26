@@ -106,6 +106,9 @@ export interface IslandTaskDetail {
     name?: string; title?: string; path?: string; url?: string;
   })[];
   humanHold?: boolean;
+  // Paperclip E wake/dispatch projection: host labels from
+  // GET /v1/tasks/{id}/dispatch; absent when unavailable/demo.
+  wakeLabel?: string;
 }
 export interface IslandMarketCandidate {
   id: string;
@@ -1218,6 +1221,14 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
               </div>
             </div>
           ))}
+          {snap.detail.wakeLabel && (
+            <div className="work-row">
+              <div>
+                执行认领
+                <small>{snap.detail.wakeLabel}</small>
+              </div>
+            </div>
+          )}
           {(snap.detail.reviews || []).map((r, i) => (
             <div className="work-row" key={"v" + i}>
               <div>

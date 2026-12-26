@@ -5000,6 +5000,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     .map(function(p){return p[0]+"="+encodeURIComponent(p[1])});return q.length?"?"+q.join("&"):""}
   function listTasks(status,spaceId,sort,offset,limit){var sm={priority:["priority","desc"],newest:["created_at","desc"],oldest:["created_at","asc"],updated:["updated_at","desc"],title:["title","asc"]}[sort]||["created_at","desc"];return request("/v1/tasks"+qsOf([["limit",limit||50],["offset",offset||0],["status",status],["space_id",spaceId],["sort_by",sm[0]],["sort_order",sm[1]]]))}
   function getTask(id,spaceId,runLimit){return request("/v1/tasks/"+encodeURIComponent(id)+qsOf([["space_id",spaceId],["run_limit",runLimit]]))}
+  function getDispatchStatus(id,spaceId){return request("/v1/tasks/"+encodeURIComponent(id)+"/dispatch"+qsOf([["space_id",spaceId]]))}
   function retryTask(id,spaceId){return request("/v1/tasks/"+encodeURIComponent(id)+"/retry"+qsOf([["space_id",spaceId]]),{method:"POST",body:{}})}
   function takeoverTask(id,spaceId){return request("/v1/tasks/"+encodeURIComponent(id)+"/takeover"+qsOf([["space_id",spaceId]]),{method:"POST",body:{}})}
   function batchTask(id,body,spaceId){
@@ -7575,7 +7576,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     usageByTask: usageByTask, myUsagePolicy: myUsagePolicy,
     employeeBudget: employeeBudget,
     deleteEmployeeBudget: deleteEmployeeBudget,
-    listTasks: listTasks, getTask: getTask, retryTask: retryTask,
+    listTasks: listTasks, getTask: getTask, getDispatchStatus: getDispatchStatus, retryTask: retryTask,
     takeoverTask: takeoverTask,
     assignTask: assignTask,
     reassignTask: reassignTask, setTaskStatus: setTaskStatus,
@@ -13114,6 +13115,14 @@ function taskSnapshot(){
    artifacts:live()?((d.outcome&&d.outcome.artifacts)||null):null,
    error:live()?((d.outcome&&d.outcome.error)||null):null,
    humanHold:!!d.human_hold,
+   wakeLabel:(function(){var w=st.detail.dispatch;if(!w)return "";
+    var parts=[];var c=w.live_claim;
+    if(c)parts.push("已认领执行中（第 "+(c.attempt||1)+" 次尝试）");
+    (w.active_wakes||[]).forEach(function(x){
+     parts.push((x.status==="claimed"?"唤醒已认领":"排队唤醒等待顺延")+
+      ((x.coalesced_count||0)>0?" · 合并唤醒 "+x.coalesced_count+" 次":"")+
+      (x.reason?" · "+x.reason:""))});
+    return parts.join("；")})(),
    steps:(st.detail.steps||[]).map(function(x){return{
     name:x.name||x.step_key||"步骤",statusLabel:TST[x.status]||x.status||""}}),
    runs:(st.detail.runs||[]).slice(0,5).map(function(x){return{
@@ -13155,7 +13164,9 @@ var taskBridge={
    if(!t){note("任务详情未找到");return}
    st.detail={task:{title:t.title||"未命名任务",status:t.status||""},
     steps:[],runs:[],reviews:[]};render();return}
-  JarvisAdapter.getTask(id,spaceId()).then(function(d){st.detail=d;render()}).catch(fail)},
+  Promise.all([JarvisAdapter.getTask(id,spaceId()),
+   JarvisAdapter.getDispatchStatus(id,spaceId()).catch(function(){return null})])
+   .then(function(r){st.detail=r[0];if(r[1])st.detail.dispatch=r[1];render()}).catch(fail)},
  onCloseDetail:function(){st.detail=null;render()},
  onRetry:function(id){
   JarvisAdapter.retryTask(id,spaceId()).then(function(){
