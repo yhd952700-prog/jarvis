@@ -54171,3 +54171,98 @@ def test_probe_tick_spawning_held_candidate_reaped():
         for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+def test_manual_start_tick_spawning_held_candidate_reaped():
+    # 311B: manual-start owner tick held/confirm sets
+    # judged only _survivors and omitted
+    # _spawning_child (310B probe/owner tick twin).
+    # Ownerless spawning tree stood unreaped through
+    # the whole start verify/spawn window. Tick judges
+    # spawning on same terms; owner alive never
+    # signalled, serving child untouched.
+    import contextlib
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    procs: list = []
+    sups: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def make_sup(owner_alive):
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=0.01,
+            shutdown_grace_s=0.01,
+            request_timeout_s=5.0, max_restarts=5,
+            restart_window_s=30.0, backoff_base_s=0.1,
+            backoff_max_s=1.0,
+            health_probe_interval_s=5.0,
+            health_probe_timeout_s=2.0))
+        sups.append(sup)
+        serving = spawn()
+        spawning = spawn()
+        SidecarSupervisor._pin_root_identity(spawning)
+        release = threading.Event()
+        owner = threading.Thread(
+            target=release.wait, daemon=True)
+        owner.start()
+        if not owner_alive:
+            release.set()
+            owner.join(timeout=5)
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.STARTING
+            sup._child = _Child(proc=serving, token="")
+            sup._survivors = []
+            sup._spawning_child = _Child(
+                proc=spawning, token="")
+            sup._spawning_owner = owner
+            sup._monitor = None
+            sup._recovery_blocked_by_survivor = False
+            generation = sup._generation
+        sup._capture_supervised_trees = lambda: None
+        return sup, serving, spawning, generation, release
+
+    def run_tick(sup, generation):
+        with sup._manual_start_owner_tick(generation):
+            tick = sup._spawn_stop_local.manual_start_owner_tick
+            tick()
+            tick()
+
+    try:
+        sup, serving, spawning, generation, _ = (
+            make_sup(owner_alive=False))
+        run_tick(sup, generation)
+        assert wait_until(
+            lambda: spawning.poll() is not None,
+            timeout_s=2.0), (
+            "manual-start tick left ownerless "
+            "spawning candidate unreaped")
+        assert serving.poll() is None
+        sup, serving, spawning, generation, release = (
+            make_sup(owner_alive=True))
+        run_tick(sup, generation)
+        assert spawning.poll() is None, (
+            "manual-start tick signalled spawning "
+            "candidate its live owner still owns")
+        assert serving.poll() is None
+        release.set()
+    finally:
+        for proc in procs:
+            with contextlib.suppress(Exception):
+                proc.kill()
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()
