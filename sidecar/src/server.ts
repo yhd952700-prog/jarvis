@@ -308,6 +308,7 @@ import { dispatchIntelEvaluatePlan } from "./intel-evaluate-plan-judgement.ts";
 import { dispatchContextBudget } from "./context-budget-judgement.ts";
 import { dispatchIntelDecision } from "./intel-decision-judgement.ts";
 import { dispatchGlobalLegacy } from "./global-legacy-judgement.ts";
+import { dispatchMoneyTime } from "./money-time-judgement.ts";
 import { dispatchUploadScan } from "./upload-scan-judgement.ts";
 import { dispatchCalendarStore } from "./calendar-store-judgement.ts";
 import { dispatchOfficeEsign } from "./office-esign-judgement.ts";
@@ -897,6 +898,7 @@ async function dispatch(
     case "intel.evaluate_plan":
     case "context.budget":
     case "intel.decision":
+    case "money.time":
     case "space.legacy_claim":
     case "security.upload_scan":
     case "calendar.store":
@@ -2505,6 +2507,12 @@ async function dispatch(
                                               })
                                           : method === "intel.decision"
                                             ? dispatchIntelDecision({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "money.time"
+                                            ? dispatchMoneyTime({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

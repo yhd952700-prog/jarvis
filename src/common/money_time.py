@@ -1,4 +1,4 @@
-"""时区与货币规则层（技术20 T20，2026-12-23）。
+"""时区与货币规则层适配器（技术20 T20，2026-12-23）。
 
 裁定 B+C：平台 zoneinfo（标准库）+ IANA tzdb（公有领域）；
 Babel（BSD-3）只在第二语言立项时与 i18n 一并 E；Dinero.js F；
@@ -6,21 +6,41 @@ Babel（BSD-3）只在第二语言立项时与 i18n 一并 E；Dinero.js F；
 存储一律 UTC 时刻 + IANA 时区名，绝不存本地裸时间；金额一律
 整数最小单位 + ISO 4217 币种码，绝不用浮点；汇率只接受带
 来源与时刻的快照，过期/无来源一律拒绝（fail-closed）。
+
+双引擎 316A：币种指数、金额校验/格式、时刻接受、时区展示
+接受、汇率换算半偶舍入判定唯一权威在 TS 核心
+sidecar/src/money-time-judgement.ts（IPC money.time，
+global_legacy 信封），本模块只提取 typed facts（布尔、
+epoch us、币种码、minor/rate 十进制串）——时刻/时区原文与
+汇率来源不进 IPC。ISO 解析、zoneinfo 转换、Decimal 解析留
+Python；核心不可用 fail-closed 抛错，绝不本地伪造判定。
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-# ISO 4217 小数位（常用币种子集；未知币种拒绝，不猜指数）
-_CURRENCY_EXPONENT = {
-    "USD": 2, "CNY": 2, "EUR": 2, "GBP": 2, "HKD": 2, "SGD": 2,
-    "MYR": 2, "AUD": 2, "CAD": 2, "CHF": 2, "INR": 2, "THB": 2,
-    "JPY": 0, "KRW": 0, "VND": 0, "IDR": 0,
-    "KWD": 3, "BHD": 3, "OMR": 3,
-}
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+def _judge(method: str, params: dict) -> dict:
+    from src.dual_engine import money_time_judgement as contract
+    from src.dual_engine.money_time_judgement import (
+        MoneyTimeRefusalError,
+    )
+
+    try:
+        return contract.judge(method, contract.GLOBAL_SPACE, params)
+    except MoneyTimeRefusalError as exc:
+        raise ValueError(str(exc)) from exc
+
+
+def _epoch_us(value: datetime) -> int:
+    delta = value.astimezone(timezone.utc) - _EPOCH
+    return (delta.days * 86400 + delta.seconds) * 1000000 \
+        + delta.microseconds
 
 
 @dataclass(frozen=True)
@@ -29,68 +49,110 @@ class Money:
     currency: str
 
     def __post_init__(self) -> None:
-        if not isinstance(self.minor, int) or isinstance(self.minor, bool):
-            raise ValueError("minor must be int (no float money)")
-        if self.currency not in _CURRENCY_EXPONENT:
-            raise ValueError(f"unknown currency: {self.currency!r}")
+        is_int = isinstance(self.minor, int) \
+            and not isinstance(self.minor, bool)
+        verdict = _judge("validate_money", {
+            "minor_is_int": is_int,
+            "minor": str(self.minor) if is_int else "0",
+            "currency": self.currency
+            if isinstance(self.currency, str) else "",
+        })
+        object.__setattr__(self, "_formatted",
+                           verdict["formatted"])
 
     def format(self) -> str:
-        exp = _CURRENCY_EXPONENT[self.currency]
-        sign = "-" if self.minor < 0 else ""
-        digits = str(abs(self.minor)).rjust(exp + 1, "0")
-        if exp == 0:
-            return f"{self.currency} {sign}{digits}"
-        return f"{self.currency} {sign}{digits[:-exp]}.{digits[-exp:]}"
+        return self._formatted
+
+
+def _probe_utc(text) -> tuple[str, int | None]:
+    """ISO 解析探针：只报状态与 epoch us，接受判定在 TS。"""
+    if not isinstance(text, str) or not text.strip():
+        return "required", None
+    raw = text.strip()
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return "bad", None
+    if dt.tzinfo is None:
+        return "naive", None
+    return "ok", _epoch_us(dt)
 
 
 def parse_utc(text: str) -> datetime:
     """只接受带 Z 或显式偏移的时刻；裸本地时间拒绝。"""
-    if not isinstance(text, str) or not text.strip():
-        raise ValueError("timestamp required")
-    raw = text.strip()
+    state, epoch_us = _probe_utc(text)
     try:
-        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        verdict = _judge("parse_utc", {
+            "state": state, "epoch_us": epoch_us})
     except ValueError as exc:
-        raise ValueError(f"bad timestamp: {text!r}") from exc
-    if dt.tzinfo is None:
-        raise ValueError("naive local time rejected; store UTC")
-    return dt.astimezone(timezone.utc)
+        # 旧口径错误文案带原文（原文不进 IPC，本地补回）
+        if state == "bad":
+            raise ValueError(f"bad timestamp: {text!r}") from exc
+        raise
+    return _EPOCH + timedelta(
+        microseconds=int(verdict["epoch_us"]))
 
 
 def format_in_zone(dt_utc: datetime, zone_name: str) -> str:
-    if dt_utc.tzinfo is None:
-        raise ValueError("naive datetime rejected")
+    has_tz = dt_utc.tzinfo is not None
+    zone = None
+    local_text = ""
+    if has_tz:
+        try:
+            zone = ZoneInfo(zone_name)
+        except (ZoneInfoNotFoundError, ValueError, TypeError):
+            zone = None
+        if zone is not None:
+            local_text = dt_utc.astimezone(zone).strftime(
+                "%Y-%m-%d %H:%M:%S")
     try:
-        zone = ZoneInfo(zone_name)
-    except (ZoneInfoNotFoundError, ValueError) as exc:
-        raise ValueError(f"unknown IANA zone: {zone_name!r}") from exc
-    local = dt_utc.astimezone(zone)
-    return local.strftime("%Y-%m-%d %H:%M:%S") + f" {zone_name}"
+        verdict = _judge("format_zone", {
+            "has_tz": has_tz,
+            "zone_known": zone is not None,
+            "local_text": local_text,
+            "zone_name": zone_name
+            if isinstance(zone_name, str) else "",
+        })
+    except ValueError as exc:
+        if has_tz and zone is None:
+            raise ValueError(
+                f"unknown IANA zone: {zone_name!r}") from exc
+        raise
+    return verdict["formatted"]
 
 
 def convert_money(money: Money, to_currency: str, snapshot: dict, *,
                   now_utc: str, max_age_seconds: int) -> Money:
     """按汇率快照换算；快照须带来源+时刻且未过期，否则拒绝。"""
-    if to_currency not in _CURRENCY_EXPONENT:
-        raise ValueError(f"unknown currency: {to_currency!r}")
-    if snapshot.get("from") != money.currency or snapshot.get("to") != to_currency:
-        raise ValueError("snapshot currency pair mismatch")
-    if not str(snapshot.get("source") or "").strip():
-        raise ValueError("fx snapshot source required")
-    as_of = parse_utc(str(snapshot.get("as_of_utc") or ""))
-    now = parse_utc(now_utc)
-    age = (now - as_of).total_seconds()
-    if age < 0 or age > max_age_seconds:
-        raise ValueError("fx snapshot stale or from future")
+    as_of_state, as_of_us = _probe_utc(
+        str(snapshot.get("as_of_utc") or ""))
+    now_state, now_us = _probe_utc(now_utc)
     try:
         rate = Decimal(str(snapshot.get("rate")))
-    except InvalidOperation as exc:
-        raise ValueError("bad fx rate") from exc
-    if rate <= 0:
-        raise ValueError("fx rate must be positive")
-    exp_from = _CURRENCY_EXPONENT[money.currency]
-    exp_to = _CURRENCY_EXPONENT[to_currency]
-    major = Decimal(money.minor) / (Decimal(10) ** exp_from)
-    minor_to = (major * rate * (Decimal(10) ** exp_to)).quantize(
-        Decimal(1), rounding=ROUND_HALF_EVEN)
-    return Money(minor=int(minor_to), currency=to_currency)
+        rate_ok, rate_text = True, str(rate)
+    except InvalidOperation:
+        rate_ok, rate_text = False, ""
+    try:
+        verdict = _judge("convert", {
+            "minor": str(money.minor),
+            "from_currency": money.currency,
+            "to_currency": to_currency
+            if isinstance(to_currency, str) else "",
+            "snapshot_from": str(snapshot.get("from") or ""),
+            "snapshot_to": str(snapshot.get("to") or ""),
+            "has_source": bool(
+                str(snapshot.get("source") or "").strip()),
+            "as_of_state": as_of_state, "as_of_us": as_of_us,
+            "now_state": now_state, "now_us": now_us,
+            "max_age_seconds": max_age_seconds,
+            "rate_parse_ok": rate_ok, "rate": rate_text,
+        })
+    except ValueError as exc:
+        if str(exc) == "bad timestamp":
+            bad = snapshot.get("as_of_utc") \
+                if as_of_state == "bad" else now_utc
+            raise ValueError(
+                f"bad timestamp: {str(bad or '')!r}") from exc
+        raise
+    return Money(minor=int(verdict["minor"]),
+                 currency=verdict["currency"])

@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `f1b921d2e0557ab70341cdd1819059ca`, 219390 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `bc5aa885565c2f3120865e23d4e29336`, 219931 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5544,6 +5544,17 @@ SOFTWARE.
   refused); JARVIS intel-decision-judgement
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
+- sidecar/src/money-time-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC money.time
+  under the global_legacy envelope (payload
+  space_id/money_time_space_id cross-space claim
+  refused); JARVIS money-time-judgement
+  criteria preserved (300-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/global-legacy-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -6019,7 +6030,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `33d18b9534c864b8303f09455f63c49c`, 558477 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `a57ca90c57f67071c7fa8a140ae32512`, 560141 bytes, verbatim)
 
 ````json
 {
@@ -12059,6 +12070,29 @@ SOFTWARE.
         "src/intelligence/decision.py"
       ],
       "wiring_status": "wired default on: intel-decision judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated money-time verdict)",
+      "jarvis_path": "src/dual_engine/money_time_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/money_time_judgement.py",
+        "sidecar/src/money-time-judgement.ts",
+        "src/common/money_time.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 316th batch A (2026-12-26): money-time verdicts (currency exponents, money validation/format, timestamp acceptance, zone-display acceptance, FX snapshot pair/source/freshness and half-even conversion) moved to TS sole authority sidecar/src/money-time-judgement.ts (IPC money.time, global_legacy envelope); Python judgement in src/common/money_time.py deleted, adapter probes typed facts only, timestamp/zone text and FX source never cross IPC, ISO parsing/zoneinfo/Decimal parsing stay Python, core unavailable fails closed. Validator form after Paperclip MIT packages/shared/src/validators/*, upstream not copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/money-time-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/money_time.py"
+      ],
+      "wiring_status": "wired default on: money-time judgement"
     },
     {
       "dependencies_introduced": [],

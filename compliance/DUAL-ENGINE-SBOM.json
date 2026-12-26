@@ -4359,6 +4359,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/common/money_time.py Python judgement deleted (money-time verdicts moved to TS sole authority; adapter probes typed facts only, timestamp/zone text and FX source never cross IPC, ISO parsing/zoneinfo/Decimal parsing stay Python, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-money-time-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS money-time judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/money-time-judgement.ts (IPC money.time; Python adapter src/dual_engine/money_time_judgement.py + src/common/money_time.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-money-time-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/common/global_legacy.py Python judgement deleted (global-legacy claim-window verdicts moved to TS sole authority; adapter probes typed facts only, space_id/date text never cross IPC, ISO parsing/SQL clause stay Python, core unavailable fails closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",
