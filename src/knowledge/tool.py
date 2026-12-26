@@ -10,6 +10,7 @@ results.
 
 from __future__ import annotations
 
+import math
 from typing import Any, Dict, Optional
 
 from .documents import KnowledgeScope, get_knowledge_service
@@ -114,6 +115,12 @@ def knowledge_ingest_text(
     clean_text = (text or "").strip()
     if not clean_text:
         raise ValueError("knowledge_ingest_text requires non-empty text")
+    # 上限对齐 HTTP IngestRequest（knowledge sweep2）：工具面此前无界，
+    # 模型一次调用可把任意大文本送进分块/嵌入。
+    if len(clean_text) > 200_000:
+        raise ValueError("knowledge_ingest_text text exceeds 200000 characters")
+    if title is not None and len(str(title)) > 128:
+        raise ValueError("knowledge_ingest_text title exceeds 128 characters")
 
     service = get_knowledge_service()
     try:
@@ -162,6 +169,16 @@ def knowledge_search(
     clean_query = (query or "").strip()
     if not clean_query:
         raise ValueError("knowledge_search requires a non-empty query")
+    if len(clean_query) > 8000:
+        raise ValueError("knowledge_search query exceeds 8000 characters")
+    if isinstance(top_k, bool) or not isinstance(top_k, int):
+        raise ValueError("knowledge_search top_k must be an integer")
+    top_k = max(1, min(top_k, 20))
+    if threshold is not None:
+        if isinstance(threshold, bool) or not isinstance(
+            threshold, (int, float)
+        ) or not math.isfinite(float(threshold)) or not -1.0 <= float(threshold) <= 1.0:
+            raise ValueError("knowledge_search threshold must be within -1..1")
 
     service = get_knowledge_service()
     try:

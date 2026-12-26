@@ -138,8 +138,19 @@ class IngestRequest(BaseModel):
     @classmethod
     def _check_metadata(cls, value: Dict[str, Any]) -> Dict[str, Any]:
         # 深嵌套 metadata 落库后会让检索/序列化长期 400，必须在写入前拒绝。
+        # 总量上限（knowledge sweep2）：metadata 逐 chunk 复制落库并随
+        # 每次检索命中返回，无界总量会被 chunk 数放大。
+        if len(value) > 64:
+            raise ValueError("metadata 字段过多，最多允许 64 个")
+        for key in value:
+            if len(str(key)) > 128:
+                raise ValueError("metadata 字段名过长，最多允许 128 个字符")
         if value:
             ensure_json_serializable(value, "metadata")
+            import json as _json
+
+            if len(_json.dumps(value, ensure_ascii=False)) > 16_384:
+                raise ValueError("metadata 过大，最多允许 16384 字符")
         return value
 
 

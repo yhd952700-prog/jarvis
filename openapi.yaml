@@ -1388,22 +1388,28 @@ components:
           type: boolean
         category_id:
           default: ''
+          maxLength: 128
           title: Category Id
           type: string
         description:
           default: ''
+          maxLength: 2000
           title: Description
           type: string
         doc_key:
           default: ''
+          maxLength: 200
           title: Doc Key
           type: string
         expires_at:
           default: ''
+          maxLength: 64
           title: Expires At
           type: string
         expiry_notice_days:
           default: 30
+          maximum: 3650.0
+          minimum: 0.0
           title: Expiry Notice Days
           type: integer
         file:
@@ -1412,31 +1418,38 @@ components:
           type: string
         note:
           default: ''
+          maxLength: 2000
           title: Note
           type: string
         project_id:
           default: ''
+          maxLength: 200
           title: Project Id
           type: string
         source_ref:
           default: ''
+          maxLength: 500
           title: Source Ref
           type: string
         space_id:
           anyOf:
-          - type: string
+          - maxLength: 128
+            type: string
           - type: 'null'
           title: Space Id
         tags:
           default: ''
+          maxLength: 4000
           title: Tags
           type: string
         title:
           default: ''
+          maxLength: 300
           title: Title
           type: string
         visibility:
           default: ''
+          maxLength: 32
           title: Visibility
           type: string
       required:
@@ -2319,6 +2332,7 @@ components:
       properties:
         description:
           default: ''
+          maxLength: 2000
           title: Description
           type: string
         name:
@@ -2328,6 +2342,7 @@ components:
           type: string
         parent_id:
           default: ''
+          maxLength: 128
           title: Parent Id
           type: string
         space_id:
@@ -2338,6 +2353,7 @@ components:
           title: Space Id
         visibility:
           default: team
+          maxLength: 32
           title: Visibility
           type: string
       required:
@@ -2348,22 +2364,26 @@ components:
       properties:
         description:
           anyOf:
-          - type: string
+          - maxLength: 2000
+            type: string
           - type: 'null'
           title: Description
         name:
           anyOf:
-          - type: string
+          - maxLength: 80
+            type: string
           - type: 'null'
           title: Name
         parent_id:
           anyOf:
-          - type: string
+          - maxLength: 128
+            type: string
           - type: 'null'
           title: Parent Id
         visibility:
           anyOf:
-          - type: string
+          - maxLength: 32
+            type: string
           - type: 'null'
           title: Visibility
       title: CategoryUpdate
@@ -3478,7 +3498,8 @@ components:
       properties:
         category_id:
           anyOf:
-          - type: string
+          - maxLength: 128
+            type: string
           - type: 'null'
           title: Category Id
         clear_expiry:
@@ -3487,44 +3508,54 @@ components:
           type: boolean
         description:
           anyOf:
-          - type: string
+          - maxLength: 2000
+            type: string
           - type: 'null'
           title: Description
         expires_at:
           anyOf:
-          - type: string
+          - maxLength: 64
+            type: string
           - type: 'null'
           title: Expires At
         expiry_notice_days:
           anyOf:
-          - type: integer
+          - maximum: 3650.0
+            minimum: 0.0
+            type: integer
           - type: 'null'
           title: Expiry Notice Days
         project_id:
           anyOf:
-          - type: string
+          - maxLength: 200
+            type: string
           - type: 'null'
           title: Project Id
         source_ref:
           anyOf:
-          - type: string
+          - maxLength: 500
+            type: string
           - type: 'null'
           title: Source Ref
         tags:
           anyOf:
           - items:
+              maxLength: 64
               type: string
+            maxItems: 50
             type: array
           - type: 'null'
           title: Tags
         title:
           anyOf:
-          - type: string
+          - maxLength: 300
+            type: string
           - type: 'null'
           title: Title
         visibility:
           anyOf:
-          - type: string
+          - maxLength: 32
+            type: string
           - type: 'null'
           title: Visibility
       title: DocumentUpdate
@@ -5711,35 +5742,45 @@ components:
       properties:
         confidence:
           anyOf:
-          - type: number
+          - maximum: 1.0
+            minimum: 0.0
+            type: number
           - type: 'null'
           title: Confidence
         content:
+          maxLength: 20000
+          minLength: 1
           title: Content
           type: string
         employee_id:
           default: ''
+          maxLength: 200
           title: Employee Id
           type: string
         expires_at:
           anyOf:
-          - type: string
+          - maxLength: 64
+            type: string
           - type: 'null'
           title: Expires At
         project_id:
           default: ''
+          maxLength: 200
           title: Project Id
           type: string
         scope:
           default: personal
+          maxLength: 32
           title: Scope
           type: string
         source:
           default: ''
+          maxLength: 300
           title: Source
           type: string
         source_ref:
           default: ''
+          maxLength: 500
           title: Source Ref
           type: string
         space_id:
@@ -5750,11 +5791,14 @@ components:
           title: Space Id
         tags:
           items:
+            maxLength: 64
             type: string
+          maxItems: 50
           title: Tags
           type: array
         title:
           default: ''
+          maxLength: 300
           title: Title
           type: string
       required:
@@ -5861,54 +5905,66 @@ components:
           type: boolean
         confidence:
           anyOf:
-          - type: number
+          - maximum: 1.0
+            minimum: 0.0
+            type: number
           - type: 'null'
           title: Confidence
         content:
           anyOf:
-          - type: string
+          - maxLength: 20000
+            type: string
           - type: 'null'
           title: Content
         employee_id:
           anyOf:
-          - type: string
+          - maxLength: 200
+            type: string
           - type: 'null'
           title: Employee Id
         expires_at:
           anyOf:
-          - type: string
+          - maxLength: 64
+            type: string
           - type: 'null'
           title: Expires At
         project_id:
           anyOf:
-          - type: string
+          - maxLength: 200
+            type: string
           - type: 'null'
           title: Project Id
         scope:
           anyOf:
-          - type: string
+          - maxLength: 32
+            type: string
           - type: 'null'
           title: Scope
         source:
           anyOf:
-          - type: string
+          - maxLength: 300
+            type: string
           - type: 'null'
           title: Source
         source_ref:
           anyOf:
-          - type: string
+          - maxLength: 500
+            type: string
           - type: 'null'
           title: Source Ref
         tags:
           anyOf:
           - items:
+              maxLength: 64
               type: string
+            maxItems: 50
             type: array
           - type: 'null'
           title: Tags
         title:
           anyOf:
-          - type: string
+          - maxLength: 300
+            type: string
           - type: 'null'
           title: Title
       title: MemoryUpdate
@@ -9732,35 +9788,44 @@ components:
       properties:
         category_id:
           default: ''
+          maxLength: 128
           title: Category Id
           type: string
         description:
           default: ''
+          maxLength: 2000
           title: Description
           type: string
         doc_key:
           default: ''
+          maxLength: 200
           title: Doc Key
           type: string
         expires_at:
           anyOf:
-          - type: string
+          - maxLength: 64
+            type: string
           - type: 'null'
           title: Expires At
         expiry_notice_days:
           default: 30
+          maximum: 3650.0
+          minimum: 0.0
           title: Expiry Notice Days
           type: integer
         note:
           default: ''
+          maxLength: 2000
           title: Note
           type: string
         project_id:
           default: ''
+          maxLength: 200
           title: Project Id
           type: string
         source_ref:
           default: ''
+          maxLength: 500
           title: Source Ref
           type: string
         space_id:
@@ -9771,18 +9836,24 @@ components:
           title: Space Id
         tags:
           items:
+            maxLength: 64
             type: string
+          maxItems: 50
           title: Tags
           type: array
         text:
+          maxLength: 2000000
+          minLength: 1
           title: Text
           type: string
         title:
           default: ''
+          maxLength: 300
           title: Title
           type: string
         visibility:
           default: ''
+          maxLength: 32
           title: Visibility
           type: string
       required:
@@ -11357,6 +11428,7 @@ components:
       properties:
         category_id:
           default: ''
+          maxLength: 128
           title: Category Id
           type: string
         include_expired:
@@ -11369,17 +11441,24 @@ components:
           type: boolean
         min_score:
           default: 0.0
+          maximum: 1.0
+          minimum: -1.0
           title: Min Score
           type: number
         project_id:
           default: ''
+          maxLength: 200
           title: Project Id
           type: string
         query:
+          maxLength: 8000
+          minLength: 1
           title: Query
           type: string
         top_k:
           default: 8
+          maximum: 50.0
+          minimum: 1.0
           title: Top K
           type: integer
       required:

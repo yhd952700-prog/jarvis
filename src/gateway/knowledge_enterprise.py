@@ -33,7 +33,7 @@ import os
 import sqlite3
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Annotated, Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
@@ -43,7 +43,7 @@ from src.ai.knowledge import memory as memory_service
 from src.common.error_detail import safe_error_message
 from src.ai.knowledge import service
 from src.ai.knowledge.service import KnowledgeError, Viewer
-from src.ai.knowledge.store import knowledge_db_path, knowledge_files_dir, memory_db_path
+from src.ai.knowledge.store import knowledge_files_dir
 from src.ai.knowledge.text import TextExtractionError
 
 router = APIRouter(prefix="/v1/knowledge/enterprise", tags=["knowledge-enterprise"])
@@ -184,85 +184,93 @@ def _call(fn, *args, **kwargs):
 # ---------------------------------------------------------------------------
 
 
+#: 标签上限与 store.dumps_tags 同口径（knowledge sweep2）：无界标签
+#: 会原样落库并在每次列表/检索响应里放大。
+_Tag = Annotated[str, Field(max_length=64)]
+_Tags = Annotated[List[_Tag], Field(max_length=50)]
+
+
 class CategoryCreate(BaseModel):
     space_id: Optional[str] = Field(default=None, max_length=128)
     name: str = Field(min_length=1, max_length=80)
-    parent_id: str = ""
-    visibility: str = "team"
-    description: str = ""
+    parent_id: str = Field(default="", max_length=128)
+    visibility: str = Field(default="team", max_length=32)
+    description: str = Field(default="", max_length=2000)
 
 
 class CategoryUpdate(BaseModel):
-    name: Optional[str] = None
-    parent_id: Optional[str] = None
-    visibility: Optional[str] = None
-    description: Optional[str] = None
+    name: Optional[str] = Field(default=None, max_length=80)
+    parent_id: Optional[str] = Field(default=None, max_length=128)
+    visibility: Optional[str] = Field(default=None, max_length=32)
+    description: Optional[str] = Field(default=None, max_length=2000)
 
 
 class TextIngest(BaseModel):
     space_id: Optional[str] = Field(default=None, max_length=128)
-    text: str
-    title: str = ""
-    category_id: str = ""
-    doc_key: str = ""
-    visibility: str = ""
-    project_id: str = ""
-    source_ref: str = ""
-    description: str = ""
-    expires_at: Optional[str] = None
-    expiry_notice_days: int = 30
-    tags: List[str] = Field(default_factory=list)
-    note: str = ""
+    # 上限对齐 service._MAX_TEXT_CHARS，请求模型先拦不进服务层。
+    text: str = Field(min_length=1, max_length=2_000_000)
+    title: str = Field(default="", max_length=300)
+    category_id: str = Field(default="", max_length=128)
+    doc_key: str = Field(default="", max_length=200)
+    visibility: str = Field(default="", max_length=32)
+    project_id: str = Field(default="", max_length=200)
+    source_ref: str = Field(default="", max_length=500)
+    description: str = Field(default="", max_length=2000)
+    expires_at: Optional[str] = Field(default=None, max_length=64)
+    expiry_notice_days: int = Field(default=30, ge=0, le=3650)
+    tags: _Tags = Field(default_factory=list)
+    note: str = Field(default="", max_length=2000)
 
 
 class DocumentUpdate(BaseModel):
-    title: Optional[str] = None
-    category_id: Optional[str] = None
-    visibility: Optional[str] = None
-    expires_at: Optional[str] = None
+    title: Optional[str] = Field(default=None, max_length=300)
+    category_id: Optional[str] = Field(default=None, max_length=128)
+    visibility: Optional[str] = Field(default=None, max_length=32)
+    expires_at: Optional[str] = Field(default=None, max_length=64)
     clear_expiry: bool = False
-    expiry_notice_days: Optional[int] = None
-    tags: Optional[List[str]] = None
-    description: Optional[str] = None
-    project_id: Optional[str] = None
-    source_ref: Optional[str] = None
+    expiry_notice_days: Optional[int] = Field(default=None, ge=0, le=3650)
+    tags: Optional[_Tags] = None
+    description: Optional[str] = Field(default=None, max_length=2000)
+    project_id: Optional[str] = Field(default=None, max_length=200)
+    source_ref: Optional[str] = Field(default=None, max_length=500)
 
 
 class SearchRequest(BaseModel):
-    query: str
-    category_id: str = ""
+    # query/top_k 上限对齐 /v1/knowledge 孪生面与 service.search 钳制。
+    query: str = Field(min_length=1, max_length=8000)
+    category_id: str = Field(default="", max_length=128)
     include_subcategories: bool = True
-    project_id: str = ""
-    top_k: int = 8
+    project_id: str = Field(default="", max_length=200)
+    top_k: int = Field(default=8, ge=1, le=50)
     include_expired: bool = False
-    min_score: float = 0.0
+    min_score: float = Field(default=0.0, ge=-1.0, le=1.0)
 
 
 class MemoryCreate(BaseModel):
     space_id: Optional[str] = Field(default=None, max_length=128)
-    content: str
-    title: str = ""
-    project_id: str = ""
-    employee_id: str = ""
-    scope: str = "personal"
-    source: str = ""
-    source_ref: str = ""
-    tags: List[str] = Field(default_factory=list)
-    confidence: Optional[float] = None
-    expires_at: Optional[str] = None
+    content: str = Field(min_length=1, max_length=20_000)
+    title: str = Field(default="", max_length=300)
+    project_id: str = Field(default="", max_length=200)
+    employee_id: str = Field(default="", max_length=200)
+    scope: str = Field(default="personal", max_length=32)
+    source: str = Field(default="", max_length=300)
+    source_ref: str = Field(default="", max_length=500)
+    tags: _Tags = Field(default_factory=list)
+    confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    expires_at: Optional[str] = Field(default=None, max_length=64)
 
 
 class MemoryUpdate(BaseModel):
-    content: Optional[str] = None
-    title: Optional[str] = None
-    project_id: Optional[str] = None
-    employee_id: Optional[str] = None
-    scope: Optional[str] = None
-    source: Optional[str] = None
-    source_ref: Optional[str] = None
-    tags: Optional[List[str]] = None
-    confidence: Optional[float] = None
-    expires_at: Optional[str] = None
+    content: Optional[str] = Field(default=None, max_length=20_000)
+    title: Optional[str] = Field(default=None, max_length=300)
+    project_id: Optional[str] = Field(default=None, max_length=200)
+    employee_id: Optional[str] = Field(default=None, max_length=200)
+    scope: Optional[str] = Field(default=None, max_length=32)
+    source: Optional[str] = Field(default=None, max_length=300)
+    source_ref: Optional[str] = Field(default=None, max_length=500)
+    tags: Optional[_Tags] = None
+    confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0)
+    expires_at: Optional[str] = Field(default=None, max_length=64)
     clear_expiry: bool = False
 
 
@@ -278,8 +286,7 @@ def _split_tags(raw: str) -> List[str]:
 @router.get("/status")
 def knowledge_status(viewer: Viewer = Depends(require_viewer)) -> Dict[str, Any]:
     data = _call(service.status_counts, viewer)
-    data["memory_store"] = memory_db_path()
-    data["knowledge_store"] = knowledge_db_path()
+    # 计数-only：不向 viewer 泄服务器 db 绝对路径（前端无此消费者）。
     data["memory_scopes"] = list(memory_service.MEMORY_SCOPES)
     return data
 
@@ -338,19 +345,19 @@ def remove_category(
 async def upload_document(
     request: Request,
     file: UploadFile = File(...),
-    title: str = Form(""),
-    category_id: str = Form(""),
-    doc_key: str = Form(""),
-    visibility: str = Form(""),
-    project_id: str = Form(""),
-    source_ref: str = Form(""),
-    description: str = Form(""),
-    expires_at: str = Form(""),
-    expiry_notice_days: int = Form(30),
-    tags: str = Form(""),
-    note: str = Form(""),
+    title: str = Form("", max_length=300),
+    category_id: str = Form("", max_length=128),
+    doc_key: str = Form("", max_length=200),
+    visibility: str = Form("", max_length=32),
+    project_id: str = Form("", max_length=200),
+    source_ref: str = Form("", max_length=500),
+    description: str = Form("", max_length=2000),
+    expires_at: str = Form("", max_length=64),
+    expiry_notice_days: int = Form(30, ge=0, le=3650),
+    tags: str = Form("", max_length=4000),
+    note: str = Form("", max_length=2000),
     allow_low_quality: bool = Form(False),
-    space_id: Optional[str] = Form(None),
+    space_id: Optional[str] = Form(None, max_length=128),
     viewer: Viewer = Depends(require_viewer),
 ) -> Dict[str, Any]:
     filename = (file.filename or "").strip()

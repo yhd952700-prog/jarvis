@@ -400,8 +400,18 @@ def loads_tags(raw: Any) -> List[str]:
     return [str(item) for item in value if str(item).strip()]
 
 
+#: 标签落库上限（knowledge sweep2）：与 enterprise 请求模型同口径，
+#: 直接调用方也不能把无界标签塞进每行并在列表响应里放大。
+MAX_TAGS = 50
+MAX_TAG_CHARS = 64
+
+
 def dumps_tags(tags: Optional[Iterable[str]]) -> str:
-    cleaned = [str(item).strip() for item in (tags or []) if str(item).strip()]
+    cleaned = [
+        str(item).strip()[:MAX_TAG_CHARS]
+        for item in (tags or [])
+        if str(item).strip()
+    ][:MAX_TAGS]
     return json.dumps(cleaned, ensure_ascii=False)
 
 
