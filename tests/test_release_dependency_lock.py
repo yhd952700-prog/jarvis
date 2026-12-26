@@ -44,6 +44,7 @@ def _requirements_pins() -> dict[str, str]:
         if not line or line.startswith("#") or "==" not in line:
             continue
         name, version = line.split("==", 1)
+        version = version.split(";", 1)[0].strip().rstrip("\\").strip()
         pins[_normalize(name)] = version.split(";", 1)[0].strip()
     return pins
 

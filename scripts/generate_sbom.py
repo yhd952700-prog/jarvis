@@ -755,7 +755,7 @@ def parse_requirements(path: Path) -> dict:
         if "==" not in line:
             continue
         name, version = line.split("==", 1)
-        version = version.split(";", 1)[0].strip()
+        version = version.split(";", 1)[0].strip().rstrip("\\").strip()
         out[_norm(name)] = version
     return out
 

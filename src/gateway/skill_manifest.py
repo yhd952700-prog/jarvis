@@ -93,8 +93,13 @@ _SCHEMA: Dict[str, Any] = {
                 },
             },
         },
+        "env": {
+            "type": "array", "maxItems": 32, "uniqueItems": True,
+            "items": {"type": "string", "pattern": "^[A-Z_][A-Z0-9_]*$"},
+        },
+        "filesystem": {"enum": ["none", "read", "write"]},
         "network": {
-            "type": "array", "maxItems": 32,
+            "anyOf": [{"const": False}, {"type": "array", "maxItems": 32,
             "items": {
                 "type": "object", "additionalProperties": False,
                 "required": ["host"],
@@ -102,7 +107,7 @@ _SCHEMA: Dict[str, Any] = {
                     "host": {"type": "string", "minLength": 1, "maxLength": 253},
                     "access": {"enum": sorted(_NETWORK_ACCESS_KEYS)},
                 },
-            },
+            }}],
         },
     },
 }
@@ -146,7 +151,7 @@ def normalize_permission_manifest(raw: Any) -> Dict[str, Any]:
     actions = list(declaration.get("actions") or [])
     file_rows = list(declaration.get("files") or [])
     account_rows = list(declaration.get("accounts") or [])
-    network_rows = list(declaration.get("network") or [])
+    network_rows = list(declaration.get("network") or []) if declaration.get("network") else []
     verdict = _call("normalize", {
         "actions": actions,
         "files": [{
@@ -205,6 +210,8 @@ def normalize_permission_manifest(raw: Any) -> Dict[str, Any]:
             "host": str(row["host"]).strip().lower(),
             "access": str(row.get("access") or "scoped_network"),
         } for row in network_rows],
+        "env": [str(p) for p in declaration.get("env") or []],
+        "filesystem": str(declaration.get("filesystem") or "none"),
         "requires_approval": [
             str(p) for p in verdict.get("requires_approval") or []],
         "labels": [

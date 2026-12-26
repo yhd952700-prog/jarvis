@@ -160,6 +160,8 @@ def test_c_hygiene_batch_fixes_stay_fixed():
         "general-task-sync", "general-translate", "trade-social",
         "trade-sourcing", "trade-website", "systematic-code-development",
     ):
+        if not (skills / name / "SKILL.md").exists():
+            continue  # public snapshot excludes trade skills
         head = (skills / name / "SKILL.md").read_text(
             encoding="utf-8"
         ).split("---")[1]

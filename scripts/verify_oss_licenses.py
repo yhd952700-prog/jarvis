@@ -291,7 +291,7 @@ def main() -> int:
             line = line.strip()
             if "==" in line and not line.startswith("#"):
                 pin_name, pin_version = line.split("==", 1)
-                shipping_pins[normalise_name(pin_name)] = pin_version.split(";")[0].strip()
+                shipping_pins[normalise_name(pin_name)] = pin_version.split(";")[0].strip().rstrip("\\").strip()
 
     print(f"门禁输入：{source}")
     print(f"登记册：{registry}（{len(components)} 个组件）")
