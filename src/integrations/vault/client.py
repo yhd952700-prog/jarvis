@@ -15,6 +15,8 @@ from datetime import datetime
 
 logger = logging.getLogger(__name__)
 
+from ...common.redaction import redact_log_text
+
 # Try importing hvac (HashiCorp Vault client)
 try:
     import hvac
@@ -189,7 +191,7 @@ class VaultClient:
             logger.info(f"Wrote secret to Vault at {self._config.mount}/{path}")
             return True
         except Exception as e:
-            logger.error(f"Failed to write secret to Vault: {e}")
+            logger.error("Failed to write secret to Vault: %s", redact_log_text(str(e)))
             return False
 
     def read_secret(self, path: str) -> Optional[Dict[str, Any]]:
@@ -216,7 +218,7 @@ class VaultClient:
         except hvac.exceptions.InvalidPath:
             return None
         except Exception as e:
-            logger.error(f"Failed to read secret from Vault: {e}")
+            logger.error("Failed to read secret from Vault: %s", redact_log_text(str(e)))
             return None
 
     def delete_secret(self, path: str) -> bool:
@@ -238,7 +240,7 @@ class VaultClient:
                 )
             return True
         except Exception as e:
-            logger.error(f"Failed to delete secret from Vault: {e}")
+            logger.error("Failed to delete secret from Vault: %s", redact_log_text(str(e)))
             return False
 
     def list_secrets(self, prefix: str = "") -> List[str]:
@@ -262,7 +264,7 @@ class VaultClient:
         except hvac.exceptions.InvalidPath:
             return []
         except Exception as e:
-            logger.error(f"Failed to list secrets from Vault: {e}")
+            logger.error("Failed to list secrets from Vault: %s", redact_log_text(str(e)))
             return []
 
     # --- Transit Secret Engine ---

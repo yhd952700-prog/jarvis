@@ -240,6 +240,8 @@ class StagedPackage:
     def commit(self, skill_id: str, *, overwrite: bool = False) -> str:
         """把暂存目录整体改名到 ``<data>/skills/<skill_id>``。"""
         target = os.path.join(packages_dir(), skill_id)
+        if not _inside(packages_dir(), target):
+            _fail(f"技能包标识「{skill_id}」不合法，拒绝安装。")
         os.makedirs(packages_dir(), exist_ok=True)
         if os.path.exists(target):
             if not overwrite:
@@ -529,6 +531,8 @@ def uninstall(skill_id: str) -> bool:
 
 def installed_dir(skill_id: str) -> Optional[str]:
     target = os.path.join(packages_dir(), skill_id)
+    if not _inside(packages_dir(), target):
+        return None
     return target if os.path.isdir(target) else None
 
 

@@ -207,12 +207,34 @@ def _backend_suggest_a_status() -> Dict[str, Any]:
 # ─── 端点 ──────────────────────────────────────────────────────
 
 
+def _safe_status(name: str, fn: Any) -> Dict[str, Any]:
+    """子状态采集失败如实降级，绝不让健康端点本身 500。"""
+    try:
+        result = fn()
+    except Exception as exc:  # noqa: BLE001 - 健康面降级而非崩溃
+        logger.warning("system health: %s status failed: %s", name, exc)
+        return {"status": "degraded", "error": type(exc).__name__}
+    return result if isinstance(result, dict) else {"status": "degraded"}
+
+
 @router.get("/health")
 async def system_health(request: Request) -> Dict[str, Any]:
-    """宿主健康：真实测量的 CPU / 内存 / 磁盘 + 就绪态推导的网关状态。"""
-    cpu_percent, memory_percent = await _run_probe(_cpu_memory)
+    """宿主健康：真实测量的 CPU / 内存 / 磁盘 + 就绪态推导的网关状态。
+
+    任一子测量失败/超时都降级（-1.0 / degraded），端点本身不 500：
+    预载风暴下探针池超时曾把健康面打成未处理 500（产品升级登记项）。
+    """
+    try:
+        cpu_percent, memory_percent = await _run_probe(_cpu_memory)
+    except Exception as exc:  # noqa: BLE001 - 含 ProbeTimeout
+        logger.warning("system health: cpu/memory probe failed: %s", exc)
+        cpu_percent, memory_percent = _UNAVAILABLE, _UNAVAILABLE
     disk_used_percent, disk_free_gb = _disk()
-    from ..dual_engine.computer import default_sidecar_status
+
+    def _sidecar() -> Dict[str, Any]:
+        from ..dual_engine.computer import default_sidecar_status
+
+        return default_sidecar_status()
 
     return {
         "cpu_percent": cpu_percent,
@@ -222,9 +244,10 @@ async def system_health(request: Request) -> Dict[str, Any]:
         "gateway_status": await _readiness_overall(request),
         "gateway_port": _gateway_port(),
         "uptime_seconds": round(time.time() - _PROCESS_START, 1),
-        "sidecar": default_sidecar_status(),
-        "go_engine": _go_engine_status(),
-        "backend_suggest_a": _backend_suggest_a_status(),
+        "sidecar": _safe_status("sidecar", _sidecar),
+        "go_engine": _safe_status("go_engine", _go_engine_status),
+        "backend_suggest_a": _safe_status(
+            "backend_suggest_a", _backend_suggest_a_status),
     }
 
 
