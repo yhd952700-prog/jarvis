@@ -18,3 +18,19 @@ needs Hughes approval after seeing the preview.
   three-particles MIT. Zero new dependencies in this batch; a formal
   adoption must update this register + NOTICE/SBOM same round.
 - Zero new dependencies. No upstream code copied.
+
+## Second version preview (2026-12-26, Hughes: v1 too stiff)
+- Hughes: each of the 14 family should have its own work; learn
+  choreography from Pokemon openings (symbol ring, staggered entrances,
+  split small scenes, final group freeze) — choreography only, no
+  copied characters or music. Several versions to be made, Hughes
+  decides which is best.
+- Deliverable: `JARVIS-14吉祥物粒子开机预览-第二版.html` in
+  your_files, 148,440B, md5 f83d8863, single-file no CDN.
+  Particle ring -> 14 mascots pop in staggered, each labelled with
+  its work (CEO/lead/engineer/finance/support/design/copy/data/ops/
+  QA/warehouse/translation/research/assistant) and bobbing/swaying
+  motion -> group freeze + JARVIS. Skippable, replay,
+  prefers-reduced-motion, low-spec density. Preview only.
+- Verified: headless Chromium, 14 cards in, caption in, pageerror 0,
+  replay+skip ok, mid/end screenshots boot-v2-20261226/.

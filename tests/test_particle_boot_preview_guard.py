@@ -27,3 +27,10 @@ def test_no_particle_dependency_silently_added():
         lowered = path.read_text(encoding="utf-8", errors="ignore").lower()
         for needle in banned:
             assert needle not in lowered, (name, needle)
+
+
+def test_second_version_register_present():
+    text = DOC.read_text(encoding="utf-8")
+    for needle in ("Second version preview", "staggered", "own work",
+                   "choreography only", "f83d8863"):
+        assert needle in text, needle
