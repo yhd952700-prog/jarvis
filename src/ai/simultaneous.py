@@ -46,9 +46,10 @@ class SentenceInterpreter:
             raise SimultaneousError("必须指定目标语言")
         # 目标语言标签走 locale_value 唯一判定（locale-sweep
         # 2026-12-26）：垃圾标签不进翻译链，合法标签规范化。
-        from src.common.locale_value import language_tag_or_none
+        # auto 只许作源语种（translate-sweep 2026-12-26）。
+        from src.common.translate_value import translate_target_or_none
 
-        normalized = language_tag_or_none(target)
+        normalized = translate_target_or_none(target)
         if normalized is None:
             raise SimultaneousError(
                 "目标语言须是语言代码（如 zh-CN / en / ja）")

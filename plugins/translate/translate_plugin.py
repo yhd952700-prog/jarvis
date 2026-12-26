@@ -14,7 +14,6 @@ Capabilities:
 
 import hashlib
 import re
-import time
 from typing import Dict, Any, Optional, List, Tuple
 from dataclasses import dataclass, field
 
@@ -22,8 +21,6 @@ from ..plugin_base import (
     BasePlugin,
     PluginMetadata,
     PluginStatus,
-    PluginError,
-    PluginExecutionError,
 )
 
 
@@ -173,7 +170,17 @@ class TranslatePlugin(BasePlugin):
         """
         try:
             if config:
-                self._cache_size = config.get("cache_size", self._cache_size)
+                # Junk cache_size crashed eviction / unbounded the
+                # cache; bounded by the translate authority
+                # (translate-sweep 2026-12-26), bad keeps default.
+                from src.common.translate_value import (
+                    translate_cache_size_or_default,
+                )
+
+                self._cache_size = translate_cache_size_or_default(
+                    config.get("cache_size", self._cache_size),
+                    self._cache_size,
+                )
 
             self._set_status(PluginStatus.INITIALIZED)
             return True
@@ -259,7 +266,29 @@ class TranslatePlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
-        if not text or not text.strip():
+        # Translation judgement authority (translate-sweep
+        # 2026-12-26): tags normalize to supported codes
+        # (ZH_cn/en-US/zh), garbage source refuses instead of
+        # a fake "[target] text" result, text is capped like
+        # the voice surface. Empty text still validates target.
+        from src.common.translate_value import (
+            MAX_TRANSLATE_TEXT_CHARS,
+            supported_translate_language_or_none,
+            translate_source_or_none,
+        )
+
+        if not isinstance(text, str):
+            raise ValueError("待翻译文本须为字符串。")
+        if len(text) > MAX_TRANSLATE_TEXT_CHARS:
+            raise ValueError(
+                f"待翻译文本太长（上限 {MAX_TRANSLATE_TEXT_CHARS} 字）。")
+        normalized_target = supported_translate_language_or_none(
+            target_language, self.SUPPORTED_LANGUAGES)
+        if normalized_target is None:
+            raise ValueError(f"Unsupported target language: {target_language}")
+        target_language = normalized_target
+
+        if not text.strip():
             return TranslationResult(
                 source_text=text,
                 translated_text=text,
@@ -268,13 +297,30 @@ class TranslatePlugin(BasePlugin):
                 confidence=1.0,
             )
 
-        if target_language not in self.SUPPORTED_LANGUAGES:
-            raise ValueError(f"Unsupported target language: {target_language}")
-
-        # Auto-detect source language if not provided
-        if source_language is None:
+        # Auto-detect source language if not provided / "auto"
+        if source_language is None or (
+                translate_source_or_none(source_language) == "auto"):
             detection = self._detect_language_internal(text)
             source_language = detection.detected_language
+            if source_language == "unknown":
+                raise ValueError(
+                    "无法识别源语言，请指定源语言后再翻译。")
+        else:
+            normalized_source = supported_translate_language_or_none(
+                source_language, self.SUPPORTED_LANGUAGES)
+            if normalized_source is None:
+                raise ValueError(
+                    f"Unsupported source language: {source_language}")
+            source_language = normalized_source
+
+        # Dictionary pairs only: unsupported pair is honest
+        # refusal, never "[target] text" as a translation.
+        if source_language != target_language and (
+                self._table_key(source_language, target_language)
+                not in self._translation_tables):
+            raise ValueError(
+                f"不支持从 {source_language} 到 {target_language} "
+                "的词典翻译。")
 
         # Check cache
         cache_key = self._make_cache_key(text, source_language, target_language)
@@ -300,7 +346,7 @@ class TranslatePlugin(BasePlugin):
             translated_text=translated,
             source_language=source_language,
             target_language=target_language,
-            confidence=0.8 if source_language == "unknown" else 0.9,
+            confidence=0.9,
             from_cache=False,
         )
 
@@ -336,6 +382,9 @@ class TranslatePlugin(BasePlugin):
         识别 en/fr/de/es/it/pt；任一语种都无命中时返回 ``unknown``（低置信
         度），不再默认标 en。重音字符（é/è/ê/à/ç 等）是法语的强信号。
         """
+        if not isinstance(text, str):
+            return DetectionResult(
+                text="", detected_language="unknown", confidence=0.0)
         text = text.strip().lower()
         if not text:
             return DetectionResult(text=text, detected_language="unknown", confidence=0.0)
@@ -491,6 +540,15 @@ class TranslatePlugin(BasePlugin):
             PluginExecutionError: If the plugin is not active.
         """
         self._ensure_active()
+        # Bare string iterated per character; batch unbounded
+        # (translate-sweep 2026-12-26).
+        from src.common.translate_value import MAX_TRANSLATE_BATCH_ITEMS
+
+        if not isinstance(texts, (list, tuple)):
+            raise ValueError("批量翻译须为文本列表。")
+        if len(texts) > MAX_TRANSLATE_BATCH_ITEMS:
+            raise ValueError(
+                f"批量翻译太多（上限 {MAX_TRANSLATE_BATCH_ITEMS} 条）。")
         results: List[TranslationResult] = []
         for text in texts:
             result = self.translate_text(text, target_language, source_language)
@@ -535,6 +593,16 @@ class TranslatePlugin(BasePlugin):
 
     # ==================== Internal Helpers ====================
 
+    def _table_key(self, source_lang: str, target_lang: str) -> str:
+        """Dictionary table key; zh-TW source reads the zh-CN
+        table (same Chinese keys), never the reverse."""
+        key = f"{source_lang}_{target_lang}"
+        if key not in self._translation_tables and source_lang == "zh-TW":
+            variant = f"zh-CN_{target_lang}"
+            if variant in self._translation_tables:
+                return variant
+        return key
+
     def _do_translate(self, text: str, source_lang: str, target_lang: str) -> str:
         """Perform the actual translation.
 
@@ -545,8 +613,7 @@ class TranslatePlugin(BasePlugin):
         if source_lang == target_lang:
             return text
 
-        table_key = f"{source_lang}_{target_lang}"
-        reverse_key = f"{target_lang}_{source_lang}"
+        table_key = self._table_key(source_lang, target_lang)
 
         # Exact match in translation table
         text_lower = text.strip().lower()
@@ -569,8 +636,10 @@ class TranslatePlugin(BasePlugin):
             elif target_lang == "ja":
                 return "".join(translated_words)
 
-        # Fallback: return original with language tag
-        return f"[{target_lang}] {text}"
+        # No dictionary pair: honest refusal, never the
+        # original dressed up with a language tag.
+        raise ValueError(
+            f"不支持从 {source_lang} 到 {target_lang} 的词典翻译。")
 
     def _make_cache_key(self, text: str, source: str, target: str) -> str:
         """Create a cache key for a translation request."""
