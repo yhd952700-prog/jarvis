@@ -39,10 +39,13 @@ def test_toast_avoids_bottom_controls_dynamically():
     # 点穿保留：pointer-events:none，JS 不得改回 auto
     assert "pointer-events:none;transition:opacity" in SRC
     assert 'el.style.pointerEvents="auto"' not in SRC
-    # 停留封顶：固定 2600ms（旧口径封顶 6s 内），toast() 本体逐字钉
-    assert ('function toast(t){const el=$("#toast");el.textContent=t;'
-            'el.classList.add("on");clearTimeout(el._t);'
-            'el._t=setTimeout(()=>el.classList.remove("on"),2600)}') in SRC
+    # 停留封顶：普通 2600ms、错误类 6000ms 封顶；toast 队列本体逐字钉
+    # （产品升级批：队列上限5、错误 role=alert/aria-live assertive）
+    assert ('function toast(t){__toastQ.push(String(t));'
+            'if(__toastQ.length>5)__toastQ.splice(0,__toastQ.length-5);'
+            '__toastNext()}') in SRC
+    assert 'el.setAttribute("role",bad?"alert":"status")' in SRC
+    assert 'bad?6000:2600' in SRC
 
 
 def test_clickable_cards_press_and_focus():

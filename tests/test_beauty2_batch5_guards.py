@@ -80,7 +80,8 @@ def test_calendar_and_square_keys():
     assert ("body .fc .fc-button-group>.fc-button:last-child"
             "{border-radius:0 var(--rd-12) var(--rd-12) 0!important}") in b
     assert "body .fc .fc-button:disabled{opacity:.55!important}" in b
-    assert ".react-flow__controls-button{border-radius:var(--rd-12)}" in b
+    # react-flow controls styled in lazy org-flow chunk (container rd-12+overflow hidden clips buttons); index must not carry react-flow__ (lazy contract)
+    assert ".react-flow__" not in b
     assert ("body .jc-npanel button{min-height:var(--ctl);"
             "box-sizing:border-box}") in b
     assert "body .jc-npanel .hd button{min-width:var(--ctl)}" in b

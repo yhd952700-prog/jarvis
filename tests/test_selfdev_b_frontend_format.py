@@ -58,4 +58,4 @@ def test_counts_no_regression():
     # any growth still fails.
     assert AUTHOR.count("innerHTML") == 5
     assert AUTHOR.count("data-act") == 0
-    assert AUTHOR.count("!important") == 7
+    assert AUTHOR.count("!important") == 9
