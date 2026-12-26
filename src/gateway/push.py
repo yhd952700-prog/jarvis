@@ -18,7 +18,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool, field_validator
 
 from src.tasks import webpush
 
@@ -33,20 +33,32 @@ sw_router = APIRouter(tags=["push"])
 #: 推送专用 Service Worker（后端直出，作用域 /push/，不碰 PWA 主 SW、
 #: 不改 dist）：只做 push → showNotification 与点击打开应用两件事。
 PUSH_SW_JS = """/* Jarvis push worker (V2c) — scope /push/ */
+function cleanText(value, fallback, max) {
+  return (typeof value === 'string' && value) ? value.slice(0, max) : fallback;
+}
+function cleanUrl(value) {
+  var url = (typeof value === 'string') ? value : '/';
+  /* 同源路径 only：外部/javascript: 点击目标绝不打开（push-check）。 */
+  if (url.charAt(0) === '/' && url.charAt(1) !== '/' &&
+      url.indexOf('\\') === -1) { return url.slice(0, 512); }
+  return '/';
+}
 self.addEventListener('push', function (event) {
-  var data = { title: '贾维斯', body: '' };
-  try { if (event.data) data = event.data.json(); } catch (e) {}
-  event.waitUntil(self.registration.showNotification(data.title || '贾维斯', {
-    body: data.body || '',
+  var data = {};
+  try { if (event.data) data = event.data.json() || {}; } catch (e) {}
+  if (typeof data !== 'object') { data = {}; }
+  event.waitUntil(self.registration.showNotification(
+    cleanText(data.title, '贾维斯', 200), {
+    body: cleanText(data.body, '', 1000),
     icon: '/icon-192.png',
     badge: '/icon-192.png',
-    tag: data.tag || 'jarvis-push',
-    data: { url: data.url || '/' }
+    tag: cleanText(data.tag, 'jarvis-push', 128),
+    data: { url: cleanUrl(data.url) }
   }));
 });
 self.addEventListener('notificationclick', function (event) {
   event.notification.close();
-  var url = (event.notification.data && event.notification.data.url) || '/';
+  var url = cleanUrl(event.notification.data && event.notification.data.url);
   event.waitUntil(clients.openWindow(url));
 });
 """
@@ -68,12 +80,22 @@ def _require_owner(context: AccountContext) -> str:
 
 
 class EnabledRequest(BaseModel):
-    enabled: bool
+    # 严格布尔：字符串 "false"/1 不许被强制转换开关推送。
+    enabled: StrictBool
 
 
 class SubscriptionRequest(BaseModel):
     endpoint: str = Field(..., min_length=10, max_length=2048)
     keys: Dict[str, str]
+
+    @field_validator("keys")
+    @classmethod
+    def _keys_bounded(cls, value: Dict[str, str]) -> Dict[str, str]:
+        # 订阅键只有 p256dh/auth 两项；无界 dict/超长值在
+        # 网关面就拒绝，不进订阅判定面（push-check）。
+        if len(value) > 8 or any(len(v) > 256 for v in value.values()):
+            raise ValueError("订阅 keys 不合法。")
+        return value
 
 
 class UnsubscribeRequest(BaseModel):
@@ -94,7 +116,10 @@ def push_vapid_key(
     _require_self(context)
     if not webpush.push_enabled():
         raise HTTPException(status_code=409, detail="推送总开关还没开。")
-    return {"public_key": webpush.vapid_public_key()}
+    try:
+        return {"public_key": webpush.vapid_public_key()}
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.post("/enabled")

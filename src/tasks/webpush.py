@@ -58,19 +58,25 @@ VAPID_SUBJECT = DEFAULT_VAPID_SUBJECT
 
 
 def vapid_subject() -> str:
-    """当前生效的 VAPID sub：env 注入优先，未设/不合法回通用占位。"""
-    raw = (os.environ.get(VAPID_SUBJECT_ENV) or "").strip()
-    if not raw:
+    """当前生效的 VAPID sub：env 注入优先，未设/不合法回通用占位。
+
+    判定归 notify_value.vapid_subject_or_none（push-check）：
+    ``mailto:`` 空地址、带空白/换行、https 带 userinfo 一律
+    不合法，绝不把畸形 sub 签进 JWT。
+    """
+    from src.common.notify_value import vapid_subject_or_none
+
+    raw = os.environ.get(VAPID_SUBJECT_ENV) or ""
+    if not raw.strip():
         return DEFAULT_VAPID_SUBJECT
-    if raw.startswith(("mailto:", "https:")):
-        return raw
-    if "@" in raw and " " not in raw:
-        return f"mailto:{raw}"
-    logger.warning(
-        "%s 取值不合法（须 mailto:/https: URI 或裸邮箱），按默认占位处理",
-        VAPID_SUBJECT_ENV,
-    )
-    return DEFAULT_VAPID_SUBJECT
+    judged = vapid_subject_or_none(raw)
+    if judged is None:
+        logger.warning(
+            "%s 取值不合法（须 mailto:/https: URI 或裸邮箱），按默认占位处理",
+            VAPID_SUBJECT_ENV,
+        )
+        return DEFAULT_VAPID_SUBJECT
+    return judged
 
 
 # --------------------------------------------------------------------------- #
@@ -245,18 +251,40 @@ def _key_path() -> Path:
 # --------------------------------------------------------------------------- #
 
 
+def _load_private_key_file(path: Path):
+    """读存量 VAPID 私钥：损坏/非 EC P-256 一律 ValueError 明说。
+
+    此前损坏文件让 status/vapid-key 直接崩、RSA 密钥在
+    vapid_public_key 的 assert 处崩（push-check）。
+    """
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    try:
+        os.chmod(path, 0o600)  # 存量私钥文件权限不对时收紧
+    except OSError:
+        pass
+    try:
+        key = serialization.load_pem_private_key(
+            path.read_bytes(), password=None)
+    except Exception as exc:  # noqa: BLE001 - 损坏密钥明说不崩
+        raise ValueError(
+            "VAPID 私钥文件损坏，推送不可用；请删除后重新开启推送生成新密钥"
+            "（浏览器订阅需重新登记）。") from exc
+    if not isinstance(key, ec.EllipticCurvePrivateKey) or not isinstance(
+            key.curve, ec.SECP256R1):
+        raise ValueError(
+            "VAPID 私钥不是 EC P-256，推送不可用；请删除后重新开启推送"
+            "生成新密钥（浏览器订阅需重新登记）。")
+    return key
+
+
 def _load_or_create_private_key():
     from cryptography.hazmat.primitives.asymmetric import ec
 
     path = _key_path()
     if path.is_file():
-        from cryptography.hazmat.primitives import serialization
-
-        try:
-            os.chmod(path, 0o600)  # 存量私钥文件权限不对时收紧
-        except OSError:
-            pass
-        return serialization.load_pem_private_key(path.read_bytes(), password=None)
+        return _load_private_key_file(path)
     push_dir().mkdir(parents=True, exist_ok=True)
     key = ec.generate_private_key(ec.SECP256R1())
     from cryptography.hazmat.primitives import serialization
@@ -266,10 +294,17 @@ def _load_or_create_private_key():
         serialization.PrivateFormat.PKCS8,
         serialization.NoEncryption(),
     )
-    # 先以 0600 落盘再写内容，避免窗口期被读。
-    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    # O_EXCL 独占创建：两进程同时首启只有一个落盘，输家读赢家
+    # 的密钥，公钥永不分叉（此前 O_TRUNC 互相覆盖，存量订阅
+    # 会对着另一把公钥失效）。先以 0600 落盘再写内容。
     try:
-        os.write(fd, pem)
+        fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        return _load_private_key_file(path)
+    try:
+        view = memoryview(pem)
+        while view:
+            view = view[os.write(fd, view):]
     finally:
         os.close(fd)
     try:
@@ -285,7 +320,8 @@ def vapid_public_key() -> str:
     from cryptography.hazmat.primitives.asymmetric.ec import EllipticCurvePublicNumbers
 
     numbers = _load_or_create_private_key().public_key().public_numbers()
-    assert isinstance(numbers, EllipticCurvePublicNumbers)
+    if not isinstance(numbers, EllipticCurvePublicNumbers):
+        raise ValueError("VAPID 私钥不是 EC P-256，推送不可用。")
     raw = b"\x04" + numbers.x.to_bytes(32, "big") + numbers.y.to_bytes(32, "big")
     return _b64url(raw)
 
@@ -486,45 +522,66 @@ def remove_subscription(account: str, endpoint: str) -> Dict[str, Any]:
 
     clean_account = push_account_or_none(account)
     clean_endpoint = endpoint.strip() if isinstance(endpoint, str) else ""
+    if clean_account is None or not clean_endpoint or len(clean_endpoint) > 2048:
+        # 无效注销是 no-op：绝不读改写订阅库（损坏库会被空库
+        # 覆盖，push-check）。
+        return {"removed": 0}
     with _store_write_txn():
         store = _load_store()
         before = len(store["subscriptions"])
         store["subscriptions"] = [
             row
             for row in store["subscriptions"]
-            if not (clean_account is not None
-                    and row.get("account") == clean_account
+            if not (row.get("account") == clean_account
                     and row.get("endpoint") == clean_endpoint)
         ]
-        _save_store(store)
-        return {"removed": before - len(store["subscriptions"])}
+        removed = before - len(store["subscriptions"])
+        if removed:
+            _save_store(store)
+        return {"removed": removed}
 
 
 def list_subscriptions(account: Optional[str] = None) -> List[Dict[str, Any]]:
     with _LOCK:
         rows = list(_load_store()["subscriptions"])
     if account is not None:
-        rows = [row for row in rows if row.get("account") == account]
+        from src.common.notify_value import push_account_or_none
+
+        clean = push_account_or_none(account)
+        if clean is None:
+            return []
+        rows = [row for row in rows if row.get("account") == clean]
     return rows
 
 
 def push_status(account: Optional[str] = None) -> Dict[str, Any]:
     with _LOCK:
         store = _load_store()
+    from src.common.notify_value import push_account_or_none, push_enabled_value
+
+    clean = push_account_or_none(account) if account is not None else None
     mine = (
         len(store["subscriptions"])
         if account is None
-        else sum(1 for row in store["subscriptions"] if row.get("account") == account)
+        else sum(1 for row in store["subscriptions"]
+                 if clean is not None and row.get("account") == clean)
     )
-    from src.common.notify_value import push_enabled_value
-
+    enabled = push_enabled_value(store.get("enabled"))
+    public_key = ""
+    vapid_error = ""
+    if enabled:
+        try:
+            public_key = vapid_public_key()
+        except ValueError as exc:
+            # 损坏密钥如实浮现，status 本身不崩（push-check）。
+            vapid_error = str(exc)
     return {
-        "enabled": push_enabled_value(store.get("enabled")),
+        "enabled": enabled,
         "backend": push_backend(),
         "subscriptions_here": mine,
         "subscriptions_total": len(store["subscriptions"]),
-        "vapid_public_key": vapid_public_key()
-        if push_enabled_value(store.get("enabled")) else "",
+        "vapid_public_key": public_key,
+        "vapid_error": vapid_error,
         "note": "推送默认关；开启后简报与提醒只推通用文案，不带正文。",
     }
 
@@ -583,8 +640,23 @@ def send_push(
     plaintext = json.dumps(wire, ensure_ascii=False).encode("utf-8")
     sent = failed = 0
     dead: List[str] = []
+    seen_endpoints = set()
     for row in rows:
-        endpoint = str(row["endpoint"])
+        # 存量坏行（缺 endpoint/keys、非字符串）只计本条失败，
+        # 绝不拖垮整批发送；同 endpoint 重复行只发一次
+        # （push-check：此前 KeyError 崩整批、重复行双发）。
+        raw_endpoint = row.get("endpoint") if isinstance(row, dict) else None
+        endpoint = raw_endpoint.strip() if isinstance(raw_endpoint, str) else ""
+        keys = row.get("keys") if isinstance(row, dict) else None
+        if (not endpoint or endpoint in seen_endpoints
+                or not isinstance(keys, dict)
+                or not isinstance(keys.get("p256dh"), str)
+                or not isinstance(keys.get("auth"), str)):
+            if endpoint and endpoint in seen_endpoints:
+                continue
+            failed += 1
+            continue
+        seen_endpoints.add(endpoint)
         origin = ""
         try:
             # 发送前复校验（P1 N2）：存量订阅/被篡改的订阅库/DNS
@@ -592,7 +664,7 @@ def send_push(
             endpoint = validate_push_endpoint(endpoint)
             origin = parse_absolute_url(endpoint).origin
             body = _encrypt_payload_pywebpush(
-                plaintext, endpoint, row["keys"]["p256dh"], row["keys"]["auth"]
+                plaintext, endpoint, keys["p256dh"], keys["auth"]
             )
             headers = {
                 "Authorization": _vapid_authorization(origin),
@@ -605,7 +677,9 @@ def send_push(
             logger.warning("推送发送失败（%s）：%s", origin, type(exc).__name__)
             failed += 1
             continue
-        if code in (200, 201, 202):
+        if isinstance(code, bool) or not isinstance(code, int):
+            failed += 1
+        elif code in (200, 201, 202):
             sent += 1
         elif code in (404, 410):
             dead.append(endpoint)

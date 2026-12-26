@@ -22,6 +22,12 @@ notification caps and canonical-shape reads:
   was sent, an external ``url`` became the notification-click
   target.  Title/body are bounded text; ``url`` is same-origin
   path only; oversized/garbage extras are dropped, not sent.
+- Push check 2026-12-26: the VAPID ``sub`` env value rode
+  verbatim (``mailto:`` alone, embedded newlines), stored
+  subscription rows missing an endpoint crashed the whole
+  send, duplicate rows sent twice, and push identity
+  (kind/item_id/account) was ``str()``-ified into repr
+  identities that burned the once-ever dedupe slot.
 """
 from __future__ import annotations
 
@@ -140,3 +146,44 @@ def push_payload_or_none(payload: Any) -> Optional[dict]:
     if tag:
         wire["tag"] = tag
     return wire
+
+
+_PUSH_ID_MAX = 256
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def vapid_subject_or_none(value: Any) -> Optional[str]:
+    """Judged VAPID ``sub``: mailto:<email> or https URI, else None.
+
+    A bare email gains the ``mailto:`` prefix; anything with
+    whitespace/control characters, an empty address, userinfo
+    or a fragment is garbage and reads None (caller falls back
+    to the placeholder, never signs a malformed claim).
+    """
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text or len(text) > 512 or _label(text, 512) != text:
+        return None
+    if text.startswith("mailto:"):
+        address = text[len("mailto:"):]
+        return text if _EMAIL.match(address) else None
+    if text.startswith("https://"):
+        from src.common.url_parse import UrlParseError, parse_absolute_url
+
+        try:
+            parsed = parse_absolute_url(text, allowed_schemes=("https",))
+        except UrlParseError:
+            return None
+        if parsed.has_userinfo or parsed.has_fragment or not parsed.host_ascii:
+            return None
+        return text
+    if _EMAIL.match(text):
+        return f"mailto:{text}"
+    return None
+
+
+def push_identity_or_none(value: Any) -> Optional[str]:
+    """Push kind/item id: bounded single-line token, else None."""
+    text = _label(value, _PUSH_ID_MAX)
+    return text or None

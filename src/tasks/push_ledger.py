@@ -111,16 +111,21 @@ def load_push_ledger(path: Path, *, client: Any = None) -> dict[str, Any]:
         loaded = json.loads(path.read_text(encoding="utf-8"))
     except Exception:  # noqa: BLE001 - 台账不存在/损坏按空账处理
         parse_ok = False
+    # entries 非 dict（存量坏形状）按缺失报事实：TS 判定
+    # keep_add_entries 后在此换成空 dict，绝不让 list/str
+    # entries 进认领/记账面崩（push-check；判定仍在 TS）。
     verdict = _client(client).call("ledger_shape", GLOBAL_SPACE, {
         "parse_ok": parse_ok,
         "is_dict": isinstance(loaded, dict),
-        "has_entries": isinstance(loaded, dict) and "entries" in loaded,
+        "has_entries": isinstance(loaded, dict)
+        and isinstance(loaded.get("entries"), dict),
     })
     shape = verdict.get("shape")
     if shape == "keep":
         return loaded
     if shape == "keep_add_entries":
-        loaded.setdefault("entries", {})
+        if not isinstance(loaded.get("entries"), dict):
+            loaded["entries"] = {}
         return loaded
     return {"entries": {}}
 
@@ -183,6 +188,30 @@ def notify_once(
     """
     from src.dual_engine.push_ledger import GLOBAL_SPACE
 
+    # 身份/负载判定（push-check）：kind/item_id/account 非
+    # 字符串或超界、payload 标题/正文垃圾，一律在烧去重名额
+    # 之前拒绝——此前 list id 落 repr 台账键、list account
+    # 变 repr 身份、缺 title 在发送面 KeyError 后仍记账，
+    # 一生只尝试一次的名额被垃圾输入烧掉。
+    from src.common.notify_value import (
+        push_account_or_none,
+        push_identity_or_none,
+        push_payload_or_none,
+    )
+
+    clean_kind = push_identity_or_none(kind)
+    clean_item = push_identity_or_none(item_id)
+    if clean_kind is None or clean_item is None:
+        return {"status": "skipped_no_id", "sent": 0, "failed": 0}
+    if push_payload_or_none(payload) is None:
+        return {"status": "failed", "sent": 0, "failed": 0,
+                "reason": "invalid_payload"}
+    if isinstance(account, str) and not account.strip():
+        account = None  # 空白账号 = 无归属，走既有 no_account 口径
+    if account is not None and push_account_or_none(account) is None:
+        return {"status": "failed", "sent": 0, "failed": 0,
+                "reason": "invalid_account"}
+    kind, item_id = clean_kind, clean_item
     key = f"{kind}:{item_id}"
     try:
         core = _client(client)
