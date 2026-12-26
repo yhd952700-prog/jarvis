@@ -18,6 +18,10 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
 from ..common.owner_value import owner_principal_or_none
+from ..common.pagination import clamp_limit
+from ..common.record_value import (
+    record_id_or_none, record_kind_or_none, record_payload_or_none,
+    record_row_out)
 from ..common.principal_names import (
     normalize_principal, principal_or_none)
 from .roles import SPACE_ADMIN_ROLES, SPACE_ROLES, parse_space_role
@@ -764,6 +768,15 @@ class CompanySpaceStore:
         return b
 
     def add_record(self, space_id: str, kind: str, payload: str, bot_id: str = "") -> str:
+        # record-check: kind/payload/bot_id judged by the single
+        # record authority before anything lands; a newline kind
+        # must never reach the audit action interpolation.
+        space_id = record_id_or_none(space_id)
+        kind = record_kind_or_none(kind)
+        payload = record_payload_or_none(payload)
+        bot_id = record_id_or_none(bot_id)
+        if not space_id or kind is None or payload is None or bot_id is None:
+            raise ValueError("invalid record")
         if not self.get_space(space_id):
             raise LookupError("company_or_space_not_found")
         if bot_id:
@@ -776,16 +789,38 @@ class CompanySpaceStore:
             self._conn.commit()
         return rid
 
-    def records(self, space_id: str, kind: Optional[str] = None) -> List[Dict[str, Any]]:
-        if kind:
-            rows = self._conn.execute("SELECT * FROM space_records WHERE space_id=? AND kind=? ORDER BY created_at", (space_id, kind)).fetchall()
+    def records(self, space_id: str, kind: Optional[str] = None,
+                limit: Optional[int] = None) -> List[Dict[str, Any]]:
+        space_id = record_id_or_none(space_id)
+        if not space_id:
+            return []
+        if kind is not None and kind != "":
+            kind = record_kind_or_none(kind)
+            if kind is None:
+                return []
         else:
-            rows = self._conn.execute("SELECT * FROM space_records WHERE space_id=? ORDER BY created_at", (space_id,)).fetchall()
-        return [dict(r) for r in rows]
+            kind = None
+        bound = clamp_limit(limit, default=1000, max_limit=10000)
+        if kind:
+            rows = self._conn.execute(
+                "SELECT * FROM space_records WHERE space_id=? AND kind=? "
+                "ORDER BY created_at LIMIT ?", (space_id, kind, bound)).fetchall()
+        else:
+            rows = self._conn.execute(
+                "SELECT * FROM space_records WHERE space_id=? "
+                "ORDER BY created_at LIMIT ?", (space_id, bound)).fetchall()
+        return [record_row_out(dict(r)) for r in rows]
 
     def update_record_payload(self, record_id, space_id, payload) -> bool:
         """改一条 space_record 的 payload（任务墙状态流转用）；
         record 不在该 Space 返回 False（跨 Space 不可改）。"""
+        record_id = record_id_or_none(record_id)
+        space_id = record_id_or_none(space_id)
+        payload = record_payload_or_none(payload)
+        if payload is None:
+            raise ValueError("invalid record payload")
+        if not record_id or not space_id:
+            return False
         with self._lock:
             cur = self._conn.execute(
                 "UPDATE space_records SET payload=? "
@@ -797,6 +832,10 @@ class CompanySpaceStore:
             return cur.rowcount > 0
 
     def delete_record(self, record_id, space_id) -> bool:
+        record_id = record_id_or_none(record_id)
+        space_id = record_id_or_none(space_id)
+        if not record_id or not space_id:
+            return False
         with self._lock:
             cur = self._conn.execute(
                 "DELETE FROM space_records "
@@ -827,9 +866,15 @@ class CompanySpaceStore:
             self._conn.commit()
         return self.get_legacy_map(legacy_space_id)
 
-    def audit(self, space_id: str) -> List[Dict[str, Any]]:
-        return [dict(r) for r in self._conn.execute(
-            "SELECT * FROM space_audit WHERE space_id=? ORDER BY created_at", (space_id,)).fetchall()]
+    def audit(self, space_id: str,
+              limit: Optional[int] = None) -> List[Dict[str, Any]]:
+        space_id = record_id_or_none(space_id)
+        if not space_id:
+            return []
+        bound = clamp_limit(limit, default=1000, max_limit=10000)
+        return [record_row_out(dict(r)) for r in self._conn.execute(
+            "SELECT * FROM space_audit WHERE space_id=? "
+            "ORDER BY created_at LIMIT ?", (space_id, bound)).fetchall()]
 
     # -- CRUD / ownership validation (realfix-B gateway wiring) --
     def _owners_membership_role(self, space_id, owners):
