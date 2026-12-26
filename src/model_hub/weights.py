@@ -25,6 +25,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
+from src.common.path_guard import resolve_guarded
+
 #: 权重目录环境变量（默认数据目录下 local-weights/）。
 WEIGHTS_DIR_ENV = "JARVIS_LOCAL_WEIGHTS_DIR"
 
@@ -113,6 +115,25 @@ class LocalWeightsManager:
     def _registry_path(self) -> Path:
         return self.root / "registry.json"
 
+    def _guarded_path(self, filename: Any) -> Path:
+        """登记文件名经唯一权威守卫解析到权重目录内；越界即拒。
+
+        登记文件可被篡改指向目录外（../、绝对路径、符号链接），
+        一律 fail-closed，判定不本地复刻。
+        """
+        try:
+            resolved = resolve_guarded(str(filename or ""), str(self.root))
+        except Exception as exc:
+            raise WeightsError(
+                "权重路径不在权重目录内，拒绝处理",
+                code="path_outside_weights_root") from exc
+        path = Path(resolved)
+        if path == Path(os.path.realpath(self.root)):
+            raise WeightsError(
+                "权重路径不在权重目录内，拒绝处理",
+                code="path_outside_weights_root")
+        return path
+
     def _load(self) -> List[Dict[str, Any]]:
         if not self._registry_path.is_file():
             return []
@@ -136,7 +157,16 @@ class LocalWeightsManager:
         os.replace(tmp, self._registry_path)
 
     def _public(self, row: Dict[str, Any]) -> Dict[str, Any]:
-        path = self.root / str(row.get("filename") or "")
+        try:
+            path = self._guarded_path(row.get("filename"))
+        except WeightsError:
+            # 登记被篡改指向目录外：如实降级 missing，不碰目录外文件
+            out = dict(row)
+            out["status"] = "missing"
+            out["available"] = False
+            out["path"] = str(self.root)
+            out["downloaded_bytes"] = 0
+            return out
         status = str(row.get("status") or "missing")
         if status == "available" and not path.is_file():
             status = "missing"  # 文件已不在：如实降级，不冒充可用
@@ -214,14 +244,14 @@ class LocalWeightsManager:
         name = _safe_filename(src.name)
         with self._lock:
             self.root.mkdir(parents=True, exist_ok=True)
-            dest = self.root / name
+            dest = self._guarded_path(name)
             if src.resolve() != dest.resolve():
                 if dest.exists() and _sha256_file(dest) != _sha256_file(src):
                     raise WeightsError(
                         f"权重目录已有同名不同内容文件: {name}",
                         code="filename_conflict")
                 if not dest.exists():
-                    tmp = Path(str(dest) + ".part")
+                    tmp = self._guarded_path(name + ".part")
                     with open(src, "rb") as fin, open(tmp, "wb") as fout:
                         shutil.copyfileobj(fin, fout, _CHUNK)
                     os.replace(tmp, dest)
@@ -282,8 +312,8 @@ class LocalWeightsManager:
 
         with self._lock:
             self.root.mkdir(parents=True, exist_ok=True)
-            dest = self.root / name
-            part = Path(str(dest) + ".part")
+            dest = self._guarded_path(name)
+            part = self._guarded_path(name + ".part")
             offset = part.stat().st_size if part.is_file() else 0
             headers = {"Range": f"bytes={offset}-"} if offset else {}
             try:
@@ -406,7 +436,7 @@ class LocalWeightsManager:
         with self._lock:
             rows = self._load()
             row = self._find(rows, weight_id, space_id)
-            path = self.root / str(row.get("filename") or "")
+            path = self._guarded_path(row.get("filename"))
             if not path.is_file():
                 row["status"] = "missing"
             elif row.get("sha256") and _sha256_file(path) != row["sha256"]:
@@ -423,11 +453,12 @@ class LocalWeightsManager:
         with self._lock:
             rows = self._load()
             row = self._find(rows, weight_id, space_id)
-            path = self.root / str(row.get("filename") or "")
+            # 只删权重目录内文件，登记被篡改指向目录外一律拒绝
+            path = self._guarded_path(row.get("filename"))
             freed = 0
             for target in (path, Path(str(path) + ".part")):
-                # 只删权重目录内文件，登记被篡改指向目录外一律拒绝
-                if target.resolve().parent != self.root.resolve():
+                if target.resolve().parent != Path(
+                        os.path.realpath(self.root)):
                     raise WeightsError("权重路径不在权重目录内，拒绝删除",
                                        code="path_outside_weights_root")
                 if target.is_file():
@@ -450,9 +481,13 @@ class LocalWeightsManager:
                 removed_parts += 1
             kept, removed_missing = [], 0
             for row in rows:
-                path = self.root / str(row.get("filename") or "")
+                try:
+                    path = self._guarded_path(row.get("filename"))
+                    exists = path.is_file()
+                except WeightsError:
+                    exists = False  # 篡改指向目录外：按不存在处理，不碰外文件
                 if row.get("status") in ("partial", "missing") \
-                        and not path.is_file():
+                        and not exists:
                     removed_missing += 1
                     continue
                 kept.append(row)

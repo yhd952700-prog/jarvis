@@ -47,6 +47,7 @@ import zipfile
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from src.common.file_hash import sha256_file as _sha256_file
+from src.common.path_guard import resolve_guarded
 
 from .skill_runtime import packages_dir
 
@@ -126,9 +127,19 @@ def _is_link_or_reparse(path: str) -> bool:
     return bool(attributes & 0x400)  # FILE_ATTRIBUTE_REPARSE_POINT
 
 
-def _inside(root: str, target: str) -> bool:
-    root_abs = os.path.abspath(root).rstrip("\\/") + os.sep
-    return os.path.abspath(target).startswith(root_abs)
+def _guarded(root: str, rel: str) -> Optional[str]:
+    """唯一权威守卫：resolve_guarded 跨模块解析，严格在 root 之内。
+
+    返回真实绝对路径；越界/空/UNC/设备名/等于 root 本身一律 None
+    （fail-closed，调用方按自身口径拒绝）。判定不本地复刻。
+    """
+    try:
+        resolved = resolve_guarded(str(rel or ""), root)
+    except Exception:  # WorkspaceViolation 等一律拒绝，不放行
+        return None
+    if os.path.realpath(resolved) == os.path.realpath(root):
+        return None
+    return resolved
 
 
 def _sha256_bytes(blob: bytes) -> str:
@@ -150,7 +161,13 @@ def _walk_files(root: str) -> List[str]:
 
 
 def _hash_files(root: str, files: Iterable[str]) -> Dict[str, str]:
-    return {rel: _sha256_file(os.path.join(root, rel)) for rel in sorted(files)}
+    out: Dict[str, str] = {}
+    for rel in sorted(files):
+        guarded = _guarded(root, rel)
+        if guarded is None:
+            _fail(f"文件「{rel}」落到了技能目录之外，拒绝安装。")
+        out[rel] = _sha256_file(guarded)
+    return out
 
 
 def compute_package_hash(hashes: Dict[str, str]) -> str:
@@ -213,7 +230,9 @@ class StagedPackage:
 
     # ---------------------------------------------------------------- #
     def read_text(self) -> str:
-        path = os.path.join(self._staging_root, self.main_file)
+        path = _guarded(self._staging_root, self.main_file)
+        if path is None:
+            raise SkillInstallError("技能清单路径越界，拒绝读取。")
         try:
             with open(path, "r", encoding="utf-8-sig") as handle:
                 return handle.read()
@@ -239,8 +258,8 @@ class StagedPackage:
     # ---------------------------------------------------------------- #
     def commit(self, skill_id: str, *, overwrite: bool = False) -> str:
         """把暂存目录整体改名到 ``<data>/skills/<skill_id>``。"""
-        target = os.path.join(packages_dir(), skill_id)
-        if not _inside(packages_dir(), target):
+        target = _guarded(packages_dir(), skill_id)
+        if target is None:
             _fail(f"技能包标识「{skill_id}」不合法，拒绝安装。")
         os.makedirs(packages_dir(), exist_ok=True)
         if os.path.exists(target):
@@ -330,7 +349,10 @@ def _stage_single_file(filename: str, data: bytes, space_id=None) -> StagedPacka
     try:
         # 单文件包保留原文件名：技能名可能来自文件名，不能强行改成 SKILL.md。
         main = plan["main"]
-        with open(os.path.join(staging, main), "wb") as handle:
+        main_path = _guarded(staging, main)
+        if main_path is None:
+            _fail(f"文件「{main}」落到了技能目录之外，拒绝安装。")
+        with open(main_path, "wb") as handle:
             handle.write(data)
         staged = StagedPackage(
             staging,
@@ -394,8 +416,8 @@ def _stage_zip(filename: str, data: bytes, space_id=None) -> StagedPackage:
             if info.is_dir():
                 continue
             rel = rel_by_raw[info.filename].pop(0)
-            target = os.path.join(staging, *rel.split("/"))
-            if not _inside(staging, target):
+            target = _guarded(staging, rel)
+            if target is None:
                 _fail(f"条目「{info.filename}」解压后落到了技能目录之外，拒绝整包安装。")
             os.makedirs(os.path.dirname(target), exist_ok=True)
             written = 0
@@ -481,8 +503,8 @@ def stage_directory(source: str, space_id=None) -> StagedPackage:
             space_id,
         )
         for (rel, full, _size), entry in zip(found, planned):
-            target = os.path.join(staging, *entry["rel"].split("/"))
-            if not _inside(staging, target):
+            target = _guarded(staging, entry["rel"])
+            if target is None:
                 _fail(f"文件「{rel}」落到了技能目录之外，拒绝安装。")
             os.makedirs(os.path.dirname(target), exist_ok=True)
             shutil.copy2(full, target)
@@ -522,16 +544,16 @@ def stage_path(path: str, space_id=None) -> StagedPackage:
 # ---------------------------------------------------------------------- #
 def uninstall(skill_id: str) -> bool:
     """删除技能包目录；返回是否真的删掉了东西。"""
-    target = os.path.join(packages_dir(), skill_id)
-    if not _inside(packages_dir(), target) or not os.path.isdir(target):
+    target = _guarded(packages_dir(), skill_id)
+    if target is None or not os.path.isdir(target):
         return False
     shutil.rmtree(target, ignore_errors=True)
     return not os.path.isdir(target)
 
 
 def installed_dir(skill_id: str) -> Optional[str]:
-    target = os.path.join(packages_dir(), skill_id)
-    if not _inside(packages_dir(), target):
+    target = _guarded(packages_dir(), skill_id)
+    if target is None:
         return None
     return target if os.path.isdir(target) else None
 
@@ -553,6 +575,9 @@ def read_installed_files(skill_id: str, space_id=None) -> Dict[str, bytes]:
     )
     out: Dict[str, bytes] = {}
     for rel in files:
-        with open(os.path.join(root, rel), "rb") as handle:
+        guarded = _guarded(root, rel)
+        if guarded is None:
+            _fail(f"文件「{rel}」落到了技能目录之外，拒绝导出。")
+        with open(guarded, "rb") as handle:
             out[rel] = handle.read()
     return out
