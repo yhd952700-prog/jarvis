@@ -187,9 +187,11 @@ def _resolve_target(context: AccountContext, account: Optional[str],
     返回 ``(abs_path, logical_path)``。非成员/越界由 _route/_resolve
     抛中性 404，与 upload 逐字一致。
     """
+    files_mod._assert_safe_new_name(filename)
     route = files_mod._route(context, account, path, for_write=True)
     files_mod._assert_route_writable(context, route)
     rel_dir = route.inner
+    files_mod._assert_safe_new_dir_path(rel_dir)
     files_mod._assert_not_internal_root_write(
         route, f"{rel_dir}/{filename}".strip("/") if rel_dir else filename)
     abs_dir = (
@@ -324,12 +326,11 @@ def tus_create(
     if not filename or filename in (".", ".."):
         raise HTTPException(status_code=422, detail="请选择要上传的文件",
                             headers=_tus_headers())
-    suffix = os.path.splitext(filename)[1].lower()
-    if suffix in files_mod._BLOCKED_UPLOAD_SUFFIXES or \
-            files_mod._STORAGE_ARTIFACT_RE.search(filename):
+    try:
+        files_mod._assert_safe_new_name(filename)
+    except HTTPException as exc:
         raise HTTPException(
-            status_code=415,
-            detail=f"不接受 {suffix} 这类可执行文件上传到工作区",
+            status_code=exc.status_code, detail=exc.detail,
             headers=_tus_headers())
     path = meta.get("path") or ""
     account = meta.get("account") or None

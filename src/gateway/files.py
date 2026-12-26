@@ -216,6 +216,58 @@ _BLOCKED_UPLOAD_SUFFIXES = frozenset(
     {".exe", ".bat", ".cmd", ".ps1", ".sh", ".dll", ".scr", ".msi", ".com"}
 )
 
+#: Windows 保留设备名（带任意扩展名同样保留）：CON.txt / NUL 在
+#: Windows 真机建不出或直达设备，文件面新建名一律拒。
+_WINDOWS_RESERVED_NAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL"}
+    | {f"COM{i}" for i in range(1, 10)}
+    | {f"LPT{i}" for i in range(1, 10)})
+
+#: Windows 文件名非法字符（冒号另是 ADS 分隔符 a.txt:hidden）。
+_WINDOWS_ILLEGAL_NAME_CHARS = frozenset('<>:"|?*')
+
+
+def _assert_safe_new_name(name: str, *, file: bool = True) -> None:
+    """新建名单一权威：upload/tus/rename/mkdir 共用同一判定。
+
+    此前只有 upload/save/tus 拒可执行后缀，rename 能把 a.txt 改成
+    a.exe 绕过；尾点名 evil.exe. 在 Windows 落盘被剥成 evil.exe，
+    后缀判定（splitext 得 "."）看不见；CON/NUL 保留名与冒号 ADS
+    各面都能建，Windows 真机必炸。判定：先剥尾点/尾空格看真后缀
+    ——可执行/存储工件 415；保留名/非法字符/控制字符/尾点尾空格
+    本身/单分量超 255 字节 422。目录名不查可执行后缀（文件夹叫
+    run.sh 不是可执行文件），其余同口径。
+    """
+    text = str(name or "")
+    stripped = text.rstrip(" .")
+    if file:
+        suffix = os.path.splitext(stripped)[1].lower()
+        if suffix in _BLOCKED_UPLOAD_SUFFIXES or \
+                _STORAGE_ARTIFACT_RE.search(stripped):
+            raise HTTPException(
+                status_code=415,
+                detail=f"不接受 {suffix or '这类'} 可执行/系统文件"
+                       "在工作区新建或改名",
+            )
+    stem = stripped.split(".", 1)[0].upper()
+    if (not stripped or stripped != text
+            or stem in _WINDOWS_RESERVED_NAMES
+            or any(ch in _WINDOWS_ILLEGAL_NAME_CHARS or ord(ch) < 32
+                   for ch in text)
+            or len(text.encode("utf-8")) > 255):
+        raise HTTPException(
+            status_code=422,
+            detail="这个名字在 Windows 上不能用（保留名/非法字符/"
+                   "尾点尾空格/过长），请换一个名字",
+        )
+
+
+def _assert_safe_new_dir_path(rel: str) -> None:
+    """新建目录路径逐分量过新建名判定（目录口径）。"""
+    for part in str(rel or "").replace("\\", "/").split("/"):
+        if part not in ("", ".", ".."):
+            _assert_safe_new_name(part, file=False)
+
 
 def _neutral_not_found() -> HTTPException:
     """跨账号/越界统一成 404：不给"存在但你不能看"这种可枚举信号。"""
@@ -1300,9 +1352,9 @@ def save_file_content(
     if not rel:
         raise HTTPException(status_code=400, detail="这个位置不能保存：路径为空")
     basename = os.path.basename(rel)
-    if _STORAGE_ARTIFACT_RE.search(basename):
+    if _STORAGE_ARTIFACT_RE.search(basename.rstrip(" .")):
         raise _neutral_not_found()
-    suffix = os.path.splitext(basename)[1].lower()
+    suffix = os.path.splitext(basename.rstrip(" ."))[1].lower()
     if suffix in _BLOCKED_UPLOAD_SUFFIXES:
         raise HTTPException(
             status_code=415,
@@ -1413,16 +1465,12 @@ async def upload_file(
     filename = (file.filename or "").strip().replace("\\", "/").split("/")[-1].strip()
     if not filename or filename in (".", ".."):
         raise HTTPException(status_code=422, detail="请选择要上传的文件")
-    suffix = os.path.splitext(filename)[1].lower()
-    if suffix in _BLOCKED_UPLOAD_SUFFIXES or _STORAGE_ARTIFACT_RE.search(filename):
-        raise HTTPException(
-            status_code=415,
-            detail=f"不接受 {suffix} 这类可执行文件上传到工作区",
-        )
+    _assert_safe_new_name(filename)
     route = _route(context, account, path, for_write=True)
     _assert_route_writable(context, route)
     physical_root, owner, mode = route.physical_root, route.owner, route.mode
     rel_dir = route.inner
+    _assert_safe_new_dir_path(rel_dir)
     within_account = route.within_account
     _assert_not_internal_root_write(
         route, f"{rel_dir}/{filename}".strip("/") if rel_dir else filename)
@@ -1529,6 +1577,7 @@ def make_directory(
     if not rel:
         raise HTTPException(status_code=400, detail="不能在这里新建文件夹：路径为空")
     _assert_not_internal_root_write(route, rel)
+    _assert_safe_new_dir_path(rel)
     abs_dir = _resolve(rel, physical_root, within_account=route.within_account, context=context, mode=mode)
     if os.path.isfile(abs_dir):
         raise HTTPException(
@@ -1567,8 +1616,7 @@ def rename_file(
         raise HTTPException(
             status_code=422, detail="新名字只能是一个文件名，不能带路径或特殊符号"
         )
-    if _STORAGE_ARTIFACT_RE.search(new_name):
-        raise HTTPException(status_code=400, detail="不能把文件改成数据库这类系统文件名")
+    _assert_safe_new_name(new_name)
     route = _route(context, body.account, body.path, for_write=True)
     _assert_route_writable(context, route)
     _, owner, mode, rel = (
