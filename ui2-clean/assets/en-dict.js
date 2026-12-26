@@ -3913,6 +3913,8 @@ const e = {
   暂无评估记录: "No evaluation records",
   暂无运行记录: "No run history yet",
   暂无通知: "No notifications yet",
+  搜索设置: "Search settings",
+  没有匹配的设置: "No matching settings",
   暂未开放: "Not yet available",
   "更多 ▾": "More ▾",
   更多员工操作: "More employee actions",
