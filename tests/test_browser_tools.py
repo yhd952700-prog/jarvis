@@ -341,7 +341,8 @@ def test_verify_approval_expired_is_refused():
     ok, status, _ = verify_browser_approval(
         "ap-1",
         store=_StubStore(
-            {"status": "approved", "expires_at": time.time() - 10}
+            {"status": "approved", "operation": "browser.submit",
+             "expires_at": time.time() - 10}
         ),
     )
     assert ok is False
@@ -350,7 +351,9 @@ def test_verify_approval_expired_is_refused():
 
 def test_verify_approval_approved_passes():
     ok, status, _ = verify_browser_approval(
-        "ap-1", store=_StubStore({"status": "approved", "expires_at": None})
+        "ap-1", store=_StubStore({"status": "approved",
+                                  "operation": "browser.submit",
+                                  "expires_at": None})
     )
     assert ok is True
     assert status == "approved"

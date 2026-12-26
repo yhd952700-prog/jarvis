@@ -1034,7 +1034,8 @@ class BrowserSession:
         selector 给了就点它（批过的提交控件）；没给就找页面第一个
         提交控件点下去；找不到提交控件诚实报错。
         """
-        ok, status, error = verify_browser_approval(approval_id, store=store)
+        ok, status, error, record, resolved_store = (
+            _verify_browser_approval_record(approval_id, store=store))
         if not ok:
             with self._lock:
                 self._record("submit", False,
@@ -1044,8 +1045,6 @@ class BrowserSession:
             page = self._ensure()
             if selector:
                 locator = self._strict_locator(page, selector)
-                locator.wait_for(state="visible", timeout=ACTION_TIMEOUT_MS)
-                locator.click(timeout=ACTION_TIMEOUT_MS)
             else:
                 locator = page.locator(_SUBMIT_SELECTOR).first
                 if locator.count() == 0:
@@ -1053,8 +1052,22 @@ class BrowserSession:
                     locator = page.locator("form button:not([type])").first
                 if locator.count() == 0:
                     raise BrowserError("当前页面找不到提交控件")
-                locator.wait_for(state="visible", timeout=ACTION_TIMEOUT_MS)
-                locator.click(timeout=ACTION_TIMEOUT_MS)
+            locator.wait_for(state="visible", timeout=ACTION_TIMEOUT_MS)
+            # 一次批准只提交一次：控件已定位、点击前原子消费
+            # （approved -> executed）；并发/重放的第二单在此拒绝，
+            # 绝不点下去。点击本身失败审批已消费，须重新申请
+            # （与对外发送面同口径，不假装可重试同一单）。
+            consumed = _consume_browser_approval(
+                approval_id, record, resolved_store)
+            if not consumed:
+                self._record("submit", False, {
+                    "approval_id": approval_id,
+                    "status": "approval_already_executed"})
+                raise _ApprovalRequired(
+                    "这条批准已被消费（已提交或绑定不符），"
+                    "一次批准只能提交一次，未提交",
+                    status="approval_already_executed")
+            locator.click(timeout=ACTION_TIMEOUT_MS)
             try:
                 page.wait_for_load_state(
                     "domcontentloaded", timeout=ACTION_TIMEOUT_MS
@@ -1273,23 +1286,23 @@ def browser_sessions_summary() -> Dict[str, Any]:
 # ----------------------------------------------------------------------
 # 审批验证（工作流 store 实查，不编“已批”）
 # ----------------------------------------------------------------------
-def verify_browser_approval(
+#: 提交审批的操作绑定：只有为 browser.submit 建的单能提交表单，
+#: 计划/shell 等无关已批单不可借用（能力登记同名，见 plugin_tools）。
+BROWSER_SUBMIT_OPERATION = "browser.submit"
+
+
+def _verify_browser_approval_record(
     approval_id: str = "",
     store: Any = None,
-) -> Tuple[bool, str, str]:
-    """验一张审批单能不能用来提交表单。
-
-    返回 (ok, status, error)：ok 为 True 当且仅当 store 里查到该单、
-    状态为 approved、且未过期。查不到 / 未批 / 已过期 / 已拒绝一律
-    False，status 说明原因（approval_required / approval_not_found /
-    approval_expired / approval_check_failed），绝不把“没批”当成“批了”。
-    """
+) -> Tuple[bool, str, str, Optional[Dict[str, Any]], Any]:
     approval_id = (approval_id or "").strip()
     if not approval_id:
         return (
             False,
             "approval_required",
             "提交表单须先审批：请先在审批中心拿到已批的 approval_id 再提交",
+            None,
+            store,
         )
     try:
         if store is None:
@@ -1302,12 +1315,16 @@ def verify_browser_approval(
             False,
             "approval_check_failed",
             f"查审批单失败，未提交：{exc}",
+            None,
+            store,
         )
-    if record is None:
+    if not isinstance(record, dict):
         return (
             False,
             "approval_not_found",
             f"找不到审批单：{approval_id}",
+            None,
+            store,
         )
     status = str(record.get("status") or "")
     if status != "approved":
@@ -1315,15 +1332,82 @@ def verify_browser_approval(
             False,
             "approval_required",
             f"审批单 {approval_id} 当前状态是 {status}，不是 approved，未提交",
+            record,
+            store,
         )
-    expires_at = record.get("expires_at")
-    if expires_at is not None and float(expires_at) <= time.time():
+    if str(record.get("operation") or "") != BROWSER_SUBMIT_OPERATION:
         return (
             False,
-            "approval_expired",
-            f"审批单 {approval_id} 已过期，未提交",
+            "approval_binding_mismatch",
+            f"审批单 {approval_id} 不是为提交表单批的"
+            f"（operation={record.get('operation')!r}），未提交",
+            record,
+            store,
         )
-    return True, "approved", ""
+    expires_at = record.get("expires_at")
+    if expires_at is not None:
+        try:
+            expired = float(expires_at) <= time.time()
+        except (TypeError, ValueError):
+            return (
+                False,
+                "approval_check_failed",
+                f"审批单 {approval_id} 过期时间形状不合格，未提交",
+                record,
+                store,
+            )
+        if expired:
+            return (
+                False,
+                "approval_expired",
+                f"审批单 {approval_id} 已过期，未提交",
+                record,
+                store,
+            )
+    return True, "approved", "", record, store
+
+
+def _consume_browser_approval(
+    approval_id: str, record: Optional[Dict[str, Any]], store: Any,
+) -> bool:
+    """原子消费已批单（approved -> executed，只成功一次）。
+
+    绑定谓词取单自身字段（operation 已在 verify 钉死
+    browser.submit）；store 无消费面或消费抛错一律 False
+    （fail-closed，绝不无消费提交）。"""
+    consume = getattr(store, "consume_approval", None)
+    if consume is None or not isinstance(record, dict):
+        return False
+    try:
+        return bool(consume(
+            approval_id,
+            operation=BROWSER_SUBMIT_OPERATION,
+            def_id=str(record.get("def_id") or ""),
+            owner_account_id=str(record.get("owner_account_id") or ""),
+            submitted_by=str(record.get("submitted_by") or ""),
+            decided_after=0,
+        ))
+    except Exception:  # noqa: BLE001 - 消费失败不提交
+        return False
+
+
+def verify_browser_approval(
+    approval_id: str = "",
+    store: Any = None,
+) -> Tuple[bool, str, str]:
+    """验一张审批单能不能用来提交表单。
+
+    返回 (ok, status, error)：ok 为 True 当且仅当 store 里查到该单、
+    状态为 approved、operation 绑定 browser.submit、且未过期。
+    查不到 / 未批 / 绑定不符 / 已过期 / 已拒绝 / 形状畸形一律
+    False，status 说明原因（approval_required / approval_not_found /
+    approval_binding_mismatch / approval_expired /
+    approval_check_failed），绝不把“没批”当成“批了”。
+    真提交另经 _consume_browser_approval 原子消费，一单一次。
+    """
+    ok, status, error, _record, _store = (
+        _verify_browser_approval_record(approval_id, store=store))
+    return ok, status, error
 
 
 # ----------------------------------------------------------------------

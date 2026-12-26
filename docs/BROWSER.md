@@ -38,10 +38,17 @@ Bot 工具调用
       → verify_browser_approval(approval_id)
           → store.get_approval：查无此单 → approval_not_found
           → 状态不是 approved → approval_required
-          → 已过期（expires_at < now）→ approval_expired
+          → operation 不是 browser.submit（无关已批单借用）
+            → approval_binding_mismatch
+          → 已过期（expires_at < now）→ approval_expired；
+            expires_at 畸形 → approval_check_failed
           → store 查找本身抛错 → approval_check_failed
           → 全部失败路径都拒绝、不动手（fail-closed）
-      → 批了才点提交控件（给定 selector 或页内第一个提交控件）
+      → 定位提交控件后、点击前原子消费审批单
+        （consume_approval：approved → executed，一单一次；
+        重放/并发第二单 → approval_already_executed 不点击；
+        点击失败审批已消费，须重新申请）
+      → 消费成功才点提交控件（给定 selector 或页内第一个提交控件）
 ```
 
 ## 安全边界（硬写进代码，不是口头约定）
@@ -74,7 +81,9 @@ Bot 工具调用
 （ThreadingHTTPServer，127.0.0.1 随机端口）当测试页，不碰外网——
 打开 → 读标题/正文/链接 → 点链接到第二页 → 点普通按钮改页内状态
 → 填表 → 提交三态（无批/假批/真批，服务端以收到 POST 为证）；
-另有审批验证单元（stub store：空 id / 查无 / 待批 / 过期 / 已批）、
+另有审批验证单元（stub store：空 id / 查无 / 待批 / 过期 / 已批绑定）、
+`tests/test_browser_submit_approval_binding.py`（无关单借用拒绝、
+一单一次重放拒绝、畸形过期 fail-closed）、
 接线测试（插件工具表 + 分档表全覆盖）与注册表全路径测试
 （注册 → 校验 → 批 → 激活 → 执行）。
 
