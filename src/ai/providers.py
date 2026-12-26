@@ -128,6 +128,91 @@ _UPSTREAM_CONTEXT_TOKENS = (
 )
 
 
+# Hermes A 分类扩面（2026-12-26）：token 组只采 typed facts，
+# 判定唯一权威仍是 TS upstream-error 核心；pattern 形态适配自
+# Hermes Agent agent/error_classifier.py（MIT, f475d8c5）。
+_UPSTREAM_BILLING_HARD_TOKENS = (
+    "insufficient_quota", "insufficient balance", "insufficient_balance",
+    "billing_hard_limit", "hard billing limit", "out of credits",
+    "credit balance", "balance_depleted", "insufficient credits",
+    "余额不足",
+)
+_UPSTREAM_USAGE_TRANSIENT_TOKENS = (
+    "try again", "retry after", "resets at", "reset in", "resets in",
+    "reset after", "available in", "per minute", "per second",
+    "requests remaining", "periodic",
+)
+_UPSTREAM_OVERLOADED_TOKENS = (
+    "overloaded", "server overload", "server_overload", "at capacity",
+    "over capacity", "upstream model provider is temporarily unavailable",
+)
+_UPSTREAM_RATE_UPSTREAM_TOKENS = (
+    "upstream_rate_limit", "upstream rate limit", "upstream rate-limit",
+    "provider rate limit", "upstream model rate",
+)
+_UPSTREAM_BLOCKED_TOKENS = (
+    "cloudflare", "web application firewall", "waf blocked",
+    "blocked by firewall", "access denied by", "bot detection",
+    "captcha", "challenge required",
+)
+_UPSTREAM_REGION_TOKENS = (
+    "region_blocked", "not available in your region",
+    "not available in your country", "unsupported region",
+    "unsupported country", "territory", "地区不支持", "区域不支持",
+)
+_UPSTREAM_ENTITLEMENT_TOKENS = (
+    "model_entitlement", "not entitled to", "no access to model",
+    "model access denied", "not authorized to use model",
+    "does not have access to model", "无权使用该模型",
+)
+_UPSTREAM_CONTENT_POLICY_TOKENS = (
+    "content_policy", "content policy", "content_filter",
+    "safety filter", "flagged by content", "内容审核", "内容政策",
+)
+_UPSTREAM_GUARDRAIL_TOKENS = (
+    "guardrail", "prompt injection detected", "injection guardrail",
+)
+_UPSTREAM_DATA_POLICY_TOKENS = (
+    "data_policy_denied", "data policy", "no-training",
+    "zero data retention", "privacy policy excluded",
+)
+_UPSTREAM_PROVIDER_POLICY_TOKENS = (
+    "provider_policy_blocked", "provider policy", "endpoint excluded",
+    "no endpoints available matching",
+)
+_UPSTREAM_PAYLOAD_TOKENS = (
+    "request_too_large", "request entity too large", "payload too large",
+    "request exceeds the maximum size", "request body too large",
+    "error code: 413",
+)
+_UPSTREAM_IMAGE_TOO_LARGE_TOKENS = (
+    "image_too_large", "image too large", "image exceeds",
+    "image size exceeds", "图片过大",
+)
+_UPSTREAM_IMAGE_CORRUPT_TOKENS = (
+    "image_corrupt", "could not decode image", "cannot decode image",
+    "invalid image", "corrupt image", "图片损坏", "无法解码图片",
+)
+_UPSTREAM_SSL_TOKENS = (
+    "ssl_cert_verification", "certificate verify failed",
+    "ssl certificate", "self-signed certificate", "证书验证失败",
+)
+_UPSTREAM_ROLE_TOKENS = (
+    "role_alternation", "alternating roles", "adjacent same-role",
+    "roles must alternate",
+)
+_UPSTREAM_REASONING_CONFIG_TOKENS = (
+    "reasoning_configuration", "effort not supported",
+    "reasoning effort", "workspace refused",
+)
+_UPSTREAM_REASONING_MANDATORY_TOKENS = (
+    "reasoning_mandatory", "reasoning is required",
+    "thinking must be enabled", "reasoning cannot be disabled",
+)
+_UPSTREAM_TIMEOUT_TOKENS = (
+    "timed out", "timeout", "read timeout", "connect timeout", "超时",
+)
+
 # 用户可见的中性失败文案：原始异常（URL、堆栈、英文错误）只进日志与诊断，
 # 绝不直接展示给用户，也不写进会话历史。
 GENERATION_FAILURE_MESSAGE = (
@@ -831,12 +916,12 @@ def _upstream_error_text(exc: BaseException) -> str:
     return " ".join(parts).lower()
 
 
-def classify_upstream_error(
+def classify_upstream_error_detailed(
     exc: Optional[BaseException] = None,
     *,
     status: Optional[int] = None,
     text: Optional[str] = None,
-) -> str:
+) -> dict[str, Any]:
     """在脱敏前给上游 HTTP 失败打机器可读标签。
 
     ``quota_exhausted`` 与 ``rate_limited`` 在多数厂商都返回 429，
@@ -871,7 +956,13 @@ def classify_upstream_error(
             "existing_present": True, "hits": {}, "comparisons": {},
         })
         if verdict.get("source") == "existing":
-            return existing
+            # 已脱敏标签原文不进 IPC，reason/hints 无从回填：
+            # 如实 unknown + 不重试，绝不本地编造判定（B 切片消费时
+            # 须以 kind 为准，reason 仅新分类路径可信）。
+            return {"kind": existing, "reason": "unknown", "hints": {
+                "retryable": False, "should_compress": False,
+                "should_rotate_credential": False,
+                "should_fallback": False}}
         raise RuntimeError(f"upstream error core verdict drift: {verdict!r}")
     body = (text or "")
     if exc is not None:
@@ -903,10 +994,49 @@ def classify_upstream_error(
             "invalid_key": any(
                 token in body for token in _UPSTREAM_INVALID_KEY_TOKENS),
             "html": "<html" in body or "<!doctype html" in body,
+            "billing_hard": any(
+                token in body for token in _UPSTREAM_BILLING_HARD_TOKENS),
+            "usage_transient": any(
+                token in body for token in _UPSTREAM_USAGE_TRANSIENT_TOKENS),
+            "overloaded": any(
+                token in body for token in _UPSTREAM_OVERLOADED_TOKENS),
+            "upstream_rate": any(
+                token in body for token in _UPSTREAM_RATE_UPSTREAM_TOKENS),
+            "upstream_blocked": any(
+                token in body for token in _UPSTREAM_BLOCKED_TOKENS),
+            "region_blocked": any(
+                token in body for token in _UPSTREAM_REGION_TOKENS),
+            "model_entitlement": any(
+                token in body for token in _UPSTREAM_ENTITLEMENT_TOKENS),
+            "content_policy": any(
+                token in body for token in _UPSTREAM_CONTENT_POLICY_TOKENS),
+            "guardrail": any(
+                token in body for token in _UPSTREAM_GUARDRAIL_TOKENS),
+            "data_policy": any(
+                token in body for token in _UPSTREAM_DATA_POLICY_TOKENS),
+            "provider_policy": any(
+                token in body for token in _UPSTREAM_PROVIDER_POLICY_TOKENS),
+            "payload_too_large": any(
+                token in body for token in _UPSTREAM_PAYLOAD_TOKENS),
+            "image_too_large": any(
+                token in body for token in _UPSTREAM_IMAGE_TOO_LARGE_TOKENS),
+            "image_corrupt": any(
+                token in body for token in _UPSTREAM_IMAGE_CORRUPT_TOKENS),
+            "ssl_cert": any(
+                token in body for token in _UPSTREAM_SSL_TOKENS),
+            "role_alternation": any(
+                token in body for token in _UPSTREAM_ROLE_TOKENS),
+            "reasoning_config": any(
+                token in body for token in _UPSTREAM_REASONING_CONFIG_TOKENS),
+            "reasoning_mandatory": any(
+                token in body for token in _UPSTREAM_REASONING_MANDATORY_TOKENS),
+            "timeout": any(
+                token in body for token in _UPSTREAM_TIMEOUT_TOKENS),
         },
         "comparisons": {
             "eq_402": outcome("eq_402", lambda: code == 402),
             "eq_407": outcome("eq_407", lambda: code == 407),
+            "eq_413": outcome("eq_413", lambda: code == 413),
             "range_redirect": outcome(
                 "range_redirect",
                 lambda: isinstance(code, int) and 300 <= code < 400),
@@ -927,8 +1057,21 @@ def classify_upstream_error(
         # 类型/消息与旧判定一致）；链未走到则不抛，与旧短路一致。
         raise errors[verdict["fact"]]
     if verdict.get("source") == "judged":
-        return str(verdict["kind"])
+        return {"kind": str(verdict["kind"]),
+                "reason": str(verdict.get("reason") or "unknown"),
+                "hints": dict(verdict.get("hints") or {})}
     raise RuntimeError(f"upstream error core verdict drift: {verdict!r}")
+
+
+def classify_upstream_error(
+    exc: Optional[BaseException] = None,
+    *,
+    status: Optional[int] = None,
+    text: Optional[str] = None,
+) -> str:
+    """旧 kind 面兼容入口：判定在 detailed/TS 核心，本函数只取 kind。"""
+    return str(classify_upstream_error_detailed(
+        exc, status=status, text=text)["kind"])
 
 
 _DETAIL_LIMIT = 120
