@@ -98,6 +98,7 @@ def build_router(viewer_dependency: Optional[Any] = None) -> APIRouter:
             "by_status": scheduler.stats(space_id=scope),
             "queue": scheduler.queue_status(space_id=scope),
             "dead_letters": scheduler.dead_letter_count(space_id=scope),
+            "load_shed": scheduler.shed_status(),
             "db_path": str(getattr(scheduler, "db_path", "")),
         }
 
@@ -111,6 +112,17 @@ def build_router(viewer_dependency: Optional[Any] = None) -> APIRouter:
     ) -> dict:
         scheduler = _scheduler(request)
         scope = _scope(viewer, space_id)
+        if status is not None:
+            from src.tasks.local_scheduler import JOB_STATUSES
+
+            if status not in JOB_STATUSES:
+                raise HTTPException(
+                    status_code=422,
+                    detail={
+                        "code": "invalid_job_status",
+                        "message": f"未知调度作业状态：{status}（可选 {'/'.join(JOB_STATUSES)}）",
+                    },
+                )
         return {"jobs": scheduler.list_jobs(status=status, limit=limit, space_id=scope)}
 
     @router.get("/jobs/{job_id}")

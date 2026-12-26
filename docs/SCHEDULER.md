@@ -97,7 +97,7 @@
 - 例程运行记录：`GET /v1/routines/{id}`（runs）、`GET /v1/routines/{id}/runs`、
   `GET /v1/routines/summary`（24 小时内失败数）。
 - 调度器作业：`GET /v1/scheduler/stats`、`GET /v1/scheduler/jobs?status=&limit=`、
-  `GET /v1/scheduler/jobs/{id}`、`GET /v1/scheduler/dead-letters`。
+  `GET /v1/scheduler/jobs/{id}`、`GET /v1/scheduler/dead-letters`。stats 含 `load_shed`（负载 shedding 延期累计与当前态）；jobs 的 `status` 过滤只认六态（pending/running/retry_wait/completed/dead/cancelled），未知状态 422 不静默空。
   本进程未托管排程器时如实 503（生产部署由独立 `jarvis-scheduler` 进程运行）。
 - 就绪探针：`GET /v1/ready` 的 `routine_fires` 项读触发心跳（只做可见性，
   不阻断）；排程器本身的存活由 `scheduler` 检查项阻断级覆盖。
