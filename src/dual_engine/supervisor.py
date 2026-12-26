@@ -13816,10 +13816,15 @@ class SidecarSupervisor:
 
         candidates = read_candidates()
         try:
-            if any(
-                    c is not None
-                    and self._process_group_alive(c.proc)
-                    for c in candidates):
+            # Pump held (320B): candidates judged only
+            # by process-group alive (319B twin); a
+            # dead candidate whose pump stands blocked
+            # on a pipe an uncaptured descendant holds
+            # (98B survivor truth) read all-dead, so
+            # cleanup landing / blocked resume could
+            # clear the registry beside the live pipe
+            # holder. Read the one survivor truth.
+            if self._any_survivor_standing(candidates):
                 return False
             # All-dead candidate confirm (216B): 212B
             # confirmed the group verdict's clean
@@ -13951,9 +13956,7 @@ class SidecarSupervisor:
             # signalled. A BaseException propagates
             # with the registry untouched.
             confirm = read_candidates()
-            return not any(
-                self._process_group_alive(c.proc)
-                for c in confirm)
+            return not self._any_survivor_standing(confirm)
         except Exception:
             # A transient verdict failure must not read
             # clean over an unmeasured survivor, nor kill

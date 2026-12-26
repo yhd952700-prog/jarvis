@@ -54891,3 +54891,53 @@ def test_fully_stopped_pump_held_candidate_stands():
     finally:
         release.set()
         pump.join(timeout=5)
+
+
+def test_survivors_all_dead_pump_held_candidate_stands():
+    # 320B: _survivors_all_dead judged candidates only by
+    # process-group alive (319B twin); a dead child whose
+    # pump still stands blocked on a pipe an uncaptured
+    # descendant holds (98B survivor truth) read all-dead,
+    # so the cleanup landing cleared the registry and
+    # landed STOPPED, or blocked-recovery resume respawned,
+    # beside the live pipe holder. Read the one survivor
+    # truth instead: pump-held stands, clean dead finishes.
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    sup = SidecarSupervisor(SidecarConfig(
+        startup_timeout_s=0.01, shutdown_grace_s=0.01,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.05,
+        health_probe_timeout_s=0.01))
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "pass"],
+        start_new_session=True)
+    proc.wait(timeout=5)
+    SidecarSupervisor._pin_root_identity(proc)
+    release = threading.Event()
+    pump = threading.Thread(
+        target=release.wait, daemon=True)
+    pump.start()
+    child = _Child(proc=proc, token="",
+                   pump_threads=(pump,))
+    try:
+        with sup._lock:
+            sup._child = child
+            sup._spawning_child = None
+            sup._survivors = []
+        assert not sup._survivors_all_dead(child), (
+            "_survivors_all_dead read clean over a "
+            "pump-held dead child")
+        release.set()
+        pump.join(timeout=5)
+        assert sup._survivors_all_dead(child)
+    finally:
+        release.set()
+        pump.join(timeout=5)
