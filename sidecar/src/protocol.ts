@@ -459,6 +459,7 @@ export const METHOD_SCHEMAS: Record<
   "intel.evaluate_plan": opMethod(1),
   "context.budget": opMethod(1),
   "intel.decision": opMethod(1),
+  "life.household": opMethod(1),
   "life.shopping": opMethod(1),
   "life.trips": opMethod(1),
   "cost_routing.grade": opMethod(1),

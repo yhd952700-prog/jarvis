@@ -307,6 +307,7 @@ import { dispatchIntelRecommendIntent } from "./intel-recommend-intent-judgement
 import { dispatchIntelEvaluatePlan } from "./intel-evaluate-plan-judgement.ts";
 import { dispatchContextBudget } from "./context-budget-judgement.ts";
 import { dispatchIntelDecision } from "./intel-decision-judgement.ts";
+import { dispatchLifeHousehold } from "./life-household-judgement.ts";
 import { dispatchLifeShopping } from "./life-shopping-judgement.ts";
 import { dispatchLifeTrips } from "./life-trips-judgement.ts";
 import { dispatchCostRouting } from "./cost-routing-judgement.ts";
@@ -892,6 +893,7 @@ async function dispatch(
     case "intel.evaluate_plan":
     case "context.budget":
     case "intel.decision":
+    case "life.household":
     case "life.shopping":
     case "life.trips":
     case "cost_routing.grade":
@@ -2495,6 +2497,12 @@ async function dispatch(
                                               })
                                           : method === "intel.decision"
                                             ? dispatchIntelDecision({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "life.household"
+                                            ? dispatchLifeHousehold({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

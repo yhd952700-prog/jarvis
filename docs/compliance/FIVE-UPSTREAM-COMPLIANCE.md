@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `e56da714cd5db2f95b6c76503373025f`, 216505 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `38357817169c8e93b20d076e18fe507d`, 217098 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5544,6 +5544,18 @@ SOFTWARE.
   refused); JARVIS intel-decision-judgement
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
+- sidecar/src/life-household-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC life.household
+  under the caller Space envelope (invalid claim
+  under global_legacy; payload
+  space_id/life_household_space_id cross-space claim
+  refused); JARVIS life-household-judgement
+  criteria preserved (300-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/life-shopping-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5961,7 +5973,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `dc5f2f6158c55b20e9a8d638daaea7fb`, 550362 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `f97086375b2de81b69459e1e511f9494`, 551978 bytes, verbatim)
 
 ````json
 {
@@ -11998,6 +12010,29 @@ SOFTWARE.
         "src/intelligence/decision.py"
       ],
       "wiring_status": "wired default on: intel-decision judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated life-household verdict)",
+      "jarvis_path": "src/dual_engine/life_household_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/life_household_judgement.py",
+        "sidecar/src/life-household-judgement.ts",
+        "src/life/household.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 311th batch A (2026-12-26): life-household verdicts (set_budget Space/account/expense-exists/month/cap gates, monthly_report selection/account ranking/over-budget flags) moved to TS sole authority sidecar/src/life-household-judgement.ts (IPC life.household, real Space envelope); Python judgement in src/life/household.py deleted, adapter probes typed facts only, text/amounts never cross IPC, Decimal/ledger/store stay Python, core unavailable fails closed. Validator form after Paperclip MIT packages/shared/src/validators/*, upstream not copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/life-household-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/life/household.py"
+      ],
+      "wiring_status": "wired default on: life-household judgement"
     },
     {
       "dependencies_introduced": [],

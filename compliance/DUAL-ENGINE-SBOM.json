@@ -4359,6 +4359,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/life/household.py Python judgement deleted (life-household verdicts moved to TS sole authority; adapter probes typed facts only, text/amounts never cross IPC, Decimal/ledger/store stay Python, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-life-household-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS life-household judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/life-household-judgement.ts (IPC life.household; Python adapter src/dual_engine/life_household_judgement.py + src/life/household.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-life-household-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/life/shopping.py Python judgement deleted (life-shopping verdicts moved to TS sole authority; adapter probes typed facts only, text/amounts never cross IPC, Decimal/date/store stay Python, core unavailable fails closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",
