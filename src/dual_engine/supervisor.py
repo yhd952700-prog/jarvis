@@ -4463,9 +4463,19 @@ class SidecarSupervisor:
                 # target/child slots stay excluded.
                 spawning = self._spawning_child
                 spawning_owner = self._spawning_owner
+                # The reported child slot is excluded
+                # on the first read too, not only the
+                # confirm read below: a candidate
+                # promoted into _child while still
+                # registered as a survivor was reaped
+                # by the next tick beside the drain.
+                # The stop's final survivor sweep
+                # still owns a true orphan in that
+                # slot once the drain lands.
                 standing = [
                     candidate for candidate in self._survivors
-                    if candidate is not target]
+                    if candidate is not target
+                    and candidate is not self._child]
                 if (spawning is not None
                         and spawning is not target
                         and spawning is not self._child
@@ -4502,8 +4512,18 @@ class SidecarSupervisor:
                         # alive (319B/320B twin); a
                         # pump-held dead candidate was
                         # never kill-attempted. Read
-                        # the one survivor truth.
-                        if self._survivor_standing(
+                        # the one survivor truth, but
+                        # proven-only: _survivor_standing
+                        # collapses a failed verdict
+                        # to standing (176B doubt),
+                        # and a kill gate must never
+                        # reap over an unconfirmed
+                        # held candidate -- the
+                        # failure lands in the guard
+                        # below, no kill is attempted,
+                        # and the prune retains it
+                        # until the verdict heals.
+                        if self._survivor_reap_proven(
                                 candidate):
                             self._kill_child(
                                 candidate, wait_s=0.25)
@@ -9479,6 +9499,36 @@ class SidecarSupervisor:
             or (child.proc.poll() is not None
                 and cls._pump_threads_alive((child,))))
 
+    @classmethod
+    def _survivor_reap_proven(
+            cls, child: _Child | None) -> bool:
+        """Kill-gate verdict for the reap loops.
+
+        Proven standing only: the survivor truth
+        (group/descendant, or dead + pump standing,
+        98B/321B) answered alive. A failed verdict
+        is doubt, never a reap over an unconfirmed
+        held candidate -- _survivor_standing
+        collapses that doubt to standing for the
+        retention verdicts (176B), which at a kill
+        gate reaped over the failed confirm. The
+        one fallback is a group verdict that itself
+        proves live when the wider survivor read
+        failed around it: that tree is measured,
+        not doubted, and the reap proceeds while
+        the prune retains the candidate until the
+        survivor verdict heals. A group verdict
+        that also fails propagates to the reap
+        guard, no kill attempted. BaseException
+        propagates.
+        """
+        try:
+            return cls._survivor_alive(child)
+        except Exception:
+            if child is None:
+                raise
+            return cls._process_group_alive(child.proc)
+
     def _join_pump_threads(
             self, children: Iterable[_Child | None],
             timeout_s: float = 1.0,
@@ -13615,8 +13665,11 @@ class SidecarSupervisor:
                 # keeps a still-live survivor standing.
                 try:
                     # Pump held (321B): see stop reap
-                    # tick; gate on survivor truth.
-                    if self._survivor_standing(survivor):
+                    # tick; gate on the proven survivor
+                    # truth so a failed verdict is
+                    # doubt retained, never a reap
+                    # over an unconfirmed candidate.
+                    if self._survivor_reap_proven(survivor):
                         self._kill_child(survivor, wait_s=0.25)
                 except Exception:
                     logger.exception(
@@ -14030,8 +14083,11 @@ class SidecarSupervisor:
                 # failure, same dropped owner.
                 try:
                     # Pump held (321B): see stop reap
-                    # tick; gate on survivor truth.
-                    if self._survivor_standing(candidate):
+                    # tick; gate on the proven survivor
+                    # truth so a failed verdict is
+                    # doubt retained, never a reap
+                    # over an unconfirmed candidate.
+                    if self._survivor_reap_proven(candidate):
                         self._kill_child(candidate, wait_s=0.25)
                 except Exception:
                     logger.exception(

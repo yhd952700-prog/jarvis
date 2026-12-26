@@ -32614,11 +32614,18 @@ def test_stop_reap_tick_confirms_registry(monkeypatch):
             # verdicts on the same dead candidate
             # (early gate, capture, drain) must not
             # consume the registration.
+            # The reap kill gate reads the survivor
+            # truth through _survivor_alive (321B),
+            # so the reap frame is up the stack, not
+            # the direct caller.
             frame = inspect.currentframe()
-            caller = (
-                frame.f_back.f_code.co_name
-                if frame is not None
-                and frame.f_back is not None else "")
+            caller = ""
+            while frame is not None:
+                if frame.f_code.co_name in (
+                        "reap_tick", "reap"):
+                    caller = frame.f_code.co_name
+                    break
+                frame = frame.f_back
             if caller in ("reap_tick", "reap"):
                 sup, child, bump, promote = (
                     registrations.pop())
@@ -40494,8 +40501,16 @@ def test_orphan_handoff_aux_held_candidate_confirms_registry(
             timeout_s=10.0), (
             "orphan handoff aux never stood")
         time.sleep(1.0)
-        assert sup._aux_threads, (
-            "orphan handoff aux retired over a "
+        # Doubt reads standing at the reaper start
+        # gate too (322B), so ownership may have
+        # handed from the aux to the reaper monitor
+        # already; either owner standing is the
+        # invariant, never nobody over the doubted
+        # candidate.
+        assert sup._aux_threads or (
+            sup._monitor is not None
+            and sup._monitor.is_alive()), (
+            "orphan handoff retired over a "
             "failed confirm verdict")
         assert late.poll() is None, (
             "orphan handoff reaped over a failed "
@@ -44243,11 +44258,15 @@ def test_stop_reap_tick_held_candidate_confirms_registry(
                 # verdicts on the same dead candidate
                 # (early gate, capture, drain) must
                 # not consume the registration.
+                # See the clean twin: the reap frame
+                # sits above _survivor_alive (321B).
                 frame = inspect.currentframe()
-                caller = (
-                    frame.f_back.f_code.co_name
-                    if frame is not None
-                    and frame.f_back is not None else "")
+                caller = ""
+                while frame is not None:
+                    if frame.f_code.co_name == "reap":
+                        caller = "reap"
+                        break
+                    frame = frame.f_back
                 if caller == "reap":
                     result = real_alive(cls, proc)
                     hook["registered"] = True
