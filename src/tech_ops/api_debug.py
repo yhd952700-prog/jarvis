@@ -5,6 +5,23 @@
 定版和单机定位冲突，登记为外部工具候选不内嵌。本切片只做后端能力：
 构造请求、受控执行、断言响应，供员工/工作台调用。
 
+判定唯一权威是 TS 核心
+``sidecar/src/tech-api-debug-judgement.ts``
+（双引擎 318A 真移植，判定形态 Paperclip MIT
+validators，IPC ``tech.api_debug``）：SSRF 门序
+（space/方法/协议/内嵌凭据/主机/回环绕过/白名单/
+审批/解析地址公网门）、超时钳制、响应体上限、
+断言判定、响应头保留判定。此前 Python 判定已删，
+本模块只做探针适配：URL 解析、回环检查、白名单
+成员、DNS 解析、地址分类、数值转换、相等/包含/
+路径遍历留 Python 数据面；typed facts 进 IPC
+（类别码、布尔、数值），URL、主机、头、响应体与
+期望值不进 IPC，拒绝方法/主机本地回填旧文案。
+信封为调用方真 Space；空 Space 主张走
+global_legacy 信封由 TS 核心裁定旧错误。核心
+不可用上抛 fail-closed，绝不本地编造判定。
+冷路径（gateway/tech_ops_api API 调试端点）。
+
 安全口径（SSRF 防护，fail-closed）：
 * 只许 http/https；URL 内嵌凭据拒绝；方法白名单。
 * 回环目标（localhost / 127.0.0.0/8 / ::1）可直接执行——调试本机服务。
@@ -27,6 +44,9 @@ from urllib.parse import urlparse
 from src.common.http_client import http_request
 from src.common.loopback import is_loopback_host
 
+# 公开名保留给既有调用方/测试；判定上限的唯一
+# 权威在 TS 核心，本模块不以这两个值做判定
+# （响应体切片长度取 TS verdict 的 body_take）。
 _METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS")
 MAX_BODY_BYTES = 64 * 1024
 MAX_TIMEOUT = 30.0
@@ -49,36 +69,6 @@ def _resolve(host: str) -> List[str]:
     return sorted({info[4][0] for info in infos})
 
 
-def _check_target(url: str, allowlist: Sequence[str], approved: bool) -> str:
-    parsed = urlparse(url or "")
-    if parsed.scheme not in ("http", "https"):
-        raise ApiDebugError("只许 http/https URL")
-    if parsed.username or parsed.password:
-        raise ApiDebugError("URL 不许内嵌凭据")
-    host = (parsed.hostname or "").strip().lower()
-    if not host:
-        raise ApiDebugError("URL 缺主机名")
-    if is_loopback_host(host):
-        return host
-    # IP 字面量非回环：私网/链路本地/保留永远拒绝；公网字面量也须白名单+审批
-    allowed = {h.strip().lower() for h in (allowlist or ()) if h.strip()}
-    if host not in allowed:
-        raise ApiDebugError(f"目标主机不在白名单: {host}（仅 localhost 或白名单可调试）")
-    if not approved:
-        raise ApprovalRequired(f"外发调试 {host} 须先经审批")
-    # DNS rebinding 防护：解析结果必须全部为公网地址
-    try:
-        ipaddress.ip_address(host)
-        addrs = [host]
-    except ValueError:
-        addrs = _resolve(host)
-    for addr in addrs:
-        ip = ipaddress.ip_address(addr)
-        if not ip.is_global:
-            raise ApiDebugError(f"目标解析到非公网地址，已拒绝: {host}")
-    return host
-
-
 def _json_path(data: Any, path: str) -> Any:
     cur = data
     for part in (path or "").split("."):
@@ -93,20 +83,109 @@ def _json_path(data: Any, path: str) -> Any:
     return cur
 
 
+def _envelope(space_id: Any) -> str:
+    space = space_id if isinstance(space_id, str) else ""
+    return space if space.strip() else "global_legacy"
+
+
+def _refusal_text(exc: Any, method: str, host: str) -> str:
+    """拒绝文案本地回填（旧文案逐字）。"""
+    reason = exc.reason
+    if reason == "method_unsupported":
+        return f"不支持的方法: {method}"
+    if reason == "host_not_allowlisted":
+        return (f"目标主机不在白名单: {host}"
+                "（仅 localhost 或白名单可调试）")
+    if reason == "approval_required":
+        return f"外发调试 {host} 须先经审批"
+    if reason == "non_public_address":
+        return f"目标解析到非公网地址，已拒绝: {host}"
+    return str(exc)
+
+
 def execute(space_id: str, spec: Dict[str, Any], *,
             expect: Optional[Dict[str, Any]] = None,
             allowlist: Sequence[str] = (),
             approved: bool = False,
             transport: Any = None) -> Dict[str, Any]:
     """执行一次受控 API 调试请求并跑断言。断言失败不抛错、如实回报。"""
-    if not (space_id or "").strip():
-        raise ApiDebugError("space_id 必填")
-    method = str(spec.get("method") or "GET").upper()
-    if method not in _METHODS:
-        raise ApiDebugError(f"不支持的方法: {method}")
+    from src.dual_engine.tech_api_debug_judgement import (
+        ApiDebugRefusalError,
+        judge,
+    )
+
+    envelope = _envelope(space_id)
+    # --- 探针：space/方法事实（旧序先于 URL 探针） ---
+    space_blank = not (space_id or "").strip()
+    method = ""
+    method_code = 0
+    if not space_blank:
+        method = str(spec.get("method") or "GET").upper()
+        method_code = (_METHODS.index(method)
+                       if method in _METHODS else -1)
+    try:
+        judge("request_gate", envelope, {
+            "space_blank": space_blank,
+            "method_code": method_code,
+        })
+    except ApiDebugRefusalError as exc:
+        raise _refusal(exc, method, "") from exc
+
+    # --- 探针：URL/回环/白名单成员事实 ---
     url = str(spec.get("url") or "")
-    host = _check_target(url, allowlist, approved)
-    timeout = min(float(spec.get("timeout") or 10.0), MAX_TIMEOUT)
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").strip().lower()
+    loopback = is_loopback_host(host) if host else False
+    in_allowlist = False
+    if host and not loopback \
+            and parsed.scheme in ("http", "https") \
+            and not (parsed.username or parsed.password):
+        allowed = {h.strip().lower()
+                   for h in (allowlist or ()) if h.strip()}
+        in_allowlist = host in allowed
+    try:
+        target = judge("target_gate", envelope, {
+            "scheme_code": (0 if parsed.scheme == "http"
+                            else 1 if parsed.scheme == "https"
+                            else -1),
+            "has_credentials": bool(parsed.username
+                                    or parsed.password),
+            "host_blank": not host,
+            "is_loopback": loopback,
+            "in_allowlist": in_allowlist,
+            "approved": bool(approved),
+        })
+    except ApiDebugRefusalError as exc:
+        raise _refusal(exc, method, host) from exc
+
+    # --- 探针：DNS 解析/地址分类（仅 verdict 要求时） ---
+    addr_global: List[bool] = []
+    if target["needs_dns"]:
+        try:
+            ipaddress.ip_address(host)
+            addrs = [host]
+        except ValueError:
+            addrs = _resolve(host)
+        addr_global = [bool(ipaddress.ip_address(addr).is_global)
+                       for addr in addrs]
+    # 转换探针：错误延后到地址门之后重抛，保旧序
+    # （DNS/公网门先于 timeout 转换）。
+    conv_error = None
+    try:
+        timeout_value = float(spec.get("timeout") or 10.0)
+    except (TypeError, ValueError, OverflowError) as exc:
+        conv_error = exc
+        timeout_value = 0.0
+    try:
+        address = judge("address_gate", envelope, {
+            "addr_global": addr_global,
+            "timeout_s": timeout_value,
+        })
+    except ApiDebugRefusalError as exc:
+        raise _refusal(exc, method, host) from exc
+    if conv_error is not None:
+        raise conv_error
+    timeout = float(address["timeout_s"])
     headers = {str(k): str(v) for k, v in (spec.get("headers") or {}).items()}
 
     resp = http_request(
@@ -115,45 +194,88 @@ def execute(space_id: str, spec: Dict[str, Any], *,
         data=spec.get("data"), timeout=timeout, transport=transport,
         follow_redirects=False, trust_env=False,
     )
-    body = resp.content[:MAX_BODY_BYTES]
-    body_truncated = len(resp.content) > MAX_BODY_BYTES
+    # --- 探针：响应头类别事实；截断/保留判定归 TS ---
+    header_items = list(resp.headers.items())
+    result = judge("result_gate", envelope, {
+        "body_len": len(resp.content),
+        "header_is_set_cookie": [
+            k.lower() == "set-cookie" for k, _v in header_items],
+    })
+    body = resp.content[:int(result["body_take"])]
     try:
         json_body = resp.json()
     except ValueError:
         json_body = None
 
-    assertions: List[Dict[str, Any]] = []
+    # --- 探针：断言相等/遍历/包含事实（旧序求值） ---
     expect = expect or {}
-    if "status" in expect:
-        assertions.append({
-            "name": "status", "expected": expect["status"],
-            "actual": resp.status_code,
-            "passed": resp.status_code == expect["status"]})
-    if "json_path" in expect:
+    has_status = "status" in expect
+    status_equal = bool(resp.status_code == expect["status"]) \
+        if has_status else False
+    has_json_path = "json_path" in expect
+    json_actual: Any = None
+    json_found = False
+    json_equal = False
+    if has_json_path:
         try:
-            actual = _json_path(json_body, str(expect["json_path"]))
-            passed = actual == expect.get("json_equals")
+            json_actual = _json_path(json_body,
+                                     str(expect["json_path"]))
+            json_found = True
+            json_equal = bool(json_actual
+                              == expect.get("json_equals"))
         except KeyError:
-            actual, passed = None, False
-        assertions.append({
-            "name": f"json:{expect['json_path']}",
-            "expected": expect.get("json_equals"),
-            "actual": actual, "passed": passed})
-    if "body_contains" in expect:
+            json_actual, json_found, json_equal = None, False, False
+    has_body_contains = "body_contains" in expect
+    body_contains = False
+    if has_body_contains:
         text = body.decode("utf-8", "replace")
-        assertions.append({
-            "name": "body_contains", "expected": expect["body_contains"],
-            "actual": None,
-            "passed": str(expect["body_contains"]) in text})
+        body_contains = str(expect["body_contains"]) in text
+    verdict = judge("assertion_gate", envelope, {
+        "has_status": has_status,
+        "status_equal": status_equal,
+        "has_json_path": has_json_path,
+        "json_found": json_found,
+        "json_equal": json_equal,
+        "has_body_contains": has_body_contains,
+        "body_contains": body_contains,
+    })
+    assertions: List[Dict[str, Any]] = []
+    for item in verdict["assertions"]:
+        kind = int(item["kind_code"])
+        if kind == 0:
+            assertions.append({
+                "name": "status", "expected": expect["status"],
+                "actual": resp.status_code,
+                "passed": bool(item["passed"])})
+        elif kind == 1:
+            assertions.append({
+                "name": f"json:{expect['json_path']}",
+                "expected": expect.get("json_equals"),
+                "actual": json_actual,
+                "passed": bool(item["passed"])})
+        else:
+            assertions.append({
+                "name": "body_contains",
+                "expected": expect["body_contains"],
+                "actual": None,
+                "passed": bool(item["passed"])})
 
     return {
         "space_id": space_id, "method": method, "host": host,
         "status": resp.status_code,
-        "headers": {k: v for k, v in resp.headers.items()
-                    if k.lower() not in ("set-cookie",)},
+        "headers": {header_items[i][0]: header_items[i][1]
+                    for i in result["keep_header_indices"]},
         "body": body.decode("utf-8", "replace"),
-        "body_truncated": body_truncated,
+        "body_truncated": bool(result["body_truncated"]),
         "json": json_body,
         "assertions": assertions,
-        "assertions_passed": all(a["passed"] for a in assertions),
+        "assertions_passed": bool(verdict["assertions_passed"]),
     }
+
+
+def _refusal(exc: Any, method: str, host: str) -> ApiDebugError:
+    """TS 拒绝翻译回旧异常类型与文案。"""
+    text = _refusal_text(exc, method, host)
+    if exc.reason == "approval_required":
+        return ApprovalRequired(text)
+    return ApiDebugError(text)

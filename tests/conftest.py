@@ -6333,6 +6333,21 @@ def _life_trips_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _api_debug_ts_core(monkeypatch):
+    """Api debug TS core (dual318 A) resident test transport."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.tech_api_debug_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _db_guard_ts_core(monkeypatch):
     """Db guard TS core (dual317 A) resident test transport."""
     import shutil

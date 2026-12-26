@@ -1159,6 +1159,7 @@ _REGISTERED_COMPONENTS = {
     ('paperclip-intel-evaluate-plan-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-intel-evaluate-plan-judgement'),
     ('paperclip-context-budget-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-context-budget-judgement'),
     ('paperclip-intel-decision-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-intel-decision-judgement'),
+    ('paperclip-tech-api-debug-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-tech-api-debug-judgement'),
     ('paperclip-tech-db-guard-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-tech-db-guard-judgement'),
     ('paperclip-money-time-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-money-time-judgement'),
     ('paperclip-global-legacy-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-global-legacy-judgement'),

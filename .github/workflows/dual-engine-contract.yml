@@ -111,6 +111,7 @@ on:
       - "src/intelligence/evaluate_plan.py"
       - "src/ai/context_budget.py"
       - "src/intelligence/decision.py"
+      - "src/tech_ops/api_debug.py"
       - "src/tech_ops/db_guard.py"
       - "src/common/money_time.py"
       - "src/common/global_legacy.py"
@@ -495,6 +496,7 @@ on:
       - "src/intelligence/evaluate_plan.py"
       - "src/ai/context_budget.py"
       - "src/intelligence/decision.py"
+      - "src/tech_ops/api_debug.py"
       - "src/tech_ops/db_guard.py"
       - "src/common/money_time.py"
       - "src/common/global_legacy.py"
@@ -1112,6 +1114,7 @@ jobs:
             tests/test_dual_engine_intel_evaluate_plan.py \
             tests/test_dual_engine_context_budget.py \
             tests/test_dual_engine_intel_decision.py \
+            tests/test_dual_engine_tech_api_debug.py \
             tests/test_dual_engine_tech_db_guard.py \
             tests/test_dual_engine_money_time.py \
             tests/test_dual_engine_global_legacy.py \

@@ -459,6 +459,7 @@ export const METHOD_SCHEMAS: Record<
   "intel.evaluate_plan": opMethod(1),
   "context.budget": opMethod(1),
   "intel.decision": opMethod(1),
+  "tech.api_debug": opMethod(1),
   "tech.db_guard": opMethod(1),
   "money.time": opMethod(1),
   "space.legacy_claim": opMethod(1),

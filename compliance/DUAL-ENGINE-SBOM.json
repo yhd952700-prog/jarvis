@@ -4359,6 +4359,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/tech_ops/api_debug.py Python judgement deleted (api-debug verdicts moved to TS sole authority; adapter probes typed facts only, URL/host/headers/body/expected values never cross IPC, URL parsing/loopback/allowlist membership/DNS resolution/address classification/conversion/equality/containment/path traversal stay Python, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-tech-api-debug-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS api-debug judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/tech-api-debug-judgement.ts (IPC tech.api_debug; Python adapter src/dual_engine/tech_api_debug_judgement.py + src/tech_ops/api_debug.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-tech-api-debug-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/tech_ops/db_guard.py Python judgement deleted (db-guard verdicts moved to TS sole authority; adapter probes typed facts only, SQL text/identifiers/paths/db names never cross IPC, scrub/word extraction/path resolution/sqlite execution stay Python, core unavailable fails closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `3873a3d1dcf3e7c306459dfdd4248e7d`, 220515 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `9a4154277daf44525d0759c4f23a63e8`, 221103 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5544,6 +5544,18 @@ SOFTWARE.
   refused); JARVIS intel-decision-judgement
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
+- sidecar/src/tech-api-debug-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC tech.api_debug
+  under the caller Space envelope (invalid claim
+  under global_legacy; payload
+  space_id/api_debug_space_id cross-space claim
+  refused); JARVIS tech-api-debug-judgement
+  criteria preserved (300-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/tech-db-guard-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -6042,7 +6054,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `a7365593d686b0a2932a8818382b4bc0`, 561835 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `8cd23b57d16cf5dc77131504ed18f2ea`, 563707 bytes, verbatim)
 
 ````json
 {
@@ -12082,6 +12094,29 @@ SOFTWARE.
         "src/intelligence/decision.py"
       ],
       "wiring_status": "wired default on: intel-decision judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated api-debug verdict)",
+      "jarvis_path": "src/dual_engine/tech_api_debug_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/tech_api_debug_judgement.py",
+        "sidecar/src/tech-api-debug-judgement.ts",
+        "src/tech_ops/api_debug.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 318th batch A (2026-12-26): api-debug verdicts (SSRF gate order space/method/scheme/embedded credentials/host/loopback bypass/allowlist/approval/resolved-address public gate, timeout clamp, body cap, assertion verdicts, response-header keep verdict) moved to TS sole authority sidecar/src/tech-api-debug-judgement.ts (IPC tech.api_debug, caller Space envelope); Python judgement in src/tech_ops/api_debug.py deleted, adapter probes typed facts only, URL/host/headers/body/expected values never cross IPC, URL parsing/loopback/allowlist membership/DNS resolution/address classification/conversion/equality/containment/path traversal stay Python, core unavailable fails closed. Validator form after Paperclip MIT packages/shared/src/validators/*, upstream not copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/tech-api-debug-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/tech_ops/api_debug.py"
+      ],
+      "wiring_status": "wired default on: api-debug judgement (gateway tech_ops_api production caller)"
     },
     {
       "dependencies_introduced": [],
