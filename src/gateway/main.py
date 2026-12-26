@@ -56,6 +56,11 @@ from ..common.remote_value import (  # noqa: E402
     listen_port_or_none as _listen_port_or_none,
     string_items as _string_items,
 )
+from ..common.host_value import (  # noqa: E402
+    allowed_host_set as _allowed_host_set,
+    is_ip_literal_host as _is_ip_literal_host,
+    normalize_allowed_host as _normalize_allowed_host,
+)
 from ..common.json_codec import deep_merge as _deep_merge  # noqa: E402
 from ..common.input_guard import (  # noqa: E402
     body_model_from_field,
@@ -440,17 +445,13 @@ def external_bind_enabled() -> bool:
 
 
 def _is_ip_literal(value: str) -> bool:
-    """``Host`` / Origin 里的主机名是否为 IP 字面量（而非域名）。"""
-    raw = (value or "").strip().strip("[]").split("%", 1)[0]
-    if not raw:
-        return False
-    try:
-        import ipaddress
+    """``Host`` / Origin 里的主机名是否为 IP 字面量（而非域名）。
 
-        ipaddress.ip_address(raw)
-        return True
-    except ValueError:
-        return False
+    判定归 host_value 唯一权威：手写 strip("[]") 会把
+    ``[[1.2.3.4]]`` 切成 IP，未指定/组播地址也不算可放行
+    的访问目标。
+    """
+    return _is_ip_literal_host(value)
 
 
 def lan_write_origins(listen_port: int | None) -> frozenset:
@@ -486,11 +487,16 @@ def resolve_trusted_hosts(allow_origins: list, production: bool) -> list:
     """
     raw = (os.environ.get(TRUSTED_HOSTS_ENV) or "").strip()
     if raw:
-        hosts = [hostname_of(item) for item in raw.split(",")]
+        # 条目归一归 host_value：裸 ::1 / IDN Unicode 可用，
+        # * / 127.1 等垃圾不入集（不静默冒充已配置）。
+        hosts = [_normalize_allowed_host(item)
+                 for item in raw.split(",")[:1000]]
         return [h for h in dict.fromkeys(hosts) if h]
 
     hosts = list(_LOOPBACK_HOSTS)
-    if not production:
+    # testserver 只在明确非生产时放行；production 垃圾值
+    # （None/0/"false"）fail-closed 不加。
+    if production is False:
         hosts.append("testserver")
     # 裸字符串是一个 origin（不逐字拆）；非字符串项不 str() 化成 repr 主机。
     for origin in _string_items(allow_origins):
@@ -506,11 +512,13 @@ def resolve_trusted_hosts(allow_origins: list, production: bool) -> list:
         try:
             import socket
 
-            hosts.append(socket.gethostname().strip().lower())
+            name = _normalize_allowed_host(socket.gethostname())
+            if name:
+                hosts.append(name)
         except OSError:  # pragma: no cover - hostname lookup is best-effort
             pass
     elif listen:
-        name = hostname_of(listen)
+        name = _normalize_allowed_host(listen)
         if name:
             hosts.append(name)
     return [h for h in dict.fromkeys(hosts) if h]
@@ -714,10 +722,12 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
     if raw_origins:
         allow_origins = [item.strip() for item in raw_origins.split(",") if item.strip()]
     else:
+        # 配置形状判定：只收字符串项（非字符串不 str() 化
+        # repr 入名单），裸字符串是一个 origin。
         allow_origins = [
-            str(item).strip()
-            for item in (cors_cfg.get("allow_origins") or [])
-            if str(item).strip()
+            item.strip()
+            for item in _string_items(cors_cfg.get("allow_origins"))
+            if item.strip()
         ]
     production = environment == "production"
 
@@ -763,6 +773,22 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
     listen = (
         os.environ.get("JARVIS_LISTEN_HOST") or os.environ.get("HOST") or ""
     ).strip().lower()
+    # CORS max_age 形状判定：真整数/纯数字串 0..86400，
+    # 垃圾回默认 600，不 int() 崩启动。
+    _raw_max_age = cors_cfg.get("max_age")
+    if isinstance(_raw_max_age, bool):
+        cors_max_age = 600
+    elif isinstance(_raw_max_age, int):
+        cors_max_age = _raw_max_age
+    elif (isinstance(_raw_max_age, str)
+          and _raw_max_age.strip().isascii()
+          and _raw_max_age.strip().isdigit()
+          and len(_raw_max_age.strip()) <= 5):
+        cors_max_age = int(_raw_max_age.strip())
+    else:
+        cors_max_age = 600
+    if not 0 <= cors_max_age <= 86400:
+        cors_max_age = 600
     return {
         "environment": environment,
         "production": production,
@@ -775,17 +801,17 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
         # 显式对外绑 0.0.0.0 时无法枚举"所有可达域名"，但 IP 字面量访问必须
         # 放行（容器/局域网都靠 IP 访问）。DNS rebinding 用的是域名，所以放行
         # IP 字面量不会削弱这道闸；域名仍需进白名单（JARVIS_TRUSTED_HOSTS）。
-        "host_guard_allow_ip_literals": listen in ("0.0.0.0", "::", "*"),
+        "host_guard_allow_ip_literals": listen in ("0.0.0.0", "::", "[::]", "*"),
         "cors": {
             "enabled": parse_bool(cors_cfg.get("enabled", True), True),
             "allow_origins": allow_origins,
-            "allow_methods": list(
-                cors_cfg.get("allow_methods")
-                or ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
-            ),
-            "allow_headers": list(
-                cors_cfg.get("allow_headers")
-                or [
+            # 容器判定：裸字符串是一个条目，不逐字拆。
+            "allow_methods": _string_items(
+                cors_cfg.get("allow_methods"))
+            or ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+            "allow_headers": _string_items(
+                cors_cfg.get("allow_headers"))
+            or [
                     "Authorization",
                     "Content-Type",
                     "X-Request-Id",
@@ -796,18 +822,18 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
                     # 桌面端一次性证明（取恢复码 / 重置密码各一枚）
                     "X-Jarvis-Local-Proof",
                     "X-Jarvis-Reset-Proof",
-                ]
-            ),
+                ],
             "allow_credentials": parse_bool(
                 cors_cfg.get("allow_credentials", True), True),
-            "max_age": int(cors_cfg.get("max_age") or 600),
+            "max_age": cors_max_age,
         },
         # 真正挂到 ASGI 的限流面。默认只覆盖 chat / goals：这两个面成本高、
         # 且是写操作集中区；其它路由要加需显式写进配置（避免"全局限流"
         # 突然把健康探针/指标采集也卡住）。
         "rate_limit": {
             "enabled": parse_bool(rate_cfg.get("enabled", True), True),
-            "paths": list(rate_cfg.get("paths") or ["/v1/chat", "/v1/goals"]),
+            "paths": _string_items(rate_cfg.get("paths"))
+            or ["/v1/chat", "/v1/goals"],
         },
         # 请求体上限与全局单 IP 限流。此前 ``server.limits.*`` 只存在于
         # YAML，没有任何代码读取；现在由 BodyLimitMiddleware /
@@ -1284,10 +1310,10 @@ class HostGuardMiddleware:
         lan_port=None,
     ):
         self.app = app
-        # 裸字符串是一个条目（不逐字拆成单字母主机）；非字符串不 str() 化。
-        self.allowed_hosts = {
-            h.strip().lower() for h in _string_items(allowed_hosts) if h.strip()
-        }
+        # 裸字符串是一个条目（不逐字拆成单字母主机）；条目归一
+        # 归 host_value（LocalHost:8080/[::1]:8080/localhost./
+        # IDN 与请求 Host 同规范形），垃圾条目不入集。
+        self.allowed_hosts = _allowed_host_set(allowed_hosts)
         # 只保留**完整** Origin；裸主机名/IP/``*`` 不会被当成来源白名单。
         self.allowed_origins = set()
         for item in _string_items(allowed_origins):
@@ -1307,13 +1333,8 @@ class HostGuardMiddleware:
             return True
         if not self.allow_ip_literals:
             return False
-        try:
-            import ipaddress
-
-            ipaddress.ip_address(host)
-            return True
-        except ValueError:
-            return False
+        # 未指定/组播 IP 不是真实访问目标，不因通配绑定放行。
+        return _is_ip_literal_host(host)
 
     def _origin_allowed(self, origin: str, client_host: str = "") -> bool:
         """完整来源精确匹配；本机回环同端口来源额外放行。"""
@@ -1395,78 +1416,102 @@ class HostGuardMiddleware:
             return False
         if _origin_hostname(origin) != host:
             return False
-        return value == canonical_origin(f"http://{host}:{self.lan_port}")
+        # IPv6 主机重拼 Origin 须还原方括号，否则恒不相等、
+        # LAN IPv6 同源写请求被误杀。
+        authority = f"[{host}]" if ":" in host else host
+        return value == canonical_origin(
+            f"http://{authority}:{self.lan_port}")
 
     async def __call__(self, scope, receive, send):
-        if scope.get("type") == "websocket":
-            # WebSocket scope 也过 Host 闸门：伪造 Host 的握手发 websocket.close
-            # 1008 拒绝，不调用内层应用；合法回环 Host 正常放行。
-            from starlette.datastructures import Headers
-
-            headers = Headers(scope=scope)
-            raw_host = headers.get("host", "")
-            host = hostname_of(raw_host)
-            client = scope.get("client") or ("", 0)
-            if not host or not self._host_allowed(host):
-                logger.warning(
-                    "SECURITY_REJECTED reason=untrusted_host method=WS path=%s "
-                    "host=%r client=%s",
-                    scope.get("path"), raw_host, client[0],
-                )
-                await send({"type": "websocket.close", "code": 1008})
-                return
+        if scope.get("type") not in ("http", "websocket"):
             await self.app(scope, receive, send)
             return
-        if scope.get("type") != "http":
-            await self.app(scope, receive, send)
-            return
+        websocket = scope.get("type") == "websocket"
+        # client 形状判定：只认 (host, port) 序列首项字符串，
+        # 字典/字符串/垃圾读空（fail-closed 且拒绝日志不崩）。
+        client = scope.get("client")
+        client_host = (
+            client[0] if isinstance(client, (tuple, list)) and client
+            and isinstance(client[0], str) else ""
+        )
+        # 重复安全头冲突 fail-closed（HTTP 与 WS 同口径）：
+        # Headers.get 先写胜出会静默吞掉冲突第二头，与
+        # http_headers 权威多值冲突口径一致。转发身份头同查，
+        # 否则冲突第二值被 get 异常吞掉读不在场。
+        from ..common.http_headers import (
+            FORWARDED_IDENTITY_HEADERS,
+            HttpHeadersError,
+            headers_from_asgi_scope,
+            scope_header_conflicts,
+        )
 
-        from starlette.datastructures import Headers
-
-        headers = Headers(scope=scope)
-        raw_host = headers.get("host", "")
-        host = hostname_of(raw_host)
-        client = scope.get("client") or ("", 0)
-        # 重复安全头冲突 fail-closed：Headers.get 先写胜出会静默
-        # 吞掉冲突第二头（Host/Origin/XFF），与 http_headers
-        # 权威多值冲突口径一致。
-        from ..common.http_headers import scope_header_conflicts
-
-        if scope_header_conflicts(
+        conflicts = scope_header_conflicts(
             scope.get("headers"),
-            ("host", "origin", "x-forwarded-for", "forwarded"),
-        ):
+            ("host", "origin", "x-forwarded-for", "forwarded",
+             "x-forwarded-host", "x-forwarded-proto",
+             "x-forwarded-port") + FORWARDED_IDENTITY_HEADERS,
+        )
+        # 畸形头对走 http_headers 权威判定，拒绝不崩 500。
+        headers = None
+        if not conflicts:
+            try:
+                headers = headers_from_asgi_scope(scope.get("headers"))
+            except HttpHeadersError:
+                headers = None
+        if conflicts or headers is None:
             logger.warning(
                 "SECURITY_REJECTED reason=conflicting_headers method=%s "
                 "path=%s client=%s",
-                scope.get("method"), scope.get("path"), client[0],
+                scope.get("method"), scope.get("path"), client_host,
             )
-            response = PlainTextResponse(
-                "Conflicting headers", status_code=400)
-            await response(scope, receive, send)
+            if websocket:
+                await send({"type": "websocket.close", "code": 1008})
+            else:
+                response = PlainTextResponse(
+                    "Conflicting headers", status_code=400)
+                await response(scope, receive, send)
             return
+        raw_host = headers.get("host", "") or ""
+        host = hostname_of(raw_host)
         if not host or not self._host_allowed(host):
+            # WebSocket 伪造 Host 发 websocket.close 1008 拒绝，
+            # 不到达内层应用；HTTP 400。
             logger.warning(
                 "SECURITY_REJECTED reason=untrusted_host method=%s path=%s "
                 "host=%r client=%s",
-                scope.get("method"), scope.get("path"), raw_host, client[0],
+                "WS" if websocket else scope.get("method"),
+                scope.get("path"), raw_host, client_host,
             )
-            response = PlainTextResponse("Invalid host header", status_code=400)
-            await response(scope, receive, send)
+            if websocket:
+                await send({"type": "websocket.close", "code": 1008})
+            else:
+                response = PlainTextResponse(
+                    "Invalid host header", status_code=400)
+                await response(scope, receive, send)
+            return
+        if websocket:
+            await self.app(scope, receive, send)
             return
 
-        method = (scope.get("method") or "GET").upper()
+        # method 形状判定：非字符串/带空白不猜读方法，带
+        # Origin 时按写请求 fail-closed 校验。
+        raw_method = scope.get("method")
+        method = raw_method.strip().upper() \
+            if isinstance(raw_method, str) else ""
         origin = headers.get("origin")
         if (
-            method in _WRITE_METHODS
+            (method in _WRITE_METHODS or not method)
             and origin
             and not (
-                self._origin_allowed(origin, client[0])
+                self._origin_allowed(origin, client_host)
                 or self._same_origin_loopback_allowed(
-                    origin, raw_host, client[0],
+                    origin, raw_host, client_host,
                     forwarded=bool(
                         headers.get("x-forwarded-for")
                         or headers.get("forwarded")
+                        or headers.get("x-forwarded-host")
+                        or headers.get("x-forwarded-proto")
+                        or headers.get("x-forwarded-port")
                         or _forwarded_identity_present(headers)
                     ),
                 )
@@ -1476,7 +1521,7 @@ class HostGuardMiddleware:
             logger.warning(
                 "SECURITY_REJECTED reason=cross_site_write method=%s path=%s "
                 "origin=%r client=%s",
-                method, scope.get("path"), origin, client[0],
+                method, scope.get("path"), origin, client_host,
             )
             response = JSONResponse(
                 status_code=403,

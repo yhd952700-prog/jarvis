@@ -170,6 +170,39 @@ FORWARDED_IDENTITY_HEADERS = (
 
 _HOST_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?$")
 _DIGITS_RE = re.compile(r"^[0-9]+$")
+_HEX_LABEL_RE = re.compile(r"^0x[0-9a-f]+$")
+
+
+def _canonical_reg_name(host: str) -> Optional[str]:
+    """reg-name 规范化：数字形须规范 IPv4、IDN 归 A-label。
+
+    ``127.1`` / ``0177.0.0.1`` / ``0x7f000001`` 等 inet_aton
+    简写形在部分解析器里是回环、在白名单比对里是陌生名字，
+    两面口径不一致即绕过面，一律拒绝（与 Origin 的 yarl
+    权威拒非规范 IP 同口径）。Unicode IDN 归一为浏览器实际
+    发送的 A-label（判定归 idna_host 唯一权威）；纯 ASCII
+    下划线内网名保留既有口径，不进 IDNA。
+    """
+    labels = host.split(".")
+    if all(_DIGITS_RE.match(label) for label in labels):
+        import ipaddress
+
+        try:
+            return str(ipaddress.IPv4Address(host))
+        except ValueError:
+            return None
+    if len(labels) == 1 and _HEX_LABEL_RE.match(host):
+        return None
+    if not host.isascii():
+        from .idna_host import to_ascii_hostname
+
+        try:
+            return to_ascii_hostname(host)
+        except ValueError:
+            return None
+    if not all(_HOST_LABEL_RE.match(label) for label in labels):
+        return None
+    return host
 
 
 def parse_host_header(raw: Any) -> Optional[Tuple[str, str]]:
@@ -195,15 +228,22 @@ def parse_host_header(raw: Any) -> Optional[Tuple[str, str]]:
             if not rest.startswith(":"):
                 return None
             port = rest[1:]
-        # 方括号内须 IPv6 字面量（含冒号且可解析）。
+        # 方括号内须 IPv6 字面量（含冒号且可解析），返回规范
+        # 压缩形：[0:0:…:1] 与 ::1、[::ffff:127.0.0.1] 与
+        # Origin 的 ::ffff:7f00:1 必须是同一白名单身份。
         if ":" not in host:
             return None
         import ipaddress
 
+        address, _, zone = host.partition("%")
         try:
-            ipaddress.IPv6Address(host.split("%", 1)[0])
+            host = str(ipaddress.IPv6Address(address))
         except ValueError:
             return None
+        if zone:
+            if not re.match(r"^[a-z0-9_.\-]{1,64}$", zone):
+                return None
+            host = f"{host}%{zone}"
     else:
         if "[" in text or "]" in text or text.count(":") > 1:
             return None
@@ -214,8 +254,8 @@ def parse_host_header(raw: Any) -> Optional[Tuple[str, str]]:
         host = host[:-1] if host.endswith(".") else host
         if not host or len(host) > 253:
             return None
-        if not all(_HOST_LABEL_RE.match(label)
-                   for label in host.split(".")):
+        host = _canonical_reg_name(host)
+        if host is None:
             return None
     if port:
         if not _DIGITS_RE.match(port) or int(port) > 65535:
