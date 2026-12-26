@@ -146,6 +146,13 @@ def post_entry(*, space_id: str, entry_date: str, memo: str,
                path: Optional[Path] = None) -> Dict[str, Any]:
     """入账一笔复式分录：lines=[{account, amount}]，正借负贷，和须为零。"""
     space = _require_space(space_id)
+    # 备忘走 memo_value 唯一判定：旧 str(memo or "")[:200] 静默截断
+    # 并把非字符串 str() 化入账，换行还能注入 Beancount 导出行。
+    from src.common.memo_value import memo_or_none
+
+    clean_memo = memo_or_none(memo)
+    if clean_memo is None:
+        raise FinanceError("备忘非法（须 200 字内单行文本）")
     try:
         day = date.fromisoformat(str(entry_date)).isoformat()
     except ValueError:
@@ -189,7 +196,7 @@ def post_entry(*, space_id: str, entry_date: str, memo: str,
         if total != 0:
             raise FinanceError(f"借贷不平，差额 {total}，拒入账")
         entry = {"id": uuid4().hex[:12], "space_id": space,
-                 "date": day, "memo": str(memo or "")[:200],
+                 "date": day, "memo": clean_memo,
                  "lines": parsed}
         state["entries"].append(entry)
         _save(state, path)
@@ -263,8 +270,10 @@ def export_beancount(*, space_id: str,
     for account in list_accounts(space_id=space, path=path):
         out.append(f"2000-01-01 open {account['name']} "
                    f"{account['currency']}")
+    from src.common.memo_value import memo_for_export
+
     for entry in list_entries(space_id=space, path=path):
-        memo = entry["memo"].replace('"', "'")
+        memo = memo_for_export(entry.get("memo"))
         out.append(f'{entry["date"]} * "{memo}"')
         for line in entry["lines"]:
             out.append(f"  {line['account']}  {line['amount']}")
