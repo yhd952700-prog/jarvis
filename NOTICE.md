@@ -420,3 +420,5 @@ agent-desktop (Apache License 2.0, optional computer-control engine):
 Copyright vercel-labs contributors. Used only as an external CLI
 subprocess for semantic desktop observation/actions; not bundled.
 See oss-registry.yaml entry agent-desktop.
+
+OpenMausBot ACP driver design semantics (Apache License 2.0, 2026-12-26): `src/ai/tools/acp_driver.py` adapts the drivers/acp registry/capabilities/approval-matrix design face (enterprise/ not read or used); switch-off core subset.
