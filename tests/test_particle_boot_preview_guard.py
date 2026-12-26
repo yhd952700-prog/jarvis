@@ -41,3 +41,11 @@ def test_third_version_register_present():
     for needle in ("Third version preview", "3D office", "camera push-in",
                    "Day/night follows local time", "4fc29d7c"):
         assert needle in text, needle
+
+
+def test_fourth_version_register_present():
+    text = DOC.read_text(encoding="utf-8")
+    for needle in ("Fourth version preview", "status chips",
+                   "CEO report bubble", "demo data",
+                   "bind real task", "81c4526e"):
+        assert needle in text, needle

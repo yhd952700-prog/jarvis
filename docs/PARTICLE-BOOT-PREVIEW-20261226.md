@@ -48,3 +48,21 @@ needs Hughes approval after seeing the preview.
 - Verified: headless Chromium, 14 desks in, 14 images loaded, caption
   in, pageerror 0, day/night toggle flips, replay+skip ok,
   screenshots boot-v3-20261226/{mid,end,toggled}.png eyeballed.
+
+## Fourth version preview (2026-12-26, Hughes: make several versions, he decides)
+- Deliverable: `JARVIS-14吉祥物粒子开机预览-第四版.html` in
+  your_files, 158,099B, md5 81c4526e, single-file no CDN.
+  Builds on the third version 3D office: per-mascot status chips
+  (working / waiting approval / done / resting) appear after the
+  entrances, CEO report bubble with time-of-day greeting counts the
+  states, then the office morphs seamlessly into a workbench
+  three-zone skeleton (roster with status dots, chat with the same
+  report, task panel). Status data in the preview is demo data and
+  labelled as such on screen; a formal version must bind real task
+  state, never fake busy. Skippable, replay, day/night toggle,
+  prefers-reduced-motion, low-spec particle density. Preview only;
+  formal boot unchanged.
+- Verified: headless Chromium, 14 desks in, 14 status chips in, CEO
+  bubble text correct, workbench morph in, 22/22 images loaded,
+  pageerror 0, replay resets, skip lands on workbench, screenshots
+  boot-v4-20261226/{mid,end,toggled}.png eyeballed.
