@@ -180,6 +180,19 @@ class AgentDesktopBackend:
             raise AutomationError(
                 "agent_desktop_bad_envelope",
                 "agent-desktop 输出不是 JSON 信封对象（fail-closed）")
+        # 合同版本门：只认 2.x 字符串（钉版 1.4.1 合同 2.7）；
+        # 缺失/非字符串/异主版本即形状漂移，fail-closed 不猜兼容。
+        version = payload.get("version")
+        if not isinstance(version, str) \
+                or not re.fullmatch(r"2\.\d+", version):
+            raise AutomationError(
+                "agent_desktop_bad_envelope",
+                "agent-desktop 信封 version 非合同 2.x（fail-closed）")
+        # ok=true 却带 error 是矛盾信封，不许当成功。
+        if payload.get("ok") is True and payload.get("error"):
+            raise AutomationError(
+                "agent_desktop_bad_envelope",
+                "agent-desktop 成功信封带 error（fail-closed）")
         error = payload.get("error")
         error_code = ""
         if isinstance(error, dict):
