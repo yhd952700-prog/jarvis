@@ -24582,3 +24582,80 @@ def test_gamedev_library_user_data_roots_rejected() -> None:
         assert needle in macro, (
             f"NSI 游戏开发书库用户数据根宏缺 {needle}")
     assert "游戏开发书库用户数据根" in macro
+
+
+def test_jupyter_conda_user_data_roots_rejected() -> None:
+    """312C: Jupyter/conda user data roots.
+
+    %USERPROFILE%\\.jupyter (config/kernels),
+    %APPDATA%\\jupyter (runtime/config),
+    %USERPROFILE%\\miniconda3 and
+    %USERPROFILE%\\anaconda3 (envs/packages) are
+    in no exact set on any face. Chosen as
+    program, data or backup dir, recursive
+    deletion removes notebooks config and whole
+    Python environments, with no recovery.
+    Reject exactly on all faces; dedicated
+    subdirs and ordinary same-name dirs stay
+    allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百一十二批 C" in text, (
+            f"{face} Jupyterconda用户数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\.jupyter",
+        "c:\\users\\u\\appdata\\roaming\\jupyter",
+        "c:\\users\\u\\miniconda3",
+        "c:\\users\\u\\anaconda3",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    profile = "C:\\Users\\u"
+    appdata = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(profile + "\\.jupyter")
+    assert is_root(appdata + "\\jupyter\\")
+    assert is_root(profile + "\\miniconda3")
+    assert is_root(profile + "\\anaconda3")
+    assert not is_root(profile + "\\.jupyter\\JarvisData")
+    assert not is_root("D:\\miniconda3")
+    assert not is_root("D:\\.jupyter")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in (
+                ("{%USERPROFILE}", ".jupyter"),
+                ("{userappdata}", "jupyter"),
+                ("{%USERPROFILE}", "miniconda3"),
+                ("{%USERPROFILE}", "anaconda3")):
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺Jupyterconda用户"
+                f"数据根 {leaf}")
+        assert "Jupyterconda用户数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ('".jupyter"', '"jupyter"',
+                       '"miniconda3"', '"anaconda3"'):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺Jupyterconda用户"
+                f"数据根 {needle}")
+        assert "Jupyterconda用户数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    for needle in ('"$PROFILE\\.jupyter"',
+                   '"$R3\\jupyter"',
+                   '"$PROFILE\\miniconda3"',
+                   '"$PROFILE\\anaconda3"'):
+        assert needle in macro, (
+            f"NSI Jupyterconda用户数据根宏缺 {needle}")
+    assert "Jupyterconda用户数据根" in macro

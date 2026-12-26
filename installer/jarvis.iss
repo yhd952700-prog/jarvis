@@ -5290,6 +5290,24 @@ begin
       '\Calibre Library') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\calibre') or
+    { Jupyterconda用户数据根精确同拒（第三百一十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %USERPROFILE%\.jupyter（config/kernels）、
+      {userappdata}\jupyter（runtime/config）、
+      %USERPROFILE%\miniconda3 与
+      %USERPROFILE%\anaconda3（envs/packages）
+      本身三面零覆盖——卸载递归删连带删配置
+      与整套 Python 环境，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.jupyter') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\jupyter') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\miniconda3') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\anaconda3') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -8780,6 +8798,24 @@ begin
       '\Calibre Library') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\calibre') or
+    { Jupyterconda用户数据根精确同拒（第三百一十二批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      %USERPROFILE%\.jupyter（config/kernels）、
+      {userappdata}\jupyter（runtime/config）、
+      %USERPROFILE%\miniconda3 与
+      %USERPROFILE%\anaconda3（envs/packages）
+      本身三面零覆盖——卸载递归删连带删配置
+      与整套 Python 环境，再无恢复。精确相等
+      即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\.jupyter') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\jupyter') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\miniconda3') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\anaconda3') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

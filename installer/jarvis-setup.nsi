@@ -1125,6 +1125,22 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\calibre"
     StrCpy $R0 1
   ${EndIf}
+  ; Jupyterconda用户数据根精确同拒（第三百一十二批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert
+  ; 精确根集）：$PROFILE\.jupyter
+  ; （config/kernels）、$R3\jupyter
+  ; （runtime/config，$R3=APPDATA）、
+  ; $PROFILE\miniconda3 与
+  ; $PROFILE\anaconda3（envs/packages）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删
+  ; 配置与整套 Python 环境，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ${If} ${DIR} == "$PROFILE\.jupyter"
+  ${OrIf} ${DIR} == "$R3\jupyter"
+  ${OrIf} ${DIR} == "$PROFILE\miniconda3"
+  ${OrIf} ${DIR} == "$PROFILE\anaconda3"
+    StrCpy $R0 1
+  ${EndIf}
   ; 通讯与媒体工具数据根精确同拒（第一百九十批 C，
   ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
   ; $R3\Telegram Desktop（Telegram Desktop tdata
