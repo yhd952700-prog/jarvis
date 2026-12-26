@@ -144,6 +144,24 @@ def test_verify_fails_when_notice_file_property_stripped(tmp_path):
     assert gen.verify(tampered) == 1
 
 
+def test_parse_requirements_hashed_continuation(tmp_path):
+    # Hashed lock format: pin line ends with a continuation backslash,
+    # --hash lines follow. Version must not carry the backslash
+    # (2026-12-26: 253/276 versions mismatched the SBOM this way).
+    gen = _load_script()
+    lock = tmp_path / "requirements.txt"
+    lock.write_text(
+        "alpha==1.2.3 \\\n"
+        "    --hash=sha256:abc \\\n"
+        "    --hash=sha256:def\n"
+        "beta==4.5.6 ; sys_platform == 'win32' \\\n"
+        "    --hash=sha256:ghi\n"
+        "gamma==7.8.9\n",
+        encoding="utf-8")
+    assert gen.parse_requirements(lock) == {
+        "alpha": "1.2.3", "beta": "4.5.6", "gamma": "7.8.9"}
+
+
 def test_parse_requirements_counts():
     gen = _load_script()
     req = gen.parse_requirements(ROOT / "requirements.txt")
