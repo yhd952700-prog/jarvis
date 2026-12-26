@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `bc5aa885565c2f3120865e23d4e29336`, 219931 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `3873a3d1dcf3e7c306459dfdd4248e7d`, 220515 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5544,6 +5544,18 @@ SOFTWARE.
   refused); JARVIS intel-decision-judgement
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
+- sidecar/src/tech-db-guard-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC tech.db_guard
+  under the caller Space envelope (invalid claim
+  under global_legacy; payload
+  space_id/db_guard_space_id cross-space claim
+  refused); JARVIS tech-db-guard-judgement
+  criteria preserved (300-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/money-time-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -6030,7 +6042,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `a57ca90c57f67071c7fa8a140ae32512`, 560141 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `a7365593d686b0a2932a8818382b4bc0`, 561835 bytes, verbatim)
 
 ````json
 {
@@ -12070,6 +12082,29 @@ SOFTWARE.
         "src/intelligence/decision.py"
       ],
       "wiring_status": "wired default on: intel-decision judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated db-guard verdict)",
+      "jarvis_path": "src/dual_engine/tech_db_guard_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/tech_db_guard_judgement.py",
+        "sidecar/src/tech-db-guard-judgement.ts",
+        "src/tech_ops/db_guard.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 317th batch A (2026-12-26): db-guard verdicts (read-only SQL gate order, Space gate, path containment gate, file gate, row/timeout clamp, truncated verdict) moved to TS sole authority sidecar/src/tech-db-guard-judgement.ts (IPC tech.db_guard, caller Space envelope); Python judgement in src/tech_ops/db_guard.py deleted, adapter probes typed facts only, SQL text/identifiers/paths/db names never cross IPC, scrub/word extraction/path resolution/sqlite execution stay Python, core unavailable fails closed. Validator form after Paperclip MIT packages/shared/src/validators/*, upstream not copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/tech-db-guard-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/tech_ops/db_guard.py"
+      ],
+      "wiring_status": "wired default on: db-guard judgement (gateway tech_ops_api production caller)"
     },
     {
       "dependencies_introduced": [],

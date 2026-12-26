@@ -4359,6 +4359,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/tech_ops/db_guard.py Python judgement deleted (db-guard verdicts moved to TS sole authority; adapter probes typed facts only, SQL text/identifiers/paths/db names never cross IPC, scrub/word extraction/path resolution/sqlite execution stay Python, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-tech-db-guard-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS db-guard judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/tech-db-guard-judgement.ts (IPC tech.db_guard; Python adapter src/dual_engine/tech_db_guard_judgement.py + src/tech_ops/db_guard.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-tech-db-guard-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/common/money_time.py Python judgement deleted (money-time verdicts moved to TS sole authority; adapter probes typed facts only, timestamp/zone text and FX source never cross IPC, ISO parsing/zoneinfo/Decimal parsing stay Python, core unavailable fails closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

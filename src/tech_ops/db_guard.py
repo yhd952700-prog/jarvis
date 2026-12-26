@@ -1,20 +1,26 @@
 """数据库只读查询守卫薄切片（候选入列技术组）。
 
-成熟开源对照：DBeaver Community（Apache-2.0）/ Beekeeper Studio CE
-（GPL-3.0）/ pgAdmin（PostgreSQL License）都是完整 GUI 客户端，
-内嵌等于第二套界面与连接凭据存储，登记为外部工具候选不内嵌；
-既有 duckdb 只读分析（``src.common.analytics_query``）管用量报表，
-不管任意库表查询。本切片补的是后端守卫：员工查本 Space 的 SQLite
-库时只能读、不能写、不能跨 Space、不能拖垮。
+判定唯一权威是 TS 核心
+``sidecar/src/tech-db-guard-judgement.ts``
+（双引擎 317A 真移植，判定形态 Paperclip MIT
+validators，IPC ``tech.db_guard``）：SQL 只读门序
+（空/多语句/explain 解包/首词/禁关键字/WITH..SELECT）、
+space 门、路径包含门、文件存在门、行数/超时钳制、
+truncated 判定。此前 Python 判定已删，本模块只做
+探针适配：字符串字面量剥离/词提取、路径解析、
+SQLite 执行留 Python 数据面；typed facts 进 IPC
+（词类别码、布尔、数值），SQL 原文、标识符、路径
+与 db 名不进 IPC，拒绝词/db 名本地按索引回填。
+信封为调用方真 Space；无效 Space 主张走
+global_legacy 信封由 TS 核心裁定旧错误。核心
+不可用上抛 fail-closed，绝不本地编造判定。
+冷路径（gateway/tech_ops_api 数据库查询端点）。
 
 四重守卫（任一不过即拒绝）：
-1. 路径：库文件必须位于 ``base_dir/<space_id>/`` 之内（解析后校验，
-   ``..`` 与绝对路径逃逸拒绝）——跨 Space 物理隔离。
-2. 语句：单语句、只许 SELECT / WITH…SELECT / EXPLAIN SELECT；
-   写/DDL/PRAGMA/ATTACH 等关键字出现即拒绝（字符串字面量先剥离）。
-3. 连接：``mode=ro`` URI + ``PRAGMA query_only`` + authorizer 拒绝
-   一切写动作（纵深防御，语句层漏判也写不进去）。
-4. 资源：行数上限（多取一行判 truncated）、进度回调超时中断。
+1. 路径：库文件必须位于 ``base_dir/<space_id>/`` 之内。
+2. 语句：单语句、只许 SELECT / WITH…SELECT / EXPLAIN SELECT。
+3. 连接：``mode=ro`` URI + ``PRAGMA query_only`` + authorizer。
+4. 资源：行数上限（多取一行判 truncated）、进度超时中断。
 """
 from __future__ import annotations
 
@@ -28,11 +34,15 @@ MAX_ROWS_CAP = 1000
 DEFAULT_MAX_ROWS = 200
 DEFAULT_TIMEOUT_S = 5.0
 
-_FORBIDDEN = (
-    "insert", "update", "delete", "drop", "create", "alter", "replace",
-    "vacuum", "attach", "detach", "pragma", "reindex", "analyze",
-    "truncate", "grant", "revoke",
-)
+# 探针词表：只有这些类别码进 IPC，其余词一律
+# 编码为 other（标识符原文不进 IPC）。
+_KNOWN_WORDS = frozenset({
+    "explain", "query", "plan", "select", "with",
+    "insert", "update", "delete", "drop", "create",
+    "alter", "replace", "vacuum", "attach", "detach",
+    "pragma", "reindex", "analyze", "truncate",
+    "grant", "revoke",
+})
 _STRING_RE = re.compile(r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"")
 _WORD_RE = re.compile(r"[a-z_]+")
 
@@ -41,47 +51,12 @@ class DbGuardError(ValueError):
     """查询被守卫拒绝 / 库不可用；消息可直接展示。"""
 
 
-def _validate_sql(sql: str) -> str:
-    text = (sql or "").strip()
-    if not text:
-        raise DbGuardError("SQL 为空")
-    body = text.rstrip(";").strip()
-    if ";" in _STRING_RE.sub("''", body):
-        raise DbGuardError("只许单条语句")
-    scrubbed = _STRING_RE.sub("''", body).lower()
-    words = _WORD_RE.findall(scrubbed)
-    if not words:
-        raise DbGuardError("SQL 为空")
-    head = words[0]
-    if head == "explain":
-        words = words[1:]
-        if words and words[0] == "query":
-            words = words[1:]
-            if words and words[0] == "plan":
-                words = words[1:]
-        head = words[0] if words else ""
-    if head not in ("select", "with"):
-        raise DbGuardError(f"只许只读查询（SELECT），拒绝: {head}")
-    bad = [w for w in words if w in _FORBIDDEN]
-    if bad:
-        raise DbGuardError(f"只读守卫拒绝关键字: {bad[0]}")
-    if head == "with" and "select" not in words:
-        raise DbGuardError("WITH 必须以 SELECT 结尾")
-    return body
-
-
-def _resolve_db(space_id: str, db_name: str,
-                base_dir: Union[str, Path]) -> Path:
-    if not (space_id or "").strip() or "/" in space_id or "\\" in space_id \
-            or space_id in (".", ".."):
-        raise DbGuardError("space_id 不合规")
-    space_root = (Path(base_dir) / space_id).resolve()
-    target = (space_root / db_name).resolve()
-    if space_root not in target.parents and target != space_root:
-        raise DbGuardError("数据库路径超出本 Space 目录（跨 Space 拒绝）")
-    if not target.is_file():
-        raise DbGuardError(f"数据库文件不存在: {db_name}")
-    return target
+def _envelope(space_id: Any) -> str:
+    space = space_id if isinstance(space_id, str) else ""
+    if space.strip() and "/" not in space and "\\" not in space \
+            and space not in (".", ".."):
+        return space
+    return "global_legacy"
 
 
 def query(space_id: str, db_name: str, sql: str, *,
@@ -89,10 +64,55 @@ def query(space_id: str, db_name: str, sql: str, *,
           max_rows: int = DEFAULT_MAX_ROWS,
           timeout_s: float = DEFAULT_TIMEOUT_S) -> Dict[str, Any]:
     """在本 Space 的 SQLite 库上执行只读查询。"""
-    stmt = _validate_sql(sql)
-    path = _resolve_db(space_id, db_name, base_dir)
-    cap = max(1, min(int(max_rows), MAX_ROWS_CAP))
-    deadline = time.monotonic() + max(0.1, float(timeout_s))
+    from src.dual_engine.tech_db_guard_judgement import (
+        DbGuardRefusalError,
+        judge,
+    )
+
+    # --- 探针（非判定）：SQL 词/形状事实 ---
+    text = (sql or "").strip()
+    body = text.rstrip(";").strip()
+    scrubbed = _STRING_RE.sub("''", body)
+    words = _WORD_RE.findall(scrubbed.lower())
+    # --- 探针：路径解析事实（只读） ---
+    space = space_id if isinstance(space_id, str) else ""
+    space_root = (Path(base_dir) / space).resolve()
+    target = (space_root / db_name).resolve()
+    # 转换探针：错误延后到判定之后重抛，保旧序
+    # （SQL/路径门先于 cap 转换）。
+    conv_error = None
+    try:
+        rows_value = int(max_rows)
+        timeout_value = float(timeout_s)
+    except (TypeError, ValueError, OverflowError) as exc:
+        conv_error = exc
+        rows_value, timeout_value = 0, 0.0
+    facts = {
+        "sql_blank": not text,
+        "multi_statement": ";" in scrubbed,
+        "words": [w if w in _KNOWN_WORDS else "other"
+                  for w in words],
+        "space_blank": not space.strip(),
+        "space_slash": "/" in space,
+        "space_backslash": "\\" in space,
+        "space_dot": space in (".", ".."),
+        "path_contained": space_root in target.parents
+        or target == space_root,
+        "is_file": target.is_file(),
+        "max_rows": rows_value,
+        "timeout_s": timeout_value,
+    }
+    try:
+        verdict = judge("query_gate", _envelope(space_id), facts)
+    except DbGuardRefusalError as exc:
+        raise DbGuardError(
+            _refusal_text(exc, words, db_name)) from exc
+    if conv_error is not None:
+        raise conv_error
+    stmt = body
+    path = target
+    cap = int(verdict["cap"])
+    deadline = time.monotonic() + float(verdict["timeout_s"])
 
     con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
@@ -124,9 +144,30 @@ def query(space_id: str, db_name: str, sql: str, *,
             raise DbGuardError(f"查询失败: {exc}") from exc
     finally:
         con.close()
-    truncated = len(rows) > cap
+    result = judge("result_gate", _envelope(space_id),
+                   {"fetched": len(rows), "cap": cap})
     return {
         "space_id": space_id, "db": db_name, "columns": columns,
         "rows": [list(r) for r in rows[:cap]],
-        "row_count": min(len(rows), cap), "truncated": truncated,
+        "row_count": int(result["row_count"]),
+        "truncated": bool(result["truncated"]),
     }
+
+
+def _refusal_text(exc: Any, words: list, db_name: str) -> str:
+    """拒绝文案本地回填（旧文案逐字）。"""
+    reason = exc.reason
+    params = exc.params or {}
+    if reason == "read_only":
+        idx = params.get("index")
+        head = words[idx] if isinstance(idx, int) \
+            and 0 <= idx < len(words) else ""
+        return f"只许只读查询（SELECT），拒绝: {head}"
+    if reason == "forbidden_keyword":
+        idx = params.get("index")
+        bad = words[idx] if isinstance(idx, int) \
+            and 0 <= idx < len(words) else ""
+        return f"只读守卫拒绝关键字: {bad}"
+    if reason == "db_missing":
+        return f"数据库文件不存在: {db_name}"
+    return str(exc)
