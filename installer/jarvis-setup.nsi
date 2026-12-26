@@ -1237,6 +1237,22 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\DipTrace"
     StrCpy $R0 1
   ${EndIf}
+  ; OrCADEasyEDA用户数据根精确同拒（第三百一十九批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert
+  ; 精确根集）：$PROFILE\Documents\OrCAD
+  ; （工程）、$R3\OrCAD
+  ; （设置，$R3=APPDATA）、
+  ; $PROFILE\Documents\EasyEDA（工程）与
+  ; $R3\EasyEDA（设置）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删
+  ; 电路板工程与设置，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ${If} ${DIR} == "$PROFILE\Documents\OrCAD"
+  ${OrIf} ${DIR} == "$R3\OrCAD"
+  ${OrIf} ${DIR} == "$PROFILE\Documents\EasyEDA"
+  ${OrIf} ${DIR} == "$R3\EasyEDA"
+    StrCpy $R0 1
+  ${EndIf}
   ; 通讯与媒体工具数据根精确同拒（第一百九十批 C，
   ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
   ; $R3\Telegram Desktop（Telegram Desktop tdata
