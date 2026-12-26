@@ -14,7 +14,7 @@ traceability, and scope-based access control.
 from __future__ import annotations
 from src.kernels._base import Kernel, KernelLifecycle
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace as _dc_replace
 from datetime import datetime
 from src._time import utc_now
 from enum import Enum
@@ -22,6 +22,10 @@ from typing import Any, Dict, List, Optional, Set
 
 from packaging.version import InvalidVersion, Version
 
+from src.common.capability_value import (
+    MAX_CAPABILITIES, enum_value_or_none, metadata_or_none,
+    string_items_or_none, string_set_or_none, text_or_none,
+    token_or_none)
 from src.kernels._crosscutting import kernel_action
 
 
@@ -65,8 +69,66 @@ class CapabilityEntry:
     traceability_chain: List[str] = field(default_factory=list)  # [kernel, capability, owner, ...]
 
     def __post_init__(self):
-        if not self.traceability_chain:
+        # Grant shape judgement (capability_value sole authority):
+        # garbage refuses at construction, never half-registers.
+        for field_name in ("id", "version", "namespace", "owner"):
+            judged = token_or_none(getattr(self, field_name), 256)
+            if judged is None:
+                raise ValueError(
+                    f"capability {field_name} must be a bounded token")
+            setattr(self, field_name, judged)
+        if text_or_none(self.name, 256, allow_empty=False) is None:
+            raise ValueError("capability name must be bounded text")
+        if text_or_none(self.description, 2000) is None:
+            raise ValueError("capability description must be bounded text")
+        scope = enum_value_or_none(
+            self.scope, tuple(s.value for s in CapabilityScope))
+        if scope is None:
+            raise ValueError(f"unknown capability scope: {self.scope!r}")
+        self.scope = CapabilityScope(scope)
+        status = enum_value_or_none(
+            self.status, tuple(s.value for s in CapabilityStatus))
+        if status is None:
+            raise ValueError(f"unknown capability status: {self.status!r}")
+        self.status = CapabilityStatus(status)
+        tags = string_set_or_none(
+            self.tags if self.tags is not None else set())
+        if tags is None:
+            raise ValueError("capability tags must be bounded tokens")
+        self.tags = set(tags)
+        deps = string_items_or_none(
+            self.dependencies if self.dependencies is not None else [])
+        if deps is None:
+            raise ValueError("capability dependencies must be bounded tokens")
+        self.dependencies = deps
+        metadata = metadata_or_none(self.metadata)
+        if metadata is None:
+            raise ValueError("capability metadata must be a bounded dict")
+        self.metadata = metadata
+        for field_name in ("created_at", "updated_at", "deprecated_at"):
+            value = getattr(self, field_name)
+            if value is not None and not isinstance(value, datetime):
+                raise ValueError(f"capability {field_name} must be datetime")
+        if self.traceability_chain:
+            chain = string_items_or_none(self.traceability_chain)
+            if chain is None:
+                raise ValueError("traceability_chain must be bounded tokens")
+            # Preserve caller order (string_items sorts via set judge).
+            seen = []
+            for item in self.traceability_chain:
+                judged = token_or_none(item, 256)
+                if judged not in seen:
+                    seen.append(judged)
+            self.traceability_chain = seen
+        else:
             self.traceability_chain = [self.owner, self.id, f"v{self.version}"]
+
+    def _copy(self) -> "CapabilityEntry":
+        return _dc_replace(
+            self, tags=set(self.tags),
+            dependencies=list(self.dependencies),
+            metadata=dict(self.metadata),
+            traceability_chain=list(self.traceability_chain))
 
     @property
     def full_id(self) -> str:
@@ -80,7 +142,7 @@ class CapabilityEntry:
         """
         try:
             return Version(self.version).major == Version(other.version).major
-        except InvalidVersion:
+        except (InvalidVersion, AttributeError, TypeError):
             return False
 
 
@@ -117,55 +179,98 @@ class CapabilityRegistry(Kernel):
         self._by_tag: Dict[str, Set[str]] = {}  # tag -> set of full_ids
         self._deprecated_aliases: Dict[str, str] = {}  # old_full_id -> new_full_id
 
+    def _judged(self, capability: Any) -> CapabilityEntry:
+        """Re-judge a (possibly mutated) entry; refuse before mutation."""
+        if not isinstance(capability, CapabilityEntry):
+            raise ValueError("capability must be a CapabilityEntry")
+        return CapabilityEntry(
+            id=capability.id, version=capability.version,
+            namespace=capability.namespace, name=capability.name,
+            description=capability.description, scope=capability.scope,
+            owner=capability.owner, status=capability.status,
+            tags=set(capability.tags) if isinstance(
+                capability.tags, (set, frozenset, list, tuple))
+            else capability.tags,
+            dependencies=capability.dependencies,
+            metadata=capability.metadata,
+            created_at=capability.created_at,
+            updated_at=capability.updated_at,
+            deprecated_at=capability.deprecated_at,
+            traceability_chain=capability.traceability_chain)
+
+    def _index_remove(self, key: str, cap: CapabilityEntry) -> None:
+        for index, name in ((self._by_namespace, cap.namespace),
+                            (self._by_owner, cap.owner)):
+            bucket = index.get(name)
+            if bucket is not None:
+                bucket.discard(key)
+                if not bucket:
+                    del index[name]
+        for tag in cap.tags:
+            bucket = self._by_tag.get(tag)
+            if bucket is not None:
+                bucket.discard(key)
+                if not bucket:
+                    del self._by_tag[tag]
+
+    def _index_add(self, key: str, cap: CapabilityEntry) -> None:
+        self._by_namespace.setdefault(cap.namespace, set()).add(key)
+        self._by_owner.setdefault(cap.owner, set()).add(key)
+        for tag in cap.tags:
+            self._by_tag.setdefault(tag, set()).add(key)
+
     @kernel_action("capability.register")
     def register(self, capability: CapabilityEntry) -> bool:
-        """Register a new capability. Returns True if new, False if updated."""
-        key = capability.full_id
-        is_new = key not in self._capabilities
+        """Register a new capability. Returns True if new, False if updated.
 
-        # Update indexes
-        self._capabilities[key] = capability
+        Re-registering the same full_id may update name/description/
+        tags/dependencies/metadata only: scope, owner and lifecycle
+        status never change silently (that would widen or transfer
+        the grant); use deprecate/retire for status.
+        """
+        judged = self._judged(capability)
+        key = judged.full_id
+        existing = self._capabilities.get(key)
+        if existing is not None:
+            if judged.scope is not existing.scope:
+                raise ValueError(
+                    "re-register may not change capability scope")
+            if judged.owner != existing.owner:
+                raise ValueError(
+                    "re-register may not change capability owner")
+            if judged.status is not existing.status:
+                raise ValueError(
+                    "re-register may not change capability status; "
+                    "use deprecate/retire")
+            judged.created_at = existing.created_at
+            judged.deprecated_at = existing.deprecated_at
+            self._index_remove(key, existing)
+        elif len(self._capabilities) >= MAX_CAPABILITIES:
+            raise ValueError("capability registry is full")
+        judged.updated_at = utc_now()
+        self._capabilities[key] = judged
+        self._index_add(key, judged)
+        return existing is None
 
-        # Namespace index
-        if capability.namespace not in self._by_namespace:
-            self._by_namespace[capability.namespace] = set()
-        self._by_namespace[capability.namespace].add(key)
-
-        # Owner index
-        if capability.owner not in self._by_owner:
-            self._by_owner[capability.owner] = set()
-        self._by_owner[capability.owner].add(key)
-
-        # Tag indexes
-        for tag in capability.tags:
-            if tag not in self._by_tag:
-                self._by_tag[tag] = set()
-            self._by_tag[tag].add(key)
-
-        capability.updated_at = utc_now()
-        return is_new
-
-    def lookup(
-        self,
-        id: str,
-        namespace: str = "core",
-        version: Optional[str] = None
-    ) -> Optional[CapabilityEntry]:
-        """Lookup capability by ID, namespace, and optional version."""
-        if version:
-            key = f"{namespace}.{id}@v{version}"
-            return self._capabilities.get(key)
-
-        # Find latest version if not specified
+    def _find(self, id: Any, namespace: Any,
+              version: Any = None) -> Optional[CapabilityEntry]:
+        cid = token_or_none(id, 256)
+        ns = token_or_none(namespace, 256)
+        if cid is None or ns is None:
+            return None
+        if version is not None:
+            ver = token_or_none(version, 256)
+            if ver is None:
+                return None
+            return self._capabilities.get(f"{ns}.{cid}@v{ver}")
         candidates = [
             cap for cap in self._capabilities.values()
-            if cap.id == id and cap.namespace == namespace and cap.status == CapabilityStatus.ACTIVE
+            if cap.id == cid and cap.namespace == ns
+            and cap.status == CapabilityStatus.ACTIVE
         ]
         if not candidates:
             return None
 
-        # Return highest version (packaging.Version 唯一比较权威；
-        # 不可解析按最低处理，与旧手写 (0,) 兜底一致)
         def version_key(cap: CapabilityEntry) -> Version:
             try:
                 return Version(cap.version)
@@ -174,25 +279,84 @@ class CapabilityRegistry(Kernel):
 
         return max(candidates, key=version_key)
 
+    def _find_latest_any(self, id: Any,
+                         namespace: Any) -> Optional[CapabilityEntry]:
+        cid = token_or_none(id, 256)
+        ns = token_or_none(namespace, 256)
+        if cid is None or ns is None:
+            return None
+        candidates = [
+            cap for cap in self._capabilities.values()
+            if cap.id == cid and cap.namespace == ns]
+        if not candidates:
+            return None
+
+        def version_key(cap: CapabilityEntry) -> Version:
+            try:
+                return Version(cap.version)
+            except InvalidVersion:
+                return Version("0")
+
+        return max(candidates, key=version_key)
+
+    def lookup(
+        self,
+        id: str,
+        namespace: str = "core",
+        version: Optional[str] = None
+    ) -> Optional[CapabilityEntry]:
+        """Lookup capability by ID, namespace, and optional version.
+
+        Exact-version lookup returns deprecated/retired entries for
+        inspection; scope checks still refuse them.  Returned entry
+        is a copy -- mutating it cannot widen the stored grant.
+        """
+        cap = self._find(id, namespace, version)
+        return cap._copy() if cap is not None else None
+
     def query(self, query: CapabilityQuery) -> List[CapabilityEntry]:
-        """Query capabilities with flexible filters."""
-        results = list(self._capabilities.values())
-
-        if query.id:
-            results = [c for c in results if c.id == query.id]
-        if query.namespace:
-            results = [c for c in results if c.namespace == query.namespace]
-        if query.version:
-            results = [c for c in results if c.version == query.version]
-        if query.scope:
-            results = [c for c in results if c.scope == query.scope]
-        if query.status:
-            results = [c for c in results if c.status == query.status]
-        if query.owner:
-            results = [c for c in results if c.owner == query.owner]
-        if query.tags:
-            results = [c for c in results if query.tags.issubset(c.tags)]
-
+        """Query capabilities with flexible filters; garbage reads empty."""
+        if not isinstance(query, CapabilityQuery):
+            return []
+        filters: Dict[str, Any] = {}
+        for field_name in ("id", "namespace", "version", "owner"):
+            value = getattr(query, field_name)
+            if value is None:
+                continue
+            judged = token_or_none(value, 256)
+            if judged is None:
+                return []
+            filters[field_name] = judged
+        scope = status = None
+        if query.scope is not None:
+            raw = enum_value_or_none(
+                query.scope, tuple(s.value for s in CapabilityScope))
+            if raw is None:
+                return []
+            scope = CapabilityScope(raw)
+        if query.status is not None:
+            raw = enum_value_or_none(
+                query.status, tuple(s.value for s in CapabilityStatus))
+            if raw is None:
+                return []
+            status = CapabilityStatus(raw)
+        tags = None
+        if query.tags is not None:
+            judged_tags = string_set_or_none(query.tags)
+            if judged_tags is None:
+                return []
+            tags = judged_tags
+        results = []
+        for cap in self._capabilities.values():
+            if any(getattr(cap, k) != v for k, v in filters.items()):
+                continue
+            if scope is not None and cap.scope is not scope:
+                continue
+            if status is not None and cap.status is not status:
+                continue
+            if tags is not None and not tags.issubset(cap.tags):
+                continue
+            results.append(cap._copy())
         return results
 
     def check_scope(
@@ -202,35 +366,54 @@ class CapabilityRegistry(Kernel):
         namespace: str = "core",
         version: Optional[str] = None
     ) -> ScopeCheckResult:
-        """Check if requested scope is allowed for capability."""
-        cap = self.lookup(capability_id, namespace, version)
-        if not cap:
+        """Check if requested scope is allowed for capability.
+
+        Only ACTIVE capabilities may pass: a deprecated/retired/
+        experimental capability named by exact version is refused,
+        never allowed by the version pin.
+        """
+        raw = enum_value_or_none(
+            requested_scope, tuple(s.value for s in CapabilityScope))
+        if raw is None:
             return ScopeCheckResult(
                 allowed=False,
-                requested_scope=requested_scope,
+                requested_scope=CapabilityScope.L0,
                 capability_scope=CapabilityScope.L0,
-                reason=f"Capability not found: {namespace}.{capability_id}",
+                reason="Invalid requested scope",
+                traceability=[])
+        requested = CapabilityScope(raw)
+        cap = self._find(capability_id, namespace, version)
+        if cap is None:
+            cid = token_or_none(capability_id, 256) or "<invalid>"
+            ns = token_or_none(namespace, 256) or "<invalid>"
+            return ScopeCheckResult(
+                allowed=False,
+                requested_scope=requested,
+                capability_scope=CapabilityScope.L0,
+                reason=f"Capability not found: {ns}.{cid}",
                 traceability=[]
             )
-
-        # Scope hierarchy: L7 > L6 > ... > L0
+        if cap.status is not CapabilityStatus.ACTIVE:
+            return ScopeCheckResult(
+                allowed=False,
+                requested_scope=requested,
+                capability_scope=cap.scope,
+                reason=f"Capability is {cap.status.value}, not active",
+                traceability=list(cap.traceability_chain))
         scope_order = {s: i for i, s in enumerate(CapabilityScope)}
-        allowed = scope_order[requested_scope] <= scope_order[cap.scope]
-
+        allowed = scope_order[requested] <= scope_order[cap.scope]
         return ScopeCheckResult(
             allowed=allowed,
-            requested_scope=requested_scope,
+            requested_scope=requested,
             capability_scope=cap.scope,
-            reason="Scope permitted" if allowed else f"Requested {requested_scope} exceeds capability {cap.scope}",
-            traceability=cap.traceability_chain
+            reason="Scope permitted" if allowed else f"Requested {requested} exceeds capability {cap.scope}",
+            traceability=list(cap.traceability_chain)
         )
 
     def get_traceability(self, capability_id: str, namespace: str = "core") -> List[str]:
         """Get full traceability chain for a capability."""
-        cap = self.lookup(capability_id, namespace)
-        if not cap:
-            return []
-        return cap.traceability_chain
+        cap = self._find(capability_id, namespace)
+        return list(cap.traceability_chain) if cap is not None else []
 
     @kernel_action("capability.deprecate")
     def deprecate(
@@ -240,50 +423,78 @@ class CapabilityRegistry(Kernel):
         replacement_id: Optional[str] = None,
         replacement_namespace: Optional[str] = None
     ) -> bool:
-        """Deprecate a capability, optionally with replacement."""
-        cap = self.lookup(capability_id, namespace)
-        if not cap:
-            return False
+        """Deprecate a capability, optionally with replacement.
 
+        A named replacement must exist and be active; a missing
+        replacement refuses the whole operation instead of minting
+        an alias to a fabricated version.
+        """
+        cap = self._find_latest_any(capability_id, namespace)
+        if cap is None or cap.status not in (
+                CapabilityStatus.ACTIVE, CapabilityStatus.EXPERIMENTAL):
+            return False
+        alias = None
+        if (replacement_id is None) != (replacement_namespace is None):
+            return False
+        if replacement_id is not None:
+            replacement = self._find(replacement_id, replacement_namespace)
+            if replacement is None or replacement.full_id == cap.full_id:
+                return False
+            alias = replacement.full_id
         cap.status = CapabilityStatus.DEPRECATED
         cap.deprecated_at = utc_now()
         cap.updated_at = utc_now()
-
-        if replacement_id and replacement_namespace:
-            old_key = cap.full_id
-            new_key = f"{replacement_namespace}.{replacement_id}@v{self.lookup(replacement_id, replacement_namespace).version if self.lookup(replacement_id, replacement_namespace) else '1.0.0'}"
-            self._deprecated_aliases[old_key] = new_key
-
+        if alias is not None:
+            self._deprecated_aliases[cap.full_id] = alias
         return True
 
     @kernel_action("capability.retire")
     def retire(self, capability_id: str, namespace: str = "core") -> bool:
-        """Retire a capability (no longer usable)."""
-        cap = self.lookup(capability_id, namespace)
-        if not cap:
+        """Retire a capability (no longer usable), incl. deprecated ones."""
+        cap = self._find_latest_any(capability_id, namespace)
+        if cap is None or cap.status is CapabilityStatus.RETIRED:
             return False
         cap.status = CapabilityStatus.RETIRED
         cap.updated_at = utc_now()
         return True
 
+    def _by_index(self, index: Dict[str, Set[str]], name: Any,
+                  field_name: str) -> List[CapabilityEntry]:
+        judged = token_or_none(name, 256)
+        if judged is None:
+            return []
+        out = []
+        for key in index.get(judged, set()):
+            cap = self._capabilities.get(key)
+            if cap is None:
+                continue
+            # Stale-index guard: the entry itself must still match.
+            if field_name == "tags":
+                if judged not in cap.tags:
+                    continue
+            elif getattr(cap, field_name) != judged:
+                continue
+            out.append(cap._copy())
+        return out
+
     def get_all_by_owner(self, owner: str) -> List[CapabilityEntry]:
         """Get all capabilities owned by a kernel/component."""
-        keys = self._by_owner.get(owner, set())
-        return [self._capabilities[k] for k in keys if k in self._capabilities]
+        return self._by_index(self._by_owner, owner, "owner")
 
     def get_all_by_namespace(self, namespace: str) -> List[CapabilityEntry]:
         """Get all capabilities in a namespace."""
-        keys = self._by_namespace.get(namespace, set())
-        return [self._capabilities[k] for k in keys if k in self._capabilities]
+        return self._by_index(self._by_namespace, namespace, "namespace")
 
     def get_all_by_tag(self, tag: str) -> List[CapabilityEntry]:
         """Get all capabilities with a specific tag."""
-        keys = self._by_tag.get(tag, set())
-        return [self._capabilities[k] for k in keys if k in self._capabilities]
+        return self._by_index(self._by_tag, tag, "tags")
 
     def resolve_deprecated(self, full_id: str) -> Optional[str]:
         """Resolve deprecated capability to its replacement."""
-        return self._deprecated_aliases.get(full_id)
+        judged = token_or_none(full_id, 512)
+        if judged is None:
+            return None
+        return self._deprecated_aliases.get(judged)
 
     def count(self) -> int:
         return len(self._capabilities)
@@ -560,8 +771,10 @@ def register_capability(
         dependencies=dependencies or [],
         metadata=metadata or {},
     )
-    get_capability_registry().register(cap)
-    return cap
+    registry = get_capability_registry()
+    registry.register(cap)
+    stored = registry.lookup(cap.id, cap.namespace, cap.version)
+    return stored if stored is not None else cap
 
 
 def lookup_capability(id: str, namespace: str = "kernel", version: Optional[str] = None) -> Optional[CapabilityEntry]:

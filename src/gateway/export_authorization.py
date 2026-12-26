@@ -20,6 +20,8 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
+from ..common.capability_value import (
+    days_or_none, single_line_or_none, text_or_none, token_or_none)
 from ..common.data_paths import data_store_path
 from src.common.iso_time import parse_iso_datetime
 from ..kernels.identity import get_identity_manager
@@ -73,21 +75,74 @@ def _now() -> datetime:
     return utc_now()
 
 
-def _row_to_grant(row: sqlite3.Row) -> Dict[str, Any]:
+def _clean_grant(raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Stored-row judgement: garbage rows read as no grant.
+
+    A garbage ``scope_type`` must never fall through to the
+    export consumer's else-branch as ``knowledge_all``.
+    """
+    grant_id = token_or_none(raw.get("grant_id"), 256)
+    owner = token_or_none(raw.get("owner"), 256)
+    grantee = token_or_none(raw.get("grantee"), 256)
+    scope_type = raw.get("scope_type")
+    if grant_id is None or owner is None or grantee is None \
+            or owner == grantee or scope_type not in GRANT_SCOPES:
+        return None
+    document_id = raw.get("document_id") or ""
+    if scope_type == SCOPE_KNOWLEDGE_DOCUMENT:
+        document_id = single_line_or_none(document_id, 500)
+        if document_id is None:
+            return None
+    elif document_id:
+        return None
+    created_at = single_line_or_none(raw.get("created_at"), 128)
+    if created_at is None:
+        return None
+    try:
+        parse_iso_datetime(created_at)
+    except ValueError:
+        return None
+    expires_at = raw.get("expires_at") or ""
+    revoked_at = raw.get("revoked_at") or ""
+    for stamp in (expires_at, revoked_at):
+        if stamp:
+            if single_line_or_none(stamp, 128) is None:
+                return None
+            try:
+                parse_iso_datetime(stamp)
+            except ValueError:
+                return None
+    note = text_or_none(raw.get("note") or "", 500)
+    if note is None:
+        return None
     return {
-        "grant_id": row["id"],
-        "owner": row["owner"],
-        "grantee": row["grantee"],
-        "scope_type": row["scope_type"],
-        "document_id": row["document_id"],
-        "created_at": row["created_at"],
-        "expires_at": row["expires_at"],
-        "revoked_at": row["revoked_at"],
-        "note": row["note"],
+        "grant_id": grant_id, "owner": owner, "grantee": grantee,
+        "scope_type": scope_type, "document_id": document_id,
+        "created_at": created_at, "expires_at": expires_at,
+        "revoked_at": revoked_at, "note": note,
     }
 
 
+def _row_to_grant(row: sqlite3.Row) -> Optional[Dict[str, Any]]:
+    return _clean_grant({
+        "grant_id": row["id"], "owner": row["owner"],
+        "grantee": row["grantee"], "scope_type": row["scope_type"],
+        "document_id": row["document_id"],
+        "created_at": row["created_at"], "expires_at": row["expires_at"],
+        "revoked_at": row["revoked_at"], "note": row["note"],
+    })
+
+
 def _is_active(grant: Dict[str, Any], now: Optional[datetime] = None) -> bool:
+    if not isinstance(grant, dict):
+        return False
+    # Full stored rows are cleaned by _row_to_grant before here;
+    # a present-but-garbage scope still never reads as active.
+    if "scope_type" in grant and grant.get("scope_type") not in GRANT_SCOPES:
+        return False
+    if grant.get("scope_type") == SCOPE_KNOWLEDGE_DOCUMENT and \
+            single_line_or_none(grant.get("document_id"), 500) is None:
+        return False
     if grant.get("revoked_at"):
         return False
     expires = str(grant.get("expires_at") or "").strip()
@@ -116,24 +171,30 @@ def create_grant(
     note: str = "",
 ) -> Dict[str, Any]:
     """所有者授予导出权限。调用方须先核实 owner 确为文档所有者。"""
-    owner = str(owner or "").strip()
-    grantee = str(grantee or "").strip()
-    if not owner or not grantee:
+    owner = token_or_none(owner, 256)
+    grantee = token_or_none(grantee, 256)
+    if owner is None or grantee is None:
         raise ValueError("owner and grantee are required")
     if owner == grantee:
         raise ValueError("cannot grant export permission to yourself")
     if scope_type not in GRANT_SCOPES:
         raise ValueError(f"unknown grant scope: {scope_type}")
-    document_id = str(document_id or "").strip()
-    if scope_type == SCOPE_KNOWLEDGE_DOCUMENT and not document_id:
-        raise ValueError("document_id is required for document scope")
-    if scope_type == SCOPE_KNOWLEDGE_ALL:
+    if scope_type == SCOPE_KNOWLEDGE_DOCUMENT:
+        document_id = single_line_or_none(document_id, 500)
+        if document_id is None:
+            raise ValueError("document_id is required for document scope")
+    else:
+        if document_id:
+            raise ValueError("document_id only applies to document scope")
         document_id = ""
+    judged_note = text_or_none(note, 500)
+    if judged_note is None:
+        raise ValueError("note must be bounded text")
     now = _now()
     expires_at = ""
     if expires_in_days is not None:
-        days = int(expires_in_days)
-        if days < 1 or days > 3650:
+        days = days_or_none(expires_in_days)
+        if days is None:
             raise ValueError("expires_in_days must be between 1 and 3650")
         expires_at = (now + timedelta(days=days)).isoformat()
     grant = {
@@ -145,7 +206,7 @@ def create_grant(
         "created_at": now.isoformat(),
         "expires_at": expires_at,
         "revoked_at": "",
-        "note": str(note or "")[:500],
+        "note": judged_note,
     }
     with _connect() as connection:
         connection.execute(
@@ -179,12 +240,15 @@ def revoke_grant(*, owner: str, grant_id: str) -> bool:
     注：不对外承诺"撤销立即生效"于已导出的包——已下载的导出文件
     无法召回；本函数只保证撤销后的新导出不再包含该授权内容。
     """
-    owner = str(owner or "").strip()
+    owner = token_or_none(owner, 256)
+    grant_id = token_or_none(grant_id, 256)
+    if owner is None or grant_id is None:
+        return False
     with _connect() as connection:
         cursor = connection.execute(
             "UPDATE knowledge_export_grants SET revoked_at = ? "
             "WHERE id = ? AND owner = ? AND revoked_at = ''",
-            (_now().isoformat(), str(grant_id or ""), owner),
+            (_now().isoformat(), grant_id, owner),
         )
         connection.commit()
         changed = cursor.rowcount
@@ -192,7 +256,7 @@ def revoke_grant(*, owner: str, grant_id: str) -> bool:
         get_identity_manager().record_event(
             action="knowledge.export_grant.revoke",
             actor=owner,
-            target=str(grant_id or ""),
+            target=grant_id,
             outcome="allowed",
             details={},
         )
@@ -201,39 +265,43 @@ def revoke_grant(*, owner: str, grant_id: str) -> bool:
 
 def list_grants(principal: str) -> Dict[str, List[Dict[str, Any]]]:
     """我授出的 + 我收到的授权（含已撤销/过期，如实标注 active）。"""
-    principal = str(principal or "").strip()
+    principal = token_or_none(principal, 256)
+    if principal is None:
+        return {"granted": [], "received": []}
     now = _now()
     with _connect() as connection:
         granted_rows = connection.execute(
             "SELECT * FROM knowledge_export_grants WHERE owner = ? "
-            "ORDER BY created_at DESC",
+            "ORDER BY created_at DESC LIMIT 1000",
             (principal,),
         ).fetchall()
         received_rows = connection.execute(
             "SELECT * FROM knowledge_export_grants WHERE grantee = ? "
-            "ORDER BY created_at DESC",
+            "ORDER BY created_at DESC LIMIT 1000",
             (principal,),
         ).fetchall()
-    granted = [{**_row_to_grant(r), "active": _is_active(_row_to_grant(r), now)}
-               for r in granted_rows]
-    received = [{**_row_to_grant(r), "active": _is_active(_row_to_grant(r), now)}
-                for r in received_rows]
+    granted = [{**g, "active": _is_active(g, now)}
+               for g in (_row_to_grant(r) for r in granted_rows) if g]
+    received = [{**g, "active": _is_active(g, now)}
+                for g in (_row_to_grant(r) for r in received_rows) if g]
     return {"granted": granted, "received": received}
 
 
 def active_grants_for(grantee: str) -> List[Dict[str, Any]]:
     """导出时服务端检查的唯一入口：只返回当前有效的授权。"""
-    grantee = str(grantee or "").strip()
-    if not grantee:
+    grantee = token_or_none(grantee, 256)
+    if grantee is None:
         return []
     now = _now()
     with _connect() as connection:
         rows = connection.execute(
             "SELECT * FROM knowledge_export_grants "
-            "WHERE grantee = ? AND revoked_at = '' ORDER BY created_at",
+            "WHERE grantee = ? AND revoked_at = '' "
+            "ORDER BY created_at LIMIT 1000",
             (grantee,),
         ).fetchall()
-    return [g for g in (_row_to_grant(r) for r in rows) if _is_active(g, now)]
+    return [g for g in (_row_to_grant(r) for r in rows)
+            if g is not None and _is_active(g, now)]
 
 
 __all__ = [

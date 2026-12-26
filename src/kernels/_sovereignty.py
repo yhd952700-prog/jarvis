@@ -79,6 +79,11 @@ import time
 from src.common.expiry import epoch_expired
 import uuid
 from dataclasses import dataclass
+
+from src.common.capability_value import (
+    MAX_GRANTS, actions_or_none, finite_epoch_or_none,
+    single_line_or_none, text_or_none, token_or_none, true_flag,
+    ttl_or_none)
 from typing import Dict, FrozenSet, Iterable, List, Optional
 
 logger = logging.getLogger("jarvis.kernel.sovereignty")
@@ -145,6 +150,18 @@ class ActiveSovereignty:
     target: Optional[str] = None
     reason: str = ""
 
+    def __post_init__(self):
+        # Tolerant normalisation only: direct construction with a
+        # garbage grant_id is the defence-in-depth path the
+        # adjudication claim check must refuse, not crash on.
+        # The write face (human_sovereign) judges strictly.
+        principal = token_or_none(self.principal, 256)
+        if principal is not None:
+            object.__setattr__(self, "principal", principal)
+        actions = actions_or_none(self.actions)
+        if actions:
+            object.__setattr__(self, "actions", actions)
+
 
 @dataclass(frozen=True)
 class SovereigntyGrant:
@@ -175,6 +192,39 @@ class SovereigntyGrant:
     revoked_at: Optional[float] = None
     revoke_reason: str = ""
 
+    def __post_init__(self):
+        for field_name in ("grant_id", "principal", "issued_by"):
+            judged = token_or_none(getattr(self, field_name), 256)
+            if judged is None:
+                raise ValueError(
+                    f"sovereignty grant {field_name} must be a bounded token")
+            object.__setattr__(self, field_name, judged)
+        actions = actions_or_none(self.actions)
+        if actions is None or not actions:
+            raise ValueError("sovereignty grant actions must be bounded tokens")
+        object.__setattr__(self, "actions", actions)
+        target = single_line_or_none(self.target, 512)
+        if target is None:
+            raise ValueError("sovereignty grant target must be single-line")
+        object.__setattr__(self, "target", target)
+        for field_name in ("reason", "revoke_reason"):
+            judged = text_or_none(getattr(self, field_name), 2000)
+            if judged is None:
+                raise ValueError(
+                    f"sovereignty grant {field_name} must be bounded text")
+            object.__setattr__(self, field_name, judged)
+        granted = finite_epoch_or_none(self.granted_at)
+        expires = finite_epoch_or_none(self.expires_at)
+        if granted is None or expires is None or expires <= granted:
+            raise ValueError("sovereignty grant times must be finite and ordered")
+        object.__setattr__(self, "granted_at", granted)
+        object.__setattr__(self, "expires_at", expires)
+        if self.revoked_at is not None:
+            revoked = finite_epoch_or_none(self.revoked_at)
+            if revoked is None:
+                raise ValueError("sovereignty revoked_at must be finite")
+            object.__setattr__(self, "revoked_at", revoked)
+
     @property
     def is_wildcard(self) -> bool:
         """True when this grant covers every target."""
@@ -187,13 +237,16 @@ class SovereigntyGrant:
         exactly. There is no prefix/globbing: "prod-*" would invite a matching
         bug where a broader string than intended passes, so it is not offered.
         """
-        return self.is_wildcard or self.target == target
+        judged = single_line_or_none(target, 512)
+        return judged is not None and (
+            self.is_wildcard or self.target == judged)
 
     def is_expired(self, now: Optional[float] = None) -> bool:
         """True once the grant's TTL has elapsed."""
+        judged_now = finite_epoch_or_none(now) if now is not None else None
         return epoch_expired(
             self.expires_at,
-            now=now if now is not None else time.time())
+            now=judged_now if judged_now is not None else time.time())
 
     @property
     def is_revoked(self) -> bool:
@@ -206,7 +259,9 @@ class SovereigntyGrant:
 
     def remaining_seconds(self, now: Optional[float] = None) -> float:
         """Seconds left before expiry (0.0 once expired)."""
-        return max(0.0, self.expires_at - (now if now is not None else time.time()))
+        judged_now = finite_epoch_or_none(now) if now is not None else None
+        return max(0.0, self.expires_at - (
+            judged_now if judged_now is not None else time.time()))
 
     def to_dict(self) -> Dict[str, object]:
         """JSON-friendly projection (used by the approval API).
@@ -251,6 +306,8 @@ def get_active_sovereignty() -> Optional[ActiveSovereignty]:
 
 def set_active_sovereignty(sov: Optional[ActiveSovereignty]) -> None:
     """Set (or clear, with ``None``) the active delegation for this context."""
+    if sov is not None and not isinstance(sov, ActiveSovereignty):
+        raise ValueError("active sovereignty must be ActiveSovereignty")
     _active.set(sov)
 
 
@@ -307,17 +364,38 @@ class human_sovereign:
         # adjudication-time re-check, and the surrounding handler turned that
         # into "adjudication unavailable" rather than "refused". Refusing it here
         # means the trigger cannot be constructed in the first place.
-        if grant_id is not None and not isinstance(grant_id, str):
-            raise ValueError(
-                f"grant_id must be a str or None, got {type(grant_id).__name__}"
-            )
+        if grant_id is not None and token_or_none(grant_id, 256) is None:
+            raise ValueError("grant_id must be a bounded token or None")
+        judged_actions = actions_or_none(actions)
+        if judged_actions is None or not judged_actions:
+            raise ValueError("sovereignty actions must be bounded tokens")
+        # An empty/unknown principal is adjudication's refusal to
+        # make (bare C-3 contract); non-string shapes refuse here.
+        if isinstance(principal, str) and not principal.strip():
+            judged_principal = ""
+        else:
+            judged_principal = token_or_none(principal, 256)
+        if judged_principal is None:
+            raise ValueError("sovereignty principal must be a bounded token")
+        judged_granted = time.time() if granted_at is None else \
+            finite_epoch_or_none(granted_at)
+        if judged_granted is None:
+            raise ValueError("sovereignty granted_at must be finite")
+        judged_target = None
+        if target is not None:
+            judged_target = single_line_or_none(target, 512)
+            if judged_target is None:
+                raise ValueError("sovereignty target must be single-line")
+        judged_reason = text_or_none(reason, 2000)
+        if judged_reason is None:
+            raise ValueError("sovereignty reason must be bounded text")
         self._sov = ActiveSovereignty(
-            principal=principal,
-            actions=frozenset(actions),
-            granted_at=granted_at if granted_at is not None else time.time(),
+            principal=judged_principal,
+            actions=judged_actions,
+            granted_at=judged_granted,
             grant_id=grant_id,
-            target=target,
-            reason=reason,
+            target=judged_target,
+            reason=judged_reason,
         )
         self._token: Optional[contextvars.Token] = None
 
@@ -356,8 +434,8 @@ def _audit(outcome: str, principal: str, details: Dict[str, object]) -> None:
 
 def _validated_principal(principal: str) -> str:
     """Fail fast on a principal that could never pass ``human_sovereignty``."""
-    pid = (principal or "").strip()
-    if not pid:
+    pid = token_or_none(principal, 256)
+    if pid is None:
         raise ValueError("sovereignty grant requires a principal")
     from src.kernels.identity import IdentityStatus, get_identity_manager
 
@@ -409,7 +487,7 @@ def _validated_actions(actions: Iterable[str]) -> FrozenSet[str]:
         get_kernel_action_risk,
     )
 
-    names = frozenset(a for a in actions if a)
+    names = actions_or_none(actions)
     if not names:
         raise ValueError("sovereignty grant requires at least one action")
 
@@ -462,10 +540,10 @@ def _validated_target(target: Optional[str], *, allow_wildcard: bool = False) ->
         )
     if not isinstance(target, str):
         raise ValueError(f"target must be a str, got {type(target).__name__}")
-    t = target.strip()
-    if not t:
-        raise ValueError("target must be a non-empty string")
-    if t == WILDCARD_TARGET and not allow_wildcard:
+    t = single_line_or_none(target, 512)
+    if t is None:
+        raise ValueError("target must be a bounded single-line string")
+    if t == WILDCARD_TARGET and not true_flag(allow_wildcard):
         raise ValueError(
             f"target {WILDCARD_TARGET!r} authorises EVERY target and is a "
             "higher-sovereignty act: it requires explicit secondary "
@@ -505,11 +583,19 @@ def issue_grant(
     names = _validated_actions(actions)
     tgt = _validated_target(target, allow_wildcard=allow_wildcard)
 
-    ttl = float(ttl_seconds)
-    if not (0 < ttl <= MAX_GRANT_TTL_SECONDS):
+    ttl = ttl_or_none(ttl_seconds, MAX_GRANT_TTL_SECONDS)
+    if ttl is None:
         raise ValueError(
             f"ttl_seconds must be in (0, {MAX_GRANT_TTL_SECONDS}], got {ttl_seconds!r}"
         )
+    judged_reason = text_or_none(reason, 2000)
+    if judged_reason is None:
+        raise ValueError("sovereignty grant reason must be bounded text")
+    judged_issued_by = pid
+    if issued_by:
+        judged_issued_by = token_or_none(issued_by, 256)
+        if judged_issued_by is None:
+            raise ValueError("issued_by must be a bounded token")
 
     now = time.time()
     grant = SovereigntyGrant(
@@ -517,12 +603,19 @@ def issue_grant(
         principal=pid,
         actions=names,
         target=tgt,
-        reason=reason or "",
-        issued_by=issued_by or pid,
+        reason=judged_reason,
+        issued_by=judged_issued_by,
         granted_at=now,
         expires_at=now + ttl,
     )
     with _grants_lock:
+        if len(_grants) >= MAX_GRANTS:
+            # Prune dead grants first; live authority is never evicted.
+            dead = [gid for gid, g in _grants.items() if not g.is_active()]
+            for gid in dead:
+                del _grants[gid]
+        if len(_grants) >= MAX_GRANTS:
+            raise ValueError("sovereignty grant registry is full")
         _grants[grant.grant_id] = grant
 
     _audit(
@@ -555,8 +648,15 @@ def revoke_grant(grant_id: str, *, revoked_by: str = "", reason: str = "") -> So
     Raises:
         KeyError: no grant with that id.
     """
+    judged_id = token_or_none(grant_id, 256)
+    judged_reason = text_or_none(reason, 2000)
+    if judged_reason is None:
+        raise ValueError("revoke reason must be bounded text")
+    judged_by = token_or_none(revoked_by, 256) if revoked_by else ""
+    if revoked_by and judged_by is None:
+        raise ValueError("revoked_by must be a bounded token")
     with _grants_lock:
-        grant = _grants.get(grant_id)
+        grant = _grants.get(judged_id) if judged_id is not None else None
         if grant is None:
             raise KeyError(f"unknown sovereignty grant: {grant_id!r}")
         if grant.is_revoked:
@@ -574,9 +674,9 @@ def revoke_grant(grant_id: str, *, revoked_by: str = "", reason: str = "") -> So
             granted_at=grant.granted_at,
             expires_at=grant.expires_at,
             revoked_at=time.time(),
-            revoke_reason=reason or "",
+            revoke_reason=judged_reason,
         )
-        _grants[grant_id] = revoked
+        _grants[judged_id] = revoked
 
     _audit(
         "revoked",
@@ -584,7 +684,7 @@ def revoke_grant(grant_id: str, *, revoked_by: str = "", reason: str = "") -> So
         {
             "grant_id": revoked.grant_id,
             "principal": revoked.principal,
-            "revoked_by": revoked_by or revoked.principal,
+            "revoked_by": judged_by or revoked.principal,
             "reason": revoked.revoke_reason,
             "actions": sorted(revoked.actions),
             "target": revoked.target,
@@ -596,8 +696,11 @@ def revoke_grant(grant_id: str, *, revoked_by: str = "", reason: str = "") -> So
 
 def get_grant(grant_id: str) -> Optional[SovereigntyGrant]:
     """Return the grant with ``grant_id`` (even if expired/revoked), or ``None``."""
+    judged_id = token_or_none(grant_id, 256)
+    if judged_id is None:
+        return None
     with _grants_lock:
-        return _grants.get(grant_id)
+        return _grants.get(judged_id)
 
 
 def revoke_grants_for_principal(principal: str, *, reason: str = "") -> int:
@@ -620,6 +723,11 @@ def revoke_grants_for_principal(principal: str, *, reason: str = "") -> int:
     """
     from src.kernels.identity import normalize_principal
 
+    if token_or_none(principal, 256) is None:
+        return 0
+    judged_reason = text_or_none(reason, 2000)
+    if judged_reason is None:
+        raise ValueError("revoke reason must be bounded text")
     wanted = normalize_principal(principal).strip()
     revoked = 0
     with _grants_lock:
@@ -640,7 +748,7 @@ def revoke_grants_for_principal(principal: str, *, reason: str = "") -> int:
                 granted_at=grant.granted_at,
                 expires_at=grant.expires_at,
                 revoked_at=time.time(),
-                revoke_reason=reason or "principal suspended",
+                revoke_reason=judged_reason or "principal suspended",
             )
             revoked += 1
     if revoked:
@@ -650,7 +758,7 @@ def revoke_grants_for_principal(principal: str, *, reason: str = "") -> int:
             {
                 "principal": principal,
                 "revoked_by": principal,
-                "reason": reason or "principal suspended",
+                "reason": judged_reason or "principal suspended",
                 "grants_recalled": revoked,
             },
         )
@@ -664,9 +772,9 @@ def list_grants(
     now = time.time()
     with _grants_lock:
         grants = list(_grants.values())
-    if not include_expired:
+    if not true_flag(include_expired):
         grants = [g for g in grants if not g.is_expired(now)]
-    if not include_revoked:
+    if not true_flag(include_revoked):
         grants = [g for g in grants if not g.is_revoked]
     return sorted(grants, key=lambda g: g.granted_at, reverse=True)
 
@@ -693,6 +801,15 @@ def grant_window(grant: SovereigntyGrant, *, target: str) -> human_sovereign:
             the grant. A ``PermissionError`` subclass, so the refusal reads as
             "denied", not as an internal fault.
     """
+    if not isinstance(grant, SovereigntyGrant):
+        raise ValueError("grant_window requires a SovereigntyGrant")
+    # The registry copy is authoritative: a hand-built or tampered
+    # grant object that was never issued (or was revoked since)
+    # cannot open a window.
+    stored = get_grant(grant.grant_id)
+    if stored is None:
+        raise ValueError(f"sovereignty grant was never issued: {grant.grant_id}")
+    grant = stored
     if grant.is_revoked:
         raise ValueError(f"sovereignty grant is revoked: {grant.grant_id}")
     if grant.is_expired():

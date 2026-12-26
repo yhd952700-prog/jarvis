@@ -196,11 +196,13 @@ class TestIndexes:
 class TestDeprecationAlias:
     def test_resolve_deprecated(self, reg):
         reg.register(make_entry(id="x"))
-        reg.deprecate("x", "core", replacement_id="y", replacement_namespace="core")
+        reg.register(make_entry(id="y"))
+        assert reg.deprecate(
+            "x", "core", replacement_id="y",
+            replacement_namespace="core") is True
         e = reg.lookup("x", "core", "1.0.0")
         resolved = reg.resolve_deprecated(e.full_id)
-        assert resolved is not None
-        assert "y" in resolved
+        assert resolved == "core.y@v1.0.0"
 
 
 # =====================================================================

@@ -666,6 +666,8 @@ def _sovereignty_claim_state(sov: Any, action: str) -> Optional[str]:
     """
     if sov is None or sov.grant_id is None:
         return None
+    if not isinstance(sov.grant_id, str):
+        return "claim-lookup-error"
     try:
         from src.kernels._sovereignty import get_grant
 
