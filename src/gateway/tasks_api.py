@@ -34,6 +34,8 @@
 from __future__ import annotations
 
 import logging
+import os
+import threading
 from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
@@ -242,6 +244,64 @@ def _settle_retry_claim(task: Dict[str, Any], run_id: str,
     except Exception:  # noqa: BLE001 - 结算失败不掩盖原结果
         logger.exception(
             "dispatch settle failed %s", task.get("task_id"))
+
+
+def _heartbeat_interval_seconds() -> float:
+    """续租间隔：远小于 900s 租约；env 可调（测试注入小间隔）。"""
+    try:
+        value = float(os.environ.get(
+            "JARVIS_DISPATCH_HEARTBEAT_SECONDS", "300"))
+    except (TypeError, ValueError):
+        return 300.0
+    return min(max(value, 0.01), 600.0)
+
+
+class _DispatchLeaseRenewer:
+    """retry 同步执行期间后台续租 dispatch claim（Paperclip A）。
+
+    无心跳时 >15 分钟的同步重试会被 watchdog 误回收、双跑。
+    续租失败（已结算/非本 Space/不存在）停续租记日志，不杀执行；
+    settle/返回路径 stop()。entry 仍 running 返回后停续租，租约
+    自然过期由 watchdog 回收（保持既有语义，不永久续命）。
+    """
+
+    def __init__(self, run_id: str, space_id: str,
+                 interval: Optional[float] = None) -> None:
+        self._run_id = run_id
+        self._space_id = space_id
+        self._interval = (interval if interval is not None
+                          else _heartbeat_interval_seconds())
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+
+    def start(self) -> "_DispatchLeaseRenewer":
+        if not self._run_id:
+            return self
+        self._thread = threading.Thread(
+            target=self._run, name="dispatch-lease-renewer",
+            daemon=True)
+        self._thread.start()
+        return self
+
+    def _run(self) -> None:
+        while not self._stop.wait(self._interval):
+            try:
+                from src.integrations.paperclip.task_dispatch import (
+                    get_dispatch_store)
+
+                get_dispatch_store().heartbeat(
+                    run_id=self._run_id, space_id=self._space_id)
+            except Exception:  # noqa: BLE001 - 停续租不杀执行
+                logger.warning(
+                    "dispatch heartbeat stopped run=%s", self._run_id,
+                    exc_info=True)
+                return
+
+    def stop(self) -> None:
+        self._stop.set()
+        thread, self._thread = self._thread, None
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=2.0)
 
 
 def _owners_for(viewer: Any) -> Optional[List[str]]:
@@ -635,6 +695,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                     },
                 )
             dispatch_run_id = claimed["claim"]["run_id"]
+        renewer = _DispatchLeaseRenewer(
+            dispatch_run_id, str(task.get("space_id") or "")).start()
         try:
             ledger.record_retry_request(
                 task_id, step_key=step["step_key"],
@@ -647,18 +709,21 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 viewer=real,
             )
         except (LedgerError, GoalWorkError) as exc:
+            renewer.stop()
             _settle_retry_claim(task, dispatch_run_id, "failed",
                                 "retry dispatch failed")
             if isinstance(exc, LedgerError):
                 raise _http_from_ledger(exc) from exc
             raise _http_from_goal(exc) from exc
         except Exception:
+            renewer.stop()
             _settle_retry_claim(task, dispatch_run_id, "failed",
                                 "retry dispatch failed")
             raise
         # 终态路径同样结算 claim：此前只在异常路径 settle，终态
         # claim 永久 live 挡下一次重试、靠 watchdog 过期回收。
         # 仍 running 时 claim 保持 live，防并发双提交双跑。
+        renewer.stop()
         if entry.get("state") in (
                 "completed", "failed", "cancelled", "interrupted"):
             _settle_retry_claim(
