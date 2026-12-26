@@ -27,6 +27,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from src.common.data_paths import resolve_store_path
 from src._time import utc_now_iso_aware as _now_iso
 from src.common.json_codec import dumps_json, loads_json
+from src.common.mood_value import mood_or_empty, mood_or_none
 from src.common.singleton import LazySingleton
 
 _log = logging.getLogger(__name__)
@@ -853,6 +854,12 @@ class WorkbenchStore:
             if isinstance(probation_in, dict)
             else new_probation_record(origin="workbench")
         )
+        # 心情判定（mood_value 唯一权威）：非字符串/超 100/换行控制
+        # 字符一律拒绝，不 str() 化落库、不进提示词伪造行。
+        mood = mood_or_none(fields.get("mood"))
+        if mood is None:
+            raise RegistryFieldError(
+                "invalid_mood", "心情须为 100 字内单行文本。")
         # Registry 增量字段先校验再落库：avatar_id 非法、parent 自指/
         # 不存在/跨账号/成环一律 RegistryFieldError，不建半成品 Bot。
         avatar_id = validate_avatar_id(
@@ -933,7 +940,7 @@ class WorkbenchStore:
                     str(fields.get("personality") or ""),
                     str(fields.get("idea") or ""),
                     str(fields.get("direction") or ""),
-                    str(fields.get("mood") or ""),
+                    mood,
                     str(fields.get("gender") or ""),
                     str(fields.get("color") or ""),
                     str(fields.get("accessory") or ""),
@@ -1009,6 +1016,12 @@ class WorkbenchStore:
             "gender", "color", "accessory", "shape", "model_id",
             "system_prompt", "group_id", "avatar_id",
         }
+        if "mood" in patch and patch["mood"] is not None:
+            _mood = mood_or_none(patch["mood"])
+            if _mood is None:
+                raise RegistryFieldError(
+                    "invalid_mood", "心情须为 100 字内单行文本。")
+            patch = {**patch, "mood": _mood}
         _allow_chief_avatar = _is_chief_config(
             patch.get("advanced_config")
         ) or _is_chief_config(existing.get("advanced_config"))
@@ -1499,7 +1512,7 @@ class WorkbenchStore:
                     str(row.get("personality") or ""),
                     str(row.get("idea") or ""),
                     str(row.get("direction") or ""),
-                    str(row.get("mood") or ""),
+                    mood_or_empty(row.get("mood")),
                     str(row.get("gender") or ""),
                     str(row.get("color") or ""),
                     str(row.get("accessory") or ""),
@@ -1899,7 +1912,7 @@ class WorkbenchStore:
                         str(merged.get("personality") or ""),
                         str(merged.get("idea") or ""),
                         str(merged.get("direction") or ""),
-                        str(merged.get("mood") or ""),
+                        mood_or_empty(merged.get("mood")),
                         str(merged.get("gender") or ""),
                         str(merged.get("color") or ""),
                         str(merged.get("accessory") or ""),

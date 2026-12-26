@@ -45,6 +45,7 @@ from ..kernels.identity import _accounts
 from .account_usage import record_usage
 from ..ai.conversation_store import ConversationStoreError
 from ..common.limit_value import clamped_limit
+from ..common.mood_value import mood_for_prompt
 from ..common.principal_names import HUMAN_ID_PREFIX, normalize_principal
 from ..ai.context_budget import estimate_tokens
 from ..ai.model_config import ModelConfigError
@@ -1074,7 +1075,10 @@ def _bot_prompt(
             ("想法", "idea"),
             ("方向", "direction"),
         ):
-            value = str(bot.get(key) or "").strip()
+            # 心情走 mood_value 提示词面：存量坏行单行化+封顶，
+            # 不伪造提示词行、不无界进上下文。
+            value = (mood_for_prompt(bot.get(key)) if key == "mood"
+                     else str(bot.get(key) or "").strip())
             if value:
                 lines.append(f"{label}：{value}")
         system_prompt = str(bot.get("system_prompt") or "").strip()
