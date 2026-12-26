@@ -325,7 +325,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 零新增依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 366 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 367 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -4928,6 +4928,22 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   转写文本/音频/设置载荷不跨 IPC，
   核心不可用段界/人数读 None、分片/设置读出厂默认
   fail-safe（31458 例差分对拍 0 不一致）。
++ Paperclip dual-engine budget-value judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/budget-value-judgement.ts（上游
+  packages/shared/src/validators，无 enterprise/ee 路径，
+  上游未检出未拷贝）；
+  预算数值判定（可选计数上限 None/空串不限否则严格整数
+  0..上限、可选费用上限有限 0..1e9 round-half-even 6 位、
+  警告比例严格 (0,1) 内、放行授予严格数值费用/次数/
+  token/小时封顶且须真授予、存量放行额逐行与合计封顶，
+  bool/NaN/Inf/巨值/垃圾永不通过永不读不限）自 Python
+  budget_value.py 移入本核
+  （Python 适配 src/dual_engine/budget_value_judgement.py，
+  仅 typed facts 进 IPC（kind、int/float repr 字符串），
+  策略文本不跨 IPC，
+  核心不可用写面拒绝、存量放行额读零
+  fail-closed（2209 例差分对拍 0 不一致）。
 + Paperclip dual-engine voice-value judgement — MIT，commit
   76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
   sidecar/src/voice-value-judgement.ts（上游

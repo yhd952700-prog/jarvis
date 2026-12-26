@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `4ceb31725bfba5f299ade15988a0641c`, 233109 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `267beddbcd0251353a1961b04668ad34`, 233659 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5610,6 +5610,17 @@ SOFTWARE.
   refused); JARVIS speech-value-judgement
   criteria preserved (31458-case differential vs legacy logic,
   0 mismatches).
+- sidecar/src/budget-value-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC budget.value
+  under the global_legacy envelope (payload
+  space_id/budget_value_space_id cross-space claim
+  refused); JARVIS budget-value-judgement
+  criteria preserved (2209-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/voice-value-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -6296,7 +6307,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e682aad94926178ba4d161aa485561cb`, 599739 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `3e77a49452b09a29c2f5874f3587bcae`, 601638 bytes, verbatim)
 
 ````json
 {
@@ -12474,6 +12485,29 @@ SOFTWARE.
         "src/common/speech_value.py"
       ],
       "wiring_status": "wired default on: speech value judgement (simultaneous segment bounds, diarization speaker count, voice session chunk/settings production callers)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable write faces raise and stored extras read zero, fail closed, no fabricated budget verdict, never read unlimited)",
+      "jarvis_path": "src/dual_engine/budget_value_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/budget_value_judgement.py",
+        "sidecar/src/budget-value-judgement.ts",
+        "src/common/budget_value.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 341st batch A (2026-12-26): budget numeric verdicts (optional count limit None/empty unlimited else strict integer 0..maximum, optional cost limit finite 0..1e9 round-half-even 6dp, warn ratio strictly inside (0,1), release grant strict numbers cost/calls/tokens/hours capped and must grant something, stored release extra sums capped per row and in total; bool/NaN/Inf/huge/junk never pass and never read unlimited) moved to TS sole authority; Python probes typed facts only (kind plus int/float repr), policy text never crosses IPC, period/task-id/reason text shapes stay local; core unavailable write faces raise and stored extras zero, fail closed; 2209-case differential vs legacy logic, 0 mismatches; former Python numeric verdicts deleted",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/budget-value-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/budget_value.py"
+      ],
+      "wiring_status": "wired default on: budget value judgement (src/ai/budget.py employee/task spend gates production caller)"
     },
     {
       "dependencies_introduced": [],

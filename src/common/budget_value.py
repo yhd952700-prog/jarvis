@@ -1,4 +1,5 @@
-"""Budget shape judgement (budget check 2026-12-26).
+"""Budget shape judgement (budget check 2026-12-26,
+dual341 A numeric verdicts to TS).
 
 Single authority for the employee/task spend gate shapes
 in ``src/ai/budget.py`` (threshold verdicts stay with the
@@ -17,15 +18,21 @@ bare ValueError on ``"abc"``; ``cost_limit=10**400`` and
 as invalid budget parameters; ``enabled="maybe"``
 silently enabled.
 
-Write faces raise ValueError (the caller maps it to its
-BudgetError/400); stored faces cap or skip garbage so a
-hand-edited row can neither crash the gate nor lift it
-forever.  Caps mirror the existing policy caps: cost
+Numeric verdicts live in the TS core ``budget.value``
+(sidecar/src/budget-value-judgement.ts); this module
+keeps probes only (kind plus int/float repr; no policy
+text crosses IPC) and the period/task-id/reason text
+shapes.  Write faces raise ValueError (the caller maps
+it to its BudgetError/400); stored faces cap or skip
+garbage so a hand-edited row can neither crash the gate
+nor lift it forever.  Core unavailable fails closed:
+write faces raise (never read unlimited), stored extras
+read zero.  Caps mirror the existing policy caps: cost
 1e9, calls 1e9, tokens 1e12, release window 720 hours.
+Former Python numeric verdicts deleted.
 """
 from __future__ import annotations
 
-import math
 import unicodedata
 from typing import Any, Dict, Optional
 
@@ -38,8 +45,77 @@ MAX_RELEASE_REASON_CHARS = 200
 BUDGET_PERIODS = ("day", "week", "month")
 
 
-def _is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+def _int_fact(value: Any):
+    try:
+        number = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    text = str(number)
+    if len(text.lstrip("-")) > 19:
+        return "overflow_neg" if number < 0 else "overflow_pos"
+    return text
+
+
+def _float_fact(value: Any):
+    try:
+        return repr(float(value))
+    except OverflowError:
+        return "overflow"
+    except (TypeError, ValueError):
+        return None
+
+
+def _fact(value: Any) -> dict:
+    """Probe: kind + int/float repr; verdict in TS.
+
+    String int()/float() parsing keeps the existing
+    setter contracts (``" 5 "``/``"+5"`` counts, numeric
+    cost strings); other int()/float()-able shapes
+    (Decimal) keep the old limit/cost contract kind.
+    """
+    if value is None:
+        return {"kind": "none", "int": None, "float": None}
+    if isinstance(value, bool):
+        return {"kind": "bool", "int": None, "float": None}
+    if isinstance(value, str):
+        if value == "":
+            return {"kind": "empty", "int": None, "float": None}
+        return {"kind": "str", "int": _int_fact(value),
+                "float": _float_fact(value)}
+    if isinstance(value, int):
+        return {"kind": "int", "int": _int_fact(value),
+                "float": _float_fact(value)}
+    if isinstance(value, float):
+        return {"kind": "float", "int": None,
+                "float": repr(value)}
+    int_fact = _int_fact(value)
+    float_fact = _float_fact(value)
+    if int_fact is None and float_fact is None:
+        return {"kind": "invalid", "int": None, "float": None}
+    return {"kind": "other", "int": int_fact,
+            "float": float_fact}
+
+
+def _judge(method: str, params: dict):
+    from src.dual_engine.budget_value_judgement import judge
+
+    try:
+        verdict = judge(method, "global_legacy", params)
+    except Exception:
+        return None
+    return verdict if isinstance(verdict, dict) else None
+
+
+def _optional(method: str, params: dict, message: str):
+    verdict = _judge(method, params)
+    if not verdict or verdict.get("ok") is not True:
+        raise ValueError(message)
+    raw = verdict.get("value")
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise ValueError(message)
+    return raw
 
 
 def limit_int_or_none(value: Any, maximum: int) -> Optional[int]:
@@ -48,28 +124,10 @@ def limit_int_or_none(value: Any, maximum: int) -> Optional[int]:
     Raises ValueError on garbage (bool, non-integer float,
     non-numeric, negative, over maximum, huge int).
     """
-    if value is None or value == "":
-        return None
-    if isinstance(value, bool):
-        raise ValueError("boolean is not a count limit")
-    if isinstance(value, float) and (
-            not math.isfinite(value) or not value.is_integer()):
-        raise ValueError("count limit must be an integer")
-    try:
-        number = int(value)
-    except (TypeError, ValueError, OverflowError) as exc:
-        raise ValueError("count limit must be an integer") from exc
-    if isinstance(value, str) and value.strip() != str(number):
-        # "1.5"/"0x10" already failed int(); "+5"/" 5 " are
-        # the existing numeric-string setter contract.
-        try:
-            if int(value.strip()) != number:
-                raise ValueError("count limit must be an integer")
-        except ValueError as exc:
-            raise ValueError("count limit must be an integer") from exc
-    if number < 0 or number > maximum:
-        raise ValueError("count limit out of range")
-    return number
+    raw = _optional("limit_int", {
+        "value": _fact(value), "maximum": str(maximum)},
+        "count limit must be an integer in range")
+    return None if raw is None else int(raw)
 
 
 def cost_limit_or_none(value: Any) -> Optional[float]:
@@ -79,32 +137,16 @@ def cost_limit_or_none(value: Any) -> Optional[float]:
     whose float() OverflowErrors (10**400) and NaN/Inf
     spellings that would never trigger the cap.
     """
-    if value is None or value == "":
-        return None
-    if isinstance(value, bool):
-        raise ValueError("boolean is not a cost limit")
-    try:
-        number = float(value)
-    except (TypeError, ValueError, OverflowError) as exc:
-        raise ValueError("cost limit must be a number") from exc
-    if not math.isfinite(number) or number < 0 or number > MAX_BUDGET_COST:
-        raise ValueError("cost limit out of range")
-    return round(number, 6)
+    raw = _optional("cost_limit", {"value": _fact(value)},
+                    "cost limit must be a number in range")
+    return None if raw is None else float(raw)
 
 
 def warn_ratio_or_none(value: Any) -> Optional[float]:
     """Warn ratio strictly inside (0, 1); None/"" unset."""
-    if value is None or value == "":
-        return None
-    if not _is_number(value) and not isinstance(value, str):
-        raise ValueError("warn ratio must be a number")
-    try:
-        ratio = float(value)
-    except (TypeError, ValueError, OverflowError) as exc:
-        raise ValueError("warn ratio must be a number") from exc
-    if not 0 < ratio < 1:
-        raise ValueError("warn ratio must be inside (0, 1)")
-    return ratio
+    raw = _optional("warn_ratio", {"value": _fact(value)},
+                    "warn ratio must be inside (0, 1)")
+    return None if raw is None else float(raw)
 
 
 def period_or_none(value: Any) -> Optional[str]:
@@ -142,42 +184,28 @@ def release_grant(extra_cost: Any, extra_calls: Any,
     a release -- it persisted and crashed every later
     evaluation.  Reason is text, single-line, capped.
     """
-    if not _is_number(extra_cost):
-        raise ValueError("extra_cost must be a number")
-    try:
-        cost = float(extra_cost)
-    except OverflowError as exc:
-        raise ValueError("extra_cost out of range") from exc
-    if not math.isfinite(cost) or cost < 0 or cost > MAX_BUDGET_COST:
-        raise ValueError("extra_cost out of range")
-    if not _is_number(extra_calls) or not _is_number(extra_tokens):
-        raise ValueError("extra_calls/extra_tokens must be counts")
-    calls = limit_int_or_none(extra_calls, MAX_BUDGET_CALLS)
-    tokens = limit_int_or_none(extra_tokens, MAX_BUDGET_TOKENS)
-    if calls is None or tokens is None:
-        raise ValueError("extra_calls/extra_tokens must be counts")
-    if isinstance(extra_calls, float) and not extra_calls.is_integer():
-        raise ValueError("extra_calls must be an integer")
-    if isinstance(extra_tokens, float) and not extra_tokens.is_integer():
-        raise ValueError("extra_tokens must be an integer")
-    if not _is_number(hours):
-        raise ValueError("hours must be a number")
-    try:
-        span = float(hours)
-    except OverflowError as exc:
-        raise ValueError("hours out of range") from exc
-    if not math.isfinite(span) or not 0 < span <= MAX_RELEASE_HOURS:
-        raise ValueError("hours out of range")
-    if not (cost or calls or tokens):
-        raise ValueError("release must grant something")
+    verdict = _judge("release", {
+        "extra_cost": _fact(extra_cost),
+        "extra_calls": _fact(extra_calls),
+        "extra_tokens": _fact(extra_tokens),
+        "hours": _fact(hours)})
+    if not verdict or verdict.get("ok") is not True:
+        raise ValueError("release grant numbers out of range")
     if reason is None:
         text = ""
     elif isinstance(reason, str):
         text = " ".join(reason.split())[:MAX_RELEASE_REASON_CHARS]
     else:
         raise ValueError("reason must be text")
-    return {"extra_cost": round(cost, 6), "extra_calls": calls,
-            "extra_tokens": tokens, "hours": span, "reason": text}
+    try:
+        return {"extra_cost": float(verdict["extra_cost"]),
+                "extra_calls": int(verdict["extra_calls"]),
+                "extra_tokens": int(verdict["extra_tokens"]),
+                "hours": float(verdict["hours"]),
+                "reason": text}
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(
+            "release grant numbers out of range") from exc
 
 
 def stored_release_extra(releases: Any) -> Dict[str, float]:
@@ -189,20 +217,16 @@ def stored_release_extra(releases: Any) -> Dict[str, float]:
     gate past every legal limit.  Non-finite/negative/
     non-numeric extras contribute nothing.
     """
-    from .money_amount import finite_nonnegative
-
-    totals = {"extra_calls": 0.0, "extra_tokens": 0.0, "extra_cost": 0.0}
-    caps = {"extra_calls": float(MAX_BUDGET_CALLS),
-            "extra_tokens": float(MAX_BUDGET_TOKENS),
-            "extra_cost": MAX_BUDGET_COST}
+    totals = {"extra_calls": 0.0, "extra_tokens": 0.0,
+              "extra_cost": 0.0}
     if not isinstance(releases, (list, tuple)):
         return totals
-    for row in releases:
-        if not isinstance(row, dict):
-            continue
-        for key in totals:
-            amount = finite_nonnegative(row.get(key))
-            if amount is None:
-                continue
-            totals[key] = min(caps[key], totals[key] + min(amount, caps[key]))
-    return totals
+    rows = [{key: _fact(row.get(key)) for key in totals}
+            for row in releases if isinstance(row, dict)]
+    verdict = _judge("stored_extra", {"rows": rows})
+    if not verdict:
+        return totals
+    try:
+        return {key: float(verdict[key]) for key in totals}
+    except (KeyError, TypeError, ValueError):
+        return totals

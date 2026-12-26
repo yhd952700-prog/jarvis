@@ -4449,6 +4449,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/common/budget_value.py Python numeric verdicts deleted (optional count/cost limits, warn ratio, release grant numbers, stored release extra sums moved to TS sole authority; adapter probes typed facts only, kind plus int/float repr; policy text never crosses IPC)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-budget-value-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS budget value judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/budget-value-judgement.ts (IPC budget.value; Python adapter src/dual_engine/budget_value_judgement.py + src/common/budget_value.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-budget-value-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/common/voice_value.py Python verdicts deleted (session latency budget/transcribe budget/TTS spend/char count/turn timing verdicts moved to TS sole authority; adapter probes typed facts only, kind plus float repr; ledger/env text never crosses IPC)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

@@ -120,6 +120,7 @@ on:
       - "src/common/price_value.py"
       - "src/common/speech_value.py"
       - "src/common/voice_value.py"
+      - "src/common/budget_value.py"
       - "src/common/warning_value.py"
       - "src/common/volume_value.py"
       - "src/common/bool_value.py"
@@ -529,6 +530,7 @@ on:
       - "src/common/price_value.py"
       - "src/common/speech_value.py"
       - "src/common/voice_value.py"
+      - "src/common/budget_value.py"
       - "src/common/warning_value.py"
       - "src/common/volume_value.py"
       - "src/common/bool_value.py"
@@ -1171,6 +1173,7 @@ jobs:
             tests/test_dual_engine_price_value.py \
             tests/test_dual_engine_speech_value.py \
             tests/test_dual_engine_voice_value.py \
+            tests/test_dual_engine_budget_value.py \
             tests/test_dual_engine_warning_value.py \
             tests/test_dual_engine_volume_value.py \
             tests/test_dual_engine_bool_value.py \
