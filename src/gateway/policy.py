@@ -654,16 +654,28 @@ _REMOTE_BLOCKED_RISKS = frozenset({"HIGH", "CRITICAL"})
 _RISK_ORDER = {"LOW": 0, "MEDIUM": 1, "HIGH": 2, "CRITICAL": 3}
 
 
+def _canonical_risk(value) -> str:
+    """风险词表判定走 approval_value 唯一权威；未知读 UNKNOWN。
+
+    存量 ``" HIGH "``/垃圾档此前 upper 后不在阻断集、也不等
+    UNKNOWN，手机远程批准直接放行（vocabulary-check）。
+    """
+    from src.common.approval_value import risk_level_or_none
+
+    return risk_level_or_none(value) or "UNKNOWN"
+
+
 def _approval_risk_tier(req: ApprovalRequest) -> str:
     """这条批准请求对应的风险档：优先按待确认卡片，否则按动作白名单取最高档。"""
     if req.pending_id:
         now = time.time()
         for item in _pending_items(now):
             if str(item.get("pending_id")) == str(req.pending_id):
-                return str(item.get("risk_level") or "UNKNOWN").upper()
+                return _canonical_risk(item.get("risk_level"))
         # 找不到卡片：不猜、不放行。
         return "UNKNOWN"
-    tiers = [str(get_kernel_action_risk(action) or "UNKNOWN").upper() for action in req.actions]
+    tiers = [_canonical_risk(get_kernel_action_risk(action))
+             for action in req.actions]
     if not tiers:
         return "UNKNOWN"
     return max(tiers, key=lambda tier: _RISK_ORDER.get(tier, 3))
@@ -841,7 +853,7 @@ def _pending_items(now: float) -> List[Dict[str, Any]]:
             "source_channel": details.get("source_channel") or "local",
             "source_device": details.get("source_device"),
             # 手机端据此禁用"批准"：HIGH/CRITICAL 只能回电脑确认。
-            "remote_approvable": str(risk).upper() not in _REMOTE_BLOCKED_RISKS,
+            "remote_approvable": _canonical_risk(risk) in ("LOW", "MEDIUM"),
             "policy_rule": details.get("policy_rule"),
             "correlation_id": event.get("correlation_id"),
             "blocked_at": event.get("timestamp"),

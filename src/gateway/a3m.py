@@ -1225,8 +1225,13 @@ def list_inbox(context: AccountContext, *, status: str = "pending", limit: int =
     主账号：整棵子树的待确认，每条带 source_account_id/name + bot_name；
     子账号：只看到自己的（按 owner_account_id 过滤），看不到别人的。
     """
-    from ..workflow.store import get_workflow_store
+    from ..common.filter_value import enum_filter
+    from ..workflow.store import APPROVAL_STATUSES, get_workflow_store
 
+    # 未知 status 此前静默空、空串让 workflow 面不过滤（全集）而
+    # pending_confirmations 面按 pending，两面口径分裂
+    # （vocabulary-check）。空=默认 pending，未知抛 ValueError。
+    status = enum_filter(status, APPROVAL_STATUSES) or "pending"
     if context.is_root and not context.standalone:
         owners = list(context.subtree) or [context.principal]
     else:
@@ -1242,7 +1247,7 @@ def list_inbox(context: AccountContext, *, status: str = "pending", limit: int =
         logger.warning("a3m inbox: workflow approvals unreadable: %s", exc)
     state = load_state()
     for entry in state.get("pending_confirmations", []):
-        if str(entry.get("status") or "") != str(status or "pending"):
+        if str(entry.get("status") or "") != status:
             continue
         if str(entry.get("source_account_id") or "") not in owners:
             continue
@@ -1294,6 +1299,10 @@ def decide_pending_confirmation(
         raise deny(404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
     if not context.is_root and str(target.get("source_account_id") or "") != context.principal:
         raise deny(403, "A3M_OWNER_ONLY", "没有权限")
+    # 终态/垃圾存量状态不可再表态（vocabulary-check）：此前已批准
+    # 可被改判拒绝、垃圾状态可被洗成批准，决定可反复覆写。
+    if str(target.get("status") or "") != "pending":
+        raise deny(409, "A3M_ALREADY_DECIDED", "这条已经表态过了。")
     target["status"] = decision
     target["decided_at"] = _now_iso()
     target["decided_by"] = context.principal

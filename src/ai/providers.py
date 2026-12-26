@@ -4712,7 +4712,17 @@ def provider_mode_for(provider_type: Optional[str]) -> str:
         provider_type: provider 类型串；``None`` / 空串按"未配置"处理，而未配置的
             默认就是 ``mock``（安全默认：宁可说这是假的，也不要让人以为接了真模型）。
     """
-    return "real" if str(provider_type or "").strip().lower() not in NON_REAL_PROVIDER_TYPES else "mock"
+    # 未知类型绝不读 real（vocabulary-check）：拼错/存量垃圾类型
+    # 此前因"不在 mock 名单"被判真实，污染已验证标记与诚实面。
+    # 只有已注册且非 mock 的类型才是 real，其余一律 mock 安全默认。
+    if not isinstance(provider_type, str):
+        return "mock"
+    normalized = provider_type.strip().lower()
+    if normalized in NON_REAL_PROVIDER_TYPES:
+        return "mock"
+    factory = globals().get("ProviderFactory")
+    registered = getattr(factory, "_providers", {}) or {}
+    return "real" if normalized in registered else "mock"
 
 
 def ai_provider_status() -> Dict[str, Any]:

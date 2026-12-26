@@ -55,6 +55,11 @@ SOURCE_GMAIL = "gmail"
 # _find_raw 给外部消息的来源标记（与上面两个 source 值不同层：这是“哪类
 # 存储”，不是 feed 里的 source 字段）。
 SOURCE_EXTERNAL = "external"
+# feed 实际产生的 channel/source 词表（vocabulary-check）：未知过滤
+# 此前静默空列表，与"真没有消息"不可分。判定走 filter_value.enum_filter。
+INBOX_CHANNELS = (CHANNEL_A2A, "telegram", "whatsapp", "email")
+INBOX_SOURCES = (SOURCE_NOTIFICATION, SOURCE_CONFIRMATION,
+                 SOURCE_INBOUND, SOURCE_GMAIL)
 
 # 待确认条目的已读键（与 a2a 状态文件同一份；只记 id，不改 status）。
 _INBOX_READ_KEY = "inbox_read"
@@ -311,18 +316,14 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         """
         offset = query_offset(offset)
         _validate_space_filter(viewer, space_id)
-        from src.common.filter_value import normalize_filter_text
+        from src.common.filter_value import enum_filter
 
         try:
-            channel = normalize_filter_text(channel)
-            source = normalize_filter_text(source)
+            channel = enum_filter(channel, INBOX_CHANNELS)
+            source = enum_filter(source, INBOX_SOURCES)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail={
                 "code": "invalid_filter", "message": str(exc)}) from exc
-        if channel is not None:
-            channel = channel.casefold()
-        if source is not None:
-            source = source.casefold()
         items = _collect_messages(viewer, space_filter=space_id)
         if channel is not None:
             items = [item for item in items
