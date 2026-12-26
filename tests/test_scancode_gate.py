@@ -91,7 +91,8 @@ def test_allowlist_requires_reason_and_exempts(tmp_path):
     )
     bad = tmp_path / "bad.json"
     bad.write_text(json.dumps([{"path": "vendored/x.py",
-                                 "license": "agpl-3.0-only"}]), encoding="utf-8")
+                                "license": "agpl-3.0-only"}]),
+                   encoding="utf-8")
     assert _run("--from-json", str(report), "--allowlist", str(bad)).returncode == 2
     good = tmp_path / "good.json"
     good.write_text(
@@ -201,3 +202,80 @@ def test_pin_registered_in_oss_registry():
     registry = (ROOT / "oss-registry.yaml").read_text(encoding="utf-8")
     assert "name: scancode-toolkit" in registry
     assert f"version: {gate.SCANCODE_PIN}" in registry
+
+
+def test_allowlist_marker_matches_giant_expression(tmp_path):
+    # 聚合文本检出是巨型表达式：豁免按 path 精确 + license 标记子串，
+    # 别的路径同标记不豁免。
+    report = _report(tmp_path, [
+        {"path": "packaging/third_party_notices.py", "type": "file",
+         "detected_license_expression":
+             "lgpl-2.1 AND agpl-3.0-plus AND mongodb-sspl-1.0"},
+        {"path": "src/evil.py", "type": "file",
+         "detected_license_expression": "agpl-3.0-plus"},
+    ])
+    allow = tmp_path / "allow.json"
+    allow.write_text(json.dumps([{
+        "path": "packaging/third_party_notices.py",
+        "license": "agpl-3.0-plus", "reason": "blacklist strings as data",
+    }]), encoding="utf-8")
+    proc = _run("--from-json", str(report), "--allowlist", str(allow))
+    assert proc.returncode == 1  # src/evil.py still blocks
+    assert "EXEMPT packaging/third_party_notices.py" in proc.stdout
+    assert "BLOCK src/evil.py" in proc.stdout
+
+
+def test_repo_allowlist_three_pilot_files():
+    allow = gate.load_allowlist(ROOT / "compliance" / "scancode-allowlist.json")
+    assert {a["path"] for a in allow} == {
+        "packaging/third_party_notices.py",
+        "packaging/third-party-notices.template.txt",
+        "packaging/dual_engine_payload.py",
+    }
+    for item in allow:
+        assert (ROOT / item["path"]).is_file()
+        assert len(item["reason"]) > 20
+
+
+def test_ci_workflow_shards_cover_repo_and_stay_nonblocking():
+    wf = (ROOT / ".github" / "workflows" / "scancode.yml").read_text(
+        encoding="utf-8")
+    # 非阻断基线口径：continue-on-error + report-only，缺一即硬度漂移
+    assert "continue-on-error: true" in wf
+    assert "--report-only" in wf
+    assert "persist-credentials: false" in wf
+    assert "--require-hashes -r packaging/ci-scancode-requirements.txt" in wf
+    assert "compliance/scancode-allowlist.json" in wf
+    # 生成物 ignore 与 per-file timeout 在位
+    assert "compliance/DUAL-ENGINE-SBOM.json" in wf
+    assert "--timeout 60" in wf
+    # 分片覆盖：matrix targets 里的顶层项 + root-files 动态面，
+    # 必须盖住 git tracked 全部顶层目录（新顶层目录漏扫即红）
+    import re
+    targets = set()
+    for line in wf.splitlines():
+        m = re.search(r'targets: "([^"]+)"', line)
+        if m and m.group(1) != "__ROOT_FILES__":
+            targets.update(m.group(1).split())
+    tracked = subprocess.run(
+        ["git", "-C", str(ROOT), "ls-files"], check=True,
+        capture_output=True, text=True).stdout.splitlines()
+    top_dirs = {p.split("/")[0] for p in tracked if "/" in p}
+    # git 对非 ASCII 路径加引号转义，顶层名带引号的是文件不是目录
+    top_dirs = {d for d in top_dirs if not d.startswith('"')}
+    missing = top_dirs - targets
+    assert not missing, f"scancode shards miss top-level dirs: {missing}"
+    for t in targets:
+        assert (ROOT / t).exists(), f"shard target gone: {t}"
+
+
+def test_ci_scancode_requirements_hashed_and_pinned():
+    req = (ROOT / "packaging" / "ci-scancode-requirements.txt").read_text(
+        encoding="utf-8")
+    assert f"scancode-toolkit=={gate.SCANCODE_PIN}" in req
+    pkgs = [ln for ln in req.splitlines()
+            if ln and not ln[0].isspace() and not ln.startswith("#")]
+    assert len(pkgs) > 50
+    for ln in pkgs:
+        assert "==" in ln, ln
+    assert req.count("--hash=sha256:") >= len(pkgs)

@@ -17,7 +17,10 @@ requirements.txt、不随包分发；oss-registry.yaml 以 tooling/shipped:false
 口径（写死，改口径须改本 docstring + 测试 + 日志）：
 - BLOCK（exit 1）：任一文件检出高风险许可证表达式，含 AGPL / SSPL /
   BUSL / BSL / Elastic-2.0 / Commons-Clause / CC-BY-NC 等非宽松标记，
-  且不在 --allowlist 豁免清单（逐项 path+license+理由，无理由报错）。
+  且不在 --allowlist 豁免清单（逐项 path+license+理由，无理由报错；
+  license 为标记子串匹配：ScanCode 对聚合文本产出的巨型表达式逐字
+  登记必然漂移，豁免按「该文件 + 该高风险标记」逐项登记，path 仍
+  精确匹配，不做目录级通配）。
   GPL/LGPL 单独列 WARN 不硬挡：本仓有 LGPL 随包源（packaging/
   lgpl-sources）与 GPL 外部工具先例，硬挡会误伤已登记面；新引入
   GPL 仍须人工登记裁定，WARN 逐条列出不静默。
@@ -106,10 +109,20 @@ def load_allowlist(path: Path | None) -> list[dict]:
     return data
 
 
+def _norm_path(path: str) -> str:
+    path = path.replace("\\", "/")
+    while path.startswith("./"):
+        path = path[2:]
+    return path
+
+
 def _is_exempt(finding: dict, allowlist: list[dict]) -> bool:
+    # path 精确匹配（仅规范化 ./ 前缀与分隔符）；license 为标记子串：
+    # 聚合文本的检出表达式是数十个许可的巨串，逐字登记随模板改动漂移，
+    # 豁免的真实口径是「这个文件里这个高风险标记是数据/登记而非代码」。
     return any(
-        finding["path"] == item["path"]
-        and finding["license"].lower() == str(item["license"]).lower()
+        _norm_path(finding["path"]) == _norm_path(str(item["path"]))
+        and str(item["license"]).lower() in finding["license"].lower()
         for item in allowlist
     )
 
@@ -234,7 +247,14 @@ def tracked_targets(root: Path) -> list[str]:
     return targets
 
 
-def run_scancode(exe: str, targets: list[str], processes: int = 1) -> dict:
+def run_scancode(
+    exe: str,
+    targets: list[str],
+    processes: int = 1,
+    timeout: int = 30,
+    ignores: list[str] | None = None,
+    save_report: Path | None = None,
+) -> dict:
     # 报告临时目录走 tempfile 默认（尊重 TMPDIR）：全仓报告可达数十 MB，
     # 调用方须把 TMPDIR 指到主盘，绝不落小 tmpfs。processes 默认 1，
     # 低负载主机上全仓扫描不抢核；提速须显式传 --processes。
@@ -249,8 +269,12 @@ def run_scancode(exe: str, targets: list[str], processes: int = 1) -> dict:
             "--json-pp",
             str(report),
             "--quiet",
-            *targets,
+            "--timeout",
+            str(timeout),
         ]
+        for pattern in ignores or []:
+            cmd += ["--ignore", pattern]
+        cmd += targets
         try:
             proc = subprocess.run(cmd, check=False, capture_output=True, text=True, timeout=3600)
         except (OSError, subprocess.TimeoutExpired) as exc:
@@ -261,9 +285,15 @@ def run_scancode(exe: str, targets: list[str], processes: int = 1) -> dict:
                 f"{(proc.stderr or proc.stdout or '').strip()[:300]!r}"
             )
         try:
-            return json.loads(report.read_text(encoding="utf-8"))
+            data = json.loads(report.read_text(encoding="utf-8"))
         except json.JSONDecodeError as exc:
             raise GateError(f"scancode report unparsable: {exc}") from exc
+        if save_report is not None:
+            save_report.parent.mkdir(parents=True, exist_ok=True)
+            save_report.write_text(
+                json.dumps(data, ensure_ascii=False), encoding="utf-8"
+            )
+        return data
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -288,9 +318,23 @@ def main(argv: list[str] | None = None) -> int:
         "--processes", type=int, default=1,
         help="ScanCode worker processes (default 1: low-load hosts)",
     )
+    parser.add_argument(
+        "--timeout", type=int, default=30,
+        help="per-file ScanCode timeout seconds (default 30)",
+    )
+    parser.add_argument(
+        "--ignore", action="append", default=[],
+        help="ScanCode --ignore glob (repeatable; binaries/generated files)",
+    )
+    parser.add_argument(
+        "--save-report", type=Path,
+        help="also write the raw ScanCode JSON report to this path",
+    )
     args = parser.parse_args(argv)
     if args.processes < 1:
         parser.error("--processes must be >= 1")
+    if args.timeout < 1:
+        parser.error("--timeout must be >= 1")
     if args.all_tracked and args.targets:
         parser.error("--all-tracked takes no positional targets")
     if args.all_tracked and args.from_json:
@@ -315,7 +359,14 @@ def main(argv: list[str] | None = None) -> int:
                 )
             exe = find_scancode(args.scancode)
             version = check_version(exe)
-            data = run_scancode(exe, targets, processes=args.processes)
+            data = run_scancode(
+                exe,
+                targets,
+                processes=args.processes,
+                timeout=args.timeout,
+                ignores=args.ignore,
+                save_report=args.save_report,
+            )
         findings = parse_scancode_json(data)
         result = evaluate(findings, allowlist)
         scan_errors = collect_scan_errors(data)
