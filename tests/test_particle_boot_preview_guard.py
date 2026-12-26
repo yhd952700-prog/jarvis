@@ -1,0 +1,29 @@
+"""Particle boot preview guard: preview-only, no silent adoption."""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+DOC = ROOT / "docs" / "PARTICLE-BOOT-PREVIEW-20261226.md"
+
+
+def test_preview_register_present():
+    text = DOC.read_text(encoding="utf-8")
+    for needle in (
+        "14 mascot family",
+        "preview only",
+        "Formal boot animation unchanged",
+        "Hughes approval",
+        "Zero new dependencies",
+        "prefers-reduced-motion",
+    ):
+        assert needle in text, needle
+
+
+def test_no_particle_dependency_silently_added():
+    banned = ("three-particles", "dsh-deepsea-intro", "danlex")
+    for name in ("pyproject.toml", "requirements.txt", "uv.lock", "package.json"):
+        path = ROOT / name
+        if not path.exists():
+            continue
+        lowered = path.read_text(encoding="utf-8", errors="ignore").lower()
+        for needle in banned:
+            assert needle not in lowered, (name, needle)
