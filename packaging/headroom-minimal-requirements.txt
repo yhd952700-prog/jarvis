@@ -20,12 +20,12 @@
 #
 # 版本约束抄 headroom-ai 0.46.0 METADATA 实查；括号内为 POC 真装版。
 headroom-ai==0.46.0
-opentelemetry-api>=1.45.2,<1.46
+opentelemetry-api>=1.46.2,<1.47
 tiktoken>=0.5.0
 pydantic>=2.14.4
-click>=8.5.0
+click>=8.5.1
 rich>=13.0.0
 pyyaml>=6.0.5
 tomlkit>=0.15.2,<1.0
 truststore>=0.10.0
-filelock>=4.2.1
+filelock>=4.7.0
