@@ -30,6 +30,18 @@ from src.common.bulk_value import (
     bulk_wait_or_raise,
 )
 from src.common.path_quote import quote_segment
+from src.common.salesforce_value import (
+    sf_amount_or_raise, sf_api_version_or_raise, sf_bool_or_raise,
+    sf_count_value, sf_create_result, sf_date_or_raise, sf_dict_list,
+    sf_dict_or_empty, sf_error_message, sf_feed_item_fields, sf_feed_items,
+    sf_feed_params_or_raise, sf_field_list_or_none, sf_field_name_or_raise,
+    sf_fields_or_raise, sf_max_pages_or_raise,
+    sf_next_records_url_or_raise, sf_object_type_or_raise,
+    sf_optional_id_or_none, sf_picklist_values, sf_post_payload_or_raise,
+    sf_query_filter_or_raise, sf_query_result_fields, sf_record_id_or_raise,
+    sf_retry_after, sf_search_term_or_raise, sf_sobject_fields,
+    sf_soql_or_raise, sf_text_or_raise, sf_upsert_result, sf_user_fields,
+)
 from src.common.query_text import like_escape
 
 
@@ -178,7 +190,9 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         if config.auth_type == AuthType.NONE:
             config.auth_type = AuthType.BEARER_TOKEN
         super().__init__(config)
-        self._api_version: str = config.extra.get("api_version", "59.0")
+        extra = config.extra if isinstance(config.extra, dict) else {}
+        self._api_version: str = sf_api_version_or_raise(
+            extra.get("api_version", "59.0"))
         self._instance_url: str = ""
         self._user_id: Optional[str] = None
         self._username: Optional[str] = None
@@ -257,9 +271,12 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         Returns:
             SObjectRecord with requested fields.
         """
+        object_type = sf_object_type_or_raise(object_type)
+        record_id = sf_record_id_or_raise(record_id)
+        field_list = sf_field_list_or_none(fields)
         params: Dict[str, Any] = {}
-        if fields:
-            params["fields"] = ",".join(fields)
+        if field_list:
+            params["fields"] = ",".join(field_list)
 
         data = self._api_call(
             "GET", f"sobjects/{quote_segment(object_type)}/{quote_segment(record_id)}", params=params,
@@ -278,15 +295,17 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         Returns:
             ID of the created record.
         """
+        object_type = sf_object_type_or_raise(object_type)
+        fields = sf_fields_or_raise(fields)
         data = self._api_call(
             "POST", f"sobjects/{quote_segment(object_type)}", json_body=fields,
         )
-        if not data.get("success", False):
-            errors = data.get("errors", [])
+        ok, record_id, error_text = sf_create_result(data)
+        if not ok:
             raise self._handle_error(
-                f"Failed to create {object_type}: {errors}",
+                f"Failed to create {object_type}: {error_text}",
             )
-        return data.get("id", "")
+        return record_id
 
     def update_record(self, object_type: str, record_id: str,
                       fields: Dict[str, Any]) -> bool:
@@ -301,6 +320,9 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         Returns:
             True on success.
         """
+        object_type = sf_object_type_or_raise(object_type)
+        record_id = sf_record_id_or_raise(record_id)
+        fields = sf_fields_or_raise(fields)
         return self._call_bool(
             "PATCH", f"sobjects/{quote_segment(object_type)}/{quote_segment(record_id)}",
             json_body=fields,
@@ -308,6 +330,8 @@ class SalesforceAdapter(BaseIntegrationAdapter):
 
     def delete_record(self, object_type: str, record_id: str) -> bool:
         """Delete a record. Returns True on success."""
+        object_type = sf_object_type_or_raise(object_type)
+        record_id = sf_record_id_or_raise(record_id)
         return self._delete_bool(f"sobjects/{quote_segment(object_type)}/{quote_segment(record_id)}")
 
     def upsert_record(self, object_type: str,
@@ -326,9 +350,14 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         Returns:
             Tuple of (record_id, created_flag).
         """
+        object_type = sf_object_type_or_raise(object_type)
+        external_id_field = sf_field_name_or_raise(external_id_field)
+        external_id_value = sf_record_id_or_raise(
+            external_id_value, "external_id_value")
+        fields = sf_fields_or_raise(fields)
         path = f"sobjects/{quote_segment(object_type)}/{quote_segment(external_id_field)}/{quote_segment(external_id_value)}"
         data = self._api_call("PATCH", path, json_body=fields)
-        return data.get("id", ""), data.get("created", False)
+        return sf_upsert_result(data)
 
     # ------------------------------------------------------------------
     # Convenience methods for common objects
@@ -337,7 +366,9 @@ class SalesforceAdapter(BaseIntegrationAdapter):
     def create_account(self, name: str,
                        **kwargs: Any) -> str:
         """Create an Account record."""
-        fields = {"Name": name, **kwargs}
+        if "Name" in kwargs:
+            raise ValueError("Name given twice")
+        fields = {"Name": sf_text_or_raise(name, "name"), **kwargs}
         return self.create_record("Account", fields)
 
     def get_account(self, account_id: str,
@@ -354,7 +385,11 @@ class SalesforceAdapter(BaseIntegrationAdapter):
                        account_id: Optional[str] = None,
                        **kwargs: Any) -> str:
         """Create a Contact record."""
-        fields = {"LastName": last_name, **kwargs}
+        if {"LastName", "AccountId"} & kwargs.keys():
+            raise ValueError("contact field given twice")
+        fields = {"LastName": sf_text_or_raise(last_name, "last_name"),
+                  **kwargs}
+        account_id = sf_optional_id_or_none(account_id, "account_id")
         if account_id:
             fields["AccountId"] = account_id
         return self.create_record("Contact", fields)
@@ -366,14 +401,18 @@ class SalesforceAdapter(BaseIntegrationAdapter):
                            account_id: Optional[str] = None,
                            **kwargs: Any) -> str:
         """Create an Opportunity record."""
+        if {"Name", "CloseDate", "StageName", "Amount",
+                "AccountId"} & kwargs.keys():
+            raise ValueError("opportunity field given twice")
         fields = {
-            "Name": name,
-            "CloseDate": close_date,
-            "StageName": stage_name,
+            "Name": sf_text_or_raise(name, "name"),
+            "CloseDate": sf_date_or_raise(close_date),
+            "StageName": sf_text_or_raise(stage_name, "stage_name"),
             **kwargs,
         }
         if amount is not None:
-            fields["Amount"] = amount
+            fields["Amount"] = sf_amount_or_raise(amount)
+        account_id = sf_optional_id_or_none(account_id, "account_id")
         if account_id:
             fields["AccountId"] = account_id
         return self.create_record("Opportunity", fields)
@@ -386,13 +425,20 @@ class SalesforceAdapter(BaseIntegrationAdapter):
                     description: str = "",
                     **kwargs: Any) -> str:
         """Create a Case record."""
+        if {"Subject", "Status", "Priority", "Description",
+                "ContactId", "AccountId"} & kwargs.keys():
+            raise ValueError("case field given twice")
         fields = {
-            "Subject": subject,
-            "Status": status,
-            "Priority": priority,
-            "Description": description,
+            "Subject": sf_text_or_raise(subject, "subject"),
+            "Status": sf_text_or_raise(status, "status"),
+            "Priority": sf_text_or_raise(priority, "priority"),
+            "Description": sf_text_or_raise(
+                description, "description", 10000)
+            if description != "" else "",
             **kwargs,
         }
+        contact_id = sf_optional_id_or_none(contact_id, "contact_id")
+        account_id = sf_optional_id_or_none(account_id, "account_id")
         if contact_id:
             fields["ContactId"] = contact_id
         if account_id:
@@ -415,6 +461,8 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         Returns:
             SOQLQueryResult with records and pagination info.
         """
+        soql = sf_soql_or_raise(soql)
+        include_all = sf_bool_or_raise(include_all, "include_all")
         path = "queryAll" if include_all else "query"
         data = self._api_call("GET", path, params={"q": soql})
         return self._parse_query_result(data)
@@ -429,12 +477,9 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         Returns:
             Next page of results.
         """
-        # next_records_url is a full path like /services/data/vXX.X/query/01g...
-        if next_records_url.startswith("/services/data/"):
-            # Extract relative path
-            data = self._api_call("GET", "", full_path=next_records_url)
-        else:
-            data = self._api_call("GET", next_records_url)
+        # next_records_url 只认规范分页路径，拒穿越/外链带凭证请求
+        next_records_url = sf_next_records_url_or_raise(next_records_url)
+        data = self._api_call("GET", "", full_path=next_records_url)
         return self._parse_query_result(data)
 
     def query_all(self, soql: str,
@@ -449,6 +494,7 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         Returns:
             List of all matching records.
         """
+        max_pages = sf_max_pages_or_raise(max_pages)
         all_records: List[SObjectRecord] = []
         result = self.query(soql)
         all_records.extend(result.records)
@@ -473,7 +519,7 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         """
         result = self.query(soql)
         if result.records:
-            return result.records[0].fields.get("expr0", 0)
+            return sf_count_value(result.records[0].fields.get("expr0", 0))
         return 0
 
     # ------------------------------------------------------------------
@@ -611,14 +657,13 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         Returns:
             List of ChatterFeedItem objects.
         """
+        feed_type, page_size, sort = sf_feed_params_or_raise(
+            feed_type, page_size, sort)
         params = {"pageSize": page_size, "sort": sort}
         data = self._api_call(
             "GET", f"chatter/feed-elements/{quote_segment(feed_type)}", params=params,
         )
-        items = []
-        for element in data.get("elements", []):
-            items.append(self._parse_feed_item(element))
-        return items
+        return [ChatterFeedItem(**item) for item in sf_feed_items(data)]
 
     def post_to_feed(self, parent_id: str,
                      text: str,
@@ -634,13 +679,7 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         Returns:
             Created feed item.
         """
-        payload = {
-            "body": {
-                "messageSegments": [{"type": "Text", "text": text}],
-            },
-            "feedElementType": "FeedItem",
-            "subjectId": parent_id,
-        }
+        payload = sf_post_payload_or_raise(parent_id, text, feed_type)
 
         data = self._api_call(
             "POST", "chatter/feed-elements", json_body=payload,
@@ -654,11 +693,13 @@ class SalesforceAdapter(BaseIntegrationAdapter):
     def get_record_feed(self, record_id: str,
                         page_size: int = 20) -> List[ChatterFeedItem]:
         """Get Chatter feed for a specific record."""
+        record_id = sf_record_id_or_raise(record_id)
+        _, page_size, _ = sf_feed_params_or_raise("record", page_size)
         data = self._api_call(
             "GET", f"chatter/feed-elements/record/{quote_segment(record_id)}",
             params={"pageSize": page_size},
         )
-        return [self._parse_feed_item(e) for e in data.get("elements", [])]
+        return [ChatterFeedItem(**item) for item in sf_feed_items(data)]
 
     # ------------------------------------------------------------------
     # User management
@@ -682,11 +723,13 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         Returns:
             List of SalesforceUser objects.
         """
-        field_list = ",".join(fields) if fields else (
+        validated = sf_field_list_or_none(fields)
+        field_list = ",".join(validated) if validated else (
             "Id, Username, Name, Email, ProfileId, UserType, "
             "IsActive, LastLoginDate"
         )
         soql = f"SELECT {field_list} FROM User"
+        query_filter = sf_query_filter_or_raise(query_filter)
         if query_filter:
             soql += f" WHERE {query_filter}"
 
@@ -696,7 +739,7 @@ class SalesforceAdapter(BaseIntegrationAdapter):
     def search_users(self, search_term: str,
                      fields: Optional[List[str]] = None) -> List[SalesforceUser]:
         """Search users by name or email."""
-        needle = _escape_soql_literal(search_term)
+        needle = _escape_soql_literal(sf_search_term_or_raise(search_term))
         qfilter = (f"Name LIKE '%{needle}%' "
                    f"OR Username LIKE '%{needle}%' "
                    f"OR Email LIKE '%{needle}%'")
@@ -709,7 +752,7 @@ class SalesforceAdapter(BaseIntegrationAdapter):
     def describe_global(self) -> List[Dict[str, Any]]:
         """List all available sObjects."""
         data = self._api_call("GET", "sobjects")
-        return data.get("sobjects", [])
+        return sf_dict_list(data, "sobjects")
 
     def describe_object(self, object_type: str) -> Dict[str, Any]:
         """
@@ -721,21 +764,21 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         Returns:
             Full describe result with fields and metadata.
         """
-        return self._api_call("GET", f"sobjects/{quote_segment(object_type)}/describe")
+        object_type = sf_object_type_or_raise(object_type)
+        data = self._api_call(
+            "GET", f"sobjects/{quote_segment(object_type)}/describe")
+        return sf_dict_or_empty(data)
 
     def get_object_fields(self, object_type: str) -> List[Dict[str, Any]]:
         """Get list of fields for an sObject."""
         data = self.describe_object(object_type)
-        return data.get("fields", [])
+        return sf_dict_list(data, "fields")
 
     def get_picklist_values(self, object_type: str,
                             field_name: str) -> List[Dict[str, Any]]:
         """Get picklist options for a field."""
         fields = self.get_object_fields(object_type)
-        for f in fields:
-            if f.get("name") == field_name:
-                return f.get("picklistValues", [])
-        return []
+        return sf_picklist_values(fields, field_name)
 
     # ------------------------------------------------------------------
     # Parsing helpers
@@ -743,66 +786,22 @@ class SalesforceAdapter(BaseIntegrationAdapter):
 
     def _parse_sobject(self, data: Dict[str, Any],
                        object_type: str) -> SObjectRecord:
-        fields = {k: v for k, v in data.items()
-                  if k not in ("attributes", "Id")}
-        return SObjectRecord(
-            id=data.get("Id", data.get("id", "")),
-            object_type=object_type,
-            fields=fields,
-            attributes=data.get("attributes", {}),
-        )
+        return SObjectRecord(**sf_sobject_fields(data, object_type))
 
     def _parse_query_result(self, data: Dict[str, Any]) -> SOQLQueryResult:
-        records = []
-        for rec in data.get("records", []):
-            obj_type = rec.get("attributes", {}).get("type", "")
-            records.append(self._parse_sobject(rec, obj_type))
-
-        next_url = data.get("nextRecordsUrl")
-        return SOQLQueryResult(
-            records=records,
-            total_size=data.get("totalSize", 0),
-            done=data.get("done", True),
-            next_records_url=next_url,
-            query_locator=data.get("queryLocator"),
-        )
+        parsed = sf_query_result_fields(data)
+        parsed["records"] = [SObjectRecord(**rec)
+                             for rec in parsed["records"]]
+        return SOQLQueryResult(**parsed)
 
     def _parse_bulk_job(self, data: Dict[str, Any]) -> BulkJob:
         return BulkJob(**bulk_job_fields(data))
 
     def _parse_feed_item(self, data: Dict[str, Any]) -> ChatterFeedItem:
-        body_segments = data.get("body", {}).get("messageSegments", [])
-        text = "".join(
-            s.get("text", "") for s in body_segments
-            if s.get("type") == "Text"
-        )
-        parent = data.get("parent", {})
-        created_by = data.get("createdBy", {})
-        return ChatterFeedItem(
-            id=data.get("id", ""),
-            feed_item_type=data.get("type", ""),
-            body=text,
-            parent_id=parent.get("id", ""),
-            parent_type=parent.get("type", ""),
-            created_by_id=created_by.get("id", ""),
-            created_by_name=created_by.get("name", ""),
-            created_date=data.get("createdDate", ""),
-            url=data.get("url", ""),
-            extra=data,
-        )
+        return ChatterFeedItem(**sf_feed_item_fields(data))
 
     def _parse_user(self, record: SObjectRecord) -> SalesforceUser:
-        return SalesforceUser(
-            id=record.id,
-            username=record.get("Username", ""),
-            name=record.get("Name", ""),
-            email=record.get("Email", ""),
-            profile_id=record.get("ProfileId", ""),
-            user_type=record.get("UserType", ""),
-            is_active=record.get("IsActive", True),
-            last_login_date=record.get("LastLoginDate", "") or "",
-            extra=record.fields,
-        )
+        return SalesforceUser(**sf_user_fields(record.id, record.fields))
 
     # ------------------------------------------------------------------
     # Internal API helper
@@ -852,10 +851,10 @@ class SalesforceAdapter(BaseIntegrationAdapter):
             "User-Agent": "Jarvis-AI-OS",
         }
 
-        if raw_body:
+        if raw_body is not None:
             body = raw_body
-        elif json_body:
-            body = json.dumps(json_body)
+        elif json_body is not None:
+            body = json.dumps(json_body, allow_nan=False)
         else:
             body = ""
 
@@ -889,7 +888,7 @@ class SalesforceAdapter(BaseIntegrationAdapter):
             self._log_response(method, url, e.code, resp_body)
 
             if e.code == 429:
-                retry_after = float(e.headers.get("Retry-After", 10))
+                retry_after = sf_retry_after(e.headers.get("Retry-After", 10))
                 self._rate_limit_hits += 1
                 raise RateLimitError(
                     f"Salesforce rate limited, retry after {retry_after}s",
@@ -908,11 +907,8 @@ class SalesforceAdapter(BaseIntegrationAdapter):
             # Parse Salesforce error response
             error_msg = f"Salesforce API error {e.code}"
             try:
-                error_data = json.loads(resp_body)
-                if isinstance(error_data, list) and error_data:
-                    error_msg = error_data[0].get("message", error_msg)
-                elif isinstance(error_data, dict):
-                    error_msg = error_data.get("message", error_msg)
+                error_msg = sf_error_message(
+                    json.loads(resp_body), error_msg)
             except Exception:
                 pass
 
