@@ -52,7 +52,7 @@ def _twilio_signature(url: str, params: dict, token: str) -> str:
     """
     data = str(url)
     for key in sorted(params.keys()):
-        data += str(key) + str(params[key])
+        data += key + params[key]
     digest = hmac.new(token.encode("utf-8"), data.encode("utf-8"), hashlib.sha1).digest()
     return base64.b64encode(digest).decode("utf-8")
 

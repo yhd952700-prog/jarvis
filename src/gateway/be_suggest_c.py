@@ -21,6 +21,13 @@ from typing import Any, Callable, Dict, Optional
 
 from fastapi import APIRouter
 
+from src.common.callback_value import (
+    callback_id_or_empty,
+    is_delivered_status,
+    webhook_payload_text_or_none,
+    webhook_url_or_none,
+)
+
 
 # ---------------------------------------------------------------- 整包验证
 def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -317,17 +324,30 @@ class WebhookDeliveryStore:
 
     @staticmethod
     def sign(secret: str, payload: bytes) -> str:
+        if not isinstance(secret, str) or not secret:
+            raise ValueError("webhook secret 不合法")
         return "sha256=" + hmac.new(
             secret.encode(), payload, hashlib.sha256).hexdigest()
 
     def enqueue(self, url: str, payload: Dict[str, Any], *,
                 space_id: str = "") -> int:
+        # 判定归 callback_value 唯一权威：任意 URL（含回环/元数据/
+        # file/userinfo）与非 dict/不可序列化/超大 payload 此前
+        # 原样落盘待投递，现入队即拒绝不落盘。
+        clean_url = webhook_url_or_none(url)
+        if clean_url is None:
+            raise ValueError("webhook url 不合法或指向非公网地址")
+        payload_text = webhook_payload_text_or_none(payload)
+        if payload_text is None:
+            raise ValueError("webhook payload 必须是 dict 且 JSON 可序列化、≤256KiB")
+        if space_id and callback_id_or_empty(space_id) != space_id:
+            raise ValueError("webhook space_id 不合法")
         with self._db() as db:
             cur = db.execute(
                 "INSERT INTO webhook_deliveries"
                 "(url,payload,status,attempts,last_error,created_at,space_id)"
                 " VALUES (?,?, 'pending',0,'',?,?)",
-                (url, json.dumps(payload, ensure_ascii=False),
+                (clean_url, payload_text,
                  datetime.now(timezone.utc).isoformat(), space_id))
             return int(cur.lastrowid)
 
@@ -358,6 +378,19 @@ class WebhookDeliveryStore:
         if row is None:
             return {"ok": False, "status": "not_found"}
         url, payload_text = row
+        # 存量行复检：旧版落盘的回环/file URL、坏 payload、非字符串
+        # secret 不发送、不崩，如实死信。
+        clean_url = webhook_url_or_none(url)
+        if clean_url is None or not isinstance(payload_text, str) \
+                or len(payload_text.encode("utf-8", "ignore")) > 256 * 1024:
+            self._mark(delivery_id, "dead", 0, "stored delivery invalid")
+            return {"ok": False, "status": "dead", "attempts": 0,
+                    "error": "stored delivery invalid"}
+        url = clean_url
+        if secret and not isinstance(secret, str):
+            self._mark(delivery_id, "dead", 0, "webhook secret invalid")
+            return {"ok": False, "status": "dead", "attempts": 0,
+                    "error": "webhook secret invalid"}
         body = payload_text.encode()
         headers = {"Content-Type": "application/json",
                    "X-Jarvis-Delivery": str(delivery_id)}
@@ -387,8 +420,11 @@ class WebhookDeliveryStore:
                 with attempt:
                     attempts += 1
                     response = send(url, content=body, headers=headers)
-                    status = int(getattr(response, "status_code", 200))
-                    if status >= 400:
+                    # 只有 2xx 算送达：302 不跟随（签名不外送）也
+                    # 不冒充成功，bool/垃圾状态码同样失败重试。
+                    if not is_delivered_status(
+                            getattr(response, "status_code", None)):
+                        status = getattr(response, "status_code", None)
                         retry_after = None
                         hdrs = getattr(response, "headers", None) or {}
                         try:
@@ -407,8 +443,19 @@ class WebhookDeliveryStore:
 
     @staticmethod
     def _httpx_send(url: str, *, content: bytes, headers: Dict[str, str]) -> Any:
+        # 真实发送前 net_guard 全验（DNS 逐地址分类+解析固定，
+        # 防域名解析到私网/rebinding）；不跟随重定向，签名头
+        # 绝不随 302 送去另一主机。注入 sender 的调用方自持
+        # 传输层，形状/字面地址判定已在 enqueue/deliver 执行。
+        from src.ai.net_guard import assert_safe_runtime_target
+
+        assert_safe_runtime_target(
+            url, context="Webhook 投递",
+            has_credential=any(
+                "signature" in str(name).lower() for name in headers))
         import httpx
-        return httpx.post(url, content=content, headers=headers, timeout=10.0)
+        return httpx.post(url, content=content, headers=headers,
+                          timeout=10.0, follow_redirects=False)
 
     def _mark(self, delivery_id: int, status: str, attempts: int,
               error: str) -> None:
@@ -419,8 +466,16 @@ class WebhookDeliveryStore:
                 (status, attempts, error, delivery_id))
 
     def replay(self, delivery_id: int, **kwargs: Any) -> Dict[str, Any]:
-        """死信重放：重置为 pending 后再投递。"""
+        """死信重放：只有 dead 可重放；已投递重放会重复发送，拒绝。"""
         with self._db() as db:
+            row = db.execute(
+                "SELECT status FROM webhook_deliveries WHERE id=?",
+                (delivery_id,)).fetchone()
+            if row is None:
+                return {"ok": False, "status": "not_found"}
+            if row[0] != "dead":
+                return {"ok": False, "status": str(row[0]),
+                        "error": "only dead deliveries can be replayed"}
             db.execute(
                 "UPDATE webhook_deliveries SET status='pending' WHERE id=?",
                 (delivery_id,))

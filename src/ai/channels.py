@@ -53,6 +53,15 @@ from src.common.atomic_write import atomic_write_text, read_text_with_retry
 from src.common.data_paths import resolve_store_path
 from src.common.engines import data_dir
 from src.common.bool_value import parse_bool
+from src.common.callback_value import (
+    approval_id_or_none,
+    callback_id_or_empty,
+    callback_label_or_empty,
+    callback_text_or_none,
+    dict_or_empty,
+    epoch_or_zero,
+    telegram_secret_or_none,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -581,13 +590,15 @@ _REJECT_RE = re.compile(r"^(拒绝|不同意|reject|deny)\s+(\S+)\s*$", re.IGNOR
 
 def _parse_approval_keyword(text: str) -> Optional[tuple]:
     """WhatsApp 文字版审批：“允许 <审批号>”/“拒绝 <审批号>”。"""
-    clean = (text or "").strip()
+    clean = (text or "").strip() if isinstance(text, str) else ""
     match = _APPROVE_RE.match(clean)
     if match:
-        return ("approve", match.group(2))
+        approval_id = approval_id_or_none(match.group(2))
+        return ("approve", approval_id) if approval_id else None
     match = _REJECT_RE.match(clean)
     if match:
-        return ("reject", match.group(2))
+        approval_id = approval_id_or_none(match.group(2))
+        return ("reject", approval_id) if approval_id else None
     return None
 
 
@@ -602,54 +613,64 @@ def _is_whatsapp_owner(from_number: str) -> bool:
 
 
 def normalize_telegram_update(update: Dict[str, Any]) -> Optional[InboundMessage]:
-    """Telegram webhook 的 update -> 归一化消息；看不懂的 update 返回 None。"""
+    """Telegram webhook 的 update -> 归一化消息；看不懂的 update 返回 None。
+
+    字段判定归 callback_value 唯一权威：嵌套形状垃圾不崩、非字符串
+    正文不 repr、审批 id 单 token 有界、日期有限有界。
+    """
     if not isinstance(update, dict):
         return None
-    callback = update.get("callback_query") or {}
-    if isinstance(callback, dict) and callback.get("data"):
-        data = str(callback.get("data") or "").strip()
+    callback = dict_or_empty(update.get("callback_query"))
+    if callback.get("data"):
+        data = callback.get("data")
+        if not isinstance(data, str):
+            return None
+        data = data.strip()
         action = None
-        if data.startswith("approve:"):
-            action = ("approve", data[len("approve:"):])
-        elif data.startswith("reject:"):
-            action = ("reject", data[len("reject:"):])
+        for prefix, verb in (("approve:", "approve"), ("reject:", "reject")):
+            if data.startswith(prefix):
+                approval_id = approval_id_or_none(data[len(prefix):])
+                if approval_id:
+                    action = (verb, approval_id)
+                break
         if action is None:
             return None
-        chat = callback.get("message") or {}
-        chat_id = str((chat.get("chat") or {}).get("id", "") or "")
-        sender = callback.get("from") or {}
-        sender_id = str(sender.get("id") or "")
+        chat = dict_or_empty(dict_or_empty(callback.get("message")).get("chat"))
+        sender = dict_or_empty(callback.get("from"))
+        sender_id = callback_id_or_empty(sender.get("id"))
         return InboundMessage(
             channel="telegram",
             external_sender_id=sender_id,
-            conversation_id=chat_id,
-            sender_label=str(sender.get("username") or sender.get("first_name") or sender_id),
+            conversation_id=callback_id_or_empty(chat.get("id")),
+            sender_label=(
+                callback_label_or_empty(sender.get("username"))
+                or callback_label_or_empty(sender.get("first_name"))
+                or sender_id),
             text="",
-            message_id=str(callback.get("id") or ""),
+            message_id=callback_id_or_empty(callback.get("id")),
             is_owner=_is_telegram_owner(sender_id),
             approval_action=action,
         )
-    message = update.get("message") or {}
-    if not isinstance(message, dict) or not message.get("text"):
+    message = dict_or_empty(update.get("message"))
+    text = callback_text_or_none(message.get("text"))
+    if text is None:
         return None
-    chat_id = str((message.get("chat") or {}).get("id", "") or "")
-    sender = message.get("from") or {}
-    sender_id = str(sender.get("id") or "")
-    text = str(message.get("text") or "").strip()
-    try:
-        received_at = float(message.get("date") or 0)
-    except (TypeError, ValueError):
-        received_at = 0.0
+    chat = dict_or_empty(message.get("chat"))
+    sender = dict_or_empty(message.get("from"))
+    sender_id = callback_id_or_empty(sender.get("id"))
     return InboundMessage(
         channel="telegram",
         external_sender_id=sender_id,
-        conversation_id=chat_id,
-        sender_label=str(sender.get("username") or sender.get("first_name") or sender_id),
+        conversation_id=callback_id_or_empty(chat.get("id")),
+        sender_label=(
+            callback_label_or_empty(sender.get("username"))
+            or callback_label_or_empty(sender.get("first_name"))
+            or sender_id),
         text=text,
-        message_id=str(message.get("message_id") or ""),
+        message_id=callback_id_or_empty(message.get("message_id")),
         is_owner=_is_telegram_owner(sender_id),
         approval_action=_parse_approval_keyword(text),
-        received_at=received_at,
+        received_at=epoch_or_zero(message.get("date")),
     )
 
 
@@ -657,17 +678,17 @@ def normalize_twilio_whatsapp(form: Dict[str, Any]) -> Optional[InboundMessage]:
     """Twilio WhatsApp webhook 的表单 -> 归一化消息；看不懂的返回 None。"""
     if not isinstance(form, dict):
         return None
-    from_number = str(form.get("From") or "").strip()
-    body = str(form.get("Body") or "").strip()
-    if not from_number or not body:
+    from_number = callback_id_or_empty(form.get("From"))
+    body = callback_text_or_none(form.get("Body"))
+    if not from_number or body is None:
         return None
     return InboundMessage(
         channel="whatsapp",
         external_sender_id=from_number,
-        conversation_id=str(form.get("GroupId") or from_number),
+        conversation_id=callback_id_or_empty(form.get("GroupId")) or from_number,
         sender_label=from_number,
         text=body,
-        message_id=str(form.get("MessageSid") or ""),
+        message_id=callback_id_or_empty(form.get("MessageSid")),
         is_owner=_is_whatsapp_owner(from_number),
         approval_action=_parse_approval_keyword(body),
     )
@@ -678,20 +699,23 @@ def normalize_twilio_whatsapp(form: Dict[str, Any]) -> Optional[InboundMessage]:
 
 def verify_telegram_webhook(headers: Dict[str, Any], secret: Optional[str] = None) -> bool:
     """Telegram Secret Token 校验（没配 Secret 时拒绝一切推送，不猜）。"""
-    expected = secret if secret is not None else _env("JARVIS_TELEGRAM_WEBHOOK_SECRET")
-    if not expected:
+    raw = secret if secret is not None else _env("JARVIS_TELEGRAM_WEBHOOK_SECRET")
+    # 空白/含空格的配置读未配（callback_value 权威）：绝不让 " "
+    # 成为攻击者可猜的密钥。
+    expected = telegram_secret_or_none(raw)
+    if expected is None or not isinstance(headers, dict):
         return False
     got = ""
-    for key, value in (headers or {}).items():
-        if str(key).lower() == "x-telegram-bot-api-secret-token":
-            got = str(value or "")
+    for key, value in headers.items():
+        if isinstance(key, str) and key.lower() == "x-telegram-bot-api-secret-token":
+            got = value if isinstance(value, str) else ""
             break
     if not got:
         return False
     # compare_digest 对非 ASCII str 抛 TypeError：攻击者带非 ASCII 头
     # 时应 401 而非 500，一律按字节比。
     return hmac.compare_digest(
-        got.encode("utf-8"), str(expected).encode("utf-8"))
+        got.encode("utf-8"), expected.encode("utf-8"))
 
 
 def verify_twilio_signature(
@@ -703,16 +727,25 @@ def verify_twilio_signature(
     没配 Auth Token 时拒绝一切推送，不猜。
     """
     token = auth_token if auth_token is not None else _env("JARVIS_TWILIO_AUTH_TOKEN")
-    if not token or not signature or not isinstance(params, dict):
+    if not isinstance(token, str) or not token.strip():
         return False
-    data = str(url or "")
-    for key in sorted(params.keys(), key=str):
-        data += str(key) + str(params[key])
+    if not isinstance(signature, str) or not signature:
+        return False
+    if not isinstance(url, str) or not url or not isinstance(params, dict):
+        return False
+    # 参数键值只认字符串：None/list 被 str() 化拼进签名串会让
+    # 判定面与 Twilio 实际签名内容脱节，一律拒绝不猜。
+    if any(not isinstance(k, str) or not isinstance(v, str)
+           for k, v in params.items()):
+        return False
+    data = url
+    for key in sorted(params.keys()):
+        data += key + params[key]
     digest = hmac.new(
-        str(token).encode("utf-8"), data.encode("utf-8"), hashlib.sha1).digest()
+        token.strip().encode("utf-8"), data.encode("utf-8"), hashlib.sha1).digest()
     expected = base64.b64encode(digest).decode("utf-8")
     return hmac.compare_digest(
-        str(signature).encode("utf-8"), expected.encode("utf-8"))
+        signature.encode("utf-8"), expected.encode("utf-8"))
 
 
 def fetch_telegram_updates(
