@@ -30,6 +30,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional, Set, Tuple
 import uuid
 
+from src.common.grant_value import grant_id_or_none, text_or_none
 from src.kernels._crosscutting import kernel_action, mark_action_denied
 from ._permission_map import get_mapping
 
@@ -75,6 +76,19 @@ _SCOPE_LEVEL = {s: i for i, s in enumerate(_VALID_SCOPES)}
 def _is_valid_scope(scope: Any) -> bool:
     """True iff *scope* is a recognised MemoryScope tier string (L0-L7)."""
     return isinstance(scope, str) and scope in _VALID_SCOPES
+
+
+def _judged_role(role: Any) -> Optional["RBACRole"]:
+    """Only a real RBACRole member grants; "admin" text does not."""
+    return role if isinstance(role, RBACRole) else None
+
+
+def _judged_roles(roles: Any) -> Optional[Set["RBACRole"]]:
+    if isinstance(roles, (set, frozenset, list, tuple)):
+        judged = {_judged_role(r) for r in roles}
+        if None not in judged and len(judged) <= 64:
+            return judged  # type: ignore[return-value]
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -215,14 +229,27 @@ class SecurityEngine(Kernel):
         return
 
     def set_principal_roles(self, principal_id: str, roles: Set[RBACRole]) -> None:
-        """Set RBAC roles for a principal."""
+        """Set RBAC roles for a principal (judged; garbage no-op).
+
+        A bare string is refused outright: ``RBACRole.ADMIN in
+        "administrator"`` substring-matched a grant before.
+        """
+        principal_id = grant_id_or_none(principal_id)
+        judged = _judged_roles(roles)
+        if principal_id is None or judged is None:
+            return
         with self._lock:
-            self._principal_roles[principal_id] = roles
+            self._principal_roles[principal_id] = judged
 
     def set_principal_attributes(self, principal_id: str, attributes: Dict[str, Any]) -> None:
-        """Set ABAC attributes for a principal."""
+        """Set ABAC attributes for a principal (judged; garbage no-op)."""
+        principal_id = grant_id_or_none(principal_id)
+        if principal_id is None or not isinstance(attributes, dict) \
+                or len(attributes) > 256 or any(
+                    not isinstance(k, str) for k in attributes):
+            return
         with self._lock:
-            self._principal_attrs[principal_id] = attributes
+            self._principal_attrs[principal_id] = dict(attributes)
 
     def set_principal_scope(self, principal_id: str, scope: str) -> None:
         """Record the maximum scope a principal is authorized to act at (S4).
@@ -231,6 +258,9 @@ class SecurityEngine(Kernel):
         malformed ceiling can never widen authority. The stored scope forms
         the ceiling used by ``_enforce_principal_scope``.
         """
+        principal_id = grant_id_or_none(principal_id)
+        if principal_id is None:
+            return
         with self._lock:
             if not _is_valid_scope(scope):
                 return
@@ -277,6 +307,12 @@ class SecurityEngine(Kernel):
     @kernel_action("security.grant_rbac_role")
     def grant_rbac_role(self, principal_id: str, role: RBACRole, reason: str = "") -> bool:
         """Grant an RBAC role to a principal."""
+        principal_id = grant_id_or_none(principal_id)
+        role = _judged_role(role)
+        reason = text_or_none(reason, 2000)
+        if principal_id is None or role is None or reason is None:
+            mark_action_denied("rbac grant shape invalid")
+            return False
         with self._lock:
             if principal_id not in self._principal_roles:
                 self._principal_roles[principal_id] = set()
@@ -298,6 +334,12 @@ class SecurityEngine(Kernel):
     @kernel_action("security.revoke_rbac_role")
     def revoke_rbac_role(self, principal_id: str, role: RBACRole, reason: str = "") -> bool:
         """Revoke an RBAC role from a principal."""
+        principal_id = grant_id_or_none(principal_id)
+        role = _judged_role(role)
+        reason = text_or_none(reason, 2000)
+        if principal_id is None or role is None or reason is None:
+            mark_action_denied("rbac revoke shape invalid")
+            return False
         with self._lock:
             if principal_id in self._principal_roles and role in self._principal_roles[principal_id]:
                 self._principal_roles[principal_id].discard(role)
@@ -334,6 +376,10 @@ class SecurityEngine(Kernel):
         effective direction is fail-OPEN, which is precisely the wrong way
         for this kernel to fail.
         """
+        principal_id = grant_id_or_none(principal_id)
+        if principal_id is None or grant_id_or_none(permission) is None:
+            return AccessDecision.DENY
+        permission = grant_id_or_none(permission)
         with self._lock:
             if not is_servable(self):
                 self._audit_rbac_check(
@@ -357,9 +403,12 @@ class SecurityEngine(Kernel):
                 )
                 return ceiling_denied
 
-            principal_roles = self._principal_roles.get(principal_id, set())
+            principal_roles = _judged_roles(
+                self._principal_roles.get(principal_id, set())) or set()
             rule = self._rbac_rules.get(permission)
-            if rule and rule.enabled:
+            if rule and getattr(rule, "enabled", None) is True \
+                    and _judged_role(getattr(rule, "role", None)) \
+                    is not None:
                 if rule.role in principal_roles:
                     audit = AuditLogEntry(
                         id=str(uuid.uuid4())[:8],
@@ -381,7 +430,7 @@ class SecurityEngine(Kernel):
                 permission=permission,
                 scope=scope,
                 result="denied",
-                reason=f"RBAC check failed: principal {principal_id} lacks role {rule.role.value if rule else 'N/A'} for {permission}",
+                reason=f"RBAC check failed: principal {principal_id} lacks role {rule.role.value if rule and _judged_role(getattr(rule, 'role', None)) else 'N/A'} for {permission}",
                 timestamp=utc_now(),
             )
             self._audit_log.append(audit)
@@ -402,6 +451,10 @@ class SecurityEngine(Kernel):
         escalation gap where a caller fabricated ``clearance`` /
         ``trust_score`` / ``scope`` values.
         """
+        principal_id = grant_id_or_none(principal_id)
+        if principal_id is None or grant_id_or_none(permission) is None:
+            return AccessDecision.DENY
+        permission = grant_id_or_none(permission)
         with self._lock:
             if not _is_valid_scope(scope):
                 audit = AuditLogEntry(
@@ -418,10 +471,16 @@ class SecurityEngine(Kernel):
                 return AccessDecision.DENY
 
             stored_attrs = self._principal_attrs.get(principal_id, {})
+            if not isinstance(stored_attrs, dict):
+                stored_attrs = {}
             principal_attrs = self._merge_attributes(stored_attrs, attributes)
 
             rule = self._abac_rules.get(permission)
-            if rule and rule.enabled:
+            if rule and getattr(rule, "enabled", None) is True \
+                    and isinstance(getattr(rule, "condition_operator", None),
+                                   ABATCondition) \
+                    and grant_id_or_none(
+                        getattr(rule, "condition_attribute", None)):
                 attr_value = principal_attrs.get(rule.condition_attribute)
 
                 result = self._eval_condition(attr_value, rule.condition_operator, rule.condition_value)
@@ -467,8 +526,11 @@ class SecurityEngine(Kernel):
         additionally never taken from the request, even for a missing key,
         so a caller cannot inject a fabricated security claim.
         """
-        merged: Dict[str, Any] = dict(stored)
-        for key, value in (request or {}).items():
+        merged: Dict[str, Any] = dict(stored) if isinstance(
+            stored, dict) else {}
+        if not isinstance(request, dict):
+            request = {}
+        for key, value in request.items():
             if key in _PROTECTED_SECURITY_ATTRS:
                 # Security attribute: storage is authoritative; ignore request.
                 continue
@@ -512,6 +574,13 @@ class SecurityEngine(Kernel):
     @kernel_action("security.set_abac_rule")
     def set_abac_rule(self, permission: str, condition_attribute: str, condition_operator: ABATCondition, condition_value: Any, enabled: bool = True) -> ABACRule:
         """Set an ABAC rule for a permission."""
+        permission = grant_id_or_none(permission)
+        condition_attribute = grant_id_or_none(condition_attribute)
+        if permission is None or condition_attribute is None \
+                or not isinstance(condition_operator, ABATCondition) \
+                or not isinstance(enabled, bool):
+            mark_action_denied("abac rule shape invalid")
+            raise ValueError("abac rule shape invalid")
         with self._lock:
             rule = ABACRule(
                 id=str(uuid.uuid4())[:8],
@@ -545,7 +614,12 @@ class SecurityEngine(Kernel):
         with self._lock:
             rbac_result = self.check_rbac(principal_id, permission, scope)
             abac_rule = self._abac_rules.get(permission)
-            abac_applicable = bool(abac_rule and abac_rule.enabled)
+            abac_applicable = bool(
+                abac_rule
+                and getattr(abac_rule, "enabled", None) is True
+                and isinstance(
+                    getattr(abac_rule, "condition_operator", None),
+                    ABATCondition))
 
             if rbac_result == AccessDecision.ALLOW:
                 if not abac_applicable:
@@ -594,6 +668,7 @@ class SecurityEngine(Kernel):
             abac_value = abac_result.value if abac_result is not None else "not_applicable"
             parts = [f"rbac={rbac_result.value}", f"abac={abac_value}"]
 
+            human_override = human_override is True
             if human_override and decision != AccessDecision.ALLOW:
                 # SEC-5: gate the override on a verified human principal.
                 if self._is_verified_human(principal_id):
@@ -691,7 +766,7 @@ class SecurityEngine(Kernel):
         reverse-exclusion test. Identity is imported lazily to keep this
         kernel free of a module-level dependency on the Identity Kernel.
         """
-        ref = (principal_id or "").strip()
+        ref = grant_id_or_none(principal_id) or ""
         if not ref:
             return False
         try:

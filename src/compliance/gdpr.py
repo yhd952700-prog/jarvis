@@ -11,6 +11,9 @@ from __future__ import annotations
 
 import time
 from src.common.expiry import epoch_expired
+from src.common.grant_value import (
+    consent_scope_or_none, expires_seconds_or_none,
+    grant_id_or_none, text_or_none)
 import uuid
 from dataclasses import dataclass, field
 from enum import Enum
@@ -448,6 +451,26 @@ class ConsentManager:
         Returns:
             The ConsentRecord.
         """
+        user_id = grant_id_or_none(user_id)
+        purpose = grant_id_or_none(purpose)
+        judged_scope = consent_scope_or_none(scope)
+        method = grant_id_or_none(method)
+        version = grant_id_or_none(version)
+        ip_bad = ip_address is not None and text_or_none(
+            ip_address, 128, allow_empty=False) is None
+        ua_bad = user_agent is not None and text_or_none(
+            user_agent, 1024) is None
+        ip_address = (text_or_none(ip_address, 128, allow_empty=False)
+                      if ip_address is not None else None)
+        user_agent = (text_or_none(user_agent, 1024)
+                      if user_agent is not None else None)
+        lifetime = (expires_seconds_or_none(expires_in)
+                    if expires_in is not None else None)
+        if user_id is None or purpose is None or judged_scope is None \
+                or method is None or version is None \
+                or (expires_in is not None and lifetime is None) \
+                or ip_bad or ua_bad:
+            raise ValueError("consent grant shape invalid")
         now = time.time()
         record = ConsentRecord(
             consent_id=str(uuid.uuid4()),
@@ -455,17 +478,18 @@ class ConsentManager:
             purpose=purpose,
             status=ConsentStatus.GRANTED,
             granted_at=now,
-            expires_at=now + expires_in if expires_in else None,
-            scope=scope or [],
+            expires_at=now + lifetime if lifetime is not None else None,
+            scope=judged_scope,
             method=method,
             ip_address=ip_address,
             user_agent=user_agent,
             version=version,
         )
 
-        if user_id not in self._consents:
-            self._consents[user_id] = []
-        self._consents[user_id].append(record)
+        history = self._consents.setdefault(user_id, [])
+        if len(history) >= 10000:
+            raise ValueError("consent history full")
+        history.append(record)
         return record
 
     def withdraw_consent(
@@ -475,6 +499,11 @@ class ConsentManager:
 
         Returns the updated consent record, or None if not found.
         """
+        user_id = grant_id_or_none(user_id)
+        purpose = grant_id_or_none(purpose)
+        if user_id is None or purpose is None:
+            return None
+        reason = text_or_none(reason, 2000) if reason is not None else None
         if user_id not in self._consents:
             return None
 
@@ -500,6 +529,14 @@ class ConsentManager:
         Returns:
             True if valid consent exists.
         """
+        user_id = grant_id_or_none(user_id)
+        purpose = grant_id_or_none(purpose)
+        if user_id is None or purpose is None:
+            return False
+        if scope is not None:
+            scope = grant_id_or_none(scope)
+            if scope is None:
+                return False
         if user_id not in self._consents:
             return False
 
@@ -511,7 +548,11 @@ class ConsentManager:
                 continue
             if epoch_expired(record.expires_at, now=now):
                 continue
-            if scope and record.scope and scope not in record.scope:
+            stored_scope = consent_scope_or_none(
+                getattr(record, "scope", None))
+            if stored_scope is None:
+                continue
+            if scope and stored_scope and scope not in stored_scope:
                 continue
             return True
 
@@ -521,6 +562,13 @@ class ConsentManager:
         self, user_id: str, purpose: Optional[str] = None
     ) -> list[ConsentRecord]:
         """Get consent history for a user."""
+        user_id = grant_id_or_none(user_id)
+        if user_id is None:
+            return []
+        if purpose is not None:
+            purpose = grant_id_or_none(purpose)
+            if purpose is None:
+                return []
         records = self._consents.get(user_id, [])
         if purpose:
             records = [r for r in records if r.purpose == purpose]
@@ -528,6 +576,9 @@ class ConsentManager:
 
     def get_active_consents(self, user_id: str) -> list[ConsentRecord]:
         """Get all currently active consents for a user."""
+        user_id = grant_id_or_none(user_id)
+        if user_id is None:
+            return []
         now = time.time()
         return [
             r for r in self._consents.get(user_id, [])
