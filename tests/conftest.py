@@ -6311,6 +6311,21 @@ def _life_trips_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _calendar_store_ts_core(monkeypatch):
+    """Calendar store TS core (dual313 A) resident test transport."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.calendar_store_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _office_esign_ts_core(monkeypatch):
     """Office esign TS core (dual312 A) resident test transport."""
     import shutil

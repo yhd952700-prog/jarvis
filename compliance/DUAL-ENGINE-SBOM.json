@@ -4359,6 +4359,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/calendar_ledger/calendar_store.py Python judgement deleted (calendar-store verdicts moved to TS sole authority; adapter probes typed facts only, title/uid/account/dates never cross IPC, sqlite/icalendar stay Python, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-calendar-store-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS calendar-store judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/calendar-store-judgement.ts (IPC calendar.store; Python adapter src/dual_engine/calendar_store_judgement.py + src/calendar_ledger/calendar_store.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-calendar-store-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/office/esign.py Python judgement deleted (office-esign verdicts moved to TS sole authority; adapter probes typed facts only, title/signer/contact/refs never cross IPC, hashing/sqlite store stay Python, core unavailable fails closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

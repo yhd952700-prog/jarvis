@@ -1159,6 +1159,7 @@ _REGISTERED_COMPONENTS = {
     ('paperclip-intel-evaluate-plan-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-intel-evaluate-plan-judgement'),
     ('paperclip-context-budget-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-context-budget-judgement'),
     ('paperclip-intel-decision-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-intel-decision-judgement'),
+    ('paperclip-calendar-store-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-calendar-store-judgement'),
     ('paperclip-office-esign-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-office-esign-judgement'),
     ('paperclip-life-household-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-life-household-judgement'),
     ('paperclip-life-shopping-judgement', '76e93e69032b5e95ea6023fbfba7c8f02b5ffb77', 'MIT', 'upstream_core_port', 'append', 'paperclip/dual-engine-life-shopping-judgement'),

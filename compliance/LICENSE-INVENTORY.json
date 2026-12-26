@@ -76,7 +76,7 @@
       "name": "anthropic",
       "registered": true,
       "risk": "low",
-      "version": "2.8.0"
+      "version": "0.125.0"
     },
     {
       "license": "MIT",
@@ -825,7 +825,7 @@
       "name": "openai",
       "registered": true,
       "risk": "low",
-      "version": "3.50.0"
+      "version": "2.54.0"
     },
     {
       "license": "MIT License",
@@ -1399,7 +1399,7 @@
       "name": "regex",
       "registered": true,
       "risk": "low",
-      "version": "2026.11.9"
+      "version": "2026.5.9"
     },
     {
       "license": "Apache-2.0",

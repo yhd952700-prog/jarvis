@@ -17,7 +17,7 @@
 | aiosqlite | 0.22.1 | MIT License | low |
 | annotated-doc | 0.0.7 | MIT | low |
 | annotated-types | 0.8.0 | MIT | low |
-| anthropic | 2.8.0 | Apache-2.0 | low |
+| anthropic | 0.125.0 | Apache-2.0 | low |
 | anyio | 4.16.0 | MIT | low |
 | apprise | 2.4.0 | BSD-2-Clause | low |
 | apscheduler | 3.11.4 | MIT | low |
@@ -124,7 +124,7 @@
 | oauthlib | 4.0.1 | BSD-3-Clause | low |
 | odfpy | 1.4.1 | Apache-2.0 | review |
 | olefile | 0.47 | BSD-2-Clause | low |
-| openai | 3.50.0 | Apache-2.0 | low |
+| openai | 2.54.0 | Apache-2.0 | low |
 | openapi-pydantic | 0.6.0 | MIT License | low |
 | openpyxl | 3.1.5 | MIT | low |
 | opentelemetry-api | 1.45.2 | Apache-2.0 | low |
@@ -206,7 +206,7 @@
 | rapidfuzz | 3.14.7 | MIT | low |
 | redis | 8.1.0 | MIT | review |
 | referencing | 0.37.0 | MIT | low |
-| regex | 2026.11.9 | Apache-2.0 AND CNRI-Python | low |
+| regex | 2026.5.9 | Apache-2.0 AND CNRI-Python | low |
 | relate-db | 1.0.1 | Apache-2.0 | low |
 | reportlab | 4.5.1 | BSD-3-Clause | low |
 | requests | 2.34.2 | Apache Software License | low |

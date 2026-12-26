@@ -3,6 +3,14 @@
 提醒：日程开始前 N 分钟算\"到点\"，由调用方（定时 tick）查
 :func:`CalendarStore.due_events` 后通知；本模块不自己起调度器，
 不另起调度器——定时唤醒归 LocalScheduler 内的 APScheduler 单出口，提醒走它。
+
+判定唯一权威 TS 核心 sidecar/src/calendar-store-judgement.ts
+（双引擎 313A，IPC calendar.store）：validate 标题/倒置门、
+导入 upsert 同账号同 UID 收敛、空账号集 list/delete、.ics
+导入行跳过规则。Python 旧判定已删，本模块只探针适配：
+typed facts 进 IPC，标题/UID/账号/日期原文不进 IPC，
+sqlite/icalendar 留 Python。核心不可用 fail-closed。
+生产调用方 gateway/calendar_ledger。
 """
 
 from __future__ import annotations
@@ -28,6 +36,42 @@ _CALDAV_HINT = (
     "接外部日历还没装好：先装 caldav（pip install caldav）。"
     "本项目按 caldav 双许可中的 Apache-2.0 使用（见 THIRD-PARTY-NOTICES）。"
 )
+
+def _judge(method, envelope, facts, errors):
+    from src.dual_engine.calendar_store_judgement import judge
+
+    verdict = judge(method, envelope, facts)
+    if verdict.get("action") == "raise":
+        source = str(verdict.get("source"))
+        if source in errors:
+            raise errors[source]
+        raise TypeError(f"calendar store probe {source} failed")
+    return verdict
+
+
+def _gate(method, envelope, phase, facts, errors):
+    if errors:
+        facts = {**facts, "outcome": "error",
+                 "error_stage": next(iter(errors))}
+    return _judge(method, envelope, {"phase": phase, **facts}, errors)
+
+
+def _envelope(account_id=""):
+    from src.dual_engine.calendar_store_judgement import GLOBAL_SPACE
+
+    account = str(account_id or "").strip()
+    return account or GLOBAL_SPACE
+
+
+def _account_set_gate(method, account_ids):
+    """空账号集判定归 TS；返回 (ids_or_None, verdict_action)。"""
+    ids = None if account_ids is None else list(account_ids)
+    envelope = _envelope(ids[0]) if ids and len(ids) == 1 else _envelope()
+    verdict = _gate(method, envelope, "account_set",
+                    {"filtered": ids is not None,
+                     "account_count": len(ids) if ids is not None else 0},
+                    {})
+    return ids, verdict.get("action")
 
 
 @dataclass
@@ -100,10 +144,19 @@ class CalendarStore(SqlitePathConnectMixin):
         )
 
     @staticmethod
-    def _validate(event: CalendarEvent) -> None:
-        if not (event.title or "").strip():
+    def _validate(event: CalendarEvent, method: str = "add") -> None:
+        errors, title_empty, inverted = {}, True, False
+        try:
+            title_empty = not (event.title or "").strip()
+            inverted = event.end is not None and event.end < event.start
+        except BaseException as exc:
+            errors["validate_probe"] = exc
+        verdict = _gate(method, _envelope(event.account_id), "validate",
+                        {"title_empty": title_empty,
+                         "end_before_start": bool(inverted)}, errors)
+        if verdict.get("action") == "refuse_title":
             raise ValueError("日程标题不能为空。")
-        if event.end is not None and event.end < event.start:
+        if verdict.get("action") == "refuse_range":
             raise ValueError("日程结束时间不能早于开始时间。")
 
     def add(self, event: CalendarEvent) -> CalendarEvent:
@@ -119,21 +172,28 @@ class CalendarStore(SqlitePathConnectMixin):
         """导入幂等落库：同账号同 UID 只保留一行，重复导入/重同步
         更新既有行（保留 id），旧版重复同步复制出的多行一并收敛。
         无 UID 无从判同，按新日程插入并生成 UID。"""
-        self._validate(event)
+        self._validate(event, "upsert")
         uid = (event.uid or "").strip()
-        if not uid:
+        rows = []
+        if uid:
+            with self._connect() as conn:
+                rows = conn.execute(
+                    "SELECT id FROM calendar_events"
+                    " WHERE account_id = ? AND uid = ?"
+                    " ORDER BY created_at, id",
+                    (event.account_id, uid),
+                ).fetchall()
+        verdict = _gate("upsert", _envelope(event.account_id), "upsert",
+                        {"uid_empty": not uid,
+                         "match_count": len(rows)}, {})
+        if verdict.get("action") == "insert_new":
             event.uid = uuid.uuid4().hex
             if not event.id or event.id == "ignored-on-upsert":
                 event.id = uuid.uuid4().hex[:16]
             return self.add(event)
         event.uid = uid
         with self._connect() as conn:
-            rows = conn.execute(
-                "SELECT id FROM calendar_events"
-                " WHERE account_id = ? AND uid = ? ORDER BY created_at, id",
-                (event.account_id, uid),
-            ).fetchall()
-            if not rows:
+            if verdict.get("action") == "insert":
                 event.id = uuid.uuid4().hex[:16]
                 conn.execute(
                     "INSERT INTO calendar_events VALUES (?,?,?,?,?,?,?,?,?,?)",
@@ -148,7 +208,7 @@ class CalendarStore(SqlitePathConnectMixin):
                  event.end.isoformat() if event.end else None,
                  event.location, event.description, event.source, keep),
             )
-            for extra in rows[1:]:
+            for extra in rows[1:1 + int(verdict.get("extra_count") or 0)]:
                 conn.execute(
                     "DELETE FROM calendar_events WHERE id = ?", (extra["id"],))
             event.id = keep
@@ -179,10 +239,10 @@ class CalendarStore(SqlitePathConnectMixin):
         if end is not None:
             where.append("start < ?")
             args.append(end.isoformat())
-        if account_ids is not None:
-            ids = list(account_ids)
-            if not ids:
-                return []
+        ids, action = _account_set_gate("list", account_ids)
+        if action == "empty":
+            return []
+        if ids is not None:
             where.append("account_id IN (%s)" % ",".join("?" * len(ids)))
             args.extend(ids)
         if where:
@@ -200,15 +260,15 @@ class CalendarStore(SqlitePathConnectMixin):
 
     def delete(self, event_id: str,
                account_ids: Optional[Collection[str]] = None) -> bool:
+        ids, action = _account_set_gate("delete", account_ids)
+        if action == "empty":
+            return False
         with self._connect() as conn:
-            if account_ids is None:
+            if ids is None:
                 cur = conn.execute(
                     "DELETE FROM calendar_events WHERE id = ?", (event_id,)
                 )
             else:
-                ids = list(account_ids)
-                if not ids:
-                    return False
                 cur = conn.execute(
                     "DELETE FROM calendar_events WHERE id = ? AND account_id IN (%s)"
                     % ",".join("?" * len(ids)),
@@ -263,7 +323,11 @@ class CalendarStore(SqlitePathConnectMixin):
         for component in cal.walk("VEVENT"):
             summary = str(component.get("summary") or "").strip()
             dtstart = component.get("dtstart")
-            if not summary or dtstart is None:
+            if _gate("import", _envelope(account_id), "import_row",
+                     {"summary_empty": not summary,
+                      "has_dtstart": dtstart is not None,
+                      "inverted": False},
+                     {}).get("action") == "skip":
                 continue
             start = dtstart.dt
             if isinstance(start, datetime):
@@ -282,7 +346,10 @@ class CalendarStore(SqlitePathConnectMixin):
                 else:  # 全天日程结束日期同样保留（不丢 DTEND）
                     end = datetime(raw_end.year, raw_end.month, raw_end.day,
                                    tzinfo=timezone.utc)
-            if end is not None and end < start:
+            if _gate("import", _envelope(account_id), "import_row",
+                     {"summary_empty": False, "has_dtstart": True,
+                      "inverted": end is not None and end < start},
+                     {}).get("action") == "skip":
                 continue  # 倒置时间不入库，不编造修正
             self.upsert_imported(CalendarEvent(
                 id="", title=summary, start=start, end=end,

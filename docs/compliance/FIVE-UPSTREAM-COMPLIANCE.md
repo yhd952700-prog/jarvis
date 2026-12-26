@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `362413f4b5b522df631b8c7086042e95`, 217683 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `308d32fb203203d95129472bfd127ef2`, 218278 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5544,6 +5544,18 @@ SOFTWARE.
   refused); JARVIS intel-decision-judgement
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
+- sidecar/src/calendar-store-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC calendar.store
+  under the caller account envelope (empty account
+  under global_legacy; payload
+  space_id/calendar_store_space_id cross-space claim
+  refused); JARVIS calendar-store-judgement
+  criteria preserved (300-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/office-esign-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5985,7 +5997,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `b8051e2df22029600d5fce4e78b9dce6`, 553548 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `44d2d63788de4fc72f1a2de24461c555`, 555188 bytes, verbatim)
 
 ````json
 {
@@ -12025,10 +12037,33 @@ SOFTWARE.
     },
     {
       "dependencies_introduced": [],
-      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated office-esign verdict)",
-      "jarvis_path": "src/dual_engine/life_household_judgement.py",
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated calendar-store verdict)",
+      "jarvis_path": "src/dual_engine/calendar_store_judgement.py",
       "jarvis_paths": [
-        "src/dual_engine/life_household_judgement.py",
+        "src/dual_engine/calendar_store_judgement.py",
+        "sidecar/src/calendar-store-judgement.ts",
+        "src/calendar_ledger/calendar_store.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 313th batch A (2026-12-26): calendar-store verdicts (validate title/range gates, imported-upsert convergence, empty account-set, import-row skip) moved to TS sole authority sidecar/src/calendar-store-judgement.ts (IPC calendar.store, account envelope); Python judgement in src/calendar_ledger/calendar_store.py deleted, adapter probes typed facts only, title/uid/account/dates never cross IPC, sqlite/icalendar stay Python, core unavailable fails closed. Validator form after Paperclip MIT packages/shared/src/validators/*, upstream not copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/calendar-store-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/calendar_ledger/calendar_store.py"
+      ],
+      "wiring_status": "wired default on: calendar-store judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated office-esign verdict)",
+      "jarvis_path": "src/dual_engine/office_esign_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/office_esign_judgement.py",
         "sidecar/src/office-esign-judgement.ts",
         "src/office/esign.py"
       ],
