@@ -81,7 +81,7 @@ def test_floating_surfaces_one_shadow_tier():
 
 def test_dual_entry_in_sync():
     for marker in (".iconbtn{width:40px;height:40px",
-                   "min-height:var(--ctl-sm);line-height:1.4",
+                   "min-height:var(--ctl-sm);line-height:var(--lh-snug)",
                    "body .jc-npanel .hd button{min-width:40px;height:40px"):
         assert marker in IDX and marker in WB
     assert IDX == WB
