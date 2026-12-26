@@ -41,7 +41,9 @@ SkillSpector 指纹，留技能批）。
   属产品内容，不在本批造词。
 - 情感词典只认英文词形，中文情感走舆情 TS 面，
   本插件不冒充中文判定。
-- 否定双重否定（not not good）仍按单次否定计。
+- 否定双重否定（not not good）曾按单次否定计，
+  sentiment-sweep 已修（奇偶判定，见
+  docs/SENTIMENT-SWEEP-20261226.md）。
 
 验证：新测先红 6 failed 后绿；与 translate-sweep
 回归同跑绿；`--noconftest` 主机高载如实标注，

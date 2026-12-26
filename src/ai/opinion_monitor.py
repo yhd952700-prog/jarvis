@@ -25,7 +25,6 @@ IPC）；评分/分档/选取判定在 TS core。
 from __future__ import annotations
 
 import json
-import re
 import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -39,6 +38,17 @@ _NEG_EN = {"bad", "terrible", "fail", "failure", "loss", "crisis",
 _POS_ZH = ("好评", "增长", "成功", "领先", "盈利", "突破", "推荐", "满意")
 _NEG_ZH = ("差评", "亏损", "危机", "丑闻", "欺诈", "诉讼", "下滑", "投诉", "暴雷")
 _lock = threading.Lock()
+_NEG_EN_WORDS = {"not", "no", "never", "cannot", "can't", "isn't",
+                 "aren't", "wasn't", "weren't", "don't", "doesn't",
+                 "didn't", "won't", "without"}
+# Chinese negation directly governing a lexicon word:
+# 不满意/未盈利/没有增长/并非成功. A marker must end exactly
+# where the lexicon word starts, so 不断增长 stays positive.
+_NEG_ZH_PREFIXES = ("没有", "并非", "不是", "不再", "毫无",
+                    "不", "没", "未", "无", "非")
+_MAX_TEXT_CHARS = 50000
+_MAX_ENTRIES = 5000
+_MAX_KEYWORDS = 100
 
 
 class OpinionError(ValueError):
@@ -139,8 +149,14 @@ def _save(state: Dict[str, Any], path: Optional[Path] = None) -> None:
 def add_rule(*, space_id: str, name: str, keywords: List[str],
              path: Optional[Path] = None) -> Dict[str, Any]:
     space = _require_space(space_id)
-    words = [str(k).strip() for k in (keywords or []) if str(k).strip()]
-    name_text = str(name or words[0]) if words else ""
+    if keywords is not None and not isinstance(keywords, (list, tuple)):
+        raise OpinionError("watch 规则关键词须为列表")
+    if any(not isinstance(k, str) for k in (keywords or [])):
+        raise OpinionError("watch 规则关键词须为字符串")
+    if name is not None and not isinstance(name, str):
+        raise OpinionError("watch 规则名称须为字符串")
+    words = [k.strip() for k in (keywords or []) if k.strip()]
+    name_text = (name or words[0]) if words else ""
     verdict = _judge(space, "add_rule", {
         "word_count": len(words),
         "name_len": len(name_text),
@@ -185,19 +201,72 @@ def delete_rule(rule_id: str, *, space_id: str,
     return True
 
 
+def _stem_candidates(token: str):
+    """Inflected forms of a lexicon word: profits->profit,
+    losses->loss, failed/failing->fail. Whole token only, so
+    goodness/badge never stem into a hit."""
+    yield token
+    for suffix in ("ing", "ed", "es", "s"):
+        if token.endswith(suffix) and len(token) > len(suffix) + 2:
+            yield token[:-len(suffix)]
+
+
 def _lexicon_facts(raw: str) -> Dict[str, int]:
-    tokens = set(re.findall(r"[a-z]+", raw.lower()))
+    """Probe lexicon hits for the TS judgement core.
+
+    Sentiment judgement authority (sentiment-sweep
+    2026-12-26): negation flips a hit in both languages
+    (not good / 不满意 count negative, not bad / 没有亏损
+    positive), inflected forms count, substrings never do.
+    Distinct lexicon words count once per polarity (the
+    registered token-set quirk).
+    """
+    from src.common.dictionary_value import lexicon_tokens
+    from src.common.sentiment_value import negation_parity
+
+    words = lexicon_tokens(raw)
+    pos_en, neg_en = set(), set()
+    for i, token in enumerate(words):
+        stem = next((c for c in _stem_candidates(token)
+                     if c in _POS_EN or c in _NEG_EN), None)
+        if stem is None:
+            continue
+        negated = negation_parity(words, i, _NEG_EN_WORDS)
+        if (stem in _POS_EN) != negated:
+            pos_en.add(stem)
+        else:
+            neg_en.add(stem)
+    pos_zh, neg_zh = set(), set()
+    for lexicon, plain, flipped in (
+            (_POS_ZH, pos_zh, neg_zh), (_NEG_ZH, neg_zh, pos_zh)):
+        for word in lexicon:
+            start = 0
+            while True:
+                at = raw.find(word, start)
+                if at < 0:
+                    break
+                prefix = raw[:at]
+                if any(prefix.endswith(m) for m in _NEG_ZH_PREFIXES):
+                    flipped.add(word)
+                else:
+                    plain.add(word)
+                start = at + len(word)
     return {
-        "pos_en": len(tokens & _POS_EN),
-        "pos_zh": sum(1 for w in _POS_ZH if w in raw),
-        "neg_en": len(tokens & _NEG_EN),
-        "neg_zh": sum(1 for w in _NEG_ZH if w in raw),
+        "pos_en": len(pos_en),
+        "pos_zh": len(pos_zh),
+        "neg_en": len(neg_en),
+        "neg_zh": len(neg_zh),
     }
 
 
 def sentiment(text: str) -> Dict[str, Any]:
     """透明词典情感：返回 score(-1..1)/label/engine，逐词可解释。"""
-    raw = str(text or "")
+    if text is None:
+        raw = ""
+    elif not isinstance(text, str) or len(text) > _MAX_TEXT_CHARS:
+        raise OpinionError("情感文本须为有界字符串（fail-closed）")
+    else:
+        raw = text
     verdict = _judge("", "sentiment", _lexicon_facts(raw))
     return {"score": float(verdict["score"]),
             "label": verdict["label"],
@@ -208,11 +277,28 @@ def sentiment(text: str) -> Dict[str, Any]:
 def analyze_entries(entries: List[Dict[str, Any]], *,
                     keywords: List[str]) -> Dict[str, Any]:
     """对 rss 条目（title/summary/link/fetched_at）做命中+情感聚合。"""
-    words = [str(k).strip().lower() for k in keywords if str(k).strip()]
+    if not isinstance(entries, (list, tuple)) \
+            or len(entries) > _MAX_ENTRIES:
+        raise OpinionError("舆情条目须为有界列表（fail-closed）")
+    if not isinstance(keywords, (list, tuple)) \
+            or len(keywords) > _MAX_KEYWORDS \
+            or any(not isinstance(k, str) for k in keywords):
+        raise OpinionError("舆情关键词须为有界字符串列表（fail-closed）")
+    words = [k.strip().lower() for k in keywords if k.strip()]
     probed = []
     facts = []
-    for entry in entries or []:
-        text = f"{entry.get('title', '')} {entry.get('summary', '')}"
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise OpinionError("舆情条目须为对象（fail-closed）")
+        title, summary = entry.get("title", ""), entry.get("summary", "")
+        if title is None:
+            title = ""
+        if summary is None:
+            summary = ""
+        if not isinstance(title, str) or not isinstance(summary, str) \
+                or len(title) + len(summary) > _MAX_TEXT_CHARS:
+            raise OpinionError("舆情条目标题/摘要须为有界字符串")
+        text = f"{title} {summary}"
         lowered = text.lower()
         probed.append(entry)
         facts.append({

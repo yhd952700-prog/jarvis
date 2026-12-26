@@ -7,7 +7,8 @@ word-by-word only for English sources (supported zh->en pairs
 refused any non-exact phrase), and returned unknown text at
 0.9 confidence; the sentiment lexicon crashed on non-str text,
 iterated bare-string batches per character, let negation cross
-sentence boundaries, never matched multi-word diminishers
+sentence boundaries (negation parity/scope now judged by
+sentiment_value), never matched multi-word diminishers
 ("kind of"), and matched aspect keywords as substrings
 ("use" inside "usefulness").
 """
@@ -159,19 +160,6 @@ def lexicon_tokens(text: str) -> List[str]:
         else:
             tokens.extend(re.findall(r"[a-z']+", chunk))
     return tokens
-
-
-def lexicon_negated(
-    words: Sequence[str], index: int, negation_words,
-    *, window: int = 3,
-) -> bool:
-    """Negation within window before index, same sentence only."""
-    for i in range(index - 1, max(-1, index - window - 1), -1):
-        if words[i] == ".":
-            return False
-        if words[i] in negation_words:
-            return True
-    return False
 
 
 def lexicon_multiplier(

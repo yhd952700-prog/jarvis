@@ -11,7 +11,6 @@ Capabilities:
 - batch_analyze: Analyze multiple texts at once
 """
 
-import re
 from typing import Dict, Any, Optional, List
 from dataclasses import dataclass, field
 from collections import defaultdict
@@ -84,7 +83,7 @@ class SentimentPlugin(BasePlugin):
         "charming": 2.0, "cute": 2.0, "lovely": 2.5, "gorgeous": 2.5,
         "successful": 2.5, "success": 2.0, "win": 2.0, "won": 2.5,
         "helpful": 2.0, "useful": 2.0, "valuable": 2.0, "important": 1.5,
-        "recommend": 2.5, "recommended": 2.5, "highly": 1.5,
+        "recommend": 2.5, "recommended": 2.5,
         "thank": 2.0, "thanks": 2.0, "thankful": 2.5, "grateful": 2.5,
         "excited": 3.0, "exciting": 2.5, "thrilled": 3.5, "ecstatic": 3.5,
         "fun": 2.0, "cool": 1.5, "wow": 2.0, "yes": 1.0, "agree": 1.5,
@@ -107,7 +106,7 @@ class SentimentPlugin(BasePlugin):
         "pathetic": 2.5, "shameful": 2.5,
         "scared": 2.0, "afraid": 2.0, "fear": 2.0, "worried": 2.0,
         "nervous": 1.5, "anxious": 2.0, "depressed": 3.0, "miserable": 3.0,
-        "no": 1.0, "disagree": 1.5, "never": 1.5, "cannot": 1.0,
+        "disagree": 1.5,
         "sorry": 1.5, "apologize": 1.5, "regret": 2.0,
     }
 
@@ -125,7 +124,6 @@ class SentimentPlugin(BasePlugin):
             "mad": 2.5, "annoyed": 2.0, "annoying": 2.0, "frustrated": 2.5,
             "frustrating": 2.5, "irritated": 2.0, "hate": 3.0, "hateful": 3.0,
             "outrage": 3.0, "outraged": 3.0, "resentful": 2.5,
-            "disgusted": 2.5, "disgust": 2.5,
         },
         "sadness": {
             "sad": 2.5, "sadness": 2.5, "unhappy": 2.5, "depressed": 3.0,
@@ -287,7 +285,11 @@ class SentimentPlugin(BasePlugin):
         self._increment_call_count()
         text = self._checked_text(text)
         self._analysis_count += 1
+        return self._analyze_checked(text)
 
+    def _analyze_checked(self, text: str) -> SentimentResult:
+        # Core judgement without call counting, so aspect
+        # clause analysis does not inflate the counters.
         if not text or not text.strip():
             return SentimentResult(
                 text=text,
@@ -333,51 +335,21 @@ class SentimentPlugin(BasePlugin):
                     neg_score += score
                     negative_words.append(word)
 
-        # Normalize scores
-        word_count = max(len([w for w in words if w != '.']), 1)
-        pos_score = min(1.0, pos_score / (word_count * 0.5))
-        neg_score = min(1.0, neg_score / (word_count * 0.5))
-
-        # Calculate neutral score
-        total = pos_score + neg_score
-        if total < 0.1:
-            neutral_score = 0.8
-        else:
-            neutral_score = max(0.0, 1.0 - total)
-
-        # Normalize to sum ~1
-        total_all = pos_score + neg_score + neutral_score
-        pos_norm = pos_score / total_all
-        neg_norm = neg_score / total_all
-        neu_norm = neutral_score / total_all
-
-        # Determine sentiment
-        if pos_norm > neg_norm and pos_norm > neu_norm:
-            sentiment = "positive"
-            confidence = pos_norm
-        elif neg_norm > pos_norm and neg_norm > neu_norm:
-            sentiment = "negative"
-            confidence = neg_norm
-        else:
-            sentiment = "neutral"
-            confidence = neu_norm
-
-        # Compound score (-1 to 1)
-        compound = pos_score - neg_score
-        compound = max(-1.0, min(1.0, compound))
-
+        # Sentiment judgement authority (sentiment-sweep
+        # 2026-12-26): evidence shares against a neutral mass,
+        # never both sides saturating to 1.0 (which read
+        # "good good good bad" as neutral, confidence 0.0).
+        from src.common.sentiment_value import sentiment_shares
+        sentiment, confidence, scores, compound = sentiment_shares(
+            pos_score, neg_score)
         return SentimentResult(
             text=text,
             sentiment=sentiment,
-            confidence=round(confidence, 3),
-            scores={
-                "positive": round(pos_norm, 3),
-                "negative": round(neg_norm, 3),
-                "neutral": round(neu_norm, 3),
-            },
+            confidence=confidence,
+            scores=scores,
             positive_words=positive_words,
             negative_words=negative_words,
-            compound_score=round(compound, 3),
+            compound_score=compound,
         )
 
     def detect_emotions(self, text: str) -> EmotionResult:
@@ -412,18 +384,16 @@ class SentimentPlugin(BasePlugin):
             multiplier = lexicon_multiplier(
                 words, i, self.INTENSIFIERS, {})
 
-            # Check against each emotion's word list
-            for emotion, word_dict in self.EMOTION_WORDS.items():
-                if word_lower in word_dict:
-                    is_negated = self._is_negated(words, i)
-                    score = word_dict[word_lower] * multiplier
-
-                    if is_negated:
-                        # Add to opposite emotion or reduce
-                        opposite = self._get_opposite_emotion(emotion)
-                        emotion_scores[opposite] += score * 0.5
-                    else:
-                        emotion_scores[emotion] += score
+            # Sentiment judgement authority: a negated emotion
+            # is evidence of absence, never of the opposite
+            # emotion ("not angry" is not joy); a word in two
+            # emotion tables splits its strongest weight once.
+            if self._is_negated(words, i):
+                continue
+            from src.common.sentiment_value import emotion_evidence
+            for emotion, weight in emotion_evidence(
+                    word_lower, self.EMOTION_WORDS):
+                emotion_scores[emotion] += weight * multiplier
 
         if not emotion_scores:
             return EmotionResult(
@@ -477,7 +447,8 @@ class SentimentPlugin(BasePlugin):
                 overall_confidence=0.5,
             )
 
-        sentences = self._split_sentences(text)
+        from src.common.sentiment_value import split_clauses
+        sentences = split_clauses(text)
         aspects: Dict[str, Dict[str, Any]] = {}
 
         for aspect, keywords in self.COMMON_ASPECTS.items():
@@ -495,7 +466,7 @@ class SentimentPlugin(BasePlugin):
                        for kw in keywords):
                     aspect_sentences.append(sent)
                     # Analyze sentiment of this sentence
-                    sent_result = self.analyze_sentiment(sent)
+                    sent_result = self._analyze_checked(sent)
                     pos_score += sent_result.scores["positive"]
                     neg_score += sent_result.scores["negative"]
 
@@ -536,7 +507,7 @@ class SentimentPlugin(BasePlugin):
                 }
 
         # Overall sentiment
-        overall = self.analyze_sentiment(text)
+        overall = self._analyze_checked(text)
 
         return AspectSentimentResult(
             text=text,
@@ -579,26 +550,10 @@ class SentimentPlugin(BasePlugin):
         from src.common.dictionary_value import lexicon_tokens
         return lexicon_tokens(text)
 
-    def _split_sentences(self, text: str) -> List[str]:
-        """Split text into sentences."""
-        sentences = re.split(r'(?<=[.!?])\s+', text.strip())
-        return [s.strip() for s in sentences if s.strip()]
-
     def _is_negated(self, words: List[str], index: int, window: int = 3) -> bool:
-        """Negation within window, same sentence only
-        (dictionary authority)."""
-        from src.common.dictionary_value import lexicon_negated
-        return lexicon_negated(words, index, self.NEGATION_WORDS,
+        """Negation parity within window, same sentence and
+        clause only; double negation cancels (sentiment
+        authority)."""
+        from src.common.sentiment_value import negation_parity
+        return negation_parity(words, index, self.NEGATION_WORDS,
                                window=window)
-
-    def _get_opposite_emotion(self, emotion: str) -> str:
-        """Get the approximate opposite emotion."""
-        opposites = {
-            "joy": "sadness",
-            "sadness": "joy",
-            "anger": "joy",
-            "fear": "surprise",
-            "surprise": "fear",
-            "disgust": "joy",
-        }
-        return opposites.get(emotion, "neutral")

@@ -687,12 +687,18 @@ class CustomerExperienceSolution(BaseSolution):
         """Step 4: Analyze customer feedback and sentiment."""
         query_lower = query.lower()
 
-        # Simple sentiment analysis
-        positive_words = ["great", "good", "love", "excellent", "amazing", "perfect", "happy", "thank"]
-        negative_words = ["bad", "terrible", "awful", "worst", "hate", "disappointed", "problem", "issue"]
-
-        pos_count = sum(1 for w in positive_words if w in query_lower)
-        neg_count = sum(1 for w in negative_words if w in query_lower)
+        # Sentiment judgement authority (sentiment-sweep
+        # 2026-12-26): whole-word polarity with negation
+        # flipping. Substring matching read badge/whatever/
+        # goodness as sentiment and "not good" as positive.
+        from src.common.sentiment_value import polarity_counts
+        positive_words = {"great", "good", "love", "excellent", "amazing", "perfect", "happy", "thank"}
+        negative_words = {"bad", "terrible", "awful", "worst", "hate", "disappointed", "problem", "issue"}
+        negation_words = {"not", "no", "never", "cannot", "can't",
+                          "isn't", "aren't", "don't", "doesn't",
+                          "didn't", "won't", "without"}
+        pos_count, neg_count = polarity_counts(
+            query, positive_words, negative_words, negation_words)
 
         if pos_count > neg_count:
             sentiment = "positive"
