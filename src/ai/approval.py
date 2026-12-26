@@ -21,6 +21,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from src.common.owner_value import decider_allowed
 from src.common.principal_names import normalize_principal
 from src.common.reason_value import decision_reason_or_none
 
@@ -102,11 +103,6 @@ class ApprovalRequest:
 
 #: workflow_approvals.kind for probation-gate rows (single ledger).
 AI_GATE_KIND = "ai_gate"
-
-#: 人类主体名（与 host_command approval._HUMAN_PRINCIPALS 同口径）：
-#: requester 与 approver 同为此名时是机主本人决定同名 bot 的单，
-#: 不是自批。
-_HUMAN_PRINCIPALS = frozenset({"human", "hughes", "owner"})
 
 
 def _epoch(value: Any) -> float:
@@ -340,14 +336,8 @@ class ApprovalWorkflow:
         """No self-approval（自批核查 2026-12-26）：空 approver 或
         approver 与 requester 同一主体（normalize_principal 归一后
         大小写不敏感比较，与 host_command 先例一致）不得决定；
-        人类主体同名例外见 _HUMAN_PRINCIPALS。"""
-        decider = normalize_principal(approver).casefold()
-        if not decider:
-            return False
-        requester = normalize_principal(req.requester).casefold()
-        if decider == requester and decider not in _HUMAN_PRINCIPALS:
-            return False
-        return True
+        人类主体同名例外归 owner_value 唯一权威。"""
+        return decider_allowed(req.requester, approver)
 
     @staticmethod
     def _in_scope(req: ApprovalRequest, space_id: Optional[str]) -> bool:

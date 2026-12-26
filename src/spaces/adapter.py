@@ -383,6 +383,13 @@ def migrate_legacy_spaces(auth: CompanySpaceStore, legacy_path: str,
                  "company_id": None})
             continue
         else:
+            from ..common.owner_value import owner_principal_or_none
+            if owner_principal_or_none(space.get("owner")) is None:
+                # legacy 坏 owner（空/保留名）：计数明示跳过，不建
+                # 无主公司、不拖垮整批迁移（owner-check 2026-12-26）。
+                report["spaces_skipped_invalid_owner"] = \
+                    report.get("spaces_skipped_invalid_owner", 0) + 1
+                continue
             try:
                 company = auth.create_company(space["name"], space["owner"])
             except DuplicateCompanyName:

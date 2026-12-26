@@ -53,6 +53,7 @@ from src.common.atomic_write import atomic_write_text, read_text_with_retry
 from src.common.data_paths import resolve_store_path
 from src.common.engines import data_dir
 from src.common.bool_value import parse_bool
+from src.common.owner_value import channel_sender_or_none
 from src.common.callback_value import (
     approval_id_or_none,
     callback_id_or_empty,
@@ -259,11 +260,10 @@ def _whitelist_path() -> Path:
 
 
 def _normalize_sender_id(channel: str, sender_id: Any) -> str:
-    """渠道内身份归一化：Telegram 按 chat id 字符串；WhatsApp 号码小写比对。"""
-    value = str(sender_id or "").strip()
-    if (channel or "").strip().lower() == "whatsapp":
-        return value.lower()
-    return value
+    """渠道内身份归一化归 owner_value 唯一权威：坏形状读空串
+    （存量 None 不再变白名单成员 "None"），WhatsApp 号码统一
+    whatsapp:+<digits> 形态与入站 From 比对。"""
+    return channel_sender_or_none(channel, sender_id) or ""
 
 
 def _env_owner_id(channel: str) -> str:
@@ -293,7 +293,8 @@ def _load_stored_whitelist(path: Optional[Path] = None) -> Dict[str, List[str]]:
             continue
         key = str(channel).strip().lower()
         out[key] = sorted(
-            {_normalize_sender_id(key, m) for m in members if str(m).strip()}
+            {s for m in members
+             if (s := _normalize_sender_id(key, m))}
         )
     return out
 

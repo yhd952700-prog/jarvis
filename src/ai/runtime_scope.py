@@ -362,6 +362,20 @@ def bind_space_scope(
     :class:`ScopeSwitchRefused` -- one activity never serves two Spaces.
     Nested binds of the same Space (a turn inside a goal run) are allowed.
     """
+    # 主人判定（owner-check 2026-12-26）：can_administer 只认真
+    # bool（"false" 字符串此前 bool() 化授予管理权）；actor/owner
+    # 走 owner_value 规范化，空白/保留名拒绝，不造影子主人。
+    if type(can_administer) is not bool:
+        raise ValueError("can_administer must be a bool")
+    from src.common.owner_value import owner_principal_or_none
+    actor_canonical = (owner_principal_or_none(actor_id)
+                       if actor_id is not None else None)
+    if actor_id is not None and actor_canonical is None:
+        raise ValueError("actor_id is not a valid principal")
+    owner_canonical = (owner_principal_or_none(owner_id)
+                       if owner_id is not None else None)
+    if owner_id is not None and owner_canonical is None:
+        raise ValueError("owner_id is not a valid principal")
     space = str(space_id or "").strip() or GLOBAL_SPACE
     current = current_scope()
     if current is not None and current.space != space:
@@ -370,7 +384,8 @@ def bind_space_scope(
             f"cross-Space rebind refused: bound to {current.space!r}, "
             f"attempted {space!r}; bind a new scope at the activity entry point"
         )
-    actor: Actor = Principal(actor_id) if actor_id else System(system_reason)
+    actor: Actor = (Principal(actor_canonical) if actor_canonical
+                    else System(system_reason))
     if space == GLOBAL_SPACE:
         scope = Scope(space, agent_id or "jarvis", actor)
     else:
@@ -378,8 +393,8 @@ def bind_space_scope(
             space,
             agent_id or "jarvis",
             actor,
-            owner=Principal(owner_id or actor_id or "owner"),
-            can_administer=bool(can_administer),
+            owner=Principal(owner_canonical or actor_canonical or "owner"),
+            can_administer=can_administer,
         )
     with push_state(scope=scope):
         _audit_bind(space, agent_id, "success", "")

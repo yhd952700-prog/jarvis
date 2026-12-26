@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
+from ..common.owner_value import owner_principal_or_none
 from ..common.principal_names import (
     is_reserved_role_principal, normalize_principal)
 from .roles import SPACE_ADMIN_ROLES, SPACE_ROLES, parse_space_role
@@ -495,10 +496,15 @@ class CompanySpaceStore:
         DuplicateCompanyName（网关 409）；不同 owner 同名合法。
         Idempotency-Key 重放由网关层在进入本函数前短路，不受此限。
         """
-        name = (name or "").strip()
-        owner = normalize_principal(owner)
+        name = name.strip() if isinstance(name, str) else ""
+        # 创建者即 owner membership：空/保留 role:/非字符串 owner
+        # 此前建出无主公司或 role:owner 命名空间碰撞成员
+        # （add_member 明拒、建公司面漏判，owner-check 2026-12-26）。
+        owner = owner_principal_or_none(owner)
         if not name:
             raise ValueError("company name required")
+        if owner is None:
+            raise ValueError("company owner required")
         cid, sid, now = "co-" + uuid.uuid4().hex[:16], "sp-" + uuid.uuid4().hex[:16], time.time()
         with self._lock:
             dup = self._duplicate_company(owner, name)
@@ -508,10 +514,9 @@ class CompanySpaceStore:
                 self._conn.execute("INSERT INTO companies VALUES(?,?,?,?)", (cid, name, owner, now))
                 self._conn.execute("INSERT INTO company_spaces VALUES(?,?,?,?)", (sid, cid, name, now))
                 # 创建者自动 owner membership，与公司/Space 同事务。
-                if owner:
-                    self._conn.execute(
-                        "INSERT INTO space_memberships VALUES(?,?,?,?)",
-                        (sid, owner, "owner", now))
+                self._conn.execute(
+                    "INSERT INTO space_memberships VALUES(?,?,?,?)",
+                    (sid, owner, "owner", now))
                 oid = self._insert_office(cid, sid, now)
                 self._audit(sid, owner, "company.created", name)
                 self._audit(sid, owner, "office.initialized", oid or "")

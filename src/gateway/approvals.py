@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from src._time import epoch_local_text_or_none
 from src.common.filter_value import normalize_filter_text
+from src.common.owner_value import approvers_or_none, owner_principal_or_none
 from src.workflow.engine import get_workflow_runtime
 from .idempotency import idempotent_response
 from src.workflow.store import (
@@ -339,10 +340,12 @@ def approval_visible_to(
         owners = _owners_for(viewer)
     if owners is None:
         return True
-    principal = _principal(viewer)
-    approvers = approval.get("approvers") or []
-    if str(approval.get("owner_account_id") or "") not in owners and not (
-            principal and principal in approvers):
+    principal = owner_principal_or_none(_principal(viewer))
+    approvers = approvers_or_none(approval.get("approvers"))
+    owner_id = owner_principal_or_none(approval.get("owner_account_id"))
+    if owner_id not in owners and not (
+            principal and approvers is not None
+            and principal in approvers):
         return False
     return approval_space_gate_visible(approval, viewer, owners)
 
@@ -363,13 +366,18 @@ def approval_can_decide(approval: Dict[str, Any], viewer: Any) -> bool:
         return True
     if not approval_space_gate_visible(approval, viewer):
         return False
-    principal = _principal(viewer)
+    principal = owner_principal_or_none(_principal(viewer))
     if not principal:
         return False
-    approvers = approval.get("approvers") or []
+    approvers = approvers_or_none(approval.get("approvers"))
+    if approvers is None:
+        # 坏形状（裸字符串等）fail-closed：不子串命中、也不回落
+        # owner 本人可决（owner-check 2026-12-26）。
+        return False
     if approvers:
         return principal in approvers
-    return principal == str(approval.get("owner_account_id") or "")
+    return principal == owner_principal_or_none(
+        approval.get("owner_account_id"))
 
 
 def approval_decide_precheck(approval: Dict[str, Any]) -> None:

@@ -80,17 +80,13 @@ from pathlib import Path
 from typing import Any, Callable, Dict, FrozenSet, Optional
 
 from src.common.duration_value import bounded_duration
+from src.common.owner_value import decider_allowed
 
 from .models import HostCommandRequest
 
 logger = logging.getLogger("jarvis.ai.host_command.approval")
 
 DEFAULT_TTL_SECONDS = 24 * 3600.0
-
-# Principals that may decide a host-command approval. The requester
-# (summary["actor"]) may never approve its own command unless it is
-# the human owner themselves.
-_HUMAN_PRINCIPALS = frozenset({"human", "hughes", "owner"})
 
 #: workflow_approvals.kind for host-command rows (single ledger).
 HOST_COMMAND_KIND = "host_command"
@@ -475,13 +471,7 @@ class ApprovalInterface:
         """No self-approval: the requesting actor cannot decide its own
         sensitive command; only a human principal (or a decider
         distinct from the requester) may grant/deny/revoke."""
-        decider = str(by or "").strip().lower()
-        if not decider:
-            return False
-        actor = str(ar.request_summary.get("actor") or "").strip().lower()
-        if decider == actor and decider not in _HUMAN_PRINCIPALS:
-            return False
-        return True
+        return decider_allowed(ar.request_summary.get("actor"), by)
 
     # -- public API --------------------------------------------------
 
