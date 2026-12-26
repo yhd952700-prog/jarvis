@@ -100,8 +100,8 @@ def _butler_model_planning_enabled() -> bool:
     ``JARVIS_BUTLER_MODEL=0`` so the deterministic keyword planner and
     deterministic summaries are used without any network dependency.
     """
-    raw = os.environ.get("JARVIS_BUTLER_MODEL", "1").strip().lower()
-    return raw not in ("0", "false", "off", "no", "disabled")
+    from src.common.env_parse import env_flag
+    return env_flag("JARVIS_BUTLER_MODEL")
 
 
 def _outcome_label(value: str) -> str:

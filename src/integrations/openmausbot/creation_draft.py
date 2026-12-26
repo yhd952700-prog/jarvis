@@ -44,7 +44,6 @@ from __future__ import annotations
 
 import copy
 import math
-import os
 import threading
 import uuid
 from dataclasses import dataclass, field
@@ -93,8 +92,8 @@ class DraftStateError(RuntimeError):
 
 
 def creation_draft_enabled() -> bool:
-    return (os.environ.get(ENABLED_ENV) or "").strip().lower() not in {
-        "0", "false", "no", "off"}
+    from src.common.env_parse import env_flag
+    return env_flag(ENABLED_ENV)
 
 
 def _require_enabled() -> None:

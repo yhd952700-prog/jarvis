@@ -40,7 +40,6 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import os
 from typing import Any, Dict, List, Optional
 from src._time import utc_now_iso_z_seconds as _now
 
@@ -58,7 +57,8 @@ _OFF_VALUES = {"0", "false", "no", "off"}
 
 
 def chain_enabled() -> bool:
-    return (os.environ.get(CHAIN_ENABLED_ENV) or "").strip().lower() not in _OFF_VALUES
+    from src.common.env_parse import env_flag
+    return env_flag(CHAIN_ENABLED_ENV)
 
 
 class SkillDraftValidationError(ValueError):

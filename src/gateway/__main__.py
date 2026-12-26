@@ -164,8 +164,8 @@ def resolve_bind() -> tuple:
 
 def port_auto_switch_enabled() -> bool:
     """Whether an occupied port is auto-stepped (default: yes)."""
-    raw = (os.environ.get(PORT_AUTO_SWITCH_ENV) or "").strip().lower()
-    return raw not in {"0", "false", "no", "off"}
+    from src.common.env_parse import env_flag
+    return env_flag(PORT_AUTO_SWITCH_ENV)
 
 
 def _can_bind(host: str, port: int) -> bool:

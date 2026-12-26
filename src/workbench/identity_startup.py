@@ -28,8 +28,8 @@ _ENV_SWITCH = "JARVIS_IDENTITY_BACKFILL"
 
 
 def _enabled() -> bool:
-    raw = str(os.environ.get(_ENV_SWITCH) or "").strip().lower()
-    return raw not in ("0", "off", "false", "no")
+    from src.common.env_parse import env_flag
+    return env_flag(_ENV_SWITCH)
 
 
 def run_identity_backfills(
@@ -255,8 +255,8 @@ def known_backfill_backup_sources() -> list:
 
 
 def backfill_backup_retention_enabled() -> bool:
-    raw = os.environ.get(_ENV_BACKUP_RETENTION, "").strip().lower()
-    return raw not in _OFF_VALUES
+    from src.common.env_parse import env_flag
+    return env_flag(_ENV_BACKUP_RETENTION)
 
 
 def backfill_backup_retention_days() -> float:

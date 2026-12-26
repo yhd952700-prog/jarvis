@@ -73,7 +73,8 @@ def _env_override() -> bool | None:
     raw = os.environ.get(ENV_VAR)
     if raw is None or not raw.strip():
         return None
-    return (raw or "").strip().lower() not in _OFF_VALUES
+    from ...common.bool_value import parse_bool
+    return parse_bool(raw, True)
 
 
 def stored_enabled() -> bool:
@@ -86,7 +87,8 @@ def stored_enabled() -> bool:
     if not isinstance(payload, dict):
         return _DEFAULT_CONFIRM_ENABLED
     value = payload.get("confirmation_enabled")
-    return _DEFAULT_CONFIRM_ENABLED if value is None else bool(value)
+    from ...common.bool_value import parse_bool
+    return parse_bool(value, _DEFAULT_CONFIRM_ENABLED)
 
 
 def is_confirmation_enabled() -> bool:

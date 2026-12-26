@@ -52,7 +52,6 @@ old gate.
 
 from __future__ import annotations
 
-import os
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -76,9 +75,8 @@ def budget_enabled() -> bool:
     Explicit 0/false/off/no disables it (rollback to soft-notice
     only). Evaluation is not gated by this switch.
     """
-    return os.environ.get(ENABLED_ENV, "").strip().lower() not in {
-        "0", "false", "off", "no",
-    }
+    from src.common.env_parse import env_flag
+    return env_flag(ENABLED_ENV)
 
 
 class BudgetScopeType(str, Enum):

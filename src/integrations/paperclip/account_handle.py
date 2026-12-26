@@ -44,7 +44,6 @@ Jarvis adaptations (modification record):
 
 from __future__ import annotations
 
-import os
 import re
 from typing import Any
 
@@ -62,9 +61,8 @@ class PaperclipAccountHandleDisabled(RuntimeError):
 
 def account_handle_enabled() -> bool:
     """Default ON; explicit 0/false/off/no is the rollback switch."""
-    return (os.environ.get(ENABLED_ENV) or "").strip().lower() not in {
-        "0", "false", "off", "no",
-    }
+    from src.common.env_parse import env_flag
+    return env_flag(ENABLED_ENV)
 
 
 def to_account_handle(

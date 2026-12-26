@@ -61,13 +61,13 @@ _OFF_VALUES = ("off", "0", "false", "disabled", "disable", "no")
 
 
 def sweeper_enabled() -> bool:
-    raw = os.environ.get(ENV_ENABLED, "").strip().lower()
-    return raw not in _OFF_VALUES
+    from src.common.env_parse import env_flag
+    return env_flag(ENV_ENABLED)
 
 
 def retention_enabled() -> bool:
-    raw = os.environ.get(ENV_RETENTION, "").strip().lower()
-    return raw not in _OFF_VALUES
+    from src.common.env_parse import env_flag
+    return env_flag(ENV_RETENTION)
 
 
 def retention_days() -> float:
@@ -93,8 +93,8 @@ def retention_max_rows() -> int:
 
 
 def audit_retention_enabled() -> bool:
-    raw = os.environ.get(ENV_AUDIT_RETENTION, "").strip().lower()
-    return raw not in _OFF_VALUES
+    from src.common.env_parse import env_flag
+    return env_flag(ENV_AUDIT_RETENTION)
 
 
 def audit_retention_days() -> float:

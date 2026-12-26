@@ -106,8 +106,8 @@ APPROVAL_OK = ("", "approved", "not_required")
 
 
 def dispatch_enabled() -> bool:
-    return os.environ.get(ENABLED_ENV, "").strip().lower() not in (
-        "0", "false", "off", "no")
+    from src.common.env_parse import env_flag
+    return env_flag(ENABLED_ENV)
 
 
 class PaperclipDispatchDisabled(RuntimeError):

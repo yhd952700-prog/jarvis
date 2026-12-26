@@ -331,8 +331,8 @@ def verified_evidence_texts(record: Dict[str, Any]) -> Any:
 
 
 def shingle_backfill_enabled() -> bool:
-    raw = (os.environ.get(SHINGLE_BACKFILL_ENV) or "").strip().lower()
-    return raw not in ("0", "off", "false", "no")
+    from src.common.env_parse import env_flag
+    return env_flag(SHINGLE_BACKFILL_ENV)
 
 
 def backfill_evidence_shingles(

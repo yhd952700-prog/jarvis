@@ -8,8 +8,9 @@ integrations 五家端口 enabled）、NO_PROXY 方括号条目清理
 委托，语义逐字等价：
 
 * 数值：空/未设/非法一律回落默认值，绝不抛。
-* 开关：未设/空串回落 ``default``；显式 ``0/false/no/off``
-  （大小写不敏感、去空白）才关，其余非空值视为开。
+* 开关：未设/空串/非法值回落 ``default``（flag-sweep：
+  此前其余非空值一律视为开，``disabled``/垃圾值把默认关的
+  opt-in 开关误开）；词表唯一权威 bool_value。
   注意 ``src.data_retention._env_flag`` 语义不同（显式空串=关），
   刻意不并入本权威。
 * NO_PROXY：只删含 ``[`` 的条目，其余原样保留；无变化不回写。
@@ -24,7 +25,7 @@ import math
 import os
 
 #: 显式关闭值（开关判断唯一口径）。
-OFF_VALUES = ("0", "false", "no", "off")
+OFF_VALUES = ("0", "false", "no", "off", "disabled")
 
 
 def env_str(name: str, default: str | None = "") -> str | None:
@@ -207,10 +208,9 @@ def env_failfast_int(name: str, default: int, minimum: int,
 
 
 def env_flag(name: str, default: bool = True) -> bool:
-    raw = (os.environ.get(name) or "").strip().lower()
-    if not raw:
-        return default
-    return raw not in OFF_VALUES
+    from src.common.bool_value import parse_bool_or_none
+    parsed = parse_bool_or_none(os.environ.get(name))
+    return default if parsed is None else parsed
 
 
 def sanitize_no_proxy_env() -> None:

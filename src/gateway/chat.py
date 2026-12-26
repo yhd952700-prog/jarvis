@@ -296,12 +296,8 @@ def warmup() -> None:
     # 历史全文搜索索引：存量库（换机恢复 / 老数据）第一次启动时在后台建，
     # 建完之前搜索接口会如实返回进度，不阻塞首屏。可用
     # JARVIS_SEARCH_INDEX_WARMUP=0 关闭（压测需要干净 CPU 时用）。
-    if (os.environ.get("JARVIS_SEARCH_INDEX_WARMUP") or "1").strip().lower() not in (
-        "0",
-        "false",
-        "off",
-        "no",
-    ):
+    from src.common.env_parse import env_flag
+    if env_flag("JARVIS_SEARCH_INDEX_WARMUP"):
         try:
             from ..ai.conversation_store import (
                 get_conversation_store as _get_store,
