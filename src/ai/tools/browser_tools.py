@@ -54,6 +54,62 @@ WAIT_UNTIL_STATES = ("commit", "domcontentloaded", "load", "networkidle")
 WAIT_STATES = ("attached", "detached", "visible", "hidden")
 #: storage_state 机器绑定熵：cookie 是凭据，与备份/同步密钥互不通用。
 SESSION_STATE_PURPOSE = b"jarvis-browser-session-v1"
+#: evidence 证据包动作上限（环形保留最近 N 条，值永不入包）。
+MAX_EVIDENCE_ACTIONS = 200
+REDACTED = "[redacted]"
+
+#: sensitive 字段判定（OpenMausBot browser sensitive 语义适配，唯一权威）：
+#: type/autocomplete 命中即敏感；name/id/label/placeholder 关键词兜底。
+_SENSITIVE_AUTOCOMPLETE = {
+    "current-password": "password", "new-password": "password",
+    "one-time-code": "otp", "cc-number": "payment_card",
+    "cc-csc": "payment_cvc", "cc-exp": "payment_expiry",
+    "cc-exp-month": "payment_expiry", "cc-exp-year": "payment_expiry",
+}
+_SENSITIVE_KEYWORDS = (
+    ("password", ("password", "passwd", "pwd", "密码")),
+    ("otp", ("otp", "one-time", "onetime", "verification code",
+             "验证码", "totp", "2fa", "mfa")),
+    ("payment_card", ("card number", "cardnumber", "cc-number",
+                      "credit card", "银行卡", "卡号")),
+    ("payment_cvc", ("cvc", "cvv", "security code", "安全码")),
+    ("secret_token", ("api key", "api-key", "apikey", "secret",
+                      "access token", "private key", "密钥", "令牌")),
+)
+
+
+def classify_sensitive_field(meta: Dict[str, Any]) -> Dict[str, Any]:
+    """字段元数据 → {sensitive, kind}。纯判定，fail-closed 偏敏感：
+    type=password 必敏感；autocomplete 敏感值必敏感；关键词命中敏感。
+    kind 为空串表示不敏感。"""
+    meta = meta or {}
+    ftype = str(meta.get("type") or "").lower()
+    if ftype == "password":
+        return {"sensitive": True, "kind": "password"}
+    autocomplete = str(meta.get("autocomplete") or "").lower()
+    for token in autocomplete.split():
+        if token in _SENSITIVE_AUTOCOMPLETE:
+            return {"sensitive": True,
+                    "kind": _SENSITIVE_AUTOCOMPLETE[token]}
+    haystack = " ".join(str(meta.get(k) or "") for k in
+                        ("name", "id", "label", "placeholder",
+                         "aria_label")).lower().replace("_", " ")
+    for kind, words in _SENSITIVE_KEYWORDS:
+        if any(w in haystack for w in words):
+            return {"sensitive": True, "kind": kind}
+    return {"sensitive": False, "kind": ""}
+
+
+#: 取字段元数据（sensitive 判定输入；绝不取 value）。
+_FIELD_META_JS = """(e) => ({
+  tag: e.tagName.toLowerCase(),
+  type: (e.getAttribute('type') || '').toLowerCase(),
+  autocomplete: e.getAttribute('autocomplete') || '',
+  name: e.getAttribute('name') || '',
+  id: e.id || '',
+  label: e.getAttribute('aria-label') || '',
+  placeholder: e.placeholder || '',
+})"""
 
 #: 提交控件判定（在元素上跑的 JS，见模块 docstring）。
 _IS_SUBMIT_JS = """(e) => {
@@ -117,7 +173,11 @@ _ELEMENTS_JS = """(limit) => {
     if (!visible(e)) continue;
     const type = (e.getAttribute('type') || '').toLowerCase();
     if (e.tagName === 'INPUT' && type === 'hidden') continue;
-    const text = (e.innerText || e.value || '').trim().slice(0, 120);
+    const buttonLike = e.tagName === 'BUTTON' ||
+      (e.tagName === 'INPUT' && ['submit','button','image','reset']
+        .includes(type));
+    const text = (e.innerText || (buttonLike ? e.value : '') || '')
+      .trim().slice(0, 120);
     const implicitRole = e.tagName === 'A' ? 'link'
       : e.tagName === 'BUTTON' ? 'button'
       : e.tagName === 'SELECT' ? 'combobox'
@@ -142,6 +202,9 @@ _ELEMENTS_JS = """(limit) => {
       selector: cssPath(e),
       submit: isSubmit(e),
       disabled: !!e.disabled,
+      autocomplete: e.getAttribute('autocomplete') || '',
+      name_attr: e.getAttribute('name') || '',
+      id_attr: e.id || '',
     });
   }
   return out;
@@ -275,6 +338,9 @@ class BrowserSession:
         self._pages: List[Any] = []
         self._downloads: List[Dict[str, Any]] = []
         self._snapshot: Dict[str, Any] = {}
+        # secret-hold：敏感填入值只存进程内供脱敏，永不回显/入证据/日志。
+        self._held_secrets: List[str] = []
+        self._evidence: List[Dict[str, Any]] = []
 
     # ------------------------------------------------------------------
     # 生命周期
@@ -556,6 +622,40 @@ class BrowserSession:
             except Exception as exc:  # 页面已崩/已关：诚实报错不编状态
                 raise BrowserError(f"浏览器状态读取失败：{exc}") from exc
 
+    def _hold_secret(self, value: str) -> None:
+        if value and value not in self._held_secrets:
+            self._held_secrets.append(value)
+
+    def _redact_text(self, text: Any) -> Any:
+        if not isinstance(text, str) or not self._held_secrets:
+            return text
+        for secret in self._held_secrets:
+            if secret:
+                text = text.replace(secret, REDACTED)
+        return text
+
+    def _record(self, action: str, ok: bool,
+                detail: Optional[Dict[str, Any]] = None) -> None:
+        """evidence 证据包记一条。detail 只许已脱敏字段（调用方保证
+        不带填入值）；环形保留最近 MAX_EVIDENCE_ACTIONS 条。"""
+        entry = {"ts": time.time(), "action": action, "ok": bool(ok)}
+        if detail:
+            entry.update(detail)
+        self._evidence.append(entry)
+        del self._evidence[:-MAX_EVIDENCE_ACTIONS]
+
+    def evidence(self) -> Dict[str, Any]:
+        """browser evidence 证据包：动作流水（无值）+ 下载 + 标签数。
+        未启动也如实回空包，不触发启动。"""
+        with self._lock:
+            return {
+                "actions": list(self._evidence),
+                "action_count": len(self._evidence),
+                "downloads": list(self._downloads),
+                "tabs": len(self._pages),
+                "held_secrets": len(self._held_secrets),
+            }
+
     def tabs(self) -> Dict[str, Any]:
         """全部标签（index/url/title/active）；未启动诚实报空。"""
         with self._lock:
@@ -642,6 +742,9 @@ class BrowserSession:
             except Exception as exc:
                 raise BrowserError(f"打开链接失败：{exc}") from exc
             self._snapshot = {}
+            self._record("navigate", True, {
+                "url": page.url,
+                "status": response.status if response is not None else None})
             return {
                 "url": page.url,
                 "title": page.title(),
@@ -696,7 +799,7 @@ class BrowserSession:
             return {
                 "url": page.url,
                 "title": page.title(),
-                "text": text[:MAX_TEXT_CHARS],
+                "text": self._redact_text(text[:MAX_TEXT_CHARS]),
                 "text_truncated": truncated,
                 "links": links[:MAX_LINKS],
                 "elements": elements,
@@ -706,6 +809,19 @@ class BrowserSession:
 
     def _elements_locked(self, page) -> List[Dict[str, Any]]:
         elements = page.evaluate(_ELEMENTS_JS, MAX_ELEMENTS)
+        for item in elements:
+            verdict = classify_sensitive_field({
+                "type": item.get("type"),
+                "autocomplete": item.get("autocomplete"),
+                "name": item.get("name_attr"),
+                "id": item.get("id_attr"),
+                "label": item.get("label"),
+                "placeholder": item.get("placeholder"),
+            })
+            item["sensitive"] = verdict["sensitive"]
+            item["sensitive_kind"] = verdict["kind"]
+            for key in ("text", "label", "name"):
+                item[key] = self._redact_text(item.get(key))
         self._snapshot = {"url": page.url, "elements": elements}
         return elements
 
@@ -738,8 +854,13 @@ class BrowserSession:
     def _identity_matches(locator, item: Dict[str, Any]) -> bool:
         try:
             current = locator.evaluate(
-                "(e) => ({tag: e.tagName.toLowerCase(),"
-                " text: (e.innerText || e.value || '').trim().slice(0, 120)})")
+                "(e) => { const t = (e.getAttribute('type') || '')"
+                ".toLowerCase(); const b = e.tagName === 'BUTTON' ||"
+                " (e.tagName === 'INPUT' && ['submit','button','image',"
+                "'reset'].includes(t)); return {"
+                "tag: e.tagName.toLowerCase(),"
+                " text: (e.innerText || (b ? e.value : '') || '')"
+                ".trim().slice(0, 120)}; }")
         except Exception:
             return False
         return (current.get("tag") == item.get("tag")
@@ -820,6 +941,8 @@ class BrowserSession:
                 )
             except Exception:
                 pass  # 单页内点击不导航是正常的，不当失败
+            self._record("click", True,
+                         {"url": page.url, "healed": healed})
             return {"url": page.url, "title": page.title(),
                     "healed": healed, "tabs": len(self._pages),
                     "downloads": list(self._downloads)}
@@ -838,15 +961,33 @@ class BrowserSession:
             else:
                 locator = self._strict_locator(page, selector)
             locator.wait_for(state="visible", timeout=ACTION_TIMEOUT_MS)
+            try:
+                meta = locator.evaluate(_FIELD_META_JS)
+            except Exception:  # noqa: BLE001 - 取不到元数据按敏感处理
+                meta = {"type": "password"}
+            verdict = classify_sensitive_field(meta)
+            sensitive = bool(verdict["sensitive"])
+            if sensitive:
+                # secret-hold：先扣住再填，后续 read/elements/证据全脱敏；
+                # 返回值永不回显（vault_ref 注入的值同样不回模型上下文）。
+                self._hold_secret(value)
             locator.fill(value, timeout=ACTION_TIMEOUT_MS)
             try:
                 actual = locator.input_value(timeout=ACTION_TIMEOUT_MS)
             except Exception:  # noqa: BLE001 - 非 input 元素 fill 成功即算
                 actual = value
+            self._record("fill", True, {
+                "url": page.url, "sensitive": sensitive,
+                "sensitive_kind": verdict["kind"],
+                "value_length": len(value or "")})
             return {
                 "url": page.url,
                 "selector": selector,
-                "value": actual,
+                "value": REDACTED if sensitive
+                else self._redact_text(actual),
+                "redacted": sensitive,
+                "sensitive": sensitive,
+                "sensitive_kind": verdict["kind"],
                 "filled": True,
                 "healed": healed,
             }
@@ -895,6 +1036,9 @@ class BrowserSession:
         """
         ok, status, error = verify_browser_approval(approval_id, store=store)
         if not ok:
+            with self._lock:
+                self._record("submit", False,
+                             {"approval_id": approval_id, "status": status})
             raise _ApprovalRequired(error, status=status)
         with self._lock:
             page = self._ensure()
@@ -917,6 +1061,8 @@ class BrowserSession:
                 )
             except Exception:
                 pass
+            self._record("submit", True, {
+                "url": page.url, "approval_id": approval_id})
             return {
                 "url": page.url,
                 "title": page.title(),
@@ -1010,6 +1156,40 @@ class BotBrowserHandle:
 
     def navigate(self, url: str) -> Dict[str, Any]:
         return self._run(lambda: self._session.navigate(url), 60)
+
+    def _hold_secret(self, value: str) -> None:
+        if value and value not in self._held_secrets:
+            self._held_secrets.append(value)
+
+    def _redact_text(self, text: Any) -> Any:
+        if not isinstance(text, str) or not self._held_secrets:
+            return text
+        for secret in self._held_secrets:
+            if secret:
+                text = text.replace(secret, REDACTED)
+        return text
+
+    def _record(self, action: str, ok: bool,
+                detail: Optional[Dict[str, Any]] = None) -> None:
+        """evidence 证据包记一条。detail 只许已脱敏字段（调用方保证
+        不带填入值）；环形保留最近 MAX_EVIDENCE_ACTIONS 条。"""
+        entry = {"ts": time.time(), "action": action, "ok": bool(ok)}
+        if detail:
+            entry.update(detail)
+        self._evidence.append(entry)
+        del self._evidence[:-MAX_EVIDENCE_ACTIONS]
+
+    def evidence(self) -> Dict[str, Any]:
+        """browser evidence 证据包：动作流水（无值）+ 下载 + 标签数。
+        未启动也如实回空包，不触发启动。"""
+        with self._lock:
+            return {
+                "actions": list(self._evidence),
+                "action_count": len(self._evidence),
+                "downloads": list(self._downloads),
+                "tabs": len(self._pages),
+                "held_secrets": len(self._held_secrets),
+            }
 
     def tabs(self) -> Dict[str, Any]:
         return self._run(self._session.tabs, 15)
@@ -1296,6 +1476,18 @@ def browser_select(
     return _ok(result)
 
 
+def browser_evidence(
+    session: Any = None, **kwargs: Any
+) -> Dict[str, Any]:
+    """browser evidence 证据包（只读）：动作流水/下载/标签，
+    填入值永不入包，敏感值只记长度与类别。"""
+    try:
+        result = _session(session).evidence()
+    except Exception as exc:  # noqa: BLE001
+        return _fail("failed", str(exc)[:300])
+    return _ok(result)
+
+
 __all__ = [
     "BrowserSession",
     "BrowserError",
@@ -1307,6 +1499,8 @@ __all__ = [
     "browser_wait",
     "browser_tabs",
     "browser_select",
+    "browser_evidence",
+    "classify_sensitive_field",
     "browser_sessions_summary",
     "verify_browser_approval",
     "get_default_session",

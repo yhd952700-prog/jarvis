@@ -89,3 +89,20 @@ Bot 工具调用
   走现有审批中心流程（`src/workflow/store.py`），本轮不新增入口。
 - headless-shell 没有真实用户界面：依赖真实鼠标/键盘/图形
   验证码的页面跑不通，这是环境局限，不是工具缺陷。
+
+## secret-hold / sensitive / evidence（2026-12-26，OpenMausBot 小件）
+
+- sensitive 判定唯一权威 `classify_sensitive_field`：type=password、
+  autocomplete 敏感值（current/new-password、one-time-code、cc-*）、
+  name/id/label/placeholder 关键词（密码/验证码/卡号/密钥等）。
+  元素快照带 `sensitive`/`sensitive_kind`，且快照文本不再带
+  input/textarea 的 value（按钮类除外），密码值不进模型上下文。
+- secret-hold：敏感字段填入值扣在会话进程内，`browser_fill`
+  返回 `[redacted]` 永不回显（vault_ref 注入同样）；后续
+  read/elements 里出现同一值一律脱敏。普通字段照常回显，
+  但误填已扣住的 secret 也不回显。
+- evidence 证据包 `browser_evidence`（只读）：动作流水
+  （navigate/click/fill/submit，环形最近 200 条）+ 下载 + 标签数；
+  填入值永不入包，敏感填入只记类别与长度；提交未批的拒绝
+  也入包（ok=false + status）。
+- 负测 `tests/test_browser_small_pieces.py`（11 测，假 locator 注入）。

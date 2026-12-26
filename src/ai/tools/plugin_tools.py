@@ -53,6 +53,7 @@ from typing import Any, Dict, List
 from ..tool_registry import Tool
 from .browser_tools import (
     browser_click,
+    browser_evidence,
     browser_fill,
     browser_navigate,
     browser_read,
@@ -310,6 +311,18 @@ PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
         "available": True,
         "grade": "B",
         "permissions": ["exec"],
+        "confirm": "none",
+        "source_kind": "plugin",
+    },
+    {
+        "id": "jarvis.browser.evidence",
+        "name": "browser_evidence",
+        "source": "src/ai/tools/browser_tools.py:browser_evidence",
+        "description": "browser evidence 证据包：动作流水/下载/标签（填入值永不入包）",
+        "permission": "只读本会话证据，不提交表单；默认开启，可在设置里关闭",
+        "available": True,
+        "grade": "B",
+        "permissions": ["read"],
         "confirm": "none",
         "source_kind": "plugin",
     },
@@ -1175,6 +1188,13 @@ def build_plugin_tools() -> List[Tool]:
                 "index": {"type": "integer", "default": -1},
             }, "required": ["value"]},
             browser_select,
+        ),
+        (
+            "jarvis.browser.evidence", "browser_evidence", "1.0.0",
+            "browser evidence 证据包：动作流水/下载/标签（填入值永不入包，敏感值只记长度与类别）",
+            "browser.evidence",
+            {"type": "object", "properties": {}},
+            browser_evidence,
         ),
         (
             "jarvis.voice.transcribe", "voice_transcribe", "1.0.0",

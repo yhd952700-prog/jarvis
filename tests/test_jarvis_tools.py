@@ -78,6 +78,7 @@ def test_make_tools_builtin_set_is_exact():
         "browser_wait",
         "browser_tabs",
         "browser_select",
+        "browser_evidence",
     }
     assert {t.name for t in tools} == expected
 
@@ -125,6 +126,7 @@ def test_make_tools_full_set_is_exact_with_disabled_included():
         "browser_navigate", "browser_read", "browser_click",
         "browser_fill", "browser_submit",
         "browser_wait", "browser_tabs", "browser_select",
+        "browser_evidence",
         # 能力阶段（宪章决定 ④ 第三项）新增：语音（B 档默认关 2 个；
         # 转写只读本机音频、合成只写数据目录 wav）。
         "voice_transcribe", "voice_speak",
