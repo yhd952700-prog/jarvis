@@ -107,6 +107,9 @@ export const NAV_ICON_PATHS: Record<string, React.ReactNode> = {
   models: (<>
     <rect x="7" y="7" width="10" height="10" rx="2" />
     <path d="M10 2v3M14 2v3M10 19v3M14 19v3M2 10h3M2 14h3M19 10h3M19 14h3" /></>),
+  calendar: (<>
+    <rect x="3" y="5" width="18" height="16" rx="2" />
+    <path d="M3 10h18M8 3v4M16 3v4" /></>),
   settings: (<>
     <circle cx="12" cy="12" r="3.2" />
     <path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" /></>),

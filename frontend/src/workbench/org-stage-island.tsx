@@ -47,6 +47,7 @@ export interface NavBridge { onShow(view: string): void }
 
 const NAV: Array<{ view: string; label: string }> = [
   { view: "work", label: "工作" },
+  { view: "calendar", label: "日历" },
   { view: "org", label: "组织架构" },
   { view: "models", label: "连接模型" },
   { view: "settings", label: "设置" },
@@ -566,9 +567,8 @@ export function StageView({ snap, bridge }:
 
 export function CompanyView({ snap, bridge }:
   { snap: CompanySnapshot; bridge: CompanyBridge }) {
-  const [taskDraft, setTaskDraft] = useState("");
   const [msgDraft, setMsgDraft] = useState("");
-  const addTask = () => { bridge.onAddTask(taskDraft); setTaskDraft(""); };
+  const addTask = () => { bridge.onAddTask(""); };
   const sendMsg = () => { bridge.onSendMsg(msgDraft); setMsgDraft(""); };
   return (
     <div className="sp-wrap">
@@ -613,9 +613,8 @@ export function CompanyView({ snap, bridge }:
             </label>
           )) : <p className="sp-empty">还没有任务，在下面派第一个活。</p>}
           <div className="sp-row">
-            <input className="spTaskIn" aria-label="派个活" placeholder="派个活，例如：调研竞品价格"
-              value={taskDraft} onChange={(e) => setTaskDraft(e.target.value)} />
             <button type="button" className="btn-p" onClick={addTask}>派活</button>
+            <span className="sub">打开统一派活表单，空间已预填。</span>
           </div>
         </div>
         <div className="sp-card"><h3>协作动态</h3>

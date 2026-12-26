@@ -406,7 +406,7 @@
       if (!document.body) return;
       document.body.dataset.mode = mode.live ? "live" : "prototype";
       document.body.dataset.jcMode = mode.live ? "live" : "demo";
-      var hosts = [[".side-h", "jcModeBadge"], [".ph-h", "jcModeBadgeM"]];
+      var hosts = [[".side", "jcModeBadge"], [".ph-head", "jcModeBadgeM"]];
       hosts.forEach(function (pair) {
         var host = document.querySelector(pair[0]);
         if (!host) return;
@@ -418,11 +418,33 @@
           badge.style.cssText = "display:inline-flex;align-items:center;padding:var(--spx-2) var(--sp-2);" +
             "border-radius:var(--rd-pill);background:var(--surface-chip);font-size:var(--fs-11);" +
             "font-weight:650;color:var(--amber);white-space:nowrap;flex:none;margin-top:var(--sp-2)";
-          host.appendChild(badge);
+          host.insertBefore(badge, host.children[1] || null);
         }
-        badge.textContent = ""; badge.style.display = "none";
         badge.title = (mode.live ? "已接真实后端" : "演示/本地数据，未接真实后端") +
           "（" + mode.reason + (mode.standalone ? " · standalone 单文件" : "") + "）";
+        /* 单文件连接入口唯一处（Hughes 2026-12-26 产品三项）：
+           未连接时首屏只此一个「连接本机后端」入口，未连接提示
+           收敛到这里；只连回环默认网关 127.0.0.1:8080，鉴权走
+           adapter 既有会话流，不自动连任意地址。安装版默认连
+           本机随正式包，本入口只服务单文件/演示打开。 */
+        if (mode.live) {
+          badge.textContent = ""; badge.style.display = "none";
+        } else {
+          badge.style.display = "inline-flex";
+          badge.textContent = "";
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "jc-connect-local";
+          btn.textContent = "连接本机后端";
+          btn.title = "连接本机网关 127.0.0.1:8080（只连回环，保留鉴权）";
+          btn.onclick = function () {
+            var u = new URL(location.href);
+            u.searchParams.set("live", "1");
+            u.searchParams.set("api", "http://127.0.0.1:8080");
+            location.href = u.toString();
+          };
+          badge.appendChild(btn);
+        }
       });
     } catch (e) { /* 徽标失败不阻断页面 */ }
   }

@@ -10,7 +10,7 @@
 // no HTML-string channel. Secret form values live only in component
 // state and are cleared on submit/unmount, never persisted/logged.
 import React, { useEffect, useRef, useState } from "react";
-import { FormSelect } from "./form-island";
+import { DispatchForm, FormSelect } from "./form-island";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { OwnPick, type OwnPickSnapshot } from "./cards-island";
@@ -26,7 +26,8 @@ export interface VaultFieldSnap {
 export type ModalSnap =
   | { kind: "confirm"; eggSrc?: string; title: string; body: string[];
       confirmLabel: string; cancelLabel?: string; danger?: boolean }
-  | { kind: "dispatch"; name: string }
+  | { kind: "dispatch"; name: string; employees?: { id: string; name: string }[];
+      employeeId?: string; spaceLabel?: string; initialText?: string }
   | { kind: "space-create"; members: { id: string; name: string }[] }
   | { kind: "draft-create"; leaderName: string; desc: string;
       lockedSpaceName?: string; spaces: { id: string; name: string }[] }
@@ -52,7 +53,7 @@ export type ModalSnap =
 export interface ModalBridge {
   onClose(): void;
   onConfirm?(): Promise<string>;
-  onDispatch?(text: string): Promise<string>;
+  onDispatch?(employeeId: string, text: string): Promise<string>;
   onCreateSpace?(name: string, memberIds: string[]): Promise<string>;
   onDraftCreate?(form: { name: string; desc: string; companyId: string;
     avatarId: string }): Promise<string>;
@@ -114,23 +115,20 @@ function ConfirmModal({ snap, bridge }:
 
 function DispatchModal({ snap, bridge }:
   { snap: Extract<ModalSnap, { kind: "dispatch" }>; bridge: ModalBridge }) {
-  const [text, setText] = useState("");
-  const { err, setErr, busy, run } = useSubmit();
-  function go() {
-    const t = text.trim();
-    if (!t) { setErr("先写任务内容"); return; }
-    void run(async () => bridge.onDispatch ? bridge.onDispatch(t) : "");
-  }
+  const employees = snap.employees && snap.employees.length
+    ? snap.employees : [{ id: snap.employeeId || "", name: snap.name }];
   return (<>
-    <h3>派任务给 {snap.name}</h3>
-    <p className="sub">派出后员工开始处理，进度在任务页看；未连接后端时任务只留本机。</p>
-    <label>任务内容 *
-      <textarea id="jcTaskText" rows={3} value={text}
-        placeholder="说清要做什么、做到什么算完成"
-        onChange={(e) => setText(e.target.value)} />
-    </label>
-    {err && <p className="jc-modal-err" role="alert">{err}</p>}
-    <Foot bridge={bridge} confirmLabel="派出" busy={busy} onConfirm={go} />
+    <h3>派任务</h3>
+    <p className="sub">派出后员工开始处理，进度在任务页看；未连接后端时不派出。</p>
+    <DispatchForm employees={employees} employeeId={snap.employeeId}
+      spaceLabel={snap.spaceLabel} initialText={snap.initialText}
+      submitLabel="派出"
+      onSubmit={(employeeId, text) =>
+        bridge.onDispatch ? bridge.onDispatch(employeeId, text) : Promise.resolve("")} />
+    <div className="modal-foot">
+      <button type="button" className="btn-g"
+        onClick={() => bridge.onClose()}>取消</button>
+    </div>
   </>);
 }
 

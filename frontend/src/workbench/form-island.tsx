@@ -279,3 +279,70 @@ export function FormField(props: {
     </div>
   );
 }
+
+/* 统一派活表单唯一权威（Hughes 2026-12-26 产品三项批准）：
+   派任务弹窗/任务页表单/空间页派活共用同一组件与必填口径
+   （员工必选、任务内容必填）；各入口只预填员工/空间上下文。
+   空间由服务端按员工归属解析（goals/assign 不收 space 参数），
+   此处只如实展示上下文，不造第二空间真相；附件后端无派活
+   附件面，不放假附件键。提交走各入口既有 bridge 单通道，
+   落同一任务创建（JarvisAdapter.assignTask）。 */
+export interface DispatchEmployee { id: string; name: string }
+export function DispatchForm({ employees, employeeId, spaceLabel,
+  initialText, submitLabel, onSubmit }: {
+  employees: DispatchEmployee[];
+  employeeId?: string;
+  spaceLabel?: string;
+  initialText?: string;
+  submitLabel: string;
+  onSubmit: (employeeId: string, text: string) => Promise<string>;
+}) {
+  const [empId, setEmpId] = useState(employeeId || "");
+  const [text, setText] = useState(initialText || "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  if (!employees.length)
+    return <p className="sub">先创建一位 AI 员工，再派任务。</p>;
+  const selected = employees.some((e) => e.id === empId)
+    ? empId : employees[0].id;
+  async function go() {
+    const value = text.trim();
+    if (busy) return;
+    if (!value) { setErr("先写任务内容，再点" + submitLabel + "。"); return; }
+    setErr(""); setBusy(true);
+    try {
+      const msg = await onSubmit(selected, value);
+      if (msg) setErr(msg); else setText("");
+    } catch (e: any) {
+      setErr(String(e?.message ?? e));
+    } finally { setBusy(false); }
+  }
+  return (
+    <div className="jc-dispatch-form">
+      <label>派给谁 *
+        <FormSelect aria-label="选择员工" value={selected}
+          onValueChange={(v) => setEmpId(v)} searchable>
+          {employees.map((e) => (
+            <option key={e.id} value={e.id}>{e.name}</option>
+          ))}
+        </FormSelect>
+      </label>
+      {spaceLabel ? (
+        <label>所属空间
+          <input value={spaceLabel} readOnly aria-label="所属空间" />
+        </label>
+      ) : null}
+      <label>任务内容 *
+        <textarea id="jcTaskText" rows={3} value={text}
+          placeholder="说清要做什么、做到什么算完成"
+          aria-invalid={err ? true : undefined}
+          onChange={(e) => { setText(e.target.value); if (err) setErr(""); }} />
+      </label>
+      {err && <p className="jc-modal-err" role="alert">{err}</p>}
+      <button type="button" className="btn-p" disabled={busy}
+        onClick={() => void go()}>
+        {busy ? "处理中…" : submitLabel}
+      </button>
+    </div>
+  );
+}

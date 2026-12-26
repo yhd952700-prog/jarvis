@@ -43,6 +43,7 @@ export interface MobileBridge {
 
 const MENU: Array<[string, string]> = [
   ["work", "工作"],
+  ["calendar", "日历"],
   ["org", "组织架构"],
   ["models", "连接模型"],
   ["settings", "设置"],

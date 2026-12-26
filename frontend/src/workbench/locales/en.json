@@ -7697,5 +7697,9 @@
  "，跳过 ${batch.result.skipped}": ", skipped ${batch.result.skipped}",
  "（确认": "(confirm ",
  "，失败 ${shown.result.failed}": ", failed ${shown.result.failed}",
- "，跳过 ${shown.result.skipped}": ", skipped ${shown.result.skipped}"
+ "，跳过 ${shown.result.skipped}": ", skipped ${shown.result.skipped}",
+ "派给谁": "Assign to",
+ "连接本机后端": "Connect local backend",
+ "打开统一派活表单，空间已预填。": "Opens the unified dispatch form with this space prefilled.",
+ "派出后员工开始处理，进度在任务页看；未连接后端时不派出。": "The employee starts after dispatch; track progress on the task page. Nothing is dispatched while disconnected."
 }

@@ -20,6 +20,7 @@ COMPUTER = (WB / "computer-island.tsx").read_text(encoding="utf-8")
 CARDS = (WB / "cards-island.tsx").read_text(encoding="utf-8")
 FILES = (WB / "files-island.tsx").read_text(encoding="utf-8")
 TASK = (WB / "task-island.tsx").read_text(encoding="utf-8")
+FORM = (WB / "form-island.tsx").read_text(encoding="utf-8")
 INDEX = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
 # 宿主源码行（内联 bundle 长行是构建产物，构建后才更新，不作源码断言）
 HOST = "\n".join(l for l in INDEX.splitlines() if len(l) < 400)
@@ -121,9 +122,10 @@ def test_task_rows_clickable_to_detail():
 
 
 def test_dispatch_empty_input_feedback():
-    # TaskForm 空输入明确提示，不静默 return
-    assert 'setErr("先写任务内容，再点派任务。")' in TASK
-    assert 'role="alert">{err}' in TASK
+    # 统一 DispatchForm 空输入明确提示，不静默 return（2026-12-26 合一）
+    assert 'setErr("先写任务内容，再点" + submitLabel + "。")' in FORM
+    assert 'role="alert">{err}' in FORM
+    assert "<DispatchForm" in TASK
     assert "if (!value || busy) return;" not in TASK
 
 

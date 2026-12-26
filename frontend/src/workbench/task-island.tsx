@@ -39,7 +39,7 @@
 // unavailable / not_started are shown as-is, never dressed up
 // as persisted/recovered. Live mode only; demo shows no card.
 import React, { useEffect, useRef, useState } from "react";
-import { FormSelect } from "./form-island";
+import { DispatchForm, FormSelect } from "./form-island";
 import { COPY, TASK_STATUS_LABEL } from "./copy";
 import { createRoot, type Root } from "react-dom/client";
 import { DataTable, type BatchResult, type ColumnDef } from "./data-table";
@@ -243,55 +243,10 @@ function TaskFilterBar({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridg
 }
 
 function TaskForm({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) {
-  const [employeeId, setEmployeeId] = useState("");
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  if (!snap.employees.length)
-    return <p className="sub">先创建一位 AI 员工，再派任务。</p>;
-  const selected = snap.employees.some((e) => e.id === employeeId)
-    ? employeeId
-    : snap.employees[0].id;
-  async function assign() {
-    const value = text.trim();
-    if (busy) return;
-    if (!value) { setErr("先写任务内容，再点派任务。"); return; }
-    setErr("");
-    setBusy(true);
-    try {
-      if (await bridge.onAssign(selected, value)) setText("");
-    } finally {
-      setBusy(false);
-    }
-  }
   return (
-    <>
-    <div className="work-form task-form">
-      <FormSelect
-        aria-label="选择员工"
-        value={selected}
-        onValueChange={(v) => setEmployeeId(v)}
-       searchable>
-        {snap.employees.map((e) => (
-          <option key={e.id} value={e.id}>{e.name}</option>
-        ))}
-      </FormSelect>
-      <input
-        placeholder="派一个任务，例如：整理本周客户询盘"
-        aria-label="任务内容"
-        value={text}
-        aria-invalid={err ? true : undefined}
-        onChange={(e) => { setText(e.target.value); if (err) setErr(""); }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.nativeEvent.isComposing) void assign();
-        }}
-      />
-      <button className="chip" disabled={busy} onClick={() => void assign()}>
-        派任务
-      </button>
-    </div>
-    {err && <p className="dnd-error work-form-err" role="alert">{err}</p>}
-    </>
+    <DispatchForm employees={snap.employees} submitLabel="派任务"
+      onSubmit={async (employeeId, text) =>
+        (await bridge.onAssign(employeeId, text)) ? "" : "派任务失败，请重试"} />
   );
 }
 
