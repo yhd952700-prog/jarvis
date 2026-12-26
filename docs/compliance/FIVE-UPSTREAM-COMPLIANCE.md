@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `8a6afa672d3c523e141bafd9ebed57d1`, 221629 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `29b313002b690576945839a9579003d6`, 222151 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5544,6 +5544,17 @@ SOFTWARE.
   refused); JARVIS intel-decision-judgement
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
+- sidecar/src/acl-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC security.acl
+  under the global_legacy envelope (payload
+  space_id/acl_space_id cross-space claim
+  refused); JARVIS acl-judgement
+  criteria preserved (300-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/totp-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -6065,7 +6076,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `47d7ff2eb56ba83d4f37f477c915621c`, 565384 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `c5f13b6fe9e18fc85df7c9a43c86195d`, 567177 bytes, verbatim)
 
 ````json
 {
@@ -12105,6 +12116,31 @@ SOFTWARE.
         "src/intelligence/decision.py"
       ],
       "wiring_status": "wired default on: intel-decision judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable reads as not restricted, fail closed, no fabricated acl verdict)",
+      "jarvis_path": "src/dual_engine/acl_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/acl_judgement.py",
+        "sidecar/src/acl-judgement.ts",
+        "src/common/windows_acl.py",
+        "src/common/fs_permissions.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 320th batch A (2026-12-26): acl verdicts (POSIX mode owner-only mask, Windows DACL protected bit, ACE type/inherited flag/current-user SID membership) moved to TS sole authority sidecar/src/acl-judgement.ts (IPC security.acl, global_legacy envelope); Python judgement in src/common/windows_acl.py + src/common/fs_permissions.py deleted, adapter probes typed facts only, path/SID text never cross IPC, stat/descriptor/ACE probes and chmod/ACL-write/secure-delete execution stay Python, core unavailable reads as not restricted fail closed. Validator form after Paperclip MIT packages/shared/src/validators/*, upstream not copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/acl-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/windows_acl.py",
+        "src/common/fs_permissions.py"
+      ],
+      "wiring_status": "wired default on: acl judgement (secret store/auth/recovery/totp/voiceprint production callers)"
     },
     {
       "dependencies_introduced": [],

@@ -6038,6 +6038,31 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable reads as not restricted, fail closed, no fabricated acl verdict)",
+      "jarvis_path": "src/dual_engine/acl_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/acl_judgement.py",
+        "sidecar/src/acl-judgement.ts",
+        "src/common/windows_acl.py",
+        "src/common/fs_permissions.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 320th batch A (2026-12-26): acl verdicts (POSIX mode owner-only mask, Windows DACL protected bit, ACE type/inherited flag/current-user SID membership) moved to TS sole authority sidecar/src/acl-judgement.ts (IPC security.acl, global_legacy envelope); Python judgement in src/common/windows_acl.py + src/common/fs_permissions.py deleted, adapter probes typed facts only, path/SID text never cross IPC, stat/descriptor/ACE probes and chmod/ACL-write/secure-delete execution stay Python, core unavailable reads as not restricted fail closed. Validator form after Paperclip MIT packages/shared/src/validators/*, upstream not copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/acl-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/windows_acl.py",
+        "src/common/fs_permissions.py"
+      ],
+      "wiring_status": "wired default on: acl judgement (secret store/auth/recovery/totp/voiceprint production callers)"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated totp verdict)",
       "jarvis_path": "src/dual_engine/totp_judgement.py",
       "jarvis_paths": [

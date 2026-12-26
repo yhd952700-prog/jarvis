@@ -21,6 +21,12 @@ Windows 侧必须用 ``SetNamedSecurityInfo`` 而不是 ``SetFileSecurity``：
 「替换 DACL」+「保护 DACL」。
 
 POSIX 平台退回 ``0600`` 并复核 mode 位。
+
+mode/DACL 判定唯一权威是 TS 核心
+``sidecar/src/acl-judgement.ts``（双引擎 320 批 A，IPC
+``security.acl``，Python 适配
+src/dual_engine/acl_judgement.py，见 windows_acl）；本模块只探针与执行，
+路径/SID 原文不进 IPC，核心不可用按未受限 fail-closed。
 """
 from __future__ import annotations
 
@@ -29,7 +35,7 @@ import os
 import stat
 from pathlib import Path
 
-from .windows_acl import dacl_is_current_user_only
+from .windows_acl import _dacl_facts, _judge, _mode_restricted
 
 logger = logging.getLogger("jarvis.common.fs_permissions")
 
@@ -54,10 +60,10 @@ def restrict_to_current_user(path: Path) -> bool:
     if os.name != "nt":
         try:
             os.chmod(target, stat.S_IRUSR | stat.S_IWUSR)
-            return (stat.S_IMODE(target.stat().st_mode) & 0o077) == 0
         except OSError:
             logger.warning("收紧文件权限失败：%s", target, exc_info=True)
             return False
+        return _mode_restricted(target)
     try:
         import ntsecuritycon
         import win32api
@@ -96,10 +102,7 @@ def is_restricted_to_current_user(path: Path) -> bool:
     """只读检查：DACL 已保护、且只剩当前用户一条允许 ACE。"""
     target = Path(path)
     if os.name != "nt":
-        try:
-            return (stat.S_IMODE(target.stat().st_mode) & 0o077) == 0
-        except OSError:
-            return False
+        return _mode_restricted(target)
     try:
         import win32security
 
@@ -107,9 +110,10 @@ def is_restricted_to_current_user(path: Path) -> bool:
             str(target), win32security.DACL_SECURITY_INFORMATION
         )
         control = descriptor.GetSecurityDescriptorControl()[0]
-        if not control & win32security.SE_DACL_PROTECTED:
-            return False
-        return dacl_is_current_user_only(descriptor.GetSecurityDescriptorDacl())
+        facts = _dacl_facts(descriptor.GetSecurityDescriptorDacl())
+        facts["protected"] = bool(
+            control & win32security.SE_DACL_PROTECTED)
+        return _judge("fs_dacl_gate", facts)
     except Exception:  # noqa: BLE001 - 读不到就按“未收紧”处理
         return False
 

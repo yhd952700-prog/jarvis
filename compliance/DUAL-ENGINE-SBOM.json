@@ -4359,6 +4359,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/common/windows_acl.py + src/common/fs_permissions.py Python judgement deleted (ACL/mode verdicts moved to TS sole authority; adapter probes typed facts only, path/SID text never cross IPC, stat/descriptor/ACE probes and chmod/ACL-write/secure-delete execution stay Python, core unavailable reads as not restricted fail closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-acl-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS acl judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/acl-judgement.ts (IPC security.acl; Python adapter src/dual_engine/acl_judgement.py + src/common/windows_acl.py + src/common/fs_permissions.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-acl-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/common/totp_core.py Python judgement deleted (totp shell verdicts moved to TS sole authority; adapter probes typed facts only, secret/code text never cross IPC, type/character-class/padding/Base32 decode/space stripping probes and pyotp computation stay Python, core unavailable fails closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

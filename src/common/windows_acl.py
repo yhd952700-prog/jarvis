@@ -6,6 +6,14 @@ Windows 用户可访问”。Windows 的 ``chmod`` 只等于只读位，不能�
 DACL** 复核，而不是“调用没报错就算成功”。
 
 POSIX 平台退回 ``0600``，并同样读回 mode 位复核。
+
+判定唯一权威是 TS 核心 ``sidecar/src/acl-judgement.ts``
+（双引擎 320 批 A，IPC ``security.acl``）：POSIX mode
+owner-only 掩码、DACL protected 位、ACE 类型/继承标志/
+当前用户 SID 成员门全归 TS；本模块只探针（stat mode、
+descriptor control 位、ACE type+flags、SID 相等布尔）与
+执行（chmod/ACL 写入/安全删除），路径与 SID 原文不进
+IPC。核心不可用按「未受限」fail-closed，绝不编造通过。
 """
 from __future__ import annotations
 
@@ -17,6 +25,72 @@ from pathlib import Path
 from typing import Any, Optional
 
 logger = logging.getLogger("jarvis.common.windows_acl")
+
+
+def _judge(method: str, facts: dict) -> bool:
+    """One ACL verdict from the TS core; an
+    unavailable core reads as not restricted
+    (fail closed), never a fabricated pass."""
+    try:
+        from src.dual_engine import acl_judgement as contract
+
+        verdict = contract.judge(
+            method, contract.GLOBAL_SPACE, facts)
+    except Exception:  # noqa: BLE001 - fail closed
+        logger.warning(
+            "ACL 判定核心不可用，按未受限处理", exc_info=True)
+        return False
+    return verdict.get("valid") is True
+
+
+def _mode_restricted(path: Path) -> bool:
+    """Probe stat mode; the owner-only mask
+    verdict itself is the TS core's."""
+    try:
+        mode: int | None = stat.S_IMODE(path.stat().st_mode)
+    except OSError:
+        mode = None
+    return _judge("mode_gate", {"mode": mode})
+
+
+def _dacl_facts(dacl: Any,
+                wanted_sid: Optional[str] = None) -> dict:
+    """Probe DACL facts in legacy order; SID text
+    stays local, only equality booleans cross IPC."""
+    is_nt = os.name == "nt"
+    present = dacl is not None
+    probe_ok = True
+    entries: list[dict] = []
+    allowed_type = 0
+    inherited_flag = 0x10
+    if is_nt and present:
+        try:
+            import win32security
+
+            wanted = wanted_sid or \
+                win32security.ConvertSidToStringSid(
+                    current_user_sid())
+            inherited_flag = getattr(
+                win32security, "INHERITED_ACE", 0x10)
+            allowed_type = getattr(
+                win32security, "ACCESS_ALLOWED_ACE_TYPE", 0)
+            entries = [
+                {"type": entry["type"],
+                 "flags": entry["flags"],
+                 "sid_matches": entry["sid"] == wanted}
+                for entry in dacl_entries(dacl)
+            ]
+        except Exception:  # noqa: BLE001 - fail closed
+            probe_ok = False
+            entries = []
+    return {
+        "is_nt": is_nt,
+        "dacl_present": present,
+        "probe_ok": probe_ok,
+        "allowed_type": allowed_type,
+        "inherited_flag": inherited_flag,
+        "entries": entries,
+    }
 
 
 def current_user_sid() -> Any:
@@ -53,9 +127,9 @@ def tighten_current_user_only(path: Path) -> bool:
     if os.name != "nt":
         try:
             os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
-            return (stat.S_IMODE(path.stat().st_mode) & 0o077) == 0
         except OSError:
             return False
+        return _mode_restricted(path)
     try:
         import ntsecuritycon
         import win32security
@@ -79,10 +153,7 @@ def tighten_current_user_only(path: Path) -> bool:
 def acl_is_current_user_only(path: Path) -> bool:
     """读回实际 DACL，判断是否“只有当前用户、无继承、无其他主体”。"""
     if os.name != "nt":
-        try:
-            return (stat.S_IMODE(path.stat().st_mode) & 0o077) == 0
-        except OSError:
-            return False
+        return _mode_restricted(path)
     try:
         import win32security
 
@@ -118,30 +189,13 @@ def dacl_entries(dacl: Any) -> list[dict[str, Any]]:
 
 
 def dacl_is_current_user_only(dacl: Any, wanted_sid: Optional[str] = None) -> bool:
-    """对已取出的 DACL 做“只有当前用户”的断言，供文件与命名管道共用。"""
-    if os.name != "nt":
-        return False
-    if dacl is None:
-        return False
-    try:
-        import win32security
+    """对已取出的 DACL 做“只有当前用户”的断言，供文件与命名管道共用。
 
-        wanted = wanted_sid or win32security.ConvertSidToStringSid(current_user_sid())
-        inherited_flag = getattr(win32security, "INHERITED_ACE", 0x10)
-        allowed_type = getattr(win32security, "ACCESS_ALLOWED_ACE_TYPE", 0)
-        entries = dacl_entries(dacl)
-        if not entries:
-            return False
-        for entry in entries:
-            if entry["type"] != allowed_type:
-                return False
-            if entry["flags"] & inherited_flag:
-                return False
-            if entry["sid"] != wanted:
-                return False
-        return True
-    except Exception:  # noqa: BLE001
-        return False
+    判定（非 Windows/无 DACL/空 DACL/非 allow ACE/继承
+    ACE/非当前用户 SID 一律不通过）唯一权威是 TS 核心；
+    本函数只探针 typed facts。
+    """
+    return _judge("dacl_gate", _dacl_facts(dacl, wanted_sid))
 
 
 def secure_delete_file(path: Path, *, passes: int = 1) -> bool:

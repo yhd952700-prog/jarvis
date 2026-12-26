@@ -308,6 +308,7 @@ import { dispatchIntelEvaluatePlan } from "./intel-evaluate-plan-judgement.ts";
 import { dispatchContextBudget } from "./context-budget-judgement.ts";
 import { dispatchIntelDecision } from "./intel-decision-judgement.ts";
 import { dispatchGlobalLegacy } from "./global-legacy-judgement.ts";
+import { dispatchAcl } from "./acl-judgement.ts";
 import { dispatchTotp } from "./totp-judgement.ts";
 import { dispatchApiDebug } from "./tech-api-debug-judgement.ts";
 import { dispatchDbGuard } from "./tech-db-guard-judgement.ts";
@@ -901,6 +902,7 @@ async function dispatch(
     case "intel.evaluate_plan":
     case "context.budget":
     case "intel.decision":
+    case "security.acl":
     case "security.totp":
     case "tech.api_debug":
     case "tech.db_guard":
@@ -2513,6 +2515,12 @@ async function dispatch(
                                               })
                                           : method === "intel.decision"
                                             ? dispatchIntelDecision({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "security.acl"
+                                            ? dispatchAcl({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,
