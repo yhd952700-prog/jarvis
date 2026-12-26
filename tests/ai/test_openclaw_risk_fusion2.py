@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -274,7 +275,7 @@ def test_legacy_old_format_id_blocks_replay(tmp_path):
     inbox_store.persist_external_message({
         "id": "telegram:100", "channel": "telegram", "source": "inbound",
         "kind": "message", "title": "t", "sender": "tester", "text": "hi",
-        "created_at": "2026-12-19T00:00:00+00:00", "read": False})
+        "created_at": (datetime.now(timezone.utc) - timedelta(days=1)).isoformat(), "read": False})
     seen = []
     result = channels.deliver_inbound(
         _msg(), whitelist_path=wl,
@@ -290,7 +291,7 @@ def test_legacy_d_format_id_blocks_replay(tmp_path):
         "id": f"telegram:{GROUP}:100", "channel": "telegram",
         "source": "inbound", "kind": "message", "title": "t",
         "sender": "tester", "text": "hi",
-        "created_at": "2026-12-19T00:00:00+00:00", "read": False})
+        "created_at": (datetime.now(timezone.utc) - timedelta(days=1)).isoformat(), "read": False})
     seen = []
     result = channels.deliver_inbound(
         _msg(conversation=GROUP), whitelist_path=wl,
