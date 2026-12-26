@@ -8,6 +8,7 @@ Bulkhead / CircuitBreaker / Retry 此前各写一份逐字相同的
 """
 from __future__ import annotations
 
+import dataclasses
 import functools
 from typing import Any, Callable
 
@@ -25,13 +26,22 @@ class CallDecoratorMixin:
 
     @property
     def config(self) -> Any:
-        """Get the pattern configuration."""
+        """Get a copy of the pattern configuration.
+
+        Mutating the returned config must not widen the live
+        pattern (circuit-check copy口径, now sole authority here).
+        """
+        if dataclasses.is_dataclass(self._config):
+            return dataclasses.replace(self._config)
         return self._config
 
     def call(self, func: Callable, *args: Any, **kwargs: Any) -> Any:
         raise NotImplementedError
 
     def __call__(self, func: Callable) -> Callable:
+        if not callable(func):
+            raise TypeError("decorated target must be callable")
+
         @functools.wraps(func)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             return self.call(func, *args, **kwargs)

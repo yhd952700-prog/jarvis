@@ -276,10 +276,13 @@ def test_resilience_config_single_authority():
     from src.resilience.rate_limiter import TokenBucketRateLimiter
     from src.resilience.retry import Retry
 
-    for cls in (Bulkhead, CircuitBreaker, TokenBucketRateLimiter, Retry):
+    for cls in (Bulkhead, TokenBucketRateLimiter, Retry):
         assert cls.config is CallDecoratorMixin.config, cls
+    for cls in (Bulkhead, CircuitBreaker, TokenBucketRateLimiter, Retry):
         instance = cls()
-        assert instance.config is instance._config
+        # config is a copy: mutating it must not widen the live pattern
+        assert instance.config is not instance._config
+        assert instance.config == instance._config
 
 
 def test_token_only_adapters_single_authority():

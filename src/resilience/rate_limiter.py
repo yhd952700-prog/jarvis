@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Callable, Optional
 
+from src.common import resilience_value as rv
 from src.common.rate_counting import get_rate_counter, validate_bucket_params
 from src.resilience.decorator import CallDecoratorMixin
 
@@ -25,6 +26,10 @@ class RateLimitUnit(Enum):
 
 class RateLimitExceededError(Exception):
     def __init__(self, name: str = "rate_limiter", message: str = None):
+        try:
+            name = rv.name(name)
+        except ValueError:
+            name = "rate_limiter"
         self.name = name
         super().__init__(message or f"Rate limit exceeded for '{name}'.")
 
@@ -39,11 +44,11 @@ class RateLimiterMetrics:
 
     def to_dict(self) -> dict:
         return {
-            "total_requests": self.total_requests,
-            "allowed_requests": self.allowed_requests,
-            "rejected_requests": self.rejected_requests,
-            "total_wait_time": self.total_wait_time,
-            "max_wait_time": self.max_wait_time,
+            "total_requests": rv.count(self.total_requests),
+            "allowed_requests": rv.count(self.allowed_requests),
+            "rejected_requests": rv.count(self.rejected_requests),
+            "total_wait_time": rv.duration(self.total_wait_time),
+            "max_wait_time": rv.duration(self.max_wait_time),
         }
 
     def reset(self) -> None:
@@ -56,6 +61,22 @@ class RateLimiterConfig:
     unit: RateLimitUnit = RateLimitUnit.PER_SECOND
     burst_capacity: float = 10.0
     name: str = "default"
+
+    def __post_init__(self):
+        self.rate = rv.number(
+            self.rate, "rate", lo=0.0, hi=rv.MAX_RATE, lo_open=True)
+        if isinstance(self.unit, str):
+            try:
+                self.unit = RateLimitUnit(self.unit)
+            except ValueError:
+                raise ValueError(
+                    "unit must be a RateLimitUnit") from None
+        if not isinstance(self.unit, RateLimitUnit):
+            raise ValueError("unit must be a RateLimitUnit")
+        self.burst_capacity = rv.number(
+            self.burst_capacity, "burst_capacity",
+            lo=0.0, hi=rv.MAX_RATE, lo_open=True)
+        self.name = rv.name(self.name)
 
     @property
     def refill_rate(self) -> float:
@@ -115,19 +136,28 @@ class TokenBucketRateLimiter(CallDecoratorMixin):
                 self._metrics.rejected_requests += 1
         return hit.allowed
 
+    def _check_tokens_fit(self, tokens: float) -> None:
+        validate_bucket_params(
+            self._config.burst_capacity, self._config.refill_rate, tokens)
+        if float(tokens) > self._config.burst_capacity:
+            raise ValueError("tokens exceed burst_capacity; never fits")
+
     def acquire(self, tokens: float = 1.0, timeout: Optional[float] = None) -> bool:
+        timeout = rv.timeout_or_none(timeout)
+        self._check_tokens_fit(tokens)
         start = time.monotonic()
+        with self._lock:
+            self._metrics.total_requests += 1
         while True:
             hit = self._hit(tokens)
-            with self._lock:
-                self._metrics.total_requests += 1
-                if hit.allowed:
+            if hit.allowed:
+                with self._lock:
                     self._metrics.allowed_requests += 1
                     waited = time.monotonic() - start
                     self._metrics.total_wait_time += waited
                     self._metrics.max_wait_time = max(
                         self._metrics.max_wait_time, waited)
-                    return True
+                return True
             wait = max(0.001, hit.reset_time - time.time())
             if timeout is not None:
                 remaining = timeout - (time.monotonic() - start)
@@ -139,8 +169,7 @@ class TokenBucketRateLimiter(CallDecoratorMixin):
             time.sleep(min(wait, 0.05))
 
     def wait_time(self, tokens: float = 1.0) -> float:
-        validate_bucket_params(
-            self._config.burst_capacity, self._config.refill_rate, tokens)
+        self._check_tokens_fit(tokens)
         if self.available_tokens >= tokens:
             return 0.0
         reset = self._counter.bucket_reset_time(
@@ -158,6 +187,8 @@ class TokenBucketRateLimiter(CallDecoratorMixin):
             self._metrics.reset()
 
     def __call__(self, func: Callable) -> Callable:
+        rv.callable_func(func, "rate-limited target")
+
         @functools.wraps(func)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             self.acquire()
@@ -180,6 +211,7 @@ def rate_limited(
     name: str = "default",
     blocking: bool = True,
 ) -> Callable:
+    blocking = rv.flag(blocking, "blocking")
     limiter = TokenBucketRateLimiter(
         rate=rate, unit=unit, burst_capacity=burst_capacity, name=name,
     )
@@ -192,7 +224,9 @@ def rate_limited(
             elif not limiter.try_acquire():
                 raise RateLimitExceededError(
                     name=name,
-                    message=f"Rate limit exceeded for '{name}': {rate} per {unit.value}",
+                    message=(f"Rate limit exceeded for "
+                             f"'{limiter.config.name}': {rate} per "
+                             f"{limiter.config.unit.value}"),
                 )
             return func(*args, **kwargs)
         return wrapper

@@ -22,7 +22,6 @@ All waits are capped at ``max_delay`` before optional jitter, exactly as
 the hand-written implementation capped them.
 """
 
-import math
 import random
 import threading
 from dataclasses import dataclass
@@ -41,6 +40,7 @@ from tenacity import (
 )
 from tenacity.wait import wait_base
 
+from src.common import resilience_value as rv
 from src.resilience.decorator import CallDecoratorMixin
 
 
@@ -95,11 +95,11 @@ class RetryStats:
             Dictionary representation of stats.
         """
         return {
-            "total_calls": self.total_calls,
-            "total_retries": self.total_retries,
-            "total_failures": self.total_failures,
-            "total_successes": self.total_successes,
-            "last_retry_count": self.last_retry_count,
+            "total_calls": rv.count(self.total_calls),
+            "total_retries": rv.count(self.total_retries),
+            "total_failures": rv.count(self.total_failures),
+            "total_successes": rv.count(self.total_successes),
+            "last_retry_count": rv.count(self.last_retry_count),
         }
 
     def reset(self) -> None:
@@ -133,6 +133,33 @@ class RetryConfig:
     jitter_factor: float = 0.1
     retry_on_exceptions: Tuple[Type[Exception], ...] = (Exception,)
     retry_condition: Optional[Callable[[Exception], bool]] = None
+
+    def __post_init__(self):
+        if isinstance(self.max_retries, bool) or not isinstance(
+                self.max_retries, int):
+            raise ValueError("max_retries must be an int")
+        self.max_retries = min(max(self.max_retries, -100), 100)
+        self.base_delay = rv.clamped_or_default(
+            self.base_delay, "base_delay", lo=0.0, hi=3600.0, default=1.0)
+        self.max_delay = rv.clamped_or_default(
+            self.max_delay, "max_delay", lo=0.0, hi=3600.0, default=60.0)
+        if isinstance(self.backoff_strategy, str):
+            try:
+                self.backoff_strategy = BackoffStrategy(
+                    self.backoff_strategy)
+            except ValueError:
+                raise ValueError(
+                    "backoff_strategy must be a BackoffStrategy") from None
+        if not isinstance(self.backoff_strategy, BackoffStrategy):
+            raise ValueError("backoff_strategy must be a BackoffStrategy")
+        self.jitter = rv.flag(self.jitter, "jitter")
+        self.jitter_factor = rv.clamped_or_default(
+            self.jitter_factor, "jitter_factor", lo=0.0, hi=1.0,
+            default=0.1)
+        self.retry_on_exceptions = rv.exception_tuple(
+            self.retry_on_exceptions, "retry_on_exceptions")
+        self.retry_condition = rv.callable_or_none(
+            self.retry_condition, "retry_condition")
 
 
 class _JitterWait(wait_base):
@@ -193,35 +220,19 @@ class Retry(CallDecoratorMixin):
             retry_on_exceptions: Exception types that trigger retry.
             retry_condition: Custom callable to decide retry.
         """
-        # Bounded/finite config (retry sweep 2026-12-26): an unbounded
-        # max_retries made the Fibonacci wait chain allocate one term
-        # per retry; NaN/inf/negative delays reached time.sleep and
-        # masked the real failure. Clamp at this sole authority.
-        def _delay(value: float, default: float) -> float:
-            try:
-                v = float(value)
-            except (TypeError, ValueError):
-                return default
-            if not math.isfinite(v):
-                return default
-            return min(max(v, 0.0), 3600.0)
-
-        try:
-            retries = int(max_retries)
-        except (TypeError, ValueError, OverflowError):
-            retries = 3
-        jf = float(jitter_factor) if isinstance(
-            jitter_factor, (int, float)) else 0.1
-        if not math.isfinite(jf):
-            jf = 0.1
+        # Bounded/finite config (retry sweep 2026-12-26, shape
+        # judgement resilience-check): RetryConfig.__post_init__ is
+        # the sole authority; garbage shapes are refused, finite
+        # numbers keep the established clamps.
         self._config = RetryConfig(
-            max_retries=min(retries, 100),
-            base_delay=_delay(base_delay, 1.0),
-            max_delay=_delay(max_delay, 60.0),
+            max_retries=max_retries,
+            base_delay=base_delay,
+            max_delay=max_delay,
             backoff_strategy=backoff_strategy,
             jitter=jitter,
-            jitter_factor=min(max(jf, 0.0), 1.0),
-            retry_on_exceptions=retry_on_exceptions or (Exception,),
+            jitter_factor=jitter_factor,
+            retry_on_exceptions=(Exception,)
+            if retry_on_exceptions is None else retry_on_exceptions,
             retry_condition=retry_condition,
         )
         self._stats = RetryStats()
@@ -248,7 +259,7 @@ class Retry(CallDecoratorMixin):
             wait = wait_chain(
                 *[wait_fixed(min(base * term, cap)) for term in terms]
             )
-        else:  # EXPONENTIAL (and any unknown value, as before)
+        else:  # EXPONENTIAL (unknown values refused at construction)
             wait = wait_exponential(multiplier=base, exp_base=2, max=cap)
 
         if self._config.jitter:
@@ -271,6 +282,9 @@ class Retry(CallDecoratorMixin):
         Kept for contract compatibility; the value comes from the same
         tenacity wait object the retry loop sleeps on.
         """
+        if isinstance(attempt, bool) or not isinstance(attempt, int) \
+                or not 0 <= attempt <= 10000:
+            raise ValueError("attempt must be an int in 0..10000")
         return self._wait(SimpleNamespace(attempt_number=attempt + 1))
 
     def _should_retry(self, exc: Exception) -> bool:
@@ -289,7 +303,7 @@ class Retry(CallDecoratorMixin):
         # Check custom retry condition if provided
         if self._config.retry_condition is not None:
             try:
-                return bool(self._config.retry_condition(exc))
+                return self._config.retry_condition(exc) is True
             except Exception:
                 return False
 
@@ -310,6 +324,7 @@ class Retry(CallDecoratorMixin):
             MaxRetriesExceededError: If all retries are exhausted, or the
                 failure is not retryable (attempts = retries performed).
         """
+        rv.callable_func(func, "retry target")
         if self._config.max_retries < 0:
             # Preserve the old loop's behaviour: no attempt is made.
             with self._lock:
@@ -345,7 +360,14 @@ class Retry(CallDecoratorMixin):
         )
         try:
             result = retrying(_invoke)
-        except Exception:
+        except BaseException as exc:
+            if not isinstance(exc, Exception):
+                with self._lock:
+                    self._stats.total_calls += 1
+                    self._stats.total_failures += 1
+                    self._stats.last_retry_count = max(
+                        0, attempts_made - 1)
+                raise
             retries = max(0, attempts_made - 1)
             with self._lock:
                 self._stats.total_calls += 1

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Callable, Any, Optional, Dict
 from collections import deque
 
+from src.common import resilience_value as rv
 from src.common.bulk_value import (
     bulkhead_config_or_raise, bulkhead_name_or_none,
     bulkhead_timeout_or_raise,
@@ -60,14 +61,14 @@ class BulkheadMetrics:
             Dictionary representation of metrics.
         """
         return {
-            "total_calls": self.total_calls,
-            "active_calls": self.active_calls,
-            "queued_calls": self.queued_calls,
-            "rejected_calls": self.rejected_calls,
-            "completed_calls": self.completed_calls,
-            "failed_calls": self.failed_calls,
-            "total_wait_time": self.total_wait_time,
-            "max_wait_time": self.max_wait_time,
+            "total_calls": rv.count(self.total_calls),
+            "active_calls": rv.count(self.active_calls),
+            "queued_calls": rv.count(self.queued_calls),
+            "rejected_calls": rv.count(self.rejected_calls),
+            "completed_calls": rv.count(self.completed_calls),
+            "failed_calls": rv.count(self.failed_calls),
+            "total_wait_time": rv.duration(self.total_wait_time),
+            "max_wait_time": rv.duration(self.max_wait_time),
         }
 
     def reset(self) -> None:
@@ -305,6 +306,7 @@ class Bulkhead(CallDecoratorMixin):
             BulkheadFullError: If bulkhead is at capacity and queue is full.
             Exception: Re-raises any exception from func.
         """
+        rv.callable_func(func, "bulkhead target")
         if not self.acquire():
             raise BulkheadFullError(
                 name=self._config.name,
@@ -317,7 +319,7 @@ class Bulkhead(CallDecoratorMixin):
 
         try:
             result = func(*args, **kwargs)
-        except Exception:
+        except BaseException:
             with self._condition:
                 if self._active > 0:
                     self._active -= 1
@@ -426,6 +428,8 @@ class BulkheadRegistry:
             raise ValueError("invalid bulkhead name")
         with self._lock:
             if name not in self._bulkheads:
+                if len(self._bulkheads) >= 1000:
+                    raise ValueError("bulkhead registry is full")
                 self._bulkheads[name] = Bulkhead(
                     max_concurrent=max_concurrent,
                     max_queue_size=max_queue_size,

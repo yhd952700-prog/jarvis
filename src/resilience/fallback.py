@@ -5,12 +5,15 @@ Provides graceful degradation with multiple fallback strategies,
 fallback caching, and circuit breaker integration.
 """
 
+import hashlib
 import time
 import threading
 import functools
 from dataclasses import dataclass
 from enum import Enum
 from typing import Callable, Any, Optional, List, Dict, Type, Tuple
+
+from src.common import resilience_value as rv
 
 
 class FallbackStrategy(Enum):
@@ -50,7 +53,8 @@ class FallbackResult:
         Returns:
             True if result is from a fallback source.
         """
-        return self.fallback_index > 0 or self.source not in ("primary", "none")
+        return rv.fallback_index(self.fallback_index) > 0 or \
+            rv.source(self.source) not in ("primary", "none")
 
     def to_dict(self) -> dict:
         """Convert to dictionary.
@@ -60,9 +64,9 @@ class FallbackResult:
         """
         return {
             "value": self.value,
-            "fallback_index": self.fallback_index,
-            "source": self.source,
-            "duration_seconds": self.duration_seconds,
+            "fallback_index": rv.fallback_index(self.fallback_index),
+            "source": rv.source(self.source),
+            "duration_seconds": rv.duration(self.duration_seconds),
             "is_fallback": self.is_fallback,
         }
 
@@ -93,12 +97,12 @@ class FallbackMetrics:
             Dictionary representation.
         """
         return {
-            "total_calls": self.total_calls,
-            "primary_successes": self.primary_successes,
-            "fallback_used": self.fallback_used,
-            "cache_hits": self.cache_hits,
-            "cache_misses": self.cache_misses,
-            "all_failed": self.all_failed,
+            "total_calls": rv.count(self.total_calls),
+            "primary_successes": rv.count(self.primary_successes),
+            "fallback_used": rv.count(self.fallback_used),
+            "cache_hits": rv.count(self.cache_hits),
+            "cache_misses": rv.count(self.cache_misses),
+            "all_failed": rv.count(self.all_failed),
         }
 
     def reset(self) -> None:
@@ -152,16 +156,18 @@ class FallbackHandler:
             catch_exceptions: Exception types that trigger fallback.
             name: Name for this fallback handler.
         """
-        self._fallbacks = fallbacks or []
+        self._fallbacks = rv.callable_list(fallbacks, "fallbacks")
         self._default_value = default_value
-        self._use_cache = use_cache
-        self._cache_ttl = cache_ttl
+        self._use_cache = rv.flag(use_cache, "use_cache")
+        self._cache_ttl = rv.number(
+            cache_ttl, "cache_ttl", lo=0.0, hi=rv.MAX_TTL)
         # Hard cap (cache-sweep2): unbounded cache grew forever on
         # distinct args; expired entries for never-re-read keys also
         # lingered. Both pruned on write.
-        self._cache_max_entries = max(1, int(cache_max_entries))
-        self._catch_exceptions = catch_exceptions
-        self._name = name
+        self._cache_max_entries = rv.cache_entries(cache_max_entries)
+        self._catch_exceptions = rv.exception_tuple(
+            catch_exceptions, "catch_exceptions")
+        self._name = rv.name(name)
 
         self._cache: Dict[str, Tuple[Any, float]] = {}
         self._metrics = FallbackMetrics()
@@ -204,9 +210,16 @@ class FallbackHandler:
         key_parts = [f"{module}:{qualname}"]
         key_parts.extend(repr(a) for a in args)
         key_parts.extend(f"{k}={repr(v)}" for k, v in sorted(kwargs.items()))
-        return "|".join(key_parts)
+        # Length-prefixed hash: bounded key, no separator ambiguity,
+        # huge args do not become huge cache keys.
+        digest = hashlib.sha256()
+        for part in key_parts:
+            encoded = part.encode("utf-8", "surrogatepass")
+            digest.update(len(encoded).to_bytes(8, "big"))
+            digest.update(encoded)
+        return digest.hexdigest()
 
-    def _get_cached(self, key: str) -> Optional[Any]:
+    def _get_cached(self, key: str) -> Tuple[bool, Any]:
         """Get a value from cache if it exists and is not expired.
 
         Must be called with the lock held.
@@ -218,22 +231,22 @@ class FallbackHandler:
             Cached value, or None if not found/expired.
         """
         if not self._use_cache:
-            return None
+            return False, None
 
         entry = self._cache.get(key)
         if entry is None:
             self._metrics.cache_misses += 1
-            return None
+            return False, None
 
         value, timestamp = entry
         if time.monotonic() - timestamp > self._cache_ttl:
             # Expired
             del self._cache[key]
             self._metrics.cache_misses += 1
-            return None
+            return False, None
 
         self._metrics.cache_hits += 1
-        return value
+        return True, value
 
     def _set_cached(self, key: str, value: Any) -> None:
         """Store a value in the cache.
@@ -272,6 +285,7 @@ class FallbackHandler:
         Returns:
             FallbackResult with the value and source information.
         """
+        rv.callable_func(func, "fallback primary")
         start_time = time.monotonic()
         cache_key = self._cache_key(func, args, kwargs) if self._use_cache else ""
 
@@ -314,8 +328,8 @@ class FallbackHandler:
         # Try cached result as last resort
         if self._use_cache:
             with self._lock:
-                cached = self._get_cached(cache_key)
-                if cached is not None:
+                hit, cached = self._get_cached(cache_key)
+                if hit:
                     duration = time.monotonic() - start_time
                     self._metrics.total_calls += 1
                     self._metrics.fallback_used += 1
@@ -354,7 +368,10 @@ class FallbackHandler:
         Args:
             fallback: The fallback function to add.
         """
+        rv.callable_func(fallback, "fallback")
         with self._lock:
+            if len(self._fallbacks) >= rv.MAX_CALLABLES:
+                raise ValueError("fallback chain is full")
             self._fallbacks.append(fallback)
 
     def __call__(self, func: Callable) -> Callable:
@@ -409,7 +426,7 @@ class DegradationChain:
         Args:
             name: Name for this degradation chain.
         """
-        self._name = name
+        self._name = rv.name(name)
         self._levels: List[Dict[str, Any]] = []
         self._current_level: Optional[str] = None
         self._lock = threading.Lock()
@@ -448,11 +465,18 @@ class DegradationChain:
             handler: Function to execute at this level.
             description: Human-readable description.
         """
+        level_name = rv.name(name, "level name")
+        rv.callable_func(handler, "level handler")
+        level_description = rv.text(description)
         with self._lock:
+            if len(self._levels) >= rv.MAX_LEVELS:
+                raise ValueError("degradation chain is full")
+            if any(level["name"] == level_name for level in self._levels):
+                raise ValueError(f"duplicate level name: {level_name}")
             self._levels.append({
-                "name": name,
+                "name": level_name,
                 "handler": handler,
-                "description": description,
+                "description": level_description,
             })
 
     def execute(self, *args: Any, **kwargs: Any) -> FallbackResult:
@@ -485,6 +509,9 @@ class DegradationChain:
                 )
             except Exception:
                 continue
+            except BaseException:
+                self._current_level = None
+                raise
 
         duration = time.monotonic() - start_time
         self._current_level = None
