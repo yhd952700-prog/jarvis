@@ -38,6 +38,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from src.common.redirect_guard import CredentialSafeRedirectHandler
 from src.common.bool_value import parse_bool
+from src.common import evidence_value as evv
 
 logger = logging.getLogger("jarvis.evidence_chain")
 
@@ -107,6 +108,9 @@ def _load(path: Optional[Path] = None) -> Dict[str, Any]:
         raise EvidenceError("证据链账本已损坏（根节点不是对象），原文件保留。")
     if not isinstance(raw.setdefault("runs", []), list):
         raise EvidenceError("证据链账本已损坏（runs 形状非法），原文件保留。")
+    # 存量坏行读面清洗跳过（不回写）：一条坏行不崩整账本，
+    # 重复 run_id 首条为准。
+    raw["runs"] = evv.clean_runs(raw["runs"])
     return raw
 
 
@@ -133,7 +137,7 @@ def _save(state: Dict[str, Any], path: Optional[Path] = None) -> None:
 
 
 def _require_space(space_id: Any) -> str:
-    space = str(space_id or "").strip()
+    space = evv.space_or_empty(space_id)
     if not space:
         raise EvidenceError("证据 run 必须带 space_id（Space 隔离，fail-closed）")
     return space
@@ -174,58 +178,81 @@ def normalize_source(raw: Dict[str, Any], *, fetched_at: str = "",
                      _defer_tier: bool = False,
                      ) -> Dict[str, Any]:
     """把一条来源证据规范化；链接/摘录缺一即标 invalid（不丢弃、
-    不补造，守卫据此拒绝 supported）。"""
-    url = str(raw.get("url") or "").strip()
+    不补造，守卫据此拒绝 supported）。形状判定归 evidence_value：
+    非字符串字段不 str() 化成 repr 证据，抓取时间必须是真日期。"""
+    if not isinstance(raw, dict):
+        raw = {}
+    url = evv.text_or_empty(raw.get("url"), evv.MAX_URL, single_line=True)
     excerpt = re.sub(r"\s+", " ",
-                     str(raw.get("excerpt") or raw.get("snippet") or "")
-                     ).strip()[:_MAX_EXCERPT_CHARS]
-    kind = str(raw.get("kind") or "web").strip().lower()
+                     evv.text_or_empty(
+                         raw.get("excerpt") or raw.get("snippet"),
+                         evv.MAX_EXCERPT)).strip()[:_MAX_EXCERPT_CHARS]
+    kind = evv.text_or_empty(raw.get("kind"), 32, single_line=True).lower() \
+        or "web"
     if kind not in SOURCE_KINDS:
         kind = "web"
-    tier = str(raw.get("trust_tier") or "").strip().lower()
+    provider = evv.text_or_empty(raw.get("provider"), 128, single_line=True)
+    tier = evv.text_or_empty(
+        raw.get("trust_tier"), 32, single_line=True).lower()
     if tier not in TRUST_TIERS:
-        # _defer_tier: record_run 批量一次 IPC 定档，先留空占位。
-        tier = "" if _defer_tier else classify_tier(
-            url, str(raw.get("provider") or ""))
-    stance = str(raw.get("stance") or "supports").strip().lower()
+        tier = "" if _defer_tier else classify_tier(url, provider)
+    stance = evv.text_or_empty(
+        raw.get("stance"), 32, single_line=True).lower() or "supports"
     if stance not in STANCES:
         stance = "neutral"
-    sha = str(raw.get("sha256") or "").strip().lower()
+    sha = evv.text_or_empty(raw.get("sha256"), 128, single_line=True).lower()
     if not re.fullmatch(r"[0-9a-f]{64}", sha):
-        # 摘录指纹：点回原文时可核对摘录未被改写；文件类由调用方
-        # 传文件 sha256（上方正则命中时原样保留）。
         sha = hashlib.sha256(
             f"{url}\n{excerpt}".encode("utf-8")).hexdigest() \
             if excerpt else ""
-    stamp = str(raw.get("fetched_at") or fetched_at or "").strip()
+    stamp = evv.stamp_or_empty(raw.get("fetched_at"), fetched=True) or \
+        evv.stamp_or_empty(fetched_at, fetched=True)
+    file_path = evv.text_or_empty(raw.get("file_path"), 1024,
+                                  single_line=True)
+    screenshot_url = evv.text_or_empty(raw.get("screenshot_url"),
+                                       evv.MAX_URL, single_line=True)
     valid = bool(excerpt and stamp and (
-        _valid_url(url) or kind in ("file", "screenshot")
-        and (raw.get("file_path") or raw.get("screenshot_url"))))
+        _valid_url(url) or (kind in ("file", "screenshot")
+                            and (file_path or screenshot_url))))
+    publisher = evv.text_or_empty(
+        raw.get("publisher") or raw.get("site"), 200, single_line=True)
+    if not publisher and url:
+        try:
+            publisher = urllib.parse.urlsplit(url).hostname or ""
+        except ValueError:
+            publisher = ""
     return {
-        "source_id": str(raw.get("source_id") or uuid.uuid4().hex[:16]),
-        "title": str(raw.get("title") or url)[:300],
+        "source_id": evv.id_or_empty(raw.get("source_id"))
+        or uuid.uuid4().hex[:16],
+        "title": evv.text_or_empty(raw.get("title"), evv.MAX_TITLE,
+                                   single_line=True) or url[:300],
         "url": url,
-        "publisher": str(raw.get("publisher") or raw.get("site")
-                         or (urllib.parse.urlsplit(url).hostname or "")),
+        "publisher": publisher,
         "excerpt": excerpt,
         "fetched_at": stamp,
-        "published_at": str(raw.get("published_at") or ""),
+        "published_at": evv.stamp_or_empty(raw.get("published_at")),
         "trust_tier": tier,
         "stance": stance,
         "kind": kind,
-        "file_path": str(raw.get("file_path") or ""),
-        "file_version": str(raw.get("file_version")
-                            or raw.get("version") or ""),
+        "file_path": file_path,
+        "file_version": evv.text_or_empty(
+            raw.get("file_version") or raw.get("version"), 256,
+            single_line=True),
         "sha256": sha,
-        "screenshot_url": str(raw.get("screenshot_url") or ""),
-        "provider": str(raw.get("provider") or ""),
-        "extract_method": str(raw.get("extract_method") or ""),
+        "screenshot_url": screenshot_url,
+        "provider": provider,
+        "extract_method": evv.text_or_empty(
+            raw.get("extract_method"), 128, single_line=True),
         "valid": valid,
     }
 
 
 def _norm_value(value: Any) -> str:
-    text = re.sub(r"\s+", "", str(value or "")).strip().lower()
+    judged = evv.claim_value_or_none(value)
+    if judged is None:
+        # 摘录文本走同一入口时是长字符串：只认字符串原文。
+        judged = value if isinstance(value, str) else ""
+    text = re.sub(r"\s+", "", judged).strip().lower()
     return text.replace(",", "")
 
 
@@ -268,14 +295,17 @@ def _claim_facts(claims):
     for claim in claims:
         value = _norm_value(claim.get("value"))
         facts.append({
-            "topic": str(claim.get("topic") or "").strip() or "_default",
+            "topic": evv.text_or_empty(claim.get("topic"), evv.MAX_TOPIC,
+                                       single_line=True) or "_default",
             "value": value,
             "sources": [{
                 "valid": parse_bool(s.get("valid")),
-                "stance": str(s.get("stance") or ""),
+                "stance": evv.text_or_empty(s.get("stance"), 32,
+                                            single_line=True),
                 "excerpt_contains_value": bool(
                     value and value in _norm_value(s.get("excerpt"))),
-            } for s in claim.get("sources") or []],
+            } for s in evv.dict_rows(claim.get("sources"),
+                                     evv.MAX_SOURCES)],
         })
     return facts
 
@@ -290,6 +320,12 @@ def evaluate_claims(claims: List[Dict[str, Any]], *,
     - 同 topic 数值互异且各有证据 → 相关结论 conflict 并排；
     - 其余有证据 → supported。调用方自报 status 一律不采信。
     """
+    claims = evv.dict_rows(claims, evv.MAX_CLAIMS)
+    for claim in claims:
+        if not evv.id_or_empty(claim.get("claim_id")):
+            claim["claim_id"] = uuid.uuid4().hex[:16]
+        claim["sources"] = evv.dict_rows(claim.get("sources"),
+                                         evv.MAX_SOURCES)
     verdict = _judge([], _claim_facts(claims), space_id=space_id)
     return _apply_verdict(claims, verdict)
 
@@ -301,24 +337,37 @@ def record_run(*, space_id: str, question: str,
                path: Optional[Path] = None) -> Dict[str, Any]:
     """把一轮研究结论+证据落单一账本，状态由守卫裁定不由调用方报。"""
     space = _require_space(space_id)
-    q = str(question or "").strip()
+    q = evv.text_or_empty(question, evv.MAX_QUESTION)
     if not q:
         raise EvidenceError("研究问题不能为空")
+    if claims is not None and not isinstance(claims, (list, tuple)):
+        raise EvidenceError("claims 必须是列表")
     now = _now_iso()
     norm_claims: List[Dict[str, Any]] = []
-    for raw in claims or []:
-        text = str(raw.get("text") or "").strip()
+    seen_claims, seen_sources = set(), set()
+    for raw in evv.dict_rows(claims, evv.MAX_CLAIMS):
+        text = evv.text_or_empty(raw.get("text"), evv.MAX_TEXT)
         if not text:
             continue
         sources = [normalize_source(s, fetched_at=now, _defer_tier=True)
-                   for s in (raw.get("sources") or raw.get("evidence")
-                             or []) if isinstance(s, dict)]
+                   for s in evv.dict_rows(
+                       raw.get("sources") or raw.get("evidence"),
+                       evv.MAX_SOURCES)]
+        for source in sources:
+            if source["source_id"] in seen_sources:
+                source["source_id"] = uuid.uuid4().hex[:16]
+            seen_sources.add(source["source_id"])
+        claim_id = evv.id_or_empty(raw.get("claim_id")) \
+            or uuid.uuid4().hex[:16]
+        if claim_id in seen_claims:
+            claim_id = uuid.uuid4().hex[:16]
+        seen_claims.add(claim_id)
         norm_claims.append({
-            "claim_id": str(raw.get("claim_id") or uuid.uuid4().hex[:16]),
-            "text": text[:1000],
-            "topic": str(raw.get("topic") or q)[:200],
-            "value": (str(raw["value"]) if raw.get("value") not in
-                      (None, "") else None),
+            "claim_id": claim_id,
+            "text": text,
+            "topic": evv.text_or_empty(raw.get("topic"), evv.MAX_TOPIC,
+                                       single_line=True) or q[:200],
+            "value": evv.claim_value_or_none(raw.get("value")),
             "status": "unverified",
             "guard_note": "",
             "sources": sources,
@@ -337,15 +386,15 @@ def record_run(*, space_id: str, question: str,
     run = {
         "run_id": uuid.uuid4().hex[:16],
         "space_id": space,
-        "task_id": str(task_id or ""),
-        "session_id": str(session_id or ""),
+        "task_id": evv.id_or_empty(task_id),
+        "session_id": evv.id_or_empty(session_id),
         "question": q[:500],
         "status": status,
         "not_found_reason": reason if status != "supported" else "",
         "claims": norm_claims,
         "conflicts": conflicts,
         "counts": counts,
-        "provider_errors": [str(e)[:200] for e in (provider_errors or [])],
+        "provider_errors": evv.provider_errors_or_empty(provider_errors),
         "created_at": now,
         "checked_at": now,
     }
@@ -361,6 +410,7 @@ def list_runs(*, space_id: str, task_id: str = "", session_id: str = "",
               path: Optional[Path] = None) -> List[Dict[str, Any]]:
     space = _require_space(space_id)
     rows = [r for r in _load(path)["runs"] if r.get("space_id") == space]
+    task_id, session_id = evv.id_or_empty(task_id), evv.id_or_empty(session_id)
     if task_id:
         rows = [r for r in rows if r.get("task_id") == task_id]
     if session_id:
@@ -376,6 +426,7 @@ def count_runs(*, space_id: str, task_id: str = "", session_id: str = "",
     """过滤后总数（与 list_runs 同口径，不受 limit 截断冒充）。"""
     space = _require_space(space_id)
     rows = [r for r in _load(path)["runs"] if r.get("space_id") == space]
+    task_id, session_id = evv.id_or_empty(task_id), evv.id_or_empty(session_id)
     if task_id:
         rows = [r for r in rows if r.get("task_id") == task_id]
     if session_id:
@@ -387,6 +438,9 @@ def get_run(run_id: str, *, space_id: str,
             path: Optional[Path] = None) -> Optional[Dict[str, Any]]:
     """跨 Space 与不存在同形（None → HTTP 中立 404）。"""
     space = _require_space(space_id)
+    run_id = evv.id_or_empty(run_id)
+    if not run_id:
+        return None
     for run in _load(path)["runs"]:
         if run.get("run_id") == run_id and run.get("space_id") == space:
             return run
@@ -468,28 +522,45 @@ def search_openalex(query: str, limit: int = 5,
                     getter: Optional[Callable[[str, float], Any]] = None,
                     ) -> Dict[str, Any]:
     """OpenAlex 公开 API（无 Key）。失败诚实降级：sources=[]+error。"""
+    limit = evv.bounded_int(limit, 5, 1, 10)
+    query = evv.text_or_empty(query, 500, single_line=True)
     url = "https://api.openalex.org/works?" + urllib.parse.urlencode(
-        {"search": query, "per-page": max(1, min(limit, 10))})
+        {"search": query, "per-page": limit})
     try:
-        data = (getter or _http_get_json)(url, timeout)
+        data = (getter or _http_get_json)(
+            url, evv.timeout_or_default(timeout))
     except Exception as exc:  # noqa: BLE001 - 按源降级不翻整轮
         return {"provider": "openalex", "sources": [],
                 "error": _safe_provider_error(exc)}
     out = []
-    for work in (data.get("results") or [])[:limit]:
-        doi = str(work.get("doi") or "")
-        link = doi or str(work.get("id") or "")
+    results = data.get("results") if isinstance(data, dict) else None
+    for work in evv.dict_rows(results, limit):
+        doi = evv.text_or_empty(work.get("doi"), evv.MAX_URL,
+                                single_line=True)
+        link = doi or evv.text_or_empty(work.get("id"), evv.MAX_URL,
+                                        single_line=True)
         if not link:
             continue
-        inv = work.get("abstract_inverted_index") or {}
-        words = sorted(((pos, w) for w, poss in inv.items()
-                        for pos in poss)) if isinstance(inv, dict) else []
+        inv = work.get("abstract_inverted_index")
+        words = []
+        if isinstance(inv, dict):
+            for word, positions in list(inv.items())[:2000]:
+                if not isinstance(word, str) or not isinstance(
+                        positions, (list, tuple)):
+                    continue
+                words.extend((pos, word) for pos in positions
+                             if isinstance(pos, int)
+                             and not isinstance(pos, bool) and pos >= 0)
+            words.sort()
         abstract = " ".join(w for _, w in words)[:_MAX_EXCERPT_CHARS]
+        title = evv.text_or_empty(work.get("display_name"), evv.MAX_TITLE,
+                                  single_line=True)
         out.append({
-            "title": str(work.get("display_name") or link)[:300],
+            "title": title or link[:300],
             "url": link, "publisher": "OpenAlex",
-            "excerpt": abstract or str(work.get("display_name") or ""),
-            "published_at": str(work.get("publication_date") or ""),
+            "excerpt": abstract or title,
+            "published_at": evv.stamp_or_empty(
+                work.get("publication_date")),
             "provider": "openalex",
             "file_version": doi,
         })
@@ -502,29 +573,51 @@ def search_crossref(query: str, limit: int = 5,
                     getter: Optional[Callable[[str, float], Any]] = None,
                     ) -> Dict[str, Any]:
     """Crossref 公开 API（无 Key）。失败诚实降级同 OpenAlex。"""
+    limit = evv.bounded_int(limit, 5, 1, 10)
+    query = evv.text_or_empty(query, 500, single_line=True)
     url = "https://api.crossref.org/works?" + urllib.parse.urlencode(
-        {"query": query, "rows": max(1, min(limit, 10))})
+        {"query": query, "rows": limit})
     try:
-        data = (getter or _http_get_json)(url, timeout)
+        data = (getter or _http_get_json)(
+            url, evv.timeout_or_default(timeout))
     except Exception as exc:  # noqa: BLE001
         return {"provider": "crossref", "sources": [],
                 "error": _safe_provider_error(exc)}
-    items = ((data.get("message") or {}).get("items") or [])
+    message = data.get("message") if isinstance(data, dict) else None
+    items = message.get("items") if isinstance(message, dict) else None
     out = []
-    for item in items[:limit]:
-        doi = str(item.get("DOI") or "")
-        link = str(item.get("URL") or (f"https://doi.org/{doi}"
-                                       if doi else ""))
+    for item in evv.dict_rows(items, limit):
+        doi = evv.text_or_empty(item.get("DOI"), 512, single_line=True)
+        link = evv.text_or_empty(item.get("URL"), evv.MAX_URL,
+                                 single_line=True) or (
+            f"https://doi.org/{doi}" if doi else "")
         if not link:
             continue
-        title = " ".join(item.get("title") or []) or link
+        raw_title = item.get("title")
+        if isinstance(raw_title, str):
+            title = evv.text_or_empty(raw_title, evv.MAX_TITLE,
+                                      single_line=True)
+        elif isinstance(raw_title, (list, tuple)):
+            title = " ".join(
+                t for t in (evv.text_or_empty(x, evv.MAX_TITLE,
+                                              single_line=True)
+                            for x in raw_title[:10]) if t)
+        else:
+            title = ""
+        title = title or link
         abstract = re.sub(r"<[^>]+>", " ",
-                          str(item.get("abstract") or ""))
+                          evv.text_or_empty(item.get("abstract"), 10000))
         excerpt = re.sub(r"\s+", " ", abstract).strip() \
-            or f"{title} (DOI: {doi})" if doi else title
-        date_parts = ((item.get("published") or {}).get("date-parts")
-                      or [[None]])[0]
-        published = "-".join(str(p) for p in date_parts if p)
+            or (f"{title} (DOI: {doi})" if doi else title)
+        published_obj = item.get("published")
+        date_parts = published_obj.get("date-parts") \
+            if isinstance(published_obj, dict) else None
+        first = date_parts[0] if isinstance(date_parts, (list, tuple)) \
+            and date_parts else []
+        parts = [p for p in first if isinstance(p, int)
+                 and not isinstance(p, bool) and p > 0] \
+            if isinstance(first, (list, tuple)) else []
+        published = "-".join(str(p) for p in parts[:3])
         out.append({
             "title": title[:300], "url": link, "publisher": "Crossref",
             "excerpt": excerpt[:_MAX_EXCERPT_CHARS],
@@ -562,6 +655,8 @@ def fetch_excerpt(url: str, timeout: float = _FETCH_TIMEOUT,
                   opener: Any = None) -> Dict[str, Any]:
     """抓原文并经 Trafilatura 唯一权威提取摘录；失败抛错由调用方
     诚实降级为 snippet 证据（标注 extract_method，不冒充深读）。"""
+    url = evv.text_or_empty(url, evv.MAX_URL, single_line=True)
+    timeout = evv.timeout_or_default(timeout)
     _assert_fetchable(url)
     req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
     open_fn = opener.open if opener is not None else \
@@ -599,15 +694,18 @@ def research(*, space_id: str, question: str,
     from src.ai import web_research
 
     space = _require_space(space_id)
-    q = str(question or "").strip()
+    q = evv.text_or_empty(question, evv.MAX_QUESTION)
     if not q:
         raise EvidenceError("研究问题不能为空")
+    max_results = evv.bounded_int(max_results, 6, 1, 12)
+    deep_read_top = evv.bounded_int(deep_read_top, 3, 0, 12)
+    include_scholarly = include_scholarly is True
     errors: List[str] = []
     sources: List[Dict[str, Any]] = []
     if not web_research.enabled():
         errors.append("联网检索未开启（JARVIS_WEB_RESEARCH / 界面开关）")
     else:
-        report = web_research.search(q, limit=max(1, min(max_results, 12)))
+        report = web_research.search(q, limit=max_results)
         if report.error:
             errors.append(f"web_research: {report.error}"[:200])
         for item in report.sources:
@@ -649,12 +747,14 @@ def research(*, space_id: str, question: str,
     by_url = {s["url"]: s for s in sources}
     if claims:
         built = []
-        for raw in claims:
-            attached = [by_url[u] for u in
-                        (raw.get("evidence_urls") or []) if u in by_url]
-            attached.extend(s for s in (raw.get("sources") or [])
-                            if isinstance(s, dict)
-                            and s.get("url") in by_url)
+        for raw in evv.dict_rows(claims, evv.MAX_CLAIMS):
+            urls = raw.get("evidence_urls")
+            attached = [by_url[u] for u in urls[:evv.MAX_SOURCES]
+                        if isinstance(u, str) and u in by_url] \
+                if isinstance(urls, (list, tuple)) else []
+            attached.extend(s for s in evv.dict_rows(
+                raw.get("sources"), evv.MAX_SOURCES)
+                if s.get("url") in by_url)
             built.append({**raw, "sources": attached})
     else:
         built = [{
