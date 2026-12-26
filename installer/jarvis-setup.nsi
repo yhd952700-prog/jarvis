@@ -1157,6 +1157,22 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\MobaXterm"
     StrCpy $R0 1
   ${EndIf}
+  ; ResolumevMix用户数据根精确同拒（第三百一十四批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert
+  ; 精确根集）：$PROFILE\Documents\Resolume Arena
+  ; （演出工程）、$R3\Resolume Arena
+  ; （偏好，$R3=APPDATA）、
+  ; $PROFILE\Documents\vMix（预设）与
+  ; $R3\vMix（设置）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删
+  ; 现场演出工程/预设与设置，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ${If} ${DIR} == "$PROFILE\Documents\Resolume Arena"
+  ${OrIf} ${DIR} == "$R3\Resolume Arena"
+  ${OrIf} ${DIR} == "$PROFILE\Documents\vMix"
+  ${OrIf} ${DIR} == "$R3\vMix"
+    StrCpy $R0 1
+  ${EndIf}
   ; 通讯与媒体工具数据根精确同拒（第一百九十批 C，
   ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
   ; $R3\Telegram Desktop（Telegram Desktop tdata
