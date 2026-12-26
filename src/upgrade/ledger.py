@@ -15,8 +15,29 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from ..common.ledger_value import (
+    MAX_LEDGER_DETAIL_CHARS, ledger_detail_or_none,
+    ledger_id_or_none, ledger_label_or_none, ledger_path_or_none,
+    ledger_reason_text, ledger_version_or_none,
+    stored_detail_or_empty, stored_text_or_empty,
+    stored_text_or_none)
+from ..common.limit_value import clamped_limit
 from ..common.sqlite_no_mmap import apply_no_mmap
 from src.common.sqlite_store import SqliteCloseMixin
+
+
+def _detail_json(detail) -> str:
+    clean = ledger_detail_or_none(detail)
+    if clean is None:
+        raise ValueError("升级账本 detail 必须是对象。")
+    try:
+        payload = json.dumps(clean, ensure_ascii=False, sort_keys=True)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("升级账本 detail 不可序列化。") from exc
+    if len(payload) > MAX_LEDGER_DETAIL_CHARS:
+        raise ValueError("升级账本 detail 过大。")
+    return payload
+
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS upgrade_records (
@@ -62,9 +83,32 @@ class UpgradeLedger(SqliteCloseMixin):
         backup_id: Optional[str] = None,
         artifact_path: Optional[str] = None,
     ) -> Dict[str, Any]:
+        # Ledger check B: shape judgement in ledger_value.
+        # Int kind/status were str()-ified by TEXT affinity,
+        # list kind crashed binding, list detail read back
+        # as a list, and reason was unbounded.
+        clean_kind = ledger_label_or_none(kind)
+        clean_status = ledger_label_or_none(status)
+        clean_from = ledger_version_or_none(from_version)
+        clean_to = ledger_version_or_none(to_version)
+        clean_reason = ledger_reason_text(reason)
+        clean_backup = ledger_path_or_none(backup_id)
+        clean_artifact = ledger_path_or_none(artifact_path)
+        if (clean_kind is None or clean_status is None
+                or clean_reason is None
+                or (from_version is not None and clean_from is None)
+                or (to_version is not None and clean_to is None)
+                or (backup_id is not None and clean_backup is None)
+                or (artifact_path is not None
+                    and clean_artifact is None)):
+            raise ValueError("升级账本字段无效。")
+        kind, status = clean_kind, clean_status
+        from_version, to_version = clean_from, clean_to
+        reason, backup_id = clean_reason, clean_backup
+        artifact_path = clean_artifact
         record_id = uuid.uuid4().hex
         created_at = datetime.now(timezone.utc).isoformat()
-        payload = json.dumps(detail or {}, ensure_ascii=False, sort_keys=True)
+        payload = _detail_json(detail)
         with self._lock:
             self._conn.execute(
                 """
@@ -90,6 +134,8 @@ class UpgradeLedger(SqliteCloseMixin):
         return self.get(record_id) or {}
 
     def get(self, record_id: str) -> Optional[Dict[str, Any]]:
+        if ledger_id_or_none(record_id) is None:
+            return None
         with self._lock:
             row = self._conn.execute(
                 "SELECT * FROM upgrade_records WHERE id = ?", (record_id,)
@@ -111,17 +157,26 @@ class UpgradeLedger(SqliteCloseMixin):
         the next start can either complete or mark as interrupted, instead of
         silently disappearing.
         """
+        clean_status = ledger_label_or_none(status)
+        if clean_status is None or ledger_id_or_none(record_id) is None:
+            raise ValueError("升级账本字段无效。")
         fields: List[str] = ["status = ?"]
-        params: List[Any] = [status]
+        params: List[Any] = [clean_status]
         if reason is not None:
+            clean_reason = ledger_reason_text(reason)
+            if clean_reason is None:
+                raise ValueError("升级账本字段无效。")
             fields.append("reason = ?")
-            params.append(reason)
+            params.append(clean_reason)
         if detail is not None:
             fields.append("detail_json = ?")
-            params.append(json.dumps(detail, ensure_ascii=False, sort_keys=True))
+            params.append(_detail_json(detail))
         if backup_id is not None:
+            clean_backup = ledger_path_or_none(backup_id)
+            if clean_backup is None:
+                raise ValueError("升级账本字段无效。")
             fields.append("backup_id = ?")
-            params.append(backup_id)
+            params.append(clean_backup)
         params.append(record_id)
         with self._lock:
             self._conn.execute(
@@ -140,18 +195,20 @@ class UpgradeLedger(SqliteCloseMixin):
     ) -> List[Dict[str, Any]]:
         clauses: List[str] = []
         params: List[Any] = []
+        # Garbage filters match nothing (fail-closed), they do
+        # not crash binding or silently widen to unfiltered.
         if kind:
             clauses.append("kind = ?")
-            params.append(kind)
+            params.append(ledger_label_or_none(kind) or "\x00")
         if status:
             clauses.append("status = ?")
-            params.append(status)
+            params.append(ledger_label_or_none(status) or "\x00")
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         query = (
             f"SELECT * FROM upgrade_records {where} "
             "ORDER BY created_at DESC LIMIT ?"
         )
-        params.append(max(1, int(limit)))
+        params.append(clamped_limit(limit, default=50, high=1000))
         with self._lock:
             rows = self._conn.execute(query, params).fetchall()
         return [self._row_to_dict(row) for row in rows]
@@ -171,7 +228,15 @@ class UpgradeLedger(SqliteCloseMixin):
     def _row_to_dict(row: sqlite3.Row) -> Dict[str, Any]:
         result = dict(row)
         try:
-            result["detail"] = json.loads(result.pop("detail_json") or "{}")
-        except json.JSONDecodeError:
-            result["detail"] = {}
+            detail = json.loads(result.pop("detail_json") or "{}")
+        except (json.JSONDecodeError, TypeError):
+            detail = {}
+        # Stored non-dict detail ('123', '["x"]') reads as {}
+        # where consumers expect a dict.
+        result["detail"] = stored_detail_or_empty(detail)
+        for key in ("id", "created_at", "kind", "status", "reason"):
+            result[key] = stored_text_or_empty(result.get(key))
+        for key in ("from_version", "to_version", "backup_id",
+                    "artifact_path"):
+            result[key] = stored_text_or_none(result.get(key))
         return result

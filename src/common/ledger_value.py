@@ -116,3 +116,176 @@ def name_for_export(value: Any) -> str:
         " " if unicodedata.category(ch) == "Cc" else ch
         for ch in text)
     return " ".join(cleaned.split())
+
+
+# -- Ledger check B (2026-12-26): expense / upgrade / selfmod
+# ledgers beside the finance ledger.  Same rule: shape garbage
+# is refused on write and cleaned on read, never str()-ified
+# into the record and never allowed to poison later reads.
+
+#: One expense beyond this (10^13 yuan in cents) is not an
+#: expense; it is also far inside SQLite's int64, so the store
+#: never raises OverflowError on a gateway-supplied amount.
+MAX_EXPENSE_CENTS = 10 ** 15
+MAX_EXPENSE_CATEGORY_CHARS = 50
+MAX_EXPENSE_MERCHANT_CHARS = 200
+MAX_EXPENSE_SOURCE_CHARS = 32
+MAX_EXPENSE_OCR_CHARS = 20000
+MAX_LEDGER_ID_CHARS = 128
+#: Account-id set bound for IN (...) faces (SQLite variables).
+MAX_LEDGER_ACCOUNT_IDS = 10000
+MAX_LEDGER_LABEL_CHARS = 128
+MAX_LEDGER_VERSION_CHARS = 128
+MAX_LEDGER_PATH_CHARS = 4096
+#: Diagnostic reason text: truncated with a marker past this,
+#: never refused -- losing the failure record is worse.
+MAX_LEDGER_REASON_CHARS = 10000
+MAX_LEDGER_DETAIL_CHARS = 1000000
+MAX_SELFMOD_TITLE_CHARS = 500
+MAX_SELFMOD_RATIONALE_CHARS = 10000
+MAX_SELFMOD_DIFF_CHARS = 5000000
+MAX_SELFMOD_EDITS = 1000
+MAX_SELFMOD_COMMAND_PARTS = 100
+
+
+def expense_amount_or_none(value: Any) -> Optional[int]:
+    """Expense cents: a true int in (0, MAX], else None.
+
+    Bool landed as 1 cent, float as a REAL in an INTEGER
+    column, a string crashed the comparison, and a huge int
+    crashed SQLite binding (gateway amount had no ceiling).
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 0 < value <= MAX_EXPENSE_CENTS else None
+
+
+def ledger_id_or_none(value: Any) -> Optional[str]:
+    """Single-line ledger row id within cap, else None."""
+    return _clean_text(value, MAX_LEDGER_ID_CHARS)
+
+
+def expense_category_or_none(value: Any) -> Optional[str]:
+    return _clean_text(value, MAX_EXPENSE_CATEGORY_CHARS)
+
+
+def _clean_optional_text(value: Any, cap: int) -> Optional[str]:
+    """Optional single-line text: empty stays empty."""
+    if isinstance(value, str) and not value.strip():
+        return ""
+    return _clean_text(value, cap)
+
+
+def expense_merchant_or_none(value: Any) -> Optional[str]:
+    return _clean_optional_text(value, MAX_EXPENSE_MERCHANT_CHARS)
+
+
+def expense_source_or_none(value: Any) -> Optional[str]:
+    return _clean_text(value, MAX_EXPENSE_SOURCE_CHARS)
+
+
+def expense_account_or_none(value: Any) -> Optional[str]:
+    """Expense account id; empty is the legacy root account."""
+    return _clean_optional_text(value, MAX_LEDGER_ID_CHARS)
+
+
+def expense_ocr_or_none(value: Any) -> Optional[str]:
+    """OCR text: multi-line, bounded, string only."""
+    if not isinstance(value, str) or len(value) > MAX_EXPENSE_OCR_CHARS:
+        return None
+    if any(unicodedata.category(ch) == "Cc" and ch not in "\n\r\t"
+           for ch in value):
+        return None
+    return value
+
+
+def ledger_account_ids_or_none(value: Any) -> Optional[list]:
+    """Account-id set for list/delete faces.
+
+    None stays None (unfiltered).  A bare string is ONE
+    account -- iterating it per character let
+    ``account_ids="alice"`` list and delete expenses of
+    account ``"a"``.  Non-string entries are dropped
+    fail-closed; an unrecognised container reads as the
+    empty set (matches nothing), never as unfiltered.
+    """
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, (list, tuple, set, frozenset)):
+        ids = [item for item in value if isinstance(item, str)]
+        return ids[:MAX_LEDGER_ACCOUNT_IDS]
+    return []
+
+
+def ledger_period_or_none(year: Any, month: Any):
+    """(year, month) each None or a true int in range.
+
+    Month 13 silently read empty, a float crashed the
+    format, and True read as year 1.
+    """
+    def _part(v, low, high):
+        if v is None:
+            return None, True
+        if isinstance(v, bool) or not isinstance(v, int):
+            return None, False
+        return (v, True) if low <= v <= high else (None, False)
+
+    clean_year, ok_year = _part(year, 1900, 2200)
+    clean_month, ok_month = _part(month, 1, 12)
+    if not (ok_year and ok_month):
+        return None
+    return clean_year, clean_month
+
+
+def ledger_label_or_none(value: Any) -> Optional[str]:
+    """kind/status label: single-line token within cap."""
+    return _clean_text(value, MAX_LEDGER_LABEL_CHARS)
+
+
+def ledger_version_or_none(value: Any) -> Optional[str]:
+    if value is None:
+        return None
+    return _clean_optional_text(value, MAX_LEDGER_VERSION_CHARS)
+
+
+def ledger_path_or_none(value: Any) -> Optional[str]:
+    if value is None:
+        return None
+    return _clean_optional_text(value, MAX_LEDGER_PATH_CHARS)
+
+
+def ledger_reason_text(value: Any) -> Optional[str]:
+    """Diagnostic reason: string only, truncated with marker."""
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        return None
+    if len(value) > MAX_LEDGER_REASON_CHARS:
+        return value[:MAX_LEDGER_REASON_CHARS] + "…[truncated]"
+    return value
+
+
+def ledger_detail_or_none(value: Any) -> Optional[dict]:
+    """Detail payload: a dict (or None for empty), else None.
+
+    A list detail landed whole and read back as a list where
+    every consumer expects a dict.
+    """
+    if value is None:
+        return {}
+    return value if isinstance(value, dict) else None
+
+
+def stored_detail_or_empty(value: Any) -> dict:
+    """Read face: stored detail shape cleaned to a dict."""
+    return value if isinstance(value, dict) else {}
+
+
+def stored_text_or_empty(value: Any) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def stored_text_or_none(value: Any) -> Optional[str]:
+    return value if isinstance(value, str) and value else None

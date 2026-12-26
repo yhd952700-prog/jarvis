@@ -29,6 +29,13 @@ from pathlib import Path
 from typing import Collection, Dict, List, Optional
 
 from src.common.data_paths import resolve_store_path
+from src.common.ledger_value import (
+    expense_account_or_none, expense_amount_or_none,
+    expense_category_or_none, expense_merchant_or_none,
+    expense_ocr_or_none, expense_source_or_none,
+    ledger_account_ids_or_none, ledger_date_or_none,
+    ledger_id_or_none, ledger_period_or_none,
+    stored_text_or_empty)
 from src.common.note_value import (
     MAX_EXPENSE_NOTE_CHARS, note_or_none)
 from src.common.engines import data_dir
@@ -195,12 +202,37 @@ class LedgerStore(SqlitePathConnectMixin):
                           "TEXT NOT NULL DEFAULT ''")
 
     def add(self, expense: Expense) -> Expense:
-        if expense.amount_cents <= 0:
-            raise ValueError("金额必须大于 0。")
+        # Ledger check B: shape judgement in ledger_value.
+        # Bool/float/str/huge amounts, a datetime occurred_on
+        # (stored whole, then every read crashed), list
+        # merchants and unbounded text are refused here, not
+        # landed or crashed on at SQLite binding.
+        amount = expense_amount_or_none(expense.amount_cents)
+        if amount is None:
+            raise ValueError("金额必须是大于 0 的整数分。")
+        if (not isinstance(expense.occurred_on, date)
+                or isinstance(expense.occurred_on, datetime)):
+            raise ValueError("记账日期无效。")
+        clean_id = ledger_id_or_none(expense.id)
+        category = expense_category_or_none(expense.category)
+        merchant = expense_merchant_or_none(expense.merchant)
+        source = expense_source_or_none(expense.source)
+        ocr_text = expense_ocr_or_none(expense.ocr_text)
+        account_id = expense_account_or_none(expense.account_id)
+        if None in (clean_id, category, merchant, source,
+                    ocr_text, account_id):
+            raise ValueError("记账字段无效。")
         clean_note = note_or_none(expense.note, MAX_EXPENSE_NOTE_CHARS)
         if clean_note is None:
             raise ValueError(
                 f"记账备注无效（上限 {MAX_EXPENSE_NOTE_CHARS} 字符）。")
+        expense.id = clean_id
+        expense.amount_cents = amount
+        expense.category = category
+        expense.merchant = merchant
+        expense.source = source
+        expense.ocr_text = ocr_text
+        expense.account_id = account_id
         expense.note = clean_note
         with self._connect() as conn:
             conn.execute(
@@ -222,10 +254,12 @@ class LedgerStore(SqlitePathConnectMixin):
         amount = amount_cents if amount_cents is not None else parsed.amount_cents
         if amount is None:
             raise ValueError("这张票没认出金额，请手动填金额再记。")
+        # No int() truncation: 1.9 / True / "100" are refused
+        # by add()'s amount judgement, not silently rewritten.
         return self.add(Expense(
             id=uuid.uuid4().hex[:16],
             occurred_on=occurred_on or parsed.occurred_on or date.today(),
-            amount_cents=int(amount),
+            amount_cents=amount,
             category=category or parsed.category,
             merchant=merchant if merchant is not None else parsed.merchant,
             note=note, source="ocr", ocr_text=parsed.raw_text,
@@ -234,6 +268,11 @@ class LedgerStore(SqlitePathConnectMixin):
 
     def list(self, year: Optional[int] = None, month: Optional[int] = None,
              account_ids: Optional[Collection[str]] = None) -> List[Expense]:
+        period = ledger_period_or_none(year, month)
+        if period is None:
+            raise ValueError("记账期间无效。")
+        year, month = period
+        account_ids = ledger_account_ids_or_none(account_ids)
         sql = "SELECT * FROM expenses"
         args: List[object] = []
         where: List[str] = []
@@ -247,7 +286,7 @@ class LedgerStore(SqlitePathConnectMixin):
             where.append("substr(occurred_on, 6, 2) = ?")
             args.append(f"{month:02d}")
         if account_ids is not None:
-            ids = list(account_ids)
+            ids = account_ids
             if not ids:
                 return []
             where.append("account_id IN (%s)" % ",".join("?" * len(ids)))
@@ -257,37 +296,37 @@ class LedgerStore(SqlitePathConnectMixin):
         sql += " ORDER BY occurred_on DESC, created_at DESC"
         with self._connect() as conn:
             rows = conn.execute(sql, args).fetchall()
-        return [
-            Expense(id=r["id"], occurred_on=date.fromisoformat(r["occurred_on"]),
-                    amount_cents=r["amount_cents"], category=r["category"],
-                    merchant=r["merchant"] or "", note=r["note"] or "",
-                    source=r["source"] or "manual", ocr_text=r["ocr_text"] or "",
-                    account_id=r["account_id"] if "account_id" in r.keys() else "")
-            for r in rows
-        ]
+        # Stored bad rows (garbage date/amount written before
+        # this judgement) are skipped, not allowed to crash
+        # the whole list; text fields read cleaned.
+        result = []
+        for r in rows:
+            expense = _row_to_expense(r)
+            if expense is not None:
+                result.append(expense)
+        return result
 
     def get(self, expense_id: str) -> Optional[Expense]:
+        if ledger_id_or_none(expense_id) is None:
+            return None
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT * FROM expenses WHERE id = ?", (expense_id,)
             ).fetchone()
         if not row:
             return None
-        return Expense(
-            id=row["id"], occurred_on=date.fromisoformat(row["occurred_on"]),
-            amount_cents=row["amount_cents"], category=row["category"],
-            merchant=row["merchant"] or "", note=row["note"] or "",
-            source=row["source"] or "manual", ocr_text=row["ocr_text"] or "",
-            account_id=row["account_id"] if "account_id" in row.keys() else "",
-        )
+        return _row_to_expense(row)
 
     def delete(self, expense_id: str,
                account_ids: Optional[Collection[str]] = None) -> bool:
+        if ledger_id_or_none(expense_id) is None:
+            return False
+        account_ids = ledger_account_ids_or_none(account_ids)
         with self._connect() as conn:
             if account_ids is None:
                 cur = conn.execute("DELETE FROM expenses WHERE id = ?", (expense_id,))
             else:
-                ids = list(account_ids)
+                ids = account_ids
                 if not ids:
                     return False
                 cur = conn.execute(
@@ -306,6 +345,8 @@ class LedgerStore(SqlitePathConnectMixin):
         不可用 fail-closed。"""
         from src.dual_engine import ledger_judgement as contract
 
+        if ledger_period_or_none(year, month) is None or month is None:
+            raise ValueError("记账期间无效。")
         expenses = self.list(year=year, month=month, account_ids=account_ids)
         codes: Dict[object, int] = {}
         names: list = []
@@ -344,6 +385,34 @@ class LedgerStore(SqlitePathConnectMixin):
                 for row in verdict["by_category"]
             },
         }
+
+
+def _row_to_expense(row) -> Optional[Expense]:
+    """Stored row -> Expense, or None for a poisoned row.
+
+    Identity/date/amount garbage skips the row (it cannot be
+    read as money); text fields clean to defaults so one
+    blob category does not hide the amount from summaries.
+    """
+    expense_id = ledger_id_or_none(row["id"])
+    occurred = ledger_date_or_none(row["occurred_on"])
+    amount = expense_amount_or_none(row["amount_cents"])
+    if expense_id is None or occurred is None or amount is None:
+        return None
+    category = expense_category_or_none(row["category"]) or "其他"
+    source = expense_source_or_none(row["source"]) or "manual"
+    account_id = ""
+    if "account_id" in row.keys():
+        account_id = expense_account_or_none(row["account_id"]) or ""
+    return Expense(
+        id=expense_id, occurred_on=date.fromisoformat(occurred),
+        amount_cents=amount, category=category,
+        merchant=expense_merchant_or_none(row["merchant"]) or "",
+        note=stored_text_or_empty(row["note"]),
+        source=source,
+        ocr_text=stored_text_or_empty(row["ocr_text"]),
+        account_id=account_id,
+    )
 
 
 def _amount_fact(value, *, left_float: bool = False) -> dict:
