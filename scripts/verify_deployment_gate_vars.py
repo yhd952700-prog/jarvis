@@ -323,7 +323,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "shipped system"
         ),
         "refs": (
-            "src/ai/providers.py:4692",  # 2026-12-26 CI remaining 重指
+            "src/ai/providers.py::ai_provider_status",  # symbol 锚（行锚 4272→4675→4692 反复漂移，2026-12-26 guardrails-full 根治）
             "src/kernels/execution/__init__.py:536",
         ),
     },
@@ -420,6 +420,31 @@ ALLOWLIST: Dict[str, str] = {
         "non-positive falls back to the 7-day default and a stale last_run "
         "blocks fail-closed; absence never extends the window or lets an "
         "old pass through (ci-dc, CI 51802115208 Guardrails Extended)."
+    ),
+    "JARVIS_GOLDEN_GATE_ENFORCE": (
+        "true-blocking switch for the golden-regression gate "
+        "(src/evaluation/golden_gate.py:38). Unset means enforcement is "
+        "off in the documented pre-baseline posture: only the no_baseline "
+        "state passes (recorded as unverified, never as passed), while "
+        "blocked/unknown states still fail closed. Setting it to '1' is "
+        "the deliberate post-baseline step, so no deployment artifact "
+        "pins it today (CI 51955255380 Guardrails Extended)."
+    ),
+    "JARVIS_OPENCLAW_MODEL_TOOLS": (
+        "slice-C switch for OpenClaw model tool_calls "
+        "(src/dual_engine/host_model_stream.py:51). Unset means disabled "
+        "(fail-closed): tool definitions are not forwarded and agent.step "
+        "stays 503; only an explicit truthy value enables it after the "
+        "ruling acceptance. The unset branch is the strict one "
+        "(CI 51955255380 Guardrails Extended)."
+    ),
+    "JARVIS_OPENCLAW_TOOL_EXECUTE": (
+        "switch for the OpenClaw host tool.execute handler "
+        "(src/dual_engine/host_tool_execute.py:30). Unset means disabled "
+        "(fail-closed): the handler refuses instead of executing; only an "
+        "explicit truthy value enables it after the ruling acceptance. "
+        "The unset branch is the strict one "
+        "(CI 51955255380 Guardrails Extended)."
     ),
     "JARVIS_INTEL_ALLOW_NETWORK": (
         "opt-in for outbound GitHub calls in the intel scanner. Unset means "

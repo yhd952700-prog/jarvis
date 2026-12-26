@@ -711,3 +711,10 @@ docs/
 - `NO-VISUAL-CHANGE-product-specs-20261225.md`
 - `NO-VISUAL-CHANGE-ci51921715202.md`
 - `NO-VISUAL-CHANGE-codeql-small53-20261226.md`
+- `NO-VISUAL-CHANGE-beauty5-batch5-20261226.md`
+- `NO-VISUAL-CHANGE-beauty5-batch6-20261226.md`
+- `NO-VISUAL-CHANGE-beauty5-batch7-20261226.md`
+- `NO-VISUAL-CHANGE-beauty5-batch8-20261226.md`
+- `NO-VISUAL-CHANGE-beauty5-batch9-20261226.md`
+- `NO-VISUAL-CHANGE-beauty5-batch10-20261226.md`
+- `NO-VISUAL-CHANGE-ci-repair-beauty-fe-20261226.md`
