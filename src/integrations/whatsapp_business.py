@@ -26,6 +26,7 @@
 """
 
 from __future__ import annotations
+from src.common.delivery_value import provider_receipt_ok
 from src.common.env_parse import env_str as _env
 
 from typing import Any, Callable, Dict, Optional
@@ -103,13 +104,23 @@ def send_whatsapp_message(
     if not within_24h_window:
         result = sender.send_template_message(
             to, text, content_sid=_env(WHATSAPP_TEMPLATE_SID_ENV))
+        template = True
+    else:
+        result = sender.send_message(to, text)
+        template = False
+    # 回执判定归 delivery_value：空 sid/失败状态不报已发送。
+    if not provider_receipt_ok(result):
         return {
-            "sent": True,
-            "sid": str(result.get("sid") or ""),
-            "template": True,
+            "sent": False,
+            "reason": "delivery_unconfirmed",
+            "message": "Twilio 没有确认这条消息已受理，这次不算发出去。",
+            **({"template": True} if template else {}),
         }
-    result = sender.send_message(to, text)
-    return {"sent": True, "sid": str(result.get("sid") or "")}
+    return {
+        "sent": True,
+        "sid": result["sid"].strip(),
+        **({"template": True} if template else {}),
+    }
 
 
 def handle_owner_task_message(

@@ -28,12 +28,19 @@ webhook 等 100+ 渠道由上游维护，不再手写。旧 ``WebhookSink`` 已�
 from __future__ import annotations
 
 import logging
-import math
 import os
 import re
 import threading
 import time
 from typing import Callable, List, Optional, Tuple
+
+from src.common.delivery_value import (
+    alert_body_or_empty,
+    alert_title,
+    channel_secret_parts,
+    dedupe_channels,
+    delivery_timeout_or_default,
+)
 
 from .models import Alert, AlertSeverity
 
@@ -109,7 +116,7 @@ def configured_channels() -> Tuple[List[str], int, bool]:
             migrated = True
         else:
             rejected += 1
-    return urls, rejected, migrated
+    return dedupe_channels(urls), rejected, migrated
 
 
 def notify_status() -> dict:
@@ -138,7 +145,7 @@ class _RedactFilter(logging.Filter):
 
     def __init__(self, secrets: List[str]) -> None:
         super().__init__()
-        self._secrets = [s for s in secrets if s]
+        self._secrets = channel_secret_parts(secrets)
 
     def filter(self, record: logging.LogRecord) -> bool:
         try:
@@ -183,17 +190,12 @@ class AppriseSink:
                  timeout: Optional[float] = None) -> None:
         self._factory = factory
         if timeout is None:
-            raw = (os.environ.get(TIMEOUT_ENV)
-                   or os.environ.get(LEGACY_TIMEOUT_ENV)
-                   or _DEFAULT_TIMEOUT)
-            try:
-                timeout = float(raw)
-            except (TypeError, ValueError):
-                timeout = _DEFAULT_TIMEOUT
-        # 0/负/nan/inf 不是可用超时：回退默认，绝不把挂死渠道放行。
-        if not math.isfinite(timeout) or timeout <= 0:
-            timeout = _DEFAULT_TIMEOUT
-        self.timeout = timeout
+            timeout = (os.environ.get(TIMEOUT_ENV)
+                       or os.environ.get(LEGACY_TIMEOUT_ENV))
+        # 超时判定归 delivery_value：有界 (0,60]，垃圾回默认，
+        # 巨值钳制，绝不把挂死渠道放行。
+        self.timeout = delivery_timeout_or_default(
+            timeout, default=_DEFAULT_TIMEOUT)
 
     def _effective_url(self, url: str) -> str:
         """把单渠道超时落到 Apprise 全局参数 cto/rto。
@@ -219,29 +221,44 @@ class AppriseSink:
             import apprise
 
             apobj = apprise.Apprise()
+        accepted = 0
         for url in urls:
-            apobj.add(self._effective_url(url))
-        return apobj
+            # add 返回 False = 渠道不被 Apprise 接受（未知 scheme 等）：
+            # 必须计数，零接受/部分接受都不能报投递成功。
+            if apobj.add(self._effective_url(url)):
+                accepted += 1
+        return apobj, accepted
 
     def send(self, alert: Alert) -> None:
         urls, _rejected, _migrated = configured_channels()
         if not urls:
             return
-        _install_redaction(urls + [self._effective_url(u) for u in urls])
-        title = f"[JARVIS][{alert.severity.name}] {alert.name}"
-        body = alert.message
+        legacy_raw = (os.environ.get(LEGACY_WEBHOOK_ENV) or "").strip()
+        _install_redaction(
+            urls + [self._effective_url(u) for u in urls]
+            + ([legacy_raw] if legacy_raw else []))
+        # 标题/正文/严重级别判定归 delivery_value：存量坏形状
+        # fail-closed 有界单行，绝不在 try 外崩掉且不计数。
+        title = alert_title(getattr(alert, "severity", None),
+                            getattr(alert, "name", None))
+        body = alert_body_or_empty(getattr(alert, "message", None))
         try:
-            apobj = self._build(urls)
+            apobj, accepted = self._build(urls)
+            if accepted == 0:
+                _record(False)
+                logger.error(
+                    "alert notify delivery failed: no configured "
+                    "channel accepted (alert still persisted)")
+                return
             notify_type = _SEVERITY_TO_NOTIFY_TYPE.get(
                 alert.severity, "warning")
-            try:
-                ok = apobj.notify(title=title, body=body,
-                                  notify_type=notify_type)
-            except TypeError:
-                # 个别渠道/旧版签名不收 notify_type 时退回最小签名。
-                ok = apobj.notify(title=title, body=body)
-            _record(bool(ok))
-            if not ok:
+            # 只调一次：TypeError 可能发生在部分渠道已送达之后，
+            # 退回最小签名重试会重复投递。失败如实计数。
+            ok = apobj.notify(title=title, body=body,
+                              notify_type=notify_type)
+            full = bool(ok) and accepted == len(urls)
+            _record(full)
+            if not full:
                 logger.error(
                     "alert notify delivery failed on %d channel(s) "
                     "(alert still persisted)", len(urls))
