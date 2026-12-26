@@ -39,7 +39,11 @@ from typing import Any, Dict, List, Tuple
 #: property 复现；脱敏与自检两层同扩，升版触发旧日志重扫一轮。
 #: v8（2026-12-26 leak-check）：独立 Basic/Digest 凭据、无 END/小写私钥块、
 #: 间隔手机号此前漏脱敏（自检/扫描闸亦有漏判）；升版触发旧日志重扫一轮。
-REDACTION_VERSION = "8"
+#: v9（2026-12-26 redaction-check）：占位符前缀夹带真秘密自检假干净、
+#: Azure AccountKey/中文凭据标签/全角分隔符/webhook/Telegram 漏脱敏、
+#: redact_secrets set 与键名骑行、日志 /etc 等绝对路径、港号/间隔身份证；
+#: 升版触发旧日志按新规则重扫一轮。
+REDACTION_VERSION = "9"
 
 REDACTED = "***REDACTED***"
 USER_PLACEHOLDER = "<用户>"
@@ -75,7 +79,19 @@ _USER_PATH_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
         re.compile(r"(?i)([A-Za-z]:[\\/]+Documents and Settings[\\/]+)[^\\/\r\n\"'<>|]+"),
         rf"\1{USER_PLACEHOLDER}",
     ),
+    (
+        re.compile(
+            r"(/(?:home|Users)/)(?!<用户>)[^/\s\"'<>|]+"
+            r"(?: [^/\s\"'<>|]+)*(?=/)"
+        ),
+        rf"\1{USER_PLACEHOLDER}",
+    ),
     (re.compile(r"(/(?:home|Users)/)(?!<用户>)[^/\s\"'<>|]+"), rf"\1{USER_PLACEHOLDER}"),
+    # UNC \\server\share\<user>\... 用户段同样遮掉。
+    (
+        re.compile(r"(\\\\[^\\/\s\"'<>|]+\\[^\\/\s\"'<>|]+\\)[^\\/\s\"'<>|]+"),
+        rf"\1{USER_PLACEHOLDER}",
+    ),
     # 临时目录会把用户名再拼一次（``pytest-of-Administrator``）。上面的 Users
     # 规则只掩码到 ``Temp`` 为止，这里补掉 ``*-of-<user>`` 这一段。
     (
@@ -154,7 +170,7 @@ _ABS_PATH_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
     ),
     (
         re.compile(
-            r"(?<![\w/])/(?:home|Users|root|var|opt|tmp|mnt|srv|usr|app|workspace)"
+            r"(?<![\w/])/(?:home|Users|root|var|opt|tmp|mnt|srv|usr|app|workspace|etc|private|Volumes|proc|sys)"
             r"(?:/[^\s\"'<>|]+)*/([^/\s\"'<>|]+)"
         ),
         r"<本地路径>/\1",
@@ -218,11 +234,11 @@ _KV_SECRET = re.compile(
     # ``key_fp=`` 这类非密字段不被吃掉。
     r"(?i)((?<![A-Za-z0-9_])(?:api[_-]?key|access[_-]?key|secret[_-]?key|"
     r"(?:aws[_-]?)?secret[_-]?access[_-]?key|azure[_-]?key|subscription[_-]?key|"
-    r"integrity[_-]?key|"
+    r"integrity[_-]?key|account[_-]?key|shared[_-]?access[_-]?signature|"
     r"signing[_-]?key|private[_-]?key|client[_-]?secret|refresh[_-]?token|"
     r"access[_-]?token|session[_-]?token|id[_-]?token|recovery[_-]?code|"
     r"passphrase|pass[_-]?phrase|token|password|passwd|pwd|cookie|authorization|"
-    r"credential|secret|key)\s*[\"']?\s*[=:]\s*)"
+    r"credential|secret|key)\s*[\"']?\s*[=:：＝]\s*)"
     r"(\"[^\"]*\"|'[^']*'|[^\s,;\"'）)]+)"
 )
 
@@ -236,6 +252,23 @@ _QUERY_CRED = re.compile(
     r"(?i)([?&](?:key|api[_-]?key|sig|signature|auth|code|ticket|access|token)"
     r"\s*=\s*)([^\s&#]+)"
 )
+
+# 中文凭据标签与全角分隔符（密码：/口令=/密钥：）同样是凭据赋值。
+_CN_KV_SECRET = re.compile(
+    r"((?:密码|口令|密钥|令牌|凭证|私钥)\s*[=:：＝]\s*)"
+    r"(\"[^\"]*\"|'[^']*'|[^\s,;\"'）)]+)"
+)
+# 空格分隔的凭据头（x-api-key <value>，无冒号形态）。
+_HEADER_SPACE_CRED = re.compile(
+    r"(?i)\b((?:x-api-key|api-key|x-auth-token)\s+)[A-Za-z0-9._~+/=-]{8,}"
+)
+# Webhook URL 本身即凭据（Slack/Discord），路径段不得原样落盘。
+_WEBHOOK_URL = re.compile(
+    r"(?i)(https://hooks\.slack\.com/services/)[^\s\"'<>]+"
+    r"|(https://(?:discord|discordapp)\.com/api/webhooks/\d+/)[^\s\"'<>]+"
+)
+# Telegram bot token：<bot id>:<35 位左右令牌>。
+_TELEGRAM_TOKEN = re.compile(r"\b\d{8,10}:[A-Za-z0-9_-]{30,}\b")
 
 _SECRET_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
     (_PRIVATE_KEY_BLOCK, "***PRIVATE-KEY-REDACTED***"),
@@ -280,6 +313,10 @@ _SECRET_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
         "***JWT-REDACTED***",
     ),
     (re.compile(r"(\b[a-z][a-z0-9+.-]*://[^:/\s@]+:)([^@/\s]+)(@)", re.I), rf"\1{REDACTED}\3"),
+    (_WEBHOOK_URL, lambda m: (m.group(1) or m.group(2)) + REDACTED),
+    (_TELEGRAM_TOKEN, REDACTED),
+    (_HEADER_SPACE_CRED, rf"\1{REDACTED}"),
+    (_CN_KV_SECRET, rf"\1{REDACTED}"),
     (_QUERY_CRED, rf"\1{REDACTED}"),
     (_KV_SECRET, rf"\1{REDACTED}"),
     (re.compile(r"(?i)\b(AI_PROVIDER_KEY\s*=\s*)([^\s\"']+)"), rf"\1{REDACTED}"),
@@ -343,6 +380,14 @@ def redact_log_text(text: str) -> str:
 # --------------------------------------------------------------------------- #
 # 这个元组刻意不复用上面的正则以保证独立性；修改脱敏规则时，这里必须单独
 # 复核。每个条目是 (类别标签, 正则)。命中即视为仍有泄漏。
+# 只有精确占位符才良性：***真秘密 / <真秘密> 是夹带，不是已脱敏。
+_BENIGN_VALUE = (
+    r"(?![\"']?(?:[A-Za-z0-9_-]*\*\*\*[A-Z-]*REDACTED\*\*\*|"
+    r"\[REDACTED\]|\*{3,}|"
+    r"<(?:redacted|邮箱|用户|环境变量|程序文件|程序目录|层级字段|电话|身份证|银行卡)>)"
+    r"(?![A-Za-z0-9]))"
+)
+
 _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     # 用户名路径
     (
@@ -433,7 +478,7 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         "密钥或令牌",
         re.compile(
             r"(?i)\b(?:recovery[_-]?code|passphrase|pass[_-]?phrase)\s*"
-            r"[\"']?\s*[=:]\s*(?![\*<])"
+            r"[\"']?\s*[=:：＝]\s*" + _BENIGN_VALUE
         ),
     ),
     (
@@ -441,10 +486,10 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         re.compile(
             r"(?i)(?<![A-Za-z0-9_])(?:api[_-]?key|access[_-]?key|secret[_-]?key|"
             r"(?:aws[_-]?)?secret[_-]?access[_-]?key|azure[_-]?key|subscription[_-]?key|"
-            r"integrity[_-]?key|"
+            r"integrity[_-]?key|account[_-]?key|shared[_-]?access[_-]?signature|"
             r"signing[_-]?key|private[_-]?key|token|password|passwd|pwd|"
             r"client[_-]?secret|refresh[_-]?token|session[_-]?token|cookie|key)\s*"
-            r"[\"']?\s*[=:]\s*(?![\*<])(?!\S*REDACTED)\S{4,}"
+            r"[\"']?\s*[=:：＝]\s*" + _BENIGN_VALUE + r"\S{4,}"
         ),
     ),
     # URL 查询参数里的凭据（``?key=`` / ``&sig=`` ...）。脱敏后值是
@@ -453,18 +498,35 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         "密钥或令牌",
         re.compile(
             r"(?i)[?&](?:key|api[_-]?key|sig|signature|auth|code|ticket|access|token)"
-            r"\s*=\s*(?![\*<])[^\s&#]{3,}"
+            r"\s*=\s*" + _BENIGN_VALUE + r"[^\s&#]{3,}"
         ),
     ),
     # Cookie / Set-Cookie 整行多段。
     (
         "密钥或令牌",
-        re.compile(r"(?i)\b(?:set-)?cookie\s*:\s*(?!\s*\*)\S"),
+        re.compile(r"(?i)\b(?:set-)?cookie\s*:\s*" + _BENIGN_VALUE + r"\S"),
     ),
     (
         "密钥或令牌",
-        re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^:/\s@]+:(?![\*<])[^@/\s]+@"),
+        re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^:/\s@]+:" + _BENIGN_VALUE + r"[^@/\s]+@"),
     ),
+    (
+        "密钥或令牌",
+        re.compile(r"(?:密码|口令|密钥|令牌|凭证|私钥)\s*[=:：＝]\s*" + _BENIGN_VALUE + r"\S{4,}"),
+    ),
+    (
+        "密钥或令牌",
+        re.compile(r"(?i)\b(?:x-api-key|api-key|x-auth-token)\s+[A-Za-z0-9._~+/=-]{8,}"),
+    ),
+    (
+        "密钥或令牌",
+        re.compile(
+            r"(?i)https://hooks\.slack\.com/services/(?!\*\*\*REDACTED)[^\s\"'<>]+"
+            r"|https://(?:discord|discordapp)\.com/api/webhooks/\d+/"
+            r"(?!\*\*\*REDACTED)[^\s\"'<>]+"
+        ),
+    ),
+    ("密钥或令牌", re.compile(r"\b\d{8,10}:[A-Za-z0-9_-]{30,}\b")),
     # 邮箱（独立正则，不复用上面的脱敏规则；local-part 同样按
     # RFC 5322 atext 全集独立写一遍，花括号形态不得只漏在自检层；
     # 点异常形态 .@0.aa / a.@b.aa 同样独立覆盖，点直接进字符集）
@@ -511,7 +573,8 @@ def log_fingerprint(value: object) -> str:
     """
     if value is None:
         return "none"
-    raw = value if isinstance(value, bytes) else str(value).encode("utf-8", "replace")
+    raw = (bytes(value) if isinstance(value, (bytes, bytearray, memoryview))
+           else str(value).encode("utf-8", "replace"))
     if not raw:
         return "empty"
     return "sha256:" + hashlib.sha256(raw).hexdigest()[:12]
@@ -539,7 +602,7 @@ __all__ = [
 _SECRET_KEY_TOKENS = frozenset({
     "key", "pwd", "passwd", "auth", "private", "cookie", "secret",
     "token", "password", "passphrase", "credential", "credentials",
-    "authorization",
+    "authorization", "bearer", "otp", "pin", "dsn",
 })
 _SECRET_KEY_SUBSTRINGS = (
     "secret", "token", "password", "passphrase", "credential",
@@ -566,10 +629,11 @@ def _redact_value(value: Any, depth: int, seen: frozenset) -> Any:
         for k, v in value.items():
             if not isinstance(k, str):
                 continue
-            out[k] = "[REDACTED]" if _is_secret_key(k) else _redact_value(
+            clean_key = redact_text(k)
+            out[clean_key] = "[REDACTED]" if _is_secret_key(k) else _redact_value(
                 v, depth + 1, seen)
         return out
-    if isinstance(value, (list, tuple)):
+    if isinstance(value, (list, tuple, set, frozenset)):
         seen = seen | {id(value)}
         return [_redact_value(v, depth + 1, seen) for v in value]
     text = _text_or_none(value)
@@ -614,8 +678,10 @@ BANK_CARD_PLACEHOLDER = "<银行卡>"
 
 # 间隔写法（138 0013 8000 / +86 138-0013-8000）同样是手机号。
 _PHONE_RE = re.compile(
-    r"(?<![0-9])(?:\+?86[-\s]?)?1[3-9]\d[-\s]?\d{4}[-\s]?\d{4}(?![0-9])")
-_ID_CARD_RE = re.compile(r"(?<![0-9A-Za-z])\d{17}[\dXx](?![0-9A-Za-z])")
+    r"(?<![0-9])(?:(?:\+?86[-\s]?)?1[3-9]\d[-\s]?\d{4}[-\s]?\d{4}"
+    r"|\+?852[-\s]?[2-9]\d{3}[-\s]?\d{4})(?![0-9])")
+_ID_CARD_RE = re.compile(
+    r"(?<![0-9A-Za-z])\d{6}[ -]?\d{8}[ -]?\d{3}[\dXx](?![0-9A-Za-z])")
 _BANK_CARD_RE = re.compile(
     r"(?<![0-9])(?:\d[ -]?){12,18}\d(?![0-9])")
 
@@ -624,6 +690,7 @@ _ID_CHECK = "10X98765432"
 
 
 def _valid_id_card(value: str) -> bool:
+    value = re.sub(r"[ -]", "", value)
     if len(value) != 18 or not value[:17].isdigit():
         return False
     total = sum(int(d) * w for d, w in zip(value[:17], _ID_WEIGHTS))
@@ -714,7 +781,13 @@ def redact_pii_obj(obj: Any, _depth: int = 0, _seen: frozenset = frozenset()) ->
         seen = _seen | {id(obj)}
         out: Dict[Any, Any] = {}
         for key, value in obj.items():
-            clean_key = redact_pii_text(key) if isinstance(key, str) else key
+            if isinstance(key, str):
+                clean_key = redact_pii_text(key)
+            elif isinstance(key, int) and not isinstance(key, bool):
+                cleaned = redact_pii_text(str(key))
+                clean_key = cleaned if cleaned != str(key) else key
+            else:
+                clean_key = key
             if isinstance(key, str) and (
                 _is_secret_key(key)
                 or any(h in key.lower() for h in _PII_KEY_HINTS)
