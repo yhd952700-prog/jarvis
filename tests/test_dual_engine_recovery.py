@@ -55067,3 +55067,110 @@ def test_reaper_start_gates_doubt_reads_standing():
     finally:
         del sup._survivor_alive
         del sup._monitor_thread_main
+
+
+def test_monitor_death_known_check_spawning_held_stands(
+        monkeypatch):
+    # 323B: the monitor death landing's landing-lock
+    # known re-check (227B terms, 233B confirm) judged
+    # only _child and _survivors; an ownerless
+    # _spawning_child registering during the confirm
+    # verdict itself was never handed to a reaper, so
+    # the dying monitor landed FAILED beside the live
+    # spawning tree with nobody reaping it (the cleanup
+    # handoff terminal known check already judges the
+    # spawning slot). Judge the same candidate set.
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    real_snapshot = SidecarSupervisor.__dict__[
+        "_descendant_snapshot"].__func__
+    hook: dict = {"pid": None, "count": 0, "script": None}
+
+    def hooked_snapshot(cls, proc):
+        # Register only from the death landing's confirm
+        # loop snapshot (after its registry read, before
+        # the landing-lock known re-check): the held-sets
+        # and first-verdict snapshots of the same dead
+        # candidate run earlier in the landing.
+        if proc.pid == hook["pid"] and hook["script"]:
+            import inspect
+            frame = inspect.currentframe()
+            caller = frame.f_back if frame else None
+            if caller is not None and \
+                    caller.f_code.co_name == "_monitor_loop" \
+                    and caller.f_lineno > 16000:
+                script, hook["script"] = hook["script"], None
+                script()
+        return real_snapshot(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_descendant_snapshot",
+        classmethod(hooked_snapshot))
+    procs: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    serving = spawn()
+    dead = spawn()
+    dead.kill()
+    assert dead.wait(timeout=5) == -signal.SIGKILL
+    spawning = spawn()
+    sup = SidecarSupervisor(SidecarConfig(
+        startup_timeout_s=0.01, shutdown_grace_s=0.01,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=60.0,
+        health_probe_timeout_s=0.01))
+    armed = {"capture": True}
+
+    def capture():
+        if armed["capture"]:
+            armed["capture"] = False
+            raise RuntimeError("injected monitor death")
+
+    sup._capture_supervised_trees = capture
+    spawning_child = _Child(proc=spawning, token="")
+
+    def register_spawning():
+        with sup._lock:
+            sup._spawning_child = spawning_child
+            sup._spawning_owner = None
+
+    hook["pid"] = dead.pid
+    hook["script"] = register_spawning
+    try:
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.RUNNING
+            sup._child = _Child(proc=serving, token="")
+            sup._spawning_child = None
+            sup._survivors = [_Child(proc=dead, token="")]
+            sup._monitor = threading.current_thread()
+            generation = sup._generation
+        sup._monitor_loop(generation)
+        assert sup.state is SupervisorState.FAILED
+        assert wait_until(
+            lambda: spawning.poll() is not None,
+            timeout_s=10.0), (
+            "monitor death known check dropped a "
+            "spawning tree registered during the "
+            "confirm verdict with no reaper")
+        assert serving.poll() is None, (
+            "monitor death spawning reap harmed the "
+            "serving process")
+    finally:
+        for proc in procs:
+            with __import__("contextlib").suppress(Exception):
+                proc.kill()

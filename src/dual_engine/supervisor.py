@@ -16140,12 +16140,21 @@ class SidecarSupervisor:
                         if isinstance(exc, Exception):
                             return
                         raise
+                    # Spawning held (323B): this known
+                    # re-check judged only the child and
+                    # survivors; an ownerless spawning
+                    # tree registering during the confirm
+                    # verdict was dropped with no reaper
+                    # (the cleanup handoff terminal known
+                    # check already judges the spawning
+                    # slot). Judge the same candidate set.
                     if (not reaper_needed
                             and not orphan_reaper_needed
                             and any(
                                 c is not None
                                 and id(c) not in known
                                 for c in (self._child,
+                                          self._spawning_child,
                                           *self._survivors))):
                         confirm_face()
                     if not terminal:
