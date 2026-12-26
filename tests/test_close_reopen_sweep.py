@@ -163,10 +163,11 @@ def test_lifespan_clears_background_stop_on_reentry():
         if isinstance(n, ast.AsyncFunctionDef) and n.name == "lifespan"
     )
     segment = ast.get_source_segment(src, lifespan) or ""
-    # 同 app 二次 lifespan（同进程重启）：上次 shutdown 置位的
-    # background_stop 必须在启动段清除，否则插件/指标/预热/排程器
-    # 全见 stopped 永不跑。
-    assert "background_stop.clear()" in segment
+    # 同 app 二次 lifespan（同进程重启）：启动段必须换新事件
+    # 对象（_reset_lifespan_events），否则插件/指标/预热/排程器
+    # 全见上一轮 stopped 永不跑；clear() 复用旧对象会复活
+    # 上一轮延后线程，已由 test_lifespan_restart_events 钉住。
+    assert "_reset_lifespan_events(app)" in segment
 
 
 def test_close_methods_drop_client_reference():

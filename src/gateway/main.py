@@ -145,6 +145,26 @@ def _preload_api_usage() -> bool:
     return start_observation()
 
 
+def _reset_lifespan_events(app) -> tuple[threading.Event, threading.Event]:
+    """每轮 lifespan 换新 background_stop / first_screen_served 事件。
+
+    同 app 二次 lifespan（同进程重启）绝不复用上一轮 Event 对象
+    再 clear()：上一轮延后线程（排程器 grace / 预热空闲窗，
+    shutdown 未 join）捕获的是旧对象，clear 会让它们见未停而
+    复活、与新一轮双跑；first_screen 不复位则重启后首屏门
+    失效、重导入链不再等本轮首屏。换新对象后旧对象保持置位
+    （旧线程停手），app.state 指向本轮对象（console 静态面
+    动态读 app.state 置位首屏，落到本轮事件）。本轮闭包必须
+    捕获返回的引用，不得再动态读 app.state——否则下一轮
+    重启时旧线程又会读到新事件。
+    """
+    stop = threading.Event()
+    first_screen = threading.Event()
+    app.state.background_stop = stop
+    app.state.first_screen_served = first_screen
+    return stop, first_screen
+
+
 # 后台重活空闲窗参数单源（预热 H片F）：插件激活/指标评估延后
 # （CA①）与对话链预热共用同一组 env 与默认值，绝不另造第二套。
 def _warmup_grace_seconds() -> float:
@@ -1716,14 +1736,10 @@ async def lifespan(app: FastAPI):
     # 请求静默 + 封顶放行，参数单源模块级 _warmup_*），并串行等
     # 预热链收尾——同一时刻只有一条重导入链。关停即放弃（False）。
     # 事件先于插件/指标线程创建，后段复用同一对象（关停置位能唤醒）。
-    if not hasattr(app.state, "first_screen_served"):
-        app.state.first_screen_served = threading.Event()
-    if not hasattr(app.state, "background_stop"):
-        app.state.background_stop = threading.Event()
-    # 同 app 二次 lifespan（同进程重启/测试多实例）：上次 shutdown
-    # 置位的 background_stop 必须清除，否则插件/指标/预热/排程器
-    # 全见 stopped 永不跑（与顶部 admission 开闸同口径）。
-    app.state.background_stop.clear()
+    # 每轮换新事件对象（见 _reset_lifespan_events）：同 app 二次
+    # lifespan 时旧对象保持置位停住上一轮延后线程，本轮插件/
+    # 指标/预热/排程器捕获本轮引用，首屏门按本轮首屏重新等。
+    _lifespan_stop, _lifespan_first_screen = _reset_lifespan_events(app)
 
     def _wait_background_idle_window(stop_event, *, label: str) -> bool:
         _lower_bg_thread_priority()
@@ -1731,7 +1747,7 @@ async def lifespan(app: FastAPI):
             return not stop_event.is_set()
         started = time.monotonic()
         grace_deadline = started + _warmup_grace_seconds()
-        while not app.state.first_screen_served.is_set():
+        while not _lifespan_first_screen.is_set():
             if stop_event.is_set():
                 return False
             remaining = grace_deadline - time.monotonic()
@@ -2314,7 +2330,7 @@ async def lifespan(app: FastAPI):
         register_builtin_plugins(
             auto_start_background=True,
             auto_start_gate=lambda: _wait_background_idle_window(
-                app.state.background_stop, label="plugin auto-start"),
+                _lifespan_stop, label="plugin auto-start"),
             auto_start_yield_seconds=env_clamped_float(
                 "JARVIS_PLUGIN_AUTO_START_YIELD_S", 0.3, 0.0,
                 logger=logger),
@@ -2594,7 +2610,7 @@ async def lifespan(app: FastAPI):
                     "JARVIS_WARMUP_STEP_MAX_WAIT_S", 60.0, 0.0,
                     logger=logger,
                 ),
-                stop_event=app.state.background_stop,
+                stop_event=_lifespan_stop,
             )
             return outcome != "stopped"
 
@@ -2603,7 +2619,7 @@ async def lifespan(app: FastAPI):
             yield_seconds=env_clamped_float(
                 "JARVIS_WARMUP_STEP_YIELD_S", 0.3, 0.0, logger=logger
             ),
-            stop_event=app.state.background_stop,
+            stop_event=_lifespan_stop,
             run_step=_run_background_step,
             before_step=_before_warmup_step,
         )
@@ -2625,7 +2641,7 @@ async def lifespan(app: FastAPI):
     # 浏览器发出的第一个 ``/`` 与 ``/v1/auth/config`` 会被饿住（安装版实测
     # 首屏白等 1.1s，更差的时候 2~3s）。所以预热不再"到点就抢 CPU"，而是等
     # **首屏那一屏真的发出去之后**再开始：console 的 404 兜底在响应结束时
-    # ``set()`` ``app.state.first_screen_served``，本线程等它，最多等
+    # 置位本轮 first_screen 事件，本线程等它，最多等
     # ``JARVIS_WARMUP_GRACE_S`` 秒（默认 10s，没有浏览器打开时兜底）。
     # 设为 0 恢复"就绪后立刻预热"的旧行为（用于 A/B）。
     # 参数单源在模块级 _warmup_*（与插件/指标延后共用，CA①）。
@@ -2668,7 +2684,7 @@ async def lifespan(app: FastAPI):
         try:
             hosted_scheduler, outcome = _start_scheduler_with_retry(
                 loop=scheduler_loop,
-                stop_event=app.state.background_stop,
+                stop_event=_lifespan_stop,
                 retry_budget_s=retry_budget_s,
                 retry_pause_s=retry_pause_s,
                 on_retry=_on_retry,
@@ -2730,7 +2746,7 @@ async def lifespan(app: FastAPI):
         grace = _warmup_grace_seconds()
         if grace > 0:
             # 等首屏发出去（或超时兜底），再让首屏的静态资源落地一小会儿。
-            app.state.first_screen_served.wait(grace)
+            _lifespan_first_screen.wait(grace)
             time.sleep(0.5)
             if _warmup_deferral_enabled():
                 # 首屏后空闲窗（H片F）：冷装前两分钟请求优先，预热
@@ -2741,7 +2757,7 @@ async def lifespan(app: FastAPI):
                     min_delay_seconds=_warmup_idle_delay_seconds(),
                     quiet_seconds=_warmup_quiet_seconds(),
                     max_defer_seconds=_warmup_max_defer_seconds(),
-                    stop_event=app.state.background_stop,
+                    stop_event=_lifespan_stop,
                 )
                 logger.info(
                     "chat stack warmup idle-window wait done: %s after %.1fs",
@@ -2756,7 +2772,7 @@ async def lifespan(app: FastAPI):
                     return
         # S3-5: 应用已经关停就不要再预热 —— 预热会首触会话存储单例并
         # 按「当时的环境」建库，关停后的首触只会落进别人的数据目录。
-        if app.state.background_stop.is_set():
+        if _lifespan_stop.is_set():
             logger.info("chat stack warmup skipped: gateway already shut down")
             return
         _warm_chat_stack()
@@ -2788,14 +2804,14 @@ async def lifespan(app: FastAPI):
         )
         if not _wait_for_bg_thread(
             _warm_thread,
-            stop_event=app.state.background_stop,
+            stop_event=_lifespan_stop,
             timeout_seconds=_warmup_wait_s,
         ):
             logger.info(
                 "local scheduler starting without waiting for warmup "
                 "(timeout or shutdown)"
             )
-        if app.state.background_stop.is_set():
+        if _lifespan_stop.is_set():
             return
         _start_local_scheduler()
 
@@ -2806,15 +2822,12 @@ async def lifespan(app: FastAPI):
     # 事件循环（旧代码就在这里抛出 no running event loop），所以把循环显式
     # 交给 HostedLocalScheduler.start(loop=...)。
     scheduler_loop = asyncio.get_running_loop()
-    # first_screen_served / background_stop 已在插件/指标 gate 前
-    # 创建（CA①），此处复用同一对象：换新对象会让 gate 等的旧事件
-    # 永不置位、关停唤不醒延后线程。S3-5：background_stop 是后台
-    # 守护线程（例程 tick / 对话链预热）的关停信号，lifespan 关停段
-    # 置位；置位后线程必须停手，不得再首触任何存储单例建库。
-    if not hasattr(app.state, "first_screen_served"):
-        app.state.first_screen_served = threading.Event()
-    if not hasattr(app.state, "background_stop"):
-        app.state.background_stop = threading.Event()
+    # 本轮 first_screen / background_stop 已在插件/指标 gate 前
+    # 换新并挂 app.state（CA①，见 _reset_lifespan_events），此处
+    # 不重建：本轮内换对象会让 gate 等的事件与 shutdown 置位的
+    # 事件不是同一个。S3-5：background_stop 是后台守护线程
+    # （例程 tick / 对话链预热）的关停信号，lifespan 关停段置位；
+    # 置位后线程必须停手，不得再首触任何存储单例建库。
     # 启动超时基准（含延后启动的宽限窗口）。线程若卡在导入/build 而不抛异常，
     # /v1/ready 会用这个截止时间把"启动中"转成"启动超时"。
     app.state.scheduler_start_timeout_s = _scheduler_start_timeout_seconds()
