@@ -193,13 +193,44 @@ def check_version(exe: str) -> str:
     return version
 
 
-def run_scancode(exe: str, targets: list[str]) -> dict:
+def tracked_targets(root: Path) -> list[str]:
+    """--all-tracked 的扫描面：git 索引内全部 tracked 文件（相对 root）。
+
+    未跟踪文件（本地草稿、构建产物、worktree 杂物）不进扫描面；
+    索引里有但工作区已删的文件跳过（扫不存在的路径只会造假 errors）。
+    非 git 目录 / git 失败一律 GateError，绝不退化为扫当前目录冒充全仓。
+    """
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root), "ls-files", "-z"],
+            check=False, capture_output=True, timeout=300,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise GateError(f"git ls-files failed in {root}: {exc}") from exc
+    if proc.returncode != 0:
+        raise GateError(
+            f"git ls-files failed in {root} (exit {proc.returncode}): "
+            f"{proc.stderr.decode('utf-8', 'replace').strip()[:300]!r}"
+        )
+    names = proc.stdout.decode("utf-8", "surrogateescape").split("\0")
+    targets = [n for n in names if n and (root / n).is_file()]
+    if not targets:
+        raise GateError(f"no tracked files under {root}; refusing empty scan")
+    return targets
+
+
+def run_scancode(exe: str, targets: list[str], processes: int = 1) -> dict:
+    # 报告临时目录走 tempfile 默认（尊重 TMPDIR）：全仓报告可达数十 MB，
+    # 调用方须把 TMPDIR 指到主盘，绝不落小 tmpfs。processes 默认 1，
+    # 低负载主机上全仓扫描不抢核；提速须显式传 --processes。
     with tempfile.TemporaryDirectory(prefix="scancode-gate-") as tmp:
         report = Path(tmp) / "scan.json"
         cmd = [
             exe,
             "--license",
             "--copyright",
+            "--processes",
+            str(processes),
             "--json-pp",
             str(report),
             "--quiet",
@@ -230,7 +261,25 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--report-only", action="store_true")
     parser.add_argument("--json", action="store_true", help="machine-readable report")
+    parser.add_argument(
+        "--all-tracked", action="store_true",
+        help="scan every git-tracked file under --repo-root (no targets)",
+    )
+    parser.add_argument(
+        "--repo-root", type=Path, default=Path("."),
+        help="git worktree root for --all-tracked (default: cwd)",
+    )
+    parser.add_argument(
+        "--processes", type=int, default=1,
+        help="ScanCode worker processes (default 1: low-load hosts)",
+    )
     args = parser.parse_args(argv)
+    if args.processes < 1:
+        parser.error("--processes must be >= 1")
+    if args.all_tracked and args.targets:
+        parser.error("--all-tracked takes no positional targets")
+    if args.all_tracked and args.from_json:
+        parser.error("--all-tracked conflicts with --from-json")
 
     try:
         allowlist = load_allowlist(args.allowlist)
@@ -241,11 +290,17 @@ def main(argv: list[str] | None = None) -> int:
                 raise GateError(f"report unreadable: {args.from_json}: {exc}") from exc
             version = "from-json"
         else:
-            if not args.targets:
-                parser.error("targets required unless --from-json is given")
+            if args.all_tracked:
+                targets = tracked_targets(args.repo_root)
+            elif args.targets:
+                targets = args.targets
+            else:
+                parser.error(
+                    "targets required unless --from-json/--all-tracked is given"
+                )
             exe = find_scancode(args.scancode)
             version = check_version(exe)
-            data = run_scancode(exe, args.targets)
+            data = run_scancode(exe, targets, processes=args.processes)
         findings = parse_scancode_json(data)
         result = evaluate(findings, allowlist)
         scan_errors = data.get("errors") or []

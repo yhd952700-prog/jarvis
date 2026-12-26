@@ -124,6 +124,61 @@ def test_version_mismatch_is_error(tmp_path):
     assert "pinned" in proc.stderr
 
 
+def _git_repo(tmp_path: Path) -> Path:
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / "tracked.py").write_text("# mit\n", encoding="utf-8")
+    (tmp_path / "untracked.py").write_text("# agpl\n", encoding="utf-8")
+    subprocess.run(
+        ["git", "-C", str(tmp_path), "add", "tracked.py"], check=True
+    )
+    return tmp_path
+
+
+def test_tracked_targets_excludes_untracked(tmp_path):
+    repo = _git_repo(tmp_path)
+    assert gate.tracked_targets(repo) == ["tracked.py"]
+
+
+def test_tracked_targets_non_git_is_error(tmp_path):
+    try:
+        gate.tracked_targets(tmp_path)
+    except gate.GateError:
+        pass
+    else:
+        raise AssertionError("non-git dir must not degrade to a clean scan")
+
+
+def test_all_tracked_cli_scans_only_tracked(tmp_path):
+    repo = _git_repo(tmp_path)
+    fake = tmp_path / "scancode"
+    fake.write_text(
+        "#!/bin/sh\n"
+        "if [ \"$1\" = \"--version\" ]; then echo 'ScanCode version "
+        + gate.SCANCODE_PIN + "'; exit 0; fi\n"
+        "out=''; prev=''\n"
+        "for a in \"$@\"; do if [ \"$prev\" = \"--json-pp\" ]; then out=\"$a\"; fi; "
+        "prev=\"$a\"; done\n"
+        "printf '%s' \"$@\" > \"$SCANCODE_ARGV_LOG\"\n"
+        "printf '{\"files\": [], \"errors\": []}' > \"$out\"\n",
+        encoding="utf-8",
+    )
+    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    log = tmp_path / "argv.log"
+    import os
+
+    proc = subprocess.run(
+        [sys.executable, str(SCRIPT), "--all-tracked", "--report-only",
+         "--repo-root", str(repo), "--scancode", str(fake)],
+        check=False, capture_output=True, text=True,
+        env={**os.environ, "SCANCODE_ARGV_LOG": str(log)},
+    )
+    assert proc.returncode == 0, proc.stderr
+    argv = log.read_text(encoding="utf-8")
+    assert "tracked.py" in argv
+    assert "untracked.py" not in argv
+    assert "--processes" in argv
+
+
 def test_pin_registered_in_oss_registry():
     registry = (ROOT / "oss-registry.yaml").read_text(encoding="utf-8")
     assert "name: scancode-toolkit" in registry
