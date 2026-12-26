@@ -115,7 +115,12 @@ def note_timing(turn_id: str, key: str, value_ms: float) -> None:
         verdict = _judge({"phase": "note", "matches": matches})
         index = verdict["index"]
         if index >= 0:
-            _turns[index]["timings_ms"][key] = value_ms
+            # Timing judgement is the voice authority:
+            # NaN/Inf/negative/huge diagnostics read as
+            # absent, never stored (voice-sweep 2026-12-26).
+            from src.common.voice_value import timing_ms_or_none
+
+            _turns[index]["timings_ms"][key] = timing_ms_or_none(value_ms)
 
 
 def finish_turn(

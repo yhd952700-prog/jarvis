@@ -102,18 +102,22 @@ _BUDGET_DEFAULTS = {
 
 
 def _budget_ms(name: str) -> int:
-    raw = (os.environ.get(f"JARVIS_VOICE_BUDGET_{name.upper()}_MS") or "").strip()
-    if raw.isdigit() and int(raw) > 0:
-        return int(raw)
-    return _BUDGET_DEFAULTS[name]
+    # Budget judgement is the voice authority: env digits
+    # are bounded, a huge budget is no budget
+    # (voice-sweep 2026-12-26).
+    from src.common.voice_value import budget_ms_or_default
+
+    raw = os.environ.get(f"JARVIS_VOICE_BUDGET_{name.upper()}_MS")
+    return budget_ms_or_default(raw, _BUDGET_DEFAULTS[name])
 
 
 def transcribe_budget_ms(audio_seconds: float) -> int:
     """转写预算：基础 2000ms + 每秒音频 250ms（环境变量可整体覆盖）。"""
-    raw = (os.environ.get("JARVIS_VOICE_BUDGET_TRANSCRIBE_MS") or "").strip()
-    if raw.isdigit() and int(raw) > 0:
-        return int(raw)
-    return int(2000 + 250 * max(0.0, audio_seconds))
+    from src.common.voice_value import transcribe_budget_ms_value
+
+    return transcribe_budget_ms_value(
+        audio_seconds,
+        os.environ.get("JARVIS_VOICE_BUDGET_TRANSCRIBE_MS"))
 
 
 # --------------------------------------------------------------------------- #

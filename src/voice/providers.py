@@ -232,7 +232,9 @@ def estimate_tts_cost_usd(model: str, chars: int) -> Dict[str, Any]:
     else:
         rate = TTS_FALLBACK_PRICE_USD_PER_MILLION
         basis = "fallback-highest-known"
-    count = max(0, int(chars))
+    from src.common.voice_value import char_count_or_zero
+
+    count = char_count_or_zero(chars)
     return {
         "model": name,
         "chars": count,
@@ -296,9 +298,11 @@ def _load_tts_spend() -> Dict[str, Any]:
 
 def _space_spend(ledger: Dict[str, Any], space: str, day_key: str, month_key: str):
     entry = ledger.get("spaces", {}).get(space) or {}
+    from src.common.voice_value import spend_usd_or_zero
+
     return (
-        round(float((entry.get("days") or {}).get(day_key) or 0.0), 6),
-        round(float((entry.get("months") or {}).get(month_key) or 0.0), 6),
+        spend_usd_or_zero((entry.get("days") or {}).get(day_key)),
+        spend_usd_or_zero((entry.get("months") or {}).get(month_key)),
     )
 
 
@@ -393,8 +397,10 @@ def tts_cloud_budget_status(
     day_key, month_key = _today_month_keys(now)
     daily_cap = tts_daily_cap_usd()
     monthly_cap = tts_monthly_cap_usd()
-    spent_today = round(float(ledger["days"].get(day_key) or 0.0), 6)
-    spent_month = round(float(ledger["months"].get(month_key) or 0.0), 6)
+    from src.common.voice_value import spend_usd_or_zero
+
+    spent_today = spend_usd_or_zero(ledger["days"].get(day_key))
+    spent_month = spend_usd_or_zero(ledger["months"].get(month_key))
     space_norm = _normalize_space_id(space_id)
     by_space_today = {
         sid: _space_spend(ledger, sid, day_key, month_key)[0]
@@ -515,18 +521,22 @@ def _record_tts_spend_locked(
 ) -> None:
     ledger = _load_tts_spend()
     day_key, month_key = _today_month_keys(now)
-    ledger["days"][day_key] = round(float(ledger["days"].get(day_key) or 0.0) + cost_usd, 6)
-    ledger["months"][month_key] = round(float(ledger["months"].get(month_key) or 0.0) + cost_usd, 6)
+    from src.common.voice_value import spend_usd_or_zero
+
+    ledger["days"][day_key] = round(
+        spend_usd_or_zero(ledger["days"].get(day_key)) + cost_usd, 6)
+    ledger["months"][month_key] = round(
+        spend_usd_or_zero(ledger["months"].get(month_key)) + cost_usd, 6)
     space = _normalize_space_id(space_id)
     if space:
         entry = ledger.setdefault("spaces", {}).setdefault(
             space, {"days": {}, "months": {}}
         )
         entry["days"][day_key] = round(
-            float(entry["days"].get(day_key) or 0.0) + cost_usd, 6
+            spend_usd_or_zero(entry["days"].get(day_key)) + cost_usd, 6
         )
         entry["months"][month_key] = round(
-            float(entry["months"].get(month_key) or 0.0) + cost_usd, 6
+            spend_usd_or_zero(entry["months"].get(month_key)) + cost_usd, 6
         )
     _save_tts_spend(ledger)
 
