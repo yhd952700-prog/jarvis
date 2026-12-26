@@ -31,3 +31,15 @@ Evidence: `tests/gateway/test_assign_workbench_bot_20261226.py`
 gate-approve -> retry 201, assigned_employee_id == Bot id;
 unknown bot id 404; archived Bot 409). `--noconftest` under host
 load; terminal proof is CI.
+
+Independent re-verify (assign-verify, same day): original 3 tests
+re-run green on integration head containing this fix; added
+`tests/gateway/test_assign_verify_20261226.py` covering what the
+fix tests did not: bogus `probation_approval_id` still 409 (no
+probation bypass), repeat dispatch reuses the single bridged
+execution employee (no duplicate), another principal's Bot is
+the same 404 as unknown (no existence leak), same-name legacy
+employee with a different stable id fails closed 404 (no
+auto-merge). `--noconftest` under host load; terminal proof CI.
+Still unverified: real-model task-to-delivery, Space-bound Bot
+dispatch, resident old tree (does not contain the fix).
