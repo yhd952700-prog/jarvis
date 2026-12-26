@@ -63,3 +63,18 @@ def test_ci_frontend_gates_block_merge():
     assert "scripts/frontend_gates.py visual" in ci
     assert "needs: [test, security, observability, lockfile, frontend-gates]" in ci
     assert "needs.frontend-gates.result" in ci
+
+
+def test_gzip_budget_not_raised_and_foundation_inline_invariant():
+    # 2026-12-26: first-screen gzip 640439 > 640000 fixed by comment
+    # trim, never by raising the budget; foundation source must stay
+    # verbatim inline (prior trim broke this invariant).
+    budget = json.loads((ROOT / "frontend/gates/perf-budget.json")
+                        .read_text(encoding="utf-8"))
+    assert budget["first_screen_html_gzip_bytes"] == 640000
+    measured = gates.measure_budget(ROOT)
+    assert measured["first_screen_html_gzip_bytes"] <= 640000
+    index = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
+    foundation = (ROOT / "ui2-clean/foundation.inline.js") \
+        .read_text(encoding="utf-8")
+    assert foundation in index
