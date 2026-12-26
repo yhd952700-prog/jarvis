@@ -705,3 +705,8 @@ docs/
   若发现某篇摘要与该文实际内容不符，请以**该文本身**为准并回报。
 - **计数会漂移**。本索引中出现的数字只在标注了 commit / 日期时可复现。
   引用任何数字前，请回到 §5 的门禁复核。
+- `NO-VISUAL-CHANGE-ci51915500964.md`
+- `NO-VISUAL-CHANGE-dep14-1-20261226.md`
+- `NO-VISUAL-CHANGE-gzip-budget-20261226.md`
+- `NO-VISUAL-CHANGE-product-specs-20261225.md`
+- `NO-VISUAL-CHANGE-ci51921715202.md`
