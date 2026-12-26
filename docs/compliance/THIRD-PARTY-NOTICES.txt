@@ -43,7 +43,7 @@ VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移�
 | 4 | aiosqlite | 0.22.1 | MIT | `aiosqlite-0.22.1.dist-info/licenses/LICENSE` | https://aiosqlite.omnilib.dev | 已验证 |
 | 5 | annotated-doc | 0.0.7 | MIT | `annotated_doc-0.0.7.dist-info/licenses/LICENSE` | https://github.com/fastapi/annotated-doc | 已验证 |
 | 6 | annotated-types | 0.8.0 | MIT | `annotated_types-0.8.0.dist-info/licenses/LICENSE` | https://github.com/annotated-types/annotated-types | 已验证 |
-| 7 | anthropic | 2.8.0 | Apache-2.0 | `anthropic-2.8.0.dist-info/licenses/LICENSE`<br>`anthropic-2.8.0.dist-info/licenses/LICENSE-MIT` | https://github.com/anthropics/anthropic-sdk-python | 已验证 |
+| 7 | anthropic | 0.125.0 | Apache-2.0 | `anthropic-0.125.0.dist-info/licenses/LICENSE`<br>`anthropic-0.125.0.dist-info/licenses/LICENSE-MIT` | https://github.com/anthropics/anthropic-sdk-python | 已验证 |
 | 8 | anyio | 4.16.0 | MIT | `anyio-4.16.0.dist-info/licenses/LICENSE` | https://github.com/agronholm/anyio | 已验证 |
 | 9 | attrs | 26.1.0 | MIT | `attrs-26.1.0.dist-info/licenses/LICENSE` | https://www.attrs.org/ | 已验证 |
 | 10 | bcrypt | 5.0.0 | Apache-2.0 | `bcrypt-5.0.0.dist-info/licenses/LICENSE` | https://github.com/pyca/bcrypt/ | 已验证 |
@@ -73,7 +73,7 @@ VersionInfo 后填写，不随包清单自动变化；第 7 节五家上游移�
 | 34 | jiter | 0.19.0 | MIT | `jiter-0.19.0.dist-info/licenses/LICENSE` | （元数据未提供） | 已验证 |
 | 35 | lxml | 6.1.3 | BSD-3-Clause | `lxml-6.1.3.dist-info/licenses/LICENSE.txt`<br>`lxml-6.1.3.dist-info/licenses/LICENSES.txt` | https://github.com/lxml/lxml | 已验证 |
 | 36 | multidict | 7.2.1 | Apache-2.0 | `multidict-7.2.1.dist-info/licenses/LICENSE` | https://github.com/aio-libs/multidict | 已验证 |
-| 37 | openai | 3.50.0 | Apache-2.0 | `openai-3.50.0.dist-info/licenses/LICENSE` | https://github.com/openai/openai-python | 已验证 |
+| 37 | openai | 2.54.0 | Apache-2.0 | `openai-2.54.0.dist-info/licenses/LICENSE` | https://github.com/openai/openai-python | 已验证 |
 | 38 | orjson | 3.13.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | `orjson-3.13.0.dist-info/licenses/LICENSE-APACHE`<br>`orjson-3.13.0.dist-info/licenses/LICENSE-MIT`<br>`orjson-3.13.0.dist-info/licenses/LICENSE-MPL-2.0` | https://github.com/ijl/orjson | 已验证 |
 | 39 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | `packaging-26.3.dist-info/licenses/LICENSE`<br>`packaging-26.3.dist-info/licenses/LICENSE.APACHE`<br>`packaging-26.3.dist-info/licenses/LICENSE.BSD` | https://github.com/pypa/packaging | 已验证 |
 | 40 | prometheus_client | 0.26.0 | Apache-2.0 AND BSD-2-Clause | `prometheus_client-0.26.0.dist-info/licenses/LICENSE`<br>`prometheus_client-0.26.0.dist-info/licenses/NOTICE` | https://github.com/prometheus/client_python | 已验证 |

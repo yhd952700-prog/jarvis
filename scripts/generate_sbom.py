@@ -58,11 +58,12 @@ and verifies the result component-by-component:
   ``liuhao:category=trimmed`` (shipped, no ``scope: excluded``);
   ``verify`` cross-checks version + license against
   ``oss-registry.yaml`` (category ``context-compression``).
-* cross-check — ``uv.lock``: reported, not fatal. The lockfile and the
-  compiled requirements currently disagree (packages only in the lock,
-  version diffs); that is a pre-existing repo inconsistency, recorded
-  here instead of silently "fixed" by regenerating a lockfile — a lock
-  resync changes dependency pins and is a separate decision.
+* cross-check — ``uv.lock``: version diffs on shared packages are
+  reported as drift. Packages only in the lock are expected (extras /
+  dev / transitive surface the runtime SBOM deliberately excludes) and
+  are counted, not warned. Runtime pins are capped in pyproject to the
+  lock-tested surface (anthropic<1, openai<3 via dev garak caps) so
+  requirements.txt cannot float to untested majors again.
 
 Usage (repo root):
     python scripts/generate_sbom.py [--output PATH] [--check] [--verify-only]
@@ -1163,7 +1164,7 @@ def verify(sbom_path: Path) -> int:
     print("SBOM matches requirements.txt + native + ported upstream + "
           "dual-engine + frontend + dev-gate + trimmed components exactly "
           "(names + versions, no duplicates).")
-    # Cross-check vs uv.lock: pre-existing drift, reported not fatal.
+    # Cross-check vs uv.lock: shared-package version drift reported;
     if UV_LOCK.exists():
         lock = parse_uv_lock(UV_LOCK)
         lock_missing = sorted(set(lock) - set(sbom) - set(native) - set(dual))
@@ -1172,22 +1173,20 @@ def verify(sbom_path: Path) -> int:
             for name in set(lock) & set(sbom)
             if lock[name] != sbom[name]
         )
-        print(f"uv.lock packages: {len(lock)}")
-        if lock_missing or lock_diff:
+        print(f"uv.lock packages: {len(lock)} "
+              f"({len(lock_missing)} extras/dev/transitive only in lock, "
+              "expected outside the runtime SBOM)")
+        if lock_diff:
             print(
-                "WARNING: uv.lock disagrees with the SBOM "
-                f"({len(lock_missing)} packages only in uv.lock, "
-                f"{len(lock_diff)} version diffs) — pre-existing lock drift, "
-                "not fixed by this script; a lock resync is a separate decision.",
+                "WARNING: uv.lock version drift vs the SBOM "
+                f"({len(lock_diff)} version diffs) — align pyproject caps, "
+                "uv.lock, requirements.txt and the SBOM in one round.",
                 file=sys.stderr,
             )
-            if lock_missing:
-                print(f"  only in uv.lock: {lock_missing}", file=sys.stderr)
-            if lock_diff:
-                print(f"  version diffs (name, uv.lock, SBOM): {lock_diff}",
-                      file=sys.stderr)
+            print(f"  version diffs (name, uv.lock, SBOM): {lock_diff}",
+                  file=sys.stderr)
         else:
-            print("uv.lock agrees with the SBOM.")
+            print("uv.lock agrees with the SBOM on shared packages.")
     return 0
 
 

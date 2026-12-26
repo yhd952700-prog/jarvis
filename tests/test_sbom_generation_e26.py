@@ -300,3 +300,23 @@ def test_first_diff_diagnostic_reports_offset_and_crlf():
     assert "byte 1" in diagnostic
     assert "0 CRLF" in diagnostic
     assert "3 CRLF" in diagnostic
+
+
+def test_uv_lock_no_version_drift_vs_sbom():
+    """Shared packages must agree uv.lock == SBOM (2026-12-26 drift fix).
+
+    Extras/dev/transitive packages only in uv.lock are expected; a
+    version diff on a shared package means requirements.txt floated
+    past the lock-tested surface again.
+    """
+    gen = _load_script()
+    lock = gen.parse_uv_lock(ROOT / "uv.lock")
+    data = json.loads(SBOM.read_text(encoding="utf-8"))
+    sbom = {c["name"].lower().replace("_", "-"): c["version"]
+            for c in data["components"] if c.get("version")}
+    diffs = sorted((n, lock[n], sbom[n]) for n in set(lock) & set(sbom)
+                   if lock[n] != sbom[n])
+    assert diffs == []
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    assert '"anthropic>=0.25.0,<1.0.0"' in pyproject
+    assert '"openai>=1.0.0,<3.0.0"' in pyproject
