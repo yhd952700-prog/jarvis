@@ -55403,7 +55403,7 @@ def test_failed_retire_known_check_spawning_held_stands(
             frame = inspect.currentframe()
             while frame is not None:
                 if frame.f_code.co_name == "_monitor_loop" \
-                        and 15180 < frame.f_lineno < 15210:
+                        and 15230 < frame.f_lineno < 15260:
                     script, hook["script"] = (
                         hook["script"], None)
                     script()
@@ -55474,3 +55474,59 @@ def test_failed_retire_known_check_spawning_held_stands(
         for proc in procs:
             with __import__("contextlib").suppress(Exception):
                 proc.kill()
+
+
+def test_loop_top_retire_ownerless_spawning_alone_reaped():
+    # 327B: loop-top retire (child None, survivors
+    # empty) confirm judges the spawning candidate
+    # (309B), but a standing verdict only continued
+    # the loop: the reap tick below is unreachable
+    # while child/survivors stay empty, so an
+    # ownerless live spawning tree alone was never
+    # reaped and the monitor spun over it forever
+    # (326B registered residual). Ownerless spawning
+    # alone falls to the orphan reap on the reap
+    # cadence; a live owner is still never signalled
+    # (309B face above).
+    import contextlib
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    proc = subprocess.Popen(
+        [sys.executable, "-c",
+         "import time; time.sleep(60)"],
+        start_new_session=True)
+    sup = SidecarSupervisor(FAST)
+    try:
+        SidecarSupervisor._pin_root_identity(proc)
+        with sup._lock:
+            sup._state = SupervisorState.STOPPED
+            sup._child = None
+            sup._survivors = []
+            sup._spawning_child = _Child(
+                proc=proc, token="")
+            sup._spawning_owner = None
+            generation = sup._generation
+        thread = threading.Thread(
+            target=sup._monitor_loop,
+            args=(generation,), daemon=True)
+        with sup._lock:
+            sup._monitor = thread
+        thread.start()
+        thread.join(timeout=10.0)
+        assert proc.poll() is not None, (
+            "loop-top retire left an ownerless "
+            "spawning tree alone with no reaper")
+        assert not thread.is_alive(), (
+            "monitor wedged over a reaped "
+            "spawning candidate")
+    finally:
+        with contextlib.suppress(Exception):
+            proc.kill()
+        with contextlib.suppress(Exception):
+            sup.stop()

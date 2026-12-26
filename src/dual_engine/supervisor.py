@@ -15012,7 +15012,54 @@ class SidecarSupervisor:
                     if self._any_survivor_standing(
                             c for c in confirm
                             if c is not None):
-                        next_reap = time.monotonic()
+                        # Ownerless spawning alone
+                        # (327B): a standing verdict
+                        # only continued this loop,
+                        # and the reap tick below is
+                        # unreachable while child and
+                        # survivors stay empty, so an
+                        # ownerless live spawning
+                        # tree alone was never reaped
+                        # and this monitor spun over
+                        # it (326B residual). It falls
+                        # to the orphan reap on the
+                        # reap cadence instead; a live
+                        # spawn owner is never
+                        # signalled (309B/136B) and
+                        # this loop only waits, and a
+                        # STOPPING / blocked fence
+                        # keeps its own owner.
+                        with self._lock:
+                            spawning_now = (
+                                self._spawning_child)
+                            owner_now = (
+                                self._spawning_owner)
+                            reap_alone = (
+                                spawning_now is not None
+                                and self._child is None
+                                and not self._survivors
+                                and (owner_now is None
+                                     or not owner_now
+                                     .is_alive())
+                                and self._state is not
+                                SupervisorState.STOPPING
+                                and not self
+                                ._recovery_blocked_by_survivor)
+                        if reap_alone:
+                            if (time.monotonic()
+                                    >= next_reap):
+                                self._reap_orphans(
+                                    generation)
+                                next_reap = (
+                                    time.monotonic()
+                                    + self
+                                    ._orphan_reap_interval_s)
+                            else:
+                                self._stop_event.wait(
+                                    0.05)
+                        else:
+                            next_reap = time.monotonic()
+                            self._stop_event.wait(0.05)
                         next_capture = time.monotonic()
                         continue
                     return
