@@ -15,7 +15,7 @@ SET = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(encoding="
 EN = json.loads((ROOT / "frontend/src/workbench/locales/en.json").read_text(encoding="utf-8"))
 
 SMALLS = [
-    "提醒、例行、通知、反馈、备份、治理与连接",
+    "通知、反馈、备份、治理与连接",  # batch B dedup: 例行已移工作页
     "白名单、自改审查、我的数据与连接表单",
     "开机动画与吉祥物动态",
     "手机扫码读出配对码，或手动输入",
@@ -62,7 +62,7 @@ def test_every_settings_description_is_indexed():
     descs = _descriptions() + SMALLS
     missing = sorted({d for d in descs if d not in catalog})
     assert missing == [], missing
-    assert len(set(descs)) >= 120
+    assert len(set(descs)) == 118  # batch B dedup removed duplicate descriptions, exact-locked
     assert "SET_DESC[a.label]" in SET
 
 
@@ -76,5 +76,5 @@ def test_p35_catalog_descriptions_derived_at_runtime():
     assert "P35_ROWS" in SET.split("function setFieldKw")[1].split("function SettingsSearch")[0]
     rows = re.findall(r'\["[^"]+", "[^"]+", "([^"]+)"\]', SET)
     subs = re.findall(r'\{ title: "[^"]+", sub: "([^"]+)"', SET)
-    assert len(rows) >= 21 and len(subs) >= 4
+    assert len(rows) == 19 and len(subs) == 4  # batch B dedup removed connections/backup duplicate rows (21->19), exact-locked
     assert [d for d in rows + subs if d not in EN] == []

@@ -103,7 +103,7 @@ def test_governance_counts_not_increased():
     # any growth still fails.
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 2
+    assert author.count("addEventListener") == 3  # DOMContentLoaded + JarvisClean.on dispatch + batchC adv fold toggle (2fb383c02), exact-locked
     assert author.count("!important") == 9
     assert SETTINGS.count("innerHTML") == 0
     assert SETTINGS.count("data-act") == 0

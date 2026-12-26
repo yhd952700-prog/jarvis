@@ -13,7 +13,7 @@ INDEX = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
 def test_mobile_nav_surfaces_present():
     assert 'aria-label="选择空间"' in MOBILE
     assert 'aria-label="通知"' in MOBILE
-    assert 'aria-label="连接应用、聊天工具与技能"' in MOBILE
+    assert 'aria-label="连接应用、技能与聊天工具"' in MOBILE  # batch B: tab order apps/skills/tools
     # 手机菜单五项含日历直达与工作（回主壳路径 phShow work->chat）
     for label in ["工作", "日历", "组织架构", "连接模型", "设置"]:
         assert f'"{label}"' in MOBILE

@@ -396,7 +396,7 @@ def test_value_keys_exactly_six_and_counts_held():
     # 首尾圆角+禁用透明度 3 处 !important 压 FullCalendar 高特异性
     # (形状收敛, 非新滥用; 再增长仍在此失败)。
     assert author.count("!important") == 9
-    assert author.count("addEventListener") == 2
+    assert author.count("addEventListener") == 3  # DOMContentLoaded + JarvisClean.on dispatch + batchC adv fold toggle (2fb383c02), exact-locked
     # Islands TS mentions stay inside the exported set.
     ts = "\n".join(
         p.read_text(encoding="utf-8", errors="ignore")

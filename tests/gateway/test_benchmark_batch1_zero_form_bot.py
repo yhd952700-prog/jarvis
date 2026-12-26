@@ -114,7 +114,7 @@ def test_frontend_zero_form_and_visibility_entries():
     create = (ROOT / "frontend/src/workbench/create-island.tsx").read_text(
         encoding="utf-8")
     assert "一句话职责" in create
-    assert "<summary>高级设置</summary>" in create
+    assert "<summary>高级设置（默认：" in create  # honest defaults summary, still folded details.adv
     assert "名称与角色必填" not in create
     host = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
     assert "活动日志" in host

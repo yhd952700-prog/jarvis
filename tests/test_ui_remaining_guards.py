@@ -55,16 +55,16 @@ def test_capability_tabs_both_surfaces():
     # 后 JarvisSkills.openTab("mcp")（与 onGoSkills/onGoTools 同写法）
     assert "onGoMcp" in apps
     # 弹层统一叫「聊天工具」；复合 aria-label 同步改名
-    # 「连接应用、聊天工具与技能」（menus/mobile/宿主静态处 + en 词条）
+    # 「连接应用、技能与聊天工具」（batch B 页签序 apps/skills/tools；menus/mobile/宿主静态处 + en 词条）
     menus = read(WB / "menus-island.tsx")
     assert '["tools", "聊天工具"' in menus
     assert '["tools", "工具"' not in menus
-    assert 'aria-label="连接应用、聊天工具与技能"' in menus
+    assert 'aria-label="连接应用、技能与聊天工具"' in menus
     mobile = read(WB / "mobile-island.tsx")
-    assert 'aria-label="连接应用、聊天工具与技能"' in mobile
+    assert 'aria-label="连接应用、技能与聊天工具"' in mobile
     assert "连接应用、工具与技能" not in menus + mobile
     en = read(WB / "locales/en.json")
-    assert '"连接应用、聊天工具与技能": "Connect apps, chat tools and skills"' in en
+    assert '"连接应用、技能与聊天工具": "Connect apps, skills and chat tools"' in en
     host = read(ROOT / "ui2-clean/index.html")
     assert "onGoApps:function" in host
     assert "onGoSkills:function" in host
@@ -73,7 +73,7 @@ def test_capability_tabs_both_surfaces():
         'phShow("skills");else show("skills");' \
         'if(window.JarvisSkills)JarvisSkills.openTab("mcp")}' in host
     author = _host_author(host)
-    assert 'aria-label="连接应用、聊天工具与技能"' in author
+    assert 'aria-label="连接应用、技能与聊天工具"' in author
     assert "连接应用、工具与技能" not in author
 
 

@@ -7883,7 +7883,11 @@ const e = {
   "还没有已登录的订阅，选一家登录后状态会出现在这里。": "No subscription logged in yet; pick one and its status will appear here.",
   断开订阅: "Disconnect subscription",
   "连接后可读取目录与绑定。": "Connect to read the catalog and bindings.",
-  "连接后在这里显示本地模型状态。": "Local model status appears here after connecting."
+  "连接后在这里显示本地模型状态。": "Local model status appears here after connecting.",
+  "连接 操作台 白名单 共享 我的数据 主机命令白名单 共享话题 反馈与支持 运行概况 总览 自改审查": "Connections console allowlist sharing my data host command allowlist shared topics feedback & support operations overview self-mod review",
+  "例行跳过下次 通知 反馈 治理 连接 全部通知 收件箱 反馈与支持 提交反馈 备份与恢复 时区同步到后端 每日摘要 / 成本路由 权限试算 安全簇总览 钓鱼检查 PII 脱敏 安全判定 技术簇总览 功能开关 时区货币 技术判定 成员邮箱检查 按任务用量 吉祥物状态快照 治理 技能启停 记忆 / 知识 / 文件搜索 共享话题 新建话题 发言 连接中心": "Skip next routine notifications feedback governance connections all notifications inbox feedback & support submit feedback backup & restore sync timezone to backend daily digest / cost routing permission trial security cluster overview phishing check PII redaction security judgement tech cluster overview feature flags timezone currency tech judgement member email check usage by task mascot status snapshot governance skill enable/disable memory / knowledge / file search shared topics new topic speak connection center",
+  "白名单 自改审查 我的数据 连接表单 验证清单逐条打勾 共享话题交接 技能绑定/解绑/导入 主机命令白名单 操作台锁 设锁密码 预算/控制 余额告警设置 治理认领/工具名单 自改批准链 我的数据导出/下载 删除我的数据（两段） 备份迁移包 工单状态 运行概况真读 全局搜索（历史/收藏本机）": "Allowlist self-mod review my data connection form verification checklist tick shared topic handover skill bind/unbind/import host command allowlist console lock set lock password budget/control balance alert settings governance claim/tool list self-mod approval chain my data export/download delete my data (two steps) backup migration package ticket status operations live read global search (history/favorites local)",
+  "先连推荐的几个；其他应用用上方搜索或选分类找（共": "Connect the recommended ones first; find other apps with the search above or by category ("
 }, t = e;
 export {
   t as dict

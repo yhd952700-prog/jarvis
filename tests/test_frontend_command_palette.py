@@ -84,7 +84,7 @@ def test_counts_and_bundle_invariants():
     assert AUTHOR.count("innerHTML") == 5
     assert AUTHOR.count("data-act") == 0
     assert AUTHOR.count("!important") == 9
-    assert AUTHOR.count("addEventListener") == 2  # on() + dark mq/visibility/storage (integration fe-suggest-c/d); palette adds 0
+    assert AUTHOR.count("addEventListener") == 3  # DOMContentLoaded + JarvisClean.on dispatch + batchC adv fold toggle (2fb383c02), exact-locked
     # ci-cu exact lock 5: dnd-kit/focus-scope bundle mentions +
     # state-island pwaBanner class observer (beauty8 dual-banner
     # stacking, disconnects on cleanup); palette adds 0.

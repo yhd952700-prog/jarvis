@@ -198,7 +198,7 @@ def test_adapter_keys_unique_and_zero_call_none():
     for pat, want in (("innerHTML", 5), ("data-act", 0), ("!important", 9)):
         assert author.count(pat) == want, pat
     # author listeners: fe-suggest2-c host sync converged back to 1
-    assert author.count("addEventListener") == 2
+    assert author.count("addEventListener") == 3  # DOMContentLoaded + JarvisClean.on dispatch + batchC adv fold toggle (2fb383c02), exact-locked
 
 
 def test_deleted_duplicates_gone_canonical_wired():
