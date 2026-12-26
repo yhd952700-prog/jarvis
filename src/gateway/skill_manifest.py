@@ -99,15 +99,27 @@ _SCHEMA: Dict[str, Any] = {
         },
         "filesystem": {"enum": ["none", "read", "write"]},
         "network": {
-            "anyOf": [{"const": False}, {"type": "array", "maxItems": 32,
-            "items": {
-                "type": "object", "additionalProperties": False,
-                "required": ["host"],
-                "properties": {
-                    "host": {"type": "string", "minLength": 1, "maxLength": 253},
-                    "access": {"enum": sorted(_NETWORK_ACCESS_KEYS)},
+            "anyOf": [
+                {"const": False},
+                {"const": "false"},
+                {
+                    "type": "array", "maxItems": 32,
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["host"],
+                        "properties": {
+                            "host": {
+                                "type": "string",
+                                "minLength": 1, "maxLength": 253,
+                            },
+                            "access": {
+                                "enum": sorted(_NETWORK_ACCESS_KEYS),
+                            },
+                        },
+                    },
                 },
-            }}],
+            ],
         },
     },
 }
@@ -151,7 +163,8 @@ def normalize_permission_manifest(raw: Any) -> Dict[str, Any]:
     actions = list(declaration.get("actions") or [])
     file_rows = list(declaration.get("files") or [])
     account_rows = list(declaration.get("accounts") or [])
-    network_rows = list(declaration.get("network") or []) if declaration.get("network") else []
+    _net = declaration.get("network")
+    network_rows = list(_net) if isinstance(_net, list) else []
     verdict = _call("normalize", {
         "actions": actions,
         "files": [{
