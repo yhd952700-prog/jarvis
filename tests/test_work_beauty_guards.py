@@ -78,7 +78,7 @@ def test_right_zone_two_cards_no_triple_repeat():
     # owner6 bf0df9d22 右区任务空态改按员工口径（全部任务入口提示），旧文案退役
     assert "这位员工还没有被指派任务。全部任务（含未指派）点右上「全部任务」看。" in CARDS
     assert "还没有任务。派出的任务会显示在这里。" not in CARDS
-    assert "未连接后端，任务连接后显示。" in CARDS
+    assert 'text="任务连接后显示。"' in CARDS  # beauty4批2 NotConnectedState标题默认未连接后端
     # 成果卡口径：任务/成果两卡，交付文件标题退役
     assert "<h4>成果</h4>" in FILES
     assert "<h4>交付文件</h4>" not in FILES

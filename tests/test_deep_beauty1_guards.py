@@ -84,7 +84,8 @@ def test_task_board_list_form():
 
 def test_files_results_panel():
     # 95 空态结构 + 成果名可点 + 一句话验证结论在位（原接入核实）
-    assert 'title="未连接后端"' in FILES
+    assert '<NotConnectedState className="bc-note"' in FILES  # beauty4批2未连接单源,标题默认未连接后端
+    assert "成果连接后显示在这里，不显示假成果。" in FILES
     assert 'title="还没有成果"' in FILES
     assert "查看成果" in FILES
     assert "<VerificationLine snap={snap.verification} />" in FILES

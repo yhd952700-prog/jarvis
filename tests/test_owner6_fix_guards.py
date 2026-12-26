@@ -60,7 +60,7 @@ def test_right_zone_task_copy_scope_and_error():
     cards = (WB / "cards-island.tsx").read_text(encoding="utf-8")
     assert "这位员工还没有被指派任务。全部任务（含未指派）点右上「全部任务」看。" in cards
     assert "还没有任务。派出的任务会显示在这里。" not in cards
-    assert "任务读取失败：{snap.error}" in cards
+    assert 'title="任务读取失败"' in cards and "text={snap.error}" in cards  # beauty4批2 ErrorRetry统一
     assert 'error:c.err||""' in _index()
 
 

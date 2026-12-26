@@ -96,7 +96,8 @@ def test_knowledge_files_calendar():
     assert CARDS.count("style={{") == 1
     assert "style={{ color: snap.color }}" in CARDS
     assert "原型模式" not in CARDS
-    assert 'title="未连接后端"' in CARDS
+    assert '<NotConnectedState className="sub p35-note"' in CARDS  # beauty4批2未连接单源
+    assert "连接后在这里管理个人与企业知识库，不显示假数据。" in CARDS
     assert CARDS.count("chip chip-danger") >= 5
     assert ".jc-inline-acts{display:flex" in CSS
     assert ".jc-file-chip{cursor:pointer;min-height:var(--ctl)" in CSS
