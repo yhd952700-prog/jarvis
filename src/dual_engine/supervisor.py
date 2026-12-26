@@ -868,6 +868,24 @@ class SidecarSupervisor:
                 continue
             seen.discard(id(candidate))
             capture([candidate])
+        # Spawning held (341B): confirm verdict
+        # judged only the confirm read; a live
+        # ownerless spawning registering during
+        # it was never captured (340B startup
+        # twins). Late outside first-plus-confirm
+        # known set judged here; dead late
+        # doubts nothing.
+        known = {id(c) for c in candidates if c} | {
+            id(c) for c in confirm if c}
+        with self._lock:
+            late = [c for c in
+                    [self._child, self._spawning_child,
+                     *self._survivors]
+                    if c is not None
+                    and id(c) not in known]
+        for candidate in late:
+            if self._survivor_standing(candidate):
+                capture([candidate])
 
     # -- introspection ----------------------------------------------------
 
@@ -1285,6 +1303,26 @@ class SidecarSupervisor:
                     and spawning.proc.pid \
                     not in orphaned_pids:
                 orphaned_pids.append(spawning.proc.pid)
+            # Spawning held (341B): confirm verdict
+            # judged only the held read; a live
+            # ownerless spawning registering during
+            # it read orphaned=[] beside it (340B
+            # startup twins). Late outside known
+            # set judged here on the same ownerless
+            # terms; dead late doubts nothing.
+            late_spawning = self._spawning_child
+            late_owner = self._spawning_owner
+            if late_spawning is not None \
+                    and id(late_spawning) not in seen \
+                    and late_spawning is not self._child \
+                    and (late_owner is None
+                         or not late_owner.is_alive()) \
+                    and late_spawning.proc.pid \
+                    not in orphaned_pids \
+                    and self._survivor_standing(
+                        late_spawning):
+                orphaned_pids.append(
+                    late_spawning.proc.pid)
             # Automatic survivor recovery is actually owned by a
             # live monitor (not merely hoped for): a recovery-
             # blocked FAILED will respawn under the same restart
