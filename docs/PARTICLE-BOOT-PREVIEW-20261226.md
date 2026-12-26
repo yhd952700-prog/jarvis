@@ -84,3 +84,12 @@ needs Hughes approval after seeing the preview.
   pageerror 0, replay resets, skip lands freeze, click jump ok,
   screenshots boot-v5-20261226/{mid,end}.png eyeballed (greeting
   overlap fixed, re-verified).
+
+## Five-version comparison page (2026-12-26)
+- Deliverable: `JARVIS-开机五版对比.html` in your_files, 770,171B,
+  md5 e47d7982, single-file no CDN; all five previews embedded as
+  srcdoc iframes so each plays in place, with per-version replay and
+  pick buttons. Recommendation recorded on page: fifth version
+  (Pokemon warm choreography + particle reassembly, no blocky
+  office). Hughes decides; formal boot unchanged.
+- Verified: headless Chromium, 5 cards, 5 iframes, pageerror 0.

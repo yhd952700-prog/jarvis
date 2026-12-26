@@ -57,3 +57,10 @@ def test_fifth_version_register_present():
                    "reassemble from", "vignette bands",
                    "No blocky 3D office", "f41d5a66"):
         assert needle in text, needle
+
+
+def test_comparison_page_register_present():
+    text = DOC.read_text(encoding="utf-8")
+    for needle in ("Five-version comparison page", "srcdoc iframes",
+                   "Recommendation recorded", "e47d7982"):
+        assert needle in text, needle
