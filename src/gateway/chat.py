@@ -1800,6 +1800,18 @@ def _enforce_takeover_dispatch_block(req: "ChatRequest") -> None:
         store = get_ops_store()
         taken = store.takeover_of(bot_id) is not None
         paused = store.is_paused(bot_id)
+        if not paused:
+            # UI 暂停权威是 permission_center（列表 paused 同源）：
+            # 此前只查 ops 面，Hughes 在界面暂停后聊天仍能派工，
+            # 两权威不一致。并读之，读失败 fail-open 同 ops 口径。
+            try:
+                from .permission_center_api import get_service
+
+                binding = get_service().store.get_agent_permission(bot_id)
+                paused = bool(binding and binding.get("paused"))
+            except Exception:  # noqa: BLE001 - 状态面故障不拖垮聊天
+                logger.warning("permission paused check failed bot=%s",
+                               bot_id, exc_info=True)
     except Exception:  # noqa: BLE001 - 状态面故障不拖垮聊天
         logger.warning("takeover dispatch check failed bot=%s", bot_id,
                        exc_info=True)
