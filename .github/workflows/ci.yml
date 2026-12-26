@@ -96,7 +96,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.13"
 
@@ -122,7 +122,7 @@ jobs:
       # 到 go-engine/bin/ 并真跑 hello 验协议，pytest 哈希路径真跑
       # 引擎不 skip、不回落第二实现。go vet/go test 由 Dual
       # workflow 拥有，此处不重复 12 份。
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go-engine/go.mod
           cache-dependency-path: go-engine/go.mod
@@ -245,7 +245,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.13"
 
@@ -274,7 +274,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.13"
 
@@ -369,7 +369,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.13"
 
@@ -476,7 +476,7 @@ jobs:
       # src/adapters/observability 已删除，检查对象是权威 src/observability
       # （自研 OTel + Prometheus），Langfuse 仅为候选登记（oss-registry）。
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.13"
 
@@ -555,7 +555,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/jarvis-ws" "$RUNNER_TEMP/jarvis-audit"
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.13"
 
@@ -1150,7 +1150,7 @@ jobs:
           echo "JARVIS_ALERTS_STORE_PATH=$RUNNER_TEMP/jarvis-alerts.json" >> "$GITHUB_ENV"
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.13"
 
@@ -1434,7 +1434,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.13"
 
@@ -1529,7 +1529,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.13"
 
@@ -1580,7 +1580,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.13"
 
@@ -1620,7 +1620,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.13"
 
@@ -1755,7 +1755,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.13"
 
@@ -1881,7 +1881,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.13"
       - name: Install Python deps (locked, Playwright via deploy-closure)
@@ -1955,7 +1955,7 @@ jobs:
       - name: Install uv (pinned)
         # 上游红时 watchdog 先失败, 本步仍须真跑留证据(门结论不变)。
         if: ${{ !cancelled() }}
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.13"
 
