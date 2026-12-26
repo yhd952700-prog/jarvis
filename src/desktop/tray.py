@@ -36,6 +36,14 @@ from pathlib import Path
 from typing import Any
 
 from ..brand import BRAND_LOCKUP
+from ..common.tray_value import (
+    count_or_none,
+    duration_or_default,
+    paused_or_false,
+    state_name_or_none,
+    tray_text_for_display,
+    tray_text_or_empty,
+)
 
 #: 菜单动作（对外稳定名称）。
 ACTION_OPEN_CONSOLE = "open_console"
@@ -100,10 +108,11 @@ PAUSE_SCOPE_HINT = "只影响已有员工的指派，不阻止你直接对话"
 
 def pause_label(*, paused: bool, count: int | None) -> str:
     """生成暂停/恢复菜单文案；数量未知时**不编数字**。"""
-    if paused:
-        suffix = f"（已暂停 {count} 位）" if count is not None else ""
+    judged = count_or_none(count)
+    if paused_or_false(paused):
+        suffix = f"（已暂停 {judged} 位）" if judged is not None else ""
         return LABEL_RESUME_EMPLOYEES + suffix
-    suffix = f"（当前 {count} 位）" if count is not None else ""
+    suffix = f"（当前 {judged} 位）" if judged is not None else ""
     return LABEL_PAUSE_EMPLOYEES + suffix
 
 
@@ -201,7 +210,7 @@ def request_show(instance_key: str, timeout: float = 5.0) -> bool:
         message = win32gui.RegisterWindowMessage(SHOW_MESSAGE_NAME)
     except Exception:  # noqa: BLE001
         return False
-    deadline = time.monotonic() + max(0.0, timeout)
+    deadline = time.monotonic() + duration_or_default(timeout, 5.0, low=0.0, high=60.0)
     while True:
         hwnd = find_tray_window(instance_key)
         if hwnd:
@@ -251,7 +260,7 @@ def broadcast_taskbar_created(timeout_ms: int = 5000) -> bool:
             0,
             0,
             0x0002,  # SMTO_ABORTIFHUNG
-            int(timeout_ms),
+            int(duration_or_default(timeout_ms, 5000, low=0, high=60000)),
             ctypes.byref(result),
         )
         return bool(sent)
@@ -274,9 +283,12 @@ def _load_win32() -> tuple[Any, Any, Any]:
 
 def state_icon_path(state: str) -> Path:
     """状态图标文件落点（临时目录，跨进程复用；只含颜色，不含任何用户数据）。"""
+    judged = state_name_or_none(state)
+    if judged is None:
+        raise ValueError(f"非法托盘状态名: {state!r}")
     base = Path(tempfile.gettempdir()) / "jarvis-tray-icons"
     base.mkdir(parents=True, exist_ok=True)
-    return base / f"jarvis-{state}.ico"
+    return base / f"jarvis-{judged}.ico"
 
 
 def _small_icon_size() -> int:
@@ -362,7 +374,7 @@ class SystemTray:
     ) -> None:
         self._on_action = on_action
         self._menu_items = MENU_ITEMS if menu_items is None else tuple(menu_items)
-        self._tooltip = tooltip[:_TIP_MAX]
+        self._tooltip = tray_text_for_display(tooltip, _TIP_MAX)
         #: 图标资产目录的兜底根（测试/多实例可显式传入；None 时读 DATA_DIR）。
         self._data_dir = data_dir
         #: 稳定的实例键：第二个桌面实例据此找到本窗口并请求显示状态窗口。
@@ -465,7 +477,7 @@ class SystemTray:
 
     def set_tooltip(self, text: str) -> None:
         """更新悬停提示（失败静默，不影响服务）。"""
-        self._tooltip = (text or "")[:_TIP_MAX]
+        self._tooltip = tray_text_for_display(text, _TIP_MAX)
         if not self._icon_added or not self._nid or self._w32 is None:
             return
         _, _, win32gui = self._w32
@@ -482,11 +494,17 @@ class SystemTray:
         **是否真的显示由 Windows 通知设置决定**（专注助手、通知开关、通知
         历史策略都会吞掉气泡），代码层只能保证把 NIF_INFO 交给 Explorer。
         """
+        title_text = tray_text_or_empty(title, 63)
+        message_text = tray_text_for_display(message, 255)
+        if not title_text and not message_text:
+            return False
         if not self._icon_added or self._nid is None or self._w32 is None:
             return False
         _, _, win32gui = self._w32
-        info_flags = win32gui.NIIF_WARNING if warning else win32gui.NIIF_INFO
-        timeout_ms = int(max(1.0, timeout) * 1000)
+        info_flags = win32gui.NIIF_WARNING if warning is True else win32gui.NIIF_INFO
+        timeout_ms = int(
+            duration_or_default(timeout, 8.0, low=1.0, high=60.0) * 1000
+        )
         # pywin32 的 PyNOTIFYICONDATA 元组顺序（官方文档）：
         # (hWnd, ID, Flags, CallbackMessage, hIcon, Tip, Info, Timeout, InfoTitle, InfoFlags)
         nid = (
@@ -496,9 +514,9 @@ class SystemTray:
             self._nid[3],
             self._nid[4],
             self._nid[5],
-            message[:255],
+            message_text,
             timeout_ms,
-            title[:63],
+            title_text,
             info_flags,
         )
         try:
@@ -583,6 +601,8 @@ class SystemTray:
         ``tray_icons.candidate_dirs()`` 的某个目录）。不重启托盘，下一次
         ``set_state`` 就会用新图。
         """
+        if state_name_or_none(state) is None:
+            return
         with self._menu_lock:
             if path is None:
                 self._icon_paths.pop(state, None)
@@ -819,8 +839,13 @@ class SystemTray:
 
     def set_disabled_actions(self, actions: set[str] | frozenset[str] | None) -> None:
         """设置右键菜单里要置灰的动作（启动/停止进行中防连点）。"""
+        judged = (
+            {item for item in actions if isinstance(item, str) and item}
+            if isinstance(actions, (set, frozenset, list, tuple))
+            else set()
+        )
         with self._menu_lock:
-            self._disabled_actions = set(actions or ())
+            self._disabled_actions = judged
 
     def set_action_label(self, action: str, label: str) -> None:
         """更新单个菜单项的文案（暂停接活要显示真实员工数）。
@@ -828,9 +853,12 @@ class SystemTray:
         托盘线程在下一次 ``_show_menu`` 时读取新文案；重复设置同一个文案是
         幂等的，不会造成闪烁或重建菜单。
         """
+        judged_label = tray_text_or_empty(label, 128)
+        if not judged_label:
+            return
         with self._menu_lock:
             self._menu_items = tuple(
-                (menu_id, item_action, label if item_action == action else item_label)
+                (menu_id, item_action, judged_label if item_action == action else item_label)
                 for menu_id, item_action, item_label in self._menu_items
             )
 

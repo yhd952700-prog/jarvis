@@ -39,6 +39,8 @@ import os
 from pathlib import Path
 from typing import Any
 
+from src.common.tray_value import state_name_or_none
+
 #: 外部资产目录的环境变量名（资产线可据此注入测试/正式图标）。
 ICON_DIR_ENV = "JARVIS_TRAY_ICON_DIR"
 #: 全部状态（与托盘状态位保持同一份清单）。
@@ -145,6 +147,8 @@ def _probe_asset(state: Any, data_dir: Any):
 
 def asset_for(state: str, data_dir: Path | str) -> Path | None:
     """查找状态对应的外部 ICO；没有返回 ``None``。"""
+    if state_name_or_none(state) is None:
+        return None
     facts, candidates, probe_exc = _probe_asset(state, data_dir)
     verdict = _judge({"op": "asset", **facts})
     action = verdict.get("action")
@@ -159,6 +163,8 @@ def asset_for(state: str, data_dir: Path | str) -> Path | None:
 
 def placeholder(state: str, rgb: tuple[int, int, int], data_dir: Path | str) -> Path:
     """生成/复用圆点占位 ICO（只含颜色，不含任何用户数据）。"""
+    if state_name_or_none(state) is None:
+        raise ValueError(f"非法托盘状态名: {state!r}")
     facts: dict[str, Any] = {}
     probe_exc = None
     write_state_icon = None
@@ -202,6 +208,8 @@ def placeholder(state: str, rgb: tuple[int, int, int], data_dir: Path | str) -> 
 
 def resolve(state: str, rgb: tuple[int, int, int], data_dir: Path | str) -> Path:
     """返回该状态最终使用的图标路径：外部资产优先，否则占位圆点。"""
+    if state_name_or_none(state) is None:
+        raise ValueError(f"非法托盘状态名: {state!r}")
     facts, candidates, probe_exc = _probe_asset(state, data_dir)
     if probe_exc is None and candidates and facts.get("hits") and facts["hits"][-1]:
         try:

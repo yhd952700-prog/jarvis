@@ -43,6 +43,16 @@ from urllib.request import Request
 from src.common.redirect_guard import credential_safe_urlopen as urlopen
 
 from src.common.thread_stop import StoppableThreadMixin
+from src.common.tray_value import (
+    agent_id_or_none,
+    count_or_none,
+    duration_or_default,
+    expires_or_zero,
+    paused_or_false,
+    status_or_empty,
+    token_or_empty,
+    tray_text_for_display,
+)
 
 from .tray import STATE_ERROR, STATE_IDLE, STATE_WAITING, STATE_WORKING
 
@@ -69,10 +79,13 @@ def _paused_path(data_dir: Path | str) -> Path:
 def read_paused(data_dir: Path | str) -> bool:
     """读取"AI 员工接活已暂停"的持久化意图；读不到按未暂停处理。"""
     try:
-        payload = json.loads(_paused_path(data_dir).read_text(encoding="utf-8"))
+        path = _paused_path(data_dir)
+        if path.stat().st_size > 65536:
+            return False
+        payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
-    return bool(payload.get("paused")) if isinstance(payload, dict) else False
+    return paused_or_false(payload.get("paused")) if isinstance(payload, dict) else False
 
 
 def write_paused(data_dir: Path | str, paused: bool, *, employees: int | None = None) -> None:
@@ -80,14 +93,14 @@ def write_paused(data_dir: Path | str, paused: bool, *, employees: int | None = 
     path = _paused_path(data_dir)
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
-        "paused": bool(paused),
+        "paused": paused_or_false(paused),
         "at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-        "employees": employees,
+        "employees": count_or_none(employees),
     }
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     tmp.replace(path)
-    logger.info("evt=employees.pause_flag paused=%s employees=%s", paused, employees)
+    logger.info("evt=employees.pause_flag paused=%s employees=%s", payload["paused"], payload["employees"])
 
 
 # ---------------------------------------------------------------------- #
@@ -117,7 +130,9 @@ def _request_json(
         request.add_header("Authorization", f"Bearer {token}")
     try:
         with urlopen(request, timeout=timeout) as response:  # noqa: S310 - 本机回环
-            raw = response.read()
+            raw = response.read(2_000_001)
+            if len(raw) > 2_000_000:
+                return int(getattr(response, "status", 200) or 200), None
             status = int(getattr(response, "status", 200) or 200)
     except HTTPError as exc:
         return int(exc.code), None
@@ -134,17 +149,29 @@ def _request_json(
 
 def _agent_rows(body: dict[str, Any] | None) -> list[dict[str, Any]]:
     rows = body.get("agents") if isinstance(body, dict) else None
-    return [row for row in rows or [] if isinstance(row, dict) and row.get("id")]
+    if not isinstance(rows, list):
+        return []
+    seen: set[str] = set()
+    result: list[dict[str, Any]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        agent_id = agent_id_or_none(row.get("id"))
+        if agent_id is None or agent_id in seen:
+            continue
+        seen.add(agent_id)
+        result.append({**row, "id": agent_id})
+    return result
 
 
 def _employee_count(body: dict[str, Any] | None) -> int | None:
     if not isinstance(body, dict):
         return None
-    try:
-        return int(body.get("employee_count"))
-    except (TypeError, ValueError):
-        employees = body.get("employees")
-        return len(employees) if isinstance(employees, list) else None
+    count = count_or_none(body.get("employee_count"))
+    if count is not None:
+        return count
+    employees = body.get("employees")
+    return len(employees) if isinstance(employees, list) else None
 
 
 def pause_all(base_url: str, token: str, *, timeout: float = HTTP_TIMEOUT) -> dict[str, Any]:
@@ -154,7 +181,7 @@ def pause_all(base_url: str, token: str, *, timeout: float = HTTP_TIMEOUT) -> di
         return {"ok": False, "status": status, "paused": 0, "failed": 0, "employees": None}
     agents = _agent_rows(body)
     targets = [
-        row for row in agents if str(row.get("status") or "") not in _SKIP_PAUSE
+        row for row in agents if status_or_empty(row.get("status")) not in _SKIP_PAUSE
     ]
     paused = failed = 0
     for row in targets:
@@ -191,7 +218,7 @@ def resume_all(base_url: str, token: str, *, timeout: float = HTTP_TIMEOUT) -> d
     if status != 200 or body is None:
         return {"ok": False, "status": status, "resumed": 0, "failed": 0, "employees": None}
     agents = _agent_rows(body)
-    targets = [row for row in agents if str(row.get("status") or "") == "paused"]
+    targets = [row for row in agents if status_or_empty(row.get("status")) == "paused"]
     resumed = failed = 0
     for row in targets:
         code, _ = _request_json(
@@ -249,11 +276,10 @@ def fetch_local_session_token(
     if status != 200 or not isinstance(body, dict):
         logger.warning("evt=tray.local_session_failed status=%s", status)
         return "", 0.0
-    token = str(body.get("access_token") or body.get("token") or "")
-    try:
-        expires = float(body.get("expires_at") or 0.0)
-    except (TypeError, ValueError):
-        expires = 0.0
+    token = token_or_empty(body.get("access_token")) or token_or_empty(
+        body.get("token")
+    )
+    expires = expires_or_zero(body.get("expires_at")) if token else 0.0
     if token:
         logger.info("evt=tray.local_session_ready")
     return token, expires
@@ -342,11 +368,11 @@ def compute_state(
     api_error: bool = False,
 ) -> str:
     """按 ``error > waiting > working > idle`` 给出状态位。"""
-    if api_error or failed_agents > 0:
+    if api_error or (count_or_none(failed_agents) or 0) > 0:
         return STATE_ERROR
-    if (pending_approvals or 0) > 0:
+    if (count_or_none(pending_approvals) or 0) > 0:
         return STATE_WAITING
-    if running_goals > 0:
+    if (count_or_none(running_goals) or 0) > 0:
         return STATE_WORKING
     return STATE_IDLE
 
@@ -358,6 +384,7 @@ def fetch_snapshot(
     timeout: float = HTTP_TIMEOUT,
 ) -> dict[str, Any]:
     """读一次真实状态；无令牌或 401 时返回 ``authenticated=False``。"""
+    token = token_or_empty(token)
     if not token:
         return {
             "authenticated": False,
@@ -385,33 +412,47 @@ def fetch_snapshot(
             "failed_agents": 0,
             "error": None,
         }
-    goals = (goals_body or {}).get("goals")
+    goals = (goals_body or {}).get("goals") if isinstance(goals_body, dict) else None
     goals = goals if isinstance(goals, list) else []
     running = sum(
         1 for item in goals if isinstance(item, dict) and item.get("state") == "running"
     )
-    api_error = goals_status != 200
+    api_error = goals_status != 200 or not isinstance(goals_body, dict)
 
     emp_status, emp_body = _request_json(
         base_url, "/v1/employees", token, timeout=timeout
     )
     agents = _agent_rows(emp_body)
     failed_agents = sum(
-        1 for row in agents if str(row.get("status") or "") == "failed"
+        1 for row in agents if status_or_empty(row.get("status")) == "failed"
     )
     employees = _employee_count(emp_body) if emp_status == 200 else None
+    if emp_status != 200 or not isinstance(emp_body, dict):
+        api_error = True
 
     pending: int | None = None
     approval_status, approval_body = _pending_approvals_request(
         base_url, token, timeout=timeout
     )
     if approval_status == 200 and isinstance(approval_body, dict):
-        try:
-            pending = int(approval_body.get("count") or 0)
-        except (TypeError, ValueError):
-            pending = None
-    # 403 = 不是管理员，看不到审批队列：这是"权限看不到"，不是"没有待确认"，
-    # 保持 None，界面不显示等待状态。
+        pending = count_or_none(approval_body.get("count"))
+    elif approval_status != 403:
+        # 403 = 不是管理员，看不到审批队列：这是"权限看不到"，不是
+        # "没有待确认"，保持 None 且不算接口错误；其余失败是真错误，
+        # 不能静默读成空闲。
+        api_error = True
+    if 401 in (emp_status, approval_status):
+        return {
+            "authenticated": False,
+            "auth_expired": True,
+            "state": STATE_IDLE,
+            "employees": None,
+            "agents": 0,
+            "running_goals": 0,
+            "pending_approvals": None,
+            "failed_agents": 0,
+            "error": None,
+        }
 
     error_text = None
     if api_error:
@@ -454,8 +495,12 @@ class TrayStatePoller(StoppableThreadMixin):
         self._on_snapshot = on_snapshot
         self._on_auth_expired = on_auth_expired
         self._paused = paused or (lambda: False)
-        self._interval = max(0.5, interval)
-        self._timeout = timeout
+        self._interval = duration_or_default(
+            interval, POLL_INTERVAL, low=0.5, high=3600.0
+        )
+        self._timeout = duration_or_default(
+            timeout, HTTP_TIMEOUT, low=0.1, high=60.0
+        )
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         #: 已提示过的"暂停期间新员工"，避免每次轮询重复弹气泡。
@@ -510,7 +555,7 @@ class TrayStatePoller(StoppableThreadMixin):
 
         失败按 agent 记一个重试时间，不在每一轮里反复打同一个失败请求。
         """
-        if not self._paused():
+        if not paused_or_false(self._paused()):
             self._announced.clear()
             self._pause_retry_at.clear()
             return []
@@ -521,7 +566,7 @@ class TrayStatePoller(StoppableThreadMixin):
         newly: list[str] = []
         for row in _agent_rows(body):
             agent_id = str(row["id"])
-            if str(row.get("status") or "") in _SKIP_PAUSE:
+            if status_or_empty(row.get("status")) in _SKIP_PAUSE:
                 continue
             if self._pause_retry_at.get(agent_id, 0.0) > now:
                 continue
@@ -534,7 +579,11 @@ class TrayStatePoller(StoppableThreadMixin):
             )
             if code == 200:
                 self._pause_retry_at.pop(agent_id, None)
-                name = str(row.get("employee_name") or row.get("name") or agent_id)
+                name = (
+                    tray_text_for_display(row.get("employee_name"), 64)
+                    or tray_text_for_display(row.get("name"), 64)
+                    or agent_id
+                )
                 if agent_id not in self._announced:
                     self._announced.add(agent_id)
                     newly.append(name)
