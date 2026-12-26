@@ -74,17 +74,14 @@ class CostManager:
         """Track usage and update total cost."""
         self.usage_history.append(record)
 
-        # Calculate cost (simple pricing model)
-        provider_pricing = {
-            Provider.OPENAI: 0.002,  # $0.002 per 1K tokens
-            Provider.ANTHROPIC: 0.003,
-            Provider.GOOGLE: 0.0025,
-        }
-
-        pricing = provider_pricing.get(record.provider, 0.002)
-        tokens = max(0, record.input_tokens) + max(0, record.output_tokens)
-        token_cost = tokens * pricing / 1000
-        self.total_cost += token_cost
+        # Price judgement: single authority; mock/self-host are
+        # known-free, unknown provider is unpriced (not summed,
+        # never a fabricated cloud rate).
+        from src.common.price_value import provider_flat_price_or_none
+        pricing = provider_flat_price_or_none(record.provider)
+        if pricing is not None:
+            tokens = max(0, record.input_tokens) + max(0, record.output_tokens)
+            self.total_cost += tokens * pricing / 1000
 
     def usage_by_model(self) -> Dict[str, Dict[str, Any]]:
         """Return usage and cost broken down by model.
@@ -94,11 +91,7 @@ class CostManager:
         按 ``track()`` 同一套 provider 定价算出的 ``cost_usd``；没有用量
         记录的模型不出现（不编零行）。
         """
-        pricing = {
-            Provider.OPENAI: 0.002,  # $0.002 per 1K tokens
-            Provider.ANTHROPIC: 0.003,
-            Provider.GOOGLE: 0.0025,
-        }
+        from src.common.price_value import provider_flat_price_or_none
         per_model: Dict[str, Dict[str, Any]] = {}
         for record in self.usage_history:
             entry = per_model.setdefault(
@@ -109,12 +102,11 @@ class CostManager:
             entry["output_tokens"] += max(0, record.output_tokens)
             entry["total_tokens"] += (
                 max(0, record.input_tokens) + max(0, record.output_tokens))
-            entry["cost_usd"] += (
-                (max(0, record.input_tokens)
-                 + max(0, record.output_tokens))
-                * pricing.get(record.provider, 0.002)
-                / 1000
-            )
+            unit = provider_flat_price_or_none(record.provider)
+            if unit is not None:
+                entry["cost_usd"] += (
+                    (max(0, record.input_tokens)
+                     + max(0, record.output_tokens)) * unit / 1000)
         for entry in per_model.values():
             entry["cost_usd"] = round(entry["cost_usd"], 6)
         return per_model

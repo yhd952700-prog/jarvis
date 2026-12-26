@@ -300,7 +300,8 @@ def estimate_training_cost_usd(
 
     通道未定价返回 None（未知不许当 0：服务层按未核实拒绝）。
     """
-    price = channel.price_per_1k_tokens()
+    from src.common.price_value import token_price_or_none
+    price = token_price_or_none(channel.price_per_1k_tokens())
     if price is None:
         return None
     tokens = estimate_tokens(snapshot.get("jsonl", ""))

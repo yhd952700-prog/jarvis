@@ -141,8 +141,11 @@ def _require_space(space_id: Any) -> str:
 
 
 def _decimal(value: Any, what: str) -> Decimal:
+    if isinstance(value, bool) or isinstance(
+            value, (list, dict)) or "_" in str(value):
+        raise ExternalRequestError(f"{what} 不是合法数字：{value!r}")
     try:
-        out = Decimal(str(value))
+        out = Decimal(str(value).strip())
     except (InvalidOperation, ValueError) as exc:
         raise ExternalRequestError(f"{what} 不是合法数字：{value!r}") \
             from exc
@@ -245,9 +248,9 @@ def configure_profile(*, space_id: str, name: str,
                          for k in (raw.get("keywords") or [])
                          if k.strip()],
             "supplier": str(raw.get("supplier") or ""),
-            "unit_cost": (str(unit_cost)
+            "unit_cost": (str(_decimal(unit_cost, "unit_cost"))
                           if unit_cost is not None else None),
-            "list_price": (str(list_price)
+            "list_price": (str(_decimal(list_price, "list_price"))
                            if list_price is not None else None),
             "moq": moq,
             "unit": str(raw.get("unit") or "pc"),
@@ -323,6 +326,7 @@ def _price_line(profile: Dict[str, Any], item: Dict[str, Any],
                 f"定价适配器执行失败：{exc}") from exc
         if not isinstance(priced, dict):
             raise ExternalRequestError("定价适配器返回形状非法")
+        priced = dict(priced)
         for field, positive in (("unit_price", True),
                                 ("floor_price", True),
                                 ("margin", False),
@@ -333,6 +337,11 @@ def _price_line(profile: Dict[str, Any], item: Dict[str, Any],
                 if positive and num <= 0:
                     raise ExternalRequestError(
                         f"适配器 {field} 须 > 0：{val!r}")
+                # Canonical string form: adapter Decimal/float/
+                # padded values must not crash JSON ledger save
+                # or leak raw forms into the draft.
+                priced[field] = (_money(num) if positive else
+                                 str(num.quantize(Decimal("0.0001"))))
         return priced
     # 通用口径：目录价为报价，毛利=(价-成本)/价，底线价反解。
     floor = Decimal(profile["floor_margin"])

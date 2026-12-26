@@ -1308,12 +1308,8 @@ class ModelHubService(RequireAgentMixin):
             pass
 
         def price(model: Dict[str, Any]) -> Optional[float]:
-            pricing = model.get("pricing") or {}
-            vals = [pricing.get(k) for k in ("input_per_1m", "output_per_1m",
-                                             "input_per_1k", "output_per_1k",
-                                             "per_1k", "cost_per_1k")]
-            nums = [float(v) for v in vals if isinstance(v, (int, float))]
-            return sum(nums) if nums else None
+            from src.common.price_value import model_price_per_1m_or_none
+            return model_price_per_1m_or_none(model.get("pricing"))
         models = [m for m in self.list_models(space_id=space_id)
                   if m.get("enabled") and price(m) is not None]
         if not models:
