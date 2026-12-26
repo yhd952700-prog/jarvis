@@ -41,6 +41,11 @@ class BudgetPolicy:
     period: str = "monthly"  # daily, weekly, monthly
     space_id: str = ""
 
+    def __post_init__(self) -> None:
+        from src.common.money_amount import finite_nonnegative
+        if finite_nonnegative(self.max_cost) is None:
+            raise ValueError("max_cost must be finite and >= 0")
+
     def evaluate(self, cost: float):
         from src.integrations.paperclip.budget_policy import (
             BudgetScopeType, evaluate_usd_budget)
@@ -77,7 +82,8 @@ class CostManager:
         }
 
         pricing = provider_pricing.get(record.provider, 0.002)
-        token_cost = (record.input_tokens + record.output_tokens) * pricing / 1000
+        tokens = max(0, record.input_tokens) + max(0, record.output_tokens)
+        token_cost = tokens * pricing / 1000
         self.total_cost += token_cost
 
     def usage_by_model(self) -> Dict[str, Dict[str, Any]]:
@@ -99,11 +105,13 @@ class CostManager:
                 record.model,
                 {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "cost_usd": 0.0},
             )
-            entry["input_tokens"] += record.input_tokens
-            entry["output_tokens"] += record.output_tokens
-            entry["total_tokens"] += record.input_tokens + record.output_tokens
+            entry["input_tokens"] += max(0, record.input_tokens)
+            entry["output_tokens"] += max(0, record.output_tokens)
+            entry["total_tokens"] += (
+                max(0, record.input_tokens) + max(0, record.output_tokens))
             entry["cost_usd"] += (
-                (record.input_tokens + record.output_tokens)
+                (max(0, record.input_tokens)
+                 + max(0, record.output_tokens))
                 * pricing.get(record.provider, 0.002)
                 / 1000
             )

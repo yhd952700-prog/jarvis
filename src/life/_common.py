@@ -48,10 +48,14 @@ def parse_dt(value: Any, field: str = "时间") -> datetime:
 
 
 def money(value: Any, field: str = "金额", *, allow_zero: bool = True) -> Decimal:
+    if isinstance(value, bool):
+        raise LifeError(f"{field} 非法: {value!r}")
     try:
         amount = Decimal(str(value))
     except (InvalidOperation, ValueError):
         raise LifeError(f"{field} 非法: {value!r}") from None
+    if not amount.is_finite() or abs(amount) > Decimal("1e15"):
+        raise LifeError(f"{field} 非法: {value!r}")
     if amount < 0 or (amount == 0 and not allow_zero):
         raise LifeError(f"{field} 须为正数: {value!r}")
     return amount

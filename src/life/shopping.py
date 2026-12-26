@@ -80,6 +80,10 @@ def _money_gate(method, envelope, value, field, allow_zero=True):
         outcome = "invalid"
     except BaseException as exc:
         errors["money_probe"] = exc
+    if outcome == "ok" and not errors and (
+            isinstance(value, bool) or not amount.is_finite()
+            or abs(amount) > Decimal("1e15")):
+        outcome = "invalid"
     if outcome == "ok" and not errors:
         try:
             negative = bool(amount < 0)

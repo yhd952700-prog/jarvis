@@ -199,13 +199,9 @@ def _cap_from_env(name: str, default: float) -> float:
     raw = (os.environ.get(name) or "").strip()
     if not raw:
         return default
-    try:
-        value = float(raw)
-    except ValueError:
-        return default
-    if value < 0:
-        return default
-    return value
+    from src.common.money_amount import finite_nonnegative
+    value = finite_nonnegative(raw)
+    return default if value is None else value
 
 
 def tts_daily_cap_usd() -> float:
@@ -492,7 +488,10 @@ def record_tts_spend(
 
     总额与切片同写、总额权威；未绑（空/global）只写总额，拆分时
     以未绑余数呈现。失败调用不记账。"""
-    if cost_usd <= 0:
+    from src.common.money_amount import finite_positive
+    if finite_positive(cost_usd) is None:
+        # NaN <= 0 is False: recording it would poison the
+        # spend ledger and every later budget verdict.
         return
     # 读改写整段进跨进程写事务：并发记账后写者覆盖先写者会少记花费、
     # 预算上限被绕过（此前无任何锁）。

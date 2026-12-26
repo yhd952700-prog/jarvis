@@ -28,7 +28,7 @@
 // judgement, moved here verbatim so economy pricing has
 // ONE authority; the Python copy is deleted. Quirks
 // preserved: reserve refuses blocked before touching the
-// amount, NaN amounts are accepted, unknown price is
+// amount, unknown price is
 // null never zero, cache tokens clamp at zero and
 // uncached input is max(0, tokens_in - cache), dict and
 // float price forms compute in the old operation order,
@@ -127,6 +127,19 @@ function errVerdict(code: string, extra: Obj = {}): Obj {
   return { error: { code, ...extra } };
 }
 
+// Money/count validity (money-sweep 2026-12-26): NaN
+// comparisons are all false, so non-finite totals/amounts
+// used to be accepted and poison every later verdict;
+// negative or non-finite prices produced negative/NaN
+// cost that credited budgets. Invalid price is unknown
+// price (never zero, never a credit); counts clamp at 0.
+function isValidMoney(value: number | null): value is number {
+  return value !== null && Number.isFinite(value) && value >= 0;
+}
+function clampCount(value: number | null): number {
+  return value !== null && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
 // Cache pricing ratios (cache-read / cache-write relative
 // to uncached input price), prefix-matched in table
 // order; moved verbatim from the deleted Python
@@ -221,6 +234,7 @@ function budgetInitVerdict(p: Obj): Obj {
   }
   const value = factNumber(p.total);
   if (value === null) return errVerdict("total_type", { type_name: "?" });
+  if (!Number.isFinite(value)) return errVerdict("total_finite");
   if (value < 0) return errVerdict("total_negative");
   return { total: encodeNumber(value) };
 }
@@ -238,7 +252,7 @@ function budgetReserveVerdict(p: Obj): Obj {
   }
   const value = factNumber(p.amount);
   if (value === null) return { accepted: false };
-  if (value <= 0) return { accepted: false };
+  if (!Number.isFinite(value) || value <= 0) return { accepted: false };
   const total = factNumber(p.total) ?? 0;
   const consumed = factNumber(p.consumed) ?? 0;
   const reservedSum = sumNumbers(p.reserved_values);
@@ -285,7 +299,7 @@ function priceVerdict(p: Obj): Obj {
     // mutation order (cache_error field name).
     const clamp = (field: string): number | null => {
       if (factError(p[field])) return null;
-      return Math.max(0, factNumber(p[field]) ?? 0);
+      return clampCount(factNumber(p[field]));
     };
     const cacheRead = clamp("cache_read");
     const cacheWrite = clamp("cache_write");
@@ -307,13 +321,23 @@ function priceVerdict(p: Obj): Obj {
     const error = factError(p[field]);
     if (error) return errVerdict("fact_error", { field });
   }
-  const cacheRead = Math.max(0, factNumber(p.cache_read) ?? 0);
-  const cacheWrite = Math.max(0, factNumber(p.cache_write) ?? 0);
-  const tokensIn = factNumber(p.tokens_in) ?? 0;
+  const cacheRead = clampCount(factNumber(p.cache_read));
+  const cacheWrite = clampCount(factNumber(p.cache_write));
+  const tokensIn = clampCount(factNumber(p.tokens_in));
   const uncachedIn = Math.max(0, tokensIn - cacheRead - cacheWrite);
   const [readRatio, writeRatio] = cacheRatios(p.prefix_hits);
   const tokensOutFact = asObj(p.tokens_out);
-  const tokensOut = factNumber(p.tokens_out);
+  const tokensOutRaw = factNumber(p.tokens_out);
+  const tokensOut = tokensOutRaw === null
+    ? null
+    : clampCount(tokensOutRaw);
+  const unknownVerdict = (): Obj => ({
+    cost: null,
+    unknown: true,
+    pricing_status: "unknown",
+    cache_read: cacheRead,
+    cache_write: cacheWrite,
+  });
   let cost: number;
   if (entryKind === "dict") {
     const entry = asObj(p.entry);
@@ -323,15 +347,18 @@ function priceVerdict(p: Obj): Obj {
         return errVerdict("fact_error", { field: `entry_${field}` });
       }
     }
-    const cellValue = (field: string, fallback: number): number => {
+    const cellValue = (field: string, fallback: number): number | null => {
       const cell = asObj(entry[field]);
       if (cell.present !== true) return fallback;
-      return factNumber(cell.fact) ?? 0;
+      const v = factNumber(cell.fact);
+      return isValidMoney(v) ? v : null;
     };
     const inP = cellValue("input", 0.0);
     const outP = cellValue("output", 0.0);
+    if (inP === null || outP === null) return unknownVerdict();
     const cachedP = cellValue("cached_input", inP * readRatio);
     const writeP = cellValue("cache_write", inP * writeRatio);
+    if (cachedP === null || writeP === null) return unknownVerdict();
     if (tokensOut === null) {
       return errVerdict("tokens_out_type", {
         type_name: typeof tokensOutFact.type_name === "string"
@@ -347,7 +374,9 @@ function priceVerdict(p: Obj): Obj {
   } else {
     const error = factError(p.entry);
     if (error) return errVerdict("fact_error", { field: "entry" });
-    const price = factNumber(p.entry) ?? 0;
+    const priceRaw = factNumber(p.entry);
+    if (!isValidMoney(priceRaw)) return unknownVerdict();
+    const price = priceRaw;
     if (tokensOut === null) {
       return errVerdict("tokens_out_type", {
         type_name: typeof tokensOutFact.type_name === "string"
@@ -382,14 +411,15 @@ function usageReportVerdict(p: Obj): Obj {
   let totalTokens = 0;
   let totalCost = 0;
   rows.forEach((row, index) => {
-    const unknown = asBool(row.unknown);
-    const aggCost = factNumber(row.cost) ?? 0;
+    const aggCostRaw = factNumber(row.cost);
+    const unknown = asBool(row.unknown) || !isValidMoney(aggCostRaw);
+    const aggCost = isValidMoney(aggCostRaw) ? aggCostRaw : 0;
     if (unknown) {
       unknownIndices.push(index);
     } else {
       totalCost += aggCost;
     }
-    totalTokens += factNumber(row.total_tokens) ?? 0;
+    totalTokens += clampCount(factNumber(row.total_tokens));
     rowVerdicts.push({
       cost: unknown ? null : round6(aggCost),
       unknown,
@@ -453,8 +483,8 @@ function ledgerReportVerdict(p: Obj): Obj {
           ? asObj(row.agg_tokens_out).type_name : "NoneType",
       });
     }
-    agg.tokensIn += tokensIn;
-    agg.tokensOut += tokensOut;
+    agg.tokensIn += clampCount(tokensIn);
+    agg.tokensOut += clampCount(tokensOut);
     if (verdict.cache_read === null || verdict.cache_read === undefined) {
       return errVerdict("fact_error", { field: "cache_read", row: index });
     }
@@ -463,7 +493,7 @@ function ledgerReportVerdict(p: Obj): Obj {
       return errVerdict("fact_error", { field: "cache_write", row: index });
     }
     agg.cacheWrite += verdict.cache_write as number;
-    agg.totalTokens += tokensIn + tokensOut;
+    agg.totalTokens += clampCount(tokensIn) + clampCount(tokensOut);
     if (verdict.unknown) {
       agg.unknown = true;
     } else {

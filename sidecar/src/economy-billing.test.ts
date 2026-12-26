@@ -73,3 +73,33 @@ test("space guard refuses cross-space payload claim", () => {
     /space/,
   );
 });
+
+test("money validity: non-finite total/amount refused, invalid price unknown", () => {
+  const nan = { status: "ok", value: "nan" };
+  const inf = { status: "ok", value: "inf" };
+  assert.equal(
+    (call("budget_init", { total: nan }).error as Record<string, unknown>)
+      .code,
+    "total_finite");
+  assert.deepEqual(
+    call("budget_reserve", {
+      blocked: false, amount: nan, total: num(10), consumed: num(0),
+      reserved_values: [],
+    }),
+    { accepted: false });
+  const priced = call("price", {
+    entry_kind: "number", entry: num(-1),
+    prefix_hits: [false, false, false, false, false, false, false, false],
+    tokens_in: num(1000), tokens_out: num(-100000),
+    cache_read: num(0), cache_write: num(0),
+  });
+  assert.equal(priced.cost, null);
+  assert.equal(priced.unknown, true);
+  const clamped = call("price", {
+    entry_kind: "number", entry: num(1),
+    prefix_hits: [false, false, false, false, false, false, false, false],
+    tokens_in: num(1000), tokens_out: num(-100000),
+    cache_read: inf, cache_write: num(0),
+  }) as { cost: { value: number } };
+  assert.ok(clamped.cost.value >= 0);
+});

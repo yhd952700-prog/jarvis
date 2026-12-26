@@ -1326,9 +1326,10 @@ def set_monthly_cap(bot_id: str, cap_usd: Optional[float], *, owner: str = "") -
     if cap_usd is None:
         caps.pop(str(bot_id), None)
     else:
-        value = float(cap_usd)
-        if value < 0:
-            raise ValueError("每月上限不能是负数")
+        from src.common.money_amount import finite_nonnegative
+        value = finite_nonnegative(cap_usd)
+        if value is None:
+            raise ValueError("每月上限须为有限非负数字，不限请传空")
         caps[str(bot_id)] = {"cap_usd": value, "owner": str(owner), "updated_at": _now_iso()}
     save_state(state)
     return {"bot_id": str(bot_id), "cap_usd": cap_usd}
@@ -1358,6 +1359,14 @@ def bot_cap_status(bot_id: str, *, month: Optional[str] = None) -> Dict[str, Any
     from .account_usage import _default_space_resolver
 
     cost = summary.get("cost")
+    from src.common.money_amount import finite_nonnegative
+    if finite_nonnegative(cap.get("cap_usd")) is None:
+        # Stored NaN/Inf/negative cap (hand-edited/legacy):
+        # fail closed as capped, never silently unlimited.
+        return {"bot_id": str(bot_id), "capped": True,
+                "cap_usd": cap.get("cap_usd"), "warning": False,
+                "usage_ratio": None, "warning_ratio": WARNING_RATIO,
+                "evaluation": None, **summary}
     result = evaluate_usd_budget(
         limit_usd=float(cap["cap_usd"]),
         observed_usd=float(cost) if cost is not None else 0.0,

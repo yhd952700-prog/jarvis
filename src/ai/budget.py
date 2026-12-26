@@ -276,21 +276,49 @@ def _empty_usage() -> Dict[str, Any]:
     }
 
 
+# Stored usage that is non-finite/malformed is poisoned
+# evidence, not zero spend: NaN cost used to normalise to
+# 0.0 (max(0.0, nan)) and Inf calls crashed int(). Fail
+# closed with a sentinel above every legal limit (cost
+# limit max 1e9) and cost_complete=False until the window
+# resets or the record is repaired.
+_POISONED_COUNT = 10 ** 15
+_POISONED_COST = 1e12
+
+
+def _stored_count(value: Any) -> int:
+    if value is None or value == "":
+        return 0
+    if isinstance(value, bool):
+        return _POISONED_COUNT
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return _POISONED_COUNT
+    if not math.isfinite(number):
+        return _POISONED_COUNT
+    return max(0, int(number))
+
+
 def _normalise_usage(raw: Any) -> Dict[str, Any]:
     usage = _empty_usage()
     if not isinstance(raw, dict):
         return usage
-    try:
-        usage["calls"] = max(0, int(raw.get("calls") or 0))
-        usage["tokens"] = max(0, int(raw.get("tokens") or 0))
-        usage["cost"] = round(max(0.0, float(raw.get("cost") or 0.0)), 6)
-    except (TypeError, ValueError):
-        return _empty_usage()
-    usage["cost_complete"] = bool(raw.get("cost_complete", True))
-    try:
-        usage["cost_unknown_calls"] = max(0, int(raw.get("cost_unknown_calls") or 0))
-    except (TypeError, ValueError):
-        usage["cost_unknown_calls"] = 0
+    usage["calls"] = _stored_count(raw.get("calls"))
+    usage["tokens"] = _stored_count(raw.get("tokens"))
+    from src.common.money_amount import finite_nonnegative
+    raw_cost = raw.get("cost")
+    if raw_cost is None or raw_cost == "":
+        usage["cost"] = 0.0
+        poisoned = False
+    else:
+        cost = finite_nonnegative(raw_cost)
+        poisoned = cost is None
+        usage["cost"] = _POISONED_COST if poisoned else round(cost, 6)
+    usage["cost_complete"] = (
+        bool(raw.get("cost_complete", True)) and not poisoned)
+    usage["cost_unknown_calls"] = _stored_count(
+        raw.get("cost_unknown_calls"))
     usage["last_source"] = str(raw.get("last_source") or "")
     usage["updated_at"] = str(raw.get("updated_at") or "")
     return usage
@@ -457,6 +485,21 @@ class _Store:
 # ─── 定价 ──────────────────────────────────────────────────────
 
 
+def _snapshot_count(value: Any) -> int:
+    """Provider snapshot count: negative/non-finite/malformed
+    counts as 0 here (billing clamps too); stored usage
+    poisoning is _stored_count's fail-closed sentinel."""
+    if isinstance(value, bool) or value is None:
+        return 0
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    if not math.isfinite(number) or number <= 0:
+        return 0
+    return int(number)
+
+
 def _price_table(models: Iterable[str]) -> Dict[str, float]:
     """按模型注册表取每 1K token 价格；没有价格的不进表（→ 成本未知）。"""
     wanted = [str(model or "").strip() for model in models]
@@ -475,10 +518,11 @@ def _price_table(models: Iterable[str]) -> Dict[str, float]:
         metadata = registry.get_model(model)
         if metadata is None:
             continue
-        try:
-            table[model] = float(metadata.estimated_cost_per_1k)
-        except (TypeError, ValueError):
+        from src.common.money_amount import finite_nonnegative
+        price = finite_nonnegative(metadata.estimated_cost_per_1k)
+        if price is None:
             continue
+        table[model] = price
     return table
 
 
@@ -495,12 +539,12 @@ def _cost_for_usage(usage: Dict[str, Any]) -> Tuple[float, bool, int]:
             rows.append(
                 (
                     str(bucket.get("model") or usage.get("model") or ""),
-                    int(bucket.get("tokens_in") or 0),
-                    int(bucket.get("tokens_out") or 0),
-                    max(1, int(bucket.get("calls") or 0)),
+                    _snapshot_count(bucket.get("tokens_in")),
+                    _snapshot_count(bucket.get("tokens_out")),
+                    max(1, _snapshot_count(bucket.get("calls"))),
                 )
             )
-    elif int(usage.get("calls") or 0) > 0:
+    elif _snapshot_count(usage.get("calls")) > 0:
         rows.append(
             (
                 str(usage.get("model") or ""),
@@ -549,8 +593,11 @@ def _evaluate(employee: str, policy: Dict[str, Any], usage: Dict[str, Any], agen
     violations: List[Dict[str, Any]] = []
     warnings: List[Dict[str, Any]] = []
     active_releases = _active_releases(releases)
-    extra = {k: sum(float(r.get(k) or 0) for r in active_releases)
-             for k in ("extra_calls", "extra_tokens", "extra_cost")}
+    from src.common.money_amount import finite_nonnegative
+    extra = {k: sum(
+        finite_nonnegative(r.get(k)) or 0.0
+        for r in active_releases)
+        for k in ("extra_calls", "extra_tokens", "extra_cost")}
     remaining: Dict[str, Optional[float]] = {"calls": None, "tokens": None, "cost": None}
     notes: List[str] = []
     evaluations: List[Dict[str, Any]] = []
@@ -840,8 +887,8 @@ def record_goal_usage(name: str, usage: Optional[Dict[str, Any]], agent_id: str 
         usage_state = _empty_usage()
 
     snapshot = usage if isinstance(usage, dict) else {}
-    raw_calls = int(snapshot.get("calls") or 0)
-    tokens = int(snapshot.get("total_tokens") or 0)
+    raw_calls = _snapshot_count(snapshot.get("calls"))
+    tokens = _snapshot_count(snapshot.get("total_tokens"))
     cost, complete, unknown_calls = _cost_for_usage(snapshot)
     source = "provider"
     calls = raw_calls
@@ -856,7 +903,7 @@ def record_goal_usage(name: str, usage: Optional[Dict[str, Any]], agent_id: str 
     scored = _empty_usage()
     scored["calls"] = int(usage_state.get("calls") or 0) + max(0, calls)
     scored["tokens"] = int(usage_state.get("tokens") or 0) + max(0, tokens)
-    scored["cost"] = round(float(usage_state.get("cost") or 0.0) + cost, 6)
+    scored["cost"] = round(float(usage_state.get("cost") or 0.0) + (cost if math.isfinite(cost) and cost > 0 else 0.0), 6)
     scored["cost_complete"] = merged_complete
     scored["cost_unknown_calls"] = int(usage_state.get("cost_unknown_calls") or 0) + unknown_calls
     scored["last_source"] = source
@@ -1110,10 +1157,10 @@ def record_task_usage(task_id: str, usage: Optional[Dict[str, Any]]) -> Optional
     snapshot = usage if isinstance(usage, dict) else {}
     cost, complete, unknown = _cost_for_usage(snapshot)
     state = _normalise_usage(rec.get("usage"))
-    calls = int(snapshot.get("calls") or 0) or 1
+    calls = _snapshot_count(snapshot.get("calls")) or 1
     state["calls"] += max(0, calls)
-    state["tokens"] += max(0, int(snapshot.get("total_tokens") or 0))
-    state["cost"] = round(float(state["cost"]) + cost, 6)
+    state["tokens"] += _snapshot_count(snapshot.get("total_tokens"))
+    state["cost"] = round(float(state["cost"]) + (cost if math.isfinite(cost) and cost > 0 else 0.0), 6)
     state["cost_complete"] = bool(state["cost_complete"]) and complete
     state["cost_unknown_calls"] += unknown
     state["updated_at"] = _iso(datetime.now())

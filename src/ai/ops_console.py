@@ -176,9 +176,18 @@ class OpsStateStore:
         def fn(data: Dict[str, Any]) -> Dict[str, Any]:
             cfg = dict((data.setdefault("balance", {}).get(str(provider)) or {}))
             if alert_ratio is not None:
-                cfg["alert_ratio"] = min(1.0, max(0.0, float(alert_ratio)))
+                from src.common.money_amount import finite_nonnegative
+                ratio = finite_nonnegative(alert_ratio)
+                if ratio is None:
+                    raise ValueError("alert_ratio must be finite and >= 0")
+                cfg["alert_ratio"] = min(1.0, ratio)
             if spend_cap is not None:
-                cfg["spend_cap"] = float(spend_cap)
+                from src.common.money_amount import finite_nonnegative
+                cap = finite_nonnegative(spend_cap)
+                if cap is None:
+                    raise ValueError(
+                        "spend_cap must be finite and >= 0")
+                cfg["spend_cap"] = cap
             if auto_recharge is not None:
                 cfg["auto_recharge"] = bool(auto_recharge)
             data["balance"][str(provider)] = cfg
@@ -847,7 +856,8 @@ def control_bot(bot_id: str, action: str, *, actor: str = "owner",
         result["delegated_to"] = "ops_paused_flag"
         result["paused"] = False
     elif action == "add_budget":
-        if amount is None or float(amount) <= 0:
+        from src.common.money_amount import finite_positive
+        if finite_positive(amount) is None:
             raise ValueError("add_budget requires a positive amount")
         from src.ai.budget import get_employee_budget, set_employee_budget
 

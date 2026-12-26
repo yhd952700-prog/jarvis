@@ -212,9 +212,11 @@ class ModelRegistry:
                     price,
                 )
                 continue
-            if price < 0:
+            from src.common.money_amount import finite_nonnegative
+            if finite_nonnegative(price) is None:
                 logger.warning(
-                    "model pricing: price for %r is negative (%r); skipping",
+                    "model pricing: price for %r is not finite "
+                    "non-negative (%r); skipping",
                     model_id,
                     price,
                 )
@@ -618,7 +620,8 @@ def registry_price_per_1k(model_name: Optional[str]) -> Optional[float]:
         metadata = get_model_registry().get_model(str(model_name))
         if metadata is None:
             return None
-        return float(metadata.estimated_cost_per_1k)
+        from src.common.money_amount import finite_nonnegative
+        return finite_nonnegative(metadata.estimated_cost_per_1k)
     except Exception:  # noqa: BLE001 - 注册表故障按未定价处理
         return None
 

@@ -36,9 +36,13 @@ def _require_space(space_id: Any) -> str:
 
 
 def _money(value: Any) -> Decimal:
+    if isinstance(value, bool):
+        raise FinanceError(f"金额非法: {value!r}")
     try:
         amount = Decimal(str(value))
     except (InvalidOperation, ValueError):
+        raise FinanceError(f"金额非法: {value!r}")
+    if not amount.is_finite() or abs(amount) > Decimal("1e15"):
         raise FinanceError(f"金额非法: {value!r}")
     if amount == 0:
         raise FinanceError("金额不能为零")

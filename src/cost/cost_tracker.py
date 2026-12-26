@@ -85,8 +85,10 @@ class CostRecord:
     metadata: Dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        if self.amount < 0:
-            raise ValueError(f"Cost amount cannot be negative: {self.amount}")
+        from src.common.money_amount import finite_nonnegative
+        if finite_nonnegative(self.amount) is None:
+            raise ValueError(
+                f"Cost amount must be finite and >= 0: {self.amount}")
 
     @property
     def datetime(self) -> datetime:
@@ -127,6 +129,13 @@ class Budget:
     current_spend: float = 0.0
     alerts_fired: set = field(default_factory=set)
     space_id: str = ""
+
+    def __post_init__(self) -> None:
+        from src.common.money_amount import finite_nonnegative
+        if finite_nonnegative(self.limit) is None:
+            raise ValueError("Budget limit must be finite and >= 0")
+        if finite_nonnegative(self.current_spend) is None:
+            raise ValueError("Budget current_spend must be finite and >= 0")
 
     def evaluate(self, warn_percent: int = 80):
         """Paperclip engine verdict for current spend."""

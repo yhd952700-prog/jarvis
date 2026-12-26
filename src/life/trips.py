@@ -284,6 +284,12 @@ def _money_gate(method: str, envelope: str, value: Any,
     except BaseException as exc:  # noqa: BLE001 - TS selects
         errors["money_probe"] = exc
         outcome = "error"
+    if outcome == "ok" and (isinstance(value, bool)
+                            or not amount.is_finite()
+                            or abs(amount) > Decimal("1e15")):
+        outcome = "invalid"
+        errors["money_refusal"] = LifeError(
+            f"{field} 非法: {value!r}")
     if outcome == "ok":
         try:
             negative = bool(amount < 0)

@@ -316,7 +316,9 @@ def _load_prices() -> Dict[str, float]:
     for model_id, price in data.items():
         if model_id.startswith("_"):
             continue
-        if not isinstance(price, (int, float)) or isinstance(price, bool) or price < 0:
+        from src.common.money_amount import finite_nonnegative
+        if not isinstance(price, (int, float)) \
+                or finite_nonnegative(price) is None:
             logger.warning("model pricing: ignoring invalid price for %r (%r)", model_id, price)
             continue
         prices[str(model_id)] = float(price)
@@ -1379,9 +1381,11 @@ def register_model_price(model_name: str, price_per_1k_tokens: float) -> Dict[st
     name = str(model_name or "").strip()
     if not name:
         raise HTTPException(status_code=400, detail="模型名不能为空，无法登记价格")
-    price = float(price_per_1k_tokens)
-    if price < 0:
-        raise HTTPException(status_code=400, detail="价格不能为负数")
+    from src.common.money_amount import finite_nonnegative
+    price = finite_nonnegative(price_per_1k_tokens)
+    if price is None:
+        raise HTTPException(status_code=400,
+                            detail="价格须为有限非负数字")
     path = _pricing_path()
     data: Dict[str, Any] = {}
     try:

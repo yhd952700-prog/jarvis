@@ -949,9 +949,10 @@ def set_owner_monthly_cap(cap_usd: Optional[float], *, owner: str,
     if cap_usd is None:
         state["owner_cap"] = {}
     else:
-        value = float(cap_usd)
-        if value < 0:
-            raise ValueError("每月上限不能是负数")
+        from src.common.money_amount import finite_nonnegative
+        value = finite_nonnegative(cap_usd)
+        if value is None:
+            raise ValueError("每月上限须为有限非负数字，不限请传空")
         state["owner_cap"] = {
             "cap_usd": value, "owner": str(owner), "updated_at": _now_iso(),
         }
@@ -1027,8 +1028,15 @@ def _owner_cap_evaluation(owner: str, *, month: Optional[str] = None) -> Dict[st
                     f"{', '.join(cost_info.get('unknown_models') or []) or '未知模型'}），"
                     "上限这次拦不住：不是没超，是不知道超没超。"
         ), **cost_info}
-    reached = float(cost) >= float(cap_usd)
-    ratio = float(cost) / float(cap_usd) if float(cap_usd) > 0 else None
+    from src.common.money_amount import finite_nonnegative
+    cap_value = finite_nonnegative(cap_usd)
+    cost_value = finite_nonnegative(cost)
+    # Stored invalid cap/cost fails closed as reached;
+    # NaN >= cap is False and used to open the gate.
+    reached = cap_value is None or cost_value is None \
+        or cost_value >= cap_value
+    ratio = (cost_value / cap_value
+             if cost_value is not None and cap_value else None)
     warning = bool(ratio is not None and ratio >= 0.8 and not reached)
     return {"owner": str(owner), "capped": bool(reached), "cap_usd": cap_usd,
             "enforceable": True,

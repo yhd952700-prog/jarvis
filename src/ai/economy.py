@@ -161,6 +161,8 @@ def _raise_verdict_error(
     code = error.get("code")
     if code == "total_negative":
         raise ValueError("budget total must be >= 0")
+    if code == "total_finite":
+        raise ValueError("budget total must be finite")
     if code == "total_type":
         raise TypeError(
             "'<' not supported between instances of "
@@ -548,8 +550,16 @@ class BillingEngine:
                 "unknown": 0.0,
             },
         )
-        agg["tokens_in"] += tokens_in
-        agg["tokens_out"] += tokens_out
+        # Negative/non-finite counts never credit the ledger
+        # (TS price verdict clamps the same way).
+        agg["tokens_in"] += tokens_in if (
+            isinstance(tokens_in, (int, float))
+            and not isinstance(tokens_in, bool)
+            and math.isfinite(tokens_in) and tokens_in > 0) else 0
+        agg["tokens_out"] += tokens_out if (
+            isinstance(tokens_out, (int, float))
+            and not isinstance(tokens_out, bool)
+            and math.isfinite(tokens_out) and tokens_out > 0) else 0
         # Cache clamps judged in the TS core; a deferred
         # conversion error fires here, in the old mutation
         # order (unknown-price path).
@@ -559,7 +569,8 @@ class BillingEngine:
         if verdict.get("cache_write") is None:
             _raise_fact(facts["cache_write"])
         agg["tokens_cache_write"] += verdict["cache_write"]
-        agg["total_tokens"] += tokens_in + tokens_out
+        agg["total_tokens"] = (
+            agg["tokens_in"] + agg["tokens_out"])
         if unknown:
             agg["unknown"] = 1.0
         else:

@@ -333,10 +333,11 @@ def _price_table(models: Iterable[str]) -> Dict[str, float]:
         metadata = registry.get_model(model)
         if metadata is None:
             continue
-        try:
-            table[model] = float(metadata.estimated_cost_per_1k)
-        except (TypeError, ValueError):
+        from src.common.money_amount import finite_nonnegative
+        price = finite_nonnegative(metadata.estimated_cost_per_1k)
+        if price is None:
             continue
+        table[model] = price
     return table
 
 

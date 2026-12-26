@@ -45,17 +45,12 @@ def default_system_cost_quota() -> float:
     raw = os.environ.get(COST_QUOTA_ENV)
     if raw is None or not raw.strip():
         return DEFAULT_SYSTEM_COST_QUOTA
-    try:
-        value = float(raw.strip())
-    except ValueError:
+    from src.common.money_amount import finite_nonnegative
+    value = finite_nonnegative(raw.strip())
+    if value is None:
         _log.warning(
-            "%s=%r is not a number; falling back to the default COST quota %.1f",
-            COST_QUOTA_ENV, raw, DEFAULT_SYSTEM_COST_QUOTA,
-        )
-        return DEFAULT_SYSTEM_COST_QUOTA
-    if value < 0:
-        _log.warning(
-            "%s=%r is negative; falling back to the default COST quota %.1f",
+            "%s=%r is not a finite non-negative number; "
+            "falling back to the default COST quota %.1f",
             COST_QUOTA_ENV, raw, DEFAULT_SYSTEM_COST_QUOTA,
         )
         return DEFAULT_SYSTEM_COST_QUOTA
@@ -188,6 +183,9 @@ class ResourceQuotaManager(Kernel):
         metadata: Optional[Dict[str, Any]] = None
     ) -> Quota:
         """Create or update a resource quota."""
+        from src.common.money_amount import finite_nonnegative
+        if finite_nonnegative(limit) is None:
+            raise ValueError("quota limit must be finite and >= 0")
         key = self._quota_key(scope, owner, resource_type)
 
         with self._lock:
@@ -361,7 +359,8 @@ class ResourceQuotaManager(Kernel):
         Returns the number of quotas charged (0 when none matched), and never
         raises -- bookkeeping must not be able to break the turn that incurred it.
         """
-        if amount <= 0:
+        from src.common.money_amount import finite_positive
+        if finite_positive(amount) is None:
             return 0
 
         try:
@@ -401,6 +400,10 @@ class ResourceQuotaManager(Kernel):
         happened and leaking ``reserved`` forever. A release that frees nothing
         now reports ``False`` so callers can tell the difference.
         """
+        from src.common.money_amount import finite_positive
+        if finite_positive(amount) is None:
+            mark_action_denied("release rejected: amount must be finite and > 0")
+            return False
         with self._lock:
             if allocation_id:
                 allocation = self._allocations.get(allocation_id)
