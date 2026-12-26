@@ -35,7 +35,17 @@ from src.common.data_paths import (
     legacy_store_filename,
     workspace_store_path,
 )
-from src.common.bool_value import parse_bool
+from src.common.bool_value import parse_bool, parse_bool_or_none
+from src.common.budget_value import (
+    MAX_RELEASE_HOURS,
+    cost_limit_or_none,
+    limit_int_or_none,
+    period_or_none,
+    release_grant,
+    stored_release_extra,
+    task_id_or_none,
+    warn_ratio_or_none,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -139,49 +149,24 @@ def _clean_name(name: str) -> str:
 
 
 def _optional_int(value: Any, label: str, *, maximum: int) -> Optional[int]:
-    if value is None or value == "":
-        return None
-    if isinstance(value, bool):
-        raise BudgetError(f"{label}必须是整数，收到布尔值。")
-    # NaN/Inf 与非整浮点不得截断成合法上限（ratelimit-sweep）：
-    # int(inf) 抛 OverflowError 漏成 500，int(1.5)=1 静默改限额。
-    if isinstance(value, float) and (
-            not math.isfinite(value) or not value.is_integer()):
-        raise BudgetError(f"{label}必须是整数，收到：{value!r}")
     try:
-        number = int(value)
-    except (TypeError, ValueError, OverflowError) as exc:
-        raise BudgetError(f"{label}必须是整数，收到：{value!r}") from exc
-    if number < 0:
-        raise BudgetError(f"{label}不能为负数。")
-    if number > maximum:
-        raise BudgetError(f"{label}过大（上限 {maximum}）。")
-    return number
+        return limit_int_or_none(value, maximum)
+    except ValueError as exc:
+        raise BudgetError(f"{label}必须是 0 到 {maximum} 的整数，收到：{value!r}") from exc
 
 
 def _optional_cost(value: Any) -> Optional[float]:
-    if value is None or value == "":
-        return None
-    if isinstance(value, bool):
-        raise BudgetError("费用上限必须是数字，收到布尔值。")
     try:
-        number = float(value)
-    except (TypeError, ValueError) as exc:
-        raise BudgetError(f"费用上限必须是数字，收到：{value!r}") from exc
-    # NaN 比较恒 False 会穿过负数/过大检查，落盘后上限永不
-    # 触发（fail-open）；Inf 同理不是合法上限，不限用 null。
-    if not math.isfinite(number):
-        raise BudgetError("费用上限必须是有限数字，不限请传 null。")
-    if number < 0:
-        raise BudgetError("费用上限不能为负数。")
-    if number > 1e9:
-        raise BudgetError("费用上限过大。")
-    return round(number, 6)
+        return cost_limit_or_none(value)
+    except ValueError as exc:
+        raise BudgetError(
+            f"费用上限必须是 0 到 1e9 的有限数字，不限请传 null，收到：{value!r}"
+        ) from exc
 
 
 def _clean_period(value: Any) -> str:
-    period = str(value or "day").strip().lower()
-    if period not in PERIODS:
+    period = period_or_none(value)
+    if period is None:
         raise BudgetError("重置周期只能是 day / week / month。")
     return period
 
@@ -207,7 +192,7 @@ def _empty_policy(task: bool = False) -> Dict[str, Any]:
     }
 
 
-def _safe_policy(raw: Any) -> Optional[Dict[str, Any]]:
+def _safe_policy(raw: Any, *, task: bool = False) -> Optional[Dict[str, Any]]:
     """磁盘上的策略可能被手改坏：坏值退回默认，不因此整表不可用。
 
     存量值必须逐字段过同一套归一校验：旧实现把 base 原样展开，
@@ -221,19 +206,24 @@ def _safe_policy(raw: Any) -> Optional[Dict[str, Any]]:
              "period", "warn_ratio", "task_calls_limit",
              "task_tokens_limit", "task_cost_limit")
     try:
-        return _normalise_policy({k: raw[k] for k in known if k in raw})
+        return _normalise_policy({k: raw[k] for k in known if k in raw}, task=task)
     except (BudgetError, TypeError, ValueError, OverflowError):
         logger.warning("employee budget: invalid stored policy ignored: %r", raw)
-        return _empty_policy()
+        return _empty_policy(task=task)
 
 
 def _normalise_policy(raw: Dict[str, Any], base: Optional[Dict[str, Any]] = None,
                       *, task: bool = False) -> Dict[str, Any]:
     # 缺项补默认（Hughes 批准的 5/1 美元）；base 里显式 null 是
     # 用户已定的不限，dict 展开后仍为 null，不被默认覆盖。
-    policy = {**_empty_policy(task=task), **(base or {})}
+    policy = {**_empty_policy(task=task),
+              **(base if isinstance(base, dict) else {})}
     if "enabled" in raw and raw["enabled"] is not None:
-        policy["enabled"] = parse_bool(raw["enabled"], True)
+        enabled = raw["enabled"] if isinstance(raw["enabled"], bool) \
+            else parse_bool_or_none(raw["enabled"])
+        if enabled is None:
+            raise BudgetError("enabled 必须是布尔值。")
+        policy["enabled"] = enabled
     if "calls_limit" in raw:
         policy["calls_limit"] = _optional_int(
             raw["calls_limit"], "调用次数上限", maximum=1_000_000_000
@@ -248,12 +238,9 @@ def _normalise_policy(raw: Dict[str, Any], base: Optional[Dict[str, Any]] = None
         policy["period"] = _clean_period(raw["period"])
     if "warn_ratio" in raw and raw["warn_ratio"] not in (None, ""):
         try:
-            ratio = float(raw["warn_ratio"])
-        except (TypeError, ValueError) as exc:
-            raise BudgetError("接近提醒比例必须是数字。") from exc
-        if not 0 < ratio < 1:
-            raise BudgetError("接近提醒比例必须在 0 和 1 之间。")
-        policy["warn_ratio"] = ratio
+            policy["warn_ratio"] = warn_ratio_or_none(raw["warn_ratio"])
+        except ValueError as exc:
+            raise BudgetError("接近提醒比例必须在 0 和 1 之间。") from exc
     for key, label, maximum in (
         ("task_calls_limit", "单任务调用次数上限", 1_000_000_000),
         ("task_tokens_limit", "单任务 token 上限", 1_000_000_000_000),
@@ -531,7 +518,9 @@ def _cost_for_usage(usage: Dict[str, Any]) -> Tuple[float, bool, int]:
     """从真实 usage 快照算费用：返回 (费用, 是否完整, 未定价调用数)。"""
     from .economy import BillingEngine
 
-    buckets = usage.get("by_label") if isinstance(usage, dict) else None
+    if not isinstance(usage, dict):
+        return 0.0, True, 0
+    buckets = usage.get("by_label")
     rows: List[Tuple[str, int, int, int]] = []
     if isinstance(buckets, dict) and buckets:
         for bucket in buckets.values():
@@ -549,9 +538,9 @@ def _cost_for_usage(usage: Dict[str, Any]) -> Tuple[float, bool, int]:
         rows.append(
             (
                 str(usage.get("model") or ""),
-                int(usage.get("tokens_in") or 0),
-                int(usage.get("tokens_out") or 0),
-                int(usage.get("calls") or 0),
+                _snapshot_count(usage.get("tokens_in")),
+                _snapshot_count(usage.get("tokens_out")),
+                _snapshot_count(usage.get("calls")),
             )
         )
     if not rows:
@@ -594,11 +583,7 @@ def _evaluate(employee: str, policy: Dict[str, Any], usage: Dict[str, Any], agen
     violations: List[Dict[str, Any]] = []
     warnings: List[Dict[str, Any]] = []
     active_releases = _active_releases(releases)
-    from src.common.money_amount import finite_nonnegative
-    extra = {k: sum(
-        finite_nonnegative(r.get(k)) or 0.0
-        for r in active_releases)
-        for k in ("extra_calls", "extra_tokens", "extra_cost")}
+    extra = stored_release_extra(active_releases)
     remaining: Dict[str, Optional[float]] = {"calls": None, "tokens": None, "cost": None}
     notes: List[str] = []
     evaluations: List[Dict[str, Any]] = []
@@ -1021,7 +1006,7 @@ def _active_releases(releases: Any) -> List[Dict[str, Any]]:
             # 存量 naive 是本地时间口径；aware 行折回本地 naive 再比，
             # 否则 aware/naive 相减崩掉整个预算判定面。
             expires = expires.astimezone().replace(tzinfo=None)
-        if expires > now:
+        if now < expires <= now + timedelta(hours=MAX_RELEASE_HOURS):
             out.append(r)
     return out
 
@@ -1032,17 +1017,11 @@ def grant_employee_budget_release(name: str, *, extra_cost: float = 0.0,
                                   agent_id: str = "") -> Dict[str, Any]:
     """到线暂停后由 Hughes 放行：追加临时额度（默认 24 小时），留痕。"""
     employee = _clean_name(name)
-    # NaN 穿过负数检查落盘后 extra 恒 NaN、上限永不触发；
-    # Inf 等于无限放行。两者都不是合法放行额度。
-    if not all(math.isfinite(float(v)) for v in
-               (extra_cost, extra_calls, extra_tokens, hours)):
-        raise BudgetError("放行额度与时长必须是有限数字。")
-    if extra_cost < 0 or extra_calls < 0 or extra_tokens < 0:
-        raise BudgetError("放行额度不能为负数。")
-    if not (extra_cost or extra_calls or extra_tokens):
-        raise BudgetError("放行必须给出追加额度。")
-    if not 0 < float(hours) <= 24 * 30:
-        raise BudgetError("放行时长须在 0 到 720 小时之间。")
+    try:
+        grant = release_grant(extra_cost, extra_calls, extra_tokens,
+                              hours, reason)
+    except ValueError as exc:
+        raise BudgetError(f"放行额度不合法：{exc}") from exc
     store = _Store()
     record = store.read_entry(employee, agent_id)
     if _safe_policy(record.get("policy")) is None:
@@ -1052,11 +1031,12 @@ def grant_employee_budget_release(name: str, *, extra_cost: float = 0.0,
                   "usage": _normalise_usage(record.get("usage"))}
     now = datetime.now()
     release = {
-        "extra_cost": round(float(extra_cost), 6),
-        "extra_calls": int(extra_calls), "extra_tokens": int(extra_tokens),
-        "reason": str(reason or "")[:200],
+        "extra_cost": grant["extra_cost"],
+        "extra_calls": grant["extra_calls"],
+        "extra_tokens": grant["extra_tokens"],
+        "reason": grant["reason"],
         "granted_at": _iso(now),
-        "expires_at": _iso(now + timedelta(hours=float(hours))),
+        "expires_at": _iso(now + timedelta(hours=grant["hours"])),
     }
     entry = dict(record)
     entry["releases"] = _active_releases(record.get("releases")) + [release]
@@ -1082,13 +1062,20 @@ def _write_task(store: _Store, task_id: str, record: Dict[str, Any]) -> None:
             store._write(doc)
 
 
+def _clean_task_id(task_id: Any) -> str:
+    tid = task_id_or_none(task_id)
+    if tid is None:
+        raise BudgetError("task_id 必须是单行文本且不能为空。")
+    return tid
+
+
 def set_task_budget(task_id: str, patch: Dict[str, Any], *,
                     employee: str = "", agent_id: str = "",
                     space_id: str = "") -> Dict[str, Any]:
     """单任务封顶：显式 patch 优先，缺项继承员工 policy 的 task_* 上限。"""
-    tid = str(task_id or "").strip()
-    if not tid:
-        raise BudgetError("task_id 不能为空。")
+    tid = _clean_task_id(task_id)
+    if patch is not None and not isinstance(patch, dict):
+        raise BudgetError("预算参数必须是一个对象。")
     store = _Store()
     base: Dict[str, Any] = {}
     if employee:
@@ -1109,7 +1096,8 @@ def set_task_budget(task_id: str, patch: Dict[str, Any], *,
     # 单任务上限后重试即按新上限）< 本次显式 patch。
     policy = _normalise_policy(
         patch or {}, task=True,
-        base={**_empty_policy(task=True), **(rec.get("policy") or {}),
+        base={**_empty_policy(task=True),
+              **(_safe_policy(rec.get("policy"), task=True) or {}),
               **base})
     entry = {"task_id": tid, "employee": employee, "agent_id": agent_id,
              "space_id": space_id, "policy": policy,
@@ -1121,15 +1109,15 @@ def set_task_budget(task_id: str, patch: Dict[str, Any], *,
 
 
 def get_task_budget(task_id: str) -> Dict[str, Any]:
-    tid = str(task_id or "").strip()
+    tid = _clean_task_id(task_id)
     rec = _task_record(_Store(), tid)
     if not rec:
         # 未配置即默认单任务 1 美元生效（Hughes 批准）。
         view = _evaluate(tid, _empty_policy(task=True), _empty_usage())
         view.update({"task_id": tid, "configured": False, "employee": ""})
         return view
-    view = _evaluate(tid, _normalise_policy({}, base=rec.get("policy"),
-                                            task=True),
+    view = _evaluate(tid, _safe_policy(rec.get("policy"), task=True)
+                     or _empty_policy(task=True),
                      _normalise_usage(rec.get("usage")),
                      agent_id=str(rec.get("agent_id") or ""),
                      space_id=str(rec.get("space_id") or ""),
@@ -1148,7 +1136,7 @@ def require_task_budget(task_id: str) -> Dict[str, Any]:
 
 
 def record_task_usage(task_id: str, usage: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    tid = str(task_id or "").strip()
+    tid = _clean_task_id(task_id)
     store = _Store()
     rec = _task_record(store, tid)
     if not rec:
@@ -1174,30 +1162,25 @@ def record_task_usage(task_id: str, usage: Optional[Dict[str, Any]]) -> Optional
 def grant_task_budget_release(task_id: str, *, extra_cost: float = 0.0,
                               extra_calls: int = 0, extra_tokens: int = 0,
                               hours: float = 24.0, reason: str = "") -> Dict[str, Any]:
-    tid = str(task_id or "").strip()
+    tid = _clean_task_id(task_id)
     store = _Store()
     rec = _task_record(store, tid)
     if not rec:
         rec = {"task_id": tid, "employee": "", "agent_id": "",
                "space_id": "", "policy": _empty_policy(task=True),
                "usage": _empty_usage(), "releases": []}
-    # 与员工放行同口径：负数/NaN/Inf/超长时长都不是合法放行
-    # （旧实现任务面整段缺校验，NaN 落盘后单任务封顶永不触发）。
-    if not all(math.isfinite(float(v)) for v in
-               (extra_cost, extra_calls, extra_tokens, hours)):
-        raise BudgetError("放行额度与时长必须是有限数字。")
-    if extra_cost < 0 or extra_calls < 0 or extra_tokens < 0:
-        raise BudgetError("放行额度不能为负数。")
-    if not (extra_cost or extra_calls or extra_tokens):
-        raise BudgetError("放行必须给出追加额度。")
-    if not 0 < float(hours) <= 24 * 30:
-        raise BudgetError("放行时长须在 0 到 720 小时之间。")
+    try:
+        grant = release_grant(extra_cost, extra_calls, extra_tokens,
+                              hours, reason)
+    except ValueError as exc:
+        raise BudgetError(f"放行额度不合法：{exc}") from exc
     now = datetime.now()
     rec["releases"] = _active_releases(rec.get("releases")) + [{
-        "extra_cost": round(float(extra_cost), 6),
-        "extra_calls": int(extra_calls), "extra_tokens": int(extra_tokens),
-        "reason": str(reason or "")[:200], "granted_at": _iso(now),
-        "expires_at": _iso(now + timedelta(hours=float(hours)))}]
+        "extra_cost": grant["extra_cost"],
+        "extra_calls": grant["extra_calls"],
+        "extra_tokens": grant["extra_tokens"],
+        "reason": grant["reason"], "granted_at": _iso(now),
+        "expires_at": _iso(now + timedelta(hours=grant["hours"]))}]
     _write_task(store, tid, rec)
     return get_task_budget(tid)
 
@@ -1216,8 +1199,11 @@ def spend_gate_summary() -> Dict[str, Any]:
             employees.append({"employee": name, "state": view["state"],
                               "warnings": view["warnings"],
                               "violations": view["violations"]})
-    for tid in (doc.get("tasks") or {}):
-        view = get_task_budget(str(tid))
+    tasks_doc = doc.get("tasks") if isinstance(doc.get("tasks"), dict) else {}
+    for tid in tasks_doc:
+        if task_id_or_none(tid) is None:
+            continue
+        view = get_task_budget(tid)
         if view.get("warnings") or view.get("paused"):
             tasks.append({"task_id": str(tid), "state": view["state"],
                           "warnings": view["warnings"],

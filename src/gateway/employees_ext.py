@@ -1017,11 +1017,11 @@ def build_router(
         emp = _writable_or_404(_manager(), name, viewer)
         try:
             return grant_employee_budget_release(
-                emp.name, extra_cost=float(req.get("extra_cost") or 0),
-                extra_calls=int(req.get("extra_calls") or 0),
-                extra_tokens=int(req.get("extra_tokens") or 0),
-                hours=float(req.get("hours") or 24),
-                reason=str(req.get("reason") or ""),
+                emp.name, extra_cost=req.get("extra_cost", 0),
+                extra_calls=req.get("extra_calls", 0),
+                extra_tokens=req.get("extra_tokens", 0),
+                hours=req.get("hours", 24),
+                reason=req.get("reason", ""),
                 agent_id=str(getattr(emp, "employee_id", "") or ""))
         except BudgetError as exc:
             raise _http(400, "invalid_budget_release", str(exc)) from exc
