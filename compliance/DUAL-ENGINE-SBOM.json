@@ -4374,6 +4374,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/common/timbre_value.py Python judgement and voice table deleted (timbre value verdicts moved to TS sole authority; adapter probes typed facts only, kind plus sha256 of stripped name / strict-int strings cross IPC, core unavailable reads shipped/caller default or None fail closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-timbre-value-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS timbre value judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/timbre-value-judgement.ts (IPC timbre.value; Python adapter src/dual_engine/timbre_value_judgement.py + src/common/timbre_value.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-timbre-value-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/common/pitch_value.py Python judgement deleted (pitch value verdicts moved to TS sole authority; adapter probes typed facts only, value kind plus strict-int strings cross IPC, core unavailable reads None fail closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

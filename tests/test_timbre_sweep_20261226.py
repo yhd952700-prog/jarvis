@@ -13,12 +13,13 @@ instead of using the default, unlike the cloud path.
 
 def test_timbre_value_authority():
     from src.common.timbre_value import (
-        CLOUD_TTS_VOICES, DEFAULT_CLOUD_VOICE,
+        DEFAULT_CLOUD_VOICE,
         cloud_voice_or_default, program_or_none,
         voice_name_or_default)
 
     assert DEFAULT_CLOUD_VOICE == "alloy"
-    assert "nova" in CLOUD_TTS_VOICES
+    # Known-voice table lives in the TS core (dual333 A).
+    assert cloud_voice_or_default("nova", "") == "nova"
     # Requested known voice wins, whitespace trimmed.
     assert cloud_voice_or_default(" nova ", "echo") == "nova"
     # Unknown/blank/junk requested falls back to configured.

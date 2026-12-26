@@ -113,6 +113,7 @@ on:
       - "src/intelligence/decision.py"
       - "src/common/duration_value.py"
       - "src/common/pitch_value.py"
+      - "src/common/timbre_value.py"
       - "src/common/volume_value.py"
       - "src/common/bool_value.py"
       - "src/common/count_value.py"
@@ -514,6 +515,7 @@ on:
       - "src/intelligence/decision.py"
       - "src/common/duration_value.py"
       - "src/common/pitch_value.py"
+      - "src/common/timbre_value.py"
       - "src/common/volume_value.py"
       - "src/common/bool_value.py"
       - "src/common/count_value.py"
@@ -1148,6 +1150,7 @@ jobs:
             tests/test_dual_engine_intel_decision.py \
             tests/test_dual_engine_duration_value.py \
             tests/test_dual_engine_pitch_value.py \
+            tests/test_dual_engine_timbre_value.py \
             tests/test_dual_engine_volume_value.py \
             tests/test_dual_engine_bool_value.py \
             tests/test_dual_engine_count_value.py \

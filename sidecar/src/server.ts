@@ -311,6 +311,7 @@ import { dispatchGlobalLegacy } from "./global-legacy-judgement.ts";
 import { dispatchRatioValue } from "./ratio-value-judgement.ts";
 import { dispatchDurationValue } from "./duration-value-judgement.ts";
 import { dispatchPitchValue } from "./pitch-value-judgement.ts";
+import { dispatchTimbreValue } from "./timbre-value-judgement.ts";
 import { dispatchVolumeValue } from "./volume-value-judgement.ts";
 import { dispatchBoolValue } from "./bool-value-judgement.ts";
 import { dispatchCountValue } from "./count-value-judgement.ts";
@@ -917,6 +918,7 @@ async function dispatch(
     case "ratio.value":
     case "duration.value":
     case "pitch.value":
+    case "timbre.value":
     case "volume.value":
     case "bool.value":
     case "count.value":
@@ -2551,6 +2553,12 @@ async function dispatch(
                                               })
                                           : method === "pitch.value"
                                             ? dispatchPitchValue({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "timbre.value"
+                                            ? dispatchTimbreValue({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,
