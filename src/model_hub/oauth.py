@@ -28,6 +28,7 @@ from urllib.parse import urlencode
 # PKCE S256 计算唯一权威在 src/common/pkce（Authlib rfc7636 委托，
 # 全球扩展第十三批分片 B 真替换手写 sha256+base64url）；此处只
 # re-export 保既有调用面，非法 verifier 在单出口 fail-closed。
+from src.common.duration_value import bounded_duration
 from src.common.pkce import code_challenge_s256, generate_code_verifier  # noqa: F401
 from src.common.url_parse import UrlParseError, parse_absolute_url
 
@@ -784,10 +785,7 @@ def _token_request(
             f"token 端点返回 HTTP {resp.status_code}，授权未完成{detail}。",
         )
     obtained_at = int(time.time())
-    expires_in = payload.get("expires_in")
-    if not isinstance(expires_in, (int, float)) or isinstance(expires_in, bool) \
-            or expires_in <= 0:
-        expires_in = None
+    expires_in = _expires_in_seconds(payload.get("expires_in"))
     bundle = {
         "access_token": payload["access_token"],
         "refresh_token": payload.get("refresh_token") or previous_refresh_token,
@@ -809,6 +807,19 @@ def _token_request(
         "scope": bundle["scope"],
         "has_refresh_token": bool(bundle["refresh_token"]),
     }
+
+
+def _expires_in_seconds(value: Any) -> Optional[int]:
+    """Upstream expires_in -> int seconds or None (unknown).
+
+    Non-finite/huge values used to crash int() (inf/nan) or mint an
+    effectively-eternal expiry; unknown stays unknown (duration-sweep).
+    String values stay unknown, preserving the prior contract.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    seconds = bounded_duration(value, low=1.0, high=10 * 365 * 86400.0)
+    return int(seconds) if seconds is not None else None
 
 
 def exchange_code(

@@ -79,6 +79,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, FrozenSet, Optional
 
+from src.common.duration_value import bounded_duration
+
 from .models import HostCommandRequest
 
 logger = logging.getLogger("jarvis.ai.host_command.approval")
@@ -201,7 +203,11 @@ class ApprovalInterface:
         self._pending: Dict[str, ApprovalRequest] = {}
         self._granted: set = set()
         self._lock = threading.RLock()
-        self._ttl = float(ttl_seconds)
+        ttl = bounded_duration(ttl_seconds, low=1.0, high=30 * 86400.0)
+        if ttl is None:
+            raise ValueError(
+                'ttl_seconds must be finite, > 0 and <= 30 days')
+        self._ttl = ttl
         self._now = now_fn or time.time
         self._persist_path: Optional[str] = (
             str(persist_path) if persist_path is not None else None

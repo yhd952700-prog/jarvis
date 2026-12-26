@@ -20,6 +20,8 @@ from enum import Enum, auto
 from datetime import datetime
 import logging
 
+from src.common.duration_value import duration_or_default
+
 logger = logging.getLogger(__name__)
 
 
@@ -131,8 +133,10 @@ class AlertThreshold:
         return cls(
             operator=data.get("operator", "gte"),
             value=float(data.get("value", 0.0)),
-            duration=float(data.get("duration", 0.0)),
-            timeout=float(data.get("timeout", 0.0)),
+            duration=duration_or_default(
+                data.get("duration", 0.0), 0.0, low=0.0, high=86400.0),
+            timeout=duration_or_default(
+                data.get("timeout", 0.0), 0.0, low=0.0, high=86400.0),
         )
 
 
@@ -282,7 +286,9 @@ class AlertRule:
             metric_name=data.get("metric_name"),
             threshold=AlertThreshold.from_dict(thr),
             severity=AlertSeverity[data.get("severity", "MEDIUM")],
-            evaluation_interval=float(data.get("evaluation_interval", 60.0)),
+            evaluation_interval=duration_or_default(
+                data.get("evaluation_interval", 60.0), 60.0,
+                low=1.0, high=86400.0),
             evaluation_count=int(data.get("evaluation_count", 1)),
             tags=data.get("tags", {}),
             receiver=data.get("receiver", "console"),

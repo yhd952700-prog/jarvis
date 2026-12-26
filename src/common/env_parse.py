@@ -20,6 +20,7 @@ integrations 五家端口 enabled）、NO_PROXY 方括号条目清理
 from __future__ import annotations
 
 import logging
+import math
 import os
 
 #: 显式关闭值（开关判断唯一口径）。
@@ -69,7 +70,7 @@ def env_int(name: str, default: int, *, minimum: int | None = None,
             if (clamp_default or empty_clamps_default) else value
     try:
         value = int(float(raw)) if parse_float else int(raw)
-    except ValueError:
+    except (ValueError, OverflowError):
         if warn_logger is not None:
             warn_logger.warning(
                 warn_message or "%s=%r is not a number -- using %d",
@@ -90,9 +91,13 @@ def _clamp_env_int(value: int, minimum: int | None,
 
 def env_float(name: str, default: float) -> float:
     try:
-        return float((os.environ.get(name) or "").strip() or default)
+        value = float((os.environ.get(name) or "").strip() or default)
     except ValueError:
         return default
+    # nan/inf are not usable durations/factors (duration-sweep):
+    # nan comparisons are all False, so clamps downstream would
+    # silently pick an endpoint. Treat as illegal -> default.
+    return value if math.isfinite(value) else default
 
 
 def env_positive_float(name: str, default: float, *,
@@ -113,7 +118,7 @@ def env_positive_float(name: str, default: float, *,
     except ValueError:
         log.warning("%s=%r 不是合法秒数，使用默认 %.0fs", name, raw, default)
         return default
-    if value <= 0:
+    if not math.isfinite(value) or value <= 0:
         log.warning("%s=%r 必须为正数，使用默认 %.0fs", name, raw, default)
         return default
     return value
@@ -136,6 +141,8 @@ def env_interval_seconds(name: str, default: float,
         raise ValueError(
             f"{name} must be a number, got {raw!r}"
         ) from exc
+    if not math.isfinite(value):
+        raise ValueError(f"{name} must be finite, got {raw!r}")
     if value < minimum:
         raise ValueError(f"{name} must be >= {minimum:g}s")
     return value
@@ -154,7 +161,10 @@ def env_clamped_float(name: str, default: float, minimum: float, *,
     raw = (os.environ.get(name) or "").strip()
     if raw:
         try:
-            return max(minimum, float(raw))
+            value = float(raw)
+            if not math.isfinite(value):
+                raise ValueError(raw)
+            return max(minimum, value)
         except ValueError:
             log = logger or logging.getLogger(__name__)
             log.warning("%s=%r 不是数字，按默认 %gs", name, raw, default)

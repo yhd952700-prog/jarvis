@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
 from src.common.data_paths import repo_root, resolve_store_path
+from src.common.duration_value import bounded_duration, clamped_duration
 from src.common.json_codec import loads_or as _loads
 
 DB_ENV_VAR = "JARVIS_PERMISSION_CENTER_DB"
@@ -688,7 +689,9 @@ class PermissionCenterStore:
         binding_sql += "AND COALESCE(args_fingerprint,'')=? "
         binding_args.append(fingerprint or "")
         lease_end = (datetime.fromisoformat(now)
-                     + timedelta(seconds=max(10, lease_seconds))).isoformat()
+                     + timedelta(seconds=clamped_duration(
+                         lease_seconds, default=120.0,
+                         low=10.0, high=86400.0))).isoformat()
         with self._tx(immediate=True) as conn:
             row = conn.execute(
                 "SELECT request_id FROM approval_requests WHERE agent_id=? "
@@ -772,7 +775,9 @@ class PermissionCenterStore:
             return {"ok": True, "outcome": "finalized", "states": {}}
         now = now or utc_now_iso()
         lease_end = (datetime.fromisoformat(now)
-                     + timedelta(seconds=max(10, lease_seconds))).isoformat()
+                     + timedelta(seconds=clamped_duration(
+                         lease_seconds, default=120.0,
+                         low=10.0, high=86400.0))).isoformat()
         states: Dict[str, str] = {}
         blockers: List[str] = []
         with self._tx(immediate=True) as conn:
@@ -850,9 +855,11 @@ class PermissionCenterStore:
         """
         now = now or utc_now_iso()
         limit = max(1, int(limit))
+        days = bounded_duration(retention_days, low=0.0, high=36500.0)
+        if days is None:
+            raise ValueError("retention_days must be finite and >= 0")
         cutoff = (datetime.fromisoformat(now)
-                  - timedelta(days=max(0.0, float(retention_days)))
-                  ).isoformat()
+                  - timedelta(days=days)).isoformat()
         purged: List[Dict[str, Any]] = []
         with self._tx(immediate=True) as conn:
             candidates = conn.execute(
@@ -1027,9 +1034,11 @@ class PermissionCenterStore:
         """
         now = now or utc_now_iso()
         limit = max(1, int(limit))
+        days = bounded_duration(retention_days, low=0.0, high=36500.0)
+        if days is None:
+            raise ValueError("retention_days must be finite and >= 0")
         cutoff = (datetime.fromisoformat(now)
-                  - timedelta(days=max(0.0, float(retention_days)))
-                  ).isoformat()
+                  - timedelta(days=days)).isoformat()
         purged: List[Dict[str, Any]] = []
         with self._tx(immediate=True) as conn:
             candidates = conn.execute(

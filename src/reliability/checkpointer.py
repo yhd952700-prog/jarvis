@@ -57,6 +57,8 @@ import threading
 import time
 from typing import Any, Callable, Dict, Optional
 
+from src.common.duration_value import bounded_duration
+
 from .structured_log import get_struct_logger
 
 _log = get_struct_logger("jarvis.reliability.checkpointer")
@@ -190,7 +192,16 @@ class BackgroundVerifier:
     ) -> None:
         self._store_factory = store_factory
         self.segment_events = int(segment_events)
-        self.incremental_interval_sec = float(incremental_interval_sec)
+        interval = bounded_duration(
+            incremental_interval_sec, low=0.001, high=86400.0)
+        if interval is None:
+            raise ValueError(
+                'incremental_interval_sec must be finite and > 0')
+        self.incremental_interval_sec = interval
+        if rolling_max_age_sec is not None and bounded_duration(
+                rolling_max_age_sec, low=0.0) is None:
+            raise ValueError(
+                'rolling_max_age_sec must be finite and >= 0')
         self.rolling_every_n_ticks = max(1, int(rolling_every_n_ticks))
         self.rolling_max_age_sec = rolling_max_age_sec
         # NON-DAEMON by default so a checkpoint write is never killed mid-flight

@@ -896,8 +896,11 @@ class PermissionCenterService(RequireAgentMixin):
                                 ) -> Dict[str, Any]:
         agent_id = self._require_agent(agent_id)
         op = union_operation(operation_type, action)
+        from src.common.duration_value import clamped_duration
         expires = (datetime.now(timezone.utc)
-                   + timedelta(seconds=max(60, timeout_seconds))).isoformat()
+                   + timedelta(seconds=clamped_duration(
+                       timeout_seconds, default=86400.0,
+                       low=60.0, high=30 * 86400.0))).isoformat()
         # Space 写回填（backend-five6 分片 D）：调用方未指定 space_id
         # （None）时按服务端 bot 绑定解析（resolve_bot_space 唯一
         # 绑定真相），通用单不再恒 NULL-space 对成员不可见；显式

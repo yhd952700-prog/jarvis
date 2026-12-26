@@ -10,6 +10,7 @@ Usage:
    provider = get_provider()  # Auto-detects from env config
 """
 
+from src.common.duration_value import clamped_duration
 from src.common.env_parse import env_int
 from functools import partial
 import hashlib
@@ -2899,10 +2900,13 @@ class ProviderHealthRegistry:
         self._threshold = failure_threshold or _env_int(
             "JARVIS_FAILOVER_FAILURE_THRESHOLD", 3
         )
-        self._base_cooldown = base_cooldown_seconds or float(
-            _env_int("JARVIS_FAILOVER_COOLDOWN_SECONDS", 60, minimum=1)
-        )
-        self._max_cooldown = max_cooldown_seconds
+        self._base_cooldown = clamped_duration(
+            base_cooldown_seconds or float(
+                _env_int("JARVIS_FAILOVER_COOLDOWN_SECONDS", 60, minimum=1)),
+            default=60.0, low=1.0, high=86400.0)
+        self._max_cooldown = clamped_duration(
+            max_cooldown_seconds, default=600.0,
+            low=self._base_cooldown, high=86400.0)
         self._clock = clock or time.monotonic
         self._lock = threading.Lock()
         # key -> {failures, opens, opened_at, cooldown}

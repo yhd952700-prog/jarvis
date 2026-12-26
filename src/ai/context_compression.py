@@ -390,7 +390,10 @@ class SpaceOriginalStore:
                  max_entries: Optional[int] = None,
                  max_bytes: Optional[int] = None) -> None:
         self._base = base
-        self._ttl = ttl_seconds if ttl_seconds is not None else env_int(
+        from src.common.duration_value import clamped_duration
+        self._ttl = clamped_duration(
+            ttl_seconds, default=DEFAULT_STORE_TTL_SECONDS,
+            low=60, high=30 * 24 * 3600) if ttl_seconds is not None else env_int(
             "JARVIS_CONTEXT_COMPRESSION_TTL_SECONDS",
             DEFAULT_STORE_TTL_SECONDS, minimum=60,
             maximum=30 * 24 * 3600, clamp_default=True)

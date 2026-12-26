@@ -88,6 +88,19 @@ DB_ENV = "JARVIS_TASK_DISPATCH_DB"
 DB_FILENAME = "jarvis_task_dispatch.db"
 DEFAULT_LEASE_SECONDS = 900.0
 
+
+def _lease_seconds(value) -> float:
+    """Claim lease clamped [1s, 1d]; invalid -> default.
+
+    max(1.0, nan) used to return 1.0 (instant expiry, double-claim
+    race) and inf pinned a claim forever (duration-sweep).
+    """
+    from src.common.duration_value import clamped_duration
+    return clamped_duration(
+        value if value else DEFAULT_LEASE_SECONDS,
+        default=DEFAULT_LEASE_SECONDS, low=1.0, high=86400.0)
+
+
 WAKE_ACTIVE = ("queued", "claimed")
 APPROVAL_OK = ("", "approved", "not_required")
 
@@ -380,7 +393,7 @@ class TaskDispatchStore:
             raise DispatchError(422, "task_id_required", "task_id 必填")
         run_id = _s(run_id) or uuid.uuid4().hex
         ts = time.time() if now is None else float(now)
-        lease = max(1.0, float(lease_seconds or DEFAULT_LEASE_SECONDS))
+        lease = _lease_seconds(lease_seconds)
         with self._lock:
             conn = self._connection()
             conn.execute("BEGIN IMMEDIATE")
@@ -531,7 +544,7 @@ class TaskDispatchStore:
     ) -> Dict[str, Any]:
         """Renew a live claim's lease (only its own Space/run)."""
         ts = time.time() if now is None else float(now)
-        lease = max(1.0, float(lease_seconds or DEFAULT_LEASE_SECONDS))
+        lease = _lease_seconds(lease_seconds)
         with self._lock:
             conn = self._connection()
             cur = conn.execute(

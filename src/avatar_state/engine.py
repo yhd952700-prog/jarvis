@@ -69,6 +69,8 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
+from src.common.duration_value import bounded_duration
+
 __all__ = [
     "AvatarState",
     "TaskStatus",
@@ -511,10 +513,13 @@ class AvatarStateEngine:
         event_ttl_seconds: Optional[float] = None,
         event_sink: Callable[[Event, ApplyResult], None] | None = None,
     ) -> None:
-        if completed_ttl_seconds < 0:
-            raise ValueError("completed_ttl_seconds must be >= 0")
-        if event_ttl_seconds is not None and event_ttl_seconds < 0:
-            raise ValueError("event_ttl_seconds must be >= 0 or None")
+        if bounded_duration(completed_ttl_seconds, low=0.0) is None:
+            raise ValueError(
+                "completed_ttl_seconds must be finite and >= 0")
+        if event_ttl_seconds is not None and bounded_duration(
+                event_ttl_seconds, low=0.0) is None:
+            raise ValueError(
+                "event_ttl_seconds must be finite and >= 0 or None")
         self._clock = clock or time.time
         self._completed_ttl = float(completed_ttl_seconds)
         self._event_ttl = event_ttl_seconds

@@ -25,6 +25,7 @@ from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 
 from ..logging_config import log_event
+from ..common.duration_value import clamped_duration
 from ..common.rate_counting import RateCounter, get_rate_counter, validate_bucket_params
 
 #: Paths limited by default, in addition to whatever ``server.rate_limit.paths``
@@ -369,7 +370,8 @@ class RateLimiter:
         self._default_capacity = default_capacity
         self._default_rate = default_rate
         self._max_buckets = max(1, int(max_buckets))
-        self._idle_ttl = max(1.0, float(idle_ttl_seconds))
+        self._idle_ttl = clamped_duration(
+            idle_ttl_seconds, default=600.0, low=60.0, high=86400.0)
         # 全局限流（rate_limit_per_minute）是单客户端总预算：API key
         # scope 桶（admin 1000/10s）不得覆盖它，否则配置的全局上限
         # 对持 key 调用方整体失效（ratelimit-sweep 2026-12-26）。

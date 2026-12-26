@@ -44,6 +44,7 @@ from .secret_store import SecretBackendUnavailable
 from .posture import is_production  # unified posture source of truth
 from .._time import stable_now_epoch
 from ..common.atomic_write import exclusive_file_lock
+from ..common.duration_value import bounded_duration
 from ..common.env_file import parse_env_line
 from ..common.redaction import log_fingerprint
 
@@ -697,10 +698,14 @@ class JWTHandler:
             if token_type == TokenType.ACCESS
             else MAX_REFRESH_TTL_SECONDS
         )
-        try:
-            ttl = int(ttl)
-        except (TypeError, ValueError):
-            ttl = max_ttl
+        # Invalid ttl falls back to the type default, never the
+        # ceiling; inf used to crash int() uncaught (duration-sweep).
+        parsed_ttl = bounded_duration(ttl, low=0.0, high=float(max_ttl) * 1000)
+        if parsed_ttl is None:
+            ttl = (self.access_ttl if token_type == TokenType.ACCESS
+                   else self.refresh_ttl)
+        else:
+            ttl = int(parsed_ttl)
         if ttl <= 0:
             ttl = 1
         if ttl > max_ttl:

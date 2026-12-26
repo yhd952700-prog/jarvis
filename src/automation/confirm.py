@@ -13,6 +13,7 @@ import threading
 import time
 from typing import Callable
 
+from src.common.duration_value import clamped_duration
 from src.common.hash_chain import sha256_text as _sha256
 from src.common.principal_names import normalize_principal
 from src.common.sqlite_store import SqliteCloseMixin
@@ -60,7 +61,9 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
     ) -> None:
         self._db_path = db_path
         self._clock = clock
-        self._max_ttl = max(1.0, min(MAX_CONFIRMATION_TTL_SECONDS, float(max_ttl)))
+        self._max_ttl = clamped_duration(
+            max_ttl, default=MAX_CONFIRMATION_TTL_SECONDS,
+            low=1.0, high=MAX_CONFIRMATION_TTL_SECONDS)
         self._lock = threading.RLock()
         os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
         self._conn = sqlite3.connect(
@@ -98,7 +101,11 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
         except (TypeError, ValueError) as exc:
             raise AutomationError("invalid_step_no") from exc
 
-        ttl = max(1.0, min(self._max_ttl, float(ttl_seconds)))
+        # Invalid ttl gets a short safe window, never the longest:
+        # max(1, min(max, nan)) used to return max (duration-sweep).
+        ttl = clamped_duration(
+            ttl_seconds, default=min(10.0, self._max_ttl),
+            low=1.0, high=self._max_ttl)
         now = self._clock()
         token = secrets.token_urlsafe(32)
         ticket_id = _sha256(token)

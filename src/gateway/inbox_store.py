@@ -30,6 +30,7 @@ import threading
 import time
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from src.common.duration_value import duration_or_default
 from src.common.iso_time import iso_epoch_or_none
 
 logger = logging.getLogger(__name__)
@@ -233,8 +234,19 @@ def mark_external_read(message_id: str) -> bool:
 # ── Persistent dedupe (claim / commit / release / warmup) ─────────────
 
 def _entry_live(entry: Dict[str, Any], now: float) -> bool:
-    seen_at = float(entry.get("seen_at") or 0)
-    ttl = float(entry.get("ttl") or DEDUPE_DEFAULT_TTL_SECONDS)
+    # Corrupt stored values fail closed (duration-sweep): an
+    # unparseable seen_at keeps the dedupe block, a bad ttl falls
+    # back to the default window instead of crashing / replaying /
+    # pinning forever (inf).
+    try:
+        seen_at = float(entry.get("seen_at"))
+    except (TypeError, ValueError):
+        return True
+    if seen_at != seen_at or seen_at in (float("inf"), float("-inf")):
+        return True
+    ttl = duration_or_default(
+        entry.get("ttl"), DEDUPE_DEFAULT_TTL_SECONDS,
+        low=1.0, high=DEDUPE_DEFAULT_TTL_SECONDS)
     if entry.get("state") == "committed":
         return now - seen_at <= ttl
     return now - seen_at <= min(ttl, DEDUPE_CLAIM_LEASE_SECONDS)
@@ -280,7 +292,9 @@ def _claim_in_payload(payload: Dict[str, Any], key: str,
     if _legacy_hit(payload["messages"], legacy_ids, now):
         return "duplicate"
     entries.append({"key": key, "seen_at": now, "state": "claimed",
-                    "ttl": float(ttl_seconds)})
+                    "ttl": duration_or_default(
+                        ttl_seconds, DEDUPE_DEFAULT_TTL_SECONDS,
+                        low=1.0, high=DEDUPE_DEFAULT_TTL_SECONDS)})
     return "claimed"
 
 
@@ -342,7 +356,8 @@ def dedupe_warmup(
     at = time.time() if now is None else float(now)
     return [
         (str(e.get("key")), float(e.get("seen_at") or 0),
-         float(e.get("ttl") or DEDUPE_DEFAULT_TTL_SECONDS))
+         duration_or_default(e.get("ttl"), DEDUPE_DEFAULT_TTL_SECONDS,
+                             low=1.0, high=DEDUPE_DEFAULT_TTL_SECONDS))
         for e in _load_payload()["dedupe"]
         if e.get("state") == "committed" and _entry_live(e, at)
     ]

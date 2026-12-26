@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from .engine import ApplyResult, AvatarStateEngine, Event
+from src.common.duration_value import bounded_duration
 from src.common.sqlite_store import SqliteCloseMixin
 
 logger = logging.getLogger(__name__)
@@ -84,7 +85,11 @@ class AvatarStateStore(SqliteCloseMixin):
         clock: Callable[[], float] | None = None,
     ) -> None:
         self._path = str(db_path)
-        self._retention = float(retention_seconds)
+        retention = bounded_duration(retention_seconds, low=0.0)
+        if retention is None:
+            raise ValueError(
+                'retention_seconds must be finite and >= 0')
+        self._retention = retention
         self._dedup_window = int(dedup_window)
         self._max_rows = int(max_journal_rows)
         self._clock = clock or time.time

@@ -38,6 +38,7 @@ kernels/audit 哈希链审计不在本策略内（永不删）。
 from __future__ import annotations
 
 import logging
+import math
 import os
 import threading
 import time
@@ -76,6 +77,8 @@ def retention_days() -> float:
         value = float(raw) if raw else DEFAULT_CLAIM_RETENTION_DAYS
     except ValueError:
         return DEFAULT_CLAIM_RETENTION_DAYS
+    if not math.isfinite(value):
+        return DEFAULT_CLAIM_RETENTION_DAYS
     return max(1.0, value)
 
 
@@ -101,6 +104,8 @@ def audit_retention_days() -> float:
         value = float(raw) if raw else DEFAULT_AUDIT_RETENTION_DAYS
     except ValueError:
         return DEFAULT_AUDIT_RETENTION_DAYS
+    if not math.isfinite(value):
+        return DEFAULT_AUDIT_RETENTION_DAYS
     # 下限 30 天：审计是证据，误设 0/1 不许毁掉近期追溯窗。
     return max(30.0, value)
 
@@ -121,6 +126,8 @@ def sweep_interval_seconds() -> float:
         value = float(raw) if raw else _DEFAULT_INTERVAL
     except ValueError:
         return _DEFAULT_INTERVAL
+    if not math.isfinite(value):
+        return _DEFAULT_INTERVAL
     return max(1.0, value)
 
 
@@ -132,9 +139,12 @@ class ClaimSweeper:
                  batch_limit: int = _BATCH_LIMIT,
                  max_rounds: int = _MAX_ROUNDS) -> None:
         self._service = service
+        from src.common.duration_value import clamped_duration
         self._interval = (sweep_interval_seconds()
                           if interval_seconds is None
-                          else max(0.05, float(interval_seconds)))
+                          else clamped_duration(
+                              interval_seconds, default=_DEFAULT_INTERVAL,
+                              low=0.05, high=86400.0))
         self._batch_limit = max(1, int(batch_limit))
         self._max_rounds = max(1, int(max_rounds))
         self._stop = threading.Event()

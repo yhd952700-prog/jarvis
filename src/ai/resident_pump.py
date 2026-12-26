@@ -44,6 +44,8 @@ import logging
 import time
 from typing import Any, Callable, Dict, List, Optional
 
+from src.common.duration_value import clamped_duration
+
 logger = logging.getLogger(__name__)
 
 TERMINAL_LEDGER = frozenset({"completed", "failed", "cancelled"})
@@ -124,8 +126,11 @@ class ResidentPump:
         self._budget_record = budget_record
         self._approval_create = approval_create
         self._approval_status = approval_status
-        self.poll_interval = float(poll_interval)
-        self.approval_poll_interval = float(approval_poll_interval)
+        # 0/negative/nan poll = busy loop (duration-sweep).
+        self.poll_interval = clamped_duration(
+            poll_interval, default=0.5, low=0.05, high=3600.0)
+        self.approval_poll_interval = clamped_duration(
+            approval_poll_interval, default=0.2, low=0.05, high=3600.0)
         self.owner_account_id = owner_account_id
         #: Space this pump serves; empty = global_legacy bucket. An item
         #: naming a different Space is refused, never executed cross-Space.

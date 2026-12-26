@@ -116,6 +116,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Union
 from src._time import utc_now
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.dead_letter import DeadLetterHook, DeadLetterHooksMixin
+from src.common.duration_value import bounded_duration
 from src.common.env_parse import env_failfast_int
 from src.common.input_guard import (
     normalize_optional_space_id as _validate_space_id,
@@ -488,11 +489,16 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             if job_timeout_seconds is None
             else job_timeout_seconds
         )
-        if self.job_timeout_seconds <= 0:
-            raise ValueError("job_timeout_seconds must be > 0")
-        self.lease_seconds = lease_seconds
-        if host_lease_seconds <= 0:
-            raise ValueError("host_lease_seconds must be > 0")
+        if bounded_duration(
+                self.job_timeout_seconds, low=0.001) is None:
+            raise ValueError(
+                "job_timeout_seconds must be finite and > 0")
+        if bounded_duration(lease_seconds, low=0.001) is None:
+            raise ValueError("lease_seconds must be finite and > 0")
+        self.lease_seconds = float(lease_seconds)
+        if bounded_duration(host_lease_seconds, low=0.001) is None:
+            raise ValueError(
+                "host_lease_seconds must be finite and > 0")
         self.host_lease_seconds = float(host_lease_seconds)
         #: 本实例当前持有的宿主租约 token（None = 未持有）。
         self._host_lease_token: Optional[str] = None
@@ -896,12 +902,17 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         timeout = (
             self.job_timeout_seconds if timeout_seconds is None else float(timeout_seconds)
         )
-        if timeout <= 0:
-            raise ValueError("timeout_seconds must be > 0")
+        if bounded_duration(timeout, low=0.001) is None:
+            raise ValueError("timeout_seconds must be finite and > 0")
 
+        delay = bounded_duration(
+            delay_seconds, low=0.0, high=366 * 86400.0)
+        if delay is None:
+            raise ValueError(
+                "delay_seconds must be finite, >= 0 and <= 366 days")
         absolute = _as_iso(run_at)
         if absolute is None:
-            absolute = (self._now() + timedelta(seconds=max(0.0, delay_seconds))).isoformat()
+            absolute = (self._now() + timedelta(seconds=delay)).isoformat()
         elif delay_seconds:
             raise ValueError("pass either run_at or delay_seconds, not both")
 
@@ -1300,7 +1311,12 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         scope_sql, scope_params = _scope_clause(space_id)
         now_dt = self._now()
         now = now_dt.isoformat()
-        run_at = (now_dt + timedelta(seconds=max(0.0, delay_seconds))).isoformat()
+        delay = bounded_duration(
+            delay_seconds, low=0.0, high=366 * 86400.0)
+        if delay is None:
+            raise ValueError(
+                "delay_seconds must be finite, >= 0 and <= 366 days")
+        run_at = (now_dt + timedelta(seconds=delay)).isoformat()
         with self._lock:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
