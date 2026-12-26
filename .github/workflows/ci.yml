@@ -338,7 +338,7 @@ jobs:
       - name: Install Bandit (gate dependency, pinned)
         # bandit 钉版已进 pyproject dev extra + uv.lock（2026-12-20 能力第二轮
         # 分片A 语义合并）；CI 仍 pip 钉版装同版，升级须改 dev extra/lock/CI 三处。
-        run: python -m pip install --quiet "bandit==1.9.4"
+        run: python -m pip install --quiet --require-hashes -r packaging/ci-bandit-requirements.txt
 
       - name: Bandit security gate (HIGH only, blocking)
         run: python -m bandit -r src/ --severity-level high -f json -o bandit-results.json
@@ -1678,7 +1678,7 @@ jobs:
           # semgrep 本身也钉版（1.183.0，pyproject.toml 注释记录的实测版，
           # 与 mcp==1.29.0 相容）：裸装会让上游发版无预警
           # 改变门禁行为，升级须改这里并重跑 architecture-gate 验证。
-          python -m pip install "semgrep==1.183.0" "mcp==1.29.0"
+          python -m pip install --require-hashes -r packaging/ci-semgrep-requirements.txt
 
       # 关键：必须带 --error，否则 semgrep 在命中时仍 exit 0，门禁形同虚设。
       # 实测：默认 exit 0（即便 4 条 blocking findings），加 --error 后命中即 exit 1。

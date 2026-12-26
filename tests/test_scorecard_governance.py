@@ -48,3 +48,38 @@ def test_fuzz_target_seed_corpus():
         bytes(range(256)),
     ):
         module.test_one_input(seed)
+
+
+def test_pinned_dependencies_surfaces():
+    """PinnedDependenciesID: every container image is digest-pinned and
+    every pip install of registry packages is hash-pinned.
+
+    The 9 open alerts (2026-12-26) were: Dockerfile 3 images + 2 pip
+    commands, ci.yml bandit/semgrep pip commands, ClusterFuzzLite
+    image + pip command. Local editable install (-e .) is the only
+    pip surface without hashes; it installs this repo, not a registry
+    package.
+    """
+    for rel in ("Dockerfile", ".clusterfuzzlite/Dockerfile"):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        froms = re.findall(r"^FROM\s+(\S+)", text, re.M)
+        assert froms and all("@sha256:" in f for f in froms), (rel, froms)
+    docker = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    for line in docker.splitlines():
+        if "pip install" in line and "-e ." not in line:
+            assert "--require-hashes" in line, line
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "--require-hashes -r packaging/ci-bandit-requirements.txt" in ci
+    assert "--require-hashes -r packaging/ci-semgrep-requirements.txt" in ci
+    build = (ROOT / ".clusterfuzzlite" / "build.sh").read_text(encoding="utf-8")
+    assert "pip3 install" not in build and "pip install" not in build
+    for rel in (
+        "requirements.txt",
+        "packaging/ci-bandit-requirements.txt",
+        "packaging/ci-semgrep-requirements.txt",
+        "packaging/docker-migrations-requirements.txt",
+    ):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        pkgs = re.findall(r"^[A-Za-z0-9_.-]+==", text, re.M)
+        hashed = re.findall(r"^[A-Za-z0-9_.-]+==[^\n]*\\\n\s+--hash=sha256:", text, re.M)
+        assert pkgs and len(pkgs) == len(hashed), (rel, len(pkgs), len(hashed))

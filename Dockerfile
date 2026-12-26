@@ -10,7 +10,7 @@
 # 就是完整产品。
 
 # ---------- 阶段 1：Python 依赖 ----------
-FROM python:3.12-slim AS builder
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS builder
 
 WORKDIR /app
 
@@ -22,7 +22,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir --user -r requirements.txt
+RUN pip install --no-cache-dir --user --require-hashes -r requirements.txt
 
 # [migrations] extra（alembic）：运行镜像的 CMD 无条件先跑
 # ``python -m alembic upgrade head`` 才起网关，所以对**这个镜像**而言
@@ -35,17 +35,18 @@ RUN pip install --no-cache-dir --user -r requirements.txt
 # alembic 钉版、重编译后掉出，CMD 却没跟着改，这正是断裂点。
 # 这里按 uv.lock 的锁版补装 [migrations] 面：alembic 本体 + 其不在
 # requirements.txt 里的传递依赖 Mako/MarkupSafe（sqlalchemy 与
-# typing-extensions 已由 requirements.txt 钉版提供）。三者全部钉死，
-# 不浮动解析；版本必须与 uv.lock 一致，由
+# typing-extensions 已由 requirements.txt 钉版提供）。三者全部钉死在
+# packaging/docker-migrations-requirements.txt（uv pip compile
+# --generate-hashes 生成，含传递依赖哈希，pip --require-hashes
+# 校验），不浮动解析；版本必须与 uv.lock 一致，由
 # tests/test_container_packaging_guard.py 的守卫逐版核对，relock
 # 换版时该测试会先红、提醒同步这里。不把 alembic 塞回
 # requirements.txt：那会同时加重 Windows 安装包与 SBOM 发行面，而
 # 桌面端启动迁移走懒加载、缺包时如实报错（pyproject [migrations]
 # 注释），只有本镜像的 CMD 是无条件调用。
-RUN pip install --no-cache-dir --user \
-    "alembic==1.20.1" \
-    "Mako==1.4.3" \
-    "MarkupSafe==3.0.4"
+COPY packaging/docker-migrations-requirements.txt ./docker-migrations-requirements.txt
+RUN pip install --no-cache-dir --user --require-hashes \
+    -r docker-migrations-requirements.txt
 
 # 安装包本身（此前只装了 requirements.txt 的第三方依赖，jarvis-ai-os
 # 这个发行版从未被安装：容器里没有 dist-info，`pip show jarvis-ai-os`
@@ -68,8 +69,8 @@ RUN pip install --no-cache-dir --user --no-deps -e .
 # ---------- 阶段 2：运行镜像 ----------
 # 双引擎 sidecar 运行时：钉版 Node 24.24.0（packaging/dual-engine-manifest.json），
 # 只拷 node 二进制进运行镜像（sidecar 零第三方依赖，TS 源码直跑）。
-FROM node:24.24.0-slim AS node-runtime
-FROM python:3.12-slim
+FROM node:24.24.0-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS node-runtime
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 WORKDIR /app
 

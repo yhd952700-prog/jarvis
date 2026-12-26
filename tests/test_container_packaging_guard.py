@@ -257,6 +257,13 @@ def test_docker_cmd_alembic_is_actually_installed_in_image():
     if "python -m alembic" not in text:
         return  # CMD 不再无条件迁移，本守卫不适用
     requirements = (REPO_ROOT / "requirements.txt").read_text(encoding="utf-8")
+    # Scorecard PinnedDependencies: [migrations] 钉版面是 hashed 文件，
+    # Dockerfile 以 --require-hashes 安装它。
+    migrations = (
+        REPO_ROOT / "packaging" / "docker-migrations-requirements.txt"
+    ).read_text(encoding="utf-8")
+    assert "docker-migrations-requirements.txt" in text
+    assert "--require-hashes" in text
     for dist, lock_name in (
         ("alembic", "alembic"),
         ("Mako", "mako"),
@@ -264,13 +271,17 @@ def test_docker_cmd_alembic_is_actually_installed_in_image():
     ):
         locked = _uv_lock_version(lock_name)
         in_requirements = re.search(
-            r"(?im)^%s==%s\s*$" % (re.escape(dist), re.escape(locked)),
+            r"(?im)^%s==%s(?:\s|\\|$)" % (re.escape(dist), re.escape(locked)),
             requirements,
+        )
+        in_migrations = re.search(
+            r"(?im)^%s==%s(?:\s|\\|$)" % (re.escape(dist), re.escape(locked)),
+            migrations,
         )
         in_dockerfile = re.search(
             r'"%s==%s"' % (re.escape(dist), re.escape(locked)), text
         )
-        assert in_requirements or in_dockerfile, (
+        assert in_requirements or in_migrations or in_dockerfile, (
             f"Dockerfile CMD 跑 python -m alembic，但 {dist}=={locked}"
             "（uv.lock 锁版）既不在 requirements.txt 也不在 Dockerfile "
             "钉版安装里——镜像 boot 会 No module named alembic.__main__"

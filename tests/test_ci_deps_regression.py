@@ -183,7 +183,11 @@ def test_a7_full_suite_workflows_install_migrations():
 
 def test_a8_semgrep_pinned_and_blocking():
     ci = _read(".github/workflows/ci.yml")
-    assert '"semgrep==1.183.0"' in ci
+    # Scorecard PinnedDependencies: semgrep+mcp 钉版在 hashed 文件里，
+    # CI 以 --require-hashes 安装，不再裸 pip install 钉版串。
+    assert "--require-hashes -r packaging/ci-semgrep-requirements.txt" in ci
+    hashed = _read("packaging/ci-semgrep-requirements.txt")
+    assert "semgrep==1.183.0" in hashed and "mcp==1.29.0" in hashed
     assert "--error" in ci  # blocking 不降级
     rules = _read(".semgrep/jarvis.yml")
     assert "id: liuhao-" not in rules and rules.count("id: jarvis-") == 5
@@ -224,9 +228,15 @@ def test_a10_workflows_install_locked_not_floating():
             m = re.search(r"\bpip install\b(.*)$", line)
             if m and "uv pip install" not in line:
                 args = m.group(1).split()
-                pkgs = [a.strip('"\'') for a in args if not a.startswith("-")]
-                if any("==" not in pkg for pkg in pkgs) or "-e" in args:
-                    problems.append(f"{wf.name}:{lineno}: {line}")
+                # Scorecard PinnedDependencies: --require-hashes -r <hashed
+                # file> 是钉版+哈希面（文件内逐包 ==+--hash，守卫在
+                # test_scorecard_governance），不算浮动。
+                if "--require-hashes" in args and "-r" in args:
+                    pass
+                else:
+                    pkgs = [a.strip('"\'') for a in args if not a.startswith("-")]
+                    if any("==" not in pkg for pkg in pkgs) or "-e" in args:
+                        problems.append(f"{wf.name}:{lineno}: {line}")
             if re.search(r"\buv sync\b", line) and "--frozen" not in line:
                 problems.append(f"{wf.name}:{lineno}: {line}")
             if "uv tool run" in line and "==" not in line:
