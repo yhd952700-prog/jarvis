@@ -76,7 +76,7 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
     assert "ui2-workbench/index.html" in entries
     assert "console/index.html" not in entries
     install_entries = [rel for rel, _k in diagnostics._INSTALL_REQUIRED_ENTRIES]
-    assert len(install_entries) == 25  # ci-i +dual-engine/restic/agent-desktop/activepieces required
+    assert len(install_entries) == 35  # ci-i +dual-engine/restic/agent-desktop/activepieces required
     assert "console/index.html" not in install_entries
     for rel in (
         "Install-Jarvis.ps1",
@@ -91,7 +91,7 @@ def test_step3_packaging_required_entries_stay_in_sync() -> None:
     assert '${OrIf} ${FileExists} "$R0\\console\\index.html"' in nsi
     assert 'IfFileExists "$INSTDIR\\ui2-workbench\\index.html" uninstall_frontend_ok' in nsi
     iss = (root / "installer/jarvis.iss").read_text(encoding="utf-8")
-    assert "SetArrayLength(RequiredFiles, 25);" in iss
+    assert "SetArrayLength(RequiredFiles, 35);" in iss
     assert "'console\\index.html'" not in iss
     # 第九批片B：ui2 静态树随镜像。分片C：Node 构建阶段整删，
     # 构建面脱离旧 console 源码树，旧 dist 只作回滚随包；删树批

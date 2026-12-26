@@ -4422,6 +4422,46 @@ Section "Jarvis 程序文件" SecMain
     MessageBox MB_ICONSTOP "安装不完整：缺少 packaging/agent-desktop-manifest.json。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
     Abort
   ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\assets\jarvis.ico"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 assets/jarvis.ico。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\ui2-workbench\manifest.webmanifest"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 ui2-workbench/manifest.webmanifest。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\ui2-workbench\icons\icon-192.png"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 ui2-workbench/icons/icon-192.png。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\ui2-workbench\icons\icon-512.png"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 ui2-workbench/icons/icon-512.png。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\src\desktop\assets\xiaotie.ico"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 src/desktop/assets/xiaotie.ico。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\src\desktop\assets\tray\idle.ico"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 src/desktop/assets/tray/idle.ico。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\src\desktop\assets\tray\working.ico"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 src/desktop/assets/tray/working.ico。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\src\desktop\assets\tray\waiting.ico"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 src/desktop/assets/tray/waiting.ico。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\src\desktop\assets\tray\error.ico"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 src/desktop/assets/tray/error.ico。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
+  ${IfNot} ${FileExists} "$INSTDIR\src\desktop\assets\tray\stopped.ico"
+    MessageBox MB_ICONSTOP "安装不完整：缺少 src/desktop/assets/tray/stopped.ico。$\r$\n请用同一个安装包重新安装；若杀毒软件隔离过文件，先从隔离区恢复。"
+    Abort
+  ${EndIf}
   ; REQUIRED-FILES-CHECK-END
   ; 随包哈希清单必须在位（缺失 = 安装包不完整，哈希无从比对，显性失败）。
   ; NSIS 无原生 SHA256（不引入第三方 Crypto 插件），逐项哈希比对由下面

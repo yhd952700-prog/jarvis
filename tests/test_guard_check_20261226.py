@@ -9,7 +9,7 @@ def test_no_real_missing_doc_refs():
     assert bad==[]
 def test_unreferenced_dated_docs_classified():
     tests="".join(open(f,errors="ignore").read() for f in glob.glob(os.path.join(ROOT,"tests/test_*.py")))
-    audits={"ALL-REASONABLE-AUDIT-20261226.md","BOT-CHAT-RIGHT-AUDIT-20261226.md","CONNECTED-AUDIT-20261226.md","CREATE-BOT-ADVANCED-AUDIT-20261226.md","STALE-CLAIMS-20261226.md","GUARD-CHECK-20261226.md","DOC-CHECK-20261226.md","ANCHOR-CHECK-20261226.md","IMAGE-REF-CHECK-20261226.md","LICENSE-CHECK-20261226.md","ASSET-CHECK-20261226.md"}
+    audits={"ALL-REASONABLE-AUDIT-20261226.md","BOT-CHAT-RIGHT-AUDIT-20261226.md","CONNECTED-AUDIT-20261226.md","CREATE-BOT-ADVANCED-AUDIT-20261226.md","STALE-CLAIMS-20261226.md","GUARD-CHECK-20261226.md","DOC-CHECK-20261226.md","ANCHOR-CHECK-20261226.md","IMAGE-REF-CHECK-20261226.md","LICENSE-CHECK-20261226.md","ASSET-CHECK-20261226.md","ICON-CHECK-20261226.md"}
     for p in glob.glob(os.path.join(ROOT,"docs/*20261226.md")):
         d=os.path.basename(p)
         if d in tests: continue

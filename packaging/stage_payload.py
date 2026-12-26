@@ -16,7 +16,7 @@
         Jarvis.bat             ← 快捷方式目标
         START-HERE.txt         ← 首次使用说明（中文）
         assets/jarvis.ico      ← 安装器/快捷方式图标（由前端图标自动转换）
-        install-manifest.json  ← 25 项必备文件 SHA256（随包安装，装后自检凭它比对）
+        install-manifest.json  ← 35 项必备文件 SHA256（随包安装，装后自检凭它比对）
       manifest.json            ← 本次构建的内容清单（不随安装复制）
 
 设计约束
@@ -219,7 +219,7 @@ SOURCE_TEST_EXCLUDES: Tuple[str, ...] = (
 
 #: 安装器装后自检的必备文件（与 src/desktop/diagnostics.py 的
 #: _INSTALL_REQUIRED_ENTRIES 逐项一致；改动须同步四处，见
-#: tests/test_installer_required_files.py）。打包时对这 25 项逐项算 SHA256
+#: tests/test_installer_required_files.py）。打包时对这 35 项逐项算 SHA256
 #: 写进随包的 install-manifest.json（app 根，随安装复制）。
 _INSTALL_REQUIRED_PATHS: tuple[str, ...] = (
     "src/__init__.py",
@@ -257,6 +257,19 @@ _INSTALL_REQUIRED_PATHS: tuple[str, ...] = (
     "src/integrations/activepieces/runtime/node_modules/@activepieces/piece-http/package.json",
     "src/integrations/activepieces/runtime/runner.cjs",
     "packaging/activepieces-manifest.json",
+    # 图标随包必备（icon-check 20261226）：应用/快捷方式/卸载图标 +
+    # PWA manifest 与双图标 + 桌宠/托盘五状态，缺一装完图标静默断链，
+    # 装后哈希自检必须拦住。
+    "assets/jarvis.ico",
+    "ui2-workbench/manifest.webmanifest",
+    "ui2-workbench/icons/icon-192.png",
+    "ui2-workbench/icons/icon-512.png",
+    "src/desktop/assets/xiaotie.ico",
+    "src/desktop/assets/tray/idle.ico",
+    "src/desktop/assets/tray/working.ico",
+    "src/desktop/assets/tray/waiting.ico",
+    "src/desktop/assets/tray/error.ico",
+    "src/desktop/assets/tray/stopped.ico",
 )
 
 #: ``config/`` 里绝不进包的东西：凭据、身份登记表、私钥、容器环境变量。
@@ -2720,10 +2733,28 @@ def _write_ico(source: Path, out: Path) -> bool:
     Windows 会按 DPI 自选最合适的一帧；不再拿单张 192 PNG 缩放封单帧，
     否则高 DPI 下任务栏/开始菜单图标会发糊。
     """
+    # 图标源缺失/损坏即拒绝出包（icon-check 20261226）：此前静默
+    # return False，两条出包路只少打一行日志，装完快捷方式/开始
+    # 菜单/卸载图标全断链还无人知。
     if not source.is_file():
-        return False
+        raise SystemExit(f"应用图标缺失：{source} 不存在，拒绝出包。")
+    data = source.read_bytes()
+    if len(data) < 6:
+        raise SystemExit(f"应用图标损坏：{source} 过短，拒绝出包。")
+    reserved = int.from_bytes(data[0:2], "little")
+    kind = int.from_bytes(data[2:4], "little")
+    count = int.from_bytes(data[4:6], "little")
+    if reserved != 0 or kind != 1 or count == 0 or len(data) < 6 + count * 16:
+        raise SystemExit(f"应用图标损坏：{source} 不是合法 ICO，拒绝出包。")
+    for i in range(count):
+        entry = data[6 + i * 16: 6 + (i + 1) * 16]
+        size = int.from_bytes(entry[8:12], "little")
+        offset = int.from_bytes(entry[12:16], "little")
+        if size == 0 or offset + size > len(data):
+            raise SystemExit(
+                f"应用图标损坏：{source} 第 {i} 帧越界，拒绝出包。")
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_bytes(source.read_bytes())
+    out.write_bytes(data)
     return True
 
 
@@ -2926,7 +2957,7 @@ def build(out_dir: Path, version: str, prune: bool = True) -> int:
     sbom_bytes = _write_installed_sbom(app_dir)
     license_count = _copy_product_license(app_dir)
     icon_ok = _write_ico(APP_ICON_ICO, app_dir / "assets" / "jarvis.ico")
-    # 随包哈希清单：对 25 项必备文件逐项算 SHA256 写进安装树根（随包安装，
+    # 随包哈希清单：对 35 项必备文件逐项算 SHA256 写进安装树根（随包安装，
     # 装后自检与运行期诊断凭它比对；任一缺失即打包失败，不出坏包）。
     try:
         install_manifest = write_install_manifest(

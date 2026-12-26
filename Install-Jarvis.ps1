@@ -7877,7 +7877,17 @@ $RequiredFiles = @(
   "packaging/activepieces-manifest.json",
   "runtime-agent-desktop/agent-desktop.exe",
   "runtime-agent-desktop/LICENSE",
-  "packaging/agent-desktop-manifest.json"
+  "packaging/agent-desktop-manifest.json",
+  "assets/jarvis.ico",
+  "ui2-workbench/manifest.webmanifest",
+  "ui2-workbench/icons/icon-192.png",
+  "ui2-workbench/icons/icon-512.png",
+  "src/desktop/assets/xiaotie.ico",
+  "src/desktop/assets/tray/idle.ico",
+  "src/desktop/assets/tray/working.ico",
+  "src/desktop/assets/tray/waiting.ico",
+  "src/desktop/assets/tray/error.ico",
+  "src/desktop/assets/tray/stopped.ico"
 )
 # REQUIRED-FILES-LIST-END
 

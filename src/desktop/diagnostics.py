@@ -224,6 +224,18 @@ _INSTALL_REQUIRED_ENTRIES = (
     ("src/integrations/activepieces/runtime/node_modules/@activepieces/piece-http/package.json", "file"),
     ("src/integrations/activepieces/runtime/runner.cjs", "file"),
     ("packaging/activepieces-manifest.json", "file"),
+    # 图标随包十件（icon-check 20261226）：应用/PWA/桌宠/托盘图标
+    # 缺一装完静默断链，装后自检必须拦住。
+    ("assets/jarvis.ico", "file"),
+    ("ui2-workbench/manifest.webmanifest", "file"),
+    ("ui2-workbench/icons/icon-192.png", "file"),
+    ("ui2-workbench/icons/icon-512.png", "file"),
+    ("src/desktop/assets/xiaotie.ico", "file"),
+    ("src/desktop/assets/tray/idle.ico", "file"),
+    ("src/desktop/assets/tray/working.ico", "file"),
+    ("src/desktop/assets/tray/waiting.ico", "file"),
+    ("src/desktop/assets/tray/error.ico", "file"),
+    ("src/desktop/assets/tray/stopped.ico", "file"),
 )
 
 #: index.html 里指向本地的脚本 / 样式 / 图标引用。
@@ -825,7 +837,7 @@ def _collect_integrity(base: Path) -> dict[str, Any]:
         if not any(item.startswith(f"{parent}/") for parent in missing if parent != item)
     ]
     # 安装版额外做"存在性 + 哈希"：按随包 install-manifest.json 逐项比对
-    # 25 项必备文件的 SHA256（清单缺失 / 损坏 / 覆盖不全即显性失败，不静默
+    # 35 项必备文件的 SHA256（清单缺失 / 损坏 / 覆盖不全即显性失败，不静默
     # 跳过）。源码模式没有随包清单，hash_check 为 None，不参与判定。
     hash_check = None
     if mode == "installed":

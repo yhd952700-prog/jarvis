@@ -10533,7 +10533,7 @@ var
   I, J, P, Q: Integer;
 begin
   { ; REQUIRED-FILES-CHECK-BEGIN }
-  SetArrayLength(RequiredFiles, 25);
+  SetArrayLength(RequiredFiles, 35);
   RequiredFiles[0] := 'src\__init__.py';
   RequiredFiles[1] := 'src\gateway\__init__.py';
   RequiredFiles[2] := 'src\desktop\__init__.py';
@@ -10559,6 +10559,16 @@ begin
   RequiredFiles[22] := 'runtime-agent-desktop\agent-desktop.exe';
   RequiredFiles[23] := 'runtime-agent-desktop\LICENSE';
   RequiredFiles[24] := 'packaging\agent-desktop-manifest.json';
+  RequiredFiles[25] := 'assets\jarvis.ico';
+  RequiredFiles[26] := 'ui2-workbench\manifest.webmanifest';
+  RequiredFiles[27] := 'ui2-workbench\icons\icon-192.png';
+  RequiredFiles[28] := 'ui2-workbench\icons\icon-512.png';
+  RequiredFiles[29] := 'src\desktop\assets\xiaotie.ico';
+  RequiredFiles[30] := 'src\desktop\assets\tray\idle.ico';
+  RequiredFiles[31] := 'src\desktop\assets\tray\working.ico';
+  RequiredFiles[32] := 'src\desktop\assets\tray\waiting.ico';
+  RequiredFiles[33] := 'src\desktop\assets\tray\error.ico';
+  RequiredFiles[34] := 'src\desktop\assets\tray\stopped.ico';
   { ; REQUIRED-FILES-CHECK-END }
   Problems := '';
   Manifest := '';
