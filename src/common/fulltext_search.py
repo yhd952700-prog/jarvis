@@ -37,6 +37,14 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from .index_value import (
+    clamped_limit_or_none,
+    fingerprint_bytes,
+    identity_or_none,
+    meta_extra_or_empty,
+    scope_id_or_none,
+    validated_index_docs,
+)
 from .search_tokens import query_terms, segment_text
 
 logger = logging.getLogger(__name__)
@@ -106,8 +114,13 @@ class ScopedFullTextIndex:
     """
 
     def __init__(self, root: Path, scope_id: str) -> None:
+        if not isinstance(root, (str, os.PathLike)) or not str(root):
+            raise ValueError("index root shape invalid")
+        judged_scope = scope_id_or_none(scope_id)
+        if judged_scope is None:
+            raise ValueError("scope_id shape invalid")
         self._root = Path(root)
-        self._scope_id = str(scope_id or "")
+        self._scope_id = judged_scope
         self._dir = _scope_dir(self._root, self._scope_id)
         self._meta_path = self._dir / "jarvis-index-meta.json"
 
@@ -153,42 +166,53 @@ class ScopedFullTextIndex:
 
     @property
     def fingerprint(self) -> str:
-        return str(self._read_meta().get("fingerprint") or "")
+        value = self._read_meta().get("fingerprint")
+        return value if isinstance(value, str) else ''
 
     @property
     def meta(self) -> Dict[str, Any]:
         return self._read_meta()
 
     # -- write ----------------------------------------------------------
-    def _add(self, tantivy, writer, doc: Dict[str, Any]) -> None:
+    def _add(self, tantivy, writer, doc: Dict[str, str]) -> None:
+        # doc already judged by index_value.validated_index_docs
         writer.add_document(tantivy.Document(
-            doc_id=str(doc["doc_id"]),
-            group_id=str(doc.get("group_id") or doc["doc_id"]),
+            doc_id=doc["doc_id"],
+            group_id=doc["group_id"],
             scope_id=self._scope_id,
-            title=segment_text(str(doc.get("title") or "")),
-            body=segment_text(str(doc.get("body") or "")),
+            title=segment_text(doc["title"]),
+            body=segment_text(doc["body"]),
         ))
+
+    @staticmethod
+    def _judged_fingerprint(fingerprint: Any) -> str:
+        if not isinstance(fingerprint, str) or len(fingerprint) > 512:
+            raise ValueError("fingerprint shape invalid")
+        return fingerprint
 
     def rebuild(self, docs: Iterable[Dict[str, Any]], fingerprint: str,
                 meta_extra: Optional[Dict[str, Any]] = None) -> int:
         """整域重建：删旧索引目录后按账本行重写。返回文档数。"""
+        judged_docs = validated_index_docs(docs)
+        judged_fp = self._judged_fingerprint(fingerprint)
+        judged_meta = meta_extra_or_empty(meta_extra)
         tantivy = _load_tantivy()
         with _lock:
             shutil.rmtree(self._dir, ignore_errors=True)
             index = self._open(tantivy, create=True)
             writer = index.writer()
             count = 0
-            for doc in docs:
+            for doc in judged_docs:
                 self._add(tantivy, writer, doc)
                 count += 1
             writer.commit()
             writer.wait_merging_threads()
             self._write_meta({
+                **judged_meta,
                 "schema": SCHEMA_VERSION,
                 "scope_id": self._scope_id,
-                "fingerprint": fingerprint,
+                "fingerprint": judged_fp,
                 "documents": count,
-                **(meta_extra or {}),
             })
             return count
 
@@ -199,12 +223,17 @@ class ScopedFullTextIndex:
         fingerprint: str,
     ) -> None:
         """增量同步一组文档（先删组内旧行再写新行）。"""
+        judged_group = identity_or_none(group_id, max_len=1024)
+        if judged_group is None:
+            raise ValueError("group_id shape invalid")
+        judged_docs = validated_index_docs(docs)
+        judged_fp = self._judged_fingerprint(fingerprint)
         tantivy = _load_tantivy()
         with _lock:
             index = self._open(tantivy, create=True)
             writer = index.writer()
-            writer.delete_documents_by_term("group_id", str(group_id))
-            for doc in docs:
+            writer.delete_documents_by_term("group_id", judged_group)
+            for doc in judged_docs:
                 self._add(tantivy, writer, doc)
             writer.commit()
             writer.wait_merging_threads()
@@ -212,7 +241,7 @@ class ScopedFullTextIndex:
             meta.update({
                 "schema": SCHEMA_VERSION,
                 "scope_id": self._scope_id,
-                "fingerprint": fingerprint,
+                "fingerprint": judged_fp,
             })
             self._write_meta(meta)
 
@@ -224,22 +253,25 @@ class ScopedFullTextIndex:
         meta_extra: Optional[Dict[str, Any]] = None,
     ) -> None:
         """增量追加（会话新消息；doc_id 唯一，不做组删除）。"""
-        if not docs:
+        judged_docs = validated_index_docs(docs)
+        judged_fp = self._judged_fingerprint(fingerprint)
+        judged_meta = meta_extra_or_empty(meta_extra, allow_documents=True)
+        if not judged_docs:
             return
         tantivy = _load_tantivy()
         with _lock:
             index = self._open(tantivy, create=True)
             writer = index.writer()
-            for doc in docs:
+            for doc in judged_docs:
                 self._add(tantivy, writer, doc)
             writer.commit()
             writer.wait_merging_threads()
             meta = self._read_meta()
+            meta.update(judged_meta)
             meta.update({
                 "schema": SCHEMA_VERSION,
                 "scope_id": self._scope_id,
-                "fingerprint": fingerprint,
-                **(meta_extra or {}),
+                "fingerprint": judged_fp,
             })
             self._write_meta(meta)
 
@@ -254,6 +286,11 @@ class ScopedFullTextIndex:
         无可用查询词返回 ([], 0)；tantivy 不可用抛
         FullTextUnavailable 由调用方降级。
         """
+        judged_limit = clamped_limit_or_none(limit)
+        if judged_limit is None:
+            raise ValueError("limit shape invalid")
+        if not isinstance(query, str):
+            return [], 0
         terms = query_terms(query)
         if not terms:
             return [], 0
@@ -279,7 +316,7 @@ class ScopedFullTextIndex:
                     ))
                 parsed = tantivy.Query.boolean_query(subqueries)
                 searcher = index.searcher()
-                result = searcher.search(parsed, max(1, int(limit)))
+                result = searcher.search(parsed, judged_limit)
                 hits: List[Tuple[str, float]] = []
                 for score, address in result.hits:
                     doc = searcher.doc(address)
@@ -300,6 +337,9 @@ class ScopedFullTextIndex:
 
 
 def fingerprint_of(parts: Sequence[Any]) -> str:
-    """账本指纹：调用方给计数/最新时间/总长等单调量，本模块哈希。"""
-    raw = "|".join(str(part) for part in parts)
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    """账本指纹：调用方给计数/最新时间/总长等单调量，本模块哈希。
+
+    长度前缀类型编码（index_value 唯一权威）：分隔符碰撞
+    （['a|b','c'] vs ['a','b|c']）不再冒充同一指纹留幽灵命中。
+    """
+    return hashlib.sha256(fingerprint_bytes(parts)).hexdigest()

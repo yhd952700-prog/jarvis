@@ -63,8 +63,25 @@ from src._time import utc_now
 from src.ai.workspace import WorkspaceViolation, resolve_in_workspace, workspace_root
 from src.common.close_context import CloseContextMixin
 from src.common.data_paths import workspace_store_path
-from src.common.sqlite_store import SqliteCloseMixin
+from src.common.index_value import (
+    MAX_VERSION,
+    bounded_text_or_empty,
+    identity_or_none,
+    optional_identity_or_none,
+    path_key_or_none,
+    require_optional_identity,
+    require_optional_seq,
+    require_optional_task_name,
+    require_source,
+    sha256_or_none,
+    size_or_none,
+    source_or_none,
+    task_name_or_none,
+    seq_or_none,
+    version_or_none,
+)
 from src.common.sqlite_no_mmap import apply_no_mmap
+from src.common.sqlite_store import SqliteCloseMixin
 
 __all__ = [
     "ArtifactIndex",
@@ -126,8 +143,13 @@ def rewrite_workspace_paths(
     ``path_key`` 是工作区相对路径，用它重算新绝对路径即可，``artifact_id``
     作为历史事件标识保持不变。
     """
-    base = os.path.abspath(root or workspace_root())
-    db = os.path.abspath(db_path or default_index_path())
+    if root is not None and not isinstance(root, (str, os.PathLike)):
+        raise ValueError("root shape invalid")
+    if db_path is not None and not isinstance(db_path, (str, os.PathLike)):
+        raise ValueError("db_path shape invalid")
+    base = os.path.abspath(os.fspath(root) if root else workspace_root())
+    db = os.path.abspath(
+        os.fspath(db_path) if db_path else default_index_path())
     if not os.path.isfile(db):
         return 0
     rewritten = 0
@@ -137,7 +159,13 @@ def rewrite_workspace_paths(
             "SELECT artifact_id, path_key FROM artifact_writes"
         ).fetchall()
         for artifact_id, path_key in rows:
-            absolute = os.path.normpath(os.path.join(base, str(path_key)))
+            # Legacy traversal keys are never rewritten outside base.
+            judged_key = path_key_or_none(path_key)
+            if judged_key is None or identity_or_none(artifact_id) is None:
+                continue
+            absolute = os.path.normpath(os.path.join(base, judged_key))
+            if os.path.commonpath([base, absolute]) != base:
+                continue
             connection.execute(
                 "UPDATE artifact_writes SET workspace = ?, abs_path = ? "
                 "WHERE artifact_id = ?",
@@ -216,13 +244,22 @@ def _path_key(workspace: str, path: str) -> Tuple[str, str]:
 
 
 def _hash_file(abs_path: str) -> Tuple[Optional[str], Optional[int]]:
-    """内容哈希与大小；文件不存在（或读不了）时返回 ``(None, None)``。"""
+    """内容哈希与大小；读不了返回 ``(None, None)``。
+
+    流式哈希：大产物不整文件进内存；fifo/设备不打开（防阻塞）。
+    """
     try:
+        if not os.path.isfile(abs_path):
+            return None, None
+        digest = hashlib.sha256()
+        size = 0
         with open(abs_path, "rb") as handle:
-            data = handle.read()
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+                size += len(chunk)
     except OSError:
         return None, None
-    return hashlib.sha256(data).hexdigest(), len(data)
+    return digest.hexdigest(), size
 
 
 def _artifact_id(workspace: str, path_key: str, version: int) -> str:
@@ -231,32 +268,50 @@ def _artifact_id(workspace: str, path_key: str, version: int) -> str:
     return hashlib.sha1(raw, usedforsecurity=False).hexdigest()[:20]
 
 
-def _row_to_record(row: sqlite3.Row) -> ArtifactRecord:
+def _row_to_record(row: sqlite3.Row) -> Optional[ArtifactRecord]:
+    """Legacy bad rows read as absent, never poison the index."""
+    artifact_id = identity_or_none(row["artifact_id"])
+    path_key = path_key_or_none(row["path_key"])
+    version = version_or_none(row["version"])
+    workspace = bounded_text_or_empty(row["workspace"])
+    abs_path = bounded_text_or_empty(row["abs_path"])
+    if artifact_id is None or path_key is None or version is None:
+        return None
+    if not workspace or not abs_path:
+        return None
     return ArtifactRecord(
-        artifact_id=row["artifact_id"],
-        workspace=row["workspace"],
-        path=row["path_key"],
-        abs_path=row["abs_path"],
-        version=int(row["version"]),
-        content_sha256=row["content_sha256"],
-        size=row["size"],
-        execution_id=row["execution_id"],
-        goal_id=row["goal_id"],
-        correlation_id=row["correlation_id"],
-        task_id=row["task_id"],
-        task_name=row["task_name"],
-        capability_id=row["capability_id"],
-        agent_id=row["agent_id"],
-        journal_seq=row["journal_seq"],
-        source=row["source"],
-        recorded_at=row["recorded_at"],
+        artifact_id=artifact_id,
+        workspace=workspace,
+        path=path_key,
+        abs_path=abs_path,
+        version=version,
+        content_sha256=sha256_or_none(row["content_sha256"]),
+        size=size_or_none(row["size"]),
+        execution_id=optional_identity_or_none(row["execution_id"]),
+        goal_id=optional_identity_or_none(row["goal_id"]),
+        correlation_id=optional_identity_or_none(row["correlation_id"]),
+        task_id=optional_identity_or_none(row["task_id"]),
+        task_name=task_name_or_none(row["task_name"]),
+        capability_id=optional_identity_or_none(row["capability_id"]),
+        agent_id=optional_identity_or_none(row["agent_id"]),
+        journal_seq=seq_or_none(row["journal_seq"]),
+        source=source_or_none(row["source"]) or "unknown",
+        recorded_at=bounded_text_or_empty(row["recorded_at"], max_len=128),
     )
+
+
+def _valid_records(rows: List[sqlite3.Row]) -> List[ArtifactRecord]:
+    records = [_row_to_record(row) for row in rows]
+    return [record for record in records if record is not None]
 
 
 class ArtifactIndex(SqliteCloseMixin, CloseContextMixin):
     """SQLite 支撑的产物写入观测索引。线程安全（单连接 + RLock）。"""
 
     def __init__(self, db_path: str) -> None:
+        if not isinstance(db_path, (str, os.PathLike)) or not str(db_path):
+            raise ValueError("db_path shape invalid")
+        db_path = os.fspath(db_path)
         self.db_path = db_path
         directory = os.path.dirname(os.path.abspath(db_path))
         if directory:
@@ -275,6 +330,8 @@ class ArtifactIndex(SqliteCloseMixin, CloseContextMixin):
     # ------------------------------------------------------------------ #
     def read_rows(self, workspace: Optional[str] = None) -> List[sqlite3.Row]:
         """只读导出索引行；由本类持有锁，调用方不得直接碰 ``_conn``。"""
+        if workspace is not None and not isinstance(workspace, str):
+            return []
         sql = "SELECT * FROM artifact_writes"
         params: Tuple[Any, ...] = ()
         if workspace is not None:
@@ -312,29 +369,44 @@ class ArtifactIndex(SqliteCloseMixin, CloseContextMixin):
             ValueError: workspace/path 非法。
             WorkspaceViolation: 路径越界（fail-closed）。
         """
+        execution_id = require_optional_identity(execution_id, "execution_id")
+        goal_id = require_optional_identity(goal_id, "goal_id")
+        correlation_id = require_optional_identity(
+            correlation_id, "correlation_id")
+        task_id = require_optional_identity(task_id, "task_id")
+        task_name = require_optional_task_name(task_name)
+        capability_id = require_optional_identity(
+            capability_id, "capability_id")
+        agent_id = require_optional_identity(agent_id, "agent_id")
+        journal_seq = require_optional_seq(journal_seq, "journal_seq")
+        source = require_source(source)
         ws = _normalize_workspace(workspace)
         key, abs_path = _path_key(ws, path)
         sha, size = _hash_file(abs_path)
         recorded_at = utc_now().isoformat()
 
         with self._lock:
-            last = self._conn.execute(
-                "SELECT * FROM artifact_writes WHERE workspace = ? AND path_key = ?"
-                " ORDER BY version DESC LIMIT 1",
+            rows = self._conn.execute(
+                "SELECT * FROM artifact_writes"
+                " WHERE workspace = ? AND path_key = ?",
                 (ws, key),
-            ).fetchone()
+            ).fetchall()
+            valid = _valid_records(rows)
+            last = max(valid, key=lambda rec: rec.version) if valid else None
 
             if (
                 last is not None
                 and sha is not None
-                and last["content_sha256"] == sha
-                and last["execution_id"] == execution_id
-                and last["goal_id"] == goal_id
-                and last["task_id"] == task_id
+                and last.content_sha256 == sha
+                and last.execution_id == execution_id
+                and last.goal_id == goal_id
+                and last.task_id == task_id
             ):
-                return _row_to_record(last)
+                return last
 
-            version = int(last["version"]) + 1 if last is not None else 1
+            version = last.version + 1 if last is not None else 1
+            if version > MAX_VERSION:
+                raise ValueError("artifact version exhausted")
             artifact_id = _artifact_id(ws, key, version)
             self._conn.execute(
                 "INSERT OR IGNORE INTO artifact_writes ("
@@ -355,7 +427,10 @@ class ArtifactIndex(SqliteCloseMixin, CloseContextMixin):
                 "SELECT * FROM artifact_writes WHERE artifact_id = ?",
                 (artifact_id,),
             ).fetchone()
-        return _row_to_record(row)
+        record = _row_to_record(row) if row is not None else None
+        if record is None:
+            raise ValueError("artifact record could not be read back")
+        return record
 
     def record_from_task_output(
         self,
@@ -428,11 +503,18 @@ class ArtifactIndex(SqliteCloseMixin, CloseContextMixin):
         ws = _normalize_workspace(workspace_root or _default_workspace_root())
         indexed = 0
         skipped = 0
-        for execution_id in journal.executions():
-            for event in journal.events(execution_id):
-                if event.event_type != "task_completed":
+        executions = journal.executions()
+        if isinstance(executions, (str, bytes, dict)) or executions is None:
+            return {"indexed": 0, "skipped": 0}
+        for execution_id in executions:
+            events = journal.events(execution_id)
+            if isinstance(events, (str, bytes, dict)) or events is None:
+                continue
+            for event in events:
+                if getattr(event, "event_type", None) != "task_completed":
                     continue
-                payload = event.payload if isinstance(event.payload, dict) else {}
+                payload = event.payload if isinstance(
+                    getattr(event, "payload", None), dict) else {}
                 claimed = payload.get("artifact_path")
                 if not isinstance(claimed, str) or not claimed:
                     continue
@@ -443,8 +525,8 @@ class ArtifactIndex(SqliteCloseMixin, CloseContextMixin):
                         execution_id=execution_id,
                         goal_id=payload.get("goal_id"),
                         task_id=payload.get("task_id"),
-                        task_name=event.task_name,
-                        journal_seq=event.seq,
+                        task_name=getattr(event, "task_name", None),
+                        journal_seq=getattr(event, "seq", None),
                         source=source,
                     )
                 except (WorkspaceViolation, ValueError):
@@ -506,14 +588,17 @@ class ArtifactIndex(SqliteCloseMixin, CloseContextMixin):
     ) -> List[ArtifactRecord]:
         """artifacts_for_execution/goal 唯一判定（backend-five22）：
         列名只来自内部常量绑定；latest_only 每路径只取最新写入。"""
+        judged = identity_or_none(value)
+        if judged is None:
+            return []
         with self._lock:
             rows = self._conn.execute(
-                f"SELECT * FROM artifact_writes WHERE {column} = ?"
-                " ORDER BY version DESC",
-                (value,),
+                f"SELECT * FROM artifact_writes WHERE {column} = ?",
+                (judged,),
             ).fetchall()
-        records = [_row_to_record(r) for r in rows]
-        if not latest_only:
+        records = sorted(
+            _valid_records(rows), key=lambda rec: rec.version, reverse=True)
+        if latest_only is False:
             return records
         seen: set[str] = set()
         out: List[ArtifactRecord] = []
@@ -539,12 +624,15 @@ class ArtifactIndex(SqliteCloseMixin, CloseContextMixin):
         return self._artifacts_for("goal_id", goal_id, latest_only=latest_only)
 
     def artifacts_for_task(self, task_id: str) -> List[ArtifactRecord]:
+        judged = identity_or_none(task_id)
+        if judged is None:
+            return []
         with self._lock:
             rows = self._conn.execute(
-                "SELECT * FROM artifact_writes WHERE task_id = ? ORDER BY version",
-                (task_id,),
+                "SELECT * FROM artifact_writes WHERE task_id = ?",
+                (judged,),
             ).fetchall()
-        return [_row_to_record(r) for r in rows]
+        return sorted(_valid_records(rows), key=lambda rec: rec.version)
 
     def history_for_file(self, path: str, *, workspace: str) -> List[ArtifactRecord]:
         """给定一个文件，它的完整写入历史（新 → 旧）。"""
@@ -552,11 +640,12 @@ class ArtifactIndex(SqliteCloseMixin, CloseContextMixin):
         key, _ = _path_key(ws, path)
         with self._lock:
             rows = self._conn.execute(
-                "SELECT * FROM artifact_writes WHERE workspace = ? AND path_key = ?"
-                " ORDER BY version DESC",
+                "SELECT * FROM artifact_writes"
+                " WHERE workspace = ? AND path_key = ?",
                 (ws, key),
             ).fetchall()
-        return [_row_to_record(r) for r in rows]
+        return sorted(
+            _valid_records(rows), key=lambda rec: rec.version, reverse=True)
 
     def executions_for_file(self, path: str, *, workspace: str) -> List[Dict[str, Any]]:
         """给定一个文件，哪些执行写过它（按最近一次写入倒序）。
@@ -565,37 +654,31 @@ class ArtifactIndex(SqliteCloseMixin, CloseContextMixin):
         ``execution_id`` 为 ``NULL`` 的记录（goal_json 对账来的）会被跳过——
         它们没有可归因的执行。
         """
-        ws = _normalize_workspace(workspace)
-        key, _ = _path_key(ws, path)
-        with self._lock:
-            rows = self._conn.execute(
-                "SELECT execution_id, goal_id, correlation_id,"
-                "       MIN(recorded_at) AS first_seen,"
-                "       MAX(recorded_at) AS last_seen,"
-                "       MAX(version) AS max_version,"
-                "       GROUP_CONCAT(DISTINCT task_name) AS task_names"
-                " FROM artifact_writes"
-                " WHERE workspace = ? AND path_key = ? AND execution_id IS NOT NULL"
-                " GROUP BY execution_id, goal_id, correlation_id"
-                " ORDER BY max_version DESC",
-                (ws, key),
-            ).fetchall()
-        out: List[Dict[str, Any]] = []
-        for row in rows:
-            out.append(
-                {
-                    "execution_id": row["execution_id"],
-                    "goal_id": row["goal_id"],
-                    "correlation_id": row["correlation_id"],
-                    "first_seen": row["first_seen"],
-                    "last_seen": row["last_seen"],
-                    "max_version": row["max_version"],
-                    "task_names": (
-                        row["task_names"].split(",") if row["task_names"] else []
-                    ),
+        history = self.history_for_file(path, workspace=workspace)
+        grouped: Dict[Tuple[Any, Any, Any], Dict[str, Any]] = {}
+        for rec in history:
+            if rec.execution_id is None:
+                continue
+            group_key = (rec.execution_id, rec.goal_id, rec.correlation_id)
+            entry = grouped.get(group_key)
+            if entry is None:
+                entry = {
+                    "execution_id": rec.execution_id,
+                    "goal_id": rec.goal_id,
+                    "correlation_id": rec.correlation_id,
+                    "first_seen": rec.recorded_at,
+                    "last_seen": rec.recorded_at,
+                    "max_version": rec.version,
+                    "task_names": [],
                 }
-            )
-        return out
+                grouped[group_key] = entry
+            entry["first_seen"] = min(entry["first_seen"], rec.recorded_at)
+            entry["last_seen"] = max(entry["last_seen"], rec.recorded_at)
+            entry["max_version"] = max(entry["max_version"], rec.version)
+            if rec.task_name and rec.task_name not in entry["task_names"]:
+                entry["task_names"].append(rec.task_name)
+        return sorted(
+            grouped.values(), key=lambda e: e["max_version"], reverse=True)
 
     def latest_for_file(self, path: str, *, workspace: str) -> Optional[ArtifactRecord]:
         history = self.history_for_file(path, workspace=workspace)
@@ -606,16 +689,40 @@ class ArtifactIndex(SqliteCloseMixin, CloseContextMixin):
     # ------------------------------------------------------------------ #
     def verify(self, artifact_id: str) -> ArtifactVerification:
         """检查一条历史记录里的文件**现在**还在不在、内容是否仍是那一版。"""
+        judged = identity_or_none(artifact_id)
+        if judged is None:
+            raise KeyError(f"未知 artifact_id：{artifact_id!r}")
         with self._lock:
             row = self._conn.execute(
                 "SELECT * FROM artifact_writes WHERE artifact_id = ?",
-                (artifact_id,),
+                (judged,),
             ).fetchone()
         if row is None:
             raise KeyError(f"未知 artifact_id：{artifact_id!r}")
-        expected = row["content_sha256"]
-        actual, _ = _hash_file(row["abs_path"])
-        exists = os.path.exists(row["abs_path"])
+        expected = sha256_or_none(row["content_sha256"])
+        workspace = bounded_text_or_empty(row["workspace"])
+        abs_path = bounded_text_or_empty(row["abs_path"])
+        # Legacy rows pointing outside their workspace are never
+        # read: verify must not hash arbitrary files on disk.
+        contained = False
+        if workspace and abs_path:
+            real_ws = os.path.realpath(workspace)
+            real_abs = os.path.realpath(abs_path)
+            try:
+                contained = os.path.commonpath(
+                    [real_ws, real_abs]) == real_ws and real_abs != real_ws
+            except ValueError:
+                contained = False
+        if not contained:
+            return ArtifactVerification(
+                artifact_id=judged,
+                status="unverifiable",
+                expected_sha256=expected,
+                actual_sha256=None,
+                exists=False,
+            )
+        actual, _ = _hash_file(real_abs)
+        exists = os.path.exists(real_abs)
         if not exists:
             status = "missing"
         elif expected is None:
@@ -625,7 +732,7 @@ class ArtifactIndex(SqliteCloseMixin, CloseContextMixin):
         else:
             status = "present_changed"
         return ArtifactVerification(
-            artifact_id=artifact_id,
+            artifact_id=judged,
             status=status,
             expected_sha256=expected,
             actual_sha256=actual,

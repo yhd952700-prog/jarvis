@@ -162,7 +162,8 @@ def _all_records(index: ArtifactIndex, workspace: Optional[str] = None) -> List[
         rows = index.read_rows(ws)  # 由 ArtifactIndex 自己持锁，避免裸用 _conn
     except sqlite3.DatabaseError:
         return []
-    return [_row_to_record(row) for row in rows]
+    records = [_row_to_record(row) for row in rows]
+    return [record for record in records if record is not None]
 
 
 def _call(method: str, params: Dict[str, Any]) -> Dict[str, Any]:
