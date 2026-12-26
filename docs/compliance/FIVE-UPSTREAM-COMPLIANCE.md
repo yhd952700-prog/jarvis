@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `2d0fd866e55e019969a392cb59c66e4a`, 230908 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `eee5e68f7642bba5459f0c153321ae95`, 231466 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5588,6 +5588,17 @@ SOFTWARE.
   refused); JARVIS delivery-value-judgement
   criteria preserved (1621-case differential vs legacy logic,
   0 mismatches).
+- sidecar/src/callback-value-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC callback.value
+  under the global_legacy envelope (payload
+  space_id/callback_value_space_id cross-space claim
+  refused); JARVIS callback-value-judgement
+  criteria preserved (2459-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/warning-value-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -6252,7 +6263,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `eeacdbfe7efffc10bffec69969b2fb0f`, 592819 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `3a2093775ca0e6c1511dca075977d0f6`, 594415 bytes, verbatim)
 
 ````json
 {
@@ -12384,6 +12395,29 @@ SOFTWARE.
         "src/common/delivery_value.py"
       ],
       "wiring_status": "wired default on: delivery value judgement (observability alert notify channels, WhatsApp Business production callers)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable reads epoch 0/status None/not delivered, fail closed, no fabricated callback verdict)",
+      "jarvis_path": "src/dual_engine/callback_value_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/callback_value_judgement.py",
+        "sidecar/src/callback-value-judgement.ts",
+        "src/common/callback_value.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 337th batch A (2026-12-26): callback value verdicts (platform epoch finite 0..2100-01-01 bool never epoch garbage reads 0, HTTP status true integers 100..599, delivered only 2xx) moved to TS sole authority; Python probes typed facts only (kind plus float repr/integer string), ids/labels/text/approval id/Telegram secret/webhook URL never cross IPC; 2459-case differential 0 mismatches (legacy 10**400 epoch OverflowError crash now reads 0)",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/callback-value-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/callback_value.py"
+      ],
+      "wiring_status": "wired default on: callback value judgement (inbound webhook normalisation + outbound delivery store production callers)"
     },
     {
       "dependencies_introduced": [],

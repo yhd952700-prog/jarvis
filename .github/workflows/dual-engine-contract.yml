@@ -116,6 +116,7 @@ on:
       - "src/common/timbre_value.py"
       - "src/common/rate_value.py"
       - "src/common/delivery_value.py"
+      - "src/common/callback_value.py"
       - "src/common/warning_value.py"
       - "src/common/volume_value.py"
       - "src/common/bool_value.py"
@@ -521,6 +522,7 @@ on:
       - "src/common/timbre_value.py"
       - "src/common/rate_value.py"
       - "src/common/delivery_value.py"
+      - "src/common/callback_value.py"
       - "src/common/warning_value.py"
       - "src/common/volume_value.py"
       - "src/common/bool_value.py"
@@ -1159,6 +1161,7 @@ jobs:
             tests/test_dual_engine_timbre_value.py \
             tests/test_dual_engine_rate_value.py \
             tests/test_dual_engine_delivery_value.py \
+            tests/test_dual_engine_callback_value.py \
             tests/test_dual_engine_warning_value.py \
             tests/test_dual_engine_volume_value.py \
             tests/test_dual_engine_bool_value.py \

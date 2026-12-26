@@ -1,4 +1,10 @@
-"""回呼判定唯一权威（callback-check，2026-12-26）。
+"""回呼判定唯一权威（callback-check，2026-12-26；dual337 A）。
+
+平台 epoch / HTTP 状态码 / 送达判定归 TS 核心 ``callback.value``
+（sidecar/src/callback-value-judgement.ts），本模块只留探针
+（kind + float() repr / 整数字符串；id/标签/正文/审批 id/
+Telegram Secret/webhook URL 不跨 IPC，文本与密钥塑形留本地）。
+核心不可用 fail-closed：epoch 读 0、状态读 None、不算送达。
 
 入站 webhook（Telegram/Twilio 归一化与验签）与出站 webhook
 投递（be_suggest_c WebhookDeliveryStore）此前各写一套形状判定：
@@ -27,7 +33,6 @@ from __future__ import annotations
 
 import ipaddress
 import json
-import math
 import re
 from typing import Any, Dict, Optional
 
@@ -53,7 +58,6 @@ MAX_WEBHOOK_URL = 2048
 MAX_WEBHOOK_PAYLOAD_BYTES = 256 * 1024
 _MAX_ID = 128
 _MAX_LABEL = 128
-_MAX_EPOCH = 4102444800.0  # 2100-01-01 UTC
 _TELEGRAM_SECRET_RE = re.compile(r"^[A-Za-z0-9_-]{1,256}$")
 _TOKEN_RE = re.compile(r"^\S{1,128}$")
 
@@ -113,14 +117,55 @@ def approval_id_or_none(value: Any) -> Optional[str]:
     return text
 
 
+def _judge(method: str, params: dict):
+    from src.dual_engine.callback_value_judgement import judge
+
+    try:
+        verdict = judge(method, "global_legacy", params)
+    except Exception:
+        return None
+    return verdict if isinstance(verdict, dict) else None
+
+
+def _num_fact(value: Any) -> dict:
+    """Probe: kind + float() repr string; verdict in TS."""
+    if value is None:
+        return {"kind": "none", "value": None}
+    if isinstance(value, bool):
+        return {"kind": "bool_true" if value else "bool_false",
+                "value": None}
+    if isinstance(value, str):
+        return {"kind": "str", "value": None}
+    if not isinstance(value, (int, float)):
+        return {"kind": "invalid", "value": None}
+    try:
+        return {"kind": "value", "value": repr(float(value))}
+    except (TypeError, ValueError, OverflowError):
+        return {"kind": "invalid", "value": None}
+
+
+def _int_fact(value: Any) -> dict:
+    """Probe: true-int kind + integer string; verdict in TS."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return {"kind": "other", "value": None}
+    return {"kind": "int", "value": str(value)}
+
+
+def _verdict_number(method: str, fact: dict) -> Optional[str]:
+    verdict = _judge(method, {"value": fact})
+    raw = verdict.get("value") if verdict else None
+    return raw if isinstance(raw, str) else None
+
+
 def epoch_or_zero(value: Any) -> float:
     """平台时间 epoch 秒：有限有界数字，bool/inf/负/巨值读 0。"""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    raw = _verdict_number("epoch", _num_fact(value))
+    if raw is None:
         return 0.0
-    number = float(value)
-    if not math.isfinite(number) or not 0.0 <= number <= _MAX_EPOCH:
+    try:
+        return float(raw)
+    except ValueError:
         return 0.0
-    return number
 
 
 def telegram_secret_or_none(value: Any) -> Optional[str]:
@@ -180,12 +225,15 @@ def webhook_payload_text_or_none(value: Any) -> Optional[str]:
 
 def http_status_or_none(value: Any) -> Optional[int]:
     """响应状态码：只认 int 100..599，bool/字符串/垃圾读 None。"""
-    if isinstance(value, bool) or not isinstance(value, int):
+    raw = _verdict_number("status", _int_fact(value))
+    if raw is None:
         return None
-    return value if 100 <= value <= 599 else None
+    try:
+        return int(raw)
+    except ValueError:
+        return None
 
 
 def is_delivered_status(value: Any) -> bool:
     """只有 2xx 算投递成功；3xx 不跟随、不冒充已送达。"""
-    status = http_status_or_none(value)
-    return status is not None and 200 <= status <= 299
+    return _verdict_number("delivered", _int_fact(value)) is not None
