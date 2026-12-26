@@ -51,6 +51,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 from src._time import utc_now
 from src.common.atomic_write import atomic_write_text, exclusive_file_lock
 from src.common.data_paths import default_data_file
+from src.common.identity_value import permissions_or_empty
 from src.common.ratio_value import clamped_unit_ratio, unit_ratio
 from src.common.sqlite_no_mmap import apply_no_mmap
 
@@ -384,7 +385,8 @@ CREATE TABLE IF NOT EXISTS account_import_receipts (
 
 
 def _coerce_bool_int(raw: Any) -> int:
-    return 1 if bool(raw) else 0
+    # Only a real True / integer 1 is on; "false" must not read on.
+    return 1 if raw is True or (type(raw) is int and raw == 1) else 0
 
 
 def _canonical_account(record: Dict[str, Any]) -> str:
@@ -411,13 +413,17 @@ def _canonical_account(record: Dict[str, Any]) -> str:
         FIELD_DEPTH: depth,
         FIELD_ROOT_ID: str(record.get(FIELD_ROOT_ID) or "").strip(),
         FIELD_PERMISSIONS: sorted(
-            {str(p) for p in (record.get(FIELD_PERMISSIONS) or [])}
+            permissions_or_empty(record.get(FIELD_PERMISSIONS))
         ),
-        FIELD_ALLOW_SUPERIOR_KEY_USE: bool(
-            record.get(FIELD_ALLOW_SUPERIOR_KEY_USE, True)
-        ),
+        FIELD_ALLOW_SUPERIOR_KEY_USE: bool(_coerce_bool_int(
+            record.get(FIELD_ALLOW_SUPERIOR_KEY_USE, True))),
         FIELD_KEY_AUTH_SOURCE: str(record.get(FIELD_KEY_AUTH_SOURCE) or ""),
-        FIELD_ACCOUNT_STATUS: str(record.get(FIELD_ACCOUNT_STATUS) or "active"),
+        FIELD_ACCOUNT_STATUS: (
+            record.get(FIELD_ACCOUNT_STATUS)
+            if record.get(FIELD_ACCOUNT_STATUS) in (
+                "active", "suspended", "deleted", "pending_approval")
+            else ("active" if not record.get(FIELD_ACCOUNT_STATUS)
+                  else "suspended")),
         FIELD_SECURITY_EPOCH: epoch,
         FIELD_ACTIVATION_HASH: str(record.get(FIELD_ACTIVATION_HASH) or ""),
         FIELD_ACTIVATION_EXPIRES_AT: (
@@ -457,19 +463,27 @@ def account_tag_matches(record: Dict[str, Any], key: str, tag: Any) -> bool:
 
 
 def _decode_permissions(raw: Any) -> List[str]:
-    """Decode the ``permissions`` column, tolerating hand-edited rows."""
+    """Decode the ``permissions`` column, tolerating hand-edited rows.
+
+    Valid entries only (identity_value authority): non-string
+    entries are dropped, never str()-ified into repr grants;
+    a non-list/non-string cell reads empty instead of crashing
+    the whole load on ``.strip``.
+    """
     if isinstance(raw, list):
-        return [str(p) for p in raw]
-    text = (raw or "").strip()
+        return sorted(permissions_or_empty(raw))
+    if not isinstance(raw, str):
+        return []
+    text = raw.strip()
     if not text:
         return []
     try:
         decoded = json.loads(text)
     except ValueError:
         # A comma-separated list is what a human would type into a DB browser.
-        return [p.strip() for p in text.split(",") if p.strip()]
+        return sorted(permissions_or_empty(text.split(",")))
     if isinstance(decoded, list):
-        return [str(p) for p in decoded]
+        return sorted(permissions_or_empty(decoded))
     return []
 
 
@@ -532,7 +546,7 @@ def _canonical_row(entry: Dict[str, Any]) -> str:
         FIELD_PRINCIPAL: str(entry.get(FIELD_PRINCIPAL) or "").strip(),
         FIELD_DISPLAY_NAME: str(entry.get(FIELD_DISPLAY_NAME) or ""),
         FIELD_PERMISSIONS: sorted(
-            {str(p) for p in (entry.get(FIELD_PERMISSIONS) or [])}
+            permissions_or_empty(entry.get(FIELD_PERMISSIONS))
         ),
         FIELD_SCOPE: str(entry.get(FIELD_SCOPE) or "L0"),
         FIELD_TRUST_SCORE: _canonical_trust(entry.get(FIELD_TRUST_SCORE)),
@@ -662,15 +676,19 @@ def _normalize_account_record(record: Dict[str, Any]) -> Dict[str, Any]:
         FIELD_DEPTH: depth,
         FIELD_ROOT_ID: str(record.get(FIELD_ROOT_ID) or principal).strip() or principal,
         FIELD_PERMISSIONS: sorted(
-            {str(p) for p in (record.get(FIELD_PERMISSIONS) or []) if str(p).strip()}
+            permissions_or_empty(record.get(FIELD_PERMISSIONS))
         ),
-        FIELD_ALLOW_SUPERIOR_KEY_USE: bool(
-            record.get(FIELD_ALLOW_SUPERIOR_KEY_USE, True)
-        ),
+        FIELD_ALLOW_SUPERIOR_KEY_USE: bool(_coerce_bool_int(
+            record.get(FIELD_ALLOW_SUPERIOR_KEY_USE, True))),
         FIELD_KEY_AUTH_SOURCE: str(
             record.get(FIELD_KEY_AUTH_SOURCE) or "created_default"
         ),
-        FIELD_ACCOUNT_STATUS: str(record.get(FIELD_ACCOUNT_STATUS) or "active"),
+        FIELD_ACCOUNT_STATUS: (
+            record.get(FIELD_ACCOUNT_STATUS)
+            if record.get(FIELD_ACCOUNT_STATUS) in (
+                "active", "suspended", "deleted", "pending_approval")
+            else ("active" if not record.get(FIELD_ACCOUNT_STATUS)
+                  else "suspended")),
         FIELD_SECURITY_EPOCH: epoch,
         FIELD_ACTIVATION_HASH: str(record.get(FIELD_ACTIVATION_HASH) or ""),
         FIELD_ACTIVATION_EXPIRES_AT: (

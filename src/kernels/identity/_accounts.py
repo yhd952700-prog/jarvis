@@ -45,7 +45,9 @@ from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from src._time import utc_now
 from src.common.coded_error import CodedError
+from src.common.identity_value import permissions_or_empty, permissions_or_none
 from src.common.iso_time import parse_iso_datetime
+from src.common.principal_names import principal_or_none
 
 # --------------------------------------------------------------------------- #
 # 作用域白名单（账号层面的 permission，与既有 RBAC/ABAC 词表共存）
@@ -277,22 +279,19 @@ class AccountNode:
 
     @classmethod
     def from_record(cls, record: Dict[str, object]) -> "AccountNode":
-        principal = str(record.get("principal") or "").strip()
+        if not isinstance(record, dict):
+            raise ValueError("account record is not a mapping")
+        principal = principal_or_none(record.get("principal")) or ""
         if not principal:
             raise ValueError("account record has no principal")
         try:
             depth = int(record.get("depth") or 0)
         except (TypeError, ValueError):
             depth = 0
-        parent = record.get("parent_id")
-        parent_id = str(parent).strip() if parent else None
-        root_id = str(record.get("root_id") or principal).strip() or principal
-        try:
-            permissions = frozenset(
-                str(p) for p in (record.get("permissions") or []) if str(p).strip()
-            )
-        except TypeError:
-            permissions = frozenset()
+        parent_id = principal_or_none(record.get("parent_id"))
+        root_id = principal_or_none(record.get("root_id")) or principal
+        permissions = frozenset(
+            permissions_or_empty(record.get("permissions")))
         try:
             epoch = int(record.get("security_epoch") or 0)
         except (TypeError, ValueError):
@@ -307,9 +306,14 @@ class AccountNode:
             depth=depth,
             root_id=root_id,
             permissions=permissions,
-            allow_superior_key_use=bool(record.get("allow_superior_key_use", False)),
+            allow_superior_key_use=(
+                record.get("allow_superior_key_use") is True),
             key_auth_source=str(record.get("key_auth_source") or "not_granted"),
-            status=str(record.get("status") or ACCOUNT_STATUS_ACTIVE),
+            status=(record.get("status") if record.get("status") in (
+                ACCOUNT_STATUS_ACTIVE, ACCOUNT_STATUS_SUSPENDED,
+                ACCOUNT_STATUS_DELETED, ACCOUNT_STATUS_PENDING)
+                else (ACCOUNT_STATUS_ACTIVE if not record.get("status")
+                      else ACCOUNT_STATUS_SUSPENDED)),
             security_epoch=epoch,
             activation_hash=str(record.get("activation_hash") or ""),
             activation_expires_at=(
@@ -477,12 +481,17 @@ def resolve_role(role: Optional[str], permissions: Optional[Iterable[str]]) -> f
     """把角色预设 + 显式权限合并成一个作用域集合。"""
     merged: Set[str] = set()
     if role:
-        preset = ROLE_PRESETS.get(str(role).strip().lower())
+        preset = ROLE_PRESETS.get(
+            role.strip().lower() if isinstance(role, str) else "")
         if preset is None:
             raise AccountError(400, "ACCOUNT_ROLE_UNKNOWN", "未知的角色预设")
         merged.update(preset)
     if permissions is not None:
-        merged.update(str(p).strip() for p in permissions if str(p).strip())
+        judged = permissions_or_none(permissions)
+        if judged is None:
+            raise AccountError(
+                400, "ACCOUNT_PERMISSION_INVALID", "权限无效")
+        merged.update(judged)
     return frozenset(merged)
 
 

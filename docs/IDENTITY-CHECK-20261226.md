@@ -1,0 +1,73 @@
+# IDENTITY-CHECK 2026-12-26 身份核查
+
+范围：identity 本体判定面——permissions/scope/metadata/
+display_name 写面、seed/backup 存量坏行、grant/revoke/check、
+网关只读视图。principal 命名归 principal-check 权威
+（principal_names），human/decider/approvers 归 owner-check，
+协作/Space 角色归 role-sweep，账号类型归 account-check，
+API key 归 key-check，不重做。已查安全未重做：命名空间不相交
++ claim_slot 单写者、human 正向白名单、注册表完整性
+fail-closed、账号树防提权 grant_decision、suspend 召回授权。
+
+## 真缺陷与修复（新唯一权威 src/common/identity_value.py）
+
+1. **permissions 裸字符串子串授权**：`create_identity(
+   permissions="readwrite")` 原样落盘，check 按子串答
+   （"rea" 持有）、grant 在 str.add 崩、网关 sorted 出单字
+   权限；seed/backup/账号 `set("readwrite")` 变单字权限集。
+   现写面 permissions_or_none 严格判定（裸串/bytes/dict/
+   非字符串条目/超界整单拒绝），存量读面 permissions_or_empty
+   只留合法条目、绝不 str() 化、绝不拆字。grant_account/
+   resolve_role 同走权威（此前 str() 化 + 裸串拆字）。
+2. **scope 垃圾落盘崩读面**：create scope="garbage"/3 落盘，
+   后续 grant/check/list/audit scope_order KeyError、网关
+   scope.value 崩；seed 存量坏 scope 默认 L0（最宽）。
+   现 scope_name_or_none 唯一判定，写面拒绝、读面 fail-closed
+   （False/[]），seed/refresh 坏 scope 降 L7 最小权限
+   （human 行仍接纳，scope 非主权门），缺失仍 L0 旧口径。
+3. **metadata 非 dict 崩 namespace**：metadata="human" 落盘后
+   每次 namespace/fingerprint/网关读崩。现 metadata_or_none
+   判定（键有界单行），namespace/fingerprint 存量坏行不崩。
+4. **display_name 无判定**：换行/超长/list 落盘进 metadata
+   并对外展示。现 display_name_or_none（单行 ≤64，同 profile
+   name 界），create_human/create_member/seed/refresh 同口径。
+5. **存量行 str() 化铸身份**：seed principal 123/True/list/
+   role: 经 str() 种子人类；backup principal/metadata/
+   permissions/trust 同类（float 垃圾崩、dict 垃圾崩）。
+   现 principal_or_none + permissions_or_empty +
+   metadata_or_none + clamped trust，坏行跳过不拖垮整批。
+6. **_decode_permissions 崩/造权限**：int/dict/bool 单元格
+   .strip 崩整轮加载，list 条目 str() 化成 repr 权限。
+   现合法条目 only，坏形状读空；逗号手编口径保留。
+7. **账号记录假值旗标/坏状态**：allow_superior_key_use=
+   "false" 经 bool() 读开（canonical/normalize/from_record
+   三面），status 垃圾原样落盘、自助注册 initial_status
+   垃圾落盘。现只认真 True/整数 1，坏状态读 suspended，
+   自助垃圾状态落 pending_approval 不冒充 active。
+   AccountNode.from_record principal/parent/root 走
+   principal_or_none（123 不再变根账号 "123"）。
+8. **grant/revoke/check/list/audit 判定**：list permission
+   崩/子串、空/换行权限可授、垃圾 scope KeyError、audit
+   since 类型混比崩、get_identity list id 崩。现同走权威
+   fail-closed。create_identity_with_permissions 创建失败
+   不再 .id 崩、裸串不再逐字授。
+9. **网关身份视图存量坏行**：sorted 混合权限崩、status/
+   scope .value 崩、created_at 非 datetime 崩。现读面
+   fail-closed 展示（权限合法条目、坏标签原样、时间读空）。
+
+## 验证
+
+新测 tests/test_identity_check_20261226.py 先红（权威缺失）
+后绿 9；回归见 journal（--noconftest 主机高载，终态 CI）。
+
+## 登记残留
+
+- canonical tag 的 permissions/allow_superior/status 口径
+  收紧后，存量含垃圾条目/字符串权限/坏状态的行 tag 不再
+  匹配、fail-closed 拒收（须主人重新登记），合法行不变。
+- metadata 值本身不判定（调用方 JSON 事实）；kind 标记仍
+  由调用方 metadata 决定，内部调用面口径未动。
+- _normalize_account_record principal 仍 str() 收敛（运行时
+  节点已判定，存量行 principal 判定在 seed/from_record 面）；
+  存量坏 principal 行不回写清洗，清理待 Hughes 数据批。
+- src/identity/__init__.py 为已登记非权威档案（零导入），未动。

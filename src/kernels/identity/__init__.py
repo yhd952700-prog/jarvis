@@ -32,6 +32,9 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 import uuid
 import threading
 
+from src.common.identity_value import (
+    display_name_or_none, metadata_or_none, permission_or_none,
+    permissions_or_empty, permissions_or_none, scope_name_or_none)
 from src.common.principal_names import (
     HUMAN_ID_PREFIX, normalize_principal, principal_or_none)
 from src.common.ratio_value import clamped_unit_ratio
@@ -393,7 +396,8 @@ class AgentIdentity:
     @property
     def namespace(self) -> str:
         """Which identity namespace this object belongs to."""
-        kind = (self.metadata or {}).get(METADATA_KIND_KEY)
+        metadata = self.metadata if isinstance(self.metadata, dict) else {}
+        kind = metadata.get(METADATA_KIND_KEY)
         if kind == HUMAN_KIND:
             return NAMESPACE_HUMAN
         if kind == SERVICE_KIND:
@@ -410,8 +414,11 @@ class AgentIdentity:
         the life of the identity, and does **not** inherit the 32-bit
         collision surface of :attr:`id`.
         """
+        principal = self.principal if isinstance(self.principal, str) else ""
+        principal = "".join(
+            ch for ch in principal if not 0xD800 <= ord(ch) <= 0xDFFF)
         return hashlib.sha256(
-            f"{self.namespace}\x00{self.principal}".encode("utf-8")
+            f"{self.namespace}\x00{principal}".encode("utf-8")
         ).hexdigest()[:32]
 
 
@@ -856,8 +863,15 @@ class IdentityManager(Kernel):
         loaded = 0
         principals = set()
         for entry in entries:
-            principal_as_supplied = str(entry.get(_persistence.FIELD_PRINCIPAL) or "").strip()
-            principal = normalize_principal(principal_as_supplied).strip()
+            if not isinstance(entry, dict):
+                continue
+            raw_principal = entry.get(_persistence.FIELD_PRINCIPAL)
+            principal_as_supplied = (
+                raw_principal.strip() if isinstance(raw_principal, str)
+                else "")
+            # Strict judgement, never str()-ified: a stored 123/True/
+            # list/role: row must not seed a human (identity-check).
+            principal = principal_or_none(raw_principal) or ""
             if not principal:
                 logger.error(
                     "skipping entry without a principal in %r (%s)",
@@ -904,21 +918,30 @@ class IdentityManager(Kernel):
                     # move on -- this is not a duplicate registration.
                     incumbent = self._identities[identity_id]
                     if incumbent.namespace == NAMESPACE_HUMAN:
-                        incumbent.permissions = set(
-                            entry.get(_persistence.FIELD_PERMISSIONS) or [])
-                        try:
-                            incumbent.scope = IdentityScope(
-                                entry.get(_persistence.FIELD_SCOPE)
-                                or IdentityScope.L0.value)
-                        except ValueError:
+                        incumbent.permissions = permissions_or_empty(
+                            entry.get(_persistence.FIELD_PERMISSIONS))
+                        raw_scope = entry.get(_persistence.FIELD_SCOPE)
+                        if raw_scope in (None, ""):
                             incumbent.scope = IdentityScope.L0
+                        elif scope_name_or_none(raw_scope) is not None:
+                            incumbent.scope = IdentityScope(
+                                scope_name_or_none(raw_scope))
+                        else:
+                            # Present-but-invalid scope never widens
+                            # to L0; least privilege stands.
+                            incumbent.scope = IdentityScope.L7
                         incumbent.trust_score = clamped_unit_ratio(
                             entry.get(_persistence.FIELD_TRUST_SCORE,
                                       SEEDED_HUMAN_TRUST_SCORE),
                             default=SEEDED_HUMAN_TRUST_SCORE)
-                        display_name = entry.get(_persistence.FIELD_DISPLAY_NAME)
+                        display_name = display_name_or_none(
+                            entry.get(_persistence.FIELD_DISPLAY_NAME))
                         if display_name:
-                            incumbent.metadata[METADATA_DISPLAY_NAME_KEY] = display_name
+                            if not isinstance(incumbent.metadata, dict):
+                                incumbent.metadata = {
+                                    METADATA_KIND_KEY: HUMAN_KIND}
+                            incumbent.metadata[
+                                METADATA_DISPLAY_NAME_KEY] = display_name
                         continue
                 if principal in self._principal_index or identity_id in self._identities:
                     self._audit(
@@ -967,7 +990,8 @@ class IdentityManager(Kernel):
                     },
                     "id_namespace": NAMESPACE_HUMAN,
                 }
-                display_name = entry.get(_persistence.FIELD_DISPLAY_NAME)
+                display_name = display_name_or_none(
+                    entry.get(_persistence.FIELD_DISPLAY_NAME))
                 if display_name:
                     metadata[METADATA_DISPLAY_NAME_KEY] = display_name
                 if principal_as_supplied != principal:
@@ -978,12 +1002,20 @@ class IdentityManager(Kernel):
                     metadata["registered_at"] = registered_at
                 else:
                     metadata["registered_at"] = utc_now().isoformat()
-                try:
-                    scope = IdentityScope(
-                        entry.get(_persistence.FIELD_SCOPE) or IdentityScope.L0.value
-                    )
-                except ValueError:
+                raw_scope = entry.get(_persistence.FIELD_SCOPE)
+                if raw_scope in (None, ""):
                     scope = IdentityScope.L0
+                elif scope_name_or_none(raw_scope) is not None:
+                    scope = IdentityScope(scope_name_or_none(raw_scope))
+                else:
+                    # Present-but-invalid scope must never default
+                    # to L0 (widest); least privilege, human row
+                    # itself still admitted (scope is not the
+                    # sovereignty gate -- kind+status are).
+                    scope = IdentityScope.L7
+                    logger.error(
+                        "human registration %r: invalid scope %r, "
+                        "using least-privilege L7", principal, raw_scope)
                 # Trust comes from the row and is clamped -- never inherited
                 # from whatever occupied the slot before (A1: trust-inheritance
                 # prohibition).
@@ -995,7 +1027,8 @@ class IdentityManager(Kernel):
                 identity = AgentIdentity(
                     id=identity_id,
                     principal=principal,
-                    permissions=set(entry.get(_persistence.FIELD_PERMISSIONS) or []),
+                    permissions=permissions_or_empty(
+                        entry.get(_persistence.FIELD_PERMISSIONS)),
                     scope=scope,
                     trust_score=trust_score,
                     metadata=metadata,
@@ -1185,6 +1218,8 @@ class IdentityManager(Kernel):
 
     def _get_identity(self, identity_id: str) -> Optional[AgentIdentity]:
         """Get identity by ID."""
+        if not isinstance(identity_id, str):
+            return None
         with self._lock:
             identity = self._identities.get(identity_id)
             if identity is not None:
@@ -1209,6 +1244,31 @@ class IdentityManager(Kernel):
         identity in the wrong namespace or land on an occupied slot.
         """
         with self._lock:
+            # Identity body judgement (identity-check 2026-12-26):
+            # permissions/scope/metadata are judged by the single
+            # authority before anything lands. A bare-string
+            # permissions landed verbatim (substring checks, grant
+            # crash), garbage scope crashed every later read face,
+            # non-dict metadata crashed namespace. Refuse whole.
+            judged_permissions = permissions_or_none(permissions)
+            judged_scope_name = scope_name_or_none(scope)
+            judged_metadata = metadata_or_none(metadata)
+            if (judged_permissions is None or judged_scope_name is None
+                    or judged_metadata is None):
+                self._audit(
+                    identity_id=str(principal)[:128],
+                    operation="create",
+                    permission=None,
+                    scope=(IdentityScope(judged_scope_name)
+                           if judged_scope_name else IdentityScope.L1),
+                    result="denied",
+                    reason="identity body invalid: permissions/scope/metadata",
+                )
+                mark_action_denied("identity body invalid")
+                return None
+            scope = IdentityScope(judged_scope_name)
+            permissions = judged_permissions
+            metadata = judged_metadata
             # Principal must be a non-empty string. The contract is
             # ``principal: str``; anything else -- ``None`` left behind by a
             # missing config value, ``0``/``False`` from a type confusion, an
@@ -1341,10 +1401,20 @@ class IdentityManager(Kernel):
         Returns the identity, or ``None`` if the principal already exists
         (matching :meth:`create_identity`).
         """
+        judged_display = display_name_or_none(display_name)
+        if judged_display is None:
+            mark_action_denied("display_name invalid")
+            return None
+        if metadata is not None and not isinstance(metadata, dict):
+            # Refused by create_identity's body judgement.
+            return self.create_identity(
+                principal=principal, permissions=permissions,
+                scope=IdentityScope.L0, trust_score=trust_score,
+                metadata=metadata)
         merged: Dict[str, Any] = dict(metadata or {})
         merged[METADATA_KIND_KEY] = HUMAN_KIND
-        if display_name:
-            merged[METADATA_DISPLAY_NAME_KEY] = display_name
+        if judged_display:
+            merged[METADATA_DISPLAY_NAME_KEY] = judged_display
         merged.setdefault("registered_at", utc_now().isoformat())
         identity = self.create_identity(
             principal=principal,
@@ -1822,7 +1892,7 @@ class IdentityManager(Kernel):
                 )
             created = self.create_human_identity(
                 principal=principal,
-                permissions=set(permissions or set()),
+                permissions=permissions,
                 display_name=display_name,
             )
             if created is None:
@@ -1898,11 +1968,15 @@ class IdentityManager(Kernel):
             "registered_at": utc_now().isoformat(),
             "account_role": "member",
         }
-        if display_name:
-            metadata[METADATA_DISPLAY_NAME_KEY] = display_name
+        judged_display = display_name_or_none(display_name)
+        if judged_display is None:
+            mark_action_denied("display_name invalid")
+            return None
+        if judged_display:
+            metadata[METADATA_DISPLAY_NAME_KEY] = judged_display
         identity = self.create_identity(
             principal=principal,
-            permissions=set(permissions),
+            permissions=permissions,
             scope=IdentityScope.L3,
             trust_score=0.5,
             metadata=metadata,
@@ -2073,7 +2147,10 @@ class IdentityManager(Kernel):
                 created_at=self._identity_registered_at(principal),
                 updated_at=utc_now().isoformat(),
                 source="self_service",
-                status=str(initial_status or _accounts.ACCOUNT_STATUS_ACTIVE),
+                status=(initial_status if initial_status in (
+                    _accounts.ACCOUNT_STATUS_ACTIVE,
+                    _accounts.ACCOUNT_STATUS_PENDING)
+                    else _accounts.ACCOUNT_STATUS_PENDING),
             )
             self._store_account(node)
             self._account_audit(
@@ -2240,8 +2317,13 @@ class IdentityManager(Kernel):
         revoke: Optional[Iterable[str]] = None,
     ) -> _accounts.AccountNode:
         """调整成员权限（只能调整自己可管理的位置；防提权）。"""
-        grant_list = sorted({str(s).strip() for s in (grant or []) if str(s).strip()})
-        revoke_list = sorted({str(s).strip() for s in (revoke or []) if str(s).strip()})
+        judged_grant = permissions_or_none(grant)
+        judged_revoke = permissions_or_none(revoke)
+        if judged_grant is None or judged_revoke is None:
+            raise _accounts.AccountError(
+                400, "ACCOUNT_PERMISSION_INVALID", "权限无效")
+        grant_list = sorted(judged_grant)
+        revoke_list = sorted(judged_revoke)
         if not grant_list and not revoke_list:
             raise _accounts.AccountError(400, "ACCOUNT_NO_CHANGE", "没有需要变更的权限")
         with self._lock:
@@ -2701,22 +2783,25 @@ class IdentityManager(Kernel):
             for entry in identities:
                 if not isinstance(entry, dict):
                     continue
-                principal = normalize_principal(str(entry.get("principal") or "")).strip()
+                principal = principal_or_none(entry.get("principal")) or ""
                 if principal not in nodes:
                     continue
                 if self.get_identity_by_principal(principal) is not None:
                     continue
-                try:
-                    scope = IdentityScope(str(entry.get("scope") or "L3"))
-                except ValueError:
-                    scope = IdentityScope.L3
-                metadata = dict(entry.get("metadata") or {})
+                raw_scope = entry.get("scope")
+                scope = IdentityScope(
+                    scope_name_or_none(raw_scope) or "L3")
+                metadata = metadata_or_none(entry.get("metadata"))
+                if metadata is None:
+                    continue
                 metadata[METADATA_KIND_KEY] = HUMAN_KIND
                 identity = self.create_identity(
                     principal=principal,
-                    permissions=set(entry.get("permissions") or []),
+                    permissions=permissions_or_empty(
+                        entry.get("permissions")),
                     scope=scope,
-                    trust_score=float(entry.get("trust_score") or 0.5),
+                    trust_score=clamped_unit_ratio(
+                        entry.get("trust_score"), default=0.5),
                     metadata=metadata,
                 )
                 if identity is not None:
@@ -2853,11 +2938,16 @@ class IdentityManager(Kernel):
         """List identities, optionally filtered by scope."""
         with self._lock:
             if scope:
+                scope_name = scope_name_or_none(scope)
+                if scope_name is None:
+                    return []
                 scope_order = {s: i for i, s in enumerate(IdentityScope)}
-                min_idx = scope_order[scope]
+                min_idx = scope_order[IdentityScope(scope_name)]
                 return [
                     ident for ident in self._identities.values()
-                    if scope_order[ident.scope] >= min_idx
+                    if scope_name_or_none(ident.scope) is not None
+                    and scope_order[IdentityScope(
+                        scope_name_or_none(ident.scope))] >= min_idx
                 ]
             return list(self._identities.values())
 
@@ -2870,6 +2960,13 @@ class IdentityManager(Kernel):
         reason: str = ""
     ) -> bool:
         """Grant a permission to an identity."""
+        judged_permission = permission_or_none(permission)
+        judged_scope_name = scope_name_or_none(scope)
+        if judged_permission is None or judged_scope_name is None:
+            mark_action_denied("permission/scope invalid")
+            return False
+        permission = judged_permission
+        scope = IdentityScope(judged_scope_name)
         with self._lock:
             identity = self._get_identity(identity_id)
             if not identity:
@@ -2884,8 +2981,13 @@ class IdentityManager(Kernel):
                 return False
 
             # Scope check: permission scope cannot exceed identity scope
+            identity_scope_name = scope_name_or_none(identity.scope)
+            if identity_scope_name is None:
+                mark_action_denied("identity scope invalid")
+                return False
             scope_order = {s: i for i, s in enumerate(IdentityScope)}
-            if scope_order[scope] > scope_order[identity.scope]:
+            if scope_order[scope] > scope_order[IdentityScope(
+                    identity_scope_name)]:
                 # Record denied audit
                 audit = AuditEntry(
                     identity_id=identity_id,
@@ -2904,6 +3006,8 @@ class IdentityManager(Kernel):
                 )
                 return False
 
+            identity.permissions = permissions_or_empty(
+                identity.permissions)
             identity.permissions.add(permission)
             identity.last_modified = utc_now()
 
@@ -2928,6 +3032,11 @@ class IdentityManager(Kernel):
         reason: str = ""
     ) -> bool:
         """Revoke a permission from an identity."""
+        judged_permission = permission_or_none(permission)
+        if judged_permission is None:
+            mark_action_denied("permission invalid")
+            return False
+        permission = judged_permission
         with self._lock:
             identity = self._get_identity(identity_id)
             if not identity:
@@ -2940,6 +3049,8 @@ class IdentityManager(Kernel):
                 )
                 return False
 
+            identity.permissions = permissions_or_empty(
+                identity.permissions)
             if permission not in identity.permissions:
                 mark_action_denied(
                     f"identity {identity_id!r} does not hold {permission!r}; "
@@ -2984,12 +3095,24 @@ class IdentityManager(Kernel):
                 entries = [e for e in entries if e.identity_id == identity_id]
 
             if scope:
+                scope_name = scope_name_or_none(scope)
+                if scope_name is None:
+                    return []
                 scope_order = {s: i for i, s in enumerate(IdentityScope)}
-                min_idx = scope_order[scope]
-                entries = [e for e in entries if scope_order[e.scope] >= min_idx]
+                min_idx = scope_order[IdentityScope(scope_name)]
+                entries = [
+                    e for e in entries
+                    if scope_name_or_none(e.scope) is not None
+                    and scope_order[IdentityScope(
+                        scope_name_or_none(e.scope))] >= min_idx]
 
-            if since:
-                entries = [e for e in entries if e.timestamp >= since]
+            if isinstance(since, datetime):
+                entries = [
+                    e for e in entries
+                    if isinstance(e.timestamp, datetime)
+                    and (e.timestamp.tzinfo is None)
+                    == (since.tzinfo is None)
+                    and e.timestamp >= since]
 
             return sorted(entries, key=lambda e: e.timestamp, reverse=True)
 
@@ -3000,6 +3123,10 @@ class IdentityManager(Kernel):
         scope: IdentityScope = IdentityScope.L1,
     ) -> bool:
         """Check if an identity has a specific permission."""
+        judged_permission = permission_or_none(permission)
+        judged_scope_name = scope_name_or_none(scope)
+        if judged_permission is None or judged_scope_name is None:
+            return False
         with self._lock:
             identity = self._get_identity(identity_id)
             if not identity:
@@ -3009,12 +3136,17 @@ class IdentityManager(Kernel):
             if identity.status != IdentityStatus.ACTIVE:
                 return False
 
+            identity_scope_name = scope_name_or_none(identity.scope)
+            if identity_scope_name is None:
+                return False
             # Scope check
             scope_order = {s: i for i, s in enumerate(IdentityScope)}
-            if scope_order[scope] > scope_order[identity.scope]:
+            if scope_order[IdentityScope(judged_scope_name)] > scope_order[
+                    IdentityScope(identity_scope_name)]:
                 return False
 
-            return permission in identity.permissions
+            return judged_permission in permissions_or_empty(
+                identity.permissions)
 
     def stats(self) -> Dict[str, Any]:
         """Get manager statistics."""
@@ -3145,7 +3277,9 @@ def create_identity_with_permissions(
 ) -> AgentIdentity:
     """Create identity and immediately grant permissions."""
     identity = create_identity(principal, permissions, scope, trust_score)
-    for perm in permissions:
+    if identity is None:
+        return None
+    for perm in permissions_or_empty(permissions):
         grant_permission(identity.id, perm, scope)
     return identity
 

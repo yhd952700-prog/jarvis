@@ -52,6 +52,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from ..common.filter_value import normalize_filter_text
+from ..common.identity_value import permissions_or_empty
 from .display import UserReadableHTTPException
 from .policy import require_bearer_payload, require_human_principal
 
@@ -223,7 +224,12 @@ def _split_permission(permission: str) -> Tuple[Optional[str], Optional[str]]:
 def _identity_view(identity, *, include_permissions: bool = False) -> Dict[str, Any]:
     """一个主体的真相视图（字段全部来自 AgentIdentity 自己）。"""
     metadata = identity.metadata if isinstance(identity.metadata, dict) else {}
-    permissions = sorted(identity.permissions or ())
+    # Legacy bad rows read fail-closed, never crash the view:
+    # string permissions are not one-char grants, garbage
+    # status/scope surface as their raw label, not .value crash.
+    permissions = sorted(permissions_or_empty(identity.permissions))
+    status = getattr(identity.status, "value", identity.status)
+    scope = getattr(identity.scope, "value", identity.scope)
     view: Dict[str, Any] = {
         "id": identity.id,
         "principal": identity.principal,
@@ -232,17 +238,20 @@ def _identity_view(identity, *, include_permissions: bool = False) -> Dict[str, 
         "namespace": identity.namespace,
         # 缺 metadata["kind"] 的身份被内核归为 agent；这个字段说明是推断的。
         "kind_marked": "kind" in metadata,
-        "status": identity.status.value,
-        "active": identity.status.value == "active",
-        "scope": identity.scope.value,
+        "status": status if isinstance(status, str) else "unknown",
+        "active": status == "active",
+        "scope": scope if isinstance(scope, str) else "unknown",
         "trust_score": identity.trust_score,
         "permission_count": len(permissions),
         "fingerprint": identity.fingerprint,
         "created_at": identity.created_at.isoformat()
-        if getattr(identity, "created_at", None) else None,
+        if hasattr(getattr(identity, "created_at", None), "isoformat")
+        else None,
         "last_modified": identity.last_modified.isoformat()
-        if getattr(identity, "last_modified", None) else None,
-        "display_name": metadata.get("display_name"),
+        if hasattr(getattr(identity, "last_modified", None), "isoformat")
+        else None,
+        "display_name": metadata.get("display_name")
+        if isinstance(metadata.get("display_name"), str) else None,
     }
     if include_permissions:
         view["permissions"] = permissions
@@ -252,7 +261,7 @@ def _identity_view(identity, *, include_permissions: bool = False) -> Dict[str, 
 def _grant_view(identity) -> List[Dict[str, Any]]:
     """把一个身份的权限展开成扁平 grant 行（一行 = 谁 -> 被授予了什么）。"""
     grants: List[Dict[str, Any]] = []
-    for permission in sorted(identity.permissions or ()):
+    for permission in sorted(permissions_or_empty(identity.permissions)):
         action, resource = _split_permission(permission)
         grants.append(
             {
@@ -264,8 +273,8 @@ def _grant_view(identity) -> List[Dict[str, Any]]:
                 "derived_resource": resource,
                 "derived": action is not None or resource is not None,
                 # 身份的作用域上限。不是这条 grant 的 scope —— 内核不存它。
-                "scope": identity.scope.value,
-                "identity_active": identity.status.value == "active",
+                "scope": getattr(identity.scope, "value", identity.scope),
+                "identity_active": getattr(identity.status, "value", identity.status) == "active",
             }
         )
     return grants
@@ -377,10 +386,10 @@ def list_principals(
     if principal is not None:
         selected = [i for i in selected if i.principal == principal]
     if status is not None:
-        selected = [i for i in selected if i.status.value == status]
+        selected = [i for i in selected if getattr(i.status, "value", i.status) == status]
     if scope is not None:
         wanted = scope.upper()
-        selected = [i for i in selected if i.scope.value == wanted]
+        selected = [i for i in selected if getattr(i.scope, "value", i.scope) == wanted]
 
     by_kind: Dict[str, int] = {}
     for identity in selected:
@@ -457,7 +466,7 @@ def get_principal(
     grants = _grant_view(identity)
     return {
         "principal": _identity_view(identity, include_permissions=True),
-        "permissions": sorted(identity.permissions or ()),
+        "permissions": sorted(permissions_or_empty(identity.permissions)),
         "grants": grants,
         "permission_count": len(grants),
         "scope_note": _SCOPE_NOTE,
@@ -558,9 +567,13 @@ def summary(
     total_grants = 0
     for identity in identities:
         by_kind[identity.namespace] = by_kind.get(identity.namespace, 0) + 1
-        by_status[identity.status.value] = by_status.get(identity.status.value, 0) + 1
-        by_scope[identity.scope.value] = by_scope.get(identity.scope.value, 0) + 1
-        total_grants += len(identity.permissions or ())
+        _st = getattr(identity.status, "value", identity.status)
+        _st = _st if isinstance(_st, str) else "unknown"
+        by_status[_st] = by_status.get(_st, 0) + 1
+        _sc = getattr(identity.scope, "value", identity.scope)
+        _sc = _sc if isinstance(_sc, str) else "unknown"
+        by_scope[_sc] = by_scope.get(_sc, 0) + 1
+        total_grants += len(permissions_or_empty(identity.permissions))
 
     return {
         "total_principals": len(identities),
