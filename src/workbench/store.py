@@ -30,7 +30,11 @@ from src.common.json_codec import dumps_json, loads_json
 from src.common.mood_value import mood_or_empty, mood_or_none
 from src.common.role_value import is_chief_config
 from src.common.profile_value import (
-    PROFILE_CAPS, PROFILE_LABELS, profile_or_empty, profile_or_none)
+    PROFILE_CAPS, PROFILE_LABELS, REGISTRY_CAPS, REGISTRY_LABELS,
+    order_index_or_none, order_index_or_zero, profile_flag,
+    profile_flag_or_none, profile_or_empty, profile_or_none,
+    registry_or_empty, registry_or_none, system_prompt_or_empty,
+    system_prompt_or_none)
 from src.common.singleton import LazySingleton
 
 _log = logging.getLogger(__name__)
@@ -195,9 +199,20 @@ def _needs_avatar(bot: Dict[str, Any]) -> bool:
     )
 
 
-def _registry_text(value: Any) -> str:
-    """department / fallback_model_id 等自由字符串字段的归一化。"""
-    return str(value or "").strip()
+def _judged_registry(fields: Dict[str, Any]) -> Dict[str, str]:
+    """Direct-write registry fields: invalid raises, no half Bot."""
+    judged = {}
+    for _field, _cap in REGISTRY_CAPS.items():
+        if _field == "parent_agent_id":
+            continue
+        _value = registry_or_none(_field, fields.get(_field))
+        if _value is None:
+            raise RegistryFieldError(
+                f"invalid_{_field}",
+                f"{REGISTRY_LABELS[_field]}不合法"
+                f"（{_cap} 字内单行文本）。")
+        judged[_field] = _value
+    return judged
 
 
 #: memory_scope 合法取值（UI/UX 2.0 补充决议）：记忆可见范围。
@@ -455,8 +470,9 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     except (ValueError, TypeError):
         routines = []
     data["routines"] = routines if isinstance(routines, list) else []
-    data["pinned"] = bool(data["pinned"])
-    data["hidden"] = bool(data["hidden"])
+    data["pinned"] = profile_flag(data.get("pinned"))
+    data["hidden"] = profile_flag(data.get("hidden"))
+    data["order_index"] = order_index_or_zero(data.get("order_index"))
     # 试用期记录（src/ai/probation.py）：列里存 JSON；空/损坏按存量
     # 已转正解读，新建 Bot 由 create_bot 写入试用期记录。
     raw_probation = data.get("probation")
@@ -476,9 +492,12 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     # E 线：吉祥物家族绑定（jarvis-family-01..14/custom/空），老库无此列默认空。
     data["avatar_id"] = str(data.get("avatar_id") or "")
     # 同上：老库没有 shape 列时默认空串（未选形状）。
-    data["shape"] = str(data.get("shape") or "")
+    data["shape"] = registry_or_empty("shape", data.get("shape"))
+    data["model_id"] = registry_or_empty("model_id", data.get("model_id"))
+    data["group_id"] = registry_or_empty("group_id", data.get("group_id"))
     # P0-6：独立系统提示词（老库无此列时默认空串，走默认 prompt）。
-    data["system_prompt"] = str(data.get("system_prompt") or "")
+    data["system_prompt"] = system_prompt_or_empty(
+        data.get("system_prompt"))
     # P0-6 工具权限：列里存 JSON 列表；NULL/空/损坏 = 不限制（None，
     # 沿用全局工具开关），区别于显式 []（一个工具都不许）。
     raw_tools = data.get("tools")
@@ -496,17 +515,22 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     # UI/UX 2.0 Registry 增量字段：老库没有这四列时行里也没有键，
     # 一律默认空串（未选头像 / 无上级 / 未分部门 / 无备用模型）。
     data["avatar_id"] = str(data.get("avatar_id") or "")
-    data["parent_agent_id"] = str(data.get("parent_agent_id") or "")
-    data["department"] = str(data.get("department") or "")
-    data["fallback_model_id"] = str(data.get("fallback_model_id") or "")
+    data["parent_agent_id"] = registry_or_empty(
+        "parent_agent_id", data.get("parent_agent_id"))
+    data["department"] = registry_or_empty(
+        "department", data.get("department"))
+    data["fallback_model_id"] = registry_or_empty(
+        "fallback_model_id", data.get("fallback_model_id"))
     # 补充决议两字段：memory_scope 老库缺列/非法值一律 private
     # （最保守的记忆可见范围）；provider_id 是与 model_id 分开的
     # 独立不可变 ID 字符串（指向 Model Hub 的 provider 记录，
     # 改名不换 id），可空 = 未绑定 provider、走默认路由。
     data["memory_scope"] = _sanitized_memory_scope(data.get("memory_scope"))
-    data["provider_id"] = str(data.get("provider_id") or "")
-    data["company_id"] = str(data.get("company_id") or "")
-    data["space_id"] = str(data.get("space_id") or "")
+    data["provider_id"] = registry_or_empty(
+        "provider_id", data.get("provider_id"))
+    data["company_id"] = registry_or_empty(
+        "company_id", data.get("company_id"))
+    data["space_id"] = registry_or_empty("space_id", data.get("space_id"))
     # W3 软归档：老库无此列默认未归档；归档只隐藏、不删任何数据。
     data["archived"] = bool(data.get("archived"))
     data["archived_at"] = str(data.get("archived_at") or "")
@@ -871,6 +895,21 @@ class WorkbenchStore:
                     f"invalid_{_field}",
                     f"{PROFILE_LABELS[_field]}须为 {_cap} 字内单行文本。")
             profile[_field] = _judged
+        registry = _judged_registry(fields)
+        system_prompt = system_prompt_or_none(fields.get("system_prompt"))
+        if system_prompt is None:
+            raise RegistryFieldError(
+                "invalid_system_prompt",
+                "系统提示词须为 8000 字内文本。")
+        pinned = profile_flag_or_none(fields.get("pinned"))
+        hidden = profile_flag_or_none(fields.get("hidden"))
+        if pinned is None or hidden is None:
+            raise RegistryFieldError(
+                "invalid_pinned", "置顶/隐藏须为真假值。")
+        order_index = order_index_or_none(fields.get("order_index"))
+        if order_index is None:
+            raise RegistryFieldError(
+                "invalid_order_index", "排序须为整数。")
         # Registry 增量字段先校验再落库：avatar_id 非法、parent 自指/
         # 不存在/跨账号/成环一律 RegistryFieldError，不建半成品 Bot。
         avatar_id = validate_avatar_id(
@@ -884,10 +923,10 @@ class WorkbenchStore:
                 "name": fields.get("name"),
                 "advanced_config": fields.get("advanced_config"),
             })
-        department = _registry_text(fields.get("department"))
-        fallback_model_id = _registry_text(fields.get("fallback_model_id"))
+        department = registry["department"]
+        fallback_model_id = registry["fallback_model_id"]
         memory_scope = validate_memory_scope(fields.get("memory_scope"))
-        provider_id = _registry_text(fields.get("provider_id"))
+        provider_id = registry["provider_id"]
         from .advanced_config import (
             AdvancedConfigError, derive_memory_scope, validate_advanced_config,
         )
@@ -897,8 +936,8 @@ class WorkbenchStore:
             advanced_config = validate_advanced_config(
                 fields.get("advanced_config"),
                 department=department,
-                space_id=str(fields.get("space_id") or "").strip(),
-                company_id=str(fields.get("company_id") or "").strip(),
+                space_id=registry["space_id"],
+                company_id=registry["company_id"],
                 provider_id=provider_id, memory_scope=memory_scope,
             )
         except AdvancedConfigError as exc:
@@ -918,8 +957,8 @@ class WorkbenchStore:
                 raise RegistryFieldError(exc.code, str(exc)) from exc
             advanced_config = validate_advanced_config(
                 raw_cfg, department=department,
-                space_id=str(fields.get("space_id") or "").strip(),
-                company_id=str(fields.get("company_id") or "").strip(),
+                space_id=registry["space_id"],
+                company_id=registry["company_id"],
                 provider_id=provider_id, memory_scope="private")
             # 列值保留旧语义，不被收敛后的 private 覆盖；provider
             # 仍以配置为准同步。
@@ -955,15 +994,15 @@ class WorkbenchStore:
                     profile["gender"],
                     profile["color"],
                     profile["accessory"],
-                    str(fields.get("shape") or ""),
-                    str(fields.get("model_id") or ""),
-                    str(fields.get("system_prompt") or ""),
+                    registry["shape"],
+                    registry["model_id"],
+                    system_prompt,
                     _tools_json(fields.get("tools")),
-                    1 if fields.get("pinned") else 0,
-                    1 if fields.get("hidden") else 0,
-                    str(fields.get("group_id") or ""),
+                    1 if pinned else 0,
+                    1 if hidden else 0,
+                    registry["group_id"],
                     dumps_json(list(fields.get("routines") or [])),
-                    int(fields.get("order_index") or 0),
+                    order_index,
                     "",
                     dumps_json(probation_record),
                     avatar_id,
@@ -972,8 +1011,8 @@ class WorkbenchStore:
                     fallback_model_id,
                     memory_scope,
                     provider_id,
-                    str(fields.get("company_id") or "").strip(),
-                    str(fields.get("space_id") or "").strip(),
+                    registry["company_id"],
+                    registry["space_id"],
                     dumps_json(advanced_config),
                     str(fields.get("created_at") or now),
                     str(fields.get("updated_at") or now),
@@ -1041,6 +1080,31 @@ class WorkbenchStore:
                         f"invalid_{_field}",
                         f"{PROFILE_LABELS[_field]}须为 {_cap} 字内单行文本。")
                 patch = {**patch, _field: _judged}
+        for _field, _cap in REGISTRY_CAPS.items():
+            if _field in patch and patch[_field] is not None:
+                _judged = registry_or_none(_field, patch[_field])
+                if _judged is None:
+                    raise RegistryFieldError(
+                        f"invalid_{_field}",
+                        f"{REGISTRY_LABELS[_field]}不合法"
+                        f"（{_cap} 字内单行文本）。")
+                patch = {**patch, _field: _judged}
+        if "system_prompt" in patch and patch["system_prompt"] is not None:
+            _prompt = system_prompt_or_none(patch["system_prompt"])
+            if _prompt is None:
+                raise RegistryFieldError(
+                    "invalid_system_prompt",
+                    "系统提示词须为 8000 字内文本。")
+            patch = {**patch, "system_prompt": _prompt}
+        for _flag in ("pinned", "hidden"):
+            if _flag in patch and patch[_flag] is not None:
+                if profile_flag_or_none(patch[_flag]) is None:
+                    raise RegistryFieldError(
+                        f"invalid_{_flag}", "置顶/隐藏须为真假值。")
+        if "order_index" in patch and patch["order_index"] is not None:
+            if order_index_or_none(patch["order_index"]) is None:
+                raise RegistryFieldError(
+                    "invalid_order_index", "排序须为整数。")
         _allow_chief_avatar = _is_chief_config(
             patch.get("advanced_config")
         ) or _is_chief_config(existing.get("advanced_config"))
@@ -1066,10 +1130,11 @@ class WorkbenchStore:
             values.append(str(patch["avatar_id"]))
         if "department" in patch:
             sets.append("department = ?")
-            values.append(_registry_text(patch["department"]))
+            values.append(registry_or_empty("department", patch["department"]))
         if "fallback_model_id" in patch:
             sets.append("fallback_model_id = ?")
-            values.append(_registry_text(patch["fallback_model_id"]))
+            values.append(registry_or_empty(
+                "fallback_model_id", patch["fallback_model_id"]))
         if "memory_scope" in patch:
             # 显式 null/空串 = 回默认 private；非法值 422（存储层抛
             # RegistryFieldError），原值不动。
@@ -1079,11 +1144,11 @@ class WorkbenchStore:
             # provider_id 本身是独立不可变 ID（改名不换 id）；Bot 改绑
             # 另一个 provider 是正常编辑，显式 null/空串 = 解绑。
             sets.append("provider_id = ?")
-            values.append(_registry_text(patch["provider_id"]))
+            values.append(registry_or_empty("provider_id", patch["provider_id"]))
         for _k in ("company_id", "space_id"):
             if _k in patch:
                 sets.append(f"{_k} = ?")
-                values.append(str(patch[_k] or "").strip())
+                values.append(registry_or_empty(_k, patch[_k]))
         if "parent_agent_id" in patch:
             with self._lock, self._connect() as conn:
                 parent_agent_id = _validate_parent_agent_id(
@@ -1097,7 +1162,7 @@ class WorkbenchStore:
         for key in ("pinned", "hidden"):
             if key in patch and patch[key] is not None:
                 sets.append(f"{key} = ?")
-                values.append(1 if patch[key] else 0)
+                values.append(1 if profile_flag(patch[key]) else 0)
         if "routines" in patch and patch["routines"] is not None:
             sets.append("routines = ?")
             values.append(
@@ -1116,7 +1181,7 @@ class WorkbenchStore:
             )
         if "order_index" in patch and patch["order_index"] is not None:
             sets.append("order_index = ?")
-            values.append(int(patch["order_index"]))
+            values.append(order_index_or_zero(patch["order_index"]))
         if "advanced_config" in patch and patch["advanced_config"] is not None:
             # 与创建同一规则：按 patch 后的有效归属校验，Memory 不越权、
             # 保留边界不可绕；同步回写 memory_scope/provider_id 列保持一致。
@@ -1125,13 +1190,13 @@ class WorkbenchStore:
                 validate_advanced_config,
             )
 
-            eff_dept = (_registry_text(patch["department"])
+            eff_dept = (registry_or_empty("department", patch["department"])
                         if "department" in patch else existing.get("department") or "")
-            eff_space = (str(patch.get("space_id") or "").strip()
+            eff_space = (registry_or_empty("space_id", patch.get("space_id"))
                          if "space_id" in patch else existing.get("space_id") or "")
-            eff_company = (str(patch.get("company_id") or "").strip()
+            eff_company = (registry_or_empty("company_id", patch.get("company_id"))
                            if "company_id" in patch else existing.get("company_id") or "")
-            eff_provider = (_registry_text(patch["provider_id"])
+            eff_provider = (registry_or_empty("provider_id", patch["provider_id"])
                             if "provider_id" in patch else existing.get("provider_id") or "")
             try:
                 cfg = validate_advanced_config(
@@ -1535,26 +1600,26 @@ class WorkbenchStore:
                     profile_or_empty("gender", row.get("gender")),
                     profile_or_empty("color", row.get("color")),
                     profile_or_empty("accessory", row.get("accessory")),
-                    str(row.get("shape") or ""),
-                    str(row.get("model_id") or ""),
-                    str(row.get("system_prompt") or ""),
+                    registry_or_empty("shape", row.get("shape")),
+                    registry_or_empty("model_id", row.get("model_id")),
+                    system_prompt_or_empty(row.get("system_prompt")),
                     _tools_json(row.get("tools")),
-                    1 if row.get("pinned") else 0,
-                    1 if row.get("hidden") else 0,
-                    str(row.get("group_id") or ""),
+                    1 if profile_flag(row.get("pinned")) else 0,
+                    1 if profile_flag(row.get("hidden")) else 0,
+                    registry_or_empty("group_id", row.get("group_id")),
                     dumps_json(list(row.get("routines") or [])),
-                    int(row.get("order_index") or 0),
+                    order_index_or_zero(row.get("order_index")),
                     "",
                     # Registry 字段随整行同步：avatar 非法按未选（宽容，
                     # 不拖垮同步）；parent 原样保留（上级行可能后到）。
                     _sanitized_avatar_id(row.get("avatar_id")),
-                    _registry_text(row.get("parent_agent_id")),
-                    _registry_text(row.get("department")),
-                    _registry_text(row.get("fallback_model_id")),
+                    registry_or_empty("parent_agent_id", row.get("parent_agent_id")),
+                    registry_or_empty("department", row.get("department")),
+                    registry_or_empty("fallback_model_id", row.get("fallback_model_id")),
                     _sanitized_memory_scope(row.get("memory_scope")),
-                    _registry_text(row.get("provider_id")),
-                    _registry_text(row.get("company_id")),
-                    _registry_text(row.get("space_id")),
+                    registry_or_empty("provider_id", row.get("provider_id")),
+                    registry_or_empty("company_id", row.get("company_id")),
+                    registry_or_empty("space_id", row.get("space_id")),
                     dumps_json(row.get("advanced_config")
                                if isinstance(row.get("advanced_config"), dict)
                                else {}),
@@ -1937,26 +2002,29 @@ class WorkbenchStore:
                         profile_or_empty("gender", merged.get("gender")),
                         profile_or_empty("color", merged.get("color")),
                         profile_or_empty("accessory", merged.get("accessory")),
-                        str(merged.get("shape") or ""),
-                        str(merged.get("model_id") or ""),
-                        str(merged.get("system_prompt") or ""),
+                        registry_or_empty("shape", merged.get("shape")),
+                        registry_or_empty(
+                            "model_id", merged.get("model_id")),
+                        system_prompt_or_empty(
+                            merged.get("system_prompt")),
                         _tools_json(merged.get("tools")),
-                        1 if merged.get("pinned") else 0,
-                        1 if merged.get("hidden") else 0,
-                        str(merged.get("group_id") or ""),
+                        1 if profile_flag(merged.get("pinned")) else 0,
+                        1 if profile_flag(merged.get("hidden")) else 0,
+                        registry_or_empty(
+                            "group_id", merged.get("group_id")),
                         dumps_json(
                             list(merged.get("routines") or [])
                         ),
-                        int(merged.get("order_index") or 0),
+                        order_index_or_zero(merged.get("order_index")),
                         str(merged.get("avatar_url") or ""),
                         _sanitized_avatar_id(merged.get("avatar_id")),
-                        _registry_text(merged.get("parent_agent_id")),
-                        _registry_text(merged.get("department")),
-                        _registry_text(merged.get("fallback_model_id")),
+                        registry_or_empty("parent_agent_id", merged.get("parent_agent_id")),
+                        registry_or_empty("department", merged.get("department")),
+                        registry_or_empty("fallback_model_id", merged.get("fallback_model_id")),
                         _sanitized_memory_scope(merged.get("memory_scope")),
-                        _registry_text(merged.get("provider_id")),
-                        _registry_text(merged.get("company_id")),
-                        _registry_text(merged.get("space_id")),
+                        registry_or_empty("provider_id", merged.get("provider_id")),
+                        registry_or_empty("company_id", merged.get("company_id")),
+                        registry_or_empty("space_id", merged.get("space_id")),
                         1 if merged.get("archived") else 0,
                         str(merged.get("archived_at") or ""),
                         str(merged.get("created_at") or now),

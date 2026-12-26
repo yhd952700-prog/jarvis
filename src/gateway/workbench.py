@@ -41,6 +41,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..common.input_guard import normalize_required_text, reject_unsafe_text
+from ..common.profile_value import AVATAR_SHAPES
 from ..common.role_value import (
     bot_collaboration_role, parse_collaboration_role)
 from ..workbench.store import (
@@ -108,15 +109,7 @@ def _avatar_lifecycle(bot_id: str, kind: str) -> None:
         logger.warning("avatar lifecycle emit failed", exc_info=True)
 
 
-#: Grok Bot New Bot 对话框的头像形状（操作台阶段）：创建时只允许这 13 种，
-#: 与前端形状选择器一致；空串表示未选（旧数据/默认走圆形 blob）。
-#: 前端渲染按 shape 取 border-radius 映射；后端只存字符串，不画图。
-AVATAR_SHAPES = frozenset(
-    {
-        "blob", "cloud", "square", "sparkle", "clover", "heart",
-        "flower", "teardrop", "tablet", "wedge", "house", "star", "hex",
-    }
-)
+#: 头像形状词表唯一权威在 common/profile_value.AVATAR_SHAPES。
 
 
 class BotCreateRequest(BaseModel):
