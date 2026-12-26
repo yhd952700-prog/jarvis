@@ -428,7 +428,8 @@ def backup_codes_remaining(principal: str) -> int:
         record = _get_record(principal)
     if not record.get("enabled"):
         return 0
-    return len(record.get("backup_hashes") or [])
+    hashes = record.get("backup_hashes")
+    return len(hashes) if isinstance(hashes, list) else 0
 
 
 def verify_login_second_factor(
@@ -452,19 +453,32 @@ def verify_login_second_factor(
         secret = _decrypt_secret(principal, str(record.get("secret_enc") or ""))
         if secret is None:
             raise TotpError("unavailable")
+        # 记录字段畸形 (merge_known_fields 只认键不验类型) 一律
+        # fail-closed 抛 TotpStoreError, authenticate 转 503; 此前
+        # int()/list().pop 抛错未捕获回 500, 两面不一致。
+        last_used = record.get("last_used_step")
+        if last_used is not None and (
+                isinstance(last_used, bool)
+                or not isinstance(last_used, int)):
+            raise TotpStoreError("TOTP 记录损坏（last_used_step 类型不对）")
+        backup_hashes = record.get("backup_hashes")
+        if backup_hashes is None:
+            backup_hashes = []
+        if not isinstance(backup_hashes, list):
+            raise TotpStoreError("TOTP 记录损坏（backup_hashes 类型不对）")
         counter = verify_totp_code(secret, code, now=now)
         if counter is not None:
-            last_used = record.get("last_used_step")
-            if last_used is not None and counter <= int(last_used):
+            if last_used is not None and counter <= last_used:
                 _record_failure(principal)
                 raise TotpError("replay")
             record["last_used_step"] = counter
             _put_record(principal, record)
             _clear_failures(principal)
             return ("totp", None)
-        index = _backup_code_index(list(record.get("backup_hashes") or []), code)
+        index = _backup_code_index(backup_hashes, code)
         if index is not None:
-            record["backup_hashes"].pop(index)
+            backup_hashes.pop(index)
+            record["backup_hashes"] = backup_hashes
             record["backup_last_used_at"] = time.strftime(
                 "%Y-%m-%dT%H:%M:%SZ", time.gmtime()
             )

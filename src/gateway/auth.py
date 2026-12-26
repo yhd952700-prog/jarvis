@@ -1450,6 +1450,13 @@ def issue_token_for(principal: str, client: str = "web", auth_method: str = "pas
     identity = _human_identity(principal)
     if identity is None:
         raise AuthError(403, "该账号不是可登录的账号")
+    node = _account_node(principal)
+    if node is not None and node.status != "active":
+        # 与 authenticate 同口径: 节点停用/删除/待批准不得签新令牌。
+        # identity.status 与节点 status 分开存, 只查 identity 会让
+        # 本机/设备入口绕过密码登录的节点状态门。
+        raise AuthError(
+            403, {"code": "ACCOUNT_UNAVAILABLE", "message": "该账号当前不可用"})
     permissions = sorted(identity.permissions)
     scope = _effective_scope(identity)
     pair = _issue_token_pair(principal, identity, client, permissions, scope, auth_method=auth_method)
@@ -1757,7 +1764,7 @@ def auth_me(payload=Depends(require_bearer_payload)) -> Dict[str, Any]:
         # deactivate the identity). Say so instead of pretending.
         "still_human": identity is not None,
         "expires_at": getattr(payload, "exp", None),
-        "client": (getattr(payload, "metadata", None) or {}).get("client"),
+        "client": token_metadata.get("client"),
         **_account_is_root(principal),
     }
 
@@ -1786,6 +1793,16 @@ def auth_refresh(req: RefreshRequest) -> Dict[str, Any]:
     identity = _human_identity(principal)
     if identity is None:
         raise HTTPException(status_code=403, detail="该账号不是可登录的账号")
+    node = _account_node(principal)
+    if node is not None and node.status != "active":
+        # 与 authenticate 同口径: 节点停用/删除后 refresh 不得续期
+        # (epoch 比对只在状态变更 bump 时兜底, identity/节点状态
+        # 分开存时仍有窗口), 吊销旧 refresh 不留重试面。
+        handler.revoke_token(req.refresh_token)
+        raise HTTPException(
+            status_code=403,
+            detail={"code": "ACCOUNT_UNAVAILABLE",
+                    "message": "该账号当前不可用"})
     metadata = getattr(payload, "metadata", None)
     # metadata 非 dict / account_epoch 畸形 (非整数、bool) 一律按 epoch
     # 不符 fail-closed 吊销+401, 与 policy 预检同口径; 此前 int() 抛错
