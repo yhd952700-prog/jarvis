@@ -5614,6 +5614,24 @@ begin
       '\Documents\Fusion360') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Fusion360') or
+    { SolidEdgeInventor用户数据根精确同拒（第三百三十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      Documents\SolidEdge（模型）、
+      {userappdata}\SolidEdge（设置）、
+      Documents\Inventor（模型）与
+      {userappdata}\Inventor（设置）
+      本身三面零覆盖——卸载递归删连带删
+      CAD 模型与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\SolidEdge') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SolidEdge') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\Inventor') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Inventor') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -9428,6 +9446,24 @@ begin
       '\Documents\Fusion360') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Fusion360') or
+    { SolidEdgeInventor用户数据根精确同拒（第三百三十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      Documents\SolidEdge（模型）、
+      {userappdata}\SolidEdge（设置）、
+      Documents\Inventor（模型）与
+      {userappdata}\Inventor（设置）
+      本身三面零覆盖——卸载递归删连带删
+      CAD 模型与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\SolidEdge') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\SolidEdge') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\Inventor') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Inventor') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

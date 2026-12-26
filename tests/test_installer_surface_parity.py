@@ -25942,3 +25942,78 @@ def test_rhino_fusion360_user_data_roots_rejected() -> None:
         assert needle in macro, (
             f"NSI RhinoFusion360用户数据根宏缺 {needle}")
     assert "RhinoFusion360用户数据根" in macro
+
+def test_solidedge_inventor_user_data_roots_rejected() -> None:
+    """330C: SolidEdge/Inventor user data roots.
+
+    Documents\\SolidEdge (models),
+    %APPDATA%\\SolidEdge (settings),
+    Documents\\Inventor (models) and
+    %APPDATA%\\Inventor (settings) are in no
+    exact set on any face. Chosen as program,
+    data or backup dir, recursive deletion
+    removes CAD models and settings, with
+    no recovery. Reject exactly on all faces;
+    dedicated subdirs and ordinary same-name
+    dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百三十批 C" in text, (
+            f"{face} SolidEdgeInventor用户数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\documents\\solidedge",
+        "c:\\users\\u\\appdata\\roaming\\solidedge",
+        "c:\\users\\u\\documents\\inventor",
+        "c:\\users\\u\\appdata\\roaming\\inventor",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    profile = "C:\\Users\\u"
+    appdata = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(profile + "\\Documents\\SolidEdge")
+    assert is_root(appdata + "\\SolidEdge\\")
+    assert is_root(profile + "\\Documents\\Inventor")
+    assert is_root(appdata + "\\Inventor")
+    assert not is_root(
+        profile + "\\Documents\\SolidEdge\\JarvisData")
+    assert not is_root("D:\\SolidEdge")
+    assert not is_root("D:\\Inventor")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in (
+                ("{%USERPROFILE}", "Documents\\SolidEdge"),
+                ("{userappdata}", "SolidEdge"),
+                ("{%USERPROFILE}", "Documents\\Inventor"),
+                ("{userappdata}", "Inventor")):
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺SolidEdgeInventor用户"
+                f"数据根 {leaf}")
+        assert "SolidEdgeInventor用户数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ('"SolidEdge"', '"Inventor"'):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺SolidEdgeInventor用户"
+                f"数据根 {needle}")
+        assert "SolidEdgeInventor用户数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    for needle in ('"$PROFILE\\Documents\\SolidEdge"',
+                   '"$R3\\SolidEdge"',
+                   '"$PROFILE\\Documents\\Inventor"',
+                   '"$R3\\Inventor"'):
+        assert needle in macro, (
+            f"NSI SolidEdgeInventor用户数据根宏缺 {needle}")
+    assert "SolidEdgeInventor用户数据根" in macro
