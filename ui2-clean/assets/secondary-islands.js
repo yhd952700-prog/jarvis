@@ -11793,7 +11793,7 @@ function Er({
 }
 const Ca = "未连接后端，连接后可用";
 function Nj({
-  title: e = "未连接后端",
+  title: e = "",
   text: t,
   actionLabel: n,
   onAction: r,
@@ -11801,12 +11801,12 @@ function Nj({
   className: s
 }) {
   return o === "page" ? /* @__PURE__ */ l.jsxs("div", { className: "empty-state jc-state--offline" + (s ? " " + s : ""), "data-jc-state": "offline", children: [
-    /* @__PURE__ */ l.jsx("h3", { children: e }),
+    /* @__PURE__ */ l.jsx("h3", { children: e || "连接后可用" }),
     /* @__PURE__ */ l.jsx("p", { children: t }),
     n && r && /* @__PURE__ */ l.jsx("button", { type: "button", className: "btn-p", onClick: r, children: n })
   ] }) : /* @__PURE__ */ l.jsxs("p", { className: s || "sub", "data-jc-state": "offline", children: [
-    /* @__PURE__ */ l.jsx("b", { children: e }),
-    t ? " " + t : "",
+    e ? /* @__PURE__ */ l.jsx("b", { children: e }) : null,
+    t ? (e ? " " : "") + t : "",
     n && r && /* @__PURE__ */ l.jsxs(l.Fragment, { children: [
       " ",
       /* @__PURE__ */ l.jsx("button", { type: "button", className: "chip", onClick: r, children: n })
@@ -23883,6 +23883,7 @@ const QD = [
 function Zg({ title: e, items: t, live: n, bridge: r }) {
   return t.length ? /* @__PURE__ */ l.jsxs(l.Fragment, { children: [
     /* @__PURE__ */ l.jsx("h3", { className: "jc-sec-h", children: e }),
+    !n && /* @__PURE__ */ l.jsx("p", { className: "sub", children: "连接后端后可开关；现在只看本机内置目录。" }),
     /* @__PURE__ */ l.jsx("div", { className: "cards", children: t.map((o) => /* @__PURE__ */ l.jsxs(
       "div",
       {
@@ -23916,7 +23917,7 @@ function Zg({ title: e, items: t, live: n, bridge: r }) {
           /* @__PURE__ */ l.jsx("p", { children: o.description }),
           o.category ? /* @__PURE__ */ l.jsx("span", { className: "chip", children: o.category }) : null,
           " ",
-          /* @__PURE__ */ l.jsx("span", { className: "chip", children: n ? o.on ? o.onLabel : "已停用" : "未连接后端" }),
+          /* @__PURE__ */ l.jsx("span", { className: "chip", children: n ? o.on ? o.onLabel : "已停用" : "未启用" }),
           " ",
           /* @__PURE__ */ l.jsx("span", { className: "chip tap-main", "aria-hidden": "true", children: "查看详情 ›" })
         ]
@@ -24243,7 +24244,7 @@ function tT({ snap: e, bridge: t }) {
         {
           variant: "page",
           title: "还没有技能",
-          text: "点上方新建技能；未连接后端时只显示本机内置目录。"
+          text: "点上方新建技能；现在只显示本机内置目录。"
         }
       ) : null,
       e.live && e.library.length ? /* @__PURE__ */ l.jsxs(l.Fragment, { children: [
@@ -24344,7 +24345,7 @@ function tT({ snap: e, bridge: t }) {
         {
           variant: "page",
           title: "还没有工具",
-          text: "未连接后端时只显示本机内置目录；连接后这里显示真实工具与权限。"
+          text: "现在只显示本机内置目录；连接后这里显示真实工具与权限。"
         }
       ) : null,
       /* @__PURE__ */ l.jsx(
@@ -24661,7 +24662,7 @@ function nT({ modal: e, live: t, bridge: n }) {
               /* @__PURE__ */ l.jsx("b", { children: w.on ? w.onLabel : "已停用" })
             ] })
           ] }),
-          /* @__PURE__ */ l.jsx("p", { className: "sub jc-modal-sub", children: e.live ? "开关在卡片上调整；执行仍走审批，不在此直接运行。" : "未连接后端：这是本机内置目录，状态只保存在本机。" })
+          /* @__PURE__ */ l.jsx("p", { className: "sub jc-modal-sub", children: e.live ? "开关在卡片上调整；执行仍走审批，不在此直接运行。" : "这是本机内置目录，状态只保存在本机。" })
         ]
       }
     );
@@ -24678,7 +24679,7 @@ function nT({ modal: e, live: t, bridge: n }) {
         }
       )
     ] }), children: [
-      /* @__PURE__ */ l.jsx("p", { className: "sub jc-modal-sub", children: t ? "先登记名称与说明，启用与首跑另行审批。" : "未连接后端：技能只留本机，不保存到后端。" }),
+      /* @__PURE__ */ l.jsx("p", { className: "sub jc-modal-sub", children: t ? "先登记名称与说明，启用与首跑另行审批。" : "技能只留本机，不保存到后端。" }),
       /* @__PURE__ */ l.jsx("label", { children: "名称 *" }),
       /* @__PURE__ */ l.jsx(
         "input",
@@ -24786,7 +24787,7 @@ function nT({ modal: e, live: t, bridge: n }) {
         ) : n.onMcpAddSave({ name: i, transport: d, command: m, url: y, spaceId: j })), children: r ? "保存" : "添加" })
       ] }),
       children: [
-        /* @__PURE__ */ l.jsx("p", { className: "sub jc-modal-sub", children: t ? "密钥不在此填写（走保险库/后端配置）。未绑空间的服务只有你能用。" : "未连接后端：服务只留本机。密钥不在此填写（走保险库/后端配置）。" }),
+        /* @__PURE__ */ l.jsx("p", { className: "sub jc-modal-sub", children: t ? "密钥不在此填写（走保险库/后端配置）。未绑空间的服务只有你能用。" : "服务只留本机。密钥不在此填写（走保险库/后端配置）。" }),
         /* @__PURE__ */ l.jsxs("label", { children: [
           "名称",
           r ? "（不可改）" : " *"
@@ -27284,7 +27285,7 @@ function RT({ snap: e, bridge: t }) {
         ),
         /* @__PURE__ */ l.jsxs("p", { className: "sub dnd-hint", children: [
           "把任务卡拖到员工身上改派，拖到状态列改状态； 执行中、复核中、已完成、失败由系统和验证决定，不能拖入。",
-          !e.live && "未连接后端：拖动只改本机数据。"
+          !e.live && "拖动只改本机数据。"
         ] }),
         e.employees.length > 0 && /* @__PURE__ */ l.jsxs("div", { className: "dnd-emp-strip", "aria-label": "拖到员工改派", children: [
           /* @__PURE__ */ l.jsx("span", { className: "sub", children: "改派给：" }),
@@ -27691,7 +27692,7 @@ function DT({ snap: e, bridge: t }) {
               (c) => typeof c == "string" ? c : c.name || c.title || c.path || c.url || ""
             ).filter(Boolean).join("、") })
           ] }) }),
-          !e.detail.steps.length && !e.detail.runs.length && /* @__PURE__ */ l.jsx("p", { className: "sub", children: e.live ? "后端还没有返回执行步骤与记录，有进展会显示在这里。" : "未连接后端：这是本机任务，只有标题与状态，没有执行步骤与验证结论。" }),
+          !e.detail.steps.length && !e.detail.runs.length && /* @__PURE__ */ l.jsx("p", { className: "sub", children: e.live ? "后端还没有返回执行步骤与记录，有进展会显示在这里。" : "这是本机任务，只有标题与状态，没有执行步骤与验证结论。" }),
           e.detail.steps.map((c, u) => /* @__PURE__ */ l.jsx("div", { className: "work-row", children: /* @__PURE__ */ l.jsxs("div", { children: [
             c.name,
             /* @__PURE__ */ l.jsx("small", { children: c.statusLabel })

@@ -749,7 +749,7 @@ function TaskBoard({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge })
       <p className="sub dnd-hint">
         把任务卡拖到员工身上改派，拖到状态列改状态；
         执行中、复核中、已完成、失败由系统和验证决定，不能拖入。
-        {!snap.live && "未连接后端：拖动只改本机数据。"}
+        {!snap.live && "拖动只改本机数据。"}
       </p>
       {snap.employees.length > 0 && (
         <div className="dnd-emp-strip" aria-label="拖到员工改派">
@@ -1211,7 +1211,7 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
           {!snap.detail.steps.length && !snap.detail.runs.length && (
             <p className="sub">{snap.live
               ? "后端还没有返回执行步骤与记录，有进展会显示在这里。"
-              : "未连接后端：这是本机任务，只有标题与状态，没有执行步骤与验证结论。"}</p>
+              : "这是本机任务，只有标题与状态，没有执行步骤与验证结论。"}</p>
           )}
           {snap.detail.steps.map((s, i) => (
             <div className="work-row" key={"s" + i}>

@@ -135,6 +135,7 @@ function BuiltinCards({ title, items, live, bridge }:
   if (!items.length) return null;
   return (<>
     <h3 className="jc-sec-h">{title}</h3>
+    {!live && <p className="sub">连接后端后可开关；现在只看本机内置目录。</p>}
     <div className="cards">
       {items.map((it) => (
         <div className="card tap-card" key={it.kind + ":" + it.name}
@@ -159,7 +160,7 @@ function BuiltinCards({ title, items, live, bridge }:
           </div>
           <p>{it.description}</p>
           {it.category ? <span className="chip">{it.category}</span> : null}{" "}
-          <span className="chip">{!live ? "未连接后端"
+          <span className="chip">{!live ? "未启用"
             : it.on ? it.onLabel : "已停用"}</span>{" "}
           <span className="chip tap-main" aria-hidden="true">查看详情 ›</span>
         </div>
@@ -359,7 +360,7 @@ function SkillsPage({ snap, bridge }:
           text="换个关键词看看，或点上方新建技能。" />
       ) : !snap.builtinSkills.length && !snap.library.length ? (
         <EmptyState variant="page" title="还没有技能"
-          text="点上方新建技能；未连接后端时只显示本机内置目录。" />
+          text="点上方新建技能；现在只显示本机内置目录。" />
       ) : null}
       {snap.live && snap.library.length ? (<>
         <h3 className="jc-sec-h">本地技能库</h3>
@@ -426,7 +427,7 @@ function SkillsPage({ snap, bridge }:
       ) : null}
       {!snap.tools.length && !snap.builtinTools.length ? (
         <EmptyState variant="page" title="还没有工具"
-          text="未连接后端时只显示本机内置目录；连接后这里显示真实工具与权限。" />
+          text="现在只显示本机内置目录；连接后这里显示真实工具与权限。" />
       ) : null}
       <BuiltinCards title="内置工具" items={snap.builtinTools}
         live={snap.live} bridge={bridge} />
@@ -686,7 +687,7 @@ function SkillsModalView({ modal, live, bridge }:
         </div>
         <p className="sub jc-modal-sub">{modal.live
           ? "开关在卡片上调整；执行仍走审批，不在此直接运行。"
-          : "未连接后端：这是本机内置目录，状态只保存在本机。"}</p>
+          : "这是本机内置目录，状态只保存在本机。"}</p>
       </ModalShell>
     );
   }
@@ -699,7 +700,7 @@ function SkillsModalView({ modal, live, bridge }:
           新建</button>
       </>}>
         <p className="sub jc-modal-sub">{live ? "先登记名称与说明，启用与首跑另行审批。"
-          : "未连接后端：技能只留本机，不保存到后端。"}</p>
+          : "技能只留本机，不保存到后端。"}</p>
         <label>名称 *</label>
         <input aria-label="名称" type="text" value={name}
           placeholder="例如：查订单技能"
@@ -777,7 +778,7 @@ function SkillsModalView({ modal, live, bridge }:
     </>}>
       <p className="sub jc-modal-sub">{live
         ? "密钥不在此填写（走保险库/后端配置）。未绑空间的服务只有你能用。"
-        : "未连接后端：服务只留本机。密钥不在此填写（走保险库/后端配置）。"}</p>
+        : "服务只留本机。密钥不在此填写（走保险库/后端配置）。"}</p>
       <label>名称{editing ? "（不可改）" : " *"}</label>
       <input type="text" value={name} readOnly={!!editing}
         placeholder="例如：本地文件服务"

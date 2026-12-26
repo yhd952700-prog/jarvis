@@ -33,5 +33,7 @@ def test_28_identity_two_small_cards():
 def test_22_builtin_cards_honest_when_unconnected():
     # island receives live state and never claims enabled offline
     assert "live={snap.live}" in SKILLS
-    assert "未连接后端" in SKILLS
+    # fix J (32): one section note, per-card chip 未启用
+    assert "连接后端后可开关；现在只看本机内置目录。" in SKILLS
+    assert '<span className="chip">{!live ? "未启用"' in SKILLS
     assert "disabled={!live}" in SKILLS

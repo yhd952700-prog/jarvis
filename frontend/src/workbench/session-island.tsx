@@ -189,10 +189,10 @@ export function SessionIslandView({ snap, bridge }: { snap: SessionSnapshot; bri
             <button type="button" disabled={snap.busy} onClick={() => bridge.onRefresh()}>刷新</button>
             <button type="button" disabled={snap.busy} onClick={() => bridge.onExport("")}>导出全部会话</button>
             <span className="st">
-              {snap.live ? "真实后端会话" : "本机会话（未连接后端）"} · 共 {snap.total} 个
+              {snap.live ? "真实后端会话" : "本机会话"} · 共 {snap.total} 个
             </span>
           </div>
-          {!snap.live && <p className="st">未连接后端：会话只存本机；连接后端后显示后端会话列表，置顶为本机偏好。</p>}
+          {!snap.live && <p className="st">会话只存本机；连接后显示后端会话列表，置顶为本机偏好。</p>}
           {snap.loading && <LoadingSkeleton label="正在加载后端会话…" rows={2} className="st" />}
           {snap.error && <div className="err" role="alert">{snap.error}</div>}
           {snap.notice && <p className="st" role="status">{snap.notice}</p>}

@@ -153,7 +153,7 @@ export const NOT_CONNECTED_REASON = "未连接后端，连接后可用";
 /** Not-connected state: same morphology as EmptyState inline/page,
  * but data-jc-state="offline" so empty vs offline stay distinct
  * for guards, styling (warm tint) and screen readers. */
-export function NotConnectedState({ title = "未连接后端", text,
+export function NotConnectedState({ title = "", text,
   actionLabel, onAction, variant = "inline", className }: {
   title?: string; text: string; actionLabel?: string;
   onAction?: () => void; variant?: "page" | "inline";
@@ -163,7 +163,7 @@ export function NotConnectedState({ title = "未连接后端", text,
     return (
       <div className={"empty-state jc-state--offline"
         + (className ? " " + className : "")} data-jc-state="offline">
-        <h3>{title}</h3>
+        <h3>{title || "连接后可用"}</h3>
         <p>{text}</p>
         {actionLabel && onAction && (
           <button type="button" className="btn-p" onClick={onAction}>
@@ -174,7 +174,7 @@ export function NotConnectedState({ title = "未连接后端", text,
   }
   return (
     <p className={className || "sub"} data-jc-state="offline">
-      <b>{title}</b>{text ? " " + text : ""}
+      {title ? <b>{title}</b> : null}{text ? (title ? " " : "") + text : ""}
       {actionLabel && onAction && (
         <> <button type="button" className="chip" onClick={onAction}>
           {actionLabel}</button></>

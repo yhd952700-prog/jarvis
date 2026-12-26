@@ -179,7 +179,7 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
               <TerminalIcon /></span>
             <span className="jc-term-lb">终端</span>
             <span className="jc-term-st">{
-              !snap.live ? "未连接后端"
+              !snap.live ? "连接后可用"
               : snap.terminal?.sessionActive ? "会话进行中 · 每命令逐条审批"
               : snap.terminal?.enabled ? "已启用 · 每命令逐条审批"
               : "未启用 · 后端开关默认关"}</span>
