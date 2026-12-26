@@ -1,0 +1,457 @@
+"""CRM（HubSpot）面判定唯一权威（crm-check 20261226）。
+
+联系人/公司/交易/工单/通用 CRM 对象/管道/邮件/分析/表单的
+写面形状与读面解析同走本模块。Salesforce/Bulk 面归
+salesforce_value/bulk_value 既有权威，不重判；路径段转义归
+path_quote 既有权威。
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+import unicodedata
+from datetime import date, datetime
+from typing import Any, Optional
+
+_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_OBJECT_TYPE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+_TOKEN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+_MAX_PROPERTIES = 500
+_MAX_PROPERTY_LIST = 200
+_MAX_TEXT = 10000
+
+
+def _clean_text(value: Any, limit: int) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text or len(text) > limit:
+        return None
+    if any(unicodedata.category(ch) in ("Cc", "Cs") for ch in text):
+        return None
+    return text
+
+
+def _require(value: Optional[str], what: str) -> str:
+    if value is None:
+        raise ValueError(f"invalid crm {what}")
+    return value
+
+
+def crm_bool_or_raise(value: Any, what: str) -> bool:
+    if not isinstance(value, bool):
+        raise ValueError(f"crm {what} must be bool")
+    return value
+
+
+def crm_limit_or_raise(value: Any, maximum: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) \
+            or not 1 <= value <= maximum:
+        raise ValueError("invalid crm limit")
+    return value
+
+
+def crm_offset_or_raise(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) \
+            or not 0 <= value <= 1_000_000:
+        raise ValueError("invalid crm offset")
+    return value
+
+
+def crm_id_or_raise(value: Any, what: str = "id") -> str:
+    """记录 id：文字 token（邮箱形 id 亦可），拒容器/空白/斜杠。"""
+    if isinstance(value, bool):
+        raise ValueError(f"invalid crm {what}")
+    if isinstance(value, int):
+        if value <= 0:
+            raise ValueError(f"invalid crm {what}")
+        return str(value)
+    text = _clean_text(value, 320)
+    if text is None or any(ch.isspace() or ch in "/\\" for ch in text):
+        raise ValueError(f"invalid crm {what}")
+    return text
+
+
+def crm_object_type_or_raise(value: Any) -> str:
+    text = _clean_text(value, 128)
+    if text is None or not _OBJECT_TYPE.match(text):
+        raise ValueError("invalid crm object_type")
+    return text
+
+
+def crm_token_or_raise(value: Any, what: str, limit: int = 128) -> str:
+    text = _clean_text(value, limit)
+    if text is None or not _TOKEN.match(text):
+        raise ValueError(f"invalid crm {what}")
+    return text
+
+
+def crm_text_or_raise(value: Any, what: str, limit: int = 255) -> str:
+    return _require(_clean_text(value, limit), what)
+
+
+def crm_optional_text_or_raise(value: Any, what: str,
+                               limit: int = 255) -> str:
+    if value is None or value == "":
+        return ""
+    return crm_text_or_raise(value, what, limit)
+
+
+def crm_email_or_raise(value: Any) -> str:
+    text = _clean_text(value, 320)
+    if text is None or text.count("@") != 1 \
+            or any(ch.isspace() for ch in text):
+        raise ValueError("invalid crm email")
+    local, _, domain = text.partition("@")
+    if not local or "." not in domain or domain.startswith(".") \
+            or domain.endswith("."):
+        raise ValueError("invalid crm email")
+    return text
+
+
+def crm_cursor_or_none(value: Any) -> Optional[str]:
+    if value is None or value == "":
+        return None
+    text = _clean_text(value, 1024)
+    if text is None or any(ch.isspace() for ch in text):
+        raise ValueError("invalid crm cursor")
+    return text
+
+
+def crm_property_list_or_none(value: Any) -> Optional[list]:
+    """属性列表：裸字符串是一个属性，逐项标识，去重保序。"""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple)) \
+            or len(value) > _MAX_PROPERTY_LIST:
+        raise ValueError("invalid crm properties list")
+    out = []
+    for item in value:
+        text = _clean_text(item, 128)
+        if text is None or not _IDENT.match(text):
+            raise ValueError("invalid crm property name")
+        if text not in out:
+            out.append(text)
+    return out or None
+
+
+def _json_bounded(value: Any, what: str) -> Any:
+    try:
+        encoded = json.dumps(value, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"crm {what} not JSON serializable") from exc
+    if len(encoded) > 1_000_000:
+        raise ValueError(f"crm {what} exceeds size limit")
+    return value
+
+
+def crm_properties_or_raise(properties: Any) -> dict:
+    """写面 properties：非空有界 dict，键标识，值有限 JSON。"""
+    if not isinstance(properties, dict) or not properties:
+        raise ValueError("crm properties must be a non-empty dict")
+    if len(properties) > _MAX_PROPERTIES:
+        raise ValueError("crm properties exceed limit")
+    out = {}
+    for key, value in properties.items():
+        text = _clean_text(key, 128)
+        if text is None or not _IDENT.match(text):
+            raise ValueError("invalid crm property name")
+        out[text] = value
+    return _json_bounded(out, "properties")
+
+
+def crm_named_properties_or_raise(named: dict, kwargs: dict) -> dict:
+    """便利面：kwargs 不得覆盖具名 properties，空值丢弃保 0/False。"""
+    if not isinstance(kwargs, dict):
+        raise ValueError("invalid crm properties")
+    overlap = set(named) & set(kwargs)
+    if overlap:
+        raise ValueError(
+            f"crm property {sorted(overlap)[0]} given twice")
+    merged = dict(named)
+    merged.update(kwargs)
+    merged = {k: v for k, v in merged.items()
+              if v is not None and v != ""}
+    return crm_properties_or_raise(merged)
+
+
+def crm_amount_or_raise(value: Any) -> str:
+    """交易金额：空或有限数（文字/数值），归一文字。"""
+    if value is None or value == "":
+        return ""
+    if isinstance(value, bool):
+        raise ValueError("invalid crm amount")
+    if isinstance(value, (int, float)):
+        amount = float(value)
+    elif isinstance(value, str):
+        try:
+            amount = float(value.strip())
+        except ValueError as exc:
+            raise ValueError("invalid crm amount") from exc
+    else:
+        raise ValueError("invalid crm amount")
+    if not math.isfinite(amount) or abs(amount) > 10 ** 15:
+        raise ValueError("invalid crm amount")
+    return value.strip() if isinstance(value, str) else repr(amount)
+
+
+def crm_date_or_raise(value: Any, what: str = "date") -> str:
+    """日期：空或真 ISO 日期/日期时间。"""
+    if value is None or value == "":
+        return ""
+    text = _clean_text(value, 64)
+    if text is None:
+        raise ValueError(f"invalid crm {what}")
+    try:
+        date.fromisoformat(text)
+        return text
+    except ValueError:
+        pass
+    try:
+        datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError(f"invalid crm {what}") from exc
+    return text
+
+
+def crm_query_or_raise(value: Any) -> str:
+    return crm_text_or_raise(value, "search query", 1000)
+
+
+def crm_filter_groups_or_raise(value: Any) -> list:
+    """搜索 filterGroups：有界组/过滤器，属性标识、算子 token。"""
+    if not isinstance(value, (list, tuple)) or not value \
+            or len(value) > 10:
+        raise ValueError("invalid crm filterGroups")
+    out = []
+    for group in value:
+        if not isinstance(group, dict):
+            raise ValueError("invalid crm filter group")
+        filters = group.get("filters")
+        if not isinstance(filters, (list, tuple)) or not filters \
+                or len(filters) > 20:
+            raise ValueError("invalid crm filters")
+        clean_filters = []
+        for item in filters:
+            if not isinstance(item, dict):
+                raise ValueError("invalid crm filter")
+            clean = dict(item)
+            name = _clean_text(item.get("propertyName"), 128)
+            if name is None or not _IDENT.match(name):
+                raise ValueError("invalid crm filter propertyName")
+            clean["propertyName"] = name
+            clean["operator"] = crm_token_or_raise(
+                item.get("operator"), "filter operator", 64)
+            clean_filters.append(clean)
+        clean_group = dict(group)
+        clean_group["filters"] = clean_filters
+        out.append(clean_group)
+    return _json_bounded(out, "filterGroups")
+
+
+def crm_sorts_or_none(value: Any) -> Optional[list]:
+    if value is None:
+        return None
+    if not isinstance(value, (list, tuple)) or len(value) > 10:
+        raise ValueError("invalid crm sorts")
+    out = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise ValueError("invalid crm sort")
+        name = _clean_text(item.get("propertyName"), 128)
+        if name is None or not _IDENT.match(name):
+            raise ValueError("invalid crm sort propertyName")
+        direction = item.get("direction", "ASCENDING")
+        if direction not in ("ASCENDING", "DESCENDING"):
+            raise ValueError("invalid crm sort direction")
+        out.append({"propertyName": name, "direction": direction})
+    return out or None
+
+
+def crm_analytics_or_raise(report_type: Any, start_date: Any,
+                           end_date: Any, metrics: Any,
+                           dimensions: Any, filters: Any) -> tuple:
+    report = crm_token_or_raise(report_type, "report_type")
+    start = crm_date_or_raise(start_date, "start_date")
+    end = crm_date_or_raise(end_date, "end_date")
+    if not start or not end or start[:10] > end[:10]:
+        raise ValueError("invalid crm analytics date range")
+    clean_filters = None
+    if filters is not None:
+        if not isinstance(filters, (list, tuple)) or len(filters) > 50 \
+                or any(not isinstance(f, dict) for f in filters):
+            raise ValueError("invalid crm analytics filters")
+        clean_filters = _json_bounded(
+            [dict(f) for f in filters], "analytics filters") or None
+    return (report, start, end,
+            crm_property_list_or_none(metrics),
+            crm_property_list_or_none(dimensions),
+            clean_filters)
+
+
+def crm_form_or_raise(name: Any, fields: Any, action: Any,
+                      submit_text: Any, redirect: Any,
+                      kwargs: dict) -> dict:
+    """表单写面：fields 须 dict 列表（裸串不逐字），kwargs 不覆盖。"""
+    form_name = crm_text_or_raise(name, "form name")
+    if not isinstance(fields, (list, tuple)) or not fields \
+            or len(fields) > 100 \
+            or any(not isinstance(f, dict) for f in fields):
+        raise ValueError("invalid crm form fields")
+    form: dict = {
+        "name": form_name,
+        "formFieldGroups": [{"fields": [dict(f)]} for f in fields],
+        "submitText": crm_optional_text_or_raise(
+            submit_text, "submit_text") or "Submit",
+    }
+    for key, value in (("action", action), ("redirect", redirect)):
+        text = crm_optional_text_or_raise(value, key, 2048)
+        if text:
+            if not text.startswith(("https://", "http://")) \
+                    or any(ch.isspace() for ch in text):
+                raise ValueError(f"invalid crm form {key}")
+            form[key] = text
+    if not isinstance(kwargs, dict):
+        raise ValueError("invalid crm form properties")
+    overlap = set(form) & set(kwargs)
+    if overlap:
+        raise ValueError(f"crm form {sorted(overlap)[0]} given twice")
+    for key in kwargs:
+        if not isinstance(key, str) or not _IDENT.match(key):
+            raise ValueError("invalid crm form property name")
+    form.update(kwargs)
+    return _json_bounded(form, "form")
+
+
+def crm_webhook_timestamp_ok(value: Any, now: float) -> bool:
+    """重放窗：时间戳须真有限数（秒或毫秒），垃圾/NaN 拒。"""
+    if not isinstance(value, str):
+        return False
+    try:
+        ts = float(value.strip())
+    except ValueError:
+        return False
+    if not math.isfinite(ts) or ts <= 0:
+        return False
+    if ts > 10 ** 11:  # HubSpot 真头为毫秒
+        ts /= 1000.0
+    return abs(now - ts) <= 300
+
+
+def crm_retry_after(value: Any, default: float = 10.0) -> float:
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(seconds):
+        return default
+    return min(max(seconds, 0.0), 3600.0)
+
+
+def crm_error_message(data: Any, fallback: str) -> str:
+    if isinstance(data, dict):
+        msg = _clean_text(data.get("message"), 500)
+        if msg:
+            return msg
+        errors = data.get("errors")
+        if isinstance(errors, list) and errors \
+                and isinstance(errors[0], dict):
+            return _clean_text(errors[0].get("message"), 500) or fallback
+    return fallback
+
+
+# ----------------------------------------------------------------------
+# 读面清洗
+# ----------------------------------------------------------------------
+
+def crm_text_value(value: Any, limit: int = _MAX_TEXT) -> str:
+    if isinstance(value, str):
+        return value[:limit]
+    if isinstance(value, bool):
+        return ""
+    if isinstance(value, int):
+        return str(value)
+    return ""
+
+
+def crm_int_value(value: Any) -> int:
+    if isinstance(value, bool):
+        return 0
+    if isinstance(value, int):
+        return value if abs(value) <= 10 ** 15 else 0
+    if isinstance(value, str):
+        try:
+            parsed = int(value.strip())
+        except ValueError:
+            return 0
+        return parsed if abs(parsed) <= 10 ** 15 else 0
+    return 0
+
+
+def crm_float_value(value: Any) -> float:
+    if isinstance(value, bool):
+        return 0.0
+    if isinstance(value, (int, float)):
+        number = float(value)
+    elif isinstance(value, str):
+        try:
+            number = float(value.strip())
+        except ValueError:
+            return 0.0
+    else:
+        return 0.0
+    return number if math.isfinite(number) and abs(number) <= 10 ** 15 \
+        else 0.0
+
+
+def crm_record_fields(data: Any) -> dict:
+    """CRM 记录读面：坏形状读空，archived 只认真 True，副本不别名。"""
+    if not isinstance(data, dict):
+        data = {}
+    props = data.get("properties")
+    props = dict(props) if isinstance(props, dict) else {}
+    return {
+        "id": crm_text_value(data.get("id"), 320),
+        "properties": props,
+        "created_at": crm_text_value(data.get("createdAt"), 64),
+        "updated_at": crm_text_value(data.get("updatedAt"), 64),
+        "archived": data.get("archived") is True,
+        "extra": dict(data),
+    }
+
+
+def crm_page(data: Any, key: str = "results") -> tuple:
+    """列表页读面：坏行跳过，paging 垃圾读无下一页。"""
+    if not isinstance(data, dict):
+        return [], None, False
+    rows = data.get(key)
+    rows = [r for r in rows if isinstance(r, dict)] \
+        if isinstance(rows, list) else []
+    cursor = None
+    paging = data.get("paging")
+    if isinstance(paging, dict):
+        nxt = paging.get("next")
+        if isinstance(nxt, dict):
+            after = nxt.get("after")
+            if isinstance(after, str) and after.strip() \
+                    and len(after) <= 1024 \
+                    and not any(ch.isspace() for ch in after):
+                cursor = after.strip()
+    return rows, cursor, cursor is not None
+
+
+def crm_total_value(data: Any, key: str = "total") -> int:
+    if not isinstance(data, dict):
+        return 0
+    total = crm_int_value(data.get(key))
+    return total if total >= 0 else 0
+
+
+def crm_dict_rows(data: Any, key: str) -> list:
+    rows = data.get(key) if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        return []
+    return [dict(r) for r in rows if isinstance(r, dict)]

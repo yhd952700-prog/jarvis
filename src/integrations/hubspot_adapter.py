@@ -26,6 +26,19 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.crm_value import (
+    crm_amount_or_raise, crm_analytics_or_raise, crm_bool_or_raise,
+    crm_cursor_or_none, crm_date_or_raise, crm_dict_rows,
+    crm_email_or_raise, crm_error_message, crm_filter_groups_or_raise,
+    crm_float_value, crm_form_or_raise, crm_id_or_raise, crm_int_value,
+    crm_limit_or_raise, crm_named_properties_or_raise,
+    crm_object_type_or_raise, crm_offset_or_raise,
+    crm_optional_text_or_raise, crm_page, crm_properties_or_raise,
+    crm_property_list_or_none, crm_query_or_raise, crm_record_fields,
+    crm_retry_after, crm_sorts_or_none, crm_text_or_raise,
+    crm_text_value, crm_token_or_raise, crm_total_value,
+    crm_webhook_timestamp_ok,
+)
 from src.common.path_quote import quote_segment
 
 
@@ -260,9 +273,11 @@ class HubSpotAdapter(BaseIntegrationAdapter):
         # Primary: validate token via access tokens info endpoint
         try:
             data = self._api_call("GET", "oauth/v1/access-tokens/info")
-            self._hub_id = data.get("hub_id")
-            self._app_id = data.get("app_id")
-            self._token_info = data
+            if not isinstance(data, dict):
+                raise IntegrationError("invalid HubSpot token response")
+            self._hub_id = crm_int_value(data.get("hub_id")) or None
+            self._app_id = crm_int_value(data.get("app_id")) or None
+            self._token_info = dict(data)
             connected = True
         except Exception as e:
             primary_error = e
@@ -324,24 +339,23 @@ class HubSpotAdapter(BaseIntegrationAdapter):
         Returns:
             Tuple of (contacts list, next_cursor, has_more).
         """
-        params: Dict[str, Any] = {"limit": min(limit, 100)}
-        if after:
-            params["after"] = after
-        if properties:
-            params["properties"] = ",".join(properties)
-        if properties_with_history:
+        params: Dict[str, Any] = {"limit": crm_limit_or_raise(limit, 100)}
+        cursor = crm_cursor_or_none(after)
+        if cursor:
+            params["after"] = cursor
+        props = crm_property_list_or_none(properties)
+        if props:
+            params["properties"] = ",".join(props)
+        if crm_bool_or_raise(properties_with_history, "properties_with_history"):
             params["propertiesWithHistory"] = "true"
-        if archived:
+        if crm_bool_or_raise(archived, "archived"):
             params["archived"] = "true"
 
         data = self._api_call(
             "GET", "crm/v3/objects/contacts", params=params,
         )
-        contacts = [self._parse_contact(c) for c in data.get("results", [])]
-        paging = data.get("paging", {})
-        next_cursor = paging.get("next", {}).get("after")
-        has_more = bool(paging.get("next"))
-        return contacts, next_cursor, has_more
+        rows, next_cursor, has_more = crm_page(data)
+        return [self._parse_contact(r) for r in rows], next_cursor, has_more
 
     def get_contact(self, contact_id: str,
                     properties: Optional[List[str]] = None,
@@ -349,14 +363,16 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                     archived: bool = False) -> HubSpotContact:
         """Get a contact by ID."""
         params: Dict[str, Any] = {}
-        if properties:
-            params["properties"] = ",".join(properties)
-        if archived:
+        props = crm_property_list_or_none(properties)
+        if props:
+            params["properties"] = ",".join(props)
+        if crm_bool_or_raise(archived, "archived"):
             params["archived"] = "true"
-        if id_property != "id":
-            params["idProperty"] = id_property
+        id_prop = crm_token_or_raise(id_property, "id_property")
+        if id_prop != "id":
+            params["idProperty"] = id_prop
 
-        path = f"crm/v3/objects/contacts/{quote_segment(contact_id)}"
+        path = f"crm/v3/objects/contacts/{quote_segment(crm_id_or_raise(contact_id))}"
         data = self._api_call("GET", path, params=params)
         return self._parse_contact(data)
 
@@ -364,6 +380,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                              properties: Optional[List[str]] = None
                              ) -> Optional[HubSpotContact]:
         """Get a contact by email address."""
+        email = crm_email_or_raise(email)
         try:
             return self.get_contact(
                 email, properties=properties, id_property="email",
@@ -380,19 +397,17 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                        company: str = "",
                        **kwargs: Any) -> HubSpotContact:
         """Create a new contact."""
-        properties: Dict[str, Any] = {
-            "email": email,
-            "firstname": first_name,
-            "lastname": last_name,
-            "phone": phone,
-            "company": company,
-        }
-        properties.update(kwargs)
-        properties = {k: v for k, v in properties.items() if v}
+        properties = crm_named_properties_or_raise({
+            "email": crm_email_or_raise(email),
+            "firstname": crm_optional_text_or_raise(first_name, "first_name"),
+            "lastname": crm_optional_text_or_raise(last_name, "last_name"),
+            "phone": crm_optional_text_or_raise(phone, "phone", 64),
+            "company": crm_optional_text_or_raise(company, "company"),
+        }, kwargs)
 
         data = self._api_call(
             "POST", "crm/v3/objects/contacts",
-            json_body={"properties": properties},
+            json_body={"properties": crm_properties_or_raise(properties)},
         )
         return self._parse_contact(data)
 
@@ -400,14 +415,14 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                        properties: Dict[str, Any]) -> HubSpotContact:
         """Update a contact."""
         data = self._api_call(
-            "PATCH", f"crm/v3/objects/contacts/{quote_segment(contact_id)}",
-            json_body={"properties": properties},
+            "PATCH", f"crm/v3/objects/contacts/{quote_segment(crm_id_or_raise(contact_id))}",
+            json_body={"properties": crm_properties_or_raise(properties)},
         )
         return self._parse_contact(data)
 
     def delete_contact(self, contact_id: str) -> bool:
         """Archive (soft-delete) a contact. Returns True on success."""
-        return self._delete_bool(f"crm/v3/objects/contacts/{quote_segment(contact_id)}")
+        return self._delete_bool(f"crm/v3/objects/contacts/{quote_segment(crm_id_or_raise(contact_id))}")
 
     def search_contacts(self, query: str,
                         properties: Optional[List[str]] = None,
@@ -418,22 +433,24 @@ class HubSpotAdapter(BaseIntegrationAdapter):
             "filters": [{
                 "propertyName": "email",
                 "operator": "CONTAINS_TOKEN",
-                "value": query,
+                "value": crm_query_or_raise(query),
             }],
         }]
 
         payload: Dict[str, Any] = {
             "filterGroups": filter_groups,
-            "limit": min(limit, 100),
+            "limit": crm_limit_or_raise(limit, 100),
         }
-        if properties:
-            payload["properties"] = properties
+        props = crm_property_list_or_none(properties)
+        if props:
+            payload["properties"] = props
 
         data = self._api_call(
             "POST", "crm/v3/objects/contacts/search",
             json_body=payload,
         )
-        return [self._parse_contact(c) for c in data.get("results", [])]
+        rows, _cursor, _more = crm_page(data)
+        return [self._parse_contact(r) for r in rows]
 
     # ------------------------------------------------------------------
     # Companies
@@ -446,35 +463,35 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                        archived: bool = False,
                        ) -> Tuple[List[HubSpotCompany], Optional[str], bool]:
         """List companies."""
-        params: Dict[str, Any] = {"limit": min(limit, 100)}
-        if after:
-            params["after"] = after
-        if properties:
-            params["properties"] = ",".join(properties)
-        if archived:
+        params: Dict[str, Any] = {"limit": crm_limit_or_raise(limit, 100)}
+        cursor = crm_cursor_or_none(after)
+        if cursor:
+            params["after"] = cursor
+        props = crm_property_list_or_none(properties)
+        if props:
+            params["properties"] = ",".join(props)
+        if crm_bool_or_raise(archived, "archived"):
             params["archived"] = "true"
 
         data = self._api_call(
             "GET", "crm/v3/objects/companies", params=params,
         )
-        companies = [self._parse_company(c) for c in data.get("results", [])]
-        paging = data.get("paging", {})
-        next_cursor = paging.get("next", {}).get("after")
-        has_more = bool(paging.get("next"))
-        return companies, next_cursor, has_more
+        rows, next_cursor, has_more = crm_page(data)
+        return [self._parse_company(r) for r in rows], next_cursor, has_more
 
     def get_company(self, company_id: str,
                     properties: Optional[List[str]] = None,
                     archived: bool = False) -> HubSpotCompany:
         """Get a company by ID."""
         params: Dict[str, Any] = {}
-        if properties:
-            params["properties"] = ",".join(properties)
-        if archived:
+        props = crm_property_list_or_none(properties)
+        if props:
+            params["properties"] = ",".join(props)
+        if crm_bool_or_raise(archived, "archived"):
             params["archived"] = "true"
 
         data = self._api_call(
-            "GET", f"crm/v3/objects/companies/{quote_segment(company_id)}",
+            "GET", f"crm/v3/objects/companies/{quote_segment(crm_id_or_raise(company_id))}",
             params=params,
         )
         return self._parse_company(data)
@@ -487,20 +504,19 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                        website: str = "",
                        **kwargs: Any) -> HubSpotCompany:
         """Create a new company."""
-        properties: Dict[str, Any] = {
-            "name": name,
-            "domain": domain,
-            "description": description,
-            "industry": industry,
-            "phone": phone,
-            "website": website,
-        }
-        properties.update(kwargs)
-        properties = {k: v for k, v in properties.items() if v}
+        properties = crm_named_properties_or_raise({
+            "name": crm_text_or_raise(name, "company name"),
+            "domain": crm_optional_text_or_raise(domain, "domain"),
+            "description": crm_optional_text_or_raise(
+                description, "description", 10000),
+            "industry": crm_optional_text_or_raise(industry, "industry"),
+            "phone": crm_optional_text_or_raise(phone, "phone", 64),
+            "website": crm_optional_text_or_raise(website, "website", 2048),
+        }, kwargs)
 
         data = self._api_call(
             "POST", "crm/v3/objects/companies",
-            json_body={"properties": properties},
+            json_body={"properties": crm_properties_or_raise(properties)},
         )
         return self._parse_company(data)
 
@@ -508,14 +524,14 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                        properties: Dict[str, Any]) -> HubSpotCompany:
         """Update a company."""
         data = self._api_call(
-            "PATCH", f"crm/v3/objects/companies/{quote_segment(company_id)}",
-            json_body={"properties": properties},
+            "PATCH", f"crm/v3/objects/companies/{quote_segment(crm_id_or_raise(company_id))}",
+            json_body={"properties": crm_properties_or_raise(properties)},
         )
         return self._parse_company(data)
 
     def delete_company(self, company_id: str) -> bool:
         """Archive a company. Returns True on success."""
-        return self._delete_bool(f"crm/v3/objects/companies/{quote_segment(company_id)}")
+        return self._delete_bool(f"crm/v3/objects/companies/{quote_segment(crm_id_or_raise(company_id))}")
 
     # ------------------------------------------------------------------
     # Deals
@@ -528,35 +544,35 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                    archived: bool = False,
                    ) -> Tuple[List[HubSpotDeal], Optional[str], bool]:
         """List deals."""
-        params: Dict[str, Any] = {"limit": min(limit, 100)}
-        if after:
-            params["after"] = after
-        if properties:
-            params["properties"] = ",".join(properties)
-        if archived:
+        params: Dict[str, Any] = {"limit": crm_limit_or_raise(limit, 100)}
+        cursor = crm_cursor_or_none(after)
+        if cursor:
+            params["after"] = cursor
+        props = crm_property_list_or_none(properties)
+        if props:
+            params["properties"] = ",".join(props)
+        if crm_bool_or_raise(archived, "archived"):
             params["archived"] = "true"
 
         data = self._api_call(
             "GET", "crm/v3/objects/deals", params=params,
         )
-        deals = [self._parse_deal(d) for d in data.get("results", [])]
-        paging = data.get("paging", {})
-        next_cursor = paging.get("next", {}).get("after")
-        has_more = bool(paging.get("next"))
-        return deals, next_cursor, has_more
+        rows, next_cursor, has_more = crm_page(data)
+        return [self._parse_deal(r) for r in rows], next_cursor, has_more
 
     def get_deal(self, deal_id: str,
                  properties: Optional[List[str]] = None,
                  archived: bool = False) -> HubSpotDeal:
         """Get a deal by ID."""
         params: Dict[str, Any] = {}
-        if properties:
-            params["properties"] = ",".join(properties)
-        if archived:
+        props = crm_property_list_or_none(properties)
+        if props:
+            params["properties"] = ",".join(props)
+        if crm_bool_or_raise(archived, "archived"):
             params["archived"] = "true"
 
         data = self._api_call(
-            "GET", f"crm/v3/objects/deals/{quote_segment(deal_id)}", params=params,
+            "GET", f"crm/v3/objects/deals/{quote_segment(crm_id_or_raise(deal_id))}", params=params,
         )
         return self._parse_deal(data)
 
@@ -568,21 +584,19 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                     description: str = "",
                     **kwargs: Any) -> HubSpotDeal:
         """Create a new deal."""
-        properties: Dict[str, Any] = {
-            "dealname": dealname,
-            "amount": amount,
-            "dealstage": dealstage,
-            "pipeline": pipeline,
-            "description": description,
-        }
-        if closedate:
-            properties["closedate"] = closedate
-        properties.update(kwargs)
-        properties = {k: v for k, v in properties.items() if v}
+        properties = crm_named_properties_or_raise({
+            "dealname": crm_text_or_raise(dealname, "dealname"),
+            "amount": crm_amount_or_raise(amount),
+            "dealstage": crm_token_or_raise(dealstage, "dealstage"),
+            "pipeline": crm_token_or_raise(pipeline, "pipeline"),
+            "description": crm_optional_text_or_raise(
+                description, "description", 10000),
+            "closedate": crm_date_or_raise(closedate, "closedate"),
+        }, kwargs)
 
         data = self._api_call(
             "POST", "crm/v3/objects/deals",
-            json_body={"properties": properties},
+            json_body={"properties": crm_properties_or_raise(properties)},
         )
         return self._parse_deal(data)
 
@@ -590,19 +604,20 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                     properties: Dict[str, Any]) -> HubSpotDeal:
         """Update a deal."""
         data = self._api_call(
-            "PATCH", f"crm/v3/objects/deals/{quote_segment(deal_id)}",
-            json_body={"properties": properties},
+            "PATCH", f"crm/v3/objects/deals/{quote_segment(crm_id_or_raise(deal_id))}",
+            json_body={"properties": crm_properties_or_raise(properties)},
         )
         return self._parse_deal(data)
 
     def delete_deal(self, deal_id: str) -> bool:
         """Archive a deal. Returns True on success."""
-        return self._delete_bool(f"crm/v3/objects/deals/{quote_segment(deal_id)}")
+        return self._delete_bool(f"crm/v3/objects/deals/{quote_segment(crm_id_or_raise(deal_id))}")
 
     def move_deal_stage(self, deal_id: str,
                         new_stage: str) -> HubSpotDeal:
         """Move a deal to a new pipeline stage."""
-        return self.update_deal(deal_id, {"dealstage": new_stage})
+        return self.update_deal(
+            deal_id, {"dealstage": crm_token_or_raise(new_stage, "dealstage")})
 
     # ------------------------------------------------------------------
     # Deal pipelines
@@ -612,17 +627,19 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                             archived: bool = False
                             ) -> List[HubSpotPipeline]:
         """List all deal pipelines."""
-        params = {"archived": "true"} if archived else {}
+        params = {"archived": "true"} \
+            if crm_bool_or_raise(archived, "archived") else {}
         data = self._api_call(
             "GET", "crm/v3/pipelines/deals",
             params=params if params else None,
         )
-        return [self._parse_pipeline(p) for p in data.get("results", [])]
+        rows, _c, _m = crm_page(data)
+        return [self._parse_pipeline(r) for r in rows]
 
     def get_deal_pipeline(self, pipeline_id: str) -> HubSpotPipeline:
         """Get a specific deal pipeline."""
         data = self._api_call(
-            "GET", f"crm/v3/pipelines/deals/{quote_segment(pipeline_id)}",
+            "GET", f"crm/v3/pipelines/deals/{quote_segment(crm_id_or_raise(pipeline_id))}",
         )
         return self._parse_pipeline(data)
 
@@ -643,34 +660,33 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                      archived: bool = False,
                      ) -> Tuple[List[HubSpotCRMObject], Optional[str], bool]:
         """List objects of a given CRM type."""
-        params: Dict[str, Any] = {"limit": min(limit, 100)}
-        if after:
-            params["after"] = after
-        if properties:
-            params["properties"] = ",".join(properties)
-        if archived:
+        params: Dict[str, Any] = {"limit": crm_limit_or_raise(limit, 100)}
+        cursor = crm_cursor_or_none(after)
+        if cursor:
+            params["after"] = cursor
+        props = crm_property_list_or_none(properties)
+        if props:
+            params["properties"] = ",".join(props)
+        if crm_bool_or_raise(archived, "archived"):
             params["archived"] = "true"
 
         data = self._api_call(
-            "GET", f"crm/v3/objects/{quote_segment(object_type)}", params=params,
+            "GET", f"crm/v3/objects/{quote_segment(crm_object_type_or_raise(object_type))}", params=params,
         )
-        objects = [self._parse_crm_object(o, object_type)
-                   for o in data.get("results", [])]
-        paging = data.get("paging", {})
-        next_cursor = paging.get("next", {}).get("after")
-        has_more = bool(paging.get("next"))
-        return objects, next_cursor, has_more
+        rows, next_cursor, has_more = crm_page(data)
+        return [self._parse_crm_object(r, object_type) for r in rows], next_cursor, has_more
 
     def get_object(self, object_type: str, object_id: str,
                    properties: Optional[List[str]] = None
                    ) -> HubSpotCRMObject:
         """Get a specific CRM object."""
         params: Dict[str, Any] = {}
-        if properties:
-            params["properties"] = ",".join(properties)
+        props = crm_property_list_or_none(properties)
+        if props:
+            params["properties"] = ",".join(props)
 
         data = self._api_call(
-            "GET", f"crm/v3/objects/{quote_segment(object_type)}/{quote_segment(object_id)}",
+            "GET", f"crm/v3/objects/{quote_segment(crm_object_type_or_raise(object_type))}/{quote_segment(crm_id_or_raise(object_id))}",
             params=params if params else None,
         )
         return self._parse_crm_object(data, object_type)
@@ -679,8 +695,8 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                       properties: Dict[str, Any]) -> HubSpotCRMObject:
         """Create a new CRM object."""
         data = self._api_call(
-            "POST", f"crm/v3/objects/{quote_segment(object_type)}",
-            json_body={"properties": properties},
+            "POST", f"crm/v3/objects/{quote_segment(crm_object_type_or_raise(object_type))}",
+            json_body={"properties": crm_properties_or_raise(properties)},
         )
         return self._parse_crm_object(data, object_type)
 
@@ -688,14 +704,14 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                       properties: Dict[str, Any]) -> HubSpotCRMObject:
         """Update a CRM object."""
         data = self._api_call(
-            "PATCH", f"crm/v3/objects/{quote_segment(object_type)}/{quote_segment(object_id)}",
-            json_body={"properties": properties},
+            "PATCH", f"crm/v3/objects/{quote_segment(crm_object_type_or_raise(object_type))}/{quote_segment(crm_id_or_raise(object_id))}",
+            json_body={"properties": crm_properties_or_raise(properties)},
         )
         return self._parse_crm_object(data, object_type)
 
     def delete_object(self, object_type: str, object_id: str) -> bool:
         """Archive a CRM object. Returns True on success."""
-        return self._delete_bool(f"crm/v3/objects/{quote_segment(object_type)}/{quote_segment(object_id)}")
+        return self._delete_bool(f"crm/v3/objects/{quote_segment(crm_object_type_or_raise(object_type))}/{quote_segment(crm_id_or_raise(object_id))}")
 
     def search_objects(self, object_type: str,
                        filter_groups: List[Dict[str, Any]],
@@ -704,21 +720,24 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                        sorts: Optional[List[Dict[str, Any]]] = None
                        ) -> List[HubSpotCRMObject]:
         """Search CRM objects with filter groups."""
+        object_type = crm_object_type_or_raise(object_type)
         payload: Dict[str, Any] = {
-            "filterGroups": filter_groups,
-            "limit": min(limit, 100),
+            "filterGroups": crm_filter_groups_or_raise(filter_groups),
+            "limit": crm_limit_or_raise(limit, 100),
         }
-        if properties:
-            payload["properties"] = properties
-        if sorts:
-            payload["sorts"] = sorts
+        props = crm_property_list_or_none(properties)
+        if props:
+            payload["properties"] = props
+        clean_sorts = crm_sorts_or_none(sorts)
+        if clean_sorts:
+            payload["sorts"] = clean_sorts
 
         data = self._api_call(
-            "POST", f"crm/v3/objects/{quote_segment(object_type)}/search",
+            "POST", f"crm/v3/objects/{quote_segment(crm_object_type_or_raise(object_type))}/search",
             json_body=payload,
         )
-        return [self._parse_crm_object(o, object_type)
-                for o in data.get("results", [])]
+        rows, _c, _m = crm_page(data)
+        return [self._parse_crm_object(r, object_type) for r in rows]
 
     # ------------------------------------------------------------------
     # Tickets
@@ -731,33 +750,33 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                      archived: bool = False,
                      ) -> Tuple[List[HubSpotTicket], Optional[str], bool]:
         """List tickets."""
-        params: Dict[str, Any] = {"limit": min(limit, 100)}
-        if after:
-            params["after"] = after
-        if properties:
-            params["properties"] = ",".join(properties)
-        if archived:
+        params: Dict[str, Any] = {"limit": crm_limit_or_raise(limit, 100)}
+        cursor = crm_cursor_or_none(after)
+        if cursor:
+            params["after"] = cursor
+        props = crm_property_list_or_none(properties)
+        if props:
+            params["properties"] = ",".join(props)
+        if crm_bool_or_raise(archived, "archived"):
             params["archived"] = "true"
 
         data = self._api_call(
             "GET", "crm/v3/objects/tickets", params=params,
         )
-        tickets = [self._parse_ticket(t) for t in data.get("results", [])]
-        paging = data.get("paging", {})
-        next_cursor = paging.get("next", {}).get("after")
-        has_more = bool(paging.get("next"))
-        return tickets, next_cursor, has_more
+        rows, next_cursor, has_more = crm_page(data)
+        return [self._parse_ticket(r) for r in rows], next_cursor, has_more
 
     def get_ticket(self, ticket_id: str,
                    properties: Optional[List[str]] = None
                    ) -> HubSpotTicket:
         """Get a ticket by ID."""
         params: Dict[str, Any] = {}
-        if properties:
-            params["properties"] = ",".join(properties)
+        props = crm_property_list_or_none(properties)
+        if props:
+            params["properties"] = ",".join(props)
 
         data = self._api_call(
-            "GET", f"crm/v3/objects/tickets/{quote_segment(ticket_id)}",
+            "GET", f"crm/v3/objects/tickets/{quote_segment(crm_id_or_raise(ticket_id))}",
             params=params if params else None,
         )
         return self._parse_ticket(data)
@@ -769,19 +788,17 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                       priority: str = "MEDIUM",
                       **kwargs: Any) -> HubSpotTicket:
         """Create a new ticket."""
-        properties: Dict[str, Any] = {
-            "subject": subject,
-            "content": content,
-            "hs_pipeline": pipeline,
-            "hs_pipeline_stage": stage,
-            "hs_ticket_priority": priority,
-        }
-        properties.update(kwargs)
-        properties = {k: v for k, v in properties.items() if v}
+        properties = crm_named_properties_or_raise({
+            "subject": crm_text_or_raise(subject, "ticket subject"),
+            "content": crm_optional_text_or_raise(content, "content", 10000),
+            "hs_pipeline": crm_token_or_raise(pipeline, "pipeline"),
+            "hs_pipeline_stage": crm_token_or_raise(stage, "ticket stage"),
+            "hs_ticket_priority": crm_token_or_raise(priority, "priority", 64),
+        }, kwargs)
 
         data = self._api_call(
             "POST", "crm/v3/objects/tickets",
-            json_body={"properties": properties},
+            json_body={"properties": crm_properties_or_raise(properties)},
         )
         return self._parse_ticket(data)
 
@@ -789,8 +806,8 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                       properties: Dict[str, Any]) -> HubSpotTicket:
         """Update a ticket."""
         data = self._api_call(
-            "PATCH", f"crm/v3/objects/tickets/{quote_segment(ticket_id)}",
-            json_body={"properties": properties},
+            "PATCH", f"crm/v3/objects/tickets/{quote_segment(crm_id_or_raise(ticket_id))}",
+            json_body={"properties": crm_properties_or_raise(properties)},
         )
         return self._parse_ticket(data)
 
@@ -803,7 +820,8 @@ class HubSpotAdapter(BaseIntegrationAdapter):
     def list_ticket_pipelines(self) -> List[HubSpotPipeline]:
         """List all ticket pipelines."""
         data = self._api_call("GET", "crm/v3/pipelines/tickets")
-        return [self._parse_pipeline(p) for p in data.get("results", [])]
+        rows, _c, _m = crm_page(data)
+        return [self._parse_pipeline(r) for r in rows]
 
     # ------------------------------------------------------------------
     # Email campaigns
@@ -814,28 +832,31 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                     campaign_type: Optional[str] = None
                     ) -> Tuple[List[HubSpotEmail], int]:
         """List marketing email campaigns."""
-        params: Dict[str, Any] = {"limit": min(limit, 250), "offset": offset}
-        if campaign_type:
-            params["campaignType"] = campaign_type
+        params: Dict[str, Any] = {
+            "limit": crm_limit_or_raise(limit, 250),
+            "offset": crm_offset_or_raise(offset),
+        }
+        if campaign_type is not None and campaign_type != "":
+            params["campaignType"] = crm_token_or_raise(
+                campaign_type, "campaign_type", 64)
 
         data = self._api_call(
             "GET", "marketing/v3/emails", params=params,
         )
-        emails = [self._parse_email(e) for e in data.get("emails", [])]
-        total = data.get("total", 0)
-        return emails, total
+        rows, _c, _m = crm_page(data, "emails")
+        return [self._parse_email(r) for r in rows], crm_total_value(data)
 
     def get_email(self, email_id: int) -> HubSpotEmail:
         """Get a specific email."""
-        data = self._api_call("GET", f"marketing/v3/emails/{quote_segment(email_id)}")
+        data = self._api_call("GET", f"marketing/v3/emails/{quote_segment(crm_id_or_raise(email_id))}")
         return self._parse_email(data)
 
     def get_email_stats(self, email_id: int) -> Dict[str, Any]:
         """Get statistics for an email campaign."""
         data = self._api_call(
-            "GET", f"marketing/v3/emails/{quote_segment(email_id)}/stats",
+            "GET", f"marketing/v3/emails/{quote_segment(crm_id_or_raise(email_id))}/stats",
         )
-        return data
+        return dict(data) if isinstance(data, dict) else {}
 
     # ------------------------------------------------------------------
     # Analytics
@@ -864,10 +885,13 @@ class HubSpotAdapter(BaseIntegrationAdapter):
         Returns:
             HubSpotAnalyticsReport with data.
         """
+        (report_type, start_date, end_date, metrics,
+         dimensions, filters) = crm_analytics_or_raise(
+            report_type, start_date, end_date, metrics, dimensions, filters)
         payload: Dict[str, Any] = {
             "startDate": start_date,
             "endDate": end_date,
-            "limit": min(limit, 1000),
+            "limit": crm_limit_or_raise(limit, 1000),
         }
         if metrics:
             payload["metrics"] = metrics
@@ -882,12 +906,15 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                 f"analytics/v3/reports/{quote_segment(report_type)}",
                 json_body=payload,
             )
+            rows = crm_dict_rows(data, "results")
             return HubSpotAnalyticsReport(
                 report_type=report_type,
-                total=len(data.get("results", [])),
-                data=data.get("results", []),
-                extra=data,
+                total=len(rows),
+                data=rows,
+                extra=dict(data) if isinstance(data, dict) else {},
             )
+        except AuthenticationError:
+            raise
         except Exception:
             # Fallback: try alternative endpoint
             return HubSpotAnalyticsReport(
@@ -907,24 +934,23 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                    form_types: Optional[List[str]] = None
                    ) -> Tuple[List[HubSpotForm], Optional[str], bool]:
         """List all forms."""
-        params: Dict[str, Any] = {"limit": min(limit, 200)}
-        if after:
-            params["after"] = after
-        if form_types:
-            params["formTypes"] = ",".join(form_types)
+        params: Dict[str, Any] = {"limit": crm_limit_or_raise(limit, 200)}
+        cursor = crm_cursor_or_none(after)
+        if cursor:
+            params["after"] = cursor
+        types = crm_property_list_or_none(form_types)
+        if types:
+            params["formTypes"] = ",".join(types)
 
         data = self._api_call(
             "GET", "marketing/v3/forms", params=params,
         )
-        forms = [self._parse_form(f) for f in data.get("results", [])]
-        paging = data.get("paging", {})
-        next_cursor = paging.get("next", {}).get("after")
-        has_more = bool(paging.get("next"))
-        return forms, next_cursor, has_more
+        rows, next_cursor, has_more = crm_page(data)
+        return [self._parse_form(r) for r in rows], next_cursor, has_more
 
     def get_form(self, form_id: str) -> HubSpotForm:
         """Get a specific form."""
-        data = self._api_call("GET", f"marketing/v3/forms/{quote_segment(form_id)}")
+        data = self._api_call("GET", f"marketing/v3/forms/{quote_segment(crm_id_or_raise(form_id))}")
         return self._parse_form(data)
 
     def create_form(self, name: str,
@@ -934,18 +960,8 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                     redirect: str = "",
                     **kwargs: Any) -> HubSpotForm:
         """Create a new form."""
-        form: Dict[str, Any] = {
-            "name": name,
-            "formFieldGroups": [
-                {"fields": [f]} for f in fields
-            ],
-            "submitText": submit_text,
-        }
-        if action:
-            form["action"] = action
-        if redirect:
-            form["redirect"] = redirect
-        form.update(kwargs)
+        form = crm_form_or_raise(
+            name, fields, action, submit_text, redirect, kwargs)
 
         data = self._api_call(
             "POST", "marketing/v3/forms", json_body=form,
@@ -954,21 +970,23 @@ class HubSpotAdapter(BaseIntegrationAdapter):
 
     def delete_form(self, form_id: str) -> bool:
         """Delete a form. Returns True on success."""
-        return self._delete_bool(f"marketing/v3/forms/{quote_segment(form_id)}")
+        return self._delete_bool(f"marketing/v3/forms/{quote_segment(crm_id_or_raise(form_id))}")
 
     def get_form_submissions(self, form_id: str,
                              limit: int = 20,
                              after: Optional[str] = None
                              ) -> Dict[str, Any]:
         """Get submissions for a form."""
-        params: Dict[str, Any] = {"limit": min(limit, 50)}
-        if after:
-            params["after"] = after
+        params: Dict[str, Any] = {"limit": crm_limit_or_raise(limit, 50)}
+        cursor = crm_cursor_or_none(after)
+        if cursor:
+            params["after"] = cursor
 
-        return self._api_call(
-            "GET", f"marketing/v3/forms/{quote_segment(form_id)}/submissions",
+        data = self._api_call(
+            "GET", f"marketing/v3/forms/{quote_segment(crm_id_or_raise(form_id))}/submissions",
             params=params,
         )
+        return dict(data) if isinstance(data, dict) else {}
 
     # ------------------------------------------------------------------
     # Webhook verification
@@ -998,13 +1016,9 @@ class HubSpotAdapter(BaseIntegrationAdapter):
         if not isinstance(secret, str) or not secret:
             return False
 
-        # Replay protection - reject if older than 5 minutes
-        try:
-            ts = float(request_timestamp)
-            if abs(time.time() - ts) > 300:
-                return False
-        except (ValueError, TypeError):
-            pass
+        # Replay protection: garbage/NaN timestamp rejects, never passes.
+        if not crm_webhook_timestamp_ok(request_timestamp, time.time()):
+            return False
 
         source_string = f"{request_timestamp}{body}"
         computed = hmac.new(
@@ -1021,138 +1035,151 @@ class HubSpotAdapter(BaseIntegrationAdapter):
     # ------------------------------------------------------------------
 
     def _parse_contact(self, data: Dict[str, Any]) -> HubSpotContact:
-        props = data.get("properties", {})
+        rec = crm_record_fields(data)
+        props = rec["properties"]
         return HubSpotContact(
-            id=data.get("id", ""),
-            email=props.get("email", "") or "",
-            first_name=props.get("firstname", "") or "",
-            last_name=props.get("lastname", "") or "",
-            phone=props.get("phone", "") or "",
-            company=props.get("company", "") or "",
-            website=props.get("website", "") or "",
-            city=props.get("city", "") or "",
-            state=props.get("state", "") or "",
-            country=props.get("country", "") or "",
-            zip=props.get("zip", "") or "",
-            job_title=props.get("jobtitle", "") or "",
-            hs_object_id=props.get("hs_object_id", "") or "",
-            created_at=data.get("createdAt", ""),
-            updated_at=data.get("updatedAt", ""),
-            archived=data.get("archived", False),
+            id=rec["id"],
+            email=crm_text_value(props.get("email")),
+            first_name=crm_text_value(props.get("firstname")),
+            last_name=crm_text_value(props.get("lastname")),
+            phone=crm_text_value(props.get("phone")),
+            company=crm_text_value(props.get("company")),
+            website=crm_text_value(props.get("website")),
+            city=crm_text_value(props.get("city")),
+            state=crm_text_value(props.get("state")),
+            country=crm_text_value(props.get("country")),
+            zip=crm_text_value(props.get("zip")),
+            job_title=crm_text_value(props.get("jobtitle")),
+            hs_object_id=crm_text_value(props.get("hs_object_id")),
+            created_at=rec["created_at"],
+            updated_at=rec["updated_at"],
+            archived=rec["archived"],
             properties=props,
-            extra=data,
+            extra=rec["extra"],
         )
 
     def _parse_company(self, data: Dict[str, Any]) -> HubSpotCompany:
-        props = data.get("properties", {})
+        rec = crm_record_fields(data)
+        props = rec["properties"]
         return HubSpotCompany(
-            id=data.get("id", ""),
-            name=props.get("name", "") or "",
-            domain=props.get("domain", "") or "",
-            description=props.get("description", "") or "",
-            industry=props.get("industry", "") or "",
-            city=props.get("city", "") or "",
-            state=props.get("state", "") or "",
-            country=props.get("country", "") or "",
-            zip=props.get("zip", "") or "",
-            phone=props.get("phone", "") or "",
-            website=props.get("website", "") or "",
-            numberofemployees=int(props.get("numberofemployees", 0) or 0),
-            revenue=float(props.get("revenue", 0) or 0),
-            hs_object_id=props.get("hs_object_id", "") or "",
-            created_at=data.get("createdAt", ""),
-            updated_at=data.get("updatedAt", ""),
-            archived=data.get("archived", False),
+            id=rec["id"],
+            name=crm_text_value(props.get("name")),
+            domain=crm_text_value(props.get("domain")),
+            description=crm_text_value(props.get("description")),
+            industry=crm_text_value(props.get("industry")),
+            city=crm_text_value(props.get("city")),
+            state=crm_text_value(props.get("state")),
+            country=crm_text_value(props.get("country")),
+            zip=crm_text_value(props.get("zip")),
+            phone=crm_text_value(props.get("phone")),
+            website=crm_text_value(props.get("website")),
+            numberofemployees=crm_int_value(props.get("numberofemployees")),
+            revenue=crm_float_value(props.get("revenue")),
+            hs_object_id=crm_text_value(props.get("hs_object_id")),
+            created_at=rec["created_at"],
+            updated_at=rec["updated_at"],
+            archived=rec["archived"],
             properties=props,
-            extra=data,
+            extra=rec["extra"],
         )
 
     def _parse_deal(self, data: Dict[str, Any]) -> HubSpotDeal:
-        props = data.get("properties", {})
+        rec = crm_record_fields(data)
+        props = rec["properties"]
         return HubSpotDeal(
-            id=data.get("id", ""),
-            dealname=props.get("dealname", "") or "",
-            amount=props.get("amount", "") or "",
-            dealstage=props.get("dealstage", "") or "",
-            pipeline=props.get("pipeline", "default"),
-            closedate=props.get("closedate", "") or "",
-            description=props.get("description", "") or "",
-            priority=props.get("priority", "") or "",
-            hs_object_id=props.get("hs_object_id", "") or "",
-            created_at=data.get("createdAt", ""),
-            updated_at=data.get("updatedAt", ""),
-            archived=data.get("archived", False),
+            id=rec["id"],
+            dealname=crm_text_value(props.get("dealname")),
+            amount=crm_text_value(props.get("amount")),
+            dealstage=crm_text_value(props.get("dealstage")),
+            pipeline=crm_text_value(props.get("pipeline")) or "default",
+            closedate=crm_text_value(props.get("closedate")),
+            description=crm_text_value(props.get("description")),
+            priority=crm_text_value(props.get("priority")),
+            hs_object_id=crm_text_value(props.get("hs_object_id")),
+            created_at=rec["created_at"],
+            updated_at=rec["updated_at"],
+            archived=rec["archived"],
             properties=props,
-            extra=data,
+            extra=rec["extra"],
         )
 
     def _parse_ticket(self, data: Dict[str, Any]) -> HubSpotTicket:
-        props = data.get("properties", {})
+        rec = crm_record_fields(data)
+        props = rec["properties"]
         return HubSpotTicket(
-            id=data.get("id", ""),
-            subject=props.get("subject", "") or "",
-            content=props.get("content", "") or "",
-            hs_pipeline=props.get("hs_pipeline", "0") or "0",
-            hs_pipeline_stage=props.get("hs_pipeline_stage", "") or "",
-            hs_ticket_priority=props.get("hs_ticket_priority", "MEDIUM") or "MEDIUM",
-            hs_object_id=props.get("hs_object_id", "") or "",
-            created_at=data.get("createdAt", ""),
-            updated_at=data.get("updatedAt", ""),
-            archived=data.get("archived", False),
+            id=rec["id"],
+            subject=crm_text_value(props.get("subject")),
+            content=crm_text_value(props.get("content")),
+            hs_pipeline=crm_text_value(props.get("hs_pipeline")) or "0",
+            hs_pipeline_stage=crm_text_value(props.get("hs_pipeline_stage")),
+            hs_ticket_priority=crm_text_value(
+                props.get("hs_ticket_priority")) or "MEDIUM",
+            hs_object_id=crm_text_value(props.get("hs_object_id")),
+            created_at=rec["created_at"],
+            updated_at=rec["updated_at"],
+            archived=rec["archived"],
             properties=props,
-            extra=data,
+            extra=rec["extra"],
         )
 
     def _parse_email(self, data: Dict[str, Any]) -> HubSpotEmail:
+        if not isinstance(data, dict):
+            data = {}
+        stats = data.get("stats")
         return HubSpotEmail(
-            id=data.get("id", 0),
-            name=data.get("name", ""),
-            subject=data.get("subject", ""),
-            type_=data.get("type", ""),
-            state=data.get("state", ""),
-            created=data.get("created", 0),
-            updated=data.get("updated", 0),
-            publish_date=data.get("publishDate", 0),
-            stats=data.get("stats", {}) or {},
-            extra=data,
+            id=crm_int_value(data.get("id")),
+            name=crm_text_value(data.get("name")),
+            subject=crm_text_value(data.get("subject")),
+            type_=crm_text_value(data.get("type")),
+            state=crm_text_value(data.get("state")),
+            created=crm_int_value(data.get("created")),
+            updated=crm_int_value(data.get("updated")),
+            publish_date=crm_int_value(data.get("publishDate")),
+            stats=dict(stats) if isinstance(stats, dict) else {},
+            extra=dict(data),
         )
 
     def _parse_form(self, data: Dict[str, Any]) -> HubSpotForm:
+        if not isinstance(data, dict):
+            data = {}
         return HubSpotForm(
-            id=data.get("id", ""),
-            name=data.get("name", ""),
-            action=data.get("action", ""),
-            method=data.get("method", "POST"),
-            css_class=data.get("cssClass", ""),
-            redirect=data.get("redirect", ""),
-            submit_text=data.get("submitText", ""),
-            form_field_groups=data.get("formFieldGroups", []) or [],
-            created_at=data.get("createdAt", ""),
-            updated_at=data.get("updatedAt", ""),
-            extra=data,
+            id=crm_text_value(data.get("id"), 320),
+            name=crm_text_value(data.get("name")),
+            action=crm_text_value(data.get("action"), 2048),
+            method=crm_text_value(data.get("method"), 16) or "POST",
+            css_class=crm_text_value(data.get("cssClass")),
+            redirect=crm_text_value(data.get("redirect"), 2048),
+            submit_text=crm_text_value(data.get("submitText")),
+            form_field_groups=crm_dict_rows(data, "formFieldGroups"),
+            created_at=crm_text_value(data.get("createdAt"), 64),
+            updated_at=crm_text_value(data.get("updatedAt"), 64),
+            extra=dict(data),
         )
 
     def _parse_pipeline(self, data: Dict[str, Any]) -> HubSpotPipeline:
+        if not isinstance(data, dict):
+            data = {}
         return HubSpotPipeline(
-            id=data.get("id", ""),
-            label=data.get("label", ""),
-            stages=data.get("stages", []) or [],
-            archived=data.get("archived", False),
-            created_at=data.get("createdAt", ""),
-            updated_at=data.get("updatedAt", ""),
-            extra=data,
+            id=crm_text_value(data.get("id"), 320),
+            label=crm_text_value(data.get("label")),
+            stages=crm_dict_rows(data, "stages"),
+            archived=data.get("archived") is True,
+            created_at=crm_text_value(data.get("createdAt"), 64),
+            updated_at=crm_text_value(data.get("updatedAt"), 64),
+            extra=dict(data),
         )
 
     def _parse_crm_object(self, data: Dict[str, Any],
                           object_type: str) -> HubSpotCRMObject:
+        rec = crm_record_fields(data)
         return HubSpotCRMObject(
-            id=data.get("id", ""),
-            object_type=object_type,
-            properties=data.get("properties", {}) or {},
-            created_at=data.get("createdAt", ""),
-            updated_at=data.get("updatedAt", ""),
-            archived=data.get("archived", False),
-            extra=data,
+            id=rec["id"],
+            object_type=crm_text_value(object_type, 128),
+            properties=rec["properties"],
+            created_at=rec["created_at"],
+            updated_at=rec["updated_at"],
+            archived=rec["archived"],
+            extra=rec["extra"],
         )
 
     # ------------------------------------------------------------------
@@ -1175,7 +1202,8 @@ class HubSpotAdapter(BaseIntegrationAdapter):
             "User-Agent": "Jarvis-AI-OS",
         }
 
-        body_str = json.dumps(json_body) if json_body else ""
+        body_str = json.dumps(json_body, allow_nan=False) \
+            if json_body is not None else ""
         self._log_request(method, url, headers, body_str or params)
 
         try:
@@ -1206,7 +1234,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
             self._log_response(method, url, e.code, resp_body)
 
             if e.code == 429:
-                retry_after = float(e.headers.get("Retry-After", 10))
+                retry_after = crm_retry_after(e.headers.get("Retry-After", 10))
                 self._rate_limit_hits += 1
                 raise RateLimitError(
                     f"HubSpot rate limited, retry after {retry_after}s",
@@ -1225,13 +1253,8 @@ class HubSpotAdapter(BaseIntegrationAdapter):
             # Parse HubSpot error message
             error_msg = f"HubSpot API error {e.code}"
             try:
-                error_data = json.loads(resp_body)
-                if "message" in error_data:
-                    error_msg = error_data["message"]
-                elif "errors" in error_data:
-                    errors = error_data["errors"]
-                    if errors:
-                        error_msg = errors[0].get("message", error_msg)
+                error_msg = crm_error_message(
+                    json.loads(resp_body), error_msg)
             except Exception:
                 pass
 
