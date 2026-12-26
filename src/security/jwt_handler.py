@@ -44,6 +44,7 @@ from .secret_store import SecretBackendUnavailable
 from .posture import is_production  # unified posture source of truth
 from .._time import stable_now_epoch
 from ..common.env_file import parse_env_line
+from ..common.redaction import log_fingerprint
 
 # Defined after the guarded import above on purpose: pycodestyle tolerates a
 # module-level import placed after a try/except import guard, but any *other*
@@ -246,13 +247,13 @@ def _adopt_legacy_revocation_db(new_path: str) -> None:
         shutil.copy2(legacy, new_path)
         logger.info(
             "jwt revocation store migrated from legacy repo-root DB: %s -> %s",
-            legacy,
-            new_path,
+            log_fingerprint(legacy),
+            log_fingerprint(new_path),
         )
     except OSError:
         logger.warning(
             "jwt revocation store legacy adoption failed; starting fresh at %s",
-            new_path,
+            log_fingerprint(new_path),
             exc_info=True,
         )
 
@@ -694,7 +695,7 @@ class JWTHandler:
         if ttl > max_ttl:
             logger.warning(
                 "clamping %s token ttl for subject=%s from %ss to %ss",
-                token_type.value, subject, ttl, max_ttl,
+                token_type.value, log_fingerprint(subject), ttl, max_ttl,
             )
             ttl = max_ttl
 
@@ -847,7 +848,7 @@ class JWTHandler:
         except Exception as exc:
             logger.error(
                 "token revocation check failed; rejecting token (fail-closed): %s",
-                exc,
+                type(exc).__name__,
                 exc_info=True,
             )
             _record_revocation_check_failure()
@@ -1264,14 +1265,14 @@ def _migrate_app_env_secret(name: str, plain: str) -> bool:
                 pass
             os.replace(tmp, path)
             tmp = None
-            logger.info("JWT 签名密钥已迁移为 DPAPI 机器绑定格式：%s", path)
+            logger.info("JWT 签名密钥已迁移为 DPAPI 机器绑定格式：%s", log_fingerprint(path))
             return True
         except Exception as exc:  # noqa: BLE001 - 迁移失败不得阻断启动
             logger.warning(
                 "JWT 签名密钥自动迁移失败（%s）：%s；本次继续使用明文密钥运行，"
                 "原文件未被覆盖。下次启动会再次尝试。",
-                path,
-                exc,
+                log_fingerprint(path),
+                type(exc).__name__,
             )
             return False
         finally:
@@ -1311,8 +1312,9 @@ def _configured_secret() -> Optional[tuple]:
             _migrate_app_env_secret(name, raw)
         if secret.lower() in _PLACEHOLDER_SECRETS:
             logger.warning(
-                "%s=%r is a placeholder, not a secret; ignoring it. A known "
-                "signing key would let anyone forge tokens.", name, secret,
+                "%s is a placeholder, not a secret; ignoring it. A known "
+                "signing key would let anyone forge tokens. value=%s",
+                name, log_fingerprint(secret),
             )
             continue
         return name, secret

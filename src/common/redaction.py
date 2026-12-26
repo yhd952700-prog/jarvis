@@ -23,6 +23,7 @@
 from __future__ import annotations
 
 import getpass
+import hashlib
 import re
 from typing import Any, Dict, List, Tuple
 
@@ -432,12 +433,27 @@ def contains_secret(text: str) -> bool:
     return any(label == "密钥或令牌" for label in leak_violations(text))
 
 
+def log_fingerprint(value: object) -> str:
+    """日志用不可逆指纹：只记 sha256 前 12 位，原文永不入日志。
+
+    clear-text-logging 断 taint 唯一权威：敏感值（密钥/主体/路径/异常文案）
+    进日志前一律先过这里；同值同指纹可关联排障，无法反推原文。
+    """
+    if value is None:
+        return "none"
+    raw = value if isinstance(value, bytes) else str(value).encode("utf-8", "replace")
+    if not raw:
+        return "empty"
+    return "sha256:" + hashlib.sha256(raw).hexdigest()[:12]
+
+
 __all__ = [
     "EMAIL_PLACEHOLDER",
     "POLICY_ID_PLACEHOLDER",
     "REDACTION_VERSION",
     "contains_secret",
     "leak_violations",
+    "log_fingerprint",
     "mask_user_path",
     "pii_violations",
     "redact_log_text",
