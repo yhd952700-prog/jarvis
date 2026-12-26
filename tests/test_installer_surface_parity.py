@@ -25867,3 +25867,78 @@ def test_autocad_archicad_user_data_roots_rejected() -> None:
         assert needle in macro, (
             f"NSI AutoCADArchiCAD用户数据根宏缺 {needle}")
     assert "AutoCADArchiCAD用户数据根" in macro
+
+def test_rhino_fusion360_user_data_roots_rejected() -> None:
+    """329C: Rhino/Fusion360 user data roots.
+
+    Documents\\Rhino (models),
+    %APPDATA%\\Rhino (settings),
+    Documents\\Fusion360 (models) and
+    %APPDATA%\\Fusion360 (settings) are in no
+    exact set on any face. Chosen as program,
+    data or backup dir, recursive deletion
+    removes CAD models and settings, with
+    no recovery. Reject exactly on all faces;
+    dedicated subdirs and ordinary same-name
+    dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百二十九批 C" in text, (
+            f"{face} RhinoFusion360用户数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\documents\\rhino",
+        "c:\\users\\u\\appdata\\roaming\\rhino",
+        "c:\\users\\u\\documents\\fusion360",
+        "c:\\users\\u\\appdata\\roaming\\fusion360",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    profile = "C:\\Users\\u"
+    appdata = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(profile + "\\Documents\\Rhino")
+    assert is_root(appdata + "\\Rhino\\")
+    assert is_root(profile + "\\Documents\\Fusion360")
+    assert is_root(appdata + "\\Fusion360")
+    assert not is_root(
+        profile + "\\Documents\\Rhino\\JarvisData")
+    assert not is_root("D:\\Rhino")
+    assert not is_root("D:\\Fusion360")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in (
+                ("{%USERPROFILE}", "Documents\\Rhino"),
+                ("{userappdata}", "Rhino"),
+                ("{%USERPROFILE}", "Documents\\Fusion360"),
+                ("{userappdata}", "Fusion360")):
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺RhinoFusion360用户"
+                f"数据根 {leaf}")
+        assert "RhinoFusion360用户数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ('"Rhino"', '"Fusion360"'):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺RhinoFusion360用户"
+                f"数据根 {needle}")
+        assert "RhinoFusion360用户数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    for needle in ('"$PROFILE\\Documents\\Rhino"',
+                   '"$R3\\Rhino"',
+                   '"$PROFILE\\Documents\\Fusion360"',
+                   '"$R3\\Fusion360"'):
+        assert needle in macro, (
+            f"NSI RhinoFusion360用户数据根宏缺 {needle}")
+    assert "RhinoFusion360用户数据根" in macro
