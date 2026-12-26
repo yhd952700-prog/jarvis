@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from src.support import tickets as store
@@ -17,6 +17,7 @@ from .account_context import (
     require_account_principal,
     require_write_account_principal,
 )
+from .idempotency import idempotent_response
 
 router = APIRouter(prefix="/v1/support", tags=["support"])
 
@@ -49,28 +50,48 @@ def _get_visible(context: AccountContext, ticket_id: str) -> Dict[str, Any]:
     return ticket
 
 
+def _create_ticket(payload: FeedbackIn, context: AccountContext,
+                   path: str,
+                   idempotency_key: Optional[str]) -> Dict[str, Any]:
+    """建单唯一面：Idempotency-Key 同键同体只建一张，回放原工单。"""
+
+    def _do():
+        try:
+            ticket = store.create_ticket(
+                subject=payload.subject, body=payload.body,
+                category=payload.category, reporter=context.principal,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422,
+                                detail=str(exc)) from exc
+        return {"ticket": ticket}
+
+    return idempotent_response(
+        context.principal, idempotency_key, "POST", path,
+        payload.model_dump(mode="json"), 201, _do)
+
+
 @router.post("/feedback", status_code=201)
 def submit_feedback(
     payload: FeedbackIn,
     context: AccountContext = Depends(require_write_account_principal),
+    idempotency_key: Optional[str] = Header(
+        None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     """控制台反馈入口：提交即生成一张 open 工单（reporter 盖章）。"""
-    try:
-        ticket = store.create_ticket(
-            subject=payload.subject, body=payload.body,
-            category=payload.category, reporter=context.principal,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return {"ticket": ticket}
+    return _create_ticket(payload, context, "/v1/support/feedback",
+                          idempotency_key)
 
 
 @router.post("/tickets", status_code=201)
 def create_ticket(
     payload: FeedbackIn,
     context: AccountContext = Depends(require_write_account_principal),
+    idempotency_key: Optional[str] = Header(
+        None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
-    return submit_feedback(payload, context)
+    return _create_ticket(payload, context, "/v1/support/tickets",
+                          idempotency_key)
 
 
 @router.get("/tickets")

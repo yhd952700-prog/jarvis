@@ -5,7 +5,8 @@ POST /v1/company-spaces/{space_id}/records（首批）；sup-idempotency
 扩展批见 idempotent_response 调用点（Space/成员/任务墙、Bot 草稿/
 分组/群聊、子任务、goals/assign/delegate、employees、connect-apps、
 model-hub、connect-apps connect、files upload、审批建卡/决定、
-日程建单、记账/确认入账、biz 合同登记/供应商报价/社媒草稿）。
+日程建单、记账/确认入账、biz 合同登记/供应商报价/社媒草稿、
+life 旅行/学习卡、support 工单/反馈）。
 密钥类载荷（api_key/token/password 等）进指纹前先经
 redact_secret_fields 只留 sha256，幂等库永不落明文密钥。
 

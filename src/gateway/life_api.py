@@ -17,7 +17,7 @@ from __future__ import annotations
 from datetime import date
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from ..company_space import SPACE_WRITE_ROLES
@@ -28,6 +28,7 @@ from .account_context import (
     require_account_principal,
     require_write_account_principal,
 )
+from .idempotency import idempotent_response
 from .space_guard import require_space_context
 
 router = APIRouter(prefix="/v1/life", tags=["life"])
@@ -102,12 +103,22 @@ def list_trips(space_id: str = Query(min_length=1, max_length=128),
 @router.post("/trips", status_code=201)
 def create_trip(body: TripIn,
                 ctx: AccountContext = Depends(
-                    require_write_account_principal)):
+                    require_write_account_principal),
+                idempotency_key: Optional[str] = Header(
+                    None, alias="Idempotency-Key")):
+    """建旅行（Idempotency-Key 同键同体只建一份，回放原旅行）。"""
     space = _write_gate(ctx, body.space_id)
-    return {"trip": _call(trips.create_trip, space_id=space,
-                          title=body.title, start=body.start,
-                          end=body.end, destination=body.destination),
-            "booking_placed": False}
+
+    def _do():
+        return {"trip": _call(trips.create_trip, space_id=space,
+                              title=body.title, start=body.start,
+                              end=body.end,
+                              destination=body.destination),
+                "booking_placed": False}
+
+    return idempotent_response(
+        ctx.principal, idempotency_key, "POST", "/v1/life/trips",
+        body.model_dump(mode="json"), 201, _do)
 
 
 @router.post("/trips/{trip_id}/items", status_code=201)
@@ -282,11 +293,21 @@ class GradeIn(SpaceIn):
 @router.post("/study/cards", status_code=201)
 def add_card(body: CardIn,
              ctx: AccountContext = Depends(
-                 require_write_account_principal)):
+                 require_write_account_principal),
+             idempotency_key: Optional[str] = Header(
+                 None, alias="Idempotency-Key")):
+    """加学习卡（Idempotency-Key 同键同体只加一张，回放原卡）。"""
     space = _write_gate(ctx, body.space_id)
-    return {"card": _call(study.add_card, space_id=space, deck=body.deck,
-                          front=body.front, back=body.back,
-                          today=_today(body.today))}
+
+    def _do():
+        return {"card": _call(study.add_card, space_id=space,
+                              deck=body.deck, front=body.front,
+                              back=body.back,
+                              today=_today(body.today))}
+
+    return idempotent_response(
+        ctx.principal, idempotency_key, "POST", "/v1/life/study/cards",
+        body.model_dump(mode="json"), 201, _do)
 
 
 @router.get("/study/due")
