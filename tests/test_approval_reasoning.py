@@ -92,7 +92,7 @@ class TestApprovalWorkflow:
         wf = ApprovalWorkflow(audit_store=_RecordingAudit())
         a = wf.submit("a", "do:a", "x")
         b = wf.submit("b", "do:b", "x")
-        wf.approve(a.id, "x")
+        wf.approve(a.id, "boss")  # approver 须异于 requester（自批拒）
         pending = wf.pending()
         assert [p.id for p in pending] == [b.id]
 

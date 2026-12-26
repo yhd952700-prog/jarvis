@@ -102,6 +102,11 @@ class ApprovalRequest:
 #: workflow_approvals.kind for probation-gate rows (single ledger).
 AI_GATE_KIND = "ai_gate"
 
+#: 人类主体名（与 host_command approval._HUMAN_PRINCIPALS 同口径）：
+#: requester 与 approver 同为此名时是机主本人决定同名 bot 的单，
+#: 不是自批。
+_HUMAN_PRINCIPALS = frozenset({"human", "hughes", "owner"})
+
 
 def _epoch(value: Any) -> float:
     """ISO text / epoch -> epoch float; unparseable -> now (legacy rows
@@ -330,6 +335,20 @@ class ApprovalWorkflow:
             conn.commit()
 
     @staticmethod
+    def _decider_allowed(req: ApprovalRequest, approver: str) -> bool:
+        """No self-approval（自批核查 2026-12-26）：空 approver 或
+        approver 与 requester 同一主体（normalize_principal 归一后
+        大小写不敏感比较，与 host_command 先例一致）不得决定；
+        人类主体同名例外见 _HUMAN_PRINCIPALS。"""
+        decider = normalize_principal(approver).casefold()
+        if not decider:
+            return False
+        requester = normalize_principal(req.requester).casefold()
+        if decider == requester and decider not in _HUMAN_PRINCIPALS:
+            return False
+        return True
+
+    @staticmethod
     def _in_scope(req: ApprovalRequest, space_id: Optional[str]) -> bool:
         # space_id=None 为内部无作用域读；给定作用域时须全等，
         # global_legacy（None）永不匹配任何 Space（默认不可见）。
@@ -444,6 +463,40 @@ class ApprovalWorkflow:
             return None  # 未知/跨 Space：诚实返回 None，决定零生效
         if req.status != ApprovalStatus.PENDING:
             return None  # 已决策：拒绝重复审批
+        if not self._decider_allowed(req, approver):
+            # 自批核查 2026-12-26：与 host_command 面同口径——
+            # requester 不得决定自己的单（approve/reject 皆然，
+            # 自驳同样会推进试用期计数），空 approver 不得决定。
+            # 人类主体（human/hughes/owner）同名例外：bot 恰叫
+            # owner 时机主本人仍可决，approver 来源是 viewer
+            # principal 而非 bot 自称。拒绝留 pending 可重试，
+            # 审计 best-effort 留痕，审计失败不放行。
+            logger.warning(
+                "approval %s self-decision refused: approver=%r requester=%r",
+                request_id, approver, req.requester,
+            )
+            try:
+                from src.kernels.audit import AuditEventType, AuditScope
+
+                self._audit.log_event(
+                    event_type=AuditEventType.HUMAN_SOVEREIGNTY_OVERRIDE,
+                    principal_id=approver,
+                    scope=AuditScope.L0,
+                    outcome="deny",
+                    details={
+                        "approval_id": request_id,
+                        "space_id": req.space_id,
+                        "subject": req.subject,
+                        "action": req.action,
+                        "reason": "self_approval_refused",
+                    },
+                )
+            except Exception:  # noqa: BLE001 - 拒绝本身不依赖审计成功
+                logger.warning(
+                    "approval %s self-decision refusal audit failed",
+                    request_id, exc_info=True,
+                )
+            return None
 
         # 证据先于状态：人类主权审批只有在**可被持久留痕**时才算成立。
         # 先写审计，成功后才落地决策。
