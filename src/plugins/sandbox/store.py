@@ -46,13 +46,29 @@ class PluginSandboxStore(HashChainStoreMixin):
             try:
                 with open(self.storage_path, 'r', encoding='utf-8') as f:
                     data = json.load(f)
+                if not isinstance(data, dict):
+                    data = {}
+                # One bad stored row must not wipe the whole store
+                # (sandbox-check): skip non-dict rows, keep good ones.
+                raw_contexts = data.get("contexts")
                 self._contexts = {
-                    k: SandboxExecutionContext.from_dict(v) for k, v in data.get("contexts", {}).items()
+                    k: SandboxExecutionContext.from_dict(v)
+                    for k, v in (raw_contexts.items()
+                                 if isinstance(raw_contexts, dict) else [])
+                    if isinstance(k, str) and isinstance(v, dict)
                 }
+                raw_results = data.get("results")
                 self._results = {
-                    k: SandboxResult.from_dict(v) for k, v in data.get("results", {}).items()
+                    k: SandboxResult.from_dict(v)
+                    for k, v in (raw_results.items()
+                                 if isinstance(raw_results, dict) else [])
+                    if isinstance(k, str) and isinstance(v, dict)
                 }
-                self._hash_chain = data.get("hash_chain")
+                raw_chain = data.get("hash_chain")
+                self._hash_chain = (
+                    raw_chain if isinstance(raw_chain, list)
+                    and all(isinstance(item, str) for item in raw_chain)
+                    else None)
                 # P0-8c: NO default fallback. An envelope that declares
                 # no algorithm is UNVERIFIED, never silently read as sha256.
                 self._hash_alg = data.get("hash_alg")
@@ -92,6 +108,8 @@ class PluginSandboxStore(HashChainStoreMixin):
 
     def _store_context(self, context: SandboxExecutionContext) -> str:
         """context 落盘唯一判定（backend-five24）：create/update 同为 upsert。"""
+        if not isinstance(context, SandboxExecutionContext):
+            raise ValueError("sandbox context shape invalid")
         eid = context.execution_id
         self._contexts[eid] = context
         self._save()
@@ -103,20 +121,22 @@ class PluginSandboxStore(HashChainStoreMixin):
 
     def get_context(self, execution_id: str) -> Optional[SandboxExecutionContext]:
         """Get a context by execution ID."""
+        if not isinstance(execution_id, str):
+            return None
         return self._contexts.get(execution_id)
 
     def list_contexts(self, filters: Optional[Dict[str, Any]] = None) -> List[SandboxExecutionContext]:
         """List contexts with optional filters."""
         contexts = list(self._contexts.values())
 
-        if not filters:
+        if not isinstance(filters, dict) or not filters:
             return contexts
 
         result = []
         for ctx in contexts:
             match = True
             for key, value in filters.items():
-                if hasattr(ctx, key):
+                if isinstance(key, str) and hasattr(ctx, key):
                     ctx_val = getattr(ctx, key, None)
                     if ctx_val != value:
                         match = False
@@ -144,6 +164,8 @@ class PluginSandboxStore(HashChainStoreMixin):
         Returns:
             The execution ID
         """
+        if not isinstance(result, SandboxResult):
+            raise ValueError("sandbox result shape invalid")
         eid = result.execution_id
         self._results[eid] = result
         # Reflect the outcome onto the associated context (both share the
@@ -160,6 +182,8 @@ class PluginSandboxStore(HashChainStoreMixin):
 
     def get_result(self, execution_id: str) -> Optional[SandboxResult]:
         """Get a result by execution ID."""
+        if not isinstance(execution_id, str):
+            return None
         return self._results.get(execution_id)
 
     # ==================== Integrity ====================
@@ -173,7 +197,10 @@ class PluginSandboxStore(HashChainStoreMixin):
 
         status_counts: Dict[str, int] = {}
         for ctx in contexts:
-            status_counts[ctx.status] = status_counts.get(ctx.status, 0) + 1
+            status = ctx.status
+            key = status.value if hasattr(status, "value") else (
+                status if isinstance(status, str) else "unknown")
+            status_counts[key] = status_counts.get(key, 0) + 1
 
         success_count = sum(1 for r in results if r.success)
         failure_count = sum(1 for r in results if not r.success)

@@ -89,6 +89,7 @@ from .space_guard import effective_space_scope, require_space_context
 from .skill_runtime import _sha256_file, data_root
 from src._time import utc_now_iso_z as _now_iso
 from src.common.bool_value import parse_bool
+from src.common.sandbox_value import true_flag
 
 router = APIRouter(prefix="/v1/external-plugins", tags=["external-plugins"])
 
@@ -160,9 +161,9 @@ def _public(record: Dict[str, Any]) -> Dict[str, Any]:
         "entrypoint": record["entrypoint"],
         "tools": list(record.get("tools") or []),
         "permissions": list(record.get("permissions") or []),
-        "network": bool(record.get("network")),
+        "network": true_flag(record.get("network")),
         "approved": parse_bool(record.get("approved")),
-        "approved_network": bool(record.get("approved_network")),
+        "approved_network": true_flag(record.get("approved_network")),
         "entrypoint_sha256": record.get("entrypoint_sha256", ""),
         "installed_at": record.get("installed_at", ""),
         "approved_at": record.get("approved_at", ""),
@@ -557,7 +558,7 @@ def approve_external_plugin(
                                mutate=True)
         if record["status"] != "registered":
             raise _err(409, "not_registered", "插件须先注册才能批准运行。")
-        if body.network and not record.get("network"):
+        if body.network and not true_flag(record.get("network")):
             raise _err(400, "network_not_declared",
                        "插件未在 manifest 中声明 network，不能批准联网。")
         record["approved"] = True
@@ -682,7 +683,7 @@ def execute_external_plugin(
         snapshot = dict(record)
     if snapshot["status"] != "registered":
         raise _err(409, "not_registered", "插件尚未注册，不能执行。")
-    if not snapshot.get("approved"):
+    if not parse_bool(snapshot.get("approved")):
         raise _err(403, "approval_required",
                    "首次运行须先经机主/管理员批准（fail-closed）。")
     tool_names = {t["name"] for t in snapshot.get("tools") or []}
@@ -696,7 +697,9 @@ def execute_external_plugin(
     if current_sha != snapshot.get("entrypoint_sha256"):
         raise _err(409, "hash_mismatch",
                    "入口脚本与安装时记录的哈希不一致，请重新安装。")
-    allow_network = bool(snapshot.get("network")) and bool(
+    # Only real True on both sides grants network (sandbox-check):
+    # a stored "false" declaration/approval never bool()-reads open.
+    allow_network = true_flag(snapshot.get("network")) and true_flag(
         snapshot.get("approved_network")
     )
     # vault claim 在全部插件门之后：插件侧拒绝绝不烧 vault 批准；

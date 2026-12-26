@@ -47,6 +47,8 @@ import subprocess
 import sys
 from typing import Any, Dict, List, Optional
 
+from src.common.sandbox_value import first_timeout
+
 from .base import (
     ExecutionResult,
     ExecutionStatus,
@@ -222,7 +224,7 @@ class RestrictedPythonBackend(SandboxBackendBase):
 
     def __init__(self, default_timeout: int = 10) -> None:
         self._unavailable_reason: Optional[str] = probe_restricted_python()
-        self._default_timeout = default_timeout
+        self._default_timeout = first_timeout(default_timeout, default=10)
 
     # -- identity ---------------------------------------------------------
 
@@ -278,7 +280,8 @@ class RestrictedPythonBackend(SandboxBackendBase):
         space_id: Optional[str] = None,
     ) -> ExecutionResult:
         rejection, environment, volumes = validate_backend_execute(
-            execution_id, "restricted_python", environment, volumes, space_id)
+            execution_id, "restricted_python", environment, volumes, space_id,
+            command=command)
         if rejection is not None:
             return rejection
         if self._unavailable_reason is not None:
@@ -298,11 +301,10 @@ class RestrictedPythonBackend(SandboxBackendBase):
                 backend_info=self.get_backend_info(),
             )
 
-        timeout = (
-            timeout
-            or (resource_limits.execution_time_limit if resource_limits else None)
-            or self._default_timeout
-        )
+        timeout = first_timeout(
+            timeout,
+            resource_limits.execution_time_limit if resource_limits else None,
+            self._default_timeout, default=10)
 
         # 调用方要求了我们做不到的限制时，如实记录，而不是闷头执行完说成功。
         unenforced: List[str] = []

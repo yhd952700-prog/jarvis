@@ -9,6 +9,8 @@ import shutil
 import time
 from typing import Dict, Any, Optional, List
 
+from src.common.sandbox_value import first_timeout
+
 from .base import (
     SandboxBackendBase,
     SandboxBackendType,
@@ -94,10 +96,11 @@ class DockerBackend(SandboxBackendBase):
         # must not bypass it): real Space binding fail-closed,
         # dangerous binds refused, secret-shaped env stripped.
         rejection, environment, volumes = validate_backend_execute(
-            execution_id, "docker", environment, volumes, space_id)
+            execution_id, "docker", environment, volumes, space_id,
+            command=command)
         if rejection is not None:
             return rejection
-        timeout = timeout or limits.execution_time_limit or 60
+        timeout = first_timeout(timeout, limits.execution_time_limit, default=60)
 
         container_name = f"jarvis_sandbox_{execution_id[:12]}"
 

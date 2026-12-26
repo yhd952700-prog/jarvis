@@ -38,6 +38,8 @@ from src._time import utc_now_iso_z as _now
 from src.common.file_hash import sha256_file as _sha256_file
 # 公开名再导出（供 skills.py 安装校验复用，backend-five16 单权威）。
 from src.common.file_hash import sha256_file  # noqa: F401
+from src.common.bool_value import parse_bool as _parse_bool
+from src.common.sandbox_value import true_flag as _true_flag
 
 logger = logging.getLogger(__name__)
 
@@ -270,7 +272,7 @@ class SkillApprovalStore:
                 "script": script,
                 "interpreter": interpreter,
                 "limits": dict(limits or {}),
-                "network": bool(network),
+                "network": _true_flag(network),
                 "status": "pending",
                 "requested_by": requester,
                 "requested_at": _now(),
@@ -1335,7 +1337,7 @@ def run_package(
     env = _env_for_run(
         run_dir, skill_id, entrypoint_id, dict(entry.get("env") or {})
     )
-    env["JARVIS_ALLOW_NETWORK"] = "1" if entry.get("network") else "0"
+    env["JARVIS_ALLOW_NETWORK"] = "1" if _true_flag(entry.get("network")) else "0"
 
     started = time.monotonic()
     audit_base = {
@@ -1573,7 +1575,7 @@ class SkillRuntime:
                 "approved_entrypoints": [],
                 "detail": "该技能没有声明可执行入口，只能作为资料注入。",
             }
-        if not record.get("enabled"):
+        if not _parse_bool(record.get("enabled")):
             return {
                 "state": "disabled",
                 "allowed": False,
@@ -1622,7 +1624,7 @@ class SkillRuntime:
         )
         if entry is None:
             raise SkillRunRefused(f"技能没有名为「{entrypoint_id}」的运行入口。")
-        if not record.get("enabled"):
+        if not _parse_bool(record.get("enabled")):
             raise SkillRunRefused("技能未启用，不能运行。请先在技能中心启用。")
         package_hash = str(package.get("package_hash") or "")
         approval = self.approvals.find_approved(
@@ -1641,7 +1643,7 @@ class SkillRuntime:
                 script=str(entry.get("script") or ""),
                 interpreter=str(entry.get("interpreter") or ""),
                 limits=dict(runtime.get("limits") or {}),
-                network=bool(entry.get("network")),
+                network=_true_flag(entry.get("network")),
                 requester=requester,
                 employee=employee,
             )

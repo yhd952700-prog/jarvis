@@ -13,6 +13,8 @@ import tempfile
 from typing import Dict, Any, Optional, List
 from pathlib import Path
 
+from src.common.sandbox_value import first_timeout
+
 from .base import (
     SandboxBackendBase,
     SandboxBackendType,
@@ -118,10 +120,11 @@ class GVisorBackend(SandboxBackendBase):
         start_time = time.time()
         limits = resource_limits or ResourceLimits()
         rejection, environment, volumes = validate_backend_execute(
-            execution_id, "gvisor", environment, volumes, space_id)
+            execution_id, "gvisor", environment, volumes, space_id,
+            command=command)
         if rejection is not None:
             return rejection
-        timeout = timeout or limits.execution_time_limit or 60
+        timeout = first_timeout(timeout, limits.execution_time_limit, default=60)
 
         # Build runsc command
         cmd = self._build_runsc_cmd(

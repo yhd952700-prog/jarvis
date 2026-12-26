@@ -38,6 +38,8 @@ import logging
 import os
 from typing import Optional, Set
 
+from src.common.sandbox_value import risk_tier as _risk_tier
+
 from .backends.base import SandboxBackendType
 from .backends.manager import SandboxBackendManager
 
@@ -119,16 +121,24 @@ def assure_sandbox_isolation(
             genuine backend exists, enforcement is armed, and the tier is
             HIGH/CRITICAL.
     """
-    if not requires_untrusted_code:
-        # Trusted / first-party code is out of scope for U39; the caller decides.
+    if requires_untrusted_code is False:
+        # Trusted / first-party code is out of scope for U39; the caller
+        # decides. Only the real False skips: a stored "false" string
+        # is garbage shape and must not skip the isolation gate.
         return manager
 
     if genuine_isolation_available(manager):
         return manager
 
     # No genuine isolation backend -> the only fallback is host subprocess.
-    effective_enforce = _enforce_default() if enforce is None else enforce
-    tier = (risk_tier or "LOW").upper()
+    # Garbage enforce shape arms the gate (fail-closed); only the
+    # real False disarms it explicitly.
+    effective_enforce = (_enforce_default() if enforce is None
+                         else enforce is not False)
+    # Unknown/whitespace-padded tiers never degrade-continue past an
+    # armed gate: the authority reads garbage as CRITICAL. The old
+    # default only applies when the caller omitted the tier (LOW).
+    tier = _risk_tier(risk_tier)
     available = available_isolation_backends(manager)
 
     if effective_enforce and tier in _ENFORCED_TIERS:

@@ -39,6 +39,8 @@ import time
 import uuid
 from typing import Any, Dict, Optional
 
+from src.common.sandbox_value import dict_or_empty, first_timeout, true_flag
+
 from .skill_runtime import _PY_RUNNER, _parse_result, _sha256_file, data_root
 
 _SANDBOX_REFUSAL_MARKERS = (
@@ -73,13 +75,25 @@ def run_external_entrypoint(
     restricted to the ``JARVIS_VAULT_*`` namespace (fail-closed) so a
     caller cannot smuggle arbitrary environment overrides.
     """
+    # Shape judgement (sandbox-check): secret values are never
+    # str()-ified ("None"/repr into the child env), a list-shaped
+    # secret_env refuses instead of crashing, and only the real
+    # True grants network.
+    if secret_env is not None and not isinstance(secret_env, dict):
+        raise ValueError("secret_env 必须是键值对象，拒绝运行。")
     clean_secret_env: Dict[str, str] = {}
     for key, value in (secret_env or {}).items():
-        if not _SECRET_ENV_KEY_RE.match(str(key)):
+        if not isinstance(key, str) or not _SECRET_ENV_KEY_RE.match(key) \
+                or not isinstance(value, str):
             raise ValueError(
-                "secret_env 键只允许 JARVIS_VAULT_<INJECT_AS> 形态，"
-                "拒绝运行。")
-        clean_secret_env[str(key)] = str(value)
+                "secret_env 键只允许 JARVIS_VAULT_<INJECT_AS> 形态且值"
+                "必须是字符串，拒绝运行。")
+        clean_secret_env[key] = value
+    if not isinstance(package_dir, str) or not package_dir \
+            or not isinstance(script_rel, str) or not script_rel:
+        raise ValueError("插件包目录/入口脚本形状非法，拒绝运行。")
+    allow_network = true_flag(allow_network)
+    timeout_seconds = first_timeout(timeout_seconds, default=30, high=300)
     package_dir = os.path.abspath(package_dir)
     script_path = os.path.abspath(os.path.join(package_dir, script_rel))
     prefix = package_dir.rstrip("\\/") + os.sep
@@ -93,7 +107,7 @@ def run_external_entrypoint(
     os.makedirs(run_dir, exist_ok=True)
     input_path = os.path.join(run_root, "input.json")
     with open(input_path, "w", encoding="utf-8") as handle:
-        json.dump(params, handle, ensure_ascii=False)
+        json.dump(dict_or_empty(params), handle, ensure_ascii=False)
 
     env = {
         "PATH": os.environ.get("PATH", ""),
@@ -116,7 +130,7 @@ def run_external_entrypoint(
     try:
         proc = subprocess.run(
             argv, cwd=run_dir, env=env,
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=int(timeout_seconds),
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout_seconds,
         )
         exit_code = proc.returncode
         stdout, stderr = proc.stdout or "", proc.stderr or ""
@@ -135,7 +149,7 @@ def run_external_entrypoint(
     )
     return {
         "run_id": run_id,
-        "plugin_id": plugin_id,
+        "plugin_id": plugin_id if isinstance(plugin_id, str) else "",
         "status": status,
         "sandbox_denied": sandbox_denied,
         "exit_code": exit_code,
@@ -146,7 +160,7 @@ def run_external_entrypoint(
         "stdout": stdout[-4000:],
         "stderr": stderr[-4000:],
         "script_sha256": script_sha256,
-        "network_allowed": bool(allow_network),
+        "network_allowed": allow_network,
         "isolation": (
             "audit-hook sandbox (network denied unless approved, "
             "reads confined to run dir + plugin dir + Python libraries, "

@@ -608,22 +608,21 @@ def _normalize_plugins_config(
         return default
 
     def _as_timeout(raw: Any, default: int = 30) -> int:
-        try:
-            value = int(raw)  # type: ignore[arg-type]
-        except (TypeError, ValueError):
+        # Shape judgement (sandbox-check): int(inf) used to crash
+        # config load (OverflowError), bool read as 1s, and a huge
+        # value became effectively no timeout. Garbage takes the
+        # default; huge clamps to the config ceiling.
+        from src.common.sandbox_value import (
+            MAX_CONFIG_TIMEOUT_SECONDS, bounded_positive_int)
+        value = bounded_positive_int(
+            raw, high=MAX_CONFIG_TIMEOUT_SECONDS)
+        if value is None:
             if raw is not None:
                 logger.warning(
                     "plugins.sandbox.timeout_seconds 非法（%r），已回退默认 %ss",
                     raw,
                     default,
                 )
-            return default
-        if value <= 0:
-            logger.warning(
-                "plugins.sandbox.timeout_seconds 非正（%r），已回退默认 %ss",
-                raw,
-                default,
-            )
             return default
         return value
 

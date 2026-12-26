@@ -1,0 +1,171 @@
+"""Sandbox shape judgement sole authority (sandbox-check 20261226).
+
+Sandbox surfaces read stored/caller shapes at the exact point where a
+wrong reading grants network, writable rootfs, host execution, or an
+unbounded run: a stored ``"false"`` must never bool()-read as network
+allowed, a garbage risk tier must never degrade-continue past an armed
+isolation gate, and garbage limits/timeouts must never crash a backend
+or silently become "no limit". Whether a sandbox policy *allows* a
+bind/env/network mode stays with the TS security core
+(``src.computer.sandbox_policy``); this module only judges shapes,
+fail-closed: safety flags are on only for the real ``True`` (off only
+for the real ``False`` where the safe default is on), numbers must be
+finite and bounded, and text is never str()-ified from containers.
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, Optional
+
+# A sandbox run longer than a day is a hung run, not a limit; config
+# timeouts for skill/plugin entrypoints are far smaller (300s import
+# bound), so their callers pass a tighter ``high``.
+MAX_TIMEOUT_SECONDS = 86_400
+MAX_CONFIG_TIMEOUT_SECONDS = 3_600
+
+_RISK_TIERS = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
+
+
+def true_flag(value: Any) -> bool:
+    """Safety flag on only for the real True (never "false"/1)."""
+    return value is True
+
+
+def readonly_flag(value: Any) -> bool:
+    """Read-only stays on unless the caller passed the real False."""
+    return value is not False
+
+
+def bounded_positive_int(value: Any, *, high: int) -> Optional[int]:
+    """Finite positive int (integral float ok) capped at ``high``.
+
+    Bool/str/container/NaN/inf/<=0 are garbage and read None (no
+    limit declared), never a crash and never an unbounded limit.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        number = value
+    elif isinstance(value, float) and math.isfinite(value) \
+            and value == int(value):
+        number = int(value)
+    else:
+        return None
+    if number <= 0:
+        return None
+    return min(number, high)
+
+
+def bounded_positive_number(value: Any, *, high: float) -> Optional[float]:
+    """Finite positive number capped at ``high``; garbage reads None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    if not math.isfinite(number) or number <= 0:
+        return None
+    return min(number, high)
+
+
+def timeout_or_default(value: Any, default: int, *,
+                       high: int = MAX_TIMEOUT_SECONDS) -> int:
+    """A usable timeout in seconds: garbage/<=0/bool/non-finite take
+    ``default``; a huge value clamps to ``high`` instead of becoming
+    effectively no timeout."""
+    parsed = bounded_positive_int(value, high=high)
+    if parsed is not None:
+        return parsed
+    # Fractional seconds are legitimate for short runs; keep ceil so a
+    # 0.5s limit never rounds down to the default.
+    number = bounded_positive_number(value, high=float(high))
+    if number is not None:
+        return max(1, math.ceil(number))
+    return default
+
+
+def first_timeout(*values: Any, default: int,
+                  high: int = MAX_TIMEOUT_SECONDS) -> int:
+    """First usable timeout among caller/limit values, else default."""
+    for value in values:
+        parsed = bounded_positive_number(value, high=float(high))
+        if parsed is not None:
+            return max(1, math.ceil(parsed))
+    return default
+
+
+def risk_tier(value: Any) -> str:
+    """Normalised risk tier; garbage/unknown reads CRITICAL.
+
+    An armed isolation gate must never degrade-continue because the
+    tier arrived as ``" CRITICAL "`` or an unrecognised word: unknown
+    is treated as the most dangerous tier, fail-closed.
+    """
+    if isinstance(value, str):
+        tier = value.strip().upper()
+        if tier in _RISK_TIERS:
+            return tier
+    return "CRITICAL"
+
+
+def text_or_empty(value: Any) -> str:
+    """Strings only; a container identity/output reads empty."""
+    return value if isinstance(value, str) else ""
+
+
+def dict_or_empty(value: Any) -> dict:
+    return dict(value) if isinstance(value, dict) else {}
+
+
+def str_list(value: Any, *, max_items: int = 256,
+             max_len: int = 128) -> list:
+    """String entries only; a bare string is one entry, never chars."""
+    if isinstance(value, str):
+        items = [value]
+    elif isinstance(value, (list, tuple)):
+        items = [item for item in value if isinstance(item, str)]
+    else:
+        return []
+    return [item for item in items if item and len(item) <= max_len][
+        :max_items]
+
+
+def command_list(value: Any) -> Optional[list]:
+    """A real argv: non-empty list/tuple of strings, else None.
+
+    A bare string is never an argv (it would exec a file named by the
+    whole string or iterate characters into a container command).
+    """
+    if not isinstance(value, (list, tuple)) or not value:
+        return None
+    if not all(isinstance(item, str) for item in value):
+        return None
+    if not value[0]:
+        return None
+    return list(value)
+
+
+def exit_code_or_none(value: Any) -> Optional[int]:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def nonneg_int_or_zero(value: Any, *, high: int = 10 ** 15) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) \
+            or value < 0:
+        return 0
+    return min(value, high)
+
+
+def finite_nonneg_number_or_none(value: Any) -> Optional[float]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    if not math.isfinite(number) or number < 0:
+        return None
+    return number

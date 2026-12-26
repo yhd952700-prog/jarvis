@@ -17,6 +17,8 @@ from .base import (
     ExecutionResult,
     validate_backend_execute,
 )
+from src.common.sandbox_value import command_list, true_flag
+
 from .gvisor import GVisorBackend
 from .subprocess_backend import SubprocessBackend
 
@@ -67,7 +69,8 @@ class _BrokenMontyBackend(SandboxBackendBase):
         # REJECTED first (same gate as every real backend).
         rejection, _, _ = validate_backend_execute(
             execution_id, "monty", kwargs.get("environment"),
-            kwargs.get("volumes"), kwargs.get("space_id"))
+            kwargs.get("volumes"), kwargs.get("space_id"),
+            command=kwargs.get("command", args[0] if args else None))
         if rejection is not None:
             return rejection
         return ExecutionResult(
@@ -83,6 +86,18 @@ class _BrokenMontyBackend(SandboxBackendBase):
 
     def cleanup_all(self) -> None:
         return None
+
+
+def _resolve_backend_type(value) -> Optional[SandboxBackendType]:
+    """Enum or exact string name resolves; garbage reads None."""
+    if isinstance(value, SandboxBackendType):
+        return value
+    if isinstance(value, str):
+        try:
+            return SandboxBackendType(value.strip().lower())
+        except ValueError:
+            return None
+    return None
 
 
 class SandboxBackendManager:
@@ -113,20 +128,35 @@ class SandboxBackendManager:
         self._total_executions: int = 0
         self._start_times: Dict[str, float] = {}
 
-        # Default preference order: gVisor > Docker > Subprocess
+        # Default preference order: gVisor > Docker > Subprocess.
+        # Shape judgement (sandbox-check): a bare string is one
+        # backend name (never its characters), string names resolve
+        # to the enum, garbage entries drop instead of crashing
+        # selection later.
         if preferred_backends is None:
             self._preferred_order = [
                 SandboxBackendType.GVISOR,
                 SandboxBackendType.SUBPROCESS,
             ]
         else:
-            self._preferred_order = list(preferred_backends)
+            raw = ([preferred_backends]
+                   if isinstance(preferred_backends,
+                                 (str, SandboxBackendType))
+                   else preferred_backends)
+            order = []
+            if isinstance(raw, (list, tuple)):
+                for item in raw:
+                    resolved = _resolve_backend_type(item)
+                    if resolved is not None and resolved not in order:
+                        order.append(resolved)
+            self._preferred_order = order
             # Ensure subprocess is always available as fallback
             if SandboxBackendType.SUBPROCESS not in self._preferred_order:
                 self._preferred_order.append(SandboxBackendType.SUBPROCESS)
 
-        # Initialize backends
-        self._init_backends(enable_docker)
+        # Initialize backends. Only the real True (or the default)
+        # enables Docker registration; a stored "false" disables it.
+        self._init_backends(enable_docker is True)
 
     def _init_backends(self, enable_docker: bool) -> None:
         """Initialize available backends."""
@@ -231,16 +261,21 @@ class SandboxBackendManager:
         success=True。调用方唯一的线索是 backend_info 里的一行 backend 名字。
         把"我要隔离"说成"没隔离但我跑通了"，正是本项目清剿的谎报成功。
         """
+        # Garbage required shape fails closed (no silent fallback);
+        # only the real False accepts any backend.
+        required = required is not False
         if backend_type is not None:
-            if backend_type in self._backends:
-                backend = self._backends[backend_type]
+            resolved = _resolve_backend_type(backend_type)
+            if resolved is not None and resolved in self._backends:
+                backend = self._backends[resolved]
                 if backend.is_available():
                     self._active_backend = backend
                     return backend
 
             if required:
-                requested = backend_type.value
-                if backend_type not in self._backends:
+                requested = (resolved.value if resolved is not None
+                             else repr(backend_type))
+                if resolved is None or resolved not in self._backends:
                     reason = "backend is not registered with this manager"
                 else:
                     reason = ("backend is registered but reports itself unavailable "
@@ -333,7 +368,7 @@ class SandboxBackendManager:
         # UBX-002 / U39: isolation assurance for untrusted-code execution. The
         # default (requires_untrusted_code=False) is a no-op, so existing call
         # sites are unchanged; only actions that OPT IN assert the guarantee.
-        if requires_untrusted_code:
+        if requires_untrusted_code is not False:
             from ..assurance import assure_sandbox_isolation
 
             assure_sandbox_isolation(
@@ -342,6 +377,29 @@ class SandboxBackendManager:
                 requires_untrusted_code=True,
                 enforce=enforce_isolation,
             )  # raises SandboxIsolationUnavailable (fail-closed) when armed
+
+        # Shape gate (sandbox-check): garbage argv/env/volumes is
+        # REJECTED, never str()-ified into a run. The backend gate
+        # re-checks on direct calls; the manager must not pass a
+        # bare-string command through to a container argv either.
+        if command_list(command) is None or (
+                environment is not None and (
+                    not isinstance(environment, dict)
+                    or not all(isinstance(k, str)
+                               and (v is None or isinstance(v, str))
+                               for k, v in environment.items()))) or (
+                volumes is not None and (
+                    not isinstance(volumes, dict)
+                    or not all(isinstance(k, str) and isinstance(v, str)
+                               for k, v in volumes.items()))):
+            return ExecutionResult(
+                execution_id=execution_id if isinstance(execution_id, str)
+                else "",
+                success=False,
+                error="sandbox policy rejected: invalid_shape",
+                status=ExecutionStatus.REJECTED,
+                backend_info={"policy_reason": "invalid_shape"},
+            )
 
         # Single sandbox validation authority (TS security core via
         # src.computer.sandbox_policy adapter,
@@ -361,8 +419,10 @@ class SandboxBackendManager:
                 "binds": [f"{host}:{guest}"
                           for host, guest in (volumes or {}).items()],
                 "env": dict(environment or {}),
-                "network_mode": ("" if (resource_limits
-                                        and resource_limits.network_access)
+                "network_mode": ("" if (resource_limits is not None
+                                        and true_flag(getattr(
+                                            resource_limits,
+                                            "network_access", False)))
                                  else "none"),
             }, space_id=space_id)
         except SandboxPolicyError as exc:

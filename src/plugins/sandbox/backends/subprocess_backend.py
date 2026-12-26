@@ -11,6 +11,8 @@ import time
 import logging
 from typing import Dict, Any, Optional, List
 
+from src.common.sandbox_value import first_timeout
+
 from .base import (
     SandboxBackendBase,
     SandboxBackendType,
@@ -79,11 +81,12 @@ class SubprocessBackend(SandboxBackendBase):
         """Execute a command via subprocess with resource limits."""
         start_time = time.time()
         rejection, environment, volumes = validate_backend_execute(
-            execution_id, "subprocess", environment, volumes, space_id)
+            execution_id, "subprocess", environment, volumes, space_id,
+            command=command)
         if rejection is not None:
             return rejection
         limits = resource_limits or ResourceLimits()
-        timeout = timeout or limits.execution_time_limit or 60
+        timeout = first_timeout(timeout, limits.execution_time_limit, default=60)
 
         # Windows / non-Unix gap (U39): `preexec_fn` + `resource.setrlimit` are
         # Unix-only. On Windows the resource limits below silently no-op — only

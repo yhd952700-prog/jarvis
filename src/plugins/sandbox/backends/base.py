@@ -9,6 +9,11 @@ from abc import ABC, abstractmethod
 from typing import Dict, Any, Optional, List
 from enum import Enum
 
+from src.common.sandbox_value import (
+    bounded_positive_int, bounded_positive_number, command_list,
+    dict_or_empty, exit_code_or_none, finite_nonneg_number_or_none,
+    readonly_flag, str_list, text_or_empty, true_flag)
+
 
 class SandboxBackendType(str, Enum):
     """Supported sandbox backend types."""
@@ -63,16 +68,25 @@ class ResourceLimits:
         read_only_rootfs: bool = True,
         allowed_syscalls: Optional[List[str]] = None,  # seccomp whitelist
     ):
-        self.cpu_limit = cpu_limit
-        self.memory_limit = memory_limit
-        self.execution_time_limit = execution_time_limit
-        self.network_access = network_access
-        self.file_system_access = file_system_access
-        self.max_output_size = max_output_size
-        self.max_pids = max_pids
-        self.tmpfs_size = tmpfs_size
-        self.read_only_rootfs = read_only_rootfs
-        self.allowed_syscalls = allowed_syscalls
+        # Shape judgement (sandbox-check): a stored "false" never
+        # grants network/filesystem, garbage limits read as no limit
+        # declared (never crash a backend, never unbounded), and the
+        # rootfs stays read-only unless the real False was passed.
+        self.cpu_limit = bounded_positive_number(cpu_limit, high=1024.0)
+        self.memory_limit = bounded_positive_int(
+            memory_limit, high=1 << 48)
+        self.execution_time_limit = bounded_positive_int(
+            execution_time_limit, high=86_400)
+        self.network_access = true_flag(network_access)
+        self.file_system_access = true_flag(file_system_access)
+        self.max_output_size = bounded_positive_int(
+            max_output_size, high=1 << 40)
+        self.max_pids = bounded_positive_int(max_pids, high=1_000_000)
+        self.tmpfs_size = bounded_positive_int(tmpfs_size, high=1 << 48)
+        self.read_only_rootfs = readonly_flag(read_only_rootfs)
+        self.allowed_syscalls = (
+            str_list(allowed_syscalls)
+            if allowed_syscalls is not None else None)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -90,6 +104,8 @@ class ResourceLimits:
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "ResourceLimits":
+        if not isinstance(data, dict):
+            return cls()
         return cls(**{k: v for k, v in data.items() if k in cls.__init__.__code__.co_varnames})
 
 
@@ -110,23 +126,35 @@ class ExecutionResult:
         backend_info: Optional[Dict[str, Any]] = None,
         status: Optional["ExecutionStatus"] = None,
     ):
-        self.execution_id = execution_id
-        self.success = success
+        self.execution_id = text_or_empty(execution_id)
+        # Only the real True is success: a stored "false" must never
+        # read back as a successful sandbox run (sandbox-check).
+        self.success = true_flag(success)
         # status 缺省由 success 推导，保持与历史调用点完全兼容；
         # 显式传入时以传入为准（例如拒绝/不可用这类"没发生执行"的结果）。
+        # 未知 status 不崩、也不冒充成功：读 FAILED 且 success 落 False。
         if status is None:
-            status = ExecutionStatus.SUCCESS if success else ExecutionStatus.FAILED
+            status = ExecutionStatus.SUCCESS if self.success else ExecutionStatus.FAILED
         elif isinstance(status, str):
-            status = ExecutionStatus(status)
+            try:
+                status = ExecutionStatus(status.strip().lower())
+            except ValueError:
+                status = ExecutionStatus.FAILED
+                self.success = False
+        elif not isinstance(status, ExecutionStatus):
+            status = ExecutionStatus.FAILED
+            self.success = False
+        if status is not ExecutionStatus.SUCCESS:
+            self.success = False
         self.status = status
-        self.exit_code = exit_code
-        self.stdout = stdout or ""
-        self.stderr = stderr or ""
-        self.output = output or stdout or ""
-        self.error = error
-        self.execution_time = execution_time
-        self.resource_usage = resource_usage or {}
-        self.backend_info = backend_info or {}
+        self.exit_code = exit_code_or_none(exit_code)
+        self.stdout = text_or_empty(stdout)
+        self.stderr = text_or_empty(stderr)
+        self.output = text_or_empty(output) or self.stdout
+        self.error = error if isinstance(error, str) else None
+        self.execution_time = finite_nonneg_number_or_none(execution_time)
+        self.resource_usage = dict_or_empty(resource_usage)
+        self.backend_info = dict_or_empty(backend_info)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -145,11 +173,13 @@ class ExecutionResult:
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "ExecutionResult":
+        if not isinstance(data, dict):
+            return cls(execution_id="", success=False)
         return cls(**{k: v for k, v in data.items() if k in cls.__init__.__code__.co_varnames})
 
 
 def validate_backend_execute(execution_id, backend_name, environment,
-                             volumes, space_id):
+                             volumes, space_id, command=None):
     """Single direct-execute Space gate for every sandbox backend.
 
     Direct callers must not bypass the manager: the same
@@ -162,6 +192,33 @@ def validate_backend_execute(execution_id, backend_name, environment,
     """
     from src.computer.sandbox_policy import (
         SandboxPolicyError, validate_sandbox_security)
+
+    # Shape gate first (sandbox-check): a bare-string command, a
+    # list-shaped env/volumes, or non-string entries used to crash
+    # here or str()-ify into repr paths/values. Garbage shape is
+    # REJECTED before anything runs, never repaired into a run.
+    def _shape_rejected(reason):
+        return ExecutionResult(
+            execution_id=text_or_empty(execution_id), success=False,
+            error=f"sandbox policy rejected: {reason}",
+            status=ExecutionStatus.REJECTED,
+            backend_info={"backend": text_or_empty(backend_name),
+                          "policy_reason": reason},
+        ), environment, volumes
+
+    if command is not None and command_list(command) is None:
+        return _shape_rejected("invalid_command")
+    if environment is not None and (
+            not isinstance(environment, dict)
+            or not all(isinstance(k, str)
+                       and (v is None or isinstance(v, str))
+                       for k, v in environment.items())):
+        return _shape_rejected("invalid_environment")
+    if volumes is not None and (
+            not isinstance(volumes, dict)
+            or not all(isinstance(k, str) and isinstance(v, str)
+                       for k, v in volumes.items())):
+        return _shape_rejected("invalid_volumes")
 
     try:
         plan = validate_sandbox_security({
@@ -236,8 +293,9 @@ class SandboxBackendBase(ABC):
         解析"，猜错就等于执行了别的东西。此前 monty /
         restricted_python 两后端各写一份逐字相同实现。
         """
-        if len(command) >= 3 and command[1] == "-c":
-            return command[2]
+        argv = command_list(command)
+        if argv is not None and len(argv) >= 3 and argv[1] == "-c":
+            return argv[2]
         return None
 
     _unavailable_default = "backend is unavailable"

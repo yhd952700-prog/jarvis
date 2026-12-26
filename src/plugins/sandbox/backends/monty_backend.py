@@ -32,6 +32,8 @@ from __future__ import annotations
 import sys
 from typing import Any, Dict, List, Optional
 
+from src.common.sandbox_value import first_timeout
+
 from .base import (
     ExecutionResult,
     ExecutionStatus,
@@ -135,7 +137,8 @@ class MontyBackend(SandboxBackendBase):
         space_id: Optional[str] = None,
     ) -> ExecutionResult:
         rejection, environment, volumes = validate_backend_execute(
-            execution_id, "monty", environment, volumes, space_id)
+            execution_id, "monty", environment, volumes, space_id,
+            command=command)
         if rejection is not None:
             return rejection
         if self._unavailable_reason is not None:
@@ -167,7 +170,7 @@ class MontyBackend(SandboxBackendBase):
             )
 
         limits_arg: Dict[str, Any] = {}
-        timeout = timeout or (resource_limits.execution_time_limit if resource_limits else None) or 10
+        timeout = first_timeout(timeout, resource_limits.execution_time_limit if resource_limits else None, default=10)
         # 资源上限按 monty 可用的参数名传；不认识的参数宁可不传，也不要传错把限制架空。
         limits_arg["max_duration_secs"] = timeout
 

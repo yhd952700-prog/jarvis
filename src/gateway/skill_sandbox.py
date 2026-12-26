@@ -46,6 +46,10 @@ import time
 import uuid
 from typing import Any, Dict, Optional
 
+from src.common.bool_value import parse_bool
+from src.common.sandbox_value import (
+    dict_or_empty, first_timeout, str_list, true_flag)
+
 from .skill_import import DEFAULT_LIMITS
 from .skill_library import resolved_tier
 from .skill_runtime import (
@@ -85,9 +89,13 @@ def effective_network(
     第三方包额外一条：审批记录必须明确带 network 标记（审批人当时
     看到的就是带联网标记的申请），包的自报声明永远不单独生效。
     """
-    if not entry.get("network"):
+    # Only the real True on both sides grants network: a stored
+    # "false"/1 declaration or approval never bool()-reads as
+    # network allowed (sandbox-check).
+    if not isinstance(entry, dict) or not true_flag(entry.get("network")):
         return False
-    if not approval or not approval.get("network"):
+    if not isinstance(approval, dict) \
+            or not true_flag(approval.get("network")):
         return False
     return True
 
@@ -101,19 +109,26 @@ def run_entrypoint_sandboxed(
     requester: str,
 ) -> Dict[str, Any]:
     """在沙箱里跑一个已批准的入口；未批准直接拒绝（fail-closed）。"""
-    skill_id = str(record.get("id") or "")
-    runtime = package.get("runtime") or {}
+    record = dict_or_empty(record)
+    package = dict_or_empty(package)
+    skill_id = str(record.get("id") or "") \
+        if isinstance(record.get("id"), str) else ""
+    runtime = dict_or_empty(package.get("runtime"))
+    raw_entries = runtime.get("entrypoints")
     entry = next(
         (
             item
-            for item in (runtime.get("entrypoints") or [])
-            if str(item.get("id") or "") == entrypoint_id
+            for item in (raw_entries if isinstance(raw_entries, list)
+                         else [])
+            if isinstance(item, dict)
+            and isinstance(item.get("id"), str)
+            and item.get("id") == entrypoint_id
         ),
         None,
     )
     if entry is None:
         raise SkillRunRefused(f"技能没有名为「{entrypoint_id}」的运行入口。")
-    if not record.get("enabled"):
+    if not parse_bool(record.get("enabled")):
         raise SkillRunRefused("技能未启用，不能运行。请先在技能中心启用。")
     if str(entry.get("interpreter") or "") != "python":
         raise SkillRunRefused(
@@ -134,8 +149,10 @@ def run_entrypoint_sandboxed(
     approval = approvals.find_approved(
         skill_id,
         entrypoint_id,
-        str(package.get("package_hash") or ""),
-        str(entry.get("script_sha256") or ""),
+        package.get("package_hash")
+        if isinstance(package.get("package_hash"), str) else "",
+        entry.get("script_sha256")
+        if isinstance(entry.get("script_sha256"), str) else "",
     )
     if approval is None:
         # 首跑必审：第三方包尤其如此——没过审，连进程都不拉起。
@@ -144,15 +161,19 @@ def run_entrypoint_sandboxed(
             "该入口尚无已批准的授权记录，沙箱拒绝执行。"
         )
 
-    install_dir = str(package.get("install_dir") or "")
-    script_path = os.path.abspath(os.path.join(install_dir, str(entry.get("script") or "")))
+    install_dir = package.get("install_dir") \
+        if isinstance(package.get("install_dir"), str) else ""
+    script_rel = entry.get("script") \
+        if isinstance(entry.get("script"), str) else ""
+    script_path = os.path.abspath(os.path.join(install_dir, script_rel))
     prefix = os.path.abspath(install_dir).rstrip("\\/") + os.sep
     if not script_path.startswith(prefix) or not os.path.isfile(script_path):
         raise SkillRunRefused("技能脚本不在包目录内或已被删除，拒绝运行。")
 
     # R5-4：运行时重算脚本哈希（与正式路径 run_package 同口径）。审批后
     # 改了脚本文件、安装记录没更新时，旧审批不能再放行改后的脚本。
-    expected_sha = str(entry.get("script_sha256") or "")
+    expected_sha = entry.get("script_sha256") \
+        if isinstance(entry.get("script_sha256"), str) else ""
     actual_sha = _sha256_file(script_path)
     if expected_sha and actual_sha != expected_sha:
         raise SkillRunRefused(
@@ -161,12 +182,16 @@ def run_entrypoint_sandboxed(
 
     tier = resolved_tier(record)
     network = effective_network(record, entry, approval)
-    limits = {**DEFAULT_LIMITS, **(runtime.get("limits") or {})}
-    timeout = int(limits.get("timeout_seconds") or 30)
+    limits = {**DEFAULT_LIMITS, **dict_or_empty(runtime.get("limits"))}
+    # Garbage/huge declared timeout never crashes or unbounds the
+    # run: import bound is 300s, so clamp there (sandbox-check).
+    timeout = first_timeout(limits.get("timeout_seconds"),
+                            default=30, high=300)
     # R5-10：配置超时是全局上限，与包声明限额取小值（只收紧，不放宽）。
     cfg_timeout = sandbox_cfg.get("timeout_seconds")
-    if isinstance(cfg_timeout, (int, float)) and cfg_timeout > 0:
-        timeout = min(timeout, int(cfg_timeout))
+    if cfg_timeout is not None:
+        timeout = min(timeout, first_timeout(cfg_timeout, default=30,
+                                             high=3600))
 
     run_id = f"sandbox_{uuid.uuid4().hex[:12]}"
     run_root = os.path.join(runs_dir(), run_id)
@@ -174,7 +199,7 @@ def run_entrypoint_sandboxed(
     os.makedirs(run_dir, exist_ok=True)
     input_path = os.path.join(run_root, "input.json")
     with open(input_path, "w", encoding="utf-8") as handle:
-        json.dump(params, handle, ensure_ascii=False)
+        json.dump(dict_or_empty(params), handle, ensure_ascii=False)
 
     env = {
         "PATH": os.environ.get("PATH", ""),
@@ -192,7 +217,7 @@ def run_entrypoint_sandboxed(
     argv = [
         sys.executable, "-I", "-X", "utf8", "-c", _PY_RUNNER,
         script_path, run_dir, input_path,
-        *[str(arg) for arg in (entry.get("args") or [])],
+        *str_list(entry.get("args"), max_items=64, max_len=4096),
     ]
     audit_base = {
         "skill_id": skill_id,

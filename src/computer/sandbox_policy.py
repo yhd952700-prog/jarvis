@@ -18,6 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
+from src.common.sandbox_value import str_list, true_flag
 from src.dual_engine.computer import (
     MissingSpaceError,
     SidecarUnavailableError,
@@ -84,22 +85,32 @@ def split_bind_spec(spec: str, *, space_id: str,
                     allow_windows_container_path: bool = False
                     ) -> Optional[Tuple[str, str, str]]:
     """OpenClaw splitSandboxBindSpec, decided by the TS core."""
+    if not isinstance(spec, str):
+        raise SandboxPolicyError("invalid_bind_spec")
     result = _call("split_bind_spec", {
-        "spec": str(spec or ""),
-        "allow_windows_container_path": allow_windows_container_path,
+        "spec": spec,
+        "allow_windows_container_path": true_flag(
+            allow_windows_container_path),
     }, space_id=space_id)
     parsed = result.get("parsed")
-    return tuple(parsed) if parsed else None
+    if isinstance(parsed, (list, tuple)) and all(
+            isinstance(item, str) for item in parsed):
+        return tuple(parsed)
+    return None
 
 
 def blocked_bind_reason(bind: str, *, space_id: str,
                         home_dir: Optional[str] = None
                         ) -> Optional[str]:
     """None when the bind source is safe, else ``kind:path``."""
+    if not isinstance(bind, str) or (
+            home_dir is not None and not isinstance(home_dir, str)):
+        return "invalid_bind"
     result = _call("blocked_bind_reason",
-                   {"bind": str(bind or ""), "home_dir": home_dir},
+                   {"bind": bind, "home_dir": home_dir},
                    space_id=space_id)
-    return result.get("reason")
+    reason = result.get("reason")
+    return reason if isinstance(reason, str) and reason else None
 
 
 def _mounts(rows: Sequence[Mapping[str, object]]) -> List[BindMount]:
@@ -125,6 +136,8 @@ def plan_mounts(binds: Sequence[str], *,
     """Prepare + validate a mount plan in the TS core."""
     from src.common.policy_value import str_entries
 
+    if home_dir is not None and not isinstance(home_dir, str):
+        raise SandboxPolicyError("invalid_home_dir")
     result = _call("mount_plan", {
         # A bare string is one bind/root, never its characters.
         "binds": str_entries(binds),
@@ -138,15 +151,23 @@ def sanitize_env_vars(env: Mapping[str, Optional[str]], *,
                       space_id: str,
                       strict: bool = False) -> EnvSanitization:
     """Secret-shaped env names never enter a sandbox (TS core)."""
+    # Never str()-ify env keys/values into a sandbox (sandbox-check):
+    # a list value used to ride in as its repr.
+    if env is not None and (not isinstance(env, Mapping) or not all(
+            isinstance(k, str) and (v is None or isinstance(v, str))
+            for k, v in env.items())):
+        raise SandboxPolicyError("invalid_env")
     result = _call("sanitize_env", {
-        "env": {str(k): (None if v is None else str(v))
-                for k, v in dict(env or {}).items()},
-        "strict": strict,
+        "env": dict(env or {}),
+        "strict": true_flag(strict),
     }, space_id=space_id)
+    allowed = result.get("allowed")
     return EnvSanitization(
-        allowed=dict(result.get("allowed") or {}),
-        blocked=list(result.get("blocked") or []),
-        warnings=list(result.get("warnings") or []),
+        allowed={k: v for k, v in allowed.items()
+                 if isinstance(k, str) and isinstance(v, str)}
+        if isinstance(allowed, Mapping) else {},
+        blocked=str_list(result.get("blocked"), max_len=512),
+        warnings=str_list(result.get("warnings"), max_len=512),
     )
 
 
@@ -165,16 +186,44 @@ def validate_sandbox_security(config: Mapping[str, object], *,
     """
     from src.common.policy_value import str_entries
 
+    if config is not None and not isinstance(config, Mapping):
+        raise SandboxPolicyError("invalid_config")
+    if home_dir is not None and not isinstance(home_dir, str):
+        raise SandboxPolicyError("invalid_home_dir")
     cfg = dict(config or {})
+    # Shape judgement before the TS core (sandbox-check): bare-string
+    # lists are one entry, env is str->str/None only, and a garbage
+    # privileged flag refuses instead of riding to the core as a
+    # truthy string.
+    if "binds" in cfg:
+        cfg["binds"] = str_entries(cfg.get("binds"))
+    for key in ("cap_add", "devices"):
+        if key in cfg:
+            cfg[key] = str_entries(cfg.get(key))
+    if "env" in cfg and cfg["env"] is not None and (
+            not isinstance(cfg["env"], Mapping) or not all(
+                isinstance(k, str) and (v is None or isinstance(v, str))
+                for k, v in cfg["env"].items())):
+        raise SandboxPolicyError("invalid_env")
+    if "privileged" in cfg and not isinstance(cfg["privileged"], bool):
+        raise SandboxPolicyError("invalid_privileged")
+    for key in ("network_mode", "seccomp_profile", "apparmor_profile",
+                "backend"):
+        if key in cfg and cfg[key] is not None \
+                and not isinstance(cfg[key], str):
+            raise SandboxPolicyError(f"invalid_{key}")
     cfg["allowed_roots"] = str_entries(allowed_roots)
     if home_dir is not None:
         cfg["home_dir"] = home_dir
     result = _call("sandbox_validate", cfg, space_id=space_id)
+    env = result.get("env")
     return {
         "mounts": _mounts(result.get("mounts") or []),
-        "env": dict(result.get("env") or {}),
-        "blocked_env": list(result.get("blocked_env") or []),
-        "env_warnings": list(result.get("env_warnings") or []),
+        "env": {k: v for k, v in env.items()
+                if isinstance(k, str) and isinstance(v, str)}
+        if isinstance(env, Mapping) else {},
+        "blocked_env": str_list(result.get("blocked_env"), max_len=512),
+        "env_warnings": str_list(result.get("env_warnings"), max_len=512),
     }
 
 

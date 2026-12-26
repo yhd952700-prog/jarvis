@@ -28,6 +28,8 @@ from typing import Dict, List, Sequence
 
 import psutil
 
+from src.common.sandbox_value import (
+    bounded_positive_int, bounded_positive_number, command_list)
 from src.common.size_value import clamped_size
 
 from .errors import SandboxError
@@ -250,10 +252,31 @@ def run_isolated(
     limits: ResourceLimits,
 ) -> RunResult:
     """Run ``command`` in ``cwd`` with timeout and resource ceilings."""
-    if not command:
-        raise SandboxError("测试命令为空")
-    if limits.timeout_seconds <= 0:
+    # Shape judgement (sandbox-check): a bare-string command, garbage
+    # timeout (str/NaN/inf used to crash or never time out), or
+    # garbage memory/cpu/poll limits refuse before anything runs.
+    argv = command_list(command)
+    if argv is None:
+        raise SandboxError("测试命令为空或形状非法")
+    command = argv
+    timeout = bounded_positive_number(
+        getattr(limits, "timeout_seconds", None), high=86_400.0)
+    if timeout is None:
         raise SandboxError("测试超时必须大于 0 秒")
+    memory_mb = getattr(limits, "memory_mb", 0)
+    if memory_mb != 0 and bounded_positive_int(
+            memory_mb, high=1 << 20) is None:
+        raise SandboxError("测试内存上限形状非法")
+    cpu_seconds = getattr(limits, "cpu_seconds", 0)
+    if cpu_seconds != 0 and bounded_positive_number(
+            cpu_seconds, high=86_400.0) is None:
+        raise SandboxError("测试 CPU 上限形状非法")
+    poll = bounded_positive_number(
+        getattr(limits, "poll_interval_seconds", None), high=60.0)
+    if poll is None:
+        raise SandboxError("测试轮询间隔形状非法")
+    if not isinstance(cwd, (str, Path)) or not str(cwd):
+        raise SandboxError("测试工作目录形状非法")
     workdir = Path(cwd)
     if not workdir.is_dir():
         raise SandboxError(f"测试工作目录不存在：{workdir}")
@@ -298,7 +321,7 @@ def run_isolated(
             if returncode is not None:
                 break
             elapsed = time.monotonic() - start
-            if elapsed > limits.timeout_seconds:
+            if elapsed > timeout:
                 timed_out = True
                 limit_reason = "timeout"
                 _kill_tree(process.pid)
@@ -313,8 +336,8 @@ def run_isolated(
                     limit_reason = "cpu"
                     _kill_tree(process.pid)
                     break
-            remaining = limits.timeout_seconds - elapsed
-            time.sleep(min(limits.poll_interval_seconds, max(0.01, remaining)))
+            remaining = timeout - elapsed
+            time.sleep(min(poll, max(0.01, remaining)))
 
         try:
             process.wait(timeout=10)
@@ -347,8 +370,16 @@ def command_from(value: str | Sequence[str]) -> List[str]:
     if isinstance(value, str):
         import shlex
 
-        parts = shlex.split(value, posix=(os.name != "nt"))
+        try:
+            parts = shlex.split(value, posix=(os.name != "nt"))
+        except ValueError as exc:
+            raise SandboxError(f"测试命令无法解析：{exc}") from exc
         if not parts:
             raise SandboxError("测试命令为空")
         return parts
-    return [str(item) for item in value]
+    # Never str()-ify argv entries: [123, None] used to become
+    # ["123", "None"] and a dict became its keys (sandbox-check).
+    argv = command_list(value)
+    if argv is None:
+        raise SandboxError("测试命令为空或形状非法")
+    return argv
