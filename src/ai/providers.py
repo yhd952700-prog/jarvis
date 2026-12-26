@@ -1127,6 +1127,14 @@ def _local_hints(retryable=False, fallback=False):
             "should_rotate_credential": False, "should_fallback": fallback}
 
 
+def _hints_log(hints) -> str:
+    """B4 观测：hints 四布尔紧凑串（r/c/rot/fb），原文永不进日志。"""
+    h = hints or {}
+    return "r=%d,c=%d,rot=%d,fb=%d" % (
+        bool(h.get("retryable")), bool(h.get("should_compress")),
+        bool(h.get("should_rotate_credential")), bool(h.get("should_fallback")))
+
+
 def _raise_upstream_http(label: str, response: Any, *, had_success: bool = True) -> None:
     """上游非 200 统一成中性异常，并保留脱敏前的机器分类。
 
@@ -1141,8 +1149,8 @@ def _raise_upstream_http(label: str, response: Any, *, had_success: bool = True)
     _v = classify_upstream_error_detailed(status=status, text=raw_text)
     kind = _v["kind"]
     code, error_type = _error_code_type(raw_text)
-    logger.info("%s upstream HTTP failure status=%s kind=%s reason=%s",
-                label, status, kind, _v["reason"])
+    logger.info("%s upstream HTTP failure status=%s kind=%s reason=%s hints=%s",
+                label, status, kind, _v["reason"], _hints_log(_v["hints"]))
     error = ProviderHTTPError(
         _neutral_http_message(label, status),
         status_code=status,
@@ -1229,8 +1237,8 @@ def _neutralize_http_error(
         # 把"本机端口没开"翻译成了 502/503。文案必须是"连不上本地服务"。
         kind = "local_unreachable"
         reason, hints = "unknown", _local_hints()
-    logger.info("%s upstream HTTP failure status=%s kind=%s reason=%s",
-                label, status, kind, reason)
+    logger.info("%s upstream HTTP failure status=%s kind=%s reason=%s hints=%s",
+                label, status, kind, reason, _hints_log(hints))
     error = ProviderHTTPError(
         _neutral_http_message(label, status),
         status_code=status,
@@ -1464,10 +1472,10 @@ def _raise_embedded_upstream_error(
     _v = classify_upstream_error_detailed(status=status, text=error_text)
     kind = _v["kind"]
     logger.info(
-        "%s upstream body-level error http_status=%s kind=%s reason=%s",
+        "%s upstream body-level error http_status=%s kind=%s reason=%s hints=%s",
         label,
         status if status is not None else "-",
-        kind, _v["reason"],
+        kind, _v["reason"], _hints_log(_v["hints"]),
     )
     raise ProviderHTTPError(
         f"{label}返回错误，详情已记录到服务端日志。",
@@ -2642,6 +2650,15 @@ _CHAIN_REASON_TEXT = {
     "upstream_error": "上游返回错误",
 }
 
+#: B4 文案缺口登记：Hermes A 新 kind 尚无用户文案，现行回落通用句；
+#: 单列清单待文案批，不在本批顺手编文案（user_facing 维持 kind 口径）。
+_KIND_TEXT_GAPS = frozenset({
+    "content_policy_blocked", "data_policy_denied", "guardrail_blocked",
+    "provider_policy_blocked", "model_entitlement", "region_blocked",
+    "payload_too_large", "image_corrupt", "image_too_large",
+    "format_error", "ssl_cert_verification", "upstream_blocked",
+})
+
 
 class ProviderChainError(RuntimeError):
     """所有候选模型都失败：消息本身可直接展示给用户。
@@ -2688,6 +2705,7 @@ def _attempt_failure_reason(exc: BaseException) -> Dict[str, str]:
             "reason": f"{base}；{exc}",
             "kind": exc.upstream_kind or "upstream_error",
             "upstream_reason": exc.upstream_reason or "unknown",
+            "upstream_hints": dict(exc.upstream_hints),
             "detail": _server_detail_text(exc),
         }
     if _is_address_rejected(exc):
@@ -2774,7 +2792,8 @@ class ProviderHealthRegistry:
     def in_cooldown(self, key: str) -> bool:
         return not self.allow(key)
 
-    def record_failure(self, key: str) -> None:
+    def record_failure(self, key: str, reason: str = "unknown",
+                       hints=None) -> None:
         trip_event: Optional[Dict[str, Any]] = None
         with self._lock:
             state = self._state.setdefault(
@@ -2782,14 +2801,21 @@ class ProviderHealthRegistry:
             )
             was_open = state["failures"] >= self._threshold
             state["failures"] += 1
+            state["last_reason"] = reason or "unknown"
+            state["last_hints"] = {
+                k: bool((hints or {}).get(k)) for k in (
+                    "retryable", "should_compress",
+                    "should_rotate_credential", "should_fallback")}
             if state["failures"] >= self._threshold:
                 state["opens"] += 1
                 backoff = self._base_cooldown * (2 ** (state["opens"] - 1))
                 state["cooldown"] = min(self._max_cooldown, backoff)
                 state["opened_at"] = self._clock()
                 logger.warning(
-                    "model health: %s circuit OPEN (failures=%d, cooldown=%.0fs)",
+                    "model health: %s circuit OPEN (failures=%d, cooldown=%.0fs"
+                    " reason=%s hints=%s)",
                     key, int(state["failures"]), state["cooldown"],
+                    state["last_reason"], _hints_log(state["last_hints"]),
                 )
                 if not was_open:
                     # 只在「新跳闸」时发事件：已打开期间的后续失败只续
@@ -2799,6 +2825,8 @@ class ProviderHealthRegistry:
                         "failures": int(state["failures"]),
                         "opens": int(state["opens"]),
                         "cooldown": float(state["cooldown"]),
+                        "reason": state["last_reason"],
+                        "hints": dict(state["last_hints"]),
                         "recovered": False,
                     }
         if trip_event is not None:
@@ -2834,6 +2862,8 @@ class ProviderHealthRegistry:
                     "consecutive_failures": int(state["failures"]),
                     "circuit_opens": int(state["opens"]),
                     "cooling_down": cooling,
+                    "last_reason": state.get("last_reason", "unknown"),
+                    "last_hints": dict(state.get("last_hints") or {}),
                     "cooldown_remaining_seconds": (
                         max(0.0, state["cooldown"] - (now - state["opened_at"]))
                         if cooling else 0.0
@@ -3004,12 +3034,15 @@ class FailoverProvider(BaseProvider):
     def _record(self, index: int, exc: BaseException) -> Dict[str, str]:
         item = _attempt_failure_reason(exc)
         logger.warning(
-            "model chain: attempt %s/%s model=%s failed (%s: %s)",
+            "model chain: attempt %s/%s model=%s failed (%s: %s"
+            " reason=%s hints=%s)",
             index + 1,
             len(self._providers),
             self._labels[index],
             type(exc).__name__,
             getattr(exc, "upstream_kind", None) or "-",
+            getattr(exc, "upstream_reason", None) or "unknown",
+            _hints_log(getattr(exc, "upstream_hints", None)),
         )
         return {"model": self._labels[index], **item}
 
@@ -3114,8 +3147,14 @@ class FailoverProvider(BaseProvider):
                 attempts.append(self._record(index, exc))
                 can, rotate, record = _failover_decision(exc)
                 if record:
-                    self._health.record_failure(
-                        provider_health_key(provider))
+                    try:
+                        self._health.record_failure(
+                            provider_health_key(provider),
+                            reason=getattr(exc, "upstream_reason", "unknown"),
+                            hints=getattr(exc, "upstream_hints", None))
+                    except TypeError:  # 注入的旧签名健康桩
+                        self._health.record_failure(
+                            provider_health_key(provider))
                 if not can:
                     # reason=unknown 的 auth 旧例外（FI F2）：后续有
                     # 不同配置候选才回落；其余直接抛。
@@ -3178,8 +3217,14 @@ class FailoverProvider(BaseProvider):
                 attempts.append(self._record(index, exc))
                 can, rotate, record = _failover_decision(exc)
                 if record:
-                    self._health.record_failure(
-                        provider_health_key(provider))
+                    try:
+                        self._health.record_failure(
+                            provider_health_key(provider),
+                            reason=getattr(exc, "upstream_reason", "unknown"),
+                            hints=getattr(exc, "upstream_hints", None))
+                    except TypeError:  # 注入的旧签名健康桩
+                        self._health.record_failure(
+                            provider_health_key(provider))
                 remaining: list[int] = []
                 if can:
                     remaining = self._remaining_after(
