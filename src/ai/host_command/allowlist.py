@@ -342,8 +342,13 @@ def rollback_allowlist(version: str, *, principal: str) -> List[Dict[str, Any]]:
     ``version`` 是 list_versions() 里的文件名。恢复后返回新生效的条目。
     """
     directory = _versions_dir()
-    backup = directory / version
-    if not backup.is_file() or backup.suffix != ".json":
+    # version 只能是 list_versions() 给出的文件名：拒绝路径分隔/绝对路径，
+    # 解析后还须落在版本目录内（符号链接指向目录外同样拒绝），
+    # 防止 ../ 读任意 JSON 并覆盖白名单。
+    if not version or Path(version).name != version or Path(version).suffix != ".json":
+        raise FileNotFoundError(f"旧版本不存在：{version}")
+    backup = (directory / version).resolve()
+    if not backup.is_relative_to(directory.resolve()) or not backup.is_file():
         raise FileNotFoundError(f"旧版本不存在：{version}")
     try:
         payload = json.loads(backup.read_text(encoding="utf-8"))

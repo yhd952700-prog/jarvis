@@ -169,7 +169,7 @@ def _load_capability_index() -> Tuple[Dict[str, Dict[str, Any]], Optional[str]]:
             entry["tools"].append(tool.tool_id)
     except Exception as exc:  # noqa: BLE001 - 目录不可用时不伪造能力
         logger.warning("skills: capability catalog unavailable: %s", exc)
-        return {}, f"{type(exc).__name__}: {exc}"
+        return {}, "能力目录暂时不可用"
     return index, None
 
 
@@ -229,7 +229,7 @@ def _load_assignments(strict: bool, principal=None) -> Tuple[Optional[List[Dict[
             principal, rows, id_key=None, name_key="name"), None
     except Exception as exc:  # noqa: BLE001 - 读不到就返回 None，由调用方如实说明
         logger.warning("skills: employee assignments unavailable: %s", exc)
-        return None, f"{type(exc).__name__}: {exc}"
+        return None, "员工能力分配暂时不可用"
 
 
 def _binding_store() -> SkillBindingStore:
@@ -246,7 +246,7 @@ def _load_bindings(principal=None) -> Tuple[Optional[List[Dict[str, Any]]], Opti
             id_key="employee_id", name_key="employee"), None
     except SkillBindingError as exc:
         logger.warning("skills: bindings unavailable: %s", exc)
-        return None, str(exc)
+        return None, "技能绑定暂时不可用"
 
 
 def _evaluate_current(record: Dict[str, Any], principal=None) -> Dict[str, Any]:
@@ -288,7 +288,7 @@ def _runtime_view(record: Dict[str, Any]) -> Dict[str, Any]:
             "entrypoints": [],
             "limits": {},
             "package_hash": "",
-            "detail": f"技能运行时不可用：{type(exc).__name__}: {exc}",
+            "detail": "技能运行时不可用。",
         }
     declared = (package.get("runtime") or {}).get("entrypoints") or []
     approved = set(status.get("approved_entrypoints") or [])
@@ -1438,7 +1438,7 @@ def bind_skill(
     except Exception as exc:  # noqa: BLE001 - 读不到员工库时不能假装员工存在
         raise HTTPException(
             status_code=503,
-            detail=f"员工库暂时不可用，无法核对绑定对象（{type(exc).__name__}: {exc}）。",
+            detail="员工库暂时不可用，无法核对绑定对象。",
         ) from exc
     if employee in by_id:
         # 按不可变 Agent ID 绑定：名字只作展示，id 是关联键。
@@ -2369,6 +2369,6 @@ def get_audit(
         rows = read_audit(skill_id, limit=limit)
     except Exception as exc:  # noqa: BLE001 - 审计读不出来要如实说
         raise HTTPException(
-            status_code=503, detail=f"读取审计记录失败：{type(exc).__name__}: {exc}"
+            status_code=503, detail="读取审计记录失败。"
         ) from exc
     return {"skill_id": skill_id, "total": len(rows), "events": rows}

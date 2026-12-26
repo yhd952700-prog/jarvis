@@ -20,6 +20,8 @@ from enum import Enum
 from typing import Any, Callable, ClassVar, Dict, Optional, Tuple
 from urllib.parse import urljoin
 
+from src.common.redaction import redact_log_text
+
 
 class AuthType(str, Enum):
     """Supported authentication types."""
@@ -679,7 +681,7 @@ class BaseIntegrationAdapter(ABC):
         body_str = ""
         if body is not None:
             try:
-                body_str = str(body)[:500]
+                body_str = redact_log_text(str(body))[:500]
             except Exception:
                 body_str = "<binary>"
 
@@ -702,7 +704,7 @@ class BaseIntegrationAdapter(ABC):
         """
         body_str = ""
         if response_body:
-            body_str = response_body[:500]
+            body_str = redact_log_text(response_body)[:500]
 
         log_level = logging.INFO if status_code < 400 else logging.WARNING
         self._logger.log(
