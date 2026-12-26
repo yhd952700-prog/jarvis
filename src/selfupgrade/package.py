@@ -52,5 +52,9 @@ def run_package(
         args.append("-DryRun")
     if skip_release_page:
         args.extend(["-SkipReleasePage", "-SkipReleasePageReason", "自升级测试出包：发布页换版在包产出之后"])
-    proc = subprocess.run(args, cwd=str(staging), capture_output=True)
+    try:
+        proc = subprocess.run(
+            args, cwd=str(staging), capture_output=True, timeout=3600)
+    except subprocess.TimeoutExpired:
+        return 124
     return proc.returncode

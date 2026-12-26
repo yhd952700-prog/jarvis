@@ -473,7 +473,8 @@ class HostedLocalScheduler:
         )
 
     async def stop(self) -> None:
-        """停止并释放锁；任何异常都不向调用方抛出。"""
+        """停止并释放锁；清理异常不向调用方抛出，调用方取消仍传播。"""
+        caller_cancelled = False
         task, scheduler = self._task, self._scheduler
         self._task = None
         if scheduler is not None:
@@ -491,10 +492,13 @@ class HostedLocalScheduler:
                 try:
                     await asyncio.wait_for(awaitable, timeout=1.0)
                 except BaseException:  # noqa: BLE001 - 已经是收尾阶段
-                    pass
+                    current = asyncio.current_task()
+                    caller_cancelled = bool(
+                        current and current.cancelling())
             except asyncio.CancelledError:
-                # 任务自身被取消（scheduler.stop/取消传播），不是调用方被取消。
-                pass
+                # 任务自身被取消 vs 调用方取消 stop()：后者清理后重抛。
+                current = asyncio.current_task()
+                caller_cancelled = bool(current and current.cancelling())
             except Exception:  # noqa: BLE001
                 logger.exception("本地排程器退出时出错")
         if scheduler is not None:
@@ -510,6 +514,8 @@ class HostedLocalScheduler:
                 self._guard = None
         if scheduler is not None:
             self._scheduler = None
+        if caller_cancelled:
+            raise asyncio.CancelledError
 
     def _on_task_done(self, task: RunHandle) -> None:
         if task.cancelled():

@@ -74,11 +74,16 @@ def test_frontend_package_version_matches():
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(
-        ["git", "-C", str(repo), *args],
-        capture_output=True,
-        check=False,
-    )
+    try:
+        return subprocess.run(
+            ["git", "-C", str(repo), *args],
+            capture_output=True,
+            check=False,
+            timeout=120,
+        )
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(
+            ["git", "-C", str(repo), *args], 124, stdout=b"", stderr=b"git timed out")
 
 
 def git_show(repo: Path, commit: str, target: str) -> bytes | None:

@@ -165,21 +165,32 @@ class ResidentPump:
         return self._task
 
     async def stop(self) -> None:
+        caller_cancelled = False
         if self._task is not None and not self._task.done():
             self._task.cancel()
             try:
                 await self._task
             except asyncio.CancelledError:
-                pass
+                # Inner task cancelled by us: normal. Caller cancelled
+                # stop() itself: must propagate, not be swallowed.
+                current = asyncio.current_task()
+                caller_cancelled = bool(current and current.cancelling())
         if self.state != "stopped":
             self.state = "idle"
+        if caller_cancelled:
+            raise asyncio.CancelledError
 
     async def wait_stopped(self, timeout: float = 10.0) -> Dict[str, Any]:
         if self._task is not None:
             try:
                 await asyncio.wait_for(asyncio.shield(self._task), timeout=timeout)
-            except (asyncio.TimeoutError, asyncio.CancelledError):
+            except asyncio.TimeoutError:
                 pass
+            except asyncio.CancelledError:
+                current = asyncio.current_task()
+                if current is not None and current.cancelling():
+                    raise
+                # Pump task itself was cancelled: report status.
         return self.status()
 
     # -- status (read-only surface for S3-4) -------------------------------

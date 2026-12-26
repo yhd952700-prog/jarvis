@@ -38,6 +38,7 @@ def prepare_staging(repo: Path, commit: str, lock_dir: Path, staging_root: Path)
     proc = subprocess.run(
         ["git", "-C", str(repo), "worktree", "add", "--detach", str(staging_root), commit],
         capture_output=True,
+        timeout=300,
         text=True,
         encoding="utf-8",
         errors="replace",
@@ -73,15 +74,20 @@ def prepare_staging(repo: Path, commit: str, lock_dir: Path, staging_root: Path)
             ["cmd", "/c", "mklink", "/J", str(staged_modules), str(node_modules)],
             capture_output=True,
             check=False,
+            timeout=60,
         )
     return staging_root
 
 
 def cleanup_staging(repo: Path, staging_root: Path) -> None:
-    subprocess.run(
-        ["git", "-C", str(repo), "worktree", "remove", "--force", str(staging_root)],
-        capture_output=True,
-        check=False,
-    )
+    try:
+        subprocess.run(
+            ["git", "-C", str(repo), "worktree", "remove", "--force", str(staging_root)],
+            capture_output=True,
+            check=False,
+            timeout=120,
+        )
+    except subprocess.TimeoutExpired:
+        pass  # fall through to rmtree; a hung git must not block cleanup
     if Path(staging_root).exists():
         shutil.rmtree(staging_root, ignore_errors=True)

@@ -107,6 +107,9 @@ def build_timestamp_query(data: bytes, nonce: int) -> bytes:
 # --------------------------------------------------------------------------- #
 # TSA engine -- openssl ts (reference implementation), fail-closed
 # --------------------------------------------------------------------------- #
+_OPENSSL_TIMEOUT_SECONDS = 30.0
+
+
 def _openssl() -> str:
     exe = shutil_which("openssl")
     if exe is None:
@@ -160,6 +163,7 @@ def _mint_via_openssl(
                 "-token_out",
             ],
             capture_output=True,
+            timeout=_OPENSSL_TIMEOUT_SECONDS,
         )
         if r.returncode != 0:
             raise RuntimeError(
@@ -202,7 +206,11 @@ def _verify_via_openssl(
             untrusted = pathlib.Path(d) / "untrusted.pem"
             untrusted.write_bytes(untrusted_cert_pem)
             cmd += ["-untrusted", str(untrusted)]
-        r = subprocess.run(cmd, capture_output=True)
+        try:
+            r = subprocess.run(
+                cmd, capture_output=True, timeout=_OPENSSL_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            return False, "openssl ts -verify timed out"
         reason = (r.stderr or r.stdout).decode("utf-8", "replace").strip()
         return r.returncode == 0, reason
 
@@ -495,6 +503,7 @@ def generate_test_tsa_keypair(key_size: int = 2048) -> Tuple[bytes, bytes, bytes
                 "-addext", "keyUsage=critical,keyCertSign,cRLSign",
             ],
             capture_output=True,
+            timeout=_OPENSSL_TIMEOUT_SECONDS,
         )
         if r.returncode != 0:
             raise RuntimeError(
@@ -509,6 +518,7 @@ def generate_test_tsa_keypair(key_size: int = 2048) -> Tuple[bytes, bytes, bytes
                 "-subj", "/CN=JARVIS-Test-TSA",
             ],
             capture_output=True,
+            timeout=_OPENSSL_TIMEOUT_SECONDS,
         )
         if r.returncode != 0:
             raise RuntimeError(
@@ -523,6 +533,7 @@ def generate_test_tsa_keypair(key_size: int = 2048) -> Tuple[bytes, bytes, bytes
                 "-days", "3650", "-extfile", str(extfile),
             ],
             capture_output=True,
+            timeout=_OPENSSL_TIMEOUT_SECONDS,
         )
         if r.returncode != 0:
             raise RuntimeError(
