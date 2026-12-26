@@ -90,6 +90,16 @@ class CalendarEvent:
     account_id: str = ""
 
 
+def _utc(value: datetime) -> datetime:
+    """Normalise to aware UTC (naive is read as UTC, gateway/import口径).
+
+    Stored ISO text must compare chronologically: mixed offsets
+    (17:00+08:00 vs 10:00Z) sort/filter wrong as strings."""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
 def _store_path() -> Path:
     return Path(
         resolve_store_path(
@@ -126,8 +136,8 @@ class CalendarStore(SqlitePathConnectMixin):
     @staticmethod
     def _to_row(event: CalendarEvent) -> tuple:
         return (
-            event.id, event.title, event.start.isoformat(),
-            event.end.isoformat() if event.end else None,
+            event.id, event.title, _utc(event.start).isoformat(),
+            _utc(event.end).isoformat() if event.end else None,
             event.location, event.description, event.source, event.uid,
             event.account_id,
             datetime.now(timezone.utc).isoformat(),
@@ -137,8 +147,8 @@ class CalendarStore(SqlitePathConnectMixin):
     def _from_row(row: sqlite3.Row) -> CalendarEvent:
         return CalendarEvent(
             id=row["id"], title=row["title"],
-            start=datetime.fromisoformat(row["start"]),
-            end=datetime.fromisoformat(row["end"]) if row["end"] else None,
+            start=_utc(datetime.fromisoformat(row["start"])),
+            end=_utc(datetime.fromisoformat(row["end"])) if row["end"] else None,
             location=row["location"] or "", description=row["description"] or "",
             source=row["source"] or "local", uid=row["uid"] or "",
             account_id=row["account_id"] if "account_id" in row.keys() else "",
@@ -149,7 +159,7 @@ class CalendarStore(SqlitePathConnectMixin):
         errors, title_empty, inverted = {}, True, False
         try:
             title_empty = not (event.title or "").strip()
-            inverted = event.end is not None and event.end < event.start
+            inverted = event.end is not None and _utc(event.end) < _utc(event.start)
         except BaseException as exc:
             errors["validate_probe"] = exc
         verdict = _gate(method, _envelope(event.account_id), "validate",
@@ -205,8 +215,8 @@ class CalendarStore(SqlitePathConnectMixin):
             conn.execute(
                 "UPDATE calendar_events SET title = ?, start = ?, end = ?,"
                 " location = ?, description = ?, source = ? WHERE id = ?",
-                (event.title.strip(), event.start.isoformat(),
-                 event.end.isoformat() if event.end else None,
+                (event.title.strip(), _utc(event.start).isoformat(),
+                 _utc(event.end).isoformat() if event.end else None,
                  event.location, event.description, event.source, keep),
             )
             for extra in rows[1:1 + int(verdict.get("extra_count") or 0)]:
@@ -231,26 +241,25 @@ class CalendarStore(SqlitePathConnectMixin):
              account_ids: Optional[Collection[str]] = None) -> List[CalendarEvent]:
         """列日程。``account_ids`` 给了就只返回这些账号的行（SQL 层过滤）；
         不给则不过滤（仅内部调用/旧测试用；网关一律传显式集合）。"""
-        sql = "SELECT * FROM calendar_events"
-        args: List[object] = []
-        where: List[str] = []
-        if start is not None:
-            where.append("start >= ?")
-            args.append(start.isoformat())
-        if end is not None:
-            where.append("start < ?")
-            args.append(end.isoformat())
+        # Window/order in Python on aware datetimes: legacy rows may
+        # carry non-UTC offsets, whose ISO text does not compare
+        # chronologically in SQL. Account filter stays in SQL.
         ids, action = _account_set_gate("list", account_ids)
         if action == "empty":
             return []
+        sql = "SELECT * FROM calendar_events"
+        args: List[object] = []
         if ids is not None:
-            where.append("account_id IN (%s)" % ",".join("?" * len(ids)))
+            sql += " WHERE account_id IN (%s)" % ",".join("?" * len(ids))
             args.extend(ids)
-        if where:
-            sql += " WHERE " + " AND ".join(where)
-        sql += " ORDER BY start ASC"
         with self._connect() as conn:
-            return [self._from_row(r) for r in conn.execute(sql, args)]
+            events = [self._from_row(r) for r in conn.execute(sql, args)]
+        if start is not None:
+            events = [e for e in events if e.start >= _utc(start)]
+        if end is not None:
+            events = [e for e in events if e.start < _utc(end)]
+        events.sort(key=lambda e: e.start)
+        return events
 
     def get(self, event_id: str) -> Optional[CalendarEvent]:
         with self._connect() as conn:

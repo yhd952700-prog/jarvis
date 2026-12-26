@@ -126,7 +126,7 @@ def list_events(
 @calendar_router.post("/events", status_code=201)
 def create_event(
     body: CalendarCreate,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     """建日程（Idempotency-Key 同键同体只建一条，回放原日程）。"""
@@ -158,7 +158,7 @@ def create_event(
 @calendar_router.delete("/events/{event_id}")
 def delete_event(
     event_id: str,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     if not _calendar_store().delete(
         event_id, account_ids=_writable_accounts(context)
@@ -199,7 +199,7 @@ def export_ics(
 @calendar_router.post("/import.ics")
 async def import_ics(
     file: UploadFile = File(...),
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     data = await _read_capped_upload(
         file, _ICS_MAX_BYTES, ".ics 文件太大（上限 5MB）。")
@@ -220,7 +220,7 @@ async def import_ics(
 @calendar_router.post("/caldav/sync")
 async def caldav_sync(
     body: CaldavSyncRequest,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """从用户自己的 CalDAV 服务拉日程（密码只用于本次连接，不存储）。"""
     try:
@@ -377,7 +377,7 @@ def list_expenses(
 @ledger_router.delete("/expenses/{expense_id}")
 def delete_expense(
     expense_id: str,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     if not _ledger_store().delete(
         expense_id, account_ids=_writable_accounts(context)
