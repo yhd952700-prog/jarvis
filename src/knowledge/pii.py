@@ -37,6 +37,7 @@ class PIIType(str, Enum):
     CREDIT_CARD = "credit_card"
     ID_CARD = "id_card"
     PASSPORT = "passport"
+    IBAN = "iban"
 
 
 @dataclass
@@ -215,6 +216,7 @@ class KnowledgeSecurityPolicy:
             (PIIType.EMAIL, self._detect_email),
             (PIIType.PHONE, self._detect_phone),
             (PIIType.ID_CARD, self._detect_id_card),
+            (PIIType.IBAN, self._detect_iban),
             (PIIType.CREDIT_CARD, self._detect_credit_card),
             (PIIType.ADDRESS, self._detect_address),
             (PIIType.NAME, self._detect_name),
@@ -272,6 +274,21 @@ class KnowledgeSecurityPolicy:
     def _detect_id_card(self, text: str) -> PIIMatch:
         """Detect 18-digit mainland resident ID numbers."""
         return self._detect_regex(PIIType.ID_CARD, _CN_ID_RE, text)
+
+    def _detect_iban(self, text: str) -> PIIMatch:
+        """IBAN 整段 span（判定唯一权威 redaction.find_valid_ibans）。
+
+        此前无 IBAN 面，银行卡正则只遮中段、留国家码与尾段。
+        """
+        from src.common.redaction import find_valid_ibans
+
+        spans = find_valid_ibans(text)
+        return PIIMatch(
+            pii_type=PIIType.IBAN,
+            detected=bool(spans),
+            matches=[text[start:end] for start, end in spans],
+            positions=spans,
+        )
 
     def _detect_credit_card(self, text: str) -> PIIMatch:
         """Detect 16-digit card numbers (grouped or plain)."""

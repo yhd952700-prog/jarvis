@@ -47,7 +47,11 @@ from typing import Any, Dict, List, Tuple
 #: 6-4-4-4 分组、点分隔银行卡、IBAN（mod-97 验证）、标注护照/地址、
 #: pii_violations 补邮箱/护照/地址、结构化数值与 bytes/tuple/float 键；
 #: 升版触发旧日志按新规则重扫一轮。
-REDACTION_VERSION = "10"
+#: v11（2026-12-26 iban-check）：小写/连字符/点/制表分隔/全角字母
+#: IBAN 此前三面（日志/屏幕/知识）全漏或只遮中段；标注 IBAN 与
+#: 结构化 iban 字段不遮。IBAN 判定收归本模块唯一权威，三面共用；
+#: 升版触发旧日志按新规则重扫一轮。
+REDACTION_VERSION = "11"
 
 REDACTED = "***REDACTED***"
 USER_PLACEHOLDER = "<用户>"
@@ -589,6 +593,7 @@ __all__ = [
     "POLICY_ID_PLACEHOLDER",
     "REDACTION_VERSION",
     "contains_secret",
+    "find_valid_ibans",
     "leak_violations",
     "log_fingerprint",
     "mask_user_path",
@@ -691,18 +696,30 @@ _ID_CARD_RE = re.compile(
 _BANK_CARD_RE = re.compile(
     r"(?<![0-9])(?:\d[ .-]?){12,18}\d(?![0-9])")
 # IBAN（mod-97 验证后才掩码，校验不过不冒充银行账号）。
+# 大小写/空格/连字符/点/制表/换行分隔与全角字母数字同判（OCR 与
+# 打印格式变体）；判定唯一权威在本模块，屏幕隐私与知识摄入共用
+# find_valid_ibans，不再各写一份。
 _IBAN_RE = re.compile(
-    r"(?<![A-Z0-9])[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}"
-    r"(?:[ ]?[A-Z0-9]{1,3})?(?![A-Z0-9])")
+    r"(?<![A-Za-z0-9])[A-Za-z]{2}\d{2}(?:[ \t\r\n.\-]?[A-Za-z0-9]{4}){2,7}"
+    r"(?:[ \t\r\n.\-]?[A-Za-z0-9]{1,3})?(?![A-Za-z0-9])")
+# 标注式 IBAN：标签使值 span 确定，校验位写错（笔误）仍是银行账号，
+# 与标注护照同口径；无标注裸串仍须 mod-97 过才掩。
+_IBAN_LABEL_RE = re.compile(
+    r"(?i)(IBAN(?:号码|号)?|银行账号|银行帐号)\s*[:：]\s*"
+    r"([A-Za-z]{2}\d{2}(?:[ \t.\-]?[A-Za-z0-9]{4}){2,7}"
+    r"(?:[ \t.\-]?[A-Za-z0-9]{1,3})?)(?![A-Za-z0-9])")
 # 标注式护照/地址：无标注的裸串歧义大，只认明确标签后的值。
 _PASSPORT_RE = re.compile(
     r"(?i)(护照(?:号码|号)?|passport(?:\s*(?:no\.?|number))?)"
     r"\s*[:：]?\s*(?=[A-Za-z0-9]*\d)([A-Za-z0-9]{5,17})(?![A-Za-z0-9])")
 _ADDRESS_LABEL_RE = re.compile(
     r"(?i)(地址|住址|address)\s*[:：]\s*([^\n，。；;]{6,80})")
-# 全角数字/加号与半角同义，PII 层先归一再判定（只动数字与加号）。
+# 全角数字/字母/加号与半角同义，PII 层先归一再判定（等长替换，
+# span 偏移不变）。
 _FULLWIDTH_TABLE = {0xFF10 + i: str(i) for i in range(10)}
 _FULLWIDTH_TABLE[0xFF0B] = "+"
+_FULLWIDTH_TABLE.update({0xFF21 + i: chr(0x41 + i) for i in range(26)})
+_FULLWIDTH_TABLE.update({0xFF41 + i: chr(0x61 + i) for i in range(26)})
 
 _ID_WEIGHTS = (7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2)
 _ID_CHECK = "10X98765432"
@@ -737,13 +754,30 @@ def _luhn_ok(digits: str) -> bool:
 
 
 def _valid_iban(value: str) -> bool:
-    compact = value.replace(" ", "")
-    if not 15 <= len(compact) <= 34 or not compact.isalnum():
+    compact = re.sub(r"[ \t\r\n.\-]", "", value).upper()
+    if not 15 <= len(compact) <= 34:
+        return False
+    if not re.fullmatch(r"[A-Z]{2}\d{2}[A-Z0-9]+", compact):
         return False
     rearranged = compact[4:] + compact[:4]
     numeric = "".join(
         ch if ch.isdigit() else str(ord(ch) - 55) for ch in rearranged)
     return int(numeric) % 97 == 1
+
+
+def find_valid_ibans(text: str) -> List[Tuple[int, int]]:
+    """文本中 mod-97 有效 IBAN 的 span（唯一判定权威，三面共用）。
+
+    全角先等长归一，span 仍指原文偏移；非文本读空。国家码/长度
+    不做注册表严格校验：掩码面宁可多遮 mod-97 有效的假国家码串，
+    不可漏遮真实账号（登记 docs/IBAN-CHECK-20261226.md）。
+    """
+    body = _text_or_none(text)
+    if not body:
+        return []
+    normalized = body.translate(_FULLWIDTH_TABLE)
+    return [(m.start(), m.end()) for m in _IBAN_RE.finditer(normalized)
+            if _valid_iban(m.group(0))]
 
 
 def redact_pii_with_report(text: str) -> Tuple[str, Dict[str, int]]:
@@ -782,7 +816,12 @@ def redact_pii_with_report(text: str) -> Tuple[str, Dict[str, int]]:
             return f"{m.group(1)}：{placeholder}"
         return _sub
 
+    def _iban_label_sub(m: "re.Match[str]") -> str:
+        counts["bank_card"] += 1
+        return f"{m.group(1)}：{BANK_CARD_PLACEHOLDER}"
+
     out = _ID_CARD_RE.sub(_id_sub, out)
+    out = _IBAN_LABEL_RE.sub(_iban_label_sub, out)
     out = _IBAN_RE.sub(_iban_sub, out)
     out = _BANK_CARD_RE.sub(_bank_sub, out)
     out, n = _PHONE_RE.subn(PHONE_PLACEHOLDER, out)
@@ -814,7 +853,8 @@ def pii_violations(text: str) -> List[str]:
         found.append("身份证")
     if any(_luhn_ok(re.sub(r"[ .-]", "", m.group(0)))
            for m in _BANK_CARD_RE.finditer(text)) or any(
-            _valid_iban(m.group(0)) for m in _IBAN_RE.finditer(text)):
+            _valid_iban(m.group(0)) for m in _IBAN_RE.finditer(text)) or (
+            _IBAN_LABEL_RE.search(text)):
         found.append("银行卡")
     if _PHONE_RE.search(text):
         found.append("电话")
@@ -833,10 +873,10 @@ def pii_violations(text: str) -> List[str]:
 
 _PII_KEY_TOKENS = frozenset({
     "phone", "telephone", "mobile", "idcard", "bankcard", "card",
-    "passport", "address", "email", "ssn", "username",
+    "passport", "address", "email", "ssn", "username", "iban",
 })
-_PII_KEY_CN = ("身份证", "银行卡", "电话", "手机", "护照", "地址", "住址",
-               "姓名", "邮箱")
+_PII_KEY_CN = ("身份证", "银行卡", "银行账号", "银行帐号", "电话", "手机",
+               "护照", "地址", "住址", "姓名", "邮箱")
 # name 词元只在人名语境掩码：file_name/model_name 等不是人名。
 _NAME_KEY_EXEMPT_PREFIX = frozenset({
     "file", "dir", "path", "model", "tool", "skill", "app", "product",

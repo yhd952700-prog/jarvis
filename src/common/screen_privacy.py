@@ -26,7 +26,7 @@ import re
 from dataclasses import dataclass
 from typing import Dict, List, Sequence, Tuple
 
-from src.common.redaction import redact_text
+from src.common.redaction import find_valid_ibans, redact_text
 
 PHONE_PLACEHOLDER = "<电话>"
 CARD_PLACEHOLDER = "<银行卡>"
@@ -36,11 +36,8 @@ PASSWORD_PLACEHOLDER = "<密码>"
 # 银行卡候选：13-19 位数字，可带空格/连字符分组；Luhn 校验后才遮，
 # 订单号/金额等不过校验的数字串不误遮。
 _CARD_CANDIDATE = re.compile(r"(?<![\dA-Za-z])(?:\d[ -]?){12,18}\d(?![\dA-Za-z])")
-# IBAN 候选：2 字母国家码 + 2 校验位 + 11-30 位字母数字，可空格分组；
-# mod-97 == 1 才遮。
-_IBAN_CANDIDATE = re.compile(
-    r"(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,3})?(?![A-Za-z0-9])"
-)
+# IBAN 判定唯一权威在 src.common.redaction.find_valid_ibans
+# （mod-97 + 大小写/分隔/全角同判），本模块不写第二份。
 # 密码字段上下文：标签 + 值（OCR 屏幕常见「密码：xxxx」「Password: xxxx」）。
 # 值只遮到空白为止；标签保留可读性。
 _PASSWORD_FIELD = re.compile(
@@ -58,17 +55,6 @@ def _luhn_ok(digits: str) -> bool:
                 d -= 9
         total += d
     return total % 10 == 0
-
-
-def _iban_ok(candidate: str) -> bool:
-    compact = candidate.replace(" ", "")
-    if not (15 <= len(compact) <= 34):
-        return False
-    rearranged = compact[4:] + compact[:4]
-    numeric = "".join(
-        str(ord(ch) - 55) if ch.isalpha() else ch for ch in rearranged
-    )
-    return int(numeric) % 97 == 1
 
 
 @dataclass(frozen=True)
@@ -142,9 +128,10 @@ def mask_sensitive_text(text: str) -> Tuple[str, PrivacyReport]:
     顺序：密码字段 → IBAN → 银行卡 → 电话 → 密钥/邮箱（redaction
     唯一权威）。先遮长结构，避免卡号被电话判定切碎。
     """
-    if not text:
+    if not isinstance(text, str) or not text:
+        # 非文本读空，绝不 str() 化成 repr 把原文带出去。
         return "", PrivacyReport(phone_available=phone_detection_available())
-    out = str(text)
+    out = text
     counts = {"phone": 0, "card": 0, "iban": 0, "password_field": 0}
 
     def _sub_password(m: "re.Match[str]") -> str:
@@ -153,13 +140,17 @@ def mask_sensitive_text(text: str) -> Tuple[str, PrivacyReport]:
 
     out = _PASSWORD_FIELD.sub(_sub_password, out)
 
-    def _sub_iban(m: "re.Match[str]") -> str:
-        if _iban_ok(m.group(0)):
-            counts["iban"] += 1
-            return IBAN_PLACEHOLDER
-        return m.group(0)
-
-    out = _IBAN_CANDIDATE.sub(_sub_iban, out)
+    spans = find_valid_ibans(out)
+    if spans:
+        counts["iban"] = len(spans)
+        pieces: List[str] = []
+        cursor = 0
+        for start, end in spans:
+            pieces.append(out[cursor:start])
+            pieces.append(IBAN_PLACEHOLDER)
+            cursor = end
+        pieces.append(out[cursor:])
+        out = "".join(pieces)
 
     def _sub_card(m: "re.Match[str]") -> str:
         digits = re.sub(r"\D", "", m.group(0))
@@ -183,7 +174,7 @@ def mask_sensitive_text(text: str) -> Tuple[str, PrivacyReport]:
 
 def contains_sensitive(text: str) -> bool:
     """文本是否含屏幕敏感信息（遮蔽计数 > 0 或密钥自检命中）。"""
-    if not text:
+    if not isinstance(text, str) or not text:
         return False
     _, report = mask_sensitive_text(text)
     if report.total > 0:
