@@ -54,6 +54,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Dict, Iterable, List, Optional
 
 from src.common.engines import EngineUnavailableError, data_dir
+from src.common.rate_value import sample_rate_or_default
 from src.voice.sherpa_probe import sherpa_available as _sherpa_available
 from src._time import utc_now_iso_z as _now_iso
 
@@ -651,6 +652,10 @@ def _get_spotter() -> Any:
 def _spot_stream(spotter: Any, samples: Any, sample_rate: int) -> bool:
     """一段 16k 采样里有没有“贾维斯”：流式喂入 + 0.66 秒尾部静音，检出即停。"""
     npy = _require_numpy()
+    # Normalize before the tail allocation: a negative rate crashed
+    # zeros(), a huge rate allocated unbounded memory
+    # (rate-sweep 2026-12-26).
+    sample_rate = sample_rate_or_default(sample_rate)
     audio = npy.ascontiguousarray(samples, dtype=npy.float32)
     if len(audio) == 0:
         return False

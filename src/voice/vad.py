@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from src.common.engines import data_dir
+from src.common.rate_value import sample_rate_or_default
 from src.voice.sherpa_probe import sherpa_available as _engine_present
 
 #: RMS 回落口径：低于此值算静音（float32，麦克风底噪之下）。
@@ -229,11 +230,11 @@ class SherpaSileroVad:
             verdict["min_silence_duration"]
         config.silero_vad.min_speech_duration = \
             verdict["min_speech_duration"]
-        config.sample_rate = sample_rate
+        config.sample_rate = sample_rate_or_default(sample_rate)
         self._detector = sherpa_onnx.VoiceActivityDetector(
             config, buffer_size_in_seconds=verdict["buffer_size_in_seconds"]
         )
-        self._sample_rate = sample_rate
+        self._sample_rate = config.sample_rate
 
     def is_speech(self, chunk: Any) -> bool:
         import numpy as np

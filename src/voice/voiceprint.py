@@ -55,6 +55,7 @@ from src.common.atomic_write import (
     save_principals_store,
 )
 from src.common.cosine import cosine_similarity as _cosine_authority
+from src.common.rate_value import sample_rate_or_default
 from src.common.ratio_value import bounded_ratio, ratio_or_default
 from src.common.engines import EngineUnavailableError, data_dir
 from src.voice.sherpa_probe import sherpa_available as _sherpa_available
@@ -253,7 +254,9 @@ def _extract_embedding_from_samples(samples: Any, sample_rate: int = 16000) -> A
     npy = _require_numpy()
     extractor = _get_extractor()
     stream = extractor.create_stream()
-    stream.accept_waveform(sample_rate, npy.asarray(samples, dtype=npy.float32))
+    stream.accept_waveform(
+        sample_rate_or_default(sample_rate),
+        npy.asarray(samples, dtype=npy.float32))
     embedding = npy.asarray(extractor.compute(stream), dtype=npy.float64)
     norm = float(npy.linalg.norm(embedding))
     if norm == 0.0:

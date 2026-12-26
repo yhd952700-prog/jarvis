@@ -9,9 +9,15 @@ import io
 import wave
 from typing import Any
 
+from src.common.rate_value import sample_rate_or_default
+
 
 def samples_to_wav_bytes(samples: Any, sample_rate: int = 16000) -> bytes:
-    """float32 单声道样本 → 16-bit PCM wav 字节。"""
+    """float32 单声道样本 → 16-bit PCM wav 字节。
+
+    Bad sample rates (0/negative/NaN/huge) land on 16000 instead of
+    crashing the wav header (rate-sweep 2026-12-26).
+    """
     import numpy as np
 
     arr = np.asarray(samples, dtype=np.float32)
@@ -20,6 +26,6 @@ def samples_to_wav_bytes(samples: Any, sample_rate: int = 16000) -> bytes:
     with wave.open(buf, "wb") as wav:
         wav.setnchannels(1)
         wav.setsampwidth(2)
-        wav.setframerate(int(sample_rate))
+        wav.setframerate(sample_rate_or_default(sample_rate))
         wav.writeframes(pcm.tobytes())
     return buf.getvalue()

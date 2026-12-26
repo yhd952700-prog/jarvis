@@ -22,6 +22,7 @@ from enum import Enum
 from typing import Any, Callable, ClassVar, Dict, Optional, Tuple
 from urllib.parse import urljoin
 
+from src.common.rate_value import rate_or_default
 from src.common.redaction import redact_log_text
 from src.common.redirect_guard import credential_safe_urlopen  # noqa: F401  (适配器重定向凭据唯一权威，redirect-sweep)
 from src.common.ttl_cache import BoundedTtlDict  # noqa: F401  (适配器 _cached_* 唯一缓存权威，cache-sweep2)
@@ -67,6 +68,21 @@ class IntegrationConfig:
     rate_limit_per_minute: int = 60
     rate_limit_per_hour: int = 1000
     extra: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.normalize_rate_limits()
+
+    def normalize_rate_limits(self) -> None:
+        # A NaN limit fails the ``> 0`` gate and silently disables
+        # throttling; Inf is never reached; a string crashes the
+        # comparison. Invalid lands on the shipped defaults, while
+        # explicit 0 stays the documented opt-out (github adapter
+        # uses per-hour only). Re-run at check time so mutated
+        # config cannot reopen the rate (rate-sweep 2026-12-26).
+        self.rate_limit_per_minute = rate_or_default(
+            self.rate_limit_per_minute, 60, low=0, high=1000000)
+        self.rate_limit_per_hour = rate_or_default(
+            self.rate_limit_per_hour, 1000, low=0, high=10000000)
 
 
 @dataclass
@@ -632,6 +648,7 @@ class BaseIntegrationAdapter(ABC):
             AuthenticationError: If no credential is configured at all.
         """
         self._validate_credentials()
+        self.config.normalize_rate_limits()
         now = time.time()
 
         # Reset minute window if needed

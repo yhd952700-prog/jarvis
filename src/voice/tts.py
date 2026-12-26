@@ -42,6 +42,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from src.common.engines import EngineUnavailableError, data_dir
+from src.common.rate_value import sample_rate_or_default
 
 #: 单次合成上限：2000 字；再长请分段，前端按句切分后逐段播。
 #: 上限值作 typed fact 进 TS 核心比较（monkeypatch 面保留）。
@@ -537,7 +538,8 @@ def _synthesize_onnx(text: str, voice: str, speed: float = 1.0) -> SynthResult:
         ) from exc
     return SynthResult(
         wav_bytes=_wav_bytes(samples, sample_rate),
-        sample_rate=int(sample_rate), voice=voice, engine="kokoro-onnx",
+        sample_rate=sample_rate_or_default(sample_rate),
+        voice=voice, engine="kokoro-onnx",
     )
 
 

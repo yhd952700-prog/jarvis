@@ -53,6 +53,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, List, Optional
 
 from src.common.engines import EngineUnavailableError
+from src.common.rate_value import sample_rate_or_default
 
 logger = logging.getLogger("jarvis.voice.session")
 
@@ -234,7 +235,10 @@ class VoiceSession:
         self._handler = command_handler
         self._audio_out = audio_out or (lambda _b: None)
         self._prompt_out = prompt_out
-        self._sample_rate = sample_rate
+        # Bad rates land on 16000: 0 divided by zero in every
+        # seconds computation, negative made durations negative
+        # (rate-sweep 2026-12-26).
+        self._sample_rate = sample_rate_or_default(sample_rate)
         self._clock = clock
         self._lock = threading.Lock()
         self._state = STATE_OFF

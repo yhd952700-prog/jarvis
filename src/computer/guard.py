@@ -28,6 +28,8 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:  # duck-typed at runtime; avoids an import cycle
     from ..automation.contracts import ActionRequest, Observation
 
+from ..common.rate_value import rate_or_default, rate_window_or_default
+
 #: Guard thresholds/limits -- single definition lives here (the guard
 #: owns them); src.automation.contracts re-exports for compatibility.
 RATE_LIMIT_MAX_ACTIONS = 30
@@ -152,6 +154,20 @@ class Guard:
                 )
             )
         self.action_rules = tuple(rules)
+        self._normalize_rate()
+
+    def _normalize_rate(self) -> None:
+        # Bad rate values must never become unlimited: a NaN/Inf cap
+        # is never reached, a negative/zero window prunes every
+        # attempt. Invalid lands on the shipped defaults
+        # (rate-sweep 2026-12-26); re-run at use so mutated fields
+        # cannot reopen the rate either.
+        self.rate_limit_max = rate_or_default(
+            self.rate_limit_max, RATE_LIMIT_MAX_ACTIONS,
+            low=1, high=100000)
+        self.rate_limit_window = rate_window_or_default(
+            self.rate_limit_window, RATE_LIMIT_WINDOW_SECONDS,
+            low=0.1, high=86400.0)
 
     # ---------------------------------------------------------------- 静态规则
     def check(
@@ -400,11 +416,13 @@ class Guard:
 
     # ---------------------------------------------------------------- 内部
     def _rate_limited(self) -> bool:
+        self._normalize_rate()
         now = self.clock()
         self._prune(now)
         return len(self._attempts) >= self.rate_limit_max
 
     def _prune(self, now: float) -> None:
+        self._normalize_rate()
         cutoff = now - self.rate_limit_window
         while self._attempts and self._attempts[0] <= cutoff:
             self._attempts.popleft()

@@ -48,6 +48,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa
 # 累计约 1.8s），而本模块顶层并不直接用它：唯一的 ``get_jwt_handler``
 # 使用点在 lifespan 内，已改为函数内惰性导入（与相邻 api_keys 的写法一致）。
 from ..common.env_parse import env_clamped_float  # noqa: E402
+from ..common.rate_value import clamped_rate as _clamped_rate  # noqa: E402
 from ..common.size_value import size_or_default as _size_or_default  # noqa: E402
 from ..common.json_codec import deep_merge as _deep_merge  # noqa: E402
 from ..common.input_guard import (  # noqa: E402
@@ -646,6 +647,20 @@ def _normalize_plugins_config(
     }
 
 
+def _rate_limit_per_minute(value: Any) -> int:
+    """Global per-client rate from config, never crashing startup.
+
+    Shipped default is 0 = global budget off (the protected-path
+    limiter still runs); explicit 0 keeps that opt-out. A junk /
+    NaN / Inf / bool / negative value used to crash ``int()`` at
+    config load or silently disable the budget, and a huge value
+    made the bucket effectively unlimited. Invalid lands on the
+    shipped 0, finite values clamp to a bounded rate
+    (rate-sweep 2026-12-26).
+    """
+    return _clamped_rate(value, default=0, low=0, high=1000000)
+
+
 def _load_runtime_config_uncached() -> Dict[str, Any]:
     """Load ``config/default.yaml`` + ``config/{APP_ENV}.yaml`` (deep merge).
 
@@ -804,8 +819,8 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
                 (limits_cfg or {}).get("max_upload_bytes"), 50 * 1024 * 1024),
             "max_backup_bytes": _size_or_default(
                 (limits_cfg or {}).get("max_backup_bytes"), 256 * 1024 * 1024),
-            "rate_limit_per_minute": int(
-                (limits_cfg or {}).get("rate_limit_per_minute") or 0
+            "rate_limit_per_minute": _rate_limit_per_minute(
+                (limits_cfg or {}).get("rate_limit_per_minute")
             ),
         },
         "trusted_proxies": [
@@ -3509,12 +3524,13 @@ def get_app() -> FastAPI:
     app.add_middleware(LicenseGateMiddleware)
 
     # 全局单客户端每分钟预算（server.limits.rate_limit_per_minute）。
-    if int(limits.get("rate_limit_per_minute") or 0) > 0:
+    global_rate = _rate_limit_per_minute(limits.get("rate_limit_per_minute"))
+    if global_rate > 0:
         from .rate_limiter import GlobalRateLimitMiddleware
 
         app.add_middleware(
             GlobalRateLimitMiddleware,
-            limit_per_minute=int(limits.get("rate_limit_per_minute") or 0),
+            limit_per_minute=global_rate,
             trusted_proxies=trusted_proxies,
         )
 
