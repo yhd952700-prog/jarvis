@@ -293,11 +293,13 @@ def _no_viewer() -> None:  # pragma: no cover
 
 def build_router(
     viewer_dependency: Optional[Callable[..., Any]] = None,
+    write_dependency: Optional[Callable[..., Any]] = None,
     rules_file: Optional[str] = None,
     gate_factory: Optional[Callable[[], Any]] = None,
     pc_factory: Optional[Callable[[], Any]] = None,
 ) -> APIRouter:
     dependency = viewer_dependency or _no_viewer
+    write_dependency = write_dependency or dependency
     _rules_file = rules_path(rules_file)
     router = APIRouter(prefix="/v1/approvals-center", tags=["approvals-center"])
 
@@ -842,7 +844,7 @@ def build_router(
     @router.post("/apply-rules")
     def apply_rules(
         payload: Optional[DecisionRequest] = Body(default=None),
-        viewer: Any = Depends(dependency),
+        viewer: Any = Depends(write_dependency),
     ) -> Dict[str, Any]:
         rules = _rules()
         if not rules:
@@ -904,7 +906,7 @@ def build_router(
     def allow_once(
         approval_id: str,
         payload: Optional[DecisionRequest] = Body(default=None),
-        viewer: Any = Depends(dependency),
+        viewer: Any = Depends(write_dependency),
         idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     ) -> Dict[str, Any]:
         """allow-once（Idempotency-Key 同键同体回放原决定；无键重复仍 409）。"""
@@ -918,7 +920,7 @@ def build_router(
     def allow_always(
         approval_id: str,
         payload: Optional[DecisionRequest] = Body(default=None),
-        viewer: Any = Depends(dependency),
+        viewer: Any = Depends(write_dependency),
         idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     ) -> Dict[str, Any]:
         """allow-always（Idempotency-Key 同键同体回放原决定+规则，
@@ -988,7 +990,7 @@ def build_router(
     def deny(
         approval_id: str,
         payload: Optional[DecisionRequest] = Body(default=None),
-        viewer: Any = Depends(dependency),
+        viewer: Any = Depends(write_dependency),
         idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     ) -> Dict[str, Any]:
         """deny（Idempotency-Key 同键同体回放原决定；无键重复仍 409）。"""

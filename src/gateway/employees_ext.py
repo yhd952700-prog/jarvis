@@ -746,13 +746,17 @@ def _quality_for(name: str) -> Dict[str, Any]:
 # ─── 路由 ──────────────────────────────────────────────────────
 
 
-def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
+def build_router(
+    viewer_dependency: Optional[Callable[..., Any]] = None,
+    write_dependency: Optional[Callable[..., Any]] = None,
+) -> APIRouter:
     """构造员工补齐能力路由；``viewer_dependency`` 由 ai_management 注入。"""
 
     def _no_viewer() -> Any:  # pragma: no cover - 仅测试/无鉴权模式
         return None
 
     dependency = viewer_dependency or _no_viewer
+    write_dependency = write_dependency or dependency
     router = APIRouter(prefix="/employees", tags=["employees"])
 
     def _manager():
@@ -777,7 +781,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def copy_employee(
         name: str,
         req: Optional[CopyEmployeeRequest] = Body(default=None),
-        viewer: Any = Depends(dependency),
+        viewer: Any = Depends(write_dependency),
     ) -> Dict[str, Any]:
         """复制员工配置；副本默认停用，不继承任务、记忆与运行历史。"""
         from .skill_bindings import SkillBindingError, SkillBindingStore
@@ -890,7 +894,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     @router.post("/import")
     def import_employee(
         req: ImportRequest,
-        viewer: Any = Depends(dependency),
+        viewer: Any = Depends(write_dependency),
     ) -> Dict[str, Any]:
         """确认导入：重新校验后落盘；未先预览（confirm=false）一律拒绝。"""
         _require(viewer)
@@ -944,7 +948,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def write_budget(
         name: str,
         req: BudgetUpdateRequest,
-        viewer: Any = Depends(dependency),
+        viewer: Any = Depends(write_dependency),
     ) -> Dict[str, Any]:
         """设置/修改预算；超限后下一次派活直接 402。"""
         from ..ai.budget import BudgetError, BudgetStoreError, set_employee_budget
@@ -961,7 +965,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             raise _http(500, "employee_budget_store_write_failed", str(exc)) from exc
 
     @router.delete("/{name}/budget")
-    def clear_budget(name: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+    def clear_budget(name: str, viewer: Any = Depends(write_dependency)) -> Dict[str, Any]:
         """移除显式预算（回到默认上限：每天 5 美元、单任务 1 美元）。"""
         from ..ai.budget import BudgetError, BudgetStoreError, delete_employee_budget
 
@@ -979,7 +983,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
 
     @router.post("/{name}/budget/release")
     def release_budget(name: str, req: Dict[str, Any],
-                       viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+                       viewer: Any = Depends(write_dependency)) -> Dict[str, Any]:
         """到线暂停后放行：追加临时额度（extra_cost/calls/tokens, hours）。"""
         from ..ai.budget import BudgetError, BudgetStoreError, grant_employee_budget_release
         _require(viewer)
@@ -1010,7 +1014,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def write_bot_model(
         name: str,
         req: BotModelRequest,
-        viewer: Any = Depends(dependency),
+        viewer: Any = Depends(write_dependency),
     ) -> Dict[str, Any]:
         """设置该员工的专用模型；``model_id`` 为 null 时清除（改回全局默认）。
 
@@ -1068,7 +1072,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def promote_probation(
         name: str,
         req: Optional[ProbationStateRequest] = Body(default=None),
-        viewer: Any = Depends(dependency),
+        viewer: Any = Depends(write_dependency),
     ) -> Dict[str, Any]:
         """机主手动转正：立即脱离试用期闸门，记审计与 history。"""
         return _set_probation(name, "promoted", req, viewer)
@@ -1077,7 +1081,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def demote_probation(
         name: str,
         req: Optional[ProbationStateRequest] = Body(default=None),
-        viewer: Any = Depends(dependency),
+        viewer: Any = Depends(write_dependency),
     ) -> Dict[str, Any]:
         """机主手动打回试用期：回到件件必审，连续达标计数清零。"""
         return _set_probation(name, "probation", req, viewer)
@@ -1148,7 +1152,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def add_correction_rule_for_bot(
         name: str,
         req: CorrectionRuleCreateRequest,
-        viewer: Any = Depends(dependency),
+        viewer: Any = Depends(write_dependency),
     ) -> Dict[str, Any]:
         """把机主的一次纠正沉淀为该 Bot 的常驻规矩。"""
         from ..ai.correction_rules import (
@@ -1175,7 +1179,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         name: str,
         rule_id: str,
         req: Optional[CorrectionRuleRevokeRequest] = Body(default=None),
-        viewer: Any = Depends(dependency),
+        viewer: Any = Depends(write_dependency),
     ) -> Dict[str, Any]:
         """撤销一条规矩（可撤销该 Bot 专属或全局规矩）：留痕不删史。"""
         from ..ai.correction_rules import (
@@ -1201,7 +1205,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def revoke_correction_rule_global(
         rule_id: str,
         req: Optional[CorrectionRuleRevokeRequest] = Body(default=None),
-        viewer: Any = Depends(dependency),
+        viewer: Any = Depends(write_dependency),
     ) -> Dict[str, Any]:
         """按 id 撤销任意一条规矩（不经某个 Bot 的页面时用）。"""
         from ..ai.correction_rules import (

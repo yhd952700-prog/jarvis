@@ -61,7 +61,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 
 from . import files as files_mod
-from .account_context import AccountContext, require_account_principal
+from .account_context import (
+    AccountContext,
+    require_account_principal,
+    require_write_account_principal,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -297,7 +301,7 @@ def tus_options() -> Response:
 @router.post("", status_code=201)
 def tus_create(
     request: Request,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Response:
     _check_version(request)
     if request.headers.get("upload-defer-length") is not None:
@@ -405,7 +409,7 @@ async def _read_capped_patch(request: Request,
 async def tus_patch(
     upload_id: str,
     request: Request,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Response:
     _check_version(request)
     content_type = (request.headers.get("content-type") or "") \
@@ -475,7 +479,7 @@ async def tus_patch(
 def tus_delete(
     upload_id: str,
     request: Request,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Response:
     _check_version(request)
     with _lock_for(upload_id):

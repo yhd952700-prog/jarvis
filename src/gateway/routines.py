@@ -204,10 +204,14 @@ class RoutineUpdateRequest(BaseModel):
     space_id: Optional[str] = Field(default=None, max_length=200)
 
 
-def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
+def build_router(
+    viewer_dependency: Optional[Callable[..., Any]] = None,
+    write_dependency: Optional[Callable[..., Any]] = None,
+) -> APIRouter:
     from .approvals import _no_viewer
 
     dependency = viewer_dependency or _no_viewer
+    write_dependency = write_dependency or dependency
     router = APIRouter(prefix="/v1/routines", tags=["routines"])
 
     def _store():
@@ -242,7 +246,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
 
     @router.post("", status_code=201)
     def create_routine(payload: RoutineCreateRequest, request: Request,
-                       viewer: Any = Depends(dependency),
+                       viewer: Any = Depends(write_dependency),
                        idempotency_key: Optional[str] = Header(
                            None, alias="Idempotency-Key")) -> Dict[str, Any]:
         """建例程（Idempotency-Key 同键同体只建一条，回放原例程）。"""

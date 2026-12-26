@@ -332,6 +332,19 @@ def _projects_viewer(
     )
 
 
+def _projects_write_viewer(
+    x_jarvis_token: Optional[str] = Header(None),
+    authorization: Optional[str] = Header(None),
+) -> Any:
+    """Write variant of :func:`_projects_viewer`: viewer (read-only) 403."""
+    from .ai_management import viewer_from_payload
+    from .policy import require_write_principal
+
+    payload = require_bearer_payload(x_jarvis_token, authorization)
+    require_write_principal(payload=payload)
+    return viewer_from_payload(payload)
+
+
 def _not_found() -> HTTPException:
     """统一中性 404：不存在与越权在响应上完全不可区分。"""
     return deny(404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
@@ -747,7 +760,7 @@ class ProjectCreateRequest(BaseModel):
 @router.post("")
 def create_project(
     req: ProjectCreateRequest,
-    viewer: Any = Depends(_projects_viewer),
+    viewer: Any = Depends(_projects_write_viewer),
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     """人类主权创建一个项目（容器），归属固定为令牌主体。
@@ -843,7 +856,7 @@ def get_project(
 @router.post("/{project_id}/archive")
 def archive_project(
     project_id: str,
-    viewer: Any = Depends(_projects_viewer),
+    viewer: Any = Depends(_projects_write_viewer),
 ) -> Dict[str, Any]:
     """归档项目：只是从默认列表隐藏，不删目标、不删产出；可随时恢复。"""
     store = ProjectStore()
@@ -865,7 +878,7 @@ def archive_project(
 @router.post("/{project_id}/restore")
 def restore_project(
     project_id: str,
-    viewer: Any = Depends(_projects_viewer),
+    viewer: Any = Depends(_projects_write_viewer),
 ) -> Dict[str, Any]:
     """恢复归档项目（写操作同样只作用于自己的项目）。"""
     store = ProjectStore()
@@ -882,7 +895,7 @@ def restore_project(
 def delete_project(
     project_id: str,
     force: bool = Query(False, description="目标仍关联时仍强制删除（需先看过影响面）"),
-    viewer: Any = Depends(_projects_viewer),
+    viewer: Any = Depends(_projects_write_viewer),
 ) -> Dict[str, Any]:
     """删除一个项目，并一致地清理其下目标的 project_id 归属。
 

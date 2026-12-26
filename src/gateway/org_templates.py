@@ -918,7 +918,7 @@ def copy_template(
 def patch_template(
     template_id: str,
     req: TemplatePatchRequest,
-    viewer=Depends(org._org_viewer),
+    viewer=Depends(org._org_write_viewer),
 ) -> Dict[str, Any]:
     account_id = viewer.principal
     with org._tx() as connection:
@@ -976,7 +976,7 @@ def patch_template(
 
 
 @router.delete("/{template_id}")
-def delete_template(template_id: str, viewer=Depends(org._org_viewer)) -> Dict[str, Any]:
+def delete_template(template_id: str, viewer=Depends(org._org_write_viewer)) -> Dict[str, Any]:
     account_id = viewer.principal
     with org._tx() as connection:
         entry = _resolve_template(connection, account_id, template_id)
@@ -998,7 +998,7 @@ def delete_template(template_id: str, viewer=Depends(org._org_viewer)) -> Dict[s
 
 
 @router.post("/{template_id}/hide")
-def hide_template(template_id: str, viewer=Depends(org._org_viewer)) -> Dict[str, Any]:
+def hide_template(template_id: str, viewer=Depends(org._org_write_viewer)) -> Dict[str, Any]:
     # R6 Fix-A (R6-2, C-0693): shared template prefs -- viewer gets 403.
     if not principal_may_write(viewer.principal):
         raise deny(403, "WRITE_ROLE_REQUIRED", "该操作需要管理员或管理者权限，只读账号不能执行。")
@@ -1006,7 +1006,7 @@ def hide_template(template_id: str, viewer=Depends(org._org_viewer)) -> Dict[str
 
 
 @router.post("/{template_id}/unhide")
-def unhide_template(template_id: str, viewer=Depends(org._org_viewer)) -> Dict[str, Any]:
+def unhide_template(template_id: str, viewer=Depends(org._org_write_viewer)) -> Dict[str, Any]:
     # R6 Fix-A (R6-2, C-0695): shared template prefs -- viewer gets 403.
     if not principal_may_write(viewer.principal):
         raise deny(403, "WRITE_ROLE_REQUIRED", "该操作需要管理员或管理者权限，只读账号不能执行。")
@@ -1048,7 +1048,7 @@ def export_template(template_id: str, viewer=Depends(org._org_viewer)) -> Dict[s
 def import_template(
     payload: Dict[str, Any] = Body(...),
     name: Optional[str] = Query(None),
-    viewer=Depends(org._org_viewer),
+    viewer=Depends(org._org_write_viewer),
 ) -> Dict[str, Any]:
     account_id = viewer.principal
     raw = payload
@@ -1431,7 +1431,7 @@ def preview_template(
 def apply_template(
     template_id: str,
     req: TemplateApplyRequest,
-    viewer=Depends(org._org_viewer),
+    viewer=Depends(org._org_write_viewer),
 ) -> Dict[str, Any]:
     account_id = viewer.principal
     actor = viewer.principal

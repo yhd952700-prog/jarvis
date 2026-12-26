@@ -4152,12 +4152,13 @@ def get_app() -> FastAPI:
     from .plans import build_router as _build_plan_router
     from .mcp import build_router as _build_mcp_router
     from .ai_management import _goal_viewer as _workflow_viewer
+    from .ai_management import _goal_write_viewer as _workflow_write_viewer
     app.include_router(
-        _build_workflow_router(_workflow_viewer),
+        _build_workflow_router(_workflow_viewer, write_dependency=_workflow_write_viewer),
         dependencies=[Depends(_require_human)],
     )
     app.include_router(
-        _build_approval_router(_workflow_viewer),
+        _build_approval_router(_workflow_viewer, write_dependency=_workflow_write_viewer),
         dependencies=[Depends(_require_human)],
     )
     # 操作台阶段：审批中心聚合 + 三档语义（/v1/approvals-center），
@@ -4171,7 +4172,8 @@ def get_app() -> FastAPI:
 
     app.include_router(
         _build_approvals_center_router(
-            _workflow_viewer, gate_factory=_approvals_center_gate,
+            _workflow_viewer, write_dependency=_workflow_write_viewer,
+            gate_factory=_approvals_center_gate,
             pc_factory=_approvals_center_pc,
         ),
         dependencies=[Depends(_require_human)],
@@ -4214,7 +4216,7 @@ def get_app() -> FastAPI:
     from .inbox_triage import build_router as _build_triage_router
 
     app.include_router(
-        _build_triage_router(_workflow_viewer),
+        _build_triage_router(_workflow_viewer, write_dependency=_workflow_write_viewer),
         dependencies=[Depends(_require_human)],
     )
     # G5 (A10)：共享话题（/v1/threads/shared*）——多 Bot 参与者 + 交接。
@@ -4229,7 +4231,7 @@ def get_app() -> FastAPI:
     from .gate_approvals import build_router as _build_gate_approval_router
 
     app.include_router(
-        _build_gate_approval_router(_workflow_viewer),
+        _build_gate_approval_router(_workflow_viewer, write_dependency=_workflow_write_viewer),
         dependencies=[Depends(_require_human)],
     )
     app.include_router(
@@ -4240,7 +4242,7 @@ def get_app() -> FastAPI:
     # 网关入口（见 tests/test_adapters_wiring_status.py 的白名单），
     # Owner 专属、开关默认关闭。
     app.include_router(
-        _build_mcp_router(_workflow_viewer),
+        _build_mcp_router(_workflow_viewer, write_dependency=_workflow_write_viewer),
         dependencies=[Depends(_require_human)],
     )
     # 多渠道接入（七家合并 P4）：webhook 端点不走人类登录（只认平台
@@ -4254,11 +4256,11 @@ def get_app() -> FastAPI:
     # _require_human，鉴权在各端点内做（见 src/gateway/routines.py）。
     from .routines import build_router as _build_routine_router
 
-    app.include_router(_build_routine_router(_workflow_viewer))
+    app.include_router(_build_routine_router(_workflow_viewer, write_dependency=_workflow_write_viewer))
     # 调度器查询面（能力阶段，宪章决定 ④）：执行记录可查，鉴权在端点内做。
     from .scheduler_status import build_router as _build_scheduler_status_router
 
-    app.include_router(_build_scheduler_status_router(_workflow_viewer))
+    app.include_router(_build_scheduler_status_router(_workflow_viewer, write_dependency=_workflow_write_viewer))
     # 凭据库（控制台 v1.0 A7）：登录/卡片/联系人条目，加密存本地
     # SecretStore；鉴权在端点内做（Owner 专属），与 routines 同一做法。
     from .vault import build_router as _build_vault_router

@@ -23,7 +23,11 @@ from ..model_hub import oauth as _oauth
 from ..model_hub.service import (PROTOCOLS, BindingInvalidError,
                                  ModelHubError, ModelHubService,
                                  provider_defaults)
-from .account_context import AccountContext, require_account_principal
+from .account_context import (
+    AccountContext,
+    require_account_principal,
+    require_write_account_principal,
+)
 from .golden_gate_http import enforce_golden_gate
 from .idempotency import idempotent_response
 from .space_guard import (own_bot_ids, require_agent_admin,
@@ -1020,7 +1024,7 @@ def scan_local_weights(body: WeightsSpace,
 
 @router.post("/api/v2/model-hub/local-weights/register", status_code=201)
 def register_local_weight(body: WeightsRegister,
-                          context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+                          context: AccountContext = Depends(require_write_account_principal)) -> Dict[str, Any]:
     from ..model_hub.weights import WeightsError
     _weights_gate(context, body.space_id)
     try:
@@ -1031,7 +1035,7 @@ def register_local_weight(body: WeightsRegister,
 
 @router.post("/api/v2/model-hub/local-weights/download", status_code=201)
 def download_local_weight(body: WeightsDownload,
-                          context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+                          context: AccountContext = Depends(require_write_account_principal)) -> Dict[str, Any]:
     from ..model_hub.weights import WeightsError
     _weights_gate(context, body.space_id)
     try:
@@ -1045,14 +1049,14 @@ def download_local_weight(body: WeightsDownload,
 
 @router.post("/api/v2/model-hub/local-weights/cleanup")
 def cleanup_local_weights(body: WeightsSpace,
-                          context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+                          context: AccountContext = Depends(require_write_account_principal)) -> Dict[str, Any]:
     _weights_gate(context, body.space_id)
     return get_weights_manager().cleanup(body.space_id)
 
 
 @router.post("/api/v2/model-hub/local-weights/register-provider")
 def register_local_weights_provider(body: WeightsRegisterProvider,
-                                    context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+                                    context: AccountContext = Depends(require_write_account_principal)) -> Dict[str, Any]:
     from ..model_hub.weights import WeightsError
     _weights_gate(context, body.space_id)
     try:
@@ -1079,7 +1083,7 @@ def verify_local_weight(weight_id: str,
 @router.delete("/api/v2/model-hub/local-weights/{weight_id}")
 def delete_local_weight(weight_id: str,
                         space_id: Optional[str] = Query(default=None, max_length=200),
-                        context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+                        context: AccountContext = Depends(require_write_account_principal)) -> Dict[str, Any]:
     from ..model_hub.weights import WeightsError
     _weights_gate(context, space_id)
     try:

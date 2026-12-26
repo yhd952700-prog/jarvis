@@ -373,13 +373,17 @@ def _require_root(viewer: Any) -> None:
         )
 
 
-def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
+def build_router(
+    viewer_dependency: Optional[Callable[..., Any]] = None,
+    write_dependency: Optional[Callable[..., Any]] = None,
+) -> APIRouter:
     """构造台账路由。
 
     ``viewer_dependency`` 由 ``ai_management`` 注入（同一个 ``_goal_viewer``），
     测试可注入自己的 viewer；不传则不做可见性收敛。
     """
     dependency = viewer_dependency or _no_viewer
+    write_dependency = write_dependency or dependency
     router = APIRouter(prefix="/tasks", tags=["task-ledger"])
 
     def _ledger():
@@ -1005,7 +1009,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def material_supplied_task(
         task_id: str,
         req: Optional[MaterialSuppliedRequest] = Body(default=None),
-        viewer: Any = Depends(dependency),
+        viewer: Any = Depends(write_dependency),
     ) -> Dict[str, Any]:
         """缺材料补齐：解除 waiting_material 受阻（正式任务面）。
 
@@ -1135,7 +1139,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def batch_tasks(
         req: BatchTasksRequest,
         space_id: Optional[str] = Query(default=None, max_length=128),
-        viewer: Any = Depends(dependency),
+        viewer: Any = Depends(write_dependency),
     ) -> Dict[str, Any]:
         """批量操作一批任务：批量改状态 / 批量派活 / 批量删除 / 批量移桶。
 

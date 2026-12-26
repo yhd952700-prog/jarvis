@@ -83,10 +83,14 @@ class MCPExternalCallRequest(BaseModel):
     bot_id: str = Field(default="", max_length=128)
 
 
-def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
+def build_router(
+    viewer_dependency: Optional[Callable[..., Any]] = None,
+    write_dependency: Optional[Callable[..., Any]] = None,
+) -> APIRouter:
     from .approvals import _no_viewer
 
     dependency = viewer_dependency or _no_viewer
+    write_dependency = write_dependency or dependency
     router = APIRouter(prefix="/v1/mcp", tags=["mcp"])
 
     def _require_root(viewer: Any) -> str:
@@ -445,11 +449,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         return {"server": store.redact_server(entry)}
 
     @router.post("/servers/{name}/enable")
-    def mcp_server_enable(name: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+    def mcp_server_enable(name: str, viewer: Any = Depends(write_dependency)) -> Dict[str, Any]:
         return _set_server_enabled(name, viewer, True)
 
     @router.post("/servers/{name}/disable")
-    def mcp_server_disable(name: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+    def mcp_server_disable(name: str, viewer: Any = Depends(write_dependency)) -> Dict[str, Any]:
         return _set_server_enabled(name, viewer, False)
 
     @router.post("/servers/{name}/discover")

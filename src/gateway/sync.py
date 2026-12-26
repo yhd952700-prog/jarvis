@@ -71,7 +71,7 @@ def enable(body: EnableIn, context: AccountContext = Depends(require_write_accou
 
 
 @router.post("/run")
-def run(body: RunIn, context: AccountContext = Depends(require_account_principal)) -> Dict[str, Any]:
+def run(body: RunIn, context: AccountContext = Depends(require_write_account_principal)) -> Dict[str, Any]:
     peer_name = str(body.peer or "")
     try:
         return sync_service.sync_with_peer(peer_name, context.principal)

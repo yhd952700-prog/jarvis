@@ -25,7 +25,11 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from .account_context import AccountContext, require_account_principal
+from .account_context import (
+    AccountContext,
+    require_account_principal,
+    require_write_account_principal,
+)
 from .space_guard import effective_space_scope, require_owner_admin
 from src.integrations.connections import connection_status, connection_statuses
 from src.integrations.github_digest import github_digest
@@ -112,7 +116,7 @@ class GmailSyncIn(BaseModel):
 @router.post("/gmail/sync")
 def sync_gmail(
     body: GmailSyncIn,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """读未读邮件 → 按规则记待办草稿（只记草稿，不建任务、不回信、不动原邮件）。"""
     eff_space = effective_space_scope(context, body.space_id)
@@ -247,7 +251,7 @@ def _dismiss_draft(draft_id: str, context: AccountContext,
 @router.post("/gmail/drafts/{draft_id}/confirm")
 def confirm_gmail_draft(
     draft_id: str,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """确认一条 Gmail 待办草稿 → 正式建成小队任务（Hughes 点了才建）。"""
     return _confirm_draft(draft_id, context, "gmail", "[邮件待办]")
@@ -256,7 +260,7 @@ def confirm_gmail_draft(
 @router.post("/gmail/drafts/{draft_id}/dismiss")
 def dismiss_gmail_draft(
     draft_id: str,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """驳回一条 Gmail 待办草稿（不建任务）。"""
     return _dismiss_draft(draft_id, context, "gmail")
@@ -297,7 +301,7 @@ class GoogleEventIn(BaseModel):
 @router.post("/calendar/google/events", status_code=201)
 def create_google_event(
     body: GoogleEventIn,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """在 Google 日历上新建日程（官方 API；没配账号时 409）。"""
     eff_space = effective_space_scope(context, body.space_id)
@@ -326,7 +330,7 @@ class GoogleEventPatch(BaseModel):
 def update_google_event(
     event_id: str,
     body: GoogleEventPatch,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """改期/改 Google 日程（只传要改的字段；没配账号时 409）。"""
     eff_space = effective_space_scope(context, body.space_id)
@@ -348,7 +352,7 @@ def update_google_event(
 def delete_google_event(
     event_id: str,
     space_id: Optional[str] = Query(default=None, max_length=200),
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """删 Google 日程（官方 API；没配账号时 409；没有这条时 404）。"""
     eff_space = effective_space_scope(context, space_id)
@@ -374,7 +378,7 @@ class GoogleImportIn(BaseModel):
 @router.post("/calendar/google/import")
 def import_google_calendar(
     body: GoogleImportIn,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """把 Google 日历同步进本机日历（单向拉取、按 Google 事件 id 去重；本机改的不回写）。"""
     from src.calendar_ledger.calendar_store import CalendarStore
@@ -513,7 +517,7 @@ def list_whatsapp_drafts(
 @router.post("/whatsapp/drafts/{draft_id}/confirm")
 def confirm_whatsapp_draft(
     draft_id: str,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """确认一条 WhatsApp 待办草稿 → 正式建成小队任务。
 
@@ -525,7 +529,7 @@ def confirm_whatsapp_draft(
 @router.post("/whatsapp/drafts/{draft_id}/dismiss")
 def dismiss_whatsapp_draft(
     draft_id: str,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """驳回一条 WhatsApp 待办草稿（不建任务）。"""
     return _dismiss_draft(draft_id, context, "whatsapp")

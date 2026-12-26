@@ -29,7 +29,12 @@ from ..company_space.store import DuplicateCompanyName, get_company_space_store
 from ..spaces.adapter import (
     ConvergedSpaces, LegacySpaceReadOnly, SpaceHasBots)
 from ..spaces.store import SPACE_TASK_STATUSES, get_space_store
-from .account_context import AccountContext, deny, require_account_principal
+from .account_context import (
+    AccountContext,
+    deny,
+    require_account_principal,
+    require_write_account_principal,
+)
 from .idempotency import idempotent_response
 from ..kernels.identity import _accounts
 
@@ -201,7 +206,7 @@ def _sync_space_wall(space: Dict[str, Any]) -> None:
 @router.post("", status_code=201)
 def create_space(
     body: CreateSpaceRequest,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     """创建空间（名字 + 一句话介绍）；创建者自动成为成员（owner）。

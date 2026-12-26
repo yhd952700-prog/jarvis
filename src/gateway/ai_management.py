@@ -630,6 +630,22 @@ def _goal_viewer(
     return viewer_from_payload(require_bearer_payload(x_jarvis_token, authorization))
 
 
+def _goal_write_viewer(
+    x_jarvis_token: Optional[str] = Header(None),
+    authorization: Optional[str] = Header(None),
+) -> GoalViewer:
+    """Write variant of :func:`_goal_viewer`: viewer (read-only) 403.
+
+    The role check runs on the acting token principal via the shared
+    ``require_write_principal`` authority, before the handler.
+    """
+    from src.gateway.policy import require_bearer_payload, require_write_principal
+
+    payload = require_bearer_payload(x_jarvis_token, authorization)
+    require_write_principal(payload=payload)
+    return viewer_from_payload(payload)
+
+
 def _as_viewer(value: Any) -> Optional[GoalViewer]:
     """直接调用端点函数（不经 FastAPI）时，``Depends`` 标记不是真实视角。
 
@@ -5512,7 +5528,7 @@ def list_goals(viewer: Optional[GoalViewer] = Depends(_goal_viewer)) -> Dict[str
 @router.post("/goals")
 def create_goal(
     req: GoalCreateRequest,
-    viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+    viewer: Optional[GoalViewer] = Depends(_goal_write_viewer),
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     """创建 Goal（落库幂等）：Idempotency-Key 头或 client_request_id
@@ -5623,7 +5639,7 @@ def get_goal(
 @router.post("/goals/{goal_id}/replan")
 def replan_goal(
     goal_id: str,
-    viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+    viewer: Optional[GoalViewer] = Depends(_goal_write_viewer),
 ) -> Dict[str, Any]:
     """对失败的 Goal 执行 replan（只限自己的目标）。"""
     viewer = _as_viewer(viewer)
@@ -5650,7 +5666,7 @@ def replan_goal(
 @router.post("/goals/{goal_id}/stop")
 def stop_goal(
     goal_id: str,
-    viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+    viewer: Optional[GoalViewer] = Depends(_goal_write_viewer),
 ) -> Dict[str, Any]:
     """人类操作员中止一个正在运行的 Goal（主权控制）。
 
@@ -5688,7 +5704,7 @@ def _idempotent_post(viewer, idempotency_key, path, req, status_code, once):
 @router.post("/goals/assign", status_code=201)
 def assign_goal(
     req: AssignTaskRequest,
-    viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+    viewer: Optional[GoalViewer] = Depends(_goal_write_viewer),
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     """指派任务（Idempotency-Key 同键同体只派一次，回放原结果）。"""
@@ -5751,7 +5767,7 @@ def _assign_goal_once(
 def retry_goal_task(
     goal_id: str,
     task_id: str,
-    viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+    viewer: Optional[GoalViewer] = Depends(_goal_write_viewer),
 ) -> Dict[str, Any]:
     """只重跑一个失败任务，其余任务的结果原样保留，并记录审计。
 
@@ -6079,7 +6095,7 @@ def get_team_task(
 @router.post("/team/members/tasks/{task_id}/cancel")
 def cancel_team_task(
     task_id: str,
-    viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+    viewer: Optional[GoalViewer] = Depends(_goal_write_viewer),
 ) -> Dict[str, Any]:
     """叫停一条在跑的队员任务：记录标已取消；后台晚归的结果不再采用
     （team_store 的终态守卫 + team_service 的终态守卫双重拦住）。"""
@@ -6123,7 +6139,7 @@ class TeamSummarizeRequest(BaseModel):
 @router.post("/team/delegate")
 def delegate_team_task(
     payload: TeamDelegateRequest,
-    viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+    viewer: Optional[GoalViewer] = Depends(_goal_write_viewer),
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     """队长派活（Idempotency-Key 同键同体只派一次，回放原结果）。"""
@@ -6182,7 +6198,7 @@ def _delegate_team_task_once(
 
 @router.post("/team/stop-all")
 def stop_all_team_tasks(
-    viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+    viewer: Optional[GoalViewer] = Depends(_goal_write_viewer),
 ) -> Dict[str, Any]:
     """团队急停（7-3 Step 4）：在跑 + 待批的队员任务记录标取消（目标 5 秒内）；
     在途模型调用不等待、晚归结果不采用，不宣称已确认停止。"""
@@ -6197,7 +6213,7 @@ def stop_all_team_tasks(
 
 @router.post("/team/recover")
 def recover_team_tasks(
-    viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+    viewer: Optional[GoalViewer] = Depends(_goal_write_viewer),
 ) -> Dict[str, Any]:
     """重启恢复：上次中断前还在跑的任务标失败并写清原因，待批的保留。
 
@@ -6213,7 +6229,7 @@ def recover_team_tasks(
 @router.post("/team/members/tasks/{task_id}/approve")
 def approve_team_task(
     task_id: str,
-    viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+    viewer: Optional[GoalViewer] = Depends(_goal_write_viewer),
 ) -> Dict[str, Any]:
     """Hughes 批了待批任务：开始执行（7-3 Step 4）。"""
     viewer = _as_viewer(viewer)
@@ -6234,7 +6250,7 @@ def approve_team_task(
 def reject_team_task(
     task_id: str,
     payload: TeamRejectRequest,
-    viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+    viewer: Optional[GoalViewer] = Depends(_goal_write_viewer),
 ) -> Dict[str, Any]:
     """Hughes 拒了待批任务：标 rejected，什么都没执行。"""
     viewer = _as_viewer(viewer)
@@ -6287,7 +6303,7 @@ def get_team_member_model(
 def set_team_member_model(
     role: str,
     payload: TeamModelRequest,
-    viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+    viewer: Optional[GoalViewer] = Depends(_goal_write_viewer),
 ) -> Dict[str, Any]:
     """给一名队员配模型（P6）：只认设置里已保存的模型配置 id。
 
@@ -6365,7 +6381,7 @@ def summarize_team_tasks(
 @router.post("/employees")
 def hire_employee(
     req: HireEmployeeRequest,
-    viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+    viewer: Optional[GoalViewer] = Depends(_goal_write_viewer),
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     """雇佣员工（Idempotency-Key 同键同体回放原员工；无键同名仍 409）。"""
@@ -6438,7 +6454,7 @@ def _hire_employee_once(
 @router.post("/employees/batch", status_code=201)
 def hire_employees_batch(
     req: BatchHireEmployeesRequest,
-    viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+    viewer: Optional[GoalViewer] = Depends(_goal_write_viewer),
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     """批量雇佣（Idempotency-Key 同键同体回放原批结果与原状态码）。"""
@@ -6497,7 +6513,7 @@ def _hire_employees_batch_once(
 @router.post("/employees/adopt", status_code=201)
 def adopt_employee(
     req: AdoptEmployeeRequest,
-    viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+    viewer: Optional[GoalViewer] = Depends(_goal_write_viewer),
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     """取用员工副本（Idempotency-Key 同键同体只复制一份，回放原结果）。"""
@@ -6538,7 +6554,7 @@ def _adopt_employee_once(
 def update_employee(
     name: str,
     req: EmployeeUpdateRequest,
-    viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+    viewer: Optional[GoalViewer] = Depends(_goal_write_viewer),
 ) -> Dict[str, Any]:
     """改名 / 改职责 / 改默认能力 / 停用启用（只能改自己的员工）。
 
@@ -6582,7 +6598,7 @@ def update_employee(
 @router.delete("/employees/{name}")
 def remove_employee(
     name: str,
-    viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+    viewer: Optional[GoalViewer] = Depends(_goal_write_viewer),
 ) -> Dict[str, Any]:
     """移除一名按名员工（只能删自己的）。
 
@@ -6651,7 +6667,7 @@ def list_employee_memories(
 @router.post("/employees/{agent_id}/pause")
 def pause_employee(
     agent_id: str,
-    viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+    viewer: Optional[GoalViewer] = Depends(_goal_write_viewer),
 ) -> Dict[str, Any]:
     """暂停一个 AI Employee 的 agent（只能动自己的员工）。"""
     viewer = _as_viewer(viewer)
@@ -6669,7 +6685,7 @@ def pause_employee(
 @router.post("/employees/{agent_id}/resume")
 def resume_employee(
     agent_id: str,
-    viewer: Optional[GoalViewer] = Depends(_goal_viewer),
+    viewer: Optional[GoalViewer] = Depends(_goal_write_viewer),
 ) -> Dict[str, Any]:
     """恢复一个暂停的 AI Employee 的 agent（只能动自己的员工）。"""
     viewer = _as_viewer(viewer)
@@ -6738,10 +6754,10 @@ def get_workflow(
 # 复用同一道 require_human_principal 与同一套 _goal_viewer 可见范围。
 from .tasks_api import build_router as _build_task_ledger_router  # noqa: E402
 
-router.include_router(_build_task_ledger_router(_goal_viewer))
+router.include_router(_build_task_ledger_router(_goal_viewer, write_dependency=_goal_write_viewer))
 
 # ── 员工补齐能力（复制 / 导入导出 / 质量 / 预算）──────────────
 # 同样编进既有 /v1 路由，不新增 main.py 挂载点，复用同一套可见范围。
 from .employees_ext import build_router as _build_employees_ext_router  # noqa: E402
 
-router.include_router(_build_employees_ext_router(_goal_viewer))
+router.include_router(_build_employees_ext_router(_goal_viewer, write_dependency=_goal_write_viewer))

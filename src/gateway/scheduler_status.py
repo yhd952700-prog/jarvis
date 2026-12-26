@@ -21,7 +21,7 @@ Space 口径（与 ``space_guard`` 同源）：
 from __future__ import annotations
 
 import logging
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
@@ -31,8 +31,12 @@ from .approvals import _no_viewer
 logger = logging.getLogger(__name__)
 
 
-def build_router(viewer_dependency: Optional[Any] = None) -> APIRouter:
+def build_router(
+    viewer_dependency: Optional[Any] = None,
+    write_dependency: Optional[Callable[..., Any]] = None,
+) -> APIRouter:
     dependency = viewer_dependency or _no_viewer
+    write_dependency = write_dependency or dependency
     router = APIRouter(prefix="/v1/scheduler", tags=["scheduler"])
 
     def _scheduler(request: Request):
@@ -147,7 +151,7 @@ def build_router(viewer_dependency: Optional[Any] = None) -> APIRouter:
         job_id: int,
         request: Request,
         space_id: Optional[str] = Query(default=None),
-        viewer: Any = Depends(dependency),
+        viewer: Any = Depends(write_dependency),
     ) -> dict:
         scheduler = _scheduler(request)
         scope = _scope(viewer, space_id, write=True)
@@ -175,7 +179,7 @@ def build_router(viewer_dependency: Optional[Any] = None) -> APIRouter:
         job_id: int,
         request: Request,
         space_id: Optional[str] = Query(default=None),
-        viewer: Any = Depends(dependency),
+        viewer: Any = Depends(write_dependency),
     ) -> dict:
         from src.tasks.local_scheduler import QueueFull
 

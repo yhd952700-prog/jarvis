@@ -43,7 +43,11 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from .account_context import AccountContext, require_account_principal
+from .account_context import (
+    AccountContext,
+    require_account_principal,
+    require_write_account_principal,
+)
 from src.common.sqlite_store import SqlitePathConnectMixin
 from src.calendar_ledger.calendar_store import CalendarStore
 
@@ -405,7 +409,7 @@ class WrapUpIn(BaseModel):
 def wrap_up_meeting(
     event_id: str,
     body: WrapUpIn,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """会后整理：Hughes 给的决策 + 跟进任务（跟进任务是真实的小队任务）。
 

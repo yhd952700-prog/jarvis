@@ -1928,7 +1928,7 @@ def update_bot(
 def delete_bot(
     bot_id: str,
     space_id: Optional[str] = Query(default=None, max_length=128),
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     _visible_bot_or_404(context, bot_id, space_id)
     if bot_id == JARVIS_ID:
@@ -1944,7 +1944,7 @@ def archive_bot(
     bot_id: str,
     body: BotArchiveRequest,
     space_id: Optional[str] = Query(default=None, max_length=128),
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """软归档员工（W3）：列表/组织图隐藏，聊天/记忆/绑定保留，可恢复。
 
@@ -1989,7 +1989,7 @@ def archive_bot(
 def restore_bot(
     bot_id: str,
     space_id: Optional[str] = Query(default=None, max_length=128),
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """恢复已归档员工（W3）：原样回列表/组织图，数据从未删除。"""
     _visible_bot_or_404(context, bot_id, space_id)
@@ -2030,7 +2030,7 @@ async def upload_bot_avatar(
     bot_id: str,
     file: UploadFile = File(...),
     space_id: Optional[str] = Query(default=None, max_length=128),
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     store = get_workbench_store()
     _visible_bot_or_404(context, bot_id, space_id)
@@ -2087,7 +2087,7 @@ def get_bot_avatar(
 def delete_bot_avatar(
     bot_id: str,
     space_id: Optional[str] = Query(default=None, max_length=128),
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     _visible_bot_or_404(context, bot_id, space_id)
     store = get_workbench_store()
@@ -2121,7 +2121,7 @@ def write_bot_memory(
     bot_id: str,
     body: BotMemoryWriteRequest,
     space_id: Optional[str] = Query(default=None, max_length=128),
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
     bot = _visible_bot_or_404(context, bot_id, space_id)
@@ -2147,7 +2147,7 @@ def delete_bot_memory(
     bot_id: str,
     entry_id: str,
     space_id: Optional[str] = Query(default=None, max_length=128),
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> dict[str, Any]:
     bot = _visible_bot_or_404(context, bot_id, space_id)
     if not delete_bot_entry(str(bot["owner"]), bot_id, entry_id):
@@ -2366,7 +2366,7 @@ def create_group(
 def update_group(
     group_id: str,
     body: GroupPatchRequest,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     patch = body.model_dump(exclude_unset=True)
     if "name" in patch and patch["name"] is not None:
@@ -2389,7 +2389,7 @@ def update_group(
 @router.delete("/groups/{group_id}")
 def delete_group(
     group_id: str,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     if not _group_space_ok(context, group_id) or not (
             get_workbench_store().delete_group(
@@ -2459,7 +2459,7 @@ def get_group_chat(
 def update_group_chat(
     chat_id: str,
     body: GroupChatPatchRequest,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     patch = body.model_dump(exclude_unset=True)
     if "name" in patch and patch["name"] is not None:
@@ -2506,7 +2506,7 @@ def add_group_chat_member(
 def remove_group_chat_member(
     chat_id: str,
     bot_id: str,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     _visible_group_chat_or_404(context, chat_id)
     chat = get_workbench_store().remove_group_chat_member(
@@ -2537,7 +2537,7 @@ def _update_group_chat_flag(
 @router.post("/group-chats/{chat_id}/archive")
 def archive_group_chat(
     chat_id: str,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     return _update_group_chat_flag(chat_id, context, {"archived": True})
 
@@ -2545,7 +2545,7 @@ def archive_group_chat(
 @router.post("/group-chats/{chat_id}/restore")
 def restore_group_chat(
     chat_id: str,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     return _update_group_chat_flag(chat_id, context, {"archived": False})
 
@@ -2553,7 +2553,7 @@ def restore_group_chat(
 @router.post("/group-chats/{chat_id}/leave")
 def leave_group_chat(
     chat_id: str,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     return _update_group_chat_flag(chat_id, context, {"left": True})
 
@@ -2561,7 +2561,7 @@ def leave_group_chat(
 @router.post("/group-chats/{chat_id}/rejoin")
 def rejoin_group_chat(
     chat_id: str,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     return _update_group_chat_flag(chat_id, context, {"left": False})
 
@@ -2569,7 +2569,7 @@ def rejoin_group_chat(
 @router.delete("/group-chats/{chat_id}")
 def dissolve_group_chat(
     chat_id: str,
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     _visible_group_chat_or_404(context, chat_id)
     if not get_workbench_store().delete_group_chat(

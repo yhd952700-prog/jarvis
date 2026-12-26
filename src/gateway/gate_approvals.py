@@ -69,9 +69,11 @@ def _no_viewer() -> None:  # pragma: no cover
 
 def build_router(
     viewer_dependency: Optional[Callable[..., Any]] = None,
+    write_dependency: Optional[Callable[..., Any]] = None,
     manager_factory: Optional[Callable[[], Any]] = None,
 ) -> APIRouter:
     dependency = viewer_dependency or _no_viewer
+    write_dependency = write_dependency or dependency
     router = APIRouter(prefix="/v1/gate-approvals", tags=["gate-approvals"])
 
     def _manager() -> Any:
@@ -307,7 +309,7 @@ def build_router(
     def approve_gate_approval(
         approval_id: str,
         payload: Optional[GateDecisionRequest] = Body(default=None),
-        viewer: Any = Depends(dependency),
+        viewer: Any = Depends(write_dependency),
         idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     ) -> Dict[str, Any]:
         """闸门批准（Idempotency-Key 同键同体回放原决定，不重复计数；
@@ -322,7 +324,7 @@ def build_router(
     def reject_gate_approval(
         approval_id: str,
         payload: Optional[GateDecisionRequest] = Body(default=None),
-        viewer: Any = Depends(dependency),
+        viewer: Any = Depends(write_dependency),
         idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     ) -> Dict[str, Any]:
         """闸门拒绝（Idempotency-Key 同键同体回放原决定；无键重复仍 409）。"""

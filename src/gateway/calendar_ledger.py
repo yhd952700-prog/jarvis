@@ -274,7 +274,7 @@ def _expense_out(expense: Expense) -> Dict[str, Any]:
 @ledger_router.post("/expenses/from-image")
 async def expense_from_image(
     file: UploadFile = File(...),
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """拍照记一笔第 1 步：图片 -> OCR -> 解析草稿（不入账，等确认）。"""
     data = await _read_capped_upload(

@@ -232,8 +232,12 @@ def _await_settled(store: Any, run_id: str, *, timeout: float = 1.2) -> Optional
     return run
 
 
-def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
+def build_router(
+    viewer_dependency: Optional[Callable[..., Any]] = None,
+    write_dependency: Optional[Callable[..., Any]] = None,
+) -> APIRouter:
     dependency = viewer_dependency or _no_viewer
+    write_dependency = write_dependency or dependency
     router = APIRouter(prefix="/v1/workflow", tags=["workflow"])
 
     # 路由装配**不**启动调度器（S3-5 根因修复）：``get_workflow_scheduler()``
@@ -315,7 +319,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     @router.post("/definitions", status_code=201)
     def create_definition(
         payload: Dict[str, Any] = Body(...),
-        viewer: Any = Depends(dependency),
+        viewer: Any = Depends(write_dependency),
         idempotency_key: Optional[str] = Header(
             None, alias="Idempotency-Key"),
     ) -> Dict[str, Any]:
@@ -454,7 +458,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     @router.post("/import", status_code=201)
     def import_definition(
         payload: Dict[str, Any] = Body(...),
-        viewer: Any = Depends(dependency),
+        viewer: Any = Depends(write_dependency),
         idempotency_key: Optional[str] = Header(
             None, alias="Idempotency-Key"),
     ) -> Dict[str, Any]:

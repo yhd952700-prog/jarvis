@@ -33,7 +33,10 @@ from src.ai import audit as _audit
 from src.ai import web_research
 from src.kernels.network import get_network_bus
 from src.security.egress_registry import grouped_egress
-from .policy import require_bearer_payload, require_human_principal
+from .policy import (
+    require_bearer_payload,
+    require_write_principal,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -132,7 +135,7 @@ def get_egress_registry() -> Dict[str, Any]:
 @router.put("/research")
 def set_research_setting(
     payload: ResearchToggle,
-    principal: str = Depends(require_human_principal),
+    principal: str = Depends(require_write_principal),
 ) -> Dict[str, Any]:
     """保存用户的联网检索选择（本地偏好，不发任何外部请求）。
 

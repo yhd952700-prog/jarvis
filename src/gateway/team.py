@@ -111,7 +111,7 @@ def create_member(
 def update_member(
     member_id: str,
     req: TeamMemberUpdate,
-    principal: str = Depends(require_human_principal),
+    principal: str = Depends(require_write_principal),
 ) -> Dict[str, Any]:
     """改成员：改名、换模型、停用/启用。只能改自己的成员。"""
     store = get_team_store()
@@ -220,7 +220,7 @@ def get_task_events(
 
 @router.post("/tasks/{task_id}/advance", response_model=Dict[str, Any])
 def advance(
-    task_id: str, principal: str = Depends(require_human_principal)
+    task_id: str, principal: str = Depends(require_write_principal)
 ) -> Dict[str, Any]:
     """再推进一次（只跑还排队的子任务；已拍板 / 已完成的不会重跑）。"""
     store = get_team_store()

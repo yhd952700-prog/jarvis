@@ -132,6 +132,34 @@ def require_viewer(
     )
 
 
+def require_write_viewer(
+    request: Request,
+    space_id: Optional[str] = Query(default=None, max_length=128),
+) -> Viewer:
+    """Write variant of :func:`require_viewer`: viewer (read-only) 403.
+
+    Same Space resolution as the read dependency; the shared
+    ``require_write_principal`` authority runs on the acting token
+    first, so a read-only account cannot write knowledge/memory even
+    into a Space it may read.
+    """
+    from src.gateway.policy import (
+        LEGACY_TOKEN_HEADER,
+        STANDARD_TOKEN_HEADER,
+        TOKEN_HEADER,
+        require_bearer_payload,
+        require_write_principal,
+    )
+
+    payload = require_bearer_payload(
+        request.headers.get(TOKEN_HEADER),
+        request.headers.get(LEGACY_TOKEN_HEADER),
+        request.headers.get(STANDARD_TOKEN_HEADER),
+    )
+    require_write_principal(payload=payload)
+    return require_viewer(request, space_id)
+
+
 def _with_body_space(request: Request, viewer: Viewer,
                      body_space_id: Optional[str]) -> Viewer:
     """请求体/form 明示 space_id：与 query 冲突 422；否则经
@@ -300,7 +328,7 @@ def get_categories(viewer: Viewer = Depends(require_viewer)) -> Dict[str, Any]:
 @router.post("/categories", status_code=201)
 def add_category(
     request: Request,
-    payload: CategoryCreate, viewer: Viewer = Depends(require_viewer)
+    payload: CategoryCreate, viewer: Viewer = Depends(require_write_viewer)
 ) -> Dict[str, Any]:
     return _call(
         service.create_category,
@@ -316,7 +344,7 @@ def add_category(
 def edit_category(
     category_id: str,
     payload: CategoryUpdate,
-    viewer: Viewer = Depends(require_viewer),
+    viewer: Viewer = Depends(require_write_viewer),
 ) -> Dict[str, Any]:
     return _call(
         service.update_category,
@@ -331,7 +359,7 @@ def edit_category(
 
 @router.delete("/categories/{category_id}")
 def remove_category(
-    category_id: str, viewer: Viewer = Depends(require_viewer)
+    category_id: str, viewer: Viewer = Depends(require_write_viewer)
 ) -> Dict[str, Any]:
     return _call(service.delete_category, viewer, category_id)
 
@@ -358,7 +386,7 @@ async def upload_document(
     note: str = Form("", max_length=2000),
     allow_low_quality: bool = Form(False),
     space_id: Optional[str] = Form(None, max_length=128),
-    viewer: Viewer = Depends(require_viewer),
+    viewer: Viewer = Depends(require_write_viewer),
 ) -> Dict[str, Any]:
     filename = (file.filename or "").strip()
     if not filename:
@@ -417,7 +445,7 @@ async def upload_document(
 @router.post("/documents/text", status_code=201)
 def ingest_text(
     request: Request,
-    payload: TextIngest, viewer: Viewer = Depends(require_viewer)
+    payload: TextIngest, viewer: Viewer = Depends(require_write_viewer)
 ) -> Dict[str, Any]:
     return _call(
         service.ingest_text,
@@ -474,7 +502,7 @@ def get_document(
 def patch_document(
     document_id: str,
     payload: DocumentUpdate,
-    viewer: Viewer = Depends(require_viewer),
+    viewer: Viewer = Depends(require_write_viewer),
 ) -> Dict[str, Any]:
     return _call(
         service.update_document,
@@ -495,7 +523,7 @@ def patch_document(
 
 @router.delete("/documents/{document_id}")
 def remove_document(
-    document_id: str, viewer: Viewer = Depends(require_viewer)
+    document_id: str, viewer: Viewer = Depends(require_write_viewer)
 ) -> Dict[str, Any]:
     return _call(service.delete_document, viewer, document_id)
 
@@ -587,7 +615,7 @@ def get_memories(
 @router.post("/memory", status_code=201)
 def add_memory(
     request: Request,
-    payload: MemoryCreate, viewer: Viewer = Depends(require_viewer)
+    payload: MemoryCreate, viewer: Viewer = Depends(require_write_viewer)
 ) -> Dict[str, Any]:
     return _call(
         memory_service.create_memory,
@@ -619,7 +647,7 @@ def get_memory(memory_id: str, viewer: Viewer = Depends(require_viewer)) -> Dict
 def patch_memory(
     memory_id: str,
     payload: MemoryUpdate,
-    viewer: Viewer = Depends(require_viewer),
+    viewer: Viewer = Depends(require_write_viewer),
 ) -> Dict[str, Any]:
     return _call(
         memory_service.update_memory,
@@ -641,7 +669,7 @@ def patch_memory(
 
 @router.delete("/memory/{memory_id}")
 def remove_memory(
-    memory_id: str, viewer: Viewer = Depends(require_viewer)
+    memory_id: str, viewer: Viewer = Depends(require_write_viewer)
 ) -> Dict[str, Any]:
     return _call(memory_service.delete_memory, viewer, memory_id)
 

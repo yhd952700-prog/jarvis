@@ -194,11 +194,14 @@ class SendBody(BaseModel):
     approval_id: Optional[str] = Field(default=None, max_length=200)
 
 
-def build_router(viewer_dependency: Optional[Callable[..., Any]] = None
-                 ) -> APIRouter:
+def build_router(
+    viewer_dependency: Optional[Callable[..., Any]] = None,
+    write_dependency: Optional[Callable[..., Any]] = None,
+) -> APIRouter:
     from .approvals import _no_viewer
 
     dependency = viewer_dependency or _no_viewer
+    write_dependency = write_dependency or dependency
     router = APIRouter(prefix="/v1/inbox/triage", tags=["inbox-triage"])
 
     def _principal(viewer: Any) -> str:
@@ -247,7 +250,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None
 
     @router.post("/run")
     def run_triage(body: Optional[RunBody] = None,
-                   viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+                   viewer: Any = Depends(write_dependency)) -> Dict[str, Any]:
         """对可见未分诊消息落盘分类；已分诊不覆盖人工改动（幂等）。"""
         from src.ai.inbox_triage import classify_message
 
@@ -277,7 +280,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None
 
     @router.patch("/{message_id}")
     def patch_triage(message_id: str, body: PatchBody,
-                     viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+                     viewer: Any = Depends(write_dependency)) -> Dict[str, Any]:
         from src.ai.inbox_triage import CATEGORIES
 
         from . import inbox_store
@@ -316,7 +319,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None
 
     @router.post("/{message_id}/archive")
     def archive_triage(message_id: str,
-                       viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+                       viewer: Any = Depends(write_dependency)) -> Dict[str, Any]:
         from . import inbox_store
 
         entry = _find(viewer, message_id)
@@ -335,7 +338,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None
 
     @router.post("/{message_id}/request-send")
     def request_send(message_id: str,
-                     viewer: Any = Depends(dependency)) -> Dict[str, Any]:
+                     viewer: Any = Depends(write_dependency)) -> Dict[str, Any]:
         """建发送审批单（绑草稿哈希/收件人/主题）；本步零发送。"""
         from . import inbox_store
         from .decision_approval import create_decision_approval

@@ -457,6 +457,19 @@ def _org_viewer(
     )
 
 
+def _org_write_viewer(
+    x_jarvis_token: Optional[str] = Header(None),
+    authorization: Optional[str] = Header(None),
+):
+    """Write variant of :func:`_org_viewer`: viewer (read-only) 403."""
+    from .ai_management import viewer_from_payload
+    from .policy import require_write_principal
+
+    payload = require_bearer_payload(x_jarvis_token, authorization)
+    require_write_principal(payload=payload)
+    return viewer_from_payload(payload)
+
+
 def _neutral(message: str = "资源不存在或无权访问") -> HTTPException:
     return deny(404, "ORG_NODE_NOT_FOUND", message)
 
@@ -1603,7 +1616,7 @@ def _delete_subtree(
 
 
 @router.post("/nodes", status_code=201)
-def create_node(req: NodeCreateRequest, viewer=Depends(_org_viewer),
+def create_node(req: NodeCreateRequest, viewer=Depends(_org_write_viewer),
                 idempotency_key: Optional[str] = Header(
                     None, alias="Idempotency-Key")) -> Dict[str, Any]:
     """创建一个组织节点（任意层级；不预设任何部门；Idempotency-Key 同键同体回放原节点）。"""
@@ -1715,7 +1728,7 @@ def get_node(node_id: str, viewer=Depends(_org_viewer)) -> Dict[str, Any]:
 
 @router.patch("/nodes/{node_id}")
 def patch_node(
-    node_id: str, req: NodePatchRequest, viewer=Depends(_org_viewer)
+    node_id: str, req: NodePatchRequest, viewer=Depends(_org_write_viewer)
 ) -> Dict[str, Any]:
     """改名 / 改类型 / 改说明。"""
     if req.name is None and req.kind is None and req.description is None:
@@ -1771,7 +1784,7 @@ def patch_node(
 
 @router.post("/nodes/{node_id}/move")
 def move_node(
-    node_id: str, req: NodeMoveRequest, viewer=Depends(_org_viewer)
+    node_id: str, req: NodeMoveRequest, viewer=Depends(_org_write_viewer)
 ) -> Dict[str, Any]:
     """移动节点到新的上级（空表示移到根）；环检测在写入前完成。"""
     account = viewer.principal
@@ -1824,7 +1837,7 @@ def move_node(
 def delete_node(
     node_id: str,
     cascade: bool = Query(False, description="有子节点时是否显式级联删除整棵子树"),
-    viewer=Depends(_org_viewer),
+    viewer=Depends(_org_write_viewer),
 ) -> Dict[str, Any]:
     """删除节点。默认拒绝有子节点的删除并返回影响面；cascade=true 才级联。"""
     account = viewer.principal
@@ -1881,7 +1894,7 @@ def delete_node(
 
 
 @router.put("/nodes/{node_id}/lead")
-def set_lead(node_id: str, req: LeadRequest, viewer=Depends(_org_viewer)) -> Dict[str, Any]:
+def set_lead(node_id: str, req: LeadRequest, viewer=Depends(_org_write_viewer)) -> Dict[str, Any]:
     """设置/更换节点负责人。已在岗的成员会被就地提升为负责人，不重复建记录。"""
     account = viewer.principal
     subject_type, subject_id, label, subject_agent_id = _clean_subject(req.subject_type, req.subject_id, req.subject_agent_id, viewer=viewer)
@@ -1958,7 +1971,7 @@ def set_lead(node_id: str, req: LeadRequest, viewer=Depends(_org_viewer)) -> Dic
 def clear_lead(
     node_id: str,
     clear_reports: bool = Query(False, description="该负责人有下级汇报时是否自动解绑"),
-    viewer=Depends(_org_viewer),
+    viewer=Depends(_org_write_viewer),
 ) -> Dict[str, Any]:
     """取消负责人（删除这条任职记录）。有下级汇报关系时默认 409。"""
     account = viewer.principal
@@ -2026,7 +2039,7 @@ def clear_lead(
 
 @router.post("/nodes/{node_id}/members", status_code=201)
 def add_member(
-    node_id: str, req: AssignmentCreateRequest, viewer=Depends(_org_viewer),
+    node_id: str, req: AssignmentCreateRequest, viewer=Depends(_org_write_viewer),
     idempotency_key: Optional[str] = Header(
         None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
@@ -2133,7 +2146,7 @@ def add_member(
 def patch_assignment(
     assignment_id: str,
     req: AssignmentPatchRequest,
-    viewer=Depends(_org_viewer),
+    viewer=Depends(_org_write_viewer),
 ) -> Dict[str, Any]:
     """调整任职：岗位称谓、主/兼岗、是否负责人、汇报对象。"""
     if (
@@ -2210,7 +2223,7 @@ def patch_assignment(
 def remove_assignment(
     assignment_id: str,
     clear_reports: bool = Query(False, description="该成员有下级汇报时是否自动解绑"),
-    viewer=Depends(_org_viewer),
+    viewer=Depends(_org_write_viewer),
 ) -> Dict[str, Any]:
     """卸载成员；若其是负责人则一并取消负责人。有下级汇报时默认 409。"""
     account = viewer.principal
@@ -2315,7 +2328,7 @@ def get_version(version_id: str, viewer=Depends(_org_viewer)) -> Dict[str, Any]:
 
 
 @router.post("/versions/{version_id}/rollback")
-def rollback_version(version_id: str, viewer=Depends(_org_viewer)) -> Dict[str, Any]:
+def rollback_version(version_id: str, viewer=Depends(_org_write_viewer)) -> Dict[str, Any]:
     """回滚到某一版：重建当时的结构（含已被删除的节点），并追加一版新历史。"""
     account = viewer.principal
     with _tx() as connection:

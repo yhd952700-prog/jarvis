@@ -478,8 +478,12 @@ def _stamp(item: Dict[str, Any]) -> Dict[str, Any]:
     return _stamp_times(item)
 
 
-def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIRouter:
+def build_router(
+    viewer_dependency: Optional[Callable[..., Any]] = None,
+    write_dependency: Optional[Callable[..., Any]] = None,
+) -> APIRouter:
     dependency = viewer_dependency or _no_viewer
+    write_dependency = write_dependency or dependency
     router = APIRouter(prefix="/v1/approvals", tags=["workflow-approvals"])
 
     def _store():
@@ -590,7 +594,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
 
     @router.post("/cards", status_code=201)
     def create_action_card(
-        payload: CardRequest, viewer: Any = Depends(dependency),
+        payload: CardRequest, viewer: Any = Depends(write_dependency),
         idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     ) -> Dict[str, Any]:
         """建确认卡（Idempotency-Key 同键同体只建一张，回放原卡）。"""
@@ -734,7 +738,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def approve(
         approval_id: str,
         payload: Optional[DecisionRequest] = Body(default=None),
-        viewer: Any = Depends(dependency),
+        viewer: Any = Depends(write_dependency),
         idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     ) -> Dict[str, Any]:
         """批准（Idempotency-Key 同键同体回放原决定；无键重复仍 409
@@ -749,7 +753,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def reject(
         approval_id: str,
         payload: Optional[DecisionRequest] = Body(default=None),
-        viewer: Any = Depends(dependency),
+        viewer: Any = Depends(write_dependency),
         idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     ) -> Dict[str, Any]:
         """拒绝（Idempotency-Key 同键同体回放原决定；无键重复仍 409）。"""
@@ -930,7 +934,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         approval_id: str,
         payload: Optional[DisposeRequest] = Body(default=None),
         space_id: Optional[str] = Query(default=None),
-        viewer: Any = Depends(dependency),
+        viewer: Any = Depends(write_dependency),
     ) -> Dict[str, Any]:
         """真删除 pending 卡（审计先行；已决定/run/plan 绑定 409）。"""
         return _dispose(approval_id, action="deleted", payload=payload,
@@ -941,7 +945,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         approval_id: str,
         payload: Optional[DisposeRequest] = Body(default=None),
         space_id: Optional[str] = Query(default=None),
-        viewer: Any = Depends(dependency),
+        viewer: Any = Depends(write_dependency),
     ) -> Dict[str, Any]:
         """失效 pending 卡 → 终态 invalidated（记录保留、决定 409）。"""
         return _dispose(approval_id, action="invalidated", payload=payload,

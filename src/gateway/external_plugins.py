@@ -79,7 +79,11 @@ from pydantic import BaseModel, Field
 
 from src.ai.audit import emit as _audit_emit
 from .external_plugin_sandbox import run_external_entrypoint
-from .account_context import AccountContext, require_account_principal
+from .account_context import (
+    AccountContext,
+    require_account_principal,
+    require_write_account_principal,
+)
 from .policy import require_human_principal
 from .space_guard import effective_space_scope, require_space_context
 from .skill_runtime import _sha256_file, data_root
@@ -435,7 +439,7 @@ def get_external_plugin(
 def install_external_plugin(
     body: InstallRequest,
     principal: str = Depends(require_human_principal),
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """Install: validate + derive Space + copy + hash. Imports nothing.
 
@@ -503,7 +507,7 @@ def register_external_plugin(
     plugin_id: str,
     space_id: Optional[str] = Query(default=None, max_length=200),
     principal: str = Depends(require_human_principal),
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """Register: re-verify hash + record tools. Still imports nothing."""
     with _lock:
@@ -766,7 +770,7 @@ def uninstall_external_plugin(
     plugin_id: str,
     space_id: Optional[str] = Query(default=None, max_length=200),
     principal: str = Depends(require_human_principal),
-    context: AccountContext = Depends(require_account_principal),
+    context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """Uninstall: remove package dir + registry record (this Space only)."""
     with _lock:
