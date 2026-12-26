@@ -222,7 +222,9 @@ git rebase origin/main
 # Fix any conflicts
 # Tests should still pass
 
-# Force push (only if you're the only contributor)
+# Force push (only if you're the only contributor, and only after
+# explicit user confirmation; --force-with-lease refuses to overwrite
+# remote work you have not seen)
 git push --force-with-lease origin feature/user-auth
 ```
 

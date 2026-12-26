@@ -40,7 +40,9 @@ For tasks that exceed a single session, split into sequential prompts:
 - Prompt 1: Research + Plan (use search-first skill, then /plan)
 - Prompt 2-N: Implement one phase per prompt (each ends with /verify)
 - Final Prompt: Integration test + /code-review across all phases
-- Use /save-session and /resume-session to preserve context between sessions
+- Use /save-session and /resume-session to preserve context between sessions,
+  only with the user's explicit consent; saved session files persist under
+  the user's Jarvis home and can be revoked by deleting them
 
 ---
 

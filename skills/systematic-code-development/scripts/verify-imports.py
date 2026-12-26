@@ -1,19 +1,44 @@
 """Verify all module imports resolve correctly for Jarvis AI OS."""
 
+import importlib
+import re
 import sys
 import os
 
 # Ensure src is on path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
 
+_ROOTS = tuple(
+    os.path.realpath(os.path.join(os.path.dirname(__file__), '..', name))
+    for name in ('src', 'tests')
+)
+_SEGMENT = re.compile(r'^[A-Za-z_]\w*$')
+
+
 def verify_module(module_path: str) -> bool:
-    """Verify a module can be imported without errors."""
+    """Verify a module can be imported without errors.
+
+    Only files under this skill's sibling src/ or tests/ roots are
+    imported; anything outside is refused, never imported.
+    """
+    real = os.path.realpath(module_path)
+    root = next(
+        (r for r in _ROOTS if real == r or real.startswith(r + os.sep)),
+        None,
+    )
+    if root is None or not real.endswith('.py'):
+        print(f"✗ {module_path} - refused: outside src/tests roots")
+        return False
     try:
-        # Convert to Python import path
-        rel_path = os.path.relpath(module_path, 'src')
-        import_path = rel_path.replace(os.sep, '.').rstrip('.py')
-        
-        __import__(import_path)
+        rel_path = os.path.relpath(real, root)
+        import_path = rel_path[:-3].replace(os.sep, '.')
+        if import_path.endswith('.__init__'):
+            import_path = import_path[:-len('.__init__')]
+        if not all(_SEGMENT.match(part)
+                   for part in import_path.split('.')):
+            print(f"✗ {module_path} - refused: unsafe module name")
+            return False
+        importlib.import_module(import_path)
         print(f"✓ {module_path} - imports OK")
         return True
     except ImportError as e:

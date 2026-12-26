@@ -2,7 +2,9 @@
 
 Moved out of `SKILL.md` to stay inside the 8000-char injection budget.
 Results-record schema (upstream, with host paths generalized). The record
-lives in the workspace, never inside the skill package.
+lives in the workspace, never inside the skill package. Inventory is
+read-only and scoped to skill paths plus frontmatter; never read
+credential, settings, or secret files during enumeration.
 
 ## Results Record Schema
 

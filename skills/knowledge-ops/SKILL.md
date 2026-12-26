@@ -131,7 +131,8 @@ Pull knowledge from multiple sources into one place:
 # Short-term: current session context
 Use TodoWrite for in-session task tracking
 
-# Medium-term: project memory files
+# Medium-term: project memory files (only with the user's explicit
+# consent; the user can revoke by deleting the memory files)
 Write to ~/.jarvis/projects/*/memory/ for cross-session recall
 
 # Long-term: GitHub / Linear / KB

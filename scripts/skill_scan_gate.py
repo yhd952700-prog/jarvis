@@ -24,9 +24,13 @@ dev extra installed. Baseline run over skills/ is recorded in
 docs/OSS-QUEUE-B-20261225.md. Per-skill A/B suppressions live in
 scripts/skillspector-baselines/<name>.yaml (recursive scans do not
 accept --baseline; scan each sub-skill with its own baseline), each
-entry carrying its class, reason and expiry. C findings stay active
-and the gate remains non-blocking: it must not be described as a
-passed scan or turned blocking until unsuppressed HIGH is zero.
+entry carrying its class, reason and expiry. Design-accepted C
+findings are suppressed the same way (2026-12-26 remaining-18
+batch); fingerprints bind the whole component file, so any edit
+to a listed file requires review and baseline regeneration. The
+gate remains non-blocking: recursive scans do not accept a
+baseline, so it must not be described as a passed scan or turned
+blocking until a per-skill baseline sweep is wired in.
 """
 from __future__ import annotations
 

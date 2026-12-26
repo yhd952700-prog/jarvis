@@ -373,7 +373,8 @@ git push origin main
 git reset --soft HEAD~1
 
 # Undo last commit (discard changes) - DESTRUCTIVE: also discards all
-# uncommitted changes in the working tree; check `git status` first
+# uncommitted changes in the working tree; check `git status` first and
+# get explicit user confirmation before running this
 git reset --hard HEAD~1
 
 # Undo last commit pushed to remote

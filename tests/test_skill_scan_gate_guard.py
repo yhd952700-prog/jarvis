@@ -104,15 +104,17 @@ def test_queue_doc_records_c_slice():
 
 
 def test_per_skill_baselines_ab_only_with_reason_and_expiry():
-    """2026-12-26 C-hygiene batch: A/B suppressions only,逐条理由+过期.
+    """2026-12-26 C batches: A/B + design-accepted C,逐条理由+过期.
 
-    54 fingerprint entries across 31 skills suppress 55 A/B findings
-    (one docker-patterns duplicate shares a fingerprint). C findings
-    were pruned from the generated baselines and stay active; the
-    gate stays non-blocking.
+    71 fingerprint entries across 36 skills suppress 72 findings
+    (one docker-patterns duplicate shares a fingerprint): 55 A/B
+    plus 17 design-accepted C from the remaining-18 batch (the 18th,
+    verify-imports AST3, was fixed in code and no longer fires).
+    Every C entry must say design-accepted; the gate stays
+    non-blocking until a per-skill baseline sweep is wired in.
     """
     files = sorted((ROOT / "scripts" / "skillspector-baselines").glob("*.yaml"))
-    assert len(files) == 31
+    assert len(files) == 36
     entries = 0
     for path in files:
         text = path.read_text(encoding="utf-8")
@@ -125,12 +127,13 @@ def test_per_skill_baselines_ab_only_with_reason_and_expiry():
         entries += len(hashes)
         for reason in reasons:
             flat = " ".join(reason.split())
-            assert re.search(r"class [AB] #\d+ ", flat), (path, flat)
-            assert "class C" not in flat, (path, flat)
+            assert re.search(r"class [ABC] #\d+ ", flat), (path, flat)
+            if "class C" in flat:
+                assert "design-accepted" in flat, (path, flat)
             match = re.search(r"expires (\d{4}-\d{2}-\d{2})", flat)
             assert match, (path, flat)
             assert date.fromisoformat(match.group(1)) > date(2026, 12, 26)
-    assert entries == 54
+    assert entries == 71
 
 
 def test_c_hygiene_batch_fixes_stay_fixed():
@@ -181,3 +184,48 @@ def test_c_hygiene_batch_fixes_stay_fixed():
     )
     assert "os.environ.copy()" not in e2e
     assert "_ENV_ALLOW" in e2e
+
+
+def test_c_design_ast_batch_fixes_stay_fixed():
+    """Remaining-18 batch: consent/confirmation/read-only wording and
+    AST hardening must not regress (CLASSIFY-106 #21/#22/#41/#44/
+    #51/#59/#60/#71/#77/#78/#83/#84/#88/#89/#100/#103-#105)."""
+    skills = ROOT / "skills"
+    checks = {
+        "delivery-gate/SKILL.md": ("explicit consent", "Revoke at any time"),
+        "knowledge-ops/SKILL.md": ("explicit", "revoke by deleting"),
+        "prompt-optimizer/references/overflow.md": (
+            "explicit consent", "revoked by deleting"),
+        "git-workflow/SKILL.md": ("explicit user confirmation",),
+        "git-workflow/references/overflow.md": (
+            "explicit user confirmation",),
+        "opensource-pipeline/SKILL.md": ("Read-only boundary",),
+        "search-first/SKILL.md": (
+            "read-only listing of names only",
+            "never read credential"),
+        "skill-stocktake/references/overflow.md": (
+            "read-only and scoped", "never read"),
+        "web-perimeter-owasp-2025-audit/SKILL.md": (
+            "Authorization first", "Rate-limit every probe",
+            "boolean signals only"),
+    }
+    for rel, needles in checks.items():
+        text = (skills / rel).read_text(encoding="utf-8")
+        for needle in needles:
+            assert needle in text, (rel, needle)
+    # AST4: fixed argv, shell=False, ignore dirs validated.
+    phase = (skills / "systematic-code-development/scripts/"
+             "check-phase-completion.py").read_text(encoding="utf-8")
+    assert "shell=False" in phase
+    assert "unsafe ignore dir" in phase
+    # AST3 #84 fixed in code: no __import__, roots constrained.
+    verify = (skills / "systematic-code-development/scripts/"
+              "verify-imports.py").read_text(encoding="utf-8")
+    assert "__import__" not in verify
+    assert "outside src/tests roots" in verify
+    assert "importlib.import_module" in verify
+    # AST3 #88/#89: fixed same-directory quote.py only.
+    pricing = (skills / "trade-sourcing/scripts/"
+               "request_pricing.py").read_text(encoding="utf-8")
+    assert "same-directory module" in pricing
+    assert "path.parent != here" in pricing

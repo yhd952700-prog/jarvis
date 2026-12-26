@@ -142,8 +142,9 @@ the host's approval gates, never as a pipeline default.
 ### Verify-only and package-only
 
 - **Verify:** run Step 3 against an existing staging copy and report,
-  including the unreadable count. No confirmation gate, and no fixes
-  without the user asking.
+  including the unreadable count. Read-only boundary: verify writes
+  nothing and changes nothing, so it needs no confirmation gate; any
+  fix, packaging change, or publish still requires the user asking.
 - **Package:** run Step 4's generation on an existing staging copy after
   confirming license and description, then re-verify as in Step 4.
 - **List/status:** report staged projects and which of fork report,

@@ -11,15 +11,20 @@ def run_phase_test(phase_name: str, ignore_dirs: list = None) -> dict:
     # Build pytest command
     cmd = [sys.executable, '-m', 'pytest']
     
-    # Add ignore patterns if provided
+    # Add ignore patterns if provided. Caller-supplied paths are
+    # constrained: relative, no parent traversal, no option injection.
     if ignore_dirs:
         for ign in ignore_dirs:
+            if (os.path.isabs(ign) or ign.startswith('-')
+                    or '..' in ign.split(os.sep)):
+                raise ValueError(f'unsafe ignore dir: {ign!r}')
             cmd.extend(['--ignore', ign])
     
     # Run tests
     try:
         result = subprocess.run(
             cmd,
+            shell=False,
             cwd=base,
             capture_output=True,
             text=True,

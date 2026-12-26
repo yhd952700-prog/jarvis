@@ -46,6 +46,7 @@ separate code review and authenticated testing:
   2. Send a clean `?__cb=${CB_A}` request (`--connect-timeout 3 --max-time 5`), repeat the identical request at most twice (max 3 total) to confirm a cache `HIT`, then one clean `?__cb=${CB_B}` request and verify `MISS`.
   3. If `HIT` then `MISS` is not confirmed within those bounded attempts, abort the live probe and run it only against an isolated staging environment.
 - Private `mktemp -d` + `trap` cleanup for captures; never predictable shared temp names.
+- Rate-limit every probe: bounded request counts and timeouts as written, sequential requests only, no parallel flooding; secret detection reports boolean signals only, never values.
 - Verify real responses, not framework defaults — proxies/CDNs strip/override headers.
 - `403` on `/.git/` is insufficient unless `/.git/HEAD` and `/.git/config` also return `404`/`403`.
 - Keep checks local by default. External CLIs/scorecard APIs only on explicit user opt-in approving hostname sharing; never install/execute a third-party package in a default audit.

@@ -47,6 +47,13 @@ Over many sessions of "ship and forget," the human hasn't grown. This hook enfor
 
 ## Install
 
+Install only with the user's explicit consent: this writes a hook script
+under `~/.jarvis/scripts/` and a Stop hook entry in
+`~/.jarvis/settings.json`, and the learning libraries below persist
+across sessions. Revoke at any time by removing the Stop hook entry,
+deleting `~/.jarvis/scripts/quality-gate.py`, and deleting the learning
+library files; nothing else is retained.
+
 From the ECC repository root:
 
 ```bash
