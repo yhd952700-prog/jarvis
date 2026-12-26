@@ -260,6 +260,28 @@ def _clear_sidecar_emergency_poison() -> None:
         computer_module.reset_default_client()
 
 
+def _reopen_dispatch_admission() -> None:
+    """复位 Paperclip 进程准入闸（仅当模块已加载）。
+
+    产品语义：lifespan shutdown 关闸 drain、startup 重开。同一
+    pytest 进程里任何 TestClient 用例退出都会触发 shutdown 关闸，
+    后续 retry/replan/goal claim 全报 admission_closed（CI
+    51955255380 实测 ~17 红同根）。与急停闩锁同口径：每个用例
+    前后重开，关闸用例自身的断言在同一用例内不受影响。
+    """
+    module = sys.modules.get(
+        "src.integrations.paperclip.task_dispatch")
+    if module is not None:
+        module.open_process_run_admission()
+
+
+@pytest.fixture(autouse=True)
+def _reset_dispatch_admission_between_tests():
+    _reopen_dispatch_admission()
+    yield
+    _reopen_dispatch_admission()
+
+
 @pytest.fixture(autouse=True)
 def _reset_sidecar_emergency_latch_between_tests():
     """隔离急停闩锁的跨测试污染（CI shard 0/4 实测 57 红同根）。

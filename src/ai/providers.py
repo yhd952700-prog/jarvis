@@ -1325,6 +1325,12 @@ def _is_retryable_failure(exc: BaseException) -> bool:
         return bool(hints.get("retryable"))
     # reason=unknown（已脱敏标签/本地构造无判定）：回落 kind 集合，
     # 不编造判定。无 kind 的通用瞬态异常维持旧口径可重试。
+    # status>=500 是服务端瞬态的硬事实：通用标签 upstream_error
+    # 不在 kind 集合里也不能吞掉 5xx 的重试/回落（B2 前靠
+    # status 分支，CI 51955255380 实测三例 failover 被吞）。
+    status = getattr(exc, "status_code", None)
+    if isinstance(status, int) and status >= 500:
+        return True
     kind = getattr(exc, "upstream_kind", None)
     if isinstance(kind, str) and kind:
         return kind in _RETRYABLE_KINDS

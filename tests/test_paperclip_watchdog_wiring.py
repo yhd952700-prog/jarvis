@@ -14,13 +14,13 @@ from src.tasks import local_handlers
 from src.tasks.local_scheduler import LocalScheduler
 
 
-def _claimed(store, task, space, lease):
+def _claimed(store, task, space, lease, now=None):
     wake = store.request_wake(
         task_id=task, space_id=space, agent_id="a1", source="test",
         idempotency_key=f"k-{task}")
     claimed = store.claim_dispatch(
         task_id=task, space_id=space, agent_id="a1",
-        wake_id=wake["wake_id"], lease_seconds=lease)
+        wake_id=wake["wake_id"], lease_seconds=lease, now=now)
     assert claimed["claimed"]
     return wake
 
@@ -47,9 +47,10 @@ def test_manifest_registers_watchdog_once():
 async def test_poll_reclaims_expired_requeues_and_is_idempotent(
         tmp_path, monkeypatch):
     store = TaskDispatchStore(str(tmp_path / "dispatch.db"))
-    _claimed(store, "stale", "s1", lease=0.05)
+    # lease 下限 1s：用过去时刻认领造确定性过期，不靠 sleep 竞速
+    # （CI 快机 sleep 0.1 未过期、本地慢机靠调度耗时凑过期）。
+    _claimed(store, "stale", "s1", lease=1, now=time.time() - 10)
     _claimed(store, "fresh", "s2", lease=3600)
-    time.sleep(0.1)
     scheduler = _scheduler(tmp_path, monkeypatch, store)
     try:
         assert (local_handlers.DISPATCH_WATCHDOG_JOB
