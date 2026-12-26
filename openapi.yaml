@@ -20274,8 +20274,17 @@ paths:
       tags:
       - biz
     post:
+      description: 登记合同（Idempotency-Key 同键同体只建一份，回放原合同）。
       operationId: register_contract_v1_biz_contracts_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -21122,8 +21131,17 @@ paths:
       tags:
       - biz
     post:
+      description: 建社媒草稿（Idempotency-Key 同键同体只建一份，回放原草稿）。
       operationId: add_social_draft_v1_biz_social_drafts_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -21451,8 +21469,17 @@ paths:
       tags:
       - biz
     post:
+      description: 记录报价（Idempotency-Key 同键同体只记一份，回放原报价）。
       operationId: record_offer_v1_biz_supplier_offers_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -21963,8 +21990,17 @@ paths:
       tags:
       - calendar
     post:
+      description: 建日程（Idempotency-Key 同键同体只建一条，回放原日程）。
       operationId: create_event_v1_calendar_events_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -29033,6 +29069,13 @@ paths:
         schema:
           title: Bot Key
           type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          default: ''
+          title: Space Id
+          type: string
       - in: header
         name: x-jarvis-token
         required: false
@@ -29084,6 +29127,13 @@ paths:
         required: true
         schema:
           title: Bot Key
+          type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          default: ''
+          title: Space Id
           type: string
       - in: header
         name: x-jarvis-token
@@ -29137,6 +29187,13 @@ paths:
         required: true
         schema:
           title: Bot Key
+          type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          default: ''
+          title: Space Id
           type: string
       - in: header
         name: x-jarvis-token
@@ -29198,6 +29255,13 @@ paths:
         schema:
           title: Bot Key
           type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          default: ''
+          title: Space Id
+          type: string
       - in: header
         name: x-jarvis-token
         required: false
@@ -29247,6 +29311,13 @@ paths:
         required: true
         schema:
           title: Bot Key
+          type: string
+      - in: query
+        name: space_id
+        required: false
+        schema:
+          default: ''
+          title: Space Id
           type: string
       - in: query
         name: interval_ms
@@ -42217,8 +42288,17 @@ paths:
       tags:
       - ledger
     post:
+      description: 记一笔（Idempotency-Key 同键同体只入一笔，回放原账目）。
       operationId: create_expense_v1_ledger_expenses_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -42269,9 +42349,19 @@ paths:
       - ledger
   /v1/ledger/expenses/confirm:
     post:
-      description: 拍照记一笔第 2 步：人工核对后的草稿入账。
+      description: '拍照记一笔第 2 步：人工核对后的草稿入账（Idempotency-Key
+
+        同键同体只入一笔，回放原账目）。'
       operationId: confirm_expense_v1_ledger_expenses_confirm_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -43363,8 +43453,17 @@ paths:
       - life
   /v1/life/study/cards:
     post:
+      description: 加学习卡（Idempotency-Key 同键同体只加一张，回放原卡）。
       operationId: add_card_v1_life_study_cards_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -43577,8 +43676,17 @@ paths:
       tags:
       - life
     post:
+      description: 建旅行（Idempotency-Key 同键同体只建一份，回放原旅行）。
       operationId: create_trip_v1_life_trips_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false
@@ -62451,6 +62559,14 @@ paths:
       operationId: submit_feedback_v1_support_feedback_post
       parameters:
       - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
+      - in: header
         name: x-jarvis-token
         required: false
         schema:
@@ -62555,6 +62671,14 @@ paths:
     post:
       operationId: create_ticket_v1_support_tickets_post
       parameters:
+      - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
       - in: header
         name: x-jarvis-token
         required: false

@@ -62,7 +62,7 @@ def test_notify_empty_centered_and_panel_wider():
     assert "align-items:center" in empty
     assert "justify-content:center" in empty
     assert "text-align:center" in empty
-    assert "width:min(var(--win-md),calc(100vw - 28px))" in rule(".jc-npanel")  # --win-md=560px
+    assert "width:min(360px,calc(100vw - 28px))" in rule(".jc-npanel")  # beauty5批2 Hughes定版: 通知面板560->360
 
 
 def test_space_menu_visible_feedback():
@@ -101,7 +101,7 @@ def test_top_bottom_bars_equal_size():
                ".side-head .jc-search-btn,.ph-head .jc-search-btn,"
                ".side-head #rosterCollapseBtn,.ph-head .ph-settings-btn,"
                ".side-head .create-plus,.ph-head .create-plus")
-    assert "height:44px" in top and "border-radius:var(--rd-12)" in top
+    assert "height:40px" in top and "border-radius:var(--rd-12)" in top  # beauty5批2 Hughes定版: 顶栏四键44->40等高
     foot_img = rule(".side-foot .side-brand img,.ph-foot .ph-brand img")
     assert "width:24px" in foot_img and "height:24px" in foot_img
     foot_svg = rule(".side-foot .jc-bell svg,.side-foot .apps-grid svg,"

@@ -189,8 +189,9 @@ def _top_level_bodies(segment: str) -> dict[str, tuple[str, str]]:
     # ci-dc -1 = 688 (requestVaultUse 定义随键删除, 见下登记)。
     # ci-ddA +1 = 689 (owner6 bf0df9d22 recoveryLocal 顶层定义,
     # CI 51815290616 shard6; 宿主真调用, 见 test_value_keys 登记)。
-    assert len(defs) == 689, len(defs)
-    assert len({name for _, name, _ in defs}) == 689
+    # ci-repair-beauty-fe +1 = 690 (Paperclip E getDispatchStatus 顶层定义, fe31 同登记)。
+    assert len(defs) == 690, len(defs)
+    assert len({name for _, name, _ in defs}) == 690
     bodies: dict[str, tuple[str, str]] = {}
     for idx, (pos, name, params) in enumerate(defs):
         end = (defs[idx + 1][0] if idx + 1 < len(defs)
@@ -346,7 +347,12 @@ def test_value_keys_exactly_six_and_counts_held():
     # owner6 bf0df9d22 recoveryLocal 简写键 (POST
     # /v1/accounts/recovery/local, 宿主真调用)。966 = 606 简写
     # + 356 内联 + 4 值键; 零引用仍 15。
-    assert len(keys) == 966 and len(set(keys)) == 966
+    # ci-repair-beauty-fe 登记 +1 = 967 (2026-12-26, CI 51955255380):
+    # Paperclip E getDispatchStatus 简写键 (GET /v1/tasks/{id}/dispatch
+    # 任务详情执行认领真读, 宿主 JarvisAdapter.getDispatchStatus 真调用;
+    # census /v1/tasks/ 13->14 已在 fe30 登记)。零引用仍 15。
+    # 967 = 607 简写 + 356 内联 + 4 值键; 零引用仍 15。
+    assert len(keys) == 967 and len(set(keys)) == 967
     host_settings = (ROOT / "ui2-workbench" / "assets"
                      / "host-settings.js").read_text(encoding="utf-8")
     host_all = host + host_settings
@@ -372,10 +378,11 @@ def test_value_keys_exactly_six_and_counts_held():
     # ci-dc -1 = 945 (JarvisAdapter.requestVaultUse 宿主调用
     # 改 owner-action dispatch 字符串, 不再计 adapter 调用)。
     # ci-ddA +1 = 946 (A.recoveryLocal() 宿主真调用)。
-    assert calls <= set(keys) and len(calls) == 946
+    # ci-repair-beauty-fe +1 = 947 (JarvisAdapter.getDispatchStatus 宿主真调用)。
+    assert calls <= set(keys) and len(calls) == 947
     assert not re.findall(r"\b(?:A|JarvisAdapter)\[", host_all)
     _, exported = _exported_bodies()
-    assert len(exported) == 962  # 966 keys - 4 value keys (ci-ddA)
+    assert len(exported) == 963  # 967 keys - 4 value keys (ci-repair-beauty-fe)
     # connected/sessionInfo 已改为内联 function，不再是值键。
     assert sorted(set(keys) - set(exported)) == [
         "apiRejected", "gatewayReconnect", "live", "modeReason"]
@@ -419,6 +426,8 @@ def test_literal_subset_pairs_only_registered_three():
     # GET /v1/external-requests 字面集是 bizFollowup
     # (POST .../followup, f16Post 介导) 的真子集, 后缀+
     # 方法差异化, 非重复通道。共 21 对。
+    # ci-repair-beauty-fe +1: getTask 字面集是 getDispatchStatus
+    # (GET /v1/tasks/{id}/dispatch 子资源) 的真子集, 后缀差异化。共 22 对。
     assert pairs == [
         ("bizListQuotes", "bizFollowup"),
         ("deleteEmployee", "deleteBotAvatar"),
@@ -433,6 +442,7 @@ def test_literal_subset_pairs_only_registered_three():
         ("getCompanySpaceDetail", "listCompanySpaceRecords"),
         ("getMeeting", "getMeetingWrapUp"),
         ("getOrgTemplate", "exportOrgTemplate"),
+        ("getTask", "getDispatchStatus"),
         ("getTask", "listTaskRunsF"),
         ("getTask", "listTaskStepsF"),
         ("getTeamMemberTask", "getTeamMemberTaskArtifact"),
@@ -578,7 +588,7 @@ def test_duplicate_path_literal_census_registered():
         "/v1/security": 2, "/v1/selfmod/proposals/": 6, "/v1/sessions/search?q=": 2,
         "/v1/settings/logs": 2, "/v1/skills": 2, "/v1/skills/": 13,
         "/v1/skills/approvals/": 3, "/v1/spaces": 2, "/v1/spaces/": 7,
-        "/v1/support/tickets": 2, "/v1/support/tickets/": 3, "/v1/tasks/": 13,
+        "/v1/support/tickets": 2, "/v1/support/tickets/": 3, "/v1/tasks/": 14,
         "/v1/teach/drafts/": 4, "/v1/teach/recordings/": 3, "/v1/team/members": 2,
         "/v1/team/members/": 3, "/v1/team/members/tasks/": 5, "/v1/team/tasks": 2,
         "/v1/team/tasks/": 3, "/v1/tech-cluster/uploads/ledger/": 2, "/v1/threads/": 2,

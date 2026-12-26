@@ -77,8 +77,9 @@ def test_task_board_list_form():
     # 28 看板空态引导 / 29 列表空态 / 30 表单等宽
     assert "它会按状态出现在这块看板上" in TASK
     assert "换个状态筛选看看" in TASK
-    assert 'className="work-form task-form"' in TASK
-    assert ".task-form .jf-select" in CSS
+    # 产品三项统一派活: 任务页走 DispatchForm 单一权威(旧 work-form task-form 已删)
+    assert "<DispatchForm" in TASK
+    assert ".jc-dispatch-form" in CSS
     assert ".jc-table td{min-height:var(--ctl)}" in CSS
 
 

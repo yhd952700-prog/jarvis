@@ -17,6 +17,7 @@ SESSION = (WB / "session-island.tsx").read_text(encoding="utf-8")
 ROOM = (WB / "room-island.tsx").read_text(encoding="utf-8")
 A11Y = (WB / "a11y.tsx").read_text(encoding="utf-8")
 MODAL = (WB / "modal-island.tsx").read_text(encoding="utf-8")
+FORM = (WB / "form-island.tsx").read_text(encoding="utf-8")
 INDEX = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
 CSS = INDEX[INDEX.find("<style"):INDEX.find("</style>")]
 
@@ -49,8 +50,9 @@ def test_approval_and_dispatch():
     assert ".jc-appr .appr-empty{text-align:center}" in CSS
     assert ".jc-appr .hd button{min-height:var(--ctl)}" in CSS
     # 87 派活诚实说明 + 必填标记，脚等宽沿 modal-foot
-    assert "未连接后端时任务只留本机" in MODAL
-    assert "<label>任务内容 *" in MODAL
+    # 产品三项统一派活: 未连接不派出(旧本机假任务已删), 必填标记在 DispatchForm
+    assert "未连接后端时不派出" in MODAL
+    assert "<label>任务内容 *" in FORM
 
 
 def test_session_chatpanel_room_comp():

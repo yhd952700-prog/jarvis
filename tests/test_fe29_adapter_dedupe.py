@@ -160,8 +160,12 @@ def test_host_properties_exactly_equal_exported_keys():
     # owner6 bf0df9d22 新增 recoveryLocal 顶层键 (POST
     # /v1/accounts/recovery/local 本机恢复码单通道, 宿主
     # p35dLoad recovery 真调用 A.recoveryLocal()); 零引用仍 15。
-    assert len(keys) == 966, len(keys)
-    assert len(set(keys)) == 966
+    # ci-repair-beauty-fe 登记 +1 = 967 (2026-12-26, CI 51955255380):
+    # Paperclip E getDispatchStatus 简写键 (GET /v1/tasks/{id}/dispatch
+    # 任务详情执行认领真读, 宿主 JarvisAdapter.getDispatchStatus 真调用;
+    # census /v1/tasks/ 13->14 已在 fe30 登记)。零引用仍 15。
+    assert len(keys) == 967, len(keys)
+    assert len(set(keys)) == 967
     host_all = host + (ROOT / "ui2-workbench" / "assets"
                        / "host-settings.js").read_text(encoding="utf-8")
     props = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)", host_all))

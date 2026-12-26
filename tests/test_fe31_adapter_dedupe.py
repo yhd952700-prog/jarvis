@@ -133,8 +133,9 @@ def _bodies(segment: str) -> dict[str, tuple[str, str]]:
     # ci-cx +46 = 689 (first16/security6/stock16, fe30 同登记)。
     # ci-dc -1 = 688 (requestVaultUse 定义删除, fe30 同登记)。
     # ci-ddA +1 = 689 (owner6 recoveryLocal 定义, fe30 同登记)。
-    assert len(defs) == 689, len(defs)
-    assert len({name for _, name, _ in defs}) == 689
+    # ci-repair-beauty-fe +1 = 690 (getDispatchStatus 定义, fe30 同登记)。
+    assert len(defs) == 690, len(defs)
+    assert len({name for _, name, _ in defs}) == 690
     bodies = {}
     for idx, (pos, name, params) in enumerate(defs):
         end = (defs[idx + 1][0] if idx + 1 < len(defs)
