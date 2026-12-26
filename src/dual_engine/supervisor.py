@@ -15938,14 +15938,50 @@ class SidecarSupervisor:
                                 judged)):
                         self._stop_event.wait(0.05)
                         continue
+                    # Spawning held (329B): this
+                    # landing had no landing-lock
+                    # known re-check; an ownerless
+                    # spawning tree (or a late
+                    # survivor) registering during
+                    # the confirm verdict was
+                    # dropped with no reaper as
+                    # cleanup cleared and the
+                    # monitor returned (the FAILED
+                    # retire / cleanup FAILED /
+                    # blocked resume known checks,
+                    # 323B-326B, already re-check
+                    # the known set). A candidate
+                    # outside the confirm known
+                    # set keeps this loop owning
+                    # it instead of landing over
+                    # it; the reap tick above
+                    # reaps it on its cadence.
+                    known = set(held_sets) | {
+                        id(c) for c in confirm
+                        if c is not None}
+                    if child is not None:
+                        known.add(id(child))
                     with self._lock:
                         if generation != self._generation:
                             return
-                        self._cleanup_survivor_only = False
-                        self._prune_survivors_locked()
-                        if self._monitor is (
-                                threading.current_thread()):
-                            self._monitor = None
+                        late = any(
+                            c is not None
+                            and id(c) not in known
+                            for c in (
+                                self._child,
+                                self._spawning_child,
+                                *self._survivors))
+                        if not late:
+                            self._cleanup_survivor_only = (
+                                False)
+                            self._prune_survivors_locked()
+                            if self._monitor is (
+                                    threading
+                                    .current_thread()):
+                                self._monitor = None
+                    if late:
+                        self._stop_event.wait(0.05)
+                        continue
                     return
                 if child is None:
                     return
