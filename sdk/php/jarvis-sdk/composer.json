@@ -25,11 +25,6 @@
             "Jarvis\\SDK\\": "src/"
         }
     },
-    "autoload-dev": {
-        "psr-4": {
-            "Jarvis\\SDK\\Tests\\": "tests/"
-        }
-    },
     "minimum-stability": "stable",
     "prefer-stable": true
 }
