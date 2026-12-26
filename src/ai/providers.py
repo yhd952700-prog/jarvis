@@ -1836,7 +1836,19 @@ def _accumulate_tool_call_delta(store, delta_calls):
     for entry in delta_calls or []:
         if not isinstance(entry, dict):
             continue
-        idx = entry.get("index", 0)
+        # index 归一为非负 int 槽位：混型（"1" 与 0）会在 sorted(store)
+        # 崩流，bool/float 与 int 槽位别名合并；畸形 index 整条跳过，
+        # 不建槽不污染合法调用。
+        raw_idx = entry.get("index", 0)
+        if isinstance(raw_idx, bool):
+            continue
+        if isinstance(raw_idx, str) and raw_idx.strip().isdigit():
+            raw_idx = int(raw_idx.strip())
+        if isinstance(raw_idx, float) and raw_idx.is_integer():
+            raw_idx = int(raw_idx)
+        if not isinstance(raw_idx, int) or raw_idx < 0:
+            continue
+        idx = raw_idx
         slot = store.setdefault(idx, {"id": "", "name": "", "arguments": ""})
         if entry.get("id"):
             slot["id"] = str(entry["id"])

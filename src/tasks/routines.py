@@ -818,7 +818,7 @@ class RoutineStore(SqliteCloseMixin):
         with self._lock:
             rows = self._conn.execute(
                 "SELECT * FROM routines" + where
-                + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                + " ORDER BY created_at DESC, routine_id DESC LIMIT ? OFFSET ?",
                 params,
             ).fetchall()
         items = []
@@ -1093,7 +1093,7 @@ class RoutineStore(SqliteCloseMixin):
         with self._lock:
             rows = self._conn.execute(
                 "SELECT * FROM routine_runs WHERE routine_id=?"
-                " ORDER BY started_at DESC LIMIT ? OFFSET ?",
+                " ORDER BY started_at DESC, run_id DESC LIMIT ? OFFSET ?",
                 (routine_id, limit, offset),
             ).fetchall()
         items = []

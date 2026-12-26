@@ -23,8 +23,21 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
+import math
 import time
 import uuid
+
+
+def _finite_importance(value: Any, default: float = 0.5) -> float:
+    """importance 归一到 [0, 1] 有限值：NaN 分数排序任意且会占
+    top-k 槽位挤掉有效结果，inf/负数同样破坏排序语义。"""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(number):
+        return default
+    return min(1.0, max(0.0, number))
 
 
 class EpisodeOutcome(str, Enum):
@@ -208,7 +221,7 @@ class EpisodicMemory:
         episode.finish(outcome, lessons)
 
         if importance is not None:
-            episode.importance = importance
+            episode.importance = _finite_importance(importance)
         else:
             # Auto-compute importance based on outcome and lessons
             if outcome == EpisodeOutcome.FAILURE:
@@ -301,7 +314,7 @@ class EpisodicMemory:
             similarity = len(intersection) / len(union) if union else 0.0
 
             # Boost by importance
-            score = similarity * (0.5 + 0.5 * episode.importance)
+            score = similarity * (0.5 + 0.5 * _finite_importance(episode.importance))
             scored.append((score, episode))
 
         # Sort by score descending
@@ -357,7 +370,7 @@ class EpisodicMemory:
 
         # Boost importance with each replay (successful replays reinforce)
         if episode.outcome == EpisodeOutcome.SUCCESS:
-            episode.importance = min(1.0, episode.importance + 0.05)
+            episode.importance = min(1.0, _finite_importance(episode.importance) + 0.05)
 
         lessons = list(episode.lessons) if extract_lessons else []
         insights: List[str] = []
@@ -420,7 +433,7 @@ class EpisodicMemory:
             # Sort by importance * recency
             now = time.time()
             candidates.sort(
-                key=lambda e: e.importance * (1.0 / (1.0 + (now - e.start_time) / 86400)),
+                key=lambda e: _finite_importance(e.importance) * (1.0 / (1.0 + (now - e.start_time) / 86400)),
                 reverse=True,
             )
         else:
@@ -445,7 +458,7 @@ class EpisodicMemory:
         for episode in self._episodes.values():
             for lesson in episode.lessons:
                 current = lesson_scores.get(lesson, 0.0)
-                lesson_scores[lesson] = max(current, episode.importance)
+                lesson_scores[lesson] = max(current, _finite_importance(episode.importance))
 
         sorted_lessons = sorted(
             lesson_scores.items(), key=lambda x: x[1], reverse=True

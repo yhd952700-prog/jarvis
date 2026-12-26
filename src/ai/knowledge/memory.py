@@ -293,7 +293,7 @@ def list_memories(
         ).fetchone()["n"]
         rows = connection.execute(
             f"SELECT m.* FROM lt_memories m WHERE {where}"
-            " ORDER BY m.updated_at DESC LIMIT :limit OFFSET :offset",
+            " ORDER BY m.updated_at DESC, m.id DESC LIMIT :limit OFFSET :offset",
             {**params, "limit": limit, "offset": offset},
         ).fetchall()
         items = [_memory_view(connection, dict(row), viewer) for row in rows]

@@ -379,8 +379,25 @@ class OpenAICompatibleEmbedder:
             timeout=self.timeout,
         )
         try:
-            items = sorted(data["data"], key=lambda item: item.get("index", 0))
+            raw_items = data["data"]
+            # index 决定向量与输入文本的对齐：重复/越界/混型 index 会
+            # 让向量静默错位落库，必须是 0..n-1 的完整排列；全缺省
+            # index 时按 provider 返回顺序（既有口径）。
+            if any(isinstance(item, dict) and "index" in item
+                   for item in raw_items):
+                indices = [item.get("index") for item in raw_items]
+                if (any(isinstance(i, bool) or not isinstance(i, int)
+                        for i in indices)
+                        or sorted(indices) != list(range(len(raw_items)))):
+                    raise EmbeddingUnavailableError(
+                        f"provider {self.name!r} returned non-permutation"
+                        " embedding indices")
+                items = sorted(raw_items, key=lambda item: item["index"])
+            else:
+                items = list(raw_items)
             vectors = [item["embedding"] for item in items]
+        except EmbeddingUnavailableError:
+            raise
         except (KeyError, TypeError, AttributeError) as exc:
             raise EmbeddingUnavailableError(
                 f"provider {self.name!r} returned a payload without embeddings"

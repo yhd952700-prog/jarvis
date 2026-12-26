@@ -674,7 +674,12 @@ def list_notices(owner: str = "", *, only_unacked: bool = False,
              if _notice_belongs_to(n, owner, is_root)]
     if only_unacked:
         items = [n for n in items if not n.get("acked")]
-    return sorted(items, key=lambda n: n.get("created_at", ""), reverse=True)
+    # 存量通知 created_at 可能混型（数值 epoch vs ISO 串），str 归一
+    # 防 sorted 混型崩；id 作同刻 tiebreaker 保确定序。
+    return sorted(
+        items,
+        key=lambda n: (str(n.get("created_at") or ""), str(n.get("id") or "")),
+        reverse=True)
 
 
 def ack_notice(notice_id: str) -> bool:

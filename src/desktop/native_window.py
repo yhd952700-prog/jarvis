@@ -155,6 +155,19 @@ WEBVIEW2_BOOTSTRAPPER_URL = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 _WEBVIEW2_KEY = rf"SOFTWARE\Microsoft\EdgeUpdate\Clients\{WEBVIEW2_CLIENT_GUID}"
 
 
+def _latest_version_name(names: list[str]) -> str | None:
+    """版本目录名按数值段取最大（字典序把 99.x 排到 120.x 后面）；
+    非版本名（如 Setup）不参与。"""
+    versions = [
+        name for name in names
+        if name and all(part.isdigit() for part in name.split("."))
+    ]
+    if not versions:
+        return None
+    return max(
+        versions, key=lambda name: tuple(int(part) for part in name.split(".")))
+
+
 def webview2_version() -> str | None:
     """返回本机 WebView2 Runtime 版本号；没有则返回 ``None``。
 
@@ -190,9 +203,10 @@ def webview2_version() -> str | None:
         application = Path(base) / "Microsoft" / "EdgeWebView" / "Application"
         if not application.is_dir():
             continue
-        versions = [entry.name for entry in application.iterdir() if entry.is_dir()]
-        if versions:
-            return sorted(versions)[-1]
+        latest = _latest_version_name(
+            [entry.name for entry in application.iterdir() if entry.is_dir()])
+        if latest:
+            return latest
     return None
 
 

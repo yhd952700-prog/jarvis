@@ -503,7 +503,7 @@ class WorkflowStore(SqliteTxMixin):
         params.extend([limit, offset])
         with self._lock:
             rows = self._connection().execute(
-                "SELECT * FROM workflow_defs" + where + " ORDER BY updated_at DESC LIMIT ? OFFSET ?",
+                "SELECT * FROM workflow_defs" + where + " ORDER BY updated_at DESC, def_id DESC LIMIT ? OFFSET ?",
                 params,
             ).fetchall()
         items = []
@@ -668,7 +668,7 @@ class WorkflowStore(SqliteTxMixin):
         params.extend([limit, offset])
         with self._lock:
             rows = self._connection().execute(
-                "SELECT * FROM workflow_runs" + where + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                "SELECT * FROM workflow_runs" + where + " ORDER BY created_at DESC, run_id DESC LIMIT ? OFFSET ?",
                 params,
             ).fetchall()
         items = []
@@ -1274,7 +1274,7 @@ class WorkflowStore(SqliteTxMixin):
         with self._lock:
             rows = self._connection().execute(
                 "SELECT * FROM workflow_approvals" + where
-                + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                + " ORDER BY created_at DESC, approval_id DESC LIMIT ? OFFSET ?",
                 params,
             ).fetchall()
         items = []
@@ -1668,7 +1668,7 @@ class WorkflowStore(SqliteTxMixin):
         with self._lock:
             rows = self._connection().execute(
                 "SELECT * FROM workflow_plans" + where
-                + " ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                + " ORDER BY created_at DESC, plan_id DESC LIMIT ? OFFSET ?",
                 params,
             ).fetchall()
         items = []
