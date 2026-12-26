@@ -63,7 +63,13 @@ class DangerReport:
 
 
 def classify(command: str) -> DangerReport:
-    """按命令字符串判定。空命令按普通命令处理（由调用方拒绝空命令）。"""
+    """按命令字符串判定。空命令按普通命令处理（由调用方拒绝空命令）。
+
+    非字符串命令读作提权级拒绝（invalid-command）：形状垃圾绝不
+    按普通命令放行，也不崩分类器（shell-check 2026-12-26）。
+    """
+    if command is not None and not isinstance(command, str):
+        return DangerReport(escalation="invalid-command")
     text = command or ""
     escalation = next(
         (name for name, pattern in _ESCALATION_PATTERNS if pattern.search(text)), None

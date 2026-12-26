@@ -45,6 +45,8 @@ import re
 from dataclasses import dataclass, field
 from typing import List, Optional
 
+from src.common.shell_value import cwd_roots_or_none, shell_flag
+
 try:  # pragma: no cover - exercised through the public functions
     from src.security.input_sanitizer import CommandInjectionGuard
 except Exception:  # pragma: no cover - security layer import guard
@@ -172,7 +174,15 @@ def validate_command(
     allowed_roots: Optional[List[str]] = None,
 ) -> ValidationReport:
     """按 §2.2 逐条校验一条命令的参数层面。"""
-    roots = list(allowed_roots or [])
+    if command is not None and not isinstance(command, str):
+        return ValidationReport(
+            ok=False, rule_code="deny:param:invalid-command",
+            reason="命令形状不合法，拒绝执行")
+    # Bare-string roots are ONE root, never its characters (a "/"
+    # root character previously blessed every absolute path);
+    # root-only / garbage roots judge to no roots (fail closed).
+    roots = cwd_roots_or_none(allowed_roots) or []
+    use_shell = shell_flag(use_shell)
     text = command or ""
 
     if not text.strip():
@@ -334,6 +344,9 @@ _SYSTEM_PROGRAMS = frozenset({
 
 def classify_big_action(command: str) -> Optional[str]:
     """把一条命令归类到四件大事之一；不是则返回 None。"""
+    if command is not None and not isinstance(command, str):
+        # Unknown shape forces approval, never reads as ordinary.
+        return "unknown"
     argv = _tokenize(command or "")
     if not argv:
         return None

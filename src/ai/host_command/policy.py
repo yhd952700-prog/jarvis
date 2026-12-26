@@ -19,6 +19,8 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Optional
 
+from src.common.shell_value import shell_flag
+
 from .capability import CapabilityCatalog
 from .models import (
     DecisionOutcome,
@@ -64,7 +66,11 @@ class CapabilityBasedPolicy(HostCommandPolicy):
                 "no matching capability grant",
                 req,
             )
-        approval_required = [c for c in matched if c.requires_approval]
+        # Only a real True requires approval; "false" must not
+        # defer, and garbage must not allow either -- matched
+        # grants were shape-judged at registration.
+        approval_required = [
+            c for c in matched if shell_flag(c.requires_approval)]
         if approval_required:
             return HostCommandDecision(
                 DecisionOutcome.DEFER,

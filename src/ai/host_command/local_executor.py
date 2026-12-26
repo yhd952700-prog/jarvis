@@ -29,6 +29,10 @@ import shlex
 from pathlib import Path
 from typing import Any, Dict, List
 
+from src.common.shell_value import (
+    command_or_none, max_seconds_or_none, optional_id_or_none,
+    secret_names_judged, shell_flag)
+
 from .models import HostCommandRequest
 
 #: Host command 超时上限（owner shell a2b 口径 60s；terminal 会话仍 30s）。
@@ -36,10 +40,13 @@ HOST_COMMAND_MAX_TIMEOUT_SECONDS = 60.0
 
 
 def _argv_for(req: HostCommandRequest) -> List[str]:
-    command = str(req.command or "").strip()
+    # Non-string commands never repr-execute; only a real True
+    # arms a shell (shell-check 2026-12-26).
+    judged = command_or_none(req.command)
+    command = judged.strip() if judged else ""
     if not command:
         raise ValueError("host command requires a non-empty command")
-    if req.use_shell:
+    if shell_flag(req.use_shell):
         if os.name == "nt":
             return ["cmd", "/c", command]
         return ["/bin/sh", "-c", command]
@@ -56,13 +63,20 @@ def local_environment_executor(req: HostCommandRequest) -> Dict[str, Any]:
     from src.computer.terminal.workspace import (
         default_workspace_root, space_workspace)
 
-    space_id = str(req.space_id or req.metadata.get("space_id") or "").strip()
+    metadata = req.metadata if isinstance(req.metadata, dict) else {}
+    space_raw = req.space_id or metadata.get("space_id") or ""
+    space_id = optional_id_or_none(space_raw) or ""
     if not space_id:
         raise PermissionError(
             "space_required: host command execution needs space_id "
             "(LocalEnvironment fail-closed)")
-    bot_key = str(req.bot_key or req.metadata.get("bot_key")
-                  or req.actor or "host-command").strip()
+    bot_raw = req.bot_key or metadata.get("bot_key") \
+        or req.actor or "host-command"
+    bot_key = optional_id_or_none(bot_raw)
+    if not bot_key:
+        raise PermissionError(
+            "space_required: host command bot identity invalid; "
+            "host command not executed")
     # Space 后加最终层：bot 有服务端绑定时自报 space 必须与绑定
     # 一致，跨 Space 自报 fail-closed 零执行（不建 workspace、不取
     # vault、不跑命令）。无绑定身份（owner-shell 等）space 已由
@@ -84,13 +98,18 @@ def local_environment_executor(req: HostCommandRequest) -> Dict[str, Any]:
             f"cross_space: bot {bot_key} belongs to {bound_space}, "
             f"not {space_id}; host command not executed")
     if req.cwd:
-        workspace = Path(str(req.cwd)).expanduser()
+        if not isinstance(req.cwd, str) or "\x00" in req.cwd:
+            raise ValueError("cwd is not a directory")
+        workspace = Path(req.cwd).expanduser()
         if not workspace.is_dir():
             raise ValueError(f"cwd is not a directory: {req.cwd}")
     else:
         workspace = space_workspace(
             default_workspace_root(), space_id, bot_key)
-    names = [str(n).strip() for n in (req.secret_names or ()) if str(n).strip()]
+    names = secret_names_judged(req.secret_names)
+    if names is None:
+        raise PermissionError(
+            "secret_names invalid; host command not executed")
     lease = None
     injected: Dict[str, str] = {}
     if names:
@@ -98,7 +117,13 @@ def local_environment_executor(req: HostCommandRequest) -> Dict[str, Any]:
 
         lease = vault_secret_provider(space_id, names, bot_key=bot_key)
         injected = {k: v for k, v in lease.env.items() if k in names}
-    timeout = req.timeout_seconds or HOST_COMMAND_MAX_TIMEOUT_SECONDS
+    if req.timeout_seconds is None:
+        timeout = HOST_COMMAND_MAX_TIMEOUT_SECONDS
+    else:
+        judged_timeout = max_seconds_or_none(req.timeout_seconds)
+        if judged_timeout is None:
+            raise ValueError("timeout_seconds invalid")
+        timeout = min(judged_timeout, HOST_COMMAND_MAX_TIMEOUT_SECONDS)
     env = LocalEnvironment(
         workspace=workspace, space_id=space_id, bot_key=bot_key,
         config=TerminalConfig(

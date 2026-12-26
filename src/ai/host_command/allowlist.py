@@ -49,7 +49,10 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from ...common.atomic_write import atomic_write_text, exclusive_file_lock
 from .capability import HostCommandCapability
-from src.common.bool_value import parse_bool
+from src.common.shell_value import (
+    actor_or_none, cwd_roots_or_none, description_or_none, id_or_none,
+    max_seconds_or_none, program_or_none, string_list_or_none,
+    token_or_none)
 
 logger = logging.getLogger(__name__)
 
@@ -105,56 +108,58 @@ def validate_allowlist_entry(
         return None, "条目必须是对象"
     if entry.get("command_glob") is not None:
         return None, "command_glob 已退役：请改写成 program + subcommands + arg_patterns"
-    unknown = sorted(set(entry) - _ENTRY_FIELDS)
+    unknown = sorted(
+        str(k) for k in entry if k not in _ENTRY_FIELDS)
     if unknown:
         return None, f"未知字段：{', '.join(unknown)}"
 
-    capability_id = entry.get("capability_id")
-    if not isinstance(capability_id, str) or not capability_id.strip():
-        return None, "capability_id 必填（非空字符串）"
-    program = entry.get("program")
-    if not isinstance(program, str) or not program.strip():
-        return None, "program 必填（程序名，如 git / notepad）"
-    program = program.strip()
-    if _PROGRAM_BAD.search(program):
-        return None, f"program 不能含空白或 shell 元字符：{program!r}"
+    capability_id = id_or_none(entry.get("capability_id"))
+    if capability_id is None:
+        return None, "capability_id 必填（有界 token）"
+    program = program_or_none(entry.get("program"))
+    if program is None:
+        return None, "program 必填（单个程序名，如 git / notepad；不许路径）"
 
+    # Persisted shape: lists must be lists (a bare string in the
+    # file is a corrupt entry), bounded, single-line
+    # (shell-check 2026-12-26: NaN/inf max_seconds, newline ids,
+    # path programs and root-only allowed_cwds all validated).
     subcommands = entry.get("subcommands")
     if subcommands is not None:
-        if not isinstance(subcommands, list) or not all(
-            isinstance(s, str) and s.strip() for s in subcommands
-        ):
-            return None, "subcommands 须是字符串列表"
-        subcommands = [s.strip() for s in subcommands]
+        subcommands = string_list_or_none(
+            subcommands, max_items=64, allow_bare=False)
+        if subcommands is None:
+            return None, "subcommands 须是有界字符串列表"
     arg_patterns = entry.get("arg_patterns")
     if arg_patterns is not None:
-        if not isinstance(arg_patterns, list) or not all(
-            isinstance(p, str) and p for p in arg_patterns
-        ):
-            return None, "arg_patterns 须是字符串列表"
+        arg_patterns = string_list_or_none(
+            arg_patterns, max_items=64, allow_bare=False, dedupe=False)
+        if arg_patterns is None:
+            return None, "arg_patterns 须是有界字符串列表"
         for pattern in arg_patterns:
             if "**" in pattern:
                 return None, "arg_patterns 里不许用 **（它会匹配多个 token）"
     forbidden_args = entry.get("forbidden_args")
     if forbidden_args is not None:
-        if not isinstance(forbidden_args, list) or not all(
-            isinstance(a, str) and a for a in forbidden_args
-        ):
-            return None, "forbidden_args 须是字符串列表"
+        forbidden_args = string_list_or_none(
+            forbidden_args, max_items=128, allow_bare=False)
+        if forbidden_args is None:
+            return None, "forbidden_args 须是有界字符串列表"
     allowed_cwds = entry.get("allowed_cwds")
     if allowed_cwds is not None:
-        if not isinstance(allowed_cwds, list) or not all(
-            isinstance(c, str) and c.strip() for c in allowed_cwds
-        ):
-            return None, "allowed_cwds 须是字符串列表"
-        allowed_cwds = [c.strip() for c in allowed_cwds]
+        allowed_cwds = cwd_roots_or_none(allowed_cwds, allow_bare=False)
+        if allowed_cwds is None:
+            return None, "allowed_cwds 须是有界非根目录列表"
     max_seconds = entry.get("max_seconds")
     if max_seconds is not None:
-        if not isinstance(max_seconds, (int, float)) or max_seconds <= 0:
-            return None, "max_seconds 须是正数"
+        max_seconds = max_seconds_or_none(max_seconds)
+        if max_seconds is None:
+            return None, "max_seconds 须是有限正数（<=3600）"
     adapter = entry.get("adapter")
-    if adapter is not None and (not isinstance(adapter, str) or not adapter.strip()):
-        return None, "adapter 须是非空字符串"
+    if adapter is not None:
+        adapter = token_or_none(adapter, 64)
+        if adapter is None:
+            return None, "adapter 须是有界 token"
     require_shell = entry.get("require_shell")
     if require_shell is not None and not isinstance(require_shell, bool):
         return None, "require_shell 须是 true/false"
@@ -164,9 +169,9 @@ def validate_allowlist_entry(
     requires_approval = entry.get("requires_approval", False)
     if not isinstance(requires_approval, bool):
         return None, "requires_approval 须是 true/false"
-    description = entry.get("description", "")
-    if not isinstance(description, str):
-        return None, "description 须是字符串"
+    description = description_or_none(entry.get("description", ""))
+    if description is None:
+        return None, "description 须是有界字符串"
 
     # 万能壳必须锁死参数模板（§2.2 第 3 条）。
     if program.lower() in _SHELL_HOSTS:
@@ -177,7 +182,7 @@ def validate_allowlist_entry(
             )
 
     return {
-        "capability_id": capability_id.strip(),
+        "capability_id": capability_id,
         "description": description,
         "program": program,
         "subcommands": subcommands,
@@ -186,7 +191,7 @@ def validate_allowlist_entry(
         "allow_shell": allow_shell,
         "allowed_cwds": allowed_cwds,
         "max_seconds": max_seconds,
-        "adapter": adapter.strip() if adapter else None,
+        "adapter": adapter,
         "require_shell": require_shell,
         "requires_approval": requires_approval,
     }, None
@@ -195,25 +200,37 @@ def validate_allowlist_entry(
 def entries_to_capabilities(
     entries: List[Dict[str, Any]],
 ) -> List[HostCommandCapability]:
-    """规范化条目 → 能力对象（调用前须已校验过）。"""
+    """规范化条目 → 能力对象。
+
+    Defensive (shell-check 2026-12-26): any invalid or duplicate
+    entry makes the whole conversion empty (fail-closed, same as
+    a damaged allowlist file) -- garbage never mints a grant and
+    a later duplicate never overwrites an earlier grant.
+    """
+    if not isinstance(entries, list) or len(entries) > ALLOWLIST_MAX_ENTRIES:
+        return []
     caps: List[HostCommandCapability] = []
+    seen = set()
     for item in entries:
+        normalized, error = validate_allowlist_entry(item)
+        if error is not None or normalized is None \
+                or normalized["capability_id"] in seen:
+            return []
+        seen.add(normalized["capability_id"])
         caps.append(
             HostCommandCapability(
-                capability_id=item["capability_id"],
-                description=item.get("description", ""),
-                program=item.get("program"),
-                subcommands=item.get("subcommands"),
-                arg_patterns=item.get("arg_patterns"),
-                forbidden_args=item.get("forbidden_args"),
-                allow_shell=parse_bool(item.get("allow_shell")),
-                allowed_cwds=item.get("allowed_cwds"),
-                max_seconds=item.get("max_seconds"),
-                adapter=item.get("adapter"),
-                require_shell=item.get("require_shell"),
-                requires_approval=parse_bool(
-                    item.get("requires_approval"),
-                    "requires_approval" in item),
+                capability_id=normalized["capability_id"],
+                description=normalized["description"],
+                program=normalized["program"],
+                subcommands=normalized["subcommands"],
+                arg_patterns=normalized["arg_patterns"],
+                forbidden_args=normalized["forbidden_args"],
+                allow_shell=normalized["allow_shell"],
+                allowed_cwds=normalized["allowed_cwds"],
+                max_seconds=normalized["max_seconds"],
+                adapter=normalized["adapter"],
+                require_shell=normalized["require_shell"],
+                requires_approval=normalized["requires_approval"],
             )
         )
     return caps
@@ -241,14 +258,20 @@ def load_allowlist() -> Tuple[List[Dict[str, Any]], bool]:
     if not isinstance(payload, dict) or not isinstance(payload.get("entries"), list):
         logger.warning("host-command allowlist has bad shape (%s)", path)
         return [], True
+    if len(payload["entries"]) > ALLOWLIST_MAX_ENTRIES:
+        logger.warning("host-command allowlist over limit (%s)", path)
+        return [], True
     entries: List[Dict[str, Any]] = []
+    seen = set()
     for item in payload["entries"]:
         normalized, error = validate_allowlist_entry(item)
-        if error is not None or normalized is None:
+        if error is not None or normalized is None \
+                or normalized["capability_id"] in seen:
             logger.warning(
                 "host-command allowlist entry invalid (%s): %s", path, error
             )
             return [], True
+        seen.add(normalized["capability_id"])
         entries.append(normalized)
     return entries, False
 
@@ -285,14 +308,18 @@ def list_versions() -> List[Dict[str, Any]]:
             loaded = json.loads(path.read_text(encoding="utf-8"))
             if isinstance(loaded, dict):
                 payload = loaded
-                count = len(payload.get("entries", []))
+                raw_entries = payload.get("entries")
+                count = len(raw_entries) if isinstance(
+                    raw_entries, list) else -1
         except (OSError, ValueError):
             pass
         versions.append(
             {
                 "version": path.name,
-                "updated_at": payload.get("updated_at"),
-                "updated_by": payload.get("updated_by"),
+                "updated_at": payload.get("updated_at")
+                if isinstance(payload.get("updated_at"), str) else None,
+                "updated_by": payload.get("updated_by")
+                if isinstance(payload.get("updated_by"), str) else None,
                 "count": count,
             }
         )
@@ -306,6 +333,24 @@ def save_allowlist(entries: List[Dict[str, Any]], *, principal: str) -> Dict[str
     ``{"count", "updated_at", "backup_version"}``（backup_version 是
     本次留档的旧版本文件名；首次保存、没有旧文件时为 None）。
     """
+    # Direct callers get the same judgement as the gateway: an
+    # invalid/duplicate/over-limit table is refused before any
+    # write (shell-check 2026-12-26).
+    if actor_or_none(principal) is None:
+        raise ValueError("principal must be a bounded token")
+    if not isinstance(entries, list) \
+            or len(entries) > ALLOWLIST_MAX_ENTRIES:
+        raise ValueError("allowlist entries over limit")
+    normalized_entries: List[Dict[str, Any]] = []
+    seen_ids = set()
+    for item in entries:
+        normalized, error = validate_allowlist_entry(item)
+        if error is not None or normalized is None \
+                or normalized["capability_id"] in seen_ids:
+            raise ValueError(f"allowlist entry invalid: {error}")
+        seen_ids.add(normalized["capability_id"])
+        normalized_entries.append(normalized)
+    entries = normalized_entries
     path = Path(allowlist_path())
     now = datetime.now().astimezone()
     stamp = now.strftime("%Y%m%dT%H%M%S%f")
@@ -348,21 +393,29 @@ def rollback_allowlist(version: str, *, principal: str) -> List[Dict[str, Any]]:
     # version 只能是 list_versions() 给出的文件名：拒绝路径分隔/绝对路径，
     # 解析后还须落在版本目录内（符号链接指向目录外同样拒绝），
     # 防止 ../ 读任意 JSON 并覆盖白名单。
-    if not version or Path(version).name != version or Path(version).suffix != ".json":
+    if not isinstance(version, str) or not version \
+            or Path(version).name != version or Path(version).suffix != ".json":
         raise FileNotFoundError(f"旧版本不存在：{version}")
     backup = (directory / version).resolve()
     if not backup.is_relative_to(directory.resolve()) or not backup.is_file():
         raise FileNotFoundError(f"旧版本不存在：{version}")
     try:
         payload = json.loads(backup.read_text(encoding="utf-8"))
-        entries = payload.get("entries", [])
+        if not isinstance(payload, dict) \
+                or not isinstance(payload.get("entries"), list) \
+                or len(payload["entries"]) > ALLOWLIST_MAX_ENTRIES:
+            raise ValueError(f"旧版本文件损坏：{version}")
+        entries = payload["entries"]
     except (OSError, ValueError) as exc:
         raise ValueError(f"旧版本文件损坏：{version} ({exc})") from exc
     normalized: List[Dict[str, Any]] = []
+    seen_rollback = set()
     for item in entries:
         entry, error = validate_allowlist_entry(item)
-        if error is not None or entry is None:
+        if error is not None or entry is None \
+                or entry["capability_id"] in seen_rollback:
             raise ValueError(f"旧版本里有不合法条目：{error}")
+        seen_rollback.add(entry["capability_id"])
         normalized.append(entry)
     save_allowlist(normalized, principal=principal)
     return normalized

@@ -60,6 +60,10 @@ from .policy import (
     HostCommandPolicy,
 )
 from src.common.bool_value import parse_bool
+from src.common.shell_value import (
+    actor_or_none, capabilities_or_none, command_or_none, is_human_actor,
+    max_seconds_or_none, metadata_or_none, optional_id_or_none,
+    secret_names_judged, shell_flag, token_or_none)
 
 #: Executor: takes a request, returns an execution result dict.
 CommandExecutor = Callable[["HostCommandRequest"], Dict[str, Any]]
@@ -150,7 +154,7 @@ class HostCommandBroker:
         # record. If the audit trail cannot be written, refuse to execute
         # (fail-closed) rather than running silently. Set False only for
         # deliberate, documented degradation.
-        self.fail_closed_audit = fail_closed_audit
+        self.fail_closed_audit = shell_flag(fail_closed_audit)
         # Consumer-side signal for audit-backend health. This COMPLEMENTS -- never
         # substitutes -- the root-cause "append-lock hold duration" metric that
         # belongs inside AuditStore (not ours to edit). A rising audit_failures /
@@ -185,7 +189,7 @@ class HostCommandBroker:
 
             executor = local_environment_executor
         self.executor = executor
-        self.simulate = simulate
+        self.simulate = shell_flag(simulate)
         self._sink = event_sink or _default_sink
 
     def submit(self, req: HostCommandRequest) -> HostCommandDecision:
@@ -242,6 +246,35 @@ class HostCommandBroker:
             self._emit("host_command_fence_denied", err.as_dict())
             return err
 
+        # 0b) Request shape judgement (shell-check 2026-12-26):
+        # garbage fields deny here instead of crashing a later
+        # stage, repr-executing, or reading "false" as armed.
+        if not isinstance(req, HostCommandRequest) \
+                or command_or_none(req.command) is None \
+                or not req.command.strip() \
+                or actor_or_none(req.actor) is None \
+                or token_or_none(req.adapter, 64) is None \
+                or not isinstance(req.use_shell, bool) \
+                or (req.cwd is not None
+                    and (not isinstance(req.cwd, str)
+                         or len(req.cwd) > 4096 or "\x00" in req.cwd)) \
+                or capabilities_or_none(
+                    req.capabilities_required) is None \
+                or metadata_or_none(req.metadata) is None \
+                or optional_id_or_none(req.space_id) is None \
+                or optional_id_or_none(req.bot_key) is None \
+                or secret_names_judged(req.secret_names) is None \
+                or (req.timeout_seconds is not None
+                    and max_seconds_or_none(req.timeout_seconds) is None):
+            decision = HostCommandDecision(
+                DecisionOutcome.DENY,
+                "invalid host-command request shape; default DENY",
+                req if isinstance(req, HostCommandRequest)
+                else HostCommandRequest(command=""),
+            )
+            self._emit("host_command_decision", decision.as_dict())
+            return decision
+
         # 1) Global enablement gate (default DENY).
         if not is_enabled():
             decision = HostCommandDecision(
@@ -289,7 +322,7 @@ class HostCommandBroker:
         # 密钥/程序本体/模式配置时先写一条审计，然后直接 DENY，不进策略与
         # 执行管线；用户本人（actor="human"）不走这条拦截。
         full_mode = _full_authority()
-        if (req.actor or "").strip().lower() != "human":
+        if not is_human_actor(req.actor):
             from src.security.protected_paths import scan_command
 
             reason = scan_command(req.command)
@@ -308,7 +341,7 @@ class HostCommandBroker:
         # 记下来，第 2c 步强制改走审批（即使策略 ALLOW、即使全权模式）。
         # 用户本人（actor="human"）不走这条校验——与 1c 的口径一致，
         # Hughes 自己的命令他自己负责，broker 只管 AI 的命令。
-        is_human = (req.actor or "").strip().lower() == "human"
+        is_human = is_human_actor(req.actor)
         needs_approval = False
         validation = None
         if not is_human:

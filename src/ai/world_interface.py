@@ -38,7 +38,10 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
-from ..common.filter_value import parse_bool_filter
+from ..common.shell_value import (
+    capabilities_or_none, command_or_none, max_seconds_or_none,
+    metadata_or_none, optional_id_or_none, secret_names_judged,
+    shell_flag)
 from ..common.text_decode import TextDecodeError, decode_text_bytes
 from ..kernels.execution import ActionResult
 from .observability import observe as _observe
@@ -82,7 +85,7 @@ class _ShellBrokerDelegatePolicy:
 
         # 完全授权模式：主机命令一并放开（老板 2026-11-11 的决定）。
         # 提权拒绝、危险命令一次确认、敏感路径拦截在 broker 管线里。
-        if is_full():
+        if is_full() is True:
             return HostCommandDecision(
                 DecisionOutcome.ALLOW,
                 "full authority mode: host command allowed",
@@ -102,7 +105,7 @@ class _ShellBrokerDelegatePolicy:
             metadata=dict(req.metadata or {}),
         )
         allowed = (
-            self._wi._authorize_fn(wr)
+            self._wi._authorize_fn(wr) is True
             if self._wi._authorize_fn is not None
             else self._wi._actor != "autonomous"
         )
@@ -358,10 +361,13 @@ class WorldInterface:
 
             if not is_enabled():
                 return False  # global default-DENY gate OFF => shell denied.
-            if self._actor == "autonomous" and parse_bool_filter(
-                    request.params.get("shell"), False):
+            params = request.params if isinstance(
+                request.params, dict) else {}
+            if self._actor == "autonomous" and shell_flag(
+                    params.get("shell")):
                 # autonomous raw-shell requires explicit human arming (keep+extend).
-                if self._authorize_fn is None or not self._authorize_fn(request):
+                if self._authorize_fn is None \
+                        or self._authorize_fn(request) is not True:
                     return False
                 return True
             # any other shell action falls through to the injected policy below.
@@ -384,7 +390,7 @@ class WorldInterface:
         # ---- General policy ----
         if self._authorize_fn is None:
             return self._actor != "autonomous"
-        return self._authorize_fn(request)
+        return self._authorize_fn(request) is True
 
     @_observe("world_interface.observe")
     def observe(self, request: WorldRequest) -> Dict[str, Any]:
@@ -491,7 +497,11 @@ class WorldInterface:
         from .host_command.models import DecisionOutcome
 
         broker = self._ensure_shell_broker()
-        hcr = self._world_to_host_cmd(request)
+        try:
+            hcr = self._world_to_host_cmd(request)
+        except ValueError as exc:
+            return ActionResult(
+                action_id=request.action, success=False, error=str(exc))
         decision = broker.submit(hcr)
         captured = getattr(broker, "_shell_captured", {})
         if decision.outcome is DecisionOutcome.ALLOW:
@@ -545,24 +555,48 @@ class WorldInterface:
     def _world_to_host_cmd(self, request) -> "HostCommandRequest":
         from .host_command.models import HostCommandRequest
 
+        # Shape judgement (shell-check 2026-12-26): params/metadata
+        # garbage, list commands, repr Space/Bot ids and bare-string
+        # secret/capability names split into characters all refuse
+        # here instead of riding into the broker.
+        params = request.params
+        metadata = metadata_or_none(request.metadata)
+        if not isinstance(params, dict) or metadata is None:
+            raise ValueError("invalid shell request shape")
+        command = command_or_none(params.get("command", ""))
+        if command is None:
+            raise ValueError("invalid shell command shape")
+        cwd = params.get("cwd")
+        if cwd is not None and (not isinstance(cwd, str)
+                                or len(cwd) > 4096 or "\x00" in cwd):
+            raise ValueError("invalid shell cwd shape")
+        capabilities = capabilities_or_none(
+            params.get("capabilities_required", []))
+        secrets = secret_names_judged(params.get("secret_names", []))
+        space_id = optional_id_or_none(
+            params.get("space_id") or metadata.get("space_id") or "")
+        bot_key = optional_id_or_none(
+            params.get("bot_key") or metadata.get("bot_key") or "")
+        timeout = params.get("timeout_seconds")
+        if capabilities is None or secrets is None \
+                or space_id is None or bot_key is None \
+                or (timeout is not None
+                    and max_seconds_or_none(timeout) is None):
+            raise ValueError("invalid shell request shape")
         return HostCommandRequest(
-            command=request.params.get("command", ""),
+            command=command,
             actor=self._actor,
             adapter="shell",
-            use_shell=bool(parse_bool_filter(
-                request.params.get("shell", False), False)),
-            cwd=request.params.get("cwd"),
-            capabilities_required=list(
-                request.params.get("capabilities_required", []) or []
-            ),
-            correlation_id=request.correlation_id,
-            metadata=dict(request.metadata or {}),
-            space_id=str(request.params.get("space_id")
-                         or request.metadata.get("space_id") or ""),
-            bot_key=str(request.params.get("bot_key")
-                        or request.metadata.get("bot_key") or ""),
-            secret_names=list(request.params.get("secret_names") or []),
-            timeout_seconds=request.params.get("timeout_seconds"),
+            use_shell=shell_flag(params.get("shell", False)),
+            cwd=cwd,
+            capabilities_required=capabilities,
+            correlation_id=request.correlation_id
+            if isinstance(request.correlation_id, str) else None,
+            metadata=metadata,
+            space_id=space_id,
+            bot_key=bot_key,
+            secret_names=secrets,
+            timeout_seconds=timeout,
         )
 
     def verify(self, result: ActionResult) -> bool:

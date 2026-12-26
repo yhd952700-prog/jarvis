@@ -29,8 +29,9 @@ _TRUE_VALUES = {"true", "1", "yes", "on"}
 
 def parse_enablement(spec: Optional[str]) -> bool:
     """True only for an explicit opt-in value; everything else (incl. unset) is OFF."""
-    text = (spec or "").strip().lower()
-    return text in _TRUE_VALUES
+    if not isinstance(spec, str):
+        return False
+    return spec.strip().lower() in _TRUE_VALUES
 
 
 def full_authority() -> bool:
@@ -41,7 +42,7 @@ def full_authority() -> bool:
     try:
         from src.security.authority_mode import is_full
 
-        return is_full()
+        return is_full() is True
     except Exception:  # pragma: no cover - 权限模块不可用时保持默认 DENY
         return False
 

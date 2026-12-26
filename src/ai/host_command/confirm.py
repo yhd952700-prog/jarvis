@@ -117,7 +117,14 @@ def set_confirmation_enabled(enabled: bool, *, updated_by: str = "") -> dict[str
     """
     import time
 
-    target = bool(enabled)
+    # Only a real bool flips the confirmation switch:
+    # set_confirmation_enabled("false") previously stored True
+    # (shell-check 2026-12-26).
+    if not isinstance(enabled, bool):
+        raise ValueError("confirmation_enabled must be true/false")
+    if updated_by and not isinstance(updated_by, str):
+        raise ValueError("updated_by must be text")
+    target = enabled
     path = _settings_path()
     payload: dict[str, Any] = {}
     try:

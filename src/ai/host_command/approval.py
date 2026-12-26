@@ -81,6 +81,10 @@ from typing import Any, Callable, Dict, FrozenSet, Optional
 
 from src.common.duration_value import bounded_duration
 from src.common.owner_value import decider_allowed
+from src.common.shell_value import (
+    actor_or_none, capabilities_or_none, command_or_none, id_or_none,
+    max_seconds_or_none, optional_id_or_none, secret_names_judged,
+    shell_flag, token_or_none)
 
 from .models import HostCommandRequest
 
@@ -120,8 +124,61 @@ class ApprovalRequest:
 
 
 def _capabilities(req: HostCommandRequest) -> FrozenSet[str]:
-    """The capability set a request declares, as a comparable frozenset."""
-    return frozenset(req.capabilities_required or ())
+    """The capability set a request declares, as a comparable frozenset.
+
+    A bare string is ONE capability, never its characters; garbage
+    reads as an unmatchable sentinel so it can never be a subset
+    of a real grant (shell-check 2026-12-26).
+    """
+    caps = capabilities_or_none(req.capabilities_required)
+    if caps is None:
+        return frozenset({"\x00invalid-capability"})
+    return frozenset(caps)
+
+
+def _effective_id(req: HostCommandRequest, field_name: str) -> str:
+    """Space/Bot identity the executor will actually use.
+
+    ``local_executor`` falls back to ``metadata`` when the field
+    is empty, so the fingerprint must cover the effective value,
+    not only the field (shell-check 2026-12-26).
+    """
+    value = getattr(req, field_name, "")
+    if not value and isinstance(req.metadata, dict):
+        value = req.metadata.get(field_name, "")
+    judged = optional_id_or_none(value)
+    return judged if judged is not None else "\x00invalid"
+
+
+def _fingerprint(req: HostCommandRequest) -> Dict[str, object]:
+    """Every field that changes what the command does.
+
+    Beyond command/adapter/use_shell/actor/cwd/capabilities this
+    covers source, effective Space/Bot, secret names and timeout:
+    a grant for one Space/Bot/secret set must not run the same
+    command string in another (shell-check 2026-12-26).
+    """
+    secrets = secret_names_judged(req.secret_names)
+    if req.timeout_seconds is None:
+        timeout: object = None
+    else:
+        judged_timeout = max_seconds_or_none(req.timeout_seconds)
+        timeout = judged_timeout if judged_timeout is not None \
+            else "\x00invalid"
+    return {
+        "command": req.command,
+        "adapter": req.adapter,
+        "use_shell": shell_flag(req.use_shell),
+        "actor": req.actor,
+        "cwd": req.cwd,
+        "capabilities_required": sorted(_capabilities(req)),
+        "source": req.source if token_or_none(req.source, 64) else "other",
+        "space_id": _effective_id(req, "space_id"),
+        "bot_key": _effective_id(req, "bot_key"),
+        "secret_names": sorted(secrets) if secrets is not None
+        else ["\x00invalid"],
+        "timeout_seconds": timeout,
+    }
 
 
 def _same_request(summary: Dict[str, object], req: HostCommandRequest) -> bool:
@@ -136,22 +193,32 @@ def _same_request(summary: Dict[str, object], req: HostCommandRequest) -> bool:
     equality, so an escalation to *more* capability is refused while a narrower
     retry of the same command is still allowed.
     """
-    if summary.get("command") != req.command:
-        return False
-    if summary.get("adapter") != req.adapter:
-        return False
-    if summary.get("use_shell") != req.use_shell:
-        return False
-    if summary.get("actor") != req.actor:
-        return False
-    # Target identity: the same command string against a different working
-    # directory is a different action on a different object.
-    if summary.get("cwd") != req.cwd:
-        return False
+    fingerprint = _fingerprint(req)
+    # Legacy summaries missing the newer fields read as the empty
+    # identity: an old grant can still match the same no-Space /
+    # no-secret request, but never a request that adds a Space,
+    # Bot, secret or timeout the human never saw.
+    defaults: Dict[str, object] = {
+        "source": "owner_direct", "space_id": "", "bot_key": "",
+        "secret_names": [], "timeout_seconds": None,
+    }
+    for key, value in fingerprint.items():
+        if key == "capabilities_required":
+            continue
+        stored = summary.get(key, defaults.get(key))
+        if key == "use_shell":
+            stored = shell_flag(stored)
+        if key == "secret_names":
+            judged = secret_names_judged(stored)
+            stored = sorted(judged) if judged is not None else ["\x00invalid"]
+        if stored != value:
+            return False
     # Authority: a command needing more capability than was approved is not
     # the command that was approved.
-    granted = summary.get("capabilities_required")
-    granted_set = frozenset(granted) if isinstance(granted, (list, tuple, set, frozenset)) else frozenset()
+    granted_caps = capabilities_or_none(
+        summary.get("capabilities_required"))
+    granted_set = frozenset(granted_caps) if granted_caps is not None \
+        else frozenset()
     if not _capabilities(req).issubset(granted_set):
         return False
     return True
@@ -205,6 +272,9 @@ class ApprovalInterface:
                 'ttl_seconds must be finite, > 0 and <= 30 days')
         self._ttl = ttl
         self._now = now_fn or time.time
+        if persist_path is not None and not isinstance(
+                persist_path, (str, Path)):
+            raise ValueError("persist_path must be a path")
         self._persist_path: Optional[str] = (
             str(persist_path) if persist_path is not None else None
         )
@@ -309,20 +379,42 @@ class ApprovalInterface:
             self._pending = {}
             self._granted = set()
             for row in rows:
+                # Stored garbage never mints a decidable/granted
+                # approval and never crashes the ledger load
+                # (shell-check 2026-12-26).
+                if id_or_none(row["approval_id"]) is None:
+                    continue
+                if row["status"] not in (
+                        "pending", "granted", "denied", "revoked",
+                        "consumed", "expired"):
+                    continue
                 try:
                     summary = json.loads(row["summary_json"] or "{}")
                 except ValueError:
                     summary = {}
+
+                def _epoch(value):
+                    if isinstance(value, bool) or not isinstance(
+                            value, (int, float)):
+                        return None
+                    number = float(value)
+                    return number if number == number and abs(
+                        number) != float("inf") else None
+                expires = _epoch(row["expires_at"])
                 ar = ApprovalRequest(
                     approval_id=row["approval_id"],
-                    reason=row["reason"],
+                    reason=row["reason"] if isinstance(
+                        row["reason"], str) else "",
                     request_summary=summary if isinstance(summary, dict) else {},
-                    created_at=float(row["created_at"] or 0),
-                    status=str(row["status"] or "pending"),
-                    expires_at=row["expires_at"],
-                    decided_by=row["decided_by"],
-                    decided_at=row["decided_at"],
-                    consumed_at=row["consumed_at"],
+                    created_at=_epoch(row["created_at"]) or 0.0,
+                    status=row["status"],
+                    # Garbage expiry on a live row reads expired.
+                    expires_at=expires if expires is not None else (
+                        0.0 if row["expires_at"] is not None else None),
+                    decided_by=row["decided_by"] if isinstance(
+                        row["decided_by"], str) else None,
+                    decided_at=_epoch(row["decided_at"]),
+                    consumed_at=_epoch(row["consumed_at"]),
                 )
                 self._pending[ar.approval_id] = ar
                 if ar.status == "granted":
@@ -476,6 +568,20 @@ class ApprovalInterface:
     # -- public API --------------------------------------------------
 
     def request(self, req: HostCommandRequest, reason: str) -> ApprovalRequest:
+        # Shape judgement before any audit/ledger write: garbage
+        # capabilities/secrets/identity never become an approval
+        # a human could grant (shell-check 2026-12-26).
+        if command_or_none(req.command) is None or not req.command.strip() \
+                or actor_or_none(req.actor) is None \
+                or token_or_none(req.adapter, 64) is None \
+                or capabilities_or_none(req.capabilities_required) is None \
+                or secret_names_judged(req.secret_names) is None \
+                or _effective_id(req, "space_id") == "\x00invalid" \
+                or _effective_id(req, "bot_key") == "\x00invalid" \
+                or (req.timeout_seconds is not None
+                    and max_seconds_or_none(req.timeout_seconds) is None) \
+                or not isinstance(reason, str) or len(reason) > 2000:
+            raise ValueError("host-command approval request shape invalid")
         with self._lock:
             now = self._now()
             ar = ApprovalRequest(
@@ -483,14 +589,7 @@ class ApprovalInterface:
                 reason=reason,
                 # Fingerprint ALL of the request: a summary that omits a
                 # behavioural field is a wider grant than the human gave.
-                request_summary={
-                    "command": req.command,
-                    "adapter": req.adapter,
-                    "use_shell": req.use_shell,
-                    "actor": req.actor,
-                    "cwd": req.cwd,
-                    "capabilities_required": sorted(_capabilities(req)),
-                },
+                request_summary=_fingerprint(req),
                 created_at=now,
                 expires_at=now + self._ttl,
             )
@@ -536,6 +635,8 @@ class ApprovalInterface:
     def grant(self, approval_id: str, by: str = "human") -> bool:
         with self._lock:
             self._refresh_locked()
+            if id_or_none(approval_id) is None:
+                return False
             ar = self._pending.get(approval_id)
             if ar is None:
                 return False
@@ -553,6 +654,8 @@ class ApprovalInterface:
     def deny(self, approval_id: str, by: str = "human") -> bool:
         with self._lock:
             self._refresh_locked()
+            if id_or_none(approval_id) is None:
+                return False
             ar = self._pending.get(approval_id)
             if ar is None:
                 return False
@@ -569,6 +672,8 @@ class ApprovalInterface:
         immediately (no stale in-memory grant)."""
         with self._lock:
             self._refresh_locked()
+            if id_or_none(approval_id) is None:
+                return False
             ar = self._pending.get(approval_id)
             if ar is None:
                 return False
@@ -582,6 +687,8 @@ class ApprovalInterface:
     def is_granted(self, approval_id: str) -> bool:
         with self._lock:
             self._refresh_locked()
+            if id_or_none(approval_id) is None:
+                return False
             ar = self._pending.get(approval_id)
             return bool(
                 ar is not None
@@ -606,6 +713,8 @@ class ApprovalInterface:
         with self._lock:
             self._refresh_locked()
             for approval_id in list(self._granted):
+                if id_or_none(approval_id) is None:
+                    continue
                 ar = self._pending.get(approval_id)
                 if ar is None or ar.status != "granted" or self._is_expired(ar):
                     continue
@@ -622,6 +731,8 @@ class ApprovalInterface:
         """
         with self._lock:
             self._refresh_locked()
+            if id_or_none(approval_id) is None:
+                return False
             ar = self._pending.get(approval_id)
             if ar is None:
                 return False

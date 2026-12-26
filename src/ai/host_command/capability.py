@@ -38,6 +38,10 @@ import shlex
 from dataclasses import dataclass
 from typing import Dict, List, Optional
 
+from src.common.shell_value import (
+    cwd_roots_or_none, id_or_none, is_optional_flag, max_seconds_or_none,
+    program_or_none, shell_flag, string_list_or_none, token_or_none)
+
 from .models import HostCommandRequest, SandboxSpec
 
 #: Program-name suffixes ignored when comparing argv[0] to ``program``.
@@ -45,7 +49,9 @@ _PROGRAM_SUFFIXES = (".exe", ".com", ".bat", ".cmd")
 
 
 def _normalize_program(name: str) -> str:
-    text = (name or "").strip().lower()
+    if not isinstance(name, str):
+        return ""
+    text = name.strip().lower()
     for suffix in _PROGRAM_SUFFIXES:
         if text.endswith(suffix):
             text = text[: -len(suffix)]
@@ -55,14 +61,18 @@ def _normalize_program(name: str) -> str:
 
 def _tokenize(command: str) -> Optional[List[str]]:
     """Split a command into argv tokens; ``None`` when it cannot be split."""
+    if not isinstance(command, str):
+        return None
     try:
-        return shlex.split(command or "", posix=False)
+        return shlex.split(command, posix=False)
     except ValueError:
         return None
 
 
 def _normalize_cwd(path: str) -> str:
-    return (path or "").replace("/", "\\").rstrip("\\").lower()
+    if not isinstance(path, str):
+        return ""
+    return path.replace("/", "\\").rstrip("\\").lower()
 
 
 @dataclass(frozen=True)
@@ -117,6 +127,41 @@ class CapabilityCatalog:
         return catalog
 
     def register(self, cap: HostCommandCapability) -> None:
+        # Shape judgement (shell-check 2026-12-26): a grant whose
+        # fields are garbage must never register -- a bare-string
+        # forbidden_args previously split into characters so the
+        # ban matched nothing, allow_shell="false" covered raw
+        # shell, and a duplicate id silently overwrote the
+        # earlier (narrower) grant.
+        if not isinstance(cap, HostCommandCapability) \
+                or id_or_none(cap.capability_id) is None:
+            raise ValueError("capability_id must be a bounded token")
+        if cap.capability_id.strip() in self._caps:
+            raise ValueError(
+                f"duplicate capability_id: {cap.capability_id!r}")
+        if cap.program is not None and program_or_none(cap.program) is None:
+            raise ValueError("program must be one program name, not a path")
+        for field_name, value, cap_items in (
+                ("subcommands", cap.subcommands, 64),
+                ("arg_patterns", cap.arg_patterns, 64),
+                ("forbidden_args", cap.forbidden_args, 128)):
+            if value is not None and string_list_or_none(
+                    value, max_items=cap_items) is None:
+                raise ValueError(f"{field_name} must be a bounded string list")
+        if cap.allowed_cwds is not None and cwd_roots_or_none(
+                cap.allowed_cwds) is None:
+            raise ValueError(
+                "allowed_cwds must be bounded non-root directories")
+        if not is_optional_flag(cap.require_shell):
+            raise ValueError("require_shell must be true/false/null")
+        if not isinstance(cap.allow_shell, bool) \
+                or not isinstance(cap.requires_approval, bool):
+            raise ValueError("allow_shell/requires_approval must be bool")
+        if cap.adapter is not None and token_or_none(cap.adapter, 64) is None:
+            raise ValueError("adapter must be a bounded token")
+        if cap.max_seconds is not None and max_seconds_or_none(
+                cap.max_seconds) is None:
+            raise ValueError("max_seconds must be finite and bounded")
         if cap.command_glob is not None and not self._allow_legacy_glob:
             raise ValueError(
                 "command_glob is retired (anti-induction §1): whole-string "
@@ -124,10 +169,13 @@ class CapabilityCatalog:
                 "arguments. Rewrite the grant structurally (program + "
                 "subcommands + arg_patterns)."
             )
-        self._caps[cap.capability_id] = cap
+        self._caps[cap.capability_id.strip()] = cap
 
     def revoke(self, capability_id: str) -> bool:
-        return self._caps.pop(capability_id, None) is not None
+        judged = id_or_none(capability_id)
+        if judged is None:
+            return False
+        return self._caps.pop(judged, None) is not None
 
     def all(self) -> List[HostCommandCapability]:
         return list(self._caps.values())
@@ -137,11 +185,17 @@ class CapabilityCatalog:
         return [c for c in self._caps.values() if self._matches(c, req)]
 
     def _matches(self, cap: HostCommandCapability, req: HostCommandRequest) -> bool:
+        if not isinstance(req.command, str) \
+                or not isinstance(req.adapter, str):
+            return False
+        use_shell = shell_flag(req.use_shell)
         if cap.adapter is not None and cap.adapter != req.adapter:
             return False
-        if cap.require_shell is not None and cap.require_shell != req.use_shell:
+        if cap.require_shell is not None and (
+                not isinstance(cap.require_shell, bool)
+                or cap.require_shell != use_shell):
             return False
-        if req.use_shell and not cap.allow_shell:
+        if use_shell and not shell_flag(cap.allow_shell):
             return False
         # Legacy whole-string glob: only when the catalog explicitly opted in.
         if cap.command_glob is not None:
@@ -161,27 +215,39 @@ class CapabilityCatalog:
             return False
         rest = argv[1:]
         if cap.subcommands is not None:
-            if not rest:
+            subcommands = string_list_or_none(cap.subcommands, max_items=64)
+            if subcommands is None or not rest:
                 return False
-            if rest[0].lower() not in {s.lower() for s in cap.subcommands}:
+            if rest[0].lower() not in {s.lower() for s in subcommands}:
                 return False
             rest = rest[1:]
         if cap.arg_patterns is None:
             if rest:
                 return False
         else:
-            if len(rest) != len(cap.arg_patterns):
+            patterns = string_list_or_none(
+                cap.arg_patterns, max_items=64, dedupe=False)
+            if patterns is None or len(rest) != len(patterns):
                 return False
-            for token, pattern in zip(rest, cap.arg_patterns):
+            for token, pattern in zip(rest, patterns):
                 if not fnmatch.fnmatch(token.lower(), pattern.lower()):
                     return False
         if cap.forbidden_args:
-            banned = {a.lower() for a in cap.forbidden_args}
+            forbidden = string_list_or_none(
+                cap.forbidden_args, max_items=128)
+            if forbidden is None:
+                return False
+            banned = {a.lower() for a in forbidden}
             if any(tok.lower() in banned for tok in argv):
                 return False
         if cap.allowed_cwds:
+            judged_roots = cwd_roots_or_none(cap.allowed_cwds)
+            if judged_roots is None:
+                return False
             cwd = _normalize_cwd(req.cwd or "")
-            roots = [_normalize_cwd(r) for r in cap.allowed_cwds]
-            if not any(cwd == root or cwd.startswith(root + "\\") for root in roots):
+            roots = [_normalize_cwd(r) for r in judged_roots]
+            if not cwd or not any(
+                    cwd == root or cwd.startswith(root + "\\")
+                    for root in roots):
                 return False
         return True

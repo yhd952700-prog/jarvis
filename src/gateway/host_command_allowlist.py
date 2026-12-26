@@ -15,7 +15,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from ..ai.host_command.allowlist import (
     ALLOWLIST_MAX_ENTRIES,
@@ -45,30 +45,41 @@ class AllowlistEntryIn(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    capability_id: str = Field(..., description="条目 id，如 git-status")
-    description: str = Field(default="", description="这条是干什么的")
-    program: str = Field(..., description="程序名，如 git / notepad")
+    capability_id: str = Field(
+        ..., max_length=128, description="条目 id，如 git-status")
+    description: str = Field(
+        default="", max_length=1000, description="这条是干什么的")
+    program: str = Field(
+        ..., max_length=128, description="程序名，如 git / notepad")
     # 已退役字段：出现（非空）即报错，绝不能静默丢掉——丢掉等于接受。
     command_glob: Optional[str] = Field(
         default=None, description="已退役的整串 fnmatch，出现即报错"
     )
     subcommands: Optional[List[str]] = Field(
-        default=None, description="允许的子命令，如 [status, pull]；空为任意"
+        default=None, max_length=64,
+        description="允许的子命令，如 [status, pull]；空为任意"
     )
     arg_patterns: Optional[List[str]] = Field(
-        default=None, description="逐位参数形状；空为不许带尾随参数"
+        default=None, max_length=64,
+        description="逐位参数形状；空为不许带尾随参数"
     )
     forbidden_args: Optional[List[str]] = Field(
-        default=None, description="禁用的危险开关，如 [-f, --force]"
+        default=None, max_length=128,
+        description="禁用的危险开关，如 [-f, --force]"
     )
-    allow_shell: bool = Field(default=False, description="是否允许 use_shell")
+    allow_shell: StrictBool = Field(
+        default=False, description="是否允许 use_shell")
     allowed_cwds: Optional[List[str]] = Field(
-        default=None, description="允许的 cwd 根目录"
+        default=None, max_length=32, description="允许的 cwd 根目录"
     )
-    max_seconds: Optional[float] = Field(default=None, description="最长跑多久（秒）")
-    adapter: Optional[str] = Field(default=None, description="限定 adapter")
-    require_shell: Optional[bool] = Field(default=None, description="是否必须用 shell")
-    requires_approval: bool = Field(
+    max_seconds: Optional[float] = Field(
+        default=None, gt=0, le=3600, allow_inf_nan=False,
+        description="最长跑多久（秒）")
+    adapter: Optional[str] = Field(
+        default=None, max_length=64, description="限定 adapter")
+    require_shell: Optional[StrictBool] = Field(
+        default=None, description="是否必须用 shell")
+    requires_approval: StrictBool = Field(
         default=False, description="即使匹配也要先批后执行"
     )
 
@@ -78,8 +89,9 @@ class AllowlistReplaceIn(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    entries: List[AllowlistEntryIn] = Field(default_factory=list)
-    confirm: bool = Field(
+    entries: List[AllowlistEntryIn] = Field(
+        default_factory=list, max_length=50)
+    confirm: StrictBool = Field(
         default=False, description="二次确认：点了确认框才为 true"
     )
 
@@ -89,7 +101,7 @@ class AllowlistAddIn(AllowlistEntryIn):
 
     model_config = ConfigDict(extra="forbid")
 
-    confirm: bool = Field(
+    confirm: StrictBool = Field(
         default=False, description="二次确认：点了确认框才为 true"
     )
 
@@ -99,14 +111,15 @@ class AllowlistRollbackIn(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    version: str = Field(..., description="旧版本文件名，见 GET /versions")
-    confirm: bool = Field(
+    version: str = Field(
+        ..., max_length=256, description="旧版本文件名，见 GET /versions")
+    confirm: StrictBool = Field(
         default=False, description="二次确认：点了确认框才为 true"
     )
 
 
 def _require_confirm(confirmed: bool) -> None:
-    if not confirmed:
+    if confirmed is not True:
         raise deny(
             400,
             CODE_CONFIRM_REQUIRED,
@@ -250,7 +263,7 @@ def replace_allowlist(
 @router.delete("/allowlist/{capability_id}")
 def delete_allowlist_entry(
     capability_id: str,
-    confirm: bool = False,
+    confirm: StrictBool = False,
     context: AccountContext = Depends(require_owner),
 ) -> Dict[str, Any]:
     """Owner 删一条白名单；需二次确认（confirm=true 查询参数）；删除留审计。"""

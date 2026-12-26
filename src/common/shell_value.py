@@ -1,0 +1,220 @@
+"""Shell / host-command shape judgement (shell check 2026-12-26).
+
+Single authority for what may shape a host shell action beyond the
+terminal face (``terminal_value`` owns argv/env/risk for the
+terminal; ``session_value`` owns secret names and ids -- this
+module delegates to both).
+
+Before this, each host-command face read its own inputs loosely:
+a list command crashed the danger classifier or executed as its
+repr, ``use_shell="false"`` opened a real shell, a bare-string
+``forbidden_args="-f"`` was split into characters so the ban never
+matched, ``allow_shell="false"`` covered ``use_shell=True``, a
+duplicate capability id silently overwrote the earlier grant, an
+allowlist file with duplicate/over-limit entries loaded
+last-one-wins, ``max_seconds=NaN`` validated, and an approval
+granted for one Space/Bot/secret set matched the same command in
+another Space with other secrets.  Write faces refuse (None /
+caller raises); read faces clean garbage to empty/unknown and
+never match a real grant, approval or root.
+"""
+from __future__ import annotations
+
+import math
+import re
+from typing import Any, List, Optional
+
+from .session_value import secret_names_or_none, session_id_or_none
+from .terminal_value import command_text_or_none, true_flag
+
+MAX_COMMAND_CHARS = 100_000
+MAX_CAPABILITIES = 64
+MAX_LIST_ITEMS = 128
+MAX_ITEM_CHARS = 1024
+MAX_DESCRIPTION_CHARS = 1000
+MAX_SECONDS_CEILING = 3600.0
+
+_PROGRAM_BAD = re.compile(r"[\s;|&`$<>(){}!\"'/\\]")
+_TOKEN_BAD = re.compile(r"[\s\x00-\x1f\x7f]")
+
+
+def shell_flag(value: Any) -> bool:
+    """Only a real JSON True arms a shell / opens a grant."""
+    return true_flag(value)
+
+
+def optional_flag_or_none(value: Any) -> Optional[bool]:
+    """True/False/None pass through; anything else is garbage."""
+    if value is None or isinstance(value, bool):
+        return value
+    return None
+
+
+def is_optional_flag(value: Any) -> bool:
+    return value is None or isinstance(value, bool)
+
+
+def command_or_none(value: Any) -> Optional[str]:
+    return command_text_or_none(value, MAX_COMMAND_CHARS)
+
+
+def id_or_none(value: Any) -> Optional[str]:
+    return session_id_or_none(value)
+
+
+def optional_id_or_none(value: Any) -> Optional[str]:
+    """Optional space/bot id: blank reads ``""``, garbage None."""
+    if value is None or value == "":
+        return ""
+    return session_id_or_none(value)
+
+
+def actor_or_none(value: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    actor = value.strip()
+    if not actor or len(actor) > 128 or _TOKEN_BAD.search(actor):
+        return None
+    return actor
+
+
+def is_human_actor(value: Any) -> bool:
+    actor = actor_or_none(value)
+    return actor is not None and actor.casefold() == "human"
+
+
+def token_or_none(value: Any, max_chars: int = 128) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    token = value.strip()
+    if not token or len(token) > max_chars or _TOKEN_BAD.search(token):
+        return None
+    return token
+
+
+def program_or_none(value: Any) -> Optional[str]:
+    """A grant names one program, never a path or shell fragment."""
+    program = token_or_none(value, 128)
+    if program is None or program in (".", "..") \
+            or _PROGRAM_BAD.search(program):
+        return None
+    return program
+
+
+def string_list_or_none(value: Any, *, max_items: int = MAX_LIST_ITEMS,
+                        max_chars: int = MAX_ITEM_CHARS,
+                        allow_bare: bool = True,
+                        dedupe: bool = True) -> Optional[List[str]]:
+    """Bounded single-line string list, or None.
+
+    A bare string is ONE item, never its characters (the
+    ``forbidden_args="-f"`` ban previously matched nothing).
+    ``allow_bare=False`` is for persisted/JSON shapes, where a bare
+    string is a corrupt entry, not a one-item list.
+    """
+    if value is None:
+        return None
+    if isinstance(value, str):
+        if not allow_bare:
+            return None
+        items: List[Any] = [value]
+    elif isinstance(value, (list, tuple)):
+        items = list(value)
+    else:
+        return None
+    if len(items) > max_items:
+        return None
+    out: List[str] = []
+    for item in items:
+        if not isinstance(item, str):
+            return None
+        text = item.strip()
+        if not text or len(text) > max_chars \
+                or "\x00" in text or "\n" in text or "\r" in text:
+            return None
+        if not dedupe or text not in out:
+            out.append(text)
+    return out
+
+
+def capabilities_or_none(value: Any) -> Optional[List[str]]:
+    """Declared capability names: bare string is one, garbage None."""
+    if value is None:
+        return []
+    if isinstance(value, (set, frozenset)):
+        value = sorted(value, key=lambda v: str(type(v)))
+    caps = string_list_or_none(
+        value, max_items=MAX_CAPABILITIES, max_chars=128)
+    if caps is None:
+        return None
+    if any(_TOKEN_BAD.search(cap) for cap in caps):
+        return None
+    return caps
+
+
+def secret_names_judged(value: Any) -> Optional[List[str]]:
+    return secret_names_or_none(value)
+
+
+def max_seconds_or_none(value: Any) -> Optional[float]:
+    """Grant/request duration ceiling: finite, (0, 3600]."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or number <= 0 \
+            or number > MAX_SECONDS_CEILING:
+        return None
+    return number
+
+
+def timeout_or_none(value: Any) -> Optional[float]:
+    """Optional request timeout: None stays None, garbage None
+    is indistinguishable -- callers check ``value is not None``
+    first when they must refuse garbage."""
+    return max_seconds_or_none(value)
+
+
+def _is_root_only(path: str) -> bool:
+    text = path.strip().replace("/", "\\")
+    if text in ("", "\\"):
+        return True
+    return re.fullmatch(r"[A-Za-z]:\\?", text) is not None
+
+
+def cwd_roots_or_none(value: Any, *, max_items: int = 32,
+                      allow_bare: bool = True) -> Optional[List[str]]:
+    """Allowed cwd roots: bounded, never a filesystem root.
+
+    A root-only entry (``/``, ``\\``, ``C:\\``) would bless every
+    absolute cwd after normalization, so it is refused outright.
+    """
+    roots = string_list_or_none(
+        value, max_items=max_items, max_chars=MAX_ITEM_CHARS,
+        allow_bare=allow_bare)
+    if roots is None:
+        return None
+    if any(_is_root_only(root) for root in roots):
+        return None
+    return roots
+
+
+def description_or_none(value: Any) -> Optional[str]:
+    if value is None:
+        return ""
+    if not isinstance(value, str) or len(value) > MAX_DESCRIPTION_CHARS \
+            or "\x00" in value:
+        return None
+    return value
+
+
+def metadata_or_none(value: Any) -> Optional[dict]:
+    if value is None:
+        return {}
+    if not isinstance(value, dict) or len(value) > 64:
+        return None
+    for key in value:
+        if token_or_none(key) is None:
+            return None
+    return dict(value)

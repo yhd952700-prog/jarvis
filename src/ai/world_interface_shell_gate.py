@@ -41,7 +41,7 @@ import logging
 import shlex
 from typing import Any, Callable, Dict, Optional
 
-from ..common.filter_value import parse_bool_filter
+from ..common.shell_value import command_or_none, shell_flag
 from .world_interface import WorldInterface, WorldRequest
 
 _LOG = logging.getLogger(__name__)
@@ -87,29 +87,37 @@ def _gate_authorize(
                     actor, request.action,
                 )
                 return False
-            if parse_bool_filter(request.params.get("shell"), False):
-                token = request.metadata.get(_HUMAN_ARM_KEY)
-                if not token:
+            params = request.params if isinstance(
+                request.params, dict) else {}
+            metadata = request.metadata if isinstance(
+                request.metadata, dict) else {}
+            if shell_flag(params.get("shell")):
+                token = metadata.get(_HUMAN_ARM_KEY)
+                if not isinstance(token, str) or not token.strip() \
+                        or len(token) > 4096:
                     _LOG.warning(
                         "SHELL_GATE: denied shell=True (missing human_arm_token) "
                         "actor=%s command=%r",
-                        actor, request.params.get("command"),
+                        actor, params.get("command"),
                     )
                     return False
-            permitted = bool(authorize(request))
+            permitted = authorize(request) is True
             _LOG.info(
                 "SHELL_GATE: shell request authorize=%s actor=%s shell=%s "
                 "command=%r token=%s",
                 permitted,
                 actor,
-                bool(parse_bool_filter(request.params.get("shell"), False)),
-                request.params.get("command"),
-                _mask_token(str(request.metadata.get(_HUMAN_ARM_KEY, ""))),
+                shell_flag(params.get("shell")),
+                params.get("command"),
+                _mask_token(metadata.get(_HUMAN_ARM_KEY)
+                            if isinstance(
+                                metadata.get(_HUMAN_ARM_KEY), str)
+                            else ""),
             )
             return permitted
         if authorize is None:
             return actor != "autonomous"
-        return bool(authorize(request))
+        return authorize(request) is True
 
     return fn
 
@@ -170,12 +178,22 @@ def build_shell_world_request(
     Returns:
         A ``WorldRequest`` for the shell adapter.
     """
-    if shell and human_arm_token is None:
+    # Only a real True arms a shell; an armed shell needs a
+    # non-empty text token (empty/list tokens previously armed
+    # or crashed -- shell-check 2026-12-26).
+    shell = shell_flag(shell)
+    if command_or_none(command) is None or not command.strip():
+        raise ValueError("shell run requires a non-empty command")
+    if human_arm_token is not None and (
+            not isinstance(human_arm_token, str)
+            or len(human_arm_token) > 4096):
+        raise ValueError("human_arm_token must be bounded text")
+    if shell and not (human_arm_token or "").strip():
         raise ValueError(
             "shell=True requires an explicit human_arm_token; refusing to arm "
             "a real shell without logged human authorization (fail-closed)"
         )
-    if shell and human_arm_token is not None:
+    if shell:
         _LOG.warning(
             "SHELL_GATE: ARMED shell=True command=%r token=%s",
             command, _mask_token(human_arm_token),
@@ -183,7 +201,7 @@ def build_shell_world_request(
     return WorldRequest(
         adapter=_SHELL_ADAPTER,
         action="run",
-        params={"command": command, "shell": bool(shell)},
+        params={"command": command, "shell": shell},
         metadata={_HUMAN_ARM_KEY: (human_arm_token or "")},
     )
 
@@ -196,6 +214,6 @@ def shell_parse_literal(command: str) -> Dict[str, Any]:
     whether to run it. Mirrors the LocalEnvironment argv path: an
     empty command raises ``ValueError`` (the adapter's contract).
     """
-    if not command or not command.strip():
+    if command_or_none(command) is None or not command.strip():
         raise ValueError("shell run requires a non-empty command")
     return {"argv": shlex.split(command), "shell": False}

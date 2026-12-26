@@ -1,0 +1,82 @@
+# Shell 核查 2026-12-26
+
+范围：host-command shell 面本体判定——请求形状（broker）、
+危险/提权分类（danger）、参数校验/四件大事（validate）、
+诱导识别（induction）、能力授予（capability/policy）、
+白名单落盘（allowlist + 网关写面）、审批指纹（approval）、
+确认开关（confirm）、启用闸（enablement）、唯一执行面入口
+（local_executor）、WorldInterface shell 路由与 shell gate。
+已查安全未重做：terminal 本体（terminal-check）、终端会话
+形状（session-check-b）、detection 模式本体、sandbox/policy
+既有权威。
+
+## 真缺陷与修复
+
+新唯一权威 `src/common/shell_value.py`（secret 名/id 委托
+`session_value`、命令文本/真旗标委托 `terminal_value`）：
+真旗标、命令、actor、token、program（单个程序名不许路径）、
+有界字符串列表（裸串是一个条目）、capability 名、时长、
+cwd 根（根目录本身拒绝）、描述、metadata。探针先实证。
+
+1. **形状垃圾崩/ repr 执行**：list 命令崩 danger/validate/
+   induction 分类器，`_argv_for` 把 list 命令 str() 化成
+   `['[echo,', 'hi]']` 执行；`use_shell="false"` 真值开真
+   shell。现非字符串命令分类读提权级拒绝、校验 DENY、
+   执行拒绝；只有真 True 武装 shell；broker 入口整请求
+   形状判定 DENY（actor/adapter/cwd/capabilities/metadata/
+   space/bot/secret/timeout）。
+2. **裸串拆字绕过授予**：`forbidden_args="-f"` 逐字拆成
+   `['-','f']`，禁令永不命中，`git status -f` 照样匹配；
+   `allow_shell="false"` 覆盖 `use_shell=True`；重复
+   capability_id 静默覆盖先前较窄授予；list program/id
+   崩注册/匹配/撤销。现注册逐字段判定（bool 字段须真
+   bool、program 单名、列表有界、重复 id 拒绝），匹配同
+   口径复判，裸串是一个条目。
+3. **白名单文件整表不 fail-closed**：重复 id 后行覆盖、
+   超 50 条照载、`max_seconds=NaN/inf/True`、换行巨 id、
+   路径 program（`../../evil`）、根目录 allowed_cwds、
+   巨描述/列表全过校验；未知非字符串键崩校验；
+   `entries_to_capabilities` 直转垃圾铸授予。现逐字段有界
+   判定（program 不许路径、allowed_cwds 不许根目录、
+   max_seconds 有限 <=3600），重复/超限整表读损坏空名单，
+   直转任一坏条目整表空，`save_allowlist` 写前同判定零
+   写入，网关 StrictBool + 字段界。
+4. **审批指纹缺执行身份**：批准只绑 command/adapter/
+   use_shell/actor/cwd/capabilities，同一命令换 Space、
+   换 Bot、换 secret 集、换来源、换超时照样命中已批
+   批准并执行。现指纹加 source、有效 Space/Bot（含
+   metadata 回落，与执行面同口径）、secret 名集、超时；
+   旧摘要缺新字段读空身份，旧批准只能命中同空身份请求。
+   capabilities 裸串逐字拆、不可哈希条目崩，现裸串一个、
+   垃圾读不可匹配哨兵；审批 id 垃圾读 False；存量坏行
+   （坏 id/未知 status/垃圾时刻）跳过或读过期，不铸可批
+   准/已批准行、不崩账本。
+5. **校验根目录拆字**：`allowed_roots="/"` 逐字成根，
+   规范化后任意绝对路径都在根内。现裸串是一个根、根
+   目录本身拒绝、垃圾根读无根（fail-closed）；非字符串
+   命令四件大事读 unknown 强制审批。
+6. **World/shell gate 形状**：params/metadata list 崩、
+   list command/space/bot repr 骑行、secret/capability
+   裸串逐字拆、authorize 回 `"false"` 真值放行、空/list
+   human_arm_token 武装或崩。现路由逐字段判定拒绝
+   （ActionResult 失败不崩）、裸串一个名、authorize 只认
+   真 True、武装须非空有界文本 token。
+7. **开关假值**：`set_confirmation_enabled("false")` 存成
+   True；enablement 非字符串崩、全权回调 `"false"` 真值。
+   现确认开关只认真 bool（垃圾拒绝不落盘），启用闸非
+   字符串读关、全权只认真 True。
+
+## 登记残留
+
+- 存量坏行读面跳过/读过期不回写清洗（删数据待 Hughes 批）。
+- SandboxSpec 仍是意图记录非 OS 沙箱（既有口径，未改宣称）。
+- detection 模式本体与 PTY/winpty 面未重做（既有登记）。
+
+## 验证
+
+守卫 `tests/test_shell_check_20261226.py` 先红 5 后绿 5；
+回归 host-command capability/approval/enablement/shell-gate/
+broker/world/full-authority + terminal-check
+（`--noconftest` 主机高载如实标注，终态以 CI 为准；
+shell-gate 1 红为缺 AUDIT_DB_PATH 环境，带临时路径复跑绿）。
+CI 终态、全量 conftest、常驻旧树、Windows 真机未验。

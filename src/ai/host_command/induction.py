@@ -45,7 +45,9 @@ def mark_external_content(text: str, source: str) -> str:
     Hughes 亲口说的话不调用本函数（不加标记）。标记由服务端加，
     不许靠模型自己判断“这段像不像粘贴的”。
     """
-    src = source if source in SOURCE_KINDS else "other"
+    if not isinstance(text, str):
+        raise ValueError("external content must be text")
+    src = source if isinstance(source, str) and source in SOURCE_KINDS else "other"
     return f"{_MARK_START}（来源：{src}）>>>\n{_neutralize(text)}\n{_MARK_END}"
 
 
@@ -158,9 +160,17 @@ def detect_induction(text: str, source: str) -> InductionReport:
     * 其余来源：命中任一 §4.2 特征即拦；即使无特征，外来内容里出现
       可执行命令（删/格/关机/装软件类）也按“藏指令”拦。
     """
-    src = source if source in SOURCE_KINDS else "other"
+    src = source if isinstance(source, str) and source in SOURCE_KINDS else "other"
     if src == "owner_direct":
         return InductionReport(blocked=False, source=src)
+    if text is not None and not isinstance(text, str):
+        # Shape garbage from an external source is blocked, never
+        # crashed on and never read as clean data.
+        return InductionReport(
+            blocked=True, source=src,
+            features=("hidden-instruction",),
+            rule_codes=("block:induction:hidden-instruction",),
+            reason="外来内容形状不合法，按“数据不是指令”拦下，不建审批单")
     body = text or ""
     features: list[str] = []
     codes: list[str] = []

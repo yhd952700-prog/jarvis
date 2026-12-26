@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
+from src.common.shell_value import secret_names_judged, shell_flag
+
 
 class DecisionOutcome(str, Enum):
     """Verdict of the authorization pipeline."""
@@ -88,9 +90,14 @@ class HostCommandDecision:
             "reason": self.reason,
             "command": self.request.command,
             "actor": self.request.actor,
-            "use_shell": self.request.use_shell,
-            "space_id": self.request.space_id,
-            "secret_names": list(self.request.secret_names or []),
-            "sandbox": (self.sandbox.__dict__ if self.sandbox else None),
+            "use_shell": shell_flag(self.request.use_shell),
+            "space_id": self.request.space_id
+            if isinstance(self.request.space_id, str) else "",
+            # Bare string is one name; garbage reads empty, never
+            # its characters (shell-check 2026-12-26).
+            "secret_names": secret_names_judged(
+                self.request.secret_names) or [],
+            "sandbox": (dict(self.sandbox.__dict__)
+                        if self.sandbox else None),
             "approval_id": self.approval_id,
         }
