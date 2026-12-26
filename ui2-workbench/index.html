@@ -1808,7 +1808,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
   sessionStorage.setItem("jarvis-boot-played","1");
   var ov=document.createElement("div");
   ov.id="jarvis-boot";ov.setAttribute("aria-hidden","false");
-  var st=document.createElement("style");st.textContent="#jarvis-boot{position:fixed;inset:0;z-index:9999;background:#0b1020;color:#fff;font-family:system-ui;transition:opacity var(--dur-slow) var(--ease-out)}#jarvis-boot.jb-done{opacity:0;pointer-events:none}.jb-particles{position:absolute;inset:0}.jb-stage{position:absolute;inset:0;display:grid;place-items:center}.jb-logo{font-size:clamp(36px,8vw,56px);letter-spacing:.35em;font-weight:700;text-align:center}.jb-logo span{display:inline-block;opacity:0}.jb-family{position:relative;margin:20px auto 4px}.jb-family img{position:absolute;border-radius:14px;opacity:0;box-shadow:0 10px 30px var(--veil-1)}.jb-sub{opacity:.85;text-align:center;min-height:1.4em;margin-top:14px}.jb-skip{position:absolute;right:16px;bottom:16px;background:rgba(255,255,255,.13);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:999px;padding:8px 16px;cursor:pointer;z-index:2}";document.head.appendChild(st);
+  var st=document.createElement("style");st.textContent="#jarvis-boot{position:fixed;inset:0;z-index:9999;background:#0b1020;color:#fff;font-family:system-ui;transition:opacity var(--dur-slow) var(--ease-out)}#jarvis-boot.jb-done{opacity:0;pointer-events:none}.jb-particles{position:absolute;inset:0}.jb-stage{position:absolute;inset:0;display:grid;place-items:center}.jb-logo{font-size:clamp(36px,8vw,56px);letter-spacing:.35em;font-weight:var(--fw-bold);text-align:center}.jb-logo span{display:inline-block;opacity:0}.jb-family{position:relative;margin:20px auto 4px}.jb-family img{position:absolute;border-radius:var(--rd-16);opacity:0;box-shadow:0 10px 30px var(--veil-1)}.jb-sub{opacity:.85;text-align:center;min-height:1.4em;margin-top:14px}.jb-skip{position:absolute;right:16px;bottom:16px;background:rgba(255,255,255,.13);color:#fff;border:1px solid rgba(255,255,255,.4);border-radius:var(--rd-pill);padding:8px 16px;cursor:pointer;z-index:2}";document.head.appendChild(st);
   document.body.appendChild(ov);
   var kill=function(){try{ov.remove()}catch(e){}};
   setTimeout(kill,6000);
@@ -2324,7 +2324,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
           badge.setAttribute("role", "status");
           badge.style.cssText = "display:inline-flex;align-items:center;padding:var(--sp-1) var(--sp-2);min-height:var(--sp-8);box-sizing:border-box;" +
             "border-radius:var(--rd-pill);background:var(--surface-chip);font-size:var(--fs-11);" +
-            "font-weight:650;color:var(--amber);white-space:nowrap;flex:none;margin-top:var(--sp-2)";
+            "font-weight:var(--fw-med);color:var(--amber);white-space:nowrap;flex:none;margin-top:var(--sp-2)";
           host.insertBefore(badge, host.children[1] || null);
         }
         badge.title = (mode.live ? "已接真实后端" : "演示/本地数据，未接真实后端") +
@@ -11068,46 +11068,46 @@ window.JarvisLivingSpace={
   st.textContent=
    "#jcLiving3D{position:fixed;inset:0;z-index:9000;background:#101b18;color:#eef4ef;font-family:system-ui;display:none;flex-direction:column}"
    +"#jcLiving3D .jcL3Top{display:flex;gap:8px;align-items:center;padding:10px 14px;flex-wrap:wrap;border-bottom:1px solid rgba(221,239,224,.13);background:rgba(12,24,20,.92)}"
-   +"#jcLiving3D .jcL3Brand{font-size:13px;font-weight:750;letter-spacing:.14em}"
-   +"#jcLiving3D .jcL3Chip{display:inline-flex;align-items:center;min-height:32px;padding:6px 12px;border:1px solid rgba(221,239,224,.16);border-radius:999px;font-size:12px;white-space:nowrap}"
+   +"#jcLiving3D .jcL3Brand{font-size:var(--fs-13);font-weight:var(--fw-bold);letter-spacing:.14em}"
+   +"#jcLiving3D .jcL3Chip{display:inline-flex;align-items:center;min-height:32px;padding:6px 12px;border:1px solid rgba(221,239,224,.16);border-radius:var(--rd-pill);font-size:var(--fs-12);white-space:nowrap}"
    +"#jcLiving3D .jcL3Dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#d4b778;margin-right:6px}"
    +"#jcLiving3D .jcL3Dot.on{background:#8bc6a7}"
-   +"#jcLiving3D button{border:1px solid rgba(225,238,227,.16);border-radius:12px;background:rgba(255,255,255,.05);color:#dfe9e0;padding:8px 12px;min-height:44px;font-size:13px;font-weight:600;cursor:pointer}"
+   +"#jcLiving3D button{border:1px solid rgba(225,238,227,.16);border-radius:var(--rd-12);background:rgba(255,255,255,.05);color:#dfe9e0;padding:8px 12px;min-height:44px;font-size:var(--fs-13);font-weight:var(--fw-med);cursor:pointer}"
    +"#jcLiving3D button:hover{border-color:rgba(213,183,123,.55)}"
    +"#jcLiving3D button.jcL3Active{background:rgba(213,183,123,.2);border-color:rgba(213,183,123,.6);color:#f2dfb8}"
    +"#jcL3Body{flex:1;position:relative;overflow:hidden}"
    +"#jcL3Stage{position:absolute;inset:0}"
    +"#jcL3Stage canvas{display:block}"
-   +"#jcLiving3D .jcL3Panel{position:absolute;top:14px;bottom:76px;width:248px;border:1px solid rgba(221,239,224,.13);border-radius:18px;background:rgba(14,27,23,.86);backdrop-filter:blur(18px);overflow:hidden;display:flex;flex-direction:column;z-index:4}"
+   +"#jcLiving3D .jcL3Panel{position:absolute;top:14px;bottom:76px;width:248px;border:1px solid rgba(221,239,224,.13);border-radius:var(--rd-16);background:rgba(14,27,23,.86);backdrop-filter:blur(18px);overflow:hidden;display:flex;flex-direction:column;z-index:4}"
    +"#jcL3Team{left:14px}#jcL3Overview{right:14px;padding:16px;gap:12px;overflow:auto}"
-   +"#jcLiving3D .jcL3Eyebrow{font-size:9px;letter-spacing:.22em;color:#bda576}"
-   +"#jcLiving3D .jcL3PanelTitle{font-size:16px;font-weight:700;margin-top:5px}"
-   +"#jcLiving3D .jcL3PanelSub{font-size:11px;color:#aebdb3;margin-top:4px;line-height:1.5}"
+   +"#jcLiving3D .jcL3Eyebrow{font-size:var(--fs-10);letter-spacing:.22em;color:#bda576}"
+   +"#jcLiving3D .jcL3PanelTitle{font-size:var(--fs-17);font-weight:var(--fw-bold);margin-top:5px}"
+   +"#jcLiving3D .jcL3PanelSub{font-size:var(--fs-11);color:#aebdb3;margin-top:4px;line-height:1.5}"
    +"#jcL3TeamHead{padding:15px 15px 10px;border-bottom:1px solid rgba(221,239,224,.12)}"
    +"#jcL3TeamList{padding:8px;overflow:auto}"
-   +"#jcLiving3D .jcL3Emp{width:100%;display:flex;align-items:center;gap:10px;text-align:left;border:1px solid transparent;background:transparent;padding:8px;border-radius:13px}"
+   +"#jcLiving3D .jcL3Emp{width:100%;display:flex;align-items:center;gap:10px;text-align:left;border:1px solid transparent;background:transparent;padding:8px;border-radius:var(--rd-12)}"
    +"#jcLiving3D .jcL3Emp.jcL3Active{background:rgba(184,153,99,.15);border-color:rgba(213,183,123,.4)}"
-   +"#jcLiving3D .jcL3Emp img{width:34px;height:34px;border-radius:10px;object-fit:cover;flex:none;background:rgba(213,183,123,.18)}"
+   +"#jcLiving3D .jcL3Emp img{width:34px;height:34px;border-radius:var(--rd-8);object-fit:cover;flex:none;background:rgba(213,183,123,.18)}"
    +"#jcLiving3D .jcL3EmpMain{min-width:0;flex:1}"
-   +"#jcLiving3D .jcL3EmpName{font-size:12px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
-   +"#jcLiving3D .jcL3EmpRole{font-size:10px;color:#9daf9f;margin-top:2px}"
+   +"#jcLiving3D .jcL3EmpName{font-size:var(--fs-12);font-weight:var(--fw-med);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
+   +"#jcLiving3D .jcL3EmpRole{font-size:var(--fs-10);color:#9daf9f;margin-top:2px}"
    +"#jcLiving3D .jcL3Metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px}"
-   +"#jcLiving3D .jcL3Metric{padding:11px;border:1px solid rgba(221,239,224,.12);border-radius:13px;background:rgba(255,255,255,.035)}"
-   +"#jcLiving3D .jcL3Metric b{display:block;font-size:21px;color:#f0dfb6}"
-   +"#jcLiving3D .jcL3Metric span{font-size:10px;color:#9fb0a4}"
-   +"#jcL3Selected{padding:13px;border:1px solid rgba(213,183,123,.28);border-radius:14px;background:linear-gradient(145deg,rgba(213,183,123,.1),rgba(133,176,148,.05))}"
-   +"#jcL3SelName{font-size:15px;font-weight:700;margin-top:6px}"
-   +"#jcL3SelDesc{font-size:11px;color:#afbeb4;line-height:1.6;margin:6px 0 10px}"
-   +"#jcLiving3D .jcL3Row{display:flex;justify-content:space-between;gap:10px;font-size:11px;color:#aab9af;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.06)}"
-   +"#jcLiving3D .jcL3Row b{color:#e5ece5;font-weight:600;text-align:right}"
-   +"#jcLiving3D .jcL3Note{font-size:10px;color:#8fa197;line-height:1.6}"
-   +"#jcL3Toolbar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:6;display:flex;gap:6px;align-items:center;padding:7px;border:1px solid rgba(221,239,224,.14);border-radius:16px;background:rgba(12,24,20,.9);max-width:calc(100vw - 24px);overflow-x:auto}"
+   +"#jcLiving3D .jcL3Metric{padding:11px;border:1px solid rgba(221,239,224,.12);border-radius:var(--rd-12);background:rgba(255,255,255,.035)}"
+   +"#jcLiving3D .jcL3Metric b{display:block;font-size:var(--fs-20);color:#f0dfb6}"
+   +"#jcLiving3D .jcL3Metric span{font-size:var(--fs-10);color:#9fb0a4}"
+   +"#jcL3Selected{padding:13px;border:1px solid rgba(213,183,123,.28);border-radius:var(--rd-16);background:linear-gradient(145deg,rgba(213,183,123,.1),rgba(133,176,148,.05))}"
+   +"#jcL3SelName{font-size:var(--fs-15);font-weight:var(--fw-bold);margin-top:6px}"
+   +"#jcL3SelDesc{font-size:var(--fs-11);color:#afbeb4;line-height:1.6;margin:6px 0 10px}"
+   +"#jcLiving3D .jcL3Row{display:flex;justify-content:space-between;gap:10px;font-size:var(--fs-11);color:#aab9af;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.06)}"
+   +"#jcLiving3D .jcL3Row b{color:#e5ece5;font-weight:var(--fw-med);text-align:right}"
+   +"#jcLiving3D .jcL3Note{font-size:var(--fs-10);color:#8fa197;line-height:1.6}"
+   +"#jcL3Toolbar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:6;display:flex;gap:6px;align-items:center;padding:7px;border:1px solid rgba(221,239,224,.14);border-radius:var(--rd-16);background:rgba(12,24,20,.9);max-width:calc(100vw - 24px);overflow-x:auto}"
    +"#jcL3Loading{position:absolute;inset:0;z-index:8;display:none;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,#1a3027 0%,#101b18 68%)}"
-   +"#jcL3Loading .jcL3LoadCard{width:min(380px,calc(100vw - 40px));padding:26px;border:1px solid rgba(220,238,223,.16);border-radius:20px;background:rgba(11,23,19,.78);text-align:center}"
-   +"#jcL3LoadTrack{height:3px;border-radius:3px;margin-top:20px;background:rgba(255,255,255,.1);overflow:hidden}"
+   +"#jcL3Loading .jcL3LoadCard{width:min(380px,calc(100vw - 40px));padding:26px;border:1px solid rgba(220,238,223,.16);border-radius:var(--rd-24);background:rgba(11,23,19,.78);text-align:center}"
+   +"#jcL3LoadTrack{height:3px;border-radius:var(--rd-pill);margin-top:20px;background:rgba(255,255,255,.1);overflow:hidden}"
    +"#jcL3LoadBar{height:100%;width:0;background:linear-gradient(90deg,#9bcbb0,#e5ca8d);transition:width var(--dur-slow) var(--ease-out)}"
    +"#jcL3Fallback{position:absolute;inset:0;z-index:8;display:none;align-items:center;justify-content:center;padding:24px;background:#101b18;text-align:center}"
-   +"#jcL3Fallback .jcL3FbBox{max-width:480px;border:1px solid rgba(221,239,224,.16);border-radius:18px;padding:24px;background:#172821;line-height:1.7;font-size:13px;color:#cfe0d2}"
+   +"#jcL3Fallback .jcL3FbBox{max-width:480px;border:1px solid rgba(221,239,224,.16);border-radius:var(--rd-16);padding:24px;background:#172821;line-height:1.7;font-size:var(--fs-13);color:#cfe0d2}"
    +"@media(max-width:900px){#jcL3Overview{display:none!important}#jcL3Team{width:212px}}"
    +"@media(max-width:620px){#jcL3Team{left:10px;top:auto;bottom:70px;width:min(205px,56vw);height:190px}#jcL3TeamHead{padding:10px 12px 7px}#jcLiving3D .jcL3PanelSub{display:none}#jcL3Toolbar{bottom:10px}#jcLiving3D .jcL3HideM{display:none}}"
    +"@media(prefers-reduced-motion:reduce){#jcLiving3D *,#jcLiving3D *:before,#jcLiving3D *:after{transition:none!important;animation:none!important}}";
@@ -11117,7 +11117,7 @@ window.JarvisLivingSpace={
   overlay.innerHTML=
    '<div class="jcL3Top"><span class="jcL3Brand" id="jcL3Title">3D 办公室总览</span>'
    +'<span class="jcL3Chip jcL3HideM"><span class="jcL3Dot" id="jcL3LiveDot"></span><span id="jcL3LiveText">—</span></span>'
-   +'<span id="jcL3Status" role="status" style="opacity:.85;font-size:12px"></span>'
+   +'<span id="jcL3Status" role="status" style="opacity:.85;font-size:var(--fs-12)"></span>'
    +'<span style="flex:1"></span>'
    +'<button type="button" id="jcL3Back" style="display:none">返回总览</button>'
    +'<button type="button" id="jcL3Close">关闭 · 回 2D</button></div>'
@@ -11153,13 +11153,13 @@ window.JarvisLivingSpace={
    +'<button type="button" id="jcL3Night">昼夜切换</button>'
    +'<button type="button" id="jcL3Reset">重置视角</button></nav>'
    +'<div id="jcL3Loading"><div class="jcL3LoadCard">'
-   +'<div style="font-size:14px;letter-spacing:.2em;font-weight:750">JARVIS LIVING OFFICE</div>'
-   +'<div style="font-size:11px;color:#a7b7aa;margin-top:8px">Preparing your workspace</div>'
+   +'<div style="font-size:var(--fs-14);letter-spacing:.2em;font-weight:var(--fw-bold)">JARVIS LIVING OFFICE</div>'
+   +'<div style="font-size:var(--fs-11);color:#a7b7aa;margin-top:8px">Preparing your workspace</div>'
    +'<div id="jcL3LoadTrack"><div id="jcL3LoadBar"></div></div>'
-   +'<div id="jcL3LoadState" style="font-size:11px;color:#aab9af;margin-top:12px">正在初始化 3D 场景…</div>'
+   +'<div id="jcL3LoadState" style="font-size:var(--fs-11);color:#aab9af;margin-top:12px">正在初始化 3D 场景…</div>'
    +'</div></div>'
    +'<div id="jcL3Fallback"><div class="jcL3FbBox">'
-   +'<div style="font-size:17px;font-weight:700;color:#eef4ef;margin-bottom:10px">当前环境无法启动 3D 渲染</div>'
+   +'<div style="font-size:var(--fs-17);font-weight:var(--fw-bold);color:#eef4ef;margin-bottom:10px">当前环境无法启动 3D 渲染</div>'
    +'<div id="jcL3FbText"></div>'
    +'<div style="margin-top:16px"><button type="button" id="jcL3FbClose">关闭 · 回 2D</button></div>'
    +'</div></div>'
@@ -11268,17 +11268,17 @@ window.JarvisLivingSpace={
   q("#jcL3Loading").style.display="none";q("#jcL3Fallback").style.display="none";
   setShell(false);
   var cards=q("#jcL3Cards");
-  if(!companies.length){cards.innerHTML='<div style="padding:24px;max-width:520px;margin:24px auto;border:1px dashed rgba(213,183,123,.4);border-radius:16px;text-align:center"><div style="font-size:16px;font-weight:700;margin-bottom:8px">还没有空间</div><p style="margin:0;line-height:1.7;opacity:.85">先创建一个空间，这里会出现它的专属办公室。真 3D 需要选具体空间并有员工数据，当前没有可进入的办公室。</p></div>';setStatus("");setLive(!!(window.JarvisAdapter&&JarvisAdapter.live));return}
+  if(!companies.length){cards.innerHTML='<div style="padding:24px;max-width:520px;margin:24px auto;border:1px dashed rgba(213,183,123,.4);border-radius:var(--rd-16);text-align:center"><div style="font-size:var(--fs-17);font-weight:var(--fw-bold);margin-bottom:8px">还没有空间</div><p style="margin:0;line-height:1.7;opacity:.85">先创建一个空间，这里会出现它的专属办公室。真 3D 需要选具体空间并有员工数据，当前没有可进入的办公室。</p></div>';setStatus("");setLive(!!(window.JarvisAdapter&&JarvisAdapter.live));return}
   setStatus("共 "+companies.length+" 间办公室，点一间进去");
   setLive(!!(window.JarvisAdapter&&JarvisAdapter.live));
   cards.innerHTML='<p style="padding:16px 16px 0;margin:0;line-height:1.7;opacity:.85">选一间具体空间进入它的 3D 办公室；员工与状态只来自该空间。设备不支持 WebGL 时会如实提示并保留 2D，不冒充已渲染。</p>'
    +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;padding:16px">'
    +companies.map(function(c){
      var n=membersOf(c).length,size=n<=4?"小办公室":n<=10?"中办公室":"大办公室";
-     return '<button type="button" data-space="'+c.id+'" style="text-align:left;border:1px solid rgba(213,183,123,.35);border-radius:16px;padding:18px;cursor:pointer;color:#f2dfb8;background:linear-gradient(135deg,#3a2c17,#172821);min-height:112px">'
-      +'<div style="font-size:20px;font-weight:700"></div>'
+     return '<button type="button" data-space="'+c.id+'" style="text-align:left;border:1px solid rgba(213,183,123,.35);border-radius:var(--rd-16);padding:18px;cursor:pointer;color:#f2dfb8;background:linear-gradient(135deg,#3a2c17,#172821);min-height:112px">'
+      +'<div style="font-size:var(--fs-20);font-weight:var(--fw-bold)"></div>'
       +'<div style="opacity:.9;margin-top:6px">'+size+' · 员工 '+n+' 人</div>'
-      +'<div style="opacity:.75;margin-top:2px;font-size:13px">点击进入这间办公室 ›</div></button>'}).join("")
+      +'<div style="opacity:.75;margin-top:2px;font-size:var(--fs-13)">点击进入这间办公室 ›</div></button>'}).join("")
    +"</div>";
   cards.querySelectorAll("[data-space]").forEach(function(b,i){
    b.firstChild.textContent=companies[i].name;
@@ -11343,7 +11343,7 @@ window.JarvisLivingSpace={
  /* 入口按钮：空间页可见时显示，不改三区定版形态 */
  var btn=document.createElement("button");btn.type="button";btn.id="jcLiving3DBtn";
  btn.textContent="3D 办公室总览";
- btn.style.cssText="position:fixed;right:16px;bottom:16px;z-index:8000;display:none;border:0;border-radius:999px;padding:10px 16px;min-height:44px;background:var(--amber-strong);color:var(--on-accent);font-weight:600;cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.3)";
+ btn.style.cssText="position:fixed;right:16px;bottom:16px;z-index:8000;display:none;border:0;border-radius:var(--rd-pill);padding:10px 16px;min-height:44px;background:var(--amber-strong);color:var(--on-accent);font-weight:var(--fw-med);cursor:pointer;box-shadow:0 4px 16px rgba(0,0,0,.3)";
  btn.onclick=showOverview;document.body.appendChild(btn);
  setInterval(function(){
   var vs=document.getElementById("view-space"),ps=document.getElementById("ph-space"),vo=document.getElementById("view-org"),po=document.getElementById("ph-org");
