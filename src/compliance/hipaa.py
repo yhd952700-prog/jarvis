@@ -10,6 +10,7 @@ and minimum necessary standard enforcement.
 from __future__ import annotations
 
 import time
+from src.common.expiry import epoch_expired
 import uuid
 from dataclasses import dataclass, field
 from enum import Enum
@@ -594,7 +595,7 @@ class BaaManager:
             if b.status == BaaStatus.SIGNED
             and b.effective_date is not None
             and now >= b.effective_date
-            and (b.expiration_date is None or now < b.expiration_date)
+            and not epoch_expired(b.expiration_date, now=now)
         ]
 
     def get_expiring_baas(self, days: int = 30) -> list[BusinessAssociateAgreement]:
@@ -605,7 +606,8 @@ class BaaManager:
             b for b in self._baas.values()
             if b.status == BaaStatus.SIGNED
             and b.expiration_date is not None
-            and now < b.expiration_date <= cutoff
+            and not epoch_expired(b.expiration_date, now=now)
+            and b.expiration_date <= cutoff
         ]
 
     def has_baa(self, entity_name: str) -> bool:
@@ -617,7 +619,7 @@ class BaaManager:
                 and b.status == BaaStatus.SIGNED
                 and b.effective_date is not None
                 and now >= b.effective_date
-                and (b.expiration_date is None or now < b.expiration_date)
+                and not epoch_expired(b.expiration_date, now=now)
             ):
                 return True
         return False

@@ -76,6 +76,7 @@ import contextvars
 import logging
 import threading
 import time
+from src.common.expiry import epoch_expired
 import uuid
 from dataclasses import dataclass
 from typing import Dict, FrozenSet, Iterable, List, Optional
@@ -190,7 +191,9 @@ class SovereigntyGrant:
 
     def is_expired(self, now: Optional[float] = None) -> bool:
         """True once the grant's TTL has elapsed."""
-        return (now if now is not None else time.time()) >= self.expires_at
+        return epoch_expired(
+            self.expires_at,
+            now=now if now is not None else time.time())
 
     @property
     def is_revoked(self) -> bool:

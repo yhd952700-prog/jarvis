@@ -1134,8 +1134,11 @@ def invite_status(token: str) -> Dict[str, Any]:
         return {"ok": False, "state": "used",
                 "message": "这个邀请链接已经用过了，用一次就失效，请让 Owner 重新发一个。"}
     try:
-        expires = datetime.fromisoformat(str(invite["expires_at"])).timestamp()
-    except ValueError:
+        parsed = datetime.fromisoformat(str(invite["expires_at"]))
+        if parsed.tzinfo is None:
+            raise ValueError("naive expires_at")
+        expires = parsed.timestamp()
+    except (ValueError, KeyError, TypeError):
         return {"ok": False, "state": "invalid",
                 "message": "这个邀请链接坏了，请让 Owner 重新发一个。"}
     if time.time() > expires:

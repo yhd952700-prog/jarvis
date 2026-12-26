@@ -34,7 +34,18 @@ from typing import Any, Dict, List, Optional
 from cachetools import Cache as _CachetoolsCache
 from cachetools import LRUCache as _CachetoolsLRUCache
 
+from src.common.expiry import epoch_expired, finite_epoch, finite_ttl
+
 from .cache_models import CacheEntry, CacheStats, CacheTier
+
+
+def _checked_ttl(ttl: Optional[float]) -> Optional[float]:
+    if ttl is None:
+        return None
+    checked = finite_ttl(ttl)
+    if checked is None:
+        raise ValueError(f"ttl must be finite seconds, got {ttl!r}")
+    return checked
 
 
 class CacheTierUnavailableError(RuntimeError):
@@ -128,6 +139,7 @@ class LRUCache:
         cachetools' decision. ``max_size=0`` raises ``ValueError``
         (cachetools: value too large) instead of the old ``IndexError``.
         """
+        ttl = _checked_ttl(ttl)
         with self._lock:
             now = time.time()
             entry = CacheEntry(
@@ -237,7 +249,7 @@ class DiskCache:
 
     # -- tier interface ----------------------------------------------------
     def put(self, key: str, value: Any, ttl: Optional[int] = None) -> None:
-        ttl = ttl if ttl is not None else self.default_ttl
+        ttl = _checked_ttl(ttl if ttl is not None else self.default_ttl)
         now = time.time()
         entry = {
             "key": key,
@@ -271,7 +283,7 @@ class DiskCache:
                 self.stats.cache_misses += 1
                 return None
             expiry = data.get("expiry")
-            if expiry is not None and time.time() > expiry:
+            if epoch_expired(expiry):
                 self._unlink(path)
                 self.stats.expired_count += 1
                 self.stats.cache_misses += 1
@@ -287,7 +299,10 @@ class DiskCache:
         expiry = data.get("expiry")
         if expiry is None:
             return None
-        return max(0, int(expiry - time.time()))
+        parsed = finite_epoch(expiry)
+        if parsed is None:
+            return 0  # 畸形过期按已过期，不报永不过期
+        return max(0, int(parsed - time.time()))
 
     def delete(self, key: str) -> bool:
         with self._lock:
@@ -300,7 +315,7 @@ class DiskCache:
             if data is None:
                 return False
             expiry = data.get("expiry")
-            if expiry is not None and time.time() > expiry:
+            if epoch_expired(expiry):
                 self._unlink(path)
                 return False
             return True
@@ -318,7 +333,7 @@ class DiskCache:
                     removed += 1
                     continue
                 expiry = data.get("expiry")
-                if expiry is not None and time.time() > expiry:
+                if epoch_expired(expiry):
                     self._unlink(path)
                     self.stats.expired_count += 1
                     removed += 1
@@ -411,6 +426,7 @@ class RedisCacheTier:
         return raw
 
     def put(self, key: str, value: Any, ttl: Optional[int] = None) -> None:
+        ttl = _checked_ttl(ttl)
         try:
             blob = json.dumps(value, ensure_ascii=False)
         except TypeError as exc:

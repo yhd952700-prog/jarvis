@@ -8,6 +8,8 @@ from typing import Dict, Any, Optional, List
 from dataclasses import dataclass, field
 import time
 
+from src.common.expiry import epoch_expired
+
 
 class CacheEvictionPolicy:
     """Cache eviction policy enumeration."""
@@ -38,9 +40,7 @@ class CacheEntry:
 
     def is_expired(self) -> bool:
         """Check if the cache entry has expired."""
-        if self.expiry is None:
-            return False
-        return time.time() > self.expiry
+        return epoch_expired(self.expiry)
 
     def touch(self) -> None:
         """Update access time and hit count."""

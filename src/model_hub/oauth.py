@@ -15,6 +15,7 @@ HTTP 经可注入 transport 发出（便于测试）；默认 transport 优先 h
 """
 from __future__ import annotations
 
+import math
 import json
 import os
 import re
@@ -943,6 +944,8 @@ def bundle_expired(
     expires_at = bundle.get("expires_at")
     if not isinstance(expires_at, (int, float)) or isinstance(expires_at, bool):
         return False
+    if not math.isfinite(expires_at):
+        return True  # NaN/inf 过期值按已过期，绝不永不过期
     return (time.time() if now is None else now) >= expires_at - skew_seconds
 
 

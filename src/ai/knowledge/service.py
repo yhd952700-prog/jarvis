@@ -247,6 +247,10 @@ def expiry_state(expires_at: Optional[str], notice_days: int) -> Tuple[str, Opti
     parsed = _parse_stamp(expires_at)
     if parsed is None:
         return "none", None
+    if parsed.tzinfo is not None:
+        from datetime import timezone
+
+        parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
     delta = parsed - utc_now()
     if delta.total_seconds() <= 0:
         return "expired", 0

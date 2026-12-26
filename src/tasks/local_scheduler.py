@@ -619,6 +619,9 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 if row is not None and row[1] != self._host_lease_token:
                     try:
                         held_until = datetime.fromisoformat(str(row[2]))
+                        if held_until.tzinfo is not None:
+                            held_until = held_until.astimezone(
+                                timezone.utc).replace(tzinfo=None)
                     except ValueError:
                         held_until = None  # 损坏行按已过期处理，可接管
                     if held_until is not None and held_until > now:

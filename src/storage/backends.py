@@ -12,6 +12,7 @@ from enum import Enum
 from pathlib import Path
 import json
 from src.common.atomic_write import atomic_write_text
+from src.common.expiry import epoch_expired, finite_ttl
 from src.common.hash_chain import DEFAULT_HASH_ALG, HashChainStoreMixin
 import time
 
@@ -47,7 +48,13 @@ class StorageEntry:
         """Check if entry has expired based on TTL."""
         if self.ttl is None:
             return False
-        return time.time() > self.created_at + self.ttl
+        ttl = finite_ttl(self.ttl)
+        if ttl is None:
+            return True
+        created = finite_ttl(self.created_at)
+        if created is None:
+            return True
+        return epoch_expired(created + ttl)
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary for serialization."""
@@ -340,8 +347,10 @@ class InMemoryBackend(StorageBackend[Any]):
         """Put a value."""
         # Store TTL info if provided
         if ttl is not None:
-            # Simple approach: store expiry time alongside value
-            expiry = time.time() + ttl
+            checked = finite_ttl(ttl)
+            if checked is None:
+                raise ValueError(f"ttl must be finite seconds, got {ttl!r}")
+            expiry = time.time() + checked
             # We'll use a wrapper approach
             self._entries[key] = {"value": value, "expiry": expiry}
         else:
@@ -360,7 +369,7 @@ class InMemoryBackend(StorageBackend[Any]):
             entry = self._entries[key]
             # Check expiry if stored
             if isinstance(entry, dict) and "expiry" in entry:
-                return time.time() < entry["expiry"]
+                return not epoch_expired(entry["expiry"])
             return True
         return False
 
@@ -369,7 +378,7 @@ class InMemoryBackend(StorageBackend[Any]):
         expired_keys = []
         for key, entry in self._entries.items():
             if isinstance(entry, dict) and "expiry" in entry:
-                if time.time() >= entry["expiry"]:
+                if epoch_expired(entry["expiry"]):
                     expired_keys.append(key)
 
         for key in expired_keys:

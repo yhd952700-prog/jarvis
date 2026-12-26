@@ -947,6 +947,10 @@ def _active_releases(releases: Any) -> List[Dict[str, Any]]:
             expires = datetime.fromisoformat(str(r.get("expires_at") or ""))
         except ValueError:
             continue
+        if expires.tzinfo is not None:
+            # 存量 naive 是本地时间口径；aware 行折回本地 naive 再比，
+            # 否则 aware/naive 相减崩掉整个预算判定面。
+            expires = expires.astimezone().replace(tzinfo=None)
         if expires > now:
             out.append(r)
     return out

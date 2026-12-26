@@ -64,6 +64,15 @@ import uuid
 import threading
 
 
+def _naive_utc(value):
+    """aware 过期时刻折回 naive UTC（utc_now 口径），防相减崩。"""
+    from datetime import timezone
+
+    if getattr(value, "tzinfo", None) is not None:
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
+
+
 class IdentityScope(str, Enum):
     """Identity permission scope L0-L7."""
     L0 = "L0"
@@ -118,7 +127,7 @@ class AgentIdentity:
     def is_active(self) -> bool:
         if self.status != IdentityStatus.ACTIVE:
             return False
-        if self.expires_at and utc_now() > self.expires_at:
+        if self.expires_at and utc_now() > _naive_utc(self.expires_at):
             return False
         return True
 

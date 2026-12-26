@@ -409,8 +409,10 @@ class TaskDispatchStore:
                     return {"claimed": True, "reason": "already_claimed",
                             "wake": self._wake_view(wake) if wake else None,
                             "claim": self._claim_view(live)}
-                if live is not None and float(
-                        live["lease_expires_at"] or 0) <= ts:
+                from src.common.expiry import epoch_expired as _epoch_expired
+
+                if live is not None and _epoch_expired(
+                        live["lease_expires_at"] or 0, now=ts):
                     # 过期 lease 残留 claim 同事务回收：执行者已死/
                     # 消失，旧 claim 结算 expired 后本次可重新认领，
                     # 不得永久挡重试（watchdog 是兜底，不是唯一回收）。

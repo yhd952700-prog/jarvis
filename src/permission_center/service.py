@@ -992,7 +992,7 @@ class PermissionCenterService(RequireAgentMixin):
             raise NotFoundError(f"approval request 不存在: {request_id}")
         if row["status"] != "pending":
             raise ConflictError(f"审批已处置（{row['status']}），不可重复决定")
-        if row.get("expires_at") and row["expires_at"] < utc_now_iso():
+        if row.get("expires_at") and _binding_expired(row):
             self.store.decide_request(request_id, "expired", "system",
                                       "超时未批", utc_now_iso())
             raise ConflictError("审批已过期")

@@ -60,6 +60,8 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 
+from src.common.expiry import epoch_expired
+
 from . import files as files_mod
 from .account_context import (
     AccountContext,
@@ -232,7 +234,7 @@ def _owned_record(context: AccountContext,
 
 
 def _check_not_expired(record: Dict[str, Any]) -> None:
-    if time.time() > float(record.get("expires_at") or 0):
+    if epoch_expired(record.get("expires_at") or 0):
         _discard(record["id"])
         raise HTTPException(status_code=410, detail="upload expired",
                             headers=_tus_headers())
@@ -256,7 +258,7 @@ def cleanup_expired_tus_uploads(now: Optional[float] = None) -> int:
             _discard(upload_id)
             removed += 1
             continue
-        if now > float(record.get("expires_at") or 0):
+        if epoch_expired(record.get("expires_at") or 0, now=now):
             with _lock_for(upload_id):
                 _discard(upload_id)
             removed += 1

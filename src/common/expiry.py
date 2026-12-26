@@ -31,6 +31,16 @@ def _finite_epoch(value: Any) -> Optional[float]:
     return parsed if math.isfinite(parsed) else None
 
 
+def finite_epoch(value: Any) -> Optional[float]:
+    """有限 epoch 秒或 None（畸形/NaN/inf/bool 一律 None）。"""
+    return _finite_epoch(value)
+
+
+def finite_ttl(value: Any) -> Optional[float]:
+    """有限 TTL 秒或 None；调用方对 None 决定拒绝还是按过期。"""
+    return _finite_epoch(value)
+
+
 def epoch_expired(value: Any, *, now: Optional[float] = None) -> bool:
     """epoch 秒过期判定；None 未设，畸形/NaN/inf 已过期。"""
     if value is None:

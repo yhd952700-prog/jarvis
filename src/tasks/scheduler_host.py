@@ -175,6 +175,10 @@ def host_lease_busy_reason(scheduler: LocalScheduler) -> Optional[str]:
         expires = datetime.fromisoformat(str(status["expires_at"]))
     except (KeyError, ValueError):
         return None
+    if expires.tzinfo is not None:
+        from datetime import timezone
+
+        expires = expires.astimezone(timezone.utc).replace(tzinfo=None)
     if expires > utc_now():
         return (f"另一个宿主已在运行本地排程器"
                 f"（owner={status.get('owner')}，DB 租约至 "

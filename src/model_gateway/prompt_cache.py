@@ -25,6 +25,7 @@ import os
 import pickle
 import threading
 import time
+from src.common.expiry import epoch_expired, finite_ttl
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -81,9 +82,11 @@ class CacheEntry:
         Returns:
             True if expired
         """
-        if self.expires_at <= 0:
-            return False
-        return time.time() > self.expires_at
+        if isinstance(self.expires_at, (int, float)) \
+                and not isinstance(self.expires_at, bool) \
+                and self.expires_at == 0:
+            return False  # 0 = 不过期（既有口径）
+        return epoch_expired(self.expires_at)
 
     def touch(self) -> None:
         """Record an access to this entry."""
@@ -226,7 +229,8 @@ class MemoryCache:
         """
         with self._lock:
             ttl = ttl_seconds if ttl_seconds is not None else self._default_ttl
-            expires_at = time.time() + ttl if ttl > 0 else 0.0
+            expires_at = (time.time() + ttl
+                          if finite_ttl(ttl) and ttl > 0 else 0.0)
 
             try:
                 size_bytes = len(pickle.dumps(value))
@@ -458,7 +462,8 @@ class DiskCache:
         """
         filepath = self._get_filepath(key)
         ttl = ttl_seconds if ttl_seconds is not None else self._default_ttl
-        expires_at = time.time() + ttl if ttl > 0 else 0.0
+        expires_at = (time.time() + ttl
+                      if finite_ttl(ttl) and ttl > 0 else 0.0)
 
         try:
             size_bytes = len(pickle.dumps(value))

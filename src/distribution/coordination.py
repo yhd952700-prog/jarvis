@@ -44,6 +44,7 @@ import base64
 import contextlib
 import hashlib
 import json
+import math
 import os
 import random
 import sqlite3
@@ -57,6 +58,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import portalocker
 
+from src.common.expiry import epoch_expired
 from src.common.http_client import httpx_client
 
 from src.kernels.execution.fence import (
@@ -773,7 +775,7 @@ class FileLockLease(DistributedLease):
                 self.name, None, None, None, None, released_at, row["epoch"], state
             )
         expires_at = float(row["expires_at"] or 0.0)
-        live = expires_at > time.time()
+        live = not epoch_expired(row["expires_at"] or 0.0)
         return LeaseView(
             self.name,
             holder,
@@ -796,7 +798,7 @@ class FileLockLease(DistributedLease):
         era: Optional[int] = None,
     ) -> Tuple[bool, Optional[FencingToken]]:
         ttl = float(self._default_ttl if ttl_sec is None else ttl_sec)
-        if ttl <= 0:
+        if not math.isfinite(ttl) or ttl <= 0:
             raise ValueError(f"ttl_sec must be > 0, got {ttl}")
         if not owner:
             raise ValueError("owner must be a non-empty string")
@@ -808,7 +810,8 @@ class FileLockLease(DistributedLease):
                 now = time.time()
                 if row and row["holder"] and row["token"] is not None:
                     expires_at = row["expires_at"]
-                    live = expires_at is not None and float(expires_at) > now
+                    live = expires_at is not None and not epoch_expired(
+                        expires_at, now=now)
                     if live and row["holder"] == owner and row["era"] == era:
                         # 同一持有者 + 同一纪元：续租，令牌不变。
                         self._store.write(
@@ -840,7 +843,7 @@ class FileLockLease(DistributedLease):
             return False
         if row["token"] is None or int(row["token"]) != int(want):
             return False
-        if row["expires_at"] is None or float(row["expires_at"]) <= time.time():
+        if row["expires_at"] is None or epoch_expired(row["expires_at"]):
             return False
         return True
 
@@ -849,7 +852,7 @@ class FileLockLease(DistributedLease):
         if want is None:
             return None
         ttl = float(ttl_sec)
-        if ttl <= 0:
+        if not math.isfinite(ttl) or ttl <= 0:
             return None
 
         def _attempt() -> Optional[FencingToken]:
@@ -859,7 +862,7 @@ class FileLockLease(DistributedLease):
                     return None
                 if row["token"] is None or int(row["token"]) != int(want):
                     return None
-                if row["expires_at"] is None or float(row["expires_at"]) <= time.time():
+                if row["expires_at"] is None or epoch_expired(row["expires_at"]):
                     return None  # 已过期：必须重新 acquire 拿更大的令牌
                 now = time.time()
                 self._store.write(
@@ -1599,7 +1602,7 @@ class EtcdLease(_InjectedClientCloseMixin, DistributedLease):
     ) -> Tuple[bool, Optional[FencingToken]]:
         if not owner:
             raise ValueError("owner must be a non-empty string")
-        if float(ttl_sec) <= 0:
+        if not math.isfinite(float(ttl_sec)) or float(ttl_sec) <= 0:
             raise ValueError(f"ttl_sec must be > 0, got {ttl_sec}")
         ttl = max(1, int(float(ttl_sec)))
         era_s = "" if era is None else str(era)
@@ -1658,7 +1661,7 @@ class EtcdLease(_InjectedClientCloseMixin, DistributedLease):
         want = parse_token(token)
         if want is None:
             return None
-        if float(ttl_sec) <= 0:
+        if not math.isfinite(float(ttl_sec)) or float(ttl_sec) <= 0:
             return None
         ttl = max(1, int(float(ttl_sec)))
 

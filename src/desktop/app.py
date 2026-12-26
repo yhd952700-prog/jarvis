@@ -2090,7 +2090,9 @@ class DesktopApp:
     def _set_token(self, token: str, expires: float = 0.0) -> None:
         with (self._auth_lock or contextlib.nullcontext()):
             self._token = str(token or "")
-            self._token_expires = float(expires or 0.0)
+            from src.common.expiry import finite_epoch
+
+            self._token_expires = finite_epoch(expires) or 0.0
 
     def _clear_token(self) -> None:
         with (self._auth_lock or contextlib.nullcontext()):

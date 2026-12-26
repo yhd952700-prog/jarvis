@@ -10,6 +10,7 @@ notification procedures, and privacy by design checklists.
 from __future__ import annotations
 
 import time
+from src.common.expiry import epoch_expired
 import uuid
 from dataclasses import dataclass, field
 from enum import Enum
@@ -394,7 +395,8 @@ class DataSubjectRightsManager:
         now = time.time()
         return [
             r for r in self._requests.values()
-            if r.status in ("pending", "processing") and now > r.deadline
+            if r.status in ("pending", "processing")
+            and epoch_expired(r.deadline, now=now)
         ]
 
     def register_user_data(self, user_id: str, data: dict[str, Any]) -> None:
@@ -507,7 +509,7 @@ class ConsentManager:
                 continue
             if record.status != ConsentStatus.GRANTED:
                 continue
-            if record.expires_at and now > record.expires_at:
+            if epoch_expired(record.expires_at, now=now):
                 continue
             if scope and record.scope and scope not in record.scope:
                 continue
@@ -530,7 +532,7 @@ class ConsentManager:
         return [
             r for r in self._consents.get(user_id, [])
             if r.status == ConsentStatus.GRANTED
-            and (r.expires_at is None or now < r.expires_at)
+            and not epoch_expired(r.expires_at, now=now)
         ]
 
     def get_expired_consents(self) -> list[ConsentRecord]:
@@ -539,7 +541,7 @@ class ConsentManager:
         expired = []
         for records in self._consents.values():
             for r in records:
-                if r.expires_at and now > r.expires_at and r.status == ConsentStatus.GRANTED:
+                if epoch_expired(r.expires_at, now=now) and r.status == ConsentStatus.GRANTED:
                     expired.append(r)
         return expired
 

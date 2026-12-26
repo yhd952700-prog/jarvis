@@ -25,6 +25,15 @@ import threading
 from src.kernels._crosscutting import kernel_action
 
 
+def _naive_utc(value):
+    """aware 过期时刻折回 naive UTC（utc_now 口径），防相减崩。"""
+    from datetime import timezone
+
+    if getattr(value, "tzinfo", None) is not None:
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
+
+
 class TrustScope(str, Enum):
     """Trust evaluation scope L0-L7."""
     L0 = "L0"
@@ -103,7 +112,7 @@ class TrustScore:
         """True when the validity window has closed."""
         if self.valid_until is None:
             return False
-        return utc_now() > self.valid_until
+        return utc_now() > _naive_utc(self.valid_until)
 
     def _update_level(self):
         """Update trust level based on score."""
@@ -143,7 +152,7 @@ class TrustChainLink:
     def is_expired(self) -> bool:
         if self.expires_at is None:
             return False
-        return utc_now() > self.expires_at
+        return utc_now() > _naive_utc(self.expires_at)
 
 
 @dataclass

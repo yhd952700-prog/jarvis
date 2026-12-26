@@ -738,10 +738,13 @@ def build_router(
                 # 不消费已有保险库批准，绝不误写。
                 import time as _time
 
+                from src.common.expiry import epoch_expired
+
                 expired = status["status"] == "expired" or (
                     status["status"] == "pending"
                     and status.get("expires_at") is not None
-                    and float(status["expires_at"]) <= _time.time())
+                    and epoch_expired(status["expires_at"],
+                                      now=_time.time()))
                 raise HTTPException(status_code=409, detail={
                     "code": "write_tool_approval_expired" if expired
                     else "write_tool_not_approved",

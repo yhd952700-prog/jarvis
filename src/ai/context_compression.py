@@ -63,6 +63,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from src.common.env_parse import env_int
+from src.common.expiry import epoch_expired, finite_epoch
 
 logger = logging.getLogger("jarvis.ai.context_compression")
 
@@ -441,10 +442,11 @@ class SpaceOriginalStore:
             except Exception:  # noqa: BLE001 - 坏条目直接清
                 path.unlink(missing_ok=True)
                 continue
-            if float(data.get("expires_at") or 0) <= now:
+            if epoch_expired(data.get("expires_at") or 0, now=now):
                 path.unlink(missing_ok=True)
                 continue
-            entries.append((float(data.get("created_at") or 0), path, size))
+            entries.append((finite_epoch(data.get("created_at")) or 0.0,
+                            path, size))
             total += size
         entries.sort(key=lambda item: item[0])
         while entries and (len(entries) > self._max_entries
@@ -468,7 +470,7 @@ class SpaceOriginalStore:
                 return None
             if data.get("space_id") != space_id:
                 return None
-            if float(data.get("expires_at") or 0) <= time.time():
+            if epoch_expired(data.get("expires_at") or 0):
                 path.unlink(missing_ok=True)
                 return None
             text = data.get("text")
