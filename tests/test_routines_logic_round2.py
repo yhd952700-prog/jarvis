@@ -67,7 +67,7 @@ def _mk(store, name="晨报", owner="boss"):
     return store.create_routine(
         name=name, owner_account_id=owner, created_by=owner,
         trigger_type="schedule", schedule="0 9 * * *", timezone_name="UTC",
-        action_kind="chat", action_text="汇总待办", plan_title=name,
+        action_kind="chat_message", action_text="汇总待办", plan_title=name,
         plan_goal="每日汇总", plan_steps=[],
     )
 
@@ -91,7 +91,7 @@ def test_routine_store_crud_and_owner_filter(store):
 def test_routine_run_records_and_failures(store):
     rid = _mk(store)["routine_id"]
     now = time.time()
-    store.record_run(routine_id=rid, trigger="cron", reason="", status="ok",
+    store.record_run(routine_id=rid, trigger="cron", reason="", status="success",
                      started_at=now - 10, ended_at=now - 9)
     store.record_run(routine_id=rid, trigger="cron", reason="", status="failed",
                      error="boom", started_at=now - 5, ended_at=now - 4)

@@ -67,6 +67,19 @@ from src.common.cron_value import (
     flag_or_none,
     timezone_name_or_none,
 )
+from src.common.draft_value import clean_draft_body
+from src.common.routine_value import (
+    RUN_STATUSES,
+    artifacts_or_none,
+    e6_json_or_none,
+    plan_steps_json_or_none,
+    plan_steps_or_none,
+    routine_body_or_none,
+    routine_id_or_none,
+    routine_label_or_none,
+    space_id_or_none,
+    tokens_or_none,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -641,6 +654,35 @@ def default_routines_db() -> str:
     return resolve_queue_file("routines.db", env_var=ROUTINE_ENV_VAR)
 
 
+def _judged_label(value: Any, field: str, *, required: bool = False) -> str:
+    label = routine_label_or_none(value, field)
+    if label is None or (required and not label):
+        raise RoutineError(422, f"bad_{field}", f"{field} 不合法")
+    return label
+
+
+def _judged_body(value: Any, field: str, *, required: bool = False) -> str:
+    body = routine_body_or_none(value, field)
+    if body is None or (required and not body):
+        raise RoutineError(422, f"bad_{field}", f"{field} 不合法")
+    return body
+
+
+def _judged_space(value: Any) -> Optional[str]:
+    space = space_id_or_none(value)
+    if space is None and value is not None and not (
+            isinstance(value, str) and not value.strip()):
+        raise RoutineError(422, "bad_space_id", "space_id 不合法")
+    return space
+
+
+def _judged_flag(value: Any, field: str) -> bool:
+    flag = flag_or_none(value)
+    if flag is None:
+        raise RoutineError(422, "bad_flag", f"{field} 只能是开或关")
+    return flag
+
+
 class RoutineStore(SqliteCloseMixin):
     def __init__(self, db_path: Optional[str] = None) -> None:
         self._db_path = str(db_path or default_routines_db())
@@ -727,6 +769,39 @@ class RoutineStore(SqliteCloseMixin):
                        space_id: Optional[str] = None) -> Dict[str, Any]:
         if trigger_type not in ALLOWED_TRIGGERS:
             raise RoutineError(422, "bad_trigger", f"没有这种触发器：{trigger_type!r}")
+        # 例程本体判定（routine-check）：网关 cap 不是唯一门，
+        # 内部写面此前全无判定——空/换行/超长名、无主例程、
+        # 未知 action_kind（永不执行永不浮现）、auto_run=
+        # "false" 读回开、字符串 plan_steps 存成字符、list
+        # space_id 存成 repr 全落盘。
+        name = _judged_label(name, "name", required=True)
+        owner_account_id = _judged_label(
+            owner_account_id, "owner_account_id", required=True)
+        created_by = _judged_label(created_by, "created_by", required=True)
+        if action_kind not in ALLOWED_ACTIONS:
+            raise RoutineError(422, "bad_action", f"没有这种动作：{action_kind!r}")
+        action_text = _judged_body(
+            action_text, "action_text",
+            required=action_kind in (
+                ACTION_CHAT_MESSAGE, ACTION_WEB_RESEARCH, ACTION_AGENT_GOAL))
+        plan_title = _judged_label(
+            plan_title, "plan_title",
+            required=action_kind == ACTION_CREATE_PLAN)
+        plan_goal = _judged_body(plan_goal, "plan_goal")
+        judged_steps = plan_steps_or_none(plan_steps)
+        if judged_steps is None or (
+                action_kind == ACTION_CREATE_PLAN and not judged_steps):
+            raise RoutineError(422, "bad_plan_steps", "计划步骤不合法")
+        plan_steps = judged_steps
+        agent_bot = _judged_label(agent_bot, "agent_bot")
+        source = _judged_label(source, "source")
+        space_id = _judged_space(space_id)
+        first_run_pending = _judged_flag(first_run_pending, "first_run_pending")
+        auto_run = _judged_flag(auto_run, "auto_run")
+        if webhook_secret is None:
+            webhook_secret = ""
+        if not isinstance(webhook_secret, str) or len(webhook_secret) > 512:
+            raise RoutineError(422, "bad_webhook_secret", "webhook 密钥不合法")
         trigger_config = validate_trigger_config(trigger_type, trigger_config or {})
         window_start = validate_window(window_start)
         window_end = validate_window(window_end)
@@ -768,12 +843,12 @@ class RoutineStore(SqliteCloseMixin):
                 (
                     routine_id, name, owner_account_id, created_by, trigger_type,
                     schedule, timezone_name, secret_hash, action_kind, action_text,
-                    str(agent_bot or ""), _dumps(trigger_config),
+                    agent_bot, _dumps(trigger_config),
                     plan_title, plan_goal, _dumps(list(plan_steps)), next_run, now, now,
                     1 if first_run_pending else 0, source,
                     window_start, window_end, 1 if auto_run else 0,
                     cost_limit, cost_period,
-                    (str(space_id).strip() or None) if space_id else None,
+                    space_id,
                 ),
             )
             self._conn.commit()
@@ -783,6 +858,11 @@ class RoutineStore(SqliteCloseMixin):
         """R6 Fix-C (R6-7): 同名例程查找 -- 同一归属账号下名字完全相同
         （去首尾空格后精确匹配）的例程。新建时弹确认框的判定依据；
         不同的账号同名不算冲突。"""
+        name = routine_label_or_none(name, "name")
+        owner_account_id = routine_label_or_none(
+            owner_account_id, "owner_account_id")
+        if not name or not owner_account_id:
+            return []
         with self._lock:
             rows = self._conn.execute(
                 "SELECT * FROM routines WHERE owner_account_id=? AND name=?"
@@ -804,6 +884,9 @@ class RoutineStore(SqliteCloseMixin):
         return items
 
     def get_routine(self, routine_id: str) -> Optional[Dict[str, Any]]:
+        routine_id = routine_id_or_none(routine_id)
+        if routine_id is None:
+            return None
         with self._lock:
             row = self._conn.execute(
                 "SELECT * FROM routines WHERE routine_id=?", (routine_id,)
@@ -829,14 +912,27 @@ class RoutineStore(SqliteCloseMixin):
         params: List[Any] = []
         if space_id is not None:
             # Space 隔离：只列归属该 Space 的例程，全局/他 Space 不串入。
-            clauses.append("space_id=?")
-            params.append(space_id)
-        if owners is not None:
-            if not owners:
+            # 坏形状 space 读空集，绝不崩绑参、绝不退回全局列表。
+            judged_space = space_id_or_none(space_id)
+            if judged_space is None:
                 return []
-            placeholders = ", ".join("?" for _ in owners)
+            clauses.append("space_id=?")
+            params.append(judged_space)
+        if owners is not None:
+            # 裸字符串不是名单（此前逐字拆成单字符 owner 全读空），
+            # 非字符串条目过滤；过滤后为空读空集不退回全表。
+            if isinstance(owners, (str, bytes)) or not isinstance(
+                    owners, Sequence):
+                return []
+            judged_owners = [
+                label for label in (
+                    routine_label_or_none(owner, "owner_account_id")
+                    for owner in owners) if label]
+            if not judged_owners:
+                return []
+            placeholders = ", ".join("?" for _ in judged_owners)
             clauses.append(f"owner_account_id IN ({placeholders})")
-            params.extend(owners)
+            params.extend(judged_owners)
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
         params.extend(clamp_page(limit, offset))
         with self._lock:
@@ -864,6 +960,10 @@ class RoutineStore(SqliteCloseMixin):
     def claim_trigger_fire(self, routine_id: str, source_key: str) -> bool:
         """原子地认领一次触发：首次返回 True，同一 (例程, 来源键)
         再来返回 False。落盘记账，重启不重复触发。"""
+        routine_id = routine_id_or_none(routine_id)
+        source_key = routine_label_or_none(source_key, "routine_id")
+        if routine_id is None or not source_key:
+            return False
         with self._lock:
             cursor = self._conn.execute(
                 "INSERT OR IGNORE INTO routine_trigger_fires(routine_id, source_key, fired_at)"
@@ -876,6 +976,9 @@ class RoutineStore(SqliteCloseMixin):
     def claim_missed_digest(self, occurrence: str) -> bool:
         """原子地认领一次错过例程汇总：首次返回 True，同一 occurrence
         再来返回 False。落盘记账，重启不重发（R4 F-9061）。"""
+        occurrence = routine_label_or_none(occurrence, "routine_id")
+        if not occurrence:
+            return False
         with self._lock:
             cursor = self._conn.execute(
                 "INSERT OR IGNORE INTO routine_missed_digests(occurrence, created_at)"
@@ -887,6 +990,9 @@ class RoutineStore(SqliteCloseMixin):
 
     def release_missed_digest(self, occurrence: str) -> None:
         """撤回一次错过例程汇总的认领（通知发送失败时调用，下次开机可重试）。"""
+        occurrence = routine_label_or_none(occurrence, "routine_id")
+        if not occurrence:
+            return
         with self._lock:
             self._conn.execute(
                 "DELETE FROM routine_missed_digests WHERE occurrence=?",
@@ -895,6 +1001,9 @@ class RoutineStore(SqliteCloseMixin):
             self._conn.commit()
 
     def update_routine(self, routine_id: str, **fields: Any) -> Dict[str, Any]:
+        routine_id = routine_id_or_none(routine_id)
+        if routine_id is None:
+            raise RoutineError(404, "routine_not_found", "例程不存在")
         allowed = {
             "name", "trigger_type", "schedule", "timezone", "action_kind",
             "action_text", "agent_bot", "plan_title", "plan_goal", "plan_steps_json",
@@ -936,6 +1045,39 @@ class RoutineStore(SqliteCloseMixin):
             elif key == "consecutive_failures":
                 if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                     raise RoutineError(422, "bad_failures", "连续失败次数必须是非负整数")
+            elif key == "name":
+                value = _judged_label(value, "name", required=True)
+            elif key == "action_kind":
+                if value not in ALLOWED_ACTIONS:
+                    raise RoutineError(422, "bad_action", f"没有这种动作：{value!r}")
+            elif key == "action_text":
+                value = _judged_body(value, "action_text")
+            elif key == "plan_title":
+                value = _judged_label(value, "plan_title")
+            elif key == "plan_goal":
+                value = _judged_body(value, "plan_goal")
+            elif key == "agent_bot":
+                value = _judged_label(value, "agent_bot")
+            elif key == "source":
+                value = _judged_label(value, "source")
+            elif key == "space_id":
+                value = _judged_space(value)
+            elif key in ("window_start", "window_end"):
+                value = validate_window(value)
+            elif key == "cost_limit":
+                value = validate_cost_limit(value)
+            elif key == "cost_period":
+                value = validate_cost_period(value)
+            elif key == "plan_steps_json":
+                judged_json = plan_steps_json_or_none(value)
+                if judged_json is None:
+                    raise RoutineError(422, "bad_plan_steps", "计划步骤不合法")
+                value = judged_json
+            elif key == "e6_json":
+                judged_json = e6_json_or_none(value)
+                if judged_json is None:
+                    raise RoutineError(422, "bad_e6", "e6 配置不合法")
+                value = judged_json
             judged[key] = value
         sets: List[str] = ["updated_at=?"]
         params: List[Any] = [time.time()]
@@ -953,6 +1095,9 @@ class RoutineStore(SqliteCloseMixin):
         return self.get_routine(routine_id) or {}
 
     def delete_routine(self, routine_id: str) -> None:
+        routine_id = routine_id_or_none(routine_id)
+        if routine_id is None:
+            raise RoutineError(404, "routine_not_found", "例程不存在")
         with self._lock:
             cursor = self._conn.execute(
                 "DELETE FROM routines WHERE routine_id=?", (routine_id,)
@@ -991,45 +1136,43 @@ class RoutineStore(SqliteCloseMixin):
             raise RoutineError(404, "routine_not_found", f"例程不存在：{routine_id}")
         fields: Dict[str, Any] = {}
         if name is not None:
-            new_name = str(name).strip()
-            if not new_name:
-                raise RoutineError(422, "empty_name", "例程名字不能为空")
-            if len(new_name) > 200:
-                raise RoutineError(422, "name_too_long", "例程名字最多 200 个字")
-            fields["name"] = new_name
+            fields["name"] = _judged_label(name, "name", required=True)
         if window_start is not None:
             fields["window_start"] = validate_window(window_start)
         if window_end is not None:
             fields["window_end"] = validate_window(window_end)
         if auto_run is not None:
-            fields["auto_run"] = 1 if auto_run else 0
+            fields["auto_run"] = 1 if _judged_flag(auto_run, "auto_run") else 0
         if cost_limit is not _UNSET:
             fields["cost_limit"] = validate_cost_limit(cost_limit)
         if cost_period is not None:
             fields["cost_period"] = validate_cost_period(cost_period)
         if action_text is not None:
-            new_text = str(action_text).strip()
-            if not new_text and routine.get("action_kind") in (
-                    ACTION_CHAT_MESSAGE, ACTION_WEB_RESEARCH, ACTION_AGENT_GOAL):
-                raise RoutineError(422, "empty_action", "例程要做的事不能为空")
-            if len(new_text) > 2000:
-                raise RoutineError(422, "action_too_long", "例程内容最多 2000 个字")
-            fields["action_text"] = new_text
+            fields["action_text"] = _judged_body(
+                action_text, "action_text",
+                required=routine.get("action_kind") in (
+                    ACTION_CHAT_MESSAGE, ACTION_WEB_RESEARCH,
+                    ACTION_AGENT_GOAL))
         if agent_bot is not None:
-            fields["agent_bot"] = str(agent_bot).strip()[:200]
+            fields["agent_bot"] = _judged_label(agent_bot, "agent_bot")
         if space_id is not _UNSET:
             # 显式归属：字符串=该 Space（网关已验成员），None=移回全局。
-            fields["space_id"] = (str(space_id).strip() or None) if space_id else None
+            fields["space_id"] = _judged_space(space_id)
         if schedule is not None or timezone_name is not None:
             if routine.get("trigger_type") != TRIGGER_SCHEDULE:
                 raise RoutineError(
                     422, "not_schedule",
                     "webhook 例程没有定时，改不了时间；要改时间先删了重建一个定时例程",
                 )
-            new_schedule = (schedule if schedule is not None
-                            else str(routine.get("schedule") or "")).strip()
-            new_timezone = (timezone_name if timezone_name is not None
-                            else str(routine.get("timezone") or "Asia/Shanghai")).strip()
+            raw_schedule = (schedule if schedule is not None
+                            else routine.get("schedule") or "")
+            raw_timezone = (timezone_name if timezone_name is not None
+                            else routine.get("timezone") or "Asia/Shanghai")
+            if not isinstance(raw_schedule, str) or not isinstance(
+                    raw_timezone, str):
+                raise RoutineError(422, "bad_schedule", "定时不合法")
+            new_schedule = raw_schedule.strip()
+            new_timezone = raw_timezone.strip()
             cron = CronSchedule(new_schedule)
             tz = resolve_timezone(new_timezone)
             fields["schedule"] = new_schedule
@@ -1042,7 +1185,8 @@ class RoutineStore(SqliteCloseMixin):
         return self.update_routine(routine_id, **fields)
 
     def verify_webhook_secret(self, routine_id: str, secret: str) -> bool:
-        if not isinstance(secret, str) or not secret:
+        routine_id = routine_id_or_none(routine_id)
+        if routine_id is None or not isinstance(secret, str) or not secret:
             return False
         with self._lock:
             row = self._conn.execute(
@@ -1061,6 +1205,9 @@ class RoutineStore(SqliteCloseMixin):
 
         旧密钥立即失效；要再接 webhook 须轮换出一个新密钥。
         """
+        routine_id = routine_id_or_none(routine_id)
+        if routine_id is None:
+            raise RoutineError(404, "routine_not_found", "例程不存在")
         with self._lock:
             cursor = self._conn.execute(
                 "UPDATE routines SET webhook_secret_hash='', updated_at=?"
@@ -1078,6 +1225,9 @@ class RoutineStore(SqliteCloseMixin):
         返回 {"routine": ..., "webhook_secret": "<新密钥，只显示这一次>"}；
         旧密钥立即失效。调用方须把新密钥交给调用方保存，丢了只能再轮换。
         """
+        routine_id = routine_id_or_none(routine_id)
+        if routine_id is None:
+            raise RoutineError(404, "routine_not_found", "例程不存在")
         secret = generate_webhook_secret()
         digest = hashlib.sha256(secret.encode("utf-8")).hexdigest()
         with self._lock:
@@ -1098,6 +1248,27 @@ class RoutineStore(SqliteCloseMixin):
                    artifacts: Optional[Sequence[str]] = None,
                    tokens_used: int = 0, plan_id: str = "",
                    started_at: float, ended_at: float) -> Dict[str, Any]:
+        # 运行记录判定（routine-check）：未知 status/tokens 垃圾/
+        # inf 时刻此前崩 int() 或原样落盘毒化汇总；结果/错误
+        # 文本清洗有界（失败记录不能因文本形状记不上）。
+        routine_id = routine_id_or_none(routine_id)
+        trigger = routine_label_or_none(trigger, "source")
+        plan_id = routine_label_or_none(plan_id, "routine_id")
+        judged_tokens = tokens_or_none(tokens_used)
+        judged_artifacts = artifacts_or_none(artifacts)
+        started = epoch_or_none(started_at)
+        ended = epoch_or_none(ended_at)
+        if (routine_id is None or not trigger or plan_id is None
+                or status not in RUN_STATUSES or judged_tokens is None
+                or judged_artifacts is None or started is None
+                or ended is None):
+            raise RoutineError(422, "bad_run", "运行记录不合法")
+        tokens_used = judged_tokens
+        artifacts = judged_artifacts
+        started_at, ended_at = started, ended
+        reason = clean_draft_body(reason, 2000)
+        result_text = clean_draft_body(result_text, 20000)
+        error = clean_draft_body(error, 20000)
         run_id = _new_id("rrun")
         with self._lock:
             self._conn.execute(
@@ -1107,8 +1278,9 @@ class RoutineStore(SqliteCloseMixin):
                 " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     run_id, routine_id, trigger, reason, status, result_text, error,
-                    _dumps(list(artifacts or [])), int(tokens_used), plan_id,
-                    started_at, ended_at, int((ended_at - started_at) * 1000),
+                    _dumps(artifacts), tokens_used, plan_id,
+                    started_at, ended_at,
+                    max(0, int((ended_at - started_at) * 1000)),
                 ),
             )
             self._conn.commit()
@@ -1128,12 +1300,15 @@ class RoutineStore(SqliteCloseMixin):
                 space_id=routine.get("space_id"),
                 status=status, source="routine",
                 created_at=started_at, updated_at=ended_at,
-                artifacts=list(artifacts or []))
+                artifacts=artifacts)
         except Exception:  # noqa: BLE001
             logger.exception("routine run ledger sync failed: %s", run_id)
         return record
 
     def get_run(self, run_id: str) -> Optional[Dict[str, Any]]:
+        run_id = routine_id_or_none(run_id)
+        if run_id is None:
+            return None
         with self._lock:
             row = self._conn.execute(
                 "SELECT * FROM routine_runs WHERE run_id=?", (run_id,)
@@ -1145,6 +1320,9 @@ class RoutineStore(SqliteCloseMixin):
         return item
 
     def list_runs(self, routine_id: str, *, limit: int = 50, offset: int = 0) -> List[Dict[str, Any]]:
+        routine_id = routine_id_or_none(routine_id)
+        if routine_id is None:
+            return []
         with self._lock:
             rows = self._conn.execute(
                 "SELECT * FROM routine_runs WHERE routine_id=?"
@@ -1161,7 +1339,22 @@ class RoutineStore(SqliteCloseMixin):
     def recent_failures(self, *, owners: Optional[Sequence[str]] = None,
                         since: Optional[float] = None, limit: int = 100) -> List[Dict[str, Any]]:
         """最近失败的运行（角标与通知用）。"""
-        moment = float(since if since is not None else time.time() - 7 * 24 * 3600)
+        if since is None:
+            moment = time.time() - 7 * 24 * 3600
+        else:
+            judged_since = epoch_or_none(since)
+            if judged_since is None:
+                return []
+            moment = judged_since
+        if owners is not None:
+            if isinstance(owners, (str, bytes)) or not isinstance(
+                    owners, Sequence):
+                return []
+            owners = [label for label in (
+                routine_label_or_none(owner, "owner_account_id")
+                for owner in owners) if label]
+            if not owners:
+                return []
         with self._lock:
             rows = self._conn.execute(
                 "SELECT r.* FROM routine_runs r JOIN routines t ON t.routine_id = r.routine_id"
@@ -1190,6 +1383,7 @@ class RoutineStore(SqliteCloseMixin):
         return row is not None and str(row["value"]) == "1"
 
     def set_paused_all(self, paused: bool) -> bool:
+        paused = _judged_flag(paused, "paused_all")
         with self._lock:
             self._conn.execute(
                 "INSERT INTO routine_settings(key, value) VALUES('paused_all', ?)"
