@@ -5434,6 +5434,24 @@ begin
       '\Documents\EasyEDA') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\EasyEDA') or
+    { PADSZuken用户数据根精确同拒（第三百二十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      Documents\PADS（工程）、
+      {userappdata}\PADS（设置）、
+      Documents\Zuken（工程）与
+      {userappdata}\Zuken（设置）
+      本身三面零覆盖——卸载递归删连带删
+      电路板工程与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\PADS') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\PADS') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\Zuken') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Zuken') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -9068,6 +9086,24 @@ begin
       '\Documents\EasyEDA') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\EasyEDA') or
+    { PADSZuken用户数据根精确同拒（第三百二十批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      Documents\PADS（工程）、
+      {userappdata}\PADS（设置）、
+      Documents\Zuken（工程）与
+      {userappdata}\Zuken（设置）
+      本身三面零覆盖——卸载递归删连带删
+      电路板工程与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\PADS') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\PADS') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\Zuken') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Zuken') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

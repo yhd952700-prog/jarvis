@@ -25190,3 +25190,78 @@ def test_orcad_easyeda_user_data_roots_rejected() -> None:
         assert needle in macro, (
             f"NSI OrCADEasyEDA用户数据根宏缺 {needle}")
     assert "OrCADEasyEDA用户数据根" in macro
+
+def test_pads_zuken_user_data_roots_rejected() -> None:
+    """320C: PADS/Zuken user data roots.
+
+    Documents\\PADS (projects),
+    %APPDATA%\\PADS (settings),
+    Documents\\Zuken (projects) and
+    %APPDATA%\\Zuken (settings) are in no
+    exact set on any face. Chosen as program,
+    data or backup dir, recursive deletion
+    removes board projects and settings,
+    with no recovery. Reject exactly on all
+    faces; dedicated subdirs and ordinary
+    same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百二十批 C" in text, (
+            f"{face} PADSZuken用户数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\documents\\pads",
+        "c:\\users\\u\\appdata\\roaming\\pads",
+        "c:\\users\\u\\documents\\zuken",
+        "c:\\users\\u\\appdata\\roaming\\zuken",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    profile = "C:\\Users\\u"
+    appdata = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(profile + "\\Documents\\PADS")
+    assert is_root(appdata + "\\PADS\\")
+    assert is_root(profile + "\\Documents\\Zuken")
+    assert is_root(appdata + "\\Zuken")
+    assert not is_root(
+        profile + "\\Documents\\PADS\\JarvisData")
+    assert not is_root("D:\\PADS")
+    assert not is_root("D:\\Zuken")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in (
+                ("{%USERPROFILE}", "Documents\\PADS"),
+                ("{userappdata}", "PADS"),
+                ("{%USERPROFILE}", "Documents\\Zuken"),
+                ("{userappdata}", "Zuken")):
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺PADSZuken用户"
+                f"数据根 {leaf}")
+        assert "PADSZuken用户数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ('"PADS"', '"Zuken"'):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺PADSZuken用户"
+                f"数据根 {needle}")
+        assert "PADSZuken用户数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    for needle in ('"$PROFILE\\Documents\\PADS"',
+                   '"$R3\\PADS"',
+                   '"$PROFILE\\Documents\\Zuken"',
+                   '"$R3\\Zuken"'):
+        assert needle in macro, (
+            f"NSI PADSZuken用户数据根宏缺 {needle}")
+    assert "PADSZuken用户数据根" in macro

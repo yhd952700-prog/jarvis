@@ -3436,7 +3436,22 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "OrCAD" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "OrCAD" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "EasyEDA" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "EasyEDA" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "EasyEDA" }),
+  # PADSZuken用户数据根精确同拒（第三百二十批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：
+  # Documents\PADS（工程）、
+  # %APPDATA%\PADS（设置）、
+  # Documents\Zuken（工程）与
+  # %APPDATA%\Zuken（设置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 卸载递归删连带删电路板工程与设置，
+  # 再无恢复。精确相等即拒；专用子目录与
+  # 普通同名目录照常放行。
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "PADS" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "PADS" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Zuken" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Zuken" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -6920,7 +6935,22 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "OrCAD" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "OrCAD" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "EasyEDA" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "EasyEDA" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "EasyEDA" }),
+  # PADSZuken用户数据根精确同拒（第三百二十批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：
+  # Documents\PADS（工程）、
+  # %APPDATA%\PADS（设置）、
+  # Documents\Zuken（工程）与
+  # %APPDATA%\Zuken（设置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 卸载递归删连带删电路板工程与设置，
+  # 再无恢复。精确相等即拒；专用子目录与
+  # 普通同名目录照常放行。
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "PADS" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "PADS" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Zuken" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Zuken" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
