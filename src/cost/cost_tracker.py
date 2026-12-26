@@ -60,6 +60,35 @@ class AggregationPeriod(str, Enum):
     MONTHLY = "monthly"
 
 
+#: One record/budget beyond this is not a cost entry; it
+#: also keeps totals/export JSON finite (1e308 + 1e308
+#: exported Infinity, invalid JSON).
+MAX_COST_AMOUNT = 1_000_000_000_000.0
+#: Timestamp window: epoch .. 2100-01-01 UTC.  Inf/NaN/huge
+#: crashed aggregation's fromtimestamp.
+MAX_COST_TIMESTAMP = 4102444800.0
+
+
+def _enum_or_none(enum_cls, value):
+    if isinstance(value, enum_cls):
+        return value
+    if isinstance(value, str):
+        try:
+            return enum_cls(value.strip().lower())
+        except ValueError:
+            return None
+    return None
+
+
+def _amount_or_none(value):
+    from src.common.money_amount import finite_nonnegative
+
+    amount = finite_nonnegative(value)
+    if amount is None or amount > MAX_COST_AMOUNT:
+        return None
+    return amount
+
+
 @dataclass
 class CostRecord:
     """A single cost record entry.
@@ -85,10 +114,48 @@ class CostRecord:
     metadata: Dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        from src.common.money_amount import finite_nonnegative
-        if finite_nonnegative(self.amount) is None:
+        from src.common.usage_value import (
+            MAX_USAGE_ID_CHARS, MAX_USAGE_MODEL_CHARS,
+            usage_label_or_none)
+
+        category = _enum_or_none(CostCategory, self.category)
+        if category is None:
+            raise ValueError("Cost category is invalid")
+        self.category = category
+        amount = _amount_or_none(self.amount)
+        if amount is None:
             raise ValueError(
-                f"Cost amount must be finite and >= 0: {self.amount}")
+                "Cost amount must be finite and >= 0 (bounded)")
+        self.amount = amount
+        provider = usage_label_or_none(
+            self.provider, MAX_USAGE_MODEL_CHARS)
+        if not provider:
+            raise ValueError("Cost provider is invalid")
+        self.provider = provider
+        if (isinstance(self.timestamp, bool)
+                or not isinstance(self.timestamp, (int, float))
+                or not 0 <= float(self.timestamp)
+                <= MAX_COST_TIMESTAMP):
+            raise ValueError("Cost timestamp is invalid")
+        self.timestamp = float(self.timestamp)
+        resource = usage_label_or_none(
+            self.resource_id, MAX_USAGE_ID_CHARS)
+        if resource is None:
+            raise ValueError("Cost resource_id is invalid")
+        self.resource_id = resource or None
+        if (not isinstance(self.description, str)
+                or len(self.description) > 2000
+                or any(ord(ch) < 32 and ch not in "\n\t"
+                       for ch in self.description)):
+            raise ValueError("Cost description is invalid")
+        record_id = usage_label_or_none(
+            self.record_id, MAX_USAGE_ID_CHARS)
+        if not record_id:
+            raise ValueError("Cost record_id is invalid")
+        self.record_id = record_id
+        if not isinstance(self.metadata, dict) or any(
+                not isinstance(k, str) for k in self.metadata):
+            raise ValueError("Cost metadata must be a dict")
 
     @property
     def datetime(self) -> datetime:
@@ -131,11 +198,45 @@ class Budget:
     space_id: str = ""
 
     def __post_init__(self) -> None:
-        from src.common.money_amount import finite_nonnegative
-        if finite_nonnegative(self.limit) is None:
-            raise ValueError("Budget limit must be finite and >= 0")
-        if finite_nonnegative(self.current_spend) is None:
-            raise ValueError("Budget current_spend must be finite and >= 0")
+        from src.common.ratio_value import bounded_ratio
+        from src.common.usage_value import (
+            MAX_USAGE_MODEL_CHARS,
+            usage_label_or_none, usage_space_or_none)
+
+        name = usage_label_or_none(
+            self.name, MAX_USAGE_MODEL_CHARS)
+        if not name:
+            raise ValueError("Budget name is invalid")
+        self.name = name
+        limit = _amount_or_none(self.limit)
+        spend = _amount_or_none(self.current_spend)
+        if limit is None or spend is None:
+            raise ValueError(
+                "Budget limit/spend must be finite, >= 0, bounded")
+        self.limit = limit
+        self.current_spend = spend
+        period = _enum_or_none(AggregationPeriod, self.period)
+        if period is None:
+            raise ValueError("Budget period is invalid")
+        self.period = period
+        if self.category is not None:
+            category = _enum_or_none(CostCategory, self.category)
+            if category is None:
+                raise ValueError("Budget category is invalid")
+            self.category = category
+        space = usage_space_or_none(self.space_id)
+        if space is None:
+            raise ValueError("Budget space_id is invalid")
+        self.space_id = space
+        if not isinstance(self.alerts_fired, (set, list, tuple)):
+            raise ValueError("Budget alerts_fired is invalid")
+        fired = set()
+        for raw in self.alerts_fired:
+            ratio = bounded_ratio(raw, low=0.0, high=1.0)
+            if ratio is None or ratio == 0:
+                raise ValueError("Budget alerts_fired is invalid")
+            fired.add(ratio)
+        self.alerts_fired = fired
 
     def evaluate(self, warn_percent: int = 80):
         """Paperclip engine verdict for current spend."""
@@ -146,7 +247,7 @@ class Budget:
         percent = percent_value(warn_percent)
         if percent is None:
             raise ValueError("warn_percent must be a finite percent in [0, 100]")
-        space = str(self.space_id or "").strip()
+        space = self.space_id
         return evaluate_usd_budget(
             limit_usd=float(self.limit),
             observed_usd=float(self.current_spend),
@@ -290,6 +391,18 @@ class CostTracker:
                     "currency must be a 3-letter code")
             self.currency = code
 
+        if not isinstance(self.records, list) or any(
+                not isinstance(r, CostRecord)
+                for r in self.records):
+            raise ValueError("records must be CostRecord list")
+        if not isinstance(self.budgets, dict) or any(
+                not isinstance(b, Budget)
+                for b in self.budgets.values()):
+            raise ValueError("budgets must be Budget dict")
+        if not isinstance(self.alerts, list) or any(
+                not isinstance(a, CostAlert)
+                for a in self.alerts):
+            raise ValueError("alerts must be CostAlert list")
         thresholds: List[float] = []
         for raw in list(self.alert_thresholds or []):
             threshold = bounded_ratio(raw, low=0.0, high=1.0)
@@ -377,18 +490,26 @@ class CostTracker:
             limit=limit,
             period=period,
             category=category,
-            space_id=str(space_id or ""),
+            space_id=space_id,
         )
-        self.budgets[name] = budget
+        existing = self.budgets.get(budget.name)
+        if existing is not None:
+            # Updating a budget must not reset spend/alerts:
+            # re-setting the same budget erased 90/100 spend
+            # and bypassed the cap.
+            budget.current_spend = existing.current_spend
+            budget.alerts_fired = set(existing.alerts_fired)
+        self.budgets[budget.name] = budget
         return budget
 
     def get_budget(self, name: str) -> Optional[Budget]:
         """Get a budget by name."""
-        return self.budgets.get(name)
+        return self.budgets.get(name) if isinstance(
+            name, str) else None
 
     def reset_budget(self, name: str) -> bool:
         """Reset a budget's spend and alerts.  Returns False if not found."""
-        budget = self.budgets.get(name)
+        budget = self.get_budget(name)
         if budget is None:
             return False
         budget.reset()
@@ -458,10 +579,17 @@ class CostTracker:
         Returns:
             List of ``CostAlert`` objects, newest first.
         """
+        from src.common.limit_value import clamped_limit
+
         result = self.alerts
+        level_value = _enum_or_none(AlertLevel, level) \
+            if level is not None else None
         if level is not None:
-            result = [a for a in result if a.level == level]
-        return sorted(result, key=lambda a: a.timestamp, reverse=True)[:limit]
+            result = [a for a in result if a.level == level_value]
+        limit_value = clamped_limit(
+            limit, default=10, low=0, high=10000)
+        return sorted(result, key=lambda a: a.timestamp,
+                      reverse=True)[:limit_value]
 
     # ------------------------------------------------------------------
     # Aggregation
@@ -492,9 +620,12 @@ class CostTracker:
         Returns:
             Dict mapping period key string to total cost.
         """
+        category_value = _enum_or_none(CostCategory, category) \
+            if category is not None else None
         result: Dict[str, float] = defaultdict(float)
         for record in self.records:
-            if category is not None and record.category != category:
+            if category is not None and \
+                    record.category != category_value:
                 continue
             key = self._period_key(record.timestamp, period)
             result[key] += record.amount
@@ -514,9 +645,12 @@ class CostTracker:
         Returns:
             Total cost amount.
         """
+        category_value = _enum_or_none(CostCategory, category) \
+            if category is not None else None
         total = 0.0
         for record in self.records:
-            if category is not None and record.category != category:
+            if category is not None and \
+                    record.category != category_value:
                 continue
             if provider is not None and record.provider != provider:
                 continue
@@ -545,12 +679,17 @@ class CostTracker:
         模型是调用方写入 metadata 的约定，见 ``record_cost``）。
         没有带 model 的记录不计入（不编一个 "unknown" 桶充数）。
         """
+        from src.common.usage_value import (
+            MAX_USAGE_MODEL_CHARS, usage_label_or_none)
+
         result: Dict[str, float] = defaultdict(float)
         for record in self.records:
-            model = (record.metadata or {}).get("model")
+            model = usage_label_or_none(
+                (record.metadata or {}).get("model"),
+                MAX_USAGE_MODEL_CHARS)
             if not model:
                 continue
-            result[str(model)] += record.amount
+            result[model] += record.amount
         return dict(result)
 
     # ------------------------------------------------------------------
@@ -666,6 +805,10 @@ class CostTracker:
         """
         from src.common.forecast import forecast_series
 
+        period_value = _enum_or_none(AggregationPeriod, period)
+        if period_value is None:
+            raise ValueError("forecast period is invalid")
+        period = period_value
         aggregated = self.aggregate(period)
         values = [aggregated[k] for k in sorted(aggregated)]
         result = forecast_series(values, steps=1)
@@ -694,15 +837,25 @@ class CostTracker:
             "record_id", "timestamp", "category", "amount",
             "provider", "resource_id", "description",
         ])
+
+        def _cell(value):
+            text = value if isinstance(value, str) else value
+            # Spreadsheet formula injection: provider/description
+            # starting =,+,-,@ executed on open.
+            if isinstance(text, str) and text[:1] in (
+                    "=", "+", "-", "@", "\t", "\r"):
+                return "'" + text
+            return text
+
         for record in self.records:
             writer.writerow([
-                record.record_id,
+                _cell(record.record_id),
                 record.timestamp,
                 record.category.value,
                 record.amount,
-                record.provider,
-                record.resource_id or "",
-                record.description,
+                _cell(record.provider),
+                _cell(record.resource_id or ""),
+                _cell(record.description),
             ])
         return output.getvalue()
 
@@ -740,7 +893,12 @@ class CostTracker:
             },
             "by_provider": self.by_provider(),
         }
-        return json.dumps(data, indent=indent)
+        from src.common.limit_value import clamped_limit
+
+        indent_value = clamped_limit(
+            indent, default=2, low=0, high=8)
+        return json.dumps(data, indent=indent_value,
+                          allow_nan=False)
 
     def export_to_file(self, filepath: Path, fmt: str = "json") -> Path:
         """Export cost data to a file.
@@ -755,10 +913,14 @@ class CostTracker:
         filepath = Path(filepath)
         filepath.parent.mkdir(parents=True, exist_ok=True)
 
-        if fmt.lower() == "csv":
+        fmt_value = fmt.strip().lower() \
+            if isinstance(fmt, str) else ""
+        if fmt_value == "csv":
             content = self.to_csv()
-        else:
+        elif fmt_value == "json":
             content = self.to_json()
+        else:
+            raise ValueError("export format must be json or csv")
 
         filepath.write_text(content, encoding="utf-8")
         return filepath

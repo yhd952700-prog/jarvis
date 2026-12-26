@@ -18,6 +18,57 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from ..common.data_paths import data_store_path
 from ..common.principal_names import normalize_principal
+from ..common.usage_value import (
+    MAX_USAGE_ID_CHARS,
+    MAX_USAGE_MODEL_CHARS,
+    MAX_USAGE_REASONING_CHARS,
+    MAX_USAGE_ROUTE_CHARS,
+    cache_within_input,
+    stored_estimated,
+    stored_tokens,
+    stored_usage_text,
+    usage_days_or_none,
+    usage_id_set_or_none,
+    usage_label_or_none,
+    usage_space_or_none,
+)
+
+
+def _token_sum(column: str) -> str:
+    """SQL SUM over stored tokens, garbage rows contribute 0.
+
+    Bare SUM crashed on integer overflow (huge stored rows)
+    and text/blob rows poisoned totals; only true numbers in
+    [0, 1e12] count, truncated toward zero -- the SQL twin of
+    ``usage_value.stored_tokens``.
+    """
+    return (
+        "COALESCE(SUM(CASE WHEN typeof(" + column + ") IN "
+        "('integer','real') AND " + column + " > 0 THEN "
+        "CAST(MIN(" + column + ", 1000000000000) AS INTEGER) "
+        "ELSE 0 END), 0)")
+
+
+def _scope_owners(owners):
+    raw = usage_id_set_or_none(owners)
+    if raw is None:
+        return None
+    return tuple(dict.fromkeys(
+        normalize_principal(item) for item in raw
+        if normalize_principal(item)))
+
+
+def _space_filter(space_id):
+    """(clause-ready space or None, invalid flag)."""
+    if space_id is None:
+        return None, False
+    space = usage_space_or_none(space_id)
+    if space is None or not space:
+        # Invalid or 'global': not a real Space, match nothing
+        # rather than a repr/corrupt row.
+        return "", True
+    return space, False
+
 
 logger = logging.getLogger(__name__)
 
@@ -213,15 +264,40 @@ def record_usage(
     归一为 legacy 防假归属。
     """
     actor_id = normalize_principal(actor)
-    owner_id = normalize_principal(key_owner) or actor_id
-    correlation = str(correlation_id or "").strip()
-    space = str(space_id or "").strip()
-    if space == "global":
-        space = ""
-    if not actor_id:
-        _note_write_failure(ValueError("usage row rejected: actor is empty"))
-        logger.error("account usage row rejected: actor is empty")
+    if key_owner is None or (isinstance(key_owner, str)
+                             and not key_owner.strip()):
+        owner_id = actor_id
+    else:
+        # A garbage key_owner used to fall back to the actor,
+        # silently re-attributing the bill; refuse instead.
+        owner_id = normalize_principal(key_owner)
+    from ..common.limit_value import token_limit_or_none
+
+    tokens = [token_limit_or_none(v) for v in (
+        tokens_in, tokens_out,
+        0 if tokens_cache_read is None else tokens_cache_read,
+        0 if tokens_cache_write is None else tokens_cache_write)]
+    labels = [
+        usage_label_or_none(model, MAX_USAGE_MODEL_CHARS),
+        usage_label_or_none(session_id, MAX_USAGE_ID_CHARS),
+        usage_label_or_none(correlation_id, MAX_USAGE_ID_CHARS),
+        usage_label_or_none(route_grade, MAX_USAGE_ROUTE_CHARS),
+        usage_label_or_none(reasoning, MAX_USAGE_REASONING_CHARS),
+        usage_label_or_none(key_id, MAX_USAGE_ID_CHARS),
+    ]
+    space = usage_space_or_none(space_id)
+    if (not actor_id or not owner_id or space is None
+            or any(v is None for v in tokens)
+            or any(v is None for v in labels)
+            or not isinstance(estimated, bool)):
+        _note_write_failure(
+            ValueError("usage row rejected: invalid shape"))
+        logger.error("account usage row rejected: invalid shape")
         return False
+    (model_label, session_label, correlation, route_label,
+     reasoning_label, key_label) = labels
+    cache_read, cache_write = cache_within_input(
+        tokens[0], tokens[2], tokens[3])
     try:
         from src._time import utc_now
 
@@ -259,17 +335,17 @@ def record_usage(
                     utc_now().isoformat(),
                     actor_id,
                     owner_id,
-                    str(model or ""),
-                    max(0, int(tokens_in)),
-                    max(0, int(tokens_out)),
+                    model_label,
+                    tokens[0],
+                    tokens[1],
                     1 if estimated else 0,
-                    str(session_id or ""),
+                    session_label,
                     correlation,
-                    str(route_grade or ""),
-                    str(reasoning or ""),
-                    str(key_id or ""),
-                    max(0, int(tokens_cache_read or 0)),
-                    max(0, int(tokens_cache_write or 0)),
+                    route_label,
+                    reasoning_label,
+                    key_label,
+                    cache_read,
+                    cache_write,
                     space,
                     None if space else utc_now().isoformat(),
                 ),
@@ -281,34 +357,6 @@ def record_usage(
         _note_write_failure(exc)
         logger.error("could not record account usage: %s", exc)
         return False
-
-
-def _aggregate(rows: List[sqlite3.Row], field: str) -> List[Dict[str, Any]]:
-    buckets: Dict[str, Dict[str, Any]] = {}
-    for row in rows:
-        key = str(row[field] or "")
-        bucket = buckets.setdefault(
-            key,
-            {
-                field: key,
-                "calls": 0,
-                "tokens_in": 0,
-                "tokens_out": 0,
-                "tokens_cache_read": 0,
-                "tokens_cache_write": 0,
-                "total_tokens": 0,
-            },
-        )
-        bucket["calls"] += 1
-        bucket["tokens_in"] += int(row["tokens_in"] or 0)
-        bucket["tokens_out"] += int(row["tokens_out"] or 0)
-        # 老行/未迁移行可能没有缓存列：row.keys() 守卫，缺列按 0。
-        if "tokens_cache_read" in row.keys():
-            bucket["tokens_cache_read"] += int(row["tokens_cache_read"] or 0)
-        if "tokens_cache_write" in row.keys():
-            bucket["tokens_cache_write"] += int(row["tokens_cache_write"] or 0)
-        bucket["total_tokens"] = bucket["tokens_in"] + bucket["tokens_out"]
-    return sorted(buckets.values(), key=lambda item: item[field])
 
 
 def _price_table(models: Iterable[str]) -> Dict[str, float]:
@@ -365,12 +413,19 @@ def _billing_report(
 def _usage_tuple(row: Any) -> "tuple[str, int, int, int, int]":
     """账本行 → 定价五元组；缓存列缺失（老行）按 0。"""
     keys = row.keys() if hasattr(row, "keys") else []
+    tokens_in = stored_tokens(row["tokens_in"])
+    cache_read, cache_write = cache_within_input(
+        tokens_in,
+        stored_tokens(row["tokens_cache_read"])
+        if "tokens_cache_read" in keys else 0,
+        stored_tokens(row["tokens_cache_write"])
+        if "tokens_cache_write" in keys else 0)
     return (
-        str(row["model"] or "unknown"),
-        int(row["tokens_in"] or 0),
-        int(row["tokens_out"] or 0),
-        int(row["tokens_cache_read"] or 0) if "tokens_cache_read" in keys else 0,
-        int(row["tokens_cache_write"] or 0) if "tokens_cache_write" in keys else 0,
+        stored_usage_text(row["model"]) or "unknown",
+        tokens_in,
+        stored_tokens(row["tokens_out"]),
+        cache_read,
+        cache_write,
     )
 
 
@@ -404,7 +459,10 @@ def _space_clause(space_id: Optional[str],
     成员本人行不进计数），global_legacy 仍按认领窗口。
     """
     if space_id is not None:
-        return ["space_id = ?"], [str(space_id or "").strip()]
+        space, invalid = _space_filter(space_id)
+        if invalid:
+            return ["0"], []
+        return ["space_id = ?"], [space]
     from ..common.global_legacy import legacy_sql_visible_clause
 
     if visible_space_ids is None:
@@ -416,8 +474,11 @@ def _space_clause(space_id: Optional[str],
     legacy = ("(space_id = '' AND (legacy_registered_at IS NULL"
               " OR legacy_registered_at = ''"
               " OR legacy_registered_at >= ?))")
-    visible = [str(s or "").strip() for s in visible_space_ids
-               if str(s or "").strip()]
+    visible = []
+    for item in usage_id_set_or_none(visible_space_ids) or []:
+        space = usage_space_or_none(item)
+        if space:
+            visible.append(space)
     if not visible:
         return [legacy], list(params)
     placeholders = ",".join(["?"] * len(visible))
@@ -447,11 +508,7 @@ def usage_summary(
     表示不做归属过滤（仅供进程内诊断，不暴露给 HTTP）。
     """
     pid = normalize_principal(principal)
-    scope_owners = None
-    if owners is not None:
-        scope_owners = tuple(dict.fromkeys(
-            normalize_principal(item) for item in owners
-            if normalize_principal(item)))
+    scope_owners = _scope_owners(owners)
 
     # R2 修复：汇总改走 SQL 侧 GROUP BY 聚合（整数求和精确、行数无关），
     # 不再把全表拉回 Python 逐行分桶。成员视角的 actor 过滤同样下推 SQL，
@@ -467,8 +524,11 @@ def usage_summary(
             params.extend(scope_owners)
     if not include_callers:
         # 成员侧只统计本人发起的调用；借用记录仍留在账本里供根账号核对。
-        clauses.append("actor = ?")
-        params.append(pid)
+        if not pid:
+            clauses.append("0")
+        else:
+            clauses.append("actor = ?")
+            params.append(pid)
     space_clauses, space_params = _space_clause(space_id, visible_space_ids)
     clauses.extend(space_clauses)
     params.extend(space_params)
@@ -478,37 +538,38 @@ def usage_summary(
     def _grouped(connection: sqlite3.Connection, field: str) -> List[Dict[str, Any]]:
         grouped_rows = connection.execute(
             f"SELECT {field} AS bucket_key, COUNT(*) AS calls, "
-            "COALESCE(SUM(tokens_in), 0) AS tokens_in, "
-            "COALESCE(SUM(tokens_out), 0) AS tokens_out, "
-            "COALESCE(SUM(tokens_cache_read), 0) AS tokens_cache_read, "
-            "COALESCE(SUM(tokens_cache_write), 0) AS tokens_cache_write "
+            + _token_sum("tokens_in") + " AS tokens_in, "
+            + _token_sum("tokens_out") + " AS tokens_out, "
+            + _token_sum("tokens_cache_read") + " AS tokens_cache_read, "
+            + _token_sum("tokens_cache_write") + " AS tokens_cache_write "
             f"FROM account_usage_events{where} GROUP BY {field}",
             params_t,
         ).fetchall()
-        buckets: List[Dict[str, Any]] = []
+        merged: Dict[str, Dict[str, Any]] = {}
         for grouped in grouped_rows:
-            tokens_in = int(grouped["tokens_in"] or 0)
-            tokens_out = int(grouped["tokens_out"] or 0)
-            buckets.append(
-                {
-                    field: str(grouped["bucket_key"] or ""),
-                    "calls": int(grouped["calls"] or 0),
-                    "tokens_in": tokens_in,
-                    "tokens_out": tokens_out,
-                    "tokens_cache_read": int(grouped["tokens_cache_read"] or 0),
-                    "tokens_cache_write": int(grouped["tokens_cache_write"] or 0),
-                    "total_tokens": tokens_in + tokens_out,
-                }
-            )
-        return sorted(buckets, key=lambda item: item[field])
+            # Stored blob/control bucket keys clean to one
+            # bucket instead of repr buckets per corrupt row.
+            key = stored_usage_text(grouped["bucket_key"])
+            bucket = merged.setdefault(key, {
+                field: key, "calls": 0, "tokens_in": 0,
+                "tokens_out": 0, "tokens_cache_read": 0,
+                "tokens_cache_write": 0, "total_tokens": 0})
+            bucket["calls"] += stored_tokens(grouped["calls"])
+            for col in ("tokens_in", "tokens_out",
+                        "tokens_cache_read", "tokens_cache_write"):
+                bucket[col] += stored_tokens(grouped[col])
+            bucket["total_tokens"] = (
+                bucket["tokens_in"] + bucket["tokens_out"])
+        return sorted(merged.values(),
+                      key=lambda item: item[field])
 
     with _lock, _connect() as connection:
         totals = connection.execute(
             "SELECT COUNT(*) AS calls, "
-            "COALESCE(SUM(tokens_in), 0) AS tokens_in, "
-            "COALESCE(SUM(tokens_out), 0) AS tokens_out, "
-            "COALESCE(SUM(tokens_cache_read), 0) AS tokens_cache_read, "
-            "COALESCE(SUM(tokens_cache_write), 0) AS tokens_cache_write "
+            + _token_sum("tokens_in") + " AS tokens_in, "
+            + _token_sum("tokens_out") + " AS tokens_out, "
+            + _token_sum("tokens_cache_read") + " AS tokens_cache_read, "
+            + _token_sum("tokens_cache_write") + " AS tokens_cache_write "
             f"FROM account_usage_events{where}",
             params_t,
         ).fetchone()
@@ -530,15 +591,14 @@ def usage_summary(
         "principal": pid,
         "scope": "subtree" if include_callers else "self",
         "callers_visible": bool(include_callers),
-        "calls": int(totals["calls"] or 0),
-        "tokens_in": int(totals["tokens_in"] or 0),
-        "tokens_out": int(totals["tokens_out"] or 0),
-        "tokens_cache_read": int(totals["tokens_cache_read"] or 0),
-        "tokens_cache_write": int(totals["tokens_cache_write"] or 0),
+        "calls": stored_tokens(totals["calls"]),
+        "tokens_in": stored_tokens(totals["tokens_in"]),
+        "tokens_out": stored_tokens(totals["tokens_out"]),
+        "tokens_cache_read": stored_tokens(totals["tokens_cache_read"]),
+        "tokens_cache_write": stored_tokens(totals["tokens_cache_write"]),
     }
     summary["total_tokens"] = summary["tokens_in"] + summary["tokens_out"]
-    summary["space_id"] = (
-        str(space_id or "").strip() if space_id is not None else None)
+    summary["space_id"] = _space_filter(space_id)[0]
     summary["by_key_owner"] = by_key_owner
     # 按 Space 拆账（'' = global_legacy 未认领）；给定 space_id 时
     # 只有该 Space 一档，旧口径含认领窗口内 legacy。
@@ -547,11 +607,13 @@ def usage_summary(
     # 与总量同一口径的成本字段；未定价模型 cost=None 如实透传。
     by_route: List[Dict[str, Any]] = []
     for bucket in route_buckets:
-        grade_rows = [r for r in billing_rows if str(r["route_grade"] or "") == bucket["route_grade"]]
+        grade_rows = [r for r in billing_rows
+                      if stored_usage_text(r["route_grade"])
+                      == bucket["route_grade"]]
         bucket.update(
             _cost_fields(
                 _billing_report(
-                    (str(r["model"] or "") for r in grade_rows),
+                    (stored_usage_text(r["model"]) for r in grade_rows),
                     (_usage_tuple(r) for r in grade_rows),
                 )
             )
@@ -568,7 +630,7 @@ def usage_summary(
     summary.update(
         _cost_fields(
             _billing_report(
-                (str(row["model"] or "") for row in billing_rows),
+                (stored_usage_text(row["model"]) for row in billing_rows),
                 (_usage_tuple(row) for row in billing_rows),
             )
         )
@@ -582,11 +644,14 @@ def _normalise_time(value: Optional[str]) -> Optional[str]:
     账本写的是 ``utc_now().isoformat()``；直接字符串比较时，缺时区的输入会
     少掉 ``+00:00`` 后缀而把边界行漏掉，所以先解析再统一输出。
     """
-    if not value:
+    if value is None or (isinstance(value, str)
+                         and not value.strip()):
         return None
+    if not isinstance(value, str):
+        raise ValueError("usage time filter must be ISO text")
     from datetime import datetime, timezone
 
-    parsed = datetime.fromisoformat(str(value).strip())
+    parsed = datetime.fromisoformat(value.strip())
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
     return parsed.isoformat()
@@ -618,23 +683,18 @@ def usage_events(
     因此"这笔钱是谁花的"可以直接在接口里回答，不用再去翻 SQLite。
     """
     pid = normalize_principal(principal)
-    scope_owners = None
-    if owners is not None:
-        scope_owners = tuple(dict.fromkeys(
-            normalize_principal(item) for item in owners
-            if normalize_principal(item)))
+    scope_owners = _scope_owners(owners)
 
-    try:
-        limit_value = max(1, min(int(limit), 200))
-    except (TypeError, ValueError):
-        limit_value = 50
-    try:
-        offset_value = max(0, int(offset))
-    except (TypeError, ValueError):
-        offset_value = 0
+    from ..common.limit_value import clamped_limit
+
+    limit_value = clamped_limit(limit, default=50, low=1, high=200)
+    offset_value = clamped_limit(
+        offset, default=0, low=0, high=1_000_000_000)
 
     since_value = _normalise_time(since)
     until_value = _normalise_time(until)
+    if since_value and until_value and since_value > until_value:
+        raise ValueError("usage time window is reversed")
 
     clauses: List[str] = []
     params: List[Any] = []
@@ -646,19 +706,37 @@ def usage_events(
         placeholders = ",".join(["?"] * len(scope_owners))
         clauses.append(f"key_owner IN ({placeholders})")
         params.extend(scope_owners)
+    actor_filter = normalize_principal(actor) if actor else None
+    owner_filter = (normalize_principal(key_owner)
+                    if key_owner else None)
+    correlation_filter = (
+        usage_label_or_none(correlation_id, MAX_USAGE_ID_CHARS)
+        if correlation_id else None)
     if not include_callers:
-        clauses.append("actor = ?")
-        params.append(pid)
+        if not pid:
+            clauses.append("0")
+        else:
+            clauses.append("actor = ?")
+            params.append(pid)
     else:
         if actor:
-            clauses.append("actor = ?")
-            params.append(normalize_principal(actor))
+            if actor_filter:
+                clauses.append("actor = ?")
+                params.append(actor_filter)
+            else:
+                clauses.append("0")
         if key_owner:
-            clauses.append("key_owner = ?")
-            params.append(normalize_principal(key_owner))
+            if owner_filter:
+                clauses.append("key_owner = ?")
+                params.append(owner_filter)
+            else:
+                clauses.append("0")
     if correlation_id:
-        clauses.append("correlation_id = ?")
-        params.append(str(correlation_id))
+        if correlation_filter:
+            clauses.append("correlation_id = ?")
+            params.append(correlation_filter)
+        else:
+            clauses.append("0")
     if since_value:
         clauses.append("created_at >= ?")
         params.append(since_value)
@@ -677,9 +755,12 @@ def usage_events(
             ).fetchone()[0]
         )
         aggregate_rows = connection.execute(
-            "SELECT model, SUM(tokens_in) AS tokens_in, SUM(tokens_out) AS tokens_out, "
-            "SUM(tokens_cache_read) AS tokens_cache_read, "
-            "SUM(tokens_cache_write) AS tokens_cache_write "
+            "SELECT model, " + _token_sum("tokens_in")
+            + " AS tokens_in, " + _token_sum("tokens_out")
+            + " AS tokens_out, " + _token_sum("tokens_cache_read")
+            + " AS tokens_cache_read, "
+            + _token_sum("tokens_cache_write")
+            + " AS tokens_cache_write "
             f"FROM account_usage_events{where} GROUP BY model",
             tuple(params),
         ).fetchall()
@@ -690,7 +771,7 @@ def usage_events(
         ).fetchall()
 
     report = _billing_report(
-        (str(row["model"] or "") for row in aggregate_rows),
+        (stored_usage_text(row["model"]) for row in aggregate_rows),
         (_usage_tuple(row) for row in aggregate_rows),
     )
 
@@ -698,46 +779,43 @@ def usage_events(
     from ..ai.economy import BillingEngine
 
     page_billing = BillingEngine(
-        _price_table(str(row["model"] or "") for row in rows)
+        _price_table(stored_usage_text(row["model"]) for row in rows)
     )
-    page_costs = page_billing.estimate_costs([
-        (
-            str(row["model"] or "") or "unknown",
-            int(row["tokens_in"] or 0),
-            int(row["tokens_out"] or 0),
-            int(row["tokens_cache_read"] or 0) if "tokens_cache_read" in row.keys() else 0,
-            int(row["tokens_cache_write"] or 0) if "tokens_cache_write" in row.keys() else 0,
-        )
-        for row in rows
-    ])
+    page_costs = page_billing.estimate_costs(
+        [_usage_tuple(row) for row in rows])
     events: List[Dict[str, Any]] = []
     for row, cost in zip(rows, page_costs):
-        model = str(row["model"] or "")
-        tokens_in = int(row["tokens_in"] or 0)
-        tokens_out = int(row["tokens_out"] or 0)
-        cache_read = int(row["tokens_cache_read"] or 0) if "tokens_cache_read" in row.keys() else 0
-        cache_write = int(row["tokens_cache_write"] or 0) if "tokens_cache_write" in row.keys() else 0
+        model = stored_usage_text(row["model"])
+        tokens_in = stored_tokens(row["tokens_in"])
+        tokens_out = stored_tokens(row["tokens_out"])
+        cache_read, cache_write = cache_within_input(
+            tokens_in,
+            stored_tokens(row["tokens_cache_read"])
+            if "tokens_cache_read" in row.keys() else 0,
+            stored_tokens(row["tokens_cache_write"])
+            if "tokens_cache_write" in row.keys() else 0)
         events.append(
             {
-                "id": int(row["id"]),
-                "created_at": str(row["created_at"] or ""),
-                "actor": str(row["actor"] or ""),
-                "key_owner": str(row["key_owner"] or ""),
+                "id": stored_tokens(row["id"]),
+                "created_at": stored_usage_text(row["created_at"]),
+                "actor": stored_usage_text(row["actor"]),
+                "key_owner": stored_usage_text(row["key_owner"]),
                 "model": model,
                 "tokens_in": tokens_in,
                 "tokens_out": tokens_out,
                 "tokens_cache_read": cache_read,
                 "tokens_cache_write": cache_write,
                 "total_tokens": tokens_in + tokens_out,
-                "estimated": bool(row["estimated"]),
-                "session_id": str(row["session_id"] or ""),
-                "correlation_id": str(row["correlation_id"] or ""),
-                "route_grade": str(row["route_grade"] or "") if "route_grade" in row.keys() else "",
-                "reasoning": str(row["reasoning"] or "") if "reasoning" in row.keys() else "",
-                "key_id": str(row["key_id"] or "") if "key_id" in row.keys() else "",
-                "space_id": str(row["space_id"] or "") if "space_id" in row.keys() else "",
+                "estimated": stored_estimated(row["estimated"]),
+                "session_id": stored_usage_text(row["session_id"]),
+                "correlation_id": stored_usage_text(
+                    row["correlation_id"]),
+                "route_grade": stored_usage_text(row["route_grade"]) if "route_grade" in row.keys() else "",
+                "reasoning": stored_usage_text(row["reasoning"]) if "reasoning" in row.keys() else "",
+                "key_id": stored_usage_text(row["key_id"]) if "key_id" in row.keys() else "",
+                "space_id": stored_usage_text(row["space_id"]) if "space_id" in row.keys() else "",
                 "global_legacy": not (
-                    str(row["space_id"] or "") if "space_id" in row.keys() else ""),
+                    stored_usage_text(row["space_id"]) if "space_id" in row.keys() else ""),
                 "cost": None if cost is None else round(float(cost), 6),
                 "pricing_status": "unknown" if cost is None else "priced",
                 "message": BillingEngine.UNKNOWN_COST_MESSAGE if cost is None else "",
@@ -749,13 +827,12 @@ def usage_events(
         "scope": "subtree" if include_callers else "self",
         "callers_visible": bool(include_callers),
         "filters": {
-            "actor": str(actor) if actor else None,
-            "key_owner": str(key_owner) if key_owner else None,
-            "correlation_id": str(correlation_id) if correlation_id else None,
+            "actor": actor_filter,
+            "key_owner": owner_filter,
+            "correlation_id": correlation_filter,
             "since": since_value,
             "until": until_value,
-            "space_id": (
-                str(space_id or "").strip() if space_id is not None else None),
+            "space_id": _space_filter(space_id)[0],
         },
         "total": total,
         "limit": limit_value,
@@ -778,7 +855,12 @@ def key_usage_summary(key_id: str, *, days: Optional[int] = None) -> Dict[str, A
     （没有任何用量记录不等于"已确认免费"）。限额核算不套
     global_legacy 逾期不可见（展示口径才套），防漏算漏拦。
     """
-    kid = str(key_id or "").strip()
+    kid = usage_label_or_none(key_id, MAX_USAGE_ID_CHARS) or ""
+    days_value = None
+    if days is not None:
+        days_value = usage_days_or_none(days)
+        if days_value is None:
+            raise ValueError("usage days window is invalid")
     result: Dict[str, Any] = {
         "key_id": kid,
         "days": days,
@@ -801,7 +883,7 @@ def key_usage_summary(key_id: str, *, days: Optional[int] = None) -> Dict[str, A
 
         from src._time import utc_now
 
-        cutoff = (utc_now() - timedelta(days=max(0, int(days)))).isoformat()
+        cutoff = (utc_now() - timedelta(days=days_value)).isoformat()
         clauses.append("created_at >= ?")
         params.append(cutoff)
     where = " WHERE " + " AND ".join(clauses)
@@ -815,16 +897,16 @@ def key_usage_summary(key_id: str, *, days: Optional[int] = None) -> Dict[str, A
     if not rows:
         return result
     result["calls"] = len(rows)
-    result["tokens_in"] = sum(int(row["tokens_in"] or 0) for row in rows)
-    result["tokens_out"] = sum(int(row["tokens_out"] or 0) for row in rows)
-    result["tokens_cache_read"] = sum(int(row["tokens_cache_read"] or 0) for row in rows)
-    result["tokens_cache_write"] = sum(int(row["tokens_cache_write"] or 0) for row in rows)
+    result["tokens_in"] = sum(stored_tokens(row["tokens_in"]) for row in rows)
+    result["tokens_out"] = sum(stored_tokens(row["tokens_out"]) for row in rows)
+    result["tokens_cache_read"] = sum(stored_tokens(row["tokens_cache_read"]) for row in rows)
+    result["tokens_cache_write"] = sum(stored_tokens(row["tokens_cache_write"]) for row in rows)
     result["total_tokens"] = result["tokens_in"] + result["tokens_out"]
     result["last_used_at"] = max(
-        (str(row["created_at"] or "") for row in rows), default=None
-    ) or None
+        (stored_usage_text(row["created_at"]) for row in rows),
+        default=None) or None
     report = _billing_report(
-        (str(row["model"] or "") for row in rows),
+        (stored_usage_text(row["model"]) for row in rows),
         (_usage_tuple(row) for row in rows),
     )
     # 合计不完整（有未定价模型参与）时 cost 必须是 None：部分合计冒充总花费
@@ -846,29 +928,29 @@ def _usage_totals(connection: sqlite3.Connection) -> Dict[str, int]:
         str(row[1]) for row in connection.execute(
             "PRAGMA table_info(account_usage_events)").fetchall()
     }
-    cache_read = "COALESCE(SUM(tokens_cache_read),0)" \
+    cache_read = _token_sum("tokens_cache_read") \
         if "tokens_cache_read" in columns else "0"
-    cache_write = "COALESCE(SUM(tokens_cache_write),0)" \
+    cache_write = _token_sum("tokens_cache_write") \
         if "tokens_cache_write" in columns else "0"
     row = connection.execute(
-        "SELECT COUNT(*), COALESCE(SUM(tokens_in),0),"
-        " COALESCE(SUM(tokens_out),0),"
+        "SELECT COUNT(*), " + _token_sum("tokens_in") + ", "
+        + _token_sum("tokens_out") + ","
         f" {cache_read}, {cache_write} FROM account_usage_events"
     ).fetchone()
     return {
-        "calls": int(row[0] or 0),
-        "tokens_in": int(row[1] or 0),
-        "tokens_out": int(row[2] or 0),
-        "tokens_cache_read": int(row[3] or 0),
-        "tokens_cache_write": int(row[4] or 0),
+        "calls": stored_tokens(row[0]),
+        "tokens_in": stored_tokens(row[1]),
+        "tokens_out": stored_tokens(row[2]),
+        "tokens_cache_read": stored_tokens(row[3]),
+        "tokens_cache_write": stored_tokens(row[4]),
     }
 
 
 def _bot_id_of_row(actor: str, session_id: str) -> str:
-    session = str(session_id or "")
+    session = stored_usage_text(session_id)
     if session.startswith("workbench-") and len(session) > len("workbench-"):
         return session[len("workbench-"):]
-    return str(actor or "")
+    return stored_usage_text(actor)
 
 
 def _default_space_resolver(bot_id: str) -> str:
@@ -885,8 +967,7 @@ def _default_space_resolver(bot_id: str) -> str:
         return ""
     if not bot:
         return ""
-    space = str(bot.get("space_id") or "").strip()
-    return "" if space == "global" else space
+    return usage_space_or_none(bot.get("space_id")) or ""
 
 
 def migrate_usage_to_space(resolver=None, *, backup: bool = True) -> Dict[str, Any]:
@@ -929,12 +1010,14 @@ def migrate_usage_to_space(resolver=None, *, backup: bool = True) -> Dict[str, A
                 bot_id = _bot_id_of_row(row["actor"], row["session_id"])
                 if bot_id not in bot_space:
                     try:
-                        resolved = str(resolve(bot_id) or "").strip()
+                        resolved = usage_space_or_none(resolve(bot_id))
                     except Exception:  # noqa: BLE001
                         logger.warning("usage space resolver raised for %s",
                                        bot_id, exc_info=True)
-                        resolved = ""
-                    bot_space[bot_id] = "" if resolved == "global" else resolved
+                        resolved = None
+                    # Garbage resolver output stays legacy, never
+                    # a repr Space attribution.
+                    bot_space[bot_id] = resolved or ""
                 if bot_space[bot_id]:
                     connection.execute(
                         "UPDATE account_usage_events SET space_id = ?, "
@@ -983,7 +1066,9 @@ def list_legacy_usage(limit: int = 200) -> Dict[str, Any]:
     """global_legacy 认领清单（含逾期默认不可见行，绝不删）。"""
     from ..common.global_legacy import legacy_deadline, legacy_visible
 
-    limit_value = max(1, min(int(limit or 200), 1000))
+    from ..common.limit_value import clamped_limit
+
+    limit_value = clamped_limit(limit, default=200, low=1, high=1000)
     with _lock, _connect() as connection:
         total = int(connection.execute(
             "SELECT COUNT(*) FROM account_usage_events WHERE space_id = ''"
@@ -998,15 +1083,16 @@ def list_legacy_usage(limit: int = 200) -> Dict[str, Any]:
         registered = row["legacy_registered_at"]
         deadline = legacy_deadline(registered)
         items.append({
-            "id": int(row["id"]),
-            "created_at": str(row["created_at"] or ""),
-            "actor": str(row["actor"] or ""),
-            "key_owner": str(row["key_owner"] or ""),
-            "model": str(row["model"] or ""),
-            "tokens_in": int(row["tokens_in"] or 0),
-            "tokens_out": int(row["tokens_out"] or 0),
-            "session_id": str(row["session_id"] or ""),
-            "correlation_id": str(row["correlation_id"] or ""),
+            "id": stored_tokens(row["id"]),
+            "created_at": stored_usage_text(row["created_at"]),
+            "actor": stored_usage_text(row["actor"]),
+            "key_owner": stored_usage_text(row["key_owner"]),
+            "model": stored_usage_text(row["model"]),
+            "tokens_in": stored_tokens(row["tokens_in"]),
+            "tokens_out": stored_tokens(row["tokens_out"]),
+            "session_id": stored_usage_text(row["session_id"]),
+            "correlation_id": stored_usage_text(
+                row["correlation_id"]),
             "global_legacy": True,
             "legacy_registered_at": registered,
             "claim_deadline": deadline.isoformat() if deadline else None,
@@ -1019,17 +1105,23 @@ def list_legacy_usage(limit: int = 200) -> Dict[str, Any]:
 def claim_legacy_usage(space_id: str, *, actor: Optional[str] = None,
                        session_id: Optional[str] = None) -> Dict[str, Any]:
     """认领 legacy 用量到 Space（只改归属；须给选择器防整表误认领）。"""
-    space = str(space_id or "").strip()
-    if not space or space == "global":
+    space = usage_space_or_none(space_id)
+    if not space:
         raise ValueError("claim target space_id must be a real Space id")
     clauses = ["space_id = ''"]
     params: List[Any] = []
     if actor:
+        actor_id = normalize_principal(actor)
+        if not actor_id:
+            raise ValueError("claim actor selector is invalid")
         clauses.append("actor = ?")
-        params.append(str(actor))
+        params.append(actor_id)
     if session_id:
+        session = usage_label_or_none(session_id, MAX_USAGE_ID_CHARS)
+        if not session:
+            raise ValueError("claim session selector is invalid")
         clauses.append("session_id = ?")
-        params.append(str(session_id))
+        params.append(session)
     if len(clauses) == 1:
         raise ValueError("claim requires an actor or session_id selector")
     with _lock, _connect() as connection:

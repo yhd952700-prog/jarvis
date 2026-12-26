@@ -72,7 +72,11 @@ class UsageMeter:
 
     def note_reasoning(self, label: str) -> None:
         """记一次「带了深度参数」的调用（provider 构造请求体时调用）。"""
-        text = str(label or "").strip()
+        from src.common.usage_value import (
+            MAX_USAGE_REASONING_CHARS, usage_label_or_none)
+
+        text = usage_label_or_none(
+            label, MAX_USAGE_REASONING_CHARS)
         if not text:
             return
         with self._lock:
@@ -91,21 +95,37 @@ class UsageMeter:
     ) -> None:
         from src.common.count_value import nonneg_int
 
+        from src.common.usage_value import (
+            MAX_USAGE_ID_CHARS, MAX_USAGE_MODEL_CHARS,
+            cache_within_input, usage_label_or_none)
+
         tokens_in = nonneg_int(tokens_in)
         tokens_out = nonneg_int(tokens_out)
-        cache_read = min(nonneg_int(cache_read), tokens_in)
-        cache_write = min(nonneg_int(cache_write), tokens_in)
+        # Cache legs together never exceed total input
+        # (uncached = in - read - write must not go negative).
+        cache_read, cache_write = cache_within_input(
+            tokens_in, nonneg_int(cache_read),
+            nonneg_int(cache_write))
         if tokens_in == 0 and tokens_out == 0:
             return
-        key = str(label or "").strip() or PLANNING_LABEL
+        # Garbage/overlong model/label never str()-ify into
+        # the ledger; label cardinality is bounded so a
+        # runaway caller cannot grow buckets without limit.
+        model_label = usage_label_or_none(
+            model, MAX_USAGE_MODEL_CHARS) or ""
+        key = usage_label_or_none(
+            label, MAX_USAGE_ID_CHARS) or PLANNING_LABEL
+        if (key not in self._by_label
+                and len(self._by_label) >= 1000):
+            key = PLANNING_LABEL
         with self._lock:
             self._tokens_in += tokens_in
             self._tokens_out += tokens_out
             self._tokens_cache_read += cache_read
             self._tokens_cache_write += cache_write
             self._calls += 1
-            if model:
-                self._model = str(model)
+            if model_label:
+                self._model = model_label
             bucket = self._by_label.setdefault(
                 key,
                 {
@@ -122,8 +142,8 @@ class UsageMeter:
             bucket["tokens_cache_read"] += cache_read
             bucket["tokens_cache_write"] += cache_write
             bucket["calls"] += 1
-            if model:
-                bucket["model"] = str(model)
+            if model_label:
+                bucket["model"] = model_label
 
     def snapshot(self) -> Dict[str, Any]:
         """返回可直接落账的汇总（``reported`` 表示至少一次真实 usage）。"""
@@ -183,7 +203,11 @@ def use_meter(meter: Optional[UsageMeter]) -> Iterator[None]:
 @contextmanager
 def label_scope(label: str) -> Iterator[None]:
     """给范围内的模型调用打任务标签（用于按任务/员工拆分用量）。"""
-    token = _LABEL.set(str(label or ""))
+    from src.common.usage_value import (
+        MAX_USAGE_ID_CHARS, usage_label_or_none)
+
+    token = _LABEL.set(
+        usage_label_or_none(label, MAX_USAGE_ID_CHARS) or "")
     try:
         yield
     finally:
