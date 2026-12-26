@@ -1,0 +1,50 @@
+# Host memory check — 2026-12-26
+
+Read-only audit, slug memory-check, claim 1e9e922b56efcac3.
+Baseline integration 480916587. No process killed, no quota probe,
+no deletion, not pushed public. Hughes 2026-12-01 execution-risk
+default consent (own verified code only).
+
+## Measured (UTC, host recently restarted)
+- 19:37:42Z: up 8 min, load 2.62/6.87/4.43. RAM 7.8Gi total,
+  3.8Gi used, 202Mi free, 4.3Gi buff/cache, **4.0Gi available**;
+  swap 1.0Gi total, 313Mi used, 710Mi free.
+- /proc/meminfo same minute: MemTotal 8189768 kB,
+  MemAvailable 4183548 kB, Cached 4192248 kB,
+  Active(anon) 1798692 kB, Inactive(anon) 156056 kB,
+  SwapTotal 1048572 kB, SwapFree 727984 kB, Shmem 261748 kB
+  (19:37:47Z sample: MemAvailable 4406604 kB, available 4303Mi).
+- 19:38:08Z: load 6.94/7.46/4.70, 3.3Gi used, 4.9Gi buff/cache,
+  **4.5Gi available**, swap 306Mi used. Available memory is
+  healthy; low "free" is page cache, not exhaustion.
+- Pressure (/proc/pressure/memory): some avg10 5.71 -> 5.30,
+  full avg10 0.01 -> 0.62. Memory pressure is mild; CPU pressure
+  some avg10 ~84.6 is the binding contention (~1.5 shared CPU),
+  matching the load-check register the same hour.
+- vmstat 1s x3: si/so 0 (no active swap in/out during sample),
+  swap used flat ~320Mi. /proc/vmstat oom_kill 1 since boot
+  (host up 8 min; which process, unverified — no dmesg read).
+- Top local RSS: hatch daemon ~651Mi (7.9%), python workers
+  ~161Mi / ~140Mi / ~130Mi, rest <20Mi each. No single runaway
+  local process; visible RSS sums well under "used", so part of
+  host memory is outside this namespace — split unverified,
+  not invented.
+- cgroup memory.max/current not readable at /sys/fs/cgroup root
+  in this namespace: per-cgroup ceiling unverified, no probe.
+
+## Lines / claims at check
+Claims total 592: done 546, completed 27, superseded 5, failed 6,
+running 8 (incl. this line and ci-watch singleton).
+Worktrees registered 60 at 19:37Z. Recount live before quoting.
+
+## Ruling (unchanged standing discipline)
+- Keep 6 genuine lines max; refill on completion, never idle
+  until Jarvis delivery; heavy work staggered. Memory headroom
+  (~4.0-4.5Gi available) does not raise the line cap — CPU is
+  the ceiling, and heavy/full-suite work still waits for
+  load < 4 sustained.
+- Light --noconftest testing under overload is labelled as such;
+  terminal proof remains CI. Large temporaries on main disk,
+  never 700MB+ in /tmp; no quota probe.
+- Unverified: cgroup ceiling, out-of-namespace memory split,
+  oom_kill victim, CI terminal state.
