@@ -5,6 +5,7 @@ Provides unified interface compatible with 10-layer memory architecture.
 """
 
 from __future__ import annotations
+import hashlib
 import os
 import json
 import threading
@@ -507,11 +508,27 @@ class InMemoryBackend(MemoryBackend):
             return True
         return False
 
+    def _persist_paths(self):
+        """持久化路径：文件名只用 user_id 的 SHA-256，绝不拼原始 user_id。
+
+        user_id 可含员工名等外部输入，含路径分隔符时旧拼法会越出
+        persist_dir（CodeQL py/path-injection 真残留）。旧文件名仅在
+        它本身是安全 basename（无分隔符）时才作为迁移读取来源。
+        """
+        persist_dir = os.getenv('MEMORY_PERSIST_DIR', 'memory_data')
+        digest = hashlib.sha256(str(self.user_id).encode('utf-8')).hexdigest()
+        persist_file = os.path.join(persist_dir, f'{digest}_memories.json')
+        legacy_name = f'{self.user_id}_memories.json'
+        legacy_file = None
+        if ('/' not in legacy_name and '\\' not in legacy_name
+                and os.path.basename(legacy_name) == legacy_name):
+            legacy_file = os.path.join(persist_dir, legacy_name)
+        return persist_dir, persist_file, legacy_file
+
     def _save_to_file(self):
         """将内存存储保存到JSON文件"""
-        persist_dir = os.getenv('MEMORY_PERSIST_DIR', 'memory_data')
+        persist_dir, persist_file, _legacy = self._persist_paths()
         os.makedirs(persist_dir, exist_ok=True)
-        persist_file = os.path.join(persist_dir, f'{self.user_id}_memories.json')
 
         # 收集所有内存项并保存
         data = []
@@ -537,9 +554,13 @@ class InMemoryBackend(MemoryBackend):
             json.dump(data, f, indent=2, ensure_ascii=False)
 
     def _load_from_file(self):
-        """从JSON文件加载内存项"""
-        persist_dir = os.getenv('MEMORY_PERSIST_DIR', 'memory_data')
-        persist_file = os.path.join(persist_dir, f'{self.user_id}_memories.json')
+        """从JSON文件加载内存项（哈希文件名优先，旧安全文件名迁移读取）"""
+        _persist_dir, persist_file, legacy_file = self._persist_paths()
+        from_legacy = False
+        if not os.path.exists(persist_file) and legacy_file \
+                and os.path.exists(legacy_file):
+            persist_file = legacy_file
+            from_legacy = True
 
         if os.path.exists(persist_file):
             try:
@@ -564,6 +585,12 @@ class InMemoryBackend(MemoryBackend):
                         space_id=item_data.get('space_id'),
                     )
                     self._store[item.id] = item
+                if from_legacy:
+                    # 迁移落盘到哈希文件名；旧文件保留作备份不删。
+                    try:
+                        self._save_to_file()
+                    except Exception:
+                        pass
             except Exception as e:
                 print(f"[Memory] 从文件加载记忆失败: {e}")
 

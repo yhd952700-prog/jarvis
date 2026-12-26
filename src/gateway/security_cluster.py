@@ -382,7 +382,7 @@ def _section(fn: Callable[[], Dict[str, Any]]) -> Dict[str, Any]:
         raise
     except Exception as exc:  # noqa: BLE001 - 诚实 unknown，不冒充就绪
         return {"status": "unknown",
-                "reason": f"{type(exc).__name__}: {exc}"[:200]}
+                "reason": f"{type(exc).__name__}: 安全判定暂时不可用"}
 
 
 def _assess(kind: str, payload: Dict[str, Any],

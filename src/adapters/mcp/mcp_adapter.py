@@ -42,6 +42,7 @@ from fastmcp.tools import FunctionTool
 from mcp.types import CallToolResult, Tool
 
 from ...brand import BRAND_LOCKUP
+from ...common.redaction import redact_log_text
 
 logger = logging.getLogger(__name__)
 
@@ -315,7 +316,7 @@ class MCPAdapter:
                 logger.warning(
                     "MCP 断开失败",
                     extra={"event": "mcp.disconnect.failed", "mcp_server": name,
-                           "detail": str(exc)},
+                           "detail": redact_log_text(str(exc))[:500]},
                 )
 
         self._tools_cache.pop(name, None)
