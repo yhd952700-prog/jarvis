@@ -258,3 +258,69 @@ def test_core_zero_outbound_still():
            / "external_requests_api.py").read_text(encoding="utf-8")
     for banned in ("smtplib", "imaplib", "sendmail", "urlopen"):
         assert banned not in api, banned
+
+
+# --- ready_to_send 过期 fail-closed（能力缺口审计 20261226）-----------
+
+def _ready(store):
+    r = _reg(store)
+    _approve(store, r["id"])
+    syn = er.sync_approval_status(
+        r["id"], space_id="sp",
+        approval_lookup=lambda aid: "approved", path=store)
+    assert syn["status"] == "ready_to_send"
+    assert syn["ready_at"] > 0
+    return syn
+
+
+def test_fresh_ready_not_expired(store):
+    syn = _ready(store)
+    out = er.poll_followups(now=syn["ready_at"] + 3600,
+                            notifier=lambda *a: 1, path=store)
+    assert out["expired_ready"] == 0
+    got = er.get_request(syn["id"], space_id="sp", path=store)
+    assert got["status"] == "ready_to_send"
+
+
+def test_stale_ready_expires_back_to_draft(store):
+    syn = _ready(store)
+    out = er.poll_followups(
+        now=syn["ready_at"] + er.READY_TO_SEND_TTL_SECONDS + 1,
+        notifier=lambda *a: 1, path=store)
+    assert out["expired_ready"] == 1
+    got = er.get_request(syn["id"], space_id="sp", path=store)
+    assert got["status"] == "drafted"
+    assert got["approval_id"] is None
+    assert got["ready_at"] is None
+    assert any("过期" in f for f in got["flags"])
+    # 过期后可重新申请审批，不卡死
+    again = _approve(store, syn["id"])
+    assert again["status"] == "pending_approval"
+
+
+def test_legacy_ready_without_ready_at_uses_updated_at(store):
+    import json
+    syn = _ready(store)
+    raw = json.loads(store.read_text())
+    for req in raw["requests"]:
+        req.pop("ready_at", None)
+        req["updated_at"] = syn["ready_at"] - \
+            er.READY_TO_SEND_TTL_SECONDS - 10
+    store.write_text(json.dumps(raw))
+    out = er.poll_followups(now=syn["ready_at"],
+                            notifier=lambda *a: 1, path=store)
+    assert out["expired_ready"] == 1
+
+
+def test_ready_with_invalid_time_expires_fail_closed(store):
+    import json
+    syn = _ready(store)
+    raw = json.loads(store.read_text())
+    for req in raw["requests"]:
+        req["ready_at"] = "not-a-time"
+    store.write_text(json.dumps(raw))
+    out = er.poll_followups(now=syn["ready_at"],
+                            notifier=lambda *a: 1, path=store)
+    assert out["expired_ready"] == 1
+    got = er.get_request(syn["id"], space_id="sp", path=store)
+    assert got["status"] == "drafted"

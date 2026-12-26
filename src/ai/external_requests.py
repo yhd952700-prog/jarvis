@@ -43,6 +43,10 @@ _ADAPTER_CACHE: Dict[str, Any] = {}
 
 OPEN_STATUSES = ("drafted", "unmatched", "pending_approval",
                  "ready_to_send")
+# 批准只标待发送；待发送不是永久授权。超过 TTL 未真发，旧批准
+# 内容（价格/底线口径可能已变）fail-closed 回草稿重新申请，
+# 绝不让陈旧批准在真发送接通后被直接发出。
+READY_TO_SEND_TTL_SECONDS = 7 * 86400
 
 
 class ExternalRequestError(ValueError):
@@ -813,6 +817,7 @@ def sync_approval_status(
                     and all(ln.get("moq_ok", True)
                             for ln in req["lines"]):
                 req["status"] = "ready_to_send"
+                req["ready_at"] = time.time()
             elif decision == "approved":
                 # 批准的是旧草稿；当前口径已破底线/破 MOQ，
                 # 或 profile 已不存在无法复核（fail-closed），
@@ -820,6 +825,7 @@ def sync_approval_status(
                 req["status"] = "drafted" if req["lines"] \
                     else "unmatched"
                 req["approval_id"] = None
+                req["ready_at"] = None
                 req["flags"] = list(req["flags"]) + [
                     "审批通过后按当前底线复核未过，已回草稿，"
                     "请改价后重新申请。"]
@@ -830,6 +836,7 @@ def sync_approval_status(
                 req["status"] = "drafted" if req["lines"] \
                     else "unmatched"
                 req["approval_id"] = None
+                req["ready_at"] = None
             req["updated_at"] = time.time()
             _save(state, path)
         return req
@@ -870,6 +877,36 @@ def reschedule_followup(request_id: str, *, space_id: str,
         return req
 
 
+def _expire_stale_ready(state: Dict[str, Any], ts: float) -> int:
+    """ready_to_send 超 TTL 回草稿（fail-closed）；返回过期数。
+
+    旧账本无 ready_at 时用 updated_at 兜底；时间缺失/非法/
+    非有限一律过期，绝不把无法证明新鲜度的批准留作待发送。
+    """
+    expired = 0
+    for req in state["requests"]:
+        if req["status"] != "ready_to_send":
+            continue
+        ready_at = req.get("ready_at", req.get("updated_at"))
+        try:
+            ready_ts = float(ready_at)
+            fresh = math.isfinite(ready_ts) and ready_ts > 0 \
+                and ts - ready_ts <= READY_TO_SEND_TTL_SECONDS
+        except (TypeError, ValueError):
+            fresh = False
+        if fresh:
+            continue
+        req["status"] = "drafted" if req["lines"] else "unmatched"
+        req["approval_id"] = None
+        req["ready_at"] = None
+        req["flags"] = list(req.get("flags") or []) + [
+            "待发送批准已过期（超过 7 天未发送），已回草稿，"
+            "请复核后重新申请审批。"]
+        req["updated_at"] = ts
+        expired += 1
+    return expired
+
+
 def poll_followups(*, now: Optional[float] = None,
                    notifier: Optional[Callable[..., Any]] = None,
                    path: Optional[Path] = None) -> Dict[str, Any]:
@@ -882,6 +919,7 @@ def poll_followups(*, now: Optional[float] = None,
     due = notified = errors = 0
     with _txn(path):
         state = _load(path)
+        expired_ready = _expire_stale_ready(state, ts)
         for req in state["requests"]:
             if req["status"] not in OPEN_STATUSES:
                 continue
@@ -907,7 +945,8 @@ def poll_followups(*, now: Optional[float] = None,
                                "failed", exc_info=True)
                 errors += 1
         _save(state, path)
-    return {"due": due, "notified": notified, "errors": errors}
+    return {"due": due, "notified": notified, "errors": errors,
+            "expired_ready": expired_ready}
 
 
 def status(*, space_id: str,
