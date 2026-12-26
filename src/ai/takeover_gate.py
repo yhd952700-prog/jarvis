@@ -32,6 +32,8 @@ def dispatch_block(*keys: Any) -> Optional[Dict[str, Any]]:
         for key in candidates:
             taken = store.takeover_of(key) is not None
             paused = store.is_paused(key)
+            if not paused:
+                paused = _permission_paused(key) or _governance_paused(key)
             if taken or paused:
                 return {
                     "bot_id": key, "taken_over": taken, "paused": paused,
@@ -39,13 +41,38 @@ def dispatch_block(*keys: Any) -> Optional[Dict[str, Any]]:
                     "message": (
                         "这个 Bot 正被 Hughes 接管，派工已阻断；释放接管后才能继续派工。"
                         if taken else
-                        "这个 Bot 已被暂停（ops），派工已阻断；恢复后才能继续派工。"),
+                        "这个 Bot 已被暂停，派工已阻断；恢复后才能继续派工。"),
                 }
     except Exception:  # noqa: BLE001 - control plane must not break dispatch
         logger.warning("takeover dispatch check failed keys=%s", candidates,
                        exc_info=True)
         return None
     return None
+
+
+def _permission_paused(key: str) -> bool:
+    """UI 暂停面（permission_center）fail-open 读。"""
+    try:
+        from ..gateway.permission_center_api import get_service
+
+        binding = get_service().store.get_agent_permission(key)
+        return bool(binding and binding.get("paused"))
+    except Exception:  # noqa: BLE001
+        logger.warning("permission paused check failed bot=%s", key,
+                       exc_info=True)
+        return False
+
+
+def _governance_paused(key: str) -> bool:
+    """治理 per-Bot 暂停面 fail-open 读（全局/急停不扩）。"""
+    try:
+        from .governance_control import bot_governance_paused
+
+        return bool(bot_governance_paused(key))
+    except Exception:  # noqa: BLE001
+        logger.warning("governance paused check failed bot=%s", key,
+                       exc_info=True)
+        return False
 
 
 class DispatchBlockedError(ValueError):

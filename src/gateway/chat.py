@@ -1786,60 +1786,26 @@ def _enforce_usage_caps(req: "ChatRequest", principal: str) -> None:
 
 
 def _enforce_takeover_dispatch_block(req: "ChatRequest") -> None:
-    """接管阻断派工（H1）：Bot 被 Hughes 接管（或 ops 暂停）期间，
-    向该 Bot 派工（工作台会话聊天）建流/生成前直接 423 拦下，
-    不调用模型、不落新轮次；释放接管后恢复。ops 状态读不到时
-    不拦（与用量门禁同口径：控制面故障不拖垮聊天主链，但接管
-    记录在位时必须真拦——此前 dispatch_blocked 只是标记无人执行）。"""
+    """接管/暂停阻断聊天派工：唯一权威 takeover_gate.dispatch_block
+    （ops 接管+暂停、permission_center UI 暂停、governance per-Bot
+    暂停三面并读，读失败 fail-open）。423 拦下不调用模型。"""
     bot_id = _workbench_bot_id(req.session_id)
     if not bot_id:
         return
-    try:
-        from ..ai.ops_console import get_ops_store
+    from ..ai.takeover_gate import dispatch_block
 
-        store = get_ops_store()
-        taken = store.takeover_of(bot_id) is not None
-        paused = store.is_paused(bot_id)
-        if not paused:
-            # UI 暂停权威是 permission_center（列表 paused 同源）：
-            # 此前只查 ops 面，Hughes 在界面暂停后聊天仍能派工，
-            # 两权威不一致。并读之，读失败 fail-open 同 ops 口径。
-            try:
-                from .permission_center_api import get_service
-
-                binding = get_service().store.get_agent_permission(bot_id)
-                paused = bool(binding and binding.get("paused"))
-            except Exception:  # noqa: BLE001 - 状态面故障不拖垮聊天
-                logger.warning("permission paused check failed bot=%s",
-                               bot_id, exc_info=True)
-        if not paused:
-            # 第三暂停面 governance paused_bots 并入同一派工闸：
-            # 治理面暂停某 Bot 后聊天派工同样 423。只认 per-Bot
-            # 暂停，全局/急停不扩到聊天（定版 Owner 聊天可继续）。
-            from ..ai.governance_control import bot_governance_paused
-
-            paused = bot_governance_paused(bot_id)
-    except Exception:  # noqa: BLE001 - 状态面故障不拖垮聊天
-        logger.warning("takeover dispatch check failed bot=%s", bot_id,
-                       exc_info=True)
-        return
-    if taken or paused:
+    block = dispatch_block(bot_id)
+    if block:
         raise HTTPException(
             status_code=423,
             detail={
                 "code": "bot_dispatch_blocked",
-                "message": (
-                    "这个 Bot 正被 Hughes 接管，派工已阻断；"
-                    "释放接管后才能继续派工。"
-                    if taken else
-                    "这个 Bot 已被暂停，派工已阻断；恢复后才能继续派工。"
-                ),
+                "message": block["message"],
                 "bot_id": bot_id,
-                "taken_over": taken,
+                "taken_over": block["taken_over"],
                 "dispatch_blocked": True,
             },
         )
-
 
 def _clean_space_id(space_id) -> Optional[str]:
     """直调 handler（非 FastAPI 依赖解析）时 space_id 默认值是 Query 对象

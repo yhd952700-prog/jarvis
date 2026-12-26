@@ -6,8 +6,11 @@ from src.gateway import chat
 
 def test_dispatch_block_reads_permission_center_paused():
     src = inspect.getsource(chat._enforce_takeover_dispatch_block)
-    assert "get_agent_permission" in src
-    assert "permission_center_api" in src
+    assert "dispatch_block" in src
+    import src.ai.takeover_gate as gate
+    gsrc = inspect.getsource(gate)
+    assert "get_agent_permission" in gsrc
+    assert "bot_governance_paused" in gsrc
 
 
 def test_permission_paused_blocks_dispatch(monkeypatch):
