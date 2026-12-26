@@ -30,6 +30,10 @@ class UsageRecord:
     output_tokens: int = 0
     timestamp: float = field(default_factory=lambda: time.time())
 
+    def __post_init__(self) -> None:
+        from src.common.cost_value import validate_usage_record
+        validate_usage_record(self, Provider, with_timestamp=True)
+
 
 @dataclass
 class BudgetPolicy:
@@ -42,24 +46,38 @@ class BudgetPolicy:
     space_id: str = ""
 
     def __post_init__(self) -> None:
-        from src.common.money_amount import finite_nonnegative
-        if finite_nonnegative(self.max_cost) is None:
-            raise ValueError("max_cost must be finite and >= 0")
+        from src.common.cost_value import validate_budget_policy
+        validate_budget_policy(
+            self, Provider, with_tokens=True, with_space=True)
 
     def evaluate(self, cost: float):
+        from src.common.cost_value import (
+            cost_total_or_none, validate_budget_policy)
         from src.integrations.paperclip.budget_policy import (
             BudgetScopeType, evaluate_usd_budget)
 
-        space = str(self.space_id or "").strip()
+        validate_budget_policy(
+            self, Provider, with_tokens=True, with_space=True)
+        observed = cost_total_or_none(cost)
+        if observed is None:
+            raise ValueError("cost must be finite and >= 0")
+        space = self.space_id
         return evaluate_usd_budget(
-            limit_usd=float(self.max_cost), observed_usd=float(cost),
+            limit_usd=float(self.max_cost), observed_usd=observed,
             scope_type=(BudgetScopeType.SPACE if space
                         else BudgetScopeType.AGENT),
             scope_id=space or self.name, space_id=space)
 
     def check_budget(self, cost: float) -> bool:
-        """Check if cost is within budget (at limit = within)."""
-        return self.evaluate(cost).remaining_amount >= 0
+        """Check if cost is within budget (at limit = within).
+
+        Garbage cost (NaN/string/negative) fails closed:
+        never within budget, never a crash in the engine.
+        """
+        try:
+            return self.evaluate(cost).remaining_amount >= 0
+        except (TypeError, ValueError):
+            return False
 
 
 @dataclass
@@ -70,8 +88,32 @@ class CostManager:
     usage_history: list = field(default_factory=list)
     total_cost: float = 0.0
 
+    def __post_init__(self) -> None:
+        from src.common.cost_value import cost_total_or_none
+        total = cost_total_or_none(self.total_cost)
+        if total is None:
+            raise ValueError("total_cost must be finite and >= 0")
+        self.total_cost = total
+        if not isinstance(self.budget_policies, dict):
+            raise ValueError("budget_policies must be a dict")
+        if not isinstance(self.usage_history, list):
+            raise ValueError("usage_history must be a list")
+
+    def _policy(self, policy_name: Any):
+        from src.common.cost_value import cost_policy_name_or_none
+        name = cost_policy_name_or_none(policy_name)
+        if name is None or not isinstance(self.budget_policies, dict):
+            return None
+        return self.budget_policies.get(name)
+
     def track(self, record: UsageRecord) -> None:
         """Track usage and update total cost."""
+        from src.common.cost_value import validate_usage_record
+        if not isinstance(record, UsageRecord):
+            raise ValueError("record must be a UsageRecord")
+        # Re-judge at track time: mutation after construction
+        # must not subtract from or poison the total.
+        validate_usage_record(record, Provider, with_timestamp=True)
         self.usage_history.append(record)
 
         # Price judgement: single authority; mock/self-host are
@@ -91,24 +133,39 @@ class CostManager:
         按 ``track()`` 同一套 provider 定价算出的 ``cost_usd``；没有用量
         记录的模型不出现（不编零行）。
         """
+        from src.common.cost_value import validate_usage_record
         from src.common.price_value import provider_flat_price_or_none
         per_model: Dict[str, Dict[str, Any]] = {}
         for record in self.usage_history:
+            if not isinstance(record, UsageRecord):
+                continue
+            try:
+                validate_usage_record(
+                    record, Provider, with_timestamp=True)
+            except ValueError:
+                continue
             entry = per_model.setdefault(
                 record.model,
-                {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "cost_usd": 0.0},
+                {"input_tokens": 0, "output_tokens": 0,
+                 "total_tokens": 0, "cost_usd": 0.0,
+                 "cost_complete": True},
             )
-            entry["input_tokens"] += max(0, record.input_tokens)
-            entry["output_tokens"] += max(0, record.output_tokens)
+            entry["input_tokens"] += record.input_tokens
+            entry["output_tokens"] += record.output_tokens
             entry["total_tokens"] += (
-                max(0, record.input_tokens) + max(0, record.output_tokens))
+                record.input_tokens + record.output_tokens)
             unit = provider_flat_price_or_none(record.provider)
-            if unit is not None:
+            if unit is None:
+                # Unknown price is not free: never 0.0 here.
+                entry["cost_complete"] = False
+                entry["cost_usd"] = None
+            elif entry["cost_usd"] is not None:
                 entry["cost_usd"] += (
-                    (max(0, record.input_tokens)
-                     + max(0, record.output_tokens)) * unit / 1000)
+                    (record.input_tokens
+                     + record.output_tokens) * unit / 1000)
         for entry in per_model.values():
-            entry["cost_usd"] = round(entry["cost_usd"], 6)
+            if entry["cost_usd"] is not None:
+                entry["cost_usd"] = round(entry["cost_usd"], 6)
         return per_model
 
     def apply_budget_policy(self, policy_name: str) -> bool:
@@ -118,27 +175,41 @@ class CostManager:
         (the former total+recent double count was deleted with the
         duplicate判定).
         """
-        policy = self.budget_policies.get(policy_name)
-        if policy is None:
-            return True
+        policy = self._policy(policy_name)
+        if policy is None or not isinstance(policy, BudgetPolicy):
+            # Unknown/garbage policy never reads within
+            # budget (the sre twin already refused; a typo
+            # must not disable the cap).
+            return False
         return policy.check_budget(self.total_cost)
 
     def budget_status(self, policy_name: str) -> Dict[str, Any]:
         """Get budget status for a policy (Paperclip engine verdict)."""
-        policy = self.budget_policies.get(policy_name)
+        from src.common.cost_value import (
+            cost_provider_label, cost_total_or_none)
+        policy = self._policy(policy_name)
+        total = cost_total_or_none(self.total_cost)
         if policy is None:
-            return {"status": "no_policy", "max_cost": 0, "current_cost": self.total_cost}
+            return {"status": "no_policy", "max_cost": None,
+                    "current_cost": total}
+        if not isinstance(policy, BudgetPolicy) or total is None:
+            return {"status": "invalid_policy", "max_cost": None,
+                    "current_cost": total}
         from src.integrations.paperclip.budget_policy import evaluation_view
 
-        result = policy.evaluate(self.total_cost)
+        try:
+            result = policy.evaluate(total)
+        except (TypeError, ValueError):
+            return {"status": "invalid_policy", "max_cost": None,
+                    "current_cost": total}
         return {
             "status": ("within_budget" if result.remaining_amount >= 0
                        else "over_budget"),
             "max_cost": policy.max_cost,
-            "current_cost": self.total_cost,
-            "provider": policy.provider.value,
+            "current_cost": total,
+            "provider": cost_provider_label(policy.provider),
             "period": policy.period,
-            "space_id": str(policy.space_id or ""),
+            "space_id": policy.space_id,
             "source": "paperclip_budget_policy",
             "evaluation": evaluation_view(result),
         }

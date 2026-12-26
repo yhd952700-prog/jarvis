@@ -55,13 +55,11 @@ class UsageRecord:
     output_tokens: int = 0
 
     def __post_init__(self) -> None:
-        # Negative/NaN tokens would subtract from the bill and
-        # could pull a capped total back under its ceiling.
-        for name in ("input_tokens", "output_tokens"):
-            value = getattr(self, name)
-            if isinstance(value, bool) or not isinstance(value, int) \
-                    or value < 0:
-                raise ValueError(f"{name} must be a non-negative int")
+        # Negative/NaN/huge tokens would subtract from the
+        # bill, pull a capped total back under its ceiling,
+        # or OverflowError the pricing arithmetic.
+        from src.common.cost_value import validate_usage_record
+        validate_usage_record(self, Provider, with_timestamp=False)
 
 
 @dataclass
@@ -77,12 +75,9 @@ class BudgetPolicy:
         # Twin of src/cost BudgetPolicy: a NaN/Inf ceiling
         # compares False against every total and reads "ok"
         # forever -- the cap must fail closed at construction.
-        from src.common.money_amount import finite_nonnegative
-
-        cap = finite_nonnegative(self.max_cost)
-        if cap is None:
-            raise ValueError("max_cost must be finite and >= 0")
-        self.max_cost = cap
+        from src.common.cost_value import validate_budget_policy
+        validate_budget_policy(
+            self, Provider, with_tokens=False, with_space=False)
 
 
 class CostManager:
@@ -106,6 +101,8 @@ class CostManager:
         """Return (input, output) USD per 1k tokens, or ``None`` if unpriced."""
         if provider in _FREE_PROVIDERS:
             return (0.0, 0.0)
+        if not isinstance(provider, Provider):
+            return None
         return _DEFAULT_PRICING.get(provider, {}).get(model)
 
     @staticmethod
@@ -116,6 +113,10 @@ class CostManager:
         distinct state, not 0.0: callers must not add it to a total, and must
         not display it as "$0.00".
         """
+        from src.common.cost_value import validate_usage_record
+        if not isinstance(record, UsageRecord):
+            raise ValueError("record must be a UsageRecord")
+        validate_usage_record(record, Provider, with_timestamp=False)
         prices = CostManager._unit_prices(record.provider, record.model)
         if prices is None:
             return None
@@ -133,6 +134,8 @@ class CostManager:
         ``unknown_cost_records`` and excluded from ``total_cost`` instead of
         being accumulated as 0.0.
         """
+        if not isinstance(record, UsageRecord):
+            raise ValueError("record must be a UsageRecord")
         cost = self.estimate_cost(record)
         if cost is None:
             self._unknown_records.append(record)
@@ -158,13 +161,23 @@ class CostManager:
         的模型 ``cost_usd`` 为 ``None``（与 ``estimate_cost`` 的约定一致，
         绝不按 0 计入），并在 ``cost_complete`` 为 False 时标明。
         """
+        from src.common.cost_value import (
+            cost_provider_label, validate_usage_record)
         per_model: Dict[str, dict] = {}
         for record in self._records:
-            key = f"{record.provider.value}/{record.model}"
+            if not isinstance(record, UsageRecord):
+                continue
+            try:
+                validate_usage_record(
+                    record, Provider, with_timestamp=False)
+            except ValueError:
+                continue
+            label = cost_provider_label(record.provider)
+            key = f"{label}/{record.model}"
             entry = per_model.setdefault(
                 key,
                 {
-                    "provider": record.provider.value,
+                    "provider": label,
                     "model": record.model,
                     "input_tokens": 0,
                     "output_tokens": 0,
@@ -194,12 +207,15 @@ class CostManager:
         False when any usage could not be priced, and ``message`` tells the
         reader why the number must not be read as the full bill.
         """
+        from src.common.cost_value import cost_total_or_none
         unknown = len(self._unknown_records)
+        total = cost_total_or_none(self.total_cost)
         return {
-            "total_cost": round(self.total_cost, 6),
-            "total_cost_complete": unknown == 0,
+            "total_cost": None if total is None else round(total, 6),
+            "total_cost_complete": unknown == 0 and total is not None,
             "unknown_cost_records": unknown,
-            "message": "" if unknown == 0 else UNKNOWN_COST_MESSAGE,
+            "message": "" if unknown == 0 and total is not None
+            else UNKNOWN_COST_MESSAGE,
         }
 
     # --- budget policies ----------------------------------------------------
@@ -211,14 +227,40 @@ class CostManager:
         "status": "unknown_price" with ``current_cost``/``remaining`` set to
         ``None`` (never a partial sum that reads as a real budget figure).
         """
-        policy = self.budget_policies.get(name)
+        from src.common.cost_value import (
+            cost_policy_name_or_none, cost_total_or_none,
+            validate_budget_policy)
+        key = cost_policy_name_or_none(name)
+        policy = self.budget_policies.get(key) \
+            if key is not None and isinstance(
+                self.budget_policies, dict) else None
+        total = cost_total_or_none(self.total_cost)
         if policy is None:
             return {
                 "name": name,
                 "status": "unknown",
-                "max_cost": 0.0,
-                "current_cost": 0.0,
-                "remaining": 0.0,
+                "max_cost": None,
+                "current_cost": total,
+                "remaining": None,
+            }
+        if not isinstance(policy, BudgetPolicy) or total is None:
+            return {
+                "name": name,
+                "status": "invalid_policy",
+                "max_cost": None,
+                "current_cost": total,
+                "remaining": None,
+            }
+        try:
+            validate_budget_policy(
+                policy, Provider, with_tokens=False, with_space=False)
+        except ValueError:
+            return {
+                "name": name,
+                "status": "invalid_policy",
+                "max_cost": None,
+                "current_cost": total,
+                "remaining": None,
             }
         current = self._provider_cost(policy.provider)
         if current is None:
@@ -229,7 +271,10 @@ class CostManager:
                 "current_cost": None,
                 "remaining": None,
                 "unknown_models": sorted(
-                    {r.model for r in self._unknown_records if r.provider == policy.provider}
+                    {r.model for r in self._unknown_records
+                     if isinstance(r, UsageRecord)
+                     and r.provider == policy.provider
+                     and isinstance(r.model, str)}
                 ),
                 "message": UNKNOWN_COST_MESSAGE,
             }
@@ -253,9 +298,14 @@ class CostManager:
         ``None`` when any of that provider's records has no price data: a
         partial sum would understate the bill while still looking exact.
         """
-        costs = [
-            self.estimate_cost(r) for r in self._records if r.provider == provider
-        ]
+        costs = []
+        for r in self._records:
+            if not isinstance(r, UsageRecord) or r.provider != provider:
+                continue
+            try:
+                costs.append(self.estimate_cost(r))
+            except ValueError:
+                return None
         if any(cost is None for cost in costs):
             return None
         return sum(costs)
