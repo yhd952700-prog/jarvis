@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
+from ..common.principal_names import (
+    is_reserved_role_principal, normalize_principal)
 from .roles import SPACE_ADMIN_ROLES, SPACE_ROLES
 
 
@@ -494,6 +496,7 @@ class CompanySpaceStore:
         Idempotency-Key 重放由网关层在进入本函数前短路，不受此限。
         """
         name = (name or "").strip()
+        owner = normalize_principal(owner)
         if not name:
             raise ValueError("company name required")
         cid, sid, now = "co-" + uuid.uuid4().hex[:16], "sp-" + uuid.uuid4().hex[:16], time.time()
@@ -505,7 +508,7 @@ class CompanySpaceStore:
                 self._conn.execute("INSERT INTO companies VALUES(?,?,?,?)", (cid, name, owner, now))
                 self._conn.execute("INSERT INTO company_spaces VALUES(?,?,?,?)", (sid, cid, name, now))
                 # 创建者自动 owner membership，与公司/Space 同事务。
-                if str(owner or "").strip():
+                if owner:
                     self._conn.execute(
                         "INSERT INTO space_memberships VALUES(?,?,?,?)",
                         (sid, owner, "owner", now))
@@ -530,7 +533,7 @@ class CompanySpaceStore:
             "ON s.company_id=c.company_id WHERE EXISTS("
             "SELECT 1 FROM space_memberships m WHERE m.space_id=s.space_id "
             "AND m.principal_id=?) ORDER BY c.created_at",
-            (owner,)).fetchall()
+            (normalize_principal(owner),)).fetchall()
         return [dict(r) for r in rows]
 
     # -- space_memberships: 成员增删查 + SpaceContext 校验 --
@@ -538,7 +541,8 @@ class CompanySpaceStore:
                        principal_id: str) -> Optional[Dict[str, Any]]:
         r = self._conn.execute(
             "SELECT * FROM space_memberships WHERE space_id=? "
-            "AND principal_id=?", (space_id, principal_id)).fetchone()
+            "AND principal_id=?",
+            (space_id, normalize_principal(principal_id))).fetchone()
         return dict(r) if r else None
 
     def list_members(self, space_id: str) -> List[Dict[str, Any]]:
@@ -551,7 +555,7 @@ class CompanySpaceStore:
             "SELECT m.*,s.company_id FROM space_memberships m "
             "JOIN company_spaces s ON s.space_id=m.space_id "
             "WHERE m.principal_id=? ORDER BY m.created_at",
-            (principal_id,))]
+            (normalize_principal(principal_id),))]
 
     def _require_space_admin(self, space_id: str, actor: str) -> None:
         m = self.get_membership(space_id, actor)
@@ -567,11 +571,10 @@ class CompanySpaceStore:
                    actor: Optional[str] = None) -> Dict[str, Any]:
         """加成员。actor 给定时须为该 Space owner/admin（服务端验）；
         重复 (space_id,principal_id) 由唯一约束拒绝。"""
-        principal_id = str(principal_id or "").strip()
+        principal_id = normalize_principal(principal_id)
         role = str(role or "").strip()
         if not principal_id:
             raise ValueError("principal_id required")
-        from ..common.principal_names import is_reserved_role_principal
         if is_reserved_role_principal(principal_id):
             # role: 前缀为 Casbin 角色主体保留名，绝不作 principal
             # 落库（命名空间碰撞 P1；存量行靠 principal: 前缀+交集兜底）。
@@ -605,6 +608,7 @@ class CompanySpaceStore:
                       actor: Optional[str] = None) -> bool:
         """删成员。actor 给定时须 owner/admin；最后一位 owner
         不可删（防 Space 无主）。不存在返回 False。"""
+        principal_id = normalize_principal(principal_id)
         if actor is not None:
             self._require_space_admin(space_id, actor)
         target = self.get_membership(space_id, principal_id)
@@ -633,6 +637,7 @@ class CompanySpaceStore:
     def set_member_role(self, space_id: str, principal_id: str,
                         role: str,
                         actor: Optional[str] = None) -> Dict[str, Any]:
+        principal_id = normalize_principal(principal_id)
         role = str(role or "").strip()
         if role not in SPACE_ROLES:
             raise ValueError(f"invalid space role: {role!r}")
@@ -681,7 +686,7 @@ class CompanySpaceStore:
         space_guard.require_space_context、jarvis 本体例外在
         bind_bot/assert_bot_in_space，均不在本函数、语义不变。"""
         space_id = str(space_id or "").strip()
-        principal_id = str(principal_id or "").strip()
+        principal_id = normalize_principal(principal_id)
         required_roles = tuple(required_roles) if required_roles else None
         sp = self.get_space(space_id) if space_id else None
         m = (self.get_membership(space_id, principal_id)
@@ -820,7 +825,8 @@ class CompanySpaceStore:
         """owners 集合在该 Space 的最高 membership 角色（无=None）。
         owners 沿用既有口径（调用者+子树）；membership 命中任一
         即该 Space 对调用者可见，角色取最高。"""
-        owners = [str(o) for o in (owners or []) if str(o or "")]
+        owners = [normalize_principal(o) for o in (owners or [])
+                  if normalize_principal(o)]
         if not owners:
             return None
         q = ",".join("?" * len(owners))
@@ -871,6 +877,8 @@ class CompanySpaceStore:
     def list_spaces(self, owners):
         if isinstance(owners, str):
             owners = [owners]
+        owners = [normalize_principal(o) for o in (owners or [])
+                  if normalize_principal(o)]
         if not owners:
             return []
         q = ",".join("?" * len(owners))
@@ -1112,7 +1120,7 @@ def is_space_member(space_id, principal_id) -> bool:
     False（fail-closed，不为校验副作用建库）。
     """
     space_id = str(space_id or "").strip()
-    principal_id = str(principal_id or "").strip()
+    principal_id = normalize_principal(principal_id)
     if not space_id or not principal_id:
         return False
     try:

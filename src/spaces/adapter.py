@@ -250,7 +250,9 @@ class ConvergedSpaces:
     def remove_member(self, space_id: str, principal: str) -> bool:
         auth_id = self._require_auth(space_id)
         sp = self.auth.get_space(auth_id)
-        if sp is not None and str(sp["owner"]) == principal:
+        from ..common.principal_names import normalize_principal
+        if sp is not None and normalize_principal(sp["owner"]) == \
+                normalize_principal(principal):
             return False
         try:
             return self.auth.remove_member(auth_id, principal)
@@ -400,7 +402,8 @@ def migrate_legacy_spaces(auth: CompanySpaceStore, legacy_path: str,
         for member in space["members"]:
             principal = str(member["principal"])
             from ..common.principal_names import (
-                is_reserved_role_principal)
+                is_reserved_role_principal, normalize_principal)
+            principal = normalize_principal(principal)
             if is_reserved_role_principal(principal):
                 # role: 保留名不回填进权威 membership（Casbin
                 # 命名空间碰撞 P1）；计数明示，不静默丢。

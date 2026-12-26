@@ -18,6 +18,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Collection, Dict, List, Optional
 
+from ..common.principal_names import normalize_principal
 from ..company_space.roles import LEGACY_SPACE_ASSIGNABLE_ROLES
 
 _SCHEMA = """
@@ -85,6 +86,7 @@ class SpaceStore:
     # ------------------------------------------------------------------ 空间
     def create_space(self, owner: str, name: str, intro: str = "") -> Dict[str, Any]:
         name = str(name or "").strip()
+        owner = normalize_principal(owner)
         if not name:
             raise ValueError("空间名字不能为空")
         space_id = f"space-{uuid.uuid4().hex[:12]}"
@@ -103,7 +105,8 @@ class SpaceStore:
         return self.get_space(space_id, principals={owner}) or {"space_id": space_id}
 
     def _visible_where(self, principals: Collection[str]) -> tuple[str, List[Any]]:
-        owners = sorted({str(item) for item in principals if item})
+        owners = sorted({normalize_principal(item)
+                         for item in principals if normalize_principal(item)})
         if not owners:
             return "1=0", []
         placeholders = ",".join("?" for _ in owners)
@@ -167,7 +170,8 @@ class SpaceStore:
                 ).fetchall()
             ]
         if principals is not None:
-            allowed = {str(item) for item in principals if item}
+            allowed = {normalize_principal(item) for item in principals
+                       if normalize_principal(item)}
             if space["owner"] not in allowed and not any(
                 str(member.get("principal")) in allowed for member in members
             ):
@@ -189,7 +193,7 @@ class SpaceStore:
     def add_member(
         self, space_id: str, principal: str, role: str = "member"
     ) -> Optional[Dict[str, Any]]:
-        principal = str(principal or "").strip()
+        principal = normalize_principal(principal)
         if not principal:
             raise ValueError("成员不能为空")
         if role not in LEGACY_SPACE_ASSIGNABLE_ROLES:
@@ -215,13 +219,14 @@ class SpaceStore:
 
     def remove_member(self, space_id: str, principal: str) -> bool:
         """移除成员；空间创建者（owner）不能被移出，返回 False。"""
+        principal = normalize_principal(principal)
         with self._lock, self._connect() as conn:
             row = conn.execute(
                 "SELECT owner FROM spaces WHERE space_id=?", (space_id,)
             ).fetchone()
             if row is None:
                 return False
-            if str(row["owner"]) == principal:
+            if normalize_principal(row["owner"]) == principal:
                 return False
             cursor = conn.execute(
                 "DELETE FROM space_members WHERE space_id=? AND principal=?",

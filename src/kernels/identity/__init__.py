@@ -32,6 +32,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 import uuid
 import threading
 
+from src.common.principal_names import HUMAN_ID_PREFIX, normalize_principal
 from src.kernels._crosscutting import kernel_action, mark_action_denied
 from . import _persistence
 from . import _accounts
@@ -218,8 +219,8 @@ METADATA_DISPLAY_NAME_KEY = "display_name"
 # starts with it, which is what stops an agent from shadowing a human's id
 # string (or a registration from nesting ``human:human:x``).
 
-#: Reserved id prefix for human identities.
-HUMAN_ID_PREFIX = "human:"
+#: Reserved id prefix for human identities. 唯一定义在
+#: src/common/principal_names.py（归一权威同处），此处转出兼容旧导入。
 
 #: Namespace tags carried by :attr:`AgentIdentity.namespace`.
 NAMESPACE_HUMAN = "human"
@@ -272,27 +273,6 @@ _AGENT_ID_ALLOCATION_ATTEMPTS = 16
 def is_agent_id(value: str) -> bool:
     """True iff ``value`` is shaped like an agent identity id."""
     return bool(isinstance(value, str) and _AGENT_ID_RE.match(value))
-
-
-def normalize_principal(principal: str) -> str:
-    """Strip any reserved id prefix from ``principal``.
-
-    ``"human:x"`` and ``"x"`` name the *same* registration: a human id is
-    always ``human:<principal>``, so the two inputs produce an identical
-    ``AgentIdentity.id`` and an identical ``_principal_index`` key, and the
-    namespace + collision checks that decide whether the write is allowed run
-    on the normalized name either way.
-
-    This is deliberately a *normalization*, not a refusal. Refusing the
-    already-prefixed form would add no safety -- the ambiguity R-15b exploited
-    came from the id *string space* being shared, not from this spelling -- and
-    it would break callers that already write ``human:<name>``. All prefixes are
-    stripped, so ``"human:human:x"`` collapses to ``"x"`` rather than nesting.
-    """
-    value = principal if isinstance(principal, str) else str(principal)
-    while value.startswith(HUMAN_ID_PREFIX):
-        value = value[len(HUMAN_ID_PREFIX):]
-    return value
 
 
 def is_reserved_principal(principal: str) -> bool:
@@ -1388,7 +1368,8 @@ class IdentityManager(Kernel):
     def get_identity_by_principal(self, principal: str) -> Optional[AgentIdentity]:
         """Get identity by its principal identifier (P10 verification)."""
         with self._lock:
-            identity_id = self._principal_index.get(principal)
+            identity_id = self._principal_index.get(
+                normalize_principal(principal))
             if identity_id is None:
                 return None
             identity = self._identities.get(identity_id)
@@ -1418,7 +1399,7 @@ class IdentityManager(Kernel):
 
     def _account_of(self, principal: str) -> Optional[_accounts.AccountNode]:
         with self._lock:
-            return self._accounts.get(str(principal or "").strip())
+            return self._accounts.get(normalize_principal(principal))
 
     def get_account(self, principal: str) -> Optional[_accounts.AccountNode]:
         """公开读接口：未知主体返回 ``None``（调用方负责中性化）。"""
@@ -1441,10 +1422,13 @@ class IdentityManager(Kernel):
 
     def subtree_principals(self, principal: str) -> List[str]:
         with self._lock:
-            return _accounts.subtree_of(self._accounts, principal)
+            return _accounts.subtree_of(
+                self._accounts, normalize_principal(principal))
 
     def account_denial_reason(self, actor: str, target: str) -> Optional[str]:
         """返回写操作被拒的稳定 code；允许时返回 ``None``。"""
+        actor = normalize_principal(actor)
+        target = normalize_principal(target)
         with self._lock:
             if self._accounts.get(actor) is None:
                 return _accounts.CODE_SUBTREE_DENIED
@@ -1951,6 +1935,7 @@ class IdentityManager(Kernel):
         if not principal:
             raise _accounts.AccountError(400, "ACCOUNT_PRINCIPAL_INVALID", "账号名无效")
         _reject_reserved_role_principal(principal)
+        actor = normalize_principal(actor)
         with self._lock:
             actor_node = self._accounts.get(actor)
             if actor_node is None:
@@ -2108,7 +2093,7 @@ class IdentityManager(Kernel):
             return node
 
     def _identity_has_scope(self, principal: str, scope: str) -> bool:
-        node = self._accounts.get(principal)
+        node = self._accounts.get(normalize_principal(principal))
         if node is None:
             return False
         return node.has(scope)
@@ -2117,6 +2102,7 @@ class IdentityManager(Kernel):
 
     def verify_activation_code(self, principal: str, code: str) -> _accounts.AccountNode:
         """校验激活码但不消费；失败计数落库（限次）。"""
+        principal = normalize_principal(principal)
         key = f"activate:{principal}"
         _accounts.limiter.check(
             key, limit=_accounts.MAX_ACTIVATION_ATTEMPTS, window=3600
@@ -2161,6 +2147,7 @@ class IdentityManager(Kernel):
 
     def consume_activation_code(self, principal: str) -> _accounts.AccountNode:
         """消费已校验的激活码（一次性）。"""
+        principal = normalize_principal(principal)
         with self._lock:
             node = self._accounts.get(principal)
             if node is None:
@@ -2216,6 +2203,8 @@ class IdentityManager(Kernel):
 
     def _require_can_manage(self, *, actor: str, target: str, action: str,
                             allow_deleted: bool = False) -> _accounts.AccountNode:
+        actor = normalize_principal(actor)
+        target = normalize_principal(target)
         if actor == target:
             raise _accounts.neutral_denied()
         with self._lock:
@@ -2407,6 +2396,7 @@ class IdentityManager(Kernel):
             }
 
     def delete_own_account(self, principal: str) -> bool:
+        principal = normalize_principal(principal)
         """用户侧自助注销（E11）：本人把自己置为 deleted 并吊销令牌。
 
         与管理员 ``set_account_status`` 分开：不走 can_manage（本人
@@ -2439,6 +2429,7 @@ class IdentityManager(Kernel):
             return True
 
     def bump_account_epoch(self, principal: str, reason: str = "") -> Optional[_accounts.AccountNode]:
+        principal = normalize_principal(principal)
         """让已签发凭据在下一个请求失效（权限/归属变更后调用）。"""
         with self._lock:
             node = self._accounts.get(principal)
@@ -2463,6 +2454,7 @@ class IdentityManager(Kernel):
         return node.is_root or node.source == "self_service"
 
     def rotate_recovery_code(self, principal: str) -> str:
+        principal = normalize_principal(principal)
         """为本账号生成/重发一次性恢复码（只存哈希，明文只返回一次）。
 
         可签发对象见 :meth:`_can_hold_recovery`：根账号与登录页自助注册账号。
@@ -2505,6 +2497,7 @@ class IdentityManager(Kernel):
             return code
 
     def clear_recovery_code(self, principal: str, *, reason: str = "") -> bool:
+        principal = normalize_principal(principal)
         """撤销一个**尚未交付**给用户的恢复码（只清哈希，不写"已使用"审计）。
 
         用于"码生成成功、但没能交到用户手里"的失败路径（本机文件写入失败）：
@@ -2625,6 +2618,7 @@ class IdentityManager(Kernel):
         凭据、模型 Key、文件、记忆由 gateway 对应 store 追加，见
         ``gateway/owner_data.py``。
         """
+        actor = normalize_principal(actor)
         with self._lock:
             actor_node = self._accounts.get(actor)
             if actor_node is None:

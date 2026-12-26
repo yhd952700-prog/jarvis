@@ -15,6 +15,29 @@ from __future__ import annotations
 #: Casbin 角色主体保留前缀；账号名不得以此开头（大小写不敏感）。
 RESERVED_ROLE_PREFIX = "role:"
 
+#: 人类身份 id 保留前缀；``human:<principal>`` 与 ``<principal>`` 同一主体。
+HUMAN_ID_PREFIX = "human:"
+
+
+def normalize_principal(principal: object) -> str:
+    """Principal 唯一归一权威：空白与 ``human:`` 前缀的任意拼写同一主体。
+
+    ``"alice"`` / ``" alice "`` / ``"human:alice"`` / ``" human: alice "``
+    / ``"human:human:alice"`` 全部归一为 ``"alice"``，且幂等。此前归一
+    只剥行首前缀、不剥空白，``" human:alice"`` 经入口 strip 后变成字面
+    principal ``"human:alice"``（与 alice 并存的影子账号），
+    ``" human:role:admin"`` 还绕过 role: 保留名拒绝（2026-12-26 扫查）。
+    内部空白保留（``"alice smith"`` 不变），大小写保留（账号名大小写
+    敏感，前缀亦然；role: 拒绝的大小写不敏感由谓词单独负责）。
+    非字符串按 ``str()`` 折算与旧口径一致，空/None 归一为空串。
+    """
+    value = principal if isinstance(principal, str) else str(principal or "")
+    while True:
+        value = value.strip()
+        if not value.startswith(HUMAN_ID_PREFIX):
+            return value
+        value = value[len(HUMAN_ID_PREFIX):]
+
 
 def is_reserved_role_principal(principal: object) -> bool:
     """True iff ``principal`` 以保留的 ``role:`` 前缀开头。
