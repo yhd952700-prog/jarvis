@@ -1,34 +1,55 @@
 """异常文案出站唯一权威（CodeQL stack-trace 试点，2026-12-26）。
 
-业务异常 message 只在整串匹配安全模式时透传：无换行、无路径分隔符
-序列、无 Traceback/File 标记、长度封顶；否则按 code 查常量兜底文案。
+业务异常 message 只在整串形状安全时透传：1-200 码点、每字符
+属安全类（CJK/ASCII 字母数字/允许标点空格），无换行、无路径
+分隔符、无 Traceback/File 标记；否则按 code 换常量兜底文案。
 异常原文（堆栈/路径/SQL）永不进 HTTP detail。
+
+判定唯一权威是 TS 核心 ``error.detail``
+（sidecar/src/error-detail-judgement.ts，双引擎 321 批 A）：
+长度门、字符类组成门、按 code 兜底选取全归 TS；本模块只
+提取 typed facts（逐字符类别码、code），异常原文不进 IPC、
+本地回填透传。核心不可用回通用兜底 fail-closed，绝不
+本地编造透传判定。此前 Python 判定（安全正则 + 兜底表）
+已删。
+
+生产调用方：gateway/knowledge_enterprise。
 """
 from __future__ import annotations
 
-import re
+# 逐字符类别（事实提取，非判定）：0 其他 / 1 CJK /
+# 2 ASCII 字母数字 / 3 允许标点或空格。
+_ALLOWED_PUNCT = frozenset("，。；：、（）《》「」·-_% ")
+_GENERIC_FALLBACK = "服务内部错误"
 
-_SAFE_MESSAGE_RE = re.compile(
-    r"^[\u4e00-\u9fffA-Za-z0-9，。；：、（）《》「」·\-_% ]{1,200}$"
-)
 
-_FALLBACK_BY_CODE = {
-    "not_found": "文档不存在或无权访问",
-    "invalid_request": "请求参数不正确",
-    "conflict": "操作冲突，请刷新后重试",
-    "storage_full": "磁盘空间不足",
-    "storage_unavailable": "存储暂时不可用",
-    "file_not_stored": "文件未能保存",
-    "unsupported_file_type": "不支持的文件类型",
-    "extraction_failed": "文件内容提取失败",
-    "low_quality_extraction": "文件内容提取质量不足",
-    "knowledge_error": "知识库操作失败",
-}
+def _classes(message: str) -> list[int]:
+    classes: list[int] = []
+    for ch in message:
+        if "一" <= ch <= "鿿":
+            classes.append(1)
+        elif ch.isascii() and ch.isalnum():
+            classes.append(2)
+        elif ch in _ALLOWED_PUNCT:
+            classes.append(3)
+        else:
+            classes.append(0)
+    return classes
 
 
 def safe_error_message(exc: BaseException, code: str = "") -> str:
     """返回可出站的异常文案；不安全原文一律换常量兜底。"""
     message = str(exc)
-    if _SAFE_MESSAGE_RE.fullmatch(message):
+    try:
+        from src.dual_engine.error_detail_judgement import judge
+
+        verdict = judge(
+            "select", "global_legacy",
+            {"classes": _classes(message), "code": code})
+    except Exception:
+        return _GENERIC_FALLBACK
+    if verdict.get("action") == "passthrough":
         return message
-    return _FALLBACK_BY_CODE.get(code, "服务内部错误")
+    fallback = verdict.get("fallback")
+    return fallback if isinstance(fallback, str) and fallback \
+        else _GENERIC_FALLBACK

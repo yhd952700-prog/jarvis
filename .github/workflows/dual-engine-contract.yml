@@ -111,6 +111,7 @@ on:
       - "src/intelligence/evaluate_plan.py"
       - "src/ai/context_budget.py"
       - "src/intelligence/decision.py"
+      - "src/common/error_detail.py"
       - "src/common/windows_acl.py"
       - "src/common/fs_permissions.py"
       - "src/common/totp_core.py"
@@ -499,6 +500,7 @@ on:
       - "src/intelligence/evaluate_plan.py"
       - "src/ai/context_budget.py"
       - "src/intelligence/decision.py"
+      - "src/common/error_detail.py"
       - "src/common/windows_acl.py"
       - "src/common/fs_permissions.py"
       - "src/common/totp_core.py"
@@ -1120,6 +1122,7 @@ jobs:
             tests/test_dual_engine_intel_evaluate_plan.py \
             tests/test_dual_engine_context_budget.py \
             tests/test_dual_engine_intel_decision.py \
+            tests/test_dual_engine_error_detail.py \
             tests/test_dual_engine_acl.py \
             tests/test_dual_engine_totp.py \
             tests/test_dual_engine_tech_api_debug.py \
