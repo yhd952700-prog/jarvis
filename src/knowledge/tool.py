@@ -25,7 +25,8 @@ def _tool_scope(
     （无归属历史），绝不全局检索各账号/Space 的文档——旧实现无
     scope 全局检索是跨账号/Space 泄漏面。调用方有真实上下文时
     显式传 ``owner_account_id`` / ``space_id``（Space 须已在上游
-    服务端校验）；只给 Space 时看该 Space 内共享条目。
+    服务端校验）；只给 Space 时看该 Space 内共享条目。绑定
+    runtime/memory Space 上下文时以绑定为准（见 _resolve_context）。
     """
     owner = str(owner_account_id or "").strip()
     space = None if space_id is None else str(space_id).strip()
@@ -54,6 +55,44 @@ def _tool_scope(
     )
 
 
+def _resolve_context(
+    owner_account_id: Optional[str], space_id: Optional[str]
+) -> "tuple[Optional[str], Optional[str]]":
+    """绑定上下文优先于显式参数（fail-closed）。
+
+    聊天工具执行 / agent run / resident pump 已把经服务端校验的
+    Space 绑进 runtime scope（聊天另绑 memory space context）；
+    工具面此前不读绑定，Space 内 Bot 搜不到本 Space 文档、存入
+    落 global_legacy。绑定存在时 Space 以绑定为准（global 桶 =
+    ``""`` legacy），显式传他 Space 不构成跨 Space 上下文；
+    actor 是 Principal 时 owner 以其为准。无绑定时显式参数口径
+    不变（直接调用方须已在上游校验）。
+    """
+    owner = str(owner_account_id or "").strip() or None
+    try:
+        from src.ai.runtime_scope import GLOBAL_SPACE, Principal, current_scope
+
+        bound = current_scope()
+    except Exception:  # noqa: BLE001 - 绑定面不可用时退回显式/legacy，不放宽
+        bound = None
+        GLOBAL_SPACE = "global_legacy"  # noqa: N806
+        Principal = ()  # type: ignore[assignment]
+    if bound is not None:
+        space = "" if bound.space == GLOBAL_SPACE else bound.space
+        if isinstance(bound.actor, Principal):
+            owner = bound.actor.id
+        return owner, space
+    try:
+        from src.kernels.memory import current_memory_space_id
+
+        memory_space = str(current_memory_space_id() or "").strip()
+    except Exception:  # noqa: BLE001
+        memory_space = ""
+    if memory_space:
+        return owner, memory_space
+    return owner, space_id
+
+
 class KnowledgeSearchUnavailable(RuntimeError):
     """The knowledge base cannot answer because no embedding provider exists."""
 
@@ -78,11 +117,12 @@ def knowledge_ingest_text(
 
     service = get_knowledge_service()
     try:
+        owner, space = _resolve_context(owner_account_id, space_id)
         ingest_kwargs: Dict[str, Any] = {}
-        if str(owner_account_id or "").strip():
-            ingest_kwargs["owner_account_id"] = str(owner_account_id).strip()
-        if space_id is not None:
-            ingest_kwargs["space_id"] = space_id
+        if owner:
+            ingest_kwargs["owner_account_id"] = owner
+        if space is not None:
+            ingest_kwargs["space_id"] = space
         outcome = service.ingest(
             clean_text,
             doc_id=(title or None),
@@ -129,7 +169,7 @@ def knowledge_search(
             clean_query,
             top_k=top_k,
             threshold=threshold,
-            scope=_tool_scope(owner_account_id, space_id),
+            scope=_tool_scope(*_resolve_context(owner_account_id, space_id)),
         )
     except EmbeddingUnavailableError as exc:
         return {
