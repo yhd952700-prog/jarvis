@@ -3301,7 +3301,22 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents\Adobe") "Premiere Pro" }),
     $(if ($env:APPDATA) { Join-Path (Join-Path $env:APPDATA "Adobe") "After Effects" }),
     $(if ($env:APPDATA) { Join-Path (Join-Path $env:APPDATA "Blackmagic Design") "DaVinci Resolve" }),
-    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents\Image-Line") "FL Studio" })
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents\Image-Line") "FL Studio" }),
+  # 游戏开发书库用户数据根精确同拒（第三百一十一批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：
+  # Documents\Unreal Projects（projects）、
+  # %LOCALAPPDATA%\UnrealEngine（derived
+  # data/config）、Documents\Calibre Library
+  # （books/metadata）与 %APPDATA%\calibre
+  # （settings/plugins）本身三面零覆盖——
+  # 选作程序/数据/备份目录，卸载递归删连带
+  # 删用户工程与书库，再无恢复。精确相等
+  # 即拒；专用子目录与普通同名目录照常放行。
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Unreal Projects" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "UnrealEngine" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Calibre Library" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "calibre" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -6650,7 +6665,22 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents\Adobe") "Premiere Pro" }),
     $(if ($env:APPDATA) { Join-Path (Join-Path $env:APPDATA "Adobe") "After Effects" }),
     $(if ($env:APPDATA) { Join-Path (Join-Path $env:APPDATA "Blackmagic Design") "DaVinci Resolve" }),
-    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents\Image-Line") "FL Studio" })
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents\Image-Line") "FL Studio" }),
+  # 游戏开发书库用户数据根精确同拒（第三百一十一批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：
+  # Documents\Unreal Projects（projects）、
+  # %LOCALAPPDATA%\UnrealEngine（derived
+  # data/config）、Documents\Calibre Library
+  # （books/metadata）与 %APPDATA%\calibre
+  # （settings/plugins）本身三面零覆盖——
+  # 选作程序/数据/备份目录，卸载递归删连带
+  # 删用户工程与书库，再无恢复。精确相等
+  # 即拒；专用子目录与普通同名目录照常放行。
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Unreal Projects" }),
+    $(if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA "UnrealEngine" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Calibre Library" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "calibre" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

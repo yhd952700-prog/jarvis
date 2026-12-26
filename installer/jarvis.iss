@@ -5271,6 +5271,25 @@ begin
       '\Blackmagic Design\DaVinci Resolve') or
     SameDir(Full, ExpandConstant('{userdocs}') +
       '\Image-Line\FL Studio') or
+    { 游戏开发书库用户数据根精确同拒（第三百一十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      Documents\Unreal Projects（projects）、
+      {localappdata}\UnrealEngine（derived
+      data/config）、Documents\Calibre Library
+      （books/metadata）与 {userappdata}\calibre
+      （settings/plugins）本身三面零覆盖——
+      卸载递归删连带删用户工程与书库，再无
+      恢复。精确相等即危险；专用子目录照常
+      放行。 }
+    SameDir(Full, ExpandConstant('{userdocs}') +
+      '\Unreal Projects') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\UnrealEngine') or
+    SameDir(Full, ExpandConstant('{userdocs}') +
+      '\Calibre Library') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\calibre') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -8742,6 +8761,25 @@ begin
       '\Blackmagic Design\DaVinci Resolve') or
     SameDir(Full, ExpandConstant('{userdocs}') +
       '\Image-Line\FL Studio') or
+    { 游戏开发书库用户数据根精确同拒（第三百一十一批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      Documents\Unreal Projects（projects）、
+      {localappdata}\UnrealEngine（derived
+      data/config）、Documents\Calibre Library
+      （books/metadata）与 {userappdata}\calibre
+      （settings/plugins）本身三面零覆盖——
+      卸载递归删连带删用户工程与书库，再无
+      恢复。精确相等即危险；专用子目录照常
+      放行。 }
+    SameDir(Full, ExpandConstant('{userdocs}') +
+      '\Unreal Projects') or
+    SameDir(Full, ExpandConstant('{localappdata}') +
+      '\UnrealEngine') or
+    SameDir(Full, ExpandConstant('{userdocs}') +
+      '\Calibre Library') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\calibre') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

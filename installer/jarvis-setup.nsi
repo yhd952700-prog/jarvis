@@ -3192,6 +3192,23 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$DOCUMENTS\Image-Line\FL Studio"
     StrCpy $R0 1
   ${EndIf}
+  ; 游戏开发书库用户数据根精确同拒（第三百一十一批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert
+  ; 精确根集）：$DOCUMENTS\Unreal Projects
+  ; （projects）、$R4\UnrealEngine（derived
+  ; data/config，$R4=LOCALAPPDATA）、
+  ; $DOCUMENTS\Calibre Library（books/
+  ; metadata）与 $R3\calibre（settings/
+  ; plugins，$R3=APPDATA）本身三面零覆盖——
+  ; 卸载 RMDir /r 连带删用户工程与书库，
+  ; 再无恢复。精确相等即拒；专用子目录
+  ; 照常放行。
+  ${If} ${DIR} == "$DOCUMENTS\Unreal Projects"
+  ${OrIf} ${DIR} == "$R4\UnrealEngine"
+  ${OrIf} ${DIR} == "$DOCUMENTS\Calibre Library"
+  ${OrIf} ${DIR} == "$R3\calibre"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"
