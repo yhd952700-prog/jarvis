@@ -8305,6 +8305,10 @@ components:
           - type: boolean
           - type: 'null'
           title: Auto Run
+        confirm_duplicate:
+          default: false
+          title: Confirm Duplicate
+          type: boolean
         cost_limit:
           anyOf:
           - type: number

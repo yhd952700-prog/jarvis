@@ -1814,9 +1814,11 @@ def update_document(
             raise not_found()
         updates: List[str] = []
         params: List[Any] = []
+        new_title: Optional[str] = None
         if title is not None:
+            new_title = _clean_title(title, document["title"])
             updates.append("title = ?")
-            params.append(_clean_title(title, document["title"]))
+            params.append(new_title)
         target_category = document.get("category_id")
         if category_id is not None:
             target_category = category_id.strip() or None
@@ -1863,6 +1865,14 @@ def update_document(
         connection.execute(
             f"UPDATE kb_documents SET {', '.join(updates)} WHERE id = ?", params
         )
+        if new_title is not None and new_title != document["title"]:
+            # 改名断引用：FTS title_seg 是入库时按旧标题分词落的
+            # （bm25 权重 3.0），不跟改名则新标题搜不到、旧标题
+            # 仍命中。同事务更新，与 tantivy sync 同口径。
+            connection.execute(
+                "UPDATE kb_chunk_fts SET title_seg = ? WHERE document_id = ?",
+                (segment_text(new_title), document_id),
+            )
         connection.commit()
         _sync_tantivy_document(document_id)
         stored = _document_row(connection, document_id)

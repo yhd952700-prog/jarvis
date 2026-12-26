@@ -202,6 +202,8 @@ class RoutineUpdateRequest(BaseModel):
     action_text: Optional[str] = Field(default=None, max_length=2000)
     agent_bot: Optional[str] = Field(default=None, max_length=200)
     space_id: Optional[str] = Field(default=None, max_length=200)
+    # 改名成已有同名与新建同门：未确认 409，确认后带 true 再调。
+    confirm_duplicate: bool = False
 
 
 def build_router(
@@ -528,6 +530,32 @@ def build_router(
         后同步重排触发作业。"""
         owner = _require_root(viewer)
         current = _require_routine(routine_id, viewer)
+        # 改名断引用：改名成已有同名此前绕过新建同名确认门，
+        # 同名两条并存无确认留痕。与新建同口径 409（排除自身，
+        # 改回自己现名不拦），confirm_duplicate=true 确认后放行。
+        new_name = (payload.name or "").strip()
+        if (
+            new_name
+            and new_name != str(current.get("name") or "").strip()
+            and not payload.confirm_duplicate
+        ):
+            existing = [
+                item for item in _store().find_routines_by_name(new_name, owner)
+                if str(item.get("routine_id") or "") != routine_id
+            ]
+            if existing:
+                first = existing[0]
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "code": "duplicate_routine_name",
+                        "message": "已有同名例程，是否仍要改名？",
+                        "existing_routine_id": str(
+                            first.get("routine_id") or ""),
+                        "existing_routine_name": str(first.get("name") or ""),
+                        "existing_count": len(existing),
+                    },
+                )
         if (
             payload.name is None
             and payload.schedule is None

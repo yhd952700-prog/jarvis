@@ -597,8 +597,17 @@ def _file_exists(path: str) -> bool:
         return False
 
 
-def _quality_for(name: str) -> Dict[str, Any]:
-    """基于台账真实行计算；算不出的字段返回 null 并写清原因。"""
+def _quality_for(
+    name: str,
+    stable_id: str = "",
+    agent_ids: Any = (),
+) -> Dict[str, Any]:
+    """基于台账真实行计算；算不出的字段返回 null 并写清原因。
+
+    改名断引用：台账行 assignee_name 是落行时的展示名、assignee_id
+    是不可变 stable_id / agent id。只按现名匹配，改名后历史行全漏、
+    质量归零——故同时按 stable_id 与 agent id 命中（id 改名不变）。
+    """
     base: Dict[str, Any] = {
         "employee": name,
         "available": False,
@@ -637,28 +646,40 @@ def _quality_for(name: str) -> Dict[str, Any]:
         return base
 
     pattern = f"{name}-a%"
+    ids = [str(i).strip() for i in (stable_id, *(agent_ids or ()))
+           if str(i or "").strip()]
+    ids = list(dict.fromkeys(ids))
+    id_clause = ""
+    id_params: List[Any] = []
+    if ids:
+        id_clause = f" OR assignee_id IN ({','.join('?' for _ in ids)})"
+        id_params = list(ids)
+    match = (
+        "(assignee_name = ? OR assignee_id = ? OR assignee_id LIKE ?"
+        f"{id_clause})"
+    )
+    match_params = [name, name, pattern, *id_params]
     try:
         rows = connection.execute(
-            """
+            f"""
             SELECT status, started_at, completed_at, attempt_count, human_hold, created_at
             FROM tasks
-            WHERE archived = 0
-              AND (assignee_name = ? OR assignee_id = ? OR assignee_id LIKE ?)
+            WHERE archived = 0 AND {match}
             """,
-            (name, name, pattern),
+            match_params,
         ).fetchall()
         takeover_rows = connection.execute(
             "SELECT task_id, detail_json, actor_id FROM task_runs WHERE event = 'takeover'"
         ).fetchall()
+        retry_match = match.replace("assignee_", "t.assignee_")
         retry_rows = connection.execute(
-            """
+            f"""
             SELECT t.task_id
             FROM task_runs r JOIN tasks t ON t.task_id = r.task_id
             WHERE r.event = 'retry_requested' AND r.actor_type = 'human'
-              AND t.archived = 0
-              AND (t.assignee_name = ? OR t.assignee_id = ? OR t.assignee_id LIKE ?)
+              AND t.archived = 0 AND {retry_match}
             """,
-            (name, name, pattern),
+            match_params,
         ).fetchall()
     except sqlite3.Error as exc:
         logger.warning("employee quality query failed: %s", exc)
@@ -926,7 +947,11 @@ def build_router(
         _require(viewer)
         manager = _manager()
         emp = _visible_or_404(manager, name, viewer)
-        return _quality_for(emp.name)
+        return _quality_for(
+            emp.name,
+            stable_id=emp.stable_id(),
+            agent_ids=list(getattr(emp, "agents", {}) or {}),
+        )
 
     # ── 预算 ────────────────────────────────────────────────
     @router.get("/{name}/budget")
