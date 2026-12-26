@@ -51,6 +51,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from ..common.atomic_write import atomic_write_json, exclusive_file_lock
+from ..common.remote_value import (
+    external_bind,
+    ipv4_or_none,
+    listen_port_or_none,
+    probe_timeout,
+    remote_mode_or_none,
+)
 from .policy import require_admin_principal
 
 #: 环境变量：``off``（默认）或 ``tailscale``。环境变量优先于持久化设置。
@@ -76,12 +83,9 @@ router = APIRouter(prefix="/v1/remote-access", tags=["remote-access"])
 # ==================== Tailscale 地址探测 ====================
 
 
-def _valid_ipv4(value: str) -> Optional[str]:
-    try:
-        parsed = ipaddress.ip_address((value or "").strip())
-    except ValueError:
-        return None
-    return str(parsed) if isinstance(parsed, ipaddress.IPv4Address) else None
+def _valid_ipv4(value: object) -> Optional[str]:
+    # 判定归 remote_value 唯一权威：非字符串/非规范 IPv4 读 None 不崩。
+    return ipv4_or_none(value)
 
 
 def _tailscale_ip_from_cli(timeout: float = 5.0) -> List[str]:
@@ -98,7 +102,7 @@ def _tailscale_ip_from_cli(timeout: float = 5.0) -> List[str]:
             [exe, "ip"],
             capture_output=True,
             text=True, encoding="utf-8", errors="replace",
-            timeout=timeout,
+            timeout=probe_timeout(timeout),
         )
     except (OSError, subprocess.TimeoutExpired):
         return []
@@ -123,12 +127,17 @@ def _tailscale_ip_from_interfaces() -> List[str]:
         interfaces = psutil.net_if_addrs()
     except Exception:  # noqa: BLE001 - 枚举是尽力而为
         return found
+    if not isinstance(interfaces, dict):
+        return found
     for name, addrs in interfaces.items():
-        is_tailscale_iface = (name or "").lower().startswith("tailscale")
+        is_tailscale_iface = isinstance(name, str) \
+            and name.lower().startswith("tailscale")
+        if not isinstance(addrs, (list, tuple)):
+            continue
         for addr in addrs:
             if getattr(addr, "family", None) != socket.AF_INET:
                 continue
-            ip = _valid_ipv4(getattr(addr, "address", "") or "")
+            ip = _valid_ipv4(getattr(addr, "address", None))
             if not ip:
                 continue
             try:
@@ -179,21 +188,25 @@ def load_persisted_remote_mode() -> Tuple[str, str]:
     """读持久化设置。返回 ``(mode, source)``；文件缺失/损坏按 off 处理。"""
     path = _settings_path()
     try:
+        if path.stat().st_size > 65536:
+            return "off", "default"
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return "off", "default"
-    mode = (raw.get("mode") if isinstance(raw, dict) else None) or "off"
-    mode = str(mode).strip().lower()
-    if mode not in REMOTE_MODES:
+    # 只认 dict 里的字符串 mode；存量垃圾读 off 且 source 不冒充 persisted。
+    mode = remote_mode_or_none(raw.get("mode")) \
+        if isinstance(raw, dict) else None
+    if mode is None:
         return "off", "default"
     return mode, "persisted"
 
 
 def persist_remote_mode(mode: str) -> Dict[str, Any]:
     """把期望模式写进数据目录。返回写盘后的记录；写失败时抛错（调用方转 500）。"""
-    mode = (mode or "").strip().lower()
-    if mode not in REMOTE_MODES:
-        raise ValueError(f"远程模式只能是 off 或 tailscale，收到：{mode!r}")
+    judged = remote_mode_or_none(mode)
+    if judged is None:
+        raise ValueError("远程模式只能是 off 或 tailscale。")
+    mode = judged
     path = _settings_path()
     payload = {
         "mode": mode,
@@ -216,14 +229,15 @@ def resolve_remote_mode() -> Tuple[str, str, str]:
     优先级：环境变量 > 持久化设置 > 默认 off。环境变量写错时按 off 处理，
     并在 note 里写清原因（不静默、不猜）。
     """
-    raw_env = (os.environ.get(REMOTE_MODE_ENV) or "").strip().lower()
-    if raw_env:
-        if raw_env in REMOTE_MODES:
-            return raw_env, "env", ""
+    raw_env = os.environ.get(REMOTE_MODE_ENV) or ""
+    if raw_env.strip():
+        judged = remote_mode_or_none(raw_env)
+        if judged is not None:
+            return judged, "env", ""
         return (
             "off",
             "env",
-            f"环境变量 {REMOTE_MODE_ENV}={raw_env!r} 不是合法取值（off/tailscale），已按 off 处理。",
+            f"环境变量 {REMOTE_MODE_ENV} 不是合法取值（off/tailscale），已按 off 处理。",
         )
     mode, source = load_persisted_remote_mode()
     return mode, source, ""
@@ -240,7 +254,13 @@ def effective_bind_host(requested_host: str, mode: str) -> str:
     因为没有任何端口转发）。其它情况原样返回——显式指定的地址优先，
     默认回环在 off 模式下绝不改动。
     """
-    if (mode or "").strip().lower() == "tailscale" and _is_loopback_host(requested_host):
+    tailscale = remote_mode_or_none(mode) == "tailscale"
+    if not isinstance(requested_host, str) or not requested_host.strip():
+        # 空 host 原样透传给 uvicorn 等于绑全部网卡；无显式地址时
+        # off 回环、tailscale 才通配。垃圾形状 fail-closed 回环。
+        return "0.0.0.0" if tailscale and isinstance(requested_host, str) \
+            else "127.0.0.1"
+    if tailscale and _is_loopback_host(requested_host):
         return "0.0.0.0"
     return requested_host
 
@@ -252,27 +272,22 @@ def _listen_host() -> str:
 
 
 def _listen_port() -> Optional[int]:
-    raw = (os.environ.get("JARVIS_LISTEN_PORT") or "").strip()
-    if raw:
-        try:
-            return int(raw)
-        except ValueError:
-            return None
+    raw = os.environ.get("JARVIS_LISTEN_PORT") or ""
+    if raw.strip():
+        return listen_port_or_none(raw)
     try:
         payload = json.loads((_data_dir() / "gateway.port").read_text(encoding="utf-8"))
-        port = payload.get("port") if isinstance(payload, dict) else None
-        return int(port) if port is not None else None
     except (OSError, ValueError, TypeError):
         return None
+    # 端口判定归 remote_value：true/99999/8080.5 不拼远程 URL。
+    return listen_port_or_none(payload.get("port")) \
+        if isinstance(payload, dict) else None
 
 
 def _external_bind_active() -> bool:
     """本进程是否真的绑了非回环地址（与 main.external_bind_enabled 同义，
     这里不 import main，避免启动期循环 import）。"""
-    listen = _listen_host()
-    if listen in ("0.0.0.0", "::", "*"):
-        return True
-    return not _is_loopback_host(listen)
+    return external_bind(_listen_host())
 
 
 def remote_access_status() -> Dict[str, Any]:
@@ -341,8 +356,8 @@ class RemoteModeRequest(BaseModel):
 def remote_access_set_mode(
     body: RemoteModeRequest, _: str = Depends(require_admin_principal)
 ) -> Dict:
-    mode = (body.mode or "").strip().lower()
-    if mode not in REMOTE_MODES:
+    mode = remote_mode_or_none(body.mode)
+    if mode is None:
         raise HTTPException(status_code=400, detail="远程模式只能是 off 或 tailscale。")
     try:
         persist_remote_mode(mode)

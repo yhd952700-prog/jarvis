@@ -1,0 +1,110 @@
+"""远程面形状判定唯一权威（remote-check-b 2026-12-26）。
+
+远程模式 / 监听端口 / Tailscale 探测 / LAN 地址 / 对外绑定判定此前散在
+``gateway.remote_access`` 与 ``gateway.main`` 各写一份，形状垃圾会崩
+（list host/mode、NaN 探测超时）、假报（端口 99999/true 拼进远程 URL、
+存量非 dict 设置报 source=persisted）、或误宽（localhost./127.1 读成
+对外绑定开 LAN Origin、空 host 原样透传给 uvicorn 等于绑全部网卡）。
+
+回环判定本身仍归 ``common.loopback`` 唯一权威，本模块委托之，不重做。
+"""
+from __future__ import annotations
+
+import ipaddress
+import math
+from typing import Any, List, Optional
+
+from .loopback import is_loopback_host
+
+REMOTE_MODES = ("off", "tailscale")
+_WILDCARD_HOSTS = ("0.0.0.0", "::", "[::]", "*")
+
+
+def remote_mode_or_none(value: Any) -> Optional[str]:
+    """远程模式只认 off/tailscale 字符串；垃圾读 None（调用方按 off）。"""
+    if not isinstance(value, str) or len(value) > 32:
+        return None
+    mode = value.strip().lower()
+    return mode if mode in REMOTE_MODES else None
+
+
+def listen_port_or_none(value: Any) -> Optional[int]:
+    """监听端口只认真整数或纯数字串 1..65535。
+
+    bool/float/list/``8_080``/``+8080``/99999 一律读 None——宁可不拼
+    远程 URL、不放行 Origin，也不猜一个端口。
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        port = value
+    elif isinstance(value, str):
+        raw = value.strip()
+        if not raw or len(raw) > 5 or not raw.isascii() \
+                or not raw.isdigit():
+            return None
+        port = int(raw)
+    else:
+        return None
+    return port if 1 <= port <= 65535 else None
+
+
+def probe_timeout(value: Any, default: float = 5.0) -> float:
+    """探测超时有限判定：垃圾回默认，有限值钳制 0.1..30 秒。"""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    try:
+        seconds = float(value)
+    except (OverflowError, ValueError):
+        return default
+    if not math.isfinite(seconds) or seconds <= 0:
+        return default
+    return min(max(seconds, 0.1), 30.0)
+
+
+def ipv4_or_none(value: Any) -> Optional[str]:
+    """只认规范 IPv4 字符串，返回规范形；垃圾读 None。"""
+    if not isinstance(value, str) or len(value) > 45:
+        return None
+    try:
+        parsed = ipaddress.ip_address(value.strip())
+    except ValueError:
+        return None
+    return str(parsed) if isinstance(parsed, ipaddress.IPv4Address) else None
+
+
+def lan_ipv4_or_none(value: Any) -> Optional[str]:
+    """可进 Host 白名单 / LAN Origin 的本机 IPv4。
+
+    回环/链路本地/组播/未指定/保留地址不进名单——``0.0.0.0`` 进名单
+    等于把 ``Host: 0.0.0.0`` 与 ``http://0.0.0.0:端口`` Origin 放行。
+    """
+    ip = ipv4_or_none(value)
+    if ip is None:
+        return None
+    parsed = ipaddress.IPv4Address(ip)
+    if (parsed.is_loopback or parsed.is_link_local or parsed.is_multicast
+            or parsed.is_unspecified or parsed.is_reserved):
+        return None
+    return ip
+
+
+def external_bind(value: Any) -> bool:
+    """监听地址是否对外绑定（通配或非回环）；空/垃圾形状读 False。"""
+    if not isinstance(value, str):
+        return False
+    host = value.strip().lower()
+    if not host:
+        return False
+    if host in _WILDCARD_HOSTS:
+        return True
+    return not is_loopback_host(host)
+
+
+def string_items(value: Any) -> List[str]:
+    """容器判定：裸字符串是一个条目（不逐字拆），只收字符串项。"""
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, (list, tuple)):
+        return [item for item in value if isinstance(item, str)]
+    return []

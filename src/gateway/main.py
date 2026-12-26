@@ -50,6 +50,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa
 from ..common.env_parse import env_clamped_float  # noqa: E402
 from ..common.rate_value import clamped_rate as _clamped_rate  # noqa: E402
 from ..common.size_value import size_or_default as _size_or_default  # noqa: E402
+from ..common.remote_value import (  # noqa: E402
+    external_bind as _external_bind,
+    lan_ipv4_or_none as _lan_ipv4_or_none,
+    listen_port_or_none as _listen_port_or_none,
+    string_items as _string_items,
+)
 from ..common.json_codec import deep_merge as _deep_merge  # noqa: E402
 from ..common.input_guard import (  # noqa: E402
     body_model_from_field,
@@ -291,14 +297,12 @@ def resolve_listen_port() -> int | None:
     回环写请求，也不猜一个端口给所有来源开口。
     """
     for name in ("JARVIS_LISTEN_PORT", "PORT", "JARVIS_API_PORT"):
-        raw = (os.environ.get(name) or "").strip()
-        if not raw:
+        raw = os.environ.get(name) or ""
+        if not raw.strip():
             continue
-        try:
-            port = int(raw)
-        except ValueError:
-            continue
-        if 1 <= port <= 65535:
+        # 端口判定归 remote_value：8_080/+8080/99999 不猜。
+        port = _listen_port_or_none(raw)
+        if port is not None:
             return port
     return None
 
@@ -306,16 +310,12 @@ def resolve_listen_port() -> int | None:
 _LOOPBACK_ORIGIN_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
-def _is_loopback_address(value: str) -> bool:
-    raw = (value or "").strip().strip("[]").split("%", 1)[0]
-    if not raw:
-        return False
-    try:
-        import ipaddress
+def _is_loopback_address(value: object) -> bool:
+    # 回环判定归 common.loopback 唯一权威，不再手写第二份
+    # （localhost. 尾点 / IPv4-mapped / inet_aton 简写形同口径）。
+    from ..common.loopback import is_loopback_host
 
-        return ipaddress.ip_address(raw).is_loopback
-    except ValueError:
-        return raw.lower() == "localhost"
+    return is_loopback_host(value)
 
 
 def loopback_origin_allowed(
@@ -346,19 +346,22 @@ def development_loopback_origins() -> list:
     """
     http_ports: list = []
     for candidate in (
-        (os.environ.get("JARVIS_LISTEN_PORT") or "").strip(),
-        (os.environ.get("PORT") or "").strip(),
-        (os.environ.get("JARVIS_API_PORT") or "").strip(),
+        os.environ.get("JARVIS_LISTEN_PORT"),
+        os.environ.get("PORT"),
+        os.environ.get("JARVIS_API_PORT"),
         "8080",
         "3000",
         "5173",
     ):
-        if candidate and candidate not in http_ports:
-            http_ports.append(candidate)
+        # 端口先判定：垃圾 env 不拼进 Origin（8080@evil 形 userinfo）。
+        port = _listen_port_or_none(candidate)
+        if port is not None and port not in http_ports:
+            http_ports.append(port)
     tls_ports: list = []
-    for candidate in ((os.environ.get("JARVIS_TLS_PORT") or "").strip(), "8443"):
-        if candidate and candidate not in tls_ports:
-            tls_ports.append(candidate)
+    for candidate in (os.environ.get("JARVIS_TLS_PORT"), "8443"):
+        port = _listen_port_or_none(candidate)
+        if port is not None and port not in tls_ports:
+            tls_ports.append(port)
 
     origins: list = []
     for scheme, ports in (("http", http_ports), ("https", tls_ports)):
@@ -370,37 +373,39 @@ def development_loopback_origins() -> list:
 
 def _lan_ipv4_addresses() -> list:
     """本机非回环 IPv4 地址（显式对外绑 0.0.0.0 时用于 Host 白名单）。"""
-    import ipaddress
     import socket
 
     found: list = []
 
-    def _accept(ip: str) -> None:
-        try:
-            parsed = ipaddress.ip_address(ip)
-        except (ValueError, IndexError):
-            return
-        if parsed.is_loopback or parsed.is_link_local or parsed.is_multicast:
-            return
-        if ip not in found:
-            found.append(ip)
+    def _accept(ip: object) -> None:
+        # LAN 地址判定归 remote_value：0.0.0.0/保留/垃圾不进白名单。
+        judged = _lan_ipv4_or_none(ip)
+        if judged is not None and judged not in found:
+            found.append(judged)
 
     try:
         infos = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
     except OSError:
         infos = []
-    for info in infos:
-        _accept(info[4][0])
+    for info in infos or []:
+        try:
+            _accept(info[4][0])
+        except (TypeError, IndexError, KeyError):
+            continue
     if not found:
         # 主机名常常只解析到回环（例如 /etc/hosts 里 hostname -> 127.0.1.1），
         # 此时仅靠 getaddrinfo 会漏掉真实网卡，手机端反而连不上。退而枚举网卡。
         try:
             import psutil
 
-            for addrs in psutil.net_if_addrs().values():
+            interfaces = psutil.net_if_addrs()
+            for addrs in interfaces.values() \
+                    if isinstance(interfaces, dict) else []:
+                if not isinstance(addrs, (list, tuple)):
+                    continue
                 for addr in addrs:
                     if getattr(addr, "family", None) == socket.AF_INET:
-                        _accept(addr.address)
+                        _accept(getattr(addr, "address", None))
         except Exception:  # noqa: BLE001 - 枚举是尽力而为，失败即返回已有的结果
             pass
     # 7-2 远程访问：Tailscale 虚拟地址（100.64/10）也要进白名单，否则手机
@@ -430,12 +435,8 @@ def external_bind_enabled() -> bool:
     只有对外绑定才需要放行局域网来源的写请求：默认的 ``127.0.0.1`` 根本
     收不到局域网连接，给 LAN Origin 开口只会扩大攻击面。
     """
-    listen = resolve_listen_host()
-    if not listen:
-        return False
-    if listen in ("0.0.0.0", "::", "*"):
-        return True
-    return not _is_loopback_address(listen)
+    # 对外绑定判定归 remote_value（与 remote_access 同口径）。
+    return _external_bind(resolve_listen_host())
 
 
 def _is_ip_literal(value: str) -> bool:
@@ -463,11 +464,12 @@ def lan_write_origins(listen_port: int | None) -> frozenset:
     地址枚举是尽力而为（多网卡/主机名解析不全时可能缺项）；同源比对由
     ``HostGuardMiddleware._lan_origin_allowed`` 用请求自身的 ``Host`` 兜底。
     """
-    if not listen_port or not external_bind_enabled():
+    port = _listen_port_or_none(listen_port)
+    if port is None or not external_bind_enabled():
         return frozenset()
     origins = set()
     for ip in _lan_ipv4_addresses():
-        value = canonical_origin(f"http://{ip}:{listen_port}")
+        value = canonical_origin(f"http://{ip}:{port}")
         if value:
             origins.add(value)
     return frozenset(origins)
@@ -490,15 +492,16 @@ def resolve_trusted_hosts(allow_origins: list, production: bool) -> list:
     hosts = list(_LOOPBACK_HOSTS)
     if not production:
         hosts.append("testserver")
-    for origin in allow_origins or []:
-        name = _origin_hostname(str(origin))
+    # 裸字符串是一个 origin（不逐字拆）；非字符串项不 str() 化成 repr 主机。
+    for origin in _string_items(allow_origins):
+        name = _origin_hostname(origin)
         if name:
             hosts.append(name)
 
     listen = (
         os.environ.get("JARVIS_LISTEN_HOST") or os.environ.get("HOST") or ""
     ).strip().lower()
-    if listen in ("0.0.0.0", "::", "*"):
+    if listen in ("0.0.0.0", "::", "[::]", "*"):
         hosts.extend(_lan_ipv4_addresses())
         try:
             import socket
@@ -1281,19 +1284,22 @@ class HostGuardMiddleware:
         lan_port=None,
     ):
         self.app = app
-        self.allowed_hosts = {str(h).lower() for h in allowed_hosts if h}
+        # 裸字符串是一个条目（不逐字拆成单字母主机）；非字符串不 str() 化。
+        self.allowed_hosts = {
+            h.strip().lower() for h in _string_items(allowed_hosts) if h.strip()
+        }
         # 只保留**完整** Origin；裸主机名/IP/``*`` 不会被当成来源白名单。
         self.allowed_origins = set()
-        for item in allowed_origins or ():
-            value = canonical_origin(str(item))
+        for item in _string_items(allowed_origins):
+            value = canonical_origin(item)
             if value:
                 self.allowed_origins.add(value)
-        self.allow_ip_literals = bool(allow_ip_literals)
+        self.allow_ip_literals = allow_ip_literals is True
         # 本次实际监听端口：仅用于"本机回环 + 同端口"这一条放行依据。
-        self.loopback_port = loopback_port
+        self.loopback_port = _listen_port_or_none(loopback_port)
         # 对外绑定时的 LAN 来源：本机 IP + 实际端口（精确来源，不含 ``*``）。
-        self.lan_bind = bool(lan_bind)
-        self.lan_port = lan_port if lan_bind else None
+        self.lan_bind = lan_bind is True
+        self.lan_port = _listen_port_or_none(lan_port) if self.lan_bind else None
         self.lan_origins = lan_write_origins(self.lan_port)
 
     def _host_allowed(self, host: str) -> bool:
