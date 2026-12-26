@@ -20,10 +20,12 @@ import asyncio
 from datetime import date, datetime, timezone
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import (APIRouter, Depends, File, Header, HTTPException, Query,
+                     UploadFile)
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+from .idempotency import idempotent_response
 from .account_context import (
     AccountContext,
     require_account_principal,
@@ -125,7 +127,9 @@ def list_events(
 def create_event(
     body: CalendarCreate,
     context: AccountContext = Depends(require_account_principal),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
+    """建日程（Idempotency-Key 同键同体只建一条，回放原日程）。"""
     start = body.start if body.start.tzinfo else body.start.replace(tzinfo=timezone.utc)
     end = body.end
     if end is not None and end.tzinfo is None:
@@ -134,15 +138,21 @@ def create_event(
     conflicts = calendar_conflicts(
         _calendar_store().list(account_ids=_visible_accounts(context)),
         start, end)
-    try:
-        event = _calendar_store().create(
-            title=body.title, start=start, end=end,
-            location=body.location, description=body.description,
-            account_id=context.principal,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return {**_event_out(event), "conflicts": conflicts}
+
+    def _do():
+        try:
+            event = _calendar_store().create(
+                title=body.title, start=start, end=end,
+                location=body.location, description=body.description,
+                account_id=context.principal,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return {**_event_out(event), "conflicts": conflicts}
+
+    return idempotent_response(
+        context.principal, idempotency_key, "POST", "/v1/calendar/events",
+        body.model_dump(mode="json"), 201, _do)
 
 
 @calendar_router.delete("/events/{event_id}")
@@ -308,16 +318,23 @@ def create_expense(
     body: ExpenseCreate,
     # R6 Fix-A (R6-2, C-0610): ledger write -- viewer gets 403.
     context: AccountContext = Depends(require_write_account_principal),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
+    """记一笔（Idempotency-Key 同键同体只入一笔，回放原账目）。"""
     import uuid
 
-    expense = _ledger_store().add(Expense(
-        id=uuid.uuid4().hex[:16], occurred_on=body.occurred_on,
-        amount_cents=body.amount_cents, category=body.category,
-        merchant=body.merchant, note=body.note, source="manual",
-        account_id=context.principal,
-    ))
-    return _expense_out(expense)
+    def _do():
+        expense = _ledger_store().add(Expense(
+            id=uuid.uuid4().hex[:16], occurred_on=body.occurred_on,
+            amount_cents=body.amount_cents, category=body.category,
+            merchant=body.merchant, note=body.note, source="manual",
+            account_id=context.principal,
+        ))
+        return _expense_out(expense)
+
+    return idempotent_response(
+        context.principal, idempotency_key, "POST", "/v1/ledger/expenses",
+        body.model_dump(mode="json"), 201, _do)
 
 
 @ledger_router.post("/expenses/confirm", status_code=201)
@@ -325,17 +342,24 @@ def confirm_expense(
     body: ExpenseConfirm,
     # R6 Fix-A (R6-2, C-0611): ledger write -- viewer gets 403.
     context: AccountContext = Depends(require_write_account_principal),
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
 ) -> Dict[str, Any]:
-    """拍照记一笔第 2 步：人工核对后的草稿入账。"""
+    """拍照记一笔第 2 步：人工核对后的草稿入账（Idempotency-Key
+    同键同体只入一笔，回放原账目）。"""
     import uuid
 
-    expense = _ledger_store().add(Expense(
-        id=uuid.uuid4().hex[:16], occurred_on=body.occurred_on,
-        amount_cents=body.amount_cents, category=body.category,
-        merchant=body.merchant, note=body.note, source="ocr",
-        ocr_text=body.ocr_text, account_id=context.principal,
-    ))
-    return _expense_out(expense)
+    def _do():
+        expense = _ledger_store().add(Expense(
+            id=uuid.uuid4().hex[:16], occurred_on=body.occurred_on,
+            amount_cents=body.amount_cents, category=body.category,
+            merchant=body.merchant, note=body.note, source="ocr",
+            ocr_text=body.ocr_text, account_id=context.principal,
+        ))
+        return _expense_out(expense)
+
+    return idempotent_response(
+        context.principal, idempotency_key, "POST",
+        "/v1/ledger/expenses/confirm", body.model_dump(mode="json"), 201, _do)
 
 
 @ledger_router.get("/expenses")
