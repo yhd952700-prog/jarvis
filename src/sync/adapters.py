@@ -453,7 +453,12 @@ class SyncAdapter:
         if kind == "workbench_bots":
             if not self._bot_ok(entity_id, payload.get("space_id")):
                 return False
-            row = self.workbench.get_bot([self.owner], entity_id)
+            # 存量须无域查：只查本 owner 时他人同 id 行不可见，
+            # put 会按 id 覆盖并抢走 owner（groups 已同口径修复）。
+            row = self.workbench.get_bot_unscoped(entity_id)
+            if row is not None and str(
+                    row.get("owner") or "") != str(self.owner or ""):
+                return False
             return row is None or self._bot_ok(
                 entity_id, row.get("space_id"))
         if kind == "tasks":
