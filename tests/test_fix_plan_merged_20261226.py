@@ -13,6 +13,7 @@ def test_merged_plan_coverage_exactly_once():
     assert sorted(coverage(doc,"COVERAGE-CONNECTED")) == list(range(1,16))
     assert sorted(coverage(doc,"COVERAGE-THREE")) == list(range(1,17))
     assert sorted(coverage(doc,"COVERAGE-BOTCHAT")) == list(range(1,16))
+    assert sorted(coverage(doc,"COVERAGE-CREATE")) == list(range(1,8))
     for needle in ["no default model","subscription login",
                    "all subscriptions","install-ready",
                    "mature open source","Batch K1","Batch U1",

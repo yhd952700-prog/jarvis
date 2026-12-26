@@ -34,6 +34,7 @@ COVERAGE-34 A1=2,4 A2=22,28 B=8,15,21,26,33 C=11,12,13 D=1,3,5,6,7,9,10 E=14,16,
 COVERAGE-CONNECTED K1=1,2,3,14 K2=4,5,6 K3=7,8,9,10,15 K4=11,12,13
 COVERAGE-THREE T1=5,7,9,12,13 T2=1,2,3 T3=4,6 T4=8,10,11 T5=14,15,16
 COVERAGE-BOTCHAT T1=1 T5=2,3,6,7,8,9 U1=4,5,10,11,12,13 U2=14,15
+COVERAGE-CREATE A2=1,2,3,4,5,6,7
 
 Overlap rule: numbered item owner fixes, other batches verify
 only. Shape unchanged; workbench-ui single owner serial for UI

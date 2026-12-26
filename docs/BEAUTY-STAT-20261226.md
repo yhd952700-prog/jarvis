@@ -52,7 +52,7 @@ UGLY all-reasonable=34 create-bot=7 connected=15 three-bot=16 bot-chat-right=15 
 
 Owner counts from the merged plan coverage lines:
 34-plan A1=2 A2=2 B=5 C=3 D=7 E=4 F=3 G=1 H=3 I=3 J=1;
-create 7 owned by A2; connected K1=4 K2=3 K3=5 K4=3;
+create A2=7; connected K1=4 K2=3 K3=5 K4=3;
 three-bot T1=5 T2=3 T3=2 T4=3 T5=3;
 bot-chat T1=1 T5=6 U1=6 U2=2.
 Overlap rule stands: numbered owner fixes, others verify only,

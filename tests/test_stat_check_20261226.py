@@ -16,8 +16,9 @@ def _coverage(name):
 
 
 def test_coverage_sets_exact_and_owner_total_87():
-    total = 7  # create-bot items owned by A2
-    for name, n in [("COVERAGE-34", 34), ("COVERAGE-CONNECTED", 15),
+    total = 0
+    for name, n in [("COVERAGE-34", 34), ("COVERAGE-CREATE", 7),
+                    ("COVERAGE-CONNECTED", 15),
                     ("COVERAGE-THREE", 16), ("COVERAGE-BOTCHAT", 15)]:
         groups = _coverage(name)
         items = [i for v in groups.values() for i in v]
@@ -28,7 +29,7 @@ def test_coverage_sets_exact_and_owner_total_87():
 
 def test_register_owner_counts_match_coverage():
     text = DOC.read_text(encoding="utf-8")
-    for name in ["COVERAGE-34", "COVERAGE-CONNECTED",
+    for name in ["COVERAGE-34", "COVERAGE-CREATE", "COVERAGE-CONNECTED",
                  "COVERAGE-THREE", "COVERAGE-BOTCHAT"]:
         for owner, items in _coverage(name).items():
             assert f"{owner}={len(items)}" in text, (name, owner)
