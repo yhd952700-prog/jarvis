@@ -16,7 +16,7 @@ import time
 from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from src.common.coded_error import CodedError
 from src.tasks.natural_schedule import (
@@ -186,16 +186,18 @@ class RoutineImportShareRequest(BaseModel):
 class RoutineUpdateRequest(BaseModel):
     """改名 / 改时间 / 改窗口 / 改手动自动 / 改费用上限：传了的才改，一个都不传 422。"""
 
-    name: Optional[str] = None
-    schedule: Optional[str] = None
-    schedule_text: Optional[str] = None
-    timezone: Optional[str] = None
-    window_start: Optional[str] = None
-    window_end: Optional[str] = None
+    # 界与创建口径一致（cron-check）：更新面此前无界，超长
+    # schedule 绕过创建 100 字上限落盘。
+    name: Optional[str] = Field(default=None, max_length=200)
+    schedule: Optional[str] = Field(default=None, max_length=100)
+    schedule_text: Optional[str] = Field(default=None, max_length=200)
+    timezone: Optional[str] = Field(default=None, max_length=100)
+    window_start: Optional[str] = Field(default=None, max_length=5)
+    window_end: Optional[str] = Field(default=None, max_length=5)
     auto_run: Optional[bool] = None
     # v1.0 301：费用上限（显式 null = 清上限）与结算周期。
-    cost_limit: Optional[float] = None
-    cost_period: Optional[str] = None
+    cost_limit: Optional[float] = Field(default=None, ge=0, le=1e9)
+    cost_period: Optional[str] = Field(default=None, max_length=10)
     e6: Optional[Dict[str, Any]] = None
     # Routines 独立页编辑：要做的事 / 执行员工 / Space 归属
     # （space_id 显式 null = 移回全局，不传 = 不动）。
@@ -799,25 +801,48 @@ def build_router(
         """E6 510: import a shared routine definition as a new routine."""
         _require_root(viewer)
         share = payload.share if payload.share else dict(payload.model_extra or {})
-        if not isinstance(share, dict) or not str(share.get("name") or "").strip():
+        if not isinstance(share, dict) or not isinstance(share.get("name"), str) \
+                or not share["name"].strip():
             raise HTTPException(status_code=422, detail={"code": "bad_share", "message": "分享内容缺名字"})
-        create = RoutineCreateRequest(
-            name=str(share["name"])[:200],
-            trigger_type=str(share.get("trigger_type") or "schedule"),
-            schedule=str(share.get("schedule") or ""),
-            timezone=str(share.get("timezone") or "Asia/Shanghai"),
-            action_kind=str(share.get("action_kind") or "chat_message"),
-            action_text=str(share.get("action_text") or ""),
-            agent_bot=str(share.get("agent_bot") or ""),
-            window_start=str(share.get("window_start") or DEFAULT_WINDOW_START),
-            window_end=str(share.get("window_end") or DEFAULT_WINDOW_END),
-            auto_run=bool(share.get("auto_run", True)),
-            cost_limit=share.get("cost_limit"),
-            cost_period=str(share.get("cost_period") or "day"),
-            confirm_duplicate=True,
-            e6=share.get("e6") if isinstance(share.get("e6"), dict) else {},
-            space_id=payload.space_id,
-        )
+
+        def _text(key: str, default: str = "") -> str:
+            value = share.get(key)
+            if value is None:
+                return default
+            if not isinstance(value, str):
+                raise HTTPException(
+                    status_code=422,
+                    detail={"code": "bad_share", "message": f"分享内容 {key} 必须是文字"})
+            return value
+
+        auto_run = share.get("auto_run", True)
+        if not isinstance(auto_run, bool):
+            # bool("false") 此前读成自动执行，分享导入不许假值旗标。
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "bad_share", "message": "分享内容 auto_run 必须是 true/false"})
+        try:
+            create = RoutineCreateRequest(
+                name=share["name"][:200],
+                trigger_type=_text("trigger_type", "schedule"),
+                schedule=_text("schedule"),
+                timezone=_text("timezone", "Asia/Shanghai"),
+                action_kind=_text("action_kind", "chat_message"),
+                action_text=_text("action_text"),
+                agent_bot=_text("agent_bot"),
+                window_start=_text("window_start", DEFAULT_WINDOW_START),
+                window_end=_text("window_end", DEFAULT_WINDOW_END),
+                auto_run=auto_run,
+                cost_limit=share.get("cost_limit"),
+                cost_period=_text("cost_period", "day"),
+                confirm_duplicate=True,
+                e6=share.get("e6") if isinstance(share.get("e6"), dict) else {},
+                space_id=payload.space_id,
+            )
+        except ValidationError:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "bad_share", "message": "分享内容不合法"}) from None
         return create_routine(create, request, viewer)
 
     @router.post("/{routine_id}/webhook/revoke")

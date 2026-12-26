@@ -61,6 +61,12 @@ from src.common.sqlite_store import SqliteCloseMixin
 from src.common.json_codec import dumps_json as _dumps
 from src.common.json_codec import loads_or as _loads
 from src.common.pagination import clamp_limit, clamp_page
+from src.common.cron_value import (
+    cron_expr_or_none,
+    epoch_or_none,
+    flag_or_none,
+    timezone_name_or_none,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -371,12 +377,16 @@ class CronSchedule:
     """5 段 cron：分 时 日 月 周。周日 0 和 7 都算周日。"""
 
     def __init__(self, expr: str) -> None:
-        fields = expr.strip().split() if isinstance(expr, str) else []
+        # 长度界与网关创建口径一致（cron_value）：更新/导入/内部
+        # 写面此前无界，超长表达式落盘后每轮 tick 重解析，错误
+        # 文案还把整段原样回显。
+        bounded = cron_expr_or_none(expr)
+        fields = bounded.split() if bounded else []
         if len(fields) != 5:
             raise RoutineError(422, "bad_cron", "cron 表达式必须是 5 段：分 时 日 月 周（例如 0 8 * * *）")
         for field in fields:
             if any(char not in _CRON_FIELD_CHARS for char in field):
-                raise RoutineError(422, "bad_cron", f"cron 表达式里有看不懂的字符：{field!r}")
+                raise RoutineError(422, "bad_cron", f"cron 表达式里有看不懂的字符：{field[:40]!r}")
             letters = ""
             for char in field + " ":
                 if char.isalpha():
@@ -445,10 +455,13 @@ class CronSchedule:
 
 
 def resolve_timezone(name: str) -> ZoneInfo:
+    cleaned = timezone_name_or_none(name)
+    if cleaned is None:
+        raise RoutineError(422, "bad_timezone", "时区看不懂（例如 Asia/Shanghai）")
     try:
-        return ZoneInfo(name)
+        return ZoneInfo(cleaned)
     except Exception:
-        raise RoutineError(422, "bad_timezone", f"时区看不懂：{name!r}（例如 Asia/Shanghai）") from None
+        raise RoutineError(422, "bad_timezone", f"时区看不懂：{cleaned!r}（例如 Asia/Shanghai）") from None
 
 
 # ── S3-2 触发器配置校验 ──────────────────────────────────────
@@ -712,6 +725,8 @@ class RoutineStore(SqliteCloseMixin):
                        cost_limit: Any = None,
                        cost_period: str = "day",
                        space_id: Optional[str] = None) -> Dict[str, Any]:
+        if trigger_type not in ALLOWED_TRIGGERS:
+            raise RoutineError(422, "bad_trigger", f"没有这种触发器：{trigger_type!r}")
         trigger_config = validate_trigger_config(trigger_type, trigger_config or {})
         window_start = validate_window(window_start)
         window_end = validate_window(window_end)
@@ -720,12 +735,20 @@ class RoutineStore(SqliteCloseMixin):
         routine_id = _new_id("routine")
         now = time.time()
         next_run: Optional[float] = None
+        # 时区所有触发类型都判定并存规范名；非定时不存垃圾
+        # schedule（此前 webhook 例程把任意 schedule/时区原样落盘，
+        # 分享导出再带出去）。
+        timezone_name = timezone_name_or_none(timezone_name) or ""
+        resolve_timezone(timezone_name)
         if trigger_type == TRIGGER_SCHEDULE:
             cron = CronSchedule(schedule)
+            schedule = cron.expr
             tz = resolve_timezone(timezone_name)
             next_run = cron.next_after(
                 datetime.fromtimestamp(now, tz=timezone.utc), tz
             ).timestamp()
+        else:
+            schedule = ""
         secret_hash = (
             hashlib.sha256(webhook_secret.encode("utf-8")).hexdigest()
             if webhook_secret
@@ -772,10 +795,10 @@ class RoutineStore(SqliteCloseMixin):
             item["plan_steps"] = _loads(item.pop("plan_steps_json"), [])
             item["trigger_config"] = _loads(item.pop("trigger_config_json", "{}"), {})
             item["e6"] = _loads(item.pop("e6_json", "{}"), {})
-            item["enabled"] = bool(item["enabled"])
-            item["auto_paused"] = bool(item["auto_paused"])
-            item["first_run_pending"] = bool(item.get("first_run_pending") or 0)
-            item["auto_run"] = bool(item.get("auto_run", 1))
+            item["enabled"] = flag_or_none(item.get("enabled")) is True
+            item["auto_paused"] = flag_or_none(item.get("auto_paused")) is True
+            item["first_run_pending"] = flag_or_none(item.get("first_run_pending")) is True
+            item["auto_run"] = flag_or_none(item.get("auto_run", 1)) is True
             item.pop("webhook_secret_hash", None)
             items.append(item)
         return items
@@ -791,10 +814,10 @@ class RoutineStore(SqliteCloseMixin):
         item["plan_steps"] = _loads(item.pop("plan_steps_json"), [])
         item["trigger_config"] = _loads(item.pop("trigger_config_json", "{}"), {})
         item["e6"] = _loads(item.pop("e6_json", "{}"), {})
-        item["enabled"] = bool(item["enabled"])
-        item["auto_paused"] = bool(item["auto_paused"])
-        item["first_run_pending"] = bool(item.get("first_run_pending") or 0)
-        item["auto_run"] = bool(item.get("auto_run", 1))
+        item["enabled"] = flag_or_none(item.get("enabled")) is True
+        item["auto_paused"] = flag_or_none(item.get("auto_paused")) is True
+        item["first_run_pending"] = flag_or_none(item.get("first_run_pending")) is True
+        item["auto_run"] = flag_or_none(item.get("auto_run", 1)) is True
         # 密钥只存哈希，永不外泄。
         item.pop("webhook_secret_hash", None)
         return item
@@ -828,10 +851,10 @@ class RoutineStore(SqliteCloseMixin):
             item["plan_steps"] = _loads(item.pop("plan_steps_json"), [])
             item["trigger_config"] = _loads(item.pop("trigger_config_json", "{}"), {})
             item["e6"] = _loads(item.pop("e6_json", "{}"), {})
-            item["enabled"] = bool(item["enabled"])
-            item["auto_paused"] = bool(item["auto_paused"])
-            item["first_run_pending"] = bool(item.get("first_run_pending") or 0)
-            item["auto_run"] = bool(item.get("auto_run", 1))
+            item["enabled"] = flag_or_none(item.get("enabled")) is True
+            item["auto_paused"] = flag_or_none(item.get("auto_paused")) is True
+            item["first_run_pending"] = flag_or_none(item.get("first_run_pending")) is True
+            item["auto_run"] = flag_or_none(item.get("auto_run", 1)) is True
             item.pop("webhook_secret_hash", None)
             items.append(item)
         return items
@@ -881,11 +904,42 @@ class RoutineStore(SqliteCloseMixin):
             # v1.0 301：费用上限与结算周期可改（cost_limit=None = 清上限）。
             "cost_limit", "cost_period", "e6_json", "space_id",
         }
-        sets: List[str] = ["updated_at=?"]
-        params: List[Any] = [time.time()]
+        # 定时字段写面判定（cron-check）：内部写面此前全无判定，
+        # enabled='false'/next_run_at='garbage'/inf/垃圾 schedule
+        # 都能落盘，读回 bool() 把关读成开、tick 被坏行崩掉。
+        judged: Dict[str, Any] = {}
         for key, value in fields.items():
             if key not in allowed:
                 continue
+            if key in ("enabled", "auto_paused", "first_run_pending", "auto_run"):
+                flag = flag_or_none(value)
+                if flag is None:
+                    raise RoutineError(422, "bad_flag", f"{key} 只能是开或关")
+                value = 1 if flag else 0
+            elif key in ("next_run_at", "last_run_at"):
+                if value is not None:
+                    epoch = epoch_or_none(value)
+                    if epoch is None:
+                        raise RoutineError(422, "bad_moment", f"{key} 不是合法时刻")
+                    value = epoch
+            elif key == "schedule":
+                value = CronSchedule(value).expr if value else ""
+            elif key == "timezone":
+                cleaned = timezone_name_or_none(value)
+                if cleaned is None:
+                    raise RoutineError(422, "bad_timezone", "时区看不懂（例如 Asia/Shanghai）")
+                resolve_timezone(cleaned)
+                value = cleaned
+            elif key == "trigger_type":
+                if value not in ALLOWED_TRIGGERS:
+                    raise RoutineError(422, "bad_trigger", f"没有这种触发器：{value!r}")
+            elif key == "consecutive_failures":
+                if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                    raise RoutineError(422, "bad_failures", "连续失败次数必须是非负整数")
+            judged[key] = value
+        sets: List[str] = ["updated_at=?"]
+        params: List[Any] = [time.time()]
+        for key, value in judged.items():
             sets.append(f"{key}=?")
             params.append(value)
         params.append(routine_id)
@@ -2032,13 +2086,16 @@ class RoutineRunner:
         过期或连续错过多次的记跳过、不补做。窗口外到点与手动模式
         同样记一条、不执行（见 ``_fire_one``）。
         """
-        moment = float(now if now is not None else time.time())
+        moment = epoch_or_none(now) if now is not None else time.time()
+        if moment is None:
+            return []
         results: List[Dict[str, Any]] = []
         for routine in self.store.list_routines(limit=500):
             if routine["trigger_type"] != TRIGGER_SCHEDULE:
                 continue
-            next_run = routine.get("next_run_at")
-            if next_run is None or float(next_run) > moment:
+            # 存量坏 next_run_at 只跳过本条，不崩整轮 tick 饿死其余例程。
+            next_run = epoch_or_none(routine.get("next_run_at"))
+            if next_run is None or next_run > moment:
                 continue
             record = self._fire_one(routine, moment)
             if record is not None:
@@ -2145,7 +2202,7 @@ class RoutineRunner:
         日历型仍走 croniter 日历匹配。TS 核心不可用时 fail-closed：
         不推进、不回落 croniter 算错相位，下一轮 tick 重试。
         """
-        schedule = str(routine["schedule"] or "")
+        schedule = str(routine.get("schedule") or "")
         # 结构预筛：只有间隔步长形状才可能是不均匀间隔，其余直接
         # 日历匹配免 spawn；是否不均匀仍由 TS 核心判定。
         fields = schedule.split()
@@ -2163,15 +2220,16 @@ class RoutineRunner:
                 routine_space_id,
             )
 
-            anchor = routine.get("next_run_at")
-            anchor_s = float(anchor) if anchor is not None else moment
+            anchor_s = epoch_or_none(routine.get("next_run_at"))
+            if anchor_s is None:
+                anchor_s = moment
             try:
                 next_ms = default_client().next_uneven_run_ms(
                     routine_space_id(routine),
                     schedule,
                     int(round(anchor_s * 1000)),
                     int(round(moment * 1000)),
-                    str(routine["timezone"] or "Asia/Shanghai"),
+                    str(routine.get("timezone") or "Asia/Shanghai"),
                     routine_space_id_value=routine_space_id(routine),
                 )
             except SidecarUnavailableError:
@@ -2185,7 +2243,7 @@ class RoutineRunner:
                 return
         try:
             cron = CronSchedule(schedule)
-            tz = resolve_timezone(str(routine["timezone"] or "Asia/Shanghai"))
+            tz = resolve_timezone(str(routine.get("timezone") or "Asia/Shanghai"))
             nxt = cron.next_after(
                 datetime.fromtimestamp(moment, tz=timezone.utc), tz
             ).timestamp()
@@ -2520,12 +2578,13 @@ class RoutineRunner:
 
 def next_routine_fire(routine: Dict[str, Any], *, after: Optional[float] = None) -> Optional[float]:
     """下一次到点（UTC 秒）；表达式/时区非法时返回 None（不抛错）。"""
+    start = epoch_or_none(after) if after is not None else time.time()
+    if start is None:
+        return None
     try:
         cron = CronSchedule(str(routine.get("schedule") or ""))
         tz = resolve_timezone(str(routine.get("timezone") or "Asia/Shanghai"))
-        moment = datetime.fromtimestamp(
-            after if after is not None else time.time(), tz=timezone.utc
-        )
+        moment = datetime.fromtimestamp(start, tz=timezone.utc)
         return cron.next_after(moment, tz).timestamp()
     except RoutineError:
         return None
@@ -2546,15 +2605,18 @@ def fire_scheduled_routine(store: "RoutineStore", routine_id: str, occurrence: f
     动作本身的异常由 ``run_once`` 内部记失败运行；这里只在存储层
     出错时抛错，交给 LocalScheduler 重试/死信。
     """
-    moment = float(now if now is not None else time.time())
-    occurrence = float(occurrence)
+    moment = epoch_or_none(now) if now is not None else time.time()
+    judged_occurrence = epoch_or_none(occurrence)
+    if moment is None or judged_occurrence is None:
+        return {"status": "bad_occurrence", "routine_id": routine_id}
+    occurrence = judged_occurrence
     routine = store.get_routine(routine_id)
     if routine is None:
         return {"status": "gone", "routine_id": routine_id}
     if routine.get("trigger_type") != TRIGGER_SCHEDULE:
         return {"status": "not_schedule", "routine_id": routine_id}
-    expected = routine.get("next_run_at")
-    if expected is None or abs(float(expected) - occurrence) > 1.0:
+    expected = epoch_or_none(routine.get("next_run_at"))
+    if expected is None or abs(expected - occurrence) > 1.0:
         return {
             "status": "stale",
             "routine_id": routine_id,
@@ -2564,11 +2626,9 @@ def fire_scheduled_routine(store: "RoutineStore", routine_id: str, occurrence: f
     runner = runner or RoutineRunner(store)
     if not store.claim_trigger_fire(routine_id, f"schedule:{occurrence:.0f}"):
         current = store.get_routine(routine_id)
-        if (
-            current is not None
-            and current.get("next_run_at") is not None
-            and abs(float(current["next_run_at"]) - occurrence) <= 1.0
-        ):
+        current_next = epoch_or_none(
+            current.get("next_run_at")) if current is not None else None
+        if current_next is not None and abs(current_next - occurrence) <= 1.0:
             runner._advance_next_run(current, moment)
             return {"status": "already_fired", "routine_id": routine_id, "advanced": True}
         return {"status": "already_fired", "routine_id": routine_id, "advanced": False}
@@ -2628,7 +2688,8 @@ def enqueue_routine_fire(scheduler: Any, routine: Dict[str, Any], *,
     """
     if routine.get("trigger_type") != TRIGGER_SCHEDULE:
         return None
-    target = run_at if run_at is not None else routine.get("next_run_at")
+    target = epoch_or_none(
+        run_at if run_at is not None else routine.get("next_run_at"))
     if target is None:
         target = next_routine_fire(routine)
     if target is None:
@@ -2638,11 +2699,11 @@ def enqueue_routine_fire(scheduler: Any, routine: Dict[str, Any], *,
     try:
         return int(scheduler.enqueue(
             ROUTINE_FIRE_JOB,
-            run_at=datetime.fromtimestamp(float(target), tz=timezone.utc),
-            job_key=routine_fire_job_key(str(routine["routine_id"]), float(target)),
+            run_at=datetime.fromtimestamp(target, tz=timezone.utc),
+            job_key=routine_fire_job_key(str(routine["routine_id"]), target),
             payload={
                 "routine_id": str(routine["routine_id"]),
-                "occurrence": float(target),
+                "occurrence": target,
             },
             **kwargs,
         ))

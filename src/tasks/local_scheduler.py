@@ -382,8 +382,10 @@ def _as_iso(value: Union[None, str, datetime]) -> Optional[str]:
         return None
     if isinstance(value, datetime):
         return _naive_utc(value).isoformat()
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"run_at must be an ISO datetime or datetime, got {value!r}")
     try:
-        return _naive_utc(datetime.fromisoformat(value)).isoformat()
+        return _naive_utc(datetime.fromisoformat(value.strip())).isoformat()
     except ValueError as exc:
         raise ValueError(f"run_at must be an ISO datetime or datetime, got {value!r}") from exc
 
@@ -869,6 +871,26 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         同步端点 / 工作线程 / CLI 上直接调本方法无此问题。
         """
         _warn_sync_enqueue_on_loop()
+        # 形状判定（cron-check）：job_name/concurrency_key/payload/
+        # job_key/reentrant 此前无判定——None/int 名字 AttributeError
+        # 崩、空名落盘成永远无人认领的作业、reentrant='false'
+        # bool() 读成 True。
+        if not isinstance(job_name, str) or not job_name.strip() \
+                or len(job_name) > 200:
+            raise ValueError("job_name must be a non-empty string <= 200 chars")
+        job_name = job_name.strip()
+        if concurrency_key is not None and (
+                not isinstance(concurrency_key, str)
+                or len(concurrency_key) > 200):
+            raise ValueError("concurrency_key must be a string <= 200 chars")
+        if payload is not None and not isinstance(payload, dict):
+            raise ValueError("payload must be a dict")
+        if job_key is not None and (
+                not isinstance(job_key, str) or not job_key.strip()
+                or len(job_key) > 500):
+            raise ValueError("job_key must be a non-empty string <= 500 chars")
+        if reentrant is not None and not isinstance(reentrant, bool):
+            raise ValueError("reentrant must be a bool")
         priority = self._canonical_priority(priority)
         space_id = _validate_space_id(space_id)
         payload_space = (payload or {}).get("space_id")
@@ -901,9 +923,10 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         if backoff_multiplier < 1:
             raise ValueError("backoff_multiplier must be >= 1")
         timeout = (
-            self.job_timeout_seconds if timeout_seconds is None else float(timeout_seconds)
+            self.job_timeout_seconds if timeout_seconds is None
+            else bounded_duration(timeout_seconds, low=0.001)
         )
-        if bounded_duration(timeout, low=0.001) is None:
+        if timeout is None or bounded_duration(timeout, low=0.001) is None:
             raise ValueError("timeout_seconds must be finite and > 0")
 
         delay = bounded_duration(
