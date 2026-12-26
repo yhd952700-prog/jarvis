@@ -7,6 +7,7 @@ must record the Cisco rejection and the C-slice rechecks.
 """
 import importlib.util
 import re
+import tomllib
 from datetime import date
 from pathlib import Path
 
@@ -32,8 +33,20 @@ def test_skillspector_dev_only_pin_registered():
     entry = reg.split("- name: skillspector", 1)[1].split("- name:", 1)[0]
     assert "license: Apache-2.0" in entry
     assert "shipped: false" in entry
-    runtime = py.split("[project.optional-dependencies]")[0]
-    assert "skillspector" not in runtime
+    # Dev-only: pin lives in an optional extra, never runtime deps.
+    # Parse TOML (a comment mentioning the scanner is not a dependency).
+    project = tomllib.loads(py)["project"]
+    runtime = project.get("dependencies", [])
+    assert not any(
+        re.split(r"[<>=!~\[; ]", dep, 1)[0].strip().lower()
+        == "skillspector"
+        for dep in runtime
+    )
+    extras = project.get("optional-dependencies", {})
+    assert any(
+        "skillspector==2.14.0" in dep
+        for deps in extras.values() for dep in deps
+    )
     # The rejected alternative is registered as rejected, not pinned.
     assert "cisco-ai-skill-scanner" not in py
     assert reg.count("- name: cisco-skill-scanner") == 1
@@ -225,10 +238,13 @@ def test_c_design_ast_batch_fixes_stay_fixed():
     assert "outside src/tests roots" in verify
     assert "importlib.import_module" in verify
     # AST3 #88/#89: fixed same-directory quote.py only.
-    pricing = (skills / "trade-sourcing/scripts/"
-               "request_pricing.py").read_text(encoding="utf-8")
-    assert "same-directory module" in pricing
-    assert "path.parent != here" in pricing
+    # Public snapshot excludes trade skills entirely; where the skill
+    # ships (local integration) the hardening must stay fixed.
+    pricing_path = skills / "trade-sourcing/scripts/request_pricing.py"
+    if pricing_path.exists():
+        pricing = pricing_path.read_text(encoding="utf-8")
+        assert "same-directory module" in pricing
+        assert "path.parent != here" in pricing
 
 
 def test_sweep_fails_on_active_high_and_expired(tmp_path):

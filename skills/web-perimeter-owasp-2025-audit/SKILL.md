@@ -1,6 +1,6 @@
 ---
 name: web-perimeter-owasp-2025-audit
-description: "Passive, non-destructive web perimeter security auditing mapped to OWASP Top 10:2025 surface leads: exposed git/config artifacts, CORS origin reflection, CDN unkeyed-header cache poisoning, supply-chain manifest exposure, transport/browser policy headers, crawler boundaries, and session-cookie hardening. Use when auditing a domain the user owns or is authorized to test, configuring edge security, or preparing pre-launch perimeter checks."
+description: "Passive, non-destructive web perimeter auditing mapped to OWASP Top 10:2025 leads: exposed git/config, CORS reflection, CDN cache poisoning, supply-chain manifests, transport/browser headers, crawler boundaries, cookie hardening. Use for domains the user owns or is authorized to test, edge security, or pre-launch checks."
 version: 1.0.0
 author: Affaan Mustafa
 license: MIT
@@ -17,13 +17,10 @@ metadata:
 
 # Web Perimeter Security Audit (OWASP Top 10:2025 Surface Leads)
 
-Non-destructive, deterministic perimeter audits of web apps, APIs, and CDN
-edges. Map edge findings to **OWASP Top 10:2025** categories as **perimeter
-leads**; verify fixes with reproducible checks before shipping.
-
-Division of labor: `security-review` covers application-layer code; this
-skill only inspects the publicly observable edge. Probe script, staging
-fixture, detail, remediation: [references/overflow.md](references/overflow.md).
+Non-destructive perimeter audits of web apps, APIs, and CDN edges. Map
+findings to **OWASP Top 10:2025** as **perimeter leads**; verify fixes
+with reproducible checks. `security-review` covers app-layer code; this
+skill inspects only the public edge. Detail: [references/overflow.md](references/overflow.md).
 
 ## Scope & Unverified Application-Layer Areas
 
