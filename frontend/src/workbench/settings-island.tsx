@@ -203,8 +203,18 @@ function Tag({ t }: { t: string }) { return <span className="set-tag">{t}</span>
 function Line({ t, d, state, children }: {
   t: string; d: string; state?: string; children?: React.ReactNode;
 }) {
+  // Whole row is the affordance: clicking the label/description
+  // forwards to the row control (language/theme selects open,
+  // switches toggle), not only the small trigger (connected 11).
+  const openControl = (e: React.MouseEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest(".set-ctl")) return;
+    const ctl = e.currentTarget.querySelector(".set-ctl button");
+    if (ctl instanceof HTMLElement) ctl.click();
+  };
   return (
-    <div className="set-line" data-state={state}><div className="set-tx"><b>{t}</b><span>{d}</span></div>
+    <div className="set-line" data-state={state} onClick={openControl}>
+      <div className="set-tx" style={children ? { cursor: "pointer" } : undefined}>
+        <b>{t}</b><span>{d}</span></div>
       <div className="set-ctl">{children}</div></div>
   );
 }

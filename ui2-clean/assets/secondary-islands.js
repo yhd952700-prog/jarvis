@@ -18486,8 +18486,13 @@ function J({ t: e }) {
   return /* @__PURE__ */ l.jsx("span", { className: "set-tag", children: e });
 }
 function q({ t: e, d: t, state: n, children: r }) {
-  return /* @__PURE__ */ l.jsxs("div", { className: "set-line", "data-state": n, children: [
-    /* @__PURE__ */ l.jsxs("div", { className: "set-tx", children: [
+  const o = (s) => {
+    if (s.target.closest(".set-ctl")) return;
+    const i = s.currentTarget.querySelector(".set-ctl button");
+    i instanceof HTMLElement && i.click();
+  };
+  return /* @__PURE__ */ l.jsxs("div", { className: "set-line", "data-state": n, onClick: o, children: [
+    /* @__PURE__ */ l.jsxs("div", { className: "set-tx", style: r ? { cursor: "pointer" } : void 0, children: [
       /* @__PURE__ */ l.jsx("b", { children: e }),
       /* @__PURE__ */ l.jsx("span", { children: t })
     ] }),

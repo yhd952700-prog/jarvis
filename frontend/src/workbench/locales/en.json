@@ -3123,7 +3123,7 @@
  "意图判定（不作权限判据）": "Intent determination (not used for permission decisions)",
  "意图门 / 规则推荐 / 摘要 / 记忆整理": "Intent gate / rule suggestions / summaries / memory curation",
  "成功": "Success",
- "成员": "Members",
+ "成员": "Member",
  "成员 ID": "Member ID",
  "成员 → 空间负责人 → CEO → Hughes（": "member → Space lead → CEO → Hughes (",
  "成员名字": "Member name",
@@ -6296,7 +6296,7 @@
  "通知": "Notifications",
  "通知 ID": "Notification ID",
  "通知/日期格式/字体/快捷键为本机偏好，无后端同步；版本真查看": "Notifications/date format/font/shortcuts are local preferences, no backend sync; real version view",
- "通知、生日等日期按此显示": "Notifications, birthdays, and other dates shown in this timezone",
+ "通知、生日等日期按此显示": "Notifications, birthdays, and other dates use this format",
  "通知「": "Notification “",
  "通知与输入": "Notifications & input",
  "通知中心": "Notifications",
@@ -7908,5 +7908,11 @@
  "本机会话": "Local sessions",
  "会话只存本机；连接后显示后端会话列表，置顶为本机偏好。": "Sessions are stored only on this device; once connected, backend sessions show here. Pins are a local preference.",
  "拖动只改本机数据。": "Dragging only changes local data.",
- "这是本机任务，只有标题与状态，没有执行步骤与验证结论。": "This is a local task with only a title and status; no execution steps or verification verdict."
+ "这是本机任务，只有标题与状态，没有执行步骤与验证结论。": "This is a local task with only a title and status; no execution steps or verification verdict.",
+ "{{v1}}（已授 {{v2}}）": "{{v1}} (granted {{v2}})",
+ "{{v1}}（已授 {{v2}}）（未单独配置）": "{{v1}} (granted {{v2}}) (not separately configured)",
+ "{{v1}}；对外发送/发布始终先批准；付款/购买/合同/支出/API Key 仍需 Hughes 确认": "{{v1}}; outbound sends/publishing always need approval first; payments/purchases/contracts/spending/API keys still need Hughes to confirm",
+ "权限模式 {{v1}}": "Permission mode: {{v1}}",
+ "开放该员工全部可用权限（{{v1}} 项可用，未连接能力不计入）；保留边界付款/购买/合同/支出/API Key 仍须 Hughes 审批；可随时暂停/撤销": "All available permissions for this employee are open ({{v1}} available; unconnected capabilities excluded); reserved boundaries — payments/purchases/contracts/spending/API keys — still need Hughes approval; can be paused/revoked anytime",
+ "已撤销全部权限": "All permissions revoked"
 }
