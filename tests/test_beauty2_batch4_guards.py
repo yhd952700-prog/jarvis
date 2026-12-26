@@ -78,11 +78,11 @@ def test_key_heights_and_disabled():
             "{height:var(--ctl);min-height:var(--ctl);"
             "box-sizing:border-box;padding-top:0;"
             "padding-bottom:0}") in b
-    assert (".jc-create .jc-identity-seg .chip{min-height:var(--ctl);"
-            "box-sizing:border-box}") in b
-    assert ".fc-button:disabled{opacity:.55}" in b
+    # 身份胶囊已由修复批A2小卡取代,旧分段规则不得残留
+    assert "jc-identity-seg" not in b
+    assert ".fc-button:disabled{opacity:var(--op-disabled)}" in b
     assert "#view-models .sub-btn{font-size:var(--fs-14)}" in b
-    assert "#modal .btn-p:disabled{opacity:.55}" in b
+    assert "#modal .btn-p:disabled{opacity:var(--op-disabled)}" in b
     assert ("#modal .jc-block-btn{height:var(--ctl-modal);"
             "min-height:var(--ctl-modal);box-sizing:border-box;"
             "padding-top:0;padding-bottom:0}") in b

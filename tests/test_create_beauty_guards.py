@@ -1,7 +1,7 @@
 """创建 Bot 美化第一批守卫（beauty-audit P0 八处，2026-12-24）。
 
-形态锁：第一位 CEO 一行浅色说明（无大棕条药丸）、第二次身份紧凑
-分段（选中浅底深字、CEO 已有注明）、随机名字内嵌名字字段右端、
+形态锁：第一位 CEO 一行浅色说明（无大棕条药丸）、第二次身份两张
+小卡（选中描边加勾、CEO 已有注明，修复批A2第28项）、随机名字内嵌名字字段右端、
 吉祥物名字 >10px 且选中单圈+浅底、取消/确认等高对称、未填确认
 浅色禁用、滚动区与底栏分离、高级设置整行可点+右箭头。
 既有逻辑不变：第一位预填贾维斯/管全部空间、部门仅成员。
@@ -33,13 +33,15 @@ def test_first_ceo_one_light_line_no_big_bar():
     assert "background" not in line  # 浅色说明，非棕条
 
 
-def test_second_identity_compact_segmented():
+def test_second_identity_two_small_cards():
+    # 修复批A2第28项(Hughes截图):大胶囊改两张小卡,选中描边加勾
     assert "CEO 已有，选空间负责人或成员" in TSX
-    seg = rule(".jc-identity-seg")
-    assert "inline-flex" in seg and "surface-chip" in seg
-    sel = rule(".jc-identity-seg .chip.sel")
-    assert "var(--raised)" in sel and "var(--ink)" in sel
-    assert "var(--amber)" not in sel  # 不与确认键同色
+    cards = rule(".jc-identity-cards")
+    assert "display:flex" in cards
+    sel = rule(".jc-identity-card.sel")
+    assert "border-color:var(--amber)" in sel
+    assert "surface-selected" in sel
+    assert "jc-identity-seg" not in TSX
 
 
 def test_random_name_inside_name_field():

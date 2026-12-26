@@ -126,8 +126,12 @@ export interface SkillsBridge {
   onGAction?: OrgActionFn;
 }
 
-function BuiltinCards({ title, items, bridge }:
-  { title: string; items: BuiltinItem[]; bridge: SkillsBridge }) {
+function BuiltinCards({ title, items, live, bridge }:
+  { title: string; items: BuiltinItem[]; live: boolean;
+    bridge: SkillsBridge }) {
+  // Fix batch A2 item 22: while the backend is unconnected the
+  // built-in catalogue must not claim enabled — switch disabled
+  // with the honest unconnected state, preference kept for later.
   if (!items.length) return null;
   return (<>
     <h3 className="jc-sec-h">{title}</h3>
@@ -148,13 +152,15 @@ function BuiltinCards({ title, items, bridge }:
               {it.icon.length ? <IconSvg nodes={it.icon} /> : it.name.charAt(0)}
             </span>
             <b className="jc-grow">{it.name}</b>
-            <FormSwitch className="jc-switch" checked={it.on}
+            <FormSwitch className="jc-switch" checked={live && it.on}
+              disabled={!live}
               aria-label={it.name + "开关"}
               onCheckedChange={() => bridge.onBuiltinToggle(it.kind, it.name)} />
           </div>
           <p>{it.description}</p>
           {it.category ? <span className="chip">{it.category}</span> : null}{" "}
-          <span className="chip">{it.on ? it.onLabel : "已停用"}</span>{" "}
+          <span className="chip">{!live ? "未连接后端"
+            : it.on ? it.onLabel : "已停用"}</span>{" "}
           <span className="chip tap-main" aria-hidden="true">查看详情 ›</span>
         </div>
       ))}
@@ -378,7 +384,7 @@ function SkillsPage({ snap, bridge }:
         </div>
       </>) : null}
       <BuiltinCards title="内置技能" items={snap.builtinSkills}
-        bridge={bridge} />
+        live={snap.live} bridge={bridge} />
     </>) : snap.tab === "tools" ? (<>
       {snap.tools.length ? (
         <div className="cards">
@@ -423,7 +429,7 @@ function SkillsPage({ snap, bridge }:
           text="未连接后端时只显示本机内置目录；连接后这里显示真实工具与权限。" />
       ) : null}
       <BuiltinCards title="内置工具" items={snap.builtinTools}
-        bridge={bridge} />
+        live={snap.live} bridge={bridge} />
     </>) : (<>
       <div className="jc-mb">
         <button className="btn-p" onClick={() => bridge.onMcpAdd()}>

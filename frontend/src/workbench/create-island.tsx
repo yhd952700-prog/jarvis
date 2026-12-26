@@ -97,25 +97,36 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
       setBusy(false);
     }
   }
-  // Identity at the top of the dialog (beauty audit P0 2026-12-24,
-  // Hughes 2026-12-23 approved): the first Bot is CEO-only, so no
-  // selector bar — one light line says it all. Later creations get
-  // a compact segmented control (空间负责人/成员, CEO 已有 noted),
-  // visually lighter than the confirm button. Identity logic and
-  // defaults are unchanged.
+  // Identity at the top of the dialog: the first Bot is CEO-only,
+  // so no selector — one light line says it all. Later creations
+  // get two small cards side by side (fix batch A2 item 28,
+  // Hughes screenshot 2026-12-26: big capsules looked like a mode
+  // switch, selected state weak): title + duty line, selected
+  // outline + check, reporting hint follows the selection.
+  // Identity logic and defaults are unchanged.
   const identitySeg = first ? (
     <p className="jc-ceo-line" role="status">
       第一位是 CEO，管全部空间，向你汇报。</p>
   ) : (
     <>
       <p className="field-hint">CEO 已有，选空间负责人或成员</p>
-      <div className="jc-identity-seg" role="radiogroup" aria-label="身份">
-        {([["lead", "空间负责人 · 管空间派活"], ["member", "成员 · 干活汇报"]] as const).map(
-          ([v, label]) => (
+      <div className="jc-identity-cards" role="radiogroup" aria-label="身份">
+        {([["lead", "空间负责人", "管空间、派活"],
+           ["member", "成员", "干活、汇报"]] as const).map(
+          ([v, title, duty]) => (
             <button key={v} type="button" role="radio"
               aria-checked={adv.identity === v}
-              className={"chip" + (adv.identity === v ? " sel" : "")}
-              onClick={() => setIdentity(v)}>{label}</button>
+              aria-label={title + "，" + duty}
+              className={"jc-identity-card"
+                + (adv.identity === v ? " sel" : "")}
+              onClick={() => setIdentity(v)}>
+              <span className="jc-identity-title">{title}
+                {adv.identity === v
+                  ? <span className="jc-identity-check"
+                      aria-hidden="true">✓</span> : null}
+              </span>
+              <span className="jc-identity-duty">{duty}</span>
+            </button>
           ))}
       </div>
       <p className="field-hint" role="status">{IDENTITY_HINT[adv.identity]}</p>

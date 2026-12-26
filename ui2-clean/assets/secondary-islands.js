@@ -23918,47 +23918,48 @@ const QD = [
   { id: "approveGateApproval", label: "批准闸门待批单", group: "审批中心", fields: [{ k: "approvalId", label: "闸门审批 ID（apr_*）", req: !0 }, { k: "body.reason", label: "理由" }], confirm: "确认批准该闸门待批单？" },
   { id: "rejectGateApproval", label: "拒绝闸门待批单", group: "审批中心", fields: [{ k: "approvalId", label: "闸门审批 ID（apr_*）", req: !0 }, { k: "body.reason", label: "理由" }], confirm: "确认拒绝该闸门待批单？" }
 ];
-function Zg({ title: e, items: t, bridge: n }) {
+function Zg({ title: e, items: t, live: n, bridge: r }) {
   return t.length ? /* @__PURE__ */ l.jsxs(l.Fragment, { children: [
     /* @__PURE__ */ l.jsx("h3", { className: "jc-sec-h", children: e }),
-    /* @__PURE__ */ l.jsx("div", { className: "cards", children: t.map((r) => /* @__PURE__ */ l.jsxs(
+    /* @__PURE__ */ l.jsx("div", { className: "cards", children: t.map((o) => /* @__PURE__ */ l.jsxs(
       "div",
       {
         className: "card tap-card",
         tabIndex: 0,
         role: "button",
-        "aria-label": r.name + "，查看详情",
-        onClick: (o) => {
-          var s;
-          o.target.closest("button,select,input,a") || (s = n.onBuiltinDetail) == null || s.call(n, r.kind, r.name);
+        "aria-label": o.name + "，查看详情",
+        onClick: (s) => {
+          var i;
+          s.target.closest("button,select,input,a") || (i = r.onBuiltinDetail) == null || i.call(r, o.kind, o.name);
         },
-        onKeyDown: (o) => {
-          var s;
-          (o.key === "Enter" || o.key === " ") && (o.preventDefault(), (s = n.onBuiltinDetail) == null || s.call(n, r.kind, r.name));
+        onKeyDown: (s) => {
+          var i;
+          (s.key === "Enter" || s.key === " ") && (s.preventDefault(), (i = r.onBuiltinDetail) == null || i.call(r, o.kind, o.name));
         },
         children: [
           /* @__PURE__ */ l.jsxs("div", { className: "jc-card-head", children: [
-            /* @__PURE__ */ l.jsx("span", { className: "jc-apps-ico", "aria-hidden": "true", children: r.icon.length ? /* @__PURE__ */ l.jsx(Ij, { nodes: r.icon }) : r.name.charAt(0) }),
-            /* @__PURE__ */ l.jsx("b", { className: "jc-grow", children: r.name }),
+            /* @__PURE__ */ l.jsx("span", { className: "jc-apps-ico", "aria-hidden": "true", children: o.icon.length ? /* @__PURE__ */ l.jsx(Ij, { nodes: o.icon }) : o.name.charAt(0) }),
+            /* @__PURE__ */ l.jsx("b", { className: "jc-grow", children: o.name }),
             /* @__PURE__ */ l.jsx(
               Cj,
               {
                 className: "jc-switch",
-                checked: r.on,
-                "aria-label": r.name + "开关",
-                onCheckedChange: () => n.onBuiltinToggle(r.kind, r.name)
+                checked: n && o.on,
+                disabled: !n,
+                "aria-label": o.name + "开关",
+                onCheckedChange: () => r.onBuiltinToggle(o.kind, o.name)
               }
             )
           ] }),
-          /* @__PURE__ */ l.jsx("p", { children: r.description }),
-          r.category ? /* @__PURE__ */ l.jsx("span", { className: "chip", children: r.category }) : null,
+          /* @__PURE__ */ l.jsx("p", { children: o.description }),
+          o.category ? /* @__PURE__ */ l.jsx("span", { className: "chip", children: o.category }) : null,
           " ",
-          /* @__PURE__ */ l.jsx("span", { className: "chip", children: r.on ? r.onLabel : "已停用" }),
+          /* @__PURE__ */ l.jsx("span", { className: "chip", children: n ? o.on ? o.onLabel : "已停用" : "未连接后端" }),
           " ",
           /* @__PURE__ */ l.jsx("span", { className: "chip tap-main", "aria-hidden": "true", children: "查看详情 ›" })
         ]
       },
-      r.kind + ":" + r.name
+      o.kind + ":" + o.name
     )) })
   ] }) : null;
 }
@@ -24314,6 +24315,7 @@ function tT({ snap: e, bridge: t }) {
         {
           title: "内置技能",
           items: e.builtinSkills,
+          live: e.live,
           bridge: t
         }
       )
@@ -24388,6 +24390,7 @@ function tT({ snap: e, bridge: t }) {
         {
           title: "内置工具",
           items: e.builtinTools,
+          live: e.live,
           bridge: t
         }
       )
