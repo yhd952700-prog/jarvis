@@ -6393,6 +6393,21 @@ def _delivery_value_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _warning_value_ts_core(monkeypatch):
+    """Warning value TS core (dual336 A) resident test transport."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.warning_value_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _volume_value_ts_core(monkeypatch):
     """Volume value TS core (dual331 A) resident test transport."""
     import shutil

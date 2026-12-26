@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `f26c93fe62c90c6b6f4c0f80e9ec1466`, 230354 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `2d0fd866e55e019969a392cb59c66e4a`, 230908 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5588,6 +5588,17 @@ SOFTWARE.
   refused); JARVIS delivery-value-judgement
   criteria preserved (1621-case differential vs legacy logic,
   0 mismatches).
+- sidecar/src/warning-value-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC warning.value
+  under the global_legacy envelope (payload
+  space_id/warning_value_space_id cross-space claim
+  refused); JARVIS warning-value-judgement
+  criteria preserved (6887-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/pitch-value-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -6241,7 +6252,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `7c84fea2a721f192d2eb8eb5f7c3a7c2`, 591065 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `eeacdbfe7efffc10bffec69969b2fb0f`, 592819 bytes, verbatim)
 
 ````json
 {
@@ -12373,6 +12384,29 @@ SOFTWARE.
         "src/common/delivery_value.py"
       ],
       "wiring_status": "wired default on: delivery value judgement (observability alert notify channels, WhatsApp Business production callers)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable reads None, fail closed, no fabricated warning verdict)",
+      "jarvis_path": "src/dual_engine/warning_value_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/warning_value_judgement.py",
+        "sidecar/src/warning-value-judgement.ts",
+        "src/common/warning_value.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 336th batch A (2026-12-26): warning value verdicts (alert severity/state/type enum strip+casefold unknown never known tier, epoch finite non-negative bool never epoch, finite threshold bool legacy float reading strings never count, evaluation count true integer in bounds) moved to TS sole authority (IPC warning.value, global_legacy envelope, payload Space claim refused); Python verdicts deleted, adapter probes only (kind plus float repr/integer strings, capped enum labels), alert text/ids/labels/tags never cross IPC, text shaping stays local; 6887-case differential parity vs deleted Python, 0 mismatches (huge-int float overflow crash now reads None).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/warning-value-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/warning_value.py"
+      ],
+      "wiring_status": "wired default on: warning value judgement (observability alert models/store production callers)"
     },
     {
       "dependencies_introduced": [],

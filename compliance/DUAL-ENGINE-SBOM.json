@@ -4419,6 +4419,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/common/warning_value.py Python verdicts deleted (warning enum/epoch/finite/count verdicts moved to TS sole authority; adapter probes typed facts only, kind plus float repr/integer strings and capped enum labels cross IPC, alert text/ids/labels/tags never cross, core unavailable reads None fail closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-warning-value-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS warning value judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/warning-value-judgement.ts (IPC warning.value; Python adapter src/dual_engine/warning_value_judgement.py + src/common/warning_value.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-warning-value-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/common/pitch_value.py Python judgement deleted (pitch value verdicts moved to TS sole authority; adapter probes typed facts only, value kind plus strict-int strings cross IPC, core unavailable reads None fail closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

@@ -314,6 +314,7 @@ import { dispatchPitchValue } from "./pitch-value-judgement.ts";
 import { dispatchTimbreValue } from "./timbre-value-judgement.ts";
 import { dispatchRateValue } from "./rate-value-judgement.ts";
 import { dispatchDeliveryValue } from "./delivery-value-judgement.ts";
+import { dispatchWarningValue } from "./warning-value-judgement.ts";
 import { dispatchVolumeValue } from "./volume-value-judgement.ts";
 import { dispatchBoolValue } from "./bool-value-judgement.ts";
 import { dispatchCountValue } from "./count-value-judgement.ts";
@@ -923,6 +924,7 @@ async function dispatch(
     case "timbre.value":
     case "rate.value":
     case "delivery.value":
+    case "warning.value":
     case "volume.value":
     case "bool.value":
     case "count.value":
@@ -2575,6 +2577,12 @@ async function dispatch(
                                               })
                                           : method === "delivery.value"
                                             ? dispatchDeliveryValue({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "warning.value"
+                                            ? dispatchWarningValue({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,
