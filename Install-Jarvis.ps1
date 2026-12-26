@@ -3361,7 +3361,22 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Resolume Arena" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Resolume Arena" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "vMix" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "vMix" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "vMix" }),
+  # TouchDesignerMadMapper用户数据根精确同拒（第三百一十五批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：
+  # Documents\Derivative（工程）、
+  # %APPDATA%\Derivative（偏好）、
+  # Documents\MadMapper（演出）与
+  # %APPDATA%\MadMapper（设置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 卸载递归删连带删现场演出工程与设置，
+  # 再无恢复。精确相等即拒；专用子目录与
+  # 普通同名目录照常放行。
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Derivative" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Derivative" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "MadMapper" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MadMapper" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -6770,7 +6785,22 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Resolume Arena" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "Resolume Arena" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "vMix" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "vMix" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "vMix" }),
+  # TouchDesignerMadMapper用户数据根精确同拒（第三百一十五批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：
+  # Documents\Derivative（工程）、
+  # %APPDATA%\Derivative（偏好）、
+  # Documents\MadMapper（演出）与
+  # %APPDATA%\MadMapper（设置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 卸载递归删连带删现场演出工程与设置，
+  # 再无恢复。精确相等即拒；专用子目录与
+  # 普通同名目录照常放行。
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Derivative" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Derivative" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "MadMapper" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "MadMapper" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

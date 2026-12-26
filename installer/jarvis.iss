@@ -5344,6 +5344,24 @@ begin
       '\Documents\vMix') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\vMix') or
+    { TouchDesignerMadMapper用户数据根精确同拒（第三百一十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      Documents\Derivative（工程）、
+      {userappdata}\Derivative（偏好）、
+      Documents\MadMapper（演出）与
+      {userappdata}\MadMapper（设置）
+      本身三面零覆盖——卸载递归删连带删
+      现场演出工程与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\Derivative') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Derivative') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\MadMapper') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\MadMapper') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -8888,6 +8906,24 @@ begin
       '\Documents\vMix') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\vMix') or
+    { TouchDesignerMadMapper用户数据根精确同拒（第三百一十五批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      Documents\Derivative（工程）、
+      {userappdata}\Derivative（偏好）、
+      Documents\MadMapper（演出）与
+      {userappdata}\MadMapper（设置）
+      本身三面零覆盖——卸载递归删连带删
+      现场演出工程与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\Derivative') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Derivative') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\MadMapper') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\MadMapper') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
