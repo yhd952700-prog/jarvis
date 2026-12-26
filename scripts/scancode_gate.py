@@ -150,6 +150,21 @@ def parse_scancode_json(data: dict) -> list[dict]:
     return findings
 
 
+def collect_scan_errors(data: dict) -> list[str]:
+    """扫描错误三处来源全收：顶层 errors、headers[].errors、逐文件
+    scan_errors。真报告（33.0.0 pilot 实证）错误只在后两处，只读顶层
+    会把「有文件没扫成」误报为零错误。"""
+    errors: list[str] = [str(e) for e in data.get("errors") or []]
+    for header in data.get("headers") or []:
+        if isinstance(header, dict):
+            errors.extend(str(e) for e in header.get("errors") or [])
+    for entry in data.get("files") or []:
+        if isinstance(entry, dict):
+            for err in entry.get("scan_errors") or []:
+                errors.append(f"{entry.get('path', '?')}: {err}")
+    return list(dict.fromkeys(errors))
+
+
 def evaluate(findings: list[dict], allowlist: list[dict]) -> dict:
     blocks, warns, exempt = [], [], []
     for finding in findings:
@@ -303,7 +318,7 @@ def main(argv: list[str] | None = None) -> int:
             data = run_scancode(exe, targets, processes=args.processes)
         findings = parse_scancode_json(data)
         result = evaluate(findings, allowlist)
-        scan_errors = data.get("errors") or []
+        scan_errors = collect_scan_errors(data)
     except GateError as exc:
         print(f"scancode_gate: ERROR {exc}", file=sys.stderr)
         return 2

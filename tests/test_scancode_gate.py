@@ -179,6 +179,24 @@ def test_all_tracked_cli_scans_only_tracked(tmp_path):
     assert "--processes" in argv
 
 
+def test_scan_errors_collected_from_headers_and_files(tmp_path):
+    # 真报告形态（33.0.0 pilot）：错误在 headers[].errors 与逐文件
+    # scan_errors，顶层无 errors——只读顶层会误报零错误。
+    path = tmp_path / "scan.json"
+    path.write_text(json.dumps({
+        "headers": [{"errors": ["Path: compliance/DUAL-ENGINE-SBOM.json"]}],
+        "files": [{
+            "path": "compliance/DUAL-ENGINE-SBOM.json", "type": "file",
+            "scan_errors": ["ERROR: timeout after 30 seconds"],
+        }],
+    }), encoding="utf-8")
+    proc = _run("--from-json", str(path), "--report-only", "--json")
+    assert proc.returncode == 0
+    data = json.loads(proc.stdout)
+    assert len(data["scan_errors"]) == 2
+    assert any("DUAL-ENGINE-SBOM" in e for e in data["scan_errors"])
+
+
 def test_pin_registered_in_oss_registry():
     registry = (ROOT / "oss-registry.yaml").read_text(encoding="utf-8")
     assert "name: scancode-toolkit" in registry
