@@ -24887,3 +24887,79 @@ def test_touchdesigner_madmapper_user_data_roots_rejected() -> None:
         assert needle in macro, (
             f"NSI TouchDesignerMadMapper用户数据根宏缺 {needle}")
     assert "TouchDesignerMadMapper用户数据根" in macro
+
+
+def test_bitwig_reason_user_data_roots_rejected() -> None:
+    """316C: Bitwig Studio/Reason user data roots.
+
+    Documents\\Bitwig Studio (projects),
+    %APPDATA%\\Bitwig Studio (settings),
+    Documents\\Reason (songs) and
+    %APPDATA%\\Reason (settings) are in no
+    exact set on any face. Chosen as program,
+    data or backup dir, recursive deletion
+    removes music projects and settings,
+    with no recovery. Reject exactly on all
+    faces; dedicated subdirs and ordinary
+    same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百一十六批 C" in text, (
+            f"{face} BitwigReason用户数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\documents\\bitwig studio",
+        "c:\\users\\u\\appdata\\roaming\\bitwig studio",
+        "c:\\users\\u\\documents\\reason",
+        "c:\\users\\u\\appdata\\roaming\\reason",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    profile = "C:\\Users\\u"
+    appdata = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(profile + "\\Documents\\Bitwig Studio")
+    assert is_root(appdata + "\\Bitwig Studio\\")
+    assert is_root(profile + "\\Documents\\Reason")
+    assert is_root(appdata + "\\Reason")
+    assert not is_root(
+        profile + "\\Documents\\Bitwig Studio\\JarvisData")
+    assert not is_root("D:\\Bitwig Studio")
+    assert not is_root("D:\\Reason")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in (
+                ("{%USERPROFILE}", "Documents\\Bitwig Studio"),
+                ("{userappdata}", "Bitwig Studio"),
+                ("{%USERPROFILE}", "Documents\\Reason"),
+                ("{userappdata}", "Reason")):
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺BitwigReason用户"
+                f"数据根 {leaf}")
+        assert "BitwigReason用户数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ('"Bitwig Studio"', '"Reason"'):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺BitwigReason用户"
+                f"数据根 {needle}")
+        assert "BitwigReason用户数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    for needle in ('"$PROFILE\\Documents\\Bitwig Studio"',
+                   '"$R3\\Bitwig Studio"',
+                   '"$PROFILE\\Documents\\Reason"',
+                   '"$R3\\Reason"'):
+        assert needle in macro, (
+            f"NSI BitwigReason用户数据根宏缺 {needle}")
+    assert "BitwigReason用户数据根" in macro

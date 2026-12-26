@@ -5362,6 +5362,24 @@ begin
       '\Documents\MadMapper') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\MadMapper') or
+    { BitwigReason用户数据根精确同拒（第三百一十六批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      Documents\Bitwig Studio（工程）、
+      {userappdata}\Bitwig Studio（设置）、
+      Documents\Reason（歌曲）与
+      {userappdata}\Reason（设置）
+      本身三面零覆盖——卸载递归删连带删
+      音乐工程与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\Bitwig Studio') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Bitwig Studio') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\Reason') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Reason') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -8924,6 +8942,24 @@ begin
       '\Documents\MadMapper') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\MadMapper') or
+    { BitwigReason用户数据根精确同拒（第三百一十六批 C，
+      同 zip PS1 两 Assert 精确根集、NSI
+      JarvisRejectSharedRootExact）：
+      Documents\Bitwig Studio（工程）、
+      {userappdata}\Bitwig Studio（设置）、
+      Documents\Reason（歌曲）与
+      {userappdata}\Reason（设置）
+      本身三面零覆盖——卸载递归删连带删
+      音乐工程与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\Bitwig Studio') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Bitwig Studio') or
+    SameDir(Full, ExpandConstant('{%USERPROFILE}') +
+      '\Documents\Reason') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Reason') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
