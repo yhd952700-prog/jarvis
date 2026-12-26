@@ -333,7 +333,7 @@ def _stage_linux_app_tree(app_dir: Path, *, version: str, released_at: str) -> D
     _log(f"      scripts  -> {script_count} 个文件")
 
     # 合规材料（Linux 探测口径，见模块 docstring 与 probe-manifest）：
-    # - licenses/：原样复制 packaging/licenses（19 个文件）。
+    # - licenses/：packaging/licenses 与 docs/compliance/licenses 并集。
     # - THIRD-PARTY-NOTICES.txt：用真实生成器现算，但输入是构建 venv 的
     #   *.dist-info 元数据，不是 Windows payload 实装——docs/compliance/ 的
     #   已签入快照是旧模板（"Jarvis AI OS · ..."），不含现行品牌 lockup，
@@ -344,7 +344,7 @@ def _stage_linux_app_tree(app_dir: Path, *, version: str, released_at: str) -> D
     #   requirements.txt 真生成，不再是 2026-11-10 的旧快照；sbom_audit
     #   只认 Windows payload 的 runtime/，Linux 上无法现算；生成物过
     #   brand_guard 的禁词扫描，无 lockup 要求）。
-    stage._copy_tree(stage.LICENSES_DIR, app_dir / "licenses")
+    stage._copy_licenses(app_dir)
     notices_info = _generate_probe_notices(app_dir, stage)
     shutil.copy2(REPO_ROOT / "docs" / "compliance" / "sbom-cyclonedx.json",
                  app_dir / "sbom-cyclonedx.json")

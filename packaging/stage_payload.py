@@ -53,6 +53,10 @@ DEFAULT_OUT = REPO_ROOT / "dist" / "payload"
 UI2_WORKBENCH_DIR = REPO_ROOT / "ui2-workbench"
 APP_ICON_ICO = REPO_ROOT / "packaging" / "assets" / "jarvis-app.ico"
 LICENSES_DIR = REPO_ROOT / "packaging" / "licenses"
+#: 前端 bundle 许可证全文（Monaco/xterm/Workbox 等懒加载 chunk）。
+#: 与 packaging/licenses 同名文件逐字一致，随包取两目录并集，
+#: 否则声明表引用的 licenses/Workbox-MIT.txt 等随包缺失。
+FRONTEND_LICENSES_DIR = REPO_ROOT / "docs" / "compliance" / "licenses"
 #: 双引擎 sidecar 源目录 + 钉版清单 + SBOM 登记（随包复制，见 copy_sidecar）。
 SIDECAR_DIR = REPO_ROOT / "sidecar"
 DUAL_ENGINE_MANIFEST = REPO_ROOT / "packaging" / "dual-engine-manifest.json"
@@ -1150,6 +1154,22 @@ def _copy_tree(source: Path, destination: Path, extra_ignore: Iterable[str] = ()
     return sum(1 for entry in destination.rglob("*") if entry.is_file())
 
 
+def _copy_licenses(app_dir: Path) -> int:
+    """随包 licenses/ = packaging/licenses 与 docs/compliance/licenses 并集。
+
+    同名文件两处逐字一致（守卫钉住）；前端 chunk 文本只在后者，
+    运行时文本只在前者，任一单拷都会让声明引用落空。
+    """
+    destination = app_dir / "licenses"
+    copied = _copy_tree(LICENSES_DIR, destination)
+    if FRONTEND_LICENSES_DIR.is_dir():
+        for source in sorted(FRONTEND_LICENSES_DIR.iterdir()):
+            if source.is_file() and not (destination / source.name).is_file():
+                shutil.copyfile(source, destination / source.name)
+                copied += 1
+    return copied
+
+
 _IGNORE_SOURCES = (
     "__pycache__", "*.pyc", "*.pyo",
     "*.db", "*.db-wal", "*.db-shm", "*.sqlite3", "*.sqlite3-wal", "*.sqlite3-shm",
@@ -2167,7 +2187,7 @@ def _copy_notices(app_dir: Path) -> int:
     import third_party_notices  # noqa: PLC0415  同目录脚本模块
 
     # 先落许可证文本：生成器会校验 licenses/ 下的必需全文，顺序反过来会误报缺失。
-    copied = _copy_tree(LICENSES_DIR, app_dir / "licenses")
+    copied = _copy_licenses(app_dir)
     third_party_notices.write(app_dir)
     print(f"      THIRD-PARTY-NOTICES.txt 已按 {app_dir.name}/runtime 实装生成")
     return 1 + copied

@@ -86,6 +86,27 @@ REQUIRED_LICENSE_FILES: Tuple[str, ...] = (
     "fastmcp-slim-Apache-2.0.txt",
     "opentelemetry-util-http-Apache-2.0.txt",
     "proxy_tools-BSD.txt",
+    # 前端 bundle 文本（docs/compliance/licenses，随包并集复制）：
+    "Workbox-MIT.txt",
+    "Monaco-MIT.txt",
+    "Xterm-MIT.txt",
+    "ReactFlow-MIT.txt",
+    "TanStackVirtual-MIT.txt",
+    "TanStackTable-MIT.txt",
+    "Anser-MIT.txt",
+    "ReactMarkdown-MIT.txt",
+    "RemarkGfm-MIT.txt",
+    "Lowlight-MIT.txt",
+    "HastUtilToJsxRuntime-MIT.txt",
+    "HighlightJs-BSD-3-Clause.txt",
+    "FullCalendar-MIT.txt",
+    "Pdfjs-Apache-2.0.txt",
+    "ReadExcelFile-MIT.txt",
+    "PapaParse-MIT.txt",
+    "Fflate-MIT.txt",
+    "Saxen-MIT.txt",
+    "UnzipperEsm-MIT.txt",
+    "WorkerF-MIT.txt",
 )
 REQUIRED_LICENSE_MIN_BYTES = 500
 
