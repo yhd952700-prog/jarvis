@@ -149,8 +149,8 @@ def test_tampered_file_fails_and_names_it(tmp_path: Path) -> None:
     assert len(entry["expected_sha256"]) == 64
     assert entry["actual_sha256"] is not None
     assert len(entry["actual_sha256"]) == 64
-    # 其余 24 项不受牵连（25 必备 - 1 篡改）
-    assert sum(1 for item in result["entries"] if item["status"] == "ok") == 24
+    # 其余 34 项不受牵连（35 必备 - 1 篡改）
+    assert sum(1 for item in result["entries"] if item["status"] == "ok") == 34
 
 
 def test_deleted_file_fails_missing_preserved(tmp_path: Path) -> None:

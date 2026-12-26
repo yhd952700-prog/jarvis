@@ -159,8 +159,11 @@ def test_cost_tracker_and_manager_nonfinite():
     with pytest.raises(ValueError):
         BudgetPolicy(name="b", max_cost=INF)
     mgr = CostManager()
-    mgr.track(UsageRecord(provider=Provider.OPENAI, model="m",
-                          input_tokens=-100000, output_tokens=0))
+    # 负 token 不再钳制入账：cost_value 权威 fail-closed 拒绝，
+    # 免得负用量冲减真实成本（比旧 total>=0 钳制更严）。
+    with pytest.raises(ValueError):
+        mgr.track(UsageRecord(provider=Provider.OPENAI, model="m",
+                              input_tokens=-100000, output_tokens=0))
     assert mgr.total_cost >= 0
 
 

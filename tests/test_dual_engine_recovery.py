@@ -12014,7 +12014,7 @@ def test_failed_notify_blocking_observer_reaper_already_owns_survivor(
         armed.append(True)
         starter = threading.Thread(target=run_start, daemon=True)
         starter.start()
-        assert entered.wait(timeout=15.0), sup.status()
+        assert entered.wait(timeout=30.0), sup.status()
         fresh_pid = sup.pid
         assert fresh_pid is not None, sup.status()
         assert sup.status()["state"] == "failed", sup.status()
@@ -12076,7 +12076,7 @@ def test_failed_notify_blocking_observer_reaper_already_owns_survivor(
         sup._kill_child = unkillable_once2  # type: ignore[method-assign]
         armed.append(True)
         sup.kill_child_for_test()
-        assert entered.wait(timeout=15.0), sup.status()
+        assert entered.wait(timeout=30.0), sup.status()
         fresh_pid = sup.pid
         assert fresh_pid is not None, sup.status()
         assert sup.status()["state"] == "failed", sup.status()

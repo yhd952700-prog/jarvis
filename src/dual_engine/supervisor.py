@@ -13298,7 +13298,9 @@ class SidecarSupervisor:
                     if id(c) not in known]
             if not late:
                 return False
-            try:
+            # Verdict failure reads standing (retry), never
+            # clean: fail-closed doubt, not reported success.
+            try:  # nosemgrep: jarvis-swallow-exception-return-success
                 return any(
                     self._survivor_alive(candidate)
                     for candidate in late)

@@ -144,7 +144,7 @@ def test_conversation_order_is_insertion_order_not_wall_clock(tmp_path: Path) ->
     store = ConversationStore(db_path=str(db))
     expected = [f"m{index}" for index in range(8)]
     for index, content in enumerate(expected):
-        store.append("principal", index, "user", content)
+        store.append("principal", index + 1, "user", content)
 
     # 模拟"系统时间被乱改"：把最早的写成未来、最晚的写成过去。
     conn = sqlite3.connect(str(db))

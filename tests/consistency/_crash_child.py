@@ -51,7 +51,7 @@ def main() -> int:
         store = ConversationStore(db_path=target)
         index = 0
         while True:
-            store.append("crash-user", index, "user", "payload-" + "x" * 1024)
+            store.append("crash-user", index + 1, "user", "payload-" + "x" * 1024)
             ack(index)
             index += 1
 

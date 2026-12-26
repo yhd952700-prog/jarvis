@@ -285,7 +285,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "arms genuine-isolation enforcement for HIGH/CRITICAL sandbox "
             "actions; unset means enforcement is off"
         ),
-        "refs": ("src/plugins/sandbox/assurance.py:72",),
+        "refs": ("src/plugins/sandbox/assurance.py:74",),
     },
     {
         "var": "JARVIS_EXECUTOR_FENCE_MAX_EXECUTORS",
@@ -307,7 +307,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "registry stays in memory, so every issued key is lost on restart "
             "in a container deployment"
         ),
-        "refs": ("src/security/api_keys.py:391",),
+        "refs": ("src/security/api_keys.py:539",),
     },
     {
         "var": "JARVIS_ALLOW_SIMULATED_EXECUTION",

@@ -110,9 +110,11 @@ ACTION_EVENING_DIGEST = "evening_digest"
 ACTION_REST_REMINDER = "rest_reminder"
 #: S3-2：派模型干活的动作（目标描述在 action_text，执行 Bot 在 agent_bot）。
 ACTION_AGENT_GOAL = "agent_goal"
+#: U4 晨间简报模板动作（执行面在 _execute，模板库在 briefing.py）。
+ACTION_MORNING_BRIEFING = "morning_briefing"
 ALLOWED_ACTIONS = (ACTION_CHAT_MESSAGE, ACTION_CREATE_PLAN, ACTION_WEB_RESEARCH,
                    ACTION_DAILY_DIGEST, ACTION_EVENING_DIGEST, ACTION_REST_REMINDER,
-                   ACTION_AGENT_GOAL)
+                   ACTION_AGENT_GOAL, ACTION_MORNING_BRIEFING)
 AUTO_PAUSE_AFTER_FAILURES = 3
 
 #: 「未传」哨兵（与显式传 None 区分）：update_routine_details 的

@@ -255,7 +255,7 @@ def test_alert_rule_stored_durations_sanitized():
     from src.observability.alerts.models import AlertRule
 
     rule = AlertRule.from_dict({
-        "id": "r1", "name": "n",
+        "id": "r1", "name": "n", "metric_name": "cpu",
         "threshold": {"duration": NAN, "timeout": INF},
         "evaluation_interval": -5,
     })

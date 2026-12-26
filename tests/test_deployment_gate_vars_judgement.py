@@ -196,7 +196,7 @@ class TestLiteralMentionScannerIsLive:
 class TestRefIntegrity:
     def test_correct_ref_is_accepted(self, gate):
         assert gate.drifted_refs("JARVIS_SANDBOX_ENFORCE",
-                                 ["src/plugins/sandbox/assurance.py:72"], ()) == []
+                                 ["src/plugins/sandbox/assurance.py:74"], ()) == []
 
     def test_ref_to_unrelated_line_is_reported(self, gate):
         bad = gate.drifted_refs("JARVIS_SANDBOX_ENFORCE",
@@ -239,15 +239,15 @@ class TestRefIntegrity:
             "expect": "set",
             "why": "probe: one drifted ref, one valid ref",
             "refs": ("src/plugins/sandbox/assurance.py:1",     # drifted
-                     "src/plugins/sandbox/assurance.py:72"),   # valid
+                     "src/plugins/sandbox/assurance.py:74"),   # valid
         },))
         findings = gate.evaluate(
-            {}, {"JARVIS_SANDBOX_ENFORCE": [("src/plugins/sandbox/assurance.py", 72)]},
+            {}, {"JARVIS_SANDBOX_ENFORCE": [("src/plugins/sandbox/assurance.py", 74)]},
             {}, {})
         drift = [f for f in findings
                  if f.var == "JARVIS_SANDBOX_ENFORCE" and f.kind == "seed-ref-drifted"]
         assert len(drift) == 1, [f.kind for f in findings]
-        assert drift[0].refs == ["src/plugins/sandbox/assurance.py:72"], (
+        assert drift[0].refs == ["src/plugins/sandbox/assurance.py:74"], (
             "the drifted ref must be excluded from the finding's evidence list; "
             "got %r" % (drift[0].refs,))
 

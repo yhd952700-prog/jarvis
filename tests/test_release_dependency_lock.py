@@ -180,6 +180,13 @@ def _fake_app(tmp_path: Path) -> Path:
     site_packages = app / "runtime" / "Lib" / "site-packages"
     site_packages.mkdir(parents=True)
     shutil.copytree(ROOT / "packaging" / "licenses", app / "licenses")
+    # Packaged licenses/ is the union of packaging/licenses and
+    # docs/compliance/licenses (stage_payload._copy_licenses):
+    # frontend texts live only in the latter, copying only the
+    # former leaves REQUIRED_LICENSE_FILES frontend entries missing.
+    for source in sorted((ROOT / "docs" / "compliance" / "licenses").iterdir()):
+        if source.is_file() and not (app / "licenses" / source.name).is_file():
+            shutil.copyfile(source, app / "licenses" / source.name)
     _fake_dist(site_packages, "google-genai", _uv_lock_version("google-genai"))
     _fake_dist(site_packages, "tenacity", _requirements_pins()["tenacity"])
     return app

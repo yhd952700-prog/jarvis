@@ -27,12 +27,18 @@ from _ui2_adapter import write_adapter as _write_adapter
 def test_telegram_non_ascii_secret_and_header():
     from src.ai.channels import verify_telegram_webhook
 
-    hdr = {"x-telegram-bot-api-secret-token": "sécret"}
-    assert verify_telegram_webhook(hdr, secret="sécret") is True
+    # Telegram official secret charset is [A-Za-z0-9_-]{1,256}:
+    # a non-ASCII configured secret reads as unconfigured
+    # (fail-closed); a non-ASCII header against a valid secret
+    # is rejected, never raised (compare_digest on non-ASCII
+    # str raises TypeError, so comparison is by bytes).
+    hdr = {"x-telegram-bot-api-secret-token": "s\u00e9cret"}
+    assert verify_telegram_webhook(hdr, secret="s\u00e9cret") is False
+    assert verify_telegram_webhook(hdr, secret="secret-1") is False
     assert verify_telegram_webhook(
-        {"x-telegram-bot-api-secret-token": "sécretX"}, secret="sécret"
-    ) is False
-    assert verify_telegram_webhook(None, secret="x") is False
+        {"x-telegram-bot-api-secret-token": "secret-1"}, secret="secret-1"
+    ) is True
+    assert verify_telegram_webhook(None, secret="secret-1") is False
     assert verify_telegram_webhook({}, secret="") is False
 
 
