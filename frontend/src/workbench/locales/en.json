@@ -7727,5 +7727,15 @@
  "条活动，这里先显示 8 条。": " activities, showing the first 8.",
  "用量 花费 预算 成本 token": "usage spend budget cost token",
  "系统 版本 更新 健康": "system version update health",
- "配对 手机 设备 二维码": "pairing phone device qr code"
+ "配对 手机 设备 二维码": "pairing phone device qr code",
+ "高级 开机动画 吉祥物 动态": "advanced boot animation mascot motion",
+ "例行 提醒 收件箱 治理 验证": "routines reminders inbox governance verification",
+ "能力 记忆 知识 文件 关于": "skills memory knowledge files about",
+ "连接 操作台 白名单 备份 共享 我的数据": "connections console allowlist backup sharing my data",
+ "时区 全局搜索 主机健康 桌面版": "timezone global search host health desktop",
+ "提醒 例行 通知 反馈 治理 连接": "reminders routines notifications feedback governance connections",
+ "白名单 自改审查 我的数据 连接表单": "allowlist self-edit review my data connection form",
+ "未归属 记忆 认领": "unassigned memory claim",
+ "未归属 目标 员工 认领": "unassigned goals employees claim",
+ "条，这里先显示 7 条。": " rows, showing the first 7."
 }

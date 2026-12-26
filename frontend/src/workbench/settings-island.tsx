@@ -1861,6 +1861,17 @@ const SET_ANCHORS: { label: string; kw: string; group: string; fold?: string }[]
   { label: "审批与权限", kw: "审批 档位 待审批 例外 应用权限 设备 画像 备份 升级 通知", group: "perm" },
   { label: "保险库", kw: "保险库 密钥 密码 登录 支付", group: "vault" },
   { label: "用量", kw: "用量 花费 预算 成本 token", group: "usage" },
+  // Beauty5 batch15: every remaining General fold gets an anchor
+  // (advanced / p35 a-d / ops e-f / claim folds were unsearchable).
+  { label: "高级", kw: "高级 开机动画 吉祥物 动态", group: "general", fold: "advanced" },
+  { label: "例行与提醒", kw: "例行 提醒 收件箱 治理 验证", group: "general", fold: "p35a" },
+  { label: "能力与记忆", kw: "能力 记忆 知识 文件 关于", group: "general", fold: "p35b" },
+  { label: "连接与数据", kw: "连接 操作台 白名单 备份 共享 我的数据", group: "general", fold: "p35c" },
+  { label: "系统类", kw: "时区 全局搜索 主机健康 桌面版", group: "general", fold: "p35d" },
+  { label: "日常操作", kw: "提醒 例行 通知 反馈 治理 连接", group: "general", fold: "p35e" },
+  { label: "高级操作", kw: "白名单 自改审查 我的数据 连接表单", group: "general", fold: "p35f" },
+  { label: "未归属记忆认领", kw: "未归属 记忆 认领", group: "general", fold: "legacy" },
+  { label: "未归属目标/员工认领", kw: "未归属 目标 员工 认领", group: "general", fold: "export-claim" },
 ];
 function SettingsSearch({ bridge }: { bridge: SettingsBridge }) {
   const [q, setQ] = useState("");

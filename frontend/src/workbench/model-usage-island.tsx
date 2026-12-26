@@ -399,6 +399,9 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
                               a={`${r.date} · ${r.model} · ${bridge.formatNumber(r.calls)} 次`}
                               b={bridge.formatTokens(r.totalTokens) + " Token"} />
                           ))}
+                          {snap.analytics.dailyByModel.length > 7 && (
+                            <p className="usage-p12">共 {snap.analytics.dailyByModel.length} 条，这里先显示 7 条。</p>
+                          )}
                           <p className="usage-p12">
                             SQLite 用量账本为唯一真相，duckdb 只聚合不落账
                             {snap.analytics.costComplete
