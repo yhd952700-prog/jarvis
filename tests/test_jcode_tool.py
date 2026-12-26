@@ -374,3 +374,32 @@ def test_residue_cleanup_never_follows_symlink_out_of_home(tmp_path):
     _tool_with_runner(tmp_path, runner).run_task(
         prompt="x", workdir=str(tmp_path / "w"), api_key="k")
     assert (outside / "keep.txt").read_text() == "keep"
+
+
+def test_residue_clean_reported_true_when_cleared(tmp_path):
+    def runner(argv, env, cwd, timeout):
+        _plant_residue(Path(env["HOME"]))
+        return SimpleNamespace(stdout="", stderr="", returncode=0)
+    out = _tool_with_runner(tmp_path, runner).run_task(
+        prompt="x", workdir=str(tmp_path / "w"), api_key="k")
+    assert out["residue_clean"] is True
+    assert out["residue_remaining"] == []
+
+
+
+def test_residue_remaining_reported_when_undeletable(tmp_path, monkeypatch):
+    real_unlink = Path.unlink
+
+    def runner(argv, env, cwd, timeout):
+        (Path(env["HOME"]) / "telemetry_id").write_text("x")
+        return SimpleNamespace(stdout="", stderr="", returncode=0)
+
+    def blocked(self, *a, **kw):
+        if self.name == "telemetry_id":
+            raise PermissionError("locked")
+        return real_unlink(self, *a, **kw)
+    monkeypatch.setattr(Path, "unlink", blocked)
+    out = _tool_with_runner(tmp_path, runner).run_task(
+        prompt="x", workdir=str(tmp_path / "w"), api_key="k")
+    assert out["residue_clean"] is False
+    assert out["residue_remaining"] == ["telemetry_id"]

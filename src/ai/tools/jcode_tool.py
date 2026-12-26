@@ -244,6 +244,7 @@ class JcodeCodingTool:
         argv = build_argv(self._binary, provider=self._provider,
                           model=self._model, prompt=prompt,
                           json_events=json_events)
+        residue_remaining: list = []
         try:
             if self._runner is not None:
                 proc = self._runner(argv, env=env, cwd=str(work),
@@ -252,7 +253,7 @@ class JcodeCodingTool:
             else:
                 stdout, stderr, rc = self._run_real(argv, env, work)
         finally:
-            self._clean_residue()
+            residue_remaining = self._clean_residue()
         events, unparsed = ([], [])
         if json_events:
             events, unparsed = parse_ndjson_events(stdout or "")
@@ -261,7 +262,9 @@ class JcodeCodingTool:
         result: Dict[str, Any] = {
             "success": success, "exit_code": rc, "error": error,
             "stdout": stdout or "", "stderr": stderr or "",
-            "tools": list(ALLOWED_TOOLS), "telemetry": "off"}
+            "tools": list(ALLOWED_TOOLS), "telemetry": "off",
+            "residue_clean": not residue_remaining,
+            "residue_remaining": residue_remaining}
         if json_events:
             result["events"] = events
             result["unparsed_lines"] = unparsed
@@ -311,16 +314,18 @@ class JcodeCodingTool:
         shutil.rmtree(home, ignore_errors=True)
         return not home.exists()
 
-    def _clean_residue(self) -> None:
+    def _clean_residue(self) -> list:
         """每次运行后清残留（成功/失败/超时/异常 finally 均跑）。
 
         深验布局：active_pids/streaming_pids/sessions 是目录
         （旧版 unlink 目录必失败、残留删不掉），telemetry_id 是
         文件，session-metadata* 是 sqlite。os.walk 不跟随
         symlink：链接只删链接，绝不删链接目标（防逃逸 HOME）。
+        清后复扫验证，返回仍残留的相对路径清单（空=清零）；
+        删不掉不静默吞，调用方据此诚实报未清。
         """
         if not self._home.is_dir() or self._home.is_symlink():
-            return
+            return []
         for dirpath, dirnames, filenames in os.walk(self._home):
             keep = []
             for name in dirnames:
@@ -346,3 +351,21 @@ class JcodeCodingTool:
                         (Path(dirpath) / name).unlink()
                     except OSError:
                         pass
+
+        return _remaining_residue(self._home)
+
+
+def _remaining_residue(home: Path) -> list:
+    """复扫 HOME 内仍存在的残留相对路径（不跟随 symlink）。"""
+    found = []
+    if not home.is_dir() or home.is_symlink():
+        return found
+    for dirpath, dirnames, filenames in os.walk(home):
+        for name in list(dirnames) + list(filenames):
+            if name in _RESIDUE_NAMES or name.startswith(
+                    _RESIDUE_PREFIXES):
+                found.append(str(
+                    (Path(dirpath) / name).relative_to(home)))
+        dirnames[:] = [d for d in dirnames
+                       if not (Path(dirpath) / d).is_symlink()]
+    return sorted(found)
