@@ -878,7 +878,7 @@ def test_fe8_residual_cleanup():
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
     assert author.count("data-args") == 0
-    assert author.count("addEventListener") == 4  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）
+    assert author.count("addEventListener") == 5  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）+ batchC adv fold toggle
     assert foundation.count("addEventListener") == 1
     assert "target.addEventListener(type" in foundation
     for term in ("dispatchAction", "resolveAction", "arg: arg",
@@ -1094,7 +1094,7 @@ def test_fe10_buttons_gaps_wired():
     assert "深色模式" not in author
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 4  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）
+    assert author.count("addEventListener") == 5  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）+ batchC adv fold toggle
     assert author.count("!important") == 9
 
 
@@ -1150,11 +1150,13 @@ def test_fe11_buttons_steer_reset_wired():
     assert '<option value="en">English</option>' in settings
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
-    assert "prefers-color-scheme" not in author
+    # beauty5批22 Hughes批准跟随系统: 仅 system 显式选项才读系统偏好, 默认浅色
+    assert ('(_t==="system"'
+            '&&matchMedia("(prefers-color-scheme: dark)").matches)') in author
     assert 'html[data-theme="dark"]' in author  # optional dark theme (fe-dark-i18n)
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 4  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）
+    assert author.count("addEventListener") == 5  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）+ batchC adv fold toggle
     assert author.count("!important") == 9
 
 
@@ -1226,7 +1228,7 @@ def test_fe12_buttons_gaps_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 4  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）
+    assert author.count("addEventListener") == 5  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）+ batchC adv fold toggle
     assert author.count("!important") == 9
 
 
@@ -1288,7 +1290,7 @@ def test_fe13_teach_retry_roster_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 4  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）
+    assert author.count("addEventListener") == 5  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）+ batchC adv fold toggle
     assert author.count("!important") == 9
 
 
@@ -1351,7 +1353,7 @@ def test_fe14_buttons_remaining_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 4  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）
+    assert author.count("addEventListener") == 5  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）+ batchC adv fold toggle
     assert author.count("!important") == 9
 
 
@@ -1407,7 +1409,7 @@ def test_fe16_buttons_remaining_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 4  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）
+    assert author.count("addEventListener") == 5  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）+ batchC adv fold toggle
     assert author.count("!important") == 9
 
 
@@ -1454,7 +1456,7 @@ def test_fe17_buttons_remaining_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 4  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）
+    assert author.count("addEventListener") == 5  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）+ batchC adv fold toggle
     assert author.count("!important") == 9
 
 

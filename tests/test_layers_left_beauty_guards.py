@@ -45,11 +45,11 @@ def test_apps_pop_icons_row_height_selected_shallow():
     assert "apps-pop-ico" in MENUS and "apps-pop-cur" in MENUS
     assert 'aria-current={bridge.current === key ? "page"' in MENUS
     btn = rule(".apps-pop button")
-    assert "height:48px" in btn
+    assert "height:44px" in btn  # beauty5批23三弹层统一: apps行48->44(ctl档)
     assert "background:var(--surface-selected)" in rule(
         ".apps-pop button.on,.apps-pop button:focus-visible")
     ico = rule(".apps-pop-ico svg")
-    assert "width:var(--ico-lg)" in ico and "height:var(--ico-lg)" in ico  # --ico-lg=24px
+    assert "width:var(--sp-6)" in ico and "height:var(--sp-6)" in ico  # ci5别名合并: ico-lg=sp-6=24px
     # 宿主传当前视图，选中态是真状态不是装饰
     assert "mountAppsPop(appsPop,{current:mob?" in INDEX
 
@@ -62,7 +62,7 @@ def test_notify_empty_centered_and_panel_wider():
     assert "align-items:center" in empty
     assert "justify-content:center" in empty
     assert "text-align:center" in empty
-    assert "width:min(360px,calc(100vw - 28px))" in rule(".jc-npanel")  # beauty5批2 Hughes定版: 通知面板560->360
+    assert "width:min(224px,calc(100vw - 28px))" in rule(".jc-npanel")  # beauty5批23三弹层统一224: 通知面板360->224
 
 
 def test_space_menu_visible_feedback():
@@ -106,7 +106,7 @@ def test_top_bottom_bars_equal_size():
     assert "width:24px" in foot_img and "height:24px" in foot_img
     foot_svg = rule(".side-foot .jc-bell svg,.side-foot .apps-grid svg,"
                     ".ph-foot .jc-bell svg,.ph-foot .apps-grid svg")
-    assert "width:var(--ico-lg)" in foot_svg and "height:var(--ico-lg)" in foot_svg  # =24px
+    assert "width:var(--sp-6)" in foot_svg and "height:var(--sp-6)" in foot_svg  # ci5别名合并 =24px
 
 
 def test_terminal_entry_and_search_routing_honest():

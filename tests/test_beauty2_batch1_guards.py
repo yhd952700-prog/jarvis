@@ -46,7 +46,7 @@ def test_hover_active_focus_disabled_transition():
             "outline-offset:2px}") in css
     assert (':where(button:disabled,input:disabled,select:disabled,'
             'textarea:disabled,[aria-disabled="true"])'
-            "{opacity:.55;cursor:not-allowed}") in css
+            "{opacity:var(--op-disabled);cursor:not-allowed}") in css
     # transition tokenized, no literal durations in the foundation block
     block = css[css.index("全局交互地基"):css.index(".app{display:grid")]
     assert "transition:background-color var(--dur-fast) var(--ease-out)" in block

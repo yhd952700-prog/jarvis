@@ -46,7 +46,7 @@ UI2_PAIRS = [
     ("ui2:--on-ink", "ui2:--ink", 4.5, "ui2 墨钮文字/墨底"),
     ("ui2:--on-accent", "ui2:--amber", 4.5, "ui2 强调钮文字/强调底"),
     ("ui2:--comp-ink", "ui2:--comp-bg", 4.5, "ui2 电脑区正文/底"),
-    ("ui2:--comp-muted", "ui2:--comp-bg", 4.5, "ui2 电脑区弱化/底"),
+    ("ui2:--ink3", "ui2:--comp-bg", 4.5, "ui2 电脑区弱化/底"),  # ci5别名合并 comp-muted=ink3
     ("ui2:--focus-ring", "ui2:--paper", 3.0, "ui2 焦点描边/纸底（非文本）"),
 ]
 

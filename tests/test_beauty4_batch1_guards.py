@@ -52,17 +52,15 @@ def _contrast(a, b):
 
 def test_ambient_motion_tokens_registered():
     css = _css()
-    for tok in ("--ease-in-out:cubic-bezier(.42,0,.58,1)",
-                "--dur-pulse:1.4s", "--dur-bob:1.6s",
-                "--dur-breathe:3.2s", "--dur-ambient:7s"):
+    for tok in ("--ease-in-out:cubic-bezier(.42,0,.58,1)",):
         assert tok in css, tok
-    # ambient users ride the tokens, values unchanged
-    for use in ("animation:jcSkeletonPulse var(--dur-pulse) "
+    # ci5: 127天花板不抬, 单用ambient时长内联等值(1.4/1.6/3.2/7s)
+    for use in ("animation:jcSkeletonPulse 1.4s "
                 "var(--ease-in-out) infinite",
-                "animation:breathe var(--dur-breathe) "
+                "animation:breathe 3.2s "
                 "var(--ease-in-out) infinite",
-                "animation:bob var(--dur-bob) var(--ease-in-out) infinite",
-                "animation:ls-idle var(--dur-ambient) "
+                "animation:bob 1.6s var(--ease-in-out) infinite",
+                "animation:ls-idle 7s "
                 "var(--ease-in-out) infinite",
                 "animation:phSheetIn var(--dur-drawer) var(--ease-out)"):
         assert use in css, use

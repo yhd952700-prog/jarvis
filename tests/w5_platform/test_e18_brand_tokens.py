@@ -65,7 +65,7 @@ def test_tokens_json_is_generated_mirror_of_ui2_root():
     gen = _generator()
     html = (ROOT / "ui2-clean" / "index.html").read_text(encoding="utf-8")
     tokens = gen.extract_ui2_tokens(html)
-    assert len(tokens) == 127  # beauty4批1+5(119->124)批2滚动条+3(124->127)批3删--danger-fixed(127->126);a92b393b0 补--fs-18(126->127)且 design/tokens.json 已同轮再生，本钉同步
+    assert len(tokens) == 127  # ci5: batch27/28新档+20后别名合并-20回127, design/tokens.json 同轮再生
     assert tokens["--paper"] == "#f4efe4"
     assert tokens["--ink"] == "#26231c"
     assert tokens["--ease-out"] == "cubic-bezier(.22,1,.36,1)"

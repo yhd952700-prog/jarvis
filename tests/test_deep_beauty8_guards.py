@@ -58,8 +58,8 @@ def test_select_and_segmented():
 
 def test_banner_and_comp_toggle():
     # 110 kind 令牌、键44、手机圆角16、双横幅叠放实测下移
-    assert "#liveBanner.bad,#pwaBanner.bad{border:1px solid var(--kind-error)" in CSS
-    assert "#liveBanner.ok,#pwaBanner.ok{border:1px solid var(--kind-done)" in CSS
+    assert "#liveBanner.bad,#pwaBanner.bad{border:1px solid var(--red)" in CSS  # ci5别名合并 kind-error=red
+    assert "#liveBanner.ok,#pwaBanner.ok{border:1px solid var(--green)" in CSS  # ci5别名合并 kind-done=green
     assert "#liveBanner button,#pwaBanner button{min-height:var(--ctl)" in CSS
     assert "body.mobile #liveBanner,body.mobile #pwaBanner{border-radius:var(--rd-16)}" in CSS
     assert "16 + pwa.offsetHeight + 8" in STATE

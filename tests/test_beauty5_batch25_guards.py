@@ -72,6 +72,6 @@ def test_conflicting_shells_single_source():
 
 def test_dual_entry_in_sync():
     for marker in (".set-btn:disabled{opacity:var(--op-disabled)",
-                   ".msg-acts button svg{width:var(--ico);height:var(--ico);fill:none;stroke:currentColor;stroke-width:1.9"):
+                   ".msg-acts button svg{width:var(--sp-5);height:var(--sp-5);fill:none;stroke:currentColor;stroke-width:1.9"):
         assert marker in IDX and marker in WB
     assert IDX == WB

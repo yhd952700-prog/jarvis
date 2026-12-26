@@ -51,7 +51,7 @@ def test_contrast_tokens_meet_aa():
     chip = _light_token(html, "--surface-chip")
     paper = _light_token(html, "--paper")
     assert _ratio(_light_token(html, "--ink3"), chip) >= 4.5
-    assert _ratio(_light_token(html, "--comp-muted"), chip) >= 4.5
+    assert _ratio(_light_token(html, "--ink3"), chip) >= 4.5  # ci5别名合并 comp-muted=ink3
     assert _ratio(_light_token(html, "--amber-strong"), chip) >= 4.5
     assert _ratio(_light_token(html, "--comp-danger"), paper) >= 4.5
     assert _ratio(_light_token(html, "--comp-danger"), chip) >= 4.5

@@ -57,7 +57,7 @@ def test_control_font_and_disabled_tiers():
     assert (".set-wrap input,.set-wrap select,.set-wrap textarea"
             "{font-size:var(--fs-14)}") in b
     assert ".set-wrap .chip{font-size:var(--fs-13)}" in b
-    assert ".set-wrap .set-btn:disabled{opacity:.55}" in b
+    assert ".set-wrap .set-btn:disabled{opacity:var(--op-disabled)}" in b  # beauty5批27 opacity档
     assert (".set-wrap .jc-adv-run{height:var(--ctl);"
             "min-height:var(--ctl);padding:0 var(--sp-5);"
             "font-size:var(--fs-14);box-sizing:border-box}") in b
@@ -84,9 +84,10 @@ def test_four_states_adopt_jc_state_spec():
     assert ('.set-wrap p[data-jc-state="error"]'
             "{border-color:var(--err-tint-25);"
             "background:var(--kind-error-bg);color:var(--red)}") in b
-    assert (".set-wrap .p35-note{border:1px dashed var(--border-strong);"
-            "border-radius:var(--rd-16);background:var(--kind-approval-bg);"
-            "padding:var(--sp-4) var(--sp-5)}") in b
+    # beauty5批25 p35-note双壳合并单源: 有效壳 paper/line/rd-12
+    assert (".set-wrap .p35-note{background:var(--paper);"
+            "border:1px solid var(--line);border-radius:var(--rd-12);"
+            "padding:var(--sp-3) var(--sp-4);margin:0 0 var(--sp-3)}") in _css()
     assert (".set-wrap .empty-state{border:1px dashed "
             "var(--border-strong);border-radius:var(--rd-16);"
             "background:var(--panel)}") in b

@@ -169,7 +169,7 @@ TOKEN_FAMILY_MAX = {"--spx-": 2, "--fs-": 10,  # ci-repair-beauty-fe: +--fs-18 (
                     "--rd-": 6,
                     "--surface-": 3, "--gray-": 0, "--shade-": 0,
                     "--veil-": 3}
-TOKEN_TOTAL_MAX = 127  # beauty4批1动效+5(119->124)+批2滚动条+3(124->127)+批3删死令牌--danger-fixed(127->126); ci-repair-beauty-fe +--fs-18(126->127)同轮登记
+TOKEN_TOTAL_MAX = 127  # beauty4批1动效+5(119->124)+批2滚动条+3(124->127)+批3删死令牌--danger-fixed(127->126); ci-repair-beauty-fe +--fs-18(126->127); ci5 batch27/28新档+20后别名合并-20回127,天花板不抬
 
 
 def test_token_variant_ceilings():

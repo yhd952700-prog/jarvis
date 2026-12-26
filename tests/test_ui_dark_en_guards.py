@@ -147,8 +147,7 @@ def test_jc_sp_primary_uses_on_accent_not_pure_white():
 
 
 # Semantic error tokens with a dark-block value (or resolving to one).
-_ERR_TOKENS = {"--err-ink", "--red", "--danger-bright", "--comp-danger",
-               "--kind-error"}
+_ERR_TOKENS = {"--err-ink", "--red", "--danger-bright", "--comp-danger"}  # ci5别名合并 kind-error=red
 
 
 def test_jc_sp_err_not_danger_fixed():

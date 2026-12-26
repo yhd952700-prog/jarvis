@@ -79,13 +79,13 @@ def test_calendar_and_square_keys():
             "{border-radius:var(--rd-12) 0 0 var(--rd-12)!important}") in b
     assert ("body .fc .fc-button-group>.fc-button:last-child"
             "{border-radius:0 var(--rd-12) var(--rd-12) 0!important}") in b
-    assert "body .fc .fc-button:disabled{opacity:.55!important}" in b
+    assert "body .fc .fc-button:disabled{opacity:var(--op-disabled)!important}" in b  # beauty5批27 opacity档
     # react-flow controls styled in lazy org-flow chunk (container rd-12+overflow hidden clips buttons); index must not carry react-flow__ (lazy contract)
     assert ".react-flow__" not in b
     assert ("body .jc-npanel button{min-height:var(--ctl);"
             "box-sizing:border-box}") in b
-    # 定版更新(2026-12-26 产品三项/美化5批2):通知面板头键收窄为 32px 紧凑键，令牌 --sp-8=32px 精确等值，旧 --ctl(44px) 断言过期
-    assert "body .jc-npanel .hd button{min-width:var(--sp-8);height:var(--sp-8);min-height:var(--sp-8)" in b
+    # beauty5批24:通知头键32->桌面40px; ci5令牌化 --sp-10=40px 精确等值(区块内禁字面)
+    assert "body .jc-npanel .hd button{min-width:var(--sp-10);height:var(--sp-10);min-height:var(--sp-10)" in b
     assert ".side-brand,.ph-back{border-radius:var(--rd-12)}" in b
     assert (".side-brand:hover,.ph-back:hover"
             "{background:var(--surface-hover)}") in b

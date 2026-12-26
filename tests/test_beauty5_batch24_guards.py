@@ -42,8 +42,8 @@ def test_connect_and_notify_head_keys_not_smallest():
     assert "border-radius:var(--rd-12)" in conn[0]
     assert "min-height:var(--sp-8)" not in conn[0]
     head = _rule(IDX, "body .jc-npanel .hd button")
-    assert head and "height:40px" in head[0]
-    assert "min-height:40px" in head[0]
+    assert head and "height:var(--sp-10)" in head[0]  # ci5: 40px令牌化 sp-10
+    assert "min-height:var(--sp-10)" in head[0]
     assert "var(--sp-8)" not in head[0]
     assert "body.mobile .jc-npanel .hd button" in IDX
     mobile = _rule(IDX, "body.mobile .jc-npanel .hd button")
@@ -82,6 +82,6 @@ def test_floating_surfaces_one_shadow_tier():
 def test_dual_entry_in_sync():
     for marker in (".iconbtn{width:40px;height:40px",
                    "min-height:var(--ctl-sm);line-height:var(--lh-snug)",
-                   "body .jc-npanel .hd button{min-width:40px;height:40px"):
+                   "body .jc-npanel .hd button{min-width:var(--sp-10);height:var(--sp-10)"):
         assert marker in IDX and marker in WB
     assert IDX == WB

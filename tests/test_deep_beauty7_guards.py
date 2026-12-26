@@ -75,6 +75,6 @@ def test_emoji_mention_attach_acts():
     # 107 手机触控44与贴气泡不裁切、桌面规格不回退
     assert "body.mobile .msg-acts button{min-width:var(--ctl);height:var(--ctl)}" in CSS
     assert "body.mobile .msg.me .msg-acts{right:0" in CSS
-    assert ".msg-acts button{min-width:28px;height:28px" in CSS
+    assert ".msg-acts button{min-width:var(--ctl);height:var(--ctl)" in CSS  # beauty5批25死28规则删, 有效ctl44
     for key in ("暂停", "停止", "接管", "成果", "日志", "刷新"):
         assert key in INDEX

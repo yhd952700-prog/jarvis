@@ -73,9 +73,10 @@ def test_no_undefined_var_uses():
     for f in files:
         used |= set(re.findall(r"var\((--[a-z0-9-]+)",
                                f.read_text(encoding="utf-8", errors="ignore")))
-    # --jm-* boot layer self-contained, --radix-* runtime-injected
+    # --jm-*/--jb5-* boot layer self-contained (boot-v5.js scoped defs),
+    # --radix-* runtime-injected
     undef = {u for u in used - defined
-             if not u.startswith(("--jm-", "--radix-"))}
+             if not u.startswith(("--jm-", "--jb5-", "--radix-"))}
     assert undef == set(), undef
 
 

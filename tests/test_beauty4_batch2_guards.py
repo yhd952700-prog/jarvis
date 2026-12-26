@@ -131,10 +131,10 @@ def test_outline_compensation_registered():
 
 def test_scrollbar_tokens_light_dark():
     css = _css()
-    for tok in ("--scroll-thumb:var(--border-strong)",
-                "--scroll-track:transparent",
-                "--scroll-thumb-hover:var(--ink3)"):
+    # ci5别名合并: scroll-* 别名删除, 直接引用 border-strong/ink3/transparent
+    for tok in ("--border-strong:", "--ink3:"):
         assert tok in css, tok
+    assert "--scroll-thumb" not in css
     # referenced tokens have distinct light/dark values, so the
     # scrollbar resolves per theme without a second colour literal
     root = css[css.index(":root{"):css.index("html{color-scheme")]
@@ -143,12 +143,11 @@ def test_scrollbar_tokens_light_dark():
     for tok in ("--border-strong:", "--ink3:"):
         assert tok in root and tok in dark, tok
     assert "scrollbar-width:thin" in css
-    assert "scrollbar-color:var(--scroll-thumb) " \
-        "var(--scroll-track)" in css
+    assert "scrollbar-color:var(--border-strong) transparent" in css
     assert "::-webkit-scrollbar-thumb{background:" \
-        "var(--scroll-thumb)" in css
+        "var(--border-strong)" in css
     assert "::-webkit-scrollbar-thumb:hover{background:" \
-        "var(--scroll-thumb-hover)}" in css
+        "var(--ink3)}" in css
     # fine-pointer only: phones keep the system overlay scrollbar
     block = css[css.index("beauty4批2行43-84"):]
     assert "@media(hover:hover) and (pointer:fine)" in block[:400]
@@ -176,8 +175,9 @@ def test_token_ceiling_127():
     root = css[css.index(":root{"):css.index("html{color-scheme")]
     tokens = set(re.findall(r"(--[a-z0-9-]+)\s*:", root))
     assert len(tokens) <= 127, sorted(tokens)
-    assert {"--scroll-thumb", "--scroll-track",
-            "--scroll-thumb-hover"} <= tokens
+    assert {"--border-strong", "--ink3"} <= tokens
+    assert not {"--scroll-thumb", "--scroll-track",
+                "--scroll-thumb-hover"} & tokens  # ci5别名合并
 
 
 def test_mirror_in_sync():
