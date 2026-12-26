@@ -360,6 +360,18 @@ def execute_write_call(
             "reason": f"approval_{record['status']}",
             "approval_id": approval_id,
         }
+    expires_at = record.get("expires_at")
+    if expires_at is not None:
+        try:
+            expired = float(expires_at) <= time.time()
+        except (TypeError, ValueError):
+            expired = True  # 畸形过期 fail-closed
+        if expired:
+            return {
+                "executed": False,
+                "reason": "approval_expired",
+                "approval_id": approval_id,
+            }
     claim_token = uuid.uuid4().hex
     with _CLAIM_LOCK:
         fresh = write_call_status(approval_id, store=st)

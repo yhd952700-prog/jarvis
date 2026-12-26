@@ -1724,14 +1724,6 @@ def execute_delete_file(
             status_code=400,
             detail={"code": "approval_wrong_operation", "message": "这条审批不是删除文件。"},
         )
-    if str(approval.get("status") or "") != "approved":
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "code": "approval_not_approved",
-                "message": "这条删除还没通过审批，不能执行；拒绝后也不能执行。",
-            },
-        )
     existing = _find_trash_by_approval(approval_id)
     if existing is not None:
         # 幂等回执也先验归属：猜中 approval_id 不得拿到他人 path/backup_id。
@@ -1744,6 +1736,14 @@ def execute_delete_file(
             "backup_id": existing.get("backup_id"),
             "message": "这条删除已经执行过了，文件已在回收站里。",
         }
+    if str(approval.get("status") or "") != "approved":
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "approval_not_approved",
+                "message": "这条删除还没通过审批，不能执行；拒绝后也不能执行。",
+            },
+        )
     from src.workflow.store import get_workflow_store
 
     run = get_workflow_store().get_run(str(approval.get("run_id") or ""))
@@ -1773,6 +1773,24 @@ def execute_delete_file(
         raise HTTPException(
             status_code=409,
             detail={"code": "file_already_gone", "message": "文件已经不在了（可能已被删掉），没有可备份的内容。"},
+        )
+    # 一单一次：移文件前原子消费（approved→executed，含过期谓词）。
+    # 恢复会删回收站记录，旧口径下恢复后凭同一已批单可再删一次；
+    # 消费后状态为 executed，再执行只得 409，须重新申请审批。
+    consumed = get_workflow_store().consume_approval(
+        approval_id,
+        operation="files.delete",
+        def_id=str(approval.get("def_id") or ""),
+        owner_account_id=str(approval.get("owner_account_id") or ""),
+        submitted_by=str(approval.get("submitted_by") or ""),
+    )
+    if not consumed:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "approval_already_executed",
+                "message": "这条删除审批已被消费或已过期，一单只能执行一次；要再删请重新申请。",
+            },
         )
     backup_id = uuid.uuid4().hex[:12]
     backup_dir = os.path.join(_trash_root(), backup_id)

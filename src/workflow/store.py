@@ -1168,37 +1168,43 @@ class WorkflowStore(SqliteTxMixin):
         approval_id: str,
         *,
         operation: str,
-        def_id: str,
-        owner_account_id: str,
-        submitted_by: str,
-        decided_after: float,
+        def_id: Optional[str] = None,
+        owner_account_id: Optional[str] = None,
+        submitted_by: Optional[str] = None,
+        decided_after: float = 0,
     ) -> bool:
         """原子消费一条已批准审批：approved → executed，只成功一次。
 
         单条 UPDATE 把全部绑定谓词写进 WHERE（状态、操作类型、定义、
-        归属人、提交人、批准时刻下限），行数 1 才算消费成功。并发或
-        重放的第二个调用者谓词不再成立（状态已是 executed），返回
-        False —— 「批准一次、执行一次」由数据库保证，不靠调用方先查
-        后改。绑定不符 / 批准已过期（decided_at 早于 decided_after）
-        同样返回 False 且不改状态，调用方据先读到的记录区分原因。
+        归属人、提交人、批准时刻下限、未过期），行数 1 才算消费成功。
+        并发或重放的第二个调用者谓词不再成立（状态已是 executed），
+        返回 False —— 「批准一次、执行一次」由数据库保证，不靠调用方
+        先查后改。绑定不符 / 已过期（decided_at 早于 decided_after，
+        或 expires_at 已过）同样返回 False 且不改状态，调用方据先读
+        到的记录区分原因。def_id/owner/submitted_by 传 None 表示该面
+        无此绑定维度（operation 与一单一次恒绑，不可省）。
         """
         now = time.time()
+        clauses = [
+            "approval_id=?", "status='approved'", "operation=?",
+            "decided_at IS NOT NULL", "decided_at >= ?",
+            "(expires_at IS NULL OR expires_at > ?)",
+        ]
+        params: List[Any] = [
+            now, approval_id, operation, float(decided_after), now]
+        for column, value in (
+            ("def_id", def_id),
+            ("owner_account_id", owner_account_id),
+            ("submitted_by", submitted_by),
+        ):
+            if value is not None:
+                clauses.append(f"{column}=?")
+                params.append(value)
         with self._tx() as conn:
             cursor = conn.execute(
                 "UPDATE workflow_approvals SET status='executed', updated_at=?"
-                " WHERE approval_id=? AND status='approved'"
-                " AND operation=? AND def_id=?"
-                " AND owner_account_id=? AND submitted_by=?"
-                " AND decided_at IS NOT NULL AND decided_at >= ?",
-                (
-                    now,
-                    approval_id,
-                    operation,
-                    def_id,
-                    owner_account_id,
-                    submitted_by,
-                    float(decided_after),
-                ),
+                " WHERE " + " AND ".join(clauses),
+                tuple(params),
             )
             return int(cursor.rowcount or 0) == 1
 

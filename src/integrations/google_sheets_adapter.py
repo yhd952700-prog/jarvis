@@ -21,7 +21,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Sequence
 from urllib.parse import quote
 
-from .approval_gate import WriteApprovalGate, decision_approval_checker
+from .approval_gate import WriteApprovalGate, default_gate
 from .base_adapter import (
     AuthType,
     BaseIntegrationAdapter,
@@ -80,10 +80,16 @@ class GoogleSheetsAdapter(BaseIntegrationAdapter):
         super().__init__(config)
         # transport 注入（测试用假传输/本地 stub）；也可经 config.extra 传入。
         self._transport = transport if transport is not None else config.extra.get("transport")
-        self._approval_gate = approval_gate or WriteApprovalGate(
-            checker=config.extra.get("approval_checker") or decision_approval_checker
-            if config.extra.get("use_decision_approval", True) else None
-        )
+        if approval_gate is not None:
+            self._approval_gate = approval_gate
+        elif not config.extra.get("use_decision_approval", True):
+            self._approval_gate = WriteApprovalGate()
+        elif config.extra.get("approval_checker"):
+            self._approval_gate = WriteApprovalGate(
+                checker=config.extra["approval_checker"])
+        else:
+            # 默认门带消费面：绑 operation、过期、一单一次。
+            self._approval_gate = default_gate()
 
     # ------------------------------------------------------------------
     # 凭据（复用 google_workspace 凭据链）

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, Optional
 
-from .approval_gate import WriteApprovalGate, decision_approval_checker
+from .approval_gate import WriteApprovalGate, default_gate
 from .base_adapter import (
     AuthType,
     BaseIntegrationAdapter,
@@ -73,10 +73,16 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
         super().__init__(config)
         self._transport = transport if transport is not None else config.extra.get("transport")
         self._token_resolver = token_resolver
-        self._approval_gate = approval_gate or WriteApprovalGate(
-            checker=config.extra.get("approval_checker") or decision_approval_checker
-            if config.extra.get("use_decision_approval", True) else None
-        )
+        if approval_gate is not None:
+            self._approval_gate = approval_gate
+        elif not config.extra.get("use_decision_approval", True):
+            self._approval_gate = WriteApprovalGate()
+        elif config.extra.get("approval_checker"):
+            self._approval_gate = WriteApprovalGate(
+                checker=config.extra["approval_checker"])
+        else:
+            # 默认门带消费面：绑 operation、过期、一单一次。
+            self._approval_gate = default_gate()
         self._vault_cache: Optional[Dict[str, Any]] = None
 
     # ------------------------------------------------------------------
