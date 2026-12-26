@@ -14483,7 +14483,21 @@ class SidecarSupervisor:
             # signalled. A BaseException propagates
             # with the registry untouched.
             confirm = read_candidates()
-            return not self._any_survivor_standing(confirm)
+            if self._any_survivor_standing(confirm):
+                return False
+            # Spawning held (339B): confirm verdict
+            # judged only the confirm read; a live
+            # ownerless spawning registering during
+            # it was never judged and the verdict
+            # read all-dead beside it (338B
+            # reaper-start twins). Late outside
+            # candidates-plus-confirm known set
+            # judged here; dead late doubts nothing.
+            known = {id(c) for c in candidates} | {
+                id(c) for c in confirm}
+            late = [c for c in read_candidates()
+                    if id(c) not in known]
+            return not self._any_survivor_standing(late)
         except Exception:
             # A transient verdict failure must not read
             # clean over an unmeasured survivor, nor kill
@@ -14965,7 +14979,26 @@ class SidecarSupervisor:
         confirm = read_candidates()
         if confirm is None:
             return False
-        return self._any_survivor_standing(confirm)
+        if self._any_survivor_standing(confirm):
+            return True
+        # Spawning held (339B): confirm verdict
+        # judged only the confirm read; a live
+        # ownerless spawning registering during
+        # it was never judged and the verdict
+        # read no-standing beside it (338B
+        # reaper-start twins, all-dead twin
+        # above). Late outside survivors-plus-
+        # confirm known set judged here; fence
+        # moved reads no-standing (superseding
+        # actor), dead late doubts nothing.
+        known = {id(c) for c in survivors} | {
+            id(c) for c in confirm}
+        late_read = read_candidates()
+        if late_read is None:
+            return False
+        late = [c for c in late_read
+                if id(c) not in known]
+        return self._any_survivor_standing(late)
 
     def _land_failed_monitor_owned(self, generation: int) -> None:
         """Land FAILED from the monitor, owner before notify (129B).
