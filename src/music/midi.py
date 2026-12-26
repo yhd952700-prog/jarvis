@@ -24,7 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-DEFAULT_TEMPO_US = 500_000  # 120 BPM，SMF 默认
+from src.common.tempo_value import DEFAULT_TEMPO_US  # noqa: F401
 
 
 class MidiError(ValueError):
@@ -75,6 +75,7 @@ _ERROR_TEXT = {
     "meta_payload_short": "truncated meta payload",
     "sysex_payload_short": "truncated sysex payload",
     "invalid_channel_payload": "invalid channel event payload",
+    "invalid_tempo": "invalid tempo event",
 }
 
 

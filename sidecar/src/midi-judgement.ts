@@ -309,15 +309,18 @@ function judgeParseData(data: DataFact): Verdict {
   for (const [start, end] of bounds) {
     for (const event of iterTrackEvents(data.bytes, start, end)) {
       lastTick = Math.max(lastTick, event.tick);
-      if (
-        event.status === 0xff && event.payload[0] === 0x51
-        && event.payload.length === 4
-      ) {
-        tempoEvents.push([
-          event.tick,
-          event.payload[1] * 65536 + event.payload[2] * 256
-            + event.payload[3],
-        ]);
+      if (event.status === 0xff && event.payload[0] === 0x51) {
+        // Tempo-sweep 2026-12-26: set-tempo is exactly 3
+        // payload bytes and never zero (infinite BPM). A
+        // malformed tempo refuses instead of being silently
+        // ignored into the 120 BPM default duration.
+        if (event.payload.length !== 4) {
+          midiFail("invalid_tempo");
+        }
+        const tempoUs = event.payload[1] * 65536
+          + event.payload[2] * 256 + event.payload[3];
+        if (tempoUs === 0) midiFail("invalid_tempo");
+        tempoEvents.push([event.tick, tempoUs]);
         continue;
       }
       const kind = event.status & 0xf0;
@@ -361,7 +364,11 @@ function judgeParseData(data: DataFact): Verdict {
   }
   notes.sort((a, b) =>
     a.start - b.start || a.channel - b.channel || a.pitch - b.pitch);
-  tempoEvents.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  // Stable sort by tick only: within a tick, file order
+  // decides and the last tempo wins. Sorting by tempo value
+  // let the 120 BPM default override an explicit faster
+  // tempo at tick 0 (tempo-sweep 2026-12-26).
+  tempoEvents.sort((a, b) => a[0] - b[0]);
   let seconds = 0;
   let prevTick = tempoEvents[0][0];
   let prevTempo = tempoEvents[0][1];
