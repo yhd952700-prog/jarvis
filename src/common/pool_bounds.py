@@ -3,23 +3,50 @@
 调用方/配置/env 给出的 max_workers/max_parallel 不得原样进
 ThreadPoolExecutor：天文数字会尝试拉起海量线程（内存/句柄耗尽），
 0/负数则直接崩。统一钳到 [1, cap]，畸形值回落 default。
+
+判定唯一权威是 TS 核心 ``pool.bounds``
+（sidecar/src/pool-bounds-judgement.ts，双引擎 322 批 A）：
+钳制、0 哨兵回落、负数钳 1、default 有界全归 TS；本模块只
+提取 typed facts（value 类别 + int() 转换后的十进制串，
+大整数经 TS BigInt 保持精确）。核心不可用回 1 个 worker
+fail-closed，绝不本地编造无界判定。此前 Python 判定已删。
+
+生产调用方：ai/employee、ai/goal_task_graph、
+kernels/execution、knowledge/ingest_jobs。
 """
 from __future__ import annotations
 
 MAX_POOL_WORKERS = 32
 
 
-def bounded_workers(value, *, default: int = 4, cap: int = MAX_POOL_WORKERS) -> int:
-    cap = max(1, int(cap))
-    fallback = min(cap, max(1, int(default)))
-    if value is None or isinstance(value, bool):
-        return fallback
+def bounded_workers(value, *, default: int = 4,
+                    cap: int = MAX_POOL_WORKERS) -> int:
+    # 探针：cap/default 的 int() 转换与旧口径一致（畸形照旧抛，
+    # 调用方传的都是字面量）；判定（钳制/回落）在 TS。
+    cap_fact = str(int(cap))
+    default_fact = str(int(default))
+    if value is None:
+        kind, workers_fact = "none", None
+    elif isinstance(value, bool):
+        kind, workers_fact = "bool", None
+    else:
+        try:
+            workers_fact = str(int(value))
+            kind = "value"
+        except (TypeError, ValueError):
+            kind, workers_fact = "invalid", None
     try:
-        workers = int(value)
-    except (TypeError, ValueError):
-        return fallback
-    if workers <= 0:
-        # 0 是旧口径「未指定」哨兵（max_workers or len(...)），回落 default；
-        # 负数是畸形配置，钳到 1 不崩。
-        return fallback if workers == 0 else 1
-    return min(cap, workers)
+        from src.dual_engine.pool_bounds_judgement import judge
+
+        verdict = judge(
+            "bound", "global_legacy",
+            {"kind": kind, "workers": workers_fact,
+             "default": default_fact, "cap": cap_fact})
+        workers = verdict.get("workers")
+        if isinstance(workers, str) and workers.isdigit() \
+                and int(workers) >= 1:
+            return int(workers)
+    except Exception:
+        pass
+    # 核心不可用/判定畸形：1 个 worker fail-closed，不无界。
+    return 1

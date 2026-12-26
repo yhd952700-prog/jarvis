@@ -4359,6 +4359,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/common/pool_bounds.py Python judgement deleted (pool bounds verdicts moved to TS sole authority; adapter probes typed facts only, value kind plus decimal-string ints cross IPC, int() conversion probe stays Python, core unavailable returns 1 worker fail closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-pool-bounds-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS pool bounds judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/pool-bounds-judgement.ts (IPC pool.bounds; Python adapter src/dual_engine/pool_bounds_judgement.py + src/common/pool_bounds.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-pool-bounds-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/common/error_detail.py Python judgement deleted (error detail verdicts moved to TS sole authority; adapter probes typed facts only, exception text never crosses IPC, character-class probe stays Python, core unavailable returns generic fallback fail closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `29bf5d8a57075043e8cf00c555bb1352`, 222700 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `40870a3ff297a4be5dcec2dc20ecae0b`, 223245 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5544,6 +5544,17 @@ SOFTWARE.
   refused); JARVIS intel-decision-judgement
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
+- sidecar/src/pool-bounds-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC pool.bounds
+  under the global_legacy envelope (payload
+  space_id/pool_bounds_space_id cross-space claim
+  refused); JARVIS pool-bounds-judgement
+  criteria preserved (300-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/error-detail-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -6087,7 +6098,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `8ada94037ab0571d66cb789dd09f096d`, 568865 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `a787f2fa41e07d13c2beeecf509c5b40`, 570433 bytes, verbatim)
 
 ````json
 {
@@ -12127,6 +12138,29 @@ SOFTWARE.
         "src/intelligence/decision.py"
       ],
       "wiring_status": "wired default on: intel-decision judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable returns 1 worker, fail closed, no fabricated pool bounds verdict)",
+      "jarvis_path": "src/dual_engine/pool_bounds_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/pool_bounds_judgement.py",
+        "sidecar/src/pool-bounds-judgement.ts",
+        "src/common/pool_bounds.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 322nd batch A (2026-12-26): pool bounds verdicts (worker count clamp to [1, cap], None/bool/malformed/0 sentinel fallback to bounded default, negative clamp to 1, huge ints exact via BigInt decimal-string facts) moved to TS sole authority sidecar/src/pool-bounds-judgement.ts (IPC pool.bounds); Python adapter probes value kind plus int() conversion only, core unavailable returns 1 worker fail closed; former Python judgement deleted.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/pool-bounds-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/pool_bounds.py"
+      ],
+      "wiring_status": "wired default on: pool bounds judgement (ai/employee, ai/goal_task_graph, kernels/execution, knowledge/ingest_jobs production callers)"
     },
     {
       "dependencies_introduced": [],
