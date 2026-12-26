@@ -26703,3 +26703,79 @@ def test_hypermill_worknc_user_data_roots_rejected() -> None:
         assert needle in macro, (
             f"NSI hyperMILLWorkNC用户数据根宏缺 {needle}")
     assert "hyperMILLWorkNC用户数据根" in macro
+
+def test_tebis_cimatron_user_data_roots_rejected() -> None:
+    """340C: Tebis/Cimatron user data roots.
+
+    Documents\\Tebis (models),
+    %APPDATA%\\Tebis (settings),
+    Documents\\Cimatron (models) and
+    %APPDATA%\\Cimatron (settings) are in no
+    exact set on any face. Chosen as program,
+    data or backup dir, recursive deletion
+    removes CAM models, toolpaths and settings,
+    with no recovery. Reject exactly on all
+    faces; dedicated subdirs and ordinary
+    same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百四十批 C" in text, (
+            f"{face} TebisCimatron用户数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\documents\\tebis",
+        "c:\\users\\u\\appdata\\roaming\\tebis",
+        "c:\\users\\u\\documents\\cimatron",
+        "c:\\users\\u\\appdata\\roaming\\cimatron",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    profile = "C:\\Users\\u"
+    appdata = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(profile + "\\Documents\\Tebis")
+    assert is_root(appdata + "\\Tebis\\")
+    assert is_root(profile + "\\Documents\\Cimatron")
+    assert is_root(appdata + "\\Cimatron")
+    assert not is_root(
+        profile + "\\Documents\\Tebis\\JarvisData")
+    assert not is_root("D:\\Tebis")
+    assert not is_root("D:\\Cimatron")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in (
+                ("{%USERPROFILE}", "Documents\\Tebis"),
+                ("{userappdata}", "Tebis"),
+                ("{%USERPROFILE}", "Documents\\Cimatron"),
+                ("{userappdata}", "Cimatron")):
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺TebisCimatron"
+                f"用户数据根 {leaf}")
+        assert "TebisCimatron用户数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ('"Tebis"', '"Cimatron"'):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺TebisCimatron"
+                f"用户数据根 {needle}")
+        assert "TebisCimatron用户数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    for needle in ('"$PROFILE\\Documents\\Tebis"',
+                   '"$R3\\Tebis"',
+                   '"$PROFILE\\Documents\\Cimatron"',
+                   '"$R3\\Cimatron"'):
+        assert needle in macro, (
+            f"NSI TebisCimatron用户数据根宏缺 {needle}")
+    assert "TebisCimatron用户数据根" in macro
