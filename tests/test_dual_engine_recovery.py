@@ -53950,3 +53950,124 @@ def test_successor_monitor_stand_spawning_held_candidate_confirms(
         for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+def test_monitor_faces_spawning_held_candidate_confirms(
+        monkeypatch):
+    # 309B: monitor loop faces (loop-top retire,
+    # FAILED orphan) judged only [child, *_survivors]
+    # / survivors and omitted _spawning_child, the
+    # registry 297B-308B added elsewhere. A live
+    # spawning tree with its spawn owner alive was
+    # neither judged nor confirmed: the monitor
+    # retired and the tree stood with no reap owner
+    # once the spawn thread retired. Faces judge
+    # the spawning candidate deduplicated on the
+    # same terms; a live owner is never signalled
+    # (136B), a dead spawning tree doubts nothing
+    # and the monitor still retires.
+    import contextlib
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    procs: list = []
+    sups: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        return proc
+
+    def run_loop(sup):
+        thread = threading.Thread(
+            target=sup._monitor_loop,
+            args=(sup._generation,), daemon=True)
+        with sup._lock:
+            sup._monitor = thread
+        thread.start()
+        return thread
+
+    try:
+        # Loop-top retire face: no child, no
+        # survivors, live spawning candidate whose
+        # owner thread is alive.
+        sup = SidecarSupervisor(FAST)
+        sups.append(sup)
+        root = spawn()
+        SidecarSupervisor._pin_root_identity(root)
+        owner_release = threading.Event()
+        owner = threading.Thread(
+            target=owner_release.wait, daemon=True)
+        owner.start()
+        with sup._lock:
+            sup._state = SupervisorState.STOPPED
+            sup._child = None
+            sup._survivors = []
+            sup._spawning_child = _Child(
+                proc=root, token="")
+            sup._spawning_owner = owner
+        thread = run_loop(sup)
+        thread.join(timeout=2.0)
+        assert thread.is_alive(), (
+            "monitor loop-top retired over a live "
+            "spawning candidate")
+        assert root.poll() is None, (
+            "monitor signalled a spawning candidate "
+            "its live owner still owns")
+        # Owner retires and tree dies: monitor
+        # retires, no wedge.
+        owner_release.set()
+        root.kill()
+        root.wait(timeout=5)
+        thread.join(timeout=10.0)
+        assert not thread.is_alive(), (
+            "monitor wedged over a dead spawning "
+            "candidate")
+        # FAILED orphan face: dead survivors, live
+        # spawning candidate.
+        sup = SidecarSupervisor(FAST)
+        sups.append(sup)
+        root = spawn()
+        SidecarSupervisor._pin_root_identity(root)
+        with sup._lock:
+            sup._state = SupervisorState.FAILED
+            sup._child = None
+            dead = spawn()
+            dead.kill()
+            dead.wait(timeout=5)
+            sup._survivors = [_Child(proc=dead, token="")]
+            sup._spawning_child = _Child(
+                proc=root, token="")
+            owner_release = threading.Event()
+            owner = threading.Thread(
+                target=owner_release.wait, daemon=True)
+            owner.start()
+            sup._spawning_owner = owner
+            sup._recovery_blocked_by_survivor = False
+            sup._cleanup_survivor_only = False
+        thread = run_loop(sup)
+        thread.join(timeout=2.0)
+        assert thread.is_alive(), (
+            "FAILED monitor retired over a live "
+            "spawning candidate")
+        assert root.poll() is None
+        owner_release.set()
+        root.kill()
+        root.wait(timeout=5)
+        thread.join(timeout=10.0)
+        assert not thread.is_alive()
+    finally:
+        for proc in procs:
+            with contextlib.suppress(Exception):
+                proc.kill()
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()

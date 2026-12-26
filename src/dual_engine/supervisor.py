@@ -14811,8 +14811,13 @@ class SidecarSupervisor:
                     with self._lock:
                         if generation != self._generation:
                             return
+                        # Spawning held candidate (309B):
+                        # monitor faces judged only child/
+                        # survivors; a live spawning tree
+                        # retired this loop ownerless.
                         confirm = [
                             self._child,
+                            self._spawning_child,
                             *self._survivors]
                     if self._any_survivor_standing(
                             c for c in confirm
@@ -14972,8 +14977,9 @@ class SidecarSupervisor:
                                         or self
                                         ._emergency_stopped):
                                     return
-                                confirm = list(
-                                    self._survivors)
+                                confirm = [
+                                    self._spawning_child,
+                                    *self._survivors]
                             judged: list = []
                             seen: set[int] = set()
                             for candidate in confirm:
@@ -15134,6 +15140,7 @@ class SidecarSupervisor:
                                 return
                             confirm = [
                                 self._child,
+                                self._spawning_child,
                                 *self._survivors]
                         judged: list = []
                         seen: set[int] = set()
@@ -15333,6 +15340,7 @@ class SidecarSupervisor:
                             or self._emergency_stopped)
                         confirm = [
                             self._child,
+                            self._spawning_child,
                             *self._survivors]
                     if fenced:
                         self._stop_event.wait(0.05)
@@ -15527,7 +15535,9 @@ class SidecarSupervisor:
                                 is not SupervisorState
                                 .STOPPED):
                             return
-                        confirm = list(self._survivors)
+                        confirm = [
+                            self._spawning_child,
+                            *self._survivors]
                     judged: list = []
                     seen: set[int] = set()
                     for candidate in confirm:
@@ -15660,7 +15670,8 @@ class SidecarSupervisor:
                 held_child = self._child
                 held_survivors = list(self._survivors)
                 held_candidates = [
-                    self._child, *held_survivors]
+                    self._child, self._spawning_child,
+                    *held_survivors]
                 held_blocked = (
                     self._recovery_blocked_by_survivor)
                 held_cleanup = self._cleanup_survivor_only
@@ -15898,7 +15909,9 @@ class SidecarSupervisor:
                             return
                         raise
                     confirm = [
-                        self._child, *self._survivors]
+                        self._child,
+                        self._spawning_child,
+                        *self._survivors]
                 judged: list = []
                 seen: set[int] = set()
                 for candidate in confirm:
