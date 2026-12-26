@@ -26397,3 +26397,79 @@ def test_mastercam_gibbscam_user_data_roots_rejected() -> None:
         assert needle in macro, (
             f"NSI MastercamGibbsCAM用户数据根宏缺 {needle}")
     assert "MastercamGibbsCAM用户数据根" in macro
+
+def test_powermill_featurecam_user_data_roots_rejected() -> None:
+    """336C: PowerMill/FeatureCAM user data roots.
+
+    Documents\\PowerMill (models),
+    %APPDATA%\\PowerMill (settings),
+    Documents\\FeatureCAM (models) and
+    %APPDATA%\\FeatureCAM (settings) are in no
+    exact set on any face. Chosen as program,
+    data or backup dir, recursive deletion
+    removes CAM models, toolpaths and settings,
+    with no recovery. Reject exactly on all
+    faces; dedicated subdirs and ordinary
+    same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百三十六批 C" in text, (
+            f"{face} PowerMillFeatureCAM用户数据根处"
+            "未登记三面口径")
+    roots = (
+        "c:\\users\\u\\documents\\powermill",
+        "c:\\users\\u\\appdata\\roaming\\powermill",
+        "c:\\users\\u\\documents\\featurecam",
+        "c:\\users\\u\\appdata\\roaming\\featurecam",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    profile = "C:\\Users\\u"
+    appdata = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(profile + "\\Documents\\PowerMill")
+    assert is_root(appdata + "\\PowerMill\\")
+    assert is_root(profile + "\\Documents\\FeatureCAM")
+    assert is_root(appdata + "\\FeatureCAM")
+    assert not is_root(
+        profile + "\\Documents\\PowerMill\\JarvisData")
+    assert not is_root("D:\\PowerMill")
+    assert not is_root("D:\\FeatureCAM")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in (
+                ("{%USERPROFILE}", "Documents\\PowerMill"),
+                ("{userappdata}", "PowerMill"),
+                ("{%USERPROFILE}", "Documents\\FeatureCAM"),
+                ("{userappdata}", "FeatureCAM")):
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺PowerMillFeatureCAM"
+                f"用户数据根 {leaf}")
+        assert "PowerMillFeatureCAM用户数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ('"PowerMill"', '"FeatureCAM"'):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺PowerMillFeatureCAM"
+                f"用户数据根 {needle}")
+        assert "PowerMillFeatureCAM用户数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    for needle in ('"$PROFILE\\Documents\\PowerMill"',
+                   '"$R3\\PowerMill"',
+                   '"$PROFILE\\Documents\\FeatureCAM"',
+                   '"$R3\\FeatureCAM"'):
+        assert needle in macro, (
+            f"NSI PowerMillFeatureCAM用户数据根宏缺 {needle}")
+    assert "PowerMillFeatureCAM用户数据根" in macro
