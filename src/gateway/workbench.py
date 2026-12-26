@@ -699,14 +699,21 @@ def _bot_paused(bot_id: str) -> bool:
     best-effort：权限库读不到时按未暂停呈现，不拖垮 Bot 列表；
     暂停/恢复写入仍走 /api/v2/agents/{id}/pause|resume 真接口。
     """
+    paused = False
     try:
         from .permission_center_api import get_service
 
         binding = get_service().store.get_agent_permission(bot_id)
-        return bool(binding and binding.get("paused"))
+        paused = bool(binding and binding.get("paused"))
     except Exception:  # noqa: BLE001 - 暂停态读失败不拖垮列表
         logger.warning("bot paused lookup failed: %s", bot_id, exc_info=True)
-        return False
+    if not paused:
+        # 第三暂停面 governance paused_bots 同显：治理面暂停的 Bot
+        # 列表须显暂停，与聊天派工闸三面一致（fail-soft 同口径）。
+        from ..ai.governance_control import bot_governance_paused
+
+        paused = bot_governance_paused(bot_id)
+    return paused
 
 
 @router.get("/layout-config")

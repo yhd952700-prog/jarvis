@@ -853,6 +853,26 @@ def execution_blocked(*, bot_key: str = "", task_id: str = "") -> Optional[Dict[
         return None
 
 
+def bot_governance_paused(bot_key: str, *, control: Any = None) -> bool:
+    """治理面 per-Bot 暂停（第三暂停面）fail-soft 读。
+
+    只认 paused_bots 本身：全局暂停/急停不经此面扩到聊天派工
+    （定版 chat_generation exception：Owner 纯文本聊天可继续，
+    自主执行面仍由 execution_blocked 全拦）。读失败按未暂停，
+    与 ops/permission_center 两面 fail-open 口径一致。
+    """
+    if not bot_key:
+        return False
+    try:
+        ctl = control if control is not None else get_governance_control()
+        state = ctl._load()
+        return str(bot_key) in (state.get("paused_bots") or {})
+    except Exception:  # noqa: BLE001 - 状态面故障不拖垮聊天/列表
+        logger.warning("governance bot paused check failed bot=%s",
+                       bot_key, exc_info=True)
+        return False
+
+
 @contextlib.contextmanager
 def track_inflight(surface: str, op_id: str = "", *, cancellable: bool = False,
                    cancel_fn: Optional[Callable[[], Any]] = None):

@@ -1812,6 +1812,13 @@ def _enforce_takeover_dispatch_block(req: "ChatRequest") -> None:
             except Exception:  # noqa: BLE001 - 状态面故障不拖垮聊天
                 logger.warning("permission paused check failed bot=%s",
                                bot_id, exc_info=True)
+        if not paused:
+            # 第三暂停面 governance paused_bots 并入同一派工闸：
+            # 治理面暂停某 Bot 后聊天派工同样 423。只认 per-Bot
+            # 暂停，全局/急停不扩到聊天（定版 Owner 聊天可继续）。
+            from ..ai.governance_control import bot_governance_paused
+
+            paused = bot_governance_paused(bot_id)
     except Exception:  # noqa: BLE001 - 状态面故障不拖垮聊天
         logger.warning("takeover dispatch check failed bot=%s", bot_id,
                        exc_info=True)
@@ -1825,7 +1832,7 @@ def _enforce_takeover_dispatch_block(req: "ChatRequest") -> None:
                     "这个 Bot 正被 Hughes 接管，派工已阻断；"
                     "释放接管后才能继续派工。"
                     if taken else
-                    "这个 Bot 已被暂停（ops），派工已阻断；恢复后才能继续派工。"
+                    "这个 Bot 已被暂停，派工已阻断；恢复后才能继续派工。"
                 ),
                 "bot_id": bot_id,
                 "taken_over": taken,
