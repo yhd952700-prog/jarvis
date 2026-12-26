@@ -213,29 +213,44 @@ class GmailClient:
         self, query: str = "", max_results: int = 10
     ) -> List[Dict[str, Any]]:
         """按 Gmail 搜索语法列邮件（默认只看未读：调用方传 ``q=is:unread``）。"""
+        if isinstance(max_results, bool) or not isinstance(max_results, int):
+            raise ValueError("邮件列表条数不合法")
         with _client(self._transport) as client:
             resp = client.get(
                 f"{GMAIL_BASE}/users/me/messages",
                 headers=self._headers(),
-                params={"q": query, "maxResults": max(1, min(max_results, 50))},
+                params={"q": str(query or "")[:500],
+                        "maxResults": max(1, min(max_results, 50))},
             )
         resp.raise_for_status()
-        return list(resp.json().get("messages") or [])
+        data = resp.json()
+        rows = data.get("messages") if isinstance(data, dict) else None
+        return [r for r in rows if isinstance(r, dict)] \
+            if isinstance(rows, list) else []
 
     def get_message(self, message_id: str) -> Dict[str, Any]:
         """取一封邮件的头（发件人/主题/日期）与摘要；正文不全文拉取。"""
+        mid = str(message_id or "").strip()
+        if not mid or any(ord(c) < 32 or ord(c) == 127 for c in mid):
+            raise ValueError("邮件编号不合法")
+        from urllib.parse import quote
+
         with _client(self._transport) as client:
             resp = client.get(
-                f"{GMAIL_BASE}/users/me/messages/{message_id}",
+                f"{GMAIL_BASE}/users/me/messages/{quote(mid, safe='')}",
                 headers=self._headers(),
                 params={"format": "metadata", "metadataHeaders": ["From", "Subject", "Date"]},
             )
         resp.raise_for_status()
         data = resp.json()
+        if not isinstance(data, dict):
+            data = {}
+        payload = data.get("payload")
+        raw_headers = payload.get("headers") if isinstance(payload, dict) else None
         headers = {
             str(h.get("name") or "").lower(): str(h.get("value") or "")
-            for h in (data.get("payload") or {}).get("headers") or []
-        }
+            for h in raw_headers if isinstance(h, dict)
+        } if isinstance(raw_headers, list) else {}
         return {
             "id": str(data.get("id") or message_id),
             "from": headers.get("from", ""),
@@ -253,9 +268,22 @@ class GmailClient:
         ]
 
     def send_message(self, to: str, subject: str, body: str) -> Dict[str, Any]:
-        """发一封纯文本邮件（RFC 822 → base64url，走官方 ``/messages/send``）。"""
-        raw = f"To: {to}\r\nSubject: {subject}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{body}"
-        encoded = base64.urlsafe_b64encode(raw.encode("utf-8")).decode("ascii")
+        """发一封纯文本邮件（RFC 822 → base64url，走官方 ``/messages/send``）。
+
+        字段先过 mail_imap.validate_send_fields 唯一校验权威（单地址、
+        无 CRLF 信头注入、主题/正文上限），再用 EmailMessage 序列化
+        （非 ASCII 主题 RFC 2047 编码），绝不原始字符串拼信头。
+        """
+        from email.message import EmailMessage
+
+        from .mail_imap import validate_send_fields
+
+        addr = validate_send_fields(to, subject, body)
+        msg = EmailMessage()
+        msg["To"] = addr
+        msg["Subject"] = str(subject or "")
+        msg.set_content(str(body or ""))
+        encoded = base64.urlsafe_b64encode(msg.as_bytes()).decode("ascii")
         with _client(self._transport) as client:
             resp = client.post(
                 f"{GMAIL_BASE}/users/me/messages/send",
@@ -264,7 +292,8 @@ class GmailClient:
             )
         resp.raise_for_status()
         data = resp.json()
-        return {"id": str(data.get("id") or ""), "sent": True}
+        return {"id": str(data.get("id") or "")
+                if isinstance(data, dict) else "", "sent": True}
 
 
 # ---------------------------------------------------------------- 邮件规则

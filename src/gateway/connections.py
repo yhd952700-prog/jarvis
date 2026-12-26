@@ -169,6 +169,13 @@ def send_gmail(
         client = GmailClient(space_id=eff_space)
     except NotConfiguredError as exc:
         raise _not_configured(exc) from exc
+    # 畸形字段在审批消费之前拒绝（422），不消耗审批单。
+    from src.integrations.mail_imap import MailError, validate_send_fields
+
+    try:
+        validate_send_fields(body.to, body.subject, body.body)
+    except MailError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     _require_send_approval(body.approval_id, "connections.gmail.send")
     try:
         return client.send_message(body.to, body.subject, body.body)

@@ -357,13 +357,20 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None
             raise HTTPException(status_code=422, detail={
                 "code": "empty_draft", "message": "草稿为空，不能申请发送"})
         _name, recipient = parseaddr(str(entry.get("sender") or ""))
-        if "@" not in recipient:
-            raise HTTPException(status_code=422, detail={
-                "code": "invalid_recipient",
-                "message": "发件人地址不可回复"})
         subject = str(entry.get("title") or "").strip()
         if not subject.lower().startswith("re:"):
             subject = f"Re: {subject}" if subject else "Re: your message"
+        # 收件人/主题（来信标题可带 CRLF）/草稿在建审批单之前过
+        # 唯一校验权威：不可发送的回复不建单、不消耗审批。
+        from src.integrations.mail_imap import (
+            MailError, validate_send_fields)
+
+        try:
+            recipient = validate_send_fields(recipient, subject, draft)
+        except MailError as exc:
+            raise HTTPException(status_code=422, detail={
+                "code": "invalid_recipient",
+                "message": f"回复不可发送：{exc}"}) from exc
         principal = _principal(viewer)
         # 旧单作废（改草稿重申请时旧批准不得再用）。
         old_id = str(triage.get("approval_id") or "")

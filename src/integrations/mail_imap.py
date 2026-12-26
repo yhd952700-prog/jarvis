@@ -44,6 +44,8 @@ MAX_BODY_CHARS = 20000
 #: 单封下载上限：正文只截断展示、附件只报文件名，超大信不全量入内存。
 MAX_MESSAGE_BYTES = 25 * 1024 * 1024
 MAX_SEND_BODY_CHARS = 200000
+#: 主题上限（RFC 5322 单行 998 字节口径的保守字符帽）。
+MAX_SUBJECT_CHARS = 998
 
 _HOST_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _LOCAL_RE = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+$")
@@ -80,6 +82,23 @@ class MailError(Exception):
     def __init__(self, kind: str, message: str) -> None:
         super().__init__(message)
         self.kind = kind
+
+
+def validate_send_fields(to: str, subject: str, body: str) -> str:
+    """发信字段唯一校验权威（企业邮箱/Gmail 共用）：返回规范收件地址。
+
+    畸形输入（多地址/CRLF 信头注入/主题超限/正文超限）在审批门
+    与网络之前 fail-closed，不消耗审批、不拼进原始信头。
+    """
+    addr = parseaddr(str(to or ""))[1]
+    if not _valid_single_address(addr):
+        raise MailError("config_error", "收件人地址不合法")
+    subj = str(subject or "")
+    if _has_crlf_or_control(subj) or len(subj) > MAX_SUBJECT_CHARS:
+        raise MailError("config_error", "邮件主题不合法")
+    if len(str(body or "")) > MAX_SEND_BODY_CHARS:
+        raise MailError("config_error", "邮件正文太长")
+    return addr
 
 
 @dataclass(frozen=True)
@@ -324,13 +343,7 @@ def send_mail(config: MailConfig, password: str, *, to: str, subject: str,
     之前拒绝：不消耗审批、不以 ValueError 崩成 500。
     """
     config.validate()
-    addr = parseaddr(to or "")[1]
-    if not _valid_single_address(addr):
-        raise MailError("config_error", "收件人地址不合法")
-    if _has_crlf_or_control(str(subject or "")):
-        raise MailError("config_error", "邮件主题不合法")
-    if len(str(body or "")) > MAX_SEND_BODY_CHARS:
-        raise MailError("config_error", "邮件正文太长")
+    addr = validate_send_fields(to, subject, body)
     _guard_host(config.effective_smtp_host, allow_private)
     (gate or default_gate()).require("mail.send", approval_id,
                                      adapter_name="mail_imap")
