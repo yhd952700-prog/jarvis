@@ -57,9 +57,11 @@ def test_literal_36_control_heights_use_ctl_sm_token():
         assert "height:36px" not in rules[0], sel
     emoji = _rule(IDX, ".msg-emoji-grid button")
     assert emoji and "height:var(--ctl-sm)" in emoji[0]
+    # batch25: dead ctl-sm rule removed; effective mobile size
+    # was always ctl (higher/later rules), now single source.
     acts = _rule(IDX, "body.mobile .msg-acts button")
-    assert acts and "height:var(--ctl-sm)" in acts[0]
-    assert "min-width:var(--ctl-sm)" in acts[0]
+    assert acts and all("height:var(--ctl)" in r for r in acts)
+    assert all("min-width:var(--ctl)" in r for r in acts)
 
 
 def test_floating_surfaces_one_shadow_tier():
