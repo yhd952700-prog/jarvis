@@ -1841,15 +1841,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
 </script>
 </head><body>
 <script>
-/* Boot animation host loader: cold start only (sessionStorage),
-   mode on/off/simple from settings (jarvis-boot-mode),
-   reduced-motion -> simple. Creates overlay immediately, then
-   lazy-imports assets/boot-animation.js (fallback mount K0) and
-   assets/jarvis-mascot-family-boot-override.js (Hughes 2026-12-21
-   mascot-family animation, replaces window.__JARVIS_BOOT_MOUNT__)
-   after DOMContentLoaded when AVATARS is parsed. Standalone builds
-   preset window.__JARVIS_BOOT_MOUNT__ inline instead. Async, never
-   blocks init; any failure removes overlay, workbench opens. */
+
 (function(){
  try{
   var mode=localStorage.getItem("jarvis-boot-mode")||"on";
@@ -2353,8 +2345,6 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     ops: { liveCapable: true, label: "设置运维" }
   };
   var mode = { live: false, reason: "init", standalone: !!window.__JARVIS_STANDALONE__ };
-  // 沙箱/预览环境禁用 serviceWorker 时静默降级：外壳 SW 注册失败静默，
-  // 仅防宿主或旧代码的 SW SecurityError 变成未处理弹窗；其他错误不吞。
   try {
     on(window, "unhandledrejection", function (ev) {
       var r = ev && ev.reason;
@@ -10286,15 +10276,7 @@ window.p35OpsAction=async function(p){
 </script>
 
 
-<!-- 第六批片B：walkfix-js 增强器段整删。逐项处置：① nav/comp 双触发
-  （org-stage/computer island 已自带 onClick，旧委托致 show 双调、
-  comp-expanded 双 toggle 抵消）整删；⑤ attach + mention/chips →
-  composer-island；⑥ next-steps → org/usage island 空态；
-  ⑦ enhanceModal → create/modal/profile island 自渲染 modal-close +
-  modal-foot；⑧ compressModels → connect island 源文案改短保诚实；
-  ⑨ dedupeCreate 死代码整删（chatActs 只剩员工资料、onboard 无源）；
-  ⑩⑪ enhanceAdvanced → profile island（工具权限派生、审批三选项+
-  hint、备用≠主模型；供应商自动带出为死分支不复活，标识不可变）。 -->
+
 
 
 

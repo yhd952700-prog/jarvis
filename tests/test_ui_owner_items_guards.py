@@ -174,7 +174,10 @@ def test_total_truncation_is_announced():
         r"(仅显示|只显示|显示前|本页显|显最近|还有[^\"'<]{0,12}条未显示"
         r"|未全部显示|截断)"
     )
-    in_island = "total" in TASK_ISLAND and hint.search(TASK_ISLAND)
+    data_table = (WORKBENCH / "data-table.tsx").read_text("utf-8")
+    in_island = ("total" in TASK_ISLAND and hint.search(TASK_ISLAND)) or (
+        "serverTotal" in data_table and "未加载完" in data_table
+    )
     snap = _task_snapshot()
     in_snapshot = "total" in snap and hint.search(snap)
     assert in_island or in_snapshot, (

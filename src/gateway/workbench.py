@@ -678,11 +678,19 @@ def _clean_registry_fields(
 # -- Bot ---------------------------------------------------------------
 
 
-#: 历史预建贾维斯 Bot 名（Hughes 2026-12-18「我想自己创建Bot不要
+#: 历史预建贾维斯 Bot（Hughes 2026-12-18「我想自己创建Bot不要
 #: 系统自带」后不再预建：空列表，第一位由 Hughes 自己创建）。
-#: 仅保留名字识别存量预建行（prebuilt 标记，前端不进员工列表），
-#: 不再新建、不动存量数据。
+#: 存量预建行真标识是 id 前缀 jarvis-bot-*（自建为 bot-*），
+#: 绝不能按名字识别：首位 CEO 预填名正是「贾维斯」，按名标
+#: prebuilt 会把 Hughes 自建 CEO 当预建行排除出名册（live 缺陷
+#: 2026-12-26：建 Bot 后名册仍空）。不再新建、不动存量数据。
 JARVIS_BOT_NAME = "贾维斯"
+_PREBUILT_BOT_ID_PREFIX = "jarvis-bot-"
+
+
+def _is_prebuilt_bot(bot) -> bool:
+    return str((bot or {}).get("id") or "").startswith(
+        _PREBUILT_BOT_ID_PREFIX)
 
 
 def _bot_paused(bot_id: str) -> bool:
@@ -809,7 +817,7 @@ def list_bots(
                 if not str(b.get("space_id") or "").strip()
                 or str(b.get("space_id") or "") in _allowed]
     for bot in bots:
-        bot["prebuilt"] = str(bot.get("name") or "") == JARVIS_BOT_NAME
+        bot["prebuilt"] = _is_prebuilt_bot(bot)
         bot["paused"] = _bot_paused(str(bot["id"]))
         # 13 状态真快照注入列表首帧（mascot-producers）：前端 mapBot
         # 读 bot.status，缺失默认 offline 会把已待命员工首帧误显离线，
@@ -1025,6 +1033,7 @@ def _create_bot(context: AccountContext, body: BotCreateRequest) -> Dict[str, An
                 "create bot: brief memory write failed: %s", bot["id"], exc_info=True
             )
     _avatar_lifecycle(str(bot["id"]), "created")
+    bot["prebuilt"] = _is_prebuilt_bot(bot)
     return {"bot": bot, "demoted_leads": demoted_leads}
 
 
@@ -1794,7 +1803,7 @@ def get_bot(
     if bot is None or not _bot_space_ok(context, bot) or (
             space_id and bot.get("space_id") != space_id):
         raise _not_found()
-    bot["prebuilt"] = str(bot.get("name") or "") == JARVIS_BOT_NAME
+    bot["prebuilt"] = _is_prebuilt_bot(bot)
     bot["paused"] = _bot_paused(bot_id)
     return {"bot": bot}
 
@@ -1956,7 +1965,7 @@ def archive_bot(
             },
         )
     existing = _visible_bot_or_404(context, bot_id, space_id)
-    if str(existing.get("name") or "") == JARVIS_BOT_NAME:
+    if _is_prebuilt_bot(existing):
         raise HTTPException(status_code=400, detail="贾维斯本人不能归档。")
     bot = get_workbench_store().set_bot_archived(
         _principals(context), bot_id, True
@@ -1982,7 +1991,7 @@ def restore_bot(
     )
     if bot is None:
         raise _not_found()
-    bot["prebuilt"] = str(bot.get("name") or "") == JARVIS_BOT_NAME
+    bot["prebuilt"] = _is_prebuilt_bot(bot)
     bot["paused"] = _bot_paused(bot_id)
     _avatar_lifecycle(bot_id, "restored")
     return {"bot": bot}

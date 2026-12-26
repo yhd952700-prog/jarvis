@@ -45,6 +45,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import shutil
@@ -217,6 +218,19 @@ def _safe_status(name: str, fn: Any) -> Dict[str, Any]:
     return result if isinstance(result, dict) else {"status": "degraded"}
 
 
+async def _safe_status_offloop(name: str, fn: Any) -> Dict[str, Any]:
+    """重子状态（契约解析/完整性扫描）离事件循环采集，2 秒预算。
+
+    冷缓存首采可能数秒：超时如实降级，后台线程继续跑完填缓存，
+    下一轮轮询即命中缓存；绝不堵事件循环拖慢全网关。"""
+    try:
+        result = await asyncio.wait_for(asyncio.to_thread(fn), timeout=2.0)
+    except Exception as exc:  # noqa: BLE001 - 含 TimeoutError
+        logger.warning("system health: %s status failed: %s", name, exc)
+        return {"status": "degraded", "error": type(exc).__name__}
+    return result if isinstance(result, dict) else {"status": "degraded"}
+
+
 @router.get("/health")
 async def system_health(request: Request) -> Dict[str, Any]:
     """宿主健康：真实测量的 CPU / 内存 / 磁盘 + 就绪态推导的网关状态。
@@ -246,7 +260,7 @@ async def system_health(request: Request) -> Dict[str, Any]:
         "uptime_seconds": round(time.time() - _PROCESS_START, 1),
         "sidecar": _safe_status("sidecar", _sidecar),
         "go_engine": _safe_status("go_engine", _go_engine_status),
-        "backend_suggest_a": _safe_status(
+        "backend_suggest_a": await _safe_status_offloop(
             "backend_suggest_a", _backend_suggest_a_status),
     }
 
