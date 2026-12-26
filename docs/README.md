@@ -733,4 +733,5 @@ docs/
 - `visual-baseline-beauty5-batch24-20261226.md`
 - `visual-baseline-beauty5-batch25-20261226.md`
 - `visual-baseline-beauty5-batch26-20261226.md`
+- `visual-baseline-beauty5-batch27-20261226.md`
 - `NO-VISUAL-CHANGE-ci-repair-beauty-fe-20261226.md`

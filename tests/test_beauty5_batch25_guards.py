@@ -28,7 +28,7 @@ def test_disabled_one_opacity_tier():
                 ".jc-queue-acts button:disabled",
                 ".jf-select-item[data-disabled]"):
         rules = [r for r in _rule(IDX, sel) if "cursor" in r]
-        assert rules and "opacity:.55" in rules[0], sel
+        assert rules and "opacity:var(--op-disabled)" in rules[0], sel
         assert "cursor:not-allowed" in rules[0], sel
         assert "opacity:.45" not in rules[0], sel
 
@@ -71,7 +71,7 @@ def test_conflicting_shells_single_source():
 
 
 def test_dual_entry_in_sync():
-    for marker in (".set-btn:disabled{opacity:.55",
+    for marker in (".set-btn:disabled{opacity:var(--op-disabled)",
                    ".msg-acts button svg{width:var(--ico);height:var(--ico);fill:none;stroke:currentColor;stroke-width:1.9"):
         assert marker in IDX and marker in WB
     assert IDX == WB
