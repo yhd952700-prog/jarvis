@@ -172,12 +172,9 @@ function HughesCard({ chain }: { chain: boolean }) {
           <span>所有者 · 最终决定</span>
         </span>
       </div>
-      {chain ? (<>
-        <div className="org-owner-link" aria-hidden="true" />
-        <div className="org-owner-chain">
-          汇报链：成员 → 空间负责人 → CEO → Hughes。CEO 管理所有空间负责人。
-        </div>
-      </>) : null}
+      {/* 批E(16):汇报链只出现一次——空态 guide 链条段;有员工时
+          组织图本身就是链,不再在 Hughes 卡下重复一行。 */}
+      {chain ? <div className="org-owner-link" aria-hidden="true" /> : null}
     </div>
   );
 }

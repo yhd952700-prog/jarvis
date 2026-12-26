@@ -36,7 +36,9 @@ def test_w77_calendar_event_detail_and_rows44():
 
 
 def test_w92_3d_entry_reachable_from_org():
-    assert 'getElementById("view-org")' in INDEX
+    # fix-e(17): entry attached inside org/space page, not floating
+    assert '["view-org",".page"]' in INDEX
+    assert "jcLiving3DBtn" in INDEX
     assert "min-height:44px" in INDEX
     assert "3D 办公室总览" in INDEX
 

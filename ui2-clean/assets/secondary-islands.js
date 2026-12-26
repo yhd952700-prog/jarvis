@@ -17246,10 +17246,7 @@ function fw({ chain: e }) {
         ]
       }
     ),
-    e ? /* @__PURE__ */ l.jsxs(l.Fragment, { children: [
-      /* @__PURE__ */ l.jsx("div", { className: "org-owner-link", "aria-hidden": "true" }),
-      /* @__PURE__ */ l.jsx("div", { className: "org-owner-chain", children: "汇报链：成员 → 空间负责人 → CEO → Hughes。CEO 管理所有空间负责人。" })
-    ] }) : null
+    e ? /* @__PURE__ */ l.jsx("div", { className: "org-owner-link", "aria-hidden": "true" }) : null
   ] });
 }
 function Fg({ snap: e, bridge: t }) {

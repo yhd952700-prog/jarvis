@@ -7862,5 +7862,15 @@
  "故障演练": "Failure drill",
  "故障演练完成（后端确认，见下方）。": "Failure drill finished (backend confirmed, see below).",
  "看上次故障演练": "View last failure drill",
- "先创建 CEO，再建空间": "Create the CEO first, then build a space"
+ "先创建 CEO，再建空间": "Create the CEO first, then build a space",
+ "记一条记忆": "Add a memory",
+ "去入库": "Add to knowledge base",
+ "添加企业文档": "Add a company document",
+ "暂无精选记忆，在上面记一条，条数有限。": "No curated memories yet. Add one above; the count is limited.",
+ "在上面记一条长期记忆，员工以后会记得。": "Add a long-term memory above; employees will remember it.",
+ "还没连接后端，连接后在上面记一条，员工以后会记得。": "Not connected to the backend yet. Once connected, add one above and employees will remember it.",
+ "个人知识库暂无文档，上传文件或在上面粘贴文本入库。": "No documents in your personal knowledge base yet. Upload a file or paste text above.",
+ "暂无企业分类，在上面填名字新建一个。": "No company categories yet. Enter a name above to create one.",
+ "暂无企业文档，上传文件或在上面粘贴正文添加。": "No company documents yet. Upload a file or paste the text above.",
+ "暂无企业记忆，在上面写一条记住。": "No company memories yet. Write one above to remember it."
 }

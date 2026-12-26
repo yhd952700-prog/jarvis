@@ -849,6 +849,13 @@ function KnowledgeCard({ snap, bridge }:
         }} />
     </label>
   );
+  /* 批E(14/34):空状态统一式——什么空了 + 一个下一步按键,
+     点了聚焦上方对应输入框,不留死胡同。 */
+  const focusField = (label: string) => () => {
+    const el = document.querySelector(
+      '[aria-label="' + label + '"]') as HTMLElement | null;
+    if (el) { el.scrollIntoView({ block: "center" }); el.focus(); }
+  };
   const rowLine = (r: KnowledgeRow, acts: React.ReactNode) => (
     <div className="set-row jc-wrap" key={r.id + r.label}>
       <div className="tx"><b>{r.label}</b><small>{r.sub}</small></div>
@@ -896,7 +903,8 @@ function KnowledgeCard({ snap, bridge }:
       </div>
       {snap.docs.length ? snap.docs.map((r) => rowLine(r, (
         <>{btn("看分块", "knChunks", r.id)}</>
-      ))) : <EmptyState className="sub p35-note" text="个人知识库暂无文档（后端真列表为空）。" />}
+      ))) : <EmptyState className="sub p35-note" text="个人知识库暂无文档，上传文件或在上面粘贴文本入库。"
+        actionLabel="去入库" onAction={focusField("要入库的文本")} />}
       <div className="set-row jc-wrap">
         <div className="tx"><b>维护</b>
           <small>无归属历史文档只读查看；重建索引按当前向量模型重算；迁移旧文档编号先预览再执行</small></div>
@@ -933,7 +941,8 @@ function KnowledgeCard({ snap, bridge }:
           {btn("改名", "entCatRename", r.id, v("catName"))}
           {dangerBtn("删除分类", "cat:" + r.id, "entCatDelete", r.id)}
         </>
-      ))) : <EmptyState className="sub p35-note" text="暂无企业分类（后端真列表为空）。" />}
+      ))) : <EmptyState className="sub p35-note" text="暂无企业分类，在上面填名字新建一个。"
+        actionLabel="新建分类" onAction={focusField("新分类名字")} />}
       <div className="set-row jc-wrap">
         <div className="tx"><b>企业文档入库</b>
           <small>上传文件或粘贴文本，归当前空间</small></div>
@@ -958,7 +967,8 @@ function KnowledgeCard({ snap, bridge }:
           {btn("版本对比", "entDiff", r.id, v("verFrom") || "1", v("verTo") || "2")}
           {btn("下载原文件", "entDownload", r.id)}
         </>
-      ))) : <EmptyState className="sub p35-note" text="暂无企业文档（后端真列表为空）。" />}
+      ))) : <EmptyState className="sub p35-note" text="暂无企业文档，上传文件或在上面粘贴正文添加。"
+        actionLabel="添加企业文档" onAction={focusField("文档标题")} />}
 
       <div className="set-row jc-wrap">
         <div className="tx"><b>企业记忆</b>
@@ -978,7 +988,8 @@ function KnowledgeCard({ snap, bridge }:
           {btn("按上方内容修改", "entMemUpdate", r.id, v("memText"))}
           {dangerBtn("删除记忆", "mem:" + r.id, "entMemDelete", r.id)}
         </>
-      ))) : <EmptyState className="sub p35-note" text="暂无企业记忆（后端真列表为空）。" />}
+      ))) : <EmptyState className="sub p35-note" text="暂无企业记忆，在上面写一条记住。"
+        actionLabel="新增记忆" onAction={focusField("要记住的内容")} />}
       {snap.detail && (
         <pre className="sub jc-pre-scroll-lg">{snap.detail}</pre>
       )}
