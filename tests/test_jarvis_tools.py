@@ -153,8 +153,9 @@ def test_tools_registered_active():
     # + 验收 D4 只读浏览器 4 个默认开（navigate/read/click/fill；
     #   web_search 同默认开但 conftest 强制关，submit 仍默认关）。
     # 其余 B/C 档默认关，不进注册表。
-    # + gaps-c 只读浏览器 wait/tabs/select 3 个默认开 = 26。
-    assert len(a._tool_list) == 26
+    # + gaps-c 只读浏览器 wait/tabs/select/evidence 4 个默认开 = 27
+    #   （evidence 只读证据包默认开，计数登记 ci3-misc 补齐）。
+    assert len(a._tool_list) == 27
     for t in a._tool_list:
         assert a.tools.status(t.tool_id).value == "active"
 

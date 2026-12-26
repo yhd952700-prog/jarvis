@@ -132,3 +132,24 @@ def test_stream_billing_fallback_notice():
     assert any(isinstance(e, dict) and e.get("code") == "failover"
                for e in events)
     assert health.failures == []
+
+
+def test_local_unreachable_500_falls_back_and_chains():
+    # 本机目标 5xx 覆写为 local_unreachable（reason=unknown、hints 全清）：
+    # 换候选可能成功，必须回落；全败进 chain 汇总，绝不 raw 抛
+    # ProviderHTTPError（CI 51980080355 test_all_failures 同面）。
+    p1 = _Provider([err("local_unreachable", "unknown", status=500)])
+    p2 = _Provider(["ok"], key="k2", config="c2")
+    fp, health = chain([p1, p2])
+    assert fp.generate("hi") == "ok"
+    assert health.failures  # 瞬态类计熔断
+
+    p1 = _Provider([err("local_unreachable", "unknown", status=500)])
+    p2 = _Provider([err("server_error", "server_error", retryable=True,
+                        fallback=True, status=500)], key="k2", config="c2")
+    fp, _ = chain([p1, p2])
+    with pytest.raises(P.ProviderChainError) as caught:
+        fp.generate("hi")
+    message = str(caught.value)
+    assert "m0" in message and "m1" in message
+    assert "连不上本地服务" in message

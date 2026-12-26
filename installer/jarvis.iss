@@ -5438,9 +5438,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\PADS（工程）、
-      {userappdata}\PADS（设置）、
+      (userappdata)\PADS（设置）、
       Documents\Zuken（工程）与
-      {userappdata}\Zuken（设置）
+      (userappdata)\Zuken（设置）
       本身三面零覆盖——卸载递归删连带删
       电路板工程与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -5456,9 +5456,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\Xpedition（工程）、
-      {userappdata}\Xpedition（设置）、
+      (userappdata)\Xpedition（设置）、
       Documents\DesignSpark（工程）与
-      {userappdata}\DesignSpark（设置）
+      (userappdata)\DesignSpark（设置）
       本身三面零覆盖——卸载递归删连带删
       电路板工程与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -5474,9 +5474,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\Allegro（工程）、
-      {userappdata}\Allegro（设置）、
+      (userappdata)\Allegro（设置）、
       Documents\Pulsonix（工程）与
-      {userappdata}\Pulsonix（设置）
+      (userappdata)\Pulsonix（设置）
       本身三面零覆盖——卸载递归删连带删
       电路板工程与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -9126,9 +9126,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\PADS（工程）、
-      {userappdata}\PADS（设置）、
+      (userappdata)\PADS（设置）、
       Documents\Zuken（工程）与
-      {userappdata}\Zuken（设置）
+      (userappdata)\Zuken（设置）
       本身三面零覆盖——卸载递归删连带删
       电路板工程与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -9144,9 +9144,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\Xpedition（工程）、
-      {userappdata}\Xpedition（设置）、
+      (userappdata)\Xpedition（设置）、
       Documents\DesignSpark（工程）与
-      {userappdata}\DesignSpark（设置）
+      (userappdata)\DesignSpark（设置）
       本身三面零覆盖——卸载递归删连带删
       电路板工程与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -9162,9 +9162,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\Allegro（工程）、
-      {userappdata}\Allegro（设置）、
+      (userappdata)\Allegro（设置）、
       Documents\Pulsonix（工程）与
-      {userappdata}\Pulsonix（设置）
+      (userappdata)\Pulsonix（设置）
       本身三面零覆盖——卸载递归删连带删
       电路板工程与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }

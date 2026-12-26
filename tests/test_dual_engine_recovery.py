@@ -42606,13 +42606,18 @@ def test_blocked_reap_held_candidate_confirms_registry(
         # descendant is still reaped this pass and
         # the held candidate stays registered until
         # the verdict heals, then a retry finishes
-        # clean.
+        # clean. The pass itself reads not-clean
+        # (False): since 320B the tail verdict reads
+        # the one survivor truth, so doubt reads
+        # standing / not-all-dead -- claiming True
+        # ("every candidate group is dead") over an
+        # unmeasured verdict would be fail-open.
         sup, serving, held = make_sup(
             confirm_error=RuntimeError(
                 "injected confirm verdict failure"))
         late = spawn()
         hook["late"] = (entry(late),)
-        assert sup._reap_blocked_survivor(held) is True
+        assert sup._reap_blocked_survivor(held) is False
         assert hook.get("confirm_calls", 0) >= 2, (
             "confirm failure hook did not stay "
             "persistent across the pass")

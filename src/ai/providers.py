@@ -1265,7 +1265,12 @@ _RETRYABLE_KINDS = frozenset(
     # server_error：B2 前靠 status>=500 分支可重试，unknown 回落
     # kind 集合时必须带上，否则已脱敏 5xx 标签失去重试/回落。
     {"rate_limited", "timeout", "unreachable", "invalid_response",
-     "server_error"}
+     "server_error",
+     # local_unreachable：本机目标 5xx 的本地覆写 kind（reason=unknown、
+     # hints 全清，Hermes B1 不编造判定）；它与 unreachable 同为「这台
+     # 本地服务连不上」，换候选完全可能成功——不在集内时 500 raw
+     # ProviderHTTPError 直接抛、永不进 chain 汇总（CI 51980080355）。
+     "local_unreachable"}
 )
 
 
@@ -2767,6 +2772,7 @@ _CHAIN_REASON_TEXT = {
     "truncated": "回复达到长度上限被截断",
     "address_rejected": "接口地址指向内网或无法解析，已被安全策略拒绝",
     "unreachable": "接口地址不可达，请检查地址、端口与网络",
+    "local_unreachable": "连不上本地服务，请确认本地模型服务已启动、端口正确",
     "timeout": "请求超时（模型加载较慢或网络中断），请稍后重试",
     "upstream_error": "上游返回错误",
 }

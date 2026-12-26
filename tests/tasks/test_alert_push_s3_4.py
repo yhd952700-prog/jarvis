@@ -164,7 +164,9 @@ def test_wire_circuit_events_end_to_end(monkeypatch):
             entry = alert_push.alert_ledger()["entries"].get(
                 "circuit:model-wire:open:1"
             )
-            if entry:
+            # 台账先落 attempting、守护线程发送后才转 sent：
+            # 等到终态 sent 才停（见条目即 break 是竞态，CI 实测）。
+            if entry and entry["status"] == "sent":
                 break
             time.sleep(0.05)
         assert entry is not None and entry["status"] == "sent"

@@ -324,7 +324,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         ),
         "refs": (
             "src/ai/providers.py::ai_provider_status",  # symbol 锚（行锚 4272→4675→4692 反复漂移，2026-12-26 guardrails-full 根治）
-            "src/kernels/execution/__init__.py:536",
+            "src/kernels/execution/__init__.py::SIMULATION_OPT_IN_ENV",  # symbol 锚（:536 已漂一行，ci3-misc）
         ),
     },
     {
@@ -374,7 +374,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "any non-production deployment that sets it gets a non-durable, "
             "non-audited secret store)"
         ),
-        "refs": ("src/security/secret_store.py:1071",),  # 2026-12-21 I片B 重指
+        "refs": ("src/security/secret_store.py::require_secret_backend",),  # symbol 锚：行号漂移根治（ci3-misc，原 :1071 已漂）
     },
 )
 
