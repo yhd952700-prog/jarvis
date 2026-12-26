@@ -327,7 +327,7 @@ def summarize_events(events: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 "reversible": True,
                 "rollback_note": "",
                 "approval_required": True,
-                "needs_manual_input": True,
+                "needs_manual_input": True, "keyboard_step": True,
                 "source_events": seqs,
             })
             continue
@@ -886,16 +886,45 @@ class TeachService:
             validated = _carry_step_extras(validate_plan_steps(new_steps), new_steps)
             # 键盘步（键入/按键）的标记与 approval_required 不许被
             # PATCH 摘掉：既有草案中标记过的步按位强制回填。
+            # 按身份回填而非按位：插入/重排/删前置步不许让键盘步
+            # 标记错位丢失（按位回填时插入一步即可摘掉审批）。
+            # 身份键 source_events，次选 (title, what)；身份全被
+            # 摘掉时按计数 fail-closed 保留标记数（宁可多批）。
             old_steps = draft.get("steps") or []
-            for idx, old in enumerate(old_steps):
-                if idx >= len(validated):
+            marked = [o for o in old_steps
+                      if o.get("needs_manual_input")
+                      or o.get("keyboard_step")]
+            used = set()
+            for old in marked:
+                target = None
+                for idx, step in enumerate(validated):
+                    if idx in used:
+                        continue
+                    if old.get("source_events") and \
+                            step.get("source_events") == \
+                            old.get("source_events"):
+                        target = idx
+                        break
+                if target is None:
+                    for idx, step in enumerate(validated):
+                        if idx in used:
+                            continue
+                        if (step.get("title"), step.get("what")) == \
+                                (old.get("title"), old.get("what")):
+                            target = idx
+                            break
+                if target is None:
+                    for idx in range(len(validated)):
+                        if idx not in used:
+                            target = idx
+                            break
+                if target is None:
                     continue
+                used.add(target)
                 if old.get("needs_manual_input"):
-                    validated[idx]["needs_manual_input"] = True
-                    validated[idx]["approval_required"] = True
-                if old.get("keyboard_step"):
-                    validated[idx]["keyboard_step"] = True
-                    validated[idx]["approval_required"] = True
+                    validated[target]["needs_manual_input"] = True
+                validated[target]["keyboard_step"] = True
+                validated[target]["approval_required"] = True
             fields["steps_json"] = _dumps(validated)
         if correction_note is not None:
             # 纠错衔接点：机主改草案时留下的纠正说明，CORR 线消费。

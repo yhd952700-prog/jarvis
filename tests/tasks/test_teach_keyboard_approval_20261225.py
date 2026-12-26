@@ -46,7 +46,7 @@ def _record_keyboard(service):
 def test_recording_keyboard_needs_no_approval_but_draft_steps_do(service):
     draft = _record_keyboard(service)["draft"]
     key_steps = [s for s in draft["steps"] if s.get("keyboard_step")]
-    assert len(key_steps) == 2, draft["steps"]
+    assert len(key_steps) == 3, draft["steps"]
     for step in key_steps:
         assert step["approval_required"] is True, step
     # 键名须如实进草案（keys 列表形态），Enter 不许读成无名低风险步
@@ -66,14 +66,14 @@ def test_keyboard_step_approval_cannot_be_patched_away(service):
         stripped.append(clone)
     updated = service.update_draft(draft["draft_id"], steps=stripped)
     key_steps = [s for s in updated["steps"] if s.get("keyboard_step")]
-    assert len(key_steps) == 2, updated["steps"]
+    assert len(key_steps) == 3, updated["steps"]
     assert all(s["approval_required"] is True for s in key_steps)
     # 确认成例程后计划步仍必批（回放执行必批）
     confirmed = service.confirm_draft(
         draft["draft_id"], owner_account_id=OWNER, trigger_type="manual")
     plan_key = [s for s in confirmed["routine"]["plan_steps"]
                 if s.get("keyboard_step")]
-    assert len(plan_key) == 2
+    assert len(plan_key) == 3
     assert all(s["approval_required"] is True for s in plan_key)
 
 
@@ -100,3 +100,33 @@ def test_controller_keyboard_execution_still_mandatory_approval():
     assert approved.key_press(["enter"]).ok
     assert [e["kind"] for e in recorded] == ["key_press"]
     assert recorded[0]["params"] == {"keys": ["enter"]}
+
+
+def test_typing_step_also_keyboard_step(service):
+    draft = _record_keyboard(service)["draft"]
+    typing = [s for s in draft["steps"] if s.get("needs_manual_input")]
+    assert len(typing) == 1
+    assert typing[0].get("keyboard_step") is True
+    assert typing[0]["approval_required"] is True
+
+
+def test_insert_step_before_keyboard_keeps_approval(service):
+    draft = _record_keyboard(service)["draft"]
+    stripped = []
+    for step in draft["steps"]:
+        clone = dict(step)
+        clone["approval_required"] = False
+        clone.pop("keyboard_step", None)
+        clone.pop("needs_manual_input", None)
+        stripped.append(clone)
+    filler = dict(stripped[0])
+    filler["title"] = "等待"
+    filler["what"] = "等待 1 秒"
+    filler.pop("source_events", None)
+    updated = service.update_draft(
+        draft["draft_id"], steps=[filler] + stripped)
+    key_steps = [s for s in updated["steps"] if s.get("keyboard_step")]
+    assert len(key_steps) == 3, updated["steps"]
+    assert all(s["approval_required"] is True for s in key_steps)
+    # 插入的填充步不许被误标（身份回填，非按位）
+    assert not updated["steps"][0].get("keyboard_step")
