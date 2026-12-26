@@ -2,11 +2,11 @@
   "components": [
     {
       "type": "library",
-      "bom-ref": "pkg:npm/@fullcalendar/core@6.1.15",
+      "bom-ref": "pkg:npm/@fullcalendar/core@6.1.22",
       "name": "@fullcalendar/core",
-      "version": "6.1.15",
+      "version": "6.1.22",
       "description": "Frontend islands bundle dependency (data table / calendar timeline, 2026-12-19 fe-suggest-b table-calendar)",
-      "purl": "pkg:npm/@fullcalendar/core@6.1.15",
+      "purl": "pkg:npm/@fullcalendar/core@6.1.22",
       "licenses": [
         {
           "license": {
@@ -29,11 +29,11 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/@fullcalendar/daygrid@6.1.15",
+      "bom-ref": "pkg:npm/@fullcalendar/daygrid@6.1.22",
       "name": "@fullcalendar/daygrid",
-      "version": "6.1.15",
+      "version": "6.1.22",
       "description": "Frontend islands bundle dependency (data table / calendar timeline, 2026-12-19 fe-suggest-b table-calendar)",
-      "purl": "pkg:npm/@fullcalendar/daygrid@6.1.15",
+      "purl": "pkg:npm/@fullcalendar/daygrid@6.1.22",
       "licenses": [
         {
           "license": {
@@ -56,11 +56,11 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/@fullcalendar/list@6.1.15",
+      "bom-ref": "pkg:npm/@fullcalendar/list@6.1.22",
       "name": "@fullcalendar/list",
-      "version": "6.1.15",
+      "version": "6.1.22",
       "description": "Frontend islands bundle dependency (data table / calendar timeline, 2026-12-19 fe-suggest-b table-calendar)",
-      "purl": "pkg:npm/@fullcalendar/list@6.1.15",
+      "purl": "pkg:npm/@fullcalendar/list@6.1.22",
       "licenses": [
         {
           "license": {
@@ -83,11 +83,11 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/@fullcalendar/react@6.1.15",
+      "bom-ref": "pkg:npm/@fullcalendar/react@6.1.22",
       "name": "@fullcalendar/react",
-      "version": "6.1.15",
+      "version": "6.1.22",
       "description": "Frontend islands bundle dependency (data table / calendar timeline, 2026-12-19 fe-suggest-b table-calendar)",
-      "purl": "pkg:npm/@fullcalendar/react@6.1.15",
+      "purl": "pkg:npm/@fullcalendar/react@6.1.22",
       "licenses": [
         {
           "license": {
@@ -34150,11 +34150,11 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/read-excel-file@9.3.30",
+      "bom-ref": "pkg:npm/read-excel-file@9.3.32",
       "name": "read-excel-file",
-      "version": "9.3.30",
+      "version": "9.3.32",
       "description": "Frontend lazy file-preview chunk dependency (ui2-clean/assets/file-preview.js)",
-      "purl": "pkg:npm/read-excel-file@9.3.30",
+      "purl": "pkg:npm/read-excel-file@9.3.32",
       "licenses": [
         {
           "license": {
@@ -34700,11 +34700,11 @@
     },
     {
       "type": "library",
-      "bom-ref": "pkg:npm/three@0.187.0",
+      "bom-ref": "pkg:npm/three@0.188.0",
       "name": "three",
-      "version": "0.187.0",
+      "version": "0.188.0",
       "description": "Frontend lazy 3D Living office chunk dependency (ui2-workbench/assets/living-3d.js, dynamic import on opening the 3D office secondary view only)",
-      "purl": "pkg:npm/three@0.187.0",
+      "purl": "pkg:npm/three@0.188.0",
       "licenses": [
         {
           "license": {

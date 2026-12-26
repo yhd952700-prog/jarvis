@@ -299,7 +299,7 @@ npm dependencies, MIT License, Copyright
 (c) 2016 Tanner Linsley); the calendar timeline
 (`frontend/src/workbench/calendar-island.tsx`) is built on FullCalendar
 `@fullcalendar/react` / `@fullcalendar/daygrid` / `@fullcalendar/list`
-/ `@fullcalendar/core` 6.1.15 (npm dependencies, MIT License, Copyright
+/ `@fullcalendar/core` 6.1.22 (npm dependencies, MIT License, Copyright
 (c) 2021 Adam Shaw). Both are bundled into the islands build; no other
 table or calendar implementation is used.
 Rich text (react-markdown 10.1.0 MIT, remark-gfm 4.0.1 MIT,
@@ -341,7 +341,7 @@ synced to `ui2-workbench/assets/`) dynamic-imported only when a
 PDF / spreadsheet / CSV preview opens; the first-screen islands
 bundle carries none of it. It uses pdfjs-dist 6.5.438 (Apache
 License 2.0, Mozilla PDF.js; worker emitted as the sibling asset
-`file-preview-pdf.worker.js`), read-excel-file 9.3.30 (MIT
+`file-preview-pdf.worker.js`), read-excel-file 9.3.32 (MIT
 License, Copyright (c) 2018 gitlab.com/catamphetamine; transitive
 fflate 0.8.4, saxen 12.1.0, unzipper-esm 0.13.3, worker-f 0.1.26,
 all MIT) for .xlsx, and papaparse 5.7.2 (MIT License, Copyright
@@ -407,7 +407,7 @@ with the package and is inventoried in
 compliance/LICENSE-INVENTORY.md and docs/compliance/sbom-cyclonedx.json.
 
 Three.js (MIT License, Copyright (c) 2010-2026 three.js authors):
-`three` 0.187.0 (npm dependency of `frontend/`) builds the lazy
+`three` 0.188.0 (npm dependency of `frontend/`) builds the lazy
 3D Living office chunk `ui2-clean/assets/living-3d.js` (synced to
 `ui2-workbench/assets/`), dynamic-imported same-origin only when
 the user opens the 3D office secondary view. Scene assets under

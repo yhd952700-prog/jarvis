@@ -86,7 +86,7 @@ def test_lazy_chunk_not_in_first_screen():
 def test_licences_and_sbom_registered():
     notice = (ROOT / "NOTICE.md").read_text(encoding="utf-8")
     assert "pdfjs-dist 6.5.438" in notice
-    assert "read-excel-file 9.3.30" in notice
+    assert "read-excel-file 9.3.32" in notice
     assert "papaparse 5.7.2" in notice
     sbom = json.loads((ROOT / "docs/compliance/sbom-cyclonedx.json")
                       .read_text(encoding="utf-8"))

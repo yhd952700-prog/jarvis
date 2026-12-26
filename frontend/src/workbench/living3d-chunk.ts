@@ -1,5 +1,5 @@
 // 3D Living Workspace secondary view (Hughes approved interior
-// direction 2026-12-21). Mature OSS only: Three.js 0.187.0 (MIT)
+// direction 2026-12-21). Mature OSS only: Three.js 0.188.0 (MIT)
 // + official addons OrbitControls/GLTFLoader/RoomEnvironment/Sky;
 // scene core ported from rogue-dev-studio/virtual-3d-agents-office
 // (MIT, upstream kantor-rpg MIT, PolyHaven CC0) two-floor shell +

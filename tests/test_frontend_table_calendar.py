@@ -28,7 +28,12 @@ def test_declared_mit_dependencies():
     assert deps["@tanstack/react-table"].startswith("^8.")
     for name in ("@fullcalendar/core", "@fullcalendar/react",
                  "@fullcalendar/daygrid", "@fullcalendar/list"):
-        assert deps[name].lstrip("^").startswith("6."), name  # merge pin 6.1.15 exact
+        assert deps[name].lstrip("^").startswith("6."), name  # merge pin 6.1.22 exact
+    # Dependabot #1 bumped daygrid/list only; peer ~6.1.22 broke npm
+    # install. All four must stay version-aligned (2026-12-26).
+    fc = {deps[n] for n in ("@fullcalendar/core", "@fullcalendar/react",
+                            "@fullcalendar/daygrid", "@fullcalendar/list")}
+    assert len(fc) == 1, fc
     notice = (ROOT / "NOTICE.md").read_text(encoding="utf-8")
     assert "TanStack Table" in notice and "FullCalendar" in notice
     assert "MIT License, Copyright" in notice

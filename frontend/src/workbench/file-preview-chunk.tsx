@@ -3,7 +3,7 @@
 // B slice A). Mature open source only, no home-grown parsers:
 //   - pdfjs-dist 6.5.438 (Apache-2.0, Mozilla PDF.js) renders PDF
 //     pages to canvas; its worker ships as a sibling asset.
-//   - read-excel-file 9.3.30 (MIT, catamphetamine; transitive
+//   - read-excel-file 9.3.32 (MIT, catamphetamine; transitive
 //     fflate/saxen/unzipper-esm/worker-f, all MIT) parses .xlsx.
 //   - papaparse 5.7.2 (MIT, Matthew Holt) parses .csv.
 // This entry is built as an independent ES chunk
