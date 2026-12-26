@@ -848,6 +848,8 @@ class ProviderHTTPError(RuntimeError):
         upstream_code: Optional[str] = None,
         upstream_type: Optional[str] = None,
         retry_after: Optional[float] = None,
+        upstream_reason: str = "unknown",
+        upstream_hints: Optional[dict] = None,
     ):
         super().__init__(message)
         self.status_code = status_code
@@ -864,6 +866,14 @@ class ProviderHTTPError(RuntimeError):
         #: 5xx 且该模型此前从未成功过：文案优先让用户核对接口地址。
         #: 独立于 ``upstream_kind``，避免改变既有的机器分类契约。
         self.never_succeeded = False
+        #: Hermes A verdict 传递（B1 纯管道，行为不变）：reason + 四布尔 hints
+        #: 只读拷贝，消费方 B2/B3 才用；unknown=无上游判定，不编造。
+        self.upstream_reason = upstream_reason or "unknown"
+        _h = upstream_hints or {}
+        self.upstream_hints = {
+            k: bool(_h.get(k)) for k in (
+                "retryable", "should_compress",
+                "should_rotate_credential", "should_fallback")}
 
 
 def _error_code_type(raw: Any) -> tuple[str, str]:
@@ -1112,6 +1122,11 @@ def sanitize_upstream_detail(raw: Any) -> str:
     return text
 
 
+def _local_hints(retryable=False, fallback=False):
+    return {"retryable": retryable, "should_compress": False,
+            "should_rotate_credential": False, "should_fallback": fallback}
+
+
 def _raise_upstream_http(label: str, response: Any, *, had_success: bool = True) -> None:
     """上游非 200 统一成中性异常，并保留脱敏前的机器分类。
 
@@ -1123,9 +1138,11 @@ def _raise_upstream_http(label: str, response: Any, *, had_success: bool = True)
     """
     status = getattr(response, "status_code", 0)
     raw_text = getattr(response, "text", "")
-    kind = classify_upstream_error(status=status, text=raw_text)
+    _v = classify_upstream_error_detailed(status=status, text=raw_text)
+    kind = _v["kind"]
     code, error_type = _error_code_type(raw_text)
-    logger.info("%s upstream HTTP failure status=%s kind=%s", label, status, kind)
+    logger.info("%s upstream HTTP failure status=%s kind=%s reason=%s",
+                label, status, kind, _v["reason"])
     error = ProviderHTTPError(
         _neutral_http_message(label, status),
         status_code=status,
@@ -1134,6 +1151,7 @@ def _raise_upstream_http(label: str, response: Any, *, had_success: bool = True)
         upstream_code=code,
         upstream_type=error_type,
         retry_after=_retry_after_seconds(getattr(response, "headers", None)),
+        upstream_reason=_v["reason"], upstream_hints=_v["hints"],
     )
     if kind == "server_error" and not had_success:
         error.never_succeeded = True
@@ -1182,7 +1200,8 @@ def _neutralize_http_error(
             # 让 user_facing_failure 给出"连不上本地服务"，而不是通用网络话术。
             setattr(exc, "_jarvis_local_target", True)
         return
-    kind = classify_upstream_error(exc, status=status)
+    _v = classify_upstream_error_detailed(exc, status=status)
+    kind, reason, hints = _v["kind"], _v["reason"], _v["hints"]
     detail = ""
     body = getattr(exc, "body", None)
     if isinstance(body, (dict, list)):
@@ -1203,12 +1222,15 @@ def _neutralize_http_error(
     # 200 + HTML 即便 SDK 给了状态码也要标注真实原因（被网关/登录页拦截）。
     if _looks_like_html(detail):
         kind = "redirect_blocked"
+        reason, hints = "upstream_blocked", _local_hints(fallback=True)
         detail = HTML_RESPONSE_DETAIL
     if local_target and status >= 500:
         # 回环/本机地址上的 5xx 不是"对方服务挂了"：更常见的是系统代理
         # 把"本机端口没开"翻译成了 502/503。文案必须是"连不上本地服务"。
         kind = "local_unreachable"
-    logger.info("%s upstream HTTP failure status=%s kind=%s", label, status, kind)
+        reason, hints = "unknown", _local_hints()
+    logger.info("%s upstream HTTP failure status=%s kind=%s reason=%s",
+                label, status, kind, reason)
     error = ProviderHTTPError(
         _neutral_http_message(label, status),
         status_code=status,
@@ -1217,6 +1239,7 @@ def _neutralize_http_error(
         upstream_code=code,
         upstream_type=error_type,
         retry_after=_retry_after_seconds(getattr(response, "headers", None)),
+        upstream_reason=reason, upstream_hints=hints,
     )
     if kind == "server_error" and not had_success:
         # 从未成功过就 5xx：地址错的概率不低于对方真的挂了，先让用户核对地址。
@@ -1248,11 +1271,13 @@ def _requests_exception_error(label: str, exc: BaseException) -> "ProviderHTTPEr
     if isinstance(exc, httpx.TimeoutException):
         return ProviderHTTPError(
             f"{label}请求超时，请稍后重试。",
-            upstream_kind="timeout",
+            upstream_kind="timeout", upstream_reason="timeout",
+            upstream_hints=_local_hints(retryable=True, fallback=True),
         )
     return ProviderHTTPError(
         f"{label}服务不可达，请检查端点与网络。",
-        upstream_kind="unreachable",
+        upstream_kind="unreachable", upstream_reason="unreachable",
+        upstream_hints=_local_hints(retryable=True, fallback=True),
     )
 
 
@@ -1412,17 +1437,19 @@ def _raise_embedded_upstream_error(
         error_text = json.dumps(error_payload, ensure_ascii=False, default=str)
     except (TypeError, ValueError):
         error_text = str(error_payload)
-    kind = classify_upstream_error(status=status, text=error_text)
+    _v = classify_upstream_error_detailed(status=status, text=error_text)
+    kind = _v["kind"]
     logger.info(
-        "%s upstream body-level error http_status=%s kind=%s",
+        "%s upstream body-level error http_status=%s kind=%s reason=%s",
         label,
         status if status is not None else "-",
-        kind,
+        kind, _v["reason"],
     )
     raise ProviderHTTPError(
         f"{label}返回错误，详情已记录到服务端日志。",
         status_code=status if isinstance(status, int) else None,
         upstream_kind=kind,
+        upstream_reason=_v["reason"], upstream_hints=_v["hints"],
         upstream_detail=sanitize_upstream_detail(error_text),
     )
 
@@ -1444,6 +1471,10 @@ def _raise_invalid_response(
         f"{label}返回了无法解析的响应，请稍后重试。",
         upstream_kind=kind,
         upstream_detail=detail or HTML_RESPONSE_DETAIL,
+        upstream_reason=("upstream_blocked" if kind == "redirect_blocked"
+                         else "invalid_response"),
+        upstream_hints=_local_hints(
+            retryable=kind != "redirect_blocked", fallback=True),
     ) from exc
 
 
