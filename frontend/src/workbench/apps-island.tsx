@@ -169,6 +169,9 @@ function AppsPage({ snap, bridge }:
         className="chip" onClick={() => bridge.onGoMcp?.()}>外部工具接口</button>
     </div>
     {snap.err ? <p role="alert">{snap.err}</p> : null}
+    {!snap.live ? (
+      <p className="sub">还没连接后端：连接状态以连接后为准，不显示假连接。</p>
+    ) : null}
     <div className="jc-card-acts jc-mb">
       <input className="jc-apps-q" type="search" placeholder="在应用中搜索"
         aria-label="搜索应用" value={q}
@@ -195,8 +198,8 @@ function AppsPage({ snap, bridge }:
           onClick={() => bridge.onCat(c.name)}>{c.name} {c.count}</button>
       ))}
     </div>
-    {!snap.live ? (
-      <p className="sub">还没连接后端：连接状态以连接后为准，不显示假连接。</p>
+    {snap.cat === "全部" && !q && snap.filter === "all" ? (
+      <p className="sub">先连推荐的几个；其他应用用上方搜索或选分类找（共 {snap.totalApps} 个）</p>
     ) : null}
     {!snap.sections.some((sec) => sec.rows.length) ? (
       <EmptyState variant="page"

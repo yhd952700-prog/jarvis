@@ -11913,17 +11913,20 @@ function snapshot(){
    sections.push({title:title,key:key,open:open,total:items.length,
     rows:vis.map(function(a){return rowSnap(a,list)})});
   }
-  if(st.cat==="全部"&&!st.q&&st.filter==="all"){
+  var recOnly=st.cat==="全部"&&!st.q&&st.filter==="all";
+  if(recOnly){
    var recApps=CATALOG.map(function(c){var aid=c[0]==="google-drive"?"drive":c[0];
     return APPS.filter(function(x){return x[0]===aid})[0]}).filter(Boolean);
    sec("为你推荐",recApps,"__rec");
   }
-  var cats=(typeof appCats==="function")?appCats():[];
-  cats.forEach(function(cat){
-   if(st.cat!=="全部"&&cat!==st.cat)return;
-   var items=pool.filter(function(a){return a[2]===cat});
-   if(items.length)sec(cat,items,cat);
-  });
+  if(!recOnly){
+   var cats=(typeof appCats==="function")?appCats():[];
+   cats.forEach(function(cat){
+    if(st.cat!=="全部"&&cat!==st.cat)return;
+    var items=pool.filter(function(a){return a[2]===cat});
+    if(items.length)sec(cat,items,cat);
+   });
+  }
  }
  var exc=live()?st.exceptions:st.demoExc;
  return{live:live(),q:st.q,filter:st.filter,cat:st.cat,err:st.err,

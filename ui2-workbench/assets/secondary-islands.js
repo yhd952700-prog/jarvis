@@ -24965,6 +24965,7 @@ function lT({ snap: e, bridge: t }) {
       )
     ] }),
     e.err ? /* @__PURE__ */ l.jsx("p", { role: "alert", children: e.err }) : null,
+    e.live ? null : /* @__PURE__ */ l.jsx("p", { className: "sub", children: "还没连接后端：连接状态以连接后为准，不显示假连接。" }),
     /* @__PURE__ */ l.jsxs("div", { className: "jc-card-acts jc-mb", children: [
       /* @__PURE__ */ l.jsx(
         "input",
@@ -25027,7 +25028,11 @@ function lT({ snap: e, bridge: t }) {
         o.name
       ))
     ] }),
-    e.live ? null : /* @__PURE__ */ l.jsx("p", { className: "sub", children: "还没连接后端：连接状态以连接后为准，不显示假连接。" }),
+    e.cat === "全部" && !n && e.filter === "all" ? /* @__PURE__ */ l.jsxs("p", { className: "sub", children: [
+      "先连推荐的几个；其他应用用上方搜索或选分类找（共 ",
+      e.totalApps,
+      " 个）"
+    ] }) : null,
     e.sections.some((o) => o.rows.length) ? null : /* @__PURE__ */ l.jsx(
       pe,
       {
