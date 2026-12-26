@@ -472,7 +472,7 @@ function AppsModalView({ modal, live, bridge }:
         ? <div className="jc-detail-rows">{modal.spaceGrants.map((g, i) => (
             <div className="jc-detail-row" key={i}><span>授权</span><b>{g}</b></div>))}
           </div>
-        : <p className="jc-empty-line">暂无空间授权。</p>}
+        : <EmptyState className="jc-empty-line" text="暂无空间授权。" />}
       {modal.spaces.length ? (<>
         <label>空间</label>
         <FormSelect value={gSpace} onValueChange={(v) => setGSpace(v)} searchable aria-label="空间">
@@ -494,7 +494,7 @@ function AppsModalView({ modal, live, bridge }:
         ? <div className="jc-detail-rows">{modal.toolGrants.map((g, i) => (
             <div className="jc-detail-row" key={i}><span>授权</span><b>{g}</b></div>))}
           </div>
-        : <p className="jc-empty-line">暂无员工授权（没勾选的员工不能用）。</p>}
+        : <EmptyState className="jc-empty-line" text="暂无员工授权（没勾选的员工不能用）。" />}
       {modal.employees.length ? (<>
         <label>员工</label>
         <FormSelect value={gEmp} onValueChange={(v) => setGEmp(v)} searchable aria-label="员工">

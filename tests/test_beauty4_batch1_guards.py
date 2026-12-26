@@ -168,11 +168,11 @@ def test_boot_motion_constants_values_verbatim():
     assert "transition:opacity ${JM_MOTION.fade}" in style
 
 
-def test_token_ceiling_124():
+def test_token_ceiling_127():
     css = _css()
     root = css[css.index(":root{"):css.index("html{color-scheme")]
     tokens = set(re.findall(r"(--[a-z0-9-]+)\s*:", root))
-    assert len(tokens) <= 124, sorted(tokens)
+    assert len(tokens) <= 127, sorted(tokens)  # beauty4批2滚动条+3,124->127
 
 
 def test_mirror_in_sync():

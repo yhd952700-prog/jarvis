@@ -12,7 +12,7 @@ plain details summaries square -> rd-12; in-page primary/ghost keys
 identity segmented keys 36 -> 44; FullCalendar keys square -> rd-12
 fs-13, disabled opacity 1 -> .55 matching the site; subscription
 keys fs-15 -> 14; modal primary disabled -> .55. No new design
-tokens (ceiling 119 at round2; 124 after beauty4 batch1 motion tokens), no new copy.
+tokens (ceiling 119 at round2; 127 after beauty4 batch1 motion + batch2 scrollbar tokens), no new copy.
 """
 import re
 from pathlib import Path
@@ -96,4 +96,4 @@ def test_no_new_tokens_or_literals():
     css = _css()
     root = css[css.index(":root{"):css.index("html{color-scheme")]
     tokens = set(re.findall(r"(--[a-z0-9-]+)\s*:", root))
-    assert len(tokens) <= 124, sorted(tokens)  # beauty4批1动效令牌+5,119->124
+    assert len(tokens) <= 127, sorted(tokens)  # beauty4批1+5/批2滚动条+3,119->127

@@ -16,6 +16,7 @@ import { FormSelect } from "./form-island";
 import { renderInto } from "./islands";
 import { ActionPanel, type OrgActionFn } from "./org-stage-island";
 import { F_CONNECT_ACTIONS } from "./iface-f-actions";
+import { NOT_CONNECTED_REASON } from "./state-island";
 
 export interface ConnectModel {
   id: string; pk: string; isGlobal: boolean; isFallback: boolean;
@@ -245,7 +246,12 @@ function ModelExtraCard({ snap, bridge }: { snap: ConnectSnapshot; bridge: Conne
   }
   const btn = (action: string, label: string, danger?: boolean) => (
     <button className={"chip" + (danger ? " chip-danger" : "")}
-      disabled={busy} onClick={() => void run(action)}>{label}</button>
+      disabled={busy || !snap.live}
+      title={!snap.live ? NOT_CONNECTED_REASON
+        : busy ? "处理中，请稍候" : undefined}
+      aria-label={!snap.live ? label + "（" + NOT_CONNECTED_REASON + "）"
+        : undefined}
+      onClick={() => void run(action)}>{label}</button>
   );
   const field = (label: string, k: string, ph = "", type = "text") => (
     <div><label>{label}</label>
@@ -524,9 +530,12 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
           : "还没连接后端，订阅暂时不能用，先用上方 API Key 连接。"}</p>
         <div className="sub-grid">
           {snap.subs.map(({ name, supported }) => (
-            <button key={name} className="sub-btn" disabled={busy}
-              aria-label={name + "：" + subStatus(supported)}
-              title={subStatus(supported)}
+            <button key={name} className="sub-btn"
+              disabled={busy || !snap.live}
+              aria-label={name + "：" + (!snap.live
+                ? NOT_CONNECTED_REASON : subStatus(supported))}
+              title={!snap.live ? NOT_CONNECTED_REASON
+                : subStatus(supported)}
               onClick={() => {
                 go("oauth");
                 bridge.onSubConnect(name, {

@@ -91,4 +91,4 @@ def test_no_new_tokens_or_literals():
     css = _css()
     root = css[css.index(":root{"):css.index("html{color-scheme")]
     tokens = set(re.findall(r"(--[a-z0-9-]+)\s*:", root))
-    assert len(tokens) <= 124, sorted(tokens)  # beauty4批1动效令牌+5,119->124
+    assert len(tokens) <= 127, sorted(tokens)  # beauty4批1+5/批2滚动条+3,119->127

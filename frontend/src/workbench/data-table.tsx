@@ -16,6 +16,7 @@ import {
   getPaginationRowModel, getSortedRowModel, useReactTable,
   type ColumnDef, type RowSelectionState, type SortingState,
 } from "@tanstack/react-table";
+import { EmptyState } from "./state-island";
 
 export type { ColumnDef };
 export interface DataTableProps<T> {
@@ -87,7 +88,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
         <span className="sub">共 {table.getFilteredRowModel().rows.length} 条</span>
       </div>
       {!table.getFilteredRowModel().rows.length ? (
-        <p className="sub">{props.emptyText ?? "暂无数据。"}</p>
+        <EmptyState className="sub" text={props.emptyText ?? "暂无数据。"} />
       ) : (
         <div className="jc-table-scroll">
           <table className="jc-table" aria-label={props.ariaLabel}>

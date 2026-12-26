@@ -21,7 +21,7 @@
 import React, { useState } from "react";
 import { FormSelect } from "./form-island";
 import { renderInto } from "./islands";
-import { EmptyState, ErrorRetry, LoadingSkeleton, VerificationLine, type VerificationSnap } from "./state-island";
+import { EmptyState, ErrorRetry, LoadingSkeleton, NotConnectedState, VerificationLine, type VerificationSnap } from "./state-island";
 
 export interface OwnPickSnapshot {
   cls: string;
@@ -779,11 +779,12 @@ function BcTasks({ snap, bridge }: { snap: BcTasksSnapshot; bridge: CardBridge }
       </div>
       <VerificationLine snap={snap.verification} />
       {!snap.live ? (
-        <div className="bc-note">未连接后端，任务连接后显示。</div>
+        <NotConnectedState className="bc-note" text="任务连接后显示。" />
       ) : snap.loading && !snap.tasks.length ? (
         <LoadingSkeleton label="正在读取任务…" rows={2} className="bc-note" />
       ) : snap.error && !snap.tasks.length ? (
-        <div className="bc-note">任务读取失败：{snap.error}</div>
+        <ErrorRetry className="bc-note" title="任务读取失败"
+          text={snap.error} />
       ) : !snap.tasks.length ? (
         <EmptyState className="bc-note"
           text="这位员工还没有被指派任务。全部任务（含未指派）点右上「全部任务」看。" />
@@ -873,7 +874,7 @@ function KnowledgeCard({ snap, bridge }:
     return (
       <div className="card" data-knowledge-area="1">
         <div className="k">知识库</div>
-        <EmptyState className="sub p35-note" title="未连接后端"
+        <NotConnectedState className="sub p35-note"
           text="连接后在这里管理个人与企业知识库，不显示假数据。" />
       </div>
     );

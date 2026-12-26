@@ -21,19 +21,33 @@ import { flushSync } from "react-dom";
 
 /** shadcn Skeleton form: pulsing bars, aria-hidden; the honest
  * loading label stays visible + role=status for screen readers. */
+/** Skeleton bars only appear after this delay (beauty4 batch2,
+ * beauty3 C-2): a load that finishes sooner never flashes bars.
+ * The honest label + aria-busy are present from the first frame. */
+export const SKELETON_DELAY_MS = 400;
+
 export function LoadingSkeleton({ label, rows = 3, className }: {
   label: string; rows?: number; className?: string;
 }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const id = window.setTimeout(() => setShown(true), SKELETON_DELAY_MS);
+    return () => window.clearTimeout(id);
+  }, []);
   return (
     <div className={"jc-state-loading" + (className ? " " + className : "")}
-      role="status" aria-label={label} data-jc-state="loading">
+      role="status" aria-label={label} aria-busy="true"
+      data-jc-state="loading">
       <p className="sub jc-state-loading-label">{label}</p>
-      <div className="jc-skeleton" aria-hidden="true">
-        {Array.from({ length: rows }, (_, i) => (
-          <span key={i} className="jc-skeleton-bar"
-            style={{ width: i === rows - 1 ? "55%" : "100%" }} />
-        ))}
-      </div>
+      {shown && (
+        <div className="jc-skeleton" aria-hidden="true"
+          data-jc-skeleton-delay={SKELETON_DELAY_MS}>
+          {Array.from({ length: rows }, (_, i) => (
+            <span key={i} className="jc-skeleton-bar"
+              style={{ width: i === rows - 1 ? "55%" : "100%" }} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -79,13 +93,27 @@ export function EmptyState({ title, text, actionLabel, onAction,
  * surface; this component never fetches on its own. */
 export function ErrorRetry({ title, text, onRetry, retryLabel = "重试",
   variant = "inline", className, buttonClassName }: {
-  title?: string; text: string; onRetry?: () => void;
+  title?: string; text: string;
+  onRetry?: () => void | Promise<void>;
   retryLabel?: string; variant?: "page" | "inline" | "card";
   className?: string; buttonClassName?: string;
 }) {
+  // Retry in flight: button disabled + aria-busy, no double-fire
+  // (beauty4 batch2). Sync callbacks settle on the next microtask.
+  const [retrying, setRetrying] = useState(false);
+  const fire = () => {
+    if (!onRetry || retrying) return;
+    setRetrying(true);
+    Promise.resolve()
+      .then(() => onRetry())
+      .catch(() => { /* host surface owns the failure message */ })
+      .finally(() => setRetrying(false));
+  };
   const btn = onRetry && (
     <button type="button" className={buttonClassName || "chip"}
-      onClick={onRetry}>{retryLabel}</button>
+      disabled={retrying} aria-busy={retrying || undefined}
+      title={retrying ? "重试中，请稍候" : undefined}
+      onClick={fire}>{retrying ? "重试中…" : retryLabel}</button>
   );
   if (variant === "page") {
     return (
@@ -95,7 +123,9 @@ export function ErrorRetry({ title, text, onRetry, retryLabel = "重试",
         <p>{text}</p>
         {onRetry && (
           <button type="button" className={buttonClassName || "btn-p"}
-            onClick={onRetry}>{retryLabel}</button>
+            disabled={retrying} aria-busy={retrying || undefined}
+            title={retrying ? "重试中，请稍候" : undefined}
+            onClick={fire}>{retrying ? "重试中…" : retryLabel}</button>
         )}
       </div>
     );
@@ -112,6 +142,43 @@ export function ErrorRetry({ title, text, onRetry, retryLabel = "重试",
   return (
     <p className={className || "sub"} role="alert" data-jc-state="error">
       {title ? title + "：" : ""}{text}{btn ? <>{" "}{btn}</> : null}
+    </p>
+  );
+}
+
+/** Single reason copy for not-connected disabled keys (beauty4
+ * batch2, audit A13): a disabled key always says why. */
+export const NOT_CONNECTED_REASON = "未连接后端，连接后可用";
+
+/** Not-connected state: same morphology as EmptyState inline/page,
+ * but data-jc-state="offline" so empty vs offline stay distinct
+ * for guards, styling (warm tint) and screen readers. */
+export function NotConnectedState({ title = "未连接后端", text,
+  actionLabel, onAction, variant = "inline", className }: {
+  title?: string; text: string; actionLabel?: string;
+  onAction?: () => void; variant?: "page" | "inline";
+  className?: string;
+}) {
+  if (variant === "page") {
+    return (
+      <div className={"empty-state jc-state--offline"
+        + (className ? " " + className : "")} data-jc-state="offline">
+        <h3>{title}</h3>
+        <p>{text}</p>
+        {actionLabel && onAction && (
+          <button type="button" className="btn-p" onClick={onAction}>
+            {actionLabel}</button>
+        )}
+      </div>
+    );
+  }
+  return (
+    <p className={className || "sub"} data-jc-state="offline">
+      <b>{title}</b>{text ? " " + text : ""}
+      {actionLabel && onAction && (
+        <> <button type="button" className="chip" onClick={onAction}>
+          {actionLabel}</button></>
+      )}
     </p>
   );
 }

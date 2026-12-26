@@ -18,7 +18,7 @@
 // live in the single author stylesheet, mapped onto JARVIS tokens).
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { EmptyState, ErrorRetry, LoadingSkeleton } from "./state-island";
+import { EmptyState, ErrorRetry, LoadingSkeleton, NotConnectedState } from "./state-island";
 
 export type EvidenceStatus =
   | "supported" | "conflict" | "not_found" | "unverified";
@@ -243,7 +243,7 @@ function EvidenceView({ snap, bridge }: {
         </span>
       </h4>
       {!snap.live ? (
-        <EmptyState className="jc-ev-empty-state" title="未连接后端"
+        <NotConnectedState className="jc-ev-empty-state"
           text="连接后端后，这里显示每条结论的来源链接、原文摘录与可信分档；现在不显示假证据。" />
       ) : snap.loading ? (
         <LoadingSkeleton label="正在读取结论证据…" rows={3} />

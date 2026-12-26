@@ -21,7 +21,7 @@ import React, { useEffect, useState } from "react";
 import { FormSegmented } from "./form-island";
 import { TerminalView, type TerminalSnapshot } from "./terminal-island";
 import { createRoot, type Root } from "react-dom/client";
-import { EmptyState, LoadingSkeleton } from "./state-island";
+import { EmptyState, LoadingSkeleton, NotConnectedState } from "./state-island";
 import { ActionPanel, type OrgActionFn } from "./org-stage-island";
 import { G_COMPUTER_ACTIONS } from "./iface-g-actions";
 import { TerminalIcon } from "./icons";
@@ -187,11 +187,8 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
               {termOpen ? "▾" : "›"}</span>
           </button>
           {termOpen && (!snap.live || !snap.terminal ? (
-            <div className="st jc-term-off">
-              终端未连接：连接后端后这里才能建会话；后端开关
-              JARVIS_BOT_TERMINAL_ENABLED 默认关，开启后每条命令
-              仍须逐条审批，未批准不执行。现在不假装已接通。
-            </div>
+            <NotConnectedState className="st jc-term-off" title="终端未连接"
+              text="连接后端后这里才能建会话；后端开关 JARVIS_BOT_TERMINAL_ENABLED 默认关，开启后每条命令仍须逐条审批，未批准不执行。现在不假装已接通。" />
           ) : (
             <TerminalView
               snap={snap.terminal}

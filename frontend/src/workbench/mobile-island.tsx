@@ -85,14 +85,32 @@ export function MobileFootView({ snap, bridge }: { snap: MobileSnapshot; bridge:
   );
 }
 
+// Gesture thresholds (beauty4 batch2 registry): sheet closes past
+// 72px or a 0.45px/ms flick; edge-swipe back uses the same pair.
+// Past 120px the sheet resists at half rate (rubber band); on
+// release below threshold it rebounds via the host CSS transition
+// (.ph-sheet:not([data-dragging]) transform --dur-drawer).
+const GESTURE_CLOSE_PX = 72;
+const GESTURE_FLICK_V = 0.45;
+const SHEET_RESIST_AFTER = 120;
+
 export function MobileMenuView({ snap, bridge }: { snap: MobileSnapshot; bridge: MobileBridge }) {
   const [dy, setDy] = React.useState(0);
+  const [dragging, setDragging] = React.useState(false);
   const bind = useDrag(
-    ({ movement: [, my], velocity: [, vy], last }) => {
-      const y = Math.max(0, my);
-      if (!last) { setDy(y); return; }
+    ({ movement: [, my], velocity: [, vy], last, first }) => {
+      const raw = Math.max(0, my);
+      const y = raw <= SHEET_RESIST_AFTER ? raw
+        : SHEET_RESIST_AFTER + (raw - SHEET_RESIST_AFTER) * 0.5;
+      if (!last) {
+        if (first) setDragging(true);
+        setDy(y); return;
+      }
+      setDragging(false);
       setDy(0);
-      if (y > 72 || vy > 0.45) bridge.onMenuToggle();
+      if (raw > GESTURE_CLOSE_PX || vy > GESTURE_FLICK_V) {
+        bridge.onMenuToggle();
+      }
     },
     { axis: "y", filterTaps: true, pointer: { touch: true } },
   );
@@ -115,6 +133,7 @@ export function MobileMenuView({ snap, bridge }: { snap: MobileSnapshot; bridge:
       <button type="button" className="ph-sheet-scrim" aria-label="关闭菜单"
         onClick={() => bridge.onMenuToggle()} />
       <div className="ph-sheet" role="menu" aria-label="工作台菜单"
+        data-dragging={dragging ? "true" : undefined}
         onKeyDown={(e) => menuKeyDown(e, bridge.onMenuToggle)}
         style={{ transform: dy ? `translateY(${dy}px)` : undefined }}>
         <div className="ph-sheet-handle" aria-hidden="true" {...bind()} />
@@ -140,7 +159,7 @@ export function MobileDetailHeadView({ snap, bridge }: { snap: MobileSnapshot; b
   const e = snap.employee;
   const bindEdge = useDrag(
     ({ movement: [mx], velocity: [vx], last }) => {
-      if (last && (mx > 72 || vx > 0.45)) bridge.onBack();
+      if (last && (mx > GESTURE_CLOSE_PX || vx > GESTURE_FLICK_V)) bridge.onBack();
     },
     { axis: "x", filterTaps: true, pointer: { touch: true } },
   );

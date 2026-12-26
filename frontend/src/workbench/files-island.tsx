@@ -44,7 +44,7 @@
 // style.
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { EmptyState, ErrorRetry, LoadingSkeleton, VerificationLine } from "./state-island";
+import { EmptyState, ErrorRetry, LoadingSkeleton, NotConnectedState, VerificationLine } from "./state-island";
 import { lazyImport } from "./lazy-chunk";
 import { RichTextMount } from "./rich-text-mount";
 
@@ -560,9 +560,8 @@ function TrashView({
       </div>
       {trash.open &&
         (!live ? (
-          <div className="bc-note">
-            未连接后端，回收站连接后显示。删除经审批执行后，文件会先移进回收站，可在这里恢复。
-          </div>
+          <NotConnectedState className="bc-note"
+            text="回收站连接后显示。删除经审批执行后，文件会先移进回收站，可在这里恢复。" />
         ) : trash.loading && !trash.loaded ? (
           <LoadingSkeleton label="正在读取回收站…" rows={2} className="bc-note" />
         ) : trash.error ? (
@@ -690,7 +689,7 @@ export function FilesIslandView({
         </>
       )}
       {!snap.live ? (
-        <EmptyState className="bc-note" title="未连接后端"
+        <NotConnectedState className="bc-note"
           text="成果连接后显示在这里，不显示假成果。" />
       ) : snap.loading && artifacts.length === 0 && !resultText ? (
         <LoadingSkeleton label="正在读取成果…" rows={2} className="bc-note" />
