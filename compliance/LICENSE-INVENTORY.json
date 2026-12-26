@@ -6,7 +6,7 @@
       "name": "a2a-sdk",
       "registered": true,
       "risk": "low",
-      "version": "1.4.0"
+      "version": "1.4.1"
     },
     {
       "license": "Apache-2.0",
@@ -62,7 +62,7 @@
       "name": "annotated-doc",
       "registered": true,
       "risk": "low",
-      "version": "0.0.6"
+      "version": "0.0.7"
     },
     {
       "license": "MIT",
@@ -97,7 +97,7 @@
       "name": "apscheduler",
       "registered": true,
       "risk": "low",
-      "version": "3.11.3"
+      "version": "3.11.4"
     },
     {
       "license": "BSD License",
@@ -167,21 +167,21 @@
       "name": "bottle",
       "registered": true,
       "risk": "low",
-      "version": "0.13.4"
+      "version": "0.13.5"
     },
     {
       "license": "MIT",
       "name": "bracex",
       "registered": true,
       "risk": "low",
-      "version": "3.3"
+      "version": "3.4"
     },
     {
       "license": "MIT",
       "name": "cachetools",
       "registered": true,
       "risk": "low",
-      "version": "8.0.0"
+      "version": "8.0.5"
     },
     {
       "license": "Apache-2.0",
@@ -349,7 +349,7 @@
       "name": "exceptiongroup",
       "registered": true,
       "risk": "low",
-      "version": "1.3.1"
+      "version": "1.3.2"
     },
     {
       "license": "MIT",
@@ -426,7 +426,7 @@
       "name": "graphifyy",
       "registered": true,
       "risk": "low",
-      "version": "0.9.131"
+      "version": "0.9.133"
     },
     {
       "license": "Apache-2.0",
@@ -797,7 +797,7 @@
       "name": "numpy",
       "registered": true,
       "risk": "low",
-      "version": "2.5.4"
+      "version": "2.5.5"
     },
     {
       "license": "BSD-3-Clause",
@@ -944,7 +944,7 @@
       "name": "opik",
       "registered": true,
       "risk": "low",
-      "version": "2.5.7"
+      "version": "2.5.16"
     },
     {
       "license": "MPL-2.0 AND (Apache-2.0 OR MIT)",
@@ -972,7 +972,7 @@
       "name": "phonenumberslite",
       "registered": true,
       "risk": "low",
-      "version": "9.0.45"
+      "version": "9.0.46"
     },
     {
       "license": "MIT-CMU",
@@ -1126,14 +1126,14 @@
       "name": "pydantic",
       "registered": true,
       "risk": "low",
-      "version": "2.14.3"
+      "version": "2.14.4"
     },
     {
       "license": "MIT",
       "name": "pydantic-core",
       "registered": true,
       "risk": "low",
-      "version": "2.50.4"
+      "version": "2.50.5"
     },
     {
       "license": "MIT License",
@@ -1147,14 +1147,14 @@
       "name": "pydantic-settings",
       "registered": true,
       "risk": "low",
-      "version": "2.16.2"
+      "version": "2.16.4"
     },
     {
       "license": "BSD-2-Clause",
       "name": "pygments",
       "registered": true,
       "risk": "low",
-      "version": "2.21.0"
+      "version": "2.21.1"
     },
     {
       "license": "MIT",
@@ -1294,7 +1294,7 @@
       "name": "python-multipart",
       "registered": true,
       "risk": "low",
-      "version": "0.0.33"
+      "version": "0.0.37"
     },
     {
       "license": "MIT",
@@ -1357,7 +1357,7 @@
       "name": "pyyaml",
       "registered": true,
       "risk": "low",
-      "version": "6.0.3"
+      "version": "6.0.5"
     },
     {
       "license": "Apache-2.0",
@@ -1504,14 +1504,14 @@
       "name": "sherpa-onnx",
       "registered": true,
       "risk": "low",
-      "version": "2.0.1"
+      "version": "2.0.4"
     },
     {
       "license": "Apache-2.0",
       "name": "sherpa-onnx-core",
       "registered": true,
       "risk": "low",
-      "version": "2.0.1"
+      "version": "2.0.4"
     },
     {
       "license": "MIT",
@@ -1546,7 +1546,7 @@
       "name": "sqlalchemy",
       "registered": true,
       "risk": "low",
-      "version": "2.1.8"
+      "version": "2.1.10"
     },
     {
       "license": "BSD-3-Clause",
@@ -1609,7 +1609,7 @@
       "name": "tqdm",
       "registered": true,
       "risk": "low",
-      "version": "4.70.1"
+      "version": "4.70.2"
     },
     {
       "license": "Apache-2.0",
@@ -1861,7 +1861,7 @@
       "name": "urllib3",
       "registered": true,
       "risk": "low",
-      "version": "2.8.0"
+      "version": "2.8.1"
     },
     {
       "license": "MIT",
@@ -1889,7 +1889,7 @@
       "name": "wcmatch",
       "registered": true,
       "risk": "low",
-      "version": "13.0.1"
+      "version": "13.0.2"
     },
     {
       "license": "BSD-3-Clause",

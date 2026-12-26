@@ -7,7 +7,7 @@
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
-| a2a-sdk | 1.4.0 | Apache-2.0 | low |
+| a2a-sdk | 1.4.1 | Apache-2.0 | low |
 | absl-py | 2.5.1 | Apache-2.0 | low |
 | aiofile | 3.12.3 | Apache-2.0 | low |
 | aiohappyeyeballs | 2.7.1 | Python Software Foundation License | low |
@@ -15,12 +15,12 @@
 | aiologic | 0.17.1 | ISC | low |
 | aiosignal | 1.4.0 | Apache Software License | low |
 | aiosqlite | 0.22.1 | MIT License | low |
-| annotated-doc | 0.0.6 | MIT | low |
+| annotated-doc | 0.0.7 | MIT | low |
 | annotated-types | 0.8.0 | MIT | low |
 | anthropic | 2.8.0 | Apache-2.0 | low |
 | anyio | 4.16.0 | MIT | low |
 | apprise | 2.4.0 | BSD-2-Clause | low |
-| apscheduler | 3.11.3 | MIT | low |
+| apscheduler | 3.11.4 | MIT | low |
 | asgiref | 3.13.0 | BSD License | low |
 | attrs | 26.1.0 | MIT | low |
 | authlib | 1.9.5 | BSD-3-Clause | low |
@@ -30,9 +30,9 @@
 | beartype | 0.23.1 | MIT License | low |
 | boto3-stubs | 1.44.23 | MIT | low |
 | botocore-stubs | 1.43.126 | MIT | low |
-| bottle | 0.13.4 | MIT License | low |
-| bracex | 3.3 | MIT | low |
-| cachetools | 8.0.0 | MIT | low |
+| bottle | 0.13.5 | MIT License | low |
+| bracex | 3.4 | MIT | low |
+| cachetools | 8.0.5 | MIT | low |
 | caio | 0.12.10 | Apache-2.0 | low |
 | certifi | 2026.10.23 | Mozilla Public License 2.0 (MPL 2.0) | low |
 | cffi | 2.1.1 | MIT-0 | low |
@@ -56,7 +56,7 @@
 | docstring-parser | 0.18.0 | MIT License | low |
 | email-validator | 2.3.0 | Unlicense | low |
 | et-xmlfile | 2.0.0 | MIT | low |
-| exceptiongroup | 1.3.1 | MIT License | low |
+| exceptiongroup | 1.3.2 | MIT License | low |
 | fastapi | 0.162.5 | MIT | low |
 | fastmcp-slim | 4.1.2 | Apache-2.0 | low |
 | feedparser | 6.0.14 | BSD-2-Clause | low |
@@ -67,7 +67,7 @@
 | google-auth | 2.62.1 | Apache Software License | low |
 | google-genai | 3.0.0 | Apache-2.0 | low |
 | googleapis-common-protos | 1.76.0 | Apache Software License | low |
-| graphifyy | 0.9.131 | Apache-2.0 AND MIT | low |
+| graphifyy | 0.9.133 | Apache-2.0 AND MIT | low |
 | graphiti-core | 1.0.1 | Apache-2.0 | low |
 | greenlet | 3.5.6 | MIT AND PSF-2.0 | low |
 | griffelib | 2.4.1 | ISC | low |
@@ -120,7 +120,7 @@
 | networkx | 3.7 | UNREGISTERED | unknown |
 | nh3 | 0.3.8 | MIT | low |
 | nltk | 3.10.4 | Apache-2.0 | low |
-| numpy | 2.5.4 | BSD License | low |
+| numpy | 2.5.5 | BSD License | low |
 | oauthlib | 4.0.1 | BSD-3-Clause | low |
 | odfpy | 1.4.1 | Apache-2.0 | review |
 | olefile | 0.47 | BSD-2-Clause | low |
@@ -141,11 +141,11 @@
 | opentelemetry-sdk | 1.45.2 | Apache-2.0 | low |
 | opentelemetry-semantic-conventions | 0.66b2 | Apache-2.0 | low |
 | opentelemetry-util-http | 0.66b2 | Apache-2.0 | low |
-| opik | 2.5.7 | Apache-2.0 | low |
+| opik | 2.5.16 | Apache-2.0 | low |
 | orjson | 3.13.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | review |
 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | low |
 | pathable | 0.6.0 | Apache Software License | low |
-| phonenumberslite | 9.0.45 | Apache-2.0 | low |
+| phonenumberslite | 9.0.46 | Apache-2.0 | low |
 | pillow | 13.0.0 | MIT-CMU | low |
 | platformdirs | 4.14.5 | MIT | low |
 | playwright | 1.66.1 | Apache-2.0 | low |
@@ -167,11 +167,11 @@
 | pycasbin | 2.8.0 | Apache-2.0 | low |
 | pycparser | 3.12 | BSD-3-Clause | low |
 | pycrdt | 0.14.13 | MIT | low |
-| pydantic | 2.14.3 | MIT | low |
-| pydantic-core | 2.50.4 | MIT | low |
+| pydantic | 2.14.4 | MIT | low |
+| pydantic-core | 2.50.5 | MIT | low |
 | pydantic-monty-client | 1.6.0 | MIT License | low |
-| pydantic-settings | 2.16.2 | MIT | low |
-| pygments | 2.21.0 | BSD-2-Clause | low |
+| pydantic-settings | 2.16.4 | MIT | low |
+| pygments | 2.21.1 | BSD-2-Clause | low |
 | pyjwt | 2.15.1 | MIT | low |
 | pyobjc-core | 13.0 | MIT | low |
 | pyobjc-framework-cocoa | 13.0 | MIT | low |
@@ -191,7 +191,7 @@
 | python-docx | 1.2.0 | MIT | low |
 | python-dotenv | 1.2.4 | BSD-3-Clause | low |
 | python-frontmatter | 1.3.0 | MIT | low |
-| python-multipart | 0.0.33 | Apache-2.0 | low |
+| python-multipart | 0.0.37 | Apache-2.0 | low |
 | python-pptx | 1.0.2 | MIT | low |
 | pythonnet | 3.2.1 | MIT | low |
 | pytz | 2026.6 | MIT License | low |
@@ -200,7 +200,7 @@
 | pywin32 | 312 | Python Software Foundation License | low |
 | pywin32-ctypes | 0.2.3 | BSD-3-Clause | low |
 | pywinauto | 0.6.9 | BSD-3-Clause | low |
-| pyyaml | 6.0.3 | MIT | low |
+| pyyaml | 6.0.5 | MIT | low |
 | qdrant-client | 1.20.0 | Apache-2.0 | low |
 | qtpy | 2.4.3 | MIT | low |
 | rapidfuzz | 3.14.7 | MIT | low |
@@ -221,13 +221,13 @@
 | secretstorage | 3.5.0 | BSD-3-Clause | low |
 | segno | 1.6.6 | BSD-3-Clause | low |
 | sentry-sdk | 3.1.0 | MIT | low |
-| sherpa-onnx | 2.0.1 | Apache-2.0 | low |
-| sherpa-onnx-core | 2.0.1 | Apache-2.0 | low |
+| sherpa-onnx | 2.0.4 | Apache-2.0 | low |
+| sherpa-onnx-core | 2.0.4 | Apache-2.0 | low |
 | simpleeval | 1.0.8 | MIT | low |
 | six | 1.17.0 | MIT License | low |
 | sniffio | 1.3.1 | Apache Software License | low |
 | sortedcontainers | 2.4.0 | Apache Software License | low |
-| sqlalchemy | 2.1.8 | MIT | low |
+| sqlalchemy | 2.1.10 | MIT | low |
 | sse-starlette | 3.7.0 | BSD-3-Clause | low |
 | starlette | 1.10.0 | BSD-3-Clause | low |
 | structlog | 26.1.0 | MIT OR Apache-2.0 | low |
@@ -236,7 +236,7 @@
 | tenacity | 9.1.4 | Apache-2.0 | low |
 | tiktoken | 0.14.0 | MIT | low |
 | tomlkit | 0.15.3 | MIT | low |
-| tqdm | 4.70.1 | MPL-2.0 AND MIT | low |
+| tqdm | 4.70.2 | MPL-2.0 AND MIT | low |
 | trafilatura | 2.4.0 | Apache-2.0 | low |
 | tree-sitter | 0.25.2 | MIT | low |
 | tree-sitter-bash | 0.25.1 | UNREGISTERED | unknown |
@@ -272,11 +272,11 @@
 | tzlocal | 5.4.5 | MIT | low |
 | uiautomation | 2.0.29 | Apache-2.0 | low |
 | uncalled-for | 0.6.1 | MIT License | low |
-| urllib3 | 2.8.0 | MIT | low |
+| urllib3 | 2.8.1 | MIT | low |
 | uuid6 | 2025.0.1 | MIT | low |
 | uvicorn | 0.54.0 | BSD-3-Clause | low |
 | watchfiles | 1.3.0 | MIT License | low |
-| wcmatch | 13.0.1 | MIT | low |
+| wcmatch | 13.0.2 | MIT | low |
 | websockets | 17.4 | BSD-3-Clause | low |
 | wrapt | 2.5.2 | BSD-2-Clause | low |
 | xlsxwriter | 3.3.7 | BSD-2-Clause | low |

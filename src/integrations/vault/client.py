@@ -13,9 +13,9 @@ import os
 import logging
 from datetime import datetime
 
-logger = logging.getLogger(__name__)
-
 from ...common.redaction import redact_log_text
+
+logger = logging.getLogger(__name__)
 
 # Try importing hvac (HashiCorp Vault client)
 try:
