@@ -435,6 +435,33 @@ class _CheckedRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def _decode_http_body(raw: bytes, content_type: str) -> str:
+    """Decode an HTTP body honouring its declared charset.
+
+    The old unconditional utf-8/replace turned every GBK/Big5 page
+    into replacement-character mojibake.  Declared charset first
+    (unknown labels fall through), then the shared text-decode
+    authority, then replace as the last resort for a research
+    fetch that must not die on one bad page.
+    """
+    charset = ""
+    for part in str(content_type or "").split(";")[1:]:
+        part = part.strip()
+        if part.lower().startswith("charset="):
+            charset = part.split("=", 1)[1].strip().strip('"').strip("'")
+    if charset:
+        try:
+            return raw.decode(charset)
+        except (LookupError, UnicodeDecodeError):
+            pass
+    try:
+        from src.common.text_decode import decode_text_bytes
+
+        return decode_text_bytes(raw)
+    except Exception:  # noqa: BLE001 - last-resort research decode
+        return raw.decode("utf-8", errors="replace")
+
+
 def http_get(url: str, timeout: float, headers: Optional[Dict[str, str]] = None) -> str:
     _check_target(url)
     request_headers = {"User-Agent": _USER_AGENT, "Accept": "*/*"}
@@ -444,7 +471,8 @@ def http_get(url: str, timeout: float, headers: Optional[Dict[str, str]] = None)
     opener = urllib.request.build_opener(_CheckedRedirectHandler())
     with opener.open(request, timeout=timeout) as response:
         raw = response.read()
-    return raw.decode("utf-8", errors="replace")
+        content_type = response.headers.get("Content-Type", "")
+    return _decode_http_body(raw, content_type)
 
 
 # ------------------------------------------------------------------- providers

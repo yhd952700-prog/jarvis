@@ -28,7 +28,8 @@ from src.common.dot_path import MISSING, resolve_dot_path
 from src.common.http_client import http_request
 from src.common.xml_parse import XmlParseError, parse_xml
 
-from .base import PipelineContext, PipelineError, PipelineStage
+from .base import (PipelineContext, PipelineError, PipelineStage,
+                   validate_text_encoding)
 
 logger = logging.getLogger(__name__)
 
@@ -195,7 +196,7 @@ class FileSource(BaseSource):
                          batch_size=batch_size, description=description)
         self.file_path = file_path
         self.file_format = file_format.lower()
-        self.encoding = encoding
+        self.encoding = validate_text_encoding(encoding, self.name)
         self.csv_delimiter = csv_delimiter
         self.csv_has_header = csv_has_header
         self.json_path = json_path
@@ -245,7 +246,14 @@ class FileSource(BaseSource):
                 stage_name=self.name,
             )
 
-        self._file = open(self.file_path, mode="r", encoding=self.encoding)
+        # utf-8-sig on read: a BOM must not pollute the first CSV
+        # header / JSON token; identical to utf-8 when absent.
+        # newline="" is the csv module contract (quoted embedded
+        # newlines survive untranslated).
+        read_encoding = ("utf-8-sig" if self.encoding.lower()
+                         in ("utf-8", "utf8") else self.encoding)
+        self._file = open(self.file_path, mode="r",
+                          encoding=read_encoding, newline="")
         fmt = self._detect_format()
 
         if fmt == "txt":

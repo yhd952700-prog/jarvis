@@ -16,7 +16,12 @@ def b64_encode(raw: bytes) -> str:
 
 
 def b64_decode(text: str) -> bytes:
-    return base64.b64decode(text)
+    # validate=True: default mode silently discards non-alphabet
+    # characters, so a corrupted salt/hash/signature ("AP8=!!!")
+    # decoded as if intact.  ASCII whitespace (wrapped values)
+    # is stripped first; anything else junk is refused.
+    compact = "".join(str(text).split())
+    return base64.b64decode(compact, validate=True)
 
 
 __all__ = ["b64_decode", "b64_encode"]

@@ -28,7 +28,8 @@ from typing import Any, Dict, List, Optional, TextIO
 from src.common.chunking import chunked_batches
 from src.common.http_client import http_request
 
-from .base import PipelineContext, PipelineError, PipelineStage
+from .base import (PipelineContext, PipelineError, PipelineStage,
+                   validate_text_encoding)
 
 logger = logging.getLogger(__name__)
 
@@ -179,7 +180,7 @@ class FileSink(BaseSink):
                          description=description)
         self.file_path = file_path
         self.file_format = file_format.lower()
-        self.encoding = encoding
+        self.encoding = validate_text_encoding(encoding, self.name)
         self.mode = mode
         self.csv_delimiter = csv_delimiter
         self.indent = indent

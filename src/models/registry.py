@@ -535,7 +535,7 @@ class ModelRegistry:
             "exported_at": time.time(),
             "models": [asdict(m) for m in self._models.values()],
         }
-        export_path.write_text(json.dumps(data, indent=2))
+        export_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
         return str(export_path)
 
     def import_registry(self, path: str) -> int:

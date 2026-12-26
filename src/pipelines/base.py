@@ -13,6 +13,7 @@ Provides the foundational abstractions for building data pipelines:
 
 from __future__ import annotations
 
+import codecs
 import logging
 import time
 import uuid
@@ -79,6 +80,27 @@ class PipelineError(Exception):
         if self.pipeline_name:
             parts.append(f"[pipeline={self.pipeline_name}]")
         return " ".join(parts)
+
+
+def validate_text_encoding(encoding: Any, stage_name: str) -> str:
+    """Refuse unknown / non-text codecs at construction time.
+
+    ``open(encoding="rot13")`` only fails deep inside a run with a
+    bare LookupError; a configured encoding is user input and must
+    be judged where it enters.
+    """
+    name = str(encoding or "").strip()
+    try:
+        codecs.lookup(name)
+        "".encode(name)
+        b"".decode(name)
+    except (LookupError, UnicodeError) as exc:
+        raise PipelineError(
+            f"Unsupported text encoding: {encoding!r}",
+            stage_name=stage_name,
+            original_error=exc,
+        ) from exc
+    return name
 
 
 @dataclass

@@ -491,7 +491,8 @@ def generate_test_tsa_keypair(key_size: int = 2048) -> Tuple[bytes, bytes, bytes
         extfile.write_text(
             "basicConstraints=critical,CA:FALSE\n"
             "keyUsage=critical,digitalSignature\n"
-            "extendedKeyUsage=critical,timeStamping\n"
+            "extendedKeyUsage=critical,timeStamping\n",
+            encoding="utf-8",
         )
         # 1. CA root.
         r = subprocess.run(

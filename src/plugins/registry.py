@@ -70,7 +70,7 @@ class PluginRegistry:
         """Load registry from persistent storage."""
         if self.registry_path.exists():
             try:
-                data = json.loads(self.registry_path.read_text())
+                data = json.loads(self.registry_path.read_text(encoding="utf-8"))
                 self._registry = data.get("plugins", {})
             except Exception as e:
                 print(f"Warning: Failed to load plugin registry: {e}")

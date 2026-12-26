@@ -1233,7 +1233,15 @@ def _truncate(path: str, limit: int) -> Tuple[str, int]:
     payload = raw[:limit]
     try:
         return payload.decode("utf-8"), truncated
-    except UnicodeDecodeError:
+    except UnicodeDecodeError as exc:
+        # A cut landing mid-character is not a locale encoding:
+        # keep the intact UTF-8 head instead of mojibake-ing the
+        # whole output through the preferred-encoding fallback.
+        if truncated and exc.start >= len(payload) - 3:
+            try:
+                return payload[:exc.start].decode("utf-8"), truncated
+            except UnicodeDecodeError:
+                pass
         # PowerShell 5.1 在重定向时按控制台代码页输出；退回本机编码，
         # 总比把中文显示成问号强。Python/Node 走 UTF-8 分支。
         try:

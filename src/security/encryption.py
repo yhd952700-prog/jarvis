@@ -1279,11 +1279,11 @@ class EncryptionManager:
         """Encrypt file"""
         data = Path(input_path).read_bytes()
         encrypted = self.encrypt(data)
-        Path(output_path).write_text(encrypted)
+        Path(output_path).write_text(encrypted, encoding="utf-8")
 
     def decrypt_file(self, input_path: str, output_path: str) -> None:
         """Decrypt file"""
-        token = Path(input_path).read_text()
+        token = Path(input_path).read_text(encoding="utf-8")
         decrypted = self.decrypt(token)
         Path(output_path).write_bytes(decrypted)
 

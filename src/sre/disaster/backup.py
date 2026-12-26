@@ -88,7 +88,7 @@ class BackupManager:
 
         # Write backup to disk
         backup_path = os.path.join(self.backup_dir, f"backup_{record.backup_id}.json")
-        with open(backup_path, "w") as f:
+        with open(backup_path, "w", encoding="utf-8") as f:
             json.dump({
                 "backup_id": record.backup_id,
                 "timestamp": record.timestamp,
@@ -140,7 +140,7 @@ class RecoveryManager:
             )
 
         try:
-            with open(backup_path, "r") as f:
+            with open(backup_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
         except Exception as e:
             return RecoveryRecord(

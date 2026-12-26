@@ -236,6 +236,10 @@ class StagedPackage:
         try:
             with open(path, "r", encoding="utf-8-sig") as handle:
                 return handle.read()
+        except UnicodeDecodeError as exc:
+            raise SkillInstallError(
+                "技能清单不是 UTF-8 文本，拒绝安装；"
+                "请把清单文件转成 UTF-8 后重试。") from exc
         except OSError as exc:
             raise SkillInstallError(f"读取技能清单失败：{exc}") from exc
 

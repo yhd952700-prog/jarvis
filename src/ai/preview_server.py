@@ -83,7 +83,7 @@ def _self_check(url: str, timeout: float = 3.0) -> Dict[str, Any]:
         }
 
     title = ""
-    match = _TITLE_RE.search(body.decode("utf-8", errors="ignore"))
+    match = _TITLE_RE.search(body.decode("utf-8-sig", errors="replace"))
     if match:
         title = " ".join(match.group(1).split())[:120]
     return {
