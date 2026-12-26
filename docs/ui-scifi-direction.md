@@ -552,12 +552,12 @@ export const MOBILE_NAV_KEYS = ['overview', 'employees', 'workbench', 'approval'
 
 现状：`outline: none` 共 6 处，且全站没有 `:focus-visible` 规则，见：
 
-- [os.css L392](file:///D:/Jarvis-AI-OS/apps/console/console/src/os.css#L387-L394)（顶栏搜索输入）
-- [os.css L1017](file:///D:/Jarvis-AI-OS/apps/console/console/src/os.css#L1012-L1019)（登录输入）
-- [App.css L1104](file:///D:/Jarvis-AI-OS/apps/console/console/src/App.css#L1093-L1110)（对话输入框）
-- [App.css L1173](file:///D:/Jarvis-AI-OS/apps/console/console/src/App.css#L1165-L1178)（会话身份输入）
-- [App.css L1190](file:///D:/Jarvis-AI-OS/apps/console/console/src/App.css#L1180-L1191)（会话下拉）
-- [App.css L1317](file:///D:/Jarvis-AI-OS/apps/console/console/src/App.css#L1307-L1327)（画像输入/下拉）
+- os.css L392 (`apps/console/console/src/os.css`)（顶栏搜索输入）
+- os.css L1017 (`apps/console/console/src/os.css`)（登录输入）
+- App.css L1104 (`apps/console/console/src/App.css`)（对话输入框）
+- App.css L1173 (`apps/console/console/src/App.css`)（会话身份输入）
+- App.css L1190 (`apps/console/console/src/App.css`)（会话下拉）
+- App.css L1317 (`apps/console/console/src/App.css`)（画像输入/下拉）
 
 统一规则（追加到 `os.css` 末尾，优先级足够覆盖旧规则）：
 

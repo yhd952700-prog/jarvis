@@ -583,11 +583,11 @@ sub.data_scope = "department"
 
 | 文件 | 作用 |
 |------|------|
-| [src/identity/models.py](file:///d:/Jarvis-AI-OS/src/identity/models.py) | User 模型定义，含 account_type、business_role、data_scope 等字段 |
-| [src/identity/rbac.py](file:///d:/Jarvis-AI-OS/src/identity/rbac.py) | 权限枚举、业务角色预设、has_permission 检查逻辑 |
-| [src/identity/visibility.py](file:///d:/Jarvis-AI-OS/src/identity/visibility.py) | DataScopeFilter 数据范围过滤器 |
-| [src/identity/auth.py](file:///d:/Jarvis-AI-OS/src/identity/auth.py) | 认证工具（密码哈希、Token 生成/验证） |
-| [tests/identity/test_visibility_data_scope.py](file:///d:/Jarvis-AI-OS/tests/identity/test_visibility_data_scope.py) | 数据范围过滤单元测试 |
-| [tests/identity/test_business_roles_permissions.py](file:///d:/Jarvis-AI-OS/tests/identity/test_business_roles_permissions.py) | 业务角色权限单元测试 |
-| [tests/integration/test_account_system.py](file:///d:/Jarvis-AI-OS/tests/integration/test_account_system.py) | 账号系统集成测试 |
-| [tests/integration/test_data_scope_permissions.py](file:///d:/Jarvis-AI-OS/tests/integration/test_data_scope_permissions.py) | 数据范围 + 权限集成测试 |
+| src/identity/models.py (`src/identity/models.py`) | User 模型定义，含 account_type、business_role、data_scope 等字段 |
+| src/identity/rbac.py (`src/identity/rbac.py`) | 权限枚举、业务角色预设、has_permission 检查逻辑 |
+| src/identity/visibility.py (`src/identity/visibility.py`) | DataScopeFilter 数据范围过滤器 |
+| src/identity/auth.py (`src/identity/auth.py`) | 认证工具（密码哈希、Token 生成/验证） |
+| tests/identity/test_visibility_data_scope.py (`tests/identity/test_visibility_data_scope.py`) | 数据范围过滤单元测试 |
+| tests/identity/test_business_roles_permissions.py (`tests/identity/test_business_roles_permissions.py`) | 业务角色权限单元测试 |
+| tests/integration/test_account_system.py (`tests/integration/test_account_system.py`) | 账号系统集成测试 |
+| tests/integration/test_data_scope_permissions.py (`tests/integration/test_data_scope_permissions.py`) | 数据范围 + 权限集成测试 |

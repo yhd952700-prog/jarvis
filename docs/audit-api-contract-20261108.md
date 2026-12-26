@@ -48,24 +48,24 @@
 
 **前端位置**
 
-- [auth.ts](file:///d:/LiuHao-AI-OS/apps/console/console/src/lib/auth.ts#L423-L434)：`registerSelf()` 组装请求体
+- auth.ts (`apps/console/console/src/lib/auth.ts`)：`registerSelf()` 组装请求体
   ```ts
   body: JSON.stringify({ principal, secret, client: options.client })
   ```
-- [Login.tsx](file:///d:/LiuHao-AI-OS/apps/console/console/src/components/Login.tsx#L901-L905)：创建账户表单调用
+- Login.tsx (`apps/console/console/src/components/Login.tsx`)：创建账户表单调用
   `registerSelf(principal.trim(), secret, { remember, client: mode })`。
 - 表单变量名叫 `secret`（用户输入的是「密码」），语义上也错位。
 
 **后端位置**
 
-- [accounts.py](file:///d:/LiuHao-AI-OS/src/gateway/accounts.py#L117-L125)：`SelfRegisterRequest`
+- accounts.py (`src/gateway/accounts.py`)：`SelfRegisterRequest`
   ```python
   principal: str = Field(..., min_length=1, max_length=64)
   password:  str = Field(..., min_length=8, max_length=256)
   display_name: Optional[str] = Field(None, max_length=80)
   model_config = {"extra": "ignore"}
   ```
-- [accounts.py](file:///d:/LiuHao-AI-OS/src/gateway/accounts.py#L591-L617)：`POST /self-register` 只读
+- accounts.py (`src/gateway/accounts.py`)：`POST /self-register` 只读
   `payload.password` 与 `payload.display_name`。
 
 **具体差异**
@@ -89,14 +89,14 @@
 
 **前端位置**
 
-- [Projects.tsx](file:///d:/LiuHao-AI-OS/apps/console/console/src/pages/Projects.tsx#L182-L200)：删除流程
+- Projects.tsx (`apps/console/console/src/pages/Projects.tsx`)：删除流程
   ```ts
   if (err instanceof ApiError && err.status === 409 && err.code === 'project_has_goals') {
     const ok = window.confirm(...)   // 永不进入
     await deleteProject(id, true)    // 永不执行
   }
   ```
-- [errorMessage.ts](file:///d:/LiuHao-AI-OS/apps/console/console/src/lib/errorMessage.ts#L101-L105)：
+- errorMessage.ts (`apps/console/console/src/lib/errorMessage.ts`)：
   ```ts
   if (record.detail && typeof record.detail === 'object' && !Array.isArray(record.detail)) {
     const raw = (record.detail as Record<string, unknown>).code
@@ -104,16 +104,16 @@
   }
   ```
   只从 **`detail.code`** 取码。
-- [api.ts](file:///d:/LiuHao-AI-OS/apps/console/console/src/lib/api.ts#L155-L158)：`apiFetchWithStatus`
+- api.ts (`apps/console/console/src/lib/api.ts`)：`apiFetchWithStatus`
   用 `readError` 的 `parts.code` 构造 `ApiError`。
 
 **后端位置**
 
-- [projects.py](file:///d:/LiuHao-AI-OS/src/gateway/projects.py#L694-L710)：抛结构化 409
+- [projects.py](../src/gateway/projects.py#L694-L710)：抛结构化 409
   `deny(409, "project_has_goals", "...", goal_count=..., goals=...)`。
-- [main.py](file:///d:/LiuHao-AI-OS/src/gateway/main.py#L1601-L1625)：`structured_http_error_handler`
+- [main.py](../src/gateway/main.py#L1601-L1625)：`structured_http_error_handler`
   调用 `structured_error_body()`，把结构化 detail **摊平到顶层**。
-- [account_context.py](file:///d:/LiuHao-AI-OS/src/gateway/account_context.py#L125-L135)：
+- [account_context.py](../src/gateway/account_context.py#L125-L135)：
   ```python
   body = dict(detail)                        # {code, message, goal_count, goals}
   body.setdefault("detail", body.get("message"))   # detail 变成字符串
@@ -131,7 +131,7 @@
 
 **反证（同一仓库内两套解析互不一致）**：
 
-- [accounts.ts](file:///d:/LiuHao-AI-OS/apps/console/console/src/lib/accounts.ts#L150-L172) 读的是
+- accounts.ts (`apps/console/console/src/lib/accounts.ts`) 读的是
   **顶层 `body.code`**，与新的后端形状一致 → 账号页的稳定错误码是正常的。
 - 说明 `errorMessage.describeFailure` 是**漏改的一方**，而不是后端契约有问题。
 - 附带影响：`isRouteMissing` 判定 `404 && code === null`；账号路由若返回结构化 404（有 code），
@@ -145,19 +145,19 @@
 
 **前端位置**
 
-- [errorMessage.ts](file:///d:/LiuHao-AI-OS/apps/console/console/src/lib/errorMessage.ts#L45-L67)：`describeDetail`
+- errorMessage.ts (`apps/console/console/src/lib/errorMessage.ts`)：`describeDetail`
   - 字符串：只保留含中文的；
   - 数组：逐项递归；
   - 对象：**只读 `record.message`**，且要求含中文。
-- [errorMessage.ts](file:///d:/LiuHao-AI-OS/apps/console/console/src/lib/errorMessage.ts#L125-L142)：无文案时按状态码兜底。
+- errorMessage.ts (`apps/console/console/src/lib/errorMessage.ts`)：无文案时按状态码兜底。
 
 **后端位置**
 
-- [main.py](file:///d:/LiuHao-AI-OS/src/gateway/main.py#L1629-L1638)：统一 422 处理器
+- [main.py](../src/gateway/main.py#L1629-L1638)：统一 422 处理器
   ```python
   {"detail": public_validation_errors(exc.errors())}
   ```
-- [main.py](file:///d:/LiuHao-AI-OS/src/gateway/main.py#L1358-L1375)：`public_validation_errors`
+- [main.py](../src/gateway/main.py#L1358-L1375)：`public_validation_errors`
   返回 `{"loc": [...], "msg": "...", "type": "..."}`（敏感字段只保留这三项）。
 
 **具体差异**
@@ -177,7 +177,7 @@
 
 **前端位置**
 
-- [Butler.tsx](file:///d:/LiuHao-AI-OS/apps/console/console/src/pages/Butler.tsx#L154-L178)：`goalWorkMessage`
+- Butler.tsx (`apps/console/console/src/pages/Butler.tsx`)：`goalWorkMessage`
   ```ts
   const code = error instanceof ApiError ? error.code : null
   switch (code) { case 'agent_not_found': ... }
@@ -188,9 +188,9 @@
 
 **后端位置**
 
-- [ai_management.py](file:///d:/LiuHao-AI-OS/src/gateway/ai_management.py#L254-L281)：`GoalWorkError`
+- [ai_management.py](../src/gateway/ai_management.py#L254-L281)：`GoalWorkError`
   与 `_http_from_goal_error()` 输出 `{"code", "message"}`；
-- 经 [main.py](file:///d:/LiuHao-AI-OS/src/gateway/main.py#L1601-L1625) 摊平后，`code` 在顶层。
+- 经 [main.py](../src/gateway/main.py#L1601-L1625) 摊平后，`code` 在顶层。
 
 **具体差异**
 
@@ -207,12 +207,12 @@
 
 **前端位置**
 
-- [Operations.tsx](file:///d:/LiuHao-AI-OS/apps/console/console/src/pages/Operations.tsx#L370-L375)：
+- Operations.tsx (`apps/console/console/src/pages/Operations.tsx`)：
   ```tsx
   {Array.isArray(data.enforced_tiers) && data.enforced_tiers.length > 0
     ? data.enforced_tiers.join(' / ') : '—'}
   ```
-- [contracts.ts](file:///d:/LiuHao-AI-OS/apps/console/console/src/lib/contracts.ts#L252-L258)：
+- contracts.ts (`apps/console/console/src/lib/contracts.ts`)：
   ```ts
   export interface EnforcementPayload {
     enabled?: boolean
@@ -224,9 +224,9 @@
 
 **后端位置**
 
-- [policy.py](file:///d:/LiuHao-AI-OS/src/gateway/policy.py#L522-L525)：`GET /v1/policy/enforcement`
+- [policy.py](../src/gateway/policy.py#L522-L525)：`GET /v1/policy/enforcement`
   直接 `return describe_enforcement()`。
-- [_enforcement.py](file:///d:/LiuHao-AI-OS/src/kernels/_enforcement.py#L201-L218)：`describe()` 返回
+- [_enforcement.py](../src/kernels/_enforcement.py#L201-L218)：`describe()` 返回
   ```python
   {"env_var", "spec", "enabled", "enforced_actions", "count",
    "exempt_actions", "config_error"}
@@ -246,10 +246,10 @@
 
 ### L-1 聊天 `user_id`：前端仍在发，后端明确忽略
 
-- 前端：[chatClient.ts](file:///d:/LiuHao-AI-OS/apps/console/console/src/lib/chatClient.ts#L72-L78) 把
-  `userId` 写进 `POST /v1/chat/stream` 请求体；[chatClient.ts](file:///d:/LiuHao-AI-OS/apps/console/console/src/lib/chatClient.ts#L195-L203)
+- 前端：chatClient.ts (`apps/console/console/src/lib/chatClient.ts`) 把
+  `userId` 写进 `POST /v1/chat/stream` 请求体；chatClient.ts (`apps/console/console/src/lib/chatClient.ts`)
   把它拼进 `/v1/chat/history` 查询串。
-- 后端：[chat.py](file:///d:/LiuHao-AI-OS/src/gateway/chat.py#L219-L225) 注释与实现都写明
+- 后端：[chat.py](../src/gateway/chat.py#L219-L225) 注释与实现都写明
   「主体只来自身份令牌；请求体里的 `user_id` 一律不采信」。
 - 判断：**废弃参数**，不造成越权、不造成 403。建议后续清理 localStorage 里的
   `liuhao.user_id` 与调用方传参；当前保留也无害。响应里的 `user_id` 恒等于令牌 `principal`，
@@ -257,27 +257,27 @@
 
 ### L-2 知识库上传失败：错误码丢失
 
-- [knowledge.ts](file:///d:/LiuHao-AI-OS/apps/console/console/src/lib/knowledge.ts#L513-L545)：XHR 分支用
+- knowledge.ts (`apps/console/console/src/lib/knowledge.ts`)：XHR 分支用
   `new ApiError(xhr.status, parts.message)`，未传 `parts.code`。
 - 影响：上传失败的调用方若按 `code` 分支（如低质量提取 `low_quality_extraction`），
   会拿不到码。目前上传主流程只展示 `message`，未触发可见故障。
-- 另：`parseJobRow` 读 `row.error_code`（见 [knowledge.ts](file:///d:/LiuHao-AI-OS/apps/console/console/src/lib/knowledge.ts#L602-L676)），
+- 另：`parseJobRow` 读 `row.error_code`（见 knowledge.ts (`apps/console/console/src/lib/knowledge.ts`)），
   这是**作业轮询接口**的字段，与上传 XHR 无关，那条路径是对的。
 
 ### L-3 全局只读横幅文案与已具备的 `view_account` 能力不一致
 
-- [AccountChrome.tsx](file:///d:/LiuHao-AI-OS/apps/console/console/src/components/AccountChrome.tsx#L65-L73) 写
+- AccountChrome.tsx (`apps/console/console/src/components/AccountChrome.tsx`) 写
   「视角端点尚未上线；当前页面仍显示你自己的数据」。
-- 事实：[projects.py](file:///d:/LiuHao-AI-OS/src/gateway/projects.py#L582-L617) 已支持
-  `GET /v1/projects?view_account=`，且 [Projects.tsx](file:///d:/LiuHao-AI-OS/apps/console/console/src/pages/Projects.tsx#L84-L92)
+- 事实：[projects.py](../src/gateway/projects.py#L582-L617) 已支持
+  `GET /v1/projects?view_account=`，且 Projects.tsx (`apps/console/console/src/pages/Projects.tsx`)
   已在用。
-- 判定：App 级只读模式（`viewAs`，见 [App.tsx](file:///d:/LiuHao-AI-OS/apps/console/console/src/App.tsx#L208-L215)）
+- 判定：App 级只读模式（`viewAs`，见 App.tsx (`apps/console/console/src/App.tsx`)）
   确实不切数据源，所以文案方向没错；但"端点未上线"已过时，属**文案滞后**，不是契约断裂。
 
 ### L-4 `GET /v1/accounts` 返回 `members` 而非 `accounts`
 
-- 后端 [accounts.py](file:///d:/LiuHao-AI-OS/src/gateway/accounts.py#L665-L676) 返回
-  `{"members": [...], "count": n}`；前端 [accounts.ts](file:///d:/LiuHao-AI-OS/apps/console/console/src/lib/accounts.ts#L34-L37)
+- 后端 accounts.py (`src/gateway/accounts.py`) 返回
+  `{"members": [...], "count": n}`；前端 accounts.ts (`apps/console/console/src/lib/accounts.ts`)
   也读 `members` → **一致**。仅提醒：字段名不直观，后续不要有人"顺手改名"。
 
 ---
@@ -288,7 +288,7 @@
 |---|---|---|
 | `apiFetch` 全部请求 | `tokenHeaders(init.headers)`，双写私有头 + `Authorization` | 齐 |
 | 聊天 SSE / 历史 | `authHeaders()` 委托 `tokenHeaders` | 齐（历史缺口已修） |
-| 知识库上传 XHR | `tokenHeaders().forEach(... xhr.setRequestHeader)`（见 [knowledge.ts](file:///d:/LiuHao-AI-OS/apps/console/console/src/lib/knowledge.ts#L487-L490)） | 齐 |
+| 知识库上传 XHR | `tokenHeaders().forEach(... xhr.setRequestHeader)`（见 knowledge.ts (`apps/console/console/src/lib/knowledge.ts`)） | 齐 |
 | 登录 / 自助注册 / 恢复 | 裸 `fetch`，**故意不带**令牌（此时还没有令牌） | 正确 |
 | `/v1/ready` 探测 | 裸 `fetch`，公开端点 | 正确 |
 | 诊断包下载 | 额外 `X-LiuHao-Diagnostics-Filename`，令牌仍齐 | 齐 |
@@ -302,15 +302,15 @@
 
 ## 6. 并行工作留下的半成品（仅记录，不修）
 
-1. [auth.ts](file:///d:/LiuHao-AI-OS/apps/console/console/src/lib/auth.ts#L409-L421) 注释
+1. auth.ts (`apps/console/console/src/lib/auth.ts`) 注释
    「契约（后端实现中，前端先按此写）」——正是 H-1 的来源。后端已落地为 `password`，
    前端仍是计划稿的 `secret`。
 2. App 级 `viewAs` 只读模式：写操作禁用，但数据源不切换；Projects 页另有一套
    `view_account` 选择器。两套"视角"尚未统一（L-3）。
-3. [nonRootSurface.test.tsx](file:///d:/LiuHao-AI-OS/apps/console/console/src/pages/nonRootSurface.test.tsx#L70)
+3. nonRootSurface.test.tsx (`apps/console/console/src/pages/nonRootSurface.test.tsx`)
    注释称用量/备份/记忆端点"尚未挂载"——后端实际已有（`account_usage.py`、`account_backup.py`、
    `account_memory.py`）。属测试夹具滞后，不影响运行时。
-4. [Operations.tsx](file:///d:/LiuHao-AI-OS/apps/console/console/src/pages/Operations.tsx#L473-L476)
+4. Operations.tsx (`apps/console/console/src/pages/Operations.tsx`)
    注明健康规则因"指标发射器尚未接线"而全部停用——功能未完成，非契约断裂。
 
 ---

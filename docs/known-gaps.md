@@ -816,7 +816,7 @@ list/read 后仍落在正确账号空间。回归见
 
 ### 残余 2：`rmtree` 删除 `jarvis-maintenance-evidence` 不等于安全擦除
 
-**知道什么。** [temp_sweep.py](file:///d:/Jarvis-AI-OS/src/common/temp_sweep.py#L326-L341)
+**知道什么。** [temp_sweep.py](../src/common/temp_sweep.py#L326-L341)
 的 `_remove_quarantined()` 先把过期取证沙箱原子改名隔离，再交给
 `shutil.rmtree`。`rmtree` 只删除目录项、释放簇，**不覆盖数据块**：在同一个
 卷上，删除后的主密钥、令牌、凭据库内容仍可能被磁盘/日志/卷影副本恢复出来。
@@ -840,7 +840,7 @@ list/read 后仍落在正确账号空间。回归见
 `cipher /w` 处理所在卷，或改为逐文件调用已有的
 `src/common/windows_acl.py:secure_delete_file()` 并在文档里同时写明它
 **不能**覆盖 SSD 物理块。现有
-[`secure_delete_file`](file:///d:/Jarvis-AI-OS/src/common/windows_acl.py#L147-L176)
+[`secure_delete_file`](../src/common/windows_acl.py#L147-L176)
 只用于少量密钥文件，不是通用方案。
 
 ### 残余 1（已消除）：保留期内所有持密文件都收紧到当前用户
@@ -852,10 +852,10 @@ list/read 后仍落在正确账号空间。回归见
 `S-1-5-21-1173064321-3619361309-2059095201-2888008584`。
 
 **已消除。** `_EVIDENCE_SECRET_FILES`（
-[temp_sweep.py:136](file:///d:/Jarvis-AI-OS/src/common/temp_sweep.py#L130-L139)）
+[temp_sweep.py:136](../src/common/temp_sweep.py#L130-L139)）
 按真实沙箱逐项枚举后覆盖 8 个持密文件；
 `_tighten_evidence_secrets()`（
-[temp_sweep.py:306](file:///d:/Jarvis-AI-OS/src/common/temp_sweep.py#L306-L323)）
+[temp_sweep.py:306](../src/common/temp_sweep.py#L306-L323)）
 对每个文件用受保护 DACL 只保留当前用户。受控前后实测：继承态 5 ACE /
 `control=0x8404` / 含孤儿 SID / 全部 `inherited=True` → 收紧后 1 ACE /
 `control=0x9404` / 当前用户 / `inherited=False`，文件内容哈希与 mtime 不变。

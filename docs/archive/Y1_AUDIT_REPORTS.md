@@ -82,21 +82,21 @@
 ### P0-2：Docker 部署链路不稳定
 
 **根因分析**：
-- **Dockerfile 启动命令**：`CMD ["uvicorn", "src.api.app:create_app", "--factory"]` — 正确使用 `create_app` 工厂函数（[Dockerfile:16](file:///d:/LiuHao-AI-OS/Dockerfile#L16)）
-- **docker-compose.yml**：backend 使用 `build: .`，正确设置 `DATABASE_URL` 为 PostgreSQL（[docker-compose.yml:16](file:///d:/LiuHao-AI-OS/docker-compose.yml#L16)）
-- **前端 nginx 代理**：`/api/` 路径代理到 `http://backend:8000`，配置正确（[nginx.conf:14](file:///d:/LiuHao-AI-OS/frontend/nginx.conf#L14)）
+- **Dockerfile 启动命令**：`CMD ["uvicorn", "src.api.app:create_app", "--factory"]` — 正确使用 `create_app` 工厂函数（[Dockerfile:16](../../Dockerfile#L16)）
+- **docker-compose.yml**：backend 使用 `build: .`，正确设置 `DATABASE_URL` 为 PostgreSQL（[docker-compose.yml:16](../../docker-compose.yml#L16)）
+- **前端 nginx 代理**：`/api/` 路径代理到 `http://backend:8000`，配置正确（nginx.conf:14 (`frontend/nginx.conf`)）
 - **上次故障根因**：数据库密码认证失败，原因是 Docker volume 中残留旧密码，需要 `ALTER USER` 重置（已解决但仍需验证）
 - **当前风险**：Docker Compose 未经过完整启动验证，上次启动后 frontend 到 backend 的连通性未确认
 
 ### P0-3：未配置真实 LLM Provider
 
-**根因**：`.env.example` 中 `LLM_PROVIDER=mock` 默认使用 MockProvider（[app.py:95](file:///d:/LiuHao-AI-OS/src/api/app.py#L95)）
+**根因**：`.env.example` 中 `LLM_PROVIDER=mock` 默认使用 MockProvider（[app.py:95](../../src/api/app.py#L95)）
 **文件**：`src/ai/providers.py:MockProvider` 返回预设响应
 **影响**：所有 AI 功能返回假数据，无法产生真实业务结果
 
 ### P0-4：平台消息同步返回空列表
 
-**根因**：WhatsAppProvider 和 FacebookProvider 的 `fetch_messages/fetch_contacts` 方法返回空列表（[providers.py](file:///d:/LiuHao-AI-OS/src/integrations/providers.py)）
+**根因**：WhatsAppProvider 和 FacebookProvider 的 `fetch_messages/fetch_contacts` 方法返回空列表（providers.py (`src/integrations/providers.py`)）
 **影响**：统一收件箱无数据，多平台经营不可用
 
 ---
@@ -106,9 +106,9 @@
 ### P1-1：老板目标中心 — 无前端入口
 
 **已存在**：
-- [command_processor.py](file:///d:/LiuHao-AI-OS/src/ai/command_processor.py) — 目标解析（关键词匹配，非 LLM）
-- [planner.py](file:///d:/LiuHao-AI-OS/src/ai/planner.py) — 模板化任务分解（4 个硬编码模板）
-- [workflow_bridge.py](file:///d:/LiuHao-AI-OS/src/ai/workflow_bridge.py) — 计划→Workflow 转换
+- command_processor.py (`src/ai/command_processor.py`) — 目标解析（关键词匹配，非 LLM）
+- planner.py (`src/ai/planner.py`) — 模板化任务分解（4 个硬编码模板）
+- workflow_bridge.py (`src/ai/workflow_bridge.py`) — 计划→Workflow 转换
 
 **缺失**：
 - 前端目标输入页面（老板输入目标的入口）
@@ -120,8 +120,8 @@
 ### P1-2：自动获客引擎 — 数据源未打通
 
 **已存在**：
-- [engines.py](file:///d:/LiuHao-AI-OS/src/crm/engines.py) — 获客引擎代码
-- API：`/api/v1/crm/acquisition/run`（[crm.py:267](file:///d:/LiuHao-AI-OS/src/api/routes/crm.py#L267)）
+- engines.py (`src/crm/engines.py`) — 获客引擎代码
+- API：`/api/v1/crm/acquisition/run`（crm.py:267 (`src/api/routes/crm.py`)）
 
 **缺失**：
 - 真实海关数据源配置
@@ -131,7 +131,7 @@
 ### P1-3：失败恢复链 — 仅重试无恢复
 
 **已存在**：
-- Provider 层面指数退避重试（[providers.py:191](file:///d:/LiuHao-AI-OS/src/ai/providers.py#L191)）
+- Provider 层面指数退避重试（[providers.py:191](../../src/ai/providers.py#L191)）
 
 **缺失**：
 - 失败原因分类和分析
@@ -142,8 +142,8 @@
 ### P1-4：预算与 ROI — 无 ROI 计算
 
 **已存在**：
-- CostTracker 预算检查（[cost_tracker.py:170](file:///d:/LiuHao-AI-OS/src/ai/cost_tracker.py#L170)）
-- 子账号预算设置 API（[accounts.py:475](file:///d:/LiuHao-AI-OS/src/api/routes/accounts.py#L475)）
+- CostTracker 预算检查（cost_tracker.py:170 (`src/ai/cost_tracker.py`)）
+- 子账号预算设置 API（accounts.py:475 (`src/api/routes/accounts.py`)）
 
 **缺失**：
 - ROI 计算模型
@@ -213,7 +213,7 @@
 
 ### 根因 1：登录错误信息未区分类型
 
-**代码**：[auth.py:197](file:///d:/LiuHao-AI-OS/src/api/routes/auth.py#L197)
+**代码**：auth.py:197 (`src/api/routes/auth.py`)
 ```python
 if not user or not verify_password(login_data.password, user.hashed_password):
     raise HTTPException(status_code=401, detail="Invalid username or password")
@@ -222,7 +222,7 @@ if not user or not verify_password(login_data.password, user.hashed_password):
 
 ### 根因 2：无 Refresh Token 机制
 
-**代码**：[auth.py:31](file:///d:/LiuHao-AI-OS/src/identity/auth.py#L31)
+**代码**：auth.py:31 (`src/identity/auth.py`)
 ```python
 def create_access_token(data: dict) -> str:
     # 只生成 access token，无 refresh token
@@ -231,15 +231,15 @@ def create_access_token(data: dict) -> str:
 
 ### 根因 3：前端 API Base URL 与后端端口不一致
 
-**代码**：[frontend/.env:4](file:///d:/LiuHao-AI-OS/frontend/.env#L4)
+**代码**：frontend/.env:4 (`frontend/.env`)
 ```
 VITE_API_BASE=http://localhost:8001
 ```
-**问题**：后端实际端口是 8000（[docker-compose.yml:12](file:///d:/LiuHao-AI-OS/docker-compose.yml#L12)），但前端开发环境配置为 8001。**这是"网络连接异常"的核心原因之一。**
+**问题**：后端实际端口是 8000（[docker-compose.yml:12](../../docker-compose.yml#L12)），但前端开发环境配置为 8001。**这是"网络连接异常"的核心原因之一。**
 
 ### 根因 4：开发环境 CORS 配置正确但无端口限制
 
-**代码**：[app.py:380](file:///d:/LiuHao-AI-OS/src/api/app.py#L380)
+**代码**：[app.py:380](../../src/api/app.py#L380)
 ```python
 allow_origins=["*"]
 ```
@@ -247,7 +247,7 @@ allow_origins=["*"]
 
 ### 根因 5：前端 Token 仅存 localStorage
 
-**代码**：[auth.ts:13](file:///d:/LiuHao-AI-OS/frontend/src/services/auth.ts#L13)
+**代码**：auth.ts:13 (`frontend/src/services/auth.ts`)
 **问题**：localStorage 在无痕模式/隐私模式下可能不可用，导致登录后无法保持会话。
 
 ---
@@ -275,7 +275,7 @@ allow_origins=["*"]
 
 ### 根因 1：前端开发环境端口配置错误
 
-**问题**：`VITE_API_BASE=http://localhost:8001`（[frontend/.env:4](file:///d:/LiuHao-AI-OS/frontend/.env#L4)）
+**问题**：`VITE_API_BASE=http://localhost:8001`（frontend/.env:4 (`frontend/.env`)）
 后端实际端口是 8000。开发模式下前端从 8001 请求 API 会失败。
 **Docker 生产模式下**：前端 nginx 代理 `/api/` → `backend:8000`，此问题不存在。
 **本地开发模式下**：此配置导致"网络连接异常"。
@@ -290,11 +290,11 @@ allow_origins=["*"]
 
 ### 启动入口确认
 
-**Dockerfile**：[Dockerfile:16](file:///d:/LiuHao-AI-OS/Dockerfile#L16)
+**Dockerfile**：[Dockerfile:16](../../Dockerfile#L16)
 ```
 CMD ["uvicorn", "src.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
 ```
-**正确性**：`create_app` 是工厂函数（[app.py:367](file:///d:/LiuHao-AI-OS/src/api/app.py#L367)），`--factory` 参数正确。
+**正确性**：`create_app` 是工厂函数（[app.py:367](../../src/api/app.py#L367)），`--factory` 参数正确。
 
 ---
 

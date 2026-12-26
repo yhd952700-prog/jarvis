@@ -11,13 +11,13 @@
 
 | 来源 | 路径 | 记了什么 | 缺什么 |
 |---|---|---|---|
-| 执行 journal | [\_journal.py](file:///d:/Jarvis-AI-OS/src/kernels/execution/_journal.py)（表 `journal_events` / `journal_idempotency`，行 74/84） | `execution_started`、`task_started`、`task_completed`、`task_failed`、`execution_completed`、`execution_cancelled`；`task_completed` 的 payload 只有 **一个** `artifact_path` | 无版本、无哈希；一个任务写多个文件时只留一个；无“文件 → 执行”反查 |
-| 产物路径提取 | [\_\_init\_\_.py:936](file:///d:/Jarvis-AI-OS/src/kernels/execution/__init__.py#L936) `artifact_path_from_output` | 从输出字典的 `written` / `path` / `file` 取**第一个**非空值 | 多产物只取一个；这是执行内核的既定契约，本原型不另立标准 |
-| journal 落盘点 | [\_\_init\_\_.py:1568-1574](file:///d:/Jarvis-AI-OS/src/kernels/execution/__init__.py#L1568-L1574) | 任务标为 `COMPLETED` 后立刻写 `task_completed`（含 `artifact_path`） | 写完 journal 后没有第二个消费者 |
-| 执行身份 | [\_\_init\_\_.py:1277-1285](file:///d:/Jarvis-AI-OS/src/kernels/execution/__init__.py#L1277-L1285) | `execution_id = goal.id`，仅在 `journal is not None` 时设置 | 不接 journal 时 `_execution_id` 为 `None` |
-| 目标历史 | [ai_management.py:1004](file:///d:/Jarvis-AI-OS/src/gateway/ai_management.py#L1004) `_collect_artifacts` | 汇总 `capability_id == "file_write"` 的已完成任务，得到**去重后的相对路径字符串列表** `goal_entry["artifacts"]` | 丢失任务归属；无哈希/版本；只覆盖 `file_write` |
-| 目标 JSON 落盘 | [ai_management.py:316](file:///d:/Jarvis-AI-OS/src/gateway/ai_management.py#L316) `_save_goals` → `.jarvis_goals.json`（`JARVIS_WORKSPACE_ROOT` 可改向） | 顶层是 `{goal_id: entry}` | 同上 |
-| 文件浏览 | [files.py](file:///d:/Jarvis-AI-OS/src/gateway/files.py) | 只读列目录 / 读文件 | 没有索引、没有“谁写的” |
+| 执行 journal | [\_journal.py](../src/kernels/execution/_journal.py)（表 `journal_events` / `journal_idempotency`，行 74/84） | `execution_started`、`task_started`、`task_completed`、`task_failed`、`execution_completed`、`execution_cancelled`；`task_completed` 的 payload 只有 **一个** `artifact_path` | 无版本、无哈希；一个任务写多个文件时只留一个；无“文件 → 执行”反查 |
+| 产物路径提取 | [\_\_init\_\_.py:936](../src/kernels/execution/__init__.py#L936) `artifact_path_from_output` | 从输出字典的 `written` / `path` / `file` 取**第一个**非空值 | 多产物只取一个；这是执行内核的既定契约，本原型不另立标准 |
+| journal 落盘点 | [\_\_init\_\_.py:1568-1574](../src/kernels/execution/__init__.py#L1568-L1574) | 任务标为 `COMPLETED` 后立刻写 `task_completed`（含 `artifact_path`） | 写完 journal 后没有第二个消费者 |
+| 执行身份 | [\_\_init\_\_.py:1277-1285](../src/kernels/execution/__init__.py#L1277-L1285) | `execution_id = goal.id`，仅在 `journal is not None` 时设置 | 不接 journal 时 `_execution_id` 为 `None` |
+| 目标历史 | [ai_management.py:1004](../src/gateway/ai_management.py#L1004) `_collect_artifacts` | 汇总 `capability_id == "file_write"` 的已完成任务，得到**去重后的相对路径字符串列表** `goal_entry["artifacts"]` | 丢失任务归属；无哈希/版本；只覆盖 `file_write` |
+| 目标 JSON 落盘 | [ai_management.py:316](../src/gateway/ai_management.py#L316) `_save_goals` → `.jarvis_goals.json`（`JARVIS_WORKSPACE_ROOT` 可改向） | 顶层是 `{goal_id: entry}` | 同上 |
+| 文件浏览 | [files.py](../src/gateway/files.py) | 只读列目录 / 读文件 | 没有索引、没有“谁写的” |
 | 审计链 | `audit_store.db`（`src/kernels/audit/`） | principal / action / outcome / 哈希链 | 不记产物路径，不能当产物索引 |
 
 **结论**：现在能回答的第一问只能靠解析 `.jarvis_goals.json` 的一段字符串；第二问（文件 → 执行）**当前无任何实现**。
@@ -36,7 +36,7 @@
 
 ## 3. 索引结构
 
-模块：[src/artifacts/index.py](file:///d:/Jarvis-AI-OS/src/artifacts/index.py)，表 `artifact_writes`。
+模块：[src/artifacts/index.py](../src/artifacts/index.py)，表 `artifact_writes`。
 
 ### 3.1 主键与唯一约束
 
@@ -94,7 +94,7 @@ execution_id  ←  journal 的 execution_id（当前 = Goal.id）
 
 ### 3.5 路径安全与诚实性
 
-- 所有路径先过 [resolve_in_workspace](file:///d:/Jarvis-AI-OS/src/ai/workspace.py)（realpath 消解 `..`、符号链接），越界抛 `WorkspaceViolation`，**fail-closed**。
+- 所有路径先过 [resolve_in_workspace](../src/ai/workspace.py)（realpath 消解 `..`、符号链接），越界抛 `WorkspaceViolation`，**fail-closed**。
 - 文件不在盘上仍然记账（`content_sha256 = NULL`），`verify()` 如实返回 `missing`，不假装成功。
 - 不上传、不复制文件内容；索引只存路径 + 哈希。
 
@@ -257,7 +257,7 @@ self._runtime = AgentRuntime(..., journal=journal, artifact_index=artifact_index
 
 ### 7.1 索引单元测试
 
-文件：[tests/artifacts/test_artifact_index.py](file:///d:/Jarvis-AI-OS/tests/artifacts/test_artifact_index.py)。13 条，全部通过：
+文件：[tests/artifacts/test_artifact_index.py](../tests/artifacts/test_artifact_index.py)。13 条，全部通过：
 
 ```
 python -m pytest tests/artifacts/test_artifact_index.py -q
@@ -284,7 +284,7 @@ python -m pytest tests/artifacts/test_artifact_index.py -q
 
 ### 7.2 接线验收
 
-文件：[tests/artifacts/test_artifact_wiring.py](file:///d:/Jarvis-AI-OS/tests/artifacts/test_artifact_wiring.py)。7 条，全部通过：
+文件：[tests/artifacts/test_artifact_wiring.py](../tests/artifacts/test_artifact_wiring.py)。7 条，全部通过：
 
 ```
 python -m pytest tests/artifacts/test_artifact_index.py tests/artifacts/test_artifact_wiring.py -q

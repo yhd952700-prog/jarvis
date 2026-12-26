@@ -547,7 +547,7 @@ Thread (idle) jarvis-diag
 3. **不可自愈**：事件循环就停在那一行，后续每个请求都在等同一个卡住的 `Thread.start`，
    重启是唯一出口 —— 这正是用户描述的"死"。
 
-**修复**（[main.py](file:///d:/Jarvis-AI-OS/src/gateway/main.py) 的
+**修复**（[main.py](../../src/gateway/main.py) 的
 `install_nonblocking_worker_start()`，在 lifespan 起跑时安装）：
 
 - 只替换 anyio 自己的 `WorkerThread.start`：线程照常创建、任务照常入队，**唯独省掉
@@ -565,12 +565,12 @@ Thread (idle) jarvis-diag
   `test_default_executor_threads_are_created_before_first_to_thread` 现场变红，
   错误信息正是"默认线程池没有被预热：运行期第一次 submit 会在事件循环里建线程（D-1）"，
   说明这条护栏不是空转。
-- 探针池预热（[health.py](file:///d:/Jarvis-AI-OS/src/gateway/health.py) 的
+- 探针池预热（[health.py](../../src/gateway/health.py) 的
   `warm_probe_pool()`）：`ThreadPoolExecutor` 是"第一次 submit 才建线程"，而
   `_run_probe` 走 `loop.run_in_executor(_PROBE_POOL, ...)`，所以**第一个** `/v1/health`
   也会在事件循环里现场 `Thread.start`。启动时预热 4 条线程后，探针路径上不再有任何
   运行期线程创建。
-- 默认线程池预热（[main.py](file:///d:/Jarvis-AI-OS/src/gateway/main.py) 的
+- 默认线程池预热（[main.py](../../src/gateway/main.py) 的
   `warm_default_executor()`）：`asyncio.to_thread`（知识库文档解析）用的是
   `loop.run_in_executor(None, ...)` 的默认执行器，**同一类"首次 submit 才建线程"**。
   `ThreadPoolExecutor` 的线程数不会超过 `max_workers`，所以启动时（CPU 空闲）用栅栏把
@@ -700,7 +700,7 @@ Thread 520 (idle): "MainThread"
 （超时用 `asyncio.shield`，上一发不会被取消，会继续占着线程）一旦超过 2 条，第三次
 submit 就在事件循环线程里现场 `Thread.start` → 满载时永不自愈。
 
-**修复**（[health.py](file:///d:/Jarvis-AI-OS/src/gateway/health.py)）：改成与
+**修复**（[health.py](../../src/gateway/health.py)）：改成与
 `warm_default_executor()` 相同的栅栏法 —— 提交 N 个任务，每个都卡在
 `threading.Barrier(N)` 上，逼迫执行器真的建出 N 条线程，再一起放行；返回值改为
 **实际线程数**（`len(_PROBE_POOL._threads)`），不再硬编码 4。
@@ -734,7 +734,7 @@ submit 就在事件循环线程里现场 `Thread.start` → 满载时永不自�
 > 用户只能拿到 503 的兜底文案。不要把繁忙报文改回旧形状；`status=busy` 的语义
 > 已保留在 `code=PROBE_BUSY` 和中文 `message` 里。
 
-护栏：[test_production.py](file:///d:/Jarvis-AI-OS/tests/observability/test_production.py)
+护栏：[test_production.py](../../tests/observability/test_production.py)
 的 `TestHttpEndpoints::test_probe_timeout_503_uses_four_fields` 参数化覆盖
 `/v1/ready/subsystems` 与 `/v1/production/preflight`，断言
 `set(body) == {code, message, correlation_id, retry_after}`、`code=PROBE_BUSY`、
@@ -747,7 +747,7 @@ submit 就在事件循环线程里现场 `Thread.start` → 满载时永不自�
 是端口占用探测结果，`src/ai/employee.py` 的 `BUSY` 与 `apps/console/.../employees.ts`
 的 `'busy'` 是员工运行态。
 
-**残留（未改，如实登记）**：[main.py](file:///d:/Jarvis-AI-OS/src/gateway/main.py#L536-L548)
+**残留（未改，如实登记）**：[main.py](../../src/gateway/main.py#L536-L548)
 里的 `OverloadGuardMiddleware` 在"在途请求超过上限"时仍回旧的五字段形状
 （`status` / `reason:"too_many_in_flight"` / `status_label` / `user_message` /
 `max_in_flight`）。它没有走 `_busy_response`，本轮只统一了**探针超时**这一类；

@@ -71,8 +71,8 @@ python scripts/verify_openapi_contract.py
 
 | 文件 | 作用 |
 | --- | --- |
-| [package-frozen.ps1](file:///d:/LiuHao-AI-OS/scripts/release/package-frozen.ps1) | 主编排脚本，`-DryRun` 只校验 |
-| [freeze_checks.py](file:///d:/LiuHao-AI-OS/scripts/release/freeze_checks.py) | 四条硬门禁：`deps` / `env` / `frontend-source` / `frontend-payload` |
+| [package-frozen.ps1](../scripts/release/package-frozen.ps1) | 主编排脚本，`-DryRun` 只校验 |
+| [freeze_checks.py](../scripts/release/freeze_checks.py) | 四条硬门禁：`deps` / `env` / `frontend-source` / `frontend-payload` |
 
 ### 1.1 固定下来的参数
 

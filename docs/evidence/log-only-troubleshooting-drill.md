@@ -48,7 +48,7 @@
        处理：结束占用该端口的进程后重试，或用 --api-port 指定其它端口（例如 --api-port 18222）。
 ```
 
-**判定：能定位。** 端口、占用者 PID、进程名、处置动作都给全了，30 秒内可结论。代码位置：[start_jarvis.py](file:///d:/Jarvis-AI-OS/scripts/start_jarvis.py#L202-L208)。
+**判定：能定位。** 端口、占用者 PID、进程名、处置动作都给全了，30 秒内可结论。代码位置：[start_jarvis.py](../../scripts/start_jarvis.py#L202-L208)。
 
 **补充样本：直接启动网关（绕过启动器）**，`error.log` 里是：
 
@@ -287,7 +287,7 @@ evt=startup.degraded components=["audit","conversation_store"] ready=false
 console build output at D:\Jarvis-AI-OS\.logdrill\f6\emptydist has no index.html -- not serving it (run `npm run build` in apps/console/console)
 ```
 
-这条 WARNING **只出现在 stderr**，`jarvis.log` 里没有。原因：`python -m src.gateway` 会先执行包的 `__init__`，而 [__init__.py](file:///d:/Jarvis-AI-OS/src/gateway/__init__.py#L21) 在导入 `main` 时就构建了 app，此时日志还没初始化；INFO 被丢弃，WARNING 走 `lastResort` 打到 stderr。对应代码：[console_static.py](file:///d:/Jarvis-AI-OS/src/gateway/console_static.py#L135-L154) 与 [console_static.py](file:///d:/Jarvis-AI-OS/src/gateway/console_static.py#L189)。
+这条 WARNING **只出现在 stderr**，`jarvis.log` 里没有。原因：`python -m src.gateway` 会先执行包的 `__init__`，而 [__init__.py](../../src/gateway/__init__.py#L21) 在导入 `main` 时就构建了 app，此时日志还没初始化；INFO 被丢弃，WARNING 走 `lastResort` 打到 stderr。对应代码：[console_static.py](../../src/gateway/console_static.py#L135-L154) 与 [console_static.py](../../src/gateway/console_static.py#L189)。
 
 **缺什么**：缺失资源的 404、dist 路径、构建时间/文件数、是否走了兜底。
 

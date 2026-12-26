@@ -10,10 +10,10 @@
 # SBOM 与许可证合规报告 —— 贾维斯 Jarvis AI OS 0.1.1
 
 > 审计日期：2026-11-08T07:16:07+08:00
-> 审计脚本：[sbom_audit.py](file:///D:/Jarvis-AI-OS/dist/release-gate/sbom_audit.py)
-> SBOM：[sbom-cyclonedx.json](file:///D:/Jarvis-AI-OS/dist/release-gate/sbom-cyclonedx.json)
-> 机器证据：[license-audit.json](file:///D:/Jarvis-AI-OS/dist/release-gate/license-audit.json)
-> 逐包清单：[license-inventory.csv](file:///D:/Jarvis-AI-OS/dist/release-gate/license-inventory.csv)
+> 审计脚本：sbom_audit.py (`dist/release-gate/sbom_audit.py`)
+> SBOM：sbom-cyclonedx.json (`dist/release-gate/sbom-cyclonedx.json`)
+> 机器证据：license-audit.json (`dist/release-gate/license-audit.json`)
+> 逐包清单：license-inventory.csv (`dist/release-gate/license-inventory.csv`)
 
 ## 1. 结论
 

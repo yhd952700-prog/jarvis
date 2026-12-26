@@ -29,7 +29,7 @@
 | 后端关闭注册 | — | 中性文案：「当前不允许自行创建账户，请联系设备管理员」 |
 | 主账号创建流程 | 管理页 | 保留在「成员与权限管理」页（激活码仍在那里生成），登录页不再暴露 |
 
-自动化断言：[Login.account.test.tsx](file:///d:/Jarvis-AI-OS/apps/console/console/src/components/Login.account.test.tsx) 覆盖 "无邀请码字段 / 创建成功导航裁剪 / 关闭注册中性文案"。
+自动化断言：Login.account.test.tsx (`apps/console/console/src/components/Login.account.test.tsx`) 覆盖 "无邀请码字段 / 创建成功导航裁剪 / 关闭注册中性文案"。
 
 ## 三、总览页 P0 / P1 / P2
 
@@ -96,7 +96,7 @@
 | 恢复码页 | 「可在登录页重新认领」；出现"成员账号" | 「只能在全新实例（本机还没有任何账号）首次启动时导入；已有账号时不可导入，也不会覆盖」；层级词移除 |
 | 登录页迁移入口 | 已有账号时仍可能触发 409 原文 | 409 统一翻译成「本机已有账号，备份包只能在全新实例上导入；请直接登录，或创建账户」 |
 
-回归断言：[nonRootSurface.test.tsx](file:///d:/Jarvis-AI-OS/apps/console/console/src/pages/nonRootSurface.test.tsx) 新增「已初始化本机无导入入口」「恢复页不含层级词」。
+回归断言：nonRootSurface.test.tsx (`apps/console/console/src/pages/nonRootSurface.test.tsx`) 新增「已初始化本机无导入入口」「恢复页不含层级词」。
 
 ## 七、自动化门禁（每轮构建都跑）
 
@@ -178,7 +178,7 @@
 | `GET|POST /v1/memory/custody`（子） | `200`，`enabled` 从 `false → true → false`；根的开关不受影响 |
 | 检索 `q=friday`（子 `self` / 根 `subtree`） | 均 `200`，命中子账号自己的 1 条 |
 
-自动化断言：[Memory.test.tsx](file:///d:/Jarvis-AI-OS/apps/console/console/src/pages/Memory.test.tsx)
+自动化断言：Memory.test.tsx (`apps/console/console/src/pages/Memory.test.tsx`)
 7 个用例钉死「真实字段展示 / 非根只发 self / 中性空态 / 路由缺失不伪造 /
 整棵范围切换 / 代管开关真实 POST / 只读禁用」。
 
