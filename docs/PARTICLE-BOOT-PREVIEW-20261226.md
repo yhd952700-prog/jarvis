@@ -66,3 +66,21 @@ needs Hughes approval after seeing the preview.
   bubble text correct, workbench morph in, 22/22 images loaded,
   pageerror 0, replay resets, skip lands on workbench, screenshots
   boot-v4-20261226/{mid,end,toggled}.png eyeballed.
+
+## Fifth version preview (2026-12-26, Hughes: Pokemon warmth fits Jarvis)
+- Deliverable: `JARVIS-14吉祥物粒子开机预览-第五版.html` in
+  your_files, 151,718B, md5 f41d5a66, single-file no CDN.
+  Pokemon-style warm choreography only (no characters, scenes or
+  music copied): 14-colour particle ring, mascots reassemble from
+  particles one by one (the one Digimon technique Hughes approved
+  borrowing), split-screen vignette bands (morning meeting corner /
+  desk area / tea corner) each mascot doing its own work, time-of-day
+  greeting, group freeze + JARVIS. No blocky 3D office (Hughes found
+  the third version office ugly). Hover wave, click jump. Skippable,
+  replay, prefers-reduced-motion, low-spec particle density.
+  Preview only; formal boot unchanged; Hughes decides among versions.
+- Verified: headless Chromium, 14 cards in, 3 vignette bands in,
+  14 images loaded, caption in, greeting correct, overflow 0,
+  pageerror 0, replay resets, skip lands freeze, click jump ok,
+  screenshots boot-v5-20261226/{mid,end}.png eyeballed (greeting
+  overlap fixed, re-verified).

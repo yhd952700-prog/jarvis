@@ -49,3 +49,11 @@ def test_fourth_version_register_present():
                    "CEO report bubble", "demo data",
                    "bind real task", "81c4526e"):
         assert needle in text, needle
+
+
+def test_fifth_version_register_present():
+    text = DOC.read_text(encoding="utf-8")
+    for needle in ("Fifth version preview", "warm choreography only",
+                   "reassemble from", "vignette bands",
+                   "No blocky 3D office", "f41d5a66"):
+        assert needle in text, needle
