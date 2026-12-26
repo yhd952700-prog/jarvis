@@ -17,6 +17,7 @@ import threading
 from typing import Any, Dict, Iterable, List, Optional
 
 from ..common.data_paths import data_store_path
+from ..common.principal_names import normalize_principal
 
 logger = logging.getLogger(__name__)
 
@@ -211,8 +212,8 @@ def record_usage(
     归属。``'global'`` 不是 Space id（只代表当前 Space 内共享），
     归一为 legacy 防假归属。
     """
-    actor_id = str(actor or "").strip()
-    owner_id = str(key_owner or actor_id).strip()
+    actor_id = normalize_principal(actor)
+    owner_id = normalize_principal(key_owner) or actor_id
     correlation = str(correlation_id or "").strip()
     space = str(space_id or "").strip()
     if space == "global":
@@ -444,10 +445,12 @@ def usage_summary(
     ``owners`` 把账单限定在给定账号集合内（根=目标子树，成员=本人）；不传
     表示不做归属过滤（仅供进程内诊断，不暴露给 HTTP）。
     """
-    pid = str(principal or "").strip()
+    pid = normalize_principal(principal)
     scope_owners = None
     if owners is not None:
-        scope_owners = tuple(dict.fromkeys(str(item) for item in owners if item))
+        scope_owners = tuple(dict.fromkeys(
+            normalize_principal(item) for item in owners
+            if normalize_principal(item)))
 
     # R2 修复：汇总改走 SQL 侧 GROUP BY 聚合（整数求和精确、行数无关），
     # 不再把全表拉回 Python 逐行分桶。成员视角的 actor 过滤同样下推 SQL，
@@ -613,10 +616,12 @@ def usage_events(
     每笔都带成本（未定价模型 ``cost=None`` + ``pricing_status="unknown"``），
     因此"这笔钱是谁花的"可以直接在接口里回答，不用再去翻 SQLite。
     """
-    pid = str(principal or "").strip()
+    pid = normalize_principal(principal)
     scope_owners = None
     if owners is not None:
-        scope_owners = tuple(dict.fromkeys(str(item) for item in owners if item))
+        scope_owners = tuple(dict.fromkeys(
+            normalize_principal(item) for item in owners
+            if normalize_principal(item)))
 
     try:
         limit_value = max(1, min(int(limit), 200))
@@ -646,10 +651,10 @@ def usage_events(
     else:
         if actor:
             clauses.append("actor = ?")
-            params.append(str(actor))
+            params.append(normalize_principal(actor))
         if key_owner:
             clauses.append("key_owner = ?")
-            params.append(str(key_owner))
+            params.append(normalize_principal(key_owner))
     if correlation_id:
         clauses.append("correlation_id = ?")
         params.append(str(correlation_id))

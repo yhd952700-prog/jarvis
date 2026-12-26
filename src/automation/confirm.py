@@ -14,6 +14,7 @@ import time
 from typing import Callable
 
 from src.common.hash_chain import sha256_text as _sha256
+from src.common.principal_names import normalize_principal
 from src.common.sqlite_store import SqliteCloseMixin
 
 from .contracts import (
@@ -85,7 +86,8 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
         if kind != "human":
             # 服务身份永远不能确认任何动作。
             raise AutomationError("service_identity", "只有人类主体可以签发确认票据")
-        if not str(principal or "").strip():
+        principal = normalize_principal(principal)
+        if not principal:
             raise AutomationError("principal_missing")
         if not str(session_id or "").strip():
             raise AutomationError("session_missing")
@@ -110,7 +112,7 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
                 "VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, NULL)",
                 (
                     ticket_id,
-                    str(principal),
+                    principal,
                     str(session_id),
                     step,
                     str(action_fingerprint),
@@ -122,7 +124,7 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
 
         return ConfirmationTicket(
             ticket=token,
-            principal=str(principal),
+            principal=principal,
             session_id=str(session_id),
             step_no=step,
             action_fingerprint=str(action_fingerprint),
@@ -141,6 +143,7 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
         action_fingerprint: str,
     ) -> TicketConsumeResult:
         ticket_id = _sha256(str(ticket or ""))
+        principal = normalize_principal(principal)
         now = self._clock()
 
         with self._lock:
@@ -155,7 +158,7 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
                     return TicketConsumeResult(ok=False, reason="not_found")
 
                 if (
-                    row["principal"] != str(principal)
+                    normalize_principal(row["principal"]) != principal
                     or row["session_id"] != str(session_id)
                     or int(row["step_no"]) != int(step_no)
                     or row["action_fingerprint"] != str(action_fingerprint)
@@ -175,7 +178,8 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
                     (
                         now,
                         ticket_id,
-                        str(principal),
+                        # 存量行可能是旧拼写, UPDATE 按行内原值匹配
+                        row["principal"],
                         str(session_id),
                         int(step_no),
                         str(action_fingerprint),
@@ -196,7 +200,7 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
             ok=True,
             ticket=ConfirmationTicket(
                 ticket=str(ticket),
-                principal=str(principal),
+                principal=principal,
                 session_id=str(session_id),
                 step_no=int(step_no),
                 action_fingerprint=str(action_fingerprint),

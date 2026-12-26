@@ -47,6 +47,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
 
+from ..common.principal_names import normalize_principal
+
 STALE_SECONDS = 600.0
 MAX_KEY_LENGTH = 200
 
@@ -128,6 +130,9 @@ class IdempotencyStore:
                 fn: Callable[[], Dict[str, Any]]
                 ) -> Tuple[int, Dict[str, Any], bool]:
         """执行 fn 或重放既有结果。返回 (status, body, replayed)。"""
+        # 作用域主体归一: human:alice 与 alice 同一作用域, 同键换
+        # 拼写不得双执行 (principal 扫查第二批)。
+        principal = normalize_principal(principal)
         key = (key or "").strip()
         if not key:
             result = fn()

@@ -25,6 +25,7 @@ from .idempotency import IdempotencyConflict, idempotent_response, run_idempoten
 from ..company_space.email_policy import validate_allowed_domains
 from ..workbench.store import get_workbench_store
 from .account_context import AccountContext, require_account_principal, require_write_account_principal
+from ..common.principal_names import normalize_principal
 
 router = APIRouter(prefix="/v1", tags=["company-space"])
 
@@ -59,10 +60,10 @@ def _policy_http(e: MemberPolicyError):
 def _principal_exists(ctx, principal_id: str) -> bool:
     """加成员验 principal 真实存在（P1 两面收敛）：本人恒存在；
     其余须是账号树节点或已注册 human 身份。任意字符串不再可加。"""
-    target = str(principal_id or "").strip()
+    target = normalize_principal(principal_id)
     if not target:
         return False
-    if target == ctx.principal:
+    if target == normalize_principal(ctx.principal):
         return True
     try:
         from ..kernels.identity import (get_identity_manager,

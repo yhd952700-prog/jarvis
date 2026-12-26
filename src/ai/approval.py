@@ -21,6 +21,8 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from src.common.principal_names import normalize_principal
+
 from .observability import observe
 
 logger = logging.getLogger("jarvis.ai.approval")
@@ -353,6 +355,7 @@ class ApprovalWorkflow:
         requester 的 bot 绑定解析（resolve_bot_space，绑定为唯一
         权威）；解析不到为 None（global_legacy 口径），不猜测。
         """
+        requester = normalize_principal(requester)
         resolved_space = str(space_id or "").strip() or None
         if resolved_space is None:
             try:
@@ -418,6 +421,7 @@ class ApprovalWorkflow:
     ) -> Optional[ApprovalRequest]:
         # 全程串行：查 pending→审计→落盘→推进内存不可交错，
         # 并发双 decide 恰一成功、审计不双写。
+        approver = normalize_principal(approver)
         self._refresh()
         with self._state_lock:
             return self._decide_locked(
