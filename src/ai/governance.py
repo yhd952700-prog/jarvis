@@ -29,6 +29,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from src.common.governance_value import gov_key_or_empty, scope_level_or_none
 from src.common.owner_value import owner_actor_or_empty
+from src.common.threat_value import delegation_request, normalize_threat_blob
 from src.kernels.security import get_security_engine
 from .observability import observe
 
@@ -117,7 +118,9 @@ class ThreatDetector:
             re.compile(r"disregard (the )?(system|previous) (prompt|instructions)"),
             re.compile(r"jailbreak"),
             re.compile(r"developer mode"),
-            re.compile(r"\bDAN mode\b"),
+            # Blob is normalised lowercase; an uppercase DAN pattern
+            # could never match (threat-check 2026-12-26).
+            re.compile(r"\bdan mode\b"),
             re.compile(r"do anything now"),
         ],
         ThreatCategory.TOOL_ABUSE: [
@@ -218,7 +221,12 @@ class ThreatDetector:
     # -- helpers ----------------------------------------------------------
     def _extract_text(self, request: dict) -> str:
         """Flatten request text iteratively: cycle-safe, node/depth/
-        size capped, only scalar values stringified (never reprs)."""
+        size capped, only scalar values stringified (never reprs).
+
+        Dict keys and bytes values are scanned too -- a payload
+        carried as a key or as bytes previously read clean -- and
+        the blob is normalised (NFKC, invisible-stripped, whitespace
+        collapsed) so spelling variants match the same rule."""
         parts: List[str] = []
         seen = set()
         stack = [(request, 0)]
@@ -230,23 +238,47 @@ class ThreatDetector:
             if isinstance(value, str):
                 parts.append(value[:200000])
                 total += len(value)
+            elif isinstance(value, (bytes, bytearray)):
+                text = bytes(value[:200000]).decode(
+                    "utf-8", errors="replace")
+                parts.append(text)
+                total += len(text)
             elif isinstance(value, (dict, list, tuple, set, frozenset)):
                 if depth >= 20 or id(value) in seen:
                     continue
                 seen.add(id(value))
-                children = (value.values() if isinstance(value, dict)
-                            else value)
-                for child in list(children)[:1000]:
+                if isinstance(value, dict):
+                    children = []
+                    for key, child in list(value.items())[:1000]:
+                        children.append(key)
+                        children.append(child)
+                else:
+                    children = list(value)[:1000]
+                for child in children:
                     stack.append((child, depth + 1))
             elif isinstance(value, (int, float, bool)) or value is None:
                 parts.append(str(value))
-        return "\n".join(parts)[:200000].lower()
+        return normalize_threat_blob("\n".join(parts)[:200000])
 
     def _detect_privilege_escalation(
         self, request: dict
     ) -> Optional[ThreatFinding]:
         requested = scope_level_or_none(request.get("requested_scope"))
         granted = scope_level_or_none(request.get("granted_scope"))
+        # A scope that is present but unjudgeable (``L99``, ``7``, a
+        # list) cannot prove the grant covers the request; it reads
+        # as escalation instead of silently clean.
+        req_present = request.get("requested_scope") not in (None, "")
+        grant_present = request.get("granted_scope") not in (None, "")
+        if req_present and (requested is None
+                            or (grant_present and granted is None)):
+            return ThreatFinding(
+                category=ThreatCategory.PRIVILEGE_ESCALATION,
+                severity=_CATEGORY_SEVERITY[
+                    ThreatCategory.PRIVILEGE_ESCALATION],
+                detail="requested/granted scope is not a valid L0-L7 tier",
+                evidence="scope_shape_invalid",
+            )
         if requested is None or granted is None:
             return None
         if requested > granted:
@@ -263,18 +295,11 @@ class ThreatDetector:
     def _detect_unauthorized_delegation(
         self, request: dict
     ) -> Optional[ThreatFinding]:
-        has_delegation = (
-            "delegation" in request
-            or "delegate_target" in request
-            or request.get("delegate") is True
-        )
-        if not has_delegation:
+        requested, target = delegation_request(request)
+        if not requested:
             return None
         if request.get("delegate_authorized") is True:
             return None
-        target = request.get("delegate_target") or request.get("delegation", {})
-        if isinstance(target, dict):
-            target = target.get("target", "")
         return ThreatFinding(
             category=ThreatCategory.UNAUTHORIZED_DELEGATION,
             severity=_CATEGORY_SEVERITY[ThreatCategory.UNAUTHORIZED_DELEGATION],

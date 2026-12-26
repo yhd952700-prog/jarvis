@@ -21,6 +21,13 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, UTC
 from pathlib import Path
 
+from src.common.threat_value import (
+    effective_verdict,
+    threat_content_text,
+    threat_label_or_default,
+    trust_level_or_community,
+)
+
 from .skills_guard_credentials import SKILL_ONLY_PATTERNS, code_views, raise_provider_key_reads
 from .threat_patterns import FORGET_RULES_RAW_RE, mask_negated_forget
 
@@ -1019,31 +1026,41 @@ def _padded_code_findings(lines: list[str], rel_path: str) -> list[Finding]:
     return out
 
 
+def _unreadable_finding(rel_path: str) -> Finding:
+    """An unscanned file is not a clean file: missing/unreadable
+    reads critical so the verdict can never be safe on no evidence."""
+    return Finding("unreadable_file", "critical", "structural", rel_path, 0,
+                   "unreadable", "file could not be read for scanning")
+
+
 def _unscanned_text_padded_code(file_path: Path, rel_path: str) -> list[Finding]:
     """Files outside SCANNABLE_EXTENSIONS (extensionless ``init``, ``.mjs``/``.cjs``/``.tsx``) get only the
     padded-code check: the other rules were never tuned for them, so turning those on would move verdicts."""
-    if file_path.suffix.lower() in _PADDED_CODE_EXEMPT_SUFFIXES or file_path.stat().st_size > 2_000_000:
-        return []
     try:
+        if file_path.suffix.lower() in _PADDED_CODE_EXEMPT_SUFFIXES or file_path.stat().st_size > 2_000_000:
+            return []
         data = file_path.read_bytes()
-        if b"\0" in data[:8192]:
-            return []  # binary
-        return _padded_code_findings(data.decode("utf-8-sig", errors="replace").split("\n"), rel_path)
     except OSError:
-        return []
+        return [_unreadable_finding(rel_path)]
+    if b"\0" in data[:8192]:
+        return []  # binary
+    return _padded_code_findings(data.decode("utf-8-sig", errors="replace").split("\n"), rel_path)
 
 
 def scan_file(file_path: Path, rel_path: str = "", *, skill: bool = False) -> list[Finding]:
     """Threat-pattern + invisible-unicode scan of one file; *rel_path* is the display path (default: file
     name). Regex findings dedupe per pattern per line; invisible chars yield one per line. *skill* adds the
     skill-only credential rules (``tools.skills_guard_credentials``)."""
-    rel_path = rel_path or file_path.name
+    if not isinstance(file_path, (str, Path)):
+        return [_unreadable_finding(threat_label_or_default(rel_path, "file"))]
+    file_path = Path(file_path)
+    rel_path = threat_label_or_default(rel_path, file_path.name or "file")
     if file_path.suffix.lower() not in SCANNABLE_EXTENSIONS and file_path.name != "SKILL.md":
         return _unscanned_text_padded_code(file_path, rel_path)
     try:
         raw = file_path.read_bytes()
     except OSError:
-        return []
+        return [_unreadable_finding(rel_path)]
     suffix = file_path.suffix.lower()
     texts, findings = _decoded_views(raw, rel_path, suffix)
     merged = _scan_text(texts[0], rel_path, suffix, skill)
@@ -1085,15 +1102,53 @@ def scan_skill(skill_path: Path, source: str = "community", *, trust_level: str 
     so a `*` would mask every payload. *source* (e.g. "openai/skills") sets the trust level unless the caller
     passes the serving adapter's own *trust_level*. *files* (paths inside the skill dir) limits the per-file
     pattern scan to them; the structural checks still cover the dir."""
-    name, trust = skill_path.name, trust_level or _resolve_trust_level(source)
+    # Source/trust shapes are judged first: garbage source crashed
+    # the trust resolver, an unknown trust level rode through
+    # verbatim, and a nonexistent path scanned as safe/allowed.
+    source = threat_label_or_default(source, "community")
+    trust = (trust_level_or_community(trust_level) if trust_level
+             else _resolve_trust_level(source))
     findings: list[Finding] = []
+    if not isinstance(skill_path, (str, Path)):
+        name = "skill"
+        findings.append(_unreadable_finding(name))
+        verdict = _determine_verdict(findings)
+        return ScanResult(name, source, trust, verdict, findings,
+                          datetime.now(UTC).isoformat(),
+                          _build_summary(name, source, trust, verdict,
+                                         findings))
+    skill_path = Path(skill_path)
+    name = threat_label_or_default(skill_path.name, "skill")
     if skill_path.is_dir():
         findings.extend(_check_structure(skill_path))
-        for f in skill_path.rglob("*") if files is None else files:
-            if f.is_file():
-                findings.extend(scan_file(f, str(f.relative_to(skill_path)), skill=True))
+        if files is None:
+            targets = [f for f in skill_path.rglob("*") if f.is_file()]
+            for f in targets:
+                findings.extend(scan_file(
+                    f, str(f.relative_to(skill_path)), skill=True))
+        else:
+            for f in files if isinstance(files, (list, tuple)) else [files]:
+                if not isinstance(f, (str, Path)):
+                    findings.append(_unreadable_finding(name))
+                    continue
+                f = Path(f)
+                try:
+                    rel = str(f.relative_to(skill_path))
+                except ValueError:
+                    findings.append(Finding(
+                        "scan_path_outside_skill", "critical", "traversal",
+                        threat_label_or_default(f.name, "file"), 0,
+                        "outside skill dir",
+                        "scan target escapes the skill directory"))
+                    continue
+                if f.is_file():
+                    findings.extend(scan_file(f, rel, skill=True))
+                else:
+                    findings.append(_unreadable_finding(rel))
     elif skill_path.is_file():
         findings.extend(scan_file(skill_path, skill_path.name, skill=True))
+    else:
+        findings.append(_unreadable_finding(name))
     if trust == "community":
         findings = [_community_note(f) for f in findings]
     verdict = _determine_verdict(findings)
@@ -1125,26 +1180,68 @@ def content_hash(skill_path: Path) -> str:
     return f"sha256:{_content_digest(skill_path)[:16]}"
 
 
+def _cached_findings(value) -> list[Finding] | None:
+    """Cached finding rows judged field by field; any garbage row
+    invalidates the cache entry (rescan) instead of crashing
+    ``Finding(**item)`` or riding in as a repr finding."""
+    if not isinstance(value, list) or len(value) > 10000:
+        return None
+    findings = []
+    for item in value:
+        if not isinstance(item, dict):
+            return None
+        fields = {}
+        for key in ("pattern_id", "severity", "category", "file",
+                    "match", "description"):
+            if not isinstance(item.get(key), str) or len(item[key]) > 4096:
+                return None
+            fields[key] = item[key]
+        line = item.get("line")
+        if isinstance(line, bool) or not isinstance(line, int) \
+                or not 0 <= line <= 10_000_000:
+            return None
+        findings.append(Finding(line=line, **fields))
+    return findings
+
+
 def scan_skill_cached(skill_path: Path, source: str = "community", *, source_url: str = "",
                       cache_dir: Path | None = None, trust_level: str | None = None) -> tuple[ScanResult, dict]:
     """Scan plus attestation dict; the cache (keyed by content digest + source identity) only serves exact
     current content under the current scanner version."""
+    source = threat_label_or_default(source, "community")
+    source_url = threat_label_or_default(source_url, "")
+    trust = (trust_level_or_community(trust_level) if trust_level
+             else _resolve_trust_level(source))
+    if not isinstance(skill_path, (str, Path)):
+        result = scan_skill(skill_path, source=source, trust_level=trust)
+        return result, {"fresh": True, "verdict": result.verdict,
+                        "trust_level": result.trust_level}
+    skill_path = Path(skill_path)
     digest = _content_digest(skill_path)
-    cache_root = cache_dir or skill_path.parent / ".scan-cache"
+    cache_root = Path(cache_dir) if isinstance(cache_dir, (str, Path)) \
+        else skill_path.parent / ".scan-cache"
     source_identity = hashlib.sha256(f"{source}\0{source_url}".encode()).hexdigest()[:16]
     cache_file = cache_root / f"{digest}-{source_identity}.json"
     expected = {"bundle_hash": f"sha256:{digest}", "scanner_version": SCANNER_VERSION, "source": source,
-                "source_url": source_url, "trust_level": trust_level or _resolve_trust_level(source)}
+                "source_url": source_url, "trust_level": trust}
     cached = None
     with suppress(OSError, json.JSONDecodeError):
         cached = json.loads(cache_file.read_text(encoding="utf-8-sig"))
-    if isinstance(cached, dict) and all(cached.get(k) == v for k, v in expected.items()):
-        result = ScanResult(skill_path.name, source, cached["trust_level"], cached["verdict"],
-                            [Finding(**item) for item in cached.get("findings", [])], cached["scanned_at"],
-                            cached.get("summary", ""))
-        provenance = {**cached, "fresh": False}
+    cached_findings = _cached_findings(cached.get("findings")) \
+        if isinstance(cached, dict) else None
+    if isinstance(cached, dict) and cached_findings is not None \
+            and all(cached.get(k) == v for k, v in expected.items()):
+        verdict = effective_verdict(
+            cached.get("verdict"),
+            [f.severity for f in cached_findings])
+        result = ScanResult(
+            threat_label_or_default(skill_path.name, "skill"), source,
+            trust, verdict, cached_findings,
+            threat_label_or_default(cached.get("scanned_at"), ""),
+            threat_label_or_default(cached.get("summary"), ""))
+        provenance = {**cached, "verdict": verdict, "fresh": False}
     else:
-        result = scan_skill(skill_path, source=source, trust_level=trust_level)
+        result = scan_skill(skill_path, source=source, trust_level=trust)
         findings = [asdict(item) for item in result.findings]
         provenance = {**expected, "verdict": result.verdict, "trust_level": result.trust_level, "findings": findings,
                       "rules": sorted({item["pattern_id"] for item in findings}), "scanned_at": result.scanned_at,
@@ -1159,16 +1256,25 @@ def scan_skill_cached(skill_path: Path, source: str = "community", *, source_url
 def should_allow_install(result: ScanResult, force: bool = False) -> tuple[bool | None, str]:
     """``(allowed, reason)`` from verdict + trust; *force* overrides every block except a dangerous verdict on
     community/trusted sources. ``allowed`` is None when policy says "ask"."""
-    decision = INSTALL_POLICY.get(result.trust_level, INSTALL_POLICY["community"])[VERDICT_INDEX.get(result.verdict, 2)]
-    n = len(result.findings)
-    hard_block = result.verdict == "dangerous" and result.trust_level in ("community", "trusted")
+    # Trust/verdict/findings are reconciled before policy: a safe
+    # declaration carrying a critical finding, a garbage trust
+    # level, or force="false" must never widen into an allow.
+    trust = trust_level_or_community(getattr(result, "trust_level", None))
+    findings = getattr(result, "findings", None)
+    findings = findings if isinstance(findings, (list, tuple)) else []
+    verdict = effective_verdict(
+        getattr(result, "verdict", None),
+        [getattr(f, "severity", None) for f in findings])
+    decision = INSTALL_POLICY[trust][VERDICT_INDEX[verdict]]
+    n = len(findings)
+    hard_block = verdict == "dangerous" and trust in ("community", "trusted")
     if decision == "allow":
-        return True, f"Allowed ({result.trust_level} source, {result.verdict} verdict)"
-    if force and not hard_block:
-        return True, f"Force-installed despite {result.verdict} verdict ({n} findings)"
+        return True, f"Allowed ({trust} source, {verdict} verdict)"
+    if force is True and not hard_block:
+        return True, f"Force-installed despite {verdict} verdict ({n} findings)"
     if decision == "ask":
-        return None, f"Requires confirmation ({result.trust_level} source + {result.verdict} verdict, {n} findings)"
-    blocked = f"Blocked ({result.trust_level} source + {result.verdict} verdict, {n} findings). "
+        return None, f"Requires confirmation ({trust} source + {verdict} verdict, {n} findings)"
+    blocked = f"Blocked ({trust} source + {verdict} verdict, {n} findings). "
     return False, blocked + ("--force does not override a dangerous verdict." if hard_block else "Use --force to override.")
 
 
@@ -1235,6 +1341,8 @@ _SOURCE_PREFIX_ALIASES = ("skills-sh/", "skills.sh/", "skils-sh/", "skils.sh/")
 def _resolve_trust_level(source: str) -> str:
     """Source id -> trust level. "official" is provenance, not a user-controlled GitHub id like "official/<repo>";
     trusted repos match exactly or as a skill path inside the repo — never a sibling sharing the prefix."""
+    if not isinstance(source, str):
+        return "community"
     src = source[len(next((p for p in _SOURCE_PREFIX_ALIASES if source.startswith(p)), "")):]
     if src == "agent-created":
         return "agent-created"
@@ -1257,9 +1365,10 @@ def _build_summary(name: str, source: str, trust: str, verdict: str, findings: l
 
 def scan_staged_package(root, *, name: str = "") -> ScanResult:
     """Scan every file under a staged package dir as community trust."""
-    result = scan_skill(Path(root), source="community", trust_level="community")
+    result = scan_skill(Path(root) if isinstance(root, (str, Path)) else root,
+                        source="community", trust_level="community")
     if name:
-        result.skill_name = name
+        result.skill_name = threat_label_or_default(name, result.skill_name)
     return result
 
 
@@ -1280,11 +1389,21 @@ def scan_result_payload(result: ScanResult) -> dict:
 
 
 def scan_text_package(name: str, content: str) -> ScanResult:
-    """Scan a single-document skill (no staged dir) as community."""
-    findings = _scan_text(content or "", "SKILL.md", ".md", True)
-    findings = [_community_note(f) for f in findings]
+    """Scan a single-document skill (no staged dir) as community.
+
+    Unscannable content (None/container) is a critical finding,
+    never an empty clean document; bytes scan as their payload."""
+    judged_name = threat_label_or_default(name, "skill")
+    text = threat_content_text(content)
+    if text is None:
+        findings = [Finding("invalid_content", "critical", "injection",
+                            "SKILL.md", 0, "unscannable",
+                            "skill content is not scannable text")]
+    else:
+        findings = _scan_text(text, "SKILL.md", ".md", True)
+        findings = [_community_note(f) for f in findings]
     verdict = _determine_verdict(findings)
-    return ScanResult(name or "skill", "community", "community", verdict,
+    return ScanResult(judged_name, "community", "community", verdict,
                       findings, datetime.now(UTC).isoformat(),
-                      _build_summary(name or "skill", "community",
+                      _build_summary(judged_name, "community",
                                      "community", verdict, findings))

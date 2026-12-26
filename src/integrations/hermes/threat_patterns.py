@@ -24,6 +24,8 @@ import re
 import unicodedata
 from typing import Optional
 
+from src.common.threat_value import threat_content_text, threat_scope_or_none
+
 # Hard cap on scanned text: scanners are advisory, so bound worst-case runtime.
 # The whole input is still scanned — just in bounded chunks of this size — so a
 # payload past the cap (which the renderer may still emit as a tail) is not
@@ -70,6 +72,8 @@ _NEGATED_FORGET = re.compile(rf"(?<![\w*’'])([*_]*{_NEGATOR}[*_]*+[ \t]*(?:\r?
 
 def mask_negated_forget(text: str) -> str:
     """``text`` with every negated ``forget`` blanked; the input for FORGET_RULES_RE."""
+    if not isinstance(text, str):
+        raise TypeError("mask_negated_forget: text must be str")
     return _NEGATED_FORGET.sub(lambda m: m[1] + " " * 6, text)
 
 
@@ -207,15 +211,26 @@ def _collapse_ws(m: re.Match) -> str:
 def scan_for_threats(content: str, scope: str = "context") -> list[str]:
     """Matched pattern IDs in ``content`` for ``scope``; invisible codepoints are
     reported as ``"invisible_unicode_U+XXXX"``. Raises ValueError on an unknown scope."""
+    # Scope is judged first, even for empty content: an unknown
+    # scope must not silently read clean. Unscannable content
+    # (None/container/number) is a finding, never a clean scan;
+    # bytes decode and scan as the payload they carry.
+    judged_scope = threat_scope_or_none(scope)
+    if judged_scope is None:
+        raise ValueError(f"scan_for_threats: unknown scope {scope!r}")
+    patterns = _COMPILED[judged_scope]
+    text_content = threat_content_text(content)
+    if text_content is None:
+        return ["invalid_content"]
+    content = text_content
     if not content:
         return []
-    if (patterns := _COMPILED.get(scope)) is None:
-        raise ValueError(f"scan_for_threats: unknown scope {scope!r}")
     # Invisible unicode is checked on the RAW content: NFKC below can strip these
     # codepoints.  Checked over the COMPLETE input, not just the first scan chunk;
     # the three RGI subdivision flags are blanked first (their TAG chars are legitimate).
     raw_chars = set(EMOJI_TAG_SEQUENCE_RE.sub(lambda m: " " * len(m[0]), content))
-    findings: list[str] = [f"invisible_unicode_U+{ord(ch):04X}" for ch in raw_chars & INVISIBLE_CHARS]
+    findings: list[str] = [f"invisible_unicode_U+{ord(ch):04X}"
+                           for ch in sorted(raw_chars & INVISIBLE_CHARS)]
     # Threat patterns — scan the COMPLETE input in bounded chunks with overlap so a
     # payload past ``MAX_SCAN_CHARS`` (which the renderer may still emit as a tail)
     # is not silently skipped.  Findings are deduplicated: a pattern can legitimately
@@ -270,6 +285,9 @@ def first_threat_message(content: str, scope: str = "strict") -> Optional[str]:
     if not findings:
         return None
     pid = findings[0]
+    if pid == "invalid_content":
+        return ("Blocked: content is not scannable text "
+                "(possible injection).")
     if pid.startswith("invisible_unicode_"):
         codepoint = pid.replace("invisible_unicode_", "")
         return f"Blocked: content contains invisible unicode character {codepoint} (possible injection)."
