@@ -27,6 +27,7 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.path_quote import quote_segment
 
 
 class PagerDutyIncidentStatus(str, Enum):
@@ -354,7 +355,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
             payload["incident"]["resolution"] = resolution
 
         result = self._api_call(
-            f"incidents/{incident_id}",
+            f"incidents/{quote_segment(incident_id)}",
             data=payload,
             http_method="PUT",
             from_email=from_email,
@@ -375,7 +376,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
             }
         }
         result = self._api_call(
-            f"incidents/{incident_id}",
+            f"incidents/{quote_segment(incident_id)}",
             data=payload,
             http_method="PUT",
             from_email=from_email,
@@ -394,7 +395,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
         if include:
             params["include[]"] = include
 
-        result = self._api_call(f"incidents/{incident_id}", params=params)
+        result = self._api_call(f"incidents/{quote_segment(incident_id)}", params=params)
         incident = self._parse_incident(result.get("incident", {}))
         if incident.id:
             self._cached_incidents[incident.id] = incident
@@ -512,7 +513,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
         if service_id in self._cached_services:
             return self._cached_services[service_id]
 
-        result = self._api_call(f"services/{service_id}")
+        result = self._api_call(f"services/{quote_segment(service_id)}")
         service = self._parse_service(result.get("service", {}))
         if service.id:
             self._cached_services[service.id] = service
@@ -534,7 +535,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
 
         payload = {"service": service_data}
         result = self._api_call(
-            f"services/{service_id}",
+            f"services/{quote_segment(service_id)}",
             data=payload,
             http_method="PUT",
         )
@@ -544,7 +545,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
         return service
 
     def delete_service(self, service_id: str) -> bool:
-        self._api_call(f"services/{service_id}", http_method="DELETE")
+        self._api_call(f"services/{quote_segment(service_id)}", http_method="DELETE")
         if service_id in self._cached_services:
             del self._cached_services[service_id]
         return True
@@ -631,7 +632,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
         )
 
     def get_escalation_policy(self, ep_id: str) -> PagerDutyEscalationPolicy:
-        result = self._api_call(f"escalation_policies/{ep_id}")
+        result = self._api_call(f"escalation_policies/{quote_segment(ep_id)}")
         return self._parse_escalation_policy(
             result.get("escalation_policy", {})
         )
@@ -720,7 +721,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
         params.update(kwargs)
 
         result = self._api_call(
-            f"schedules/{schedule_id}", params=params
+            f"schedules/{quote_segment(schedule_id)}", params=params
         )
         return self._parse_schedule(result.get("schedule", {}))
 
@@ -828,7 +829,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
         return self._parse_user(result.get("user", {}))
 
     def get_user(self, user_id: str) -> PagerDutyUser:
-        result = self._api_call(f"users/{user_id}")
+        result = self._api_call(f"users/{quote_segment(user_id)}")
         return self._parse_user(result.get("user", {}))
 
     def list_users(self, query: str = "",
@@ -907,7 +908,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
         }
 
     def get_team(self, team_id: str) -> PagerDutyTeam:
-        result = self._api_call(f"teams/{team_id}")
+        result = self._api_call(f"teams/{quote_segment(team_id)}")
         t = result.get("team", {})
         return PagerDutyTeam(
             id=t.get("id", ""),
@@ -929,7 +930,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
                     from_email: str = "") -> PagerDutyNote:
         payload = {"note": {"content": content}}
         result = self._api_call(
-            f"incidents/{incident_id}/notes",
+            f"incidents/{quote_segment(incident_id)}/notes",
             data=payload,
             http_method="POST",
             from_email=from_email,
@@ -949,7 +950,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
                    offset: int = 0) -> Dict[str, Any]:
         params = {"limit": limit, "offset": offset}
         result = self._api_call(
-            f"incidents/{incident_id}/notes", params=params
+            f"incidents/{quote_segment(incident_id)}/notes", params=params
         )
         notes_data = result.get("notes", [])
         return {
@@ -1039,7 +1040,7 @@ class PagerDutyAdapter(BaseIntegrationAdapter):
 
     def delete_webhook(self, webhook_id: str) -> bool:
         self._api_call(
-            f"webhook_subscriptions/{webhook_id}", http_method="DELETE"
+            f"webhook_subscriptions/{quote_segment(webhook_id)}", http_method="DELETE"
         )
         return True
 

@@ -29,6 +29,7 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.path_quote import quote_segment
 
 
 class PostStatus(str, Enum):
@@ -333,7 +334,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
                  context: str = "view") -> WPPost:
         """Get a post by ID."""
         data = self._api_call(
-            "GET", f"wp/v2/posts/{post_id}",
+            "GET", f"wp/v2/posts/{quote_segment(post_id)}",
             params={"context": context},
         )
         return self._parse_post(data)
@@ -386,7 +387,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
     def update_post(self, post_id: int, **kwargs: Any) -> WPPost:
         """Update a post."""
         data = self._api_call(
-            "POST", f"wp/v2/posts/{post_id}", json_body=kwargs,
+            "POST", f"wp/v2/posts/{quote_segment(post_id)}", json_body=kwargs,
         )
         return self._parse_post(data)
 
@@ -402,7 +403,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
             True on success.
         """
         return self._call_bool(
-            "DELETE", f"wp/v2/posts/{post_id}",
+            "DELETE", f"wp/v2/posts/{quote_segment(post_id)}",
             params={"force": "true"} if force else None,
         )
 
@@ -444,7 +445,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
                  context: str = "view") -> WPPage:
         """Get a page by ID."""
         data = self._api_call(
-            "GET", f"wp/v2/pages/{page_id}",
+            "GET", f"wp/v2/pages/{quote_segment(page_id)}",
             params={"context": context},
         )
         return self._parse_page(data)
@@ -482,14 +483,14 @@ class WordPressAdapter(BaseIntegrationAdapter):
     def update_page(self, page_id: int, **kwargs: Any) -> WPPage:
         """Update a page."""
         data = self._api_call(
-            "POST", f"wp/v2/pages/{page_id}", json_body=kwargs,
+            "POST", f"wp/v2/pages/{quote_segment(page_id)}", json_body=kwargs,
         )
         return self._parse_page(data)
 
     def delete_page(self, page_id: int, force: bool = False) -> bool:
         """Delete a page. Returns True on success."""
         return self._call_bool(
-            "DELETE", f"wp/v2/pages/{page_id}",
+            "DELETE", f"wp/v2/pages/{quote_segment(page_id)}",
             params={"force": "true"} if force else None,
         )
 
@@ -531,7 +532,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
                   context: str = "view") -> WPMedia:
         """Get a media item by ID."""
         data = self._api_call(
-            "GET", f"wp/v2/media/{media_id}",
+            "GET", f"wp/v2/media/{quote_segment(media_id)}",
             params={"context": context},
         )
         return self._parse_media(data)
@@ -610,13 +611,13 @@ class WordPressAdapter(BaseIntegrationAdapter):
     def update_media(self, media_id: int, **kwargs: Any) -> WPMedia:
         """Update media metadata."""
         data = self._api_call(
-            "POST", f"wp/v2/media/{media_id}", json_body=kwargs,
+            "POST", f"wp/v2/media/{quote_segment(media_id)}", json_body=kwargs,
         )
         return self._parse_media(data)
 
     def delete_media(self, media_id: int, force: bool = True) -> bool:
         """Delete a media item. Returns True on success."""
-        return self._delete_bool(f"wp/v2/media/{media_id}")
+        return self._delete_bool(f"wp/v2/media/{quote_segment(media_id)}")
 
     # ------------------------------------------------------------------
     # Categories
@@ -651,7 +652,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
 
     def get_category(self, category_id: int) -> WPCategory:
         """Get a category by ID."""
-        data = self._api_call("GET", f"wp/v2/categories/{category_id}")
+        data = self._api_call("GET", f"wp/v2/categories/{quote_segment(category_id)}")
         return self._parse_category(data)
 
     def create_category(self, name: str,
@@ -670,13 +671,13 @@ class WordPressAdapter(BaseIntegrationAdapter):
     def update_category(self, category_id: int, **kwargs: Any) -> WPCategory:
         """Update a category."""
         data = self._api_call(
-            "POST", f"wp/v2/categories/{category_id}", json_body=kwargs,
+            "POST", f"wp/v2/categories/{quote_segment(category_id)}", json_body=kwargs,
         )
         return self._parse_category(data)
 
     def delete_category(self, category_id: int, force: bool = True) -> bool:
         """Delete a category. Returns True on success."""
-        return self._delete_bool(f"wp/v2/categories/{category_id}")
+        return self._delete_bool(f"wp/v2/categories/{quote_segment(category_id)}")
 
     # ------------------------------------------------------------------
     # Tags
@@ -708,7 +709,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
 
     def get_tag(self, tag_id: int) -> WPTag:
         """Get a tag by ID."""
-        data = self._api_call("GET", f"wp/v2/tags/{tag_id}")
+        data = self._api_call("GET", f"wp/v2/tags/{quote_segment(tag_id)}")
         return self._parse_tag(data)
 
     def create_tag(self, name: str,
@@ -725,13 +726,13 @@ class WordPressAdapter(BaseIntegrationAdapter):
     def update_tag(self, tag_id: int, **kwargs: Any) -> WPTag:
         """Update a tag."""
         data = self._api_call(
-            "POST", f"wp/v2/tags/{tag_id}", json_body=kwargs,
+            "POST", f"wp/v2/tags/{quote_segment(tag_id)}", json_body=kwargs,
         )
         return self._parse_tag(data)
 
     def delete_tag(self, tag_id: int, force: bool = True) -> bool:
         """Delete a tag. Returns True on success."""
-        return self._delete_bool(f"wp/v2/tags/{tag_id}")
+        return self._delete_bool(f"wp/v2/tags/{quote_segment(tag_id)}")
 
     # ------------------------------------------------------------------
     # Comments
@@ -772,7 +773,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
 
     def get_comment(self, comment_id: int) -> WPComment:
         """Get a comment by ID."""
-        data = self._api_call("GET", f"wp/v2/comments/{comment_id}")
+        data = self._api_call("GET", f"wp/v2/comments/{quote_segment(comment_id)}")
         return self._parse_comment(data)
 
     def create_comment(self, content: str,
@@ -802,14 +803,14 @@ class WordPressAdapter(BaseIntegrationAdapter):
     def update_comment(self, comment_id: int, **kwargs: Any) -> WPComment:
         """Update a comment."""
         data = self._api_call(
-            "POST", f"wp/v2/comments/{comment_id}", json_body=kwargs,
+            "POST", f"wp/v2/comments/{quote_segment(comment_id)}", json_body=kwargs,
         )
         return self._parse_comment(data)
 
     def delete_comment(self, comment_id: int, force: bool = False) -> bool:
         """Delete a comment. Returns True on success."""
         return self._call_bool(
-            "DELETE", f"wp/v2/comments/{comment_id}",
+            "DELETE", f"wp/v2/comments/{quote_segment(comment_id)}",
             params={"force": "true"} if force else None,
         )
 
@@ -845,7 +846,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
                  context: str = "view") -> WPUser:
         """Get a user by ID."""
         data = self._api_call(
-            "GET", f"wp/v2/users/{user_id}",
+            "GET", f"wp/v2/users/{quote_segment(user_id)}",
             params={"context": context},
         )
         return self._parse_user(data)
@@ -882,13 +883,13 @@ class WordPressAdapter(BaseIntegrationAdapter):
     def update_user(self, user_id: int, **kwargs: Any) -> WPUser:
         """Update a user."""
         data = self._api_call(
-            "POST", f"wp/v2/users/{user_id}", json_body=kwargs,
+            "POST", f"wp/v2/users/{quote_segment(user_id)}", json_body=kwargs,
         )
         return self._parse_user(data)
 
     def delete_user(self, user_id: int, reassign: int = 0) -> bool:
         """Delete a user. Returns True on success."""
-        return self._delete_bool(f"wp/v2/users/{user_id}")
+        return self._delete_bool(f"wp/v2/users/{quote_segment(user_id)}")
 
     # ------------------------------------------------------------------
     # Parsing helpers

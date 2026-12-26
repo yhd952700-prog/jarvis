@@ -23,6 +23,7 @@ from .base_adapter import (
     IntegrationStatus,
     HmacHexWebhookMixin,
 )
+from src.common.path_quote import quote_segment
 
 
 class AsanaTaskStatus(str, Enum):
@@ -325,7 +326,7 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         params = {}
         if opt_fields:
             params["opt_fields"] = opt_fields
-        result = self._api_call(f"tasks/{task_gid}", params=params)
+        result = self._api_call(f"tasks/{quote_segment(task_gid)}", params=params)
         task = self._parse_task(result.get("data", {}))
         if task.gid:
             self._cached_tasks[task.gid] = task
@@ -352,7 +353,7 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         payload["data"].update(kwargs)
 
         result = self._api_call(
-            f"tasks/{task_gid}", data=payload, http_method="PUT"
+            f"tasks/{quote_segment(task_gid)}", data=payload, http_method="PUT"
         )
         task = self._parse_task(result.get("data", {}))
         if task.gid:
@@ -360,7 +361,7 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         return task
 
     def delete_task(self, task_gid: str) -> bool:
-        self._api_call(f"tasks/{task_gid}", http_method="DELETE")
+        self._api_call(f"tasks/{quote_segment(task_gid)}", http_method="DELETE")
         if task_gid in self._cached_tasks:
             del self._cached_tasks[task_gid]
         return True
@@ -383,11 +384,11 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         params.update(kwargs)
 
         if project_gid:
-            path = f"projects/{project_gid}/tasks"
+            path = f"projects/{quote_segment(project_gid)}/tasks"
         elif section_gid:
-            path = f"sections/{section_gid}/tasks"
+            path = f"sections/{quote_segment(section_gid)}/tasks"
         elif workspace_gid:
-            path = f"workspaces/{workspace_gid}/tasks"
+            path = f"workspaces/{quote_segment(workspace_gid)}/tasks"
         else:
             raise self._handle_error(
                 "project_gid, section_gid, or workspace_gid is required"
@@ -467,7 +468,7 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         return project
 
     def get_project(self, project_gid: str) -> AsanaProject:
-        result = self._api_call(f"projects/{project_gid}")
+        result = self._api_call(f"projects/{quote_segment(project_gid)}")
         project = self._parse_project(result.get("data", {}))
         if project.gid:
             self._cached_projects[project.gid] = project
@@ -485,7 +486,7 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         payload["data"].update(kwargs)
 
         result = self._api_call(
-            f"projects/{project_gid}", data=payload, http_method="PUT"
+            f"projects/{quote_segment(project_gid)}", data=payload, http_method="PUT"
         )
         project = self._parse_project(result.get("data", {}))
         if project.gid:
@@ -493,7 +494,7 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         return project
 
     def delete_project(self, project_gid: str) -> bool:
-        self._api_call(f"projects/{project_gid}", http_method="DELETE")
+        self._api_call(f"projects/{quote_segment(project_gid)}", http_method="DELETE")
         if project_gid in self._cached_projects:
             del self._cached_projects[project_gid]
         return True
@@ -505,10 +506,10 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         params: Dict[str, Any] = {"limit": limit, "archived": str(archived).lower()}
 
         if team_gid:
-            path = f"teams/{team_gid}/projects"
+            path = f"teams/{quote_segment(team_gid)}/projects"
         elif workspace_gid or self._workspace_gid:
             ws_gid = workspace_gid or self._workspace_gid
-            path = f"workspaces/{ws_gid}/projects"
+            path = f"workspaces/{quote_segment(ws_gid)}/projects"
         else:
             raise self._handle_error("workspace_gid or team_gid is required")
 
@@ -556,7 +557,7 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             payload["data"]["insert_after"] = insert_after
 
         result = self._api_call(
-            f"projects/{project_gid}/sections",
+            f"projects/{quote_segment(project_gid)}/sections",
             data=payload,
             http_method="POST",
         )
@@ -570,7 +571,7 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         )
 
     def list_sections(self, project_gid: str) -> List[AsanaSection]:
-        result = self._api_call(f"projects/{project_gid}/sections")
+        result = self._api_call(f"projects/{quote_segment(project_gid)}/sections")
         sections_data = result.get("data", [])
         return [
             AsanaSection(
@@ -584,7 +585,7 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         ]
 
     def delete_section(self, section_gid: str) -> bool:
-        self._api_call(f"sections/{section_gid}", http_method="DELETE")
+        self._api_call(f"sections/{quote_segment(section_gid)}", http_method="DELETE")
         return True
 
     # ------------------------------------------------------------------
@@ -608,10 +609,10 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     def list_teams(self, workspace_gid: str,
                    user_gid: Optional[str] = None) -> List[AsanaTeam]:
         if user_gid:
-            path = f"users/{user_gid}/teams"
+            path = f"users/{quote_segment(user_gid)}/teams"
             params = {"organization": workspace_gid}
         else:
-            path = f"organizations/{workspace_gid}/teams"
+            path = f"organizations/{quote_segment(workspace_gid)}/teams"
             params = {}
 
         result = self._api_call(path, params=params)
@@ -634,7 +635,7 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     # ------------------------------------------------------------------
 
     def get_user(self, user_gid: str = "me") -> AsanaUser:
-        result = self._api_call(f"users/{user_gid}")
+        result = self._api_call(f"users/{quote_segment(user_gid)}")
         data = result.get("data", {})
         return AsanaUser(
             gid=data.get("gid", ""),
@@ -670,7 +671,7 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     # ------------------------------------------------------------------
 
     def list_attachments(self, parent_gid: str) -> List[AsanaAttachment]:
-        result = self._api_call(f"tasks/{parent_gid}/attachments")
+        result = self._api_call(f"tasks/{quote_segment(parent_gid)}/attachments")
         attachments_data = result.get("data", [])
         return [
             AsanaAttachment(
@@ -691,7 +692,7 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         ]
 
     def get_attachment(self, attachment_gid: str) -> AsanaAttachment:
-        result = self._api_call(f"attachments/{attachment_gid}")
+        result = self._api_call(f"attachments/{quote_segment(attachment_gid)}")
         data = result.get("data", {})
         parent = data.get("parent", {})
         return AsanaAttachment(
@@ -723,7 +724,7 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         payload["data"].update(kwargs)
 
         result = self._api_call(
-            f"tasks/{task_gid}/stories",
+            f"tasks/{quote_segment(task_gid)}/stories",
             data=payload,
             http_method="POST",
         )
@@ -748,7 +749,7 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     def list_stories(self, task_gid: str,
                      limit: int = 100) -> List[AsanaStory]:
         params = {"limit": limit}
-        result = self._api_call(f"tasks/{task_gid}/stories", params=params)
+        result = self._api_call(f"tasks/{quote_segment(task_gid)}/stories", params=params)
         stories_data = result.get("data", [])
         return [
             AsanaStory(
@@ -807,7 +808,7 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         if not ws_gid:
             raise self._handle_error("Workspace GID is required")
 
-        result = self._api_call(f"workspaces/{ws_gid}/tags")
+        result = self._api_call(f"workspaces/{quote_segment(ws_gid)}/tags")
         tags_data = result.get("data", [])
         return [
             AsanaTag(
@@ -825,7 +826,7 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     def _tag_task(self, action: str, task_gid: str, tag_gid: str) -> bool:
         """add/remove_tag_to_task 唯一判定（backend-five23）。"""
         self._api_call(
-            f"tasks/{task_gid}/{action}",
+            f"tasks/{quote_segment(task_gid)}/{quote_segment(action)}",
             data={"data": {"tag": tag_gid}},
             http_method="POST",
         )
@@ -845,7 +846,7 @@ class AsanaAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                         depends_on_gid: str) -> bool:
         """add/remove_dependency 唯一判定（backend-five22）。"""
         self._api_call(
-            f"tasks/{task_gid}/{action}",
+            f"tasks/{quote_segment(task_gid)}/{quote_segment(action)}",
             data={"data": {"depends_on": [depends_on_gid]}},
             http_method="POST",
         )

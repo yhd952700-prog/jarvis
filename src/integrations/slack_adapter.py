@@ -26,6 +26,7 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.path_quote import quote_segment
 
 
 class SlackMessageType(str, Enum):
@@ -682,7 +683,7 @@ class SlackAdapter(BaseIntegrationAdapter):
         self._check_rate_limit()
         self._mark_request()
 
-        url = f"https://slack.com/api/{method}"
+        url = f"https://slack.com/api/{quote_segment(method)}"
         headers = {
             "Authorization": f"Bearer {self.config.access_token or self.config.api_key or ''}",
             "Content-Type": "application/json; charset=utf-8",

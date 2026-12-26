@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from src.common.http_client import httpx_client
+from src.common.path_quote import quote_segment
 
 DRIVE_BASE = "https://www.googleapis.com/drive/v3"
 READONLY_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
@@ -70,7 +71,7 @@ class DriveClient:
     def get_file(self, file_id: str) -> Dict[str, Any]:
         with _client(self._transport) as client:
             resp = client.get(
-                f"{DRIVE_BASE}/files/{file_id}", headers=self._headers(),
+                f"{DRIVE_BASE}/files/{quote_segment(file_id)}", headers=self._headers(),
                 params={"fields": "id,name,mimeType,size,modifiedTime"})
         resp.raise_for_status()
         f = resp.json()
@@ -88,11 +89,11 @@ class DriveClient:
         mime = meta["mime_type"]
         with _client(self._transport) as client:
             if mime.startswith("application/vnd.google-apps."):
-                resp = client.get(f"{DRIVE_BASE}/files/{file_id}/export",
+                resp = client.get(f"{DRIVE_BASE}/files/{quote_segment(file_id)}/export",
                                   headers=self._headers(),
                                   params={"mimeType": "text/plain"})
             elif mime.startswith(_TEXT_MIMES):
-                resp = client.get(f"{DRIVE_BASE}/files/{file_id}",
+                resp = client.get(f"{DRIVE_BASE}/files/{quote_segment(file_id)}",
                                   headers=self._headers(),
                                   params={"alt": "media"})
             else:

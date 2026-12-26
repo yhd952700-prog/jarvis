@@ -27,6 +27,7 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.path_quote import quote_segment
 
 
 class OrderStatus(str, Enum):
@@ -241,7 +242,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
     @property
     def _api_base(self) -> str:
         """Base URL for API calls."""
-        return f"{self.config.base_url}api/{self._api_version}/"
+        return f"{self.config.base_url}api/{quote_segment(self._api_version)}/"
 
     # ------------------------------------------------------------------
     # Base interface
@@ -330,7 +331,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
 
     def get_product(self, product_id: int) -> ShopifyProduct:
         """Get a product by ID."""
-        data = self._api_call("GET", f"products/{product_id}.json")
+        data = self._api_call("GET", f"products/{quote_segment(product_id)}.json")
         return self._parse_product(data.get("product", {}))
 
     def create_product(self, title: str,
@@ -366,14 +367,14 @@ class ShopifyAdapter(BaseIntegrationAdapter):
                        **kwargs: Any) -> ShopifyProduct:
         """Update a product."""
         data = self._api_call(
-            "PUT", f"products/{product_id}.json",
+            "PUT", f"products/{quote_segment(product_id)}.json",
             json_body={"product": kwargs},
         )
         return self._parse_product(data.get("product", {}))
 
     def delete_product(self, product_id: int) -> bool:
         """Delete a product. Returns True on success."""
-        return self._delete_bool(f"products/{product_id}.json")
+        return self._delete_bool(f"products/{quote_segment(product_id)}.json")
 
     # ------------------------------------------------------------------
     # Variants
@@ -389,7 +390,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
             params["page_info"] = page_info
 
         data, next_page = self._api_call_with_pagination(
-            "GET", f"products/{product_id}/variants.json", params=params,
+            "GET", f"products/{quote_segment(product_id)}/variants.json", params=params,
         )
         variants = [self._parse_variant(v, product_id)
                     for v in data.get("variants", [])]
@@ -397,7 +398,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
 
     def get_variant(self, variant_id: int) -> ShopifyVariant:
         """Get a variant by ID."""
-        data = self._api_call("GET", f"variants/{variant_id}.json")
+        data = self._api_call("GET", f"variants/{quote_segment(variant_id)}.json")
         v = data.get("variant", {})
         return self._parse_variant(v, v.get("product_id", 0))
 
@@ -416,7 +417,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
             **kwargs,
         }
         data = self._api_call(
-            "POST", f"products/{product_id}/variants.json",
+            "POST", f"products/{quote_segment(product_id)}/variants.json",
             json_body={"variant": variant},
         )
         v = data.get("variant", {})
@@ -425,7 +426,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
     def update_variant(self, variant_id: int, **kwargs: Any) -> ShopifyVariant:
         """Update a variant."""
         data = self._api_call(
-            "PUT", f"variants/{variant_id}.json",
+            "PUT", f"variants/{quote_segment(variant_id)}.json",
             json_body={"variant": kwargs},
         )
         v = data.get("variant", {})
@@ -433,7 +434,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
 
     def delete_variant(self, product_id: int, variant_id: int) -> bool:
         """Delete a variant. Returns True on success."""
-        return self._delete_bool(f"products/{product_id}/variants/{variant_id}.json")
+        return self._delete_bool(f"products/{quote_segment(product_id)}/variants/{quote_segment(variant_id)}.json")
 
     # ------------------------------------------------------------------
     # Collections
@@ -482,7 +483,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
                        is_smart: bool = False) -> ShopifyCollection:
         """Get a collection by ID."""
         endpoint = "smart_collections" if is_smart else "custom_collections"
-        data = self._api_call("GET", f"{endpoint}/{collection_id}.json")
+        data = self._api_call("GET", f"{quote_segment(endpoint)}/{quote_segment(collection_id)}.json")
         key = "smart_collection" if is_smart else "custom_collection"
         return self._parse_collection(data.get(key, {}), is_smart=is_smart)
 
@@ -517,7 +518,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
 
     def remove_product_from_collection(self, collect_id: int) -> bool:
         """Remove a product from a collection (by collect ID)."""
-        return self._call_bool("DELETE", f"collects/{collect_id}.json")
+        return self._call_bool("DELETE", f"collects/{quote_segment(collect_id)}.json")
 
     # ------------------------------------------------------------------
     # Orders
@@ -563,7 +564,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
 
     def get_order(self, order_id: int) -> ShopifyOrder:
         """Get an order by ID."""
-        data = self._api_call("GET", f"orders/{order_id}.json")
+        data = self._api_call("GET", f"orders/{quote_segment(order_id)}.json")
         return self._parse_order(data.get("order", {}))
 
     def create_order(self, line_items: List[Dict[str, Any]],
@@ -599,7 +600,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
     def update_order(self, order_id: int, **kwargs: Any) -> ShopifyOrder:
         """Update an order."""
         data = self._api_call(
-            "PUT", f"orders/{order_id}.json",
+            "PUT", f"orders/{quote_segment(order_id)}.json",
             json_body={"order": kwargs},
         )
         return self._parse_order(data.get("order", {}))
@@ -615,7 +616,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
             "refund": refund,
         }
         data = self._api_call(
-            "POST", f"orders/{order_id}/cancel.json",
+            "POST", f"orders/{quote_segment(order_id)}/cancel.json",
             json_body=payload,
         )
         return self._parse_order(data.get("order", {}))
@@ -661,7 +662,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
 
     def get_customer(self, customer_id: int) -> ShopifyCustomer:
         """Get a customer by ID."""
-        data = self._api_call("GET", f"customers/{customer_id}.json")
+        data = self._api_call("GET", f"customers/{quote_segment(customer_id)}.json")
         return self._parse_customer(data.get("customer", {}))
 
     def create_customer(self, email: str,
@@ -698,7 +699,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
     def update_customer(self, customer_id: int, **kwargs: Any) -> ShopifyCustomer:
         """Update a customer."""
         data = self._api_call(
-            "PUT", f"customers/{customer_id}.json",
+            "PUT", f"customers/{quote_segment(customer_id)}.json",
             json_body={"customer": kwargs},
         )
         return self._parse_customer(data.get("customer", {}))
@@ -832,7 +833,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
         """Create a discount code for a price rule."""
         discount = {"code": code, "usage_count": usage_count}
         data = self._api_call(
-            "POST", f"price_rules/{price_rule_id}/discount_codes.json",
+            "POST", f"price_rules/{quote_segment(price_rule_id)}/discount_codes.json",
             json_body={"discount_code": discount},
         )
         dc = data.get("discount_code", {})
@@ -852,7 +853,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
 
     def list_fulfillments(self, order_id: int) -> List[ShopifyFulfillment]:
         """List fulfillments for an order."""
-        data = self._api_call("GET", f"orders/{order_id}/fulfillments.json")
+        data = self._api_call("GET", f"orders/{quote_segment(order_id)}/fulfillments.json")
         return [self._parse_fulfillment(f, order_id)
                 for f in data.get("fulfillments", [])]
 
@@ -896,7 +897,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
             },
         }
         data = self._api_call(
-            "PUT", f"fulfillments/{fulfillment_id}.json",
+            "PUT", f"fulfillments/{quote_segment(fulfillment_id)}.json",
             json_body={"fulfillment": fulfillment},
         )
         f = data.get("fulfillment", {})
@@ -932,7 +933,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
 
     def delete_webhook(self, webhook_id: int) -> bool:
         """Delete a webhook. Returns True on success."""
-        return self._delete_bool(f"webhooks/{webhook_id}.json")
+        return self._delete_bool(f"webhooks/{quote_segment(webhook_id)}.json")
 
     def verify_webhook(self, body: bytes, hmac_header: str) -> bool:
         """

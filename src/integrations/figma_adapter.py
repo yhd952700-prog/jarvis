@@ -26,6 +26,7 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.path_quote import quote_segment
 
 
 class FigmaNodeType(str, Enum):
@@ -287,7 +288,7 @@ class FigmaAdapter(BaseIntegrationAdapter):
         if depth is not None:
             params["depth"] = depth
 
-        result = self._api_call(f"files/{file_key}", params=params)
+        result = self._api_call(f"files/{quote_segment(file_key)}", params=params)
         fig_file = FigmaFile(
             key=file_key,
             name=result.get("name", ""),
@@ -330,7 +331,7 @@ class FigmaAdapter(BaseIntegrationAdapter):
         if depth is not None:
             params["depth"] = depth
 
-        result = self._api_call(f"files/{file_key}/nodes", params=params)
+        result = self._api_call(f"files/{quote_segment(file_key)}/nodes", params=params)
         return result.get("nodes", {})
 
     def get_file_versions(self, file_key: str) -> List[Dict[str, Any]]:
@@ -343,7 +344,7 @@ class FigmaAdapter(BaseIntegrationAdapter):
         Returns:
             List of version objects.
         """
-        result = self._api_call(f"files/{file_key}/versions")
+        result = self._api_call(f"files/{quote_segment(file_key)}/versions")
         return result.get("versions", [])
 
     # ------------------------------------------------------------------
@@ -385,7 +386,7 @@ class FigmaAdapter(BaseIntegrationAdapter):
         if version:
             params["version"] = version
 
-        result = self._api_call(f"images/{file_key}", params=params)
+        result = self._api_call(f"images/{quote_segment(file_key)}", params=params)
         return result.get("images", {})
 
     def get_image_fills(self, file_key: str) -> Dict[str, str]:
@@ -398,7 +399,7 @@ class FigmaAdapter(BaseIntegrationAdapter):
         Returns:
             Dictionary mapping image references to URLs.
         """
-        result = self._api_call(f"files/{file_key}/images")
+        result = self._api_call(f"files/{quote_segment(file_key)}/images")
         return result.get("meta", {}).get("images", {})
 
     # ------------------------------------------------------------------
@@ -418,7 +419,7 @@ class FigmaAdapter(BaseIntegrationAdapter):
             List of FigmaComment objects.
         """
         params = {"as_md": str(as_md).lower()}
-        result = self._api_call(f"files/{file_key}/comments", params=params)
+        result = self._api_call(f"files/{quote_segment(file_key)}/comments", params=params)
         comments_data = result.get("comments", [])
         return [
             FigmaComment(
@@ -461,7 +462,7 @@ class FigmaAdapter(BaseIntegrationAdapter):
             payload["comment_id"] = comment_id
 
         result = self._api_call(
-            f"files/{file_key}/comments",
+            f"files/{quote_segment(file_key)}/comments",
             data=payload,
             http_method="POST",
         )
@@ -493,7 +494,7 @@ class FigmaAdapter(BaseIntegrationAdapter):
             True if deletion was successful.
         """
         result = self._api_call(
-            f"files/{file_key}/comments/{comment_id}",
+            f"files/{quote_segment(file_key)}/comments/{quote_segment(comment_id)}",
             http_method="DELETE",
         )
         return result.get("id") == comment_id or True
@@ -512,7 +513,7 @@ class FigmaAdapter(BaseIntegrationAdapter):
         Returns:
             List of FigmaProject objects.
         """
-        result = self._api_call(f"teams/{team_id}/projects")
+        result = self._api_call(f"teams/{quote_segment(team_id)}/projects")
         projects_data = result.get("projects", [])
         return [
             FigmaProject(
@@ -538,7 +539,7 @@ class FigmaAdapter(BaseIntegrationAdapter):
         """
         params = {"branch_data": str(branch_data).lower()}
         result = self._api_call(
-            f"projects/{project_id}/files", params=params
+            f"projects/{quote_segment(project_id)}/files", params=params
         )
         return result.get("files", [])
 
@@ -549,7 +550,7 @@ class FigmaAdapter(BaseIntegrationAdapter):
         params: Dict[str, Any] = {"page_size": page_size}
         if cursor:
             params["cursor"] = cursor
-        return self._api_call(f"teams/{team_id}/{kind}", params=params)
+        return self._api_call(f"teams/{quote_segment(team_id)}/{quote_segment(kind)}", params=params)
 
     def get_team_components(self, team_id: str,
                             page_size: int = 30,
@@ -579,7 +580,7 @@ class FigmaAdapter(BaseIntegrationAdapter):
         Returns:
             FigmaComponent object.
         """
-        result = self._api_call(f"components/{component_key}")
+        result = self._api_call(f"components/{quote_segment(component_key)}")
         data = result.get("meta", {})
         return FigmaComponent(
             key=data.get("key", component_key),
@@ -605,7 +606,7 @@ class FigmaAdapter(BaseIntegrationAdapter):
         Returns:
             FigmaStyle object.
         """
-        result = self._api_call(f"styles/{style_key}")
+        result = self._api_call(f"styles/{quote_segment(style_key)}")
         data = result.get("meta", {})
         return FigmaStyle(
             key=data.get("key", style_key),
@@ -678,7 +679,7 @@ class FigmaAdapter(BaseIntegrationAdapter):
         Returns:
             List of FigmaWebhook objects.
         """
-        result = self._api_call(f"teams/{team_id}/webhooks")
+        result = self._api_call(f"teams/{quote_segment(team_id)}/webhooks")
         webhooks_data = result.get("webhooks", [])
         webhooks = [
             FigmaWebhook(
@@ -704,7 +705,7 @@ class FigmaAdapter(BaseIntegrationAdapter):
         Returns:
             True if deletion was successful.
         """
-        self._api_call(f"webhooks/{webhook_id}", http_method="DELETE")
+        self._api_call(f"webhooks/{quote_segment(webhook_id)}", http_method="DELETE")
         self._webhook_endpoints = [
             w for w in self._webhook_endpoints if w.id != webhook_id
         ]

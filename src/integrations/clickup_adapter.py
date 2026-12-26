@@ -26,6 +26,7 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.path_quote import quote_segment
 
 
 class ClickUpTaskPriority(int, Enum):
@@ -303,7 +304,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         payload.update(kwargs)
 
         result = self._api_call(
-            f"list/{list_id}/task", data=payload, http_method="POST"
+            f"list/{quote_segment(list_id)}/task", data=payload, http_method="POST"
         )
         task = self._parse_task(result)
         if task.id:
@@ -318,7 +319,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
             "include_subtasks": str(include_subtasks).lower(),
             "include_markdown_description": str(include_markdown_description).lower(),
         }
-        result = self._api_call(f"task/{task_id}", params=params)
+        result = self._api_call(f"task/{quote_segment(task_id)}", params=params)
         task = self._parse_task(result)
         if task.id:
             self._cached_tasks[task.id] = task
@@ -342,7 +343,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         payload.update(kwargs)
 
         result = self._api_call(
-            f"task/{task_id}", data=payload, http_method="PUT"
+            f"task/{quote_segment(task_id)}", data=payload, http_method="PUT"
         )
         task = self._parse_task(result)
         if task.id:
@@ -350,7 +351,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         return task
 
     def delete_task(self, task_id: str) -> bool:
-        self._api_call(f"task/{task_id}", http_method="DELETE")
+        self._api_call(f"task/{quote_segment(task_id)}", http_method="DELETE")
         if task_id in self._cached_tasks:
             del self._cached_tasks[task_id]
         return True
@@ -375,7 +376,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
                 params[f"statuses[{i}]"] = s
         params.update(kwargs)
 
-        result = self._api_call(f"list/{list_id}/task", params=params)
+        result = self._api_call(f"list/{quote_segment(list_id)}/task", params=params)
         tasks_data = result.get("tasks", [])
         tasks = [self._parse_task(t) for t in tasks_data]
         for task in tasks:
@@ -443,7 +444,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         payload.update(kwargs)
 
         result = self._api_call(
-            f"folder/{folder_id}/list", data=payload, http_method="POST"
+            f"folder/{quote_segment(folder_id)}/list", data=payload, http_method="POST"
         )
         lst = self._parse_list(result)
         if lst.id:
@@ -451,7 +452,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         return lst
 
     def get_list(self, list_id: str) -> ClickUpList:
-        result = self._api_call(f"list/{list_id}")
+        result = self._api_call(f"list/{quote_segment(list_id)}")
         lst = self._parse_list(result)
         if lst.id:
             self._cached_lists[lst.id] = lst
@@ -466,7 +467,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         payload.update(kwargs)
 
         result = self._api_call(
-            f"list/{list_id}", data=payload, http_method="PUT"
+            f"list/{quote_segment(list_id)}", data=payload, http_method="PUT"
         )
         lst = self._parse_list(result)
         if lst.id:
@@ -474,7 +475,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         return lst
 
     def delete_list(self, list_id: str) -> bool:
-        self._api_call(f"list/{list_id}", http_method="DELETE")
+        self._api_call(f"list/{quote_segment(list_id)}", http_method="DELETE")
         if list_id in self._cached_lists:
             del self._cached_lists[list_id]
         return True
@@ -499,12 +500,12 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         payload.update(kwargs)
 
         result = self._api_call(
-            f"space/{space_id}/folder", data=payload, http_method="POST"
+            f"space/{quote_segment(space_id)}/folder", data=payload, http_method="POST"
         )
         return self._parse_folder(result)
 
     def get_folder(self, folder_id: str) -> ClickUpFolder:
-        result = self._api_call(f"folder/{folder_id}")
+        result = self._api_call(f"folder/{quote_segment(folder_id)}")
         return self._parse_folder(result)
 
     def update_folder(self, folder_id: str,
@@ -516,18 +517,18 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         payload.update(kwargs)
 
         result = self._api_call(
-            f"folder/{folder_id}", data=payload, http_method="PUT"
+            f"folder/{quote_segment(folder_id)}", data=payload, http_method="PUT"
         )
         return self._parse_folder(result)
 
     def delete_folder(self, folder_id: str) -> bool:
-        self._api_call(f"folder/{folder_id}", http_method="DELETE")
+        self._api_call(f"folder/{quote_segment(folder_id)}", http_method="DELETE")
         return True
 
     def list_folders(self, space_id: str,
                      archived: bool = False) -> List[ClickUpFolder]:
         params = {"archived": str(archived).lower()}
-        result = self._api_call(f"space/{space_id}/folder", params=params)
+        result = self._api_call(f"space/{quote_segment(space_id)}/folder", params=params)
         folders_data = result.get("folders", [])
         return [self._parse_folder(f) for f in folders_data]
 
@@ -562,12 +563,12 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         payload.update(kwargs)
 
         result = self._api_call(
-            f"team/{workspace_id}/space", data=payload, http_method="POST"
+            f"team/{quote_segment(workspace_id)}/space", data=payload, http_method="POST"
         )
         return self._parse_space(result)
 
     def get_space(self, space_id: str) -> ClickUpSpace:
-        result = self._api_call(f"space/{space_id}")
+        result = self._api_call(f"space/{quote_segment(space_id)}")
         return self._parse_space(result)
 
     def update_space(self, space_id: str,
@@ -579,18 +580,18 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         payload.update(kwargs)
 
         result = self._api_call(
-            f"space/{space_id}", data=payload, http_method="PUT"
+            f"space/{quote_segment(space_id)}", data=payload, http_method="PUT"
         )
         return self._parse_space(result)
 
     def delete_space(self, space_id: str) -> bool:
-        self._api_call(f"space/{space_id}", http_method="DELETE")
+        self._api_call(f"space/{quote_segment(space_id)}", http_method="DELETE")
         return True
 
     def list_spaces(self, workspace_id: str,
                     archived: bool = False) -> List[ClickUpSpace]:
         params = {"archived": str(archived).lower()}
-        result = self._api_call(f"team/{workspace_id}/space", params=params)
+        result = self._api_call(f"team/{quote_segment(workspace_id)}/space", params=params)
         spaces_data = result.get("spaces", [])
         return [self._parse_space(s) for s in spaces_data]
 
@@ -640,7 +641,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         payload.update(kwargs)
 
         result = self._api_call(
-            f"task/{task_id}/comment", data=payload, http_method="POST"
+            f"task/{quote_segment(task_id)}/comment", data=payload, http_method="POST"
         )
         return ClickUpComment(
             id=result.get("id", ""),
@@ -660,7 +661,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         if start_id:
             params["start_id"] = start_id
 
-        result = self._api_call(f"task/{task_id}/comment", params=params)
+        result = self._api_call(f"task/{quote_segment(task_id)}/comment", params=params)
         comments_data = result.get("comments", [])
         return [
             ClickUpComment(
@@ -678,7 +679,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         ]
 
     def delete_comment(self, task_id: str, comment_id: str) -> bool:
-        self._api_call(f"task/{task_id}/comment/{comment_id}", http_method="DELETE")
+        self._api_call(f"task/{quote_segment(task_id)}/comment/{quote_segment(comment_id)}", http_method="DELETE")
         return True
 
     def create_attachment(self, task_id: str,
@@ -701,7 +702,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         self._check_rate_limit()
         self._mark_request()
 
-        url = self._build_url(f"task/{task_id}/attachment")
+        url = self._build_url(f"task/{quote_segment(task_id)}/attachment")
         body_bytes, multipart_content_type = encode_multipart_form([
             MultipartField("attachment", file_data, filename=filename,
                            content_type=content_type),
@@ -748,7 +749,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         payload.update(kwargs)
 
         result = self._api_call(
-            f"team/{workspace_id}/time_entries",
+            f"team/{quote_segment(workspace_id)}/time_entries",
             data=payload,
             http_method="POST",
         )
@@ -781,7 +782,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         params.update(kwargs)
 
         result = self._api_call(
-            f"team/{workspace_id}/time_entries", params=params
+            f"team/{quote_segment(workspace_id)}/time_entries", params=params
         )
         entries_data = result.get("data", [])
         return [
@@ -811,7 +812,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         payload.update(kwargs)
 
         result = self._api_call(
-            f"task/{task_id}/checklist", data=payload, http_method="POST"
+            f"task/{quote_segment(task_id)}/checklist", data=payload, http_method="POST"
         )
         data = result.get("checklist", result)
         return ClickUpChecklist(
@@ -826,7 +827,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         )
 
     def list_checklists(self, task_id: str) -> List[ClickUpChecklist]:
-        result = self._api_call(f"task/{task_id}/checklist")
+        result = self._api_call(f"task/{quote_segment(task_id)}/checklist")
         checklists_data = result.get("checklists", [])
         return [
             ClickUpChecklist(
@@ -844,7 +845,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
 
     def delete_checklist(self, task_id: str, checklist_id: str) -> bool:
         self._api_call(
-            f"task/{task_id}/checklist/{checklist_id}", http_method="DELETE"
+            f"task/{quote_segment(task_id)}/checklist/{quote_segment(checklist_id)}", http_method="DELETE"
         )
         return True
 
@@ -859,7 +860,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         payload.update(kwargs)
 
         result = self._api_call(
-            f"task/{task_id}/checklist/{checklist_id}/checklist_item",
+            f"task/{quote_segment(task_id)}/checklist/{quote_segment(checklist_id)}/checklist_item",
             data=payload,
             http_method="POST",
         )
@@ -870,7 +871,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
     # ------------------------------------------------------------------
 
     def list_custom_fields(self, list_id: str) -> List[ClickUpCustomField]:
-        result = self._api_call(f"list/{list_id}/field")
+        result = self._api_call(f"list/{quote_segment(list_id)}/field")
         fields_data = result.get("fields", [])
         return [
             ClickUpCustomField(
@@ -890,7 +891,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
                                field_id: str,
                                value: Any) -> bool:
         self._api_call(
-            f"task/{task_id}/field/{field_id}",
+            f"task/{quote_segment(task_id)}/field/{quote_segment(field_id)}",
             data={"value": value},
             http_method="POST",
         )

@@ -24,6 +24,7 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.path_quote import quote_path_segments, quote_segment
 
 
 class PullRequestState(str, Enum):
@@ -250,7 +251,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
         Returns:
             GitHubRepository object.
         """
-        data = self._api_call("GET", f"repos/{repo}")
+        data = self._api_call("GET", f"repos/{quote_path_segments(repo)}")
         return self._parse_repo(data)
 
     def list_repositories(self, user: Optional[str] = None,
@@ -274,7 +275,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
         params = {"visibility": visibility, "sort": sort,
                   "per_page": per_page, "page": page}
         if user:
-            path = f"users/{user}/repos"
+            path = f"users/{quote_segment(user)}/repos"
         else:
             path = "user/repos"
 
@@ -297,13 +298,13 @@ class GitHubAdapter(BaseIntegrationAdapter):
         if gitignore_template:
             payload["gitignore_template"] = gitignore_template
 
-        path = f"orgs/{org}/repos" if org else "user/repos"
+        path = f"orgs/{quote_segment(org)}/repos" if org else "user/repos"
         data = self._api_call("POST", path, json_body=payload)
         return self._parse_repo(data)
 
     def delete_repository(self, repo: str) -> bool:
         """Delete a repository. Returns True on success."""
-        return self._delete_bool(f"repos/{repo}")
+        return self._delete_bool(f"repos/{quote_path_segments(repo)}")
 
     # ------------------------------------------------------------------
     # Issues
@@ -322,7 +323,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
         if milestone is not None:
             payload["milestone"] = milestone
 
-        data = self._api_call("POST", f"repos/{repo}/issues", json_body=payload)
+        data = self._api_call("POST", f"repos/{quote_path_segments(repo)}/issues", json_body=payload)
         return self._parse_issue(data, repo)
 
     def list_issues(self, repo: str,
@@ -349,14 +350,14 @@ class GitHubAdapter(BaseIntegrationAdapter):
         if creator:
             params["creator"] = creator
 
-        data = self._api_call("GET", f"repos/{repo}/issues", params=params)
+        data = self._api_call("GET", f"repos/{quote_path_segments(repo)}/issues", params=params)
         # Filter out pull requests (GitHub API includes PRs in issues endpoint)
         issues = [i for i in data if "pull_request" not in i]
         return [self._parse_issue(i, repo) for i in issues]
 
     def get_issue(self, repo: str, issue_number: int) -> GitHubIssue:
         """Get a specific issue."""
-        data = self._api_call("GET", f"repos/{repo}/issues/{issue_number}")
+        data = self._api_call("GET", f"repos/{quote_path_segments(repo)}/issues/{quote_segment(issue_number)}")
         return self._parse_issue(data, repo)
 
     def update_issue(self, repo: str, issue_number: int,
@@ -379,7 +380,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
             payload["assignees"] = assignees
 
         data = self._api_call(
-            "PATCH", f"repos/{repo}/issues/{issue_number}", json_body=payload,
+            "PATCH", f"repos/{quote_path_segments(repo)}/issues/{quote_segment(issue_number)}", json_body=payload,
         )
         return self._parse_issue(data, repo)
 
@@ -392,7 +393,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
         """Add a comment to an issue or PR."""
         return self._api_call(
             "POST",
-            f"repos/{repo}/issues/{issue_number}/comments",
+            f"repos/{quote_path_segments(repo)}/issues/{quote_segment(issue_number)}/comments",
             json_body={"body": body},
         )
 
@@ -453,7 +454,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
             "body": body,
             "draft": draft,
         }
-        data = self._api_call("POST", f"repos/{repo}/pulls", json_body=payload)
+        data = self._api_call("POST", f"repos/{quote_path_segments(repo)}/pulls", json_body=payload)
         return self._parse_pr(data, repo)
 
     def list_pull_requests(self, repo: str,
@@ -477,12 +478,12 @@ class GitHubAdapter(BaseIntegrationAdapter):
         if base:
             params["base"] = base
 
-        data = self._api_call("GET", f"repos/{repo}/pulls", params=params)
+        data = self._api_call("GET", f"repos/{quote_path_segments(repo)}/pulls", params=params)
         return [self._parse_pr(pr, repo) for pr in data]
 
     def get_pull_request(self, repo: str, pr_number: int) -> GitHubPullRequest:
         """Get a specific pull request."""
-        data = self._api_call("GET", f"repos/{repo}/pulls/{pr_number}")
+        data = self._api_call("GET", f"repos/{quote_path_segments(repo)}/pulls/{quote_segment(pr_number)}")
         return self._parse_pr(data, repo)
 
     def merge_pull_request(self, repo: str, pr_number: int,
@@ -509,7 +510,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
             payload["commit_message"] = commit_message
 
         return self._api_call(
-            "PUT", f"repos/{repo}/pulls/{pr_number}/merge", json_body=payload,
+            "PUT", f"repos/{quote_path_segments(repo)}/pulls/{quote_segment(pr_number)}/merge", json_body=payload,
         )
 
     def create_pr_review(self, repo: str, pr_number: int,
@@ -534,7 +535,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
         if comments:
             payload["comments"] = comments
         return self._api_call(
-            "POST", f"repos/{repo}/pulls/{pr_number}/reviews", json_body=payload,
+            "POST", f"repos/{quote_path_segments(repo)}/pulls/{quote_segment(pr_number)}/reviews", json_body=payload,
         )
 
     # ------------------------------------------------------------------
@@ -589,7 +590,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
 
         return self._call_bool(
             "POST",
-            f"repos/{repo}/actions/workflows/{workflow_id}/dispatches",
+            f"repos/{quote_path_segments(repo)}/actions/workflows/{quote_segment(workflow_id)}/dispatches",
             json_body=payload,
         )
 
@@ -606,20 +607,20 @@ class GitHubAdapter(BaseIntegrationAdapter):
             params["branch"] = branch
 
         data = self._api_call(
-            "GET", f"repos/{repo}/actions/runs", params=params,
+            "GET", f"repos/{quote_path_segments(repo)}/actions/runs", params=params,
         )
         runs = [self._parse_workflow_run(r, repo) for r in data.get("workflow_runs", [])]
         return runs, data.get("total_count", 0)
 
     def get_workflow_run(self, repo: str, run_id: int) -> GitHubWorkflowRun:
         """Get a specific workflow run."""
-        data = self._api_call("GET", f"repos/{repo}/actions/runs/{run_id}")
+        data = self._api_call("GET", f"repos/{quote_path_segments(repo)}/actions/runs/{quote_segment(run_id)}")
         return self._parse_workflow_run(data, repo)
 
     def cancel_workflow_run(self, repo: str, run_id: int) -> bool:
         """Cancel a workflow run. Returns True on success."""
         return self._call_bool(
-            "POST", f"repos/{repo}/actions/runs/{run_id}/cancel")
+            "POST", f"repos/{quote_path_segments(repo)}/actions/runs/{quote_segment(run_id)}/cancel")
 
     # ------------------------------------------------------------------
     # Commits, branches, releases
@@ -646,12 +647,12 @@ class GitHubAdapter(BaseIntegrationAdapter):
         if until:
             params["until"] = until
 
-        data = self._api_call("GET", f"repos/{repo}/commits", params=params)
+        data = self._api_call("GET", f"repos/{quote_path_segments(repo)}/commits", params=params)
         return [self._parse_commit(c, repo) for c in data]
 
     def get_commit(self, repo: str, sha: str) -> GitHubCommit:
         """Get a specific commit."""
-        data = self._api_call("GET", f"repos/{repo}/commits/{sha}")
+        data = self._api_call("GET", f"repos/{quote_path_segments(repo)}/commits/{quote_segment(sha)}")
         return self._parse_commit(data, repo)
 
     def list_branches(self, repo: str,
@@ -659,20 +660,20 @@ class GitHubAdapter(BaseIntegrationAdapter):
                       page: int = 1) -> List[Dict[str, Any]]:
         """List branches in a repository."""
         return self._api_call(
-            "GET", f"repos/{repo}/branches",
+            "GET", f"repos/{quote_path_segments(repo)}/branches",
             params={"per_page": per_page, "page": page},
         )
 
     def get_branch(self, repo: str, branch: str) -> Dict[str, Any]:
         """Get a specific branch."""
-        return self._api_call("GET", f"repos/{repo}/branches/{branch}")
+        return self._api_call("GET", f"repos/{quote_path_segments(repo)}/branches/{quote_segment(branch)}")
 
     def list_releases(self, repo: str,
                       per_page: int = 30,
                       page: int = 1) -> List[GitHubRelease]:
         """List releases for a repository."""
         data = self._api_call(
-            "GET", f"repos/{repo}/releases",
+            "GET", f"repos/{quote_path_segments(repo)}/releases",
             params={"per_page": per_page, "page": page},
         )
         return [self._parse_release(r, repo) for r in data]
@@ -692,7 +693,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
             "draft": draft,
             "prerelease": prerelease,
         }
-        data = self._api_call("POST", f"repos/{repo}/releases", json_body=payload)
+        data = self._api_call("POST", f"repos/{quote_path_segments(repo)}/releases", json_body=payload)
         return self._parse_release(data, repo)
 
     # ------------------------------------------------------------------

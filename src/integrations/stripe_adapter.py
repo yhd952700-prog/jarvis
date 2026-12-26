@@ -27,6 +27,7 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.path_quote import quote_segment
 
 
 class StripeCurrency(str, Enum):
@@ -434,7 +435,7 @@ class StripeAdapter(BaseIntegrationAdapter):
         if customer_id in self._cached_customers:
             return self._cached_customers[customer_id]
 
-        result = self._api_call(f"customers/{customer_id}")
+        result = self._api_call(f"customers/{quote_segment(customer_id)}")
         customer = self._parse_customer(result)
         if customer.id:
             self._cached_customers[customer.id] = customer
@@ -459,7 +460,7 @@ class StripeAdapter(BaseIntegrationAdapter):
         data.update(kwargs)
 
         result = self._api_call(
-            f"customers/{customer_id}", data=data, http_method="POST"
+            f"customers/{quote_segment(customer_id)}", data=data, http_method="POST"
         )
         customer = self._parse_customer(result)
         if customer.id:
@@ -468,7 +469,7 @@ class StripeAdapter(BaseIntegrationAdapter):
 
     def delete_customer(self, customer_id: str) -> bool:
         result = self._api_call(
-            f"customers/{customer_id}", http_method="DELETE"
+            f"customers/{quote_segment(customer_id)}", http_method="DELETE"
         )
         deleted = result.get("deleted", False)
         if deleted and customer_id in self._cached_customers:
@@ -558,7 +559,7 @@ class StripeAdapter(BaseIntegrationAdapter):
         return self._parse_charge(result)
 
     def get_charge(self, charge_id: str) -> StripeCharge:
-        result = self._api_call(f"charges/{charge_id}")
+        result = self._api_call(f"charges/{quote_segment(charge_id)}")
         return self._parse_charge(result)
 
     def capture_charge(self, charge_id: str,
@@ -570,7 +571,7 @@ class StripeAdapter(BaseIntegrationAdapter):
         data.update(kwargs)
 
         result = self._api_call(
-            f"charges/{charge_id}/capture", data=data, http_method="POST"
+            f"charges/{quote_segment(charge_id)}/capture", data=data, http_method="POST"
         )
         return self._parse_charge(result)
 
@@ -660,7 +661,7 @@ class StripeAdapter(BaseIntegrationAdapter):
         return self._parse_subscription(result)
 
     def get_subscription(self, subscription_id: str) -> StripeSubscription:
-        result = self._api_call(f"subscriptions/{subscription_id}")
+        result = self._api_call(f"subscriptions/{quote_segment(subscription_id)}")
         return self._parse_subscription(result)
 
     def update_subscription(self, subscription_id: str,
@@ -681,7 +682,7 @@ class StripeAdapter(BaseIntegrationAdapter):
         data.update(kwargs)
 
         result = self._api_call(
-            f"subscriptions/{subscription_id}",
+            f"subscriptions/{quote_segment(subscription_id)}",
             data=data,
             http_method="POST",
         )
@@ -695,7 +696,7 @@ class StripeAdapter(BaseIntegrationAdapter):
             "invoice_now": str(invoice_now).lower(),
         }
         result = self._api_call(
-            f"subscriptions/{subscription_id}",
+            f"subscriptions/{quote_segment(subscription_id)}",
             data=data,
             http_method="DELETE",
         )
@@ -771,13 +772,13 @@ class StripeAdapter(BaseIntegrationAdapter):
         return self._parse_invoice(result)
 
     def get_invoice(self, invoice_id: str) -> StripeInvoice:
-        result = self._api_call(f"invoices/{invoice_id}")
+        result = self._api_call(f"invoices/{quote_segment(invoice_id)}")
         return self._parse_invoice(result)
 
     def finalize_invoice(self, invoice_id: str,
                          auto_advance: bool = True) -> StripeInvoice:
         result = self._api_call(
-            f"invoices/{invoice_id}/finalize",
+            f"invoices/{quote_segment(invoice_id)}/finalize",
             data={"auto_advance": str(auto_advance).lower()},
             http_method="POST",
         )
@@ -786,7 +787,7 @@ class StripeAdapter(BaseIntegrationAdapter):
     def pay_invoice(self, invoice_id: str,
                     **kwargs: Any) -> StripeInvoice:
         result = self._api_call(
-            f"invoices/{invoice_id}/pay",
+            f"invoices/{quote_segment(invoice_id)}/pay",
             data=kwargs,
             http_method="POST",
         )
@@ -794,7 +795,7 @@ class StripeAdapter(BaseIntegrationAdapter):
 
     def void_invoice(self, invoice_id: str) -> StripeInvoice:
         result = self._api_call(
-            f"invoices/{invoice_id}/void", http_method="POST"
+            f"invoices/{quote_segment(invoice_id)}/void", http_method="POST"
         )
         return self._parse_invoice(result)
 
@@ -886,7 +887,7 @@ class StripeAdapter(BaseIntegrationAdapter):
         if product_id in self._cached_products:
             return self._cached_products[product_id]
 
-        result = self._api_call(f"products/{product_id}")
+        result = self._api_call(f"products/{quote_segment(product_id)}")
         product = self._parse_product(result)
         if product.id:
             self._cached_products[product.id] = product
@@ -911,7 +912,7 @@ class StripeAdapter(BaseIntegrationAdapter):
         data.update(kwargs)
 
         result = self._api_call(
-            f"products/{product_id}", data=data, http_method="POST"
+            f"products/{quote_segment(product_id)}", data=data, http_method="POST"
         )
         product = self._parse_product(result)
         if product.id:
@@ -961,7 +962,7 @@ class StripeAdapter(BaseIntegrationAdapter):
         return self._parse_price(result)
 
     def get_price(self, price_id: str) -> StripePrice:
-        result = self._api_call(f"prices/{price_id}")
+        result = self._api_call(f"prices/{quote_segment(price_id)}")
         return self._parse_price(result)
 
     def list_prices(self, limit: int = 10,
@@ -1059,7 +1060,7 @@ class StripeAdapter(BaseIntegrationAdapter):
         return self._parse_payment_intent(result)
 
     def get_payment_intent(self, payment_intent_id: str) -> StripePaymentIntent:
-        result = self._api_call(f"payment_intents/{payment_intent_id}")
+        result = self._api_call(f"payment_intents/{quote_segment(payment_intent_id)}")
         return self._parse_payment_intent(result)
 
     def confirm_payment_intent(self, payment_intent_id: str,
@@ -1071,7 +1072,7 @@ class StripeAdapter(BaseIntegrationAdapter):
         data.update(kwargs)
 
         result = self._api_call(
-            f"payment_intents/{payment_intent_id}/confirm",
+            f"payment_intents/{quote_segment(payment_intent_id)}/confirm",
             data=data,
             http_method="POST",
         )
@@ -1086,7 +1087,7 @@ class StripeAdapter(BaseIntegrationAdapter):
         data.update(kwargs)
 
         result = self._api_call(
-            f"payment_intents/{payment_intent_id}/capture",
+            f"payment_intents/{quote_segment(payment_intent_id)}/capture",
             data=data,
             http_method="POST",
         )
@@ -1096,7 +1097,7 @@ class StripeAdapter(BaseIntegrationAdapter):
                               cancellation_reason: str = "") -> StripePaymentIntent:
         data = {"cancellation_reason": cancellation_reason} if cancellation_reason else {}
         result = self._api_call(
-            f"payment_intents/{payment_intent_id}/cancel",
+            f"payment_intents/{quote_segment(payment_intent_id)}/cancel",
             data=data,
             http_method="POST",
         )
@@ -1172,7 +1173,7 @@ class StripeAdapter(BaseIntegrationAdapter):
         return self._parse_refund(result)
 
     def get_refund(self, refund_id: str) -> StripeRefund:
-        result = self._api_call(f"refunds/{refund_id}")
+        result = self._api_call(f"refunds/{quote_segment(refund_id)}")
         return self._parse_refund(result)
 
     def list_refunds(self, limit: int = 10,

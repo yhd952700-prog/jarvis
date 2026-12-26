@@ -25,6 +25,7 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.path_quote import quote_segment
 
 
 class TicketStatus(str, Enum):
@@ -329,7 +330,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
 
     def get_ticket(self, ticket_id: int) -> ZendeskTicket:
         """Get a ticket by ID."""
-        data = self._api_call("GET", f"tickets/{ticket_id}")
+        data = self._api_call("GET", f"tickets/{quote_segment(ticket_id)}")
         return self._parse_ticket(data.get("ticket", {}))
 
     def create_ticket(self, subject: str,
@@ -428,7 +429,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
             }
 
         data = self._api_call(
-            "PUT", f"tickets/{ticket_id}",
+            "PUT", f"tickets/{quote_segment(ticket_id)}",
             json_body={"ticket": ticket},
         )
         return self._parse_ticket(data.get("ticket", {}))
@@ -460,13 +461,13 @@ class ZendeskAdapter(BaseIntegrationAdapter):
 
     def delete_ticket(self, ticket_id: int) -> bool:
         """Delete a ticket. Returns True on success."""
-        return self._delete_bool(f"tickets/{ticket_id}")
+        return self._delete_bool(f"tickets/{quote_segment(ticket_id)}")
 
     def get_ticket_count(self, status: Optional[TicketStatus] = None,
                          view_id: Optional[int] = None) -> int:
         """Get count of tickets matching criteria."""
         if view_id:
-            data = self._api_call("GET", f"views/{view_id}/count")
+            data = self._api_call("GET", f"views/{quote_segment(view_id)}/count")
             return data.get("view_count", {}).get("value", 0)
         else:
             _, count, _ = self.list_tickets(status=status, page_size=1)
@@ -495,7 +496,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
             params["include_inline_images"] = "true"
 
         data = self._api_call(
-            "GET", f"tickets/{ticket_id}/comments", params=params,
+            "GET", f"tickets/{quote_segment(ticket_id)}/comments", params=params,
         )
         comments = [self._parse_comment(c) for c in data.get("comments", [])]
         count = data.get("count", 0)
@@ -531,7 +532,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
             ticket_data["comment"]["uploads"] = uploads
 
         data = self._api_call(
-            "PUT", f"tickets/{ticket_id}",
+            "PUT", f"tickets/{quote_segment(ticket_id)}",
             json_body={"ticket": ticket_data},
         )
         # Return the last comment from the updated ticket
@@ -550,7 +551,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
     def get_comment(self, ticket_id: int, comment_id: int) -> ZendeskComment:
         """Get a specific comment."""
         data = self._api_call(
-            "GET", f"tickets/{ticket_id}/comments/{comment_id}",
+            "GET", f"tickets/{quote_segment(ticket_id)}/comments/{quote_segment(comment_id)}",
         )
         return self._parse_comment(data.get("comment", {}))
 
@@ -611,12 +612,12 @@ class ZendeskAdapter(BaseIntegrationAdapter):
 
     def get_attachment(self, attachment_id: int) -> ZendeskAttachment:
         """Get attachment info by ID."""
-        data = self._api_call("GET", f"attachments/{attachment_id}")
+        data = self._api_call("GET", f"attachments/{quote_segment(attachment_id)}")
         return self._parse_attachment(data.get("attachment", {}))
 
     def delete_attachment(self, attachment_id: int) -> bool:
         """Delete an attachment. Returns True on success."""
-        return self._delete_bool(f"attachments/{attachment_id}")
+        return self._delete_bool(f"attachments/{quote_segment(attachment_id)}")
 
     # ------------------------------------------------------------------
     # Users
@@ -644,7 +645,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
 
     def get_user(self, user_id: int) -> ZendeskUser:
         """Get a user by ID."""
-        data = self._api_call("GET", f"users/{user_id}")
+        data = self._api_call("GET", f"users/{quote_segment(user_id)}")
         return self._parse_user(data.get("user", {}))
 
     def get_current_user(self) -> ZendeskUser:
@@ -684,13 +685,13 @@ class ZendeskAdapter(BaseIntegrationAdapter):
     def update_user(self, user_id: int, **kwargs: Any) -> ZendeskUser:
         """Update a user."""
         data = self._api_call(
-            "PUT", f"users/{user_id}", json_body={"user": kwargs},
+            "PUT", f"users/{quote_segment(user_id)}", json_body={"user": kwargs},
         )
         return self._parse_user(data.get("user", {}))
 
     def delete_user(self, user_id: int) -> bool:
         """Delete a user. Returns True on success."""
-        return self._delete_bool(f"users/{user_id}")
+        return self._delete_bool(f"users/{quote_segment(user_id)}")
 
     def search_users(self, query: str,
                      role: Optional[UserRole] = None,
@@ -723,7 +724,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
 
     def get_organization(self, org_id: int) -> ZendeskOrganization:
         """Get an organization by ID."""
-        data = self._api_call("GET", f"organizations/{org_id}")
+        data = self._api_call("GET", f"organizations/{quote_segment(org_id)}")
         return self._parse_organization(data.get("organization", {}))
 
     def create_organization(self, name: str,
@@ -755,14 +756,14 @@ class ZendeskAdapter(BaseIntegrationAdapter):
     def update_organization(self, org_id: int, **kwargs: Any) -> ZendeskOrganization:
         """Update an organization."""
         data = self._api_call(
-            "PUT", f"organizations/{org_id}",
+            "PUT", f"organizations/{quote_segment(org_id)}",
             json_body={"organization": kwargs},
         )
         return self._parse_organization(data.get("organization", {}))
 
     def delete_organization(self, org_id: int) -> bool:
         """Delete an organization. Returns True on success."""
-        return self._delete_bool(f"organizations/{org_id}")
+        return self._delete_bool(f"organizations/{quote_segment(org_id)}")
 
     # ------------------------------------------------------------------
     # Search
@@ -831,7 +832,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
 
     def get_ticket_field(self, field_id: int) -> ZendeskTicketField:
         """Get a specific ticket field."""
-        data = self._api_call("GET", f"ticket_fields/{field_id}")
+        data = self._api_call("GET", f"ticket_fields/{quote_segment(field_id)}")
         return self._parse_ticket_field(data.get("ticket_field", {}))
 
     def create_ticket_field(self, title: str,
@@ -872,7 +873,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
 
     def get_ticket_form(self, form_id: int) -> ZendeskTicketForm:
         """Get a specific ticket form."""
-        data = self._api_call("GET", f"ticket_forms/{form_id}")
+        data = self._api_call("GET", f"ticket_forms/{quote_segment(form_id)}")
         return self._parse_ticket_form(data.get("ticket_form", {}))
 
     # ------------------------------------------------------------------
@@ -904,7 +905,7 @@ class ZendeskAdapter(BaseIntegrationAdapter):
 
     def get_satisfaction_rating(self, rating_id: int) -> ZendeskSatisfactionRating:
         """Get a specific satisfaction rating."""
-        data = self._api_call("GET", f"satisfaction_ratings/{rating_id}")
+        data = self._api_call("GET", f"satisfaction_ratings/{quote_segment(rating_id)}")
         return self._parse_satisfaction_rating(
             data.get("satisfaction_rating", {})
         )

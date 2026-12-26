@@ -22,6 +22,7 @@ from .base_adapter import (
     IntegrationStatus,
     HmacHexWebhookMixin,
 )
+from src.common.path_quote import quote_segment
 
 
 class AirtableFieldType(str, Enum):
@@ -253,7 +254,7 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         }
 
     def get_base_schema(self, base_id: str) -> AirtableBase:
-        result = self._api_call(f"meta/bases/{base_id}/tables")
+        result = self._api_call(f"meta/bases/{quote_segment(base_id)}/tables")
         tables_data = result.get("tables", [])
         base = AirtableBase(
             id=base_id,
@@ -273,7 +274,7 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                 description=t.get("description", ""),
                 extra=t,
             )
-            self._cached_tables[f"{base_id}/{table.id}"] = table
+            self._cached_tables[f"{quote_segment(base_id)}/{quote_segment(table.id)}"] = table
 
         return base
 
@@ -289,7 +290,7 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             payload["description"] = description
 
         result = self._api_call(
-            f"meta/bases/{base_id}/tables",
+            f"meta/bases/{quote_segment(base_id)}/tables",
             data=payload,
             http_method="POST",
         )
@@ -303,7 +304,7 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             description=result.get("description", ""),
             extra=result,
         )
-        self._cached_tables[f"{base_id}/{table.id}"] = table
+        self._cached_tables[f"{quote_segment(base_id)}/{quote_segment(table.id)}"] = table
         return table
 
     def update_table(self, base_id: str,
@@ -321,7 +322,7 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             payload["fields"] = fields
 
         result = self._api_call(
-            f"meta/bases/{base_id}/tables/{table_id}",
+            f"meta/bases/{quote_segment(base_id)}/tables/{quote_segment(table_id)}",
             data=payload,
             http_method="PATCH",
         )
@@ -335,12 +336,12 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             description=result.get("description", ""),
             extra=result,
         )
-        self._cached_tables[f"{base_id}/{table.id}"] = table
+        self._cached_tables[f"{quote_segment(base_id)}/{quote_segment(table.id)}"] = table
         return table
 
     def list_fields(self, base_id: str,
                     table_id: str) -> List[Dict[str, Any]]:
-        key = f"{base_id}/{table_id}"
+        key = f"{quote_segment(base_id)}/{quote_segment(table_id)}"
         if key in self._cached_tables:
             return self._cached_tables[key].fields
 
@@ -391,7 +392,7 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             params["userLocale"] = user_locale
         params.update(kwargs)
 
-        result = self._api_call(f"{base_id}/{table_id}", params=params)
+        result = self._api_call(f"{quote_segment(base_id)}/{quote_segment(table_id)}", params=params)
         records_data = result.get("records", [])
         records = [
             self._parse_record(r, base_id, table_id, view)
@@ -412,7 +413,7 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         params.update(kwargs)
 
         result = self._api_call(
-            f"{base_id}/{table_id}/{record_id}", params=params
+            f"{quote_segment(base_id)}/{quote_segment(table_id)}/{quote_segment(record_id)}", params=params
         )
         return self._parse_record(result, base_id, table_id)
 
@@ -428,7 +429,7 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         payload.update(kwargs)
 
         result = self._api_call(
-            f"{base_id}/{table_id}",
+            f"{quote_segment(base_id)}/{quote_segment(table_id)}",
             data=payload,
             http_method="POST",
         )
@@ -446,7 +447,7 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         payload.update(kwargs)
 
         result = self._api_call(
-            f"{base_id}/{table_id}",
+            f"{quote_segment(base_id)}/{quote_segment(table_id)}",
             data=payload,
             http_method="POST",
         )
@@ -469,7 +470,7 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         method = "PUT" if destructive else "PATCH"
 
         result = self._api_call(
-            f"{base_id}/{table_id}/{record_id}",
+            f"{quote_segment(base_id)}/{quote_segment(table_id)}/{quote_segment(record_id)}",
             data=payload,
             http_method=method,
         )
@@ -487,7 +488,7 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         method = "PUT" if destructive else "PATCH"
 
         result = self._api_call(
-            f"{base_id}/{table_id}",
+            f"{quote_segment(base_id)}/{quote_segment(table_id)}",
             data=payload,
             http_method=method,
         )
@@ -501,7 +502,7 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                       table_id: str,
                       record_id: str) -> bool:
         result = self._api_call(
-            f"{base_id}/{table_id}/{record_id}",
+            f"{quote_segment(base_id)}/{quote_segment(table_id)}/{quote_segment(record_id)}",
             http_method="DELETE",
         )
         return result.get("deleted", False)
@@ -514,7 +515,7 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             params[f"records[{i}]"] = rid
 
         result = self._api_call(
-            f"{base_id}/{table_id}",
+            f"{quote_segment(base_id)}/{quote_segment(table_id)}",
             params=params,
             http_method="DELETE",
         )
@@ -541,7 +542,7 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
 
     def list_views(self, base_id: str,
                    table_id: str) -> List[AirtableView]:
-        result = self._api_call(f"meta/bases/{base_id}/tables/{table_id}/views")
+        result = self._api_call(f"meta/bases/{quote_segment(base_id)}/tables/{quote_segment(table_id)}/views")
         views_data = result.get("views", [])
         return [
             AirtableView(
@@ -559,7 +560,7 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                  table_id: str,
                  view_id: str) -> AirtableView:
         result = self._api_call(
-            f"meta/bases/{base_id}/tables/{table_id}/views/{view_id}"
+            f"meta/bases/{quote_segment(base_id)}/tables/{quote_segment(table_id)}/views/{quote_segment(view_id)}"
         )
         return AirtableView(
             id=result.get("id", view_id),
@@ -679,7 +680,7 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         payload.update(kwargs)
 
         result = self._api_call(
-            f"bases/{base_id}/webhooks",
+            f"bases/{quote_segment(base_id)}/webhooks",
             data=payload,
             http_method="POST",
         )
@@ -695,7 +696,7 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         return webhook
 
     def list_webhooks(self, base_id: str) -> List[AirtableWebhook]:
-        result = self._api_call(f"bases/{base_id}/webhooks")
+        result = self._api_call(f"bases/{quote_segment(base_id)}/webhooks")
         webhooks_data = result.get("webhooks", [])
         webhooks = [
             AirtableWebhook(
@@ -719,7 +720,7 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
 
     def delete_webhook(self, base_id: str, webhook_id: str) -> bool:
         self._api_call(
-            f"bases/{base_id}/webhooks/{webhook_id}",
+            f"bases/{quote_segment(base_id)}/webhooks/{quote_segment(webhook_id)}",
             http_method="DELETE",
         )
         self._webhooks = [
@@ -733,7 +734,7 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                              limit: int = 50) -> Dict[str, Any]:
         params = {"cursor": cursor, "limit": limit}
         result = self._api_call(
-            f"bases/{base_id}/webhooks/{webhook_id}/payloads",
+            f"bases/{quote_segment(base_id)}/webhooks/{quote_segment(webhook_id)}/payloads",
             params=params,
         )
         return result
@@ -741,7 +742,7 @@ class AirtableAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     def refresh_webhook(self, base_id: str,
                         webhook_id: str) -> AirtableWebhook:
         result = self._api_call(
-            f"bases/{base_id}/webhooks/{webhook_id}/refresh",
+            f"bases/{quote_segment(base_id)}/webhooks/{quote_segment(webhook_id)}/refresh",
             http_method="POST",
         )
         return AirtableWebhook(

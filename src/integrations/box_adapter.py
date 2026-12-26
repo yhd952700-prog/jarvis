@@ -26,6 +26,7 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.path_quote import quote_segment
 
 
 class BoxItemType(str, Enum):
@@ -380,7 +381,7 @@ class BoxAdapter(BaseIntegrationAdapter):
         self._check_rate_limit()
         self._mark_request()
 
-        url = f"{self._upload_url}/files/{file_id}/content"
+        url = f"{self._upload_url}/files/{quote_segment(file_id)}/content"
         fields = []
         if name:
             fields.append(MultipartField(
@@ -424,7 +425,7 @@ class BoxAdapter(BaseIntegrationAdapter):
         self._check_rate_limit()
         self._mark_request()
 
-        url = self._build_url(f"files/{file_id}/content")
+        url = self._build_url(f"files/{quote_segment(file_id)}/content")
         headers = {
             "Authorization": f"Bearer {self.config.access_token or self.config.api_key or ''}",
         }
@@ -458,7 +459,7 @@ class BoxAdapter(BaseIntegrationAdapter):
         if fields:
             params["fields"] = fields
 
-        result = self._api_call(f"files/{file_id}", params=params)
+        result = self._api_call(f"files/{quote_segment(file_id)}", params=params)
         box_file = self._parse_file(result)
         if box_file.id:
             self._cached_files[box_file.id] = box_file
@@ -516,7 +517,7 @@ class BoxAdapter(BaseIntegrationAdapter):
         if fields:
             params["fields"] = fields
 
-        result = self._api_call(f"folders/{folder_id}", params=params)
+        result = self._api_call(f"folders/{quote_segment(folder_id)}", params=params)
         folder = self._parse_folder(result)
         if folder.id:
             self._cached_folders[folder.id] = folder
@@ -534,7 +535,7 @@ class BoxAdapter(BaseIntegrationAdapter):
         data.update(kwargs)
 
         result = self._api_call(
-            f"folders/{folder_id}", data=data, http_method="PUT"
+            f"folders/{quote_segment(folder_id)}", data=data, http_method="PUT"
         )
         folder = self._parse_folder(result)
         if folder.id:
@@ -545,7 +546,7 @@ class BoxAdapter(BaseIntegrationAdapter):
                       recursive: bool = False) -> bool:
         params = {"recursive": str(recursive).lower()}
         self._api_call(
-            f"folders/{folder_id}", params=params, http_method="DELETE"
+            f"folders/{quote_segment(folder_id)}", params=params, http_method="DELETE"
         )
         if folder_id in self._cached_folders:
             del self._cached_folders[folder_id]
@@ -562,7 +563,7 @@ class BoxAdapter(BaseIntegrationAdapter):
         params.update(kwargs)
 
         result = self._api_call(
-            f"folders/{folder_id}/items", params=params
+            f"folders/{quote_segment(folder_id)}/items", params=params
         )
         entries = result.get("entries", [])
         items = []
@@ -616,7 +617,7 @@ class BoxAdapter(BaseIntegrationAdapter):
                            offset: int = 0) -> Dict[str, Any]:
         params = {"limit": limit, "offset": offset}
         result = self._api_call(
-            f"files/{file_id}/versions", params=params
+            f"files/{quote_segment(file_id)}/versions", params=params
         )
         versions_data = result.get("entries", [])
         versions = [
@@ -645,7 +646,7 @@ class BoxAdapter(BaseIntegrationAdapter):
 
     def get_file_version(self, file_id: str,
                          version_id: str) -> BoxFileVersion:
-        result = self._api_call(f"files/{file_id}/versions/{version_id}")
+        result = self._api_call(f"files/{quote_segment(file_id)}/versions/{quote_segment(version_id)}")
         return BoxFileVersion(
             id=result.get("id", ""),
             type=result.get("type", "file_version"),
@@ -663,7 +664,7 @@ class BoxAdapter(BaseIntegrationAdapter):
                         version_id: str) -> BoxFile:
         data = {"type": "file_version", "id": version_id}
         result = self._api_call(
-            f"files/{file_id}/versions/current",
+            f"files/{quote_segment(file_id)}/versions/current",
             data=data,
             http_method="POST",
         )
@@ -690,7 +691,7 @@ class BoxAdapter(BaseIntegrationAdapter):
         data.update(kwargs)
 
         result = self._api_call(
-            f"{item_type}s/{item_id}/add_shared_link",
+            f"{quote_segment(item_type)}s/{quote_segment(item_id)}/add_shared_link",
             data=data,
             http_method="PUT",
         )
@@ -714,7 +715,7 @@ class BoxAdapter(BaseIntegrationAdapter):
 
     def delete_shared_link(self, item_type: str, item_id: str) -> bool:
         self._api_call(
-            f"{item_type}s/{item_id}/remove_shared_link",
+            f"{quote_segment(item_type)}s/{quote_segment(item_id)}/remove_shared_link",
             http_method="PUT",
         )
         return True
@@ -761,7 +762,7 @@ class BoxAdapter(BaseIntegrationAdapter):
                             offset: int = 0) -> Dict[str, Any]:
         params = {"limit": limit, "offset": offset}
         result = self._api_call(
-            f"{item_type}s/{item_id}/collaborations", params=params
+            f"{quote_segment(item_type)}s/{quote_segment(item_id)}/collaborations", params=params
         )
         collabs_data = result.get("entries", [])
         return {
@@ -785,7 +786,7 @@ class BoxAdapter(BaseIntegrationAdapter):
 
     def delete_collaboration(self, collaboration_id: str) -> bool:
         self._api_call(
-            f"collaborations/{collaboration_id}", http_method="DELETE"
+            f"collaborations/{quote_segment(collaboration_id)}", http_method="DELETE"
         )
         return True
 
@@ -802,7 +803,7 @@ class BoxAdapter(BaseIntegrationAdapter):
             data["tagged_message"] = tagged_message
 
         result = self._api_call(
-            f"{item_type}s/{item_id}/comments",
+            f"{quote_segment(item_type)}s/{quote_segment(item_id)}/comments",
             data=data,
             http_method="POST",
         )
@@ -824,7 +825,7 @@ class BoxAdapter(BaseIntegrationAdapter):
                       offset: int = 0) -> Dict[str, Any]:
         params = {"limit": limit, "offset": offset}
         result = self._api_call(
-            f"{item_type}s/{item_id}/comments", params=params
+            f"{quote_segment(item_type)}s/{quote_segment(item_id)}/comments", params=params
         )
         comments_data = result.get("entries", [])
         return {
@@ -845,7 +846,7 @@ class BoxAdapter(BaseIntegrationAdapter):
         }
 
     def delete_comment(self, comment_id: str) -> bool:
-        self._api_call(f"comments/{comment_id}", http_method="DELETE")
+        self._api_call(f"comments/{quote_segment(comment_id)}", http_method="DELETE")
         return True
 
     # ------------------------------------------------------------------
@@ -887,7 +888,7 @@ class BoxAdapter(BaseIntegrationAdapter):
         )
 
     def get_task(self, task_id: str) -> BoxTask:
-        result = self._api_call(f"tasks/{task_id}")
+        result = self._api_call(f"tasks/{quote_segment(task_id)}")
         return BoxTask(
             id=result.get("id", ""),
             item=result.get("item", {}),
@@ -910,7 +911,7 @@ class BoxAdapter(BaseIntegrationAdapter):
                    offset: int = 0) -> Dict[str, Any]:
         params = {"limit": limit, "offset": offset}
         result = self._api_call(
-            f"{item_type}s/{item_id}/tasks", params=params
+            f"{quote_segment(item_type)}s/{quote_segment(item_id)}/tasks", params=params
         )
         tasks_data = result.get("entries", [])
         return {
@@ -932,7 +933,7 @@ class BoxAdapter(BaseIntegrationAdapter):
         }
 
     def delete_task(self, task_id: str) -> bool:
-        self._api_call(f"tasks/{task_id}", http_method="DELETE")
+        self._api_call(f"tasks/{quote_segment(task_id)}", http_method="DELETE")
         return True
 
     # ------------------------------------------------------------------
@@ -993,7 +994,7 @@ class BoxAdapter(BaseIntegrationAdapter):
         return self._parse_user(result)
 
     def get_user(self, user_id: str) -> BoxUser:
-        result = self._api_call(f"users/{user_id}")
+        result = self._api_call(f"users/{quote_segment(user_id)}")
         return self._parse_user(result)
 
     def list_users(self, filter_term: str = "",
@@ -1088,7 +1089,7 @@ class BoxAdapter(BaseIntegrationAdapter):
         )
 
     def delete_group(self, group_id: str) -> bool:
-        self._api_call(f"groups/{group_id}", http_method="DELETE")
+        self._api_call(f"groups/{quote_segment(group_id)}", http_method="DELETE")
         return True
 
     # ------------------------------------------------------------------

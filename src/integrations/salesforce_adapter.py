@@ -24,6 +24,7 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.path_quote import quote_segment
 
 
 def _escape_soql_literal(value: Any) -> str:
@@ -187,7 +188,7 @@ class SalesforceAdapter(BaseIntegrationAdapter):
     def _api_base(self) -> str:
         """Base URL for REST API calls."""
         base = self._instance_url or self.config.base_url
-        return f"{base.rstrip('/')}/services/data/v{self._api_version}/"
+        return f"{base.rstrip('/')}/services/data/v{quote_segment(self._api_version)}/"
 
     # ------------------------------------------------------------------
     # Base interface
@@ -261,7 +262,7 @@ class SalesforceAdapter(BaseIntegrationAdapter):
             params["fields"] = ",".join(fields)
 
         data = self._api_call(
-            "GET", f"sobjects/{object_type}/{record_id}", params=params,
+            "GET", f"sobjects/{quote_segment(object_type)}/{quote_segment(record_id)}", params=params,
         )
         return self._parse_sobject(data, object_type)
 
@@ -278,7 +279,7 @@ class SalesforceAdapter(BaseIntegrationAdapter):
             ID of the created record.
         """
         data = self._api_call(
-            "POST", f"sobjects/{object_type}", json_body=fields,
+            "POST", f"sobjects/{quote_segment(object_type)}", json_body=fields,
         )
         if not data.get("success", False):
             errors = data.get("errors", [])
@@ -301,13 +302,13 @@ class SalesforceAdapter(BaseIntegrationAdapter):
             True on success.
         """
         return self._call_bool(
-            "PATCH", f"sobjects/{object_type}/{record_id}",
+            "PATCH", f"sobjects/{quote_segment(object_type)}/{quote_segment(record_id)}",
             json_body=fields,
         )
 
     def delete_record(self, object_type: str, record_id: str) -> bool:
         """Delete a record. Returns True on success."""
-        return self._delete_bool(f"sobjects/{object_type}/{record_id}")
+        return self._delete_bool(f"sobjects/{quote_segment(object_type)}/{quote_segment(record_id)}")
 
     def upsert_record(self, object_type: str,
                       external_id_field: str,
@@ -325,7 +326,7 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         Returns:
             Tuple of (record_id, created_flag).
         """
-        path = f"sobjects/{object_type}/{external_id_field}/{external_id_value}"
+        path = f"sobjects/{quote_segment(object_type)}/{quote_segment(external_id_field)}/{quote_segment(external_id_value)}"
         data = self._api_call("PATCH", path, json_body=fields)
         return data.get("id", ""), data.get("created", False)
 
@@ -524,7 +525,7 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         body = "\n".join(body_lines)
 
         return self._call_bool(
-            "PUT", f"jobs/ingest/{job_id}/batches",
+            "PUT", f"jobs/ingest/{quote_segment(job_id)}/batches",
             raw_body=body,
             content_type="application/json",
         )
@@ -542,19 +543,19 @@ class SalesforceAdapter(BaseIntegrationAdapter):
             Updated BulkJob.
         """
         data = self._api_call(
-            "PATCH", f"jobs/ingest/{job_id}",
+            "PATCH", f"jobs/ingest/{quote_segment(job_id)}",
             json_body={"state": state},
         )
         return self._parse_bulk_job(data)
 
     def get_bulk_job(self, job_id: str) -> BulkJob:
         """Get status of a bulk job."""
-        data = self._api_call("GET", f"jobs/ingest/{job_id}")
+        data = self._api_call("GET", f"jobs/ingest/{quote_segment(job_id)}")
         return self._parse_bulk_job(data)
 
     def get_bulk_job_results(self, job_id: str) -> Dict[str, Any]:
         """Get successful/failed results of a completed bulk job."""
-        return self._api_call("GET", f"jobs/ingest/{job_id}/successfulResults")
+        return self._api_call("GET", f"jobs/ingest/{quote_segment(job_id)}/successfulResults")
 
     def bulk_insert(self, object_type: str,
                     records: List[Dict[str, Any]],
@@ -606,7 +607,7 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         """
         params = {"pageSize": page_size, "sort": sort}
         data = self._api_call(
-            "GET", f"chatter/feed-elements/{feed_type}", params=params,
+            "GET", f"chatter/feed-elements/{quote_segment(feed_type)}", params=params,
         )
         items = []
         for element in data.get("elements", []):
@@ -648,7 +649,7 @@ class SalesforceAdapter(BaseIntegrationAdapter):
                         page_size: int = 20) -> List[ChatterFeedItem]:
         """Get Chatter feed for a specific record."""
         data = self._api_call(
-            "GET", f"chatter/feed-elements/record/{record_id}",
+            "GET", f"chatter/feed-elements/record/{quote_segment(record_id)}",
             params={"pageSize": page_size},
         )
         return [self._parse_feed_item(e) for e in data.get("elements", [])]
@@ -714,7 +715,7 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         Returns:
             Full describe result with fields and metadata.
         """
-        return self._api_call("GET", f"sobjects/{object_type}/describe")
+        return self._api_call("GET", f"sobjects/{quote_segment(object_type)}/describe")
 
     def get_object_fields(self, object_type: str) -> List[Dict[str, Any]]:
         """Get list of fields for an sObject."""

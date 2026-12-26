@@ -25,6 +25,7 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.path_quote import quote_segment
 
 
 class JiraIssueType(str, Enum):
@@ -356,7 +357,7 @@ class JiraAdapter(BaseIntegrationAdapter):
             params["expand"] = expand
 
         data = self._api_call(
-            "GET", f"rest/api/3/issue/{issue_key}", params=params,
+            "GET", f"rest/api/3/issue/{quote_segment(issue_key)}", params=params,
         )
         return self._parse_issue(data)
 
@@ -395,7 +396,7 @@ class JiraAdapter(BaseIntegrationAdapter):
             return False
 
         return self._call_bool(
-            "PUT", f"rest/api/3/issue/{issue_key}",
+            "PUT", f"rest/api/3/issue/{quote_segment(issue_key)}",
             json_body={"fields": fields},
         )
 
@@ -417,7 +418,7 @@ class JiraAdapter(BaseIntegrationAdapter):
         """
         # First, get available transitions
         transitions_data = self._api_call(
-            "GET", f"rest/api/3/issue/{issue_key}/transitions",
+            "GET", f"rest/api/3/issue/{quote_segment(issue_key)}/transitions",
         )
         transitions = transitions_data.get("transitions", [])
 
@@ -447,18 +448,18 @@ class JiraAdapter(BaseIntegrationAdapter):
 
         return self._call_bool(
             "POST",
-            f"rest/api/3/issue/{issue_key}/transitions",
+            f"rest/api/3/issue/{quote_segment(issue_key)}/transitions",
             json_body=payload,
         )
 
     def delete_issue(self, issue_key: str) -> bool:
         """Delete an issue. Returns True on success."""
-        return self._delete_bool(f"rest/api/3/issue/{issue_key}")
+        return self._delete_bool(f"rest/api/3/issue/{quote_segment(issue_key)}")
 
     def assign_issue(self, issue_key: str, account_id: str) -> bool:
         """Assign an issue to a user. Use None for unassigned."""
         return self._call_bool(
-            "PUT", f"rest/api/3/issue/{issue_key}/assignee",
+            "PUT", f"rest/api/3/issue/{quote_segment(issue_key)}/assignee",
             json_body={"accountId": account_id},
         )
 
@@ -559,13 +560,13 @@ class JiraAdapter(BaseIntegrationAdapter):
 
     def get_project(self, project_key: str) -> JiraProject:
         """Get detailed project info."""
-        data = self._api_call("GET", f"rest/api/3/project/{project_key}")
+        data = self._api_call("GET", f"rest/api/3/project/{quote_segment(project_key)}")
         return self._parse_project(data)
 
     def get_project_statuses(self, project_key: str) -> List[Dict[str, Any]]:
         """Get all statuses for a project."""
         data = self._api_call(
-            "GET", f"rest/api/3/project/{project_key}/statuses",
+            "GET", f"rest/api/3/project/{quote_segment(project_key)}/statuses",
         )
         return data
 
@@ -574,7 +575,7 @@ class JiraAdapter(BaseIntegrationAdapter):
                              max_results: int = 50) -> List[Dict[str, Any]]:
         """Get versions/releases for a project."""
         data = self._api_call(
-            "GET", f"rest/api/3/project/{project_key}/version",
+            "GET", f"rest/api/3/project/{quote_segment(project_key)}/version",
             params={"startAt": start_at, "maxResults": max_results},
         )
         return data.get("values", [])
@@ -656,7 +657,7 @@ class JiraAdapter(BaseIntegrationAdapter):
 
     def get_board(self, board_id: int) -> JiraBoard:
         """Get a specific board."""
-        data = self._api_call("GET", f"rest/agile/1.0/board/{board_id}")
+        data = self._api_call("GET", f"rest/agile/1.0/board/{quote_segment(board_id)}")
         return self._parse_board(data)
 
     def list_sprints(self, board_id: int,
@@ -680,14 +681,14 @@ class JiraAdapter(BaseIntegrationAdapter):
             params["state"] = state
 
         data = self._api_call(
-            "GET", f"rest/agile/1.0/board/{board_id}/sprint", params=params,
+            "GET", f"rest/agile/1.0/board/{quote_segment(board_id)}/sprint", params=params,
         )
         sprints = [self._parse_sprint(s, board_id) for s in data.get("values", [])]
         return sprints, data.get("total", 0)
 
     def get_sprint(self, sprint_id: int) -> JiraSprint:
         """Get a specific sprint."""
-        data = self._api_call("GET", f"rest/agile/1.0/sprint/{sprint_id}")
+        data = self._api_call("GET", f"rest/agile/1.0/sprint/{quote_segment(sprint_id)}")
         return self._parse_sprint(data, data.get("originBoardId", 0))
 
     def get_sprint_issues(self, sprint_id: int,
@@ -701,7 +702,7 @@ class JiraAdapter(BaseIntegrationAdapter):
             params["jql"] = jql
 
         data = self._api_call(
-            "GET", f"rest/agile/1.0/sprint/{sprint_id}/issue", params=params,
+            "GET", f"rest/agile/1.0/sprint/{quote_segment(sprint_id)}/issue", params=params,
         )
         issues = [self._parse_issue(i) for i in data.get("issues", [])]
         return issues, data.get("total", 0)
@@ -723,7 +724,7 @@ class JiraAdapter(BaseIntegrationAdapter):
             payload["goal"] = goal
 
         return self._call_bool(
-            "POST", f"rest/agile/1.0/sprint/{sprint_id}",
+            "POST", f"rest/agile/1.0/sprint/{quote_segment(sprint_id)}",
             json_body=payload,
         )
 
@@ -735,7 +736,7 @@ class JiraAdapter(BaseIntegrationAdapter):
             payload["endDate"] = end_date
 
         return self._call_bool(
-            "POST", f"rest/agile/1.0/sprint/{sprint_id}",
+            "POST", f"rest/agile/1.0/sprint/{quote_segment(sprint_id)}",
             json_body=payload,
         )
 
@@ -748,7 +749,7 @@ class JiraAdapter(BaseIntegrationAdapter):
                       max_results: int = 50) -> Tuple[List[JiraComment], int]:
         """List comments on an issue."""
         data = self._api_call(
-            "GET", f"rest/api/3/issue/{issue_key}/comment",
+            "GET", f"rest/api/3/issue/{quote_segment(issue_key)}/comment",
             params={"startAt": start_at, "maxResults": max_results},
         )
         comments = [self._parse_comment(c) for c in data.get("comments", [])]
@@ -775,7 +776,7 @@ class JiraAdapter(BaseIntegrationAdapter):
             }
 
         data = self._api_call(
-            "POST", f"rest/api/3/issue/{issue_key}/comment",
+            "POST", f"rest/api/3/issue/{quote_segment(issue_key)}/comment",
             json_body=payload,
         )
         return self._parse_comment(data)
@@ -785,13 +786,13 @@ class JiraAdapter(BaseIntegrationAdapter):
         """Update an existing comment."""
         return self._call_bool(
             "PUT",
-            f"rest/api/3/issue/{issue_key}/comment/{comment_id}",
+            f"rest/api/3/issue/{quote_segment(issue_key)}/comment/{quote_segment(comment_id)}",
             json_body={"body": self._text_to_adf(body)},
         )
 
     def delete_comment(self, issue_key: str, comment_id: str) -> bool:
         """Delete a comment."""
-        return self._delete_bool(f"rest/api/3/issue/{issue_key}/comment/{comment_id}")
+        return self._delete_bool(f"rest/api/3/issue/{quote_segment(issue_key)}/comment/{quote_segment(comment_id)}")
 
     # ------------------------------------------------------------------
     # Attachments
@@ -799,7 +800,7 @@ class JiraAdapter(BaseIntegrationAdapter):
 
     def list_attachments(self, issue_key: str) -> List[JiraAttachment]:
         """List attachments on an issue."""
-        data = self._api_call("GET", f"rest/api/3/issue/{issue_key}")
+        data = self._api_call("GET", f"rest/api/3/issue/{quote_segment(issue_key)}")
         attachment_data = data.get("fields", {}).get("attachment", [])
         return [self._parse_attachment(a) for a in attachment_data]
 
@@ -834,7 +835,7 @@ class JiraAdapter(BaseIntegrationAdapter):
     def delete_attachment(self, attachment_id: str) -> bool:
         """Delete an attachment."""
         try:
-            self._api_call("DELETE", f"rest/api/3/attachment/{attachment_id}")
+            self._api_call("DELETE", f"rest/api/3/attachment/{quote_segment(attachment_id)}")
             return True
         except Exception:
             self._logger.exception(
@@ -889,7 +890,7 @@ class JiraAdapter(BaseIntegrationAdapter):
             resolved=fields.get("resolutiondate", "") or "",
             due_date=fields.get("duedate", "") or "",
             story_points=story_points,
-            url=f"{base_url}/browse/{data.get('key', '')}",
+            url=f"{base_url}/browse/{quote_segment(data.get('key', ''))}",
             extra=data,
         )
 
@@ -903,7 +904,7 @@ class JiraAdapter(BaseIntegrationAdapter):
             project_type=data.get("projectTypeKey", ""),
             lead_name=(data.get("lead") or {}).get("displayName", ""),
             avatar_url=(data.get("avatarUrls") or {}).get("48x48", ""),
-            url=f"{base_url}/projects/{data.get('key', '')}",
+            url=f"{base_url}/projects/{quote_segment(data.get('key', ''))}",
             issue_types=[t.get("name", "") for t in data.get("issueTypes", [])],
             extra=data,
         )

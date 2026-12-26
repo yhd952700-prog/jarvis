@@ -24,6 +24,7 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.path_quote import quote_segment
 
 
 class DiscordEmbedType(str, Enum):
@@ -287,7 +288,7 @@ class DiscordAdapter(BaseIntegrationAdapter):
 
         return self._api_call(
             "POST",
-            f"channels/{message.channel_id}/messages",
+            f"channels/{quote_segment(message.channel_id)}/messages",
             json_body=payload,
         )
 
@@ -337,13 +338,13 @@ class DiscordAdapter(BaseIntegrationAdapter):
             payload["embeds"] = [e.to_dict() for e in embeds]
         return self._api_call(
             "PATCH",
-            f"channels/{channel_id}/messages/{message_id}",
+            f"channels/{quote_segment(channel_id)}/messages/{quote_segment(message_id)}",
             json_body=payload,
         )
 
     def delete_message(self, channel_id: str, message_id: str) -> bool:
         """Delete a message. Returns True on success."""
-        return self._delete_bool(f"channels/{channel_id}/messages/{message_id}")
+        return self._delete_bool(f"channels/{quote_segment(channel_id)}/messages/{quote_segment(message_id)}")
 
     def get_channel_messages(self, channel_id: str, limit: int = 50,
                              around: Optional[str] = None,
@@ -372,7 +373,7 @@ class DiscordAdapter(BaseIntegrationAdapter):
             params["after"] = after
 
         data = self._api_call(
-            "GET", f"channels/{channel_id}/messages", params=params,
+            "GET", f"channels/{quote_segment(channel_id)}/messages", params=params,
         )
         messages: List[DiscordMessage] = []
         for msg_data in data:
@@ -457,10 +458,10 @@ class DiscordAdapter(BaseIntegrationAdapter):
             payload["default_permission"] = False
 
         if command.guild_id:
-            path = (f"applications/{self._application_id}/"
-                    f"guilds/{command.guild_id}/commands")
+            path = (f"applications/{quote_segment(self._application_id)}/"
+                    f"guilds/{quote_segment(command.guild_id)}/commands")
         else:
-            path = f"applications/{self._application_id}/commands"
+            path = f"applications/{quote_segment(self._application_id)}/commands"
 
         return self._api_call("POST", path, json_body=payload)
 
@@ -471,10 +472,10 @@ class DiscordAdapter(BaseIntegrationAdapter):
             raise self._handle_error("Not connected: no application ID")
 
         if guild_id:
-            path = (f"applications/{self._application_id}/"
-                    f"guilds/{guild_id}/commands")
+            path = (f"applications/{quote_segment(self._application_id)}/"
+                    f"guilds/{quote_segment(guild_id)}/commands")
         else:
-            path = f"applications/{self._application_id}/commands"
+            path = f"applications/{quote_segment(self._application_id)}/commands"
 
         return self._api_call("GET", path)
 
@@ -485,10 +486,10 @@ class DiscordAdapter(BaseIntegrationAdapter):
             raise self._handle_error("Not connected: no application ID")
 
         if guild_id:
-            path = (f"applications/{self._application_id}/"
-                    f"guilds/{guild_id}/commands/{command_id}")
+            path = (f"applications/{quote_segment(self._application_id)}/"
+                    f"guilds/{quote_segment(guild_id)}/commands/{quote_segment(command_id)}")
         else:
-            path = f"applications/{self._application_id}/commands/{command_id}"
+            path = f"applications/{quote_segment(self._application_id)}/commands/{quote_segment(command_id)}"
 
         return self._call_bool("DELETE", path)
 
@@ -551,7 +552,7 @@ class DiscordAdapter(BaseIntegrationAdapter):
 
         return self._call_bool(
             "POST",
-            f"interactions/{interaction.id}/{interaction.token}/callback",
+            f"interactions/{quote_segment(interaction.id)}/{quote_segment(interaction.token)}/callback",
             json_body=payload,
         )
 
@@ -596,7 +597,7 @@ class DiscordAdapter(BaseIntegrationAdapter):
                   with_counts: bool = False) -> DiscordGuild:
         """Get details for a specific guild."""
         params = {"with_counts": "true"} if with_counts else {}
-        g = self._api_call("GET", f"guilds/{guild_id}", params=params)
+        g = self._api_call("GET", f"guilds/{quote_segment(guild_id)}", params=params)
         return DiscordGuild(
             id=g.get("id", guild_id),
             name=g.get("name", ""),
@@ -609,7 +610,7 @@ class DiscordAdapter(BaseIntegrationAdapter):
 
     def list_guild_channels(self, guild_id: str) -> List[Dict[str, Any]]:
         """List all channels in a guild."""
-        return self._api_call("GET", f"guilds/{guild_id}/channels")
+        return self._api_call("GET", f"guilds/{quote_segment(guild_id)}/channels")
 
     # ------------------------------------------------------------------
     # User management
@@ -617,12 +618,12 @@ class DiscordAdapter(BaseIntegrationAdapter):
 
     def get_user(self, user_id: str) -> Dict[str, Any]:
         """Get user info by ID."""
-        return self._api_call("GET", f"users/{user_id}")
+        return self._api_call("GET", f"users/{quote_segment(user_id)}")
 
     def get_guild_member(self, guild_id: str,
                          user_id: str) -> Dict[str, Any]:
         """Get guild member info."""
-        return self._api_call("GET", f"guilds/{guild_id}/members/{user_id}")
+        return self._api_call("GET", f"guilds/{quote_segment(guild_id)}/members/{quote_segment(user_id)}")
 
     def list_guild_members(self, guild_id: str, limit: int = 100,
                            after: Optional[str] = None
@@ -632,7 +633,7 @@ class DiscordAdapter(BaseIntegrationAdapter):
         if after:
             params["after"] = after
         return self._api_call(
-            "GET", f"guilds/{guild_id}/members", params=params,
+            "GET", f"guilds/{quote_segment(guild_id)}/members", params=params,
         )
 
     # ------------------------------------------------------------------

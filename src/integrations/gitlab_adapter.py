@@ -24,6 +24,7 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.path_quote import quote_segment
 
 
 class GitlabIssueState(str, Enum):
@@ -415,7 +416,7 @@ class GitlabAdapter(BaseIntegrationAdapter):
         """Get a specific issue."""
         data = self._api_call(
             "GET",
-            f"projects/{self._encode_path(project_id_or_path)}/issues/{issue_iid}",
+            f"projects/{self._encode_path(project_id_or_path)}/issues/{quote_segment(issue_iid)}",
         )
         return self._parse_issue(data, project_id_or_path)
 
@@ -440,7 +441,7 @@ class GitlabAdapter(BaseIntegrationAdapter):
 
         data = self._api_call(
             "PUT",
-            f"projects/{self._encode_path(project_id_or_path)}/issues/{issue_iid}",
+            f"projects/{self._encode_path(project_id_or_path)}/issues/{quote_segment(issue_iid)}",
             json_body=payload,
         )
         return self._parse_issue(data, project_id_or_path)
@@ -458,7 +459,7 @@ class GitlabAdapter(BaseIntegrationAdapter):
         return self._api_call(
             "POST",
             (f"projects/{self._encode_path(project_id_or_path)}"
-             f"/issues/{issue_iid}/notes"),
+             f"/issues/{quote_segment(issue_iid)}/notes"),
             json_body=payload,
         )
 
@@ -532,7 +533,7 @@ class GitlabAdapter(BaseIntegrationAdapter):
         data = self._api_call(
             "GET",
             (f"projects/{self._encode_path(project_id_or_path)}"
-             f"/merge_requests/{mr_iid}"),
+             f"/merge_requests/{quote_segment(mr_iid)}"),
         )
         return self._parse_mr(data, project_id_or_path)
 
@@ -569,7 +570,7 @@ class GitlabAdapter(BaseIntegrationAdapter):
         data = self._api_call(
             "PUT",
             (f"projects/{self._encode_path(project_id_or_path)}"
-             f"/merge_requests/{mr_iid}/merge"),
+             f"/merge_requests/{quote_segment(mr_iid)}/merge"),
             json_body=payload,
         )
         return self._parse_mr(data, project_id_or_path)
@@ -580,7 +581,7 @@ class GitlabAdapter(BaseIntegrationAdapter):
         return self._api_call(
             "POST",
             (f"projects/{self._encode_path(project_id_or_path)}"
-             f"/merge_requests/{mr_iid}/notes"),
+             f"/merge_requests/{quote_segment(mr_iid)}/notes"),
             json_body={"body": body},
         )
 
@@ -629,7 +630,7 @@ class GitlabAdapter(BaseIntegrationAdapter):
         data = self._api_call(
             "GET",
             (f"projects/{self._encode_path(project_id_or_path)}"
-             f"/pipelines/{pipeline_id}"),
+             f"/pipelines/{quote_segment(pipeline_id)}"),
         )
         return self._parse_pipeline(data, project_id_or_path)
 
@@ -668,7 +669,7 @@ class GitlabAdapter(BaseIntegrationAdapter):
         data = self._api_call(
             "POST",
             (f"projects/{self._encode_path(project_id_or_path)}"
-             f"/pipelines/{pipeline_id}/{action}"),
+             f"/pipelines/{quote_segment(pipeline_id)}/{quote_segment(action)}"),
         )
         return self._parse_pipeline(data, project_id_or_path)
 
@@ -696,7 +697,7 @@ class GitlabAdapter(BaseIntegrationAdapter):
         return self._api_call(
             "GET",
             (f"projects/{self._encode_path(project_id_or_path)}"
-             f"/pipelines/{pipeline_id}/jobs"),
+             f"/pipelines/{quote_segment(pipeline_id)}/jobs"),
             params=params,
         )
 
@@ -739,7 +740,7 @@ class GitlabAdapter(BaseIntegrationAdapter):
         """Get a specific commit."""
         data = self._api_call(
             "GET",
-            f"projects/{self._encode_path(project_id_or_path)}/repository/commits/{sha}",
+            f"projects/{self._encode_path(project_id_or_path)}/repository/commits/{quote_segment(sha)}",
         )
         return self._parse_commit(data, project_id_or_path)
 
@@ -781,7 +782,7 @@ class GitlabAdapter(BaseIntegrationAdapter):
 
     def get_user(self, user_id: int) -> GitlabUser:
         """Get a user by ID."""
-        data = self._api_call("GET", f"users/{user_id}")
+        data = self._api_call("GET", f"users/{quote_segment(user_id)}")
         return self._parse_user(data)
 
     def search_users(self, search: str,

@@ -33,6 +33,7 @@ from email.utils import parseaddr
 from typing import Any, Dict, List, Optional
 
 from src.common.env_parse import env_str as _env
+from src.common.path_quote import quote_segment
 from src.common.iso_time import parse_iso_datetime
 from src.common.http_client import httpx_client
 
@@ -458,7 +459,7 @@ class GoogleCalendarClient:
                 body[mapping[key]] = value
         with _client(self._transport) as client:
             resp = client.patch(
-                f"{self._base()}/events/{event_id}", headers=self._headers(), json=body
+                f"{self._base()}/events/{quote_segment(event_id)}", headers=self._headers(), json=body
             )
         resp.raise_for_status()
         return self._event_out(resp.json())
@@ -466,7 +467,7 @@ class GoogleCalendarClient:
     def delete_event(self, event_id: str) -> bool:
         with _client(self._transport) as client:
             resp = client.delete(
-                f"{self._base()}/events/{event_id}", headers=self._headers()
+                f"{self._base()}/events/{quote_segment(event_id)}", headers=self._headers()
             )
         if resp.status_code == 404:
             return False

@@ -26,6 +26,7 @@ from .base_adapter import (
     RateLimitError,
     HmacHexWebhookMixin,
 )
+from src.common.path_quote import quote_segment
 
 
 class BrevoEmailEventType(str, Enum):
@@ -368,7 +369,7 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         return self.send_email(request)
 
     def get_email_status(self, message_id: str) -> Dict[str, Any]:
-        result = self._api_call(f"smtp/emailStatus/{message_id}")
+        result = self._api_call(f"smtp/emailStatus/{quote_segment(message_id)}")
         return result
 
     def get_transactional_email_events(self,
@@ -429,7 +430,7 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         if identifier in self._cached_contacts:
             return self._cached_contacts[identifier]
 
-        result = self._api_call(f"contacts/{identifier}")
+        result = self._api_call(f"contacts/{quote_segment(identifier)}")
         contact = self._parse_contact(result)
         if contact.email:
             self._cached_contacts[contact.email] = contact
@@ -456,14 +457,14 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         payload.update(kwargs)
 
         self._api_call(
-            f"contacts/{identifier}", data=payload, http_method="PUT"
+            f"contacts/{quote_segment(identifier)}", data=payload, http_method="PUT"
         )
         if identifier in self._cached_contacts:
             del self._cached_contacts[identifier]
         return True
 
     def delete_contact(self, identifier: str) -> bool:
-        self._api_call(f"contacts/{identifier}", http_method="DELETE")
+        self._api_call(f"contacts/{quote_segment(identifier)}", http_method="DELETE")
         if identifier in self._cached_contacts:
             del self._cached_contacts[identifier]
         return True
@@ -545,7 +546,7 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         if list_id in self._cached_lists:
             return self._cached_lists[list_id]
 
-        result = self._api_call(f"contacts/lists/{list_id}")
+        result = self._api_call(f"contacts/lists/{quote_segment(list_id)}")
         lst = BrevoList(
             id=result.get("id", list_id),
             name=result.get("name", ""),
@@ -568,14 +569,14 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             payload["folderId"] = folder_id
 
         self._api_call(
-            f"contacts/lists/{list_id}", data=payload, http_method="PUT"
+            f"contacts/lists/{quote_segment(list_id)}", data=payload, http_method="PUT"
         )
         if list_id in self._cached_lists:
             del self._cached_lists[list_id]
         return True
 
     def delete_list(self, list_id: int) -> bool:
-        self._api_call(f"contacts/lists/{list_id}", http_method="DELETE")
+        self._api_call(f"contacts/lists/{quote_segment(list_id)}", http_method="DELETE")
         if list_id in self._cached_lists:
             del self._cached_lists[list_id]
         return True
@@ -618,7 +619,7 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         params.update(kwargs)
 
         result = self._api_call(
-            f"contacts/lists/{list_id}/contacts", params=params
+            f"contacts/lists/{quote_segment(list_id)}/contacts", params=params
         )
         contacts_data = result.get("contacts", [])
         contacts = [self._parse_contact(c) for c in contacts_data]
@@ -631,7 +632,7 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                              emails: List[str]) -> bool:
         """add/remove_contact_from_list 唯一判定（backend-five23）。"""
         self._api_call(
-            f"contacts/lists/{list_id}/contacts/{action}",
+            f"contacts/lists/{quote_segment(list_id)}/contacts/{quote_segment(action)}",
             data={"emails": emails},
             http_method="POST",
         )
@@ -737,7 +738,7 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     # ------------------------------------------------------------------
 
     def get_template(self, template_id: int) -> BrevoTemplate:
-        result = self._api_call(f"smtp/templates/{template_id}")
+        result = self._api_call(f"smtp/templates/{quote_segment(template_id)}")
         return BrevoTemplate(
             id=result.get("id", template_id),
             name=result.get("name", ""),
@@ -818,7 +819,7 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         )
 
     def get_email_campaign(self, campaign_id: int) -> BrevoEmailCampaign:
-        result = self._api_call(f"emailCampaigns/{campaign_id}")
+        result = self._api_call(f"emailCampaigns/{quote_segment(campaign_id)}")
         return BrevoEmailCampaign(
             id=result.get("id", campaign_id),
             name=result.get("name", ""),
@@ -839,7 +840,7 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
 
     def send_email_campaign_now(self, campaign_id: int) -> bool:
         self._api_call(
-            f"emailCampaigns/{campaign_id}/sendNow", http_method="POST"
+            f"emailCampaigns/{quote_segment(campaign_id)}/sendNow", http_method="POST"
         )
         return True
 
@@ -926,7 +927,7 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         return webhooks
 
     def delete_webhook(self, webhook_id: int) -> bool:
-        self._api_call(f"webhooks/{webhook_id}", http_method="DELETE")
+        self._api_call(f"webhooks/{quote_segment(webhook_id)}", http_method="DELETE")
         self._webhooks = [w for w in self._webhooks if w.id != webhook_id]
         return True
 
@@ -950,7 +951,7 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         return result
 
     def get_list_stats(self, list_id: int) -> Dict[str, Any]:
-        result = self._api_call(f"contacts/lists/{list_id}/stats")
+        result = self._api_call(f"contacts/lists/{quote_segment(list_id)}/stats")
         return result
 
     # ------------------------------------------------------------------

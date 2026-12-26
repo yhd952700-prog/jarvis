@@ -25,6 +25,7 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.path_quote import quote_segment
 
 
 class ConfluenceContentStatus(str, Enum):
@@ -310,7 +311,7 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
             return self._cached_pages[page_id]
 
         params = {"expand": expand, "status": status}
-        result = self._api_call(f"content/{page_id}", params=params)
+        result = self._api_call(f"content/{quote_segment(page_id)}", params=params)
         page = self._parse_page(result)
         if page.id:
             self._cached_pages[page.id] = page
@@ -346,7 +347,7 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
         data.update(kwargs)
 
         result = self._api_call(
-            f"content/{page_id}", data=data, http_method="PUT"
+            f"content/{quote_segment(page_id)}", data=data, http_method="PUT"
         )
         page = self._parse_page(result)
         if page.id:
@@ -354,7 +355,7 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
         return page
 
     def delete_page(self, page_id: str) -> bool:
-        self._api_call(f"content/{page_id}", http_method="DELETE")
+        self._api_call(f"content/{quote_segment(page_id)}", http_method="DELETE")
         if page_id in self._cached_pages:
             del self._cached_pages[page_id]
         return True
@@ -469,7 +470,7 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
             return self._cached_spaces[space_key]
 
         params = {"expand": expand}
-        result = self._api_call(f"space/{space_key}", params=params)
+        result = self._api_call(f"space/{quote_segment(space_key)}", params=params)
         space = self._parse_space(result)
         if space.key:
             self._cached_spaces[space.key] = space
@@ -495,7 +496,7 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
         data.update(kwargs)
 
         result = self._api_call(
-            f"space/{space_key}", data=data, http_method="PUT"
+            f"space/{quote_segment(space_key)}", data=data, http_method="PUT"
         )
         space = self._parse_space(result)
         if space.key:
@@ -503,7 +504,7 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
         return space
 
     def delete_space(self, space_key: str) -> bool:
-        self._api_call(f"space/{space_key}", http_method="DELETE")
+        self._api_call(f"space/{quote_segment(space_key)}", http_method="DELETE")
         if space_key in self._cached_spaces:
             del self._cached_spaces[space_key]
         return True
@@ -620,7 +621,7 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
         self._check_rate_limit()
         self._mark_request()
 
-        url = self._build_url(f"content/{container_id}/child/attachment")
+        url = self._build_url(f"content/{quote_segment(container_id)}/child/attachment")
         body, multipart_content_type = encode_multipart_form([
             MultipartField("file", file_data, filename=filename,
                            content_type=content_type),
@@ -677,7 +678,7 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
         params.update(kwargs)
 
         result = self._api_call(
-            f"content/{container_id}/child/attachment", params=params
+            f"content/{quote_segment(container_id)}/child/attachment", params=params
         )
         attachments_data = result.get("results", [])
         return {
@@ -754,7 +755,7 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
         params.update(kwargs)
 
         result = self._api_call(
-            f"content/{container_id}/child/comment", params=params
+            f"content/{quote_segment(container_id)}/child/comment", params=params
         )
         comments_data = result.get("results", [])
         return {
@@ -778,7 +779,7 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
         }
 
     def delete_comment(self, comment_id: str) -> bool:
-        self._api_call(f"content/{comment_id}", http_method="DELETE")
+        self._api_call(f"content/{quote_segment(comment_id)}", http_method="DELETE")
         return True
 
     # ------------------------------------------------------------------
@@ -790,7 +791,7 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
                    prefix: str = "global") -> List[ConfluenceLabel]:
         data = [{"prefix": prefix, "name": label} for label in labels]
         result = self._api_call(
-            f"content/{content_id}/label",
+            f"content/{quote_segment(content_id)}/label",
             data=data,
             http_method="POST",
         )
@@ -812,7 +813,7 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
                     start: int = 0) -> Dict[str, Any]:
         params = {"prefix": prefix, "limit": limit, "start": start}
         result = self._api_call(
-            f"content/{content_id}/label", params=params
+            f"content/{quote_segment(content_id)}/label", params=params
         )
         labels_data = result.get("results", [])
         return {
@@ -833,7 +834,7 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
 
     def remove_label(self, content_id: str, label_name: str) -> bool:
         self._api_call(
-            f"content/{content_id}/label/{label_name}",
+            f"content/{quote_segment(content_id)}/label/{quote_segment(label_name)}",
             http_method="DELETE",
         )
         return True

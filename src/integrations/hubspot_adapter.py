@@ -26,6 +26,7 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.path_quote import quote_segment
 
 
 class DealStage(str, Enum):
@@ -355,7 +356,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
         if id_property != "id":
             params["idProperty"] = id_property
 
-        path = f"crm/v3/objects/contacts/{contact_id}"
+        path = f"crm/v3/objects/contacts/{quote_segment(contact_id)}"
         data = self._api_call("GET", path, params=params)
         return self._parse_contact(data)
 
@@ -399,14 +400,14 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                        properties: Dict[str, Any]) -> HubSpotContact:
         """Update a contact."""
         data = self._api_call(
-            "PATCH", f"crm/v3/objects/contacts/{contact_id}",
+            "PATCH", f"crm/v3/objects/contacts/{quote_segment(contact_id)}",
             json_body={"properties": properties},
         )
         return self._parse_contact(data)
 
     def delete_contact(self, contact_id: str) -> bool:
         """Archive (soft-delete) a contact. Returns True on success."""
-        return self._delete_bool(f"crm/v3/objects/contacts/{contact_id}")
+        return self._delete_bool(f"crm/v3/objects/contacts/{quote_segment(contact_id)}")
 
     def search_contacts(self, query: str,
                         properties: Optional[List[str]] = None,
@@ -473,7 +474,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
             params["archived"] = "true"
 
         data = self._api_call(
-            "GET", f"crm/v3/objects/companies/{company_id}",
+            "GET", f"crm/v3/objects/companies/{quote_segment(company_id)}",
             params=params,
         )
         return self._parse_company(data)
@@ -507,14 +508,14 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                        properties: Dict[str, Any]) -> HubSpotCompany:
         """Update a company."""
         data = self._api_call(
-            "PATCH", f"crm/v3/objects/companies/{company_id}",
+            "PATCH", f"crm/v3/objects/companies/{quote_segment(company_id)}",
             json_body={"properties": properties},
         )
         return self._parse_company(data)
 
     def delete_company(self, company_id: str) -> bool:
         """Archive a company. Returns True on success."""
-        return self._delete_bool(f"crm/v3/objects/companies/{company_id}")
+        return self._delete_bool(f"crm/v3/objects/companies/{quote_segment(company_id)}")
 
     # ------------------------------------------------------------------
     # Deals
@@ -555,7 +556,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
             params["archived"] = "true"
 
         data = self._api_call(
-            "GET", f"crm/v3/objects/deals/{deal_id}", params=params,
+            "GET", f"crm/v3/objects/deals/{quote_segment(deal_id)}", params=params,
         )
         return self._parse_deal(data)
 
@@ -589,14 +590,14 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                     properties: Dict[str, Any]) -> HubSpotDeal:
         """Update a deal."""
         data = self._api_call(
-            "PATCH", f"crm/v3/objects/deals/{deal_id}",
+            "PATCH", f"crm/v3/objects/deals/{quote_segment(deal_id)}",
             json_body={"properties": properties},
         )
         return self._parse_deal(data)
 
     def delete_deal(self, deal_id: str) -> bool:
         """Archive a deal. Returns True on success."""
-        return self._delete_bool(f"crm/v3/objects/deals/{deal_id}")
+        return self._delete_bool(f"crm/v3/objects/deals/{quote_segment(deal_id)}")
 
     def move_deal_stage(self, deal_id: str,
                         new_stage: str) -> HubSpotDeal:
@@ -621,7 +622,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
     def get_deal_pipeline(self, pipeline_id: str) -> HubSpotPipeline:
         """Get a specific deal pipeline."""
         data = self._api_call(
-            "GET", f"crm/v3/pipelines/deals/{pipeline_id}",
+            "GET", f"crm/v3/pipelines/deals/{quote_segment(pipeline_id)}",
         )
         return self._parse_pipeline(data)
 
@@ -651,7 +652,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
             params["archived"] = "true"
 
         data = self._api_call(
-            "GET", f"crm/v3/objects/{object_type}", params=params,
+            "GET", f"crm/v3/objects/{quote_segment(object_type)}", params=params,
         )
         objects = [self._parse_crm_object(o, object_type)
                    for o in data.get("results", [])]
@@ -669,7 +670,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
             params["properties"] = ",".join(properties)
 
         data = self._api_call(
-            "GET", f"crm/v3/objects/{object_type}/{object_id}",
+            "GET", f"crm/v3/objects/{quote_segment(object_type)}/{quote_segment(object_id)}",
             params=params if params else None,
         )
         return self._parse_crm_object(data, object_type)
@@ -678,7 +679,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                       properties: Dict[str, Any]) -> HubSpotCRMObject:
         """Create a new CRM object."""
         data = self._api_call(
-            "POST", f"crm/v3/objects/{object_type}",
+            "POST", f"crm/v3/objects/{quote_segment(object_type)}",
             json_body={"properties": properties},
         )
         return self._parse_crm_object(data, object_type)
@@ -687,14 +688,14 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                       properties: Dict[str, Any]) -> HubSpotCRMObject:
         """Update a CRM object."""
         data = self._api_call(
-            "PATCH", f"crm/v3/objects/{object_type}/{object_id}",
+            "PATCH", f"crm/v3/objects/{quote_segment(object_type)}/{quote_segment(object_id)}",
             json_body={"properties": properties},
         )
         return self._parse_crm_object(data, object_type)
 
     def delete_object(self, object_type: str, object_id: str) -> bool:
         """Archive a CRM object. Returns True on success."""
-        return self._delete_bool(f"crm/v3/objects/{object_type}/{object_id}")
+        return self._delete_bool(f"crm/v3/objects/{quote_segment(object_type)}/{quote_segment(object_id)}")
 
     def search_objects(self, object_type: str,
                        filter_groups: List[Dict[str, Any]],
@@ -713,7 +714,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
             payload["sorts"] = sorts
 
         data = self._api_call(
-            "POST", f"crm/v3/objects/{object_type}/search",
+            "POST", f"crm/v3/objects/{quote_segment(object_type)}/search",
             json_body=payload,
         )
         return [self._parse_crm_object(o, object_type)
@@ -756,7 +757,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
             params["properties"] = ",".join(properties)
 
         data = self._api_call(
-            "GET", f"crm/v3/objects/tickets/{ticket_id}",
+            "GET", f"crm/v3/objects/tickets/{quote_segment(ticket_id)}",
             params=params if params else None,
         )
         return self._parse_ticket(data)
@@ -788,7 +789,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
                       properties: Dict[str, Any]) -> HubSpotTicket:
         """Update a ticket."""
         data = self._api_call(
-            "PATCH", f"crm/v3/objects/tickets/{ticket_id}",
+            "PATCH", f"crm/v3/objects/tickets/{quote_segment(ticket_id)}",
             json_body={"properties": properties},
         )
         return self._parse_ticket(data)
@@ -826,13 +827,13 @@ class HubSpotAdapter(BaseIntegrationAdapter):
 
     def get_email(self, email_id: int) -> HubSpotEmail:
         """Get a specific email."""
-        data = self._api_call("GET", f"marketing/v3/emails/{email_id}")
+        data = self._api_call("GET", f"marketing/v3/emails/{quote_segment(email_id)}")
         return self._parse_email(data)
 
     def get_email_stats(self, email_id: int) -> Dict[str, Any]:
         """Get statistics for an email campaign."""
         data = self._api_call(
-            "GET", f"marketing/v3/emails/{email_id}/stats",
+            "GET", f"marketing/v3/emails/{quote_segment(email_id)}/stats",
         )
         return data
 
@@ -878,7 +879,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
         try:
             data = self._api_call(
                 "POST",
-                f"analytics/v3/reports/{report_type}",
+                f"analytics/v3/reports/{quote_segment(report_type)}",
                 json_body=payload,
             )
             return HubSpotAnalyticsReport(
@@ -923,7 +924,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
 
     def get_form(self, form_id: str) -> HubSpotForm:
         """Get a specific form."""
-        data = self._api_call("GET", f"marketing/v3/forms/{form_id}")
+        data = self._api_call("GET", f"marketing/v3/forms/{quote_segment(form_id)}")
         return self._parse_form(data)
 
     def create_form(self, name: str,
@@ -953,7 +954,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
 
     def delete_form(self, form_id: str) -> bool:
         """Delete a form. Returns True on success."""
-        return self._delete_bool(f"marketing/v3/forms/{form_id}")
+        return self._delete_bool(f"marketing/v3/forms/{quote_segment(form_id)}")
 
     def get_form_submissions(self, form_id: str,
                              limit: int = 20,
@@ -965,7 +966,7 @@ class HubSpotAdapter(BaseIntegrationAdapter):
             params["after"] = after
 
         return self._api_call(
-            "GET", f"marketing/v3/forms/{form_id}/submissions",
+            "GET", f"marketing/v3/forms/{quote_segment(form_id)}/submissions",
             params=params,
         )
 

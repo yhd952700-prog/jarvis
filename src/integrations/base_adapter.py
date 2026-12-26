@@ -795,6 +795,16 @@ class BaseIntegrationAdapter(ABC):
             raise IntegrationError(
                 "API path contains whitespace/control/backslash",
                 adapter_name=self.config.name)
+        # Dot segments escape the base path via urljoin (../admin);
+        # quoted IDs encode dots (%2E%2E) and never arrive literal.
+        # %2e spellings are the same segment to upstream normalizers.
+        from urllib.parse import unquote as _unquote
+        _path_part = text.split("?", 1)[0].split("#", 1)[0]
+        if any(_unquote(seg) in (".", "..")
+               for seg in _path_part.split("/")):
+            raise IntegrationError(
+                "API path contains dot segment",
+                adapter_name=self.config.name)
         if "://" in text or text.startswith("//"):
             from src.common.url_parse import UrlParseError, parse_absolute_url
 

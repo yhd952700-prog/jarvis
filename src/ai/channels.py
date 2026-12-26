@@ -48,6 +48,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from src.common.env_parse import env_str as _env
+from src.common.path_quote import quote_segment
 from src.common.atomic_write import atomic_write_text, read_text_with_retry
 from src.common.data_paths import resolve_store_path
 from src.common.engines import data_dir
@@ -739,7 +740,7 @@ def fetch_telegram_updates(
         payload["offset"] = int(offset)
     if allowed_updates:
         payload["allowed_updates"] = list(allowed_updates)
-    url = f"https://api.telegram.org/bot{tok}/getUpdates"
+    url = f"https://api.telegram.org/bot{quote_segment(tok)}/getUpdates"
     with httpx.Client(timeout=float(timeout) + 15.0) as client:
         resp = client.post(url, json=payload)
     resp.raise_for_status()
@@ -1032,7 +1033,7 @@ class TelegramBotSender:
     def _post(self, method: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         import httpx
 
-        url = f"https://api.telegram.org/bot{self._token}/{method}"
+        url = f"https://api.telegram.org/bot{quote_segment(self._token)}/{quote_segment(method)}"
         with httpx.Client(timeout=15.0) as client:
             resp = client.post(url, json=payload)
         resp.raise_for_status()
@@ -1098,7 +1099,7 @@ class TwilioWhatsAppSender:
     def _post_message(self, data: Dict[str, Any]) -> Dict[str, Any]:
         import httpx
 
-        url = f"https://api.twilio.com/2010-04-01/Accounts/{self._sid}/Messages.json"
+        url = f"https://api.twilio.com/2010-04-01/Accounts/{quote_segment(self._sid)}/Messages.json"
         # post 必须在 with 内：client 关闭后 post 必抛 RuntimeError
         # （旧缩进错位把 post 放在 with 外，WhatsApp 外发全线必崩，
         # FakeClient 不查关闭态所以测绿掩盖，2026-12-26 负测实证）。

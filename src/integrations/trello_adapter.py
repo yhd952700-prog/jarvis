@@ -25,6 +25,7 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.path_quote import quote_segment
 
 
 class CardStatus(str, Enum):
@@ -307,7 +308,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
         if fields:
             params["fields"] = ",".join(fields)
 
-        data = self._api_call("GET", f"boards/{board_id}", params=params)
+        data = self._api_call("GET", f"boards/{quote_segment(board_id)}", params=params)
         return self._parse_board(data)
 
     def create_board(self, name: str,
@@ -336,7 +337,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def update_board(self, board_id: str, **kwargs: Any) -> TrelloBoard:
         """Update a board."""
-        data = self._api_call("PUT", f"boards/{board_id}", params=kwargs)
+        data = self._api_call("PUT", f"boards/{quote_segment(board_id)}", params=kwargs)
         return self._parse_board(data)
 
     def close_board(self, board_id: str) -> TrelloBoard:
@@ -349,7 +350,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def delete_board(self, board_id: str) -> bool:
         """Delete a board. Returns True on success."""
-        return self._delete_bool(f"boards/{board_id}")
+        return self._delete_bool(f"boards/{quote_segment(board_id)}")
 
     # ------------------------------------------------------------------
     # Lists
@@ -371,13 +372,13 @@ class TrelloAdapter(BaseIntegrationAdapter):
         """
         params = {"cards": cards, "filter": filter_}
         data = self._api_call(
-            "GET", f"boards/{board_id}/lists", params=params,
+            "GET", f"boards/{quote_segment(board_id)}/lists", params=params,
         )
         return [self._parse_list(item) for item in data]
 
     def get_list(self, list_id: str) -> TrelloList:
         """Get a list by ID."""
-        data = self._api_call("GET", f"lists/{list_id}")
+        data = self._api_call("GET", f"lists/{quote_segment(list_id)}")
         return self._parse_list(data)
 
     def create_list(self, board_id: str, name: str,
@@ -389,7 +390,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def update_list(self, list_id: str, **kwargs: Any) -> TrelloList:
         """Update a list."""
-        data = self._api_call("PUT", f"lists/{list_id}", params=kwargs)
+        data = self._api_call("PUT", f"lists/{quote_segment(list_id)}", params=kwargs)
         return self._parse_list(data)
 
     def archive_list(self, list_id: str) -> TrelloList:
@@ -400,7 +401,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
                            board_id: str) -> TrelloList:
         """Move a list to a different board."""
         data = self._api_call(
-            "PUT", f"lists/{list_id}/idBoard",
+            "PUT", f"lists/{quote_segment(list_id)}/idBoard",
             params={"value": board_id},
         )
         return self._parse_list(data)
@@ -434,11 +435,11 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
         if list_id:
             data = self._api_call(
-                "GET", f"lists/{list_id}/cards", params=params,
+                "GET", f"lists/{quote_segment(list_id)}/cards", params=params,
             )
         elif board_id:
             data = self._api_call(
-                "GET", f"boards/{board_id}/cards", params=params,
+                "GET", f"boards/{quote_segment(board_id)}/cards", params=params,
             )
         else:
             raise ValueError("Either board_id or list_id must be provided")
@@ -452,7 +453,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
         if fields:
             params["fields"] = ",".join(fields)
 
-        data = self._api_call("GET", f"cards/{card_id}", params=params)
+        data = self._api_call("GET", f"cards/{quote_segment(card_id)}", params=params)
         return self._parse_card(data)
 
     def create_card(self, list_id: str,
@@ -506,7 +507,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def update_card(self, card_id: str, **kwargs: Any) -> TrelloCard:
         """Update a card."""
-        data = self._api_call("PUT", f"cards/{card_id}", params=kwargs)
+        data = self._api_call("PUT", f"cards/{quote_segment(card_id)}", params=kwargs)
         return self._parse_card(data)
 
     def move_card(self, card_id: str,
@@ -533,12 +534,12 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def delete_card(self, card_id: str) -> bool:
         """Delete a card. Returns True on success."""
-        return self._delete_bool(f"cards/{card_id}")
+        return self._delete_bool(f"cards/{quote_segment(card_id)}")
 
     def add_card_comment(self, card_id: str, text: str) -> Dict[str, Any]:
         """Add a comment to a card."""
         return self._api_call(
-            "POST", f"cards/{card_id}/actions/comments",
+            "POST", f"cards/{quote_segment(card_id)}/actions/comments",
             params={"text": text},
         )
 
@@ -556,13 +557,13 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
         # Note: file uploads would need multipart handling
         return self._api_call(
-            "POST", f"cards/{card_id}/attachments",
+            "POST", f"cards/{quote_segment(card_id)}/attachments",
             params=params if params else None,
         )
 
     def list_card_attachments(self, card_id: str) -> List[Dict[str, Any]]:
         """List attachments on a card."""
-        return self._api_call("GET", f"cards/{card_id}/attachments")
+        return self._api_call("GET", f"cards/{quote_segment(card_id)}/attachments")
 
     # ------------------------------------------------------------------
     # Checklists
@@ -570,12 +571,12 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def list_checklists(self, card_id: str) -> List[TrelloChecklist]:
         """List checklists on a card."""
-        data = self._api_call("GET", f"cards/{card_id}/checklists")
+        data = self._api_call("GET", f"cards/{quote_segment(card_id)}/checklists")
         return [self._parse_checklist(cl) for cl in data]
 
     def get_checklist(self, checklist_id: str) -> TrelloChecklist:
         """Get a checklist by ID."""
-        data = self._api_call("GET", f"checklists/{checklist_id}")
+        data = self._api_call("GET", f"checklists/{quote_segment(checklist_id)}")
         return self._parse_checklist(data)
 
     def create_checklist(self, card_id: str, name: str,
@@ -597,13 +598,13 @@ class TrelloAdapter(BaseIntegrationAdapter):
                          **kwargs: Any) -> TrelloChecklist:
         """Update a checklist."""
         data = self._api_call(
-            "PUT", f"checklists/{checklist_id}", params=kwargs,
+            "PUT", f"checklists/{quote_segment(checklist_id)}", params=kwargs,
         )
         return self._parse_checklist(data)
 
     def delete_checklist(self, checklist_id: str) -> bool:
         """Delete a checklist. Returns True on success."""
-        return self._delete_bool(f"checklists/{checklist_id}")
+        return self._delete_bool(f"checklists/{quote_segment(checklist_id)}")
 
     def add_check_item(self, checklist_id: str, name: str,
                        pos: str = "bottom",
@@ -619,7 +620,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
             params["due"] = due
 
         return self._api_call(
-            "POST", f"checklists/{checklist_id}/checkItems",
+            "POST", f"checklists/{quote_segment(checklist_id)}/checkItems",
             params=params,
         )
 
@@ -629,7 +630,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
         """Update a checklist item on a card."""
         return self._api_call(
             "PUT",
-            f"cards/{card_id}/checkItem/{check_item_id}",
+            f"cards/{quote_segment(card_id)}/checkItem/{quote_segment(check_item_id)}",
             params=kwargs,
         )
 
@@ -643,7 +644,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
     def delete_check_item(self, checklist_id: str,
                           check_item_id: str) -> bool:
         """Delete a checklist item. Returns True on success."""
-        return self._delete_bool(f"checklists/{checklist_id}/checkItems/{check_item_id}")
+        return self._delete_bool(f"checklists/{quote_segment(checklist_id)}/checkItems/{quote_segment(check_item_id)}")
 
     # ------------------------------------------------------------------
     # Labels
@@ -651,12 +652,12 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def list_labels(self, board_id: str) -> List[TrelloLabel]:
         """List all labels on a board."""
-        data = self._api_call("GET", f"boards/{board_id}/labels")
+        data = self._api_call("GET", f"boards/{quote_segment(board_id)}/labels")
         return [self._parse_label(item) for item in data]
 
     def get_label(self, label_id: str) -> TrelloLabel:
         """Get a label by ID."""
-        data = self._api_call("GET", f"labels/{label_id}")
+        data = self._api_call("GET", f"labels/{quote_segment(label_id)}")
         return self._parse_label(data)
 
     def create_label(self, board_id: str, name: str,
@@ -668,24 +669,24 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def update_label(self, label_id: str, **kwargs: Any) -> TrelloLabel:
         """Update a label."""
-        data = self._api_call("PUT", f"labels/{label_id}", params=kwargs)
+        data = self._api_call("PUT", f"labels/{quote_segment(label_id)}", params=kwargs)
         return self._parse_label(data)
 
     def delete_label(self, label_id: str) -> bool:
         """Delete a label. Returns True on success."""
-        return self._delete_bool(f"labels/{label_id}")
+        return self._delete_bool(f"labels/{quote_segment(label_id)}")
 
     def add_label_to_card(self, card_id: str, label_id: str) -> bool:
         """Add a label to a card. Returns True on success."""
         return self._call_bool(
-            "POST", f"cards/{card_id}/idLabels",
+            "POST", f"cards/{quote_segment(card_id)}/idLabels",
             params={"value": label_id},
         )
 
     def remove_label_from_card(self, card_id: str, label_id: str) -> bool:
         """Remove a label from a card. Returns True on success."""
         return self._call_bool(
-            "DELETE", f"cards/{card_id}/idLabels/{label_id}")
+            "DELETE", f"cards/{quote_segment(card_id)}/idLabels/{quote_segment(label_id)}")
 
     # ------------------------------------------------------------------
     # Members
@@ -698,7 +699,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
         if fields:
             params["fields"] = ",".join(fields)
 
-        data = self._api_call("GET", f"members/{member_id}", params=params)
+        data = self._api_call("GET", f"members/{quote_segment(member_id)}", params=params)
         return self._parse_member(data)
 
     def get_current_member(self) -> TrelloMember:
@@ -708,12 +709,12 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def list_board_members(self, board_id: str) -> List[TrelloMember]:
         """List members of a board."""
-        data = self._api_call("GET", f"boards/{board_id}/members")
+        data = self._api_call("GET", f"boards/{quote_segment(board_id)}/members")
         return [self._parse_member(m) for m in data]
 
     def list_card_members(self, card_id: str) -> List[TrelloMember]:
         """List members assigned to a card."""
-        data = self._api_call("GET", f"cards/{card_id}/members")
+        data = self._api_call("GET", f"cards/{quote_segment(card_id)}/members")
         return [self._parse_member(m) for m in data]
 
     def add_member_to_board(self, board_id: str,
@@ -721,7 +722,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
                             type_: str = "normal") -> Dict[str, Any]:
         """Add a member to a board."""
         return self._api_call(
-            "PUT", f"boards/{board_id}/members/{member_id}",
+            "PUT", f"boards/{quote_segment(board_id)}/members/{quote_segment(member_id)}",
             params={"type": type_},
         )
 
@@ -729,12 +730,12 @@ class TrelloAdapter(BaseIntegrationAdapter):
                                  member_id: str) -> bool:
         """Remove a member from a board. Returns True on success."""
         return self._call_bool(
-            "DELETE", f"boards/{board_id}/members/{member_id}")
+            "DELETE", f"boards/{quote_segment(board_id)}/members/{quote_segment(member_id)}")
 
     def add_member_to_card(self, card_id: str, member_id: str) -> bool:
         """Add a member to a card. Returns True on success."""
         return self._call_bool(
-            "POST", f"cards/{card_id}/idMembers",
+            "POST", f"cards/{quote_segment(card_id)}/idMembers",
             params={"value": member_id},
         )
 
@@ -742,7 +743,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
                                 member_id: str) -> bool:
         """Remove a member from a card. Returns True on success."""
         return self._call_bool(
-            "DELETE", f"cards/{card_id}/idMembers/{member_id}")
+            "DELETE", f"cards/{quote_segment(card_id)}/idMembers/{quote_segment(member_id)}")
 
     # ------------------------------------------------------------------
     # Actions / Activity
@@ -783,19 +784,19 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
         if card_id:
             data = self._api_call(
-                "GET", f"cards/{card_id}/actions", params=params,
+                "GET", f"cards/{quote_segment(card_id)}/actions", params=params,
             )
         elif list_id:
             data = self._api_call(
-                "GET", f"lists/{list_id}/actions", params=params,
+                "GET", f"lists/{quote_segment(list_id)}/actions", params=params,
             )
         elif board_id:
             data = self._api_call(
-                "GET", f"boards/{board_id}/actions", params=params,
+                "GET", f"boards/{quote_segment(board_id)}/actions", params=params,
             )
         elif member_id:
             data = self._api_call(
-                "GET", f"members/{member_id}/actions", params=params,
+                "GET", f"members/{quote_segment(member_id)}/actions", params=params,
             )
         else:
             raise ValueError(
@@ -806,7 +807,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def get_action(self, action_id: str) -> TrelloAction:
         """Get a specific action by ID."""
-        data = self._api_call("GET", f"actions/{action_id}")
+        data = self._api_call("GET", f"actions/{quote_segment(action_id)}")
         return self._parse_action(data)
 
     # ------------------------------------------------------------------
@@ -815,7 +816,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def list_webhooks(self) -> List[TrelloWebhook]:
         """List all webhooks for the token."""
-        data = self._api_call("GET", f"tokens/{self.config.access_token}/webhooks")
+        data = self._api_call("GET", f"tokens/{quote_segment(self.config.access_token)}/webhooks")
         return [self._parse_webhook(w) for w in data]
 
     def create_webhook(self, callback_url: str,
@@ -842,17 +843,17 @@ class TrelloAdapter(BaseIntegrationAdapter):
 
     def get_webhook(self, webhook_id: str) -> TrelloWebhook:
         """Get a webhook by ID."""
-        data = self._api_call("GET", f"webhooks/{webhook_id}")
+        data = self._api_call("GET", f"webhooks/{quote_segment(webhook_id)}")
         return self._parse_webhook(data)
 
     def update_webhook(self, webhook_id: str, **kwargs: Any) -> TrelloWebhook:
         """Update a webhook."""
-        data = self._api_call("PUT", f"webhooks/{webhook_id}", params=kwargs)
+        data = self._api_call("PUT", f"webhooks/{quote_segment(webhook_id)}", params=kwargs)
         return self._parse_webhook(data)
 
     def delete_webhook(self, webhook_id: str) -> bool:
         """Delete a webhook. Returns True on success."""
-        return self._delete_bool(f"webhooks/{webhook_id}")
+        return self._delete_bool(f"webhooks/{quote_segment(webhook_id)}")
 
     def verify_webhook_callback(self, callback_url: str) -> bool:
         """

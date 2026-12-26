@@ -27,6 +27,7 @@ from .base_adapter import (
     IntegrationError,
     IntegrationStatus,
 )
+from src.common.path_quote import quote_segment
 
 GRAPH_BASE = "https://graph.facebook.com/v21.0"
 #: vault 里 Meta 凭据的默认路径（secret 形如 {"access_token": ..., "page_id": ..., "ig_user_id": ...}）。
@@ -215,7 +216,7 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
         data: Dict[str, Any] = {"message": message}
         if link:
             data["link"] = link
-        result = self._request("POST", f"{pid}/feed", data=data)
+        result = self._request("POST", f"{quote_segment(pid)}/feed", data=data)
         return {"id": str(result.get("id") or ""), "page_id": pid, "published": bool(result.get("id"))}
 
     # ------------------------------------------------------------------
@@ -228,7 +229,7 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
         self._approval_gate.require("meta.create_ig_container", approval_id,
                                     adapter_name=self.config.name)
         uid = self._default_id("ig_user_id", ig_user_id)
-        result = self._request("POST", f"{uid}/media",
+        result = self._request("POST", f"{quote_segment(uid)}/media",
                                data={"image_url": image_url, "caption": caption})
         return {"creation_id": str(result.get("id") or ""), "ig_user_id": uid}
 
@@ -238,7 +239,7 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
         self._approval_gate.require("meta.publish_ig_container", approval_id,
                                     adapter_name=self.config.name)
         uid = self._default_id("ig_user_id", ig_user_id)
-        result = self._request("POST", f"{uid}/media_publish",
+        result = self._request("POST", f"{quote_segment(uid)}/media_publish",
                                data={"creation_id": creation_id})
         return {"id": str(result.get("id") or ""), "ig_user_id": uid,
                 "published": bool(result.get("id"))}

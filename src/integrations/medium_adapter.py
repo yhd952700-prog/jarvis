@@ -24,6 +24,7 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.path_quote import quote_segment
 
 
 class MediumPostFormat(str, Enum):
@@ -216,7 +217,7 @@ class MediumAdapter(BaseIntegrationAdapter):
         Returns:
             MediumUser object.
         """
-        result = self._api_call(f"users/@{username}")
+        result = self._api_call(f"users/@{quote_segment(username)}")
         user_data = result.get("data", {})
         return MediumUser(
             id=user_data.get("id", ""),
@@ -247,7 +248,7 @@ class MediumAdapter(BaseIntegrationAdapter):
         if not uid:
             raise self._handle_error("User ID is required")
 
-        result = self._api_call(f"users/{uid}/publications")
+        result = self._api_call(f"users/{quote_segment(uid)}/publications")
         pubs_data = result.get("data", [])
         publications = [
             MediumPublication(
@@ -276,7 +277,7 @@ class MediumAdapter(BaseIntegrationAdapter):
         Returns:
             MediumPublication object.
         """
-        result = self._api_call(f"publications/{publication_id}")
+        result = self._api_call(f"publications/{quote_segment(publication_id)}")
         pub_data = result.get("data", {})
         return MediumPublication(
             id=pub_data.get("id", ""),
@@ -299,7 +300,7 @@ class MediumAdapter(BaseIntegrationAdapter):
             List of contributor data.
         """
         result = self._api_call(
-            f"publications/{publication_id}/contributors"
+            f"publications/{quote_segment(publication_id)}/contributors"
         )
         return result.get("data", [])
 
@@ -325,7 +326,7 @@ class MediumAdapter(BaseIntegrationAdapter):
 
         payload = self._build_post_payload(post)
         result = self._api_call(
-            f"users/{uid}/posts",
+            f"users/{quote_segment(uid)}/posts",
             data=payload,
             http_method="POST",
         )
@@ -348,7 +349,7 @@ class MediumAdapter(BaseIntegrationAdapter):
         """
         payload = self._build_post_payload(post)
         result = self._api_call(
-            f"publications/{publication_id}/posts",
+            f"publications/{quote_segment(publication_id)}/posts",
             data=payload,
             http_method="POST",
         )
@@ -370,7 +371,7 @@ class MediumAdapter(BaseIntegrationAdapter):
         if post_id in self._cached_posts:
             return self._cached_posts[post_id]
 
-        result = self._api_call(f"posts/{post_id}")
+        result = self._api_call(f"posts/{quote_segment(post_id)}")
         post_data = result.get("data", {})
         post = self._parse_post_response(post_data)
         self._cached_posts[post_id] = post

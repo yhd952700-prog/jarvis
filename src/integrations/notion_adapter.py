@@ -24,6 +24,7 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.path_quote import quote_segment
 
 
 class NotionObjectType(str, Enum):
@@ -257,7 +258,7 @@ class NotionAdapter(BaseIntegrationAdapter):
         Returns:
             NotionDatabase object.
         """
-        data = self._api_call("GET", f"databases/{database_id}")
+        data = self._api_call("GET", f"databases/{quote_segment(database_id)}")
         return self._parse_database(data)
 
     def query_database(self, database_id: str,
@@ -288,7 +289,7 @@ class NotionAdapter(BaseIntegrationAdapter):
             payload["start_cursor"] = start_cursor
 
         data = self._api_call(
-            "POST", f"databases/{database_id}/query", json_body=payload,
+            "POST", f"databases/{quote_segment(database_id)}/query", json_body=payload,
         )
         pages = [self._parse_page(p) for p in data.get("results", [])]
         next_cursor = data.get("next_cursor")
@@ -345,7 +346,7 @@ class NotionAdapter(BaseIntegrationAdapter):
             payload["cover"] = cover
 
         data = self._api_call(
-            "PATCH", f"databases/{database_id}", json_body=payload,
+            "PATCH", f"databases/{quote_segment(database_id)}", json_body=payload,
         )
         return self._parse_database(data)
 
@@ -367,7 +368,7 @@ class NotionAdapter(BaseIntegrationAdapter):
 
     def get_page(self, page_id: str) -> NotionPage:
         """Get a page by ID."""
-        data = self._api_call("GET", f"pages/{page_id}")
+        data = self._api_call("GET", f"pages/{quote_segment(page_id)}")
         return self._parse_page(data)
 
     def create_page_in_database(self, database_id: str,
@@ -465,7 +466,7 @@ class NotionAdapter(BaseIntegrationAdapter):
         if cover is not None:
             payload["cover"] = cover
 
-        data = self._api_call("PATCH", f"pages/{page_id}", json_body=payload)
+        data = self._api_call("PATCH", f"pages/{quote_segment(page_id)}", json_body=payload)
         return self._parse_page(data)
 
     def archive_page(self, page_id: str) -> NotionPage:
@@ -496,14 +497,14 @@ class NotionAdapter(BaseIntegrationAdapter):
             params["start_cursor"] = start_cursor
 
         data = self._api_call(
-            "GET", f"blocks/{block_id}/children", params=params,
+            "GET", f"blocks/{quote_segment(block_id)}/children", params=params,
         )
         blocks = [self._parse_block(b) for b in data.get("results", [])]
         return blocks, data.get("next_cursor"), data.get("has_more", False)
 
     def get_block(self, block_id: str) -> NotionBlock:
         """Get a specific block by ID."""
-        data = self._api_call("GET", f"blocks/{block_id}")
+        data = self._api_call("GET", f"blocks/{quote_segment(block_id)}")
         return self._parse_block(data)
 
     def append_block_children(self, block_id: str,
@@ -526,7 +527,7 @@ class NotionAdapter(BaseIntegrationAdapter):
             payload["after"] = after
 
         data = self._api_call(
-            "PATCH", f"blocks/{block_id}/children", json_body=payload,
+            "PATCH", f"blocks/{quote_segment(block_id)}/children", json_body=payload,
         )
         return [self._parse_block(b) for b in data.get("results", [])]
 
@@ -552,12 +553,12 @@ class NotionAdapter(BaseIntegrationAdapter):
         if archived is not None:
             payload["archived"] = archived
 
-        data = self._api_call("PATCH", f"blocks/{block_id}", json_body=payload)
+        data = self._api_call("PATCH", f"blocks/{quote_segment(block_id)}", json_body=payload)
         return self._parse_block(data)
 
     def delete_block(self, block_id: str) -> bool:
         """Delete (archive) a block. Returns True on success."""
-        return self._delete_bool(f"blocks/{block_id}")
+        return self._delete_bool(f"blocks/{quote_segment(block_id)}")
 
     def append_paragraph(self, page_id: str, text: str,
                          color: str = "default") -> List[NotionBlock]:
@@ -704,7 +705,7 @@ class NotionAdapter(BaseIntegrationAdapter):
 
     def get_user(self, user_id: str) -> NotionUser:
         """Get a specific user by ID."""
-        data = self._api_call("GET", f"users/{user_id}")
+        data = self._api_call("GET", f"users/{quote_segment(user_id)}")
         return self._parse_user(data)
 
     def get_bot_user(self) -> NotionUser:
@@ -748,7 +749,7 @@ class NotionAdapter(BaseIntegrationAdapter):
 
         return self._api_call(
             "GET",
-            f"pages/{page_id}/properties/{property_id}",
+            f"pages/{quote_segment(page_id)}/properties/{quote_segment(property_id)}",
             params=params,
         )
 
