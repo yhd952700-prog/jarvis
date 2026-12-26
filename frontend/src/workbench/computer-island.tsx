@@ -47,6 +47,9 @@ export interface ComputerSnapshot {
   employee: { id: string; name: string; status: string; statusLabel: string;
     avatarSrc: string; avatarAlt: string; permProfile: string; approval: string } | null;
   team: TeamMember[];
+  // T2 CEO roll-up: real roster counts, CEO only (null otherwise).
+  ceoRollup: { spaces: number; leads: number; members: number;
+    pending: number } | null;
   loading: boolean;
   error: string;
   status: ComputerStatus | null;
@@ -163,6 +166,19 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
           </div>
         )}
       </div>
+      {snap.ceoRollup && (
+        <section className="bc-sec" aria-label="全空间总览">
+          <h4>全空间总览</h4>
+          <div className="st">
+            空间 {snap.ceoRollup.spaces} 个 · 空间负责人 {snap.ceoRollup.leads} 位
+            · 成员 {snap.ceoRollup.members} 位
+            {snap.live ? " · 待批准 " + snap.ceoRollup.pending + " 件" : ""}
+          </div>
+          {!snap.live && (
+            <div className="bc-note">连接后端后显示各空间待批准与任务汇总；现在只数本机名册，不显示假数。</div>
+          )}
+        </section>
+      )}
       <div className="jc-comp">
         {/* 定版紧凑卡：只留当前员工/权限/审批三行；电脑控制细节折叠，
             不重复说明卡（Hughes 2026-12-19 红框定版）。 */}
