@@ -925,13 +925,18 @@ def provider_for_task(
     # 路径失败。链构建异常时退回单 provider（原行为）。
     # 注意只限非聊天任务：聊天有自己的链构建（_chat_provider_chain），
     # 路由路径是它的兜底，必须保持「解析出单个 provider」的原契约。
-    if result.fallback_models and not _is_chat_task(task_type):
+    # fallback-check: 消费面清洗存量形状，裸串是一个、垃圾跳过、
+    # 去重排除选中封顶，join 不崩主路。
+    from src.common.fallback_value import model_ids_or_empty
+
+    fallback_ids = model_ids_or_empty(
+        getattr(result, "fallback_models", None),
+        exclude=selected.model_id)
+    if fallback_ids and not _is_chat_task(task_type):
         try:
             chain: List[BaseProvider] = [provider]
             labels: List[str] = [selected.model_name or selected.model_id]
-            for fallback_id in result.fallback_models:
-                if fallback_id == selected.model_id:
-                    continue
+            for fallback_id in fallback_ids:
                 try:
                     fallback_provider = resolve_provider(
                         fallback_id,
@@ -971,7 +976,7 @@ def provider_for_task(
         vendor_for(selected.provider, getattr(provider, "base_url", None)),
         selected.model_name,
         result.reason,
-        ",".join(result.fallback_models) or "-",
+        ",".join(fallback_ids) or "-",
     )
     return provider
 

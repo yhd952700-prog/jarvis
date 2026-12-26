@@ -42,6 +42,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, Optional
 from src._time import utc_now_iso_z as _now_iso
+from src.common import fallback_value as _fv
 
 DEFAULT_PROBE_HOST = "1.1.1.1"
 DEFAULT_PROBE_PORT = 443
@@ -140,13 +141,17 @@ def probe_connectivity(
     (tests use it; production passes None and gets the TCP probe).
     The result never claims more than the probe established.
     """
+    # fallback-check: 非 callable 探针是接线错不冒充离线，超时
+    # 带宽判定，探针只认真 True（"false" 不报在线）。
+    timeout = _fv.timeout(timeout)
+    probe = _fv.callable_or_none(probe, "probe")
     started = time.monotonic()
     failed = False
     truthy = False
     exc: Optional[Exception] = None
     try:
-        truthy = (bool(probe()) if probe is not None
-                  else bool(_default_probe(timeout=timeout)))
+        truthy = (probe() is True if probe is not None
+                  else _default_probe(timeout=timeout) is True)
     except Exception as err:  # noqa: BLE001 - a failed probe is offline
         from src.dual_engine.computer import ComputerContractError
 
@@ -160,8 +165,8 @@ def probe_connectivity(
         _conn_probe_facts(probe is not None, failed, truthy, elapsed_ms))
     _conn_raise(verdict)
     detail_kind = verdict["detail_kind"]
-    detail = (f"probe failed: {exc}" if detail_kind == "failed"
-              else detail_kind)
+    detail = (f"probe failed: {_fv.detail(exc)}"
+              if detail_kind == "failed" else detail_kind)
     return {
         "online": verdict["online"],
         "method": verdict["method"],
@@ -181,9 +186,9 @@ class ConnectivityMonitor:
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
         max_age_seconds: float = DEFAULT_MAX_AGE_SECONDS,
     ) -> None:
-        self._probe = probe
-        self._timeout = timeout
-        self._max_age_seconds = float(max_age_seconds)
+        self._probe = _fv.callable_or_none(probe, "probe")
+        self._timeout = _fv.timeout(timeout)
+        self._max_age_seconds = _fv.max_age(max_age_seconds)
         self._lock = threading.Lock()
         self._last: Optional[Dict[str, Any]] = None
         self._last_monotonic: float = 0.0
@@ -193,6 +198,7 @@ class ConnectivityMonitor:
 
         ``force=True`` always re-probes (the POST /v1/offline/probe path).
         """
+        force = _fv.flag(force, "force")
         with self._lock:
             now = time.monotonic()
             verdict = _conn_call("cache", _conn_cache_facts(

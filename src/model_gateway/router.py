@@ -21,6 +21,7 @@ from enum import Enum, auto
 from typing import Any, Callable, Dict, List, Optional, Set
 
 from src.common import circuit_value as _cv
+from src.common import fallback_value as _fv
 from src.common.circuit_breaking import BreakerCore, BreakerShellMixin
 
 from .model_registry_extended import (
@@ -123,6 +124,20 @@ class RoutingDecision:
     confidence: float = 1.0
     metadata: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        # fallback-check: 降级链/置信/估算形状先判定，裸串是一个
+        # 模型，NaN 置信不骑行，metadata 拷贝防外部 widen。
+        if not isinstance(self.strategy, RoutingStrategy):
+            raise ValueError("strategy must be a RoutingStrategy member")
+        self.reason = _fv.reason(self.reason)
+        self.estimated_cost = _fv.estimate(
+            self.estimated_cost, "estimated_cost")
+        self.estimated_latency_ms = _fv.estimate(
+            self.estimated_latency_ms, "estimated_latency_ms")
+        self.fallback_models = _fv.model_ids(self.fallback_models)
+        self.confidence = _fv.confidence(self.confidence)
+        self.metadata = _fv.metadata(self.metadata)
+
 
 @dataclass
 class RoutingRule:
@@ -143,6 +158,29 @@ class RoutingRule:
     priority: int = 0
     enabled: bool = True
     description: str = ""
+
+    def __post_init__(self) -> None:
+        # fallback-check: enabled="false" 不开闸，垃圾 priority 不
+        # 迟崩排序，action 形状先判定不迟崩 route。
+        self.name = _fv.name(self.name)
+        if not callable(self.condition):
+            raise ValueError("condition must be callable")
+        self.action = _fv.metadata(self.action, "action")
+        if "strategy" in self.action:
+            strategy = self.action["strategy"]
+            if isinstance(strategy, RoutingStrategy):
+                self.action["strategy"] = strategy.value
+            elif strategy not in {s.value for s in RoutingStrategy}:
+                raise ValueError("action strategy is not a RoutingStrategy")
+        if "pinned_model" in self.action \
+                and self.action["pinned_model"] is not None:
+            self.action["pinned_model"] = _fv.name(
+                self.action["pinned_model"], "pinned_model")
+        if "stop_processing" in self.action:
+            _fv.flag(self.action["stop_processing"], "stop_processing")
+        self.priority = _fv.priority(self.priority)
+        self.enabled = _fv.flag(self.enabled, "enabled")
+        self.description = _fv.reason(self.description, "description")
 
 
 class CircuitBreakerState(Enum):
@@ -255,6 +293,14 @@ class SmartRouter(ModelDictMixin):
             default_strategy: Default routing strategy
         """
         self._models: Dict[str, RegisteredModelExtended] = {}
+        if isinstance(default_strategy, str):
+            try:
+                default_strategy = RoutingStrategy(default_strategy)
+            except ValueError:
+                raise ValueError(
+                    "default_strategy is not a RoutingStrategy") from None
+        if not isinstance(default_strategy, RoutingStrategy):
+            raise ValueError("default_strategy must be a RoutingStrategy")
         self._default_strategy = default_strategy
         self._rules: List[RoutingRule] = []
         self._circuit_breakers: Dict[str, CircuitBreaker] = {}
@@ -262,7 +308,10 @@ class SmartRouter(ModelDictMixin):
         self._load_counters: Dict[str, int] = {}
         self._routing_history: List[RoutingDecision] = []
 
-        if models:
+        if models is not None:
+            if not isinstance(models, (list, tuple)) \
+                    or len(models) > _fv.MAX_RULES:
+                raise ValueError("models must be a bounded list")
             for model in models:
                 self.add_model(model)
 
@@ -276,6 +325,9 @@ class SmartRouter(ModelDictMixin):
         Args:
             model: Model to register
         """
+        if not isinstance(model, RegisteredModelExtended):
+            raise ValueError("model must be a RegisteredModelExtended")
+        _fv.name(model.model_id, "model_id")
         self._models[model.model_id] = model
         if model.model_id not in self._circuit_breakers:
             self._circuit_breakers[model.model_id] = CircuitBreaker(
@@ -290,6 +342,7 @@ class SmartRouter(ModelDictMixin):
         Args:
             model_id: ID of model to remove
         """
+        model_id = _fv.name(model_id, "model_id")
         self._models.pop(model_id, None)
         self._circuit_breakers.pop(model_id, None)
         self._load_counters.pop(model_id, None)
@@ -304,16 +357,19 @@ class SmartRouter(ModelDictMixin):
         Args:
             rule: Routing rule to add
         """
+        if not isinstance(rule, RoutingRule):
+            raise ValueError("rule must be a RoutingRule")
+        if len(self._rules) >= _fv.MAX_RULES:
+            raise ValueError("too many routing rules")
         self._rules.append(rule)
-        self._rules.sort(key=lambda r: r.priority, reverse=True)
+        self._rules.sort(key=lambda r: _fv.priority(r.priority),
+                         reverse=True)
 
     def remove_rule(self, rule_name: str) -> None:
-        """Remove a routing rule by name.
-
-        Args:
-            rule_name: Name of rule to remove
-        """
-        self._rules = [r for r in self._rules if r.name != rule_name]
+        """Remove a routing rule by name."""
+        rule_name = _fv.name(rule_name, "rule_name")
+        self._rules = [r for r in self._rules
+                       if getattr(r, "name", None) != rule_name]
 
     def _evaluate_rules(
         self, request: RoutingRequest
@@ -328,12 +384,15 @@ class SmartRouter(ModelDictMixin):
         """
         overrides: Dict[str, Any] = {}
         for rule in self._rules:
-            if not rule.enabled:
+            # 存量/篡改形状：enabled/condition 只认真 True，
+            # "false" 不开闸；垃圾 action 跳过不崩 route。
+            if getattr(rule, "enabled", None) is not True:
                 continue
             try:
-                if rule.condition(request):
+                if rule.condition(request) is True \
+                        and isinstance(rule.action, dict):
                     overrides.update(rule.action)
-                    if overrides.get("stop_processing"):
+                    if overrides.get("stop_processing") is True:
                         break
             except Exception:
                 continue
@@ -522,12 +581,13 @@ class SmartRouter(ModelDictMixin):
         Raises:
             ValueError: If no eligible models are available
         """
-        # Evaluate rules for overrides
+        # Evaluate rules for overrides; 存量垃圾 strategy/pinned
+        # 回默认/忽略，不崩 route 也不 unhashable。
         overrides = self._evaluate_rules(request)
-        strategy = RoutingStrategy(
-            overrides.get("strategy", self._default_strategy.value)
-        )
+        strategy = self._strategy_or_default(overrides.get("strategy"))
         pinned_model = overrides.get("pinned_model")
+        if not isinstance(pinned_model, str):
+            pinned_model = None
 
         # If a specific model is pinned, use it (if eligible)
         if pinned_model and pinned_model in self._models:
@@ -660,10 +720,10 @@ class SmartRouter(ModelDictMixin):
         )
 
         others = sorted(
-            eligible,
+            (m for m in eligible if m.model_id != selected.model_id),
             key=lambda m: self._load_counters.get(m.model_id, 0),
         )
-        fallback = [m.model_id for m in others[1:5]]
+        fallback = [m.model_id for m in others[:4]]
 
         return RoutingDecision(
             model=selected,
@@ -723,6 +783,7 @@ class SmartRouter(ModelDictMixin):
         Returns:
             Routing decision for fallback, or None if no fallback available
         """
+        failed_model_id = _fv.name(failed_model_id, "failed_model_id")
         # Record failure in circuit breaker
         cb = self._circuit_breakers.get(failed_model_id)
         if cb:
@@ -736,9 +797,7 @@ class SmartRouter(ModelDictMixin):
 
         # Use same strategy for fallback selection
         overrides = self._evaluate_rules(request)
-        strategy = RoutingStrategy(
-            overrides.get("strategy", self._default_strategy.value)
-        )
+        strategy = self._strategy_or_default(overrides.get("strategy"))
 
         if strategy in (RoutingStrategy.ROUND_ROBIN, RoutingStrategy.LEAST_LOADED):
             decision = self._route_scored(
@@ -752,9 +811,20 @@ class SmartRouter(ModelDictMixin):
         decision.metadata["failed_model"] = failed_model_id
         return decision
 
+    def _strategy_or_default(self, value: Any) -> RoutingStrategy:
+        if isinstance(value, RoutingStrategy):
+            return value
+        if isinstance(value, str):
+            try:
+                return RoutingStrategy(value)
+            except ValueError:
+                pass
+        return self._default_strategy
+
     def _record_outcome(self, model_id: str, *, success: bool) -> None:
         """record_success/failure 唯一判定（backend-five25）：熔断记账
         + 负载计数递减（不 below 0），此前两路逐字复制。"""
+        model_id = _fv.name(model_id, "model_id")
         cb = self._circuit_breakers.get(model_id)
         if cb:
             cb.record_success() if success else cb.record_failure()

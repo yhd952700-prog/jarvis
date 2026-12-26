@@ -45,6 +45,8 @@ import threading
 import time
 from typing import Any, Dict, List, Optional
 
+from src.common import fallback_value as _fv
+
 #: Env var carrying the GGUF model file for the llama_cpp backend.
 MODEL_PATH_ENV = "JARVIS_LOCAL_MODEL_PATH"
 #: Env var carrying the Ollama model name for the ollama backend.
@@ -75,11 +77,22 @@ class LocalModelHarness:
         ollama_model: Optional[str] = None,
         ollama_base_url: Optional[str] = None,
     ) -> None:
-        self._model_path = model_path or os.environ.get(MODEL_PATH_ENV) or ""
+        # fallback-check: 配置形状先判定，list/int 不 repr 骑行进
+        # 路径/模型名/URL，空值仍走 env/默认既有口径。
+        self._model_path = (
+            _fv.config_text(model_path, "model_path")
+            or _fv.config_text(os.environ.get(MODEL_PATH_ENV), MODEL_PATH_ENV))
         self._ollama_model = (
-            ollama_model or os.environ.get(OLLAMA_MODEL_ENV) or "qwen2.5:3b"
+            _fv.config_text(ollama_model, "ollama_model")
+            or _fv.config_text(
+                os.environ.get(OLLAMA_MODEL_ENV), OLLAMA_MODEL_ENV)
+            or "qwen2.5:3b"
         )
-        self._ollama_base_url = ollama_base_url or os.environ.get("OLLAMA_BASE_URL")
+        self._ollama_base_url = (
+            _fv.config_text(ollama_base_url, "ollama_base_url")
+            or _fv.config_text(
+                os.environ.get("OLLAMA_BASE_URL"), "OLLAMA_BASE_URL")
+            or None)
         self._lock = threading.Lock()
         self._llm: Any = None
         self._loaded_backend: Optional[str] = None
@@ -111,10 +124,10 @@ class LocalModelHarness:
             models = getattr(probe, "models", None)
             probe_has_models = bool(models)
             probe_first_model = models[0] if models else None
-            probe_message = probe.message
+            probe_message = _fv.detail(probe.message)
         except Exception as exc:  # noqa: BLE001 - probe failure is unavailability
             probe_ok = False
-            probe_error = str(exc)
+            probe_error = _fv.detail(exc)
         verdict = _local_model_call("assess", {
             "llama_spec_present": spec is not None,
             "llama_model_file_present": model_file_present,
@@ -224,7 +237,8 @@ class LocalModelHarness:
         max_tokens: int = 128,
     ) -> Dict[str, Any]:
         """One local Q&A. Never silently substitutes the stub for a real model."""
-        text = (prompt or "").strip()
+        text = _fv.prompt(prompt)
+        max_tokens = _fv.max_tokens(max_tokens)
         route = _local_model_call("route", {
             "prompt_empty": not text,
             "requested_backend": backend if isinstance(backend, str) else None,
@@ -294,9 +308,14 @@ class LocalModelHarness:
             text = provider.generate(prompt, max_tokens=max_tokens)
         except Exception as exc:
             raise LocalModelError(
-                f"local Ollama generation failed: {exc}",
+                f"local Ollama generation failed: {_fv.detail(exc)}",
                 code="ollama_failed",
             ) from exc
+        if not isinstance(text, str) or not text.strip():
+            raise LocalModelError(
+                "local model returned an empty response",
+                code="empty_response",
+            )
         return {
             "text": text,
             "backend": "ollama",

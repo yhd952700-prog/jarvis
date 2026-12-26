@@ -22,6 +22,8 @@ from typing import (
     Optional,
 )
 
+from src.common import fallback_value as _fv
+
 from .model_registry import ModelRegistry, RegisteredModel
 
 
@@ -47,12 +49,18 @@ class RouteResult:
         estimated_latency: Optional[int] = None,
         metadata: Optional[Dict[str, Any]] = None,
     ):
+        # fallback-check: 降级链/理由/估算形状先判定，裸串是一个
+        # 模型不逐字拆，垃圾不骑行进消费面 join/链构建。
+        _fv.name(getattr(selected_model, "model_id", None), "model_id")
+        _fv.name(getattr(selected_model, "model_name", None), "model_name")
         self.selected_model = selected_model
-        self.reason = reason
-        self.fallback_models = fallback_models or []
-        self.estimated_cost = estimated_cost
-        self.estimated_latency = estimated_latency
-        self.metadata = metadata or {}
+        self.reason = _fv.reason(reason)
+        self.fallback_models = _fv.model_ids(fallback_models)
+        self.estimated_cost = _fv.estimate_or_none(
+            estimated_cost, "estimated_cost")
+        self.estimated_latency = _fv.estimate_or_none(
+            estimated_latency, "estimated_latency")
+        self.metadata = _fv.metadata(metadata)
         self.selected_at = datetime.now(timezone.utc)
 
     def __repr__(self) -> str:
@@ -86,13 +94,18 @@ class RoutingRule:
         priority: int = 0,
         fallback_to: Optional[str] = None,
     ):
-        self.name = name
-        self.capability_requirement = capability_requirement
-        self.min_context = min_context
-        self.max_cost_per_token = max_cost_per_token
-        self.max_latency_ms = max_latency_ms
-        self.priority = priority
-        self.fallback_to = fallback_to
+        self.name = _fv.name(name)
+        self.capability_requirement = (
+            None if capability_requirement is None
+            else _fv.name(capability_requirement, "capability_requirement"))
+        self.min_context = _fv.count_or_none(min_context, "min_context")
+        self.max_cost_per_token = _fv.estimate_or_none(max_cost_per_token, "max_cost")
+        self.max_latency_ms = _fv.count_or_none(
+            max_latency_ms, "max_latency_ms")
+        self.priority = _fv.priority(priority)
+        self.fallback_to = (
+            None if fallback_to is None
+            else _fv.name(fallback_to, "fallback_to"))
 
 
 class ModelRouter:
@@ -113,8 +126,16 @@ class ModelRouter:
     """
 
     def __init__(self, registry: ModelRegistry, rules: Optional[List[RoutingRule]] = None):
+        if not callable(getattr(registry, "list_active", None)):
+            raise ValueError("registry must provide list_active()")
         self.registry = registry
-        self._rules: List[RoutingRule] = rules or []
+        if rules is None:
+            rules = []
+        if not isinstance(rules, (list, tuple)) \
+                or len(rules) > _fv.MAX_RULES or not all(
+                    isinstance(r, RoutingRule) for r in rules):
+            raise ValueError("rules must be a bounded list of RoutingRule")
+        self._rules: List[RoutingRule] = list(rules)
         # 长跑实测 RSS +24.5MB/h：路由历史每条请求都追加一份 RouteResult 且没有
         # 上限，持续聊天时与事件总线相关性索引一起构成"只增不删"的内存曲线。
         # 路由历史是运维观测用的近况，不是账本，保留最近 2000 条即可。
@@ -125,11 +146,17 @@ class ModelRouter:
 
     def add_rule(self, rule: RoutingRule) -> None:
         """Add a routing rule."""
+        if not isinstance(rule, RoutingRule):
+            raise ValueError("rule must be a RoutingRule")
+        if len(self._rules) >= _fv.MAX_RULES:
+            raise ValueError("too many routing rules")
         self._rules.append(rule)
-        self._rules.sort(key=lambda r: r.priority, reverse=True)
+        self._rules.sort(key=lambda r: _fv.priority(r.priority),
+                         reverse=True)
 
     def remove_rule(self, rule_name: str) -> bool:
         """Remove a routing rule by name."""
+        rule_name = _fv.name(rule_name, "rule_name")
         for i, rule in enumerate(self._rules):
             if rule.name == rule_name:
                 del self._rules[i]
@@ -159,6 +186,18 @@ class ModelRouter:
         Returns:
             RouteResult with the selected model and routing decision
         """
+        # fallback-check: 入参先判定，裸串是一个条目不逐字/子串匹配，
+        # 假值旗标不开闸，垃圾不迟崩在候选过滤里。
+        required_capabilities = (
+            _fv.model_ids(required_capabilities, "required_capabilities")
+            or None)
+        exclude_models = _fv.model_ids(exclude_models, "exclude_models") \
+            or None
+        min_context = _fv.count_or_none(min_context, "min_context")
+        max_cost_per_token = _fv.estimate_or_none(
+            max_cost_per_token, "max_cost_per_token")
+        max_latency_ms = _fv.count_or_none(max_latency_ms, "max_latency_ms")
+        prefer_recent = _fv.flag(prefer_recent, "prefer_recent")
         # Step 1: Get candidate models from registry
         candidates = self._get_candidates(
             required_capabilities=required_capabilities,
@@ -230,7 +269,7 @@ class ModelRouter:
             if required_capabilities:
                 caps = model.capabilities
                 capability_ok = all(
-                    getattr(caps, cap, False) for cap in required_capabilities
+                    getattr(caps, cap, False) is True for cap in required_capabilities
                 )
                 if not capability_ok:
                     continue
@@ -315,11 +354,13 @@ class ModelRouter:
 
         # Find other models that could serve as fallbacks
         for model in all_candidates:
-            if model.model_id != selected.model_id:
+            if model.model_id != selected.model_id \
+                    and model.model_id not in fallbacks:
                 # Check if it has overlapping capabilities
                 if required_capabilities:
                     caps = model.capabilities
-                    if any(getattr(caps, cap, False) for cap in required_capabilities):
+                    if any(getattr(caps, cap, False) is True
+                           for cap in required_capabilities):
                         fallbacks.append(model.model_id)
                 else:
                     fallbacks.append(model.model_id)
@@ -339,10 +380,13 @@ class ModelRouter:
         return int(base_latency + context_bonus)
 
     def get_routing_history(self, limit: Optional[int] = None) -> List[RouteResult]:
-        """Get routing decision history."""
-        if limit:
-            return self._routing_history[-limit:]
-        return self._routing_history
+        """Get routing decision history (copy; limit judged)."""
+        limit = _fv.history_limit(limit)
+        if limit is None:
+            return list(self._routing_history)
+        if limit == 0:
+            return []
+        return list(self._routing_history[-limit:])
 
     def __repr__(self) -> str:
         return f"ModelRouter(rules={len(self._rules)}, candidates={len(self.registry.list_active())})"
