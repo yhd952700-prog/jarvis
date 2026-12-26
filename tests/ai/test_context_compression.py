@@ -180,8 +180,15 @@ def test_store_ttl_and_capacity(tmp_path):
               for i in range(3)]
     assert store.get("space-a", tokens[0]) is None  # 最旧被淘汰
     assert store.get("space-a", tokens[2]) is not None
-    expired = cc.SpaceOriginalStore(tmp_path / "e", ttl_seconds=-1)
+    # 负 TTL 经 duration 唯一权威钳到 >=60（test_duration_sweep
+    # 钉住），过期面改真回拨落盘 expires_at 验 get 拒绝+清理。
+    expired = cc.SpaceOriginalStore(tmp_path / "e", ttl_seconds=60)
     token = expired.put("space-a", "old")
+    assert expired.get("space-a", token) == "old"
+    for entry in (tmp_path / "e").rglob(f"{token}.json"):
+        data = json.loads(entry.read_text(encoding="utf-8"))
+        data["expires_at"] = data["created_at"] - 1
+        entry.write_text(json.dumps(data), encoding="utf-8")
     assert expired.get("space-a", token) is None
     assert store.get("space-a", "../etc/passwd") is None
 

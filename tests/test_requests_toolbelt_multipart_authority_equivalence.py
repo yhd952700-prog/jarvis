@@ -180,7 +180,6 @@ def test_no_hand_rolled_multipart_left():
 def test_adapters_send_parseable_multipart(monkeypatch):
     """四适配器上传接线：捕获真实请求 body，严格回解析字段/文件。"""
     import io
-    import urllib.request
 
     from src.integrations.approval_gate import (
         WriteApprovalGate,
@@ -216,7 +215,16 @@ def test_adapters_send_parseable_multipart(monkeypatch):
             payload = {"id": "3"}
         return _Resp(json.dumps(payload).encode())
 
-    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    # 四适配器已迁凭据安全出口 credential_safe_urlopen（重定向
+    # 守卫），mock 点同步迁到各适配器模块的导入名；旧
+    # urllib.request.urlopen patch 会漏放真请求打外网。
+    for module_name in (
+            "src.integrations.box_adapter",
+            "src.integrations.clickup_adapter",
+            "src.integrations.confluence_adapter",
+            "src.integrations.wordpress_adapter"):
+        monkeypatch.setattr(
+            f"{module_name}.credential_safe_urlopen", fake_urlopen)
 
     def config(name, base_url, auth_type, **kw):
         return IntegrationConfig(name=name, base_url=base_url,

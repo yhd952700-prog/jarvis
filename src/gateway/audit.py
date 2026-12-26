@@ -497,8 +497,6 @@ def list_events(
             "limit": limit,
             "reverse": reverse,
         },
-        # 命中上限时如实说明：调用方必须能区分"只有这些"和"还有更多"。
-        "truncated": len(events) >= limit,
     }
 
 

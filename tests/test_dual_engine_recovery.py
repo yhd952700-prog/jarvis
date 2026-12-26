@@ -55325,9 +55325,14 @@ def test_blocked_resume_fenced_check_spawning_held_stands(
             import inspect
             frame = inspect.currentframe()
             caller = frame.f_back if frame else None
+            # Confirm-verdict point identified by the monitor
+            # frame's confirm/judged locals, not a hard-coded
+            # line range: dual batches keep shifting supervisor
+            # lines and the range hook silently never fired.
             if caller is not None and \
                     caller.f_code.co_name == "_monitor_loop" \
-                    and 15500 < caller.f_lineno < 15650:
+                    and "confirm" in caller.f_locals \
+                    and "judged" in caller.f_locals:
                 script, hook["script"] = hook["script"], None
                 script()
         return real_snapshot(cls, proc)
@@ -55421,8 +55426,12 @@ def test_failed_retire_known_check_spawning_held_stands(
             import inspect
             frame = inspect.currentframe()
             while frame is not None:
+                # Same locals-based confirm point as the
+                # blocked-resume hook above; line ranges drift
+                # every dual batch.
                 if frame.f_code.co_name == "_monitor_loop" \
-                        and 15230 < frame.f_lineno < 15260:
+                        and "confirm" in frame.f_locals \
+                        and "judged" in frame.f_locals:
                     script, hook["script"] = (
                         hook["script"], None)
                     script()

@@ -15,7 +15,7 @@ from src.ai.tools.browser_tools import (
     browser_submit,
 )
 
-SECRET = "sweep2-secret-9f3a"
+SECRET = "example-placeholder-secret-9f3a"
 
 
 class _Locator:

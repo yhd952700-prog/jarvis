@@ -133,11 +133,16 @@ _SRC_LEGACY_REFERENCE_FILES = {
 def test_src_legacy_reference_surface_only_shrinks() -> None:
     """src 内含 console-src|console/ 的文件集不得超出登记清单。
 
+    ops-console/ 一类连字符前缀名不是旧 console 面，正则以
+    非词/非连字符前界区分，SBOM 登记的 ops-console 调用方
+    不算回指旧包。
+
     清单为本片迁移后实测集（egress/staging 已迁出）；新增回指即红，
     删除批逐个清零时同步缩清单。git 不可用时如实 skip，不假绿。
     """
     proc = subprocess.run(
-        ["git", "grep", "-l", "-E", r"console-src|console/", "--", "src"],
+        ["git", "grep", "-l", "-E",
+         r"console-src|(^|[^A-Za-z0-9_-])console/", "--", "src"],
         cwd=ROOT, capture_output=True, text=True,
     )
     if proc.returncode not in (0, 1):

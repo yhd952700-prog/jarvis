@@ -159,6 +159,9 @@ def _normalize_host(host: Optional[str]) -> str:
 def _is_ip_literal(host: str) -> bool:
     # 非规范数字形态也是字面量：走代理时跳过 DNS 层的前提是
     # 「域名」，2130706433 这类形态代理会直连回环，必须走第 2 层。
+    # 结辩：True 在此是「按 IP 字面量处理」，非法数字形态走第 2 层
+    # SSRF 拦截是 fail-closed，不是谎报成功。
+    # nosemgrep: jarvis-swallow-exception-return-success
     try:
         return literal_ip_address(host) is not None
     except ValueError:

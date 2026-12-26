@@ -238,6 +238,9 @@ def _entry_live(entry: Dict[str, Any], now: float) -> bool:
     # unparseable seen_at keeps the dedupe block, a bad ttl falls
     # back to the default window instead of crashing / replaying /
     # pinning forever (inf).
+    # 结辩：True 在此是「去重条目仍活、继续拦重放」，seen_at 畸形
+    # 按仍活处理是 fail-closed 防重放，不是谎报成功。
+    # nosemgrep: jarvis-swallow-exception-return-success
     try:
         seen_at = float(entry.get("seen_at"))
     except (TypeError, ValueError):

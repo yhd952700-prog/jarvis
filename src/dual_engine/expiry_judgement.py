@@ -219,14 +219,33 @@ def resident_test_client() -> ExpiryClient:
         "}"
     )
     node = os.environ.get("JARVIS_NODE_BIN") or "node"
-    proc = subprocess.Popen(
-        [node, "--input-type=module", "-e", driver],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
-    atexit.register(proc.terminate)
-    lock = threading.Lock()
+    # Fork safety: a forked child inherits this client (conftest
+    # monkeypatches default_client to it) and the parent's driver
+    # pipes; two children sharing one JSON-lines pipe interleave
+    # requests/responses and every verdict fails closed (approval
+    # consume race: both children approval_expired). The driver
+    # is per-Python-process, so a pid change respawns a fresh
+    # driver and never touches the parent's.
+    state: dict[str, Any] = {"pid": None, "proc": None,
+                             "lock": threading.Lock()}
+
+    def _driver() -> Any:
+        if state["pid"] != os.getpid():
+            proc = subprocess.Popen(
+                [node, "--input-type=module", "-e", driver],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                text=True, encoding="utf-8", errors="replace")
+            owner = os.getpid()
+            atexit.register(
+                lambda: proc.terminate()
+                if os.getpid() == owner else None)
+            state.update(pid=owner, proc=proc,
+                         lock=threading.Lock())
+        return state["proc"]
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        with lock:
+        proc = _driver()
+        with state["lock"]:
             if proc.poll() is not None or proc.stdin is None \
                     or proc.stdout is None:
                 raise SidecarUnavailableError(

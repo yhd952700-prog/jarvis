@@ -158,7 +158,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         ),
         "refs": (
             "src/kernels/_crosscutting.py::_fence_enabled_for",
-            "src/kernels/execution/fence.py:1275",
+            "src/kernels/execution/fence.py:1278",
         ),
     },
     {
@@ -274,7 +274,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "log prints backend=file; operators read cross-process fencing and "
             "get single-node"
         ),
-        "refs": ("src/kernels/execution/fence.py:1176",),
+        "refs": ("src/kernels/execution/fence.py:1179",),
     },
     {
         "var": "JARVIS_SANDBOX_ENFORCE",
@@ -295,7 +295,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         "why": (
             "the N+1 concurrent-executor cap; unset means no cap"
         ),
-        "refs": ("src/kernels/execution/fence.py:1148",),
+        "refs": ("src/kernels/execution/fence.py:1151",),
     },
     {
         "var": "JARVIS_API_KEY_STORE",
