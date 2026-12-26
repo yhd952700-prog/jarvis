@@ -36074,14 +36074,6 @@ paths:
           - type: string
           - type: 'null'
           title: Authorization
-      requestBody:
-        content:
-          application/json:
-            schema:
-              contentMediaType: application/octet-stream
-              default: ''
-              title: Body
-              type: string
       responses:
         '200':
           content:
@@ -49822,6 +49814,14 @@ paths:
       operationId: create_node_v1_org_nodes_post
       parameters:
       - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
+      - in: header
         name: x-jarvis-token
         required: false
         schema:
@@ -49845,14 +49845,6 @@ paths:
           - type: string
           - type: 'null'
           title: Authorization
-      - in: header
-        name: Idempotency-Key
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Idempotency-Key
       requestBody:
         content:
           application/json:
@@ -50181,6 +50173,14 @@ paths:
           title: Node Id
           type: string
       - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
+      - in: header
         name: x-jarvis-token
         required: false
         schema:
@@ -50204,14 +50204,6 @@ paths:
           - type: string
           - type: 'null'
           title: Authorization
-      - in: header
-        name: Idempotency-Key
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Idempotency-Key
       requestBody:
         content:
           application/json:
@@ -73598,6 +73590,14 @@ paths:
       operationId: create_definition_v1_workflow_definitions_post
       parameters:
       - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
+      - in: header
         name: x-jarvis-token
         required: false
         schema:
@@ -73621,14 +73621,6 @@ paths:
           - type: string
           - type: 'null'
           title: Authorization
-      - in: header
-        name: Idempotency-Key
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Idempotency-Key
       requestBody:
         content:
           application/json:
@@ -73778,6 +73770,14 @@ paths:
           title: Def Id
           type: string
       - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
+      - in: header
         name: x-jarvis-token
         required: false
         schema:
@@ -73801,14 +73801,6 @@ paths:
           - type: string
           - type: 'null'
           title: Authorization
-      - in: header
-        name: Idempotency-Key
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Idempotency-Key
       requestBody:
         content:
           application/json:
@@ -74071,6 +74063,14 @@ paths:
       operationId: import_definition_v1_workflow_import_post
       parameters:
       - in: header
+        name: Idempotency-Key
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Idempotency-Key
+      - in: header
         name: x-jarvis-token
         required: false
         schema:
@@ -74094,14 +74094,6 @@ paths:
           - type: string
           - type: 'null'
           title: Authorization
-      - in: header
-        name: Idempotency-Key
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Idempotency-Key
       requestBody:
         content:
           application/json:

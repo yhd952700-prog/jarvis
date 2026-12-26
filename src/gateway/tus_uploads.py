@@ -57,7 +57,7 @@ import uuid
 from email.utils import formatdate
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 
 from . import files as files_mod
@@ -380,11 +380,30 @@ def tus_head(
         }))
 
 
+async def _read_capped_patch(request: Request,
+                             cap: int) -> Optional[bytes]:
+    """Stream a PATCH chunk, aborting as soon as ``cap`` is crossed.
+
+    Returns ``None`` when the chunk exceeds the remaining declared
+    length; at most ``cap`` bytes are ever buffered (cap is the
+    remaining Upload-Length, itself <= ``files._MAX_UPLOAD_BYTES``).
+    The old raw-body parameter read the whole chunk first
+    (middleware upload tier allows 50 MiB) and checked afterwards.
+    """
+    parts = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > cap:
+            return None
+        parts.append(chunk)
+    return b"".join(parts)
+
+
 @router.patch("/{upload_id}")
-def tus_patch(
+async def tus_patch(
     upload_id: str,
     request: Request,
-    body: bytes = Body(b""),
     context: AccountContext = Depends(require_account_principal),
 ) -> Response:
     _check_version(request)
@@ -403,12 +422,32 @@ def tus_patch(
     if offset < 0:
         raise HTTPException(status_code=400, detail="Upload-Offset 无效",
                             headers=_tus_headers())
+    # Pre-check under the lock, stream outside it (holding a threading
+    # lock across await would stall the event loop and can deadlock a
+    # concurrent PATCH on the same session), then re-check under the
+    # lock before writing: a racing PATCH that landed meanwhile makes
+    # this one a 409 with nothing written, as before.
+    with _lock_for(upload_id):
+        record, _ = _owned_record(context, upload_id)
+        _check_not_expired(record)
+        current = _offset_of(upload_id)
+        if offset != current:
+            # 规范：offset 不符 409 且不得改写已收字节。
+            raise HTTPException(
+                status_code=409, detail="Upload-Offset mismatch",
+                headers=_tus_headers({"Upload-Offset": str(current)}))
+        remaining = int(record["length"]) - current
+    body = await _read_capped_patch(request, remaining)
+    if body is None:
+        raise HTTPException(
+            status_code=413,
+            detail="chunk exceeds Upload-Length",
+            headers=_tus_headers({"Upload-Offset": str(current)}))
     with _lock_for(upload_id):
         record, abs_path = _owned_record(context, upload_id)
         _check_not_expired(record)
         current = _offset_of(upload_id)
         if offset != current:
-            # 规范：offset 不符 409 且不得改写已收字节。
             raise HTTPException(
                 status_code=409, detail="Upload-Offset mismatch",
                 headers=_tus_headers({"Upload-Offset": str(current)}))
