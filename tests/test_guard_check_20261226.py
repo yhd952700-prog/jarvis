@@ -1,0 +1,16 @@
+import glob,os,re
+ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+def test_no_real_missing_doc_refs():
+    fixture={"b.md","x.md","guide.md","big.md","notes.md","user-notes.md"}
+    bad=[]
+    for f in glob.glob(os.path.join(ROOT,"tests/test_*.py")):
+        for m in re.findall(r"docs/([A-Za-z0-9_.\-]+\.md)",open(f,errors="ignore").read()):
+            if m not in fixture and not os.path.exists(os.path.join(ROOT,"docs",m)): bad.append((f,m))
+    assert bad==[]
+def test_unreferenced_dated_docs_classified():
+    tests="".join(open(f,errors="ignore").read() for f in glob.glob(os.path.join(ROOT,"tests/test_*.py")))
+    audits={"ALL-REASONABLE-AUDIT-20261226.md","BOT-CHAT-RIGHT-AUDIT-20261226.md","CONNECTED-AUDIT-20261226.md","CREATE-BOT-ADVANCED-AUDIT-20261226.md","STALE-CLAIMS-20261226.md","GUARD-CHECK-20261226.md"}
+    for p in glob.glob(os.path.join(ROOT,"docs/*20261226.md")):
+        d=os.path.basename(p)
+        if d in tests: continue
+        assert d.startswith(("NO-VISUAL-CHANGE-","visual-baseline-")) or d in audits, d
