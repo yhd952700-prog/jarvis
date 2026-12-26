@@ -334,10 +334,12 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
         <h2 className="empty-welcome-t">欢迎来到贾维斯</h2>
         <p className="empty-welcome-p">第一位员工将成为 CEO，管理所有空间负责人，向你汇报。</p>
         <ol className="empty-steps" aria-label="三步开始">
-          <li><b>1</b>创建 CEO</li>
+          <li><button type="button" className="empty-step-link"
+            onClick={() => bridge.onCreate()}><b>1</b>创建 CEO</button></li>
           <li><button type="button" className="empty-step-link"
             onClick={() => bridge.onGoModels()}><b>2</b>连接模型</button></li>
-          <li><b>3</b>派第一个任务</li>
+          <li className="empty-step-wait" title="先创建 CEO，再派第一个任务">
+            <b>3</b>派第一个任务（先创建 CEO）</li>
         </ol>
         <button className="btn-p" onClick={() => bridge.onCreate()}>＋ 创建第一位员工</button>
       </div>
