@@ -383,6 +383,9 @@ class _Broker:
     def start(self) -> None:
         if self._thread is not None and self._thread.is_alive():
             return
+        # stop() 置位的事件必须清掉，否则重起的 broker 线程立刻
+        # 退出、start_broker 却报成功（假运行，close-reopen2）。
+        self._stop.clear()
         self._thread = threading.Thread(
             target=self._run, name="jarvis-local-proof", daemon=True
         )

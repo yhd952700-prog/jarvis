@@ -36,8 +36,9 @@ class StoppableThreadMixin:
     ) -> bool:
         """起 daemon 线程唯一判定（backend-five24）：已在跑不重复起。
 
-        clear_stop 绑定 pet/tray 的重启语义（停后可再起）；探针
-        disk/memory 历史上不起清 stop，保持原样不擅自改。
+        clear_stop 绑定停后可再起的重启语义（pet/tray 与探针
+        disk/memory 同口径）：stop 置位后 start 不清事件，线程
+        起了立刻退出、start 却报成功，是假运行（close-reopen2）。
         """
         if self._thread is not None and self._thread.is_alive():
             return False
@@ -60,4 +61,5 @@ class StoppableThreadMixin:
         self, *, name: str, failure_message: str, log: logging.Logger
     ) -> bool:
         return self._spawn_thread(
-            name, lambda: self._probe_loop(failure_message, log))
+            name, lambda: self._probe_loop(failure_message, log),
+            clear_stop=True)

@@ -277,6 +277,11 @@ class _DispatchLeaseRenewer:
     def start(self) -> "_DispatchLeaseRenewer":
         if not self._run_id:
             return self
+        if self._thread is not None and self._thread.is_alive():
+            return self
+        # stop() 置位的事件必须清掉，否则重起的续租线程立刻退出
+        # （假运行，close-reopen2）。
+        self._stop.clear()
         self._thread = threading.Thread(
             target=self._run, name="dispatch-lease-renewer",
             daemon=True)

@@ -1101,6 +1101,12 @@ class LoopStallWatchdog:
     def start(self) -> None:
         import asyncio
 
+        if self._thread is not None and self._thread.is_alive():
+            return
+        # stop() 置位的事件必须清掉，否则重起后心跳/看护线程立刻
+        # 退出却无人知（假运行，close-reopen2）。
+        self._stop.clear()
+        self._beat = time.monotonic()
         self._task = asyncio.get_running_loop().create_task(self._heartbeat())
         self._thread = threading.Thread(
             target=self._watch, name="jarvis-loop-watchdog", daemon=True
@@ -1111,6 +1117,8 @@ class LoopStallWatchdog:
         self._stop.set()
         if self._task is not None:
             self._task.cancel()
+            self._task = None
+        self._thread = None
 
 
 def install_nonblocking_worker_start() -> bool:

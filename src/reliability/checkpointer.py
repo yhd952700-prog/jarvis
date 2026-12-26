@@ -287,6 +287,9 @@ class BackgroundVerifier:
         with self._lock:
             if self._thread is not None and self._thread.is_alive():
                 return False
+            # stop() 置位的事件必须清掉，否则重起的线程立刻退出、
+            # start 却报成功（假运行，close-reopen2）。
+            self._stop.clear()
             t = threading.Thread(
                 target=self._run,
                 name="jarvis-audit-checkpointer",

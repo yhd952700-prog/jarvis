@@ -618,6 +618,9 @@ class DpiWatcher:
         self._wndproc: Any = None
 
     def start(self) -> int:
+        # stop() 置位的标志必须清掉，否则重起后 _schedule 直接
+        # 返回、轮询永不恢复（假运行，close-reopen2）。
+        self._stopped = False
         self._dpi = apply_tk_scaling(self._root)
         self._work = self._read_work_area()
         self._install_wndproc()
