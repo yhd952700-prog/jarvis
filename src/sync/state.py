@@ -20,6 +20,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from ..common.atomic_write import exclusive_file_lock
 from ..common.iso_time import iso_order_key
 
 _LOCK = threading.RLock()
@@ -223,15 +224,19 @@ def log_conflict(record: Dict[str, Any]) -> bool:
     与既有留痕去重，返回是否新写入。报告层计数不受影响。
     """
     identity = tuple(record.get(k) for k in _CONFLICT_IDENTITY)
-    for existing in read_conflicts(1000):
-        if tuple(existing.get(k) for k in _CONFLICT_IDENTITY) == identity:
-            return False
     record = {"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), **record}
     path = sync_dir() / "conflicts.jsonl"
+    # 去重读必须与追加同锁：读在锁外时两个进程都查不到既有行，
+    # 同一冲突各追加一行，去重承诺落空。线程锁只覆盖本进程，
+    # 再加跨进程文件锁（append-sweep）。
     with _LOCK:
         path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+        with exclusive_file_lock(f"{path}.lock", description="同步冲突留痕"):
+            for existing in read_conflicts(1000):
+                if tuple(existing.get(k) for k in _CONFLICT_IDENTITY) == identity:
+                    return False
+            with path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(record, ensure_ascii=False) + "\n")
     return True
 
 

@@ -39,6 +39,7 @@ import os
 import threading
 import uuid
 
+from src.common.atomic_write import exclusive_file_lock
 from src.kernels._crosscutting import (
     kernel_action,
     mark_action_denied,
@@ -465,8 +466,12 @@ class NetworkBus(Kernel):
         if not self._history_path:
             return
         try:
-            with open(self._history_path, "a", encoding="utf-8") as handle:
-                handle.write(json.dumps(message.to_dict()) + "\n")
+            # 与 _rewrite_history 同一把跨进程锁（append-sweep）：重写是
+            # 按内存整份覆盖，无锁时另一实例刚追加的行会被覆盖丢掉。
+            with exclusive_file_lock(
+                    f"{self._history_path}.lock", description="网络历史"):
+                with open(self._history_path, "a", encoding="utf-8") as handle:
+                    handle.write(json.dumps(message.to_dict()) + "\n")
         except Exception as exc:  # noqa: BLE001
             self._history_errors.append(f"append: {exc}")
 
@@ -475,11 +480,13 @@ class NetworkBus(Kernel):
         if not self._history_path:
             return
         try:
-            tmp_path = f"{self._history_path}.tmp"
-            with open(tmp_path, "w", encoding="utf-8") as handle:
-                for entry in self._message_history:
-                    handle.write(json.dumps(entry.to_dict()) + "\n")
-            os.replace(tmp_path, self._history_path)
+            with exclusive_file_lock(
+                    f"{self._history_path}.lock", description="网络历史"):
+                tmp_path = f"{self._history_path}.tmp"
+                with open(tmp_path, "w", encoding="utf-8") as handle:
+                    for entry in self._message_history:
+                        handle.write(json.dumps(entry.to_dict()) + "\n")
+                os.replace(tmp_path, self._history_path)
         except Exception as exc:  # noqa: BLE001
             self._history_errors.append(f"rewrite: {exc}")
 

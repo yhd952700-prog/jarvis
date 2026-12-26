@@ -32,6 +32,7 @@ from typing import List, Optional, Protocol
 
 from src._time import utc_now
 from src.common.as_dict import AsDictMixin
+from src.common.atomic_write import exclusive_file_lock
 
 _TRUTHY = {"1", "true", "yes", "on", "enabled"}
 
@@ -133,16 +134,6 @@ class ConsoleOutboxNotifier:
         *,
         idempotency_key: Optional[str] = None,
     ) -> List[NotifyResult]:
-        if idempotency_key and _outbox_has_key(self.outbox_path, idempotency_key):
-            # 同一幂等键已经落过盘：说明这条提醒在本进程或上一个进程里已经响过，
-            # 不再重复打印横幅 / 追加第二行。
-            return [
-                NotifyResult(
-                    self.channel,
-                    True,
-                    f"duplicate suppressed: {idempotency_key}",
-                )
-            ]
         record = {
             "created_at": utc_now().isoformat(),
             "title": title,
@@ -152,8 +143,22 @@ class ConsoleOutboxNotifier:
             record["idempotency_key"] = idempotency_key
         try:
             os.makedirs(os.path.dirname(os.path.abspath(self.outbox_path)) or ".", exist_ok=True)
-            with open(self.outbox_path, "a", encoding="utf-8") as handle:
-                handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+            # 幂等查键与追加同锁：查在锁外时两个进程都查不到键，
+            # 同一条提醒追加两行、横幅响两次（append-sweep）。
+            with exclusive_file_lock(
+                    f"{self.outbox_path}.lock", description="提醒出站队列"):
+                if idempotency_key and _outbox_has_key(
+                        self.outbox_path, idempotency_key):
+                    # 同一幂等键已经落过盘：不再重复打印横幅 / 追加第二行。
+                    return [
+                        NotifyResult(
+                            self.channel,
+                            True,
+                            f"duplicate suppressed: {idempotency_key}",
+                        )
+                    ]
+                with open(self.outbox_path, "a", encoding="utf-8") as handle:
+                    handle.write(json.dumps(record, ensure_ascii=False) + "\n")
         except OSError as exc:
             return [NotifyResult(self.channel, False, f"outbox write failed: {exc}")]
         banner = f"\n===== {title} =====\n{body}\n{'=' * (len(title) + 12)}\n"

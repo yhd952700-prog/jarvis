@@ -5761,13 +5761,30 @@ def _write_audit_failure_alerts(db_path: str, *, kind: str | None,
         if events is not None:
             record["batch_events"] = events
         lines.append(json.dumps(record, ensure_ascii=False))
-    try:
+
+    def _append_and_maybe_truncate() -> None:
         with open(path, "a", encoding="utf-8") as fh:
             fh.write("\n".join(lines) + "\n")
             fh.flush()
             os.fsync(fh.fileno())
         if os.path.getsize(path) > _AUDIT_FAILURE_ALERT_MAX_BYTES:
             _truncate_audit_failure_alerts(path)
+
+    try:
+        # 追加与截断同锁（append-sweep）：截断是读全量→整份覆盖，
+        # 无锁时另一进程在截断读后追加的行会被覆盖丢掉——丢的正是
+        # 审计失败证据。拿不到锁（磁盘满到锁文件都建不了 / 超时）
+        # 时退回无锁只追加不截断：证据优先于 1MB 上限。
+        try:
+            with exclusive_file_lock(
+                    f"{path}.lock", timeout=5.0,
+                    description="审计失败告警"):
+                _append_and_maybe_truncate()
+        except Exception:  # noqa: BLE001 - fall back to append-only
+            with open(path, "a", encoding="utf-8") as fh:
+                fh.write("\n".join(lines) + "\n")
+                fh.flush()
+                os.fsync(fh.fileno())
     except Exception as exc:  # noqa: BLE001 - alerting must never raise
         logger.warning("audit failure alert unwritable (%s): %s", path, exc)
 

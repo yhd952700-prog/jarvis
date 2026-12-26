@@ -32,6 +32,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from .skill_import import DEFAULT_LIMITS, resolve_source_tier
 from .skill_store import SkillStore
 from src.common.atomic_write import atomic_write_json as _atomic_write
+from src.common.atomic_write import exclusive_file_lock
 from src.common.iso_time import parse_iso_or_none as _parse_iso
 from src._time import utc_now_iso_z as _now
 from src.common.file_hash import sha256_file as _sha256_file
@@ -429,10 +430,13 @@ def append_audit(event: Dict[str, Any]) -> None:
     with _AUDIT_LOCK:
         os.makedirs(audit_dir(), exist_ok=True)
         path = os.path.join(audit_dir(), f"audit-{datetime.now().strftime('%Y-%m-%d')}.jsonl")
-        with open(path, "a", encoding="utf-8") as handle:
-            handle.write(line)
-            handle.flush()
-            os.fsync(handle.fileno())
+        # 线程锁只覆盖本进程（append-sweep）：多网关进程同写一份
+        # 按日审计 jsonl，大行缓冲分块会与另一进程的行交错成坏行。
+        with exclusive_file_lock(f"{path}.lock", description="技能审计"):
+            with open(path, "a", encoding="utf-8") as handle:
+                handle.write(line)
+                handle.flush()
+                os.fsync(handle.fileno())
 
 
 def append_audit_fail_open(event: Dict[str, Any], *, source: str, log) -> None:

@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from src._time import utc_now_iso_aware as _utc_now_iso
+from src.common.atomic_write import exclusive_file_lock
 from src.kernels.execution._journal import (
     CheckpointCorruptError,
     CheckpointMissingError,
@@ -116,6 +117,7 @@ class CheckpointedBatch:
         *,
         interval: int = DEFAULT_CHECKPOINT_INTERVAL,
         scope: str = "batch",
+        lock_timeout_seconds: float = 3600.0,
     ) -> None:
         if interval < 1:
             raise ValueError(f"checkpoint interval must be >= 1, got {interval}")
@@ -127,6 +129,7 @@ class CheckpointedBatch:
         )
         self.interval = interval
         self.scope = scope
+        self.lock_timeout_seconds = lock_timeout_seconds
 
     # -- output file -----------------------------------------------------
 
@@ -258,8 +261,12 @@ class CheckpointedBatch:
         and invents nothing. A corrupt *output* line still fails closed
         (see `_read_output`) — rebuilding cannot guess which item that line was.
         """
-        records = self._read_output()
-        return self._write_checkpoint(records)
+        with exclusive_file_lock(
+                f"{self.output_path}.lock",
+                timeout=self.lock_timeout_seconds,
+                description="批处理检查点"):
+            records = self._read_output()
+            return self._write_checkpoint(records)
 
     # -- run ---------------------------------------------------------------
 
@@ -273,7 +280,25 @@ class CheckpointedBatch:
         Returns all output records in file order (old + newly appended).
         Raises `CheckpointMissingError` / `CheckpointCorruptError` before
         doing any work when the stored state does not verify.
+
+        Whole run under a cross-process lock (append-sweep): two runners
+        on the same output both read the same done-set, redo the same
+        items and append duplicate ids (then every later resume refuses
+        as corrupt). The second runner waits, re-reads, and skips what
+        the first completed. A killed holder releases via the kernel.
         """
+        self.output_path.parent.mkdir(parents=True, exist_ok=True)
+        with exclusive_file_lock(
+                f"{self.output_path}.lock",
+                timeout=self.lock_timeout_seconds,
+                description="批处理检查点"):
+            return self._run_locked(items, work)
+
+    def _run_locked(
+        self,
+        items: Sequence[str],
+        work: Callable[[str], Dict[str, Any]],
+    ) -> List[Dict[str, Any]]:
         self.verify()
         records = self._read_output()
         done = {str(r["id"]) for r in records}
