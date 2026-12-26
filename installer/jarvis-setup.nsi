@@ -3137,6 +3137,28 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\Modartt"
     StrCpy $R0 1
   ${EndIf}
+  ; 音频插件厂商预设软件数据根精确同拒
+  ; （第三百零八批 C，同 ISS 两危险根判定、
+  ; zip PS1 两 Assert 精确根集）：
+  ; $R3\Cytomic（The Glue/The Drop 预设与
+  ; Settings 设置，卸载残留记录 B 级）、
+  ; $R3\LiquidSonics（Seventh Heaven
+  ; Professional User Presets 用户预设，
+  ; 评测记录 B 级）、$DOCUMENTS\Sugar Bytes
+  ; （各插件 Presets 工厂/用户预设，
+  ; Sugar Bytes 官方手册 A 级）与
+  ; $DOCUMENTS\Sonnox（Oxford 用户预设
+  ; Presets，Sonnox 官方支持 A 级）本身
+  ; 三面零覆盖——卸载 RMDir /r 连带删
+  ; 用户预设与设置，再无恢复。精确相等
+  ; 即拒；专用子目录照常放行。环境根
+  ; 空串不误拒。
+  ${If} ${DIR} == "$R3\Cytomic"
+  ${OrIf} ${DIR} == "$R3\LiquidSonics"
+  ${OrIf} ${DIR} == "$DOCUMENTS\Sugar Bytes"
+  ${OrIf} ${DIR} == "$DOCUMENTS\Sonnox"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

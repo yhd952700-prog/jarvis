@@ -19,6 +19,17 @@ OAuth token 只认 ``JARVIS_GOOGLE_ACCESS_TOKEN`` 环境变量）拉未读邮件
 
 接通状态见 :func:`mailbox_status`：它只转述 Google 接入层的真实状态，
 没接通之前，任何地方都不得写“已接通邮箱”。
+
+判定唯一权威（双引擎 308A）：启用开关、邮箱状态变体、规则
+from_dict 默认值、规则文件 load 选取、add 校验门、match_rule
+AND 条件、摘要状态与计划步变体、seen 去重选取与上限、poll 双门
+与逐封跳过/计数全部在 TS 核
+sidecar/src/email-rules-judgement.ts（IPC email.rules，
+global_legacy 信封）；本模块只留薄适配——按旧序探针提取 typed
+事实（候选等值布尔/存在与真值标志/包含与正则搜索布尔/形状码/
+计数），发件人/主题/正文/规则名与模式/消息 id/摘要原文不进
+IPC，本地回填。Python 旧判定已删除，核心不可用 fail-closed：
+不建计划、不落盘、无 Python 回落判定。
 """
 
 from __future__ import annotations
@@ -52,12 +63,58 @@ MAILBOX_NOT_CONNECTED = (
 #: 规则轮询开关的环境变量：默认关，开了才真的拉邮件建草稿计划。
 EMAIL_RULES_ENABLED_ENV = "JARVIS_EMAIL_RULES_ENABLED"
 
+_ENABLED_CANDIDATES = ("1", "true", "yes", "on")
+_ACTION_CANDIDATES = ("create_task", "create_task_and_summarize")
+
+
+class _Probes:
+    """Capture conversion/probe errors for TS-order replay."""
+
+    def __init__(self) -> None:
+        self.errors: list[Exception] = []
+
+    def run(self, fn: Callable[[], Any],
+            fallback: Any) -> tuple[Any, int | None]:
+        try:
+            return fn(), None
+        except Exception as exc:  # replayed in old order by TS verdict
+            self.errors.append(exc)
+            return fallback, len(self.errors) - 1
+
+    def raise_replay(self, verdict: dict[str, Any]) -> None:
+        if verdict.get("action") == "replay":
+            raise self.errors[int(verdict["ref"])]
+
+
+def _judge(phase: str, params: dict[str, Any]) -> dict[str, Any]:
+    from src.dual_engine import email_rules_judgement as contract
+
+    return contract.judge(
+        "email_rules", contract.GLOBAL_SPACE,
+        {"phase": phase, **params})
+
+
+def _enabled_matches(probes: _Probes) -> tuple[list[bool], int | None]:
+    def _probe() -> list[bool]:
+        normalized = (
+            os.environ.get(EMAIL_RULES_ENABLED_ENV) or ""
+        ).strip().lower()
+        return [normalized == candidate
+                for candidate in _ENABLED_CANDIDATES]
+
+    return probes.run(_probe, [False, False, False, False])
+
 
 def email_rules_enabled() -> bool:
     """自动处理开关：默认关；只有显式设 1/true 才开（建的是草稿也要他点头才开）。"""
-    return (os.environ.get(EMAIL_RULES_ENABLED_ENV) or "").strip().lower() in {
-        "1", "true", "yes", "on",
-    }
+    probes = _Probes()
+    matches, ref = _enabled_matches(probes)
+    params: dict[str, Any] = {"matches": matches}
+    if ref is not None:
+        params["ref"] = ref
+    verdict = _judge("enabled", params)
+    probes.raise_replay(verdict)
+    return bool(verdict["enabled"])
 
 
 def mailbox_status() -> Dict[str, Any]:
@@ -73,13 +130,31 @@ def mailbox_status() -> Dict[str, Any]:
         connected = bool(google.get("configured"))
     except Exception:  # noqa: BLE001 - 接入层导入失败按未接通报，不许假装接通
         google, connected = {}, False
-    if not connected:
+    probes = _Probes()
+    matches, ref = _enabled_matches(probes)
+    params: dict[str, Any] = {"connected": connected, "matches": matches}
+    if ref is not None:
+        params["ref"] = ref
+    status_value = None
+    if connected:
+        # Old order: note ternary re-reads the switch, then the
+        # rules_enabled field reads it again, then google status.
+        matches2, ref2 = _enabled_matches(probes)
+        params["matches"] = matches
+        params["matches2"] = matches2
+        if ref is None and ref2 is not None:
+            params["ref"] = ref2
+        if ref is None and ref2 is None:
+            status_value = google.get("status")
+    verdict = _judge("mailbox", params)
+    probes.raise_replay(verdict)
+    if verdict["variant"] == "not_connected":
         return {
             "connected": False,
             "provider": None,
             "note": MAILBOX_NOT_CONNECTED,
             "config_entry": "设置 → 邮件接入（还没接好邮箱）",
-            "rules_enabled": email_rules_enabled(),
+            "rules_enabled": bool(verdict["rules_enabled"]),
         }
     return {
         "connected": True,
@@ -87,12 +162,12 @@ def mailbox_status() -> Dict[str, Any]:
         "note": (
             "已接通 Gmail（官方 API）；未读邮件由轮询器喂给规则引擎，"
             "命中规则只建草稿计划、等审批，不自动执行、不自动回信。"
-            if email_rules_enabled()
+            if verdict["variant"] == "connected_on"
             else "已接通 Gmail（官方 API），但自动处理开关没开：不会拉邮件建计划。"
         ),
         "config_entry": "设置 → 连接（Google 授权）",
-        "rules_enabled": email_rules_enabled(),
-        "google_status": google.get("status"),
+        "rules_enabled": bool(verdict["rules_enabled"]),
+        "google_status": status_value,
     }
 
 
@@ -136,15 +211,61 @@ class EmailRule:
 
     @classmethod
     def from_dict(cls, raw: Dict[str, Any]) -> "EmailRule":
+        probes = _Probes()
+        fields = (
+            "id", "name", "sender_contains", "subject_contains",
+            "subject_regex", "body_contains", "action",
+        )
+        values: list[Any] = []
+        rows: list[dict[str, Any]] = []
+        stopped = False
+        for field in fields:
+            if stopped:
+                values.append("")
+                rows.append({"truthy": False})
+                continue
+
+            def _probe(field: str = field) -> tuple[Any, bool]:
+                raw_value = raw.get(field)
+                return str(raw_value or ""), bool(raw_value)
+
+            (value, truthy), ref = probes.run(_probe, ("", False))
+            values.append(value)
+            row: dict[str, Any] = {"truthy": truthy}
+            if ref is not None:
+                row["ref"] = ref
+                stopped = True
+            rows.append(row)
+        if stopped:
+            values.append(True)
+            rows.append({"truthy": False})
+        else:
+            enabled_value, ref = probes.run(
+                lambda: bool(raw.get("enabled", True)), True)
+            values.append(enabled_value)
+            row = {"truthy": bool(enabled_value)}
+            if ref is not None:
+                row["ref"] = ref
+            rows.append(row)
+        verdict = _judge("from_dict", {"rows": rows})
+        probes.raise_replay(verdict)
+        resolved = []
+        for index, source in enumerate(verdict["sources"]):
+            if source == "value":
+                resolved.append(values[index])
+            elif source == "default":
+                resolved.append("create_task")
+            else:
+                resolved.append("")
         return cls(
-            id=str(raw.get("id") or ""),
-            name=str(raw.get("name") or ""),
-            sender_contains=str(raw.get("sender_contains") or ""),
-            subject_contains=str(raw.get("subject_contains") or ""),
-            subject_regex=str(raw.get("subject_regex") or ""),
-            body_contains=str(raw.get("body_contains") or ""),
-            action=str(raw.get("action") or "create_task"),
-            enabled=bool(raw.get("enabled", True)),
+            id=resolved[0],
+            name=resolved[1],
+            sender_contains=resolved[2],
+            subject_contains=resolved[3],
+            subject_regex=resolved[4],
+            body_contains=resolved[5],
+            action=resolved[6],
+            enabled=resolved[7],
         )
 
 
@@ -154,14 +275,19 @@ def load_rules(path: Optional[Path] = None) -> List[EmailRule]:
     try:
         payload = json.loads(read_text_with_retry(target))
     except (FileNotFoundError, OSError, ValueError):
-        return []
+        verdict = _judge("load_rules", {"shape": 0})
+        return [EmailRule.from_dict(payload[index])  # type: ignore[index]
+                for index in verdict["include"]]
     if not isinstance(payload, list):
-        return []
-    rules = []
-    for item in payload:
-        if isinstance(item, dict):
-            rules.append(EmailRule.from_dict(item))
-    return rules
+        verdict = _judge("load_rules", {"shape": 1})
+        return [EmailRule.from_dict(payload[index])  # type: ignore[index]
+                for index in verdict["include"]]
+    verdict = _judge("load_rules", {
+        "shape": 2,
+        "is_dict": [isinstance(item, dict) for item in payload],
+    })
+    return [EmailRule.from_dict(payload[index])
+            for index in verdict["include"]]
 
 
 def save_rules(rules: List[EmailRule], path: Optional[Path] = None) -> Path:
@@ -178,46 +304,111 @@ def save_rules(rules: List[EmailRule], path: Optional[Path] = None) -> Path:
 def add_rule(rule: EmailRule, path: Optional[Path] = None) -> EmailRule:
     """追加一条规则（没给 id 就生成一个）。"""
     rules = load_rules(path)
-    if not rule.id:
+    probes = _Probes()
+    id_present, ref = probes.run(lambda: bool(rule.id), False)
+    params: dict[str, Any] = {"id_present": id_present}
+    if ref is not None:
+        params["ref"] = ref
+    verdict = _judge("add_id", params)
+    probes.raise_replay(verdict)
+    if verdict["generate"]:
         rule = EmailRule(**{**rule.to_dict(), "id": "emr-" + uuid.uuid4().hex[:12]})
-    if rule.action not in ("create_task", "create_task_and_summarize"):
+    matches: list[bool] = []
+    action_ref: int | None = None
+    for candidate in _ACTION_CANDIDATES:
+        equal, ref = probes.run(
+            lambda candidate=candidate: bool(rule.action == candidate),
+            False)
+        matches.append(equal)
+        if ref is not None:
+            action_ref = ref
+            break
+        if equal:
+            break
+    while len(matches) < len(_ACTION_CANDIDATES):
+        matches.append(False)
+    params = {"matches": matches}
+    if action_ref is not None:
+        params["ref"] = action_ref
+    verdict = _judge("add_action", params)
+    probes.raise_replay(verdict)
+    if verdict["action"] == "raise_action":
         raise ValueError(f"不认识的邮件动作：{rule.action!r}")
-    if rule.subject_regex:
+    regex_present, ref = probes.run(
+        lambda: bool(rule.subject_regex), False)
+    params = {"present": regex_present}
+    if ref is not None:
+        params["ref"] = ref
+    verdict = _judge("add_regex", params)
+    probes.raise_replay(verdict)
+    if verdict["compile"]:
         re.compile(rule.subject_regex)  # 正则写错了现在就报错，别等邮件来了
     rules.append(rule)
     save_rules(rules, path)
     return rule
 
 
+def _body_contained(email: EmailMessage, rule: EmailRule) -> bool:
+    haystack = f"{email.snippet or ''}\n{email.body or ''}".lower()
+    return rule.body_contains.lower() in haystack
+
+
 def match_rule(email: EmailMessage, rule: EmailRule) -> bool:
     """一条规则是否命中：所有写了的条件都要满足（AND），没写条件不算命中。"""
-    if not rule.enabled:
-        return False
-    conditions = 0
-    if rule.sender_contains:
-        conditions += 1
-        if rule.sender_contains.lower() not in (email.sender or "").lower():
-            return False
-    if rule.subject_contains:
-        conditions += 1
-        if rule.subject_contains.lower() not in (email.subject or "").lower():
-            return False
-    if rule.subject_regex:
-        conditions += 1
-        try:
-            if not re.search(rule.subject_regex, email.subject or ""):
-                return False
-        except re.error:
-            return False
-    if rule.body_contains:
-        conditions += 1
-        haystack = f"{email.snippet or ''}\n{email.body or ''}".lower()
-        if rule.body_contains.lower() not in haystack:
-            return False
-    return conditions > 0
+    probes = _Probes()
+    enabled, ref = probes.run(lambda: bool(rule.enabled), False)
+    conditions: list[dict[str, Any]] = []
+    if ref is None and enabled:
+        checks = (
+            lambda: rule.sender_contains.lower()
+            in (email.sender or "").lower(),
+            lambda: rule.subject_contains.lower()
+            in (email.subject or "").lower(),
+            None,  # subject regex, special error shape below
+            lambda: _body_contained(email, rule),
+        )
+        present_probes = (
+            lambda: bool(rule.sender_contains),
+            lambda: bool(rule.subject_contains),
+            lambda: bool(rule.subject_regex),
+            lambda: bool(rule.body_contains),
+        )
+        for index in range(4):
+            present, ref = probes.run(present_probes[index], False)
+            if ref is not None:
+                conditions.append(
+                    {"present": False, "contained": False})
+                break
+            if not present:
+                conditions.append(
+                    {"present": False, "contained": False})
+                continue
+            if index == 2:
+                def _regex() -> bool:
+                    try:
+                        return bool(re.search(
+                            rule.subject_regex, email.subject or ""))
+                    except re.error:
+                        return False
+
+                contained, ref = probes.run(_regex, False)
+            else:
+                contained, ref = probes.run(
+                    lambda index=index: bool(checks[index]()), False)  # type: ignore[misc]
+            conditions.append(
+                {"present": True, "contained": bool(contained)})
+            if ref is not None or not contained:
+                break
+    params: dict[str, Any] = {
+        "enabled": bool(enabled), "conditions": conditions}
+    if ref is not None:
+        params["ref"] = ref
+    verdict = _judge("match", params)
+    probes.raise_replay(verdict)
+    return bool(verdict["matched"])
 
 
-def _plan_steps(email: EmailMessage, summary_status: str) -> List[Dict[str, Any]]:
+def _plan_steps(email: EmailMessage, step_variant: str) -> List[Dict[str, Any]]:
     steps = [
         {
             "title": "读这封邮件",
@@ -226,7 +417,7 @@ def _plan_steps(email: EmailMessage, summary_status: str) -> List[Dict[str, Any]
             "risk": "low",
         },
     ]
-    if summary_status == "unavailable_no_model":
+    if step_variant == "wait_model":
         steps.append(
             {
                 "title": "等模型配好再回摘要",
@@ -267,33 +458,43 @@ def process_incoming_email(
             matched = rule
             break
     if matched is None:
+        verdict = _judge("process_none", {})
         return {
             "matched": False,
             "plan_id": None,
             "rule_id": None,
-            "summary_status": "not_applicable",
+            "summary_status": verdict["summary_status"],
             "summary": None,
             "note": "没有规则命中这封邮件，没建任务。",
         }
-    needs_summary = matched.action == "create_task_and_summarize"
+    probes = _Probes()
+    needs_summary, ref = probes.run(
+        lambda: bool(matched.action == "create_task_and_summarize"),
+        False)
     summary: Optional[str] = None
-    summary_status = "not_requested"
-    if needs_summary:
-        if summarizer is None:
-            summary_status = "unavailable_no_model"
-        else:
-            try:
-                summary = (summarizer(email) or "").strip() or None
-                summary_status = "ready" if summary else "failed_empty"
-            except Exception as exc:  # noqa: BLE001 - 摘要失败不能丢了任务
-                summary_status = "failed"
-                logger.warning("email summary failed: %s", exc)
+    summary_state = 0
+    if ref is None and needs_summary and summarizer is not None:
+        try:
+            summary = (summarizer(email) or "").strip() or None
+            summary_state = 1 if summary else 2
+        except Exception as exc:  # noqa: BLE001 - 摘要失败不能丢了任务
+            summary_state = 3
+            logger.warning("email summary failed: %s", exc)
+    params: dict[str, Any] = {
+        "needs_summary": bool(needs_summary),
+        "summary_state": summary_state,
+    }
+    if ref is not None:
+        params["ref"] = ref
+    verdict = _judge("process_summary", params)
+    probes.raise_replay(verdict)
+    summary_status = verdict["summary_status"]
     goal = (
         f"处理新邮件：发件人 {email.sender}，主题「{email.subject}」。"
-        + (f"摘要：{summary}" if summary else "")
+        + (f"摘要：{summary}" if verdict["goal_suffix"] == "summary" else "")
         + (
             "（摘要待生成：未配置模型，不要凭空编。）"
-            if summary_status == "unavailable_no_model"
+            if verdict["goal_suffix"] == "pending"
             else ""
         )
     )
@@ -302,7 +503,7 @@ def process_incoming_email(
         goal=goal,
         created_by="email_rule:" + (matched.id or "manual"),
         owner_account_id=owner_account_id,
-        steps=_plan_steps(email, summary_status),
+        steps=_plan_steps(email, verdict["step_variant"]),
     )
     _audit_email(email, matched, plan.get("plan_id", ""), summary_status)
     return {
@@ -364,15 +565,24 @@ def _load_seen_ids() -> List[str]:
     try:
         raw = read_text_with_retry(_seen_path())
         loaded = json.loads(raw) if raw else []
-        return [str(x) for x in loaded] if isinstance(loaded, list) else []
     except (OSError, ValueError):
-        return []
+        verdict = _judge("seen_load", {"shape": 0})
+        return [str(item) for item in []][: verdict["count"]]
+    if not isinstance(loaded, list):
+        verdict = _judge("seen_load", {"shape": 1})
+        return [str(item) for item in []][: verdict["count"]]
+    verdict = _judge(
+        "seen_load", {"shape": 2, "count": len(loaded)})
+    return [str(item) for item in loaded[: verdict["count"]]]
 
 
 def _save_seen_ids(ids: List[str]) -> None:
+    verdict = _judge("seen_save", {"count": len(ids)})
     path = _seen_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    atomic_write_text(path, json.dumps(ids[-_SEEN_CAP:], ensure_ascii=False))
+    atomic_write_text(
+        path,
+        json.dumps(ids[verdict["start"]:], ensure_ascii=False))
 
 
 def poll_gmail_once(
@@ -393,15 +603,19 @@ def poll_gmail_once(
     的消息 id 落盘去重。命中规则也只建**草稿计划**，不执行、不回信。
     """
     if not email_rules_enabled():
+        verdict = _judge("poll_gate", {"enabled": False})
         return {
-            "ran": False, "reason": "disabled",
+            "ran": False, "reason": verdict["reason"],
             "note": f"自动处理开关没开（{EMAIL_RULES_ENABLED_ENV}），本轮跳过。",
         }
     from src.integrations.google_workspace import GmailClient, is_google_configured
 
-    if not is_google_configured():
+    configured = bool(is_google_configured())
+    verdict = _judge("poll_gate", {
+        "enabled": True, "configured": configured})
+    if not verdict["ran"]:
         return {
-            "ran": False, "reason": "not_configured",
+            "ran": False, "reason": verdict["reason"],
             "note": "Google 账号还没接通（没有 OAuth token），本轮没拉邮件。",
         }
     if plan_store is None:
@@ -418,7 +632,11 @@ def poll_gmail_once(
     plan_ids: List[str] = []
     for message in messages:
         message_id = str(message.get("id") or "")
-        if not message_id or message_id in seen_set:
+        verdict = _judge("poll_message", {
+            "id_present": bool(message_id),
+            "in_seen": bool(message_id) and message_id in seen_set,
+        })
+        if verdict["skip"]:
             continue
         email = EmailMessage(
             message_id=message_id,
@@ -440,16 +658,22 @@ def poll_gmail_once(
                 plan_ids.append(str(result["plan_id"]))
         seen.append(message_id)
         seen_set.add(message_id)
-    if processed:
-        _save_seen_ids(seen)
-    return {
-        "ran": True,
+    verdict = _judge("poll_done", {
         "fetched": len(messages),
         "processed": processed,
         "matched": matched,
+    })
+    if verdict["save_seen"]:
+        _save_seen_ids(seen)
+    return {
+        "ran": True,
+        "fetched": verdict["fetched"],
+        "processed": verdict["processed"],
+        "matched": verdict["matched"],
         "plan_ids": plan_ids,
         "note": (
-            f"本轮拉到 {len(messages)} 封未读，新处理 {processed} 封，"
-            f"命中规则 {matched} 封（只建草稿计划，等审批）。"
+            f"本轮拉到 {verdict['fetched']} 封未读，新处理 "
+            f"{verdict['processed']} 封，"
+            f"命中规则 {verdict['matched']} 封（只建草稿计划，等审批）。"
         ),
     }

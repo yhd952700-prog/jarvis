@@ -3246,7 +3246,30 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "KORG" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "SynchroArts" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "NUGEN Audio" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Modartt" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Modartt" }),
+  # 音频插件厂商预设软件数据根精确同拒
+  # （第三百零八批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：307C 拒音频
+  # 插件预设与偏好软件数据根，但音频插件
+  # 厂商预设软件数据根 %APPDATA%\Cytomic
+  # （The Glue/The Drop 预设与 Settings
+  # 设置，卸载残留记录 B 级）、
+  # %APPDATA%\LiquidSonics（Seventh Heaven
+  # Professional User Presets 用户预设，
+  # 评测记录 B 级）、Documents\Sugar Bytes
+  # （各插件 Presets 工厂/用户预设，
+  # Sugar Bytes 官方手册 A 级）与
+  # Documents\Sonnox（Oxford 用户预设
+  # Presets，Sonnox 官方支持 A 级）本身
+  # 三面零覆盖——选作程序/数据/备份目录，
+  # 卸载递归删连带删用户预设与设置，再无
+  # 恢复。精确相等即拒；专用子目录
+  # （Cytomic\JarvisData）与普通同名目录
+  # 照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Cytomic" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "LiquidSonics" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Sugar Bytes" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Sonnox" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -6540,7 +6563,30 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "KORG" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "SynchroArts" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "NUGEN Audio" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Modartt" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Modartt" }),
+  # 音频插件厂商预设软件数据根精确同拒
+  # （第三百零八批 C，同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：307C 拒音频
+  # 插件预设与偏好软件数据根，但音频插件
+  # 厂商预设软件数据根 %APPDATA%\Cytomic
+  # （The Glue/The Drop 预设与 Settings
+  # 设置，卸载残留记录 B 级）、
+  # %APPDATA%\LiquidSonics（Seventh Heaven
+  # Professional User Presets 用户预设，
+  # 评测记录 B 级）、Documents\Sugar Bytes
+  # （各插件 Presets 工厂/用户预设，
+  # Sugar Bytes 官方手册 A 级）与
+  # Documents\Sonnox（Oxford 用户预设
+  # Presets，Sonnox 官方支持 A 级）本身
+  # 三面零覆盖——选作程序/数据/备份目录，
+  # 卸载递归删连带删用户预设与设置，再无
+  # 恢复。精确相等即拒；专用子目录
+  # （Cytomic\JarvisData）与普通同名目录
+  # 照常放行。
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "Cytomic" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "LiquidSonics" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Sugar Bytes" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Sonnox" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }

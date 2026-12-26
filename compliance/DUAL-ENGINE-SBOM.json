@@ -1173,6 +1173,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/ai/email_rules.py Python email rules judgement deleted (email rules verdicts (enable switch, mailbox status variant, rule from_dict defaults, rule-file load selection, add-rule id/action/regex gates, match_rule AND-condition verdict, summary status and plan-step variant, seen-id load selection and cap, poll double gate with per-message skip and final counts)); Python probes only (candidate-equality booleans, presence/truthiness flags, containment and regex-search booleans, shape codes, counts), sender/subject/body/snippet text, rule names and patterns, message ids and summaries never cross IPC, substring/regex search/JSON/file IO/Gmail client/plan store/summarizer/uuid stay Python.",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-email-rules-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no upstream root NOTICE, no enterprise/ee/AGPL/BSL/SSPL paths. Validator judgement form only, no verbatim copy; upstream source not checked out or copied; JARVIS email rules judgement preserved (equality/presence/containment/shape/count probes, mail and rule text refilled locally). Matched mail only creates a draft plan awaiting approval.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/email-rules-judgement.ts (IPC email.rules; Python adapter src/dual_engine/email_rules_judgement.py + src/ai/email_rules.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-email-rules-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/ai/opinion_monitor.py Python opinion monitor judgement deleted (opinion monitor verdicts (Space gate, ledger-corruption classification, watch-rule normalization with empty-keyword gate and name/keyword truncation, rule list/delete/report selection, lexicon sentiment scoring and label banding, keyword-hit aggregation with sentiment counts, surge verdict)); Python probes only (stripped lengths, ledger shape codes, per-row match booleans, keyword-match flags with lexicon hit counts, surge numbers), space/rule name/keyword/feed title/summary/link/ledger rows never cross IPC, lexicon/keyword search/JSON/file IO/locks/uuid stay Python.",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

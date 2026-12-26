@@ -5208,6 +5208,29 @@ begin
       '\NUGEN Audio') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Modartt') or
+    { 音频插件厂商预设软件数据根精确同拒
+      （第三百零八批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\Cytomic（The Glue/The Drop
+      预设与 Settings 设置，卸载残留记录
+      B 级）、%APPDATA%\LiquidSonics
+      （Seventh Heaven Professional User
+      Presets 用户预设，评测记录 B 级）、
+      Documents\Sugar Bytes（各插件 Presets
+      工厂/用户预设，Sugar Bytes 官方手册
+      A 级）与 Documents\Sonnox（Oxford
+      用户预设 Presets，Sonnox 官方支持
+      A 级）本身三面零覆盖——卸载递归删
+      连带删用户预设与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Cytomic') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\LiquidSonics') or
+    SameDir(Full, ExpandConstant('{userdocs}') +
+      '\Sugar Bytes') or
+    SameDir(Full, ExpandConstant('{userdocs}') +
+      '\Sonnox') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九
@@ -8616,6 +8639,29 @@ begin
       '\NUGEN Audio') or
     SameDir(Full, ExpandConstant('{userappdata}') +
       '\Modartt') or
+    { 音频插件厂商预设软件数据根精确同拒
+      （第三百零八批 C，同 zip PS1 两 Assert
+      精确根集、NSI JarvisRejectSharedRootExact）：
+      %APPDATA%\Cytomic（The Glue/The Drop
+      预设与 Settings 设置，卸载残留记录
+      B 级）、%APPDATA%\LiquidSonics
+      （Seventh Heaven Professional User
+      Presets 用户预设，评测记录 B 级）、
+      Documents\Sugar Bytes（各插件 Presets
+      工厂/用户预设，Sugar Bytes 官方手册
+      A 级）与 Documents\Sonnox（Oxford
+      用户预设 Presets，Sonnox 官方支持
+      A 级）本身三面零覆盖——卸载递归删
+      连带删用户预设与设置，再无恢复。
+      精确相等即危险；专用子目录照常放行。 }
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\Cytomic') or
+    SameDir(Full, ExpandConstant('{userappdata}') +
+      '\LiquidSonics') or
+    SameDir(Full, ExpandConstant('{userdocs}') +
+      '\Sugar Bytes') or
+    SameDir(Full, ExpandConstant('{userdocs}') +
+      '\Sonnox') or
     { 盘根系统托管根精确同拒（第一百四十八批 C）：见
       IsDriveRootSystemDir，托管根本身不是专用目录，
       卸载候选同剔。系统盘升级暂存根精确同拒（第一百四十九

@@ -269,6 +269,7 @@ import { dispatchPathRewrite } from "./path-rewrite-judgement.ts";
 import { dispatchMemoryCli } from "./memory-cli-judgement.ts";
 import { dispatchSimultaneous } from "./simultaneous-judgement.ts";
 import { dispatchSupportDraft } from "./support-draft-judgement.ts";
+import { dispatchEmailRules } from "./email-rules-judgement.ts";
 import { dispatchOpinionMonitor } from "./opinion-monitor-judgement.ts";
 import { dispatchContractReview } from "./contract-review-judgement.ts";
 import { dispatchSocialQueue } from "./social-queue-judgement.ts";
@@ -852,6 +853,7 @@ async function dispatch(
     case "memory.cli":
     case "voice.simultaneous":
     case "support.draft":
+    case "email.rules":
     case "opinion.monitor":
     case "contract.review":
     case "social.queue":
@@ -2263,6 +2265,12 @@ async function dispatch(
                                               })
                                           : method === "support.draft"
                                             ? dispatchSupportDraft({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "email.rules"
+                                            ? dispatchEmailRules({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

@@ -23,7 +23,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 #: 权重目录环境变量（默认数据目录下 local-weights/）。
 WEIGHTS_DIR_ENV = "JARVIS_LOCAL_WEIGHTS_DIR"
@@ -98,9 +98,13 @@ class LocalWeightsManager:
     """权重目录登记/续传/校验/删除的唯一实现（线程锁串行写登记）。"""
 
     def __init__(self, root: Optional[Any] = None,
-                 transport: Any = None) -> None:
+                 transport: Any = None,
+                 validate_target: Any = None) -> None:
         self.root = Path(root).expanduser() if root else default_weights_root()
         self._transport = transport  # 测试注入 httpx MockTransport
+        # SSRF 守卫：默认 net_guard 全验（私网/回环/元数据拒绝、DNS 钉住）；
+        # 仅测试注入假上游时替换，生产路径不可绕过。
+        self._validate_target = validate_target
         # RLock：scan/cleanup 持锁内调 summary->list 重入
         self._lock = threading.RLock()
 
@@ -250,6 +254,17 @@ class LocalWeightsManager:
                                 if self._visible(r, space_id)],
                     "summary": self.summary(space_id)}
 
+    def _assert_download_target(self, url: str) -> None:
+        if self._validate_target is not None:
+            self._validate_target(url)
+            return
+        from src.ai.net_guard import assert_safe_runtime_target
+        try:
+            assert_safe_runtime_target(url, context="权重下载")
+        except Exception as exc:
+            raise WeightsError(f"下载地址被安全守卫拒绝: {exc}",
+                               code="download_target_rejected") from exc
+
     # -- 下载续传 ----------------------------------------------------- #
     def download(self, url: str, filename: str,
                  expected_sha256: Optional[str] = None,
@@ -273,8 +288,29 @@ class LocalWeightsManager:
             headers = {"Range": f"bytes={offset}-"} if offset else {}
             try:
                 with httpx_client(self._transport, timeout=60.0,
-                                  follow_redirects=True) as client:
-                    with client.stream("GET", url, headers=headers) as resp:
+                                  follow_redirects=False) as client:
+                    # 手动跟随重定向：每一跳都重新过 SSRF 守卫，
+                    # 防公网地址 302 跳进内网/云元数据。
+                    current = url
+                    for _hop in range(6):
+                        self._assert_download_target(current)
+                        stream = client.stream("GET", current,
+                                               headers=headers)
+                        resp = stream.__enter__()
+                        if resp.status_code in (301, 302, 303, 307, 308):
+                            location = resp.headers.get("location", "")
+                            stream.__exit__(None, None, None)
+                            if not location:
+                                raise WeightsError(
+                                    "下载重定向缺少 Location",
+                                    code="download_failed")
+                            current = urljoin(current, location)
+                            continue
+                        break
+                    else:
+                        raise WeightsError("下载重定向次数过多",
+                                           code="download_failed")
+                    try:
                         if resp.status_code == 416 and offset:
                             # .part 已达全长才定版；超长 .part 不是完整权重
                             crange = resp.headers.get("content-range", "")
@@ -298,6 +334,8 @@ class LocalWeightsManager:
                             raise WeightsError(
                                 f"下载失败：上游 HTTP {resp.status_code}",
                                 code="download_failed")
+                    finally:
+                        stream.__exit__(None, None, None)
             except WeightsError:
                 self._mark_partial(name, url, space_id)
                 raise

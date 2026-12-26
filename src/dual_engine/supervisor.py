@@ -14379,7 +14379,9 @@ class SidecarSupervisor:
                 if (generation != self._generation
                         or self._monitor is not current):
                     return False
-                candidates = [self._child, *self._survivors]
+                candidates = [
+                    self._child, self._spawning_child,
+                    *self._survivors]
             if not recovery_owed:
                 held_sets = {
                     id(c): frozenset(
@@ -14469,6 +14471,75 @@ class SidecarSupervisor:
                         # dead or reused-pid late entry
                         # doubts nothing. BaseException
                         # propagates.
+                        # Spawning held candidate
+                        # (308B): the 222B/284B reads
+                        # still omitted
+                        # _spawning_child, the registry
+                        # 297B-307B had to add to the
+                        # status / kill-child /
+                        # shutdown drain sweep /
+                        # capture loop exit / capture
+                        # pass / survivors-all-dead /
+                        # failed-orphan / cleanup
+                        # monitor start / orphan
+                        # reaper start / orphan reap
+                        # pass / blocked-survivor reap
+                        # held sets for the same
+                        # reason. Audit of the spawning
+                        # ring's remaining stations
+                        # (monitor faces, survivor
+                        # prune / containment
+                        # clear/stand / install fence):
+                        # this successor stand is the
+                        # next still-uncovered one. A
+                        # live held spawning tree, a
+                        # descendant registering in a
+                        # held spawning candidate's
+                        # captured set after the first
+                        # verdict, or a spawning
+                        # candidate installing between
+                        # the two registry reads was
+                        # neither judged nor
+                        # confirmed: no successor
+                        # stood, the predecessor
+                        # entered the blocking FAILED
+                        # notify owning nothing and
+                        # returned after it, and the
+                        # descendant stood alive with
+                        # no reap owner under the
+                        # FAILED truth once the spawn
+                        # thread retired (the
+                        # 263B-307B held shape). The
+                        # FAILED face therefore judges
+                        # and confirms the spawning
+                        # candidate with the child and
+                        # survivors, deduplicated,
+                        # fence re-checked on the
+                        # confirm read, on the same
+                        # terms: a proven live held
+                        # spawning tree stands the
+                        # successor, which reaps it, a
+                        # failed confirm verdict is
+                        # doubt and reads standing on
+                        # the 164B terms below, a
+                        # moved fence stands no
+                        # successor beside the
+                        # superseding actor, and a
+                        # dead or reused-pid entry
+                        # doubts nothing, so the
+                        # handoff still retires once
+                        # the tree is truly dead and
+                        # an innocent reused pid is
+                        # never signalled. A spawning
+                        # candidate its live spawn
+                        # thread still owns stands the
+                        # successor on the 303B terms
+                        # but is never promoted or
+                        # signalled at the stand below
+                        # (the spawn thread owns its
+                        # containment, the 136B
+                        # terms). BaseException
+                        # propagates.
                         with self._lock:
                             if (generation
                                     != self._generation
@@ -14477,6 +14548,7 @@ class SidecarSupervisor:
                                 return False
                             confirm = [
                                 self._child,
+                                self._spawning_child,
                                 *self._survivors]
                         judged: set[int] = set()
                         standing = False
@@ -14517,6 +14589,38 @@ class SidecarSupervisor:
                 if (generation != self._generation
                         or self._monitor is not current):
                     return False
+                if not recovery_owed:
+                    # Promote the held spawning
+                    # candidate into _survivors in
+                    # the same segment that moves
+                    # the monitor pointer (308B,
+                    # the orphan reaper stand's
+                    # terms): the successor loop
+                    # reaps only the survivor
+                    # registry, so a spawning-only
+                    # tree would retire it over an
+                    # empty registry with the
+                    # descendant still standing.
+                    # Only once its spawn thread
+                    # has retired (owner dead or
+                    # none): a candidate a live
+                    # spawn thread still owns is
+                    # never promoted here, or the
+                    # reap pass would signal it
+                    # beside its containment owner
+                    # (136B/306B terms). The child
+                    # itself and an already
+                    # registered survivor never
+                    # promote twice.
+                    spawning = self._spawning_child
+                    owner = self._spawning_owner
+                    if spawning is not None \
+                            and spawning is not self._child \
+                            and spawning \
+                            not in self._survivors \
+                            and (owner is None
+                                 or not owner.is_alive()):
+                        self._survivors.append(spawning)
                 self._monitor = successor
                 # Stand in the predecessor ledger from the
                 # handoff (132B), in the same segment that

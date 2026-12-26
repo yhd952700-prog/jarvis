@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `aa8277b9c892001d02cb581dccc0bcab`, 215349 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `f171a0256f874a76bffbf23f2f4b5ab5`, 215916 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5052,6 +5052,18 @@ SOFTWARE.
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
 
+- sidecar/src/email-rules-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC email.rules
+  under the global_legacy envelope (payload space_id/
+  email_rules_space_id cross-space claim
+  refused); JARVIS email-rules-judgement
+  criteria preserved verbatim (80000-case differential parity vs
+  deleted Python, 0 mismatches).
+
 - sidecar/src/opinion-monitor-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5937,7 +5949,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `44c9e33461ed462bf5615fce2f1a2cee`, 546844 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `b0e452fdee53e8f48b9ae7139efef5db`, 548685 bytes, verbatim)
 
 ````json
 {
@@ -11008,6 +11020,29 @@ SOFTWARE.
         "src/office/business_card.py"
       ],
       "wiring_status": "wired default on: business card judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated email rules verdict)",
+      "jarvis_path": "src/dual_engine/email_rules_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/email_rules_judgement.py",
+        "sidecar/src/email-rules-judgement.ts",
+        "src/ai/email_rules.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 308th batch A (2026-12-25): email rules verdicts (enable switch, mailbox status variant, rule from_dict defaults, rule-file load selection, add-rule id/action/regex gates, match_rule AND-condition verdict, summary status and plan-step variant, seen-id load selection and cap, poll double gate with per-message skip and final counts) moved to the TS core; Python probes typed facts only (candidate-equality booleans, presence/truthiness flags, containment and regex-search booleans, shape codes, counts), sender/subject/body/snippet text, rule names and patterns, message ids and summaries never cross IPC and are refilled locally; substring/regex search/JSON/file IO/Gmail client/plan store/summarizer/uuid stay Python; core unavailable fails closed (80000-case differential parity vs deleted Python, 0 mismatches).",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/email-rules-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/ai/email_rules.py"
+      ],
+      "wiring_status": "wired default on: email rules judgement"
     },
     {
       "dependencies_introduced": [],

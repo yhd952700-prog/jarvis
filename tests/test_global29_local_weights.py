@@ -25,7 +25,8 @@ SHA = hashlib.sha256(PAYLOAD).hexdigest()
 @pytest.fixture()
 def mgr(tmp_path):
     from src.model_hub.weights import LocalWeightsManager
-    return LocalWeightsManager(root=tmp_path / "weights")
+    return LocalWeightsManager(root=tmp_path / "weights",
+                               validate_target=lambda url: None)
 
 
 def test_register_local_and_scan(mgr, tmp_path):
@@ -218,6 +219,7 @@ def client(tmp_path):
                           secret_store=InMemorySecretStore())
     model_hub_api._service = svc
     model_hub_api._weights_manager = LocalWeightsManager(
+        validate_target=lambda url: None,
         root=tmp_path / "weights")
     app = FastAPI()
     app.include_router(model_hub_api.router)
@@ -273,3 +275,35 @@ def test_frontend_settings_entry_wired_single_channel():
     assert page.count("A.localWeights(") == 0
     for item in ("工作", "组织架构", "连接模型", "设置"):
         assert item in page
+
+
+def test_download_rejects_private_target_by_default(tmp_path):
+    from src.model_hub.weights import LocalWeightsManager, WeightsError
+    mgr = LocalWeightsManager(root=tmp_path / "weights")
+    with pytest.raises(WeightsError) as exc:
+        mgr.download("http://169.254.169.254/latest/meta-data/",
+                     "tiny.gguf")
+    assert exc.value.code == "download_target_rejected"
+
+
+def test_download_redirect_to_private_rejected(tmp_path):
+    import httpx
+    from src.model_hub.weights import LocalWeightsManager, WeightsError
+    seen = []
+
+    def validate(url):
+        seen.append(url)
+        if "169.254" in url:
+            raise ValueError("private")
+
+    def handler(request):
+        return httpx.Response(
+            302, headers={"location": "http://169.254.169.254/x"})
+
+    mgr = LocalWeightsManager(
+        root=tmp_path / "weights",
+        transport=httpx.MockTransport(handler),
+        validate_target=validate)
+    with pytest.raises(WeightsError):
+        mgr.download("https://example.com/tiny.gguf", "tiny.gguf")
+    assert len(seen) == 2
