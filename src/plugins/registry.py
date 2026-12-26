@@ -18,6 +18,10 @@ from packaging.version import InvalidVersion, Version
 
 from ..plugins.base import PluginMetadata
 from ..common.data_paths import resolve_store_path
+from ..common.plugin_value import (
+    capabilities_or_empty, capabilities_or_none, label_or_none,
+    plugin_id_or_none, text_or_empty, true_flag,
+)
 
 
 class PluginRegistry:
@@ -71,7 +75,13 @@ class PluginRegistry:
         if self.registry_path.exists():
             try:
                 data = json.loads(self.registry_path.read_text(encoding="utf-8"))
-                self._registry = data.get("plugins", {})
+                plugins = data.get("plugins", {}) if isinstance(data, dict) else {}
+                self._registry = {
+                    pid: self._clean_row(info)
+                    for pid, info in plugins.items()
+                    if plugin_id_or_none(pid) is not None
+                    and isinstance(info, dict)
+                } if isinstance(plugins, dict) else {}
             except Exception as e:
                 print(f"Warning: Failed to load plugin registry: {e}")
                 self._registry = {}
@@ -98,6 +108,25 @@ class PluginRegistry:
         return json_ledger_write_txn(
             self.registry_path, lock=self._lock, description="插件注册表")
 
+    @staticmethod
+    def _clean_row(info: Dict[str, Any]) -> Dict[str, Any]:
+        """Stored row cleaned to consumer shape; never crashes list."""
+        row = dict(info)
+        row["name"] = label_or_none(info.get("name")) or ""
+        row["version"] = label_or_none(info.get("version")) or ""
+        row["description"] = text_or_empty(info.get("description"))
+        row["author"] = text_or_empty(info.get("author"), 128)
+        row["license"] = text_or_empty(info.get("license"), 128)
+        row["scopes"] = capabilities_or_empty(info.get("scopes"))
+        row["resource_types"] = capabilities_or_empty(
+            info.get("resource_types"))
+        for key in ("minimum_jarvis_version", "maximum_jarvis_version"):
+            row[key] = label_or_none(info.get(key)) or (
+                "1.0.0" if key.startswith("minimum") else "99.99.99")
+        for key in ("auto_start", "requires_internet", "is_singleton"):
+            row[key] = true_flag(info.get(key))
+        return row
+
     # ==================== Plugin Registration ====================
 
     def register_plugin(self, metadata: PluginMetadata,
@@ -112,7 +141,21 @@ class PluginRegistry:
         Returns:
             Plugin ID (name)
         """
-        plugin_id = metadata.name.lower().replace(" ", "_")
+        name = label_or_none(getattr(metadata, "name", None))
+        version = label_or_none(getattr(metadata, "version", None))
+        scopes = capabilities_or_none(getattr(metadata, "scopes", None))
+        resource_types = capabilities_or_none(
+            getattr(metadata, "resource_types", None))
+        flags = [getattr(metadata, k, None) for k in
+                 ("auto_start", "requires_internet", "is_singleton")]
+        if None in (name, version, scopes, resource_types) or \
+                any(not isinstance(f, bool) for f in flags):
+            raise ValueError("Invalid plugin metadata shape")
+        metadata.name, metadata.version = name, version
+        metadata.scopes, metadata.resource_types = scopes, resource_types
+        plugin_id = plugin_id_or_none(name.lower().replace(" ", "_"))
+        if plugin_id is None:
+            raise ValueError("Invalid plugin name")
 
         with self._write_txn():
             self._load_registry()
@@ -122,12 +165,14 @@ class PluginRegistry:
         self._registry[plugin_id] = {
             "name": metadata.name,
             "version": metadata.version,
-            "description": metadata.description,
-            "author": metadata.author,
-            "license": metadata.license,
+            "description": text_or_empty(metadata.description),
+            "author": text_or_empty(metadata.author, 128),
+            "license": text_or_empty(metadata.license, 128),
             "scopes": metadata.scopes,
-            "minimum_jarvis_version": metadata.minimum_jarvis_version,
-            "maximum_jarvis_version": metadata.maximum_jarvis_version,
+            "minimum_jarvis_version": label_or_none(
+                metadata.minimum_jarvis_version) or "1.0.0",
+            "maximum_jarvis_version": label_or_none(
+                metadata.maximum_jarvis_version) or "99.99.99",
             "auto_start": metadata.auto_start,
             "requires_internet": metadata.requires_internet,
             "is_singleton": metadata.is_singleton,
@@ -141,6 +186,9 @@ class PluginRegistry:
 
     def unregister_plugin(self, plugin_id: str) -> bool:
         """Unregister a plugin from the registry."""
+        plugin_id = plugin_id_or_none(plugin_id)
+        if plugin_id is None:
+            return False
         with self._write_txn():
             self._load_registry()
             if plugin_id in self._registry:
@@ -160,10 +208,13 @@ class PluginRegistry:
         Returns:
             (is_compatible, reason_message)
         """
-        if plugin_id not in self._registry:
+        plugin_id = plugin_id_or_none(plugin_id)
+        if plugin_id is None or plugin_id not in self._registry:
             return False, f"Plugin {plugin_id} not found in registry"
+        if label_or_none(jarvis_version) is None:
+            return False, "Invalid Jarvis version"
 
-        plugin_info = self._registry[plugin_id]
+        plugin_info = self._clean_row(self._registry[plugin_id])
 
         # 版本解析/比较委托 packaging.Version（src 唯一版本权威）；
         # 补零等价（1.2 == 1.2.0），旧 list 比较 [1,2] >= [1,2,0] 为
@@ -200,9 +251,12 @@ class PluginRegistry:
         登记，a2a 的 ensure-loaded 等调用方经此处能看到它们。惰性导入
         避免循环依赖；内核不可用时返回 None。
         """
+        plugin_id = plugin_id_or_none(plugin_id)
+        if plugin_id is None:
+            return None
         info = self._registry.get(plugin_id)
         if info is not None:
-            return info
+            return self._clean_row(info)
         try:
             from src.kernels.plugin import get_plugin_registry as get_kernel_registry
 
@@ -229,8 +283,8 @@ class PluginRegistry:
     def list_plugins(self, include_hidden: bool = False) -> List[Dict[str, Any]]:
         """List all registered plugins."""
         plugins = []
-        for plugin_id, info in self._registry.items():
-            # Add compatibility info
+        for plugin_id, raw in self._registry.items():
+            info = self._clean_row(raw)
             compat, reason = self.check_compatibility(plugin_id)
             info["compatible"] = compat
             info["compatibility_reason"] = reason
@@ -243,6 +297,9 @@ class PluginRegistry:
         本地无登记时回退到内核注册表（R5-7）：盘上插件由内核发现统一
         登记，a2a 的 ensure-loaded（P-05）经此处判定存在。
         """
+        plugin_id = plugin_id_or_none(plugin_id)
+        if plugin_id is None:
+            return False
         if plugin_id in self._registry:
             return True
         try:
@@ -276,8 +333,16 @@ class PluginRegistry:
             with self._write_txn():
                 self._load_registry()
                 count = 0
-                for plugin_id, info in imported.get("plugins", {}).items():
-                    self._registry[plugin_id] = info
+                rows = imported.get("plugins", {}) \
+                    if isinstance(imported, dict) else {}
+                if not isinstance(rows, dict):
+                    return 0
+                for raw_id, info in rows.items():
+                    plugin_id = plugin_id_or_none(raw_id)
+                    if plugin_id is None or not isinstance(info, dict) \
+                            or label_or_none(info.get("name")) is None:
+                        continue
+                    self._registry[plugin_id] = self._clean_row(info)
                     count += 1
                 self._save_registry()
             return count

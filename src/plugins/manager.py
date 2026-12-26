@@ -29,6 +29,10 @@ from src.common.atomic_write import (
 
 from ..plugins.base import Plugin, PluginMetadata, PluginLoadError, PluginStatus
 from ..config_manager import ConfigManager
+from ..common.plugin_value import (
+    capabilities_or_empty, label_or_none, plugin_id_or_none,
+    text_or_empty, true_flag,
+)
 
 #: 同进程内多个 manager 实例（以及多 worker 进程）的写入串行锁。
 _PROCESS_WRITE_LOCK = threading.Lock()
@@ -104,15 +108,29 @@ class PluginManager:
         if self._state_file.exists():
             try:
                 data = json.loads(read_text_with_retry(str(self._state_file)))
-                for name, meta_data in data.get("metadata", {}).items():
-                    # Reconstruct metadata - simplified
+                rows = data.get("metadata", {}) \
+                    if isinstance(data, dict) else {}
+                if not isinstance(rows, dict):
+                    rows = {}
+                for raw_name, meta_data in rows.items():
+                    name = plugin_id_or_none(raw_name)
+                    if name is None or not isinstance(meta_data, dict):
+                        continue
+                    meta_name = label_or_none(meta_data.get("name", name))
+                    version = label_or_none(
+                        meta_data.get("version", "0.1.0"))
+                    if meta_name is None or version is None:
+                        continue
                     self._metadata[name] = PluginMetadata(
-                        name=meta_data.get("name", name),
-                        version=meta_data.get("version", "0.1.0"),
-                        description=meta_data.get("description", ""),
-                        author=meta_data.get("author", ""),
-                        license=meta_data.get("license", ""),
-                        scopes=meta_data.get("scopes", []),
+                        name=meta_name,
+                        version=version,
+                        description=text_or_empty(
+                            meta_data.get("description")),
+                        author=text_or_empty(meta_data.get("author"), 128),
+                        license=text_or_empty(meta_data.get("license"), 128),
+                        scopes=capabilities_or_empty(meta_data.get("scopes")),
+                        auto_start=true_flag(meta_data.get("auto_start", True))
+                        if "auto_start" in meta_data else True,
                     )
             except Exception as e:
                 print(f"Warning: Failed to load plugin state: {e}")
@@ -128,9 +146,16 @@ class PluginManager:
             with exclusive_file_lock(f"{state_file}.lock", description="插件状态"):
                 metadata: Dict[str, Any] = {}
                 if self._state_file.exists():
-                    disk = json.loads(read_text_with_retry(state_file))
-                    if isinstance(disk, dict):
-                        metadata.update(disk.get("metadata", {}) or {})
+                    try:
+                        disk = json.loads(read_text_with_retry(state_file))
+                    except ValueError:
+                        disk = {}
+                    if isinstance(disk, dict) and isinstance(
+                            disk.get("metadata"), dict):
+                        metadata.update({
+                            k: v for k, v in disk["metadata"].items()
+                            if plugin_id_or_none(k) is not None
+                            and isinstance(v, dict)})
                 metadata.update({
                     name: {
                         "name": m.name,
@@ -184,6 +209,10 @@ class PluginManager:
         Returns:
             True if loaded successfully, False otherwise
         """
+        plugin_name = plugin_id_or_none(plugin_name)
+        if plugin_name is None or "." in plugin_name:
+            return False
+        force = force is True
         if plugin_name in self._plugins and not force:
             print(f"Plugin {plugin_name} already loaded")
             return True
@@ -264,15 +293,18 @@ class PluginManager:
                 # Normalize to PluginMetadata
                 if isinstance(metadata, dict):
                     self._metadata[plugin_name] = PluginMetadata(
-                        name=metadata.get("name", plugin_name),
-                        version=metadata.get("version", "0.1.0"),
-                        description=metadata.get("description", ""),
-                        author=metadata.get("author", ""),
-                        license=metadata.get("license", ""),
-                        scopes=metadata.get("scopes", []),
-                        minimum_jarvis_version=metadata.get("minimum_jarvis_version", "1.0.0"),
-                        maximum_jarvis_version=metadata.get("maximum_jarvis_version", "99.99.99"),
-                        auto_start=metadata.get("auto_start", True),
+                        name=label_or_none(metadata.get("name")) or plugin_name,
+                        version=label_or_none(metadata.get("version")) or "0.1.0",
+                        description=text_or_empty(metadata.get("description")),
+                        author=text_or_empty(metadata.get("author"), 128),
+                        license=text_or_empty(metadata.get("license"), 128),
+                        scopes=capabilities_or_empty(metadata.get("scopes")),
+                        minimum_jarvis_version=label_or_none(
+                            metadata.get("minimum_jarvis_version")) or "1.0.0",
+                        maximum_jarvis_version=label_or_none(
+                            metadata.get("maximum_jarvis_version")) or "99.99.99",
+                        auto_start=true_flag(metadata.get("auto_start", True))
+                        if "auto_start" in metadata else True,
                     )
                 elif isinstance(metadata, PluginMetadata):
                     self._metadata[plugin_name] = metadata
@@ -303,7 +335,8 @@ class PluginManager:
         """initialize/start/stop 唯一判定（backend-five25）：未加载回
         False、成功打时间戳+状态+清错+存盘、失败记友好错误，此前
         三路逐字复制（start 的先初始化前置保留）。"""
-        if plugin_name not in self._plugins:
+        plugin_name = plugin_id_or_none(plugin_name)
+        if plugin_name is None or plugin_name not in self._plugins:
             print(f"Plugin {plugin_name} not loaded")
             return False
 
@@ -374,7 +407,8 @@ class PluginManager:
 
         Stops, reinitializes, and restarts.
         """
-        if plugin_name not in self._plugins:
+        plugin_name = plugin_id_or_none(plugin_name)
+        if plugin_name is None or plugin_name not in self._plugins:
             print(f"Plugin {plugin_name} not loaded")
             return False
 
@@ -398,7 +432,8 @@ class PluginManager:
 
         Stops and removes the plugin from the manager.
         """
-        if plugin_name not in self._plugins:
+        plugin_name = plugin_id_or_none(plugin_name)
+        if plugin_name is None or plugin_name not in self._plugins:
             print(f"Plugin {plugin_name} not loaded")
             return False
 
@@ -424,11 +459,13 @@ class PluginManager:
 
     def get_plugin(self, plugin_name: str) -> Optional[Plugin]:
         """Get a plugin instance by name"""
-        return self._plugins.get(plugin_name)
+        plugin_name = plugin_id_or_none(plugin_name)
+        return self._plugins.get(plugin_name) if plugin_name else None
 
     def get_plugin_status(self, plugin_name: str) -> Optional[Dict[str, Any]]:
         """Get plugin status information"""
-        if plugin_name in self._status:
+        plugin_name = plugin_id_or_none(plugin_name)
+        if plugin_name is not None and plugin_name in self._status:
             plugin = self._plugins.get(plugin_name)
             stats = self._status[plugin_name]
             base_stats = {

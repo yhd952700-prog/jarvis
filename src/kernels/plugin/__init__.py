@@ -41,6 +41,11 @@ from src.plugins.base import Plugin as PluginInterface, PluginMetadata
 from src.common.data_paths import legacy_plugins_dir, resolve_store_path
 from src.common.atomic_write import atomic_write_json as _atomic_write_json
 from src.common.redaction import redact_log_text
+from src.common.plugin_value import (
+    capabilities_or_empty, capabilities_or_none, dict_or_empty,
+    dict_or_none, label_or_none, module_path_or_none,
+    plugin_id_or_none, scope_or_none, text_or_empty,
+)
 
 
 def _default_registry_dir() -> str:
@@ -67,6 +72,8 @@ def _version_ge(a: str, b: str) -> bool:
     plugins. Falls back to string comparison when either side is not PEP 440
     parseable, so exotic version strings keep working instead of raising.
     """
+    if not isinstance(a, str) or not isinstance(b, str):
+        return False
     try:
         return Version(a) >= Version(b)
     except InvalidVersion:
@@ -98,6 +105,9 @@ def _check_plugin_kernel_compat(info: "PluginInfo") -> Optional[str]:
     exact = compat.get("kernel_version") or compat.get("api_version")
     minimum = compat.get("min_kernel_version") or compat.get("kernel_min")
     maximum = compat.get("max_kernel_version") or compat.get("kernel_max")
+    for bound in (exact, minimum, maximum):
+        if bound and label_or_none(bound) is None:
+            return f"插件 {info.name} 的内核版本声明无效，拒绝激活。"
 
     if exact and not _version_ge(current, str(exact)):
         return (
@@ -188,8 +198,9 @@ class PluginInfo:
         """
         return bool(
             self.is_builtin
-            or self.module_path
-            or (self.metadata or {}).get("module_path")
+            or module_path_or_none(self.module_path)
+            or module_path_or_none(
+                dict_or_empty(self.metadata).get("module_path"))
         )
 
     @property
@@ -220,63 +231,90 @@ class PluginRegistry(Kernel):
         self._reload_index()
 
     def _reload_index(self) -> None:
-        """Reload the plugin registry index from disk."""
+        """Reload the plugin registry index from disk.
+
+        Stored rows are judged one by one (plugin-check): a corrupt
+        file or one bad row must never crash startup or poison the
+        good rows; bad rows are skipped, first id wins.
+        """
         index_path = self._registry_path / "registry_index.json"
-        if index_path.exists():
+        if not index_path.exists():
+            return
+        try:
             with open(index_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-            kept_rows: List[Dict[str, Any]] = []
-            retired_rows: List[Dict[str, Any]] = []
-            prune_placeholders = _prune_placeholders_enabled()
-            for pdata in data.get("plugins", []):
-                info = PluginInfo(
-                    plugin_id=pdata["plugin_id"],
-                    name=pdata["name"],
-                    version=pdata["version"],
-                    kernel_type=pdata["kernel_type"],
-                    capabilities=pdata["capabilities"],
-                    scope=pdata["scope"],
-                    compatibility=pdata.get("compatibility", {}),
-                    status=PluginStatus(pdata.get("status", "discovered")),
-                    loaded_at=(
-                        datetime.fromisoformat(pdata["loaded_at"])
-                        if pdata.get("loaded_at")
-                        else None
-                    ),
-                    unloaded_at=(
-                        datetime.fromisoformat(pdata["unloaded_at"])
-                        if pdata.get("unloaded_at")
-                        else None
-                    ),
-                    error=pdata.get("error"),
-                    metadata=pdata.get("metadata", {}),
-                    module_path=pdata.get("module_path"),
-                )
-                # 兼容旧版落盘：入口曾经只写在 metadata.module_path。
-                if not info.module_path:
-                    info.module_path = (info.metadata or {}).get("module_path")
-                # 进程重启后内存里没有任何已加载实例，落盘里的 active 只是
-                # 上一次运行的历史状态。保持 active 会让前端显示“已激活”
-                # 却无法执行能力，因此降级为 registered，等待真实激活。
-                if info.status == PluginStatus.ACTIVE:
-                    info.status = PluginStatus.REGISTERED
-                    info.loaded_at = None
-                    info.error = None
-                # 没有入口的历史占位行永远不会激活成功：不再载入内存，
-                # 并从 registry_index.json 中剔除（归档到 retired 文件以便回滚）。
-                # 内置能力（builtin）不需要外部模块入口，绝不能当成占位行剔除。
-                # 回滚模式（JARVIS_PLUGIN_PRUNE_PLACEHOLDERS=0）下保留它们，
-                # 便于排查，列表仍然只显示可加载项。
-                if not info.module_path and not info.is_builtin:
-                    if prune_placeholders:
-                        retired_rows.append(pdata)
-                        continue
-                    self._plugins[info.plugin_id] = info
+        except (OSError, ValueError) as exc:
+            logging.getLogger(__name__).warning(
+                "plugin registry index unreadable, starting empty: %s", exc)
+            return
+        if not isinstance(data, dict) or not isinstance(
+                data.get("plugins", []), list):
+            logging.getLogger(__name__).warning(
+                "plugin registry index shape invalid, starting empty")
+            return
+        kept_rows: List[Dict[str, Any]] = []
+        retired_rows: List[Dict[str, Any]] = []
+        prune_placeholders = _prune_placeholders_enabled()
+        for pdata in data.get("plugins", []):
+            info = self._info_from_row(pdata)
+            if info is None or info.plugin_id in self._plugins:
+                continue
+            if not info.module_path and not info.is_builtin:
+                if prune_placeholders:
+                    retired_rows.append(pdata)
                     continue
                 self._plugins[info.plugin_id] = info
-                kept_rows.append(pdata)
-            if retired_rows:
-                self._retire_placeholder_rows(data, kept_rows, retired_rows)
+                continue
+            self._plugins[info.plugin_id] = info
+            kept_rows.append(pdata)
+        if retired_rows:
+            self._retire_placeholder_rows(data, kept_rows, retired_rows)
+
+    @staticmethod
+    def _info_from_row(pdata: Any) -> Optional[PluginInfo]:
+        if not isinstance(pdata, dict):
+            return None
+        plugin_id = plugin_id_or_none(pdata.get("plugin_id"))
+        name = label_or_none(pdata.get("name"))
+        version = label_or_none(pdata.get("version"))
+        kernel_type = label_or_none(pdata.get("kernel_type"))
+        scope = scope_or_none(pdata.get("scope"))
+        if None in (plugin_id, name, version, kernel_type, scope):
+            return None
+        try:
+            status = PluginStatus(pdata.get("status", "discovered"))
+        except ValueError:
+            return None
+        metadata = dict_or_empty(pdata.get("metadata"))
+        module_path = module_path_or_none(pdata.get("module_path")) \
+            or module_path_or_none(metadata.get("module_path"))
+
+        def _stamp(key):
+            raw = pdata.get(key)
+            if not isinstance(raw, str) or not raw:
+                return None
+            try:
+                return datetime.fromisoformat(raw)
+            except ValueError:
+                return None
+
+        info = PluginInfo(
+            plugin_id=plugin_id, name=name, version=version,
+            kernel_type=kernel_type,
+            capabilities=capabilities_or_empty(pdata.get("capabilities")),
+            scope=scope,
+            compatibility=dict_or_empty(pdata.get("compatibility")),
+            status=status, loaded_at=_stamp("loaded_at"),
+            unloaded_at=_stamp("unloaded_at"),
+            error=text_or_empty(pdata.get("error")) or None,
+            metadata=metadata, module_path=module_path,
+        )
+        # Restart: persisted ACTIVE is history, no live instance.
+        if info.status == PluginStatus.ACTIVE:
+            info.status = PluginStatus.REGISTERED
+            info.loaded_at = None
+            info.error = None
+        return info
 
     def _retire_placeholder_rows(
         self,
@@ -299,7 +337,11 @@ class PluginRegistry(Kernel):
                     archive = json.load(f)
             except (OSError, json.JSONDecodeError):
                 archive = {}
-        entries: List[Dict[str, Any]] = list(archive.get("entries", []))
+        raw_entries = archive.get("entries", []) \
+            if isinstance(archive, dict) else []
+        entries: List[Dict[str, Any]] = [
+            e for e in raw_entries if isinstance(e, dict)] \
+            if isinstance(raw_entries, list) else []
         seen = {(e.get("plugin_id"), e.get("version")) for e in entries}
         for row in retired_rows:
             key = (row.get("plugin_id"), row.get("version"))
@@ -341,13 +383,31 @@ class PluginRegistry(Kernel):
         loadable plugins pass a clean id (no colons) and the import path of
         their ``PluginInterface`` subclass so the loader can actually import it.
         """
-        if scope not in _VALID_SCOPES:
+        clean_scope = scope_or_none(scope)
+        if clean_scope is None:
             raise ValueError(f"Invalid plugin scope: {scope!r} (must be L0-L7)")
+        name = label_or_none(name)
+        version = label_or_none(version)
+        kernel_type = label_or_none(kernel_type)
+        caps = capabilities_or_none(capabilities)
+        compatibility = dict_or_none(compatibility)
+        metadata = dict_or_none(metadata)
+        if None in (name, version, kernel_type, caps,
+                    compatibility, metadata):
+            raise ValueError("Invalid plugin registration shape")
+        if plugin_id is not None:
+            plugin_id = plugin_id_or_none(plugin_id)
+            if plugin_id is None:
+                raise ValueError("Invalid plugin id")
+        if module_path is not None:
+            module_path = module_path_or_none(module_path)
+            if module_path is None:
+                raise ValueError("Invalid plugin module_path")
+        scope = clean_scope
+        capabilities = caps
         with self._lock:
             if plugin_id is None:
                 plugin_id = f"{kernel_type}:{name}:{version}"
-            compatibility = compatibility or {}
-            metadata = metadata or {}
 
             info = PluginInfo(
                 plugin_id=plugin_id,
@@ -379,8 +439,9 @@ class PluginRegistry(Kernel):
     @kernel_action("plugin.unregister_plugin")
     def unregister_plugin(self, plugin_id: str, reason: str = "") -> bool:
         """Unregister a plugin from the registry."""
+        plugin_id = plugin_id_or_none(plugin_id)
         with self._lock:
-            if plugin_id not in self._plugins:
+            if plugin_id is None or plugin_id not in self._plugins:
                 mark_action_denied(f"unregister rejected: unknown plugin {plugin_id!r}")
                 return False
 
@@ -413,6 +474,17 @@ class PluginRegistry(Kernel):
         max_version: Optional[str] = None,
     ) -> List[PluginInfo]:
         """Discover plugins matching filter criteria."""
+        if kernel_type is not None:
+            kernel_type = label_or_none(kernel_type)
+            if kernel_type is None:
+                return []
+        if scope is not None:
+            scope = scope_or_none(scope)
+            if scope is None:
+                return []
+        for bound in (min_version, max_version):
+            if bound is not None and label_or_none(bound) is None:
+                return []
         with self._lock:
             results = []
 
@@ -437,6 +509,9 @@ class PluginRegistry(Kernel):
 
     def get_plugin(self, plugin_id: str) -> Optional[PluginInfo]:
         """Get plugin info by ID."""
+        plugin_id = plugin_id_or_none(plugin_id)
+        if plugin_id is None:
+            return None
         with self._lock:
             return self._plugins.get(plugin_id)
 
@@ -451,6 +526,9 @@ class PluginRegistry(Kernel):
         The gateway uses this to execute real capabilities instead of
         constructing a second stub instance for every request.
         """
+        plugin_id = plugin_id_or_none(plugin_id)
+        if plugin_id is None:
+            return None
         with self._lock:
             return self._loaded.get(plugin_id)
 
@@ -470,13 +548,20 @@ class PluginRegistry(Kernel):
         优先无参，``TypeError`` 时退回 ``cls(metadata)``；实例化后依次调
         ``initialize()`` 与 ``activate()``，任一返回 False 或抛错即 FAILED。
         """
+        plugin_id = plugin_id_or_none(plugin_id)
+        if plugin_id is None:
+            return None
         with self._lock:
             info = self._plugins.get(plugin_id)
             if not info:
                 return None
 
-            module_path = info.module_path or (info.metadata or {}).get("module_path")
-            module_file = (info.metadata or {}).get("module_file")
+            metadata = dict_or_empty(info.metadata)
+            module_path = module_path_or_none(info.module_path) \
+                or module_path_or_none(metadata.get("module_path"))
+            module_file = metadata.get("module_file")
+            if not isinstance(module_file, str) or not module_file:
+                module_file = None
             if not module_path and not module_file:
                 info.status = PluginStatus.FAILED
                 info.error = "未登记可加载模块入口（module_path 为空），该条目属于历史占位，无法激活。"
@@ -513,7 +598,7 @@ class PluginRegistry(Kernel):
                 metadata = PluginMetadata(
                     name=info.name,
                     version=info.version,
-                    description=(info.metadata or {}).get("description", ""),
+                    description=text_or_empty(metadata.get("description")),
                 )
                 try:
                     instance = plugin_cls()
@@ -563,8 +648,9 @@ class PluginRegistry(Kernel):
         Reuses :meth:`load_plugin` so the status transition always reflects a
         real, importable instance — never a placeholder.
         """
+        plugin_id = plugin_id_or_none(plugin_id)
         with self._lock:
-            info = self._plugins.get(plugin_id)
+            info = self._plugins.get(plugin_id) if plugin_id else None
             if not info:
                 mark_action_denied(f"activate rejected: unknown plugin {plugin_id!r}")
                 return None
@@ -612,8 +698,9 @@ class PluginRegistry(Kernel):
     @kernel_action("plugin.deactivate_plugin")
     def deactivate_plugin(self, plugin_id: str, reason: str = "") -> bool:
         """Deactivate a loaded plugin."""
+        plugin_id = plugin_id_or_none(plugin_id)
         with self._lock:
-            info = self._plugins.get(plugin_id)
+            info = self._plugins.get(plugin_id) if plugin_id else None
             if not info or info.status != PluginStatus.ACTIVE:
                 mark_action_denied(
                     f"deactivate rejected: plugin {plugin_id!r} "
@@ -660,15 +747,19 @@ class PluginRegistry(Kernel):
         self, plugin_id: str, required_capabilities: List[str]
     ) -> Tuple[bool, List[str]]:
         """Check if a plugin has required capabilities."""
+        plugin_id = plugin_id_or_none(plugin_id)
+        required = capabilities_or_none(required_capabilities)
+        if required is None:
+            # Bare string must not split into single-char caps.
+            raw = required_capabilities
+            return False, [raw] if isinstance(raw, str) and raw else []
         with self._lock:
-            info = self._plugins.get(plugin_id)
+            info = self._plugins.get(plugin_id) if plugin_id else None
             if not info:
                 return False, ["Plugin not found"]
 
-            missing = []
-            for cap in required_capabilities:
-                if cap not in info.capabilities:
-                    missing.append(cap)
+            have = capabilities_or_empty(info.capabilities)
+            missing = [cap for cap in required if cap not in have]
 
             all_present = len(missing) == 0
             return all_present, missing
@@ -825,7 +916,9 @@ def _plugins_auto_start(cfg: Dict[str, Any]) -> bool:
 
     口径与 ``load_runtime_config`` 的 plugins 切片一致（R5-10）。
     """
-    raw = cfg.get("auto_start", True)
+    if not isinstance(cfg, dict) or "auto_start" not in cfg:
+        return True
+    raw = cfg.get("auto_start")
     if isinstance(raw, bool):
         return raw
     if isinstance(raw, str):
@@ -834,7 +927,7 @@ def _plugins_auto_start(cfg: Dict[str, Any]) -> bool:
             return True
         if text in {"0", "false", "no", "off"}:
             return False
-    return True
+    return False
 
 
 def _disk_plugin_roots() -> List[Path]:
