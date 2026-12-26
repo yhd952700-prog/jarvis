@@ -25567,3 +25567,78 @@ def test_librecad_qcad_user_data_roots_rejected() -> None:
         assert needle in macro, (
             f"NSI LibreCADQCAD用户数据根宏缺 {needle}")
     assert "LibreCADQCAD用户数据根" in macro
+
+def test_draftsight_zwcad_user_data_roots_rejected() -> None:
+    """325C: DraftSight/ZWCAD user data roots.
+
+    Documents\\DraftSight (drawings),
+    %APPDATA%\\DraftSight (settings),
+    Documents\\ZWCAD (drawings) and
+    %APPDATA%\\ZWCAD (settings) are in no
+    exact set on any face. Chosen as program,
+    data or backup dir, recursive deletion
+    removes CAD drawings and settings, with
+    no recovery. Reject exactly on all faces;
+    dedicated subdirs and ordinary same-name
+    dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百二十五批 C" in text, (
+            f"{face} DraftSightZWCAD用户数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\documents\\draftsight",
+        "c:\\users\\u\\appdata\\roaming\\draftsight",
+        "c:\\users\\u\\documents\\zwcad",
+        "c:\\users\\u\\appdata\\roaming\\zwcad",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    profile = "C:\\Users\\u"
+    appdata = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(profile + "\\Documents\\DraftSight")
+    assert is_root(appdata + "\\DraftSight\\")
+    assert is_root(profile + "\\Documents\\ZWCAD")
+    assert is_root(appdata + "\\ZWCAD")
+    assert not is_root(
+        profile + "\\Documents\\DraftSight\\JarvisData")
+    assert not is_root("D:\\DraftSight")
+    assert not is_root("D:\\ZWCAD")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in (
+                ("{%USERPROFILE}", "Documents\\DraftSight"),
+                ("{userappdata}", "DraftSight"),
+                ("{%USERPROFILE}", "Documents\\ZWCAD"),
+                ("{userappdata}", "ZWCAD")):
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺DraftSightZWCAD用户"
+                f"数据根 {leaf}")
+        assert "DraftSightZWCAD用户数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ('"DraftSight"', '"ZWCAD"'):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺DraftSightZWCAD用户"
+                f"数据根 {needle}")
+        assert "DraftSightZWCAD用户数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    for needle in ('"$PROFILE\\Documents\\DraftSight"',
+                   '"$R3\\DraftSight"',
+                   '"$PROFILE\\Documents\\ZWCAD"',
+                   '"$R3\\ZWCAD"'):
+        assert needle in macro, (
+            f"NSI DraftSightZWCAD用户数据根宏缺 {needle}")
+    assert "DraftSightZWCAD用户数据根" in macro
