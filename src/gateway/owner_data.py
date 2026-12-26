@@ -409,7 +409,7 @@ async def backup_export(
     anyio 默认 40 线程池——导出是堆棘轮的燃料，线程必须隔离 + 定期换新。
     """
     from .account_backup import export_bundle, remote_export_enabled
-    from .export_pool import get_export_pool
+    from .export_pool import ExportPoolFull, get_export_pool
 
     local = request_is_local(request)
     if not local and not remote_export_enabled():
@@ -458,6 +458,13 @@ async def backup_export(
                 mode=payload.mode,
             ),
         )
+    except ExportPoolFull:
+        _unlink_response_file(response_path)
+        raise HTTPException(
+            status_code=503,
+            detail="导出排队已满，请稍后再试。",
+            headers={"Retry-After": "5"},
+        ) from None
     except Exception:
         _unlink_response_file(response_path)
         raise

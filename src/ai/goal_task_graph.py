@@ -21,6 +21,7 @@ from src.common.atomic_write import (
     read_text_with_retry,
 )
 from src.common.data_paths import workspace_store_path
+from src.common.pool_bounds import bounded_workers
 from src.common.topo_sort import has_cycle as _topo_has_cycle
 from src.common.topo_sort import topological_order_best_effort
 
@@ -636,6 +637,7 @@ Example output format:
 
         # Assign agents to tasks (simple round-robin). 第二季 V8：编排层已
         # 预绑定 assigned_agent（真实成员 Bot）的任务不许被轮换占位覆盖。
+        max_parallel = bounded_workers(max_parallel, default=3)
         agent_ids = [f"agent_{i}" for i in range(max_parallel)]
         for i, task in enumerate(tasks):
             if not task.assigned_agent:

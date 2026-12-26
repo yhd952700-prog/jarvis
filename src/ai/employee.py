@@ -11,6 +11,7 @@ from enum import Enum
 import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout, as_completed
 
+from ..common.pool_bounds import bounded_workers
 from .providers import BaseProvider, get_provider
 
 # 重依赖一律按需导入 —— 本模块会被 ``EmployeeStore`` 拉进名册读取路径，而名册
@@ -703,7 +704,7 @@ class Employee:
         if tasks is None:
             tasks = [t for t in self.task_queue if self.tasks[t].status == TaskStatus.ASSIGNED]
 
-        max_workers = max_workers or len(self.agents)
+        max_workers = bounded_workers(max_workers, default=len(self.agents) or 1)
         results = {}
 
         # Track coordination start
@@ -993,7 +994,8 @@ class AgentPool:
 
         # 内层每波已有界（execute_tasks 默认 3600s）且任务有限，总时长有限；
         # timeout_seconds 给调用方更紧的总界，超时员工记 error、不陪等迟到线程。
-        executor = ThreadPoolExecutor(max_workers=max_workers or len(self.employees))
+        executor = ThreadPoolExecutor(
+            max_workers=bounded_workers(max_workers, default=len(self.employees) or 1))
         try:
             future_to_emp = {}
 

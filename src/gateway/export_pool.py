@@ -232,7 +232,9 @@ def get_export_pool() -> ExportPool:
     global _pool
     with _pool_lock:
         if _pool is None:
-            _pool = ExportPool()
+            # 单例生产口径有界排队：导出重活，队列满显性拒绝（503），
+            # 不让无界 future+口令闭包在内存里堆积。类默认仍可无界（测试/显式）。
+            _pool = ExportPool(max_queue=4)
         return _pool
 
 

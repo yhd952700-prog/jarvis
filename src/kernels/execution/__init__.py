@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from src._time import utc_now
 from src.common.json_codec import json_safe_inputs as _json_safe_inputs
+from src.common.pool_bounds import bounded_workers
 from enum import Enum
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 import json
@@ -2450,7 +2451,7 @@ class ExecutionEngine(Kernel):
                 max_parallel = int(os.environ.get("JARVIS_EXECUTION_MAX_PARALLEL", "4"))
             except (TypeError, ValueError):
                 max_parallel = 4
-            max_parallel = max(1, max_parallel)
+            max_parallel = bounded_workers(max_parallel, default=4)
             workers = min(max_parallel, len(ready_tasks))
             first_error: Optional[BaseException] = None
             executor = ThreadPoolExecutor(

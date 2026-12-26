@@ -58,6 +58,24 @@ logger = logging.getLogger("jarvis.voice.session")
 
 _STREAM_END = object()  # 采集泵流结束标记（队列内哨兵）
 
+#: 采集泵有界队列（与 wake 音频队列同口径 50 块）：思考/播报期间
+#: 麦克风不停，无界队列会把整段音频攒进内存。满时丢最旧块——
+#: 实时音频过期即无用，最新插话必须留得下。
+_INBOX_MAXSIZE = 50
+
+
+def _put_drop_oldest(inbox: "queue.Queue[Any]", item: Any) -> None:
+    while True:
+        try:
+            inbox.put_nowait(item)
+            return
+        except queue.Full:
+            try:
+                inbox.get_nowait()
+            except queue.Empty:
+                continue
+
+
 #: 状态名（前端联动与状态接口共用这套词）。
 STATE_OFF = "off"
 STATE_LISTENING = "listening"
@@ -371,7 +389,7 @@ class VoiceSession:
         with self._lock:
             self._running = True
         self._set_state(STATE_LISTENING)
-        inbox: "queue.Queue[Any]" = queue.Queue()
+        inbox: "queue.Queue[Any]" = queue.Queue(maxsize=_INBOX_MAXSIZE)
         end = _STREAM_END
 
         def _pump() -> None:
@@ -379,11 +397,11 @@ class VoiceSession:
                 for chunk in chunks:
                     if not self._running:
                         break
-                    inbox.put(chunk)
+                    _put_drop_oldest(inbox, chunk)
             except Exception:  # noqa: BLE001 - 采集源断了按流结束处理
                 logger.warning("语音采集源中断", exc_info=True)
             finally:
-                inbox.put(end)
+                _put_drop_oldest(inbox, end)
 
         pump = threading.Thread(target=_pump, name="voice-pump", daemon=True)
         pump.start()

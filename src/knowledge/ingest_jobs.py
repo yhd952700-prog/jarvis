@@ -53,6 +53,7 @@ from .documents import (
 from .extractors import ExtractionCancelled, ExtractionError, LowQualityText
 from .extractors import extract_document
 from src._time import utc_now_iso_aware_seconds as _now
+from src.common.pool_bounds import bounded_workers
 
 logger = logging.getLogger("jarvis.knowledge.ingest_jobs")
 
@@ -347,9 +348,10 @@ class IngestJobManager:
         self._cancel_events: Dict[str, threading.Event] = {}
         self._done_events: Dict[str, threading.Event] = {}
         self._max_queued = max(1, int(max_queued)) if max_queued else _max_queued_jobs()
-        self._max_workers = max_workers
+        # 入库是 CPU/IO 重活且 store 单例：worker 钳 [1,8]，配置天文数字不拉爆线程。
+        self._max_workers = bounded_workers(max_workers, default=2, cap=8)
         self._executor: Optional[ThreadPoolExecutor] = ThreadPoolExecutor(
-            max_workers=max_workers, thread_name_prefix="kb-ingest"
+            max_workers=self._max_workers, thread_name_prefix="kb-ingest"
         )
 
     def _ensure_executor_locked(self) -> ThreadPoolExecutor:

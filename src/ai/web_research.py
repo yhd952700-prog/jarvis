@@ -649,7 +649,7 @@ def search(
     if not resolved:
         errors.append("没有启用任何检索源")
     else:
-        with ThreadPoolExecutor(max_workers=max(1, len(resolved))) as pool:
+        with ThreadPoolExecutor(max_workers=min(32, max(1, len(resolved)))) as pool:
             futures: Dict[Any, tuple[str, float]] = {}
             for name, fn in resolved:
                 if fn is None:

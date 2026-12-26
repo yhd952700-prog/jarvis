@@ -161,14 +161,29 @@ def _accepts_kwarg(fn, name: str) -> bool:
 async def _stream_with_cancel(iterator, cancel_token):
     """把同步生成器搬进异步流；消费端取消时置位令牌并让生产端继续收口。"""
     loop = asyncio.get_running_loop()
-    queue: "asyncio.Queue[object]" = asyncio.Queue()
+    # 有界队列背压：消费端慢/断开时生产线程不得把整段生成攒进内存。
+    queue: "asyncio.Queue[object]" = asyncio.Queue(maxsize=64)
 
     def deliver(value: object) -> None:
+        # 已取消（客户端断开）后帧无人看：直接丢，只让生成器收口释放锁。
+        if cancel_token is not None and getattr(cancel_token, "cancelled", False):
+            return
         try:
-            loop.call_soon_threadsafe(queue.put_nowait, value)
+            future = asyncio.run_coroutine_threadsafe(queue.put(value), loop)
         except RuntimeError:
             # 事件循环已关闭：请求已经结束，继续把生成器跑完以释放会话锁。
-            pass
+            return
+        while True:
+            try:
+                future.result(timeout=0.1)
+                return
+            except TimeoutError:
+                if cancel_token is not None and getattr(
+                        cancel_token, "cancelled", False):
+                    future.cancel()
+                    return
+            except Exception:  # noqa: BLE001 - 循环关闭等：丢帧收口
+                return
 
     def pump() -> None:
         try:
