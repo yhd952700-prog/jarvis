@@ -1253,7 +1253,10 @@ def _neutralize_http_error(
 #: 需要人处理或换谁都一样，不在此列（401/403 的跨厂商回落例外在
 #: FailoverProvider 内单独判定，见 _auth_fallover_allowed）。
 _RETRYABLE_KINDS = frozenset(
-    {"rate_limited", "timeout", "unreachable", "invalid_response"}
+    # server_error：B2 前靠 status>=500 分支可重试，unknown 回落
+    # kind 集合时必须带上，否则已脱敏 5xx 标签失去重试/回落。
+    {"rate_limited", "timeout", "unreachable", "invalid_response",
+     "server_error"}
 )
 
 
@@ -1300,27 +1303,48 @@ def _is_retryable_failure(exc: BaseException) -> bool:
         return False
     if isinstance(exc, ProviderTruncatedError):
         return False
-    status = getattr(exc, "status_code", None)
-    kind = getattr(exc, "upstream_kind", None)
-    # 上下文超限重试 4 次只会让用户多等 4 次同一句错话，历史不会因此变短。
-    if kind == "context_length_exceeded":
-        return False
-    if isinstance(status, int):
-        if status == 429:
-            return kind != "quota_exhausted"
-        if 300 <= status < 500:
-            return False
-        if status >= 500:
-            return True
-        # 2xx 但响应体里是错误对象：按 kind 判断。
-    if isinstance(kind, str) and kind:
-        return kind in _RETRYABLE_KINDS
     if isinstance(exc, (AttributeError, TypeError, IndexError, KeyError)):
         # 解析代码的编程错误：重试 4 次不会让字段长出来，只会掩盖根因。
         return False
     if isinstance(exc, ProviderStreamIncompleteError):
         return True
+    # Hermes B2：reason 已知时 hints.retryable 是唯一重试判定，
+    # status/kind 第二判定退役（billing/policy 不原地重试，
+    # payload/context 只许压缩后重试，见 generate_with_retry）。
+    reason = getattr(exc, "upstream_reason", None)
+    if isinstance(reason, str) and reason and reason != "unknown":
+        hints = getattr(exc, "upstream_hints", None) or {}
+        return bool(hints.get("retryable"))
+    # reason=unknown（已脱敏标签/本地构造无判定）：回落 kind 集合，
+    # 不编造判定。无 kind 的通用瞬态异常维持旧口径可重试。
+    kind = getattr(exc, "upstream_kind", None)
+    if isinstance(kind, str) and kind:
+        return kind in _RETRYABLE_KINDS
     return True
+
+
+def _compress_prompt_for_retry(prompt: str) -> Optional[str]:
+    """should_compress 时把 prompt 压短一次；压不短返回 None。
+
+    唯一压缩权威是 context_compression（只压 JSON/日志工具输出，
+    散文不压、无 Space 日志不压）。含 jarvis-retrieve 取回标记的
+    prompt 拒压，防 Space retrieve-token 被压掉。实测变短才返回，
+    调用方据此只重发一次，绝不原样重发、绝不循环压缩。
+    """
+    if not isinstance(prompt, str) or not prompt:
+        return None
+    if "jarvis-retrieve:" in prompt:
+        return None
+    try:
+        from src.ai.context_compression import compress_tool_output
+
+        outcome = compress_tool_output(prompt, tool_name="retry_compress")
+    except Exception:  # noqa: BLE001 - 压缩失败即不重发，抛原错
+        logger.debug("retry compress failed", exc_info=True)
+        return None
+    if outcome.compressed and len(outcome.text) < len(prompt):
+        return outcome.text
+    return None
 
 
 # ─── 响应解析共用工具 ───────────────────────────────────────
@@ -2305,10 +2329,25 @@ class BaseProvider:
                 logger.debug("retry notification failed", exc_info=True)
 
         last_empty_detail = ""
-        for attempt in range(self.max_retries + 1):
+        compressed_once = False
+        # +2：压缩重发占一格，不挤掉原有重试额度（max_retries=0 也能压一次）。
+        for attempt in range(self.max_retries + 2):
             try:
                 response = self.generate(prompt, **kwargs)
             except Exception as e:
+                # Hermes B2 should_compress：只许压缩变短后重发一次；
+                # 压不短/已压过直接抛原错，绝不原样重试、绝不循环。
+                hints = getattr(e, "upstream_hints", None) or {}
+                if hints.get("should_compress"):
+                    if compressed_once:
+                        raise
+                    compressed_once = True
+                    shorter = _compress_prompt_for_retry(prompt)
+                    if shorter is None or len(shorter) >= len(prompt):
+                        raise
+                    prompt = shorter
+                    _notify_retry()
+                    continue
                 if not _is_retryable_failure(e):
                     raise
                 # 超时/连接类只重试一次：第一次多半是模型还在加载，第二次
