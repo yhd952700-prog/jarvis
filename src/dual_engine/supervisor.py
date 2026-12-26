@@ -1478,6 +1478,7 @@ class SidecarSupervisor:
         # signalled. BaseException propagates.
         held_entrants: set[tuple[int, int, int]] = set()
         held_threads: set[int] = set()
+        held_candidates: set[int] = set()
         for attempt in range(2):
             with self._lock:
                 current = threading.get_ident()
@@ -1609,8 +1610,39 @@ class SidecarSupervisor:
                 held_threads = {
                     id(thread)
                     for thread in live_monitors + threads}
+                held_candidates = {
+                    id(c) for c in candidates if c}
                 if monitor is not None:
                     held_threads.add(id(monitor))
+            else:
+                # Spawning held (340B): confirm
+                # verdict judged only the confirm
+                # read; a live ownerless spawning
+                # registering during it was never
+                # judged and the verdict read
+                # fully-stopped beside it (339B
+                # verdict twins, startup twin
+                # above). Late outside
+                # first-plus-confirm known set
+                # judged here; dead late doubts
+                # nothing.
+                known = held_candidates | {
+                    id(c) for c in candidates if c}
+                with self._lock:
+                    late = [c for c in
+                            [self._child,
+                             self._spawning_child,
+                             *self._survivors]
+                            if c is not None
+                            and id(c) not in known]
+                try:
+                    if self._any_survivor_standing(late):
+                        return False
+                except Exception:
+                    logger.exception(
+                        "dual-engine fully-stopped "
+                        "verdict failed; retrying")
+                    return False
         return True
 
     def ensure_running(
@@ -13913,8 +13945,26 @@ class SidecarSupervisor:
         with self._lock:
             confirm = [self._child, self._spawning_child,
                        *self._survivors]
-        return self._any_survivor_standing(
-            c for c in confirm if c is not None)
+        if self._any_survivor_standing(
+                c for c in confirm if c is not None):
+            return True
+        # Spawning held (340B): confirm verdict
+        # judged only the confirm read; a live
+        # ownerless spawning registering during
+        # it was never judged and the verdict
+        # read no-standing beside it (339B
+        # verdict twins). Late outside
+        # first-plus-confirm known set judged
+        # here; dead late doubts nothing.
+        known = {id(c) for c in candidates if c} | {
+            id(c) for c in confirm if c}
+        with self._lock:
+            late = [c for c in
+                    [self._child, self._spawning_child,
+                     *self._survivors]
+                    if c is not None
+                    and id(c) not in known]
+        return self._any_survivor_standing(late)
 
     def _prune_survivors_locked(self) -> None:
         """Drop measured-dead survivors; caller holds _lock.
