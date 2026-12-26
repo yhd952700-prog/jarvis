@@ -3175,6 +3175,23 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$PROFILE\Saved Games\DCS"
     StrCpy $R0 1
   ${EndIf}
+  ; 影音创作用户数据根精确同拒（第三百一十批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert
+  ; 精确根集）：$DOCUMENTS\Adobe\Premiere Pro
+  ; （auto-save/previews）、$R3\Adobe\After
+  ; Effects（settings）、$R3\Blackmagic
+  ; Design\DaVinci Resolve（config/database）
+  ; 与 $DOCUMENTS\Image-Line\FL Studio
+  ; （projects/presets）本身三面零覆盖——
+  ; 卸载 RMDir /r 连带删用户工程与设置，
+  ; 再无恢复。精确相等即拒；专用子目录
+  ; 照常放行。
+  ${If} ${DIR} == "$DOCUMENTS\Adobe\Premiere Pro"
+  ${OrIf} ${DIR} == "$R3\Adobe\After Effects"
+  ${OrIf} ${DIR} == "$R3\Blackmagic Design\DaVinci Resolve"
+  ${OrIf} ${DIR} == "$DOCUMENTS\Image-Line\FL Studio"
+    StrCpy $R0 1
+  ${EndIf}
   ${If} $R0 == 1
     !if "${MSG}" != ""
       MessageBox MB_ICONSTOP "${MSG}"

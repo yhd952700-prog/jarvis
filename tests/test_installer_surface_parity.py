@@ -24419,3 +24419,87 @@ def test_simulator_user_data_roots_rejected() -> None:
         assert needle in macro, (
             f"NSI 模拟器用户数据根宏缺 {needle}")
     assert "模拟器用户数据根" in macro
+
+
+def test_av_creation_user_data_roots_rejected() -> None:
+    """310C: AV creation user data roots.
+
+    Documents\\Adobe\\Premiere Pro (auto-save/
+    previews), AppData\\Roaming\\Adobe\\After
+    Effects (settings), AppData\\Roaming\\
+    Blackmagic Design\\DaVinci Resolve (config/
+    database) and Documents\\Image-Line\\FL
+    Studio (projects/presets) are in no exact
+    set on any face. Chosen as program, data or
+    backup dir, recursive deletion removes user
+    projects and settings, with no recovery.
+    Reject exactly on all faces; dedicated
+    subdirs and ordinary same-name dirs stay
+    allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百一十批 C" in text, (
+            f"{face} 影音创作用户数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\documents\\adobe\\premiere pro",
+        "c:\\users\\u\\appdata\\roaming\\adobe\\after effects",
+        "c:\\users\\u\\appdata\\roaming\\blackmagic design"
+        "\\davinci resolve",
+        "c:\\users\\u\\documents\\image-line\\fl studio",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    docs = "C:\\Users\\u\\Documents"
+    appdata = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(docs + "\\Adobe\\Premiere Pro")
+    assert is_root(appdata + "\\Adobe\\After Effects\\")
+    assert is_root(
+        appdata + "\\Blackmagic Design\\DaVinci Resolve")
+    assert is_root(docs + "\\Image-Line\\FL Studio")
+    assert not is_root(
+        docs + "\\Adobe\\Premiere Pro\\JarvisData")
+    assert not is_root("D:\\Premiere Pro")
+    assert not is_root("D:\\FL Studio")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in (
+                ("{userdocs}", "Adobe\\Premiere Pro"),
+                ("{userappdata}", "Adobe\\After Effects"),
+                ("{userappdata}",
+                 "Blackmagic Design\\DaVinci Resolve"),
+                ("{userdocs}", "Image-Line\\FL Studio")):
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺影音创作用户"
+                f"数据根 {leaf}")
+        assert "影音创作用户数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ('"Documents\\Adobe") "Premiere Pro"',
+                       '"Adobe") "After Effects"',
+                       '"Blackmagic Design") "DaVinci Resolve"',
+                       '"Documents\\Image-Line") "FL Studio"'):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺影音创作用户"
+                f"数据根 {needle}")
+        assert "影音创作用户数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    for needle in ('"$DOCUMENTS\\Adobe\\Premiere Pro"',
+                   '"$R3\\Adobe\\After Effects"',
+                   '"$R3\\Blackmagic Design\\DaVinci Resolve"',
+                   '"$DOCUMENTS\\Image-Line\\FL Studio"'):
+        assert needle in macro, (
+            f"NSI 影音创作用户数据根宏缺 {needle}")
+    assert "影音创作用户数据根" in macro

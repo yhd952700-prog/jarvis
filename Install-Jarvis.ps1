@@ -3284,7 +3284,24 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "iRacing" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Assetto Corsa" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Automobilista 2" }),
-    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Saved Games") "DCS" })
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Saved Games") "DCS" }),
+  # 影音创作用户数据根精确同拒（第三百一十批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：
+  # Documents\Adobe\Premiere Pro（auto-save/
+  # previews）、AppData\Roaming\Adobe\After
+  # Effects（settings）、AppData\Roaming\
+  # Blackmagic Design\DaVinci Resolve
+  # （config/database）与 Documents\
+  # Image-Line\FL Studio（projects/presets）
+  # 本身三面零覆盖——选作程序/数据/备份
+  # 目录，卸载递归删连带删用户工程与设置，
+  # 再无恢复。精确相等即拒；专用子目录与
+  # 普通同名目录照常放行。
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents\Adobe") "Premiere Pro" }),
+    $(if ($env:APPDATA) { Join-Path (Join-Path $env:APPDATA "Adobe") "After Effects" }),
+    $(if ($env:APPDATA) { Join-Path (Join-Path $env:APPDATA "Blackmagic Design") "DaVinci Resolve" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents\Image-Line") "FL Studio" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -6616,7 +6633,24 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "iRacing" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Assetto Corsa" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "Automobilista 2" }),
-    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Saved Games") "DCS" })
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Saved Games") "DCS" }),
+  # 影音创作用户数据根精确同拒（第三百一十批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：
+  # Documents\Adobe\Premiere Pro（auto-save/
+  # previews）、AppData\Roaming\Adobe\After
+  # Effects（settings）、AppData\Roaming\
+  # Blackmagic Design\DaVinci Resolve
+  # （config/database）与 Documents\
+  # Image-Line\FL Studio（projects/presets）
+  # 本身三面零覆盖——选作程序/数据/备份
+  # 目录，卸载递归删连带删用户工程与设置，
+  # 再无恢复。精确相等即拒；专用子目录与
+  # 普通同名目录照常放行。
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents\Adobe") "Premiere Pro" }),
+    $(if ($env:APPDATA) { Join-Path (Join-Path $env:APPDATA "Adobe") "After Effects" }),
+    $(if ($env:APPDATA) { Join-Path (Join-Path $env:APPDATA "Blackmagic Design") "DaVinci Resolve" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents\Image-Line") "FL Studio" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
