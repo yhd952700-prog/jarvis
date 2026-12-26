@@ -91,7 +91,10 @@ def test_emotion_overlap_not_double_counted():
     assert r.emotions["anger"] == 0.0
     r = s.detect_emotions("amazing")
     assert abs(sum(r.emotions.values()) - 1.0) < 0.01
-    assert r.confidence == 0.5  # joy/surprise tie, split not doubled
+    # joy/surprise tie, split not doubled; shares are against
+    # the neutral mass (emotion-sweep), so 1.5/(1.5+1.5+1).
+    assert r.confidence == 0.375
+    assert r.emotions["joy"] == r.emotions["surprise"] == 0.375
 
 
 def test_aspect_clause_attribution():

@@ -365,12 +365,17 @@ class SentimentPlugin(BasePlugin):
         self._increment_call_count()
         text = self._checked_text(text)
 
+        from src.common.emotion_value import (
+            emotion_shares,
+            text_emotion_evidence,
+        )
         if not text or not text.strip():
+            primary, confidence, emotions = emotion_shares({})
             return EmotionResult(
                 text=text,
-                primary_emotion="neutral",
-                emotions={"neutral": 1.0},
-                confidence=0.5,
+                primary_emotion=primary,
+                emotions=emotions,
+                confidence=confidence,
             )
 
         words = self._tokenize(text)
@@ -381,8 +386,11 @@ class SentimentPlugin(BasePlugin):
             multiplier = 1.0
 
             from src.common.dictionary_value import lexicon_multiplier
+            # Emotion judgement authority (emotion-sweep
+            # 2026-12-26): diminishers apply here too --
+            # "slightly angry" is not "angry".
             multiplier = lexicon_multiplier(
-                words, i, self.INTENSIFIERS, {})
+                words, i, self.INTENSIFIERS, self.DIMINISHERS)
 
             # Sentiment judgement authority: a negated emotion
             # is evidence of absence, never of the opposite
@@ -395,35 +403,20 @@ class SentimentPlugin(BasePlugin):
                     word_lower, self.EMOTION_WORDS):
                 emotion_scores[emotion] += weight * multiplier
 
-        if not emotion_scores:
-            return EmotionResult(
-                text=text,
-                primary_emotion="neutral",
-                emotions={"neutral": 1.0},
-                confidence=0.5,
-            )
+        # Chinese words and emoji are emotion evidence the
+        # English tokenizer cannot see (emotion authority).
+        for emotion, weight in text_emotion_evidence(text).items():
+            emotion_scores[emotion] += weight
 
-        # Normalize scores
-        total = sum(emotion_scores.values())
-        normalized = {
-            emotion: round(score / total, 3)
-            for emotion, score in emotion_scores.items()
-        }
-
-        # Find primary emotion
-        primary = max(normalized, key=normalized.get)
-        confidence = normalized[primary]
-
-        # Ensure all 6 emotions are present
-        all_emotions = {e: 0.0 for e in self.EMOTION_WORDS}
-        all_emotions.update(normalized)
-        all_emotions = {k: round(v, 3) for k, v in all_emotions.items()}
-
+        # Shares against the neutral mass, one stable shape
+        # (six emotions + neutral): one weak word no longer
+        # claims confidence 1.0.
+        primary, confidence, emotions = emotion_shares(emotion_scores)
         return EmotionResult(
             text=text,
             primary_emotion=primary,
-            emotions=all_emotions,
-            confidence=round(confidence, 3),
+            emotions=emotions,
+            confidence=confidence,
         )
 
     def analyze_aspect(self, text: str) -> AspectSentimentResult:

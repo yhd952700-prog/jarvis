@@ -396,7 +396,11 @@ def emotion_triage(space_id: str, *, messages: Any) -> dict:
             if probe.stopped:
                 break
             try:
-                owner = subject in ("owner", "hughes", "self")
+                # Emotion judgement authority (emotion-sweep
+                # 2026-12-26): casing/whitespace must not
+                # bypass the owner-profiling refusal.
+                from src.common.emotion_value import is_owner_subject
+                owner = is_owner_subject(subject)
             except BaseException as exc:  # noqa: BLE001
                 probe.error("subject_probe", exc)
                 break
@@ -412,6 +416,13 @@ def emotion_triage(space_id: str, *, messages: Any) -> dict:
                 if not probe.stopped:
                     probe.refuse("refuse_message_id",
                                  "message id required")
+                break
+            if mid in ids:
+                # One message, one queue entry: a duplicated
+                # id would be triaged (and human-handled)
+                # twice under two scores.
+                probe.refuse("refuse_duplicate_id",
+                             "duplicate message id")
                 break
             raw = _get(probe, msg, "sentiment_score")
             if probe.stopped:
