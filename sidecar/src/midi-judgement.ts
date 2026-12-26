@@ -303,8 +303,10 @@ function judgeParseData(data: DataFact): Verdict {
   const header = parseHeader(data);
   const bounds = trackBounds(data.bytes, header.pos, header.tracks);
   const tempoEvents: Array<[number, number]> = [[0, DEFAULT_TEMPO_US]];
-  const open = new Map<string, Array<[number, number]>>();
+  // Open entries are [startTick, velocity, pedalHeld].
+  const open = new Map<string, Array<[number, number, boolean]>>();
   const openOrder: Array<[number, number, string]> = [];
+  const pedalDown = new Set<number>();
   const notes: Note[] = [];
   let lastTick = 0;
   for (const [start, end] of bounds) {
@@ -361,13 +363,41 @@ function judgeParseData(data: DataFact): Verdict {
       }
       const kind = event.status & 0xf0;
       const channel = event.status & 0x0f;
+      if (kind === 0xb0 && event.payload[0] === 64) {
+        // Harmony-sweep 2026-12-26: sustain pedal CC64,
+        // down at value >=64. Note-offs while down hold
+        // until the pedal lifts on that channel; ignoring
+        // the pedal judged a sounding chord as ended at
+        // key release.
+        if (event.payload[1] >= 64) {
+          pedalDown.add(channel);
+        } else {
+          pedalDown.delete(channel);
+          for (const [openChannel, pitch, key] of openOrder) {
+            if (openChannel !== channel) continue;
+            const stack = open.get(key)!;
+            for (let i = stack.length - 1; i >= 0; i -= 1) {
+              if (!stack[i][2]) continue;
+              const [startTick, velocity] = stack.splice(i, 1)[0];
+              notes.push({
+                pitch,
+                velocity,
+                channel,
+                start: startTick,
+                duration: Math.max(0, event.tick - startTick),
+              });
+            }
+          }
+        }
+        continue;
+      }
       if (kind === 0x90 && event.payload[1] > 0) {
         const key = `${channel}:${event.payload[0]}`;
         if (!open.has(key)) {
           open.set(key, []);
           openOrder.push([channel, event.payload[0], key]);
         }
-        open.get(key)!.push([event.tick, event.payload[1]]);
+        open.get(key)!.push([event.tick, event.payload[1], false]);
       } else if (
         kind === 0x80
         || (kind === 0x90 && event.payload[1] === 0)
@@ -383,12 +413,14 @@ function judgeParseData(data: DataFact): Verdict {
           // open on is an orphan, never a negative duration.
           let pick = -1;
           for (let i = 0; i < stack.length; i += 1) {
-            if (stack[i][0] <= event.tick
+            if (!stack[i][2] && stack[i][0] <= event.tick
                 && (pick < 0 || stack[i][0] < stack[pick][0])) {
               pick = i;
             }
           }
-          if (pick >= 0) {
+          if (pick >= 0 && pedalDown.has(channel)) {
+            stack[pick][2] = true;
+          } else if (pick >= 0) {
             const [startTick, velocity] = stack.splice(pick, 1)[0];
             notes.push({
               pitch: event.payload[0],
