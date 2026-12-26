@@ -45,7 +45,7 @@ def test_file_entry_detail():
     # 76 文件行可点进详情卡，演示诚实未上传
     assert 'data-wk-act","file-detail"' in INDEX
     assert 'act==="file-detail"' in INDEX
-    assert "演示文件只在本机，未上传" in INDEX
+    assert "添加演示文件" not in INDEX
     assert "关闭详情" in INDEX
 
 

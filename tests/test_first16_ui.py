@@ -111,15 +111,15 @@ def test_usable_entries_and_group_cards_mounted():
     for card in ("经营工具（当前空间）", "创作工具（当前空间）",
                  "音乐工具（当前空间）"):
         assert card in HTML, card
-    assert 'if(st.tab==="tasks")frag.appendChild(bizBody());' in HTML
-    assert "frag.appendChild(createBody())" in HTML
-    assert "frag.appendChild(musicBody())" in HTML
+    assert 'if(st.tab==="tasks")adv.push(bizBody());' in HTML
+    assert "adv.push(createBody())" in HTML
+    assert "adv.push(musicBody())" in HTML
 
 
 def test_unbuilt_only_register_no_fake_buttons():
     for name in UNBUILT:
         assert f'f16Unbuilt(card,"{name}"' in HTML, name
-    assert "未建登记（诚实标注，不假装可用）" in HTML
+    assert "还没建好（如实标注，不假装可用）" in HTML
     # 登记行不带按钮：f16Unbuilt 固定空 acts
     assert "card.appendChild(wkRow(main,[]))}" in HTML
     for act in ('wkBtn("create-video', 'wkBtn("create-live',
@@ -128,7 +128,7 @@ def test_unbuilt_only_register_no_fake_buttons():
 
 
 def test_honest_unconnected_and_approval_gates():
-    assert "还没连接后端，下面是入口登记面，未读取、不显示假数据。" in HTML
+    assert "还没连接后端，下面这些工具还没读取、不显示假数据。" in HTML
     assert "后端入口还没接通（HTTP" in HTML
     assert "没有显示假数据" in HTML
     # 发送/发布/下单恒审批门文案在位

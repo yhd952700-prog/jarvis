@@ -13,21 +13,21 @@ ROOT = Path(__file__).resolve().parents[1]
 HTML = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
 
 SECTIONS = (
-    "性能调优（缓存与 CI 预算门，无界面调参）",
+    "性能调优（不在页面里调）",
     "灾备演练（备份恢复演练，异地未配置不上传）",
-    "离线同步（CRDT 同步权威，离线壳由 Service Worker 登记）",
+    "离线同步",
     "插件沙箱（插件清单只读，沙箱执行在后端）",
-    "链路追踪（OTel 追踪状态，只读）",
-    "混沌测试（隔离临时目录演练，不碰真数据）",
-    "数据迁移（Alembic 迁移注册表，迁移不经页面执行）",
-    "消息队列（事件总线与 outbox，队列不经页面投递）",
+    "运行追踪（只读）",
+    "故障演练（在隔离目录里练，不碰真数据）",
+    "数据迁移（不在页面里执行）",
+    "消息队列（不在页面里发）",
     "全文搜索（已有入口：顶栏全局搜索）",
     "向量搜索（已有入口：顶栏全局搜索）",
-    "断点恢复（任务 checkpoint 与 journal 水位）",
-    "热更新（签名更新器与通道，正式包门不绕）",
+    "断点恢复（任务中断后接着跑）",
+    "软件更新（走正式包流程）",
     "国际化（已有入口：设置→语言）",
     "代码审查（代码图谱状态，只读）",
-    "自动测试（CI 与本地测试套件，无界面执行面）",
+    "自动测试（不在页面里跑）",
     "服务器监控（已有入口：设置→系统状态）",
 )
 
@@ -40,8 +40,8 @@ RETAINED_KEYS = (
 def test_sixteen_sections_mounted_no_new_top_entry():
     for label in SECTIONS:
         assert label in HTML, label
-    assert "技术工具（存量权威，当前空间）" in HTML
-    assert "frag.appendChild(stock16Body())" in HTML
+    assert "技术工具（当前空间）" in HTML
+    assert "adv.push(stock16Body())" in HTML
     # 安全工具之后挂载，任务内页
     assert HTML.index("securityBody())") < HTML.index("stock16Body())")
     for menu in ('"工作"', '"组织架构"', '"连接模型"', '"设置"'):
@@ -66,33 +66,33 @@ def test_adapter_calls_match_gateway_contract():
     ):
         assert call in HTML, call
     for key in RETAINED_KEYS:
-        assert f'wkBtn("stock16-retained","核登记","{key}")' in HTML, key
+        assert f'wkBtn("stock16-retained","查看状态","{key}")' in HTML, key
     # overview retained 响应键按契约读
     assert "d.retained" in HTML and "hit.authority" in HTML
 
 
 def test_existing_entries_registered_not_duplicated():
     for note in ("备份状态已有入口：设置→备份",
-                 "知识混合检索（向量+关键词）已在全局搜索接通",
-                 "英文词典已接通，第二语言待触发",
-                 "健康与指标已在设置系统状态接通"):
+                 "已经能在顶栏全局搜索里用",
+                 "英文已经接通",
+                 "已经能在设置的系统状态里看"):
         assert note in HTML, note
 
 
 def test_honest_no_fake_execution():
-    assert "还没连接后端，下面是入口登记面，未读取、不显示假数据。" in HTML
+    assert "还没连接后端，下面这些工具还没读取、不显示假数据。" in HTML
     assert 'f16Run("stock16"' in HTML
-    for note in ("不假装调参", "页面不假装执行",
-                 "迁移不经页面执行", "队列不经页面投递",
+    for note in ("不假装能调", "页面不假装执行",
+                 "数据迁移（不在页面里执行）", "消息队列（不在页面里发）",
                  "不绕正式包门", "overview 未登记此项"):
         assert note in HTML, note
 
 
 def test_danger_drills_color_and_confirm():
     assert 'stock16DangerBtn("stock16-dr-drill","跑恢复演练")' in HTML
-    assert 'stock16DangerBtn("stock16-chaos-run","跑混沌演练")' in HTML
+    assert 'stock16DangerBtn("stock16-chaos-run","跑故障演练")' in HTML
     assert 'confirm("跑一次备份恢复演练？' in HTML
-    assert 'confirm("跑一次混沌演练？' in HTML
+    assert 'confirm("跑一次故障演练？' in HTML
 
 
 def test_touch_target_token_44():

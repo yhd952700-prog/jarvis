@@ -201,6 +201,6 @@ def test_ui_adapter_and_data_card_wired_no_new_top_entry():
     assert '"/v1/data' in html
     # 数据卡只进工作页文件与成果内页，一级菜单不变
     assert "dataBody" in html
-    assert 'if(st.tab==="files")frag.appendChild(dataBody())' in html
+    assert 'if(st.tab==="files")adv.push(dataBody())' in html
     for menu in ('"工作"', '"组织架构"', '"连接模型"', '"设置"'):
         assert menu in html

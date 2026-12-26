@@ -345,7 +345,7 @@ def test_ui_adapter_and_host_card_present_no_new_entry():
         assert f"{name}: {name}" in html, name
     assert "/v1/intelligence" in html
     assert "function intelBody()" in html
-    assert 'st.tab==="tasks"||st.tab==="memory")frag.appendChild(intelBody())' \
+    assert 'st.tab==="tasks"||st.tab==="memory")adv.push(intelBody())' \
         in html
     # 菜单不变：工作页 tab 清单仍为六项，无智能一级入口
     assert ('[["tasks","任务"],["calendar","日历"],["routines","例行"],'

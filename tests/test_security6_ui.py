@@ -27,7 +27,7 @@ SECTIONS = (
     "HMAC 签名（密钥只按名从保险库取，不回显、页面不传密钥）",
     "防篡改审计链（候选链面，非运行时审计权威，无异地副本）",
     "硬件钥匙账本（只存公钥指纹，非真 WebAuthn 仪式）",
-    "隐私计算（差分隐私预算，小格抑制，不冒充形式化保证）",
+    "隐私计算（小数目不单独显示，保护个人数据）",
     "分级限流（网关进程内令牌桶，重启清零，非分布式限流）",
 )
 
@@ -78,13 +78,13 @@ def test_six_sections_mounted_no_new_top_entry():
     for label in SECTIONS:
         assert label in HTML, label
     assert "安全工具（当前空间，Owner 专属）" in HTML
-    assert "frag.appendChild(securityBody())" in HTML
+    assert "adv.push(securityBody())" in HTML
     for menu in ('"工作"', '"组织架构"', '"连接模型"', '"设置"'):
         assert menu in HTML, menu
 
 
 def test_honest_unconnected_no_fake_data():
-    assert "还没连接后端，下面是入口登记面，未读取、不显示假数据。" in HTML
+    assert "还没连接后端，下面这些工具还没读取、不显示假数据。" in HTML
     assert 'f16Run("sec6"' in HTML
     assert "后端入口还没接通（HTTP" in HTML
     # 诚实边界文案

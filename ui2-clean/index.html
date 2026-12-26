@@ -12931,7 +12931,7 @@ var _phShow=window.phShow;
 "use strict";
 var st={tab:"tasks",err:"",loading:false,tasks:[],total:null,taskStatus:"",taskSort:"newest",mem:[],files:[],path:"",
  curEmp:"",curEntries:[],curErr:"",
- demoTasks:[],demoMem:[],demoFiles:[],detail:null,fileDetail:null,confirm:"",q:"",
+ demoTasks:[],demoMem:[],detail:null,fileDetail:null,confirm:"",q:"",
  recoveryRuns:[],recoveryErr:"",market:null,marketErr:"",inquiry:null,inquiryErr:"",
  routines:[],demoRoutines:[],pausedAll:false,rtEdit:"",rtRuns:null,rtRunsFor:"",
  calEvents:[],calDue:[],calMsg:"",meetings:[],meetUpcoming:[],meetGoogle:[],
@@ -12946,7 +12946,7 @@ var st={tab:"tasks",err:"",loading:false,tasks:[],total:null,taskStatus:"",taskS
  create:{msg:"",detail:"",drafts:[]},
  music:{msg:"",detail:"",playlists:[],tracks:[],playlistId:""},
  sec6:{msg:"",detail:"",sessions:[],keys:[],records:[],createdSession:""},
- stock16:{msg:"",detail:""}};
+ stock16:{msg:"",detail:""},advTools:{}};
 var TST={pending_assignment:"待指派",pending:"待执行",running:"执行中",
  reviewing:"复核中",completed:"已完成",failed:"失败",cancelled:"已取消",
  waiting_approval:"等待审批"};
@@ -13616,7 +13616,7 @@ var knowledgeBridge={
     st.kn.msg="导入失败：读不到文件内容（"+e.message+"）。";render()})}
  }};
 function curatedBody(){
- var card=wkCard([wkEl("div","k","精选记忆（Hermes 有界层）")],
+ var card=wkCard([wkEl("div","k","精选记忆")],
   "margin-bottom:12px");
  if(!live()){card.appendChild(wkEl("p","sub",
   "演示模式未连接后端，精选记忆不显示假数据。"));return card}
@@ -13625,7 +13625,7 @@ function curatedBody(){
    emps().map(function(e){return [e.id,e.name,st.curEmp===e.id]})),
   wkBtn("cur-load","读取")));
  card.appendChild(wkForm(
-  wkInput("data-wk-cur-in","记一条精选记忆（有界，超限拒绝）","新增精选记忆"),
+  wkInput("data-wk-cur-in","记一条精选记忆（条数有限，超限会拒绝）","新增精选记忆"),
   wkBtn("cur-add","记住")));
  if(st.curErr){var err=wkEl("p","sub",st.curErr);
   err.setAttribute("role","alert");card.appendChild(err)}
@@ -13661,13 +13661,8 @@ function filesBody(){
   wkBtn("file-search","搜索"),
   st.path?wkBtn("file-up","上一级"):null));
  if(st.path)frag.appendChild(wkEl("p","sub","当前目录："+st.path));
- if(!live()){
-  var label=wkEl("label","chip","添加演示文件");
-  var file=document.createElement("input");file.type="file";
-  file.setAttribute("data-wk-demo-file","");file.hidden=true;
-  label.appendChild(file);frag.appendChild(wkForm(label))}
- var items=live()?st.files:st.demoFiles;
- if(!items.length){frag.appendChild(wkEmpty("暂无文件",live()?"任务产出或上传的文件会出现在这里，点文件名可看详情。":"添加演示文件后点文件名可看详情；未连接后端，文件不会上传。"));return frag}
+ var items=live()?st.files:[];
+ if(!items.length){frag.appendChild(wkEmpty("暂无文件",live()?"任务产出或上传的文件会出现在这里，点文件名可看详情。":"还没连接后端，连接后任务产出或上传的文件会出现在这里。"));return frag}
  frag.appendChild(wkCard(items.map(function(x){
   var path=x.rel_path||x.path||x.name||"",isDir=x.type==="dir";
   var main=wkEl("div");
@@ -13685,7 +13680,7 @@ function filesBody(){
   if(isDir)acts=[wkBtn("file-open","打开",path)];
   else if(live())acts=[wkBtn("file-dl","下载",path),
    wkBtn("file-del",st.confirm==="filedel:"+path?"确认申请删除":"申请删除",path)];
-  else acts=[wkEl("span","chip","演示 · 未上传")];
+  else acts=[];
   return wkRow(main,acts)})));
  if(st.fileDetail){
   var fd=st.fileDetail;
@@ -13699,7 +13694,7 @@ function filesBody(){
    +(fd.path&&fd.path!==fd.name?" · "+fd.path:"")));
   dmain.appendChild(wkEl("small",null,live()
    ?"后端文件条目；下载与删除申请在上方行内，删除须经审批。"
-   :"未连接后端：演示文件只在本机，未上传，没有后端版本与校验信息。"));
+   :"还没连接后端，连接后这里显示真实文件。"));
   dcard.appendChild(wkRow(dmain,[wkBtn("file-detail-close","关闭详情")]));
   frag.appendChild(dcard)}
  if(live()){var note=wkEl("p","sub","删除须经审批，申请后文件不会立即消失。");
@@ -14075,7 +14070,7 @@ function lifeDetail(d){st.life.detail=JSON.stringify(d,null,2).slice(0,4000)}
    发布/下单恒走审批门。未建四项只有登记行、无按钮。 */
 function f16Head(card,key,title){
  if(!live())card.appendChild(wkEl("p","sub",
-  "还没连接后端，下面是入口登记面，未读取、不显示假数据。"));
+  "还没连接后端，下面这些工具还没读取、不显示假数据。"));
  else if(!spaceId())card.appendChild(wkEl("p","sub",
   "先在左栏选一个空间，工具按空间隔离（服务端验成员）。"));
  if(st[key].msg)card.appendChild(wkEl("p","sub",st[key].msg))}
@@ -14269,7 +14264,7 @@ function createBody(){
   "粘贴文章正文（Markdown）","SEO 正文",4));
  card.appendChild(wkForm(wkBtn("create-seo-check","检查文章"),
   wkBtn("create-seo-reports","看检查报告")));
- card.appendChild(wkEl("div","k","未建登记（诚实标注，不假装可用）"));
+ card.appendChild(wkEl("div","k","还没建好（如实标注，不假装可用）"));
  f16Unbuilt(card,"短视频剪辑",
   "未建：剪辑面暂缓；触发条件为剪辑引擎选型与许可核清后另行立项。");
  f16Unbuilt(card,"直播助手",
@@ -14315,7 +14310,7 @@ function musicBody(){
   wkInput("data-wk-music-semitones","移调半音，如 2","移调半音","2"),
   wkBtn("music-midi-analyze","分析 MIDI"),
   wkBtn("music-midi-transpose","移调")));
- card.appendChild(wkEl("div","k","未建登记（诚实标注，不假装可用）"));
+ card.appendChild(wkEl("div","k","还没建好（如实标注，不假装可用）"));
  f16Unbuilt(card,"作曲",
   "未建：生成式作曲权重许可未核清、未集成；许可核清后触发。");
  f16Unbuilt(card,"混音",
@@ -14396,7 +14391,7 @@ function securityBody(){
   card.appendChild(wkRow(main,[
    sec6DangerBtn("sec6-hw-revoke","撤销钥匙",k.credential_id)]))});
  card.appendChild(wkEl("div","k",
-  "隐私计算（差分隐私预算，小格抑制，不冒充形式化保证）"));
+  "隐私计算（小数目不单独显示，保护个人数据）"));
  card.appendChild(wkForm(
   wkInput("data-wk-sec6-count","原始计数（不回显）","隐私计数"),
   wkInput("data-wk-sec6-epsilon","epsilon，如 0.1","隐私 epsilon","0.1"),
@@ -14415,64 +14410,64 @@ function securityBody(){
   wkBtn("sec6-rate-tiers","看限流分级")));
  f16Detail(card,"sec6");
  return card}
-/* 存量权威16技术工具卡（详见 programme 日志） */
+/* 技术工具卡（详见 programme 日志） */
 function stock16DangerBtn(act,label){
  var b=wkBtn(act,label);b.className="chip chip-danger";return b}
 function stock16Sec(card,title,note){
  card.appendChild(wkEl("div","k",title));
  if(note)card.appendChild(wkEl("p","sub",note))}
 function stock16Body(){
- var card=wkCard([wkEl("div","k","技术工具（存量权威，当前空间）")],
+ var card=wkCard([wkEl("div","k","技术工具（当前空间）")],
   "margin-top:12px");
  f16Head(card,"stock16");
- stock16Sec(card,"性能调优（缓存与 CI 预算门，无界面调参）",
-  "唯一权威 performance/cache+CI预算门；此处只核登记，不假装调参。");
- card.appendChild(wkForm(wkBtn("stock16-retained","核登记","performance_tuning")));
+ stock16Sec(card,"性能调优（不在页面里调）",
+  "性能由系统自己管，这里只看状态，不假装能调。");
+ card.appendChild(wkForm(wkBtn("stock16-retained","查看状态","performance_tuning")));
  stock16Sec(card,"灾备演练（备份恢复演练，异地未配置不上传）",
   "备份状态已有入口：设置→备份；此处补恢复演练（真跑演练，须确认）。");
  card.appendChild(wkForm(
   stock16DangerBtn("stock16-dr-drill","跑恢复演练")));
- stock16Sec(card,"离线同步（CRDT 同步权威，离线壳由 Service Worker 登记）",
-  "唯一权威 sync pycrdt CRDT；无网关同步按钮，只核登记。");
- card.appendChild(wkForm(wkBtn("stock16-retained","核登记","offline_sync")));
+ stock16Sec(card,"离线同步",
+  "断网时的数据同步由系统自己管，这里只看状态。");
+ card.appendChild(wkForm(wkBtn("stock16-retained","查看状态","offline_sync")));
  stock16Sec(card,"插件沙箱（插件清单只读，沙箱执行在后端）",
   "列当前插件真清单；不在页面执行插件代码。");
  card.appendChild(wkForm(wkBtn("stock16-plugins","看插件清单")));
- stock16Sec(card,"链路追踪（OTel 追踪状态，只读）",
-  "读 observability 追踪状态真值；无追踪数据时如实显示。");
+ stock16Sec(card,"运行追踪（只读）",
+  "看系统运行追踪的真实状态；没有数据时如实显示。");
  card.appendChild(wkForm(wkBtn("stock16-tracing","看追踪状态")));
- stock16Sec(card,"混沌测试（隔离临时目录演练，不碰真数据）",
+ stock16Sec(card,"故障演练（在隔离目录里练，不碰真数据）",
   "Owner 专属、运维台锁定即拒；真跑演练须确认。");
  card.appendChild(wkForm(
-  stock16DangerBtn("stock16-chaos-run","跑混沌演练"),
+  stock16DangerBtn("stock16-chaos-run","跑故障演练"),
   wkBtn("stock16-chaos-last","看上次演练")));
- stock16Sec(card,"数据迁移（Alembic 迁移注册表，迁移不经页面执行）",
-  "唯一权威 Alembic+upgrade/migration_registry；只核登记，迁移走升级流程。");
- card.appendChild(wkForm(wkBtn("stock16-retained","核登记","data_migration")));
- stock16Sec(card,"消息队列（事件总线与 outbox，队列不经页面投递）",
-  "唯一权威 kernels/event msg_bus+outbox；只核登记，不在此发消息。");
- card.appendChild(wkForm(wkBtn("stock16-retained","核登记","message_queue")));
+ stock16Sec(card,"数据迁移（不在页面里执行）",
+  "数据搬家走升级流程，这里只看状态。");
+ card.appendChild(wkForm(wkBtn("stock16-retained","查看状态","data_migration")));
+ stock16Sec(card,"消息队列（不在页面里发）",
+  "内部消息由系统自己传递，这里只看状态。");
+ card.appendChild(wkForm(wkBtn("stock16-retained","查看状态","message_queue")));
  stock16Sec(card,"全文搜索（已有入口：顶栏全局搜索）",
-  "知识混合检索（向量+关键词）已在全局搜索接通，此处登记不重复造。");
+  "已经能在顶栏全局搜索里用，这里不重复放。");
  stock16Sec(card,"向量搜索（已有入口：顶栏全局搜索）",
-  "唯一权威 knowledge/vector_store+local_embedding，经全局搜索知识面使用。");
- stock16Sec(card,"断点恢复（任务 checkpoint 与 journal 水位）",
-  "唯一权威 tasks/checkpoint+journal水位；恢复由后端续跑，只核登记。");
- card.appendChild(wkForm(wkBtn("stock16-retained","核登记","checkpoint_resume")));
- stock16Sec(card,"热更新（签名更新器与通道，正式包门不绕）",
+  "已经能在顶栏全局搜索的知识里用。");
+ stock16Sec(card,"断点恢复（任务中断后接着跑）",
+  "恢复由后端接着跑，这里只看状态。");
+ card.appendChild(wkForm(wkBtn("stock16-retained","查看状态","checkpoint_resume")));
+ stock16Sec(card,"软件更新（走正式包流程）",
   "看更新状态/检查更新；安装走正式包流程，此处不直接装。");
  card.appendChild(wkForm(
   wkBtn("stock16-upgrade-status","看更新状态"),
   wkBtn("stock16-upgrade-check","检查更新")));
  stock16Sec(card,"国际化（已有入口：设置→语言）",
-  "英文词典已接通，第二语言待触发；此处登记不重复造。");
+  "英文已经接通，这里不重复放。");
  stock16Sec(card,"代码审查（代码图谱状态，只读）",
-  "唯一权威 ai/code_graph；看当前空间建图状态，不在此改代码。");
+  "看当前空间的代码图谱状态，不在这里改代码。");
  card.appendChild(wkForm(wkBtn("stock16-code-graph","看代码图谱状态")));
- stock16Sec(card,"自动测试（CI 与本地测试套件，无界面执行面）",
-  "测试在仓库 CI/本地跑，页面不假装执行；结果以 CI 与守卫测试为准。");
+ stock16Sec(card,"自动测试（不在页面里跑）",
+  "测试在仓库里跑，页面不假装执行。");
  stock16Sec(card,"服务器监控（已有入口：设置→系统状态）",
-  "健康与指标已在设置系统状态接通，此处登记不重复造。");
+  "已经能在设置的系统状态里看，这里不重复放。");
  f16Detail(card,"stock16");
  return card}
 /* 智能簇宿主卡（2026-12-23）：只进任务与记忆/员工内页，不新增
@@ -14611,15 +14606,29 @@ function body(mountId){
  else if(st.tab==="routines")frag.appendChild(routinesBody());
  else if(st.tab==="memory")frag.appendChild(memBody());
  else frag.appendChild(filesBody());
- if(st.tab==="calendar"||st.tab==="files")frag.appendChild(officeBody());
- if(st.tab==="files")frag.appendChild(dataBody());
- if(st.tab==="calendar")frag.appendChild(lifeBody());
- if(st.tab==="tasks"||st.tab==="memory")frag.appendChild(intelBody());
- if(st.tab==="tasks")frag.appendChild(bizBody());
- if(st.tab==="tasks")frag.appendChild(securityBody());
- if(st.tab==="tasks")frag.appendChild(stock16Body());
- if(st.tab==="files"){frag.appendChild(createBody());
-  frag.appendChild(musicBody())}
+ /* 批C(11):工程工具卡收进页底折叠的高级角,不再倾倒在
+    任务/日历/文件/记忆主人页;能力保留,展开状态跨重渲染记住。 */
+ var adv=[];
+ if(st.tab==="calendar"||st.tab==="files")adv.push(officeBody());
+ if(st.tab==="files")adv.push(dataBody());
+ if(st.tab==="calendar")adv.push(lifeBody());
+ if(st.tab==="tasks"||st.tab==="memory")adv.push(intelBody());
+ if(st.tab==="tasks")adv.push(bizBody());
+ if(st.tab==="tasks")adv.push(securityBody());
+ if(st.tab==="tasks")adv.push(stock16Body());
+ if(st.tab==="files"){adv.push(createBody());adv.push(musicBody())}
+ if(adv.length){
+  var fold=document.createElement("details");
+  fold.className="adv";
+  if(st.advTools[st.tab])fold.open=true;
+  var tab=st.tab;
+  fold.addEventListener("toggle",function(){
+   st.advTools[tab]=fold.open});
+  fold.appendChild(wkEl("summary",null,"更多工具（高级）"));
+  fold.appendChild(wkEl("p","sub",
+   "平时用不到的工具收在这里，点开才显示。"));
+  adv.forEach(function(card){fold.appendChild(card)});
+  frag.appendChild(fold)}
  return frag}
 function render(){
  [["workWrap","workTasksIsland"],["phWorkWrap","phWorkTasksIsland"]]
@@ -15061,7 +15070,7 @@ if(act==="rt-save"){
   return}
  if(act.indexOf("stock16-")===0){
   if(act==="stock16-retained")
-   f16Run("stock16","核登记",function(A,sp){
+   f16Run("stock16","查看状态",function(A,sp){
     return A.techOverview(sp)},function(d){
     var rows=(d&&d.retained)||[];
     var hit=rows.filter(function(x){return x.key===id})[0];
@@ -15086,13 +15095,13 @@ if(act==="rt-save"){
     f16Json("stock16",d);
     return "追踪状态已读（后端真值，见下方）。";},false);
   else if(act==="stock16-chaos-run"){
-   if(!confirm("跑一次混沌演练？只用隔离临时目录替身，不碰真数据。"))return;
-   f16Run("stock16","混沌演练",function(A){
+   if(!confirm("跑一次故障演练？只在隔离目录里练，不碰真数据。"))return;
+   f16Run("stock16","故障演练",function(A){
     return A.opsChaosDrill()},function(d){
     f16Json("stock16",d);
-    return "混沌演练完成（后端确认，见下方）。";},false)}
+    return "故障演练完成（后端确认，见下方）。";},false)}
   else if(act==="stock16-chaos-last")
-   f16Run("stock16","看上次混沌演练",function(A){
+   f16Run("stock16","看上次故障演练",function(A){
     return A.opsChaosLast()},function(d){
     f16Json("stock16",d);
     return "已演练 "+(d.count||0)+" 次（后端真值，见下方）。";},false);
@@ -15593,7 +15602,7 @@ if(act==="rt-save"){
    st.files=(d&&d.entries)||[];st.loading=false;render()})
    .catch(function(e){st.loading=false;fail(e)});return}
  if(act==="file-detail"){
-  var pool=live()?st.files:st.demoFiles;
+  var pool=live()?st.files:[];
   var fx=pool.filter(function(x){
    return (x.rel_path||x.path||x.name||"")===id})[0];
   if(fx){st.fileDetail={name:fx.name||id,path:id,
@@ -15614,12 +15623,6 @@ if(act==="rt-save"){
   if(st.confirm!=="filedel:"+id){st.confirm="filedel:"+id;render();return}
   JarvisAdapter.requestDeleteFile(id).then(function(d){
    note("删除已申请，等待审批，文件尚未删除");st.confirm="";render()}).catch(fail);return}
-});
-JarvisClean.on(document,"change",function(ev){
- if(ev.target.matches&&ev.target.matches("[data-wk-demo-file]")){
-  var f=ev.target.files&&ev.target.files[0];
-  if(f)st.demoFiles.unshift({name:f.name,size:f.size,type:"file"});
-  render()}
 });
 var api={open:load,render:render};
 if(window.JarvisClean&&JarvisClean.register)JarvisClean.register("work",api);
