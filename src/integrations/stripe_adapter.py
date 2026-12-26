@@ -28,6 +28,13 @@ from .base_adapter import (
     RateLimitError,
 )
 from src.common.path_quote import quote_segment
+from src.common.payment_value import (
+    bool_or_default, dict_list_or_empty, dict_or_empty, id_or_empty,
+    metadata_or_empty, minor_amount_or_zero, nested_data_list,
+    optional_bool, optional_dict, optional_minor_amount,
+    optional_timestamp, require_minor_amount, signed_amount_or_zero,
+    status_or_default, str_list_or_empty, text_or_empty,
+    timestamp_or_zero, url_list_or_empty)
 from src.common.receipt_value import (
     receipt_email_or_empty,
     receipt_number_or_empty,
@@ -62,6 +69,15 @@ def _parse_currency(value: Any) -> str:
 
     code = currency_code_or_none(value)
     return code.lower() if code else ""
+
+
+def _require_currency(value: Any) -> str:
+    """Write-side currency: enum or 3-letter code, else refuse."""
+    raw = value.value if isinstance(value, StripeCurrency) else value
+    code = _parse_currency(raw)
+    if not code:
+        raise ValueError("currency must be a 3-letter currency code")
+    return code
 
 
 class StripePaymentIntentStatus(str, Enum):
@@ -524,26 +540,28 @@ class StripeAdapter(BaseIntegrationAdapter):
         }
 
     def _parse_customer(self, data: Dict[str, Any]) -> StripeCustomer:
+        data = dict_or_empty(data)
         return StripeCustomer(
-            id=data.get("id", ""),
-            email=data.get("email", ""),
-            name=data.get("name", ""),
-            description=data.get("description", ""),
-            phone=data.get("phone", ""),
-            address=data.get("address", {}),
-            balance=data.get("balance", 0),
-            currency=data.get("currency", ""),
-            created=data.get("created", 0),
-            default_source=data.get("default_source", "") or "",
-            delinquent=data.get("delinquent", False),
-            discount=data.get("discount"),
-            invoice_prefix=data.get("invoice_prefix", ""),
-            invoice_settings=data.get("invoice_settings", {}),
-            livemode=data.get("livemode", False),
-            metadata=data.get("metadata", {}),
-            preferred_locales=data.get("preferred_locales", []),
-            shipping=data.get("shipping"),
-            tax_exempt=data.get("tax_exempt", "none"),
+            id=id_or_empty(data.get("id")),
+            email=receipt_email_or_empty(data.get("email")),
+            name=text_or_empty(data.get("name")),
+            description=text_or_empty(data.get("description")),
+            phone=text_or_empty(data.get("phone"), 64),
+            address=dict_or_empty(data.get("address")),
+            balance=signed_amount_or_zero(data.get("balance")),
+            currency=_parse_currency(data.get("currency")),
+            created=timestamp_or_zero(data.get("created")),
+            default_source=id_or_empty(data.get("default_source")),
+            delinquent=bool_or_default(data.get("delinquent")),
+            discount=optional_dict(data.get("discount")),
+            invoice_prefix=text_or_empty(data.get("invoice_prefix"), 64),
+            invoice_settings=dict_or_empty(data.get("invoice_settings")),
+            livemode=bool_or_default(data.get("livemode")),
+            metadata=metadata_or_empty(data.get("metadata")),
+            preferred_locales=str_list_or_empty(
+                data.get("preferred_locales")),
+            shipping=optional_dict(data.get("shipping")),
+            tax_exempt=text_or_empty(data.get("tax_exempt"), 32) or "none",
             extra=data,
         )
 
@@ -560,8 +578,8 @@ class StripeAdapter(BaseIntegrationAdapter):
                       metadata: Optional[Dict[str, str]] = None,
                       **kwargs: Any) -> StripeCharge:
         data: Dict[str, Any] = {
-            "amount": amount,
-            "currency": currency.value,
+            "amount": require_minor_amount(amount),
+            "currency": _require_currency(currency),
             "capture": str(capture).lower(),
         }
         if customer:
@@ -587,7 +605,7 @@ class StripeAdapter(BaseIntegrationAdapter):
                        **kwargs: Any) -> StripeCharge:
         data: Dict[str, Any] = {}
         if amount is not None:
-            data["amount"] = amount
+            data["amount"] = require_minor_amount(amount)
         data.update(kwargs)
 
         result = self._api_call(
@@ -616,36 +634,42 @@ class StripeAdapter(BaseIntegrationAdapter):
         }
 
     def _parse_charge(self, data: Dict[str, Any]) -> StripeCharge:
+        data = dict_or_empty(data)
         return StripeCharge(
-            id=data.get("id", ""),
-            amount=data.get("amount", 0),
-            amount_captured=data.get("amount_captured", 0),
-            amount_refunded=data.get("amount_refunded", 0),
-            application=data.get("application", "") or "",
-            application_fee=data.get("application_fee", "") or "",
-            balance_transaction=data.get("balance_transaction", "") or "",
-            captured=data.get("captured", False),
+            id=id_or_empty(data.get("id")),
+            amount=minor_amount_or_zero(data.get("amount")),
+            amount_captured=minor_amount_or_zero(
+                data.get("amount_captured")),
+            amount_refunded=minor_amount_or_zero(
+                data.get("amount_refunded")),
+            application=id_or_empty(data.get("application")),
+            application_fee=id_or_empty(data.get("application_fee")),
+            balance_transaction=id_or_empty(
+                data.get("balance_transaction")),
+            captured=bool_or_default(data.get("captured")),
             currency=_parse_currency(data.get("currency")),
-            customer=data.get("customer", "") or "",
-            description=data.get("description", ""),
-            disputed=data.get("disputed", False),
-            failure_code=data.get("failure_code", ""),
-            failure_message=data.get("failure_message", ""),
-            fraud_details=data.get("fraud_details", {}),
-            invoice=data.get("invoice", "") or "",
-            livemode=data.get("livemode", False),
-            metadata=data.get("metadata", {}),
-            paid=data.get("paid", False),
-            payment_intent=data.get("payment_intent", "") or "",
-            payment_method=data.get("payment_method", "") or "",
+            customer=id_or_empty(data.get("customer")),
+            description=text_or_empty(data.get("description")),
+            disputed=bool_or_default(data.get("disputed")),
+            failure_code=text_or_empty(data.get("failure_code"), 128),
+            failure_message=text_or_empty(data.get("failure_message")),
+            fraud_details=dict_or_empty(data.get("fraud_details")),
+            invoice=id_or_empty(data.get("invoice")),
+            livemode=bool_or_default(data.get("livemode")),
+            metadata=metadata_or_empty(data.get("metadata")),
+            paid=bool_or_default(data.get("paid")),
+            payment_intent=id_or_empty(data.get("payment_intent")),
+            payment_method=id_or_empty(data.get("payment_method")),
             receipt_email=receipt_email_or_empty(data.get("receipt_email")),
-            receipt_number=receipt_number_or_empty(data.get("receipt_number")),
+            receipt_number=receipt_number_or_empty(
+                data.get("receipt_number")),
             receipt_url=receipt_url_or_empty(data.get("receipt_url")),
-            refunded=data.get("refunded", False),
-            shipping=data.get("shipping"),
-            statement_descriptor=data.get("statement_descriptor", ""),
-            status=data.get("status", ""),
-            created=data.get("created", 0),
+            refunded=bool_or_default(data.get("refunded")),
+            shipping=optional_dict(data.get("shipping")),
+            statement_descriptor=text_or_empty(
+                data.get("statement_descriptor"), 128),
+            status=text_or_empty(data.get("status"), 64),
+            created=timestamp_or_zero(data.get("created")),
             extra=data,
         )
 
@@ -740,29 +764,36 @@ class StripeAdapter(BaseIntegrationAdapter):
         }
 
     def _parse_subscription(self, data: Dict[str, Any]) -> StripeSubscription:
-        items = data.get("items", {}).get("data", []) if data.get("items") else []
+        data = dict_or_empty(data)
         return StripeSubscription(
-            id=data.get("id", ""),
-            customer=data.get("customer", "") or "",
-            status=StripeSubscriptionStatus(data.get("status", "incomplete")),
-            current_period_start=data.get("current_period_start", 0),
-            current_period_end=data.get("current_period_end", 0),
-            start_date=data.get("start_date", 0),
-            ended_at=data.get("ended_at"),
-            trial_start=data.get("trial_start"),
-            trial_end=data.get("trial_end"),
-            cancel_at=data.get("cancel_at"),
-            canceled_at=data.get("canceled_at"),
-            cancel_at_period_end=data.get("cancel_at_period_end", False),
-            items=items,
-            latest_invoice=data.get("latest_invoice", "") or "",
-            default_payment_method=data.get("default_payment_method", "") or "",
-            default_source=data.get("default_source", "") or "",
-            default_tax_rates=data.get("default_tax_rates", []),
-            discount=data.get("discount"),
-            metadata=data.get("metadata", {}),
-            pause_collection=data.get("pause_collection"),
-            payment_settings=data.get("payment_settings", {}),
+            id=id_or_empty(data.get("id")),
+            customer=id_or_empty(data.get("customer")),
+            status=status_or_default(
+                StripeSubscriptionStatus, data.get("status"),
+                StripeSubscriptionStatus.INCOMPLETE),
+            current_period_start=timestamp_or_zero(
+                data.get("current_period_start")),
+            current_period_end=timestamp_or_zero(
+                data.get("current_period_end")),
+            start_date=timestamp_or_zero(data.get("start_date")),
+            ended_at=optional_timestamp(data.get("ended_at")),
+            trial_start=optional_timestamp(data.get("trial_start")),
+            trial_end=optional_timestamp(data.get("trial_end")),
+            cancel_at=optional_timestamp(data.get("cancel_at")),
+            canceled_at=optional_timestamp(data.get("canceled_at")),
+            cancel_at_period_end=bool_or_default(
+                data.get("cancel_at_period_end")),
+            items=nested_data_list(data.get("items")),
+            latest_invoice=id_or_empty(data.get("latest_invoice")),
+            default_payment_method=id_or_empty(
+                data.get("default_payment_method")),
+            default_source=id_or_empty(data.get("default_source")),
+            default_tax_rates=dict_list_or_empty(
+                data.get("default_tax_rates")),
+            discount=optional_dict(data.get("discount")),
+            metadata=metadata_or_empty(data.get("metadata")),
+            pause_collection=optional_dict(data.get("pause_collection")),
+            payment_settings=dict_or_empty(data.get("payment_settings")),
             extra=data,
         )
 
@@ -842,38 +873,47 @@ class StripeAdapter(BaseIntegrationAdapter):
         }
 
     def _parse_invoice(self, data: Dict[str, Any]) -> StripeInvoice:
-        lines = data.get("lines", {}).get("data", []) if data.get("lines") else []
+        data = dict_or_empty(data)
         return StripeInvoice(
-            id=data.get("id", ""),
-            customer=data.get("customer", "") or "",
-            subscription=data.get("subscription", "") or "",
-            status=StripeInvoiceStatus(data.get("status", "draft")),
-            amount_due=data.get("amount_due", 0),
-            amount_paid=data.get("amount_paid", 0),
-            amount_remaining=data.get("amount_remaining", 0),
-            attempt_count=data.get("attempt_count", 0),
-            attempted=data.get("attempted", False),
-            auto_advance=data.get("auto_advance", True),
-            billing_reason=data.get("billing_reason", ""),
-            charge=data.get("charge", "") or "",
+            id=id_or_empty(data.get("id")),
+            customer=id_or_empty(data.get("customer")),
+            subscription=id_or_empty(data.get("subscription")),
+            status=status_or_default(
+                StripeInvoiceStatus, data.get("status"),
+                StripeInvoiceStatus.DRAFT),
+            amount_due=minor_amount_or_zero(data.get("amount_due")),
+            amount_paid=minor_amount_or_zero(data.get("amount_paid")),
+            amount_remaining=minor_amount_or_zero(
+                data.get("amount_remaining")),
+            attempt_count=minor_amount_or_zero(data.get("attempt_count")),
+            attempted=bool_or_default(data.get("attempted")),
+            auto_advance=bool_or_default(data.get("auto_advance"), True),
+            billing_reason=text_or_empty(data.get("billing_reason"), 128),
+            charge=id_or_empty(data.get("charge")),
             currency=_parse_currency(data.get("currency")),
-            description=data.get("description", ""),
-            due_date=data.get("due_date"),
-            ending_balance=data.get("ending_balance", 0),
-            hosted_invoice_url=data.get("hosted_invoice_url", ""),
-            invoice_pdf=data.get("invoice_pdf", ""),
-            lines=lines,
-            metadata=data.get("metadata", {}),
-            number=data.get("number", ""),
-            paid=data.get("paid", False),
-            receipt_number=receipt_number_or_empty(data.get("receipt_number")),
-            starting_balance=data.get("starting_balance", 0),
-            statement_descriptor=data.get("statement_descriptor", ""),
-            subtotal=data.get("subtotal", 0),
-            tax=data.get("tax", 0),
-            total=data.get("total", 0),
-            webhooks_delivered_at=data.get("webhooks_delivered_at"),
-            created=data.get("created", 0),
+            description=text_or_empty(data.get("description")),
+            due_date=optional_timestamp(data.get("due_date")),
+            ending_balance=signed_amount_or_zero(
+                data.get("ending_balance")),
+            hosted_invoice_url=receipt_url_or_empty(
+                data.get("hosted_invoice_url")),
+            invoice_pdf=receipt_url_or_empty(data.get("invoice_pdf")),
+            lines=nested_data_list(data.get("lines")),
+            metadata=metadata_or_empty(data.get("metadata")),
+            number=text_or_empty(data.get("number"), 128),
+            paid=bool_or_default(data.get("paid")),
+            receipt_number=receipt_number_or_empty(
+                data.get("receipt_number")),
+            starting_balance=signed_amount_or_zero(
+                data.get("starting_balance")),
+            statement_descriptor=text_or_empty(
+                data.get("statement_descriptor"), 128),
+            subtotal=signed_amount_or_zero(data.get("subtotal")),
+            tax=signed_amount_or_zero(data.get("tax")),
+            total=signed_amount_or_zero(data.get("total")),
+            webhooks_delivered_at=optional_timestamp(
+                data.get("webhooks_delivered_at")),
+            created=timestamp_or_zero(data.get("created")),
             extra=data,
         )
 
@@ -966,8 +1006,9 @@ class StripeAdapter(BaseIntegrationAdapter):
                      **kwargs: Any) -> StripePrice:
         data: Dict[str, Any] = {
             "product": product,
-            "unit_amount": unit_amount,
-            "currency": currency.value,
+            "unit_amount": require_minor_amount(
+                unit_amount, allow_zero=True),
+            "currency": _require_currency(currency),
             "active": str(active).lower(),
         }
         if recurring:
@@ -1003,45 +1044,53 @@ class StripeAdapter(BaseIntegrationAdapter):
         }
 
     def _parse_product(self, data: Dict[str, Any]) -> StripeProduct:
+        data = dict_or_empty(data)
         return StripeProduct(
-            id=data.get("id", ""),
-            name=data.get("name", ""),
-            description=data.get("description", ""),
-            active=data.get("active", True),
-            created=data.get("created", 0),
-            images=data.get("images", []),
-            livemode=data.get("livemode", False),
-            metadata=data.get("metadata", {}),
-            package_dimensions=data.get("package_dimensions"),
-            shippable=data.get("shippable"),
-            statement_descriptor=data.get("statement_descriptor", ""),
-            tax_code=data.get("tax_code", "") or "",
-            unit_label=data.get("unit_label", ""),
-            updated=data.get("updated", 0),
-            url=data.get("url", ""),
+            id=id_or_empty(data.get("id")),
+            name=text_or_empty(data.get("name")),
+            description=text_or_empty(data.get("description")),
+            active=bool_or_default(data.get("active"), True),
+            created=timestamp_or_zero(data.get("created")),
+            images=url_list_or_empty(data.get("images")),
+            livemode=bool_or_default(data.get("livemode")),
+            metadata=metadata_or_empty(data.get("metadata")),
+            package_dimensions=optional_dict(
+                data.get("package_dimensions")),
+            shippable=optional_bool(data.get("shippable")),
+            statement_descriptor=text_or_empty(
+                data.get("statement_descriptor"), 128),
+            tax_code=id_or_empty(data.get("tax_code")),
+            unit_label=text_or_empty(data.get("unit_label"), 128),
+            updated=timestamp_or_zero(data.get("updated")),
+            url=receipt_url_or_empty(data.get("url")),
             extra=data,
         )
 
     def _parse_price(self, data: Dict[str, Any]) -> StripePrice:
+        data = dict_or_empty(data)
         return StripePrice(
-            id=data.get("id", ""),
-            product=data.get("product", "") or "",
-            unit_amount=data.get("unit_amount", 0),
+            id=id_or_empty(data.get("id")),
+            product=id_or_empty(data.get("product")),
+            unit_amount=minor_amount_or_zero(data.get("unit_amount")),
             currency=_parse_currency(data.get("currency")),
-            active=data.get("active", True),
-            billing_scheme=data.get("billing_scheme", "per_unit"),
-            created=data.get("created", 0),
-            livemode=data.get("livemode", False),
-            lookup_key=data.get("lookup_key", ""),
-            metadata=data.get("metadata", {}),
-            nickname=data.get("nickname", ""),
-            recurring=data.get("recurring"),
-            tax_behavior=data.get("tax_behavior", ""),
-            tiers=data.get("tiers"),
-            tiers_mode=data.get("tiers_mode", ""),
-            transform_quantity=data.get("transform_quantity"),
-            type=data.get("type", "one_time"),
-            unit_amount_decimal=data.get("unit_amount_decimal", ""),
+            active=bool_or_default(data.get("active"), True),
+            billing_scheme=text_or_empty(
+                data.get("billing_scheme"), 64) or "per_unit",
+            created=timestamp_or_zero(data.get("created")),
+            livemode=bool_or_default(data.get("livemode")),
+            lookup_key=text_or_empty(data.get("lookup_key"), 255),
+            metadata=metadata_or_empty(data.get("metadata")),
+            nickname=text_or_empty(data.get("nickname")),
+            recurring=optional_dict(data.get("recurring")),
+            tax_behavior=text_or_empty(data.get("tax_behavior"), 64),
+            tiers=(dict_list_or_empty(data.get("tiers"))
+                   if isinstance(data.get("tiers"), list) else None),
+            tiers_mode=text_or_empty(data.get("tiers_mode"), 64),
+            transform_quantity=optional_dict(
+                data.get("transform_quantity")),
+            type=text_or_empty(data.get("type"), 64) or "one_time",
+            unit_amount_decimal=text_or_empty(
+                data.get("unit_amount_decimal"), 64),
             extra=data,
         )
 
@@ -1058,8 +1107,8 @@ class StripeAdapter(BaseIntegrationAdapter):
                               metadata: Optional[Dict[str, str]] = None,
                               **kwargs: Any) -> StripePaymentIntent:
         data: Dict[str, Any] = {
-            "amount": amount,
-            "currency": currency.value,
+            "amount": require_minor_amount(amount),
+            "currency": _require_currency(currency),
             "capture_method": capture_method,
         }
         if customer:
@@ -1103,7 +1152,8 @@ class StripeAdapter(BaseIntegrationAdapter):
                                **kwargs: Any) -> StripePaymentIntent:
         data: Dict[str, Any] = {}
         if amount_to_capture is not None:
-            data["amount_to_capture"] = amount_to_capture
+            data["amount_to_capture"] = require_minor_amount(
+                amount_to_capture)
         data.update(kwargs)
 
         result = self._api_call(
@@ -1124,44 +1174,56 @@ class StripeAdapter(BaseIntegrationAdapter):
         return self._parse_payment_intent(result)
 
     def _parse_payment_intent(self, data: Dict[str, Any]) -> StripePaymentIntent:
+        data = dict_or_empty(data)
         return StripePaymentIntent(
-            id=data.get("id", ""),
-            amount=data.get("amount", 0),
-            amount_capturable=data.get("amount_capturable", 0),
-            amount_details=data.get("amount_details", {}),
-            amount_received=data.get("amount_received", 0),
-            application=data.get("application", "") or "",
-            application_fee_amount=data.get("application_fee_amount"),
-            automatic_payment_methods=data.get("automatic_payment_methods"),
-            canceled_at=data.get("canceled_at"),
-            cancellation_reason=data.get("cancellation_reason", ""),
-            capture_method=data.get("capture_method", "automatic"),
-            client_secret=data.get("client_secret", ""),
-            confirmation_method=data.get("confirmation_method", "automatic"),
-            created=data.get("created", 0),
+            id=id_or_empty(data.get("id")),
+            amount=minor_amount_or_zero(data.get("amount")),
+            amount_capturable=minor_amount_or_zero(
+                data.get("amount_capturable")),
+            amount_details=dict_or_empty(data.get("amount_details")),
+            amount_received=minor_amount_or_zero(
+                data.get("amount_received")),
+            application=id_or_empty(data.get("application")),
+            application_fee_amount=optional_minor_amount(
+                data.get("application_fee_amount")),
+            automatic_payment_methods=optional_dict(
+                data.get("automatic_payment_methods")),
+            canceled_at=optional_timestamp(data.get("canceled_at")),
+            cancellation_reason=text_or_empty(
+                data.get("cancellation_reason"), 128),
+            capture_method=text_or_empty(
+                data.get("capture_method"), 64) or "automatic",
+            client_secret=text_or_empty(data.get("client_secret"), 512),
+            confirmation_method=text_or_empty(
+                data.get("confirmation_method"), 64) or "automatic",
+            created=timestamp_or_zero(data.get("created")),
             currency=_parse_currency(data.get("currency")),
-            customer=data.get("customer", "") or "",
-            description=data.get("description", ""),
-            invoice=data.get("invoice", "") or "",
-            latest_charge=data.get("latest_charge", "") or "",
-            livemode=data.get("livemode", False),
-            metadata=data.get("metadata", {}),
-            next_action=data.get("next_action"),
-            on_behalf_of=data.get("on_behalf_of", "") or "",
-            payment_method=data.get("payment_method", "") or "",
-            payment_method_types=data.get("payment_method_types", []),
-            processing=data.get("processing"),
+            customer=id_or_empty(data.get("customer")),
+            description=text_or_empty(data.get("description")),
+            invoice=id_or_empty(data.get("invoice")),
+            latest_charge=id_or_empty(data.get("latest_charge")),
+            livemode=bool_or_default(data.get("livemode")),
+            metadata=metadata_or_empty(data.get("metadata")),
+            next_action=optional_dict(data.get("next_action")),
+            on_behalf_of=id_or_empty(data.get("on_behalf_of")),
+            payment_method=id_or_empty(data.get("payment_method")),
+            payment_method_types=str_list_or_empty(
+                data.get("payment_method_types")),
+            processing=optional_dict(data.get("processing")),
             receipt_email=receipt_email_or_empty(data.get("receipt_email")),
-            review=data.get("review", "") or "",
-            setup_future_usage=data.get("setup_future_usage", ""),
-            shipping=data.get("shipping"),
-            statement_descriptor=data.get("statement_descriptor", ""),
-            statement_descriptor_suffix=data.get("statement_descriptor_suffix", ""),
-            status=StripePaymentIntentStatus(
-                data.get("status", "requires_payment_method")
-            ),
-            transfer_data=data.get("transfer_data"),
-            transfer_group=data.get("transfer_group", ""),
+            review=id_or_empty(data.get("review")),
+            setup_future_usage=text_or_empty(
+                data.get("setup_future_usage"), 64),
+            shipping=optional_dict(data.get("shipping")),
+            statement_descriptor=text_or_empty(
+                data.get("statement_descriptor"), 128),
+            statement_descriptor_suffix=text_or_empty(
+                data.get("statement_descriptor_suffix"), 128),
+            status=status_or_default(
+                StripePaymentIntentStatus, data.get("status"),
+                StripePaymentIntentStatus.REQUIRES_PAYMENT_METHOD),
+            transfer_data=optional_dict(data.get("transfer_data")),
+            transfer_group=text_or_empty(data.get("transfer_group"), 255),
             extra=data,
         )
 
@@ -1181,7 +1243,7 @@ class StripeAdapter(BaseIntegrationAdapter):
         if payment_intent:
             data["payment_intent"] = payment_intent
         if amount is not None:
-            data["amount"] = amount
+            data["amount"] = require_minor_amount(amount)
         if reason:
             data["reason"] = reason
         if metadata:
@@ -1216,23 +1278,29 @@ class StripeAdapter(BaseIntegrationAdapter):
         }
 
     def _parse_refund(self, data: Dict[str, Any]) -> StripeRefund:
+        data = dict_or_empty(data)
         return StripeRefund(
-            id=data.get("id", ""),
-            amount=data.get("amount", 0),
-            balance_transaction=data.get("balance_transaction", "") or "",
-            charge=data.get("charge", "") or "",
-            created=data.get("created", 0),
+            id=id_or_empty(data.get("id")),
+            amount=minor_amount_or_zero(data.get("amount")),
+            balance_transaction=id_or_empty(
+                data.get("balance_transaction")),
+            charge=id_or_empty(data.get("charge")),
+            created=timestamp_or_zero(data.get("created")),
             currency=_parse_currency(data.get("currency")),
-            description=data.get("description", ""),
-            failure_balance_transaction=data.get("failure_balance_transaction", "") or "",
-            failure_reason=data.get("failure_reason", ""),
-            metadata=data.get("metadata", {}),
-            next_action=data.get("next_action"),
-            payment_intent=data.get("payment_intent", "") or "",
-            reason=data.get("reason", ""),
-            receipt_number=receipt_number_or_empty(data.get("receipt_number")),
-            status=StripeRefundStatus(data.get("status", "pending")),
-            transfer_reversal=data.get("transfer_reversal", "") or "",
+            description=text_or_empty(data.get("description")),
+            failure_balance_transaction=id_or_empty(
+                data.get("failure_balance_transaction")),
+            failure_reason=text_or_empty(data.get("failure_reason"), 128),
+            metadata=metadata_or_empty(data.get("metadata")),
+            next_action=optional_dict(data.get("next_action")),
+            payment_intent=id_or_empty(data.get("payment_intent")),
+            reason=text_or_empty(data.get("reason"), 128),
+            receipt_number=receipt_number_or_empty(
+                data.get("receipt_number")),
+            status=status_or_default(
+                StripeRefundStatus, data.get("status"),
+                StripeRefundStatus.PENDING),
+            transfer_reversal=id_or_empty(data.get("transfer_reversal")),
             extra=data,
         )
 
@@ -1263,14 +1331,24 @@ class StripeAdapter(BaseIntegrationAdapter):
         if not isinstance(secret, str) or not secret:
             return False
 
+        if isinstance(tolerance, bool) or not isinstance(
+                tolerance, (int, float)) or tolerance < 0:
+            return False
         elements = {}
+        signatures = []
         for item in stripe_signature.split(","):
             if "=" in item:
                 k, v = item.split("=", 1)
-                elements[k.strip()] = v.strip()
+                k, v = k.strip(), v.strip()
+                if k == "v1":
+                    # Secret rotation sends several v1 values;
+                    # any one may match.  A dict would keep
+                    # only the last and reject valid events.
+                    signatures.append(v)
+                elif k == "t":
+                    elements[k] = v
 
         timestamp = elements.get("t", "0")
-        signatures = [v for k, v in elements.items() if k.startswith("v")]
 
         if not timestamp or not signatures:
             return False
