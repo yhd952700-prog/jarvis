@@ -12487,7 +12487,53 @@ class SidecarSupervisor:
                     "handing off")
                 survivor_stands = True
             if not survivor_stands:
-                return
+                # Spawning held (335B): the confirm
+                # verdict above judged only the confirm
+                # registry read; a live ownerless
+                # spawning tree registering during that
+                # verdict was never judged, and this
+                # gate returned clean with no cleanup
+                # reaper and no handoff aux over it
+                # (the stop early-return known check,
+                # 334B, already re-checks the known set
+                # at its landing). A candidate outside
+                # the held-plus-confirm known set is
+                # judged here: standing (or doubt, on
+                # the 164B terms) keeps the handoff
+                # owed below, a dead late candidate
+                # doubts nothing, and a moved fence is
+                # the superseding actor's ownership.
+                known = {id(c) for c in candidates
+                         if c is not None} | {
+                    id(c) for c in confirm
+                    if c is not None}
+                with self._lock:
+                    if (generation != self._generation
+                            or self._state
+                            not in landed_states):
+                        return
+                    late = [
+                        c for c in (
+                            self._child,
+                            self._spawning_child,
+                            *self._survivors)
+                        if c is not None
+                        and id(c) not in known]
+                    monitor = self._monitor
+                if not late:
+                    return
+                try:
+                    survivor_stands = any(
+                        self._survivor_alive(candidate)
+                        for candidate in late)
+                except Exception:
+                    logger.exception(
+                        "dual-engine cleanup survivor "
+                        "known-check verdict failed; "
+                        "handing off")
+                    survivor_stands = True
+                if not survivor_stands:
+                    return
         if monitor is None or not monitor.is_alive():
             # The fenced monitor exited between the stood-
             # down start and this check: retry once with

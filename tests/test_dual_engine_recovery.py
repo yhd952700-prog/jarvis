@@ -56243,3 +56243,115 @@ def test_stop_early_return_known_check_spawning_held_stands(
                 proc.kill()
         with contextlib.suppress(Exception):
             sup.stop()
+
+
+def test_cleanup_retire_gate_known_check_spawning_held_stands(
+        monkeypatch):
+    # 335B: the cleanup retire gate confirm
+    # (220B/267B) judges the confirm registry read,
+    # but a live ownerless _spawning_child registering
+    # during that confirm verdict itself was never
+    # judged: the gate returned clean and the FAILED
+    # landing stood no cleanup reaper and no handoff
+    # aux over it (the stop early-return known check,
+    # 334B, already re-checks the known set at its
+    # landing). A late candidate outside the
+    # held-plus-confirm known set must keep the
+    # handoff owed instead of the clean return.
+    import contextlib
+    import inspect
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    hook: dict = {"pid": None, "script": None,
+                  "confirm_stage": False}
+
+    def hooked_alive(cls, proc):
+        if proc.pid == hook["pid"] and hook["script"]:
+            frame = inspect.currentframe()
+            while frame is not None:
+                if frame.f_code.co_name == \
+                        "_stand_cleanup_reaper_or_handoff" \
+                        and ((frame.f_lineno > 12400)
+                             == hook["confirm_stage"]):
+                    script, hook["script"] = (
+                        hook["script"], None)
+                    script()
+                    break
+                frame = frame.f_back
+        return real_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(hooked_alive))
+    procs: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        SidecarSupervisor._pin_root_identity(proc)
+        return proc
+
+    def dead_proc():
+        proc = spawn()
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    dead_child = _Child(proc=dead_proc(), token="")
+    confirm_child = _Child(proc=dead_proc(), token="")
+    spawning = spawn()
+    spawning_child = _Child(proc=spawning, token="")
+    sup = SidecarSupervisor(FAST)
+    with sup._lock:
+        sup._ever_started = True
+        sup._child = dead_child
+        sup._survivors = [dead_child]
+        sup._spawning_child = None
+        sup._spawning_owner = None
+        sup._state = SupervisorState.FAILED
+        sup._monitor = None
+        generation = sup._generation
+
+    def register_confirm():
+        with sup._lock:
+            sup._survivors.append(confirm_child)
+        hook["pid"] = confirm_child.proc.pid
+        hook["script"] = register_spawning
+        hook["confirm_stage"] = True
+
+    def register_spawning():
+        with sup._lock:
+            sup._spawning_child = spawning_child
+            sup._spawning_owner = None
+
+    hook["pid"] = dead_child.proc.pid
+    hook["script"] = register_confirm
+    try:
+        sup._stand_cleanup_reaper_or_handoff(
+            generation, preserve_failed=True,
+            landed_states=(SupervisorState.FAILED,))
+        assert hook["script"] is None, (
+            "cleanup retire gate confirm hook "
+            "never fired")
+        assert wait_until(
+            lambda: spawning.poll() is not None,
+            timeout_s=10.0), (
+            "cleanup retire gate dropped a spawning "
+            "tree registered during the confirm "
+            "verdict with no reaper")
+    finally:
+        for proc in procs:
+            with contextlib.suppress(Exception):
+                proc.kill()
+        with contextlib.suppress(Exception):
+            sup.stop()
