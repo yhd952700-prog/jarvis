@@ -1,14 +1,22 @@
-"""Price judgement authority (price-sweep 2026-12-26).
+"""Price judgement authority (price-sweep 2026-12-26;
+dual338 A).
 
 One place decides whether a price may be used for routing,
 costing or quoting. Unknown/garbage price is None -- never 0,
 never NaN (NaN comparisons are False, so a NaN price wins
 ``min`` races unpredictably and poisons totals), never bool
 (True is not a 1-unit price), never negative.
+
+Numeric verdicts (token price, per-1m normalisation) live
+in the TS core ``price.value``
+(sidecar/src/price-value-judgement.ts); this module keeps
+probes only (kind + float() repr; provider names never
+cross IPC, the flat-price table lookup stays local).
+Core unavailable reads fail closed: unknown price None,
+never a fabricated 0. Former Python verdicts deleted.
 """
 from __future__ import annotations
 
-import math
 from typing import Any, Optional
 
 # Legacy flat provider table, USD per 1k tokens (src.cost).
@@ -22,13 +30,54 @@ PROVIDER_FLAT_PRICE_PER_1K = {
     "mock": 0.0,
 }
 
+_PRICING_KEYS = (
+    "input_per_1m", "input_per_1k",
+    "output_per_1m", "output_per_1k",
+    "per_1k", "cost_per_1k",
+)
+
+
+def _judge(method: str, params: dict):
+    from src.dual_engine.price_value_judgement import judge
+
+    try:
+        verdict = judge(method, "global_legacy", params)
+    except Exception:
+        return None
+    return verdict if isinstance(verdict, dict) else None
+
+
+def _num_fact(value: Any) -> dict:
+    """Probe: kind + float() repr string; verdict in TS."""
+    if value is None:
+        return {"kind": "none", "value": None}
+    if isinstance(value, bool):
+        return {"kind": "bool_true" if value else "bool_false",
+                "value": None}
+    if isinstance(value, str):
+        return {"kind": "str", "value": None}
+    if not isinstance(value, (int, float)):
+        return {"kind": "invalid", "value": None}
+    try:
+        return {"kind": "value", "value": repr(float(value))}
+    except (TypeError, ValueError, OverflowError):
+        return {"kind": "invalid", "value": None}
+
+
+def _verdict_number(method: str, params: dict) -> Optional[float]:
+    verdict = _judge(method, params)
+    raw = verdict.get("value") if verdict else None
+    if not isinstance(raw, str):
+        return None
+    try:
+        return float(raw)
+    except ValueError:
+        return None
+
 
 def token_price_or_none(value: Any) -> Optional[float]:
     """Strict numeric price >= 0 finite, else None."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    out = float(value)
-    return out if math.isfinite(out) and out >= 0 else None
+    return _verdict_number("token", {"value": _num_fact(value)})
 
 
 def provider_flat_price_or_none(provider: Any) -> Optional[float]:
@@ -48,28 +97,11 @@ def model_price_per_1m_or_none(pricing: Any) -> Optional[float]:
     an invalid value makes the whole price unknown.
     """
     if not isinstance(pricing, dict):
-        return None
-    total = 0.0
-    found = False
-    for dim in ("input", "output"):
-        per_1m = pricing.get(f"{dim}_per_1m")
-        per_1k = pricing.get(f"{dim}_per_1k")
-        for raw in (per_1m, per_1k):
-            if raw is not None and token_price_or_none(raw) is None:
-                return None
-        if per_1m is not None:
-            total += float(per_1m)
-            found = True
-        elif per_1k is not None:
-            total += float(per_1k) * 1000.0
-            found = True
-    for key in ("per_1k", "cost_per_1k"):
-        raw = pricing.get(key)
-        if raw is not None:
-            if token_price_or_none(raw) is None:
-                return None
-            if not found:
-                total += float(raw) * 1000.0
-                found = True
-            break
-    return total if found and math.isfinite(total) else None
+        params = {"pricing_kind": "invalid", "fields": {}}
+    else:
+        params = {
+            "pricing_kind": "dict",
+            "fields": {key: _num_fact(pricing.get(key))
+                       for key in _PRICING_KEYS},
+        }
+    return _verdict_number("per_1m", params)

@@ -466,6 +466,7 @@ export const METHOD_SCHEMAS: Record<
   "rate.value": opMethod(1),
   "delivery.value": opMethod(1),
   "callback.value": opMethod(1),
+  "price.value": opMethod(1),
   "warning.value": opMethod(1),
   "volume.value": opMethod(1),
   "bool.value": opMethod(1),

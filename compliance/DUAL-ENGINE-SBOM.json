@@ -4419,6 +4419,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/common/price_value.py Python verdicts deleted (token price/per-1m normalisation verdicts moved to TS sole authority; adapter probes typed facts only, kind plus float repr; provider names never cross IPC)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-price-value-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS price value judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/price-value-judgement.ts (IPC price.value; Python adapter src/dual_engine/price_value_judgement.py + src/common/price_value.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-price-value-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/common/callback_value.py Python verdicts deleted (platform epoch/HTTP status/delivered verdicts moved to TS sole authority; adapter probes typed facts only, kind plus float repr/integer string; ids/labels/text/approval id/Telegram secret/webhook URL never cross IPC)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",
