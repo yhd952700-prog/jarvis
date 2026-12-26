@@ -24,7 +24,7 @@ def test_t2_ceo_suggestions_distinct():
     # CEO approval chip is a real entry like the generic one
     assert 't==="看各空间待批准的事"' in INDEX
     # generic starters remain for lead/member
-    assert '"汇报现在的情况","列今天的工作计划","看待批准的事"' in INDEX
+    assert '"汇报我手头工作的进度"' in INDEX  # member chips: T4 shape
     for zh in ("汇报全部空间的情况", "看各空间待批准的事",
                "汇报各空间负责人的状态", "全空间总览"):
         assert zh in EN, zh

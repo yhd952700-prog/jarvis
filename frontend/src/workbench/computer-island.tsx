@@ -54,6 +54,8 @@ export interface ComputerSnapshot {
   leadRollup: { spaceLabel: string;
     members: { id: string; name: string; statusLabel: string }[];
     waiting: number; blocked: number } | null;
+  // T4 member workspace: boss + duty + narrower scope, member only.
+  memberRollup: { bossName: string; duty: string } | null;
   loading: boolean;
   error: string;
   status: ComputerStatus | null;
@@ -208,6 +210,16 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
           <div className="st">{snap.live
             ? "本空间任务：等待输入 " + snap.leadRollup.waiting + " 件 · 受阻 " + snap.leadRollup.blocked + " 件"
             : "连接后端后显示本空间任务汇总；现在只数本机名册，不显示假数。"}</div>
+        </section>
+      )}
+      {snap.memberRollup && (
+        <section className="bc-sec" aria-label="成员工作面">
+          <h4>成员工作面</h4>
+          <div className="st">向{snap.memberRollup.bossName || "负责人"}汇报
+            {snap.memberRollup.duty ? " · 职责：" + snap.memberRollup.duty : ""}</div>
+          <div className="bc-note">成员范围：只处理派给自己的任务；对外发送和重要动作先经批准。暂停、停止、接管、终端是 Hughes 的控制键，不是成员自己的权限。</div>
+          <button type="button" className="bc-btn"
+            onClick={() => bridge.onAction("member-escalate")}>请示负责人</button>
         </section>
       )}
       <div className="jc-comp">

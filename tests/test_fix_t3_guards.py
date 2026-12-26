@@ -25,7 +25,7 @@ def test_t3_lead_suggestions_and_assign_prompt():
     assert 't==="给负责人指派空间"' in INDEX
     # CEO/member starters unchanged
     assert '"汇报全部空间的情况","看各空间待批准的事"' in INDEX
-    assert '"汇报现在的情况","列今天的工作计划","看待批准的事"' in INDEX
+    assert '"汇报我手头工作的进度"' in INDEX  # member chips: T4 shape
     for zh in ("汇报本空间成员的状态", "给负责人指派空间",
                "负责人工作面"):
         assert zh in EN, zh
