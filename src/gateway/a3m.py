@@ -1204,7 +1204,10 @@ def list_inbox(context: AccountContext, *, status: str = "pending", limit: int =
         owners = [context.principal]
     items: List[Dict[str, Any]] = []
     try:
-        approvals = get_workflow_store().list_approvals(status=status, owners=owners, limit=limit)
+        # 先取全集再合并切片：先按 limit 截断会让 count 少报
+        # （确认条目挤占后总数对不上）。
+        approvals = get_workflow_store().list_approvals(
+            status=status, owners=owners, limit=100000)
         items.extend(enrich_confirmation(item) for item in approvals)
     except Exception as exc:  # noqa: BLE001 - 审批库读不到时不让收件箱整体失败
         logger.warning("a3m inbox: workflow approvals unreadable: %s", exc)
@@ -1216,7 +1219,11 @@ def list_inbox(context: AccountContext, *, status: str = "pending", limit: int =
             continue
         items.append(enrich_confirmation(dict(entry)))
     items = sorted(items, key=lambda item: str(item.get("created_at") or ""), reverse=True)
-    return {"items": items[: max(0, int(limit))], "count": len(items)}
+    from src.common.count_value import nonneg_int
+
+    page = items[:nonneg_int(limit, 100)]
+    return {"items": page, "count": len(items), "total": len(items),
+            "truncated": len(page) < len(items)}
 
 
 def record_pending_confirmation(

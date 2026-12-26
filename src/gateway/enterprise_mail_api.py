@@ -91,7 +91,9 @@ def mail_list(body: MailListIn,
     require_space_context(ctx, body.space_id)
     rows = _call(mail.list_recent, body.config(), body.password,
                  limit=body.limit)
-    return {"messages": rows, "total": len(rows)}
+    # 邮箱总数不在本次取数内：total 明示未知，不拿本页条数冒充。
+    return {"messages": rows, "count": len(rows), "total": None,
+            "truncated": len(rows) >= max(1, body.limit)}
 
 
 @router.post("/fetch")

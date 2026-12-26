@@ -276,9 +276,15 @@ class Agent:
             return False
         self.status = AgentStatus.RECOVERING
         self.current_task = self.checkpoint_state.get("current_task")
-        self.completed_tasks = int(self.checkpoint_state.get("completed_tasks", 0))
-        self.failed_tasks = int(self.checkpoint_state.get("failed_tasks", 0))
-        self.total_latency_ms = float(self.checkpoint_state.get("total_latency_ms", 0.0))
+        from ..common.count_value import nonneg_int
+        from ..common.money_amount import finite_nonnegative
+
+        self.completed_tasks = nonneg_int(
+            self.checkpoint_state.get("completed_tasks", 0))
+        self.failed_tasks = nonneg_int(
+            self.checkpoint_state.get("failed_tasks", 0))
+        self.total_latency_ms = finite_nonnegative(
+            self.checkpoint_state.get("total_latency_ms", 0.0)) or 0.0
         meta = self.checkpoint_state.get("metadata")
         if isinstance(meta, dict):
             self.metadata = dict(meta)

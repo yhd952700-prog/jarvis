@@ -793,18 +793,22 @@ def build_router(
         owners = _owners_for(viewer)
         # 先全集过滤（Space/有效状态/kind）后切片，跨 Space 与异
         # kind 单都挤不掉目标单。
-        approvals = visible_approvals(
+        visible = visible_approvals(
             viewer, owners, status=status, run_id=run_id,
-            kind=kind or None, store=_store())[offset:offset + limit]
+            kind=kind or None, store=_store())
+        approvals = visible[offset:offset + limit]
         rules = _rules()
         enriched = [_enrich(item, viewer, rules) for item in approvals]
+        extra_total = 0
         if (status is None or status == "pending") and not run_id and not kind:
-            enriched.extend(
-                _enrich(item, viewer, rules) for item in _gate_pending(viewer)
-            )
-            enriched.extend(
-                _enrich(item, viewer, rules) for item in _pc_pending(viewer)
-            )
+            gate = _gate_pending(viewer)
+            pc = _pc_pending(viewer)
+            extra_total = len(gate) + len(pc)
+            # gate/pc 只在第一页聚合：翻页重复出现会让同一单
+            # 被数多次、total 与实际条数对不上。
+            if offset == 0:
+                enriched.extend(_enrich(item, viewer, rules) for item in gate)
+                enriched.extend(_enrich(item, viewer, rules) for item in pc)
         groups: List[Dict[str, Any]] = []
         by_key: Dict[str, Dict[str, Any]] = {}
         for item in enriched:
@@ -824,7 +828,8 @@ def build_router(
             group["approvals"].append(item)
         return {
             "groups": groups,
-            "total": len(enriched),
+            "count": len(enriched),
+            "total": len(visible) + extra_total,
             "pending": pending_approval_count(_owners_for(viewer), viewer),
             "status": status,
         }

@@ -478,6 +478,8 @@ def list_events(
     return {
         "events": events,
         "count": len(events),
+        # count 是本页条数不是总数；满页即可能还有更多，明示截断。
+        "truncated": len(events) >= limit,
         # 读取范围必须显式标记：根的整树视图不能与"只看自己"长得一样。
         "read_scope": {
             "mode": mode,

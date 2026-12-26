@@ -89,10 +89,12 @@ class UsageMeter:
         cache_read: int = 0,
         cache_write: int = 0,
     ) -> None:
-        tokens_in = max(0, int(tokens_in or 0))
-        tokens_out = max(0, int(tokens_out or 0))
-        cache_read = max(0, int(cache_read or 0))
-        cache_write = max(0, int(cache_write or 0))
+        from src.common.count_value import nonneg_int
+
+        tokens_in = nonneg_int(tokens_in)
+        tokens_out = nonneg_int(tokens_out)
+        cache_read = min(nonneg_int(cache_read), tokens_in)
+        cache_write = min(nonneg_int(cache_write), tokens_in)
         if tokens_in == 0 and tokens_out == 0:
             return
         key = str(label or "").strip() or PLANNING_LABEL

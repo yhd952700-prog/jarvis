@@ -58,6 +58,8 @@ def findings(space_id: str = Query(...),
              limit: int = Query(default=50, ge=0, le=500)) -> Dict[str, Any]:
     try:
         rows = radar.list_findings(space_id=space_id, limit=limit)
+        total = radar.count_findings(space_id=space_id)
     except radar.RadarError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
-    return {"findings": rows, "total": len(rows)}
+    return {"findings": rows, "count": len(rows), "total": total,
+            "truncated": len(rows) < total}

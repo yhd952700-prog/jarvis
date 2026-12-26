@@ -357,7 +357,21 @@ def list_runs(*, space_id: str, task_id: str = "", session_id: str = "",
     if session_id:
         rows = [r for r in rows if r.get("session_id") == session_id]
     rows.sort(key=lambda r: str(r.get("created_at") or ""), reverse=True)
-    return rows[:max(0, min(int(limit), 200))]
+    from src.common.count_value import nonneg_int
+
+    return rows[:min(nonneg_int(limit, 50), 200)]
+
+
+def count_runs(*, space_id: str, task_id: str = "", session_id: str = "",
+               path: Optional[Path] = None) -> int:
+    """过滤后总数（与 list_runs 同口径，不受 limit 截断冒充）。"""
+    space = _require_space(space_id)
+    rows = [r for r in _load(path)["runs"] if r.get("space_id") == space]
+    if task_id:
+        rows = [r for r in rows if r.get("task_id") == task_id]
+    if session_id:
+        rows = [r for r in rows if r.get("session_id") == session_id]
+    return len(rows)
 
 
 def get_run(run_id: str, *, space_id: str,

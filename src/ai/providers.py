@@ -1577,10 +1577,9 @@ def _usage_field(usage: Any, *names: str) -> int:
             usage.get(name) if isinstance(usage, dict) else getattr(usage, name, None)
         )
         if value is not None:
-            try:
-                return int(value or 0)
-            except (TypeError, ValueError):
-                return 0
+            from src.common.count_value import nonneg_int
+
+            return nonneg_int(value)
     return 0
 
 
@@ -1635,10 +1634,11 @@ def _usage_breakdown(usage: Any) -> tuple[int, int, int, int]:
         cache_read = _usage_field(
             usage, "cached_content_token_count", "total_cached_tokens"
         )
+        total_in = _usage_field(usage, "prompt_token_count")
         return (
-            _usage_field(usage, "prompt_token_count"),
+            total_in,
             _usage_field(usage, "candidates_token_count", "output_tokens"),
-            cache_read,
+            min(cache_read, total_in),
             0,
         )
     # DeepSeek 形
@@ -1646,7 +1646,7 @@ def _usage_breakdown(usage: Any) -> tuple[int, int, int, int]:
     total_in = _usage_field(usage, "prompt_tokens", "prompt_eval_count", "input_tokens")
     tokens_out = _usage_field(usage, "completion_tokens", "eval_count", "output_tokens")
     if hit:
-        return total_in, tokens_out, hit, 0
+        return total_in, tokens_out, min(hit, total_in), 0
     # OpenAI 兼容形（含 xAI / Moonshot 明细）
     cache_read = 0
     cache_write = 0
@@ -1662,7 +1662,10 @@ def _usage_breakdown(usage: Any) -> tuple[int, int, int, int]:
         cache_read = _usage_field(usage, "cached_tokens", "total_cached_tokens")
     if not cache_write:
         cache_write = _usage_field(usage, "cache_write_tokens")
-    return total_in, tokens_out, cache_read, cache_write
+    # 缓存读/写是总输入的子集，厂商畸形明细不得超过总量，
+    # 否则未缓存输入为负、折扣价反噬总价。
+    return (total_in, tokens_out, min(cache_read, total_in),
+            min(cache_write, total_in))
 
 
 def _prompt_cache_key(messages: Any, kwargs: Dict[str, Any], base_url: Any) -> Optional[str]:

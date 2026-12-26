@@ -123,4 +123,6 @@ def list_entries(space_id: str = Query(...),
                  ) -> Dict[str, Any]:
     require_space_context(ctx, space_id)
     rows = _call(rss.list_entries, space_id=space_id, limit=limit)
-    return {"entries": rows, "total": len(rows)}
+    total = _call(rss.status, space_id=space_id)["entries"]
+    return {"entries": rows, "count": len(rows), "total": total,
+            "truncated": len(rows) < total}

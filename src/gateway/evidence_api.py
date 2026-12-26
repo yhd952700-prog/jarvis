@@ -118,7 +118,10 @@ def list_runs(space_id: str = Query(...),
     require_space_context(ctx, space_id)
     rows = _call(ev.list_runs, space_id=space_id, task_id=task_id,
                  session_id=session_id, limit=limit)
-    return {"runs": rows, "total": len(rows)}
+    total = _call(ev.count_runs, space_id=space_id, task_id=task_id,
+                  session_id=session_id)
+    return {"runs": rows, "count": len(rows), "total": total,
+            "truncated": len(rows) < total}
 
 
 @router.get("/runs/{run_id}")

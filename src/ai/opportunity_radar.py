@@ -806,11 +806,24 @@ def list_findings(
     space = _require_space(space_id)
     state = _load(path)
     rows = [f for f in state["findings"] if f.get("space_id") == space]
-    return rows[-max(int(limit), 0):] if limit else []
+    from src.common.count_value import nonneg_int
+
+    limit = nonneg_int(limit)
+    return rows[-limit:] if limit else []
+
+
+def count_findings(
+    *, space_id: str, path: Optional[Path] = None,
+) -> int:
+    """该 Space 发现总数（与 list_findings 同过滤口径）。"""
+    space = _require_space(space_id)
+    state = _load(path)
+    return sum(1 for f in state["findings"] if f.get("space_id") == space)
 
 
 __all__ = [
     "RadarError", "SIGNAL_KINDS", "assess_file", "assess_schedule",
     "assess_series", "collect_file_changes", "goal_findings",
-    "ingest_signal", "list_findings", "scan_once", "status",
+    "count_findings", "ingest_signal", "list_findings", "scan_once",
+    "status",
 ]
