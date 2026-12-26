@@ -39,6 +39,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from ..common.filter_value import filter_time_window, normalize_filter_text
 from ..kernels.identity import _accounts
 from .account_context import (
     NEUTRAL_DENIED,
@@ -353,6 +354,17 @@ def _read_events(
     "窗口里恰好只有 3 条"也可能是"窗口外还有 300 条" —— 那是假答案。下推到
     SQL 才能让 limit 真的是"给我前 N 条匹配的"。
     """
+    # Filter judgement (filter-check-b): empty text = no filter,
+    # overlong/garbage and NaN/inf/inverted time windows raise
+    # ValueError instead of silently matching nothing.
+    principal = normalize_filter_text(principal)
+    action = normalize_filter_text(action)
+    outcome = normalize_filter_text(outcome)
+    if outcome is not None:
+        outcome = outcome.casefold()
+    correlation_id = normalize_filter_text(correlation_id)
+    event_type = normalize_filter_text(event_type)
+    since, until = filter_time_window(since, until)
     clauses = ["1=1"]
     params: List[Any] = []
 
@@ -463,6 +475,9 @@ def list_events(
             limit=limit,
             reverse=reverse,
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={
+            "code": "invalid_filter", "message": str(exc)}) from exc
     except Exception as exc:  # noqa: BLE001 - 读失败必须如实说出来
         logger.warning("audit events query failed: %s", exc, exc_info=True)
         raise HTTPException(

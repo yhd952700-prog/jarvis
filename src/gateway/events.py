@@ -30,6 +30,7 @@ from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
+from src.common.filter_value import filter_time_window, normalize_filter_text
 from src.kernels.event import (
     Event, EventScope, get_event_bus, stream_heartbeat_ms,
 )
@@ -315,6 +316,11 @@ def list_persisted_event_history(
         principal = subject
 
     try:
+        principal = normalize_filter_text(principal)
+        event_type = normalize_filter_text(event_type)
+        outcome = normalize_filter_text(outcome)
+        correlation_id = normalize_filter_text(correlation_id)
+        since, until = filter_time_window(since, until)
         events = _read_events(
             principal=principal,
             event_type=event_type,
@@ -325,6 +331,9 @@ def list_persisted_event_history(
             limit=limit,
             reverse=reverse,
         )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={
+            "code": "invalid_filter", "message": str(exc)}) from exc
     except Exception as exc:  # noqa: BLE001 - 读失败必须如实说出来
         logger.warning("persisted event history query failed: %s", exc, exc_info=True)
         # 必须用 UserReadableHTTPException：网关的唯一 HTTPException 处理器会把

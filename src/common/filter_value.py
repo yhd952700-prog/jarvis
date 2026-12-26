@@ -133,3 +133,30 @@ def exact_tag_like_pattern(tag: Any) -> str:
     if len(tag) > MAX_FILTER_TEXT_LENGTH:
         raise ValueError("tag too long")
     return like_contains_pattern(f'"{tag}"')
+
+
+def filter_time_window(since: Any, until: Any):
+    """Validated (since, until) epoch window, None = unbounded.
+
+    NaN/inf bounds compare false against every row and an inverted
+    window matches nothing; both used to read as a silent empty
+    list indistinguishable from "no events".  Garbage raises
+    ``ValueError``; callers map it to 422.
+    """
+    import math
+
+    bounds = []
+    for value in (since, until):
+        if value is None:
+            bounds.append(None)
+            continue
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError("time filter must be a number")
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError("time filter must be finite")
+        bounds.append(number)
+    if bounds[0] is not None and bounds[1] is not None \
+            and bounds[0] > bounds[1]:
+        raise ValueError("since must not be after until")
+    return bounds[0], bounds[1]

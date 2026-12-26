@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from src._time import epoch_local_text_or_none as _iso
 from src.common.coded_error import CodedError
 from src.common.query_value import query_offset
-from src.common.filter_value import normalize_filter_text
+from src.common.filter_value import enum_filter, normalize_filter_text
 from src.workflow.definition import (
     NODE_TYPES,
     NODE_TYPE_LABELS,
@@ -31,7 +31,7 @@ from src.workflow.definition import (
 )
 from src.workflow.engine import get_workflow_runtime
 from src.workflow.scheduler import get_workflow_scheduler
-from src.workflow.store import get_workflow_store
+from src.workflow.store import RUN_STATUSES, get_workflow_store
 
 from .idempotency import idempotent_response
 from src.common.bool_value import parse_bool
@@ -556,12 +556,17 @@ def build_router(
         offset: int = Query(default=0, ge=0),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
-        status = normalize_filter_text(status)
-        if status is not None:
-            status = status.casefold()
+        try:
+            status = enum_filter(status, RUN_STATUSES)
+            def_id = normalize_filter_text(def_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail={
+                "code": "invalid_status",
+                "message": f"未知运行状态：{status}；可选 "
+                           f"{', '.join(RUN_STATUSES)}"}) from exc
         runs = _store().list_runs(
             owners=_owners_for(viewer),
-            def_id=normalize_filter_text(def_id),
+            def_id=def_id,
             status=status,
             limit=limit,
             offset=query_offset(offset),

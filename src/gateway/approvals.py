@@ -18,7 +18,7 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from src._time import epoch_local_text_or_none
-from src.common.filter_value import normalize_filter_text
+from src.common.filter_value import enum_filter, normalize_filter_text
 from src.common.query_value import query_offset
 from src.common.owner_value import approvers_or_none, owner_principal_or_none
 from src.workflow.engine import get_workflow_runtime
@@ -438,10 +438,13 @@ def visible_approvals(
     # root 只放行 Space 门（approval_space_gate_visible 内），
     # owner 子树口径不变：root 计数不吞他人单。owners=None 仅
     # 内部无 viewer 调用才是全集。
-    status = normalize_filter_text(status)
-    if status is not None:
-        status = status.casefold()
+    # Unknown status raises (filter-check-b): a silent empty list
+    # cannot be told apart from "no approvals".  Callers that take
+    # it from the query string map ValueError to 422.
+    status = enum_filter(status, APPROVAL_STATUSES)
     kind = normalize_filter_text(kind)
+    if kind is not None:
+        kind = kind.casefold()
     run_id = normalize_filter_text(run_id)
     raw_status = status
     if status in ("pending", "expired"):
@@ -461,7 +464,8 @@ def visible_approvals(
             if status is not None and \
                     approval_effective_status(row) != status:
                 continue
-            if kind is not None and str(row.get("kind") or "") != kind:
+            if kind is not None and \
+                    str(row.get("kind") or "").casefold() != kind:
                 continue
             rows.append(row)
         if len(batch) < _SCAN_BATCH:
@@ -575,6 +579,13 @@ def build_router(
         offset: int = Query(default=0, ge=0),
         viewer: Any = Depends(dependency),
     ) -> Dict[str, Any]:
+        try:
+            status = enum_filter(status, APPROVAL_STATUSES)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail={
+                "code": "invalid_status",
+                "message": f"未知审批状态：{status}；可选 "
+                           f"{', '.join(APPROVAL_STATUSES)}"}) from exc
         if status == "pending":
             # 读队列前先把已超时的待办落成 expired，否则用户会看到"点不动的待办"。
             try:
@@ -583,9 +594,13 @@ def build_router(
                 logger.exception("expire approvals before list failed")
         offset = query_offset(offset)
         owners = _owners_for(viewer)
-        approvals = visible_approvals(
-            viewer, owners, status=status, run_id=run_id,
-            store=_store())[offset:offset + limit]
+        try:
+            approvals = visible_approvals(
+                viewer, owners, status=status, run_id=run_id,
+                store=_store())[offset:offset + limit]
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail={
+                "code": "invalid_filter", "message": str(exc)}) from exc
         return {"approvals": [_enrich(item) for item in approvals]}
 
     @router.get("/{approval_id}")

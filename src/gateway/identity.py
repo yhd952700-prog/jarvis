@@ -51,7 +51,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from ..common.filter_value import normalize_filter_text
+from ..common.filter_value import enum_filter, normalize_filter_text
 from ..common.identity_value import permissions_or_empty
 from .display import UserReadableHTTPException
 from .policy import require_bearer_payload, require_human_principal
@@ -372,14 +372,14 @@ def list_principals(
     manager = _manager()
     registry, warnings = _registry_report(manager)
 
-    kind = normalize_filter_text(kind)
-    if kind is not None:
-        kind = kind.casefold()
-    principal = normalize_filter_text(principal)
-    status = normalize_filter_text(status)
-    if status is not None:
-        status = status.casefold()
-    scope = normalize_filter_text(scope)
+    try:
+        kind = enum_filter(kind, ("human", "agent", "service"))
+        principal = normalize_filter_text(principal)
+        status = enum_filter(status, ("active", "suspended", "deactivated"))
+        scope = enum_filter(scope, tuple(f"L{i}" for i in range(8)))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={
+            "code": "invalid_filter", "message": str(exc)}) from exc
     selected = identities
     if kind is not None:
         selected = [i for i in selected if i.namespace == kind]
@@ -388,7 +388,7 @@ def list_principals(
     if status is not None:
         selected = [i for i in selected if getattr(i.status, "value", i.status) == status]
     if scope is not None:
-        wanted = scope.upper()
+        wanted = scope
         selected = [i for i in selected if getattr(i.scope, "value", i.scope) == wanted]
 
     by_kind: Dict[str, int] = {}
@@ -500,12 +500,14 @@ def list_permissions(
     manager = _manager()
     registry, warnings = _registry_report(manager)
 
-    principal = normalize_filter_text(principal)
-    resource = normalize_filter_text(resource)
-    permission = normalize_filter_text(permission)
-    kind = normalize_filter_text(kind)
-    if kind is not None:
-        kind = kind.casefold()
+    try:
+        principal = normalize_filter_text(principal)
+        resource = normalize_filter_text(resource)
+        permission = normalize_filter_text(permission)
+        kind = enum_filter(kind, ("human", "agent", "service"))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={
+            "code": "invalid_filter", "message": str(exc)}) from exc
     if principal is not None:
         identities = [i for i in identities
                       if i.principal == principal or i.id == principal]

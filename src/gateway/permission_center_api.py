@@ -27,6 +27,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, StrictBool
 
+from ..common.filter_value import enum_filter, normalize_filter_text
 from ..permission_center.service import (
     PermissionCenterError,
     PermissionCenterService,
@@ -387,6 +388,15 @@ def list_approval_requests(
         session_id: Optional[str] = Query(default=None),
         space_id: Optional[str] = Query(default=None, max_length=128),
         context: AccountContext = Depends(require_account_principal)) -> List[Dict[str, Any]]:
+    try:
+        agent_id = normalize_filter_text(agent_id)
+        status = enum_filter(
+            status,
+            ("pending", "approved", "rejected", "expired", "cancelled"))
+        session_id = normalize_filter_text(session_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={
+            "code": "invalid_filter", "message": str(exc)}) from exc
     rows = get_service().list_approval_requests(agent_id, status, session_id)
     bot_ids = _space_bot_ids(context, space_id)
     own = own_bot_ids(context)

@@ -311,11 +311,25 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         """
         offset = query_offset(offset)
         _validate_space_filter(viewer, space_id)
+        from src.common.filter_value import normalize_filter_text
+
+        try:
+            channel = normalize_filter_text(channel)
+            source = normalize_filter_text(source)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail={
+                "code": "invalid_filter", "message": str(exc)}) from exc
+        if channel is not None:
+            channel = channel.casefold()
+        if source is not None:
+            source = source.casefold()
         items = _collect_messages(viewer, space_filter=space_id)
         if channel is not None:
-            items = [item for item in items if item["channel"] == channel]
+            items = [item for item in items
+                     if str(item["channel"]).casefold() == channel]
         if source is not None:
-            items = [item for item in items if item["source"] == source]
+            items = [item for item in items
+                     if str(item["source"]).casefold() == source]
         total = len(items)
         page = items[offset:offset + limit]
         return {"messages": page, "total": total, "limit": limit, "offset": offset}

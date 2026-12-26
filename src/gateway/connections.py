@@ -31,7 +31,7 @@ from .account_context import (
     require_write_account_principal,
 )
 from .space_guard import effective_space_scope, require_owner_admin
-from src.common.filter_value import split_filter_list
+from src.common.filter_value import enum_filter, split_filter_list
 from src.integrations.connections import connection_status, connection_statuses
 from src.integrations.github_digest import github_digest
 from src.integrations.google_workspace import (
@@ -193,6 +193,7 @@ def list_gmail_drafts(
 ) -> Dict[str, Any]:
     """Gmail 来的待办草稿（按账号过滤；默认只看等确认的）。"""
     try:
+        status = enum_filter(status, ("draft", "confirmed", "dismissed")) or "draft"
         rows = _draft_store().list(
             account_ids=_visible_accounts(context), status=status
         )
@@ -505,6 +506,7 @@ def list_whatsapp_drafts(
 ) -> Dict[str, Any]:
     """WhatsApp 里 Owner 说“任务：…”记下的待办草稿（等确认才建任务）。"""
     try:
+        status = enum_filter(status, ("draft", "confirmed", "dismissed")) or "draft"
         rows = _draft_store().list(
             account_ids=_visible_accounts(context), status=status
         )
