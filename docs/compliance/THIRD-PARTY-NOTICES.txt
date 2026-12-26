@@ -4849,6 +4849,21 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   核心不可用 fail-closed（不编造本判定）
   （80000 例差分对拍 0 不一致）。
   许可证文本：src/integrations/paperclip/LICENSE.txt。
++ Paperclip dual-engine life-shopping judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/life-shopping-judgement.ts（上游
+  packages/shared/src/validators，无 enterprise/ee 路径，
+  上游未检出未拷贝）；
+  购物比价判定（add_offer 门序、compare 选取/
+  异币种排除/stale/排名/最便宜，
+  auto_scraped/order_placed 恒 False）
+  自 Python shopping.py 移入本核
+  （Python 适配 src/dual_engine/life_shopping_judgement.py，
+  仅 typed facts 进 IPC，文本/金额原文不进，
+  Decimal/日期/JSON 存储留 Python 探针，
+  核心不可用 fail-closed
+  （300 例差分对拍 0 不一致）。
+  许可证文本：src/integrations/paperclip/LICENSE.txt。
 + Paperclip dual-engine life-trips judgement — MIT，commit
   76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
   sidecar/src/life-trips-judgement.ts（上游

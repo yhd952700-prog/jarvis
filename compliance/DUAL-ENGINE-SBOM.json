@@ -4359,6 +4359,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/life/shopping.py Python judgement deleted (life-shopping verdicts moved to TS sole authority; adapter probes typed facts only, text/amounts never cross IPC, Decimal/date/store stay Python, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-life-shopping-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS life-shopping judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/life-shopping-judgement.ts (IPC life.shopping; Python adapter src/dual_engine/life_shopping_judgement.py + src/life/shopping.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-life-shopping-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/life/trips.py Python judgement deleted (life-trips verdicts moved to TS sole authority; adapter probes in old order and extracts typed facts only, space/title/destination/booked_ref text and exception text never cross IPC, _common coercion/Decimal/sorting comparison/JSON store probes stay Python probe work, core unavailable fails closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

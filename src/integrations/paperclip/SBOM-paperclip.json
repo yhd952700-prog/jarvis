@@ -6035,6 +6035,29 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated life-shopping verdict)",
+      "jarvis_path": "src/dual_engine/life_shopping_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/life_shopping_judgement.py",
+        "sidecar/src/life-shopping-judgement.ts",
+        "src/life/shopping.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 310th batch A (2026-12-26): life-shopping verdicts (add_offer Space/qty/item/merchant/price/shipping/currency/source/recorded gates, compare selection/other-currency exclusion/stale/ranking/cheapest, auto_scraped and order_placed always False) moved to TS sole authority sidecar/src/life-shopping-judgement.ts (IPC life.shopping, real Space envelope); Python judgement in src/life/shopping.py deleted, adapter probes typed facts only, text/amounts never cross IPC, Decimal/date/store stay Python, core unavailable fails closed. Validator form after Paperclip MIT packages/shared/src/validators/*, upstream not copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/life-shopping-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/life/shopping.py"
+      ],
+      "wiring_status": "wired default on: life-shopping judgement"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated life-trips verdict)",
       "jarvis_path": "src/dual_engine/life_trips_judgement.py",
       "jarvis_paths": [

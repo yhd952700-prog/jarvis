@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `f171a0256f874a76bffbf23f2f4b5ab5`, 215916 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `e56da714cd5db2f95b6c76503373025f`, 216505 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5544,6 +5544,18 @@ SOFTWARE.
   refused); JARVIS intel-decision-judgement
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
+- sidecar/src/life-shopping-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC life.shopping
+  under the caller Space envelope (invalid claim
+  under global_legacy; payload
+  space_id/life_shopping_space_id cross-space claim
+  refused); JARVIS life-shopping-judgement
+  criteria preserved (300-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/life-trips-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -5949,7 +5961,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `b0e452fdee53e8f48b9ae7139efef5db`, 548685 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `dc5f2f6158c55b20e9a8d638daaea7fb`, 550362 bytes, verbatim)
 
 ````json
 {
@@ -11986,6 +11998,29 @@ SOFTWARE.
         "src/intelligence/decision.py"
       ],
       "wiring_status": "wired default on: intel-decision judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated life-shopping verdict)",
+      "jarvis_path": "src/dual_engine/life_shopping_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/life_shopping_judgement.py",
+        "sidecar/src/life-shopping-judgement.ts",
+        "src/life/shopping.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 310th batch A (2026-12-26): life-shopping verdicts (add_offer Space/qty/item/merchant/price/shipping/currency/source/recorded gates, compare selection/other-currency exclusion/stale/ranking/cheapest, auto_scraped and order_placed always False) moved to TS sole authority sidecar/src/life-shopping-judgement.ts (IPC life.shopping, real Space envelope); Python judgement in src/life/shopping.py deleted, adapter probes typed facts only, text/amounts never cross IPC, Decimal/date/store stay Python, core unavailable fails closed. Validator form after Paperclip MIT packages/shared/src/validators/*, upstream not copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/life-shopping-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/life/shopping.py"
+      ],
+      "wiring_status": "wired default on: life-shopping judgement"
     },
     {
       "dependencies_introduced": [],

@@ -6311,6 +6311,21 @@ def _life_trips_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _life_shopping_ts_core(monkeypatch):
+    """Life shopping TS core (dual310 A) resident test transport."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.life_shopping_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _cost_routing_ts_core(monkeypatch):
     """Cost-routing grade judgement sole authority
     is the TS core (dual264 A): inject the explicit
