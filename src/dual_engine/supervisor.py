@@ -14384,6 +14384,24 @@ class SidecarSupervisor:
             reap([
                 candidate for candidate in confirm
                 if self._survivor_standing(candidate)])
+            # Spawning held (342B): confirm verdict
+            # judged only the confirm read; a live
+            # ownerless spawning registering during
+            # it was never reaped in this pass
+            # (341B status/capture twins). Late
+            # outside first-plus-confirm known set
+            # judged here on the same terms
+            # (generation fence, serving/excluded
+            # exclusions); dead late doubts nothing.
+            known = {id(c) for c in survivors if c} | {
+                id(c) for c in confirm if c}
+            late_read = read_candidates(confirm=True)
+            if late_read is None:
+                return
+            reap([
+                candidate for candidate in late_read
+                if id(candidate) not in known
+                and self._survivor_standing(candidate)])
         with self._lock:
             if generation != self._generation:
                 return
@@ -14866,6 +14884,42 @@ class SidecarSupervisor:
                     continue
                 seen.discard(id(candidate))
                 reap([candidate])
+            # Spawning held (342B): confirm verdict
+            # judged only the confirm read; a live
+            # ownerless spawning registering during
+            # it was never reaped in this pass
+            # (341B status/capture twins). Late
+            # outside first-plus-confirm known set
+            # judged here on the same terms
+            # (generation fence, serving/excluded
+            # exclusions); dead late doubts nothing.
+            known = {id(c) for c in candidates if c} | {
+                id(c) for c in confirm if c}
+            with self._lock:
+                if generation != self._generation:
+                    late = []
+                else:
+                    late = [
+                        candidate
+                        for candidate in self._survivors
+                        if id(candidate) not in known
+                        and candidate is not exclude
+                        and candidate is not self._child]
+                    spawning_late = self._spawning_child
+                    owner_late = self._spawning_owner
+                    if spawning_late is not None \
+                            and id(spawning_late) not in known \
+                            and spawning_late is not child \
+                            and spawning_late is not self._child \
+                            and spawning_late is not exclude \
+                            and spawning_late not in late \
+                            and (owner_late is None
+                                 or not owner_late.is_alive()):
+                        late.append(spawning_late)
+            for candidate in late:
+                if self._survivor_standing(candidate):
+                    seen.discard(id(candidate))
+                    reap([candidate])
         with self._lock:
             if generation == self._generation:
                 spawning = self._spawning_child

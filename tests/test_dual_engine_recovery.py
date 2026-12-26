@@ -57095,3 +57095,109 @@ def test_status_capture_known_check_spawning_held(monkeypatch):
         for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+def test_reap_passes_known_check_spawning_held(monkeypatch):
+    # 342B: reap-pass / blocked-reap confirm verdicts
+    # judged only the confirm read; a live ownerless
+    # _spawning_child registering during that confirm
+    # verdict was never reaped in the pass (341B
+    # status/capture twins). Late outside known set
+    # judged; dead late doubts nothing.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    procs: list = []
+    sups: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        SidecarSupervisor._pin_root_identity(proc)
+        return proc
+
+    def dead_proc():
+        proc = spawn()
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    def make_sup():
+        sup = SidecarSupervisor(FAST)
+        sups.append(sup)
+        dead_child = _Child(proc=dead_proc(), token="")
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.FAILED
+            sup._child = None
+            sup._survivors = [dead_child]
+            sup._spawning_child = None
+            sup._spawning_owner = None
+            sup._monitor = None
+        killed: list = []
+        monkeypatch.setattr(
+            sup, "_kill_child",
+            lambda candidate, wait_s=None:
+                killed.append(candidate.proc.pid))
+        return sup, dead_child, killed
+
+    def arm(sup, dead_child, late):
+        real_standing = sup._survivor_standing
+        fired = {"done": False}
+
+        def hooked(candidate):
+            if candidate is dead_child \
+                    and not fired["done"]:
+                fired["done"] = True
+                with sup._lock:
+                    sup._spawning_child = late
+                    sup._spawning_owner = None
+            return real_standing(candidate)
+
+        monkeypatch.setattr(
+            sup, "_survivor_standing", hooked)
+        return fired
+
+    try:
+        sup, dead_child, killed = make_sup()
+        live = _Child(proc=spawn(), token="")
+        fired = arm(sup, dead_child, live)
+        sup._reap_orphans_pass(sup._generation)
+        assert fired["done"]
+        assert live.proc.pid in killed, (
+            "reap pass dropped a spawning tree "
+            "registered during confirm")
+        sup, dead_child, killed = make_sup()
+        dead_late = _Child(proc=dead_proc(), token="")
+        arm(sup, dead_child, dead_late)
+        sup._reap_orphans_pass(sup._generation)
+        assert dead_late.proc.pid not in killed
+        sup, dead_child, killed = make_sup()
+        live = _Child(proc=spawn(), token="")
+        fired = arm(sup, dead_child, live)
+        sup._reap_blocked_survivor(dead_child)
+        assert fired["done"]
+        assert live.proc.pid in killed, (
+            "blocked reap dropped a spawning tree "
+            "registered during confirm")
+        sup, dead_child, killed = make_sup()
+        dead_late = _Child(proc=dead_proc(), token="")
+        arm(sup, dead_child, dead_late)
+        sup._reap_blocked_survivor(dead_child)
+        assert dead_late.proc.pid not in killed
+    finally:
+        monkeypatch.undo()
+        for proc in procs:
+            with contextlib.suppress(Exception):
+                proc.kill()
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()
