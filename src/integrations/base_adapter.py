@@ -23,6 +23,7 @@ from typing import Any, Callable, ClassVar, Dict, Optional, Tuple
 from urllib.parse import urljoin
 
 from src.common.redaction import redact_log_text
+from src.common.redirect_guard import credential_safe_urlopen  # noqa: F401  (适配器重定向凭据唯一权威，redirect-sweep)
 from src.common.ttl_cache import BoundedTtlDict  # noqa: F401  (适配器 _cached_* 唯一缓存权威，cache-sweep2)
 
 
@@ -540,7 +541,7 @@ class BaseIntegrationAdapter(ABC):
                 method=http_method,
             )
 
-            with urllib.request.urlopen(
+            with credential_safe_urlopen(
                 req, timeout=self.config.timeout
             ) as response:
                 response_body = response.read().decode("utf-8")

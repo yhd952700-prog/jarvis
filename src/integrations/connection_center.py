@@ -22,6 +22,8 @@ space_id=None 为 Owner 不限域旧路径。重连/refresh 默认保留归属�
 """
 from __future__ import annotations
 
+from src.common.redirect_guard import credential_safe_urlopen
+
 import base64
 import json
 import os
@@ -216,7 +218,7 @@ def _default_wordpress_validator(site_url: str, username: str,
         base + "/wp-json/wp/v2/users/me",
         headers={"Authorization": f"Basic {cred}"})
     try:
-        with urllib.request.urlopen(req, timeout=8) as resp:
+        with credential_safe_urlopen(req, timeout=8) as resp:
             return True if resp.status == 200 else None
     except urllib.error.HTTPError as exc:
         return False if exc.code in (401, 403) else None
@@ -230,7 +232,7 @@ def _default_slack_validator(bot_token: str) -> Optional[bool]:
         "https://slack.com/api/auth.test", data=b"",
         headers={"Authorization": f"Bearer {bot_token}"}, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=8) as resp:
+        with credential_safe_urlopen(req, timeout=8) as resp:
             if resp.status != 200:
                 return None
             return bool(json.loads(resp.read(65536) or b"{}").get("ok"))
@@ -829,7 +831,7 @@ class ConnectionCenter:
     @staticmethod
     def _default_token_exchange(token_url: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         req = urllib.request.Request(token_url, data=urllib.parse.urlencode(payload).encode(), headers={"Accept": "application/json"}, method="POST")
-        with urllib.request.urlopen(req, timeout=20) as resp:  # noqa: S310 - provider token_url from static PROVIDERS
+        with credential_safe_urlopen(req, timeout=20, same_origin_only=True) as resp:  # noqa: S310 - provider token_url from static PROVIDERS
             return json.loads(resp.read().decode())
 
     # ---- WordPress：应用密码/站点令牌（复用 wordpress_adapter 口径） ----

@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional
 
 from src.common.multipart_form import MultipartField, encode_multipart_form
 from .base_adapter import (
+    credential_safe_urlopen,
     BoundedTtlDict,
     AuthType,
     BaseIntegrationAdapter,
@@ -646,7 +647,7 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
             req = urllib.request.Request(
                 url, data=body, headers=headers, method="POST"
             )
-            with urllib.request.urlopen(req, timeout=self.config.timeout) as r:
+            with credential_safe_urlopen(req, timeout=self.config.timeout) as r:
                 response_body = r.read().decode("utf-8")
                 self._log_response("POST", url, r.status, response_body)
                 result = json.loads(response_body)
@@ -990,7 +991,7 @@ class ConfluenceAdapter(BaseIntegrationAdapter):
                 method=http_method,
             )
 
-            with urllib.request.urlopen(
+            with credential_safe_urlopen(
                 req, timeout=self.config.timeout
             ) as response:
                 response_body = response.read().decode("utf-8")

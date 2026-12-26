@@ -15,6 +15,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 
 from .base_adapter import (
+    credential_safe_urlopen,
     AuthType,
     BaseIntegrationAdapter,
     ConnectionStatus,
@@ -877,7 +878,7 @@ class SalesforceAdapter(BaseIntegrationAdapter):
                 full_url, data=data, headers=headers, method=method,
             )
 
-            with urllib.request.urlopen(req, timeout=self.config.timeout) as resp:
+            with credential_safe_urlopen(req, timeout=self.config.timeout) as resp:
                 resp_body = resp.read().decode("utf-8")
                 self._log_response(method, url, resp.status, resp_body)
 

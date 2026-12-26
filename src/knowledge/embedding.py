@@ -53,6 +53,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from error_types import ProviderError
 
 from src.common.json_codec import deep_merge as _merge
+from src.common.redirect_guard import credential_safe_urlopen
 
 from .chunker import chunk_text
 from .vector_store import tokenize_for_index
@@ -116,7 +117,7 @@ def _installed_ollama_models(base_url: str) -> Optional[List[str]]:
     """Installed model names, or ``None`` when the daemon is unreachable."""
     request = urllib.request.Request(f"{base_url.rstrip('/')}/api/tags", method="GET")
     try:
-        with urllib.request.urlopen(request, timeout=_probe_timeout()) as response:
+        with credential_safe_urlopen(request, timeout=_probe_timeout()) as response:
             payload = json.loads(response.read().decode("utf-8"))
     except Exception:  # noqa: BLE001 - "not running" is the normal first-run state
         return None
@@ -342,7 +343,7 @@ def _post_json(
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=timeout or _timeout()) as response:
+        with credential_safe_urlopen(request, timeout=timeout or _timeout()) as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         raise EmbeddingEndpointError(

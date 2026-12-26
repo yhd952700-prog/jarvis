@@ -15,6 +15,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from .base_adapter import (
+    credential_safe_urlopen,
     AuthType,
     BaseIntegrationAdapter,
     ConnectionStatus,
@@ -682,7 +683,7 @@ class DiscordAdapter(BaseIntegrationAdapter):
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=self.config.timeout) as resp:
+            with credential_safe_urlopen(req, timeout=self.config.timeout) as resp:
                 body = resp.read().decode("utf-8")
                 if resp.status in (200, 204):
                     return json.loads(body) if body else {"ok": True}
@@ -748,7 +749,7 @@ class DiscordAdapter(BaseIntegrationAdapter):
                 full_url, data=data, headers=headers, method=method,
             )
 
-            with urllib.request.urlopen(req, timeout=self.config.timeout) as resp:
+            with credential_safe_urlopen(req, timeout=self.config.timeout) as resp:
                 resp_body = resp.read().decode("utf-8")
                 self._log_response(method, url, resp.status, resp_body)
 

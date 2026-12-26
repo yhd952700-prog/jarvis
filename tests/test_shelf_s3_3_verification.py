@@ -1,7 +1,7 @@
 """S3-3 SHELF 线端到端核验（适配器货架逐个销账的实跑证据）。
 
 每个 *_adapter 对本地 stub（模拟厂商 API 基本形状，拦截
-``urllib.request.urlopen``，不碰真网/真账号）验四步中的可自动化三步：
+``credential_safe_urlopen`` 重定向凭据权威，不碰真网/真账号）验四步中的可自动化三步：
 ① 可导入且与 ``src/integrations/__init__`` 的 lazy 登记一致；
 ② 缺凭据时本地 AuthenticationError 人话报错、不发网络请求、不崩不静默
    （S3-3 修复：base_adapter._validate_credentials 统一预检）；
@@ -179,6 +179,24 @@ def _cls(key):
     return getattr(mod, clsname)
 
 
+def _patch_transport(stub):
+    """stub 拦截适配器全部 HTTP 出口：base 路径式调用 + 各适配器
+    模块的 credential_safe_urlopen（redirect-sweep 唯一权威）。"""
+    import contextlib
+
+    stack = contextlib.ExitStack()
+    stack.enter_context(mock.patch.object(urllib.request, "urlopen", stub))
+    base = __import__("integrations.base_adapter", fromlist=["x"])
+    stack.enter_context(
+        mock.patch.object(base, "credential_safe_urlopen", stub))
+    for modname, _clsname, _url, _read in ADAPTERS.values():
+        mod = __import__(f"integrations.{modname}", fromlist=["x"])
+        if hasattr(mod, "credential_safe_urlopen"):
+            stack.enter_context(
+                mock.patch.object(mod, "credential_safe_urlopen", stub))
+    return stack
+
+
 @pytest.mark.parametrize("key", sorted(ADAPTERS))
 def test_step1_import_and_pkg_registration(key):
     clsname = ADAPTERS[key][1]
@@ -193,7 +211,7 @@ def test_step2_missing_credentials_local_human_error_no_network(key):
     cls = _cls(key)
     adapter = _make(cls, ADAPTERS[key][2], creds=False)
     stub = StubTransport()
-    with mock.patch.object(urllib.request, "urlopen", stub):
+    with _patch_transport(stub):
         with pytest.raises(AuthenticationError) as exc:
             adapter.connect()
     assert "凭据" in str(exc.value)
@@ -206,7 +224,7 @@ def test_step3_readonly_e2e_against_stub(key):
     read = ADAPTERS[key][3]
     adapter = _make(cls, ADAPTERS[key][2], creds=True)
     stub = StubTransport()
-    with mock.patch.object(urllib.request, "urlopen", stub):
+    with _patch_transport(stub):
         assert adapter.connect() is True
         assert adapter.is_connected()
         before = len(stub.requests)
@@ -229,7 +247,7 @@ def test_step3_error_mapping_401(key):
     cls = _cls(key)
     adapter = _make(cls, ADAPTERS[key][2], creds=True)
     stub = StubTransport(mode="http401")
-    with mock.patch.object(urllib.request, "urlopen", stub):
+    with _patch_transport(stub):
         with pytest.raises(IntegrationError):
             adapter.connect()
 

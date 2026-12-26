@@ -36,6 +36,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
+from src.common.redirect_guard import CredentialSafeRedirectHandler
+
 logger = logging.getLogger("jarvis.evidence_chain")
 
 TRUST_TIERS = ("primary", "authoritative", "secondary", "community",
@@ -533,15 +535,16 @@ def search_crossref(query: str, limit: int = 5,
 
 
 # ---------------------------------------------------------------- 深读
-class _GuardedRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        # https 跳 http 静默降级丢 TLS 完整性，证据原文不得这样抓。
-        if (urllib.parse.urlsplit(req.full_url).scheme == "https"
-                and urllib.parse.urlsplit(newurl).scheme == "http"):
-            raise EvidenceError("来源链接重定向从 https 降级到 http，已拒绝抓取")
-        _assert_fetchable(newurl)
-        return super().redirect_request(req, fp, code, msg, headers,
-                                        newurl)
+class _GuardedRedirect(CredentialSafeRedirectHandler):
+    """逐跳复检 + https 降级一律拒（判定归 redirect_guard 权威；
+    拒绝保 EvidenceError，调用方按抓取失败诚实降级）。"""
+
+    def __init__(self):
+        super().__init__(refuse_downgrade=True,
+                         refusal_error=lambda m: EvidenceError(m))
+
+    def validate_target(self, url):
+        _assert_fetchable(url)
 
 
 def _assert_fetchable(url: str) -> None:

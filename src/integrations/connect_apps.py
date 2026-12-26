@@ -36,6 +36,8 @@
 """
 from __future__ import annotations
 
+from src.common.redirect_guard import credential_safe_urlopen
+
 import hashlib
 import json
 import os
@@ -227,7 +229,7 @@ def verify_api_key_upstream(service_id: str,
     else:
         return None  # 无单 Key 上游验证能力
     try:
-        with urllib.request.urlopen(req, timeout=8) as resp:
+        with credential_safe_urlopen(req, timeout=8) as resp:
             body = resp.read(65536)
             if resp.status != 200:
                 return None
@@ -1253,8 +1255,9 @@ class ConnectAppsService(SqlitePathConnectMixin):
                         request = urllib.request.Request(
                             url, data=data, method="POST")
                         try:
-                            with urllib.request.urlopen(
-                                    request, timeout=10) as resp:
+                            with credential_safe_urlopen(
+                                    request, timeout=10,
+                                    same_origin_only=True) as resp:
                                 return int(resp.status)
                         except urllib.error.HTTPError as exc:
                             return int(exc.code)

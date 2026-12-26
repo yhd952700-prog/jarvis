@@ -16,6 +16,8 @@ from __future__ import annotations
 import hashlib
 import json
 import urllib.request
+
+from src.common.redirect_guard import credential_safe_urlopen
 from typing import Any, Dict, Optional
 
 from . import state as sync_state
@@ -127,27 +129,6 @@ def _validate_base_url(base: str) -> str:
     return str(base).strip().rstrip("/")
 
 
-class _SameOriginRedirect(urllib.request.HTTPRedirectHandler):
-    """重定向只许同源：urllib 默认把全部请求头（含 HMAC 证明头）
-    原样带到跨源目标，对端 302 即可把证明头送去任意主机。"""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        from src.common.url_parse import UrlParseError, parse_absolute_url
-        from urllib.parse import urljoin
-
-        target = urljoin(req.full_url, newurl)
-        try:
-            old = parse_absolute_url(req.full_url,
-                                     allowed_schemes=("http", "https"))
-            new = parse_absolute_url(target,
-                                     allowed_schemes=("http", "https"))
-        except UrlParseError:
-            return None
-        if new.origin != old.origin or new.has_userinfo:
-            return None
-        return super().redirect_request(req, fp, code, msg, headers, target)
-
-
 def _http_raw(method: str, url: str, headers: Dict[str, str],
               payload: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
@@ -157,8 +138,9 @@ def _http_raw(method: str, url: str, headers: Dict[str, str],
     if data is not None:
         request.add_header("Content-Type", "application/json")
     try:
-        opener = urllib.request.build_opener(_SameOriginRedirect())
-        with opener.open(request, timeout=_TIMEOUT_SECONDS) as response:
+        with credential_safe_urlopen(
+                request, timeout=_TIMEOUT_SECONDS,
+                same_origin_only=True) as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         raise RuntimeError(f"对端返回 HTTP {exc.code}") from exc

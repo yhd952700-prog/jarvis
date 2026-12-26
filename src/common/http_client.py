@@ -32,6 +32,37 @@ logger = logging.getLogger(__name__)
 __all__ = ["httpx_client", "http_request", "http_stream"]
 
 
+def _credential_safe_client_class():
+    """httpx.Client 子类：跨源重定向剥全部凭据类头。
+
+    httpx 本身只剥 Authorization/Cookie，X-Api-Key 等自定义凭据头
+    跨源照带（0.28.1 实测）；判定归 redirect_guard 唯一权威。
+    https→http 降级同剥（httpx 对 Authorization 已剥，自定义头
+    在此补齐）。同源/http→https 同主机升级保留。
+    """
+    import httpx
+
+    from src.common.redirect_guard import is_credential_header
+
+    class _CredentialSafeClient(httpx.Client):
+        def _build_redirect_request(self, request, response):
+            new_request = super()._build_redirect_request(request, response)
+            old, new = request.url, new_request.url
+            same_origin = (
+                old.scheme == new.scheme and old.host == new.host
+                and (old.port or (443 if old.scheme == "https" else 80))
+                == (new.port or (443 if new.scheme == "https" else 80)))
+            upgrade = (old.scheme == "http" and new.scheme == "https"
+                       and old.host == new.host)
+            if not same_origin and not upgrade:
+                for name in list(new_request.headers):
+                    if is_credential_header(name):
+                        del new_request.headers[name]
+            return new_request
+
+    return _CredentialSafeClient
+
+
 def httpx_client(
     transport: Any = None,
     *,
@@ -49,7 +80,7 @@ def httpx_client(
     if transport is not None:
         kwargs["transport"] = transport
     try:
-        return httpx.Client(**kwargs)
+        return _credential_safe_client_class()(**kwargs)
     except httpx.InvalidURL:
         # 环境代理变量畸形（如 NO_PROXY 含 [::1]，requests/urllib 可容忍、
         # httpx 建代理挂载即抛 InvalidURL）与目标服务无关；按
@@ -58,7 +89,7 @@ def httpx_client(
         logger.warning(
             "httpx env proxy config unparsable; falling back to direct client"
         )
-        return httpx.Client(**{**kwargs, "trust_env": False})
+        return _credential_safe_client_class()(**{**kwargs, "trust_env": False})
 
 
 def _request_kwargs(headers, params, json, data, files, content):

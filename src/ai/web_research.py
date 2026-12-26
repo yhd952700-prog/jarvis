@@ -51,6 +51,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 from . import audit as _audit
 from ..common.atomic_write import atomic_write_text, read_text_with_retry
 from src.common.iso_time import parse_iso_datetime
+from src.common.redirect_guard import CredentialSafeRedirectHandler
 from src.common.xml_parse import XmlParseError, parse_xml
 
 logger = logging.getLogger("jarvis.ai.web_research")
@@ -427,12 +428,15 @@ def _check_target(url: str) -> None:
         raise RuntimeTargetRejected(f"联网检索目标校验失败：{type(exc).__name__}") from exc
 
 
-class _CheckedRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """跟随重定向前重新校验新目标：防止校验时是公网、302 后跳到内网。"""
+class _CheckedRedirectHandler(CredentialSafeRedirectHandler):
+    """跟随重定向前重新校验新目标：防止校验时是公网、302 后跳到内网。
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001, ANN202
-        _check_target(newurl)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+    跨源剥凭据头判定归 redirect_guard 唯一权威；本类只加逐跳
+    SSRF 复检（http_get 的 headers 可能带调用方凭据）。
+    """
+
+    def validate_target(self, url):
+        _check_target(url)
 
 
 def _decode_http_body(raw: bytes, content_type: str) -> str:

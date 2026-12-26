@@ -17,6 +17,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 
 from .base_adapter import (
+    credential_safe_urlopen,
     AuthType,
     BaseIntegrationAdapter,
     ConnectionStatus,
@@ -645,7 +646,7 @@ class SlackAdapter(BaseIntegrationAdapter):
                 headers={"Content-Type": "application/json"},
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=self.config.timeout) as resp:
+            with credential_safe_urlopen(req, timeout=self.config.timeout) as resp:
                 body = resp.read().decode("utf-8")
                 success = resp.status == 200 and body == "ok"
                 if not success:
@@ -701,7 +702,7 @@ class SlackAdapter(BaseIntegrationAdapter):
             req = urllib.request.Request(
                 url, data=data, headers=headers, method=http_method,
             )
-            with urllib.request.urlopen(req, timeout=self.config.timeout) as resp:
+            with credential_safe_urlopen(req, timeout=self.config.timeout) as resp:
                 resp_body = resp.read().decode("utf-8")
                 self._log_response(http_method, url, resp.status, resp_body)
                 result = json.loads(resp_body)

@@ -23,6 +23,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from src.common.byte_format import ByteFormatError, format_byte_size
+from src.common.redirect_guard import credential_safe_urlopen
 
 
 def fetch_status_from_gateway(base_url: str, token: str | None = None) -> dict[str, Any]:
@@ -32,7 +33,7 @@ def fetch_status_from_gateway(base_url: str, token: str | None = None) -> dict[s
     if token:
         request.add_header("Authorization", f"Bearer {token}")
     try:
-        with urllib.request.urlopen(request, timeout=15) as response:
+        with credential_safe_urlopen(request, timeout=15) as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="ignore")[:500]

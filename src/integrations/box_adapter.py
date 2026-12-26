@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional
 
 from src.common.multipart_form import MultipartField, encode_multipart_form
 from .base_adapter import (
+    credential_safe_urlopen,
     BoundedTtlDict,
     AuthType,
     BaseIntegrationAdapter,
@@ -355,7 +356,7 @@ class BoxAdapter(BaseIntegrationAdapter):
             req = urllib.request.Request(
                 url, data=body, headers=headers, method="POST"
             )
-            with urllib.request.urlopen(req, timeout=self.config.timeout) as r:
+            with credential_safe_urlopen(req, timeout=self.config.timeout) as r:
                 response_body = r.read().decode("utf-8")
                 self._log_response("POST", url, r.status, response_body)
                 result = json.loads(response_body)
@@ -404,7 +405,7 @@ class BoxAdapter(BaseIntegrationAdapter):
             req = urllib.request.Request(
                 url, data=body, headers=headers, method="POST"
             )
-            with urllib.request.urlopen(req, timeout=self.config.timeout) as r:
+            with credential_safe_urlopen(req, timeout=self.config.timeout) as r:
                 response_body = r.read().decode("utf-8")
                 self._log_response("POST", url, r.status, response_body)
                 result = json.loads(response_body)
@@ -435,7 +436,7 @@ class BoxAdapter(BaseIntegrationAdapter):
         try:
             import urllib.request
             req = urllib.request.Request(url, headers=headers, method="GET")
-            with urllib.request.urlopen(req, timeout=self.config.timeout) as r:
+            with credential_safe_urlopen(req, timeout=self.config.timeout) as r:
                 data = r.read()
                 self._log_response(
                     "GET", url, r.status, f"<binary {len(data)} bytes>"
@@ -1127,7 +1128,7 @@ class BoxAdapter(BaseIntegrationAdapter):
                 method=http_method,
             )
 
-            with urllib.request.urlopen(
+            with credential_safe_urlopen(
                 req, timeout=self.config.timeout
             ) as response:
                 response_body = response.read().decode("utf-8")

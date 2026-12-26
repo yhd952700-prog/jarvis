@@ -15,6 +15,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from .base_adapter import (
+    credential_safe_urlopen,
     BoundedTtlDict,
     AuthType,
     BaseIntegrationAdapter,
@@ -1110,7 +1111,7 @@ class MondayAdapter(BaseIntegrationAdapter):
                 method="POST",
             )
 
-            with urllib.request.urlopen(
+            with credential_safe_urlopen(
                 req, timeout=self.config.timeout
             ) as response:
                 response_body = response.read().decode("utf-8")

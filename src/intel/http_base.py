@@ -14,6 +14,7 @@ from typing import Optional
 import httpx
 
 from src.common.close_context import CloseContextMixin
+from src.common.http_client import httpx_client
 
 from .models import ScanBudget
 
@@ -36,11 +37,11 @@ class BudgetedHttpClient(CloseContextMixin):
         self._budget = budget
         self._client: Optional[httpx.Client] = None
         if transport is not None:
-            self._client = httpx.Client(
-                transport=transport, timeout=timeout, follow_redirects=True
+            self._client = httpx_client(
+                transport, timeout=timeout, follow_redirects=True
             )
         elif allow_network:
-            self._client = httpx.Client(timeout=timeout, follow_redirects=True)
+            self._client = httpx_client(timeout=timeout, follow_redirects=True)
 
     @property
     def network_enabled(self) -> bool:

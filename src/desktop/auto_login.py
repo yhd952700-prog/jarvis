@@ -31,7 +31,9 @@ from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import Request
+
+from src.common.redirect_guard import credential_safe_urlopen as urlopen
 
 logger = logging.getLogger(__name__)
 
@@ -320,7 +322,8 @@ class AutoLogin:
             method="POST",
         )
         try:
-            with urlopen(request, timeout=timeout) as response:  # noqa: S310 - 回环地址
+            with urlopen(request, timeout=timeout,
+                         same_origin_only=True) as response:  # noqa: S310 - 回环地址
                 body = json.loads(response.read().decode("utf-8"))
         except HTTPError as exc:
             # 只记录状态码：响应体可能回显账号信息，不写日志。

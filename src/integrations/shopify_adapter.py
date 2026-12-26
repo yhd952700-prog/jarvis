@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from src.common.link_header import LinkHeaderError, link_query_param
 
 from .base_adapter import (
+    credential_safe_urlopen,
     AuthType,
     BaseIntegrationAdapter,
     ConnectionStatus,
@@ -1118,7 +1119,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
             req = urllib.request.Request(
                 full_url, headers=headers, method=method,
             )
-            with urllib.request.urlopen(req, timeout=self.config.timeout) as resp:
+            with credential_safe_urlopen(req, timeout=self.config.timeout) as resp:
                 resp_body = resp.read().decode("utf-8")
                 self._log_response(method, full_url, resp.status, resp_body)
 
@@ -1193,7 +1194,7 @@ class ShopifyAdapter(BaseIntegrationAdapter):
                 full_url, data=data, headers=headers, method=method,
             )
 
-            with urllib.request.urlopen(req, timeout=self.config.timeout) as resp:
+            with credential_safe_urlopen(req, timeout=self.config.timeout) as resp:
                 resp_body = resp.read().decode("utf-8")
                 self._log_response(method, url, resp.status, resp_body)
 

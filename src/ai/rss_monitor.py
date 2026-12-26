@@ -67,6 +67,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import urljoin, urlparse
 
+from src.common.redirect_guard import CredentialSafeRedirectHandler
+
 logger = logging.getLogger("jarvis.rss_monitor")
 
 MIN_INTERVAL_SECONDS = 300
@@ -718,29 +720,20 @@ def _guard(url: str) -> None:
         raise RssBlocked(str(exc)) from exc
 
 
-class _CheckedRedirectHandler(urllib.request.HTTPRedirectHandler):
+class _CheckedRedirectHandler(CredentialSafeRedirectHandler):
     """重定向逐跳复检，防 302 跳私网（同 web_research 口径）。
 
-    跨主机跳剥条件 GET 头：ETag/Last-Modified 是原源的校验器，
-    不得随重定向泄给第三方主机。https 跳 http 一律拒：订阅源是
-    https 时静默降级等于丢 TLS 完整性（初始 http 订阅是用户
-    自己的选择，不在此列）。
+    跨源剥凭据头与条件 GET 头、https 跳 http 一律拒，判定归
+    redirect_guard 唯一权威；本类只加逐跳 SSRF 复检，拒绝保
+    RssBlocked 错误类型。
     """
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if (urlparse(req.full_url).scheme == "https"
-                and urlparse(newurl).scheme == "http"):
-            raise RssBlocked("订阅源重定向从 https 降级到 http，已拒绝。")
-        _guard(newurl)
-        new_req = super().redirect_request(
-            req, fp, code, msg, headers, newurl)
-        if new_req is not None:
-            old_host = (urlparse(req.full_url).hostname or "").lower()
-            new_host = (urlparse(newurl).hostname or "").lower()
-            if old_host != new_host:
-                new_req.remove_header("If-none-match")
-                new_req.remove_header("If-modified-since")
-        return new_req
+    def __init__(self):
+        super().__init__(refuse_downgrade=True,
+                         refusal_error=lambda m: RssBlocked(m))
+
+    def validate_target(self, url):
+        _guard(url)
 
 
 def _default_fetcher(url: str, *, etag: Optional[str] = None,

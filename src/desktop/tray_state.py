@@ -38,7 +38,9 @@ from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
-from urllib.request import Request, urlopen
+from urllib.request import Request
+
+from src.common.redirect_guard import credential_safe_urlopen as urlopen
 
 from src.common.thread_stop import StoppableThreadMixin
 

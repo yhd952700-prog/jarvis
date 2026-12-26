@@ -16,6 +16,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from .base_adapter import (
+    credential_safe_urlopen,
     AuthType,
     BaseIntegrationAdapter,
     ConnectionStatus,
@@ -883,7 +884,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
             # too long for a verification probe; cap at 10s.
             timeout = min(self.config.timeout, 10) if self.config.timeout else 10
             req = urllib.request.Request(callback_url, method="HEAD")
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with credential_safe_urlopen(req, timeout=timeout) as resp:
                 return resp.status == 200
         except Exception as exc:  # noqa: BLE001 - any failure = unverified
             self._logger.warning(
@@ -1078,7 +1079,7 @@ class TrelloAdapter(BaseIntegrationAdapter):
                 full_url, data=data, headers=headers, method=method,
             )
 
-            with urllib.request.urlopen(req, timeout=self.config.timeout) as resp:
+            with credential_safe_urlopen(req, timeout=self.config.timeout) as resp:
                 resp_body = resp.read().decode("utf-8")
                 self._log_response(method, url, resp.status, resp_body)
 

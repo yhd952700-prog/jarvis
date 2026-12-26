@@ -15,6 +15,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from .base_adapter import (
+    credential_safe_urlopen,
     BoundedTtlDict,
     AuthType,
     BaseIntegrationAdapter,
@@ -324,7 +325,7 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             req = urllib.request.Request(
                 url, data=file_data, headers=headers, method="POST"
             )
-            with urllib.request.urlopen(req, timeout=self.config.timeout) as r:
+            with credential_safe_urlopen(req, timeout=self.config.timeout) as r:
                 response_body = r.read().decode("utf-8")
                 self._log_response("POST", url, r.status, response_body)
                 result = json.loads(response_body)
@@ -382,7 +383,7 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             req = urllib.request.Request(
                 url, data=b"", headers=headers, method="POST"
             )
-            with urllib.request.urlopen(req, timeout=self.config.timeout) as r:
+            with credential_safe_urlopen(req, timeout=self.config.timeout) as r:
                 data = r.read()
                 # Metadata is in the response header
                 meta_header = r.headers.get("Dropbox-API-Result", "{}")
@@ -752,7 +753,7 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             req = urllib.request.Request(
                 url, data=b"", headers=headers, method="POST"
             )
-            with urllib.request.urlopen(req, timeout=self.config.timeout) as r:
+            with credential_safe_urlopen(req, timeout=self.config.timeout) as r:
                 content = r.read().decode("utf-8")
                 self._log_response(
                     "POST", url, r.status,
@@ -792,7 +793,7 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             req = urllib.request.Request(
                 url, data=body, headers=headers, method="POST"
             )
-            with urllib.request.urlopen(req, timeout=self.config.timeout) as r:
+            with credential_safe_urlopen(req, timeout=self.config.timeout) as r:
                 response_body = r.read().decode("utf-8")
                 self._log_response("POST", url, r.status, response_body)
                 result = json.loads(response_body)
@@ -840,7 +841,7 @@ class DropboxAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                 method=http_method,
             )
 
-            with urllib.request.urlopen(
+            with credential_safe_urlopen(
                 req, timeout=self.config.timeout
             ) as response:
                 response_body = response.read().decode("utf-8")

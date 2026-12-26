@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional
 
 from packaging.version import InvalidVersion, Version
 
+from src.common.redirect_guard import CredentialSafeRedirectHandler
 from src.common.url_parse import UrlParseError, parse_absolute_url
 
 from .channels import DEFAULT_CHANNEL, eligible_releases, infer_channel
@@ -58,7 +59,7 @@ TRUSTED_UPDATE_HOSTS = frozenset(
 )
 
 
-class _ValidatedRedirectHandler(urllib.request.HTTPRedirectHandler):
+class _ValidatedRedirectHandler(CredentialSafeRedirectHandler):
     """有界重定向，逐跳复检：只许 https→https 且目标过私网守卫。
 
     GitHub release 资产下载必 302 到
@@ -72,9 +73,11 @@ class _ValidatedRedirectHandler(urllib.request.HTTPRedirectHandler):
     max_redirections = 3
     max_repeats = 3
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        validate_remote_url(newurl, context="更新源重定向", resolve=True)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+    def __init__(self):
+        super().__init__(refuse_downgrade=True)
+
+    def validate_target(self, url):
+        validate_remote_url(url, context="更新源重定向", resolve=True)
 
 
 def validate_remote_url(
