@@ -1213,7 +1213,7 @@ def build_plugin_tools() -> List[Tool]:
             {"type": "object", "properties": {
                 "text": {"type": "string"},
                 "voice": {"type": "string", "default": ""},
-                "speed": {"type": "number", "default": 1.0},
+                "speed": {"type": "number", "default": 1.0, "minimum": 0.5, "maximum": 2.0},
                 "out_path": {"type": "string", "default": ""},
             }, "required": ["text"]},
             voice_speak,

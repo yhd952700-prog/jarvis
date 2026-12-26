@@ -70,10 +70,11 @@ def voice_speak(
 ) -> Dict[str, Any]:
     """文字 -> wav 文件（provider 抽象：本机 kokoro-onnx 默认；云端启用时
     走云端合成、带成本上限；缺失诚实报错，不静默出声）。"""
-    try:
-        speed_value = float(speed)
-    except (TypeError, ValueError):
-        return _fail("failed", f"语速须是数字，收到 {speed!r}。")
+    from src.common.ratio_value import bounded_ratio
+
+    speed_value = bounded_ratio(speed, low=0.5, high=2.0)
+    if speed_value is None:
+        return _fail("failed", f"语速须是 0.5–2.0 的数字，收到 {speed!r}。")
     # Space 只认服务端上下文（runtime 绑定的 contextvar，kernel_tools
     # 同先例）；调用方自报 space_id 不作数，防冒充他 Space 归属。
     # 判定 observed 恒账户总额，归属只影响拆分记账、不影响拦截。

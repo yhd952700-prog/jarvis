@@ -600,6 +600,11 @@ class OpenAiTtsProvider:
             estimate["estimated_cost_usd"], chars, estimate["model"],
             space_id=space_id,
         )
+        from src.common.ratio_value import bounded_ratio
+
+        speed_value = bounded_ratio(speed, low=0.5, high=2.0)
+        if speed_value is None:
+            raise ValueError(f"语速须是 0.5–2.0 的数字，收到 {speed!r}。")
         requested = (voice or "").strip()
         chosen_voice = requested if requested in _CLOUD_TTS_VOICES else config["tts_voice"]
         response = _cloud_post(
@@ -610,7 +615,7 @@ class OpenAiTtsProvider:
                 "input": text,
                 "voice": chosen_voice,
                 "response_format": "wav",
-                "speed": speed,
+                "speed": speed_value,
             },
         )
         if not response.content:
