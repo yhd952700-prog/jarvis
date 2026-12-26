@@ -13,7 +13,7 @@ import json
 import time
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 from .base_adapter import (
     credential_safe_urlopen,
@@ -25,7 +25,21 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
-from src.common.path_quote import quote_segment
+from src.common.zendesk_value import (
+    crm_bool_or_raise, crm_config_text, crm_config_timeout,
+    crm_config_token, crm_deep_copy, crm_email_or_raise,
+    crm_int_value, crm_limit_or_raise, crm_retry_after,
+    crm_text_value, crm_total_value, zendesk_base_url,
+    zendesk_bool_value, zendesk_content_type_or_raise,
+    zendesk_custom_fields_or_none, zendesk_dict_value,
+    zendesk_enum_or_raise, zendesk_filename_or_raise,
+    zendesk_id_or_raise, zendesk_id_value, zendesk_int_list_value,
+    zendesk_kwargs_or_raise, zendesk_optional_id_or_raise,
+    zendesk_optional_text_or_raise, zendesk_rows,
+    zendesk_string_list_value, zendesk_tags_or_none,
+    zendesk_text_or_raise, zendesk_time_or_raise,
+    zendesk_uploads_or_none, zendesk_url_value,
+)
 
 
 class TicketStatus(str, Enum):
@@ -209,58 +223,52 @@ class ZendeskSatisfactionRating:
 
 
 class ZendeskAdapter(BaseIntegrationAdapter):
-    """
-    Zendesk integration adapter for Jarvis AI OS.
+    """Zendesk REST API v2 adapter (tickets/comments/attachments/
+    users/organizations/search/fields/forms/satisfaction)."""
 
-    Supports Zendesk REST API v2 with:
-    - Ticket management (create, list, update, solve, delete)
-    - Comments (public and internal)
-    - Attachments upload
-    - Users and organizations management
-    - Full-text search across tickets, users, orgs
-    - Custom ticket fields and forms
-    - Satisfaction ratings (CSAT)
-    """
+    _STATUSES = ("new", "open", "pending", "hold", "solved", "closed")
+    _PRIORITIES = ("low", "normal", "high", "urgent")
+    _TYPES = ("problem", "incident", "question", "task")
+    _ROLES = ("end-user", "agent", "admin")
+    _SORT_BY = ("created_at", "updated_at", "priority", "status",
+                "ticket_type", "relevance")
+    _SEARCH_TYPES = ("ticket", "user", "organization", "article",
+                     "group", "topic")
+    _FIELD_TYPES = ("text", "textarea", "checkbox", "date",
+                    "integer", "decimal", "regexp", "tagger",
+                    "multiselect", "partialcreditcard")
+    _SCORES = ("offered", "unoffered", "good", "bad",
+               "good_with_comment", "bad_with_comment")
 
     def __init__(self, config: IntegrationConfig):
-        """
-        Initialize Zendesk adapter.
-
-        Uses API token authentication via Basic Auth.
-
-        Args:
-            config: Integration config.
-                    base_url: https://{subdomain}.zendesk.com/api/v2/
-                    username: Agent email address
-                    api_key: Zendesk API token (append /token to email)
-                    auth_type: BASIC_AUTH (email/token format)
-        """
-        if config.auth_type == AuthType.NONE:
+        # 配置形状判定归 zendesk_value：垃圾 base_url 拒绝
+        # （无官方默认实例），name/凭据/超时垃圾不 repr 骑行。
+        config.base_url = zendesk_base_url(config.base_url)
+        config.name = crm_config_text(config.name, "zendesk")
+        config.username = crm_config_text(config.username, "") or None
+        config.api_key = crm_config_token(config.api_key)
+        config.password = crm_config_token(config.password)
+        config.timeout = crm_config_timeout(config.timeout)
+        if not isinstance(config.auth_type, AuthType) \
+                or config.auth_type == AuthType.NONE:
             config.auth_type = AuthType.BASIC_AUTH
-        if config.base_url and not config.base_url.endswith("/"):
-            config.base_url += "/"
         super().__init__(config)
         self._current_user_id: Optional[int] = None
         self._subdomain: Optional[str] = None
 
-    # ------------------------------------------------------------------
-    # Base interface
-    # ------------------------------------------------------------------
-
     def connect(self) -> bool:
-        """Connect to Zendesk and validate credentials."""
         self._status = ConnectionStatus.CONNECTING
         self._logger.info("Connecting to Zendesk API...")
-
         try:
             data = self._api_call("GET", "users/me")
-            user = data.get("user", {})
-            self._current_user_id = user.get("id")
+            user = data.get("user") if isinstance(data, dict) else None
+            if not isinstance(user, dict):
+                raise self._handle_error("Zendesk users/me malformed")
+            self._current_user_id = zendesk_id_value(user.get("id")) or None
             self._status = ConnectionStatus.CONNECTED
             self._connected_at = time.time()
-            self._logger.info(
-                "Connected to Zendesk as %s", user.get("name", ""),
-            )
+            self._logger.info("Connected to Zendesk as %s",
+                              crm_text_value(user.get("name"), 255))
             return True
         except IntegrationError:
             raise
@@ -280,789 +288,688 @@ class ZendeskAdapter(BaseIntegrationAdapter):
     _probe_args = ('GET', 'users/me')
     _probe_key = 'user'
 
-    # ------------------------------------------------------------------
-    # Tickets
-    # ------------------------------------------------------------------
-
-    def list_tickets(self,
-                     status: Optional[TicketStatus] = None,
-                     priority: Optional[TicketPriority] = None,
-                     assignee_id: Optional[int] = None,
-                     requester_id: Optional[int] = None,
-                     organization_id: Optional[int] = None,
-                     group_id: Optional[int] = None,
-                     sort_by: str = "created_at",
-                     sort_order: str = "desc",
-                     page_size: int = 100,
-                     page: Optional[int] = None,
-                     ) -> Tuple[List[ZendeskTicket], int, int]:
-        """
-        List tickets with filters.
-
-        Returns:
-            Tuple of (tickets list, total_count, total_pages).
-        """
+    # -- shared param judgement -------------------------------------
+    def _page_params(self, page_size, page=None, sort_by=None,
+                     sort_order=None):
         params: Dict[str, Any] = {
-            "sort_by": sort_by,
-            "sort_order": sort_order,
-            "per_page": page_size,
-        }
-        if status:
-            params["status"] = status.value
-        if priority:
-            params["priority"] = priority.value
-        if assignee_id:
-            params["assignee_id"] = assignee_id
-        if requester_id:
-            params["requester_id"] = requester_id
-        if organization_id:
-            params["organization_id"] = organization_id
-        if group_id:
-            params["group_id"] = group_id
-        if page:
-            params["page"] = page
+            "per_page": crm_limit_or_raise(page_size, 100)}
+        if sort_by is not None:
+            params["sort_by"] = zendesk_enum_or_raise(
+                sort_by, "sort_by", self._SORT_BY, "created_at")
+        if sort_order is not None:
+            params["sort_order"] = zendesk_enum_or_raise(
+                sort_order, "sort_order", ("asc", "desc"), "desc")
+        if page is not None:
+            params["page"] = zendesk_id_or_raise(page, "page")
+        return params
 
+    @staticmethod
+    def _row(data, key):
+        row = data.get(key) if isinstance(data, dict) else None
+        return row if isinstance(row, dict) else {}
+
+    # -- Tickets -----------------------------------------------------
+    def list_tickets(self, status=None, priority=None,
+                     assignee_id=None, requester_id=None,
+                     organization_id=None, group_id=None,
+                     sort_by="created_at", sort_order="desc",
+                     page_size=100, page=None):
+        params = self._page_params(page_size, page, sort_by, sort_order)
+        if status is not None:
+            params["status"] = zendesk_enum_or_raise(
+                status, "status", self._STATUSES)
+        if priority is not None:
+            params["priority"] = zendesk_enum_or_raise(
+                priority, "priority", self._PRIORITIES)
+        for key, value in (("assignee_id", assignee_id),
+                           ("requester_id", requester_id),
+                           ("organization_id", organization_id),
+                           ("group_id", group_id)):
+            clean = zendesk_optional_id_or_raise(value, key)
+            if clean is not None:
+                params[key] = clean
         data = self._api_call("GET", "tickets", params=params)
-        tickets = [self._parse_ticket(t) for t in data.get("tickets", [])]
-        count = data.get("count", 0)
-        total_pages = -(-count // page_size) if count else 0
+        tickets = [self._parse_ticket(t)
+                   for t in zendesk_rows(data, "tickets")]
+        count = crm_total_value(data, "count")
+        total_pages = -(-count // params["per_page"]) if count else 0
         return tickets, count, total_pages
 
-    def get_ticket(self, ticket_id: int) -> ZendeskTicket:
-        """Get a ticket by ID."""
-        data = self._api_call("GET", f"tickets/{quote_segment(ticket_id)}")
-        return self._parse_ticket(data.get("ticket", {}))
+    def get_ticket(self, ticket_id):
+        data = self._api_call(
+            "GET", f"tickets/{zendesk_id_or_raise(ticket_id, 'ticket_id')}")
+        return self._parse_ticket(self._row(data, "ticket"))
 
-    def create_ticket(self, subject: str,
-                      comment_body: str = "",
-                      requester_name: str = "",
-                      requester_email: str = "",
-                      requester_id: Optional[int] = None,
-                      priority: str = "normal",
-                      status: str = "new",
-                      ticket_type: str = "",
-                      tags: Optional[List[str]] = None,
-                      custom_fields: Optional[List[Dict[str, Any]]] = None,
-                      assignee_id: Optional[int] = None,
-                      group_id: Optional[int] = None,
-                      organization_id: Optional[int] = None,
-                      **kwargs: Any) -> ZendeskTicket:
-        """
-        Create a new ticket.
-
-        Args:
-            subject: Ticket subject/title.
-            comment_body: Initial comment body.
-            requester_name: Requester name (for new users).
-            requester_email: Requester email (for new users).
-            requester_id: Existing requester user ID.
-            priority: Ticket priority.
-            status: Initial status.
-            ticket_type: Type of ticket.
-            tags: List of tags.
-            custom_fields: Custom fields array.
-            assignee_id: Agent ID to assign.
-            group_id: Group ID.
-            organization_id: Organization ID.
-
-        Returns:
-            Created ZendeskTicket.
-        """
+    def create_ticket(self, subject, comment_body="",
+                      requester_name="", requester_email="",
+                      requester_id=None, priority="normal",
+                      status="new", ticket_type="", tags=None,
+                      custom_fields=None, assignee_id=None,
+                      group_id=None, organization_id=None, **kwargs):
+        # 写面形状先全判后调用，垃圾零调用拒绝；kwargs 不得
+        # 覆盖 comment/requester 等内部字段，approval_id 不漏入。
         ticket: Dict[str, Any] = {
-            "subject": subject,
-            "priority": priority,
-            "status": status,
+            "subject": zendesk_text_or_raise(subject, "subject", 1000),
+            "priority": zendesk_enum_or_raise(
+                priority, "priority", self._PRIORITIES, "normal"),
+            "status": zendesk_enum_or_raise(
+                status, "status", self._STATUSES, "new"),
         }
+        body = zendesk_optional_text_or_raise(
+            comment_body, "comment_body", 100000, multiline=True)
         if ticket_type:
-            ticket["type"] = ticket_type
-        if tags:
-            ticket["tags"] = tags
-        if custom_fields:
-            ticket["custom_fields"] = custom_fields
-        if assignee_id is not None:
-            ticket["assignee_id"] = assignee_id
-        if group_id is not None:
-            ticket["group_id"] = group_id
-        if organization_id is not None:
-            ticket["organization_id"] = organization_id
-        if requester_id is not None:
-            ticket["requester_id"] = requester_id
-        if kwargs:
-            ticket.update(kwargs)
+            ticket["type"] = zendesk_enum_or_raise(
+                ticket_type, "type", self._TYPES)
+        clean_tags = zendesk_tags_or_none(tags)
+        if clean_tags:
+            ticket["tags"] = clean_tags
+        clean_fields = zendesk_custom_fields_or_none(custom_fields)
+        if clean_fields:
+            ticket["custom_fields"] = clean_fields
+        for key, value in (("assignee_id", assignee_id),
+                           ("group_id", group_id),
+                           ("organization_id", organization_id),
+                           ("requester_id", requester_id)):
+            clean = zendesk_optional_id_or_raise(value, key)
+            if clean is not None:
+                ticket[key] = clean
+        ticket.update(zendesk_kwargs_or_raise(kwargs, {
+            "subject", "priority", "status", "type", "tags",
+            "custom_fields", "assignee_id", "group_id",
+            "organization_id", "requester_id", "requester",
+            "comment"}))
+        name = zendesk_optional_text_or_raise(
+            requester_name, "requester_name")
+        email = zendesk_optional_text_or_raise(
+            requester_email, "requester_email", 320)
+        if email:
+            email = crm_email_or_raise(email)
+        if name and email and "requester_id" not in ticket:
+            ticket["requester"] = {"name": name, "email": email}
+        ticket["comment"] = {"body": body or ticket["subject"]}
+        data = self._api_call("POST", "tickets",
+                              json_body={"ticket": ticket})
+        return self._parse_ticket(self._row(data, "ticket"))
 
-        # Build comment
-        comment: Dict[str, Any] = {"body": comment_body or subject}
-        if requester_name and requester_email and not requester_id:
-            ticket["requester"] = {
-                "name": requester_name,
-                "email": requester_email,
-            }
+    def _ticket_fields_or_raise(self, kwargs):
+        out = zendesk_kwargs_or_raise(kwargs, {"comment", "requester"})
+        if "status" in out:
+            out["status"] = zendesk_enum_or_raise(
+                out["status"], "status", self._STATUSES)
+        if "priority" in out:
+            out["priority"] = zendesk_enum_or_raise(
+                out["priority"], "priority", self._PRIORITIES)
+        if "type" in out:
+            out["type"] = zendesk_enum_or_raise(
+                out["type"], "type", self._TYPES)
+        if "subject" in out:
+            out["subject"] = zendesk_text_or_raise(
+                out["subject"], "subject", 1000)
+        if "tags" in out:
+            out["tags"] = zendesk_tags_or_none(out["tags"]) or []
+        if "custom_fields" in out:
+            out["custom_fields"] = zendesk_custom_fields_or_none(
+                out["custom_fields"]) or []
+        for key in ("assignee_id", "group_id", "organization_id",
+                    "requester_id"):
+            if key in out:
+                out[key] = zendesk_optional_id_or_raise(out[key], key)
+        return out
 
-        ticket["comment"] = comment
+    def update_ticket(self, ticket_id, comment_body="",
+                      comment_public=True, **kwargs):
+        clean_id = zendesk_id_or_raise(ticket_id, "ticket_id")
+        ticket = self._ticket_fields_or_raise(kwargs)
+        body = zendesk_optional_text_or_raise(
+            comment_body, "comment_body", 100000, multiline=True)
+        public = crm_bool_or_raise(comment_public, "comment_public")
+        if body:
+            ticket["comment"] = {"body": body, "public": public}
+        data = self._api_call("PUT", f"tickets/{clean_id}",
+                              json_body={"ticket": ticket})
+        return self._parse_ticket(self._row(data, "ticket"))
 
-        data = self._api_call(
-            "POST", "tickets", json_body={"ticket": ticket},
-        )
-        return self._parse_ticket(data.get("ticket", {}))
-
-    def update_ticket(self, ticket_id: int,
-                      comment_body: str = "",
-                      comment_public: bool = True,
-                      **kwargs: Any) -> ZendeskTicket:
-        """
-        Update a ticket.
-
-        Args:
-            ticket_id: Ticket ID.
-            comment_body: Comment to add (if any).
-            comment_public: Whether comment is public.
-            **kwargs: Ticket fields to update.
-
-        Returns:
-            Updated ZendeskTicket.
-        """
-        ticket: Dict[str, Any] = {**kwargs}
-        if comment_body:
-            ticket["comment"] = {
-                "body": comment_body,
-                "public": comment_public,
-            }
-
-        data = self._api_call(
-            "PUT", f"tickets/{quote_segment(ticket_id)}",
-            json_body={"ticket": ticket},
-        )
-        return self._parse_ticket(data.get("ticket", {}))
-
-    def solve_ticket(self, ticket_id: int,
-                     comment_body: str = "",
-                     comment_public: bool = True) -> ZendeskTicket:
-        """Mark a ticket as solved."""
+    def solve_ticket(self, ticket_id, comment_body="",
+                     comment_public=True):
         return self.update_ticket(
-            ticket_id,
-            comment_body=comment_body,
-            comment_public=comment_public,
-            status="solved",
-        )
+            ticket_id, comment_body=comment_body,
+            comment_public=comment_public, status="solved")
 
-    def close_ticket(self, ticket_id: int) -> ZendeskTicket:
-        """Close a ticket (must be solved first)."""
+    def close_ticket(self, ticket_id):
         return self.update_ticket(ticket_id, status="closed")
 
-    def assign_ticket(self, ticket_id: int,
-                      assignee_id: int,
-                      comment_body: str = "") -> ZendeskTicket:
-        """Assign a ticket to an agent."""
+    def assign_ticket(self, ticket_id, assignee_id, comment_body=""):
         return self.update_ticket(
-            ticket_id,
-            comment_body=comment_body,
-            assignee_id=assignee_id,
-        )
+            ticket_id, comment_body=comment_body,
+            assignee_id=zendesk_id_or_raise(assignee_id, "assignee_id"))
 
-    def delete_ticket(self, ticket_id: int) -> bool:
-        """Delete a ticket. Returns True on success."""
-        return self._delete_bool(f"tickets/{quote_segment(ticket_id)}")
+    def delete_ticket(self, ticket_id) -> bool:
+        return self._delete_bool(
+            f"tickets/{zendesk_id_or_raise(ticket_id, 'ticket_id')}")
 
-    def get_ticket_count(self, status: Optional[TicketStatus] = None,
-                         view_id: Optional[int] = None) -> int:
-        """Get count of tickets matching criteria."""
-        if view_id:
-            data = self._api_call("GET", f"views/{quote_segment(view_id)}/count")
-            return data.get("view_count", {}).get("value", 0)
-        else:
-            _, count, _ = self.list_tickets(status=status, page_size=1)
-            return count
+    def get_ticket_count(self, status=None, view_id=None) -> int:
+        if view_id is not None:
+            data = self._api_call(
+                "GET",
+                f"views/{zendesk_id_or_raise(view_id, 'view_id')}/count")
+            view = self._row(data, "view_count")
+            return max(crm_int_value(view.get("value")), 0)
+        _, count, _ = self.list_tickets(status=status, page_size=1)
+        return count
 
-    # ------------------------------------------------------------------
-    # Comments
-    # ------------------------------------------------------------------
-
-    def list_comments(self, ticket_id: int,
-                      sort_order: str = "asc",
-                      include_inline_images: bool = False,
-                      page_size: int = 100,
-                      ) -> Tuple[List[ZendeskComment], int]:
-        """
-        List comments on a ticket.
-
-        Returns:
-            Tuple of (comments list, total_count).
-        """
-        params: Dict[str, Any] = {
-            "sort_order": sort_order,
-            "per_page": page_size,
-        }
-        if include_inline_images:
+    # -- Comments ----------------------------------------------------
+    def list_comments(self, ticket_id, sort_order="asc",
+                      include_inline_images=False, page_size=100):
+        params = self._page_params(page_size, None, None, sort_order)
+        if crm_bool_or_raise(include_inline_images,
+                             "include_inline_images"):
             params["include_inline_images"] = "true"
+        clean_id = zendesk_id_or_raise(ticket_id, "ticket_id")
+        data = self._api_call("GET", f"tickets/{clean_id}/comments",
+                              params=params)
+        comments = [self._parse_comment(c)
+                    for c in zendesk_rows(data, "comments")]
+        return comments, crm_total_value(data, "count")
 
-        data = self._api_call(
-            "GET", f"tickets/{quote_segment(ticket_id)}/comments", params=params,
-        )
-        comments = [self._parse_comment(c) for c in data.get("comments", [])]
-        count = data.get("count", 0)
-        return comments, count
-
-    def add_comment(self, ticket_id: int, body: str,
-                    public: bool = True,
-                    author_id: Optional[int] = None,
-                    uploads: Optional[List[str]] = None
-                    ) -> ZendeskComment:
-        """
-        Add a comment to a ticket.
-
-        Args:
-            ticket_id: Ticket ID.
-            body: Comment text body.
-            public: Whether comment is visible to end user.
-            author_id: Author user ID (defaults to authenticated user).
-            uploads: List of attachment tokens.
-
-        Returns:
-            Created comment (via updated ticket).
-        """
-        ticket_data: Dict[str, Any] = {
-            "comment": {
-                "body": body,
-                "public": public,
-            },
+    def add_comment(self, ticket_id, body, public=True,
+                    author_id=None, uploads=None):
+        clean_id = zendesk_id_or_raise(ticket_id, "ticket_id")
+        comment: Dict[str, Any] = {
+            "body": zendesk_text_or_raise(
+                body, "comment body", 100000, multiline=True),
+            # 私密评论假值字符串绝不读公开
+            "public": crm_bool_or_raise(public, "public"),
         }
-        if author_id:
-            ticket_data["comment"]["author_id"] = author_id
-        if uploads:
-            ticket_data["comment"]["uploads"] = uploads
-
+        author = zendesk_optional_id_or_raise(author_id, "author_id")
+        if author is not None:
+            comment["author_id"] = author
+        clean_uploads = zendesk_uploads_or_none(uploads)
+        if clean_uploads:
+            comment["uploads"] = clean_uploads
         data = self._api_call(
-            "PUT", f"tickets/{quote_segment(ticket_id)}",
-            json_body={"ticket": ticket_data},
-        )
-        # Return the last comment from the updated ticket
-        # (Zendesk returns the full ticket with audit)
-        ticket = data.get("ticket", {})
-        # We need to get the actual comment from audits, but for simplicity
-        # return a constructed comment object
+            "PUT", f"tickets/{clean_id}",
+            json_body={"ticket": {"comment": comment}})
+        ticket = self._row(data, "ticket")
         return ZendeskComment(
-            id=0,
-            body=body,
-            public=public,
-            author_id=author_id or 0,
-            extra={"ticket_updated": ticket},
-        )
+            id=0, body=comment["body"], public=comment["public"],
+            author_id=author or 0,
+            extra={"ticket_updated": crm_deep_copy(ticket)})
 
-    def get_comment(self, ticket_id: int, comment_id: int) -> ZendeskComment:
-        """Get a specific comment."""
+    def get_comment(self, ticket_id, comment_id):
         data = self._api_call(
-            "GET", f"tickets/{quote_segment(ticket_id)}/comments/{quote_segment(comment_id)}",
-        )
-        return self._parse_comment(data.get("comment", {}))
+            "GET",
+            f"tickets/{zendesk_id_or_raise(ticket_id, 'ticket_id')}"
+            f"/comments/{zendesk_id_or_raise(comment_id, 'comment_id')}")
+        return self._parse_comment(self._row(data, "comment"))
 
-    # ------------------------------------------------------------------
-    # Attachments
-    # ------------------------------------------------------------------
-
-    def upload_attachment(self, filename: str,
-                          file_content: bytes,
-                          content_type: str = "application/octet-stream",
-                          token: str = "") -> ZendeskAttachment:
-        """
-        Upload an attachment.
-
-        Args:
-            filename: Name of the file.
-            file_content: Raw file bytes.
-            content_type: MIME type.
-            token: Optional token for chunked uploads.
-
-        Returns:
-            ZendeskAttachment with upload token.
-        """
-        url = self._build_url(f"uploads?filename={filename}")
-        if token:
-            url += f"&token={token}"
-
+    # -- Attachments -------------------------------------------------
+    def upload_attachment(self, filename, file_content,
+                          content_type="application/octet-stream",
+                          token=""):
+        from urllib.parse import urlencode
+        name = zendesk_filename_or_raise(filename)
+        if not isinstance(file_content, (bytes, bytearray)) \
+                or not file_content or len(file_content) > 100_000_000:
+            raise ValueError("invalid zendesk file_content")
+        clean_type = zendesk_content_type_or_raise(content_type)
+        clean_token = zendesk_optional_text_or_raise(token, "token", 255)
+        if clean_token and any(ch.isspace() for ch in clean_token):
+            raise ValueError("invalid zendesk token")
+        query = {"filename": name}
+        if clean_token:
+            query["token"] = clean_token
+        url = self._build_url(f"uploads?{urlencode(query)}")
         self._check_rate_limit()
         self._mark_request()
-
-        auth_header = self._get_auth_header()
         headers = {
-            "Authorization": auth_header,
-            "Content-Type": content_type,
+            "Authorization": self._get_auth_header(),
+            "Content-Type": clean_type,
             "Accept": "application/json",
         }
-
-        self._log_request("POST", url, headers, f"<{len(file_content)} bytes>")
-
+        self._log_request("POST", url, headers,
+                          f"<{len(file_content)} bytes>")
         try:
             import urllib.request
             req = urllib.request.Request(
-                url, data=file_content, headers=headers, method="POST",
-            )
-            with credential_safe_urlopen(req, timeout=self.config.timeout) as resp:
+                url, data=bytes(file_content), headers=headers,
+                method="POST")
+            with credential_safe_urlopen(
+                    req, timeout=self.config.timeout) as resp:
                 resp_body = resp.read().decode("utf-8")
                 self._log_response("POST", url, resp.status, resp_body)
                 data = json.loads(resp_body)
-                upload = data.get("upload", {})
-                return self._parse_attachment(upload)
+                upload = self._row(data, "upload")
+                attachment = upload.get("attachment")
+                parsed = self._parse_attachment(
+                    attachment if isinstance(attachment, dict) else upload)
+                if not parsed.token:
+                    parsed.token = crm_text_value(upload.get("token"), 255)
+                return parsed
         except urllib.error.HTTPError as e:
             resp_body = e.read().decode("utf-8", errors="replace")
             raise self._handle_error(
-                f"Upload failed: {e.code}",
-                status_code=e.code,
-                response_body=resp_body,
-            )
+                f"Upload failed: {e.code}", status_code=e.code,
+                response_body=resp_body)
 
-    def get_attachment(self, attachment_id: int) -> ZendeskAttachment:
-        """Get attachment info by ID."""
-        data = self._api_call("GET", f"attachments/{quote_segment(attachment_id)}")
-        return self._parse_attachment(data.get("attachment", {}))
+    def get_attachment(self, attachment_id):
+        data = self._api_call(
+            "GET",
+            f"attachments/{zendesk_id_or_raise(attachment_id, 'attachment_id')}")
+        return self._parse_attachment(self._row(data, "attachment"))
 
-    def delete_attachment(self, attachment_id: int) -> bool:
-        """Delete an attachment. Returns True on success."""
-        return self._delete_bool(f"attachments/{quote_segment(attachment_id)}")
+    def delete_attachment(self, attachment_id) -> bool:
+        return self._delete_bool(
+            f"attachments/{zendesk_id_or_raise(attachment_id, 'attachment_id')}")
 
-    # ------------------------------------------------------------------
-    # Users
-    # ------------------------------------------------------------------
-
-    def list_users(self,
-                   role: Optional[UserRole] = None,
-                   organization_id: Optional[int] = None,
-                   page_size: int = 100,
-                   page: Optional[int] = None,
-                   ) -> Tuple[List[ZendeskUser], int]:
-        """List users."""
-        params: Dict[str, Any] = {"per_page": page_size}
-        if role:
-            params["role"] = role.value
-        if organization_id:
-            params["organization_id"] = organization_id
-        if page:
-            params["page"] = page
-
+    # -- Users -------------------------------------------------------
+    def list_users(self, role=None, organization_id=None,
+                   page_size=100, page=None):
+        params = self._page_params(page_size, page)
+        if role is not None:
+            params["role"] = zendesk_enum_or_raise(role, "role",
+                                                   self._ROLES)
+        org = zendesk_optional_id_or_raise(organization_id,
+                                           "organization_id")
+        if org is not None:
+            params["organization_id"] = org
         data = self._api_call("GET", "users", params=params)
-        users = [self._parse_user(u) for u in data.get("users", [])]
-        count = data.get("count", 0)
-        return users, count
+        users = [self._parse_user(u) for u in zendesk_rows(data, "users")]
+        return users, crm_total_value(data, "count")
 
-    def get_user(self, user_id: int) -> ZendeskUser:
-        """Get a user by ID."""
-        data = self._api_call("GET", f"users/{quote_segment(user_id)}")
-        return self._parse_user(data.get("user", {}))
+    def get_user(self, user_id):
+        data = self._api_call(
+            "GET", f"users/{zendesk_id_or_raise(user_id, 'user_id')}")
+        return self._parse_user(self._row(data, "user"))
 
-    def get_current_user(self) -> ZendeskUser:
-        """Get the currently authenticated user."""
+    def get_current_user(self):
         data = self._api_call("GET", "users/me")
-        return self._parse_user(data.get("user", {}))
+        return self._parse_user(self._row(data, "user"))
 
-    def create_user(self, name: str,
-                    email: str = "",
-                    role: str = "end-user",
-                    organization_id: Optional[int] = None,
-                    phone: str = "",
-                    verified: bool = False,
-                    tags: Optional[List[str]] = None,
-                    **kwargs: Any) -> ZendeskUser:
-        """Create a new user."""
+    def create_user(self, name, email="", role="end-user",
+                    organization_id=None, phone="", verified=False,
+                    tags=None, **kwargs):
         user: Dict[str, Any] = {
-            "name": name,
-            "email": email,
-            "role": role,
-            "verified": verified,
+            "name": zendesk_text_or_raise(name, "name"),
+            "role": zendesk_enum_or_raise(role, "role", self._ROLES,
+                                          "end-user"),
+            "verified": crm_bool_or_raise(verified, "verified"),
         }
-        if organization_id:
-            user["organization_id"] = organization_id
-        if phone:
-            user["phone"] = phone
-        if tags:
-            user["tags"] = tags
-        if kwargs:
-            user.update(kwargs)
+        clean_email = zendesk_optional_text_or_raise(email, "email", 320)
+        if clean_email:
+            user["email"] = crm_email_or_raise(clean_email)
+        org = zendesk_optional_id_or_raise(organization_id,
+                                           "organization_id")
+        if org is not None:
+            user["organization_id"] = org
+        clean_phone = zendesk_optional_text_or_raise(phone, "phone", 64)
+        if clean_phone:
+            user["phone"] = clean_phone
+        clean_tags = zendesk_tags_or_none(tags)
+        if clean_tags:
+            user["tags"] = clean_tags
+        user.update(zendesk_kwargs_or_raise(kwargs, {
+            "name", "email", "role", "verified", "organization_id",
+            "phone", "tags"}))
+        data = self._api_call("POST", "users", json_body={"user": user})
+        return self._parse_user(self._row(data, "user"))
 
-        data = self._api_call(
-            "POST", "users", json_body={"user": user},
-        )
-        return self._parse_user(data.get("user", {}))
+    def update_user(self, user_id, **kwargs):
+        clean_id = zendesk_id_or_raise(user_id, "user_id")
+        user = zendesk_kwargs_or_raise(kwargs, set())
+        if "role" in user:
+            user["role"] = zendesk_enum_or_raise(user["role"], "role",
+                                                 self._ROLES)
+        if "email" in user:
+            user["email"] = crm_email_or_raise(user["email"])
+        if "name" in user:
+            user["name"] = zendesk_text_or_raise(user["name"], "name")
+        for key in ("verified", "active", "suspended"):
+            if key in user:
+                user[key] = crm_bool_or_raise(user[key], key)
+        if "tags" in user:
+            user["tags"] = zendesk_tags_or_none(user["tags"]) or []
+        if "organization_id" in user:
+            user["organization_id"] = zendesk_optional_id_or_raise(
+                user["organization_id"], "organization_id")
+        data = self._api_call("PUT", f"users/{clean_id}",
+                              json_body={"user": user})
+        return self._parse_user(self._row(data, "user"))
 
-    def update_user(self, user_id: int, **kwargs: Any) -> ZendeskUser:
-        """Update a user."""
-        data = self._api_call(
-            "PUT", f"users/{quote_segment(user_id)}", json_body={"user": kwargs},
-        )
-        return self._parse_user(data.get("user", {}))
+    def delete_user(self, user_id) -> bool:
+        return self._delete_bool(
+            f"users/{zendesk_id_or_raise(user_id, 'user_id')}")
 
-    def delete_user(self, user_id: int) -> bool:
-        """Delete a user. Returns True on success."""
-        return self._delete_bool(f"users/{quote_segment(user_id)}")
-
-    def search_users(self, query: str,
-                     role: Optional[UserRole] = None,
-                     page_size: int = 100) -> List[ZendeskUser]:
-        """Search users by name, email, etc."""
-        params: Dict[str, Any] = {"query": query, "per_page": page_size}
-        if role:
-            params["role"] = role.value
-
+    def search_users(self, query, role=None, page_size=100):
+        params = self._page_params(page_size)
+        params["query"] = zendesk_text_or_raise(query, "query", 1000)
+        if role is not None:
+            params["role"] = zendesk_enum_or_raise(role, "role",
+                                                   self._ROLES)
         data = self._api_call("GET", "users/search", params=params)
-        return [self._parse_user(u) for u in data.get("users", [])]
+        return [self._parse_user(u) for u in zendesk_rows(data, "users")]
 
-    # ------------------------------------------------------------------
-    # Organizations
-    # ------------------------------------------------------------------
-
-    def list_organizations(self,
-                           page_size: int = 100,
-                           page: Optional[int] = None,
-                           ) -> Tuple[List[ZendeskOrganization], int]:
-        """List organizations."""
-        params: Dict[str, Any] = {"per_page": page_size}
-        if page:
-            params["page"] = page
-
+    # -- Organizations -----------------------------------------------
+    def list_organizations(self, page_size=100, page=None):
+        params = self._page_params(page_size, page)
         data = self._api_call("GET", "organizations", params=params)
-        orgs = [self._parse_organization(o) for o in data.get("organizations", [])]
-        count = data.get("count", 0)
-        return orgs, count
+        orgs = [self._parse_organization(o)
+                for o in zendesk_rows(data, "organizations")]
+        return orgs, crm_total_value(data, "count")
 
-    def get_organization(self, org_id: int) -> ZendeskOrganization:
-        """Get an organization by ID."""
-        data = self._api_call("GET", f"organizations/{quote_segment(org_id)}")
-        return self._parse_organization(data.get("organization", {}))
+    def get_organization(self, org_id):
+        data = self._api_call(
+            "GET",
+            f"organizations/{zendesk_id_or_raise(org_id, 'organization_id')}")
+        return self._parse_organization(self._row(data, "organization"))
 
-    def create_organization(self, name: str,
-                            details: str = "",
-                            notes: str = "",
-                            group_id: Optional[int] = None,
-                            shared_tickets: bool = False,
-                            tags: Optional[List[str]] = None,
-                            **kwargs: Any) -> ZendeskOrganization:
-        """Create a new organization."""
+    def create_organization(self, name, details="", notes="",
+                            group_id=None, shared_tickets=False,
+                            tags=None, **kwargs):
         org: Dict[str, Any] = {
-            "name": name,
-            "details": details,
-            "notes": notes,
-            "shared_tickets": shared_tickets,
+            "name": zendesk_text_or_raise(name, "name"),
+            "shared_tickets": crm_bool_or_raise(shared_tickets,
+                                                "shared_tickets"),
         }
-        if group_id:
-            org["group_id"] = group_id
-        if tags:
-            org["tags"] = tags
-        if kwargs:
-            org.update(kwargs)
+        for key, value, limit in (("details", details, 10000),
+                                  ("notes", notes, 10000)):
+            clean = zendesk_optional_text_or_raise(
+                value, key, limit, multiline=True)
+            if clean:
+                org[key] = clean
+        group = zendesk_optional_id_or_raise(group_id, "group_id")
+        if group is not None:
+            org["group_id"] = group
+        clean_tags = zendesk_tags_or_none(tags)
+        if clean_tags:
+            org["tags"] = clean_tags
+        org.update(zendesk_kwargs_or_raise(kwargs, {
+            "name", "details", "notes", "group_id", "shared_tickets",
+            "tags"}))
+        data = self._api_call("POST", "organizations",
+                              json_body={"organization": org})
+        return self._parse_organization(self._row(data, "organization"))
 
-        data = self._api_call(
-            "POST", "organizations", json_body={"organization": org},
-        )
-        return self._parse_organization(data.get("organization", {}))
+    def update_organization(self, org_id, **kwargs):
+        clean_id = zendesk_id_or_raise(org_id, "organization_id")
+        org = zendesk_kwargs_or_raise(kwargs, set())
+        if "name" in org:
+            org["name"] = zendesk_text_or_raise(org["name"], "name")
+        for key in ("shared_tickets", "shared_comments"):
+            if key in org:
+                org[key] = crm_bool_or_raise(org[key], key)
+        if "tags" in org:
+            org["tags"] = zendesk_tags_or_none(org["tags"]) or []
+        if "group_id" in org:
+            org["group_id"] = zendesk_optional_id_or_raise(
+                org["group_id"], "group_id")
+        data = self._api_call("PUT", f"organizations/{clean_id}",
+                              json_body={"organization": org})
+        return self._parse_organization(self._row(data, "organization"))
 
-    def update_organization(self, org_id: int, **kwargs: Any) -> ZendeskOrganization:
-        """Update an organization."""
-        data = self._api_call(
-            "PUT", f"organizations/{quote_segment(org_id)}",
-            json_body={"organization": kwargs},
-        )
-        return self._parse_organization(data.get("organization", {}))
+    def delete_organization(self, org_id) -> bool:
+        return self._delete_bool(
+            f"organizations/{zendesk_id_or_raise(org_id, 'organization_id')}")
 
-    def delete_organization(self, org_id: int) -> bool:
-        """Delete an organization. Returns True on success."""
-        return self._delete_bool(f"organizations/{quote_segment(org_id)}")
-
-    # ------------------------------------------------------------------
-    # Search
-    # ------------------------------------------------------------------
-
-    def search(self, query: str,
-               search_type: str = "ticket",
-               sort_by: str = "created_at",
-               sort_order: str = "desc",
-               page_size: int = 100,
-               page: Optional[int] = None,
-               ) -> ZendeskSearchResult:
-        """
-        Search across Zendesk.
-
-        Args:
-            query: Search query string.
-            search_type: "ticket", "user", "organization", "article", etc.
-            sort_by: Sort field.
-            sort_order: "asc" or "desc".
-            page_size: Results per page.
-            page: Page number.
-
-        Returns:
-            ZendeskSearchResult with results and pagination.
-        """
-        params: Dict[str, Any] = {
-            "query": query,
-            "sort_by": sort_by,
-            "sort_order": sort_order,
-            "per_page": page_size,
-        }
+    # -- Search ------------------------------------------------------
+    def search(self, query, search_type="ticket",
+               sort_by="created_at", sort_order="desc",
+               page_size=100, page=None):
+        params = self._page_params(page_size, page, sort_by, sort_order)
+        params["query"] = zendesk_text_or_raise(query, "query", 1000)
         if search_type:
-            params["filter[type]"] = search_type
-        if page:
-            params["page"] = page
-
+            params["filter[type]"] = zendesk_enum_or_raise(
+                search_type, "search_type", self._SEARCH_TYPES)
         data = self._api_call("GET", "search", params=params)
+        results = [crm_deep_copy(r) for r in zendesk_rows(data, "results")]
+        count = crm_total_value(data, "count")
+        next_page = zendesk_url_value(
+            data.get("next_page") if isinstance(data, dict) else None)
+        prev_page = zendesk_url_value(
+            data.get("previous_page") if isinstance(data, dict) else None)
         return ZendeskSearchResult(
-            results=data.get("results", []),
-            total=data.get("count", 0),
-            next_page=data.get("next_page"),
-            previous_page=data.get("previous_page"),
-            count=data.get("count", 0),
-        )
+            results=results, total=count,
+            next_page=next_page or None,
+            previous_page=prev_page or None, count=count)
 
-    def search_tickets(self, query: str, **kwargs: Any) -> List[ZendeskTicket]:
-        """Search for tickets only."""
+    def search_tickets(self, query, **kwargs):
         result = self.search(query, search_type="ticket", **kwargs)
         return [self._parse_ticket(t) for t in result.results]
 
-    # ------------------------------------------------------------------
-    # Ticket fields
-    # ------------------------------------------------------------------
-
-    def list_ticket_fields(self,
-                           active_only: bool = False
-                           ) -> List[ZendeskTicketField]:
-        """List all ticket fields."""
+    # -- Ticket fields / forms ---------------------------------------
+    def list_ticket_fields(self, active_only=False):
+        only = crm_bool_or_raise(active_only, "active_only")
         data = self._api_call("GET", "ticket_fields")
         fields = [self._parse_ticket_field(f)
-                  for f in data.get("ticket_fields", [])]
-        if active_only:
-            fields = [f for f in fields if f.active]
-        return fields
+                  for f in zendesk_rows(data, "ticket_fields")]
+        return [f for f in fields if f.active] if only else fields
 
-    def get_ticket_field(self, field_id: int) -> ZendeskTicketField:
-        """Get a specific ticket field."""
-        data = self._api_call("GET", f"ticket_fields/{quote_segment(field_id)}")
-        return self._parse_ticket_field(data.get("ticket_field", {}))
-
-    def create_ticket_field(self, title: str,
-                            type_: str = "text",
-                            description: str = "",
-                            required: bool = False,
-                            active: bool = True,
-                            **kwargs: Any) -> ZendeskTicketField:
-        """Create a new ticket field."""
-        field: Dict[str, Any] = {
-            "title": title,
-            "type": type_,
-            "description": description,
-            "required": required,
-            "active": active,
-        }
-        field.update(kwargs)
-
+    def get_ticket_field(self, field_id):
         data = self._api_call(
-            "POST", "ticket_fields", json_body={"ticket_field": field},
-        )
-        return self._parse_ticket_field(data.get("ticket_field", {}))
+            "GET",
+            f"ticket_fields/{zendesk_id_or_raise(field_id, 'field_id')}")
+        return self._parse_ticket_field(self._row(data, "ticket_field"))
 
-    # ------------------------------------------------------------------
-    # Ticket forms
-    # ------------------------------------------------------------------
+    def create_ticket_field(self, title, type_="text", description="",
+                            required=False, active=True, **kwargs):
+        field: Dict[str, Any] = {
+            "title": zendesk_text_or_raise(title, "title"),
+            "type": zendesk_enum_or_raise(type_, "type",
+                                          self._FIELD_TYPES, "text"),
+            "required": crm_bool_or_raise(required, "required"),
+            "active": crm_bool_or_raise(active, "active"),
+        }
+        clean_desc = zendesk_optional_text_or_raise(
+            description, "description", 10000, multiline=True)
+        if clean_desc:
+            field["description"] = clean_desc
+        field.update(zendesk_kwargs_or_raise(kwargs, {
+            "title", "type", "description", "required", "active"}))
+        data = self._api_call("POST", "ticket_fields",
+                              json_body={"ticket_field": field})
+        return self._parse_ticket_field(self._row(data, "ticket_field"))
 
-    def list_ticket_forms(self,
-                          active_only: bool = False
-                          ) -> List[ZendeskTicketForm]:
-        """List all ticket forms."""
+    def list_ticket_forms(self, active_only=False):
+        only = crm_bool_or_raise(active_only, "active_only")
         data = self._api_call("GET", "ticket_forms")
         forms = [self._parse_ticket_form(f)
-                 for f in data.get("ticket_forms", [])]
-        if active_only:
-            forms = [f for f in forms if f.active]
-        return forms
+                 for f in zendesk_rows(data, "ticket_forms")]
+        return [f for f in forms if f.active] if only else forms
 
-    def get_ticket_form(self, form_id: int) -> ZendeskTicketForm:
-        """Get a specific ticket form."""
-        data = self._api_call("GET", f"ticket_forms/{quote_segment(form_id)}")
-        return self._parse_ticket_form(data.get("ticket_form", {}))
-
-    # ------------------------------------------------------------------
-    # Satisfaction ratings
-    # ------------------------------------------------------------------
-
-    def list_satisfaction_ratings(self,
-                                  score: Optional[str] = None,
-                                  start_time: Optional[str] = None,
-                                  end_time: Optional[str] = None,
-                                  page_size: int = 100,
-                                  ) -> Tuple[List[ZendeskSatisfactionRating], int]:
-        """List satisfaction ratings."""
-        params: Dict[str, Any] = {"per_page": page_size}
-        if score:
-            params["score"] = score
-        if start_time:
-            params["start_time"] = start_time
-        if end_time:
-            params["end_time"] = end_time
-
+    def get_ticket_form(self, form_id):
         data = self._api_call(
-            "GET", "satisfaction_ratings", params=params,
-        )
+            "GET",
+            f"ticket_forms/{zendesk_id_or_raise(form_id, 'form_id')}")
+        return self._parse_ticket_form(self._row(data, "ticket_form"))
+
+    # -- Satisfaction ratings ----------------------------------------
+    def list_satisfaction_ratings(self, score=None, start_time=None,
+                                  end_time=None, page_size=100):
+        params = self._page_params(page_size)
+        if score is not None:
+            params["score"] = zendesk_enum_or_raise(score, "score",
+                                                    self._SCORES)
+        if start_time is not None:
+            params["start_time"] = zendesk_time_or_raise(
+                start_time, "start_time")
+        if end_time is not None:
+            params["end_time"] = zendesk_time_or_raise(
+                end_time, "end_time")
+        data = self._api_call("GET", "satisfaction_ratings",
+                              params=params)
         ratings = [self._parse_satisfaction_rating(r)
-                   for r in data.get("satisfaction_ratings", [])]
-        count = data.get("count", 0)
-        return ratings, count
+                   for r in zendesk_rows(data, "satisfaction_ratings")]
+        return ratings, crm_total_value(data, "count")
 
-    def get_satisfaction_rating(self, rating_id: int) -> ZendeskSatisfactionRating:
-        """Get a specific satisfaction rating."""
-        data = self._api_call("GET", f"satisfaction_ratings/{quote_segment(rating_id)}")
+    def get_satisfaction_rating(self, rating_id):
+        data = self._api_call(
+            "GET",
+            "satisfaction_ratings/"
+            f"{zendesk_id_or_raise(rating_id, 'rating_id')}")
         return self._parse_satisfaction_rating(
-            data.get("satisfaction_rating", {})
-        )
+            self._row(data, "satisfaction_rating"))
 
-    # ------------------------------------------------------------------
-    # Parsing helpers
-    # ------------------------------------------------------------------
+    # -- Parsing helpers (读面清洗，extra 深拷贝不别名) -------------
+    @staticmethod
+    def _clean(data):
+        return data if isinstance(data, dict) else {}
 
-    def _parse_ticket(self, data: Dict[str, Any]) -> ZendeskTicket:
+    def _parse_ticket(self, data):
+        data = self._clean(data)
         return ZendeskTicket(
-            id=data.get("id", 0),
-            subject=data.get("subject", ""),
-            description=data.get("description", "") or "",
-            status=data.get("status", "new"),
-            priority=data.get("priority", "normal"),
-            ticket_type=data.get("type", "") or "",
-            requester_id=data.get("requester_id", 0),
-            assignee_id=data.get("assignee_id", 0),
-            group_id=data.get("group_id", 0),
-            organization_id=data.get("organization_id", 0),
-            tags=data.get("tags", []) or [],
-            custom_fields=data.get("custom_fields", []) or [],
-            created_at=data.get("created_at", ""),
-            updated_at=data.get("updated_at", ""),
-            solved_at=data.get("solved_at", "") or "",
-            due_at=data.get("due_at", "") or "",
-            url=data.get("url", ""),
-            satisfaction_rating=data.get("satisfaction_rating", {}) or {},
-            extra=data,
+            id=zendesk_id_value(data.get("id")),
+            subject=crm_text_value(data.get("subject"), 1000),
+            description=crm_text_value(data.get("description"), 100000),
+            status=crm_text_value(data.get("status"), 64) or "new",
+            priority=crm_text_value(data.get("priority"), 64) or "normal",
+            ticket_type=crm_text_value(data.get("type"), 64),
+            requester_id=zendesk_id_value(data.get("requester_id")),
+            assignee_id=zendesk_id_value(data.get("assignee_id")),
+            group_id=zendesk_id_value(data.get("group_id")),
+            organization_id=zendesk_id_value(data.get("organization_id")),
+            tags=zendesk_string_list_value(data.get("tags")),
+            custom_fields=[crm_deep_copy(c) for c in
+                           zendesk_rows({"r": data.get("custom_fields")},
+                                        "r")],
+            created_at=crm_text_value(data.get("created_at"), 64),
+            updated_at=crm_text_value(data.get("updated_at"), 64),
+            solved_at=crm_text_value(data.get("solved_at"), 64),
+            due_at=crm_text_value(data.get("due_at"), 64),
+            url=zendesk_url_value(data.get("url")),
+            satisfaction_rating=zendesk_dict_value(
+                data.get("satisfaction_rating")),
+            extra=crm_deep_copy(data),
         )
 
-    def _parse_comment(self, data: Dict[str, Any]) -> ZendeskComment:
+    def _parse_comment(self, data):
+        data = self._clean(data)
         return ZendeskComment(
-            id=data.get("id", 0),
-            body=data.get("body", ""),
-            author_id=data.get("author_id", 0),
-            public=data.get("public", True),
-            created_at=data.get("created_at", ""),
-            attachments=data.get("attachments", []) or [],
-            via=data.get("via", {}) or {},
-            extra=data,
+            id=zendesk_id_value(data.get("id")),
+            body=crm_text_value(data.get("body"), 100000),
+            author_id=zendesk_id_value(data.get("author_id")),
+            public=zendesk_bool_value(data, "public", True),
+            created_at=crm_text_value(data.get("created_at"), 64),
+            attachments=[crm_deep_copy(a) for a in
+                         zendesk_rows({"r": data.get("attachments")}, "r")],
+            via=zendesk_dict_value(data.get("via")),
+            extra=crm_deep_copy(data),
         )
 
-    def _parse_user(self, data: Dict[str, Any]) -> ZendeskUser:
+    def _parse_user(self, data):
+        data = self._clean(data)
         return ZendeskUser(
-            id=data.get("id", 0),
-            name=data.get("name", ""),
-            email=data.get("email", "") or "",
-            role=data.get("role", "end-user"),
-            active=data.get("active", True),
-            verified=data.get("verified", False),
-            organization_id=data.get("organization_id", 0),
-            phone=data.get("phone", "") or "",
-            time_zone=data.get("time_zone", ""),
-            locale=data.get("locale", ""),
-            created_at=data.get("created_at", ""),
-            updated_at=data.get("updated_at", ""),
-            last_login_at=data.get("last_login_at", "") or "",
-            tags=data.get("tags", []) or [],
-            user_fields=data.get("user_fields", {}) or {},
-            extra=data,
+            id=zendesk_id_value(data.get("id")),
+            name=crm_text_value(data.get("name"), 255),
+            email=crm_text_value(data.get("email"), 320),
+            role=crm_text_value(data.get("role"), 64) or "end-user",
+            active=zendesk_bool_value(data, "active", True),
+            verified=zendesk_bool_value(data, "verified"),
+            organization_id=zendesk_id_value(data.get("organization_id")),
+            phone=crm_text_value(data.get("phone"), 64),
+            time_zone=crm_text_value(data.get("time_zone"), 64),
+            locale=crm_text_value(data.get("locale"), 64),
+            created_at=crm_text_value(data.get("created_at"), 64),
+            updated_at=crm_text_value(data.get("updated_at"), 64),
+            last_login_at=crm_text_value(data.get("last_login_at"), 64),
+            tags=zendesk_string_list_value(data.get("tags")),
+            user_fields=zendesk_dict_value(data.get("user_fields")),
+            extra=crm_deep_copy(data),
         )
 
-    def _parse_organization(self, data: Dict[str, Any]) -> ZendeskOrganization:
+    def _parse_organization(self, data):
+        data = self._clean(data)
         return ZendeskOrganization(
-            id=data.get("id", 0),
-            name=data.get("name", ""),
-            details=data.get("details", "") or "",
-            notes=data.get("notes", "") or "",
-            group_id=data.get("group_id", 0),
-            shared_tickets=data.get("shared_tickets", False),
-            shared_comments=data.get("shared_comments", False),
-            tags=data.get("tags", []) or [],
-            organization_fields=data.get("organization_fields", {}) or {},
-            created_at=data.get("created_at", ""),
-            updated_at=data.get("updated_at", ""),
-            external_id=data.get("external_id", "") or "",
-            url=data.get("url", ""),
-            extra=data,
+            id=zendesk_id_value(data.get("id")),
+            name=crm_text_value(data.get("name"), 255),
+            details=crm_text_value(data.get("details"), 10000),
+            notes=crm_text_value(data.get("notes"), 10000),
+            group_id=zendesk_id_value(data.get("group_id")),
+            shared_tickets=zendesk_bool_value(data, "shared_tickets"),
+            shared_comments=zendesk_bool_value(data, "shared_comments"),
+            tags=zendesk_string_list_value(data.get("tags")),
+            organization_fields=zendesk_dict_value(
+                data.get("organization_fields")),
+            created_at=crm_text_value(data.get("created_at"), 64),
+            updated_at=crm_text_value(data.get("updated_at"), 64),
+            external_id=crm_text_value(data.get("external_id"), 255),
+            url=zendesk_url_value(data.get("url")),
+            extra=crm_deep_copy(data),
         )
 
-    def _parse_attachment(self, data: Dict[str, Any]) -> ZendeskAttachment:
+    def _parse_attachment(self, data):
+        data = self._clean(data)
+        width = zendesk_id_value(data.get("width"))
+        height = zendesk_id_value(data.get("height"))
         return ZendeskAttachment(
-            id=data.get("id", 0),
-            file_name=data.get("file_name", ""),
-            content_url=data.get("content_url", ""),
-            content_type=data.get("content_type", ""),
-            size=data.get("size", 0),
-            width=data.get("width"),
-            height=data.get("height"),
-            inline=data.get("inline", False),
-            created_at=data.get("created_at", ""),
-            token=data.get("token", ""),
-            extra=data,
+            id=zendesk_id_value(data.get("id")),
+            file_name=crm_text_value(data.get("file_name"), 255),
+            content_url=zendesk_url_value(data.get("content_url")),
+            content_type=crm_text_value(data.get("content_type"), 128),
+            size=max(crm_int_value(data.get("size")), 0),
+            width=width or None,
+            height=height or None,
+            inline=zendesk_bool_value(data, "inline"),
+            created_at=crm_text_value(data.get("created_at"), 64),
+            token=crm_text_value(data.get("token"), 255),
+            extra=crm_deep_copy(data),
         )
 
-    def _parse_ticket_field(self, data: Dict[str, Any]) -> ZendeskTicketField:
+    def _parse_ticket_field(self, data):
+        data = self._clean(data)
         return ZendeskTicketField(
-            id=data.get("id", 0),
-            title=data.get("title", ""),
-            type_=data.get("type", ""),
-            description=data.get("description", "") or "",
-            required=data.get("required", False),
-            active=data.get("active", True),
-            position=data.get("position", 0),
-            custom_field_options=data.get("custom_field_options", []) or [],
-            extra=data,
+            id=zendesk_id_value(data.get("id")),
+            title=crm_text_value(data.get("title"), 255),
+            type_=crm_text_value(data.get("type"), 64),
+            description=crm_text_value(data.get("description"), 10000),
+            required=zendesk_bool_value(data, "required"),
+            active=zendesk_bool_value(data, "active", True),
+            position=crm_int_value(data.get("position")),
+            custom_field_options=[crm_deep_copy(o) for o in zendesk_rows(
+                {"r": data.get("custom_field_options")}, "r")],
+            extra=crm_deep_copy(data),
         )
 
-    def _parse_ticket_form(self, data: Dict[str, Any]) -> ZendeskTicketForm:
+    def _parse_ticket_form(self, data):
+        data = self._clean(data)
         return ZendeskTicketForm(
-            id=data.get("id", 0),
-            name=data.get("name", ""),
-            display_name=data.get("display_name", "") or "",
-            description=data.get("description", "") or "",
-            active=data.get("active", True),
-            position=data.get("position", 0),
-            ticket_field_ids=data.get("ticket_field_ids", []) or [],
-            extra=data,
+            id=zendesk_id_value(data.get("id")),
+            name=crm_text_value(data.get("name"), 255),
+            display_name=crm_text_value(data.get("display_name"), 255),
+            description=crm_text_value(data.get("description"), 10000),
+            active=zendesk_bool_value(data, "active", True),
+            position=crm_int_value(data.get("position")),
+            ticket_field_ids=zendesk_int_list_value(
+                data.get("ticket_field_ids")),
+            extra=crm_deep_copy(data),
         )
 
-    def _parse_satisfaction_rating(self, data: Dict[str, Any]
-                                   ) -> ZendeskSatisfactionRating:
+    def _parse_satisfaction_rating(self, data):
+        data = self._clean(data)
         return ZendeskSatisfactionRating(
-            id=data.get("id", 0),
-            score=data.get("score", ""),
-            comment=data.get("comment", "") or "",
-            ticket_id=data.get("ticket_id", 0),
-            assignee_id=data.get("assignee_id", 0),
-            group_id=data.get("group_id", 0),
-            requester_id=data.get("requester_id", 0),
-            created_at=data.get("created_at", ""),
-            updated_at=data.get("updated_at", ""),
-            reason=data.get("reason", "") or "",
-            reason_id=data.get("reason_id", 0),
-            extra=data,
+            id=zendesk_id_value(data.get("id")),
+            score=crm_text_value(data.get("score"), 64),
+            comment=crm_text_value(data.get("comment"), 10000),
+            ticket_id=zendesk_id_value(data.get("ticket_id")),
+            assignee_id=zendesk_id_value(data.get("assignee_id")),
+            group_id=zendesk_id_value(data.get("group_id")),
+            requester_id=zendesk_id_value(data.get("requester_id")),
+            created_at=crm_text_value(data.get("created_at"), 64),
+            updated_at=crm_text_value(data.get("updated_at"), 64),
+            reason=crm_text_value(data.get("reason"), 255),
+            reason_id=zendesk_id_value(data.get("reason_id")),
+            extra=crm_deep_copy(data),
         )
 
-    # ------------------------------------------------------------------
-    # Internal API helpers
-    # ------------------------------------------------------------------
-
+    # -- Internal API helpers ----------------------------------------
     def _get_auth_header(self) -> str:
-        """Get the Authorization header value."""
         username = self.config.username or ""
         password = self.config.api_key or self.config.password or ""
         credentials = f"{username}:{password}".encode("utf-8")
         encoded = base64.b64encode(credentials).decode("utf-8")
         return f"Basic {encoded}"
 
-    def _make_request(self, method: str, path: str,
-                      params: Optional[Dict[str, Any]],
-                      json_body: Optional[Dict[str, Any]]) -> Any:
-        """Execute a single Zendesk API request."""
+    def _make_request(self, method, path, params, json_body):
         self._check_rate_limit()
         self._mark_request()
-
         url = self._build_url(path)
         headers = {
             "Authorization": self._get_auth_header(),
@@ -1070,59 +977,45 @@ class ZendeskAdapter(BaseIntegrationAdapter):
             "Accept": "application/json",
             "User-Agent": "Jarvis-AI-OS",
         }
-
-        body_str = json.dumps(json_body) if json_body else ""
+        # 空 dict 照发 {}（此前不发体）
+        body_str = json.dumps(json_body) if json_body is not None else ""
         self._log_request(method, url, headers, body_str or params)
-
         try:
             import urllib.request
             from urllib.parse import urlencode
-
             full_url = url
             if params and method == "GET":
                 full_url = f"{url}?{urlencode(params)}"
-
-            data = body_str.encode("utf-8") if body_str and method != "GET" else None
+            data = body_str.encode("utf-8") \
+                if body_str and method != "GET" else None
             req = urllib.request.Request(
-                full_url, data=data, headers=headers, method=method,
-            )
-
-            with credential_safe_urlopen(req, timeout=self.config.timeout) as resp:
+                full_url, data=data, headers=headers, method=method)
+            with credential_safe_urlopen(
+                    req, timeout=self.config.timeout) as resp:
                 resp_body = resp.read().decode("utf-8")
                 self._log_response(method, url, resp.status, resp_body)
-
-                if resp.status == 204:
-                    return {}
-                if not resp_body:
+                if resp.status == 204 or not resp_body:
                     return {}
                 return json.loads(resp_body)
-
         except urllib.error.HTTPError as e:
             resp_body = e.read().decode("utf-8", errors="replace")
             self._log_response(method, url, e.code, resp_body)
-
             if e.code == 429:
-                retry_after = float(e.headers.get("Retry-After", 10))
+                retry_after = crm_retry_after(
+                    e.headers.get("Retry-After", 10))
                 self._rate_limit_hits += 1
                 raise RateLimitError(
                     f"Zendesk rate limited, retry after {retry_after}s",
                     retry_after=retry_after,
-                    adapter_name=self.config.name,
-                )
-
+                    adapter_name=self.config.name)
             if e.code in (401, 403):
                 self._status = ConnectionStatus.ERROR
                 raise self._handle_error(
                     f"Authentication failed (HTTP {e.code})",
-                    status_code=e.code,
-                    response_body=resp_body,
-                )
-
+                    status_code=e.code, response_body=resp_body)
             raise self._handle_error(
                 f"Zendesk API error {e.code}: {e.reason}",
-                status_code=e.code,
-                response_body=resp_body,
-            )
+                status_code=e.code, response_body=resp_body)
         except (RateLimitError, IntegrationError):
             raise
         except Exception as e:
