@@ -1035,18 +1035,137 @@ class WorkflowStore(SqliteTxMixin):
                 ),
             )
         created = self.get_approval(approval_id) or {}
+        self._notify_approval_pending(created)
+        return created
+
+    @staticmethod
+    def _notify_approval_pending(created: Dict[str, Any]) -> None:
         # S3-2 手机批文：任一审批进入待批 → Web Push 直达机主手机。
-        # 这是全工作流审批的唯一建单口（decision_approval 决策审批、
-        # 危险动作确认卡、引擎 approval 节点都经此），在此一处挂钩即
-        # 全覆盖。best-effort：推送模块自身永不抛异常，此处再兜一层，
-        # 推送出任何问题都不许影响审批创建。
+        # 建单口（create_approval / create_decision_approval_once）
+        # 共用此一处挂钩。best-effort：推送模块自身永不抛异常，
+        # 此处再兜一层，推送出任何问题都不许影响审批创建。
         try:
             from src.tasks.approval_push import notify_workflow_approval_pending
 
             notify_workflow_approval_pending(created)
         except Exception:  # noqa: BLE001 - 推送是增强，不是审批的前置
             pass
-        return created
+
+    def create_decision_approval_once(
+        self,
+        *,
+        definition: Dict[str, Any],
+        def_id: str,
+        node_id: str,
+        node_name: str,
+        title: str,
+        operation: str,
+        reason: str,
+        inputs: Dict[str, Any],
+        approvers: Sequence[str],
+        submitted_by: str,
+        owner_account_id: str,
+        timeout_seconds: int,
+        space_id: str = "",
+        agent_id: str = "",
+        reusable_matcher: Any = None,
+    ) -> Any:
+        """幂等建决策单：查可复用单 + 建 run/step/approval 同一事务。
+
+        ``reusable_matcher(candidates)`` 在 BEGIN IMMEDIATE 事务内
+        收到同 def_id 的 pending/approved 候选（审批行 + run
+        inputs/variables），返回命中的 approval_id 或 None。命中
+        则不建新单，返回 ``(False, 既有审批行)``；未命中在同一
+        事务内建齐三行，返回 ``(True, 新审批行)``。
+
+        此前调用方在进程内线程锁下先查后建（且建单本身三事务），
+        两网关进程同调用可各建一张待批单、各批一次即双执行。
+        SQLite 写锁串行化本事务后，跨进程只许一张。matcher 只做
+        纯判定，不得回调本 store（事务内重入会自锁/嵌套事务）。
+        """
+        now = time.time()
+        run_id = _new_id("run", 12)
+        step_id = _new_id("st", 12)
+        approval_id = _new_id("ap", 12)
+        expires_at = now + int(timeout_seconds) if timeout_seconds else None
+        with self._tx() as conn:
+            if reusable_matcher is not None:
+                rows = conn.execute(
+                    "SELECT a.*, r.inputs_json AS run_inputs_json,"
+                    " r.variables_json AS run_variables_json"
+                    " FROM workflow_approvals a"
+                    " JOIN workflow_runs r ON r.run_id = a.run_id"
+                    " WHERE a.def_id = ?"
+                    " AND a.status IN ('pending', 'approved')"
+                    " ORDER BY a.created_at DESC",
+                    (def_id,),
+                ).fetchall()
+                candidates = []
+                for row in rows:
+                    item = dict(row)
+                    item["approvers"] = _loads(item.pop("approvers_json"), [])
+                    item["targets"] = _loads(item.pop("targets_json"), [])
+                    item["inputs"] = _loads(
+                        item.pop("run_inputs_json"), {})
+                    item["variables"] = _loads(
+                        item.pop("run_variables_json"), {})
+                    candidates.append(item)
+                matched_id = reusable_matcher(candidates)
+                if matched_id:
+                    for item in candidates:
+                        if str(item["approval_id"]) == str(matched_id):
+                            item.pop("inputs", None)
+                            item.pop("variables", None)
+                            return False, item
+                    raise StoreError(
+                        500, "reusable_matcher_unknown_id",
+                        "reusable_matcher 返回了候选集外的 approval_id")
+            variables = {
+                "input": dict(inputs or {}), "steps": {},
+                "definition": {"name": definition.get("name", "")}}
+            conn.execute(
+                "INSERT INTO workflow_runs(run_id, def_id, def_version,"
+                " definition_json, name, status, trigger_type,"
+                " trigger_payload_json, inputs_json, variables_json,"
+                " owner_account_id, submitted_by, space_id, durable_state,"
+                " current_node_id, outcome, error, error_code, created_at,"
+                " started_at, finished_at, updated_at)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (run_id, def_id, 1, _dumps(definition),
+                 definition.get("name", ""), "pending", "manual",
+                 _dumps({"title": title, "operation": operation}),
+                 _dumps(inputs or {}), _dumps(variables),
+                 owner_account_id, submitted_by, "", "", None, "",
+                 None, None, now, None, None, now),
+            )
+            conn.execute(
+                "INSERT INTO workflow_steps(step_id, run_id, node_id,"
+                " node_type, name, seq, status, attempt, inputs_json,"
+                " outputs_json, started_at, updated_at)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                (step_id, run_id, node_id, "approval", node_name, 1,
+                 "running", 1,
+                 _dumps({"title": title, "operation": operation}),
+                 "{}", now, now),
+            )
+            conn.execute(
+                "INSERT INTO workflow_approvals(approval_id, run_id,"
+                " step_id, node_id, def_id, title, operation, reason,"
+                " approvers_json, status, submitted_by, owner_account_id,"
+                " created_at, expires_at, updated_at, kind, proposer,"
+                " impact, consequence, targets_json, action_text, source,"
+                " ref_id, space_id, agent_id, amount)"
+                " VALUES(?,?,?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?,?,?,"
+                "?,?,?,?,?,?,?)",
+                (approval_id, run_id, step_id, node_id, def_id, title,
+                 operation, reason, _dumps(list(approvers)), submitted_by,
+                 owner_account_id, now, expires_at, now, "workflow", "",
+                 "", "", _dumps([]), "", "user_said", "",
+                 str(space_id or ""), str(agent_id or ""), None),
+            )
+        created = self.get_approval(approval_id) or {}
+        self._notify_approval_pending(created)
+        return True, created
 
     def create_action_card(
         self,
