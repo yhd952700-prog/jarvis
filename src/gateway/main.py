@@ -61,6 +61,12 @@ from ..common.host_value import (  # noqa: E402
     is_ip_literal_host as _is_ip_literal_host,
     normalize_allowed_host as _normalize_allowed_host,
 )
+from ..common.cors_value import (  # noqa: E402
+    cors_flag_or_default as _cors_flag,
+    normalize_cors_headers as _normalize_cors_headers,
+    normalize_cors_methods as _normalize_cors_methods,
+    normalize_cors_origins as _normalize_cors_origins,
+)
 from ..common.json_codec import deep_merge as _deep_merge  # noqa: E402
 from ..common.input_guard import (  # noqa: E402
     body_model_from_field,
@@ -720,16 +726,31 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
 
     raw_origins = os.environ.get(CORS_ORIGINS_ENV)
     if raw_origins:
-        allow_origins = [item.strip() for item in raw_origins.split(",") if item.strip()]
+        raw_origin_items = [
+            item.strip() for item in raw_origins.split(",") if item.strip()]
     else:
         # 配置形状判定：只收字符串项（非字符串不 str() 化
         # repr 入名单），裸字符串是一个 origin。
-        allow_origins = [
+        raw_origin_items = [
             item.strip()
             for item in _string_items(cors_cfg.get("allow_origins"))
             if item.strip()
         ]
     production = environment == "production"
+    # CORS 条目判定归 cors_value：归一浏览器序列化形
+    # （大写 host/默认端口/尾随斜杠配置了却永不命中），
+    # null/path/userinfo/垃圾不入名单（null 带凭据可读）。
+    # 通配 * 永不入名单：production 保留标记供启动拒绝，
+    # 非生产丢弃——Starlette 对 * + credentials 会反射
+    # 任意 Origin，默认 development 同样危险。
+    allow_origins, cors_wildcard = _normalize_cors_origins(
+        raw_origin_items)
+    if cors_wildcard and production:
+        allow_origins = ["*"]
+    elif cors_wildcard:
+        logger.warning(
+            "CORS allow_origins='*' 已丢弃：通配 + 凭据会反射"
+            "任意来源，请显式列出前端域名")
 
     # 接口文档（/docs、/redoc、/openapi.json）是完整的路由与参数侦察面。
     # 默认按生产处理：没有**显式**开发开关时一律关闭。显式开关有两种：
@@ -764,10 +785,12 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
 
     if production:
         # 生产即便配置文件里残留开发来源，也不把它们下发给浏览器。
+        # 回环判定归 loopback 唯一权威：mapped ::ffff:7f00:1 /
+        # 127.0.0.2 / localhost. 同样是回环，不只认三字面量。
         allow_origins = [
             origin
             for origin in allow_origins
-            if _origin_hostname(origin) not in ("localhost", "127.0.0.1", "::1")
+            if not _is_loopback_address(_origin_hostname(origin))
         ]
 
     listen = (
@@ -803,13 +826,13 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
         # IP 字面量不会削弱这道闸；域名仍需进白名单（JARVIS_TRUSTED_HOSTS）。
         "host_guard_allow_ip_literals": listen in ("0.0.0.0", "::", "[::]", "*"),
         "cors": {
-            "enabled": parse_bool(cors_cfg.get("enabled", True), True),
+            "enabled": _cors_flag(cors_cfg, "enabled", True),
             "allow_origins": allow_origins,
             # 容器判定：裸字符串是一个条目，不逐字拆。
-            "allow_methods": _string_items(
+            "allow_methods": _normalize_cors_methods(
                 cors_cfg.get("allow_methods"))
             or ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-            "allow_headers": _string_items(
+            "allow_headers": _normalize_cors_headers(
                 cors_cfg.get("allow_headers"))
             or [
                     "Authorization",
@@ -823,8 +846,8 @@ def _load_runtime_config_uncached() -> Dict[str, Any]:
                     "X-Jarvis-Local-Proof",
                     "X-Jarvis-Reset-Proof",
                 ],
-            "allow_credentials": parse_bool(
-                cors_cfg.get("allow_credentials", True), True),
+            "allow_credentials": _cors_flag(
+                cors_cfg, "allow_credentials", True),
             "max_age": cors_max_age,
         },
         # 真正挂到 ASGI 的限流面。默认只覆盖 chat / goals：这两个面成本高、
