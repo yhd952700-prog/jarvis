@@ -5254,9 +5254,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\Adobe\Premiere Pro
-      （auto-save/previews）、{userappdata}\
+      （auto-save/previews）、%APPDATA%\
       Adobe\After Effects（settings）、
-      {userappdata}\Blackmagic Design\
+      %APPDATA%\Blackmagic Design\
       DaVinci Resolve（config/database）与
       Documents\Image-Line\FL Studio
       （projects/presets）本身三面零覆盖——
@@ -5275,9 +5275,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\Unreal Projects（projects）、
-      {localappdata}\UnrealEngine（derived
+      %LOCALAPPDATA%\UnrealEngine（derived
       data/config）、Documents\Calibre Library
-      （books/metadata）与 {userappdata}\calibre
+      （books/metadata）与 %APPDATA%\calibre
       （settings/plugins）本身三面零覆盖——
       卸载递归删连带删用户工程与书库，再无
       恢复。精确相等即危险；专用子目录照常
@@ -5294,7 +5294,7 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       %USERPROFILE%\.jupyter（config/kernels）、
-      {userappdata}\jupyter（runtime/config）、
+      %APPDATA%\jupyter（runtime/config）、
       %USERPROFILE%\miniconda3 与
       %USERPROFILE%\anaconda3（envs/packages）
       本身三面零覆盖——卸载递归删连带删配置
@@ -5312,9 +5312,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\Navicat（连接配置）、
-      {userappdata}\PremiumSoft\Navicat（设置）、
+      %APPDATA%\PremiumSoft\Navicat（设置）、
       Documents\MobaXterm（会话/宏）与
-      {userappdata}\MobaXterm（配置）
+      %APPDATA%\MobaXterm（配置）
       本身三面零覆盖——卸载递归删连带删
       数据库/远程会话与凭证，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -5330,9 +5330,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\Resolume Arena（演出工程）、
-      {userappdata}\Resolume Arena（偏好）、
+      %APPDATA%\Resolume Arena（偏好）、
       Documents\vMix（预设）与
-      {userappdata}\vMix（设置）
+      %APPDATA%\vMix（设置）
       本身三面零覆盖——卸载递归删连带删
       现场演出工程/预设与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -8798,9 +8798,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\Adobe\Premiere Pro
-      （auto-save/previews）、{userappdata}\
+      （auto-save/previews）、%APPDATA%\
       Adobe\After Effects（settings）、
-      {userappdata}\Blackmagic Design\
+      %APPDATA%\Blackmagic Design\
       DaVinci Resolve（config/database）与
       Documents\Image-Line\FL Studio
       （projects/presets）本身三面零覆盖——
@@ -8819,9 +8819,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\Unreal Projects（projects）、
-      {localappdata}\UnrealEngine（derived
+      %LOCALAPPDATA%\UnrealEngine（derived
       data/config）、Documents\Calibre Library
-      （books/metadata）与 {userappdata}\calibre
+      （books/metadata）与 %APPDATA%\calibre
       （settings/plugins）本身三面零覆盖——
       卸载递归删连带删用户工程与书库，再无
       恢复。精确相等即危险；专用子目录照常
@@ -8838,7 +8838,7 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       %USERPROFILE%\.jupyter（config/kernels）、
-      {userappdata}\jupyter（runtime/config）、
+      %APPDATA%\jupyter（runtime/config）、
       %USERPROFILE%\miniconda3 与
       %USERPROFILE%\anaconda3（envs/packages）
       本身三面零覆盖——卸载递归删连带删配置
@@ -8856,9 +8856,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\Navicat（连接配置）、
-      {userappdata}\PremiumSoft\Navicat（设置）、
+      %APPDATA%\PremiumSoft\Navicat（设置）、
       Documents\MobaXterm（会话/宏）与
-      {userappdata}\MobaXterm（配置）
+      %APPDATA%\MobaXterm（配置）
       本身三面零覆盖——卸载递归删连带删
       数据库/远程会话与凭证，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -8874,9 +8874,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\Resolume Arena（演出工程）、
-      {userappdata}\Resolume Arena（偏好）、
+      %APPDATA%\Resolume Arena（偏好）、
       Documents\vMix（预设）与
-      {userappdata}\vMix（设置）
+      %APPDATA%\vMix（设置）
       本身三面零覆盖——卸载递归删连带删
       现场演出工程/预设与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }

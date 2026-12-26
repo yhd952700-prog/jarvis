@@ -53902,10 +53902,17 @@ def test_successor_monitor_stand_spawning_held_candidate_confirms(
                         sup._survivors), (
                         "successor stand promoted an "
                         "owner-held spawning candidate")
-                assert wait_until(
-                    lambda sup=sup: sup._monitor is None
-                    or not sup._monitor.is_alive(),
-                    timeout_s=10.0)
+                # 309B monitor faces judge the spawning
+                # candidate too: the successor monitor
+                # stands guard while the live owner holds
+                # it (never promoted/signalled), instead
+                # of retiring over it as pre-309B.
+                successor = sup._monitor
+                assert successor is not None
+                successor.join(timeout=2.0)
+                assert successor.is_alive(), (
+                    "successor monitor retired over a "
+                    "live owner-held spawning tree")
                 assert root.poll() is None, (
                     "successor reaped the spawning "
                     "candidate its spawn thread "

@@ -59,13 +59,13 @@ from ..common.dual_engine_registry import (  # noqa: E402
     SIDECAR_CLIENT_VALUE,
 )
 
-#: 196 候选剩余组前缀（2026-12-25 对账：a2b/distill/slack 三组
-#: ops 已删净、openapi 零在位，随 commerce/fleet/resident-pump
-#: 一并撤前缀；余五组 36 deprecated ops 全覆盖。守卫测试
+#: 196 候选剩余组前缀（2026-12-26 对账：a2b/distill/slack/a3s
+#: 四组 ops 已删净、openapi 零在位，随 commerce/fleet/resident-pump
+#: 一并撤前缀；余四组 32 deprecated ops 全覆盖。守卫测试
 #: test_candidate_prefixes_cover_openapi_deprecated_ops 钉死
 #: 「每前缀至少一 op + deprecated 候选无一漏观察」，防再漂移）。
 CANDIDATE_PREFIXES: Tuple[str, ...] = (
-    "/v1/a2a", "/v1/a3m", "/v1/a3s", "/v1/accounts",
+    "/v1/a2a", "/v1/a3m", "/v1/accounts",
     "/v1/auth",
 )
 

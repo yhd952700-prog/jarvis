@@ -52,9 +52,9 @@ R1b 后端备面已完、界面迁移排队中（见批 R1b）、R1c 保留
   GET /v1/distill/examples/{example_id}、GET /v1/pet/settings、
   PUT /v1/pet/settings。
 - api_usage 观察覆盖：CANDIDATE_PREFIXES 现为
-  /v1/a2a、/v1/a3m、/v1/a3s、/v1/accounts、/v1/auth 五组，
-  覆盖 deprecated 候选 36/36（a2a 13、accounts 10、auth 9、
-  a3m 2、a3s 2）；a2b/distill/slack 三组 ops 删净已撤前缀。
+  /v1/a2a、/v1/a3m、/v1/accounts、/v1/auth 四组（a3s 组 ops 已删净，2026-12-26 撤前缀），
+  覆盖 deprecated 候选 32/32（a2a 13、accounts 8、auth 9、
+  a3m 2）；a2b/distill/slack/a3s 四组 ops 删净已撤前缀。
   守卫测试 test_candidate_prefixes_cover_openapi_deprecated_ops
   钉死覆盖与无死前缀。selfmod 8 ops 正式面不观察（有意）。
 - 运行时计数实态（如实，测试流量不冒充）：常驻观察网关
