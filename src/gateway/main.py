@@ -1570,6 +1570,17 @@ def _start_scheduler_with_retry(
 async def lifespan(app: FastAPI):
     """Lifecycle management for the gateway."""
 
+    # Paperclip drain 闸 startup 开闸：同进程重启/测试多实例防上次
+    # shutdown 关闸残留，yield 前先开；失败只记日志不阻断启动。
+    try:
+        from ..integrations.paperclip.task_dispatch import (
+            open_process_run_admission,
+        )
+
+        open_process_run_admission()
+    except Exception:  # noqa: BLE001 - 开闸失败不阻断启动
+        logger.warning("dispatch admission open failed", exc_info=True)
+
     # 先把数据升到当前版本，再把"能不能读这份数据"定下来，最后谈初始化。
     _enforce_startup_migration()
     _enforce_startup_data_gate()
@@ -3012,6 +3023,19 @@ async def lifespan(app: FastAPI):
 
     # Shutdown
     logger.info("Shutting down Jarvis Gateway...")
+
+    # Paperclip drain 闸 shutdown 第一步关闸（停 scheduler/泵前）：
+    # 先拒新 claim，再停排程，避免关停窗口新认领启动执行。已认领
+    # 不杀——heartbeat/settle 不受闸影响，长任务靠租约+watchdog
+    # 回收。失败只记日志，shutdown 永不抛。
+    try:
+        from ..integrations.paperclip.task_dispatch import (
+            close_process_run_admission,
+        )
+
+        close_process_run_admission()
+    except Exception:  # noqa: BLE001 - shutdown must never raise
+        logger.warning("dispatch admission close failed", exc_info=True)
 
     try:
         _mem_watchdog = getattr(app.state, "memory_watchdog", None)
