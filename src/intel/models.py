@@ -102,6 +102,17 @@ class ScanBudget:
     api_calls_used: int = 0
     tokens_used: int = 0
 
+    def __post_init__(self) -> None:
+        # Boundary validation only (reserve/consume judgement stays
+        # with the TS core): a NaN/Inf/bool/float/negative max is not
+        # an unlimited quota -- used >= NaN is False forever, so the
+        # reserve gate would never trip.
+        for name in ("max_repos", "max_api_calls", "max_tokens",
+                     "repos_reserved", "api_calls_used", "tokens_used"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError(f"{name} must be a non-negative integer")
+
     def _reserve(self, kind, used_field, max_field) -> bool:
         used_value = None
         used_exc = None
@@ -155,6 +166,10 @@ class ScanBudget:
 
     def consume_tokens(self, tokens: int) -> None:
         """消耗 token 配额；超限抛 :class:`QuotaExhausted`。"""
+        # NaN tokens: tokens < 0 and total > max are both False, so
+        # the old gates let NaN poison tokens_used forever.
+        if isinstance(tokens, bool) or not isinstance(tokens, int):
+            raise ValueError("tokens must be a non-negative integer")
         negative = False
         cmp_exc = None
         try:

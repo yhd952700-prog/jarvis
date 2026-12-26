@@ -79,6 +79,17 @@ class ResourceScope(str, Enum):
     L7 = "L7"
 
 
+def _quota_number(value: Any) -> Optional[float]:
+    """Normalized quota number via the money-amount authority.
+
+    Finite and >= 0, never bool/NaN/Inf/negative; numeric strings
+    convert (existing setter contract). ``None`` means unusable.
+    """
+    from src.common.money_amount import finite_nonnegative
+
+    return finite_nonnegative(value)
+
+
 @dataclass
 class Quota:
     """Resource quota definition."""
@@ -92,22 +103,45 @@ class Quota:
     created_at: datetime = field(default_factory=utc_now)
     updated_at: datetime = field(default_factory=utc_now)
 
+    def __post_init__(self) -> None:
+        # A NaN/Inf/negative/bool limit is not an unlimited quota and
+        # a negative used/reserved must not grant capacity.
+        for name in ("limit", "used", "reserved"):
+            value = _quota_number(getattr(self, name))
+            if value is None:
+                raise ValueError(
+                    f"quota {name} must be finite and >= 0")
+            setattr(self, name, value)
+
     @property
     def available(self) -> float:
-        return max(0.0, self.limit - self.used - self.reserved)
+        limit = _quota_number(self.limit)
+        used = _quota_number(self.used)
+        reserved = _quota_number(self.reserved)
+        if limit is None or used is None or reserved is None:
+            return 0.0  # mutated bad stored value reads exhausted
+        return max(0.0, min(limit, limit - used - reserved))
 
     @property
     def utilization(self) -> float:
-        if self.limit <= 0:
+        limit = _quota_number(self.limit)
+        used = _quota_number(self.used)
+        reserved = _quota_number(self.reserved)
+        if limit is None or used is None or reserved is None:
+            return 1.0
+        if limit <= 0:
             return 0.0
-        return (self.used + self.reserved) / self.limit
+        return (used + reserved) / limit
 
     @property
     def is_exhausted(self) -> bool:
         return self.available <= 0
 
     def can_allocate(self, amount: float) -> bool:
-        return self.available >= amount
+        value = _quota_number(amount)
+        if value is None or value <= 0:
+            return False
+        return self.available >= value
 
 
 @dataclass
@@ -183,9 +217,10 @@ class ResourceQuotaManager(Kernel):
         metadata: Optional[Dict[str, Any]] = None
     ) -> Quota:
         """Create or update a resource quota."""
-        from src.common.money_amount import finite_nonnegative
-        if finite_nonnegative(limit) is None:
+        normalized = _quota_number(limit)
+        if normalized is None:
             raise ValueError("quota limit must be finite and >= 0")
+        limit = normalized
         key = self._quota_key(scope, owner, resource_type)
 
         with self._lock:
@@ -234,9 +269,11 @@ class ResourceQuotaManager(Kernel):
         metadata: Optional[Dict[str, Any]] = None
     ) -> Optional[Allocation]:
         """Allocate resources from quota."""
-        if amount <= 0:
-            mark_action_denied("allocate rejected: amount must be > 0")
+        normalized = _quota_number(amount)
+        if normalized is None or normalized <= 0:
+            mark_action_denied("allocate rejected: amount must be finite and > 0")
             return None
+        amount = normalized
 
         quota = self.get_quota(scope, owner, resource_type)
         if not quota:
@@ -322,6 +359,17 @@ class ResourceQuotaManager(Kernel):
                 mark_action_denied(f"commit rejected: allocation {allocation_id!r} already committed")
                 return False
 
+            amount = _quota_number(allocation.amount)
+            if amount is None or amount <= 0:
+                mark_action_denied(
+                    "commit rejected: allocation amount must be finite and > 0")
+                return False
+            if (_quota_number(quota.reserved) is None
+                    or _quota_number(quota.used) is None):
+                mark_action_denied("commit rejected: quota buckets are invalid")
+                return False
+            allocation.amount = amount
+
             # Move from reserved to used
             if quota.reserved < allocation.amount:
                 mark_action_denied(
@@ -359,9 +407,10 @@ class ResourceQuotaManager(Kernel):
         Returns the number of quotas charged (0 when none matched), and never
         raises -- bookkeeping must not be able to break the turn that incurred it.
         """
-        from src.common.money_amount import finite_positive
-        if finite_positive(amount) is None:
+        normalized = _quota_number(amount)
+        if normalized is None or normalized <= 0:
             return 0
+        amount = normalized
 
         try:
             quotas = [
@@ -400,10 +449,11 @@ class ResourceQuotaManager(Kernel):
         happened and leaking ``reserved`` forever. A release that frees nothing
         now reports ``False`` so callers can tell the difference.
         """
-        from src.common.money_amount import finite_positive
-        if finite_positive(amount) is None:
+        normalized = _quota_number(amount)
+        if normalized is None or normalized <= 0:
             mark_action_denied("release rejected: amount must be finite and > 0")
             return False
+        amount = normalized
         with self._lock:
             if allocation_id:
                 allocation = self._allocations.get(allocation_id)
@@ -434,10 +484,13 @@ class ResourceQuotaManager(Kernel):
                 quota.updated_at = utc_now()
 
                 # Remove allocation if fully released
-                if allocation.amount <= release_amount:
+                alloc_amount = _quota_number(allocation.amount)
+                if alloc_amount is None:
+                    del self._allocations[allocation_id]
+                elif alloc_amount <= release_amount:
                     del self._allocations[allocation_id]
                 else:
-                    allocation.amount -= release_amount
+                    allocation.amount = alloc_amount - release_amount
 
                 return True
 
@@ -533,7 +586,9 @@ class ResourceQuotaManager(Kernel):
         with self._lock:
             violations = []
             for key, quota in self._quotas.items():
-                if quota.used > quota.limit:
+                used = _quota_number(quota.used)
+                limit = _quota_number(quota.limit)
+                if used is None or limit is None or used > limit:
                     violations.append(key)
             return violations
 
@@ -548,8 +603,8 @@ class ResourceQuotaManager(Kernel):
                 if t not in by_type:
                     by_type[t] = {"count": 0, "total_limit": 0, "total_used": 0}
                 by_type[t]["count"] += 1
-                by_type[t]["total_limit"] += quota.limit
-                by_type[t]["total_used"] += quota.used
+                by_type[t]["total_limit"] += _quota_number(quota.limit) or 0.0
+                by_type[t]["total_used"] += _quota_number(quota.used) or 0.0
 
             return {
                 "total_quotas": total_quotas,
