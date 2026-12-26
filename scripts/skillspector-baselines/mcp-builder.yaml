@@ -1,0 +1,40 @@
+# SkillSpector baseline (per-skill; recursive scans do not accept --baseline;
+# scan the sub-skill with --baseline scripts/skillspector-baselines/<name>.yaml).
+# Kept outside skills/ so extracted skill packages stay md-only.
+# Only class A/B findings from CLASSIFY-106 (2026-12-26) are suppressed,
+# each with reason + expiry in the reason text. C findings stay active.
+# Gate remains non-blocking.
+version: 2
+scanner_version: 2.14.0
+rules: []
+fingerprints:
+- hash: sha256:a5a11d19976c49be95914b8d3506cbd6e3522cfeeb47da9b40e07c043541b2b2
+  rule_id: E1
+  file: references/python_mcp_server.md
+  reason: 'class A #56 mcp-builder E1 references/python_mcp_server.md: documentation
+    counter-example/defensive mention; semantics opposite to the alert; expires 2027-06-26
+    or skillspector upgrade, whichever first; rescan and re-review on expiry'
+- hash: sha256:62ee5d046944ab99ede1cb1d4761583cbbedab6306d7ced92b9e13f51d1aee39
+  rule_id: EA1
+  file: references/evaluation.md
+  reason: 'class A #55 mcp-builder EA1 references/evaluation.md: documentation counter-example/defensive
+    mention; semantics opposite to the alert; expires 2027-06-26 or skillspector upgrade,
+    whichever first; rescan and re-review on expiry'
+- hash: sha256:42dd987246db68c128978a3a72eb752f85320a8d2c381e51e1e68f41b4f128af
+  rule_id: PE3
+  file: references/mcp_best_practices.md
+  reason: 'class A #54 mcp-builder PE3 references/mcp_best_practices.md: documentation
+    counter-example/defensive mention; semantics opposite to the alert; expires 2027-06-26
+    or skillspector upgrade, whichever first; rescan and re-review on expiry'
+- hash: sha256:7851c9924836e6b09ce8e26b2dd3ae26abc1cb502fdc43fdc18016afb8a35056
+  rule_id: AE1
+  file: SKILL.md
+  reason: 'class B #52 mcp-builder AE1 SKILL.md: scanner coverage gap, referenced
+    artifact not fully inspected; not a skill content defect; expires 2027-03-26 or
+    skillspector upgrade, whichever first; rescan and re-review on expiry'
+- hash: sha256:ac9927fedff8555488cfda7340ca176d3e61c41e79253f3ce6e56d8132cc7ecd
+  rule_id: AE1
+  file: SKILL.md
+  reason: 'class B #52 mcp-builder AE1 SKILL.md: scanner coverage gap, referenced
+    artifact not fully inspected; not a skill content defect; expires 2027-03-26 or
+    skillspector upgrade, whichever first; rescan and re-review on expiry'

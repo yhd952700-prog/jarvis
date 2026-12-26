@@ -110,12 +110,12 @@ references, and it does not count how many places a script is wired.
 
 ## Install
 
-**ECC users:** install the `config-health` module with an explicit hook decision — `npx ecc-universal install --modules config-health --enable-hooks` for the default SessionStart wiring, or the `full` profile with hook consent. The installer refuses to apply a hook-shipping module without `--enable-hooks` or `--no-hooks`. It is a **Claude-only** module; PreToolUse is opt-in. It does not target other harnesses, so it stays isolated from shared 13-harness modules.
+**ECC users:** install the `config-health` module with an explicit hook decision — the ECC installer at an exact reviewed version pin (never an unpinned package-runner fetch) with `--modules config-health --enable-hooks` for the default SessionStart wiring, or the `full` profile with hook consent. The installer refuses to apply a hook-shipping module without `--enable-hooks` or `--no-hooks`. It is a **Claude-only** module; PreToolUse is opt-in. It does not target other harnesses, so it stays isolated from shared 13-harness modules.
 
 The module ships its own hook config (`manifests/install-assets/config-health-hooks.json`), merged into `settings.json` at install time with the install root substituted for `${CLAUDE_PLUGIN_ROOT}` — so a home install points at `~/.jarvis/scripts/config-health.py` and a project install at `<project>/.claude/scripts/config-health.py`. Because that merge is a settings write, it is gated by hook consent:
 
-- `npx ecc-universal install --modules config-health --enable-hooks` wires the SessionStart hook.
-- `npx ecc-universal install --modules config-health --no-hooks` installs the script and skill only; nothing is written to `settings.json`, and you wire it yourself from the JSON below.
+- Installer `--modules config-health --enable-hooks` (exact reviewed version pin only) wires the SessionStart hook.
+- Installer `--modules config-health --no-hooks` (exact reviewed version pin only) installs the script and skill only; nothing is written to `settings.json`, and you wire it yourself from the JSON below.
 
 Uninstall removes the hook entry along with the files.
 

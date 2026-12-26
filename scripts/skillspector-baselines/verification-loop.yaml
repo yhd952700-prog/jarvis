@@ -1,0 +1,22 @@
+# SkillSpector baseline (per-skill; recursive scans do not accept --baseline;
+# scan the sub-skill with --baseline scripts/skillspector-baselines/<name>.yaml).
+# Kept outside skills/ so extracted skill packages stay md-only.
+# Only class A/B findings from CLASSIFY-106 (2026-12-26) are suppressed,
+# each with reason + expiry in the reason text. C findings stay active.
+# Gate remains non-blocking.
+version: 2
+scanner_version: 2.14.0
+rules: []
+fingerprints:
+- hash: sha256:10f1b773e3f68e2dd60f50136b83407f6d8eeaa2d82f09741cd449e4f48aa188
+  rule_id: PE3
+  file: references/security-scan.md
+  reason: 'class A #98 verification-loop PE3 references/security-scan.md: documentation
+    counter-example/defensive mention; semantics opposite to the alert; expires 2027-06-26
+    or skillspector upgrade, whichever first; rescan and re-review on expiry'
+- hash: sha256:7effe51ac0c725ed2a9e5ac4f2938d3a793b4a423c1bcde7ee4c6c42631f6a7a
+  rule_id: AE1
+  file: SKILL.md
+  reason: 'class B #97 verification-loop AE1 SKILL.md: scanner coverage gap, referenced
+    artifact not fully inspected; not a skill content defect; expires 2027-03-26 or
+    skillspector upgrade, whichever first; rescan and re-review on expiry'

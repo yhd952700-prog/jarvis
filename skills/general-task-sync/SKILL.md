@@ -7,6 +7,10 @@ source_tier: own
 category: general
 capabilities: []
 allowed-tools: []
+permissions:
+  env: [JARVIS_SKILL_PARAMS]
+  network: false
+  filesystem: none
 runtime:
   entrypoints:
     - id: sync

@@ -1,0 +1,40 @@
+# SkillSpector baseline (per-skill; recursive scans do not accept --baseline;
+# scan the sub-skill with --baseline scripts/skillspector-baselines/<name>.yaml).
+# Kept outside skills/ so extracted skill packages stay md-only.
+# Only class A/B findings from CLASSIFY-106 (2026-12-26) are suppressed,
+# each with reason + expiry in the reason text. C findings stay active.
+# Gate remains non-blocking.
+version: 2
+scanner_version: 2.14.0
+rules: []
+fingerprints:
+- hash: sha256:5501d61a002c6bbedd43507dee082b8534fa9195c62c349f3901c938e85a291e
+  rule_id: PE2
+  file: SKILL.md
+  reason: 'class A #70 safety-guard PE2 SKILL.md: documentation counter-example/defensive
+    mention; semantics opposite to the alert; expires 2027-06-26 or skillspector upgrade,
+    whichever first; rescan and re-review on expiry'
+- hash: sha256:cd6070d3bfc4cb37e097a23fb7e5d78e5e1bf62620d028440123a8e97a5f8acb
+  rule_id: TM1
+  file: SKILL.md
+  reason: 'class A #65 safety-guard TM1 SKILL.md: documentation counter-example/defensive
+    mention; semantics opposite to the alert; expires 2027-06-26 or skillspector upgrade,
+    whichever first; rescan and re-review on expiry'
+- hash: sha256:72d2b779c72e4524257b2a9cefe531d69edb859444167d6b5a12d3f11e7d052c
+  rule_id: TM1
+  file: SKILL.md
+  reason: 'class A #65 safety-guard TM1 SKILL.md: documentation counter-example/defensive
+    mention; semantics opposite to the alert; expires 2027-06-26 or skillspector upgrade,
+    whichever first; rescan and re-review on expiry'
+- hash: sha256:ffb1cf12b1a99091778d781ae9bf63fa8fff60d156493fb081e808d327221e8c
+  rule_id: TM1
+  file: SKILL.md
+  reason: 'class A #65 safety-guard TM1 SKILL.md: documentation counter-example/defensive
+    mention; semantics opposite to the alert; expires 2027-06-26 or skillspector upgrade,
+    whichever first; rescan and re-review on expiry'
+- hash: sha256:50915e7979cefe201224fb8f236b03339e33a482aa2abdfb6182a7c382365221
+  rule_id: TM1
+  file: SKILL.md
+  reason: 'class A #65 safety-guard TM1 SKILL.md: documentation counter-example/defensive
+    mention; semantics opposite to the alert; expires 2027-06-26 or skillspector upgrade,
+    whichever first; rescan and re-review on expiry'

@@ -2,6 +2,12 @@
 name: systematic-code-development
 description: "Systematic code development workflow for Jarvis AI OS phases. Follow 4-phase review + D:\\ drive placement + Chinese responses."
 category: development
+allowed-tools: []
+permissions:
+  env: []
+  network: false
+  filesystem: read-only
+  subprocess: [python -m pytest]
 ---
 
 # Systematic Code Development for Jarvis AI OS

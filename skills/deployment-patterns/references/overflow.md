@@ -115,7 +115,7 @@ vercel rollback
 railway up --commit <previous-sha>
 
 # Database: rollback migration (if reversible)
-npx prisma migrate resolve --rolled-back <migration-name>
+npx --no-install prisma migrate resolve --rolled-back <migration-name>
 ```
 
 ### Rollback Checklist

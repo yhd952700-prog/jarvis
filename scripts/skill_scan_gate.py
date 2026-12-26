@@ -20,9 +20,13 @@ Rules enforced here, before any scanner process starts:
 
 The scanner itself is an external dev tool. This module imports
 nothing from it, so it is importable and unit-testable without the
-dev extra installed. First real baseline run over skills/ is
-recorded in docs/OSS-QUEUE-B-20261225.md; until that run lands the
-gate is non-blocking and must not be described as a passed scan.
+dev extra installed. Baseline run over skills/ is recorded in
+docs/OSS-QUEUE-B-20261225.md. Per-skill A/B suppressions live in
+scripts/skillspector-baselines/<name>.yaml (recursive scans do not
+accept --baseline; scan each sub-skill with its own baseline), each
+entry carrying its class, reason and expiry. C findings stay active
+and the gate remains non-blocking: it must not be described as a
+passed scan or turned blocking until unsuppressed HIGH is zero.
 """
 from __future__ import annotations
 

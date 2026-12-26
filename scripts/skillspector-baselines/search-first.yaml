@@ -1,0 +1,16 @@
+# SkillSpector baseline (per-skill; recursive scans do not accept --baseline;
+# scan the sub-skill with --baseline scripts/skillspector-baselines/<name>.yaml).
+# Kept outside skills/ so extracted skill packages stay md-only.
+# Only class A/B findings from CLASSIFY-106 (2026-12-26) are suppressed,
+# each with reason + expiry in the reason text. C findings stay active.
+# Gate remains non-blocking.
+version: 2
+scanner_version: 2.14.0
+rules: []
+fingerprints:
+- hash: sha256:59a6529209a0aaf5a0a6fb356d058f7ae53e6c32aceb70ee0737fa5efafebaab
+  rule_id: EA2
+  file: SKILL.md
+  reason: 'class A #72 search-first EA2 SKILL.md: documentation counter-example/defensive
+    mention; semantics opposite to the alert; expires 2027-06-26 or skillspector upgrade,
+    whichever first; rescan and re-review on expiry'

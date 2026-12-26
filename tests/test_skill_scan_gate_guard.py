@@ -6,6 +6,8 @@ targets, strip provider keys from the child env, and the queue doc
 must record the Cisco rejection and the C-slice rechecks.
 """
 import importlib.util
+import re
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -99,3 +101,81 @@ def test_queue_doc_records_c_slice():
         "OpenShell",
     ):
         assert token in doc, token
+
+
+def test_per_skill_baselines_ab_only_with_reason_and_expiry():
+    """2026-12-26 C-hygiene batch: A/B suppressions only,逐条理由+过期.
+
+    54 fingerprint entries across 31 skills suppress 55 A/B findings
+    (one docker-patterns duplicate shares a fingerprint). C findings
+    were pruned from the generated baselines and stay active; the
+    gate stays non-blocking.
+    """
+    files = sorted((ROOT / "scripts" / "skillspector-baselines").glob("*.yaml"))
+    assert len(files) == 31
+    entries = 0
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        assert "scanner_version: 2.14.0" in text, path
+        assert "PLACEHOLDER" not in text, path
+        reasons = re.findall(r"reason: '([^']+)'", text, flags=re.S)
+        reasons += re.findall(r'reason: "([^"]+)"', text, flags=re.S)
+        hashes = re.findall(r"- hash: sha256:[0-9a-f]{64}", text)
+        assert len(reasons) == len(hashes), path
+        entries += len(hashes)
+        for reason in reasons:
+            flat = " ".join(reason.split())
+            assert re.search(r"class [AB] #\d+ ", flat), (path, flat)
+            assert "class C" not in flat, (path, flat)
+            match = re.search(r"expires (\d{4}-\d{2}-\d{2})", flat)
+            assert match, (path, flat)
+            assert date.fromisoformat(match.group(1)) > date(2026, 12, 26)
+    assert entries == 54
+
+
+def test_c_hygiene_batch_fixes_stay_fixed():
+    """RP1/LP3/TR2/E2 fixes from CLASSIFY-106 must not regress."""
+    skills = ROOT / "skills"
+    # RP1: local devDep examples resolve from the lockfile, no fetch.
+    for rel in (
+        "codebase-onboarding/SKILL.md",
+        "database-migrations/references/overflow.md",
+        "deployment-patterns/references/overflow.md",
+        "typescript-patterns/references/overflow.md",
+    ):
+        text = (skills / rel).read_text(encoding="utf-8")
+        assert not re.search(
+            r"\bnpx (prisma|drizzle-kit|tsc|vitest|eslint|prettier)\b", text
+        ), rel
+        assert "npx --no-install" in text, rel
+    config = (skills / "config-health/references/overflow.md").read_text(
+        encoding="utf-8"
+    )
+    assert "npx ecc-universal" not in config
+    assert "exact reviewed version pin" in config
+    # LP3: tool scope declared, env whitelist named.
+    for name in (
+        "general-mail-triage", "general-meeting-notes",
+        "general-reminder-tasks", "general-search", "general-secretary",
+        "general-task-sync", "general-translate", "trade-social",
+        "trade-sourcing", "trade-website", "systematic-code-development",
+    ):
+        head = (skills / name / "SKILL.md").read_text(
+            encoding="utf-8"
+        ).split("---")[1]
+        assert "allowed-tools:" in head, name
+        assert "permissions:" in head, name
+        assert "network: false" in head, name
+    # TR2: descriptions no longer shadow built-in commands.
+    hardening = (skills / "agent-security-hardening/SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    assert "write workspace files" not in hardening
+    guard = (skills / "safety-guard/SKILL.md").read_text(encoding="utf-8")
+    assert "git push --force" not in guard.split("---")[1]
+    # E2: sandbox env is a whitelist, never a full copy.
+    e2e = (skills / "windows-desktop-e2e/references/overflow.md").read_text(
+        encoding="utf-8"
+    )
+    assert "os.environ.copy()" not in e2e
+    assert "_ENV_ALLOW" in e2e

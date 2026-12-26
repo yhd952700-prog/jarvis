@@ -247,19 +247,19 @@ Examples are in [references/type-level-testing.md](references/type-level-testing
 
 ```bash
 # Type-check the whole project
-npx tsc --noEmit
+npx --no-install tsc --noEmit
 
 # Watch mode for fast feedback
-npx tsc --noEmit --watch
+npx --no-install tsc --noEmit --watch
 
 # Run tests (Vitest)
-npx vitest run
+npx --no-install vitest run
 
 # Lint with types-aware rules (typescript-eslint)
-npx eslint .
+npx --no-install eslint .
 
 # Formatting
-npx prettier --write .
+npx --no-install prettier --write .
 ```
 
 ### Recommended Linter Baseline

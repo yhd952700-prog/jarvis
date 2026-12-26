@@ -369,7 +369,11 @@ def app(request, tmp_path):
         pytest.exit("APP_PATH not set", returncode=1)
 
     # Redirect all per-user storage to an isolated tmp directory
-    sandbox_env = os.environ.copy()
+    # Whitelist only: never hand the full environment (keys/tokens)
+    # to the sandboxed app process.
+    _ENV_ALLOW = ("PATH", "SystemRoot", "WINDIR", "COMSPEC",
+                  "PATHEXT", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE")
+    sandbox_env = {k: os.environ[k] for k in _ENV_ALLOW if k in os.environ}
     sandbox_env["QT_ACCESSIBILITY"]  = "1"
     sandbox_env["APPDATA"]           = str(tmp_path / "AppData" / "Roaming")
     sandbox_env["LOCALAPPDATA"]      = str(tmp_path / "AppData" / "Local")
