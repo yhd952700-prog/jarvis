@@ -800,7 +800,7 @@ jobs:
       # 无二进制时哈希类测试（installer hash check）在 CI 全灭；
       # 按 go.mod 编译本机二进制到 go-engine/bin/ 并跑 go test，
       # pytest 哈希路径真跑引擎不 skip。
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go-engine/go.mod
           cache-dependency-path: go-engine/go.mod
@@ -818,7 +818,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install uv (pinned, same as ci.yml)
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.13"
 

@@ -46,7 +46,7 @@ jobs:
           # 只报目标形态, 绝不打印完整 URL。
           echo "Ephemeral CI PostgreSQL service container (destroyed after job)."
       - name: Install uv (pinned)
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.13"
 
