@@ -5103,9 +5103,38 @@ class SidecarSupervisor:
                     confirm = [self._child,
                                self._spawning_child,
                                *self._survivors]
-                return self._any_survivor_standing(
-                    c for c in confirm
-                    if c is not None)
+                if self._any_survivor_standing(
+                        c for c in confirm
+                        if c is not None):
+                    return True
+                # Spawning held (337B): confirm verdict
+                # judged only confirm read; live
+                # ownerless spawning registering during
+                # it was never judged and the handoff
+                # aux start retry abandoned the handoff
+                # to nobody (335B/336B retire twins).
+                # Late outside candidates-plus-confirm
+                # known set judged here; fence moved
+                # reads not-owed (superseding actor),
+                # dead late doubts nothing, failed
+                # verdict doubt reads owed.
+                known = {id(c) for c in candidates
+                         if c is not None} | {
+                    id(c) for c in confirm
+                    if c is not None}
+                with self._lock:
+                    if (generation != self._generation
+                            or self._state
+                            is not SupervisorState.FAILED):
+                        return False
+                    late = [
+                        c for c in (
+                            self._child,
+                            self._spawning_child,
+                            *self._survivors)
+                        if c is not None
+                        and id(c) not in known]
+                return self._any_survivor_standing(late)
 
             self._start_handoff_aux_resilient(
                 "dual-engine-sidecar-stop-monitor-handoff",
@@ -12687,7 +12716,7 @@ class SidecarSupervisor:
                            self._spawning_child,
                            *self._survivors]
             try:  # nosemgrep: jarvis-swallow-exception-return-success
-                return any(
+                stands = any(
                     self._survivor_alive(candidate)
                     for candidate in confirm
                     if candidate is not None)
@@ -12696,6 +12725,45 @@ class SidecarSupervisor:
                     "dual-engine cleanup survivor "
                     "still-owed confirm verdict failed; "
                     "retrying")
+                return True
+            if stands:
+                return True
+            # Spawning held (337B): confirm verdict
+            # judged only confirm read; live ownerless
+            # spawning registering during it was never
+            # judged and the handoff aux start retry
+            # abandoned the handoff to nobody
+            # (335B/336B retire twins, stop still-owed
+            # twin above). Late outside
+            # candidates-plus-confirm known set judged
+            # here; fence moved reads not-owed
+            # (superseding actor), dead late doubts
+            # nothing, failed verdict doubt reads owed.
+            known = {id(c) for c in candidates
+                     if c is not None} | {
+                id(c) for c in confirm
+                if c is not None}
+            with self._lock:
+                if (generation != self._generation
+                        or self._state
+                        not in landed_states):
+                    return False
+                late = [
+                    c for c in (
+                        self._child,
+                        self._spawning_child,
+                        *self._survivors)
+                    if c is not None
+                    and id(c) not in known]
+            try:  # nosemgrep: jarvis-swallow-exception-return-success
+                return any(
+                    self._survivor_alive(candidate)
+                    for candidate in late)
+            except Exception:
+                logger.exception(
+                    "dual-engine cleanup survivor "
+                    "still-owed known-check verdict "
+                    "failed; retrying")
                 return True
 
         # Resilient aux start (166B): this start ran exactly

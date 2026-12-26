@@ -56480,3 +56480,127 @@ def test_orphan_handoff_retire_known_check_spawning_held_stands(
                 proc.kill()
         with contextlib.suppress(Exception):
             sup.stop()
+
+
+def test_still_owed_known_check_spawning_held_stands(
+        monkeypatch):
+    # 337B: stop/cleanup still-owed confirm verdicts
+    # judged only the confirm registry read; a live
+    # ownerless _spawning_child registering during
+    # that confirm verdict was never judged, the
+    # handoff aux start retry read not-owed and
+    # abandoned the handoff to nobody (335B/336B
+    # retire twins). Late candidate outside the
+    # candidates-plus-confirm known set must keep
+    # the handoff owed; fence moved is the
+    # superseding actor, dead late doubts nothing.
+    import contextlib
+    import inspect
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    hook: dict = {"pid": None, "script": None,
+                  "confirm_stage": False}
+
+    def hooked_alive(cls, proc):
+        if proc.pid == hook["pid"] and hook["script"]:
+            frame = inspect.currentframe()
+            while frame is not None:
+                if frame.f_code.co_name == \
+                        "cleanup_still_owed" \
+                        and ((frame.f_lineno > 12650)
+                             == hook["confirm_stage"]):
+                    script, hook["script"] = (
+                        hook["script"], None)
+                    script()
+                    break
+                frame = frame.f_back
+        return real_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(hooked_alive))
+    procs: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        SidecarSupervisor._pin_root_identity(proc)
+        return proc
+
+    def dead_proc():
+        proc = spawn()
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    live_child = _Child(proc=spawn(), token="")
+    dead_child = _Child(proc=dead_proc(), token="")
+    confirm_child = _Child(proc=dead_proc(), token="")
+    spawning_child = _Child(proc=spawn(), token="")
+    sup = SidecarSupervisor(FAST)
+    captured: dict = {}
+    monkeypatch.setattr(
+        sup, "_maybe_start_cleanup_monitor",
+        lambda *a, **k: False)
+    monkeypatch.setattr(
+        sup, "_stand_cleanup_reaper_after_handoff",
+        lambda *a, **k: False)
+    monkeypatch.setattr(
+        sup, "_start_handoff_aux_resilient",
+        lambda name, target, still_owed:
+            captured.setdefault("owed", still_owed))
+    with sup._lock:
+        sup._ever_started = True
+        sup._state = SupervisorState.FAILED
+        sup._child = live_child
+        sup._survivors = [live_child]
+        sup._spawning_child = None
+        sup._spawning_owner = None
+        sup._monitor = None
+        generation = sup._generation
+    try:
+        sup._stand_cleanup_reaper_or_handoff(
+            generation, preserve_failed=True,
+            landed_states=(SupervisorState.FAILED,))
+        still_owed = captured["owed"]
+        with sup._lock:
+            sup._child = dead_child
+            sup._survivors = [dead_child]
+            sup._spawning_child = None
+            sup._spawning_owner = None
+
+        def register_confirm():
+            with sup._lock:
+                sup._survivors.append(confirm_child)
+            hook["pid"] = confirm_child.proc.pid
+            hook["script"] = register_spawning
+            hook["confirm_stage"] = True
+
+        def register_spawning():
+            with sup._lock:
+                sup._spawning_child = spawning_child
+                sup._spawning_owner = None
+
+        hook["pid"] = dead_child.proc.pid
+        hook["script"] = register_confirm
+        assert still_owed() is True, (
+            "still-owed confirm dropped a spawning "
+            "tree registered during the confirm "
+            "verdict; handoff retry abandoned")
+        assert hook["script"] is None
+    finally:
+        for proc in procs:
+            with contextlib.suppress(Exception):
+                proc.kill()
+        with contextlib.suppress(Exception):
+            sup.stop()
