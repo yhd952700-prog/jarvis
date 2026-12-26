@@ -54829,3 +54829,57 @@ def test_stop_reap_tick_spawning_held_candidate_reaped():
             with contextlib.suppress(Exception):
                 proc.kill()
         sup.stop()
+
+
+def test_fully_stopped_pump_held_candidate_stands():
+    # 319B: is_fully_stopped judged candidates only by
+    # process-group alive; a dead child whose pump still
+    # stands blocked on a pipe an uncaptured descendant
+    # holds (the 98B survivor truth status orphaned
+    # already reads) read fully stopped, so reset/forget
+    # could drop the supervisor over the live pipe
+    # holder and the next start spawn beside it. The
+    # verdict reads the one survivor truth instead:
+    # pump-held stands, clean dead still finishes.
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    sup = SidecarSupervisor(SidecarConfig(
+        startup_timeout_s=0.01, shutdown_grace_s=0.01,
+        request_timeout_s=5.0, max_restarts=5,
+        restart_window_s=30.0, backoff_base_s=0.1,
+        backoff_max_s=1.0, health_probe_interval_s=0.05,
+        health_probe_timeout_s=0.01))
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "pass"],
+        start_new_session=True)
+    proc.wait(timeout=5)
+    SidecarSupervisor._pin_root_identity(proc)
+    release = threading.Event()
+    pump = threading.Thread(
+        target=release.wait, daemon=True)
+    pump.start()
+    try:
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.STOPPED
+            sup._child = _Child(
+                proc=proc, token="",
+                pump_threads=(pump,))
+            sup._spawning_child = None
+            sup._survivors = []
+            sup._monitor = None
+        assert not sup.is_fully_stopped(), (
+            "is_fully_stopped read clean over a "
+            "pump-held dead child")
+        release.set()
+        pump.join(timeout=5)
+        assert sup.is_fully_stopped(), sup.status()
+    finally:
+        release.set()
+        pump.join(timeout=5)

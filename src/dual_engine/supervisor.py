@@ -1582,10 +1582,17 @@ class SidecarSupervisor:
             # the supervisor standing as the default
             # truth; the next read re-measures it
             # once the verdict heals.
+            # Pump held (319B): candidates judged only
+            # by process-group alive; a dead candidate
+            # whose pump stands blocked on a pipe an
+            # uncaptured descendant holds (98B survivor
+            # truth) read fully stopped, so reset/forget
+            # could drop the supervisor over the live
+            # pipe holder. Read the one survivor truth
+            # (group/descendant, or dead + pump standing;
+            # doubt standing on the 176B terms).
             try:
-                if any(c is not None
-                       and self._process_group_alive(
-                           c.proc)
+                if any(self._survivor_standing(c)
                        for c in candidates):
                     return False
             except Exception:
