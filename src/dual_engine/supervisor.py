@@ -14862,6 +14862,8 @@ class SidecarSupervisor:
                     child = self._child
                     state = self._state
                     survivors = list(self._survivors)
+                    spawning = self._spawning_child
+                    spawning_owner = self._spawning_owner
                     blocked = self._recovery_blocked_by_survivor
                     cleanup = self._cleanup_survivor_only
                     emergency = self._emergency_stopped
@@ -14951,7 +14953,19 @@ class SidecarSupervisor:
                 # probe tick without touching the serving child,
                 # instead of leaving them for a manual restart
                 # that would kill the healthy child too.
-                if (survivors and not blocked
+                # Spawning held (317B): reap tick gated
+                # only survivors; ownerless spawning
+                # beside a live child was never reaped
+                # (316B twin). Owner-alive spawning is
+                # its spawn thread's containment (136B)
+                # and stays un-signalled here.
+                spawning_held = (
+                    spawning is not None
+                    and spawning is not child
+                    and (spawning_owner is None
+                         or not spawning_owner.is_alive()))
+                if ((survivors or spawning_held)
+                        and not blocked
                         and state is not SupervisorState.STOPPING
                         and now >= next_reap):
                     self._reap_orphans(generation)

@@ -54640,3 +54640,90 @@ def test_status_orphaned_spawning_held_candidate_listed():
         for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+def test_monitor_reap_spawning_held_candidate_reaped():
+    # 317B: monitor loop reap tick gated only on
+    # _survivors; ownerless _spawning_child beside a
+    # live RUNNING child was never reaped (316B twin),
+    # though _reap_orphans itself judges it. Owner-
+    # alive spawning stays un-signalled (136B).
+    import contextlib
+    import dataclasses
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    procs: list = []
+    sups: list = []
+    loops: list = []
+
+    def make_sup(owner_alive):
+        config = dataclasses.replace(
+            FAST, health_probe_interval_s=3600.0)
+        sup = SidecarSupervisor(config)
+        sups.append(sup)
+        child_proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        spawning = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.extend([child_proc, spawning])
+        SidecarSupervisor._pin_root_identity(child_proc)
+        SidecarSupervisor._pin_root_identity(spawning)
+        release = threading.Event()
+        owner = threading.Thread(
+            target=release.wait, daemon=True)
+        owner.start()
+        if not owner_alive:
+            release.set()
+            owner.join(timeout=5)
+        with sup._lock:
+            sup._state = SupervisorState.RUNNING
+            sup._child = _Child(proc=child_proc, token="")
+            sup._survivors = []
+            sup._spawning_child = _Child(
+                proc=spawning, token="")
+            sup._spawning_owner = owner
+            generation = sup._generation
+        loop = threading.Thread(
+            target=sup._monitor_loop,
+            args=(generation,), daemon=True)
+        loops.append((sup, loop))
+        loop.start()
+        return sup, child_proc, spawning, release
+
+    try:
+        sup, child_proc, spawning, _ = make_sup(
+            owner_alive=False)
+        assert wait_until(
+            lambda: spawning.poll() is not None,
+            timeout_s=10), (
+            "monitor reap tick skipped ownerless "
+            "spawning candidate")
+        assert child_proc.poll() is None
+        sup, child_proc, spawning, release = make_sup(
+            owner_alive=True)
+        time.sleep(1.5)
+        assert spawning.poll() is None
+        assert child_proc.poll() is None
+        release.set()
+    finally:
+        for sup, loop in loops:
+            with sup._lock:
+                sup._generation += 1
+            sup._stop_event.set()
+            loop.join(timeout=5)
+        for proc in procs:
+            with contextlib.suppress(Exception):
+                proc.kill()
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()
