@@ -20409,7 +20409,8 @@ function SP({ snap: e, bridge: t }) {
           onValueChange: (u) => t.onPref("jarvis-theme", u),
           children: [
             /* @__PURE__ */ l.jsx("option", { value: "light", children: "浅色" }),
-            /* @__PURE__ */ l.jsx("option", { value: "dark", children: "深色" })
+            /* @__PURE__ */ l.jsx("option", { value: "dark", children: "深色" }),
+            /* @__PURE__ */ l.jsx("option", { value: "system", children: "跟随系统" })
           ]
         }
       ) }),
@@ -20616,7 +20617,7 @@ const vw = [
   { id: "voiceWakeKwsModelStatus", label: "唤醒模型下载进度", group: "声纹与唤醒" },
   { id: "voiceWakeModelDownload", label: "下载旧唤醒小模型", group: "声纹与唤醒", confirm: "确认开始下载旧 Vosk 小模型（约44MB）？" }
 ], kP = [
-  { label: "通用", kw: "日期 时区 动画 回车发送 主题 外观 语言 日期格式 界面动画", group: "general" },
+  { label: "通用", kw: "日期 时区 动画 回车发送 主题 外观 跟随系统 语言 日期格式 界面动画", group: "general" },
   { label: "手机与设备配对", kw: "配对 手机 设备 二维码 输入配对码 生成配对码 跨设备同步核对 刷新设备列表 绑定员工到这台设备", group: "general", fold: "pair" },
   { label: "安装与离线", kw: "安装 离线 pwa 桌面 安装 JARVIS 到这台设备 网络与后端健康", group: "general", fold: "pwa" },
   { label: "指点聊天", kw: "指点 截图 圈选 键盘快捷键唤起 快捷键组合 打开指点聊天时发起语音聊天 试一试", group: "general", fold: "point" },

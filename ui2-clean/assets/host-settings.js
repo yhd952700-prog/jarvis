@@ -160,6 +160,21 @@ function apprTierMount(){
 /* 设置五组结构化快照 + 意图桥：settings-island 唯一渲染面（旧
    body/html/tag/line HTML 字符串函数与属性动作分发已删）。业务
    状态仍 adapter/store 与各模块状态，island 不存业务数据。 */
+/* 跟随系统主题（Hughes 2026-12-26 批准）：system 时按
+   prefers-color-scheme 解析，系统切换时实时跟随；light/dark
+   为手动固定。boot 脚本同口径防闪烁。 */
+function applyTheme(value){
+ var dark=value==="dark"||(value==="system"&&window.matchMedia
+  &&matchMedia("(prefers-color-scheme: dark)").matches);
+ if(dark)document.documentElement.dataset.theme="dark";
+ else delete document.documentElement.dataset.theme}
+try{
+ var _mq=matchMedia("(prefers-color-scheme: dark)");
+ var _onMq=function(){if(localStorage.getItem("jarvis-theme")==="system")
+  applyTheme("system")};
+ if(_mq.addEventListener)_mq.addEventListener("change",_onMq);
+ else if(_mq.addListener)_mq.addListener(_onMq);
+}catch(e){}
 function settingsSnapshot(){
  var live=!!(window.JarvisAdapter&&JarvisAdapter.live);
  return {cur:cur,live:live,foldOpen:foldOpen,
@@ -173,7 +188,7 @@ function settingsSnapshot(){
    pointChat:localStorage.getItem("jarvis-point-chat")==="1",
    pointCombo:localStorage.getItem("jarvis-point-combo")||"alt-space",
    pointVoice:localStorage.getItem("jarvis-point-voice")==="1",
-   theme:localStorage.getItem("jarvis-theme")==="dark"?"dark":"light",
+   theme:(function(){var t=localStorage.getItem("jarvis-theme");return t==="dark"||t==="system"?t:"light"})(),
    lang:localStorage.getItem("jarvis-lang")==="en"?"en":"zh-CN"},
   modelDefaultDesc:(function(){
    if(!live)return "新员工默认使用的模型（还没连接后端，连接后显示真实默认）";
@@ -210,7 +225,7 @@ var settingsBridge={
  onPref:function(key,value){
   if(key==="jarvis-tz"){window.setTzSync(value);window.renderSettings();return}
   try{localStorage.setItem(key,value)}catch(e){}
-  if(key==="jarvis-theme"){if(value==="dark")document.documentElement.dataset.theme="dark";else delete document.documentElement.dataset.theme;toast(value==="dark"?"已切换深色外观":"已切换浅色外观");window.renderSettings();return}
+  if(key==="jarvis-theme"){applyTheme(value);toast(value==="dark"?"已切换深色外观":value==="system"?"已跟随系统外观":"已切换浅色外观");window.renderSettings();return}
   if(key==="jarvis-lang"){document.documentElement.lang=value==="en"?"en":"zh-CN";if(window.JarvisI18n)JarvisI18n.setLanguage(value);toast("语言已保存");window.renderSettings();return}
   if(key==="jarvis-datefmt"){toast("日期格式已保存");window.renderSettings()}},
  onTogglePref:function(key){

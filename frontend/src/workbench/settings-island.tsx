@@ -1673,7 +1673,7 @@ function General({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
         <Line t="主题" d="浅色为默认形态，深色为可选外观">
           <FormSelect className="set-sel" aria-label="主题" value={p.theme || "light"}
             onValueChange={(v) => bridge.onPref("jarvis-theme", v)}>
-            <option value="light">浅色</option><option value="dark">深色</option>
+            <option value="light">浅色</option><option value="dark">深色</option><option value="system">跟随系统</option>
           </FormSelect>
         </Line>
         <Line t="语言" d="界面语言">
@@ -1853,7 +1853,7 @@ const VOICE_ACTIONS: OrgAction[] = [
 // scrolls it into view with a brief highlight. No new entry/shape:
 // the search box lives inside the existing settings nav.
 const SET_ANCHORS: { label: string; kw: string; group: string; fold?: string; sel?: string }[] = [
-  { label: "通用", kw: "日期 时区 动画 回车发送 主题 外观 语言 日期格式 界面动画", group: "general" },
+  { label: "通用", kw: "日期 时区 动画 回车发送 主题 外观 跟随系统 语言 日期格式 界面动画", group: "general" },
   { label: "手机与设备配对", kw: "配对 手机 设备 二维码 输入配对码 生成配对码 跨设备同步核对 刷新设备列表 绑定员工到这台设备", group: "general", fold: "pair" },
   { label: "安装与离线", kw: "安装 离线 pwa 桌面 安装 JARVIS 到这台设备 网络与后端健康", group: "general", fold: "pwa" },
   { label: "指点聊天", kw: "指点 截图 圈选 键盘快捷键唤起 快捷键组合 打开指点聊天时发起语音聊天 试一试", group: "general", fold: "point" },
