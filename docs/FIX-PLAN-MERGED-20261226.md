@@ -25,9 +25,9 @@ Sources (all already on local integration, verified ancestors
 - docs/THREE-BOT-CHAT-AUDIT-20261226.md — 16 items, plan
   docs/THREE-BOT-FIX-PLAN-20261226.md batches T1-T5
 - docs/BOT-CHAT-RIGHT-AUDIT-20261226.md — 15 items, mapped below
-Pretty/ugly full audit: not yet landed as a register; when it
-lands its items append here as a new coverage line. Until then
-no claim that pretty/ugly is fully counted.
+Pretty/ugly register landed: docs/BEAUTY-STAT-20261226.md
+(keep 28 groups, ugly 87 items already owned below, batch23
+weird list 13 classes with 5 remaining mapped into the 87).
 
 ## Coverage (machine-checked, each item exactly one owner)
 COVERAGE-34 A1=2,4 A2=22,28 B=8,15,21,26,33 C=11,12,13 D=1,3,5,6,7,9,10 E=14,16,17,34 F=18,19,20 G=23 H=24,25,27 I=29,30,31 J=32
