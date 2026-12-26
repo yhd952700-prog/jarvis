@@ -804,6 +804,9 @@ function BcTasks({ snap, bridge }: { snap: BcTasksSnapshot; bridge: CardBridge }
           )}
         </div>
       ))}
+      {snap.tasks.length > 8 && (
+        <div className="bc-note">共 {snap.tasks.length} 个任务，这里先显示 8 个；点右上「全部任务」看全部。</div>
+      )}
       {snap.currentTitle && (
         <div className="bc-note">当前任务：{snap.currentTitle}</div>
       )}

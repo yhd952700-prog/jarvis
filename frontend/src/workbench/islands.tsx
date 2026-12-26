@@ -308,6 +308,22 @@ type ChatRow =
   | { kind: "approval"; approval: IslandApproval }
   | { kind: "msg"; index: number }
   | { kind: "suggest" };
+
+// Beauty5 batch5: approval return-to-context. After deciding, focus
+// moves to the next pending approval, else back to the composer, so
+// keyboard/screen-reader users land where they were instead of body.
+function focusAfterApproval(currentId: string) {
+  window.setTimeout(() => {
+    const cards = Array.from(document.querySelectorAll("[data-approval-id]"));
+    const next = cards.find((c) => c.getAttribute("data-approval-id") !== currentId);
+    const btn = next?.querySelector("button.ok") as HTMLElement | null;
+    if (btn) { btn.focus(); return; }
+    const composer = document.querySelector(
+      "textarea, [contenteditable='true']") as HTMLElement | null;
+    composer?.focus();
+  }, 80);
+}
+
 function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
   const e = snap.employee;
   const msgs = snap.messages.filter((m) => m && typeof m.text === "string" && m.text !== "undefined");
@@ -357,13 +373,13 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
         if (r.kind === "approval") {
           const a = r.approval;
           return (
-            <div className="kindcard kind-approval">
+            <div className="kindcard kind-approval" data-approval-id={a.requestId}>
               <div className="kk">审批请求{a.reserved ? " · 保留边界（Hughes 确认）" : ""}</div>
               {a.title}
               {a.detail && <div>{a.detail}</div>}
               <div className="acts">
-                <button className="ok" onClick={() => bridge.onDecidePermissionApproval(a.requestId, true)}>批准</button>
-                <button className="no" onClick={() => bridge.onDecidePermissionApproval(a.requestId, false)}>拒绝</button>
+                <button className="ok" onClick={() => { bridge.onDecidePermissionApproval(a.requestId, true); focusAfterApproval(a.requestId); }}>批准</button>
+                <button className="no" onClick={() => { bridge.onDecidePermissionApproval(a.requestId, false); focusAfterApproval(a.requestId); }}>拒绝</button>
               </div>
             </div>
           );

@@ -287,6 +287,9 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
                   {r.at ? " · " + r.at.replace("T", " ").slice(0, 19) : ""}</small>
               </div>
             ))}
+            {snap.activityRows.length > 8 && (
+              <div className="bc-note">共 {snap.activityRows.length} 条活动，这里先显示 8 条。</div>
+            )}
           </details>
         )}
         {snap.waiting.map((t, i) => (

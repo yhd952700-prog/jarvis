@@ -1845,10 +1845,60 @@ const VOICE_ACTIONS: OrgAction[] = [
  {"id": "voiceWakeKwsModelStatus", "label": "唤醒模型下载进度", "group": "声纹与唤醒"},
  {"id": "voiceWakeModelDownload", "label": "下载旧唤醒小模型", "group": "声纹与唤醒", "confirm": "确认开始下载旧 Vosk 小模型（约44MB）？"},
 ];
+
+// Beauty5 batch5: settings deep-search anchors. Index covers every
+// group and fold; picking a hit switches group, opens the fold and
+// scrolls it into view with a brief highlight. No new entry/shape:
+// the search box lives inside the existing settings nav.
+const SET_ANCHORS: { label: string; kw: string; group: string; fold?: string }[] = [
+  { label: "通用", kw: "日期 时区 动画 回车发送 主题 外观", group: "general" },
+  { label: "手机与设备配对", kw: "配对 手机 设备 二维码", group: "general", fold: "pair" },
+  { label: "安装与离线", kw: "安装 离线 pwa 桌面", group: "general", fold: "pwa" },
+  { label: "指点聊天", kw: "指点 截图 圈选", group: "general", fold: "point" },
+  { label: "系统", kw: "系统 版本 更新 健康", group: "general", fold: "system" },
+  { label: "数据与隐私", kw: "数据 隐私 导出 删除 备份", group: "general", fold: "data" },
+  { label: "员工", kw: "导入 导出 默认模型 记忆 例行 电脑", group: "bot" },
+  { label: "审批与权限", kw: "审批 档位 待审批 例外 应用权限 设备 画像 备份 升级 通知", group: "perm" },
+  { label: "保险库", kw: "保险库 密钥 密码 登录 支付", group: "vault" },
+  { label: "用量", kw: "用量 花费 预算 成本 token", group: "usage" },
+];
+function SettingsSearch({ bridge }: { bridge: SettingsBridge }) {
+  const [q, setQ] = useState("");
+  const hits = q.trim()
+    ? SET_ANCHORS.filter((a) => (a.label + a.kw).includes(q.trim()))
+    : [];
+  const go = (a: typeof SET_ANCHORS[number]) => {
+    bridge.onGroup(a.group);
+    if (a.fold) bridge.onFold(a.fold, true);
+    setQ("");
+    window.setTimeout(() => {
+      const el = a.fold
+        ? document.querySelector(`[data-fold-id="${a.fold}"]`)
+        : document.querySelector(".set-card");
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+        el.classList.add("set-anchor-hit");
+        window.setTimeout(() => el.classList.remove("set-anchor-hit"), 1600);
+      }
+    }, 60);
+  };
+  return (
+    <div className="set-search">
+      <input type="search" aria-label="搜索设置" placeholder="搜索设置"
+        value={q} onChange={(e) => setQ(e.target.value)} />
+      {q.trim() && (hits.length ? hits.map((a) => (
+        <button key={a.label} type="button" className="set-search-hit"
+          onClick={() => go(a)}>{a.label}</button>
+      )) : <span className="set-search-none">没有匹配的设置</span>)}
+    </div>
+  );
+}
+
 function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBridge }) {
   return (
     <div className="set-wrap">
       <nav className="set-nav">
+        <SettingsSearch bridge={bridge} />
         {GROUPS.map(([g, label]) => (
           <button key={g} type="button" className={snap.cur === g ? "on" : ""}
             onClick={() => bridge.onGroup(g)}>{label}</button>
