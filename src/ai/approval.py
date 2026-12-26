@@ -253,6 +253,7 @@ class ApprovalWorkflow:
         except Exception:  # noqa: BLE001 - 台账读不出按空集启动，不假装有单
             logger.warning("approval ledger load failed", exc_info=True)
             return
+        loaded: Dict[str, ApprovalRequest] = {}
         for row in rows:
             try:
                 status = ApprovalStatus(row[5])
@@ -266,7 +267,16 @@ class ApprovalWorkflow:
                 decided_by=row[8] or None, reason=row[9] or None,
                 space_id=row[10] or None,
             )
-            self._requests[req.id] = req
+            loaded[req.id] = req
+        # DB 为跨进程真相: 整集替换, 他进程新单/决定/删除即时可见;
+        # 读账失败走上方 except 保留旧态, 不假装空集。
+        self._requests = loaded
+
+    def _refresh(self) -> None:
+        """读前重读台账 (与 host 面 _refresh_locked 同口径)。"""
+        if self._persist_path:
+            with self._state_lock:
+                self._load_persisted()
 
     def _persist_insert(self, req: ApprovalRequest) -> None:
         if not self._persist_path:
@@ -324,6 +334,7 @@ class ApprovalWorkflow:
         self, request_id: str, space_id: Optional[str] = None
     ) -> Optional[ApprovalRequest]:
         """按 id 取一条审批（含已决）；不存在/跨 Space 返回 None。"""
+        self._refresh()
         req = self._requests.get(request_id)
         return req if req is not None and self._in_scope(req, space_id) else None
 
@@ -407,6 +418,7 @@ class ApprovalWorkflow:
     ) -> Optional[ApprovalRequest]:
         # 全程串行：查 pending→审计→落盘→推进内存不可交错，
         # 并发双 decide 恰一成功、审计不双写。
+        self._refresh()
         with self._state_lock:
             return self._decide_locked(
                 request_id, approver, status, reason, outcome, space_id)
@@ -494,6 +506,7 @@ class ApprovalWorkflow:
         审计链保留原决定事件（证据不删），重试再写一条。落盘失败
         抛 ApprovalPersistError，内存不推进。
         """
+        self._refresh()
         with self._state_lock:
             req = self._requests.get(request_id)
             if req is None or req.status == ApprovalStatus.PENDING:
@@ -531,6 +544,7 @@ class ApprovalWorkflow:
     def pending(
         self, space_id: Optional[str] = None
     ) -> List[ApprovalRequest]:
+        self._refresh()
         return [
             r for r in self._requests.values()
             if r.status == ApprovalStatus.PENDING and self._in_scope(r, space_id)
