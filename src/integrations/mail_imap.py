@@ -10,6 +10,11 @@ Brevo 营销适配器，企业邮箱（自建/腾讯/阿里/Outlook 等 IMAP 服
   本模块不存账号、不发 token。
 * 读：list_recent 只取信头（From/Subject/Date），不拉正文附件；
   fetch_text 取单封纯文本正文（截断上限），附件只报文件名不下载。
+  邮件 id 一律 IMAP UID（序号会因 expunge 移位、list 后 fetch 取错信）；
+  fetch 先查 RFC822.SIZE，超上限拒绝下载正文，不全量入内存。
+* 发信前置校验：收件人单地址形状、主题/账号无 CRLF、配置形状
+  （端口/超时/主机）都在审批门与 DNS 之前 fail-closed，畸形输入
+  不消耗审批、不以 ValueError 崩成 500。
 * 写：send 恒经 approval_gate.WriteApprovalGate（默认 checker 走
   审批中心 decision_approval），未批/无单/无通道一律 fail-closed
   拒绝，绝不先发后报。提交/付款类敏感内容不在本面特批。
@@ -23,6 +28,8 @@ from __future__ import annotations
 import email
 import email.policy
 import imaplib
+import math
+import re
 import smtplib
 import ssl
 from dataclasses import dataclass
@@ -34,6 +41,37 @@ from .approval_gate import WriteApprovalGate, default_gate
 
 MAX_LIST = 50
 MAX_BODY_CHARS = 20000
+#: 单封下载上限：正文只截断展示、附件只报文件名，超大信不全量入内存。
+MAX_MESSAGE_BYTES = 25 * 1024 * 1024
+MAX_SEND_BODY_CHARS = 200000
+
+_HOST_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+_LOCAL_RE = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+$")
+_LABEL_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$")
+_SIZE_RE = re.compile(rb"RFC822\.SIZE\s+(\d+)")
+
+
+def _has_crlf_or_control(value: str) -> bool:
+    return any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
+
+
+def _valid_single_address(addr: str) -> bool:
+    """单收件人地址形状：恰一个 @、本地/域名段合法、无空白控制符。
+
+    不要求域名带点（内网主机名合法）；国际化地址走 punycode 形状。
+    """
+    if not addr or len(addr) > 320 or _has_crlf_or_control(addr):
+        return False
+    if any(ch.isspace() for ch in addr) or addr.count("@") != 1:
+        return False
+    local, domain = addr.split("@")
+    if not local or len(local) > 64 or not _LOCAL_RE.match(local):
+        return False
+    if local.startswith(".") or local.endswith(".") or ".." in local:
+        return False
+    if not domain or len(domain) > 253:
+        return False
+    return all(_LABEL_RE.match(label) for label in domain.split("."))
 
 
 class MailError(Exception):
@@ -55,11 +93,36 @@ class MailConfig:
     timeout: float = 15.0
 
     def validate(self) -> None:
-        if not self.host.strip() or not self.username.strip():
+        for host in (self.host, self.smtp_host):
+            host = str(host or "")
+            if not host:
+                continue
+            if ":" in host:  # IPv6 字面量须真能解析，不放行 host:port 混写
+                import ipaddress
+
+                try:
+                    ipaddress.IPv6Address(host)
+                except ValueError:
+                    raise MailError("config_error",
+                                    "邮箱服务器地址不合法") from None
+            elif host != host.strip() or not _HOST_RE.match(host) \
+                    or ".." in host:
+                raise MailError("config_error", "邮箱服务器地址不合法")
+        if not str(self.host or "").strip() \
+                or not str(self.username or "").strip():
             raise MailError("config_error", "邮箱服务器与账号不能为空")
+        if _has_crlf_or_control(str(self.username)) \
+                or any(ch.isspace() for ch in str(self.username)):
+            raise MailError("config_error", "邮箱账号不合法")
         for port in (self.imap_port, self.smtp_port):
-            if not (1 <= int(port) <= 65535):
+            if isinstance(port, bool) or not isinstance(port, int) \
+                    or not (1 <= port <= 65535):
                 raise MailError("config_error", "邮箱端口不合法")
+        if isinstance(self.timeout, bool) \
+                or not isinstance(self.timeout, (int, float)) \
+                or not math.isfinite(float(self.timeout)) \
+                or not (0 < float(self.timeout) <= 120):
+            raise MailError("config_error", "邮箱连接超时不合法")
 
     @property
     def effective_smtp_host(self) -> str:
@@ -149,20 +212,25 @@ def list_recent(config: MailConfig, password: str, *, limit: int = 20,
                 imap_factory: Optional[Callable] = None) -> List[Dict[str, Any]]:
     """最近邮件信头（新→旧），只取头不取正文。"""
     config.validate()
+    if isinstance(limit, bool) or not isinstance(limit, int):
+        raise MailError("config_error", "邮件列表条数不合法")
     _guard_host(config.host, allow_private)
-    limit = max(1, min(int(limit or 20), MAX_LIST))
+    limit = max(1, min(limit or 20, MAX_LIST))
     conn = _imap_connect(config, password, imap_factory)
     try:
         typ, _ = conn.select("INBOX", readonly=True)
         if typ != "OK":
             raise MailError("protocol_error", "邮箱收件箱打不开")
-        typ, data = conn.search(None, "ALL")
+        # UID 而非序号：序号会因 expunge 移位，list 后 fetch 可能取错信。
+        typ, data = conn.uid("SEARCH", None, "ALL")
         if typ != "OK":
             raise MailError("protocol_error", "邮箱搜索失败")
         ids = (data[0] or b"").split()[-limit:][::-1]
         rows: List[Dict[str, Any]] = []
         for mid in ids:
-            typ, fetched = conn.fetch(mid, "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])")
+            typ, fetched = conn.uid(
+                "FETCH", mid,
+                "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])")
             if typ != "OK" or not fetched or not isinstance(fetched[0], tuple):
                 continue
             msg = email.message_from_bytes(fetched[0][1], policy=email.policy.default)
@@ -194,9 +262,27 @@ def fetch_text(config: MailConfig, password: str, message_id: str, *,
         typ, _ = conn.select("INBOX", readonly=True)
         if typ != "OK":
             raise MailError("protocol_error", "邮箱收件箱打不开")
-        typ, fetched = conn.fetch(message_id.encode(), "(BODY.PEEK[])")
+        # 先查大小再下载：正文只截断展示、附件只报文件名，超大信
+        # 不全量入内存；大小查不到 fail-closed，不盲目全量拉取。
+        typ, sized = conn.uid("FETCH", message_id.encode(),
+                              "(RFC822.SIZE)")
+        if typ != "OK" or not sized or not sized[0]:
+            raise MailError("not_found", "这封邮件找不到")
+        head = sized[0][0] if isinstance(sized[0], tuple) else sized[0]
+        match = _SIZE_RE.search(head if isinstance(head, bytes) else b"")
+        if match is None:
+            raise MailError("protocol_error", "邮箱未报告邮件大小，已拒绝下载")
+        if int(match.group(1)) > MAX_MESSAGE_BYTES:
+            raise MailError(
+                "too_large",
+                f"这封邮件太大（上限 {MAX_MESSAGE_BYTES // (1024 * 1024)}MB），"
+                "已拒绝下载正文")
+        typ, fetched = conn.uid("FETCH", message_id.encode(),
+                                "(BODY.PEEK[])")
         if typ != "OK" or not fetched or not isinstance(fetched[0], tuple):
             raise MailError("not_found", "这封邮件找不到")
+        if len(fetched[0][1]) > MAX_MESSAGE_BYTES:
+            raise MailError("too_large", "这封邮件太大，已拒绝解析正文")
         msg = email.message_from_bytes(fetched[0][1], policy=email.policy.default)
         body = ""
         attachments: List[str] = []
@@ -232,12 +318,20 @@ def send_mail(config: MailConfig, password: str, *, to: str, subject: str,
               gate: Optional[WriteApprovalGate] = None,
               allow_private: bool = False,
               smtp_factory: Optional[Callable] = None) -> Dict[str, Any]:
-    """发信恒审批：先过审批门才连 SMTP，未批绝不发出。"""
+    """发信恒审批：先过审批门才连 SMTP，未批绝不发出。
+
+    畸形输入（收件人形状、主题 CRLF、正文超限）在审批门与 DNS
+    之前拒绝：不消耗审批、不以 ValueError 崩成 500。
+    """
     config.validate()
-    _guard_host(config.effective_smtp_host, allow_private)
     addr = parseaddr(to or "")[1]
-    if "@" not in addr:
+    if not _valid_single_address(addr):
         raise MailError("config_error", "收件人地址不合法")
+    if _has_crlf_or_control(str(subject or "")):
+        raise MailError("config_error", "邮件主题不合法")
+    if len(str(body or "")) > MAX_SEND_BODY_CHARS:
+        raise MailError("config_error", "邮件正文太长")
+    _guard_host(config.effective_smtp_host, allow_private)
     (gate or default_gate()).require("mail.send", approval_id,
                                      adapter_name="mail_imap")
     msg = EmailMessage()

@@ -62,7 +62,8 @@ def _call(fn, *args, **kwargs):
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except mail.MailError as exc:
         code = {"auth_error": 401, "config_error": 422,
-                "ssrf_blocked": 422, "not_found": 404}.get(exc.kind, 502)
+                "ssrf_blocked": 422, "not_found": 404,
+                "too_large": 413}.get(exc.kind, 502)
         raise HTTPException(status_code=code,
                             detail={"kind": exc.kind, "message": str(exc)}) from exc
 

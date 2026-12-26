@@ -34,11 +34,13 @@ class FakeIMAP:
     def select(self, mailbox, readonly=False):
         return "OK", [b"2"]
 
-    def search(self, charset, criterion):
-        return "OK", [b"1 2"]
-
-    def fetch(self, mid, spec):
-        return "OK", [(b"1 (BODY[] {123}", RAW), b")"]
+    def uid(self, command, *args):
+        if command == "SEARCH":
+            return "OK", [b"1 2"]
+        spec = args[1] if len(args) > 1 else ""
+        if "RFC822.SIZE" in spec:
+            return "OK", [(b"1 (UID 1 RFC822.SIZE %d)" % len(RAW)), b")"]
+        return "OK", [(b"1 (UID 1 BODY[] {123}", RAW), b")"]
 
     def logout(self):
         return "BYE", [b"bye"]
