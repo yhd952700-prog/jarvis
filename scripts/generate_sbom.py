@@ -756,14 +756,10 @@ def parse_requirements(path: Path) -> dict:
         if "==" not in line:
             continue
         name, version = line.split("==", 1)
-<<<<<<< HEAD
-        version = version.split(";", 1)[0].strip().rstrip("\\").strip()
-=======
         # Hashed lock lines end with a continuation backslash
         # (``name==ver \`` + ``--hash=...`` lines); markers follow
         # ``;``. The version is the first whitespace token either way.
         version = version.split(";", 1)[0].strip().split()[0].rstrip("\\")
->>>>>>> 980c8bce3 (sbom: parse hashed requirements continuation lines)
         out[_norm(name)] = version
     return out
 
