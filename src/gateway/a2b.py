@@ -1080,7 +1080,10 @@ def build_migration_export(owner: str, *, context: Any = None) -> Dict[str, Any]
     自己的东西。任务只导出（台账没有公开的新建接口，导入时如实记
     “未导入”，见 ``import_migration``）。
     """
+    from ..common.principal_names import HUMAN_ID_PREFIX, normalize_principal
     from .data_portability import collect_account_settings, collect_memories
+
+    owner = normalize_principal(owner)
 
     payload: Dict[str, Any] = {
         "format": MIGRATION_FORMAT,
@@ -1104,7 +1107,9 @@ def build_migration_export(owner: str, *, context: Any = None) -> Dict[str, Any]
         sessions = list_sessions(str(owner), known_principals=[str(owner)], allow_legacy=False)
         for session_id in sessions:
             key = None
-            for candidate in (f"jarvis-{owner}-{session_id}", f"jarvis-{session_id}"):
+            for candidate in (f"jarvis-{owner}-{session_id}",
+                              f"jarvis-{HUMAN_ID_PREFIX}{owner}-{session_id}",
+                              f"jarvis-{session_id}"):
                 try:
                     if store.has_rows(candidate):
                         key = candidate
@@ -1168,6 +1173,9 @@ def import_migration(payload: Dict[str, Any], owner: str) -> Dict[str, Any]:
     """
     if not isinstance(payload, dict):
         raise ValueError("迁移包不是一个对象，导不进来")
+    from ..common.principal_names import normalize_principal
+
+    owner = normalize_principal(owner)
     if payload.get("format") != MIGRATION_FORMAT:
         raise ValueError(f"这不是 Jarvis 迁移包（format 应为 {MIGRATION_FORMAT}）")
     if int(payload.get("version") or 0) != MIGRATION_VERSION:

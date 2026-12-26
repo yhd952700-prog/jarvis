@@ -34,6 +34,7 @@ from ..common.fulltext_search import (
 from ..common.search_tokens import expand_run as _expand_token_run
 from ..common.search_tokens import segment_text as _segment_text
 from ..common.search_tokens import token_runs as _token_runs
+from ..common.principal_names import HUMAN_ID_PREFIX, normalize_principal
 from ..common.sqlite_no_mmap import apply_no_mmap
 from .observability import observe
 from .audit import audited
@@ -217,10 +218,12 @@ def _snippet(content: str, query: str, width: int = 60) -> str:
 def _session_id_from_key(principal_id: str, principal: Optional[str]) -> str:
     """把持久化键还原成会话名（新键 jarvis-{principal}-{session}，旧键 jarvis-{session}）。"""
     raw = str(principal_id or "")
-    if principal:
-        prefix = f"jarvis-{principal}-"
-        if raw.startswith(prefix):
-            return raw[len(prefix):]
+    canonical = normalize_principal(principal)
+    if canonical:
+        for spelling in (canonical, f"{HUMAN_ID_PREFIX}{canonical}"):
+            prefix = f"jarvis-{spelling}-"
+            if raw.startswith(prefix):
+                return raw[len(prefix):]
     if raw.startswith("jarvis-"):
         return raw[len("jarvis-"):]
     return raw
@@ -235,11 +238,12 @@ def _bare_session_from_key(
     旧键 ``jarvis-{session}`` 剥 ``jarvis-``；其余原样返回。
     """
     raw = str(principal_id or "")
-    owner = str(owner_principal or "").strip()
+    owner = normalize_principal(owner_principal)
     if owner:
-        prefix = f"jarvis-{owner}-"
-        if raw.startswith(prefix):
-            return raw[len(prefix):]
+        for spelling in (owner, f"{HUMAN_ID_PREFIX}{owner}"):
+            prefix = f"jarvis-{spelling}-"
+            if raw.startswith(prefix):
+                return raw[len(prefix):]
     if raw.startswith("jarvis-"):
         return raw[len("jarvis-"):]
     return raw
@@ -287,7 +291,7 @@ def _chat_session_dict(row: Sequence[Any]) -> Dict[str, Any]:
             str(session_id), str(owner or "")
         ),
         "agent_id": str(agent_id or "jarvis"),
-        "owner_principal": str(owner or ""),
+        "owner_principal": normalize_principal(owner),
         "title": str(title or ""),
         "archived": bool(archived),
         "space_id": space_id,
@@ -447,7 +451,7 @@ class ConversationStore:
                 key = str(principal_id or "")
                 if not key:
                     continue
-                owner_text = str(owner or "")
+                owner_text = normalize_principal(owner)
                 cursor = self._conn.execute(
                     "INSERT OR IGNORE INTO chat_sessions "
                     "(session_id, agent_id, owner_principal, title,"
@@ -491,6 +495,36 @@ class ConversationStore:
         self.space_backfill_count = getattr(self, "space_backfill_count", 0) + filled
         return filled
 
+    def _canonicalize_owner_columns(self) -> None:
+        """存量影子 owner 归一 (principal sweep3): human:alice/空白拼写
+        的 owner 列值改规范主体, 会话键本身不动 (影子键仍可达).
+        幂等, 按 distinct 值批量更新; 失败只记日志不阻断启动."""
+        assert self._conn is not None
+        try:
+            with self._lock:
+                changed = False
+                for table, column in (
+                    ("conversation_turns", "owner_principal"),
+                    ("chat_sessions", "owner_principal"),
+                    ("shared_threads", "owner"),
+                ):
+                    values = [r[0] for r in self._conn.execute(
+                        f"SELECT DISTINCT {column} FROM {table}"
+                        f" WHERE {column} != ''")]
+                    for value in values:
+                        canonical = normalize_principal(value)
+                        if canonical and canonical != value:
+                            self._conn.execute(
+                                f"UPDATE {table} SET {column} = ?"
+                                f" WHERE {column} = ?",
+                                (canonical, value))
+                            changed = True
+                if changed:
+                    self._conn.commit()
+        except sqlite3.Error:
+            logger.warning(
+                "conversation owner canonicalize failed", exc_info=True)
+
     def backfill_chat_sessions(self) -> int:
         """公开回填口（幂等）：返回本次新补的会话行数。"""
         return self._backfill_chat_sessions()
@@ -506,7 +540,7 @@ class ConversationStore:
         raw = str(session_id or "").strip()
         if raw.startswith("jarvis-"):
             return raw
-        owner = str(owner_principal or "").strip()
+        owner = normalize_principal(owner_principal)
         return f"jarvis-{owner}-{raw}" if owner else f"jarvis-{raw}"
 
     def _upsert_chat_session_conn(
@@ -528,7 +562,7 @@ class ConversationStore:
         （含空串）才改。返回 PK。
         """
         assert self._conn is not None
-        owner = str(owner_principal or "").strip()
+        owner = normalize_principal(owner_principal)
         key = self._chat_session_key(session_id, owner)
         resolved_agent = str(agent_id or "").strip() or agent_id_from_session_key(
             key, owner
@@ -768,7 +802,7 @@ class ConversationStore:
         params: List[Any] = []
         if owner_principal is not None:
             clauses.append("owner_principal = ?")
-            params.append(str(owner_principal))
+            params.append(normalize_principal(owner_principal))
         if agent_id is not None:
             clauses.append("agent_id = ?")
             params.append(str(agent_id))
@@ -827,7 +861,7 @@ class ConversationStore:
         （root/legacy/内部调用口径不变）。
         """
         clause = "owner_principal = ?"
-        params = [str(owner_principal or "")]
+        params = [normalize_principal(owner_principal)]
         if visible_space_ids is not None:
             visible = [str(s) for s in visible_space_ids if s]
             if visible:
@@ -864,7 +898,7 @@ class ConversationStore:
                 cursor = self._conn.execute(
                     "DELETE FROM chat_sessions"
                     " WHERE agent_id = ? AND owner_principal = ?",
-                    (str(agent_id or ""), str(owner_principal or "")),
+                    (str(agent_id or ""), normalize_principal(owner_principal)),
                 )
             self._conn.commit()
             return int(cursor.rowcount or 0)
@@ -1070,6 +1104,7 @@ class ConversationStore:
                 "ON chat_sessions(space_id, updated_at DESC)"
             )
             self._conn.commit()
+            self._canonicalize_owner_columns()
             # chat_sessions 回填（幂等 INSERT OR IGNORE）：从既有
             # 消息表 + 标题表补齐会话实体，已登记行不覆盖
             # （归档/标题等后续编辑不被重启回填冲掉）。
@@ -1375,7 +1410,7 @@ class ConversationStore:
                         turn,
                         role,
                         content,
-                        str(owner_principal or ""),
+                        normalize_principal(owner_principal),
                         str(status or "completed"),
                         _attachments_json(attachments),
                     ),
@@ -1383,7 +1418,7 @@ class ConversationStore:
                 # 发送路径登记 ChatSession（同事务：消息落盘则会话
                 # 实体必在，agent 由 workbench-{bot_id} 解析）。
                 self._upsert_chat_session_conn(
-                    principal_id, str(owner_principal or "")
+                    principal_id, normalize_principal(owner_principal)
                 )
                 self._conn.commit()
                 return cursor
@@ -1437,14 +1472,14 @@ class ConversationStore:
                             turn,
                             role,
                             content,
-                            str(owner_principal or ""),
+                            normalize_principal(owner_principal),
                             str(status or "completed"),
                             _attachments_json(attach),
                         ),
                     )
                     seqs.append(int(cursor.lastrowid))
                 self._upsert_chat_session_conn(
-                    principal_id, str(owner_principal or "")
+                    principal_id, normalize_principal(owner_principal)
                 )
                 self._conn.commit()
                 return seqs
@@ -1505,13 +1540,13 @@ class ConversationStore:
                         principal_id,
                         turn,
                         content,
-                        str(owner_principal or ""),
+                        normalize_principal(owner_principal),
                         _attachments_json(attachments),
                         key,
                     ),
                 )
                 self._upsert_chat_session_conn(
-                    principal_id, str(owner_principal or "")
+                    principal_id, normalize_principal(owner_principal)
                 )
                 self._conn.commit()
                 return cursor
@@ -1921,9 +1956,12 @@ class ConversationStore:
                 "SELECT DISTINCT principal_id FROM conversation_turns"
             ).fetchall()
         ids: set[str] = set()
+        canonical = normalize_principal(principal) if principal else None
+        known = {normalize_principal(item) for item in known_principals
+                 if normalize_principal(item)}
         others = [
-            f"{item}-" for item in known_principals
-            if item and item != principal
+            f"{spelling}-" for item in known if item != canonical
+            for spelling in (item, f"{HUMAN_ID_PREFIX}{item}")
         ]
         for (raw,) in rows:
             principal_id = str(raw or "")
@@ -1935,11 +1973,17 @@ class ConversationStore:
             if principal is None:
                 ids.add(rest)
                 continue
-            composite = f"{principal}-"
-            if rest.startswith(composite):
-                session_id = rest[len(composite):]
-                if session_id:
-                    ids.add(session_id)
+            matched = False
+            for spelling in (canonical,
+                             f"{HUMAN_ID_PREFIX}{canonical}"):
+                composite = f"{spelling}-"
+                if rest.startswith(composite):
+                    session_id = rest[len(composite):]
+                    if session_id:
+                        ids.add(session_id)
+                    matched = True
+                    break
+            if matched:
                 continue
             if not allow_legacy:
                 continue
@@ -2220,10 +2264,14 @@ class ConversationStore:
             return pid
         rest = pid[len("jarvis-"):]
         for candidate in sorted(
-            {str(item) for item in known_principals if item}, key=len, reverse=True
+            {normalize_principal(item) for item in known_principals
+             if normalize_principal(item)},
+            key=len, reverse=True,
         ):
-            if rest == candidate or rest.startswith(f"{candidate}-"):
-                return candidate
+            for spelling in (candidate,
+                             f"{HUMAN_ID_PREFIX}{candidate}"):
+                if rest == spelling or rest.startswith(f"{spelling}-"):
+                    return candidate
         # 无法解析的历史键保持空归属：宁可不可见，也不按前缀错认给别人。
         return ""
 
@@ -2406,6 +2454,7 @@ class ConversationStore:
 
         # MEM-007：账号边界 = 精确 owner_principal 等值；绝不再用
         # ``instr(principal_id, prefix)=1``（prefix 会命中 prefix-child）。
+        principal = normalize_principal(principal) or None
         if principal:
             self._backfill_owner_principals(known_principals)
             owner_clause = "t.owner_principal = ?"
@@ -2562,7 +2611,7 @@ class ConversationStore:
             "title": str(title or ""),
             "participants": [str(p) for p in participants],
             "active_bot": str(active_bot or ""),
-            "owner": str(owner or ""),
+            "owner": normalize_principal(owner),
             "created_at": float(created_at or 0),
             "updated_at": float(updated_at or 0),
         }
@@ -2576,9 +2625,9 @@ class ConversationStore:
         """E11：话题归属可见性——owner 在调用方可见范围（本人 + 子树）
         内，或为仅根可见的 ``__unassigned__`` 隔离区行。``principals``
         为空即无人可见（fail-closed；路由层恒传调用方可见范围）。"""
-        owner = str(owner or "")
+        owner = normalize_principal(owner)
         if owner and principals is not None and owner in [
-            str(p) for p in principals
+            normalize_principal(p) for p in principals
         ]:
             return True
         return bool(
@@ -2647,7 +2696,7 @@ class ConversationStore:
             raise ConversationStoreError("共享话题标题最多 200 个字符。")
         participants = self._clean_participants(bot_names)
         clean_owner = (
-            str(owner or "").strip()
+            normalize_principal(owner)
             or self.SHARED_THREAD_UNASSIGNED_OWNER
         )
         thread_id = f"shared-{uuid.uuid4().hex[:16]}"
@@ -2706,7 +2755,8 @@ class ConversationStore:
         的 ``__unassigned__`` 隔离区只在 include_unassigned（仅根）
         时返回，成员列表里绝不出现他人话题。"""
         with self._lock:
-            visible = [str(p) for p in (principals or [])]
+            visible = [normalize_principal(p) for p in (principals or [])
+                       if normalize_principal(p)]
             params: List[Any] = []
             if visible:
                 placeholders = ",".join("?" * len(visible))

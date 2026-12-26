@@ -20,6 +20,7 @@ from ...kernels.memory import (
     current_memory_space_id,
     filter_memory,
 )
+from ...common.principal_names import HUMAN_ID_PREFIX, normalize_principal
 from ..observability import observe
 from ..personal_context import get_personal_context
 from ..tool_registry import Tool
@@ -57,7 +58,8 @@ def is_root_account(account: str) -> bool:
         from ...kernels.identity import get_identity_manager
 
         root = get_identity_manager().account_root()
-        return bool(root and str(root.principal) == str(account))
+        return bool(root and normalize_principal(root.principal)
+                    == normalize_principal(account))
     except Exception:  # noqa: BLE001
         return False
 
@@ -68,9 +70,13 @@ def _session_account(session_principal: str, known: Tuple[str, ...]) -> str:
     if not raw.startswith("jarvis-"):
         return raw
     rest = raw[len("jarvis-"):]
-    for candidate in sorted({str(item) for item in known if item}, key=len, reverse=True):
-        if rest == candidate or rest.startswith(f"{candidate}-"):
-            return candidate
+    for candidate in sorted(
+            {normalize_principal(item) for item in known
+             if normalize_principal(item)},
+            key=len, reverse=True):
+        for spelling in (candidate, f"{HUMAN_ID_PREFIX}{candidate}"):
+            if rest == spelling or rest.startswith(f"{spelling}-"):
+                return candidate
     return ""
 
 

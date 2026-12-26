@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from ..common.iso_time import iso_order_key
+from ..common.principal_names import HUMAN_ID_PREFIX, normalize_principal
 from . import state as sync_state
 from .engine import entity_sha, make_entity, reconcile_doc
 
@@ -72,7 +73,7 @@ def _group_payload(row: Dict[str, Any]) -> Dict[str, Any]:
 class SyncAdapter:
     def __init__(self, owner: str, *, workbench=None, conversations=None,
                  knowledge_service=None, task_ledger=None):
-        self.owner = owner
+        self.owner = normalize_principal(owner)
         self._workbench = workbench
         self._conversations = conversations
         self._knowledge_service = knowledge_service
@@ -243,7 +244,9 @@ class SyncAdapter:
                 # list_session_ids 返回会话名；实体 id 用完整存储键，两台
                 # 设备才能对上同一会话（新键 jarvis-{owner}-{name}，
                 # 旧键 jarvis-{name}，按有数据的那个为准）。
-                for key in (f"jarvis-{self.owner}-{name}", f"jarvis-{name}"):
+                for key in (f"jarvis-{self.owner}-{name}",
+                            f"jarvis-{HUMAN_ID_PREFIX}{self.owner}-{name}",
+                            f"jarvis-{name}"):
                     entity = self._session_entity(key)
                     if entity is not None:
                         if self._session_ok(key):

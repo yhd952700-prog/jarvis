@@ -44,6 +44,7 @@ from .account_context import (
 from ..kernels.identity import _accounts
 from .account_usage import record_usage
 from ..ai.conversation_store import ConversationStoreError
+from ..common.principal_names import HUMAN_ID_PREFIX, normalize_principal
 from ..ai.context_budget import estimate_tokens
 from ..ai.model_config import ModelConfigError
 from ..ai.reasoned_reply import structure_reply
@@ -351,8 +352,14 @@ def _end_turn(assistant: JarvisAssistant) -> None:
 
 
 def _session_key(principal: Optional[str], session_id: str) -> str:
-    """复合键：有 principal 时与 session_id 绑定，否则退回纯 session_id（兼容纯函数调用）。"""
-    return f"{principal}{_SESSION_KEY_SEP}{session_id}" if principal else session_id
+    """复合键：有 principal 时与 session_id 绑定，否则退回纯 session_id（兼容纯函数调用）。
+
+    principal 先归一 (principal sweep3): human:alice/空白拼写与 alice
+    同一进程内实例, 不分裂两份历史/画像."""
+    canonical = normalize_principal(principal)
+    if canonical:
+        return f"{canonical}{_SESSION_KEY_SEP}{session_id}"
+    return session_id
 
 
 def _owner_of(key: str) -> Optional[str]:
@@ -373,7 +380,7 @@ def _root_principal() -> Optional[str]:
         node = get_identity_manager().account_root()
     except Exception:  # noqa: BLE001 - 身份未就绪时按"无根"处理，不阻断对话
         return None
-    return str(node.principal) if node is not None else None
+    return normalize_principal(node.principal) if node is not None else None
 
 
 def _legacy_history_allowed(principal: Optional[str]) -> bool:
@@ -383,20 +390,29 @@ def _legacy_history_allowed(principal: Optional[str]) -> bool:
     """
     if principal is None:
         return True
-    return _root_principal() == principal
+    canonical = normalize_principal(principal)
+    return bool(canonical) and _root_principal() == canonical
 
 
 def _history_principal_candidates(
     principal: Optional[str], session_id: str
 ) -> List[str]:
-    """历史主体候选：新键优先，根主体再回落旧键（0.1.0 兼容）。"""
-    if not principal:
+    """历史主体候选：规范新键优先，存量影子键次之，根主体再回落旧键。
+
+    principal 归一后拼键 (sweep3); 影子键 jarvis-human:{principal}-*
+    是归一前异拼写落盘行, 择优沿用不丢上下文, 新写不再产生."""
+    canonical = normalize_principal(principal)
+    if not canonical:
         return [f"jarvis-{session_id}"]
-    primary = f"jarvis-{principal}-{session_id}"
-    if not _legacy_history_allowed(principal):
-        return [primary]
+    primary = f"jarvis-{canonical}-{session_id}"
+    shadow = f"jarvis-{HUMAN_ID_PREFIX}{canonical}-{session_id}"
+    candidates = [primary, shadow]
+    if not _legacy_history_allowed(canonical):
+        return candidates
     legacy = f"jarvis-{session_id}"
-    return [primary] if legacy == primary else [primary, legacy]
+    if legacy not in candidates:
+        candidates.append(legacy)
+    return candidates
 
 
 def _resolve_history_principal(principal: Optional[str], session_id: str) -> str:
@@ -479,6 +495,7 @@ def get_assistant(
     重新解析，因此界面上切换默认模型/改密钥后，已存在的会话也会在下一轮
     立即换用新配置（不需要重启后端）。
     """
+    principal = normalize_principal(principal) or None
     key = _session_key(principal, session_id)
     history_principal = _resolve_history_principal(principal, session_id)
     profile_principal = f"user-{principal}" if principal else None
@@ -670,7 +687,7 @@ def list_sessions(
         live = [
             _bare_session_id(key)
             for key in _sessions
-            if principal is None or _owner_of(key) == principal
+            if principal is None or _owner_of(key) == normalize_principal(principal)
         ]
     return sorted(set(live) | set(persisted))
 

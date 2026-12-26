@@ -54,6 +54,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from zoneinfo import ZoneInfo
 
 from src.common.ids import prefixed_id as _new_id
+from src.common.principal_names import HUMAN_ID_PREFIX, normalize_principal
 from ..common.sqlite_no_mmap import apply_no_mmap
 from src.common.coded_error import CodedError
 from src.common.iso_time import parse_iso_datetime
@@ -1179,7 +1180,7 @@ def _default_session_principal() -> str:
         from src.kernels.identity import get_identity_manager
 
         node = get_identity_manager().account_root()
-        root = str(node.principal) if node is not None else None
+        root = normalize_principal(node.principal) if node is not None else None
     except Exception:  # noqa: BLE001 - 身份未就绪时按无根处理
         root = None
     from src.ai.conversation_store import get_conversation_store
@@ -1188,6 +1189,7 @@ def _default_session_principal() -> str:
     candidates = []
     if root:
         candidates.append(f"jarvis-{root}-default")
+        candidates.append(f"jarvis-{HUMAN_ID_PREFIX}{root}-default")
     candidates.append("jarvis-default")
     for candidate in candidates:
         try:
