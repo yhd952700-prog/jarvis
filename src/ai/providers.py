@@ -3253,11 +3253,10 @@ class FailoverProvider(BaseProvider):
                 remaining = self._remaining_after(
                     plan, index, exc, rotate, skipped)
                 if not remaining:
-                    # 无可试候选（rotate 跳光同指纹/链走完）：已回落
-                    # 过抛逐序清单，首试即无路抛原始错误。
-                    if len(attempts) > 1:
-                        break
-                    raise
+                    # 无可试候选（rotate 跳光同指纹/链走完）：抛逐序
+                    # 清单链错误，单模型亦然——原始上游详情只进技术
+                    # 详情，主文案脱敏（CI 51955255380 leaky 例）。
+                    break
         raise ProviderChainError(attempts)
 
     def generate(self, prompt: str, **kwargs) -> str:
@@ -3316,8 +3315,7 @@ class FailoverProvider(BaseProvider):
                 if can:
                     remaining = self._remaining_after(
                         plan, index, exc, rotate, skipped)
-                    if not remaining and len(attempts) <= 1:
-                        raise
+                    # 单模型无路亦走链错误脱敏，不抛原始上游详情。
                 elif self._auth_fallover_allowed(plan, index, exc):
                     remaining = [j for j in plan[position + 1:]
                                  if j not in skipped]

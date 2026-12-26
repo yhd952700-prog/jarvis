@@ -323,7 +323,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "shipped system"
         ),
         "refs": (
-            "src/ai/providers.py:4675",  # 2026-12-26 CI remaining 重指
+            "src/ai/providers.py:4692",  # 2026-12-26 CI remaining 重指
             "src/kernels/execution/__init__.py:536",
         ),
     },
