@@ -47,7 +47,7 @@ class TestCostRecord:
         assert record.record_id.startswith("cost_")
 
     def test_negative_amount_raises(self):
-        with pytest.raises(ValueError, match="negative"):
+        with pytest.raises(ValueError, match="finite and >= 0"):
             CostRecord(category=CostCategory.API_CALLS, amount=-5, provider="x")
 
     def test_to_dict(self):

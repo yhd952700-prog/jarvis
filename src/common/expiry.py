@@ -53,7 +53,16 @@ def _probe_epoch(value: Any) -> tuple[str, Optional[str]]:
 def _judge(method: str, facts: dict) -> dict:
     from src.dual_engine.expiry_judgement import judge
 
-    return judge(method, "global_legacy", facts)
+    try:
+        return judge(method, "global_legacy", facts)
+    except Exception as exc:
+        # 纯判定幂等：sidecar 瞬时不可用（冷启动/请求超时，CI
+        # 负载下实测把未过期单误判 expired）重试一次；领域拒绝
+        # 与持续不可用照旧上抛，调用方 fail-closed 不变。
+        if type(exc).__name__ != "SidecarUnavailableError":
+            raise
+        time.sleep(0.2)
+        return judge(method, "global_legacy", facts)
 
 
 def finite_epoch(value: Any) -> Optional[float]:

@@ -393,7 +393,8 @@ def usage_stats() -> dict[str, Any]:
     files: list[str] = []
     if os.path.isdir(root):
         files = sorted(
-            name for name in os.listdir(root) if name.startswith("audit-")
+            name for name in os.listdir(root)
+            if name.startswith("audit-") and name.endswith(".jsonl")
         )
     for name in files:
         path = os.path.join(root, name)

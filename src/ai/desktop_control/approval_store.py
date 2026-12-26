@@ -124,9 +124,22 @@ class ApprovalBindingStore:
                 "approval_binding_store_unavailable", str(exc)) from exc
 
     # -- public API -----------------------------------------------------
+    @staticmethod
+    def _warm_expiry_core(now: float) -> None:
+        """锁外预热 expiry 判定核心。
+
+        _load_locked/consume 在跨进程文件锁内调 TS 判定；冷启动
+        sidecar 可超过锁超时（5s），持锁者未判完、等锁者先 busy，
+        双进程消费恰好一次被冷启动打穿。锁外先判一次（结果不
+        用，锁内权威复判不变），锁内只剩热 IPC。"""
+        from src.common.expiry import epoch_expired
+
+        epoch_expired(now + 3600.0, now=now)
+
     def put(self, approval_id: str, record: Dict[str, Any],
             *, now: Optional[float] = None) -> None:
         now = time.time() if now is None else float(now)
+        self._warm_expiry_core(now)
         with self._locked():
             data, _ = self._load_locked(now)
             if str(approval_id) in data["bindings"]:
@@ -138,6 +151,7 @@ class ApprovalBindingStore:
     def get(self, approval_id: str,
             *, now: Optional[float] = None) -> Optional[Dict[str, Any]]:
         now = time.time() if now is None else float(now)
+        self._warm_expiry_core(now)
         with self._locked():
             data, pruned = self._load_locked(now, keep_id=str(approval_id))
             if pruned:
@@ -156,6 +170,7 @@ class ApprovalBindingStore:
         can never be raced into a double-spend.
         """
         now = time.time() if now is None else float(now)
+        self._warm_expiry_core(now)
         with self._locked():
             data, _ = self._load_locked(now, keep_id=str(approval_id))
             rec = data["bindings"].get(str(approval_id))
@@ -187,6 +202,7 @@ class ApprovalBindingStore:
 
     def cleanup_expired(self, *, now: Optional[float] = None) -> int:
         now = time.time() if now is None else float(now)
+        self._warm_expiry_core(now)
         with self._locked():
             data, pruned = self._load_locked(now)
             if pruned:

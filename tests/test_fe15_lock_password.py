@@ -170,9 +170,9 @@ def test_fe15_frontend_lock_flow_wired():
         assert needle in settings, needle
     # Deferred honest text retired: the flow now exists.
     assert "操作台设锁密码（防锁死，待专门" not in settings
-    # 唯一「未接通」是收件箱诚实说明（后端如实返回未连接），非设锁延期
-    assert settings.count("未接通") == 1
-    assert "收件箱未接通时后端如实返回未连接" in settings
+    # 「未接通」只有收件箱诚实说明同一句两份（搜索索引 + 渲染 sub），非设锁延期
+    assert settings.count("未接通") == 2
+    assert settings.count("收件箱未接通时后端如实返回未连接") == 2
     for needle in ("function opsSetLockPassword(body)",
                    "function opsClearLockPassword(body)",
                    '"/v1/ops/lock/set-password"',

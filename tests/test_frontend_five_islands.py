@@ -878,7 +878,7 @@ def test_fe8_residual_cleanup():
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
     assert author.count("data-args") == 0
-    assert author.count("addEventListener") == 2  # JarvisClean.on single dispatch (mq/visibility/storage routed through it)
+    assert author.count("addEventListener") == 4  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）
     assert foundation.count("addEventListener") == 1
     assert "target.addEventListener(type" in foundation
     for term in ("dispatchAction", "resolveAction", "arg: arg",
@@ -1094,7 +1094,7 @@ def test_fe10_buttons_gaps_wired():
     assert "深色模式" not in author
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 2  # JarvisClean.on single dispatch (mq/visibility/storage routed through it)
+    assert author.count("addEventListener") == 4  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）
     assert author.count("!important") == 9
 
 
@@ -1154,7 +1154,7 @@ def test_fe11_buttons_steer_reset_wired():
     assert 'html[data-theme="dark"]' in author  # optional dark theme (fe-dark-i18n)
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 2  # JarvisClean.on single dispatch (mq/visibility/storage routed through it)
+    assert author.count("addEventListener") == 4  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）
     assert author.count("!important") == 9
 
 
@@ -1185,8 +1185,8 @@ def test_fe12_buttons_gaps_wired():
     assert 'bridge.onSimple("devices")' in settings
     assert 'bridge.onSimple("devices")}>设备管理</button>' in settings
     # The two formerly disabled fake buttons are gone; dark/English stay.
-    assert settings.count("未接通") == 1  # only honest conditional: 收件箱未接通时后端如实返回未连接
-    assert "收件箱未接通时后端如实返回未连接" in settings
+    assert settings.count("未接通") == 2  # 同一诚实句两份：搜索索引 + 渲染 sub
+    assert settings.count("收件箱未接通时后端如实返回未连接") == 2
     assert "深色为可选外观" in settings and '<option value="en">English</option>' in settings
     # Host import: live createEmployee into current space, dedupe, counts.
     assert "await JarvisAdapter.createEmployee({" in HTML
@@ -1226,7 +1226,7 @@ def test_fe12_buttons_gaps_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 2  # JarvisClean.on single dispatch (mq/visibility/storage routed through it)
+    assert author.count("addEventListener") == 4  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）
     assert author.count("!important") == 9
 
 
@@ -1288,7 +1288,7 @@ def test_fe13_teach_retry_roster_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 2  # JarvisClean.on single dispatch (mq/visibility/storage routed through it)
+    assert author.count("addEventListener") == 4  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）
     assert author.count("!important") == 9
 
 
@@ -1329,8 +1329,8 @@ def test_fe14_buttons_remaining_wired():
     assert "设锁/改密码" in settings  # fe15: lock flow wired
     assert "操作台设锁密码（防锁死，待专门" not in settings
     assert "保险库卡/联系人条目表单与条目编辑、例行分享/导入与月历" not in settings
-    assert settings.count("未接通") == 1  # only honest conditional (fe-dark-i18n)
-    assert "收件箱未接通时后端如实返回未连接" in settings
+    assert settings.count("未接通") == 2  # 同一诚实句两份：搜索索引 + 渲染 sub
+    assert settings.count("收件箱未接通时后端如实返回未连接") == 2
     # Adapter single channel + host wiring.
     for needle in ("function uploadBotAvatar(id, file, spaceId)",
                    "function deleteBotAvatar(id, spaceId)",
@@ -1351,7 +1351,7 @@ def test_fe14_buttons_remaining_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 2  # JarvisClean.on single dispatch (mq/visibility/storage routed through it)
+    assert author.count("addEventListener") == 4  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）
     assert author.count("!important") == 9
 
 
@@ -1401,13 +1401,13 @@ def test_fe16_buttons_remaining_wired():
         assert needle in HTML, needle
     settings = (ROOT / "frontend/src/workbench/settings-island.tsx").read_text(
         encoding="utf-8")
-    assert settings.count("未接通") == 1  # only honest conditional (fe-dark-i18n)
-    assert "收件箱未接通时后端如实返回未连接" in settings
+    assert settings.count("未接通") == 2  # 同一诚实句两份：搜索索引 + 渲染 sub
+    assert settings.count("收件箱未接通时后端如实返回未连接") == 2
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 2  # JarvisClean.on single dispatch (mq/visibility/storage routed through it)
+    assert author.count("addEventListener") == 4  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）
     assert author.count("!important") == 9
 
 
@@ -1454,7 +1454,7 @@ def test_fe17_buttons_remaining_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert author.count("innerHTML") == 5
     assert author.count("data-act") == 0
-    assert author.count("addEventListener") == 2  # JarvisClean.on single dispatch (mq/visibility/storage routed through it)
+    assert author.count("addEventListener") == 4  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）
     assert author.count("!important") == 9
 
 

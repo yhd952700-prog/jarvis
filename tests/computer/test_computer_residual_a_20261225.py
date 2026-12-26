@@ -247,9 +247,11 @@ def test_two_processes_consume_exactly_once(tmp_path):
              for _ in range(2)]
     for proc in procs:
         proc.start()
-    results = sorted(queue.get(timeout=30) for _ in procs)
+    # 子进程各自冷启动 expiry 判定 sidecar：等待预算给足，
+    # 恰好一次的断言不变。
+    results = sorted(queue.get(timeout=120) for _ in procs)
     for proc in procs:
-        proc.join(timeout=30)
+        proc.join(timeout=120)
     assert results == ["approval_already_consumed", "won"]
 
 

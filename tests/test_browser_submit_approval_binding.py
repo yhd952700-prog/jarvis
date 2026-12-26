@@ -129,7 +129,8 @@ def test_malformed_expires_at_fail_closed_not_raise():
     ok, status, _ = verify_browser_approval(
         "ap-1", store=_Store(_record(expires_at="not-a-time")))
     assert ok is False
-    assert status == "approval_check_failed"
+    # expiry 权威口径：畸形 expires_at 一律按已过期 fail-closed
+    assert status == "approval_expired"
 
 
 def test_verify_requires_browser_submit_operation():

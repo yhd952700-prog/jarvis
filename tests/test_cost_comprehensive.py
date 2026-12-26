@@ -74,7 +74,7 @@ class TestCostRecord:
 
     def test_negative_amount_raises(self):
         """Test that negative cost amounts raise ValueError."""
-        with pytest.raises(ValueError, match="negative"):
+        with pytest.raises(ValueError, match="finite and >= 0"):
             CostRecord(
                 category=CostCategory.API_CALLS,
                 amount=-5.0,

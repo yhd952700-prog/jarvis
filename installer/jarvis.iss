@@ -5492,9 +5492,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\CircuitMaker（工程）、
-      {userappdata}\CircuitMaker（设置）、
+      (userappdata)\CircuitMaker（设置）、
       Documents\EPLAN（工程）与
-      {userappdata}\EPLAN（设置）
+      (userappdata)\EPLAN（设置）
       本身三面零覆盖——卸载递归删连带删
       电路板/电气工程与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -5510,9 +5510,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\LibreCAD（图纸）、
-      {userappdata}\LibreCAD（设置）、
+      (userappdata)\LibreCAD（设置）、
       Documents\QCAD（图纸）与
-      {userappdata}\QCAD（设置）
+      (userappdata)\QCAD（设置）
       本身三面零覆盖——卸载递归删连带删
       CAD 图纸与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -5528,9 +5528,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\DraftSight（图纸）、
-      {userappdata}\DraftSight（设置）、
+      (userappdata)\DraftSight（设置）、
       Documents\ZWCAD（图纸）与
-      {userappdata}\ZWCAD（设置）
+      (userappdata)\ZWCAD（设置）
       本身三面零覆盖——卸载递归删连带删
       CAD 图纸与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -5546,9 +5546,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\nanoCAD（图纸）、
-      {userappdata}\nanoCAD（设置）、
+      (userappdata)\nanoCAD（设置）、
       Documents\SolidWorks（图纸）与
-      {userappdata}\SolidWorks（设置）
+      (userappdata)\SolidWorks（设置）
       本身三面零覆盖——卸载递归删连带删
       CAD 图纸与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -5564,9 +5564,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\GstarCAD（图纸）、
-      {userappdata}\GstarCAD（设置）、
+      (userappdata)\GstarCAD（设置）、
       Documents\CAXA（图纸）与
-      {userappdata}\CAXA（设置）
+      (userappdata)\CAXA（设置）
       本身三面零覆盖——卸载递归删连带删
       CAD 图纸与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -5582,9 +5582,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\AutoCAD（图纸）、
-      {userappdata}\AutoCAD（设置）、
+      (userappdata)\AutoCAD（设置）、
       Documents\ArchiCAD（图纸）与
-      {userappdata}\ArchiCAD（设置）
+      (userappdata)\ArchiCAD（设置）
       本身三面零覆盖——卸载递归删连带删
       CAD 图纸与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -9288,9 +9288,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\CircuitMaker（工程）、
-      {userappdata}\CircuitMaker（设置）、
+      (userappdata)\CircuitMaker（设置）、
       Documents\EPLAN（工程）与
-      {userappdata}\EPLAN（设置）
+      (userappdata)\EPLAN（设置）
       本身三面零覆盖——卸载递归删连带删
       电路板/电气工程与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -9306,9 +9306,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\LibreCAD（图纸）、
-      {userappdata}\LibreCAD（设置）、
+      (userappdata)\LibreCAD（设置）、
       Documents\QCAD（图纸）与
-      {userappdata}\QCAD（设置）
+      (userappdata)\QCAD（设置）
       本身三面零覆盖——卸载递归删连带删
       CAD 图纸与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -9324,9 +9324,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\DraftSight（图纸）、
-      {userappdata}\DraftSight（设置）、
+      (userappdata)\DraftSight（设置）、
       Documents\ZWCAD（图纸）与
-      {userappdata}\ZWCAD（设置）
+      (userappdata)\ZWCAD（设置）
       本身三面零覆盖——卸载递归删连带删
       CAD 图纸与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -9342,9 +9342,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\nanoCAD（图纸）、
-      {userappdata}\nanoCAD（设置）、
+      (userappdata)\nanoCAD（设置）、
       Documents\SolidWorks（图纸）与
-      {userappdata}\SolidWorks（设置）
+      (userappdata)\SolidWorks（设置）
       本身三面零覆盖——卸载递归删连带删
       CAD 图纸与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -9360,9 +9360,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\GstarCAD（图纸）、
-      {userappdata}\GstarCAD（设置）、
+      (userappdata)\GstarCAD（设置）、
       Documents\CAXA（图纸）与
-      {userappdata}\CAXA（设置）
+      (userappdata)\CAXA（设置）
       本身三面零覆盖——卸载递归删连带删
       CAD 图纸与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -9378,9 +9378,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\AutoCAD（图纸）、
-      {userappdata}\AutoCAD（设置）、
+      (userappdata)\AutoCAD（设置）、
       Documents\ArchiCAD（图纸）与
-      {userappdata}\ArchiCAD（设置）
+      (userappdata)\ArchiCAD（设置）
       本身三面零覆盖——卸载递归删连带删
       CAD 图纸与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }

@@ -458,7 +458,8 @@ def read_audit(skill_id: str, limit: int = 100) -> List[Dict[str, Any]]:
     if not os.path.isdir(audit_dir()):
         return rows
     files = sorted(
-        name for name in os.listdir(audit_dir()) if name.startswith("audit-")
+        name for name in os.listdir(audit_dir())
+        if name.startswith("audit-") and name.endswith(".jsonl")
     )
     for name in reversed(files):
         path = os.path.join(audit_dir(), name)

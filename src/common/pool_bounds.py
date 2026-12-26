@@ -38,10 +38,19 @@ def bounded_workers(value, *, default: int = 4,
     try:
         from src.dual_engine.pool_bounds_judgement import judge
 
-        verdict = judge(
-            "bound", "global_legacy",
-            {"kind": kind, "workers": workers_fact,
-             "default": default_fact, "cap": cap_fact})
+        facts = {"kind": kind, "workers": workers_fact,
+                 "default": default_fact, "cap": cap_fact}
+        try:
+            verdict = judge("bound", "global_legacy", facts)
+        except Exception as exc:
+            # 纯判定幂等：sidecar 瞬时不可用重试一次，持续
+            # 不可用仍回 1 fail-closed（CI 负载实测误钳 1）。
+            if type(exc).__name__ != "SidecarUnavailableError":
+                raise
+            import time
+
+            time.sleep(0.2)
+            verdict = judge("bound", "global_legacy", facts)
         workers = verdict.get("workers")
         if isinstance(workers, str) and workers.isdigit() \
                 and int(workers) >= 1:

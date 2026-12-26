@@ -126,13 +126,19 @@ def test_org_builtin_cache_recovers_and_isolates_mutation(tmp_path, monkeypatch)
     assert again[0]["name"] == "X"
 
 
-def test_pricing_adapter_reloads_when_file_changes(monkeypatch):
+def test_pricing_adapter_reloads_when_file_changes(
+        monkeypatch, allow_repo_deletion):
     from src.ai import external_requests as er
 
     skills = Path(__file__).resolve().parents[1] / "skills"
     adapter = skills / "cache_sweep_test_adapter.py"
     ref = skills / "cache_sweep_test_ref.txt"
     monkeypatch.setattr(er, "_ADAPTER_CACHE", {})
+    # 适配器只允许 skills/ 路径：本用例自创文件，登记后清理删除。
+    allow_repo_deletion.register(
+        adapter, reason="cache sweep 自创定价适配器探针")
+    allow_repo_deletion.register(
+        ref, reason="cache sweep 自创 mtime 参考文件")
     try:
         ref.write_text("x")
         adapter.write_text("def price_line(*a, **k):\n    return 1\n")

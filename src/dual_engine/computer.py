@@ -297,12 +297,41 @@ _default_lock = threading.RLock()
 # refuse a supervisor in this set instead of succeeding on one
 # that is about to be stopped and forgotten.
 _resetting_supervisors: set[int] = set()
+_default_owner_pid: int | None = None
+
+
+def _reset_defaults_after_fork() -> None:
+    """Fork child: forget the parent's supervisor/client/lock.
+
+    The inherited supervisor owns pipes/sockets to the parent's
+    sidecar child; two forked children sharing it interleave IPC
+    and every judgement times out fail-closed (approval consume
+    race: both children approval_expired). Never stop() it here:
+    it is the parent's sidecar, not ours. The child lazily
+    creates its own supervisor on first use."""
+    global _default_supervisor, _default_client, _default_lock
+    global _resetting_supervisors, _default_owner_pid
+    _default_supervisor = None
+    _default_client = None
+    _default_lock = threading.RLock()
+    _resetting_supervisors = set()
+    _default_owner_pid = None
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_defaults_after_fork)
 
 
 def default_supervisor() -> Any:
     """Process-wide single sidecar supervisor (lazy: not started until
     first call, so importing/constructing registries spawns nothing)."""
-    global _default_supervisor
+    global _default_supervisor, _default_owner_pid
+    if (_default_supervisor is not None
+            and _default_owner_pid != os.getpid()):
+        # Belt-and-braces beside register_at_fork (e.g. fork via
+        # a path that skipped at-fork hooks): inherited defaults
+        # belong to the parent process.
+        _reset_defaults_after_fork()
     with _default_lock:
         if _default_supervisor is None:
             from src.dual_engine.supervisor import SidecarSupervisor
@@ -314,6 +343,7 @@ def default_supervisor() -> Any:
             # instead of being delivered under the stop.
             _default_supervisor = SidecarSupervisor(
                 global_estop_check=_global_estop_active)
+            _default_owner_pid = os.getpid()
         return _default_supervisor
 
 

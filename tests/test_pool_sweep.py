@@ -24,11 +24,13 @@ def test_goal_max_parallel_zero_and_huge_capped(monkeypatch):
 
     from src.ai.goal_task_graph import GoalDefinition, GoalTaskGraph, TaskNode
 
-    captured = {}
+    captured = []
     real = concurrent.futures.ThreadPoolExecutor
 
     def fake(*args, **kwargs):
-        captured["max_workers"] = kwargs.get("max_workers")
+        # 后台审计 prune 等也会建池（max_workers=1）：记录全部，
+        # 目标图执行器是 execute_graph 的首个池。
+        captured.append(kwargs.get("max_workers"))
         return real(max_workers=1)
 
     monkeypatch.setattr(concurrent.futures, "ThreadPoolExecutor", fake)
@@ -38,13 +40,14 @@ def test_goal_max_parallel_zero_and_huge_capped(monkeypatch):
     out = graph.execute_graph("g-pool", lambda agent, desc: {"status": "completed"},
                               max_parallel=0)
     assert out["results"]
-    assert captured["max_workers"] == 3  # 0=未指定哨兵回落默认
+    assert captured[0] == 3  # 0=未指定哨兵回落默认
     graph2 = GoalTaskGraph(provider=object(), goal=GoalDefinition(id="g-pool2", description="x"), enable_observability=False)
     graph2.tasks["t1"] = TaskNode(id="t1", description="do")
     graph2.goal_tasks["g-pool2"] = ["t1"]
+    captured.clear()
     graph2.execute_graph("g-pool2", lambda agent, desc: {"status": "completed"},
                          max_parallel=100000)
-    assert captured["max_workers"] == 32
+    assert captured[0] == 32
 
 
 def test_employee_pool_huge_workers_capped(monkeypatch):
