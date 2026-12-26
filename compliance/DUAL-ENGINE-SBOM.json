@@ -4374,6 +4374,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/common/bool_value.py Python judgement deleted (bool value verdicts moved to TS sole authority; adapter probes typed facts only, kind plus typed facts cross IPC (real bool, float() repr for numbers, sha256 of strip+casefold word for strings; originals never cross), core unavailable reads caller default fail closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-bool-value-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS bool value judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/bool-value-judgement.ts (IPC bool.value; Python adapter src/dual_engine/bool_value_judgement.py + src/common/bool_value.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-bool-value-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/common/count_value.py Python judgement deleted (count value verdicts moved to TS sole authority; adapter probes typed facts only, value kind plus float() repr strings cross IPC, core unavailable reads caller safe default fail closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

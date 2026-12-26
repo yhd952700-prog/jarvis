@@ -461,6 +461,7 @@ export const METHOD_SCHEMAS: Record<
   "intel.decision": opMethod(1),
   "ratio.value": opMethod(1),
   "duration.value": opMethod(1),
+  "bool.value": opMethod(1),
   "count.value": opMethod(1),
   "size.value": opMethod(1),
   "money.amount": opMethod(1),

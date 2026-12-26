@@ -1,56 +1,77 @@
-"""Boolean judgement: the single authority (bool-sweep 2026-12-26).
+"""Boolean judgement.
 
-Stored/config/safety flags were coerced with ``bool(value)`` per
-call site, so the string ``"false"`` (hand-edited JSON/YAML, a
-DB text column, an env-style spelling) read as True: host
-allowlist ``allow_shell``, pump gate ``allow``, plugin
-``approved``, audit ``verified``, CORS ``allow_credentials``
-and channel/skill/budget ``enabled`` all turned ON.  Env
-switches spelled ``!= "0"`` had the same hole (``"false"``
-enabled avatar persistence and workflow autostart).
+Single authority for boolean normalization of
+untyped values is the TS core ``bool.value``
+(sidecar/src/bool-value-judgement.ts,
+dual-engine 330 batch A): stored/config/safety
+flags coerced with ``bool(value)`` read the
+string ``"false"`` as True -- host allowlist
+``allow_shell``, pump gate ``allow``, plugin
+``approved``, audit ``verified``, CORS
+``allow_credentials`` and channel/skill/budget
+``enabled`` all turned ON; env switches spelled
+``!= "0"`` had the same hole.  Filter params
+keep their ``None``-default shape in
+``filter_value.parse_bool_filter``, delegating
+here.  Invalid/missing yields the caller's
+default, so safety call sites fail closed by
+passing ``False`` (approval-required sites pass
+``True`` when the key is present).
 
-All boolean normalization of untyped values goes through here.
-Filter params keep their ``None``-default shape in
-``filter_value.parse_bool_filter``, which delegates to the same
-word tables.  Invalid/missing yields the caller's default, so
-safety call sites fail closed by passing ``False`` (and
-approval-required sites pass ``True`` when the key is present).
+This module keeps probes only (kind plus typed
+fact: real bool, float() repr string for
+numbers, sha256 of the strip+casefold word for
+strings; originals never cross IPC).  Core
+unavailable reads the caller's default, never
+a fabricated verdict.  Former Python judgement
+and word tables deleted.
 """
 from __future__ import annotations
 
-import math
+import hashlib
 from typing import Any, Optional
 
-TRUE_WORDS = frozenset({"1", "true", "yes", "on", "enable", "enabled"})
-FALSE_WORDS = frozenset({"0", "false", "no", "off", "disable", "disabled"})
+
+def _fact(value: Any):
+    """Probe: kind + typed fact; verdict in TS."""
+    if value is None:
+        return {"kind": "none", "value": None}
+    if isinstance(value, bool):
+        return {"kind": "bool", "value": value}
+    if isinstance(value, str):
+        word = value.strip().casefold()
+        digest = hashlib.sha256(
+            word.encode("utf-8")).hexdigest()
+        return {"kind": "word", "value": digest}
+    if isinstance(value, (int, float)):
+        try:
+            return {"kind": "number",
+                    "value": repr(float(value))}
+        except OverflowError:
+            return {"kind": "invalid", "value": None}
+    return {"kind": "invalid", "value": None}
 
 
 def parse_bool_or_none(value: Any) -> Optional[bool]:
     """Boolean value, or None when missing/invalid.
 
-    Accepts real bools, int/float 0/1, and the usual string
-    spellings (case/whitespace-insensitive).  Anything else --
-    including NaN, other numbers, containers -- is invalid.
+    Accepts real bools, int/float 0/1, and the usual
+    string spellings (case/whitespace-insensitive).
+    Anything else -- including NaN, other numbers,
+    containers -- is invalid.  Core unavailable
+    also reads None (caller default), fail closed.
     """
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, int):
-        if value == 1:
-            return True
-        if value == 0:
-            return False
+    from src.dual_engine.bool_value_judgement import judge
+
+    try:
+        verdict = judge("parse_bool", "global_legacy", {
+            "value": _fact(value),
+        })
+    except Exception:
         return None
-    if isinstance(value, float):
-        if math.isfinite(value) and value in (0.0, 1.0):
-            return bool(value)
-        return None
-    if isinstance(value, str):
-        word = value.strip().casefold()
-        if word in TRUE_WORDS:
-            return True
-        if word in FALSE_WORDS:
-            return False
-    return None
+    parsed = verdict.get("parsed") if isinstance(
+        verdict, dict) else None
+    return parsed if isinstance(parsed, bool) else None
 
 
 def parse_bool(value: Any, default: bool = False) -> bool:
@@ -59,5 +80,4 @@ def parse_bool(value: Any, default: bool = False) -> bool:
     return default if parsed is None else parsed
 
 
-__all__ = ["TRUE_WORDS", "FALSE_WORDS", "parse_bool",
-           "parse_bool_or_none"]
+__all__ = ["parse_bool", "parse_bool_or_none"]

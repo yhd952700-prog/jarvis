@@ -112,6 +112,7 @@ on:
       - "src/ai/context_budget.py"
       - "src/intelligence/decision.py"
       - "src/common/duration_value.py"
+      - "src/common/bool_value.py"
       - "src/common/count_value.py"
       - "src/common/size_value.py"
       - "src/common/ratio_value.py"
@@ -510,6 +511,7 @@ on:
       - "src/ai/context_budget.py"
       - "src/intelligence/decision.py"
       - "src/common/duration_value.py"
+      - "src/common/bool_value.py"
       - "src/common/count_value.py"
       - "src/common/size_value.py"
       - "src/common/ratio_value.py"
@@ -1141,6 +1143,7 @@ jobs:
             tests/test_dual_engine_context_budget.py \
             tests/test_dual_engine_intel_decision.py \
             tests/test_dual_engine_duration_value.py \
+            tests/test_dual_engine_bool_value.py \
             tests/test_dual_engine_count_value.py \
             tests/test_dual_engine_size_value.py \
             tests/test_dual_engine_ratio_value.py \
