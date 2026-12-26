@@ -1869,7 +1869,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '22'
+          node-version: '24.24.0'
       - name: Build islands (canonical, fresh bundle for budget + shots)
         working-directory: frontend
         run: |
