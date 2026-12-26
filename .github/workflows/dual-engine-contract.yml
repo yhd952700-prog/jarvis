@@ -111,6 +111,7 @@ on:
       - "src/intelligence/evaluate_plan.py"
       - "src/ai/context_budget.py"
       - "src/intelligence/decision.py"
+      - "src/common/ratio_value.py"
       - "src/common/money_amount.py"
       - "src/common/pagination.py"
       - "src/common/expiry.py"
@@ -505,6 +506,7 @@ on:
       - "src/intelligence/evaluate_plan.py"
       - "src/ai/context_budget.py"
       - "src/intelligence/decision.py"
+      - "src/common/ratio_value.py"
       - "src/common/money_amount.py"
       - "src/common/pagination.py"
       - "src/common/expiry.py"
@@ -1132,6 +1134,7 @@ jobs:
             tests/test_dual_engine_intel_evaluate_plan.py \
             tests/test_dual_engine_context_budget.py \
             tests/test_dual_engine_intel_decision.py \
+            tests/test_dual_engine_ratio_value.py \
             tests/test_dual_engine_money_amount.py \
             tests/test_dual_engine_pagination.py \
             tests/test_dual_engine_expiry.py \

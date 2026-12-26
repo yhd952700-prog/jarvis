@@ -1,38 +1,64 @@
-"""Ratio boundary validation (ratio-sweep 2026-12-26).
+"""Ratio boundary validation.
 
-Single Python-side authority for "is this a usable ratio" at
-input/storage boundaries. A unit ratio is finite and in
-``[0, 1]``; a percent is finite and in ``[0, 100]``. Bool is
-never a ratio, and percent-shaped values (``80`` meaning 80%)
-are rejected where a unit ratio is required instead of silently
-becoming a threshold that can never fire -- or, after clamping,
-one that always does.
-
-The clamp helper matters: the common idiom
-``max(0.0, min(1.0, nan))`` returns ``1.0`` in Python, so a
-NaN trust/confidence score used to clamp to *maximum* trust.
-Here non-finite values fall back to the caller's safe default;
+Single authority for "is this a usable ratio" at
+input/storage boundaries is the TS core
+``ratio.value`` (sidecar/src/ratio-value-judgement.ts,
+dual-engine 326 batch A): a unit ratio is finite
+and in ``[0, 1]``; a percent is finite and in
+``[0, 100]``. Bool is never a ratio, and
+percent-shaped values (``80`` meaning 80%) are
+rejected where a unit ratio is required instead
+of silently becoming a threshold that can never
+fire -- or, after clamping, one that always does.
+The clamp matters: ``max(0.0, min(1.0, nan))``
+returns ``1.0`` in Python, so a NaN trust score
+used to clamp to *maximum* trust; non-finite
+values fall back to the caller's safe default,
 only finite out-of-range values clamp.
 
-Judgement stays with the existing TS cores where they own it;
-this only decides whether a submitted/stored ratio may enter.
+This module keeps probes only (value kind plus
+float() conversion to repr strings for value,
+bounds and default, so exact IEEE doubles cross
+IPC as text; originals never cross). Core
+unavailable reads fail closed: None for bounded
+forms, the caller's safe default otherwise,
+never a fabricated ratio. Former Python
+judgement deleted.
 """
 from __future__ import annotations
 
-import math
 from typing import Any, Optional
 
 
-def _finite_number(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or value is None:
-        return None
+def _fact(value: Any):
+    """Probe: kind + float() repr string; verdict in TS."""
+    if value is None:
+        return {"kind": "none", "value": None}
+    if isinstance(value, bool):
+        return {"kind": "bool", "value": None}
     try:
-        number = float(value)
+        return {"kind": "value", "value": repr(float(value))}
     except (TypeError, ValueError, OverflowError):
+        return {"kind": "invalid", "value": None}
+
+
+def _judge(method: str, value: Any, **extra: Any) -> Optional[float]:
+    from src.dual_engine.ratio_value_judgement import judge
+
+    params = {"value": _fact(value)}
+    params.update({k: _fact(v) for k, v in extra.items()})
+    try:
+        verdict = judge(method, "global_legacy", params)
+    except Exception:
         return None
-    if not math.isfinite(number):
-        return None
-    return number
+    ratio = verdict.get("ratio") if isinstance(
+        verdict, dict) else None
+    if isinstance(ratio, str):
+        try:
+            return float(ratio)
+        except ValueError:
+            return None
+    return None
 
 
 def bounded_ratio(
@@ -42,10 +68,7 @@ def bounded_ratio(
 
     Numeric strings convert (existing setter/storage contract).
     """
-    number = _finite_number(value)
-    if number is None or number < low or number > high:
-        return None
-    return number
+    return _judge("bounded", value, low=low, high=high)
 
 
 def unit_ratio(value: Any) -> Optional[float]:
@@ -62,8 +85,9 @@ def ratio_or_default(
     value: Any, default: float, *, low: float = 0.0, high: float = 1.0
 ) -> float:
     """Stored ratio if usable, else the safe ``default``."""
-    number = bounded_ratio(value, low=low, high=high)
-    return default if number is None else number
+    ratio = _judge(
+        "or_default", value, low=low, high=high, default=default)
+    return default if ratio is None else ratio
 
 
 def clamped_unit_ratio(value: Any, *, default: float = 0.0) -> float:
@@ -72,7 +96,5 @@ def clamped_unit_ratio(value: Any, *, default: float = 0.0) -> float:
     Unlike ``max(0.0, min(1.0, value))``, NaN/Inf/bool never
     become 1.0.
     """
-    number = _finite_number(value)
-    if number is None:
-        return default
-    return max(0.0, min(1.0, number))
+    ratio = _judge("clamped", value, default=default)
+    return default if ratio is None else ratio

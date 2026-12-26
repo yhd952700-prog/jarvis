@@ -308,6 +308,7 @@ import { dispatchIntelEvaluatePlan } from "./intel-evaluate-plan-judgement.ts";
 import { dispatchContextBudget } from "./context-budget-judgement.ts";
 import { dispatchIntelDecision } from "./intel-decision-judgement.ts";
 import { dispatchGlobalLegacy } from "./global-legacy-judgement.ts";
+import { dispatchRatioValue } from "./ratio-value-judgement.ts";
 import { dispatchMoneyAmount } from "./money-amount-judgement.ts";
 import { dispatchPagination } from "./pagination-judgement.ts";
 import { dispatchExpiry } from "./expiry-judgement.ts";
@@ -907,6 +908,7 @@ async function dispatch(
     case "intel.evaluate_plan":
     case "context.budget":
     case "intel.decision":
+    case "ratio.value":
     case "money.amount":
     case "list.pagination":
     case "security.expiry":
@@ -2525,6 +2527,12 @@ async function dispatch(
                                               })
                                           : method === "intel.decision"
                                             ? dispatchIntelDecision({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "ratio.value"
+                                            ? dispatchRatioValue({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

@@ -6333,6 +6333,21 @@ def _life_trips_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _ratio_value_ts_core(monkeypatch):
+    """Ratio value TS core (dual326 A) resident test transport."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.ratio_value_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _money_amount_ts_core(monkeypatch):
     """Money amount TS core (dual325 A) resident test transport."""
     import shutil
