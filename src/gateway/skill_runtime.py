@@ -312,6 +312,11 @@ class SkillApprovalStore:
             for row in rows:
                 if str(row.get("approval_id") or "") != approval_id:
                     continue
+                if row.get("status") != "pending":
+                    # 状态机：只有待确认申请可拒绝；已批走 revoke，
+                    # 终态（rejected/revoked）不许改写审计字段。
+                    raise SkillRunRefused(
+                        "这条授权已经处理过了，请刷新后重新发起运行。")
                 row["status"] = "rejected"
                 row["rejected_by"] = rejected_by
                 row["rejected_at"] = _now()
@@ -327,7 +332,8 @@ class SkillApprovalStore:
             for row in rows:
                 if str(row.get("approval_id") or "") != approval_id:
                     continue
-                if int(row.get("uses_remaining", 0) or 0) > 0:
+                if row.get("status") == "approved" and \
+                        int(row.get("uses_remaining", 0) or 0) > 0:
                     row["uses_remaining"] = int(row["uses_remaining"]) - 1
                     changed = True
             if changed:
@@ -358,6 +364,19 @@ class SkillApprovalStore:
             for row in rows:
                 if str(row.get("approval_id") or "") != approval_id:
                     continue
+                expires = _parse_iso(row.get("expires_at"))
+                if not (
+                    row.get("status") == "approved"
+                    and row.get("mode") == "always"
+                    and int(row.get("uses_remaining", 0) or 0) != 0
+                    and not (expires is not None
+                             and expires < datetime.now(timezone.utc))
+                ):
+                    # 状态机：只有仍有效的记住授权可撤销（与
+                    # remembered/revoke_all 同口径）；pending 走
+                    # reject、once/终态/过期不许改写。
+                    raise SkillRunRefused(
+                        "这条不是仍有效的记住授权，可能已经清除了。")
                 row["status"] = "revoked"
                 row["revoked_by"] = revoked_by
                 row["revoked_at"] = _now()
