@@ -190,6 +190,8 @@ def _resolve_target(context: AccountContext, account: Optional[str],
     route = files_mod._route(context, account, path, for_write=True)
     files_mod._assert_route_writable(context, route)
     rel_dir = route.inner
+    files_mod._assert_not_internal_root_write(
+        route, f"{rel_dir}/{filename}".strip("/") if rel_dir else filename)
     abs_dir = (
         files_mod._resolve(rel_dir, route.physical_root,
                            within_account=route.within_account,

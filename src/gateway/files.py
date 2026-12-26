@@ -551,6 +551,23 @@ def _assert_route_writable(context: AccountContext, route: _Route) -> None:
         _assert_write_not_into_other_account(context, route.inner, "all")
 
 
+def _assert_not_internal_root_write(route: _Route, rel: str) -> None:
+    """写面统一守卫：工作区根一级内部状态/密钥名不许经文件面改动。
+
+    list/search 对根一级内部名隐藏、save 早已拒绝，但 upload/tus
+    同名覆盖、mkdir 占位、rename 改入/改走、delete 移入回收站此前
+    都能绕过——上传 ``models.json`` 会静默覆盖运行期配置且列表里
+    看不见同名冲突。判定只认首分量：``mode="all"``（根公共区）且
+    首分量为内部名（含其下路径）即 403；自己账号区、Space 区、
+    公共子目录里的同名用户文件（``projects/models.json``）不误杀。
+    """
+    parts = [part for part in str(rel or "").replace("\\", "/").split("/")
+             if part not in ("", ".")]
+    if route.mode == "all" and parts and _is_internal_root_name(parts[0]):
+        raise HTTPException(
+            status_code=403, detail="系统内部文件不能在这里保存修改")
+
+
 @router.get("")
 def list_files(
     path: str = Query("", description="相对路径；空=空间根；spaces/<space_id>/shared=Space共享区"),
@@ -1291,9 +1308,7 @@ def save_file_content(
             status_code=415,
             detail=f"不接受 {suffix} 这类可执行文件在工作区原地保存",
         )
-    if route.mode == "all" and "/" not in rel and _is_internal_root_name(basename):
-        raise HTTPException(
-            status_code=403, detail="系统内部文件不能在这里保存修改")
+    _assert_not_internal_root_write(route, rel)
     content = body.content.encode("utf-8")
     if len(content) > _MAX_READ_BYTES:
         raise HTTPException(
@@ -1409,6 +1424,8 @@ async def upload_file(
     physical_root, owner, mode = route.physical_root, route.owner, route.mode
     rel_dir = route.inner
     within_account = route.within_account
+    _assert_not_internal_root_write(
+        route, f"{rel_dir}/{filename}".strip("/") if rel_dir else filename)
     if rel_dir:
         abs_dir = _resolve(rel_dir, physical_root, within_account=within_account, context=context, mode=mode)
     else:
@@ -1511,6 +1528,7 @@ def make_directory(
         route.physical_root, route.owner, route.mode, route.inner)
     if not rel:
         raise HTTPException(status_code=400, detail="不能在这里新建文件夹：路径为空")
+    _assert_not_internal_root_write(route, rel)
     abs_dir = _resolve(rel, physical_root, within_account=route.within_account, context=context, mode=mode)
     if os.path.isfile(abs_dir):
         raise HTTPException(
@@ -1559,11 +1577,13 @@ def rename_file(
         raise HTTPException(status_code=400, detail="这个位置不能改名")
     if _STORAGE_ARTIFACT_RE.search(os.path.basename(rel)):
         raise HTTPException(status_code=400, detail="系统数据文件不能在这里改名")
+    _assert_not_internal_root_write(route, rel)
     abs_src = _route_abs(context, route)
     if not os.path.exists(abs_src):
         raise _neutral_not_found()
     parent_rel = "/".join(rel.split("/")[:-1])
     new_rel = f"{parent_rel}/{new_name}".strip("/") if parent_rel else new_name
+    _assert_not_internal_root_write(route, new_rel)
     # 目标与源同根（源在旧区回退时改名仍在旧区，不悄悄搬家）。
     src_root = route.physical_root
     if route.fallback_root and os.path.realpath(abs_src).startswith(
@@ -1629,6 +1649,7 @@ def request_delete_file(
         raise HTTPException(status_code=400, detail="这个位置不能删除")
     if _STORAGE_ARTIFACT_RE.search(os.path.basename(rel)):
         raise HTTPException(status_code=400, detail="系统数据文件不能在这里删除")
+    _assert_not_internal_root_write(route, rel)
     abs_path = _route_abs(context, route)
     if not os.path.exists(abs_path):
         raise _neutral_not_found()
@@ -1746,6 +1767,7 @@ def execute_delete_file(
         raise _neutral_not_found()
     if not rel:
         raise HTTPException(status_code=400, detail="这条审批的路径无效，无法执行")
+    _assert_not_internal_root_write(route, rel)
     abs_path = _route_abs(context, route)
     if not os.path.exists(abs_path):
         raise HTTPException(
@@ -1878,6 +1900,7 @@ def restore_deleted_file(
     rel = route.inner
     if not rel:
         raise HTTPException(status_code=400, detail="这份备份的路径无效，无法恢复")
+    _assert_not_internal_root_write(route, rel)
     abs_path = _resolve(rel, route.physical_root,
                         within_account=route.within_account,
                         context=context, mode=route.mode)
