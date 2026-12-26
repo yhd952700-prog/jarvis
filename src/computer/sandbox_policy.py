@@ -103,12 +103,19 @@ def blocked_bind_reason(bind: str, *, space_id: str,
 
 
 def _mounts(rows: Sequence[Mapping[str, object]]) -> List[BindMount]:
-    return [
-        BindMount(host_path=str(row["host_path"]),
-                  container_path=str(row["container_path"]),
-                  read_only=bool(row["read_only"]))
-        for row in rows
-    ]
+    mounts = []
+    for row in rows or []:
+        if not isinstance(row, Mapping):
+            continue
+        host, container = row.get("host_path"), row.get("container_path")
+        if not isinstance(host, str) or not isinstance(container, str):
+            continue
+        # Only a real False makes a mount writable; a stored "false"
+        # string must never flip a mount to rw (policy-check).
+        mounts.append(BindMount(
+            host_path=host, container_path=container,
+            read_only=row.get("read_only") is not False))
+    return mounts
 
 
 def plan_mounts(binds: Sequence[str], *,
@@ -116,9 +123,12 @@ def plan_mounts(binds: Sequence[str], *,
                 home_dir: Optional[str] = None,
                 space_id: str) -> List[BindMount]:
     """Prepare + validate a mount plan in the TS core."""
+    from src.common.policy_value import str_entries
+
     result = _call("mount_plan", {
-        "binds": [str(b) for b in binds or ()],
-        "allowed_roots": [str(r) for r in allowed_roots or ()],
+        # A bare string is one bind/root, never its characters.
+        "binds": str_entries(binds),
+        "allowed_roots": str_entries(allowed_roots),
         "home_dir": home_dir,
     }, space_id=space_id)
     return _mounts(result.get("mounts") or [])
@@ -153,8 +163,10 @@ def validate_sandbox_security(config: Mapping[str, object], *,
     Raises SandboxPolicyError on the first hard violation, or
     ``sidecar_unavailable`` when the TS core cannot be reached.
     """
+    from src.common.policy_value import str_entries
+
     cfg = dict(config or {})
-    cfg["allowed_roots"] = [str(r) for r in allowed_roots or ()]
+    cfg["allowed_roots"] = str_entries(allowed_roots)
     if home_dir is not None:
         cfg["home_dir"] = home_dir
     result = _call("sandbox_validate", cfg, space_id=space_id)

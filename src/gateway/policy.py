@@ -384,7 +384,11 @@ _KNOWN_SCOPES = frozenset({"L0", "L1", "L2", "L3", "L4", "L5", "L6", "L7"})
 
 
 def _claim_set(value) -> set:
-    return {str(item).lower() for item in (value or [])}
+    # Dict keys are not claims and a bare string is not a claim list;
+    # shape judgement lives in policy_value (policy-check 20261226).
+    from src.common.policy_value import claim_set
+
+    return claim_set(value)
 
 
 def _human_claims(payload) -> tuple[str, dict]:

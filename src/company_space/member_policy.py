@@ -70,10 +70,13 @@ def _judge(method: str, space_id: str, params: dict[str, Any]) -> None:
             "成员管理授权判定返回异常，已拒绝。")
     if verdict.get("allowed") is True:
         return
+    from src.common.policy_value import text_or_empty, wire_int
+
+    status = wire_int(verdict.get("status"))
     raise MemberPolicyError(
-        int(verdict.get("status") or 403),
-        str(verdict.get("code") or "member_policy_refused"),
-        str(verdict.get("message") or "成员管理授权拒绝。"))
+        status if status is not None and 400 <= status <= 599 else 403,
+        text_or_empty(verdict.get("code")) or "member_policy_refused",
+        text_or_empty(verdict.get("message")) or "成员管理授权拒绝。")
 
 
 def validate_member_grant(actor_role: str, target_principal: str,
@@ -86,12 +89,17 @@ def validate_member_grant(actor_role: str, target_principal: str,
     existing_role 为 target 当前角色（加成员时 None，改角色时传入）：
     既有 owner 只能由 owner 改动。判定在 TS 核，本函数只适配。
     """
+    from src.common.policy_value import text_or_empty, true_bool
+
     _judge("validate_member_grant", space_id, {
-        "actor_role": str(actor_role or ""),
-        "target_principal": str(target_principal or ""),
-        "target_role": str(target_role or ""),
-        "target_exists": bool(target_exists),
-        "existing_role": existing_role,
+        "actor_role": text_or_empty(actor_role),
+        "target_principal": text_or_empty(target_principal),
+        "target_role": text_or_empty(target_role),
+        # Only a real True claims the target exists; "false" is not
+        # existence (policy-check 20261226).
+        "target_exists": true_bool(target_exists),
+        "existing_role": existing_role if isinstance(
+            existing_role, str) else None,
     })
 
 
@@ -100,15 +108,20 @@ def validate_member_removal(actor_role: str, target_principal: str,
                             existing_role: Optional[str]) -> None:
     """移除成员的统一校验：owner/admin 可移除普通成员，
     移除 owner 仅 owner（最后一位 owner 的保护在 store 层）。"""
+    from src.common.policy_value import text_or_empty
+
     _judge("validate_member_removal", space_id, {
-        "actor_role": str(actor_role or ""),
-        "target_principal": str(target_principal or ""),
-        "existing_role": existing_role,
+        "actor_role": text_or_empty(actor_role),
+        "target_principal": text_or_empty(target_principal),
+        "existing_role": existing_role if isinstance(
+            existing_role, str) else None,
     })
 
 
 def validate_company_delete(actor_role: str, *, space_id: str) -> None:
     """删公司仅 owner（admin 删公司拒绝，两面同口径）。"""
+    from src.common.policy_value import text_or_empty
+
     _judge("validate_company_delete", space_id, {
-        "actor_role": str(actor_role or ""),
+        "actor_role": text_or_empty(actor_role),
     })

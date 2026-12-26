@@ -41,9 +41,11 @@ def is_secret_env_name(name: str) -> bool:
 
 def register_env_passthrough(var_names: Iterable[str]) -> list:
     """登记可透传的非密钥变量名；密钥样/非法名拒绝并返回被拒名单。"""
+    from src.common.policy_value import str_entries
+
     refused = []
     with _lock:
-        for name in var_names or ():
+        for name in str_entries(var_names):
             name = str(name or "").strip()
             if not _ENV_NAME_RE.match(name) or is_secret_env_name(name):
                 refused.append(name)
@@ -73,15 +75,19 @@ def child_env(*, injected: Optional[Dict[str, str]] = None,
             env[name] = source[name]
     for name, value in (injected or {}).items():
         name = str(name or "").strip()
-        if _ENV_NAME_RE.match(name):
-            env[name] = str(value)
+        # Only real string values inject; None/garbage never becomes
+        # the literal text "None" in a child environment.
+        if _ENV_NAME_RE.match(name) and isinstance(value, str):
+            env[name] = value
     return env
 
 
 def scrub_secret_values(text: str, values: Iterable[str]) -> str:
     """把注入密钥的明文值从输出文本里擦除（防命令回显密钥）。"""
+    from src.common.policy_value import str_entries
+
     out = str(text or "")
-    for value in values or ():
+    for value in str_entries(values):
         value = str(value or "")
         if len(value) >= 4:
             out = out.replace(value, "[redacted]")

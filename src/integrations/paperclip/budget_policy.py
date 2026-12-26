@@ -205,6 +205,11 @@ class BudgetPolicy:
         object.__setattr__(
             self, "unpriced_usage_policy", UnpricedUsagePolicy(self.unpriced_usage_policy)
         )
+        for _flag in ("hard_stop_enabled", "notify_enabled", "is_active"):
+            if not isinstance(getattr(self, _flag), bool):
+                # A stored "false" must never construct an active /
+                # hard-stopping policy (policy-check 20261226).
+                raise ValueError(f"{_flag} must be a boolean")
         _require_int("amount", self.amount)
         _require_int("warn_percent", self.warn_percent)
         if self.reservation_cents is not None:
@@ -343,11 +348,11 @@ def _evaluation_from(raw: dict[str, Any]) -> BudgetEvaluation:
         remaining_amount=int(raw["remaining_amount"]),
         utilization_percent=raw["utilization_percent"],
         warn_percent=int(raw["warn_percent"]),
-        hard_stop_enabled=bool(raw["hard_stop_enabled"]),
+        hard_stop_enabled=raw["hard_stop_enabled"] is True,
         unpriced_usage_policy=UnpricedUsagePolicy(raw["unpriced_usage_policy"]),
         unpriced_event_count=int(raw["unpriced_event_count"]),
-        unpriced_usage_blocked=bool(raw["unpriced_usage_blocked"]),
-        is_active=bool(raw["is_active"]),
+        unpriced_usage_blocked=raw["unpriced_usage_blocked"] is True,
+        is_active=raw["is_active"] is True,
         status=BudgetStatus(raw["status"]),
         threshold_type=(
             None if raw["threshold_type"] is None

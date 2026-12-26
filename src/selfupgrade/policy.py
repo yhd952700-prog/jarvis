@@ -38,7 +38,12 @@ class Policy:
             raise PolicyError("stop_timeout_seconds 必须在 10..600")
         # 目标目录必须是测试目录；这里会抛 UnsafeTargetError。
         paths.assert_safe_test_target(self.target_install_dir, self.target_data_dir)
-        if not self.package_refusal.get("lock_files"):
+        refusal = self.package_refusal
+        lock_files = refusal.get("lock_files") if isinstance(
+            refusal, dict) else None
+        if (not isinstance(lock_files, list) or not lock_files
+                or not all(isinstance(item, str) and item.strip()
+                           for item in lock_files)):
             raise PolicyError("policy.json 缺少 package_refusal.lock_files（拒绝出包清单）")
 
     def to_dict(self) -> dict[str, Any]:
@@ -59,16 +64,54 @@ def load_policy(lock_dir: Path | None = None) -> Policy:
     path = lock_dir / "policy.json"
     if not path.is_file():
         raise PolicyError(f"缺少 {path}")
-    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        raise PolicyError(f"policy.json 无法读取：{exc}") from exc
+    if not isinstance(data, dict):
+        raise PolicyError("policy.json 必须是对象")
+    from src.common.policy_value import strict_bool, strict_int
+
+    def _bool(name, default):
+        value = strict_bool(data.get(name), default)
+        if value is None:
+            raise PolicyError(f"{name} 必须是 true/false")
+        return value
+
+    def _int(name, default):
+        if name not in data:
+            return default
+        value = strict_int(data.get(name))
+        if value is None:
+            raise PolicyError(f"{name} 必须是整数")
+        return value
+
+    def _dir(name, default):
+        value = data.get(name, default)
+        if not isinstance(value, str) or not value.strip():
+            raise PolicyError(f"{name} 必须是非空路径字符串")
+        return value
+
+    refusal = data.get("package_refusal", {})
+    if not isinstance(refusal, dict):
+        raise PolicyError("package_refusal 必须是对象")
+    lock_files = refusal.get("lock_files")
+    if (not isinstance(lock_files, list) or not lock_files
+            or not all(isinstance(item, str) and item.strip()
+                       for item in lock_files)):
+        raise PolicyError(
+            "policy.json 缺少 package_refusal.lock_files（拒绝出包清单）")
     policy = Policy(
-        auto_upgrade_enabled=bool(data.get("auto_upgrade_enabled", False)),
-        require_boss_approval=bool(data.get("require_boss_approval", True)),
-        max_consecutive_failures=int(data.get("max_consecutive_failures", 3)),
-        target_install_dir=str(data.get("target_install_dir", paths.DEFAULT_TEST_INSTALL)),
-        target_data_dir=str(data.get("target_data_dir", paths.DEFAULT_TEST_DATA)),
-        smoke_port=int(data.get("smoke_port", paths.DEFAULT_TEST_PORT)),
-        stop_timeout_seconds=int(data.get("stop_timeout_seconds", 60)),
-        package_refusal=dict(data.get("package_refusal", {})),
+        auto_upgrade_enabled=_bool("auto_upgrade_enabled", False),
+        require_boss_approval=_bool("require_boss_approval", True),
+        max_consecutive_failures=_int("max_consecutive_failures", 3),
+        target_install_dir=_dir(
+            "target_install_dir", str(paths.DEFAULT_TEST_INSTALL)),
+        target_data_dir=_dir(
+            "target_data_dir", str(paths.DEFAULT_TEST_DATA)),
+        smoke_port=_int("smoke_port", paths.DEFAULT_TEST_PORT),
+        stop_timeout_seconds=_int("stop_timeout_seconds", 60),
+        package_refusal=dict(refusal),
     )
     policy.validate()
     return policy

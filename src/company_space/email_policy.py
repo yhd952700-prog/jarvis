@@ -98,7 +98,10 @@ def validate_allowed_domains(
     unavailable every entry is reported unchecked
     (``checked=False``) instead of failing the caller.
     """
-    raw = list(domains or [])
+    from src.common.policy_value import str_entries
+
+    # A bare string is one domain, never its characters.
+    raw = str_entries(domains)
     unchecked: dict[str, Any] = {
         "checked": False,
         "allowed_domains": [],
@@ -135,8 +138,10 @@ def check_member_email(
     The verdict is judged by the TS core in one dispatch; the
     rollback flags only say which halves are enabled. Never raises.
     """
+    from src.common.policy_value import str_entries
+
     address = email.strip() if isinstance(email, str) else ""
-    raw_domains = list(allowed_domains or [])
+    raw_domains = str_entries(allowed_domains)
     try:
         return _call(
             "check_member_email",
