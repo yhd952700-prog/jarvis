@@ -46,6 +46,7 @@ from typing import Any, Callable, Dict, List, Optional
 from src.common.atomic_write import atomic_write_text, read_text_with_retry
 from src.common.data_paths import resolve_store_path
 from src.common.engines import data_dir
+from src.common.rule_value import rule_text_or_none, stored_text_or_empty
 
 logger = logging.getLogger(__name__)
 
@@ -227,7 +228,7 @@ class EmailRule:
 
             def _probe(field: str = field) -> tuple[Any, bool]:
                 raw_value = raw.get(field)
-                return str(raw_value or ""), bool(raw_value)
+                return (raw_value if isinstance(raw_value, str) else ""), bool(raw_value)
 
             (value, truthy), ref = probes.run(_probe, ("", False))
             values.append(value)
@@ -257,15 +258,27 @@ class EmailRule:
                 resolved.append("create_task")
             else:
                 resolved.append("")
+        caps = (200, 200, 500, 500, 500, 500, 64)
+        clean = [stored_text_or_empty(resolved[i], max_len=caps[i])
+                 for i in range(7)]
+        # 存量坏形状 fail-closed：非字符串字段读空、enabled 只有
+        # 真 True 才开（"false"/1 不冒充）、未知 action 停用、
+        # 任一字段超界停用（不截断模式冒充原规则）。
+        raw_enabled = raw.get("enabled", True) if isinstance(raw, dict) else True
+        enabled = raw_enabled is True
+        if clean[6] not in _ACTION_CANDIDATES:
+            enabled = False
+        if any(isinstance(resolved[i], str) and len(resolved[i]) > caps[i]
+               for i in range(7)):
+            enabled = False
+        if any(not isinstance(raw.get(f), (str, type(None)))
+               for f in fields if isinstance(raw, dict)):
+            pass  # 非字符串已读空；条件被清则自然不命中
         return cls(
-            id=resolved[0],
-            name=resolved[1],
-            sender_contains=resolved[2],
-            subject_contains=resolved[3],
-            subject_regex=resolved[4],
-            body_contains=resolved[5],
-            action=resolved[6],
-            enabled=resolved[7],
+            id=clean[0], name=clean[1], sender_contains=clean[2],
+            subject_contains=clean[3], subject_regex=clean[4],
+            body_contains=clean[5], action=clean[6] or "create_task",
+            enabled=enabled,
         )
 
 
@@ -290,8 +303,31 @@ def load_rules(path: Optional[Path] = None) -> List[EmailRule]:
             for index in verdict["include"]]
 
 
+def _validate_rule(rule: EmailRule) -> None:
+    caps = {"id": 200, "name": 200, "sender_contains": 500,
+            "subject_contains": 500, "subject_regex": 500,
+            "body_contains": 500, "action": 64}
+    for field, cap in caps.items():
+        if rule_text_or_none(getattr(rule, field, None), max_len=cap) is None:
+            raise ValueError(f"邮件规则字段 {field} 须为有界单行文本")
+    if not isinstance(rule.enabled, bool):
+        raise ValueError("邮件规则 enabled 须为布尔")
+    if not any((rule.sender_contains, rule.subject_contains,
+                rule.subject_regex, rule.body_contains)):
+        raise ValueError("邮件规则至少要有一个命中条件")
+
+
 def save_rules(rules: List[EmailRule], path: Optional[Path] = None) -> Path:
     """写规则文件（原子写）。返回实际落盘路径。"""
+    if len(rules) > 200:
+        raise ValueError("邮件规则过多（上限 200）")
+    seen_ids = set()
+    for rule in rules:
+        _validate_rule(rule)
+        if rule.id:
+            if rule.id in seen_ids:
+                raise ValueError(f"邮件规则 id 重复：{rule.id}")
+            seen_ids.add(rule.id)
     target = Path(path) if path else _rules_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_text(
@@ -343,6 +379,9 @@ def add_rule(rule: EmailRule, path: Optional[Path] = None) -> EmailRule:
     probes.raise_replay(verdict)
     if verdict["compile"]:
         re.compile(rule.subject_regex)  # 正则写错了现在就报错，别等邮件来了
+    _validate_rule(rule)
+    if rule.id and any(r.id == rule.id for r in rules):
+        raise ValueError(f"邮件规则 id 重复：{rule.id}")
     rules.append(rule)
     save_rules(rules, path)
     return rule
@@ -387,7 +426,7 @@ def match_rule(email: EmailMessage, rule: EmailRule) -> bool:
                 def _regex() -> bool:
                     try:
                         return bool(re.search(
-                            rule.subject_regex, email.subject or ""))
+                            rule.subject_regex[:500], (email.subject or "")[:2000]))
                     except re.error:
                         return False
 
@@ -412,7 +451,7 @@ def _plan_steps(email: EmailMessage, step_variant: str) -> List[Dict[str, Any]]:
     steps = [
         {
             "title": "读这封邮件",
-            "what": f"读发件人 {email.sender} 的邮件「{email.subject}」，确认要办什么。",
+            "what": f"读发件人 {str(email.sender)[:200]} 的邮件「{str(email.subject)[:500]}」，确认要办什么。",
             "assignee": "organizer",
             "risk": "low",
         },
@@ -490,8 +529,8 @@ def process_incoming_email(
     probes.raise_replay(verdict)
     summary_status = verdict["summary_status"]
     goal = (
-        f"处理新邮件：发件人 {email.sender}，主题「{email.subject}」。"
-        + (f"摘要：{summary}" if verdict["goal_suffix"] == "summary" else "")
+        f"处理新邮件：发件人 {str(email.sender)[:200]}，主题「{str(email.subject)[:500]}」。"
+        + (f"摘要：{str(summary)[:2000]}" if verdict["goal_suffix"] == "summary" else "")
         + (
             "（摘要待生成：未配置模型，不要凭空编。）"
             if verdict["goal_suffix"] == "pending"
@@ -573,7 +612,7 @@ def _load_seen_ids() -> List[str]:
         return [str(item) for item in []][: verdict["count"]]
     verdict = _judge(
         "seen_load", {"shape": 2, "count": len(loaded)})
-    return [str(item) for item in loaded[: verdict["count"]]]
+    return [item for item in loaded[: verdict["count"]] if isinstance(item, str) and 0 < len(item) <= 200]
 
 
 def _save_seen_ids(ids: List[str]) -> None:
@@ -624,14 +663,16 @@ def poll_gmail_once(
         plan_store = get_workflow_store()
     rules = load_rules()
     client = GmailClient(transport=transport)
-    messages = client.list_recent_unread(max_results=max_results)
+    messages = client.list_recent_unread(max_results=max(1, min(50, int(max_results) if isinstance(max_results, int) and not isinstance(max_results, bool) else 10)))
     seen = _load_seen_ids()
     seen_set = set(seen)
     processed = 0
     matched = 0
     plan_ids: List[str] = []
     for message in messages:
-        message_id = str(message.get("id") or "")
+        if not isinstance(message, dict):
+            continue
+        message_id = message.get("id") if isinstance(message.get("id"), str) else ""
         verdict = _judge("poll_message", {
             "id_present": bool(message_id),
             "in_seen": bool(message_id) and message_id in seen_set,
@@ -640,11 +681,11 @@ def poll_gmail_once(
             continue
         email = EmailMessage(
             message_id=message_id,
-            sender=str(message.get("from") or ""),
-            subject=str(message.get("subject") or ""),
-            snippet=str(message.get("snippet") or ""),
+            sender=stored_text_or_empty(message.get("from"), max_len=500),
+            subject=stored_text_or_empty(message.get("subject"), max_len=2000),
+            snippet=stored_text_or_empty(message.get("snippet"), max_len=5000, multiline=True),
             body="",
-            received_at=str(message.get("date") or ""),
+            received_at=stored_text_or_empty(message.get("date"), max_len=200),
         )
         result = process_incoming_email(
             email, rules,

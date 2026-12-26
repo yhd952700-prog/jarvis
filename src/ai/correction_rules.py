@@ -62,6 +62,13 @@ import time
 import uuid
 from typing import Any, Dict, List, Optional
 
+from src.common.rule_value import (
+    finite_epoch_or_none,
+    rule_label_or_none,
+    rule_text_or_none,
+    single_line_for_block,
+    stored_text_or_empty,
+)
 from src.common.state_audit import state_change_audit
 from src.common.atomic_write import (
     StorageWriteError,
@@ -145,8 +152,10 @@ def _scope_gate(bot: Any) -> tuple[str, str]:
         "eq_raw": [False] * len(_GLOBAL_ALIASES),
         "length": 0,
     }
+    if bot is not None and rule_label_or_none(bot, max_len=10000) is None:
+        raise CorrectionRuleError("Bot 名须为单行文本。")
     try:
-        raw = str(bot or "").strip()
+        raw = (bot or "").strip()
         fact = _scope_fact(raw)
     except BaseException as exc:  # noqa: BLE001 - TS selects
         errors["scope_probe"] = exc
@@ -205,11 +214,15 @@ def _normalise_rows(raw_rows: list[Any]) -> list[dict[str, Any]]:
                           "history_list": False})
             probed.append({})
             continue
-        rule_id = str(raw.get("id") or "").strip()
-        content = str(raw.get("content") or "").strip()
-        status_text = str(raw.get("status") or STATUS_ACTIVE)
-        bot_raw = str(raw.get("bot") or "").strip()
-        source_text = str(raw.get("source") or "")
+        rule_id = stored_text_or_empty(raw.get("id"), max_len=200).strip()
+        content = stored_text_or_empty(
+            raw.get("content"), max_len=2000, multiline=True).strip()
+        status_text = stored_text_or_empty(raw.get("status"), max_len=32) or STATUS_ACTIVE
+        bot_ok = raw.get("bot") is None or rule_label_or_none(raw.get("bot"), max_len=128) is not None
+        bot_raw = stored_text_or_empty(raw.get("bot"), max_len=128).strip() if bot_ok else ""
+        if not bot_ok:
+            content = ""
+        source_text = stored_text_or_empty(raw.get("source"), max_len=10000, multiline=True)
         facts.append({
             "is_dict": True,
             "id_empty": not rule_id,
@@ -240,12 +253,12 @@ def _normalise_rows(raw_rows: list[Any]) -> list[dict[str, Any]]:
             "content": item["content"],
             "source": item["source"][:int(row_verdict["source_keep"])],
             "status": str(row_verdict["status"]),
-            "created_at": raw.get("created_at"),
-            "created_by": str(raw.get("created_by") or "owner"),
-            "revoked_at": raw.get("revoked_at"),
-            "revoked_by": str(raw.get("revoked_by") or ""),
-            "revoke_reason": str(raw.get("revoke_reason") or ""),
-            "history": list(raw.get("history") or [])
+            "created_at": finite_epoch_or_none(raw.get("created_at")),
+            "created_by": stored_text_or_empty(raw.get("created_by"), max_len=200).strip() or "owner",
+            "revoked_at": finite_epoch_or_none(raw.get("revoked_at")),
+            "revoked_by": stored_text_or_empty(raw.get("revoked_by"), max_len=200).strip(),
+            "revoke_reason": stored_text_or_empty(raw.get("revoke_reason"), max_len=2000, multiline=True),
+            "history": [h for h in list(raw.get("history") or []) if isinstance(h, dict)][:100]
             if row_verdict.get("history_list")
             else [],
         })
@@ -304,10 +317,17 @@ class CorrectionRuleStore:
         now: Optional[float] = None,
     ) -> Dict[str, Any]:
         """把一条机主纠正沉淀为常驻规矩并落盘；返回落盘后的规矩。"""
+        if rule_text_or_none(content, max_len=100000, multiline=True) is None:
+            raise CorrectionRuleError("规矩内容须为文本。")
+        by_label = rule_label_or_none(by, max_len=200) if by else "owner"
+        if by_label is None:
+            raise CorrectionRuleError("记录人须为单行文本。")
+        if source and rule_text_or_none(source, max_len=100000, multiline=True) is None:
+            raise CorrectionRuleError("来源须为文本。")
         errors: dict[str, BaseException] = {}
         text = ""
         try:
-            text = str(content or "").strip()
+            text = content.strip()
         except BaseException as exc:  # noqa: BLE001 - TS selects
             errors["content_probe"] = exc
         verdict = _judge(
@@ -324,7 +344,7 @@ class CorrectionRuleStore:
         errors = {}
         source_text = ""
         try:
-            source_text = str(source or "").strip()
+            source_text = (source or "").strip()
         except BaseException as exc:  # noqa: BLE001 - TS selects
             errors["source_probe"] = exc
         verdict = _judge(
@@ -340,22 +360,29 @@ class CorrectionRuleStore:
             "source": source_text[:int(verdict["source_keep"])],
             "status": STATUS_ACTIVE,
             "created_at": ts,
-            "created_by": str(by or "owner"),
+            "created_by": by_label or "owner",
             "revoked_at": None,
             "revoked_by": "",
             "revoke_reason": "",
             "history": [
-                {"event": "created", "at": ts, "by": str(by or "owner")}
+                {"event": "created", "at": ts, "by": by_label or "owner"}
             ],
         }
         with _PROCESS_WRITE_LOCK:
             with self._lock:
                 rules = self._read_all()
+                for existing in rules:
+                    if (existing["status"] == STATUS_ACTIVE
+                            and existing["bot"] == scope
+                            and existing["content"] == text):
+                        return dict(existing)
+                if len(rules) >= 1000:
+                    raise CorrectionRuleError("规矩库已达上限（1000 条），先撤销旧规矩。")
                 rules.append(rule)
                 self._write_all(rules)
         _audit(
             "correction_rule.add",
-            str(by or "owner"),
+            by_label or "owner",
             "success",
             {"rule_id": rule["id"], "bot": scope, "content": text[:200]},
         )
@@ -385,9 +412,11 @@ class CorrectionRuleStore:
         }
         target_raw = ""
         probe_arg = effective_for if effective_for is not None else bot
+        if probe_arg is not None and rule_label_or_none(probe_arg, max_len=10000) is None:
+            raise CorrectionRuleError("Bot 名须为单行文本。")
         if probe_arg is not None:
             try:
-                target_raw = str(probe_arg or "").strip()
+                target_raw = (probe_arg or "").strip()
                 scope_fact = _scope_fact(target_raw)
             except BaseException as exc:  # noqa: BLE001 - TS selects
                 errors["scope_probe"] = exc
@@ -410,10 +439,12 @@ class CorrectionRuleStore:
         return [dict(rules[index]) for index in verdict["indices"]]
 
     def get_rule(self, rule_id: str) -> Optional[Dict[str, Any]]:
+        if rule_label_or_none(rule_id, max_len=200) is None:
+            return None
         errors: dict[str, BaseException] = {}
         rid = ""
         try:
-            rid = str(rule_id or "").strip()
+            rid = rule_id.strip()
         except BaseException as exc:  # noqa: BLE001 - TS selects
             errors["id_probe"] = exc
         rules = self._read_all() if not errors else []
@@ -437,10 +468,17 @@ class CorrectionRuleStore:
 
         幂等：已撤销的规矩再撤销直接返回现状（不重复记审计）。
         """
+        if rule_label_or_none(rule_id, max_len=200) is None:
+            raise CorrectionRuleError("规矩 id 须为单行文本。")
+        by_label = rule_label_or_none(by, max_len=200) if by else "owner"
+        if by_label is None:
+            raise CorrectionRuleError("撤销人须为单行文本。")
+        if reason and rule_text_or_none(reason, max_len=100000, multiline=True) is None:
+            raise CorrectionRuleError("撤销原因须为文本。")
         errors: dict[str, BaseException] = {}
         rid = ""
         try:
-            rid = str(rule_id or "").strip()
+            rid = rule_id.strip()
         except BaseException as exc:  # noqa: BLE001 - TS selects
             errors["id_probe"] = exc
         verdict = _judge(
@@ -470,7 +508,7 @@ class CorrectionRuleStore:
                 errors = {}
                 reason_text = ""
                 try:
-                    reason_text = str(reason or "")
+                    reason_text = reason or ""
                 except BaseException as exc:  # noqa: BLE001
                     errors["reason_probe"] = exc
                 tail = _judge(
@@ -481,7 +519,7 @@ class CorrectionRuleStore:
                     errors)
                 target["status"] = STATUS_REVOKED
                 target["revoked_at"] = ts
-                target["revoked_by"] = str(by or "owner")
+                target["revoked_by"] = by_label or "owner"
                 target["revoke_reason"] = reason_text[
                     :int(tail["reason_keep"])]
                 history = target.setdefault("history", [])
@@ -489,8 +527,8 @@ class CorrectionRuleStore:
                     {
                         "event": "revoked",
                         "at": ts,
-                        "by": str(by or "owner"),
-                        "reason": reason_text,
+                        "by": by_label or "owner",
+                        "reason": reason_text[:2000],
                     }
                 )
                 drop = int(verdict["history_drop"])
@@ -499,10 +537,10 @@ class CorrectionRuleStore:
                 self._write_all(rules)
         _audit(
             "correction_rule.revoke",
-            str(by or "owner"),
+            by_label or "owner",
             "success",
             {"rule_id": rid, "bot": target["bot"],
-             "reason": str(reason or "")},
+             "reason": (reason or "")[:500]},
         )
         return dict(target)
 
@@ -528,8 +566,8 @@ class CorrectionRuleStore:
             "与一般习惯冲突时以规矩为准，绝不重犯已被纠正的做法。",
         ]
         for rule, tag in zip(rules, verdict["tags"], strict=True):
-            label = "全局" if tag == "global" else f"Bot {rule['bot']}"
-            lines.append(f"- （{label}）{rule['content']}")
+            label = "全局" if tag == "global" else f"Bot {single_line_for_block(rule['bot'])}"
+            lines.append(f"- （{label}）{single_line_for_block(rule['content'])}")
         return "\n".join(lines)
 
 
