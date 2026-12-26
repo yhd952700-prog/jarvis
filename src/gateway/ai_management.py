@@ -4480,9 +4480,17 @@ class AIStateManager(SingletonMixin):
     # ── 已注册执行器能力目录（"默认能力"只能从中选） ──
 
     def capability_catalog(self) -> List[Dict[str, Any]]:
-        """真实、已 ACTIVE 的执行器能力清单（员工默认能力的可选集合）。"""
+        """真实、已 ACTIVE 的执行器能力清单（员工默认能力的可选集合）。
+
+        Shape judgement via src.common.catalog_value (catalog-check
+        20261226): bad registry rows are skipped, not poisoning the
+        whole catalog; a failed build is not cached forever; callers
+        get copies and cannot poison the cache.
+        """
         if self._capability_catalog_cache is not None:
-            return self._capability_catalog_cache
+            return [dict(item) for item in self._capability_catalog_cache]
+        from src.common.catalog_value import label_or_empty, label_or_none
+
         catalog: List[Dict[str, Any]] = []
         seen: Set[str] = set()
         try:
@@ -4490,30 +4498,49 @@ class AIStateManager(SingletonMixin):
             from src.ai.tools_local import build_local_tool_registry
 
             registry = build_local_tool_registry()
-            for tool in registry._tools.values():
-                if registry._status.get(tool.tool_id) != ToolStatus.ACTIVE:
+            tools = registry._tools
+            status = registry._status
+            if not isinstance(tools, dict) or not isinstance(status, dict):
+                raise TypeError("tool registry shape invalid")
+            for tool in tools.values():
+                capability = label_or_none(
+                    getattr(tool, "capability", None), 128)
+                tool_id = label_or_none(getattr(tool, "tool_id", None))
+                if capability is None or tool_id is None:
                     continue
-                if tool.capability in seen:
+                if status.get(tool_id) != ToolStatus.ACTIVE:
                     continue
-                seen.add(tool.capability)
+                if capability in seen:
+                    continue
+                seen.add(capability)
                 catalog.append({
-                    "id": tool.capability,
-                    "name": tool.name,
-                    "tool_id": tool.tool_id,
-                    "description": tool.description,
-                    "risk": tool.risk,
+                    "id": capability,
+                    "name": label_or_empty(getattr(tool, "name", None)),
+                    "tool_id": tool_id,
+                    "description": label_or_empty(
+                        getattr(tool, "description", None), 2000),
+                    "risk": label_or_empty(getattr(tool, "risk", None), 64),
                 })
         except Exception as exc:  # noqa: BLE001 - 目录不可用时不伪造能力
             logger.warning("AIStateManager: capability catalog unavailable: %s", exc)
+            return []
         self._capability_catalog_cache = catalog
-        return catalog
+        return [dict(item) for item in catalog]
 
     def _validate_capabilities(self, capabilities: Optional[List[str]]) -> List[str]:
         """默认能力必须来自已注册执行器；未知能力 → 400 并逐条列出。"""
-        if not capabilities:
+        from src.common.catalog_value import capabilities_or_none
+
+        judged = capabilities_or_none(capabilities)
+        if judged is None:
+            raise GoalWorkError(
+                400, "unknown_capability",
+                "默认能力形状无效（须为能力名列表）",
+            )
+        if not judged:
             return []
         known = {item["id"] for item in self.capability_catalog()}
-        unknown = [c for c in capabilities if c not in known]
+        unknown = [c for c in judged if c not in known]
         if unknown:
             raise GoalWorkError(
                 400, "unknown_capability",
@@ -4521,7 +4548,7 @@ class AIStateManager(SingletonMixin):
                 + ", ".join(unknown)
                 + "；可用能力：" + ", ".join(sorted(known)),
             )
-        return list(dict.fromkeys(capabilities))
+        return judged
 
     #: 员工状态 → 界面文案（不暴露任何内部标识）。
     _STATUS_LABELS = {

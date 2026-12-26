@@ -400,33 +400,66 @@ def catalog_from_store(
                 type(exc).__name__,
             )
             return {}
+    # Shape judgement sole authority: src.common.catalog_value
+    # (catalog-check 20261226). A bare owner string is one principal,
+    # never split into characters; "false" flags never read on.
+    from src.common.catalog_value import (
+        base_url_or_none,
+        enabled_or_false,
+        label_or_none,
+        principals_or_empty,
+    )
+
+    judged_visible = (
+        None if visible_to is None
+        else sorted(principals_or_empty(visible_to))
+    )
     try:
         records = store.list_models(
-            visible_to=visible_to, allow_unowned=allow_unowned
+            visible_to=judged_visible,
+            allow_unowned=enabled_or_false(allow_unowned),
         )
     except Exception as exc:  # pragma: no cover - 存储故障
         logger.warning(
             "model router: reading model config failed (%s)", type(exc).__name__
         )
         return {}
+    if not isinstance(records, (list, tuple)):
+        return {}
 
-    allowed = set(allow_owners) if allow_owners is not None else None
+    allowed = (
+        principals_or_empty(allow_owners)
+        if allow_owners is not None else None
+    )
     profiles: Dict[str, ModelProfile] = {}
     for record in records:
-        if not record.get("enabled", True):
+        if not isinstance(record, dict):
             continue
-        owner = str(record.get("owner_principal") or "")
+        if not enabled_or_false(record.get("enabled", True)):
+            continue
+        raw_owner = record.get("owner_principal")
+        if raw_owner is None or raw_owner == "":
+            owner = ""
+        else:
+            owner = label_or_none(raw_owner) or ""
+            if not owner:
+                continue  # unknown ownership never enters routing
         if allowed is not None and owner and owner not in allowed:
             logger.info(
                 "model router: skipping model %s owned by %s (not authorized)",
                 record.get("id"), owner,
             )
             continue
-        model_id = str(record.get("id") or "").strip()
-        provider = str(record.get("provider") or "").strip().lower()
-        model_name = str(record.get("model") or "").strip()
-        if not (model_id and provider and model_name):
+        model_id = label_or_none(record.get("id"))
+        provider_label = label_or_none(record.get("provider"))
+        provider = provider_label.lower() if provider_label else ""
+        model_name = label_or_none(record.get("model"))
+        base_url = base_url_or_none(record.get("base_url"))
+        if not (model_id and provider and model_name) \
+                or base_url is None:
             continue
+        if model_id in profiles:
+            continue  # duplicate id: first record wins
         # Key 级限额（S3-3 A1）：已吊销 / 模型超范围 / 花费达上限的 Key
         # 不进路由候选。没有限额行的 Key 不受影响（存量行为不变）。
         try:
@@ -453,8 +486,8 @@ def catalog_from_store(
             model_name=model_name,
             tier=_tier_for(provider),
             capabilities=_capabilities_for_provider(provider),
-            base_url=str(record.get("base_url") or ""),
-            vendor=vendor_for(provider, record.get("base_url")),
+            base_url=base_url,
+            vendor=vendor_for(provider, base_url),
         )
     return profiles
 

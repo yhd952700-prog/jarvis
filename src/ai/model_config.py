@@ -352,13 +352,23 @@ def _row_verified(row: sqlite3.Row) -> Optional[str]:
 
 
 def _visible(owner: str, visible_to: Optional[Sequence[str]], allow_unowned: bool) -> bool:
-    """Key 可见性：``visible_to=None`` 表示进程内部调用，不设限。"""
+    """Key 可见性：``visible_to=None`` 表示进程内部调用，不设限。
+
+    Shape judgement via src.common.catalog_value (catalog-check
+    20261226): a bare string is one principal, never substring /
+    character matching; only real True allows unowned.
+    """
     if visible_to is None:
         return True
+    from src.common.catalog_value import (
+        enabled_or_false,
+        principals_or_empty,
+    )
+
     if not owner:
         # 空归属 = 账号体系上线前创建，归根账号所有；只有根视角可见。
-        return allow_unowned
-    return owner in visible_to
+        return enabled_or_false(allow_unowned)
+    return owner in principals_or_empty(visible_to)
 
 
 def _usable(
@@ -379,9 +389,14 @@ def _usable(
         return False
     if allow_owners is None:
         return True
+    from src.common.catalog_value import (
+        enabled_or_false,
+        principals_or_empty,
+    )
+
     if not owner:
-        return bool(allow_unowned)
-    return owner in allow_owners
+        return enabled_or_false(allow_unowned)
+    return owner in principals_or_empty(allow_owners)
 
 
 class ModelConfigStore:

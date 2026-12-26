@@ -263,16 +263,35 @@ def scan_catalog() -> List[Dict[str, Any]]:
         row: Dict[str, Any] = {"path": path, "kind": kind}
         try:
             summary = inspect_path(path)
+            if not isinstance(summary, dict):
+                raise TypeError("inspect summary is not a dict")
+            # Shape judgement via src.common.catalog_value
+            # (catalog-check 20261226): list fields never ride as
+            # repr, "false" never reads as has_scripts, a bare
+            # entrypoints string is not an entrypoint list.
+            from src.common.catalog_value import (
+                capabilities_or_none,
+                enabled_or_false,
+                label_or_empty,
+            )
+
+            raw_entrypoints = summary.get("entrypoints")
+            entrypoints = capabilities_or_none(
+                raw_entrypoints
+                if isinstance(raw_entrypoints, (list, tuple)) else None)
             row.update(
                 {
-                    "name": summary.get("name") or "",
-                    "version": summary.get("version") or "",
-                    "author": summary.get("author") or "",
-                    "description": summary.get("description") or "",
-                    "source_tier": summary.get("source_tier") or "third_party",
-                    "category": summary.get("category") or "",
-                    "has_scripts": bool(summary.get("has_scripts")),
-                    "entrypoints": summary.get("entrypoints") or [],
+                    "name": label_or_empty(summary.get("name")),
+                    "version": label_or_empty(summary.get("version"), 64),
+                    "author": label_or_empty(summary.get("author")),
+                    "description": label_or_empty(
+                        summary.get("description"), 2000),
+                    "source_tier": label_or_empty(
+                        summary.get("source_tier"), 64) or "third_party",
+                    "category": label_or_empty(summary.get("category")),
+                    "has_scripts": enabled_or_false(
+                        summary.get("has_scripts")),
+                    "entrypoints": entrypoints or [],
                     "error": "",
                 }
             )
@@ -281,7 +300,7 @@ def scan_catalog() -> List[Dict[str, Any]]:
                 {
                     "name": name,
                     "version": "",
-                    "error": f"{type(exc).__name__}: {exc}",
+                    "error": f"{type(exc).__name__}: {exc}"[:500],
                 }
             )
         entries.append(row)
@@ -310,6 +329,8 @@ def catalog_with_install_state(
     """
     if records is None:
         records = SkillStore().list_records()
+    if not isinstance(records, (list, tuple)):
+        records = []
     identity: Dict[str, int] = {}
 
     def ident(text: str) -> int:
@@ -317,11 +338,21 @@ def catalog_with_install_state(
             identity[text] = len(identity)
         return identity[text]
 
+    # Shape judgement via src.common.catalog_value (catalog-check
+    # 20261226): non-dict / nameless records never match a catalog
+    # entry (an empty name must not read as installed), duplicate
+    # names first record wins.
+    from src.common.catalog_value import label_or_empty
+
     record_rows: List[Dict[str, Any]] = []
     record_name_ids: List[int] = []
     by_name: Dict[str, Dict[str, Any]] = {}
     for record in records:
-        name_key = str(record.get("name") or "").casefold()
+        if not isinstance(record, dict):
+            continue
+        name_key = label_or_empty(record.get("name")).casefold()
+        if not name_key or name_key in by_name:
+            continue
         record_name_ids.append(ident(name_key))
         by_name[name_key] = record
         record_rows.append(record)
@@ -330,14 +361,15 @@ def catalog_with_install_state(
     refills: List[Dict[str, Any]] = []
     for entry in scan_catalog():
         row = dict(entry)
-        name_key = str(entry.get("name") or "").casefold()
-        installed = by_name.get(name_key)
+        name_key = label_or_empty(entry.get("name")).casefold()
+        installed = by_name.get(name_key) if name_key else None
         refill: Dict[str, Any] = {}
         left = right = None
         if installed is not None:
-            refill["skill_id"] = installed.get("id")
-            refill["installed_version"] = str(
-                installed.get("version") or "")
+            refill["skill_id"] = label_or_empty(
+                installed.get("id")) or None
+            refill["installed_version"] = label_or_empty(
+                installed.get("version"), 64)
             left, right = _segment_facts(
                 refill["installed_version"],
                 entry.get("version") or "",
