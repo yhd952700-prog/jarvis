@@ -21,8 +21,14 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from src.common.approval_value import (
+    action_or_none, approval_id_or_none, clean_stored_action,
+    clean_stored_subject, epoch_or_none, risk_level_or_none,
+    space_id_or_none, status_or_none, stored_risk_level,
+    subject_or_none)
 from src.common.owner_value import decider_allowed
-from src.common.principal_names import normalize_principal
+from src.common.principal_names import (
+    normalize_principal, principal_or_none, principals_or_empty)
 from src.common.reason_value import decision_reason_or_none
 
 from .observability import observe
@@ -107,23 +113,29 @@ AI_GATE_KIND = "ai_gate"
 
 def _epoch(value: Any) -> float:
     """ISO text / epoch -> epoch float; unparseable -> now (legacy rows
-    always carried ISO created_at; never fabricate ordering)."""
-    if isinstance(value, (int, float)):
-        return float(value)
-    from src.common.iso_time import iso_epoch_or_none
+    always carried ISO created_at; never fabricate ordering).
 
-    # naive 存量行按 UTC（本仓口径），不能按本机时区读偏。
-    epoch = iso_epoch_or_none(str(value))
-    if epoch is None:
-        return datetime.now(timezone.utc).timestamp()
-    return epoch
+    Judgement归 approval_value.epoch_or_none：bool/inf/巨值不是
+    epoch（此前 float(10**400) OverflowError 崩迁移、inf 原样
+    落账再崩启动读面）。"""
+    epoch = epoch_or_none(value)
+    if epoch is not None:
+        return epoch
+    if isinstance(value, str):
+        from src.common.iso_time import iso_epoch_or_none
+
+        # naive 存量行按 UTC（本仓口径），不能按本机时区读偏。
+        parsed = epoch_or_none(iso_epoch_or_none(value))
+        if parsed is not None:
+            return parsed
+    return datetime.now(timezone.utc).timestamp()
 
 
 def _from_epoch(value: Any) -> datetime:
-    try:
-        return datetime.fromtimestamp(float(value), tz=timezone.utc)
-    except (TypeError, ValueError, OSError):
+    epoch = epoch_or_none(value)
+    if epoch is None:
         return datetime.now(timezone.utc)
+    return datetime.fromtimestamp(epoch, tz=timezone.utc)
 
 
 def approval_space_visible(
@@ -136,23 +148,46 @@ def approval_space_visible(
     非成员/异常一律 False（fail-closed）。space_id 为空
     （global_legacy/未绑定）返回 True——其可见性由调用方既有账号
     口径决定，本函数不放宽也不收窄 legacy。"""
-    space_id = str(space_id or "").strip()
-    if not space_id:
-        return True
-    principals = [str(x) for x in (principals or []) if str(x or "")]
-    if not principals:
+    # 判定归 approval_value/principal_names（approval-check-b2）：
+    # 垃圾 space_id 不 str() 化成假 Space 查 membership；裸字符串
+    # principals 是一个主体、绝不逐字拆（"alice" 曾拆出 "a" 的
+    # membership）；roles 裸字符串是一个角色、精确匹配绝不子串
+    # （role "own" 曾命中 roles="owner"）。
+    judged_space = space_id_or_none(space_id)
+    if judged_space is None:
         return False
+    if not judged_space:
+        return True
+    judged_principals = principals_or_empty(principals)
+    if not judged_principals:
+        return False
+    if roles is None:
+        judged_roles = None
+    elif isinstance(roles, str):
+        judged_roles = {roles.strip().lower()} if roles.strip() else set()
+    else:
+        try:
+            judged_roles = {
+                r.strip().lower() for r in roles
+                if isinstance(r, str) and r.strip()}
+        except TypeError:
+            return False
+        if not judged_roles:
+            return False
     try:
         from src.company_space import company_space_store_if_exists
 
         store = company_space_store_if_exists()
         if store is None:
             return False
-        for principal in principals:
-            membership = store.get_membership(space_id, principal)
+        for principal in judged_principals:
+            membership = store.get_membership(judged_space, principal)
             if membership is None:
                 continue
-            if not roles or membership.get("role") in roles:
+            if judged_roles is None:
+                return True
+            role = membership.get("role")
+            if isinstance(role, str) and role.strip().lower() in judged_roles:
                 return True
         return False
     except Exception:  # noqa: BLE001 - 判定不可用 fail-closed
@@ -227,8 +262,24 @@ class ApprovalWorkflow:
             " status, created_at, decided_at, decided_by, reason,"
             f" {space_expr} FROM ai_gate_approvals").fetchall()
         for row in rows:
+            # 存量行同走 approval_value 判定（approval-check-b2）：
+            # 坏 id/坏 requester 行不迁入（无主单谁都能决，宁可
+            # 不成立）；未知 status 读 pending 重新问人、绝不读
+            # approved；pending 行 decided_at 保持 NULL（此前
+            # _epoch(None) 读成 now，未决单带假决定时刻）；blob/
+            # 垃圾文本清洗，risk 未知读 HIGH 不读 LOW。
+            approval_id = approval_id_or_none(row[0])
+            requester = principal_or_none(row[3])
+            if approval_id is None or requester is None:
+                continue
             created = _epoch(row[6])
-            decided = _epoch(row[7])
+            status = status_or_none(row[5]) or "pending"
+            decided = _epoch(row[7]) if status != "pending" and row[7] else None
+            subject = clean_stored_subject(row[1])
+            action = clean_stored_action(row[2])
+            decided_by = principal_or_none(row[8]) or ""
+            reason = clean_stored_action(row[9])
+            space = space_id_or_none(row[10]) or ""
             conn.execute(
                 "INSERT OR IGNORE INTO workflow_approvals"
                 " (approval_id, run_id, step_id, node_id, def_id, title,"
@@ -239,10 +290,10 @@ class ApprovalWorkflow:
                 "  risk_level)"
                 " VALUES (?,'','','','ai-gate',?,?,'','[]',?,?, '',?,?,?,"
                 "         NULL,?,?, 'ai_gate',?,?, 'ai_gate','',?,?,?)",
-                (row[0], row[1] or "", row[2] or "", row[5] or "pending",
-                 row[3] or "", row[8] or "", row[9] or "", created,
-                 decided, decided or created, row[3] or "", row[2] or "",
-                 row[10] or "", row[3] or "", row[4] or "LOW"),
+                (approval_id, subject, action, status,
+                 requester, decided_by, reason, created,
+                 decided, decided or created, requester, action,
+                 space, requester, stored_risk_level(row[4])),
             )
         conn.execute("DROP TABLE ai_gate_approvals")
         conn.commit()
@@ -262,17 +313,32 @@ class ApprovalWorkflow:
             return
         loaded: Dict[str, ApprovalRequest] = {}
         for row in rows:
-            try:
-                status = ApprovalStatus(row[5])
-            except ValueError:
+            # 存量坏行清洗（approval-check-b2）：大小写 status 归一
+            # 不再整单消失；坏 id/坏 requester 行跳过（无主单谁都
+            # 能决，fail-closed 不成立）；blob/垃圾文本清洗不崩
+            # JSON 面；risk 未知读 HIGH；inf/巨值时刻读 now 不崩
+            # 启动；重复 id 首条为准不后写覆盖。
+            approval_id = approval_id_or_none(row[0])
+            status_text = status_or_none(row[5])
+            requester = principal_or_none(row[3])
+            if approval_id is None or status_text is None or requester is None:
                 continue
+            if approval_id in loaded:
+                continue
+            status = ApprovalStatus(status_text)
             req = ApprovalRequest(
-                id=row[0], subject=row[1], action=row[2], requester=row[3],
-                risk_level=row[4] or "LOW", status=status,
+                id=approval_id,
+                subject=clean_stored_subject(row[1]),
+                action=clean_stored_action(row[2]),
+                requester=requester,
+                risk_level=stored_risk_level(row[4]), status=status,
                 created_at=_from_epoch(row[6]),
-                decided_at=_from_epoch(row[7]) if row[7] else None,
-                decided_by=row[8] or None, reason=row[9] or None,
-                space_id=row[10] or None,
+                decided_at=(_from_epoch(row[7])
+                            if status != ApprovalStatus.PENDING and row[7]
+                            else None),
+                decided_by=principal_or_none(row[8]),
+                reason=clean_stored_action(row[9]) or None,
+                space_id=space_id_or_none(row[10]) or None,
             )
             loaded[req.id] = req
         # DB 为跨进程真相: 整集替换, 他进程新单/决定/删除即时可见;
@@ -343,14 +409,23 @@ class ApprovalWorkflow:
     def _in_scope(req: ApprovalRequest, space_id: Optional[str]) -> bool:
         # space_id=None 为内部无作用域读；给定作用域时须全等，
         # global_legacy（None）永不匹配任何 Space（默认不可见）。
-        return space_id is None or req.space_id == space_id
+        # 垃圾作用域（list 等）永不匹配，不 str() 化成假 Space。
+        if space_id is None:
+            return True
+        judged = space_id_or_none(space_id)
+        return bool(judged) and req.space_id == judged
 
     def get_request(
         self, request_id: str, space_id: Optional[str] = None
     ) -> Optional[ApprovalRequest]:
-        """按 id 取一条审批（含已决）；不存在/跨 Space 返回 None。"""
+        """按 id 取一条审批（含已决）；不存在/跨 Space 返回 None。
+
+        坏 id（list/dict 等）读缺失，绝不 unhashable 崩读面。"""
+        judged_id = approval_id_or_none(request_id)
+        if judged_id is None:
+            return None
         self._refresh()
-        req = self._requests.get(request_id)
+        req = self._requests.get(judged_id)
         return req if req is not None and self._in_scope(req, space_id) else None
 
     @observe("approval.submit")
@@ -367,22 +442,37 @@ class ApprovalWorkflow:
         Space 归属写入时定版：显式 space_id 优先，否则服务端按
         requester 的 bot 绑定解析（resolve_bot_space，绑定为唯一
         权威）；解析不到为 None（global_legacy 口径），不猜测。
+
+        形状判定归 approval_value（approval-check-b2）：subject
+        单行有界、action 有界、requester 严格主体（空/role: 保留
+        名拒绝——无主单谁都能决）、risk 词表、space_id token；
+        非法 ValueError 拒绝、单不成立，绝不落半行/repr。
         """
-        requester = normalize_principal(requester)
-        resolved_space = str(space_id or "").strip() or None
+        judged_subject = subject_or_none(subject)
+        judged_action = action_or_none(action)
+        judged_requester = principal_or_none(requester)
+        judged_risk = risk_level_or_none(risk_level)
+        judged_space = space_id_or_none(space_id)
+        if (judged_subject is None or judged_action is None
+                or judged_requester is None or judged_risk is None
+                or judged_space is None):
+            raise ValueError("invalid approval request shape")
+        requester = judged_requester
+        resolved_space = judged_space or None
         if resolved_space is None:
             try:
                 from src.company_space import resolve_bot_space
 
-                resolved_space = resolve_bot_space(requester)
+                resolved_space = space_id_or_none(
+                    resolve_bot_space(requester)) or None
             except Exception:  # noqa: BLE001 - 解析失败按未绑定，不假装
                 resolved_space = None
         req = ApprovalRequest(
             id=f"apr_{uuid.uuid4().hex[:12]}",
-            subject=subject,
-            action=action,
+            subject=judged_subject,
+            action=judged_action,
             requester=requester,
-            risk_level=risk_level,
+            risk_level=judged_risk,
             space_id=resolved_space,
         )
         # F1 fail-closed：先落盘、后入内存。落盘失败抛 503 语义错误，
@@ -434,6 +524,10 @@ class ApprovalWorkflow:
     ) -> Optional[ApprovalRequest]:
         # 全程串行：查 pending→审计→落盘→推进内存不可交错，
         # 并发双 decide 恰一成功、审计不双写。
+        judged_id = approval_id_or_none(request_id)
+        if judged_id is None:
+            return None  # 坏 id 读缺失，绝不 unhashable 崩决定面
+        request_id = judged_id
         approver = normalize_principal(approver)
         # 理由核查 2026-12-26：非字符串/超长理由拒绝决定、
         # 留 pending 可重试，不静默截断人类证据；合法理由
@@ -569,6 +663,10 @@ class ApprovalWorkflow:
         审计链保留原决定事件（证据不删），重试再写一条。落盘失败
         抛 ApprovalPersistError，内存不推进。
         """
+        judged_id = approval_id_or_none(request_id)
+        if judged_id is None:
+            return False
+        request_id = judged_id
         self._refresh()
         with self._state_lock:
             req = self._requests.get(request_id)
