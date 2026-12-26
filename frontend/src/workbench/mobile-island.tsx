@@ -179,8 +179,8 @@ export function MobileDetailHeadView({ snap, bridge }: { snap: MobileSnapshot; b
         <b>{e ? e.name : "AI 员工"}</b>
         <div className="ph-chat-state" title={e ? e.stateLabel : ""}>{e ? e.stateLabel : ""}</div>
       </div>
-      <button type="button" className="chip" onClick={() => bridge.onComputer()}>电脑</button>
-      <button type="button" className="chip" onClick={() => bridge.onProfile()}>员工资料</button>
+      <button type="button" className="chip ph-head-key" aria-label="电脑" title="电脑" onClick={() => bridge.onComputer()}>电脑</button>
+      <button type="button" className="chip ph-head-key" aria-label="员工资料" title="员工资料" onClick={() => bridge.onProfile()}>员工资料</button>
     </>
   );
 }
