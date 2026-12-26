@@ -16097,8 +16097,12 @@ class SidecarSupervisor:
                         or self._state
                         is SupervisorState.STOPPING):
                     return
-                held = list(self._survivors)
-            if held:
+                # Spawning held (310B): tick judged
+                # only survivors; ownerless spawning
+                # tree stood unreaped (309B twin).
+                held = [self._spawning_child,
+                        *self._survivors]
+            if any(c is not None for c in held):
                 self._reap_orphans(generation)
                 return
             # Clean-candidate confirm (246B): 212B-245B
@@ -16162,8 +16166,11 @@ class SidecarSupervisor:
                     return
                 confirm = [
                     candidate
-                    for candidate in self._survivors
-                    if candidate is not self._child]
+                    for candidate in (
+                        self._spawning_child,
+                        *self._survivors)
+                    if candidate is not None
+                    and candidate is not self._child]
             if self._any_survivor_standing(confirm):
                 self._reap_orphans(generation)
 
@@ -16312,8 +16319,11 @@ class SidecarSupervisor:
                         or self._state
                         is SupervisorState.STOPPING):
                     return
-                held = list(self._survivors)
-            if held:
+                # Spawning held (310B): owner tick
+                # twin of probe tick above.
+                held = [self._spawning_child,
+                        *self._survivors]
+            if any(c is not None for c in held):
                 self._reap_orphans(generation)
                 return
             # Clean-candidate confirm (247B): 212B-246B
@@ -16381,8 +16391,11 @@ class SidecarSupervisor:
                     return
                 confirm = [
                     candidate
-                    for candidate in self._survivors
-                    if candidate is not self._child
+                    for candidate in (
+                        self._spawning_child,
+                        *self._survivors)
+                    if candidate is not None
+                    and candidate is not self._child
                     and candidate is not exclude]
             if self._any_survivor_standing(confirm):
                 self._reap_orphans(generation)
