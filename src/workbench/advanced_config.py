@@ -368,7 +368,12 @@ def notification_allowed(config: Any, event: str) -> bool:
     """
     if event not in NOTIFY_EVENTS:
         return True
-    notif = ((config or {}).get("collaboration") or {}).get("notifications") or {}
+    # 形状判定（notify-check）：非 dict 配置读默认全开，不崩；
+    # 只有规范 False 关（写面 _bool 已规范化，垃圾读默认）。
+    collab = config.get("collaboration") if isinstance(config, dict) else None
+    notif = collab.get("notifications") if isinstance(collab, dict) else None
+    if not isinstance(notif, dict):
+        return True
     return notif.get(event) is not False
 
 

@@ -385,7 +385,12 @@ def _load_store() -> Dict[str, Any]:
         loaded = json.loads(_store_path().read_text(encoding="utf-8"))
         if isinstance(loaded, dict):
             loaded.setdefault("enabled", False)
-            loaded.setdefault("subscriptions", [])
+            rows = loaded.get("subscriptions")
+            # 形状判定：非列表/非 dict 行读空，不让计数与发送崩
+            # （notify-check；损坏文件覆盖口径登记残留）。
+            loaded["subscriptions"] = (
+                [row for row in rows if isinstance(row, dict)]
+                if isinstance(rows, list) else [])
             return loaded
     except Exception:  # noqa: BLE001 - 文件不存在/损坏按空库处理，不炸推送
         pass
@@ -406,24 +411,45 @@ def _save_store(store: Dict[str, Any]) -> None:
 
 
 def push_enabled() -> bool:
+    from src.common.notify_value import push_enabled_value
+
     with _LOCK:
-        return bool(_load_store().get("enabled"))
+        return push_enabled_value(_load_store().get("enabled"))
 
 
 def set_push_enabled(enabled: bool) -> Dict[str, Any]:
+    from src.common.notify_value import push_enabled_value
+
     with _store_write_txn():
         store = _load_store()
-        store["enabled"] = bool(enabled)
+        # 只有规范 True 开：bool("false") 不许把推送打开。
+        store["enabled"] = push_enabled_value(enabled)
         _save_store(store)
         return {"enabled": store["enabled"], "subscriptions": len(store["subscriptions"])}
 
 
 def add_subscription(account: str, subscription: Dict[str, Any]) -> Dict[str, Any]:
     """登记一条浏览器订阅（同账号同 endpoint 覆盖更新密钥）。"""
-    endpoint = str(subscription.get("endpoint") or "").strip()
-    keys = subscription.get("keys") or {}
-    p256dh = str(keys.get("p256dh") or "").strip()
-    auth = str(keys.get("auth") or "").strip()
+    from src.common.notify_value import (
+        PUSH_SUBSCRIPTIONS_PER_ACCOUNT_MAX,
+        push_account_or_none,
+        push_enabled_value,
+        subscription_key_or_none,
+    )
+
+    clean_account = push_account_or_none(account)
+    if clean_account is None or not isinstance(subscription, dict):
+        raise ValueError("订阅不完整：账号或订阅格式不对。")
+    raw_endpoint = subscription.get("endpoint")
+    endpoint = raw_endpoint.strip() if isinstance(raw_endpoint, str) else ""
+    keys = subscription.get("keys")
+    if not isinstance(keys, dict):
+        raise ValueError("订阅不完整：需要 https endpoint 与 keys.p256dh / keys.auth。")
+    # p256dh 是 65 字节未压缩点（b64url 约 87 字），auth 是
+    # 16 字节（约 22 字）；list/带空格的假键拒绝，不 str() 化。
+    p256dh = subscription_key_or_none(
+        keys.get("p256dh"), min_len=80, max_len=128)
+    auth = subscription_key_or_none(keys.get("auth"), min_len=16, max_len=64)
     if not endpoint or not p256dh or not auth:
         raise ValueError("订阅不完整：需要 https endpoint 与 keys.p256dh / keys.auth。")
     # 防 SSRF（P1 N2）：不合规 endpoint 拒绝保存（白名单域名 + 443 +
@@ -431,16 +457,20 @@ def add_subscription(account: str, subscription: Dict[str, Any]) -> Dict[str, An
     endpoint = validate_push_endpoint(endpoint)
     with _store_write_txn():
         store = _load_store()
-        if not store.get("enabled"):
+        if not push_enabled_value(store.get("enabled")):
             raise ValueError("推送总开关还没开：先开启推送，再登记订阅。")
         rows = [
             row
             for row in store["subscriptions"]
-            if not (row.get("account") == account and row.get("endpoint") == endpoint)
+            if not (row.get("account") == clean_account
+                    and row.get("endpoint") == endpoint)
         ]
+        mine = sum(1 for row in rows if row.get("account") == clean_account)
+        if mine >= PUSH_SUBSCRIPTIONS_PER_ACCOUNT_MAX:
+            raise ValueError("本账号订阅设备已达上限，先注销旧设备。")
         rows.append(
             {
-                "account": account,
+                "account": clean_account,
                 "endpoint": endpoint,
                 "keys": {"p256dh": p256dh, "auth": auth},
                 "created_at": int(time.time()),
@@ -452,13 +482,19 @@ def add_subscription(account: str, subscription: Dict[str, Any]) -> Dict[str, An
 
 
 def remove_subscription(account: str, endpoint: str) -> Dict[str, Any]:
+    from src.common.notify_value import push_account_or_none
+
+    clean_account = push_account_or_none(account)
+    clean_endpoint = endpoint.strip() if isinstance(endpoint, str) else ""
     with _store_write_txn():
         store = _load_store()
         before = len(store["subscriptions"])
         store["subscriptions"] = [
             row
             for row in store["subscriptions"]
-            if not (row.get("account") == account and row.get("endpoint") == endpoint)
+            if not (clean_account is not None
+                    and row.get("account") == clean_account
+                    and row.get("endpoint") == clean_endpoint)
         ]
         _save_store(store)
         return {"removed": before - len(store["subscriptions"])}
@@ -480,12 +516,15 @@ def push_status(account: Optional[str] = None) -> Dict[str, Any]:
         if account is None
         else sum(1 for row in store["subscriptions"] if row.get("account") == account)
     )
+    from src.common.notify_value import push_enabled_value
+
     return {
-        "enabled": bool(store.get("enabled")),
+        "enabled": push_enabled_value(store.get("enabled")),
         "backend": push_backend(),
         "subscriptions_here": mine,
         "subscriptions_total": len(store["subscriptions"]),
-        "vapid_public_key": vapid_public_key() if store.get("enabled") else "",
+        "vapid_public_key": vapid_public_key()
+        if push_enabled_value(store.get("enabled")) else "",
         "note": "推送默认关；开启后简报与提醒只推通用文案，不带正文。",
     }
 
@@ -524,25 +563,23 @@ def send_push(
     只发 account 归属账号的订阅；account 为空 fail-closed 不广播
     （P1 N3），只记日志并返回 reason=no_account，调用方据此记台账。
     """
-    if not str(account or "").strip():
-        logger.warning("推送未带归属账号，按 fail-closed 不广播（title=%s）",
-                       payload.get("title", ""))
+    from src.common.notify_value import push_account_or_none, push_payload_or_none
+
+    clean_account = push_account_or_none(account)
+    if clean_account is None:
+        logger.warning("推送未带归属账号，按 fail-closed 不广播")
         return {"sent": 0, "failed": 0, "reason": "no_account"}
+    # 负载判定（notify-check）：标题/正文垃圾拒绝发送；url 只收
+    # 同源路径、tag 有界，垃圾 extras 丢弃不带出。
+    wire = push_payload_or_none(payload)
+    if wire is None:
+        return {"sent": 0, "failed": 0, "reason": "invalid_payload"}
     if not push_enabled():
         return {"sent": 0, "failed": 0, "reason": "disabled"}
-    rows = list_subscriptions(str(account).strip())
+    rows = list_subscriptions(clean_account)
     if not rows:
         return {"sent": 0, "failed": 0, "reason": "no_subscriptions"}
     post = poster or _default_poster
-    # url/tag 是可选深链字段（S3-2 手机批文）：给了才带，SW 点击时按
-    # url 打开、按 tag 折叠同一条通知；不给时与旧口径完全一致。
-    wire: Dict[str, str] = {
-        "title": payload.get("title", ""),
-        "body": payload.get("body", ""),
-    }
-    for extra in ("url", "tag"):
-        if payload.get(extra):
-            wire[extra] = str(payload[extra])
     plaintext = json.dumps(wire, ensure_ascii=False).encode("utf-8")
     sent = failed = 0
     dead: List[str] = []

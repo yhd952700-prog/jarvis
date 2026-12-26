@@ -618,27 +618,50 @@ def push_notice(kind: str, title: str, body: str, *, owner: str = "",
     """
     if kind not in NOTICE_KINDS:
         raise ValueError(f"通知只分四类：{', '.join(NOTICE_KINDS)}，不推过程流水")
-    resolved_event = str(event or _NOTICE_KIND_EVENT.get(kind) or "")
-    if _notice_filtered_by_preference(owner, bot_id, resolved_event):
+    from src.common.notify_value import (
+        NOTICE_STORE_MAX,
+        notice_body_or_none,
+        notice_owner_or_none,
+        notice_title_or_none,
+    )
+
+    clean_title = notice_title_or_none(title)
+    clean_body = notice_body_or_none(body)
+    clean_owner = notice_owner_or_none(owner)
+    clean_bot = notice_owner_or_none(bot_id)
+    if clean_title is None or clean_body is None \
+            or clean_owner is None or clean_bot is None:
+        raise ValueError("通知标题/正文/归属格式不对，拒绝记录")
+    # 未知事件不原样落盘：读作 kind 的事件（偏好过滤口径不变）。
+    resolved_event = event if event in _NOTICE_KIND_EVENT.values() \
+        else _NOTICE_KIND_EVENT.get(kind, "")
+    if _notice_filtered_by_preference(clean_owner, clean_bot, resolved_event):
         return {
-            "id": None, "kind": kind, "title": str(title), "body": str(body),
-            "owner": str(owner or ""), "bot_id": str(bot_id),
+            "id": None, "kind": kind, "title": clean_title,
+            "body": clean_body, "owner": clean_owner, "bot_id": clean_bot,
             "event": resolved_event, "suppressed": True,
             "suppressed_reason": "notification_preference_off",
         }
     notice = {
         "id": str(uuid.uuid4()),
         "kind": kind,
-        "title": str(title),
-        "body": str(body),
-        "owner": str(owner or ""),
-        "bot_id": str(bot_id or ""),
+        "title": clean_title,
+        "body": clean_body,
+        "owner": clean_owner,
+        "bot_id": clean_bot,
         "event": resolved_event,
         "created_at": _now_iso(),
         "acked": False,
     }
     state = _load_notice_state()
-    state.setdefault("notifications", []).append(notice)
+    items = state.setdefault("notifications", [])
+    items.append(notice)
+    # 存量封顶：已确认的最旧先走，仍超才走最旧未确认，状态文件
+    # 不无限涨（notify-check）。
+    while len(items) > NOTICE_STORE_MAX:
+        drop = next((i for i, n in enumerate(items)
+                     if n.get("acked") is True), 0)
+        items.pop(drop)
     save_state(state)
     try:
         publish_push("notice", {"type": "notice", "at": notice["created_at"], "data": notice})
@@ -672,30 +695,52 @@ def _notice_belongs_to(notice: Dict[str, Any], owner: str,
     无主通知此前对所有人可见、ack-all 还会被任何人顺手确认——
     共享即泄漏+抹除。root 也只见自己+无主，不见他人通知。
     """
-    notice_owner = str(notice.get("owner") or "")
+    raw_owner = notice.get("owner")
+    notice_owner = raw_owner if isinstance(raw_owner, str) else ""
     if notice_owner:
         return bool(owner) and notice_owner == owner
     return bool(is_root)
 
 
+def _notice_out(notice: Dict[str, Any]) -> Dict[str, Any]:
+    """对外形状：存量坏类型读空/未确认，不把容器原样送出。"""
+    from src.common.notify_value import notice_acked, notice_text_or_empty
+
+    out = dict(notice)
+    for field in ("id", "kind", "title", "body", "owner", "bot_id",
+                  "event"):
+        out[field] = notice_text_or_empty(notice.get(field))
+    out["acked"] = notice_acked(notice.get("acked"))
+    return out
+
+
 def list_notices(owner: str = "", *, only_unacked: bool = False,
                  is_root: bool = False) -> List[Dict[str, Any]]:
+    from src.common.notify_value import notice_acked
+
     items = [n for n in _load_notice_state().get("notifications", [])
              if _notice_belongs_to(n, owner, is_root)]
     if only_unacked:
-        items = [n for n in items if not n.get("acked")]
+        items = [n for n in items if not notice_acked(n.get("acked"))]
     # 存量通知 created_at 可能混型（数值 epoch vs ISO 串），str 归一
     # 防 sorted 混型崩；id 作同刻 tiebreaker 保确定序。
-    return sorted(
+    ordered = sorted(
         items,
-        key=lambda n: (str(n.get("created_at") or ""), str(n.get("id") or "")),
+        key=lambda n: (str(n.get("created_at") or ""),
+                       n.get("id") if isinstance(n.get("id"), str) else ""),
         reverse=True)
+    return [_notice_out(n) for n in ordered]
 
 
 def ack_notice(notice_id: str) -> bool:
+    from src.common.notify_value import notice_id_or_none
+
+    wanted = notice_id_or_none(notice_id)
+    if wanted is None:
+        return False
     state = _load_notice_state()
     for notice in state.get("notifications", []):
-        if str(notice.get("id")) == str(notice_id):
+        if notice.get("id") == wanted:
             notice["acked"] = True
             save_state(state)
             return True
@@ -703,15 +748,24 @@ def ack_notice(notice_id: str) -> bool:
 
 
 def delete_notice(notice_id: str) -> bool:
-    """E6 568 通知删除：从通知记录中移除一条（不存在返回 False）。"""
+    """E6 568 通知删除：从通知记录中移除一条（不存在返回 False）。
+
+    只删第一条同 id：存量重复 id 时不顺手删掉他人同 id 通知
+    （端点归属判定看的也是第一条，两口径一致）。
+    """
+    from src.common.notify_value import notice_id_or_none
+
+    wanted = notice_id_or_none(notice_id)
+    if wanted is None:
+        return False
     state = _load_notice_state()
     items = state.get("notifications", [])
-    kept = [n for n in items if str(n.get("id")) != str(notice_id)]
-    if len(kept) == len(items):
-        return False
-    state["notifications"] = kept
-    save_state(state)
-    return True
+    for index, notice in enumerate(items):
+        if notice.get("id") == wanted:
+            items.pop(index)
+            save_state(state)
+            return True
+    return False
 
 
 def ack_all_notices(owner: str = "", *, is_root: bool = False) -> int:
@@ -719,12 +773,14 @@ def ack_all_notices(owner: str = "", *, is_root: bool = False) -> int:
 
     绝不顺手确认他人通知；owner 为空且非 root 时一条不动。
     """
+    from src.common.notify_value import notice_acked
+
     state = _load_notice_state()
     count = 0
     for notice in state.get("notifications", []):
         if not _notice_belongs_to(notice, owner, is_root):
             continue
-        if not notice.get("acked"):
+        if not notice_acked(notice.get("acked")):
             notice["acked"] = True
             count += 1
     if count:
@@ -2271,9 +2327,9 @@ class DispatchBody(BaseModel):
 
 
 class NoticeBody(BaseModel):
-    kind: str = ""
-    title: str = ""
-    body: str = ""
+    kind: str = Field("", max_length=32)
+    title: str = Field("", max_length=500)
+    body: str = Field("", max_length=5000)
 
 
 class CapBody(BaseModel):
@@ -2521,7 +2577,7 @@ def post_ack_notice(notice_id: str, context=Depends(_write_principal)) -> Dict[s
     # to root only (not any write-capable account); root may ack any.
     notice = next(
         (n for n in _load_notice_state().get("notifications", [])
-         if str(n.get("id")) == str(notice_id)),
+         if n.get("id") == notice_id),
         None,
     )
     if notice is not None and not context.is_root and not _notice_belongs_to(
@@ -2542,7 +2598,7 @@ def delete_notice_endpoint(notice_id: str, context=Depends(_write_principal)) ->
     """E6 568 通知删除（只能删自己的通知，口径同 ack）。"""
     notice = next(
         (n for n in _load_notice_state().get("notifications", [])
-         if str(n.get("id")) == str(notice_id)),
+         if n.get("id") == notice_id),
         None,
     )
     if notice is not None and not context.is_root and not _notice_belongs_to(

@@ -169,28 +169,31 @@ def _collect_messages(viewer: Any = None,
             return not space_id
         return not space_id or space_id == space_filter
 
+    from src.common.notify_value import notice_acked, notice_text_or_empty
+
     for notice in state.get("notifications", []) or []:
         if not isinstance(notice, dict):
             continue
-        notice_id = str(notice.get("id") or "")
+        notice_id = notice_text_or_empty(notice.get("id"))
         if not notice_id:
             continue
-        if not _keep(owner=str(notice.get("owner") or ""),
-                     space_id=_bot_space(str(notice.get("bot_id") or "")),
+        if not _keep(owner=notice_text_or_empty(notice.get("owner")),
+                     space_id=_bot_space(
+                         notice_text_or_empty(notice.get("bot_id"))),
                      ownerless_root_only=True):
             continue
-        body = str(notice.get("body") or "")
-        title = str(notice.get("title") or "")
+        body = notice_text_or_empty(notice.get("body"))
+        title = notice_text_or_empty(notice.get("title"))
         items.append({
             "id": notice_id,
             "channel": CHANNEL_A2A,
             "source": SOURCE_NOTIFICATION,
-            "kind": str(notice.get("kind") or ""),
+            "kind": notice_text_or_empty(notice.get("kind")),
             "title": title,
-            "sender": str(notice.get("owner") or ""),
+            "sender": notice_text_or_empty(notice.get("owner")),
             "snippet": _snippet(body or title),
             "created_at": notice.get("created_at"),
-            "read": bool(notice.get("acked")),
+            "read": notice_acked(notice.get("acked")),
         })
 
     for entry in state.get("pending_confirmations", []) or []:
