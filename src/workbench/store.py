@@ -17,6 +17,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import sqlite3
 import threading
@@ -33,7 +34,8 @@ from src.common.profile_value import (
     PROFILE_CAPS, PROFILE_LABELS, REGISTRY_CAPS, REGISTRY_LABELS,
     order_index_or_none, order_index_or_zero, profile_flag,
     profile_flag_or_none, profile_or_empty, profile_or_none,
-    registry_or_empty, registry_or_none, system_prompt_or_empty,
+    avatar_url_or_empty, registry_or_empty, registry_or_none,
+    system_prompt_or_empty,
     system_prompt_or_none)
 from src.common.singleton import LazySingleton
 
@@ -487,10 +489,13 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     from src.ai.probation import normalise_probation
 
     data["probation"] = normalise_probation(parsed_probation)
-    # 老库（本轮之前建的）没有 avatar_url 列时，行里也没有这个键。
-    data["avatar_url"] = str(data.get("avatar_url") or "")
-    # E 线：吉祥物家族绑定（jarvis-family-01..14/custom/空），老库无此列默认空。
-    data["avatar_id"] = str(data.get("avatar_id") or "")
+    # 老库没有 avatar_url/avatar_id 列时行里也没有键。读面判定
+    # (avatar-check): avatar_url 只认本 Bot 稳定接口路径, 外链/
+    # javascript:/data:/非字符串存量行读空, 不进前端 <img>;
+    # avatar_id 只认家族/custom/00, 垃圾读空。
+    data["avatar_url"] = avatar_url_or_empty(
+        data.get("avatar_url"), data.get("id"))
+    data["avatar_id"] = _sanitized_avatar_id(data.get("avatar_id"))
     # 同上：老库没有 shape 列时默认空串（未选形状）。
     data["shape"] = registry_or_empty("shape", data.get("shape"))
     data["model_id"] = registry_or_empty("model_id", data.get("model_id"))
@@ -514,7 +519,6 @@ def _bot_row(row: sqlite3.Row) -> Dict[str, Any]:
     data["tools"] = parsed_tools
     # UI/UX 2.0 Registry 增量字段：老库没有这四列时行里也没有键，
     # 一律默认空串（未选头像 / 无上级 / 未分部门 / 无备用模型）。
-    data["avatar_id"] = str(data.get("avatar_id") or "")
     data["parent_agent_id"] = registry_or_empty(
         "parent_agent_id", data.get("parent_agent_id"))
     data["department"] = registry_or_empty(
@@ -611,8 +615,16 @@ def _safe_avatar_stem(bot_id: str) -> str:
 
     Bot id 可能来自浏览器本地迁移的旧数据，不能直接拼进文件路径。
     """
-    stem = "".join(ch if ch.isalnum() or ch in ("_", "-") else "-" for ch in str(bot_id))
-    return stem.strip("-") or "bot"
+    raw = str(bot_id)
+    stem = "".join(ch if ch.isalnum() or ch in ("_", "-") else "-" for ch in raw)
+    stem = stem.strip("-") or "bot"
+    if raw and stem != raw:
+        # avatar-check: "a/b" 与 "a-b" 旧口径同主干, 两 Bot 共用/
+        # 覆盖/误删同一头像文件。非安全 id 带原文哈希后缀区分;
+        # 安全 id (常态 bot-*) 主干不变, 存量文件不孤儿。
+        digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
+        stem = f"{stem}-{digest}"
+    return stem
 
 
 def _group_row(row: sqlite3.Row) -> Dict[str, Any]:
@@ -2016,7 +2028,7 @@ class WorkbenchStore:
                             list(merged.get("routines") or [])
                         ),
                         order_index_or_zero(merged.get("order_index")),
-                        str(merged.get("avatar_url") or ""),
+                        avatar_url_or_empty(merged.get("avatar_url"), bot_id),
                         _sanitized_avatar_id(merged.get("avatar_id")),
                         registry_or_empty("parent_agent_id", merged.get("parent_agent_id")),
                         registry_or_empty("department", merged.get("department")),

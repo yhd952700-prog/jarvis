@@ -43,6 +43,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse, ServerSentEvent
 
+from src.common.profile_value import avatar_url_or_empty
 from src.avatar_state import (
     STATE_LABELS_ZH,
     AvatarState,
@@ -101,7 +102,12 @@ def _employee_item(bot: Dict[str, Any]) -> Dict[str, Any]:
     engine = get_avatar_engine()
     snap = engine.snapshot(str(bot["id"]))
     seq = snap.last_seq if snap.last_seq >= 0 else 0
-    avatar_id = str(bot.get("avatar_id") or "")
+    _raw_avatar_id = bot.get("avatar_id")
+    avatar_id = _raw_avatar_id if (
+        isinstance(_raw_avatar_id, str)
+        and (_raw_avatar_id in VALID_AVATAR_IDS
+             or _raw_avatar_id in (JARVIS_MASTER_AVATAR_ID,
+                                   CUSTOM_AVATAR_ID))) else ""
     # chief 员工合法持有本体头像 jarvis-family-00（创建表单 _isChief
     # 写死、后端落库接受）；员工素材校验拒绝 00 可选，但呈现层绝不能
     # 因此抛错拖垮整份 snapshot/stream（fullaccept 实测全员 400）。
@@ -125,7 +131,8 @@ def _employee_item(bot: Dict[str, Any]) -> Dict[str, Any]:
         "employee_id": str(bot["id"]),
         "name": str(bot.get("name") or ""),
         "avatar_id": avatar_id,
-        "avatar_url": str(bot.get("avatar_url") or ""),
+        "avatar_url": avatar_url_or_empty(
+            bot.get("avatar_url"), str(bot["id"])),
         "avatar_asset_url": asset_url,
         "state": state.value,
         "label_zh": STATE_LABELS_ZH[state],

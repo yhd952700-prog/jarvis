@@ -75,6 +75,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 import threading
 import uuid
@@ -105,6 +106,20 @@ MEMBER_ASSISTANT_NAME = "小灵"
 #: 头像标识：红金小铁只属于主账号的贾维斯；子账号默认用别的标识。
 OWNER_AVATAR_ID = "xiaotie"
 MEMBER_AVATAR_ID = "xiaoling"
+
+_AVATAR_TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def _assistant_avatar_or_default(value, *, is_root: bool) -> str:
+    """存量助手 avatar_id 判定 (avatar-check): 单 token 才认;
+    子账号存量持有保留 xiaotie 读回默认, 不冒充主账号头像。"""
+    default = OWNER_AVATAR_ID if is_root else MEMBER_AVATAR_ID
+    if not isinstance(value, str) or not _AVATAR_TOKEN_RE.match(value):
+        return default
+    if not is_root and value == OWNER_AVATAR_ID:
+        return default
+    return value
+
 
 #: 返回给子账号的响应里绝不许出现的字样（第 15 条）。测试里逐条扫描。
 FORBIDDEN_MEMBER_WORDING = (
@@ -267,10 +282,15 @@ def list_members() -> List[Dict[str, Any]]:
             continue
         entry = _public_account(node)
         profile = profiles.get(principal, {})
-        entry["assistant_name"] = profile.get(
-            "assistant_name", MEMBER_ASSISTANT_NAME
-        )
-        entry["avatar_id"] = profile.get("avatar_id", MEMBER_AVATAR_ID)
+        if not isinstance(profile, dict):
+            profile = {}
+        _name = profile.get("assistant_name")
+        entry["assistant_name"] = (
+            _name if isinstance(_name, str) and _name.strip()
+            and _name.strip() != OWNER_ASSISTANT_NAME
+            else MEMBER_ASSISTANT_NAME)
+        entry["avatar_id"] = _assistant_avatar_or_default(
+            profile.get("avatar_id"), is_root=False)
         entry["absorption_opt_out"] = bool(opt_out.get(principal, False))
         out.append(entry)
     return out
@@ -522,15 +542,22 @@ def assistant_profile(principal: str) -> Dict[str, Any]:
     manager = _manager()
     node = manager.get_account(str(principal))
     is_root = bool(node is not None and node.is_root)
-    stored = load_state().get("assistant_profiles", {}).get(str(principal), {})
+    _profiles = load_state().get("assistant_profiles", {})
+    stored = _profiles.get(str(principal), {}) if isinstance(
+        _profiles, dict) else {}
+    if not isinstance(stored, dict):
+        stored = {}
+    _name = stored.get("assistant_name")
+    _default_name = (
+        OWNER_ASSISTANT_NAME if is_root else MEMBER_ASSISTANT_NAME)
     return {
         "account": str(principal),
-        "assistant_name": stored.get(
-            "assistant_name", OWNER_ASSISTANT_NAME if is_root else MEMBER_ASSISTANT_NAME
-        ),
-        "avatar_id": stored.get(
-            "avatar_id", OWNER_AVATAR_ID if is_root else MEMBER_AVATAR_ID
-        ),
+        "assistant_name": (
+            _name if isinstance(_name, str) and _name.strip()
+            and (is_root or _name.strip() != OWNER_ASSISTANT_NAME)
+            else _default_name),
+        "avatar_id": _assistant_avatar_or_default(
+            stored.get("avatar_id"), is_root=is_root),
         "is_owner_default": is_root,
     }
 
@@ -554,13 +581,14 @@ def set_assistant_profile(
         if not is_root and name == OWNER_ASSISTANT_NAME:
             raise deny(400, "A3M_ASSISTANT_NAME_RESERVED", "这个名字留给主账号的助手，请换一个名字。")
     if avatar is not None:
-        if not avatar or len(avatar) > 64:
+        if not _AVATAR_TOKEN_RE.match(avatar):
             raise deny(400, "A3M_AVATAR_INVALID", "头像标识在 1 到 64 个字之间。")
         if not is_root and avatar == OWNER_AVATAR_ID:
             raise deny(400, "A3M_AVATAR_RESERVED", "这个头像只属于主账号的助手，请换一个。")
     state = load_state()
     profiles = state.setdefault("assistant_profiles", {})
-    current = dict(profiles.get(str(principal), {}))
+    _cur = profiles.get(str(principal), {})
+    current = dict(_cur) if isinstance(_cur, dict) else {}
     if name is not None:
         current["assistant_name"] = name
     if avatar is not None:

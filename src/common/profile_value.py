@@ -25,6 +25,7 @@ shape/model_id/group_id/system_prompt keep their own faces
 """
 from __future__ import annotations
 
+import re
 import unicodedata
 from typing import Any, Optional
 
@@ -222,3 +223,24 @@ def order_index_or_none(value: Any) -> Optional[int]:
 def order_index_or_zero(value: Any) -> int:
     judged = order_index_or_none(value)
     return judged if judged is not None else 0
+
+
+_AVATAR_URL_RE = re.compile(r"^/v1/workbench/bots/[^/\s]+/avatar$")
+
+
+def avatar_url_or_empty(value: Any, bot_id: Any = None) -> str:
+    """Custom avatar URL: only the server-written stable interface
+    path for this Bot (avatar-check 2026-12-26).
+
+    ``avatar_url`` is written only by the upload face as
+    ``/v1/workbench/bots/{bot_id}/avatar``; create/patch never accept
+    it.  Legacy/migrated/restored rows could still carry an external
+    or ``javascript:``/``data:`` URL (or a non-string str()-ified
+    repr) straight to the frontend <img>.  Anything that is not
+    exactly this Bot's stable path reads "" (no custom avatar).
+    """
+    if not isinstance(value, str) or not value:
+        return ""
+    if isinstance(bot_id, str) and bot_id:
+        return value if value == f"/v1/workbench/bots/{bot_id}/avatar" else ""
+    return value if _AVATAR_URL_RE.match(value) else ""

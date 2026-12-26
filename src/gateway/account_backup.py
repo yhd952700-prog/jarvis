@@ -3503,6 +3503,14 @@ def _bot_row_with_legacy_defaults(row: Dict[str, Any]) -> bool:
     同样补默认（空串 / memory_scope=private 最保守），但不计入
     bots_legacy_defaults——那是四列封版口径的计数，不混。
     """
+    # avatar-check: 恢复行 avatar_url 只认本 Bot 稳定接口路径,
+    # avatar_id 只认家族/custom/00; 外链/垃圾不落库进前端。
+    from ..common.profile_value import avatar_url_or_empty
+    from ..workbench.store import _sanitized_avatar_id
+
+    row["avatar_url"] = avatar_url_or_empty(
+        row.get("avatar_url"), row.get("id"))
+    row["avatar_id"] = _sanitized_avatar_id(row.get("avatar_id"))
     for key in (
         "avatar_id",
         "parent_agent_id",
