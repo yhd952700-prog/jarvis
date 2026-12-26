@@ -3034,6 +3034,198 @@ components:
 # adodbapi 与 Tix 两项的二进制已被打包剪裁移出安装包（A7 / A5），`shipped: false`；
 # 其许可证全文仍随包（adodbapi 的 LGPL 文本已随其移除而删；Tix 全文仍随包备查），
 # 登记在此仅为留档说明，不得理解为随包分发。
+  - name: networkx
+    import_name: networkx
+    license: BSD-3-Clause
+    category: code-graph
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-bash
+    import_name: tree_sitter_bash
+    license: MIT
+    category: code-graph
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-c
+    import_name: tree_sitter_c
+    license: MIT
+    category: code-graph
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-c-sharp
+    import_name: tree_sitter_c_sharp
+    license: MIT
+    category: code-graph
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-cpp
+    import_name: tree_sitter_cpp
+    license: MIT
+    category: code-graph
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-elixir
+    import_name: tree_sitter_elixir
+    license: Apache-2.0
+    category: code-graph
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。PyPI license 字段 Apache-2.0（classifier 标 MIT，两者皆宽松，按 license 字段登记）；钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-fortran
+    import_name: tree_sitter_fortran
+    license: MIT
+    category: code-graph
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-go
+    import_name: tree_sitter_go
+    license: MIT
+    category: code-graph
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-groovy
+    import_name: tree_sitter_groovy
+    license: MIT
+    category: code-graph
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-java
+    import_name: tree_sitter_java
+    license: MIT
+    category: code-graph
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-json
+    import_name: tree_sitter_json
+    license: MIT
+    category: code-graph
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-julia
+    import_name: tree_sitter_julia
+    license: MIT
+    category: code-graph
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-kotlin
+    import_name: tree_sitter_kotlin
+    license: MIT
+    category: code-graph
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-lua
+    import_name: tree_sitter_lua
+    license: MIT
+    category: code-graph
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-objc
+    import_name: tree_sitter_objc
+    license: MIT
+    category: code-graph
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-php
+    import_name: tree_sitter_php
+    license: MIT
+    category: code-graph
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-powershell
+    import_name: tree_sitter_powershell
+    license: MIT
+    category: code-graph
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-python
+    import_name: tree_sitter_python
+    license: MIT
+    category: code-graph
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-ruby
+    import_name: tree_sitter_ruby
+    license: MIT
+    category: code-graph
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-rust
+    import_name: tree_sitter_rust
+    license: MIT
+    category: code-graph
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-scala
+    import_name: tree_sitter_scala
+    license: MIT
+    category: code-graph
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-swift
+    import_name: tree_sitter_swift
+    license: MIT
+    category: code-graph
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-verilog
+    import_name: tree_sitter_verilog
+    license: MIT
+    category: code-graph
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
+  - name: tree-sitter-zig
+    import_name: tree_sitter_zig
+    license: MIT
+    category: code-graph
+    used: "no"
+    risk: low
+    action: >-
+      2026-12-26 license-check 登记：graphifyy 传递依赖随发行锁打包，此前 LICENSE-INVENTORY 标 UNREGISTERED/unknown。钉版 PyPI 元数据许可证实测（2026-12-26）；src 零直接 import，不作独立权威，登记以便 SBOM/许可证清单对齐。
 non_python_components:
   - name: CPython
     version: 3.12.10
