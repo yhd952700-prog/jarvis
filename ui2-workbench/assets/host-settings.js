@@ -353,6 +353,8 @@ function opsBeSuggestCView(){
 }
 function opsRssView(){
  var d=opsSt.rss;
+ if(opsSt.rssNoSpace)return{state:"warning",tag:"先选空间",
+  text:"订阅监测按空间看，先选一个空间再读，不空打后端"};
  if(opsSt.rssErr)return{state:"error",tag:"读取失败",
   text:"读不到订阅监测："+opsSt.rssErr};
  if(!d)return{state:"loading",tag:"读取中",
@@ -396,6 +398,8 @@ function triageFail(e){opsSt.busy="";
  opsSt.triageMsg="操作失败："+_zhErr(e);opsRender()}
 function opsEnterpriseMailView(){
  var d=opsSt.enterpriseMail;
+ if(opsSt.mailNoSpace)return{state:"warning",tag:"先选空间",
+  text:"企业邮箱按空间看，先选一个空间再读，不空打后端"};
  if(opsSt.enterpriseMailErr)return{state:"error",tag:"读取失败",
   text:"读不到企业邮箱："+opsSt.enterpriseMailErr};
  if(!d)return{state:"loading",tag:"读取中",
@@ -451,6 +455,8 @@ function opsRadarView(){
 }
 function opsFederationView(){
   var d=opsSt.federation;
+  if(d&&d.unavailable)return{state:"warning",tag:"尚未接通",
+   text:"外部协作与成本路由尚未接通后端，不显示假状态；对外发送永远先审批"};
   if(opsSt.federationErr)return{state:"error",tag:"读取失败",
    text:"读不到外部协作状态："+opsSt.federationErr};
   if(!d)return{state:"loading",tag:"读取中",
@@ -1328,16 +1334,15 @@ function opsLoad(){
     .catch(function(e){opsSt.evolution=null;opsSt.evolutionErr=_zhErr(e)}),
   A.opsGoldenStatus().then(function(d){opsSt.golden=d;opsSt.goldenErr=""})
    .catch(function(e){opsSt.golden=null;opsSt.goldenErr=_zhErr(e)}),
-  A.opsFederation().then(function(d){opsSt.federation=d;opsSt.federationErr=""})
-    .catch(function(e){opsSt.federation=null;opsSt.federationErr=_zhErr(e)}),
+  Promise.resolve().then(function(){opsSt.federation={unavailable:true};opsSt.federationErr=""}),
    A.opsRadar().then(function(d){opsSt.radar=d;opsSt.radarErr=""})
     .catch(function(e){opsSt.radar=null;opsSt.radarErr=_zhErr(e)}),
-   rssCall("manage").then(function(d){opsSt.rss=d.status;opsSt.rssSubs=d.subscriptions;opsSt.rssEntries=d.entries;opsSt.rssErr=""})
-    .catch(function(e){opsSt.rss=null;opsSt.rssSubs=[];opsSt.rssEntries=[];opsSt.rssErr=_zhErr(e)}),
+   (curSpaceId()?rssCall("manage"):Promise.reject({noSpace:true})).then(function(d){opsSt.rssNoSpace=false;opsSt.rss=d.status;opsSt.rssSubs=d.subscriptions;opsSt.rssEntries=d.entries;opsSt.rssErr=""})
+    .catch(function(e){if(e&&e.noSpace){opsSt.rssNoSpace=true;opsSt.rss=null;opsSt.rssSubs=[];opsSt.rssEntries=[];opsSt.rssErr=""}else{opsSt.rssNoSpace=false;opsSt.rss=null;opsSt.rssSubs=[];opsSt.rssEntries=[];opsSt.rssErr=_zhErr(e)}}),
    triageCall("list").then(function(d){opsSt.triageItems=(d&&d.items)||[];opsSt.triageErr=""})
     .catch(function(e){opsSt.triageItems=[];opsSt.triageErr=_zhErr(e)}),
-   A.opsEnterpriseMail(curSpaceId()).then(function(d){opsSt.enterpriseMail=d;opsSt.enterpriseMailErr=""})
-    .catch(function(e){opsSt.enterpriseMail=null;opsSt.enterpriseMailErr=_zhErr(e)}),
+   (curSpaceId()?A.opsEnterpriseMail(curSpaceId()):Promise.reject({noSpace:true})).then(function(d){opsSt.mailNoSpace=false;opsSt.enterpriseMail=d;opsSt.enterpriseMailErr=""})
+    .catch(function(e){if(e&&e.noSpace){opsSt.mailNoSpace=true;opsSt.enterpriseMail=null;opsSt.enterpriseMailErr=""}else{opsSt.mailNoSpace=false;opsSt.enterpriseMail=null;opsSt.enterpriseMailErr=_zhErr(e)}}),
   A.opsSelfHeal().then(function(d){opsSt.selfHeal=d;opsSt.selfHealErr=""})    .catch(function(e){opsSt.selfHeal=null;opsSt.selfHealErr=_zhErr(e)}),   A.opsRedteamStatus().then(function(d){opsSt.redteam=d;opsSt.redteamErr=""})
    .catch(function(e){opsSt.redteam=null;opsSt.redteamErr=_zhErr(e)}),
   A.opsTwin().then(function(d){opsSt.twin=d;opsSt.twinErr=""})

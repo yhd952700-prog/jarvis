@@ -3639,6 +3639,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     var n = (Math.abs(h) % 14) + 1;
     return "jarvis-family-" + (n < 10 ? "0" + n : String(n));
   }
+  var permLastKnown={};
   function mapBot(bot) {
     if (!bot || !bot.id) return null;
     var avatarId = (typeof bot.avatar_id === "string" && AVATAR_ID_RE.test(bot.avatar_id)) ? bot.avatar_id : defaultAvatarId(bot);
@@ -3665,10 +3666,10 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
       memoryScope: ["private", "department", "global"].indexOf(bot.memory_scope) >= 0 ? bot.memory_scope : "",
       providerId: bot.provider_id ? String(bot.provider_id) : "",
       skills: Array.isArray(bot.tools) && bot.tools.length ? bot.tools.join("、") : "未设置（后端未提供）",
-      toolPerm: "同步中…",
-      permProfile: "同步中…",
-      approval: "同步中…",
-      perm: "同步中…",
+      toolPerm: (permLastKnown[String(bot.id)]||{}).toolPerm||"同步中…",
+      permProfile: (permLastKnown[String(bot.id)]||{}).permProfile||"同步中…",
+      approval: (permLastKnown[String(bot.id)]||{}).approval||"同步中…",
+      perm: (permLastKnown[String(bot.id)]||{}).perm||"同步中…",
       paused: paused,
       archived: bot.archived === true || bot.archived === 1,
       updatedAt: bot.updated_at ? String(bot.updated_at) : "",
@@ -5214,7 +5215,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
   function opsUpgradeCheck(){return request("/v1/upgrade/check",{method:"POST",body:{}})}
   function opsBackupList(){return request("/v1/a2a/backup/list")}
   function opsLearningStats(){return request("/v1/skills/learning-stats")}   function opsMemorySleep(spaceId){return request("/v1/memory/sleep-status"+(spaceId?"?space_id="+encodeURIComponent(spaceId):""))}   function opsEvolution(){return request("/v1/evolution/experiments")}   function opsGoldenStatus(){return request("/v1/golden/status")}
-  function opsFederation(){return request("/v1/federation/status")}   function opsRadar(){return request("/v1/radar/status")}   function opsRss(spaceId, act, payload) {
+  function opsRadar(){return request("/v1/radar/status")}   function opsRss(spaceId, act, payload) {
     var q = "?space_id=" + encodeURIComponent(spaceId || "");
     var statusPath = "/v1/rss/status" + q;
     var subsPath = "/v1/rss/subscriptions";
@@ -7621,7 +7622,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     opsLogsSave: opsLogsSave, opsLogsPrune: opsLogsPrune,
     opsUpgradeStatus: opsUpgradeStatus, opsBeSuggestC: opsBeSuggestC,
     opsUpgradeCheck: opsUpgradeCheck,
-    opsBackupList: opsBackupList, opsLearningStats: opsLearningStats, opsMemorySleep: opsMemorySleep, opsEvolution: opsEvolution, opsGoldenStatus: opsGoldenStatus, opsFederation: opsFederation, opsRadar: opsRadar, opsRss: opsRss, opsTriage: opsTriage, opsEnterpriseMail: opsEnterpriseMail, opsSelfHeal: opsSelfHeal, opsRedteamStatus: opsRedteamStatus, opsTwin: opsTwin,
+    opsBackupList: opsBackupList, opsLearningStats: opsLearningStats, opsMemorySleep: opsMemorySleep, opsEvolution: opsEvolution, opsGoldenStatus: opsGoldenStatus, opsRadar: opsRadar, opsRss: opsRss, opsTriage: opsTriage, opsEnterpriseMail: opsEnterpriseMail, opsSelfHeal: opsSelfHeal, opsRedteamStatus: opsRedteamStatus, opsTwin: opsTwin,
     opsBackupDrill: opsBackupDrill, opsBackupRestore: opsBackupRestore,
     opsAudit: opsAudit, opsBackendDStatus: opsBackendDStatus, opsChaosDrill: opsChaosDrill,
     opsDiagnostics: opsDiagnostics,
@@ -10404,6 +10405,8 @@ function permSyncEmployee(e){
   e.approval=(APPR_MODE_LABEL[a.mode]||a.mode||"未配置")+
    "；对外发送/发布始终先批准；付款/购买/合同/支出/API Key 仍需 Hughes 确认";
   e.perm=e.approval;
+  permLastKnown[e.id]={toolPerm:e.toolPerm,permProfile:e.permProfile,
+   approval:e.approval,perm:e.perm}; /* 上次同步值，刷新/切换先显它 */
   return true;
  }).catch(function(err){
   e.permProfile="同步失败："+JarvisAdapter.errorText(err);
