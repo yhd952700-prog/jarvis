@@ -47,7 +47,11 @@ from pydantic import BaseModel
 
 from .account_context import AccountContext, require_account_principal
 from .golden_gate_http import enforce_golden_gate
-from .policy import require_admin_principal, require_human_principal
+from .policy import (
+    require_admin_principal,
+    require_human_principal,
+    require_write_principal,
+)
 from .skill_bindings import (
     SkillBindingConflict,
     SkillBindingError,
@@ -1530,7 +1534,7 @@ def unbind_skill(
 
 @router.post("/{skill_id}/rating")
 def rate_skill(skill_id: str, payload: SkillRatingRequest,
-               principal: str = Depends(require_human_principal)) -> Dict[str, Any]:
+               principal: str = Depends(require_write_principal)) -> Dict[str, Any]:
     """E6 513/514: local rating + comment, persisted in skill metadata."""
     if payload.stars < 1 or payload.stars > 5:
         raise HTTPException(status_code=422, detail="评分只能是 1 到 5 星")
@@ -2175,7 +2179,7 @@ async def upgrade_skill(
 def run_skill(
     skill_id: str,
     payload: SkillRunRequest,
-    principal: str = Depends(require_human_principal),
+    principal: str = Depends(require_write_principal),
 ) -> Dict[str, Any]:
     """运行一个脚本入口。
 

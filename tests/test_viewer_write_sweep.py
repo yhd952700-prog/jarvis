@@ -87,6 +87,16 @@ TARGETS = {
     "org_templates.py": {n: "_org_write_viewer" for n in (
         "patch_template", "delete_template", "import_template",
         "apply_template", "hide_template", "unhide_template")},
+    # batch 2 registered candidates (2026-12-26): destructive global
+    # restore, shared skill rating, skill script execution, sidecar
+    # restart. Own-account a2a settings/notices, read-only skill test,
+    # log_settings (root-only mount) and owner_data recovery (loopback
+    # proof) are deliberately not viewer-write gaps; see mount guard.
+    "a2a.py": {n: "_write_principal" for n in (
+        "post_restore_by_id", "post_restore_latest")},
+    "skills.py": {n: "require_write_principal" for n in (
+        "rate_skill", "run_skill")},
+    "system_health.py": {"sidecar_restart": "require_write_principal"},
 }
 
 
@@ -146,3 +156,15 @@ def test_goal_write_viewer_refuses_viewer(monkeypatch):
     monkeypatch.setattr(policy, "require_write_principal",
                         lambda payload=None: "viewer1")
     assert ai_management._goal_write_viewer("t", "") == "viewer-obj"
+
+
+def test_batch2_already_gated_candidates_stay_gated():
+    main = (SRC / "main.py").read_text()
+    # log_settings writes are root-only at mount (viewer refused);
+    # GET stays readable for members.
+    assert "log_settings_router, dependencies=[Depends(_require_settings_owner)]" in main
+    owner = (SRC / "owner_data.py").read_text()
+    # recovery/import are local-proof surfaces, not token writes:
+    # loopback/local-or-token gates must remain in the handlers.
+    assert "_require_local_or_token(request)" in owner
+    assert "_require_local_for_initialization(request)" in owner

@@ -53,8 +53,9 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
+from .policy import require_write_principal
 from .health import (
     _PROCESS_START,
     _readiness_payload_sync,
@@ -289,7 +290,9 @@ async def redteam_status() -> Dict[str, Any]:
 
 
 @router.post("/sidecar/restart")
-async def sidecar_restart() -> Dict[str, Any]:
+async def sidecar_restart(
+    principal: str = Depends(require_write_principal),
+) -> Dict[str, Any]:
     """手动重启双引擎 sidecar（急停/失败后的显式恢复路）。
 
     清急停锁定与重启预算后真 respawn 并做健康握手；失败如实 503

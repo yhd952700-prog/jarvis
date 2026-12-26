@@ -2377,7 +2377,7 @@ class RestoreBody(BaseModel):
 
 
 @router.post("/backup/restore")
-def post_restore_by_id(body: RestoreBody, context=Depends(_principal)) -> Dict[str, Any]:
+def post_restore_by_id(body: RestoreBody, context=Depends(_write_principal)) -> Dict[str, Any]:
     outcome = restore_backup_by_id(body.backup_id, collection=body.collection or "auto")
     if not outcome.get("ok"):
         raise HTTPException(status_code=409, detail=outcome.get("message", "恢复没成功"))
@@ -2385,7 +2385,7 @@ def post_restore_by_id(body: RestoreBody, context=Depends(_principal)) -> Dict[s
 
 
 @router.post("/backup/restore-latest")
-def post_restore_latest(context=Depends(_principal)) -> Dict[str, Any]:
+def post_restore_latest(context=Depends(_write_principal)) -> Dict[str, Any]:
     outcome = restore_latest_backup()
     if not outcome.get("ok"):
         raise HTTPException(status_code=409, detail=outcome.get("message", "恢复没成功"))
