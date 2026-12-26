@@ -34,7 +34,12 @@ def test_paths_ignore_pinned_verbatim():
 def test_workflow_wires_config_and_model_pack():
     wf = (ROOT / ".github/workflows/codeql.yml").read_text("utf-8")
     assert "config-file: ./.github/codeql/codeql-config.yml" in wf
-    assert "packs: +./.github/codeql/extensions/jarvis-models" in wf
+    # Local model packs are auto-discovered from
+    # .github/codeql/extensions/; a local path in the init "packs"
+    # input fails init ("is not a valid pack", run 51921054736).
+    assert "packs:" not in wf
+    assert (ROOT / ".github/codeql/extensions/jarvis-models"
+            / "qlpack.yml").is_file()
 
 
 def test_sanitizer_models_present():
