@@ -91,7 +91,7 @@ def test_model_stream_streams_text_only_no_credential():
     resp = _dispatcher(provider, calls).handle(_frame())
     assert resp["ok"] is True
     assert resp["result"] == {"text": "pong", "chunks": ["po", "ng"],
-                              "chunk_count": 2, "model": "fake-model-1"}
+                              "chunk_count": 2, "tool_calls": [], "model": "fake-model-1"}
     assert calls == [("bot-1", None)]
     assert provider.seen == MESSAGES and provider.closed is True
     assert "key" not in str(resp).lower()

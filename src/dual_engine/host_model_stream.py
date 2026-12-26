@@ -28,6 +28,8 @@ provider, Windows real machine, pinned Node) is green.
 """
 from __future__ import annotations
 
+import json
+import os
 from typing import Any, Callable, Optional
 
 from .host_callback import Handler
@@ -40,6 +42,60 @@ _MAX_STREAM_CHARS = 1_000_000
 # grow the char total, so a flooding provider looped unbounded.
 _MAX_STREAM_TOKENS = 100_000
 _ROLES = frozenset({"system", "user", "assistant", "tool"})
+_MAX_TOOLS = 128
+_MAX_TOOL_CALLS = 64
+
+
+def model_tools_enabled() -> bool:
+    """Slice C switch, default OFF (agent.step stays 503)."""
+    return os.environ.get(
+        "JARVIS_OPENCLAW_MODEL_TOOLS", "").strip().lower() in (
+            "1", "true", "on", "yes")
+
+
+def _validate_tools(payload: dict[str, Any]) -> list[dict[str, Any]]:
+    tools = payload.get("tools")
+    if tools is None:
+        return []
+    if not isinstance(tools, list) or len(tools) > _MAX_TOOLS:
+        raise _refuse("payload_invalid", "tools must be a capped list")
+    cleaned, seen = [], set()
+    for entry in tools:
+        if not isinstance(entry, dict):
+            raise _refuse("payload_invalid", "tool entries must be objects")
+        name = entry.get("name")
+        params = entry.get("parameters", {})
+        if not (isinstance(name, str) and name.strip()
+                and len(name) <= 256 and name not in seen
+                and isinstance(params, dict)):
+            raise _refuse("payload_invalid",
+                          "tool needs unique name and object parameters")
+        seen.add(name)
+        desc = entry.get("description", "")
+        cleaned.append({"name": name,
+                        "description": desc if isinstance(desc, str) else "",
+                        "parameters": params})
+    return cleaned
+
+
+def _validate_tool_call(raw: Any) -> dict[str, Any]:
+    if not isinstance(raw, dict):
+        raise _refuse("provider_stream_invalid",
+                      "malformed tool_call from provider")
+    call_id, name = raw.get("id"), raw.get("name")
+    args = raw.get("arguments", {})
+    if isinstance(args, str):
+        try:
+            args = json.loads(args) if args else {}
+        except Exception:
+            raise _refuse("provider_stream_invalid",
+                          "tool_call arguments not JSON") from None
+    if not (isinstance(call_id, str) and call_id
+            and isinstance(name, str) and name
+            and isinstance(args, dict)):
+        raise _refuse("provider_stream_invalid",
+                      "malformed tool_call from provider")
+    return {"id": call_id, "name": name, "arguments": args}
 
 # provider_factory(employee_id, model_pk) -> provider | None.
 # Default: Model Hub runtime bridge (lazy import keeps this module
@@ -62,7 +118,7 @@ def _default_provider_factory(service: Any = None) -> ProviderFactory:
     return factory
 
 
-def _validate_messages(payload: dict[str, Any]) -> list[dict[str, str]]:
+def _validate_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
     messages = payload.get("messages")
     if not isinstance(messages, list) or not messages:
         raise _refuse("payload_invalid",
@@ -78,15 +134,29 @@ def _validate_messages(payload: dict[str, Any]) -> list[dict[str, str]]:
                           "model.stream messages must be objects")
         role = entry.get("role")
         content = entry.get("content")
-        if role not in _ROLES or not isinstance(content, str):
+        if role not in _ROLES or not isinstance(content, (str, type(None))):
             raise _refuse(
                 "payload_invalid",
                 "model.stream message needs a known role and text content")
+        content = content or ""
         total += len(content)
         if total > _MAX_MESSAGE_CHARS:
             raise _refuse("payload_too_large",
                           "model.stream messages exceed the host cap")
-        cleaned.append({"role": role, "content": content})
+        msg: dict[str, Any] = {"role": role, "content": content}
+        if entry.get("tool_calls") is not None:
+            if role != "assistant" or not isinstance(
+                    entry["tool_calls"], list):
+                raise _refuse("payload_invalid",
+                              "tool_calls only on assistant messages")
+            msg["tool_calls"] = [
+                _validate_tool_call(c) for c in entry["tool_calls"]]
+        if entry.get("tool_call_id") is not None:
+            if role != "tool" or not isinstance(entry["tool_call_id"], str):
+                raise _refuse("payload_invalid",
+                              "tool_call_id only on tool messages")
+            msg["tool_call_id"] = entry["tool_call_id"]
+        cleaned.append(msg)
     return cleaned
 
 
@@ -106,7 +176,18 @@ def make_model_stream_handler(
 
     def handler(req: dict[str, Any]) -> dict[str, Any]:
         payload = req.get("payload") or {}
+        if "apiKey" in payload or "api_key" in payload:
+            raise _refuse("payload_invalid",
+                          "credentials never enter model.stream options")
         messages = _validate_messages(payload)
+        tools = _validate_tools(payload)
+        wants_tools = bool(tools) or any(
+            m.get("tool_calls") or m.get("tool_call_id") for m in messages)
+        if wants_tools and not model_tools_enabled():
+            raise _refuse(
+                "tools_unsupported",
+                "structured tool_calls switch is off; refusing "
+                "instead of silently dropping tools")
         model_pk = payload.get("model_pk")
         if model_pk is not None and not (
                 isinstance(model_pk, str) and model_pk):
@@ -130,18 +211,31 @@ def make_model_stream_handler(
                 "provider_unconfigured",
                 "no model provider connected for this employee; "
                 "refusing instead of faking a stream")
+        if tools and not getattr(provider, "supports_tool_calls", False):
+            raise _refuse(
+                "tools_unsupported",
+                "connected provider has no structured tool_calls "
+                "surface; refusing instead of dropping tools")
         chunks: list[str] = []
+        tool_calls: list[dict[str, Any]] = []
         total = 0
         tokens = 0
         try:
-            for token in provider.chat_stream(messages):
+            stream = (provider.chat_stream(messages, tools=tools)
+                      if tools else provider.chat_stream(messages))
+            for token in stream:
                 tokens += 1
                 if tokens > _MAX_STREAM_TOKENS:
                     raise _refuse("provider_stream_too_large",
                                   "provider stream exceeds the host cap")
                 if isinstance(token, dict):
-                    # Retry/notice events are host-side only; they
-                    # are not model text and never forwarded.
+                    if token.get("type") == "tool_call":
+                        if len(tool_calls) >= _MAX_TOOL_CALLS:
+                            raise _refuse(
+                                "provider_stream_too_large",
+                                "tool_calls exceed the host cap")
+                        tool_calls.append(_validate_tool_call(token))
+                    # Retry/notice events are host-side only.
                     continue
                 if not isinstance(token, str):
                     raise _refuse("provider_stream_invalid",
@@ -165,12 +259,12 @@ def make_model_stream_handler(
                 except Exception:
                     pass
         text = "".join(chunks)
-        if not text:
+        if not text and not tool_calls:
             raise _refuse("provider_empty_response",
                           "model provider returned an empty stream")
         model = getattr(provider, "model", "")
         return {"text": text, "chunks": chunks,
-                "chunk_count": len(chunks),
+                "chunk_count": len(chunks), "tool_calls": tool_calls,
                 "model": model if isinstance(model, str) else ""}
 
     return handler
