@@ -6,8 +6,8 @@ language tags (translate target/source, simultaneous target,
 Airtable userLocale). Junk never passes as a judgement: UI
 language falls back to the shipped default, currency and tags
 refuse (None). Already-safe surfaces stay where they are:
-timezone in zoneinfo / the timezone sweep, STT language
-fallback and translate empty gates in the TS cores, life
+timezone in zoneinfo / the timezone sweep, translate empty
+gates in the TS cores, life
 currency in src/life/_common (same 3-letter rule), supported
 translation language list in src/knowledge/translation.
 """
@@ -96,3 +96,19 @@ def language_tag_or_none(value: Any) -> Optional[str]:
         else:
             normalized.append(part.lower())
     return "-".join(normalized)
+
+
+def stt_language_or_default(value: Any, default: str = "zh") -> str:
+    """STT language: primary subtag of a well-formed tag, else default.
+
+    Whisper takes ISO primary codes; "zh-CN"/"EN" and garbage
+    forms went to the engine verbatim (language-sweep
+    2026-12-26, merged into this authority). Region/script
+    subtags do not change the recognition language; a
+    well-formed unknown code passes for the engine to refuse
+    honestly.
+    """
+    tag = language_tag_or_none(value)
+    if tag is None:
+        return default
+    return tag.split("-", 1)[0]

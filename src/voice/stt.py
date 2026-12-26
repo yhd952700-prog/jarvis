@@ -152,7 +152,13 @@ def _normalize_language(language: str) -> str:
         lambda: language, lambda: "zh")
     verdict = _judge({"phase": "normalize", **facts})
     _raise_if(verdict, errors)
-    return stripped if verdict["action"] == "use_stripped" else "zh"
+    if verdict["action"] != "use_stripped":
+        return "zh"
+    # 形式判定归 locale_value 唯一权威：zh-CN/EN 归一主子标签，
+    # 垃圾形式落默认，不原样递给引擎（language-sweep 2026-12-26）。
+    from src.common.locale_value import stt_language_or_default
+
+    return stt_language_or_default(stripped)
 
 
 def stt_model_dir() -> Path:
