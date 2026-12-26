@@ -916,7 +916,7 @@ voice = [
     "faster-whisper>=1.2.1,<2.0",
     # PyAV 已升运行期依赖（解码唯一权威，见 dependencies 里 sherpa
     # 旁的注释），此处不再重复声明。
-    "kokoro-onnx>=0.4.0",
+    "kokoro-onnx>=0.6.1",
     "misaki[zh]>=0.9.0",
     # 语音唤醒（0.4.6 语音段）：vosk Apache-2.0、sounddevice MIT。
     # 注意：vosk 只是状态上报与模型下载用；唤醒词“贾维斯”走 sherpa-onnx
