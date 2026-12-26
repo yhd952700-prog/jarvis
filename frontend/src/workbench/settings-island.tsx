@@ -1877,12 +1877,42 @@ const SET_ANCHORS: { label: string; kw: string; group: string; fold?: string; se
   { label: "未归属记忆认领", kw: "未归属 记忆 认领", group: "general", fold: "legacy" },
   { label: "未归属目标/员工认领", kw: "未归属 目标 员工 认领", group: "general", fold: "export-claim" },
 ];
+// Beauty5 batch18: third-layer field words derived at runtime from
+// the action catalogs themselves (single authority, no copied list
+// to drift), so e.g. 静音阈值毫秒/许可证载荷 JSON/审计序号 hit the
+// anchor owning that panel. E_OPS_ACTIONS is declared below; this
+// runs at render time, after module init.
+let setFieldKwCache: Record<string, string> | null = null;
+function setFieldKw(label: string): string {
+  if (!setFieldKwCache) {
+    const panelsByAnchor: Record<string, OrgAction[][]> = {
+      "系统": [E_OPS_ACTIONS],
+      "语音管理": [VOICE_ACTIONS],
+      "审批与权限": [OWNER_ACTIONS, F_SETTINGS_ACTIONS,
+        H_SETTINGS_ACTIONS, I_SETTINGS_ACTIONS],
+    };
+    setFieldKwCache = {};
+    for (const [anchor, panels] of Object.entries(panelsByAnchor)) {
+      const words: string[] = [];
+      for (const actions of panels) {
+        for (const a of actions) {
+          for (const f of a.fields ?? []) {
+            words.push(f.label, ...(f.options ?? []));
+          }
+        }
+      }
+      setFieldKwCache[anchor] = words.join(" ");
+    }
+  }
+  return setFieldKwCache[label] ?? "";
+}
 function SettingsSearch({ bridge }: { bridge: SettingsBridge }) {
   const [q, setQ] = useState("");
   const toks = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const hits = toks.length
     ? SET_ANCHORS.filter((a) => {
-        const hay = (a.label + " " + a.kw).toLowerCase();
+        const hay = (a.label + " " + a.kw + " "
+          + setFieldKw(a.label)).toLowerCase();
         return toks.every((t) => hay.includes(t));
       })
     : [];
