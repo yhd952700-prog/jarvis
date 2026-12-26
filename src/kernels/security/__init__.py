@@ -20,6 +20,7 @@ from __future__ import annotations
 from src.kernels._base import Kernel, KernelLifecycle, is_servable
 
 import importlib.util
+import copy
 import logging
 import threading
 from datetime import datetime
@@ -624,7 +625,9 @@ class SecurityEngine(Kernel):
                 enabled=enabled,
             )
             self._abac_rules[permission] = rule
-            return rule
+            # Copy: mutating the returned rule must not rewrite
+            # the stored access boundary (abac check 2026-12-26).
+            return copy.deepcopy(rule)
 
     def check_access(self, principal_id: str, permission: str, scope: str = "L1", attributes: Optional[Dict[str, Any]] = None) -> AccessDecision:
         """Full access check: RBAC + ABAC combination."""

@@ -379,7 +379,7 @@ class TestPolicySets:
         )
         assert ps.id == "ps1"
         assert [r.id for r in ps.rules] == ["set_allow"]  # unknown ids skipped
-        assert engine.get_policy_set("ps1") is ps
+        assert engine.get_policy_set("ps1").id == ps.id  # copy, not alias
         assert engine.get_policy_set("nope") is None
 
     def test_evaluate_with_policy_set_uses_only_set_rules(self, engine):

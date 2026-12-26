@@ -34,11 +34,13 @@ from src._time import utc_now
 from src.common.dot_path import MISSING, resolve_dot_path
 from enum import Enum
 from typing import Any, Dict, List, Optional
+import copy
 import threading
-import re
 import logging
 import uuid
 from src.common.bool_value import parse_bool
+from src.common.grant_value import grant_id_or_none
+from src.common.rbac_value import abac_compare, precedence_or_none
 
 logger = logging.getLogger("jarvis.kernel.policy")
 
@@ -301,47 +303,34 @@ class PolicyCondition:
     def evaluate(self, context: Dict[str, Any]) -> bool:
         """Evaluate condition against context.
 
-        Condition values may reference other context attributes with a
-        leading "$" (e.g. "$action.required_scope"); such values are
-        resolved from the same evaluation context before comparison.
+        Judgement lives in ``rbac_value.abac_compare`` (abac check
+        2026-12-26): bool is not 1, missing ``$ref`` operands never
+        satisfy (including neq/not_in), ``contains`` is strict list
+        membership (never substring/dict-key), invalid regex fails
+        closed instead of crashing, and a garbage operator/negate
+        never satisfies -- negation cannot resurrect garbage.
         """
-        # Get attribute value from context (supports dot notation)
+        if not isinstance(self.negate, bool) \
+                or not isinstance(self.operator, PolicyOperator) \
+                or not isinstance(context, dict) \
+                or not isinstance(self.attribute, str) \
+                or not self.attribute or len(self.attribute) > 256:
+            return False
         attr_value = self._get_nested(context, self.attribute)
-        # Resolve right-value context references ("$path" -> value)
-        value = self._resolve_value(self.value, context)
-
-        if self.operator == PolicyOperator.EXISTS:
-            result = attr_value is not None
-        elif self.operator == PolicyOperator.NOT_EXISTS:
-            result = attr_value is None
-        elif attr_value is None:
-            result = False
-        elif self.operator == PolicyOperator.EQ:
-            result = attr_value == value
-        elif self.operator == PolicyOperator.NEQ:
-            result = attr_value != value
-        elif self.operator == PolicyOperator.GT:
-            result = self._safe_compare(attr_value, value, lambda a, b: a > b)
-        elif self.operator == PolicyOperator.GTE:
-            result = self._safe_compare(attr_value, value, lambda a, b: a >= b)
-        elif self.operator == PolicyOperator.LT:
-            result = self._safe_compare(attr_value, value, lambda a, b: a < b)
-        elif self.operator == PolicyOperator.LTE:
-            result = self._safe_compare(attr_value, value, lambda a, b: a <= b)
-        elif self.operator == PolicyOperator.IN:
-            result = attr_value in value if isinstance(value, (list, set, tuple)) else False
-        elif self.operator == PolicyOperator.NOT_IN:
-            result = attr_value not in value if isinstance(value, (list, set, tuple)) else True
-        elif self.operator == PolicyOperator.CONTAINS:
-            try:
-                result = value in attr_value if hasattr(attr_value, '__contains__') else False
-            except TypeError:
-                result = False
-        elif self.operator == PolicyOperator.REGEX:
-            result = bool(re.match(str(value), str(attr_value)))
+        if self.operator in (PolicyOperator.EXISTS,
+                             PolicyOperator.NOT_EXISTS):
+            result = abac_compare(attr_value, self.operator.value, True)
+            return not result if self.negate else result
+        if isinstance(self.value, str) and self.value.startswith("$"):
+            reference = self.value[1:]
+            if not reference or len(reference) > 256:
+                return False
+            value = self._get_nested(context, reference)
+            if value is None:
+                return False
         else:
-            result = False
-
+            value = self.value
+        result = abac_compare(attr_value, self.operator.value, value)
         return not result if self.negate else result
 
     def _resolve_value(self, value: Any, context: Dict[str, Any]) -> Any:
@@ -354,21 +343,6 @@ class PolicyCondition:
         if isinstance(value, str) and value.startswith("$"):
             return self._get_nested(context, value[1:])
         return value
-
-    @staticmethod
-    def _safe_compare(actual: Any, expected: Any, op: Any) -> bool:
-        """Type-safe ordered comparison.
-
-        A missing operand or an incomparable pair simply does not
-        satisfy the condition; evaluation must never raise on
-        mismatched attribute types.
-        """
-        if actual is None or expected is None:
-            return False
-        try:
-            return bool(op(actual, expected))
-        except TypeError:
-            return False
 
     def missing_operands(self, context: Dict[str, Any]) -> List[str]:
         """Return the context paths this condition needs but cannot resolve.
@@ -387,6 +361,9 @@ class PolicyCondition:
         absent attribute is their normal, intended input and is not reported.
         """
         if self.operator in (PolicyOperator.EXISTS, PolicyOperator.NOT_EXISTS):
+            return []
+        if not isinstance(context, dict) \
+                or not isinstance(self.attribute, str):
             return []
         missing = []
         if self._get_nested(context, self.attribute) is None:
@@ -431,10 +408,14 @@ class PolicyRule:
     enabled: bool = True
 
     def matches(self, context: Dict[str, Any]) -> bool:
-        """Check if all conditions match."""
-        if not self.enabled:
+        """Check if all conditions match (enabled only true True)."""
+        if self.enabled is not True:
             return False
-        return all(c.evaluate(context) for c in self.conditions)
+        if not isinstance(self.conditions, (list, tuple)) \
+                or len(self.conditions) > 256:
+            return False
+        return all(isinstance(c, PolicyCondition) and c.evaluate(context)
+                   for c in self.conditions)
 
 
 @dataclass
@@ -540,8 +521,8 @@ def _audit_safe_rule_meta(rule: "PolicyRule") -> Dict[str, Any]:
             "name": (rule.name or "")[:128],
             "action": getattr(rule.action, "value", str(rule.action)),
             "scope": getattr(rule.scope, "value", str(rule.scope)),
-            "precedence": rule.precedence,
-            "enabled": bool(rule.enabled),
+            "precedence": precedence_or_none(rule.precedence),
+            "enabled": rule.enabled is True,
             "condition_count": len(getattr(rule, "conditions", []) or []),
         }
     except Exception:  # pragma: no cover - defensive
@@ -574,11 +555,67 @@ def _rule_matches(rule: "PolicyRule", context: Dict[str, Any]) -> bool:
     filter keeps non-protected disabled rules out of the candidate set, so for
     them this behaves exactly like ``rule.matches``.
     """
-    if rule.id in _PROTECTED_RULE_IDS:
-        if not rule.enabled:
+    if getattr(rule, "id", None) in _PROTECTED_RULE_IDS:
+        if rule.enabled is not True:
             _warn_protected_rule_disabled(rule)
-        return all(c.evaluate(context) for c in rule.conditions)
+        conditions = rule.conditions
+        if not isinstance(conditions, (list, tuple)) \
+                or len(conditions) > 256:
+            return False
+        return all(isinstance(c, PolicyCondition) and c.evaluate(context)
+                   for c in conditions)
     return rule.matches(context)
+
+
+def _rule_shape_ok(rule: Any) -> bool:
+    """Registration shape judgement (abac check 2026-12-26).
+
+    A garbage precedence crashed evaluation sorting, a garbage
+    action crashed traceability, and ``enabled="false"`` applied
+    as enabled.  Invalid rules are refused at registration and
+    skipped at evaluation (protected rules excepted there).
+    """
+    if not isinstance(rule, PolicyRule):
+        return False
+    if grant_id_or_none(rule.id) is None:
+        return False
+    if not isinstance(rule.name, str) or len(rule.name) > 512:
+        return False
+    if not isinstance(rule.description, str) \
+            or len(rule.description) > 4096:
+        return False
+    if not isinstance(rule.conditions, (list, tuple)) \
+            or len(rule.conditions) > 256:
+        return False
+    for cond in rule.conditions:
+        if not isinstance(cond, PolicyCondition) \
+                or not isinstance(cond.attribute, str) \
+                or not cond.attribute or len(cond.attribute) > 256 \
+                or not isinstance(cond.operator, PolicyOperator) \
+                or not isinstance(cond.negate, bool):
+            return False
+    if not isinstance(rule.action, PolicyAction):
+        return False
+    if not isinstance(rule.scope, PolicyScope):
+        return False
+    if precedence_or_none(rule.precedence) is None:
+        return False
+    if not isinstance(rule.effect, PolicyEffect):
+        return False
+    if not isinstance(rule.enabled, bool):
+        return False
+    if not isinstance(rule.metadata, dict) or len(rule.metadata) > 256:
+        return False
+    return True
+
+
+def _copy_rule(rule: PolicyRule) -> PolicyRule:
+    """Deep copy: callers never hold a live alias into the engine."""
+    return copy.deepcopy(rule)
+
+
+def _copy_set(policy_set: PolicySet) -> PolicySet:
+    return copy.deepcopy(policy_set)
 
 
 class PolicyEngine(Kernel):
@@ -781,12 +818,26 @@ class PolicyEngine(Kernel):
         ``"define_policy_rule"`` / ``"register_rule"``) so "where did this rule
         come from" is answerable in the chain.
         """
+        if not _rule_shape_ok(rule):
+            self._record_rule_mutation(
+                grant_id_or_none(getattr(rule, "id", None)) or "invalid",
+                added=False, removed=False, reason="invalid_rule",
+                source=source if isinstance(source, str) else "register_rule",
+                rule_meta=_audit_safe_rule_meta(rule)
+                if isinstance(rule, PolicyRule) else {},
+            )
+            return False
         with self._lock:
             if rule.id in self._rules:
                 added = False
                 reason = "duplicate_id"
+            elif len(self._rules) >= 10000:
+                added = False
+                reason = "registry_full"
             else:
-                self._rules[rule.id] = rule
+                # Store a copy: mutating the caller's object after
+                # registration must not rewrite the access boundary.
+                self._rules[rule.id] = _copy_rule(rule)
                 added = True
                 reason = None
         self._record_rule_mutation(
@@ -809,6 +860,8 @@ class PolicyEngine(Kernel):
         the authoritative audit chain. Every non-protected removal is likewise
         recorded, so a rule can never disappear from the engine without a trace.
         """
+        if grant_id_or_none(rule_id) is None:
+            return False
         with self._lock:
             if rule_id in _PROTECTED_RULE_IDS:
                 removed = False
@@ -834,18 +887,26 @@ class PolicyEngine(Kernel):
         return removed
 
     def get_rule(self, rule_id: str) -> Optional[PolicyRule]:
-        """Get rule by ID."""
+        """Get rule by ID (a copy; never a live alias)."""
+        if grant_id_or_none(rule_id) is None:
+            return None
         with self._lock:
-            return self._rules.get(rule_id)
+            rule = self._rules.get(rule_id)
+            return _copy_rule(rule) if rule is not None else None
 
     def list_rules(self, enabled_only: bool = True) -> List[PolicyRule]:
         """List all rules."""
         with self._lock:
-            rules = list(self._rules.values())
-            if enabled_only:
-                rules = [r for r in rules if r.enabled]
-            # Sort by precedence (highest first)
-            return sorted(rules, key=lambda r: r.precedence, reverse=True)
+            rules = [_copy_rule(r) for r in self._rules.values()
+                     if _rule_shape_ok(r) or r.id in _PROTECTED_RULE_IDS]
+            if enabled_only is True:
+                rules = [r for r in rules
+                         if r.enabled is True
+                         or r.id in _PROTECTED_RULE_IDS]
+            return sorted(
+                rules,
+                key=lambda r: precedence_or_none(r.precedence) or 0,
+                reverse=True)
 
     def create_policy_set(
         self,
@@ -855,9 +916,27 @@ class PolicyEngine(Kernel):
         rule_ids: List[str],
         scope: PolicyScope = PolicyScope.L0
     ) -> PolicySet:
-        """Create a named policy set from rule IDs."""
+        """Create a named policy set from rule IDs.
+
+        Unknown rule ids are skipped (existing contract); a garbage
+        or duplicate set id is refused instead of silently
+        overwriting a set other callers evaluate against.
+        """
+        if grant_id_or_none(id) is None \
+                or not isinstance(name, str) or len(name) > 512 \
+                or not isinstance(description, str) \
+                or len(description) > 4096 \
+                or not isinstance(scope, PolicyScope) \
+                or not isinstance(rule_ids, (list, tuple)) \
+                or len(rule_ids) > 1000:
+            raise ValueError("policy set shape invalid")
         with self._lock:
-            rules = [self._rules[rid] for rid in rule_ids if rid in self._rules]
+            if id in self._policy_sets:
+                raise ValueError("policy set already exists")
+            if len(self._policy_sets) >= 1000:
+                raise ValueError("policy set registry full")
+            rules = [_copy_rule(self._rules[rid]) for rid in rule_ids
+                     if isinstance(rid, str) and rid in self._rules]
             policy_set = PolicySet(
                 id=id,
                 name=name,
@@ -866,12 +945,15 @@ class PolicyEngine(Kernel):
                 scope=scope,
             )
             self._policy_sets[id] = policy_set
-            return policy_set
+            return _copy_set(policy_set)
 
     def get_policy_set(self, set_id: str) -> Optional[PolicySet]:
-        """Get policy set by ID."""
+        """Get policy set by ID (a copy; never a live alias)."""
+        if grant_id_or_none(set_id) is None:
+            return None
         with self._lock:
-            return self._policy_sets.get(set_id)
+            found = self._policy_sets.get(set_id)
+            return _copy_set(found) if found is not None else None
 
     @kernel_action("policy.evaluate", policy=False, audit=False)
     def evaluate(
@@ -918,6 +1000,22 @@ class PolicyEngine(Kernel):
         one iteration each. Verification is pure input preparation, so it runs
         before the lock is taken.
         """
+        if not isinstance(context, dict):
+            return PolicyDecision(
+                decision=PolicyEffect.DENY, matched_rules=[],
+                denied_rules=[], abstained_rules=[],
+                traceability=["invalid-context"], context={})
+        # Scope: exact PolicyScope or exact L0-L7 text; garbage
+        # scope denies instead of crashing / reading not-applicable.
+        if scope is not None and not isinstance(scope, PolicyScope):
+            if isinstance(scope, str) and scope in PolicyScope.__members__:
+                scope = PolicyScope[scope]
+            else:
+                return PolicyDecision(
+                    decision=PolicyEffect.DENY, matched_rules=[],
+                    denied_rules=[], abstained_rules=[],
+                    traceability=["invalid-scope"],
+                    context=dict(context))
         # Ensure the human-verification signal is present on the
         # actor/agent context so the human_sovereignty rule can gate
         # on it (P10). We never trust a caller-supplied "verified"
@@ -954,28 +1052,46 @@ class PolicyEngine(Kernel):
                     context=dict(context),
                 )
 
-            # Determine which rules to evaluate
-            if policy_set_id and policy_set_id in self._policy_sets:
-                rules = self._policy_sets[policy_set_id].rules
+            # Determine which rules to evaluate.  A named set that
+            # does not exist denies: falling back to ALL rules let a
+            # typo'd set id evaluate against global ALLOW rules the
+            # caller never asked for.
+            if policy_set_id is not None:
+                if grant_id_or_none(policy_set_id) is None \
+                        or policy_set_id not in self._policy_sets:
+                    return PolicyDecision(
+                        decision=PolicyEffect.DENY, matched_rules=[],
+                        denied_rules=[], abstained_rules=[],
+                        traceability=["unknown-policy-set"],
+                        context=dict(context))
+                rules = list(self._policy_sets[policy_set_id].rules)
             else:
                 rules = list(self._rules.values())
+            # Stored garbage (direct insertion) never decides;
+            # protected rules stay candidates regardless.
+            rules = [r for r in rules if _rule_shape_ok(r)
+                     or getattr(r, "id", None) in _PROTECTED_RULE_IDS]
 
             # Filter by scope
-            if scope:
+            if scope is not None:
                 scope_order = {s: i for i, s in enumerate(PolicyScope)}
-                rules = [r for r in rules if scope_order[r.scope] <= scope_order[scope]]
+                rules = [r for r in rules
+                         if isinstance(r.scope, PolicyScope)
+                         and scope_order[r.scope] <= scope_order[scope]]
 
-            # Filter enabled. Protected rules cannot be switched off by clearing
-            # ``PolicyRule.enabled`` -- that would silently neutralise the
-            # fail-closed foundation -- so they stay in the candidate set
-            # regardless of that flag (a one-time warning is logged).
-            rules = [r for r in rules if r.enabled or r.id in _PROTECTED_RULE_IDS]
+            # Filter enabled (only true True). Protected rules cannot
+            # be switched off by clearing ``PolicyRule.enabled``.
+            rules = [r for r in rules if r.enabled is True
+                     or r.id in _PROTECTED_RULE_IDS]
             for r in rules:
-                if not r.enabled and r.id in _PROTECTED_RULE_IDS:
+                if r.enabled is not True and r.id in _PROTECTED_RULE_IDS:
                     _warn_protected_rule_disabled(r)
 
-            # Sort by precedence
-            rules = sorted(rules, key=lambda r: r.precedence, reverse=True)
+            # Sort by precedence (judged; garbage reads 0)
+            rules = sorted(
+                rules,
+                key=lambda r: precedence_or_none(r.precedence) or 0,
+                reverse=True)
 
             matched = []
             denied = []
@@ -989,11 +1105,15 @@ class PolicyEngine(Kernel):
                 if _rule_matches(rule, context):
                     traceability.append(f"RULE:{rule.id}:{rule.action.value}")
                     if rule.action == PolicyAction.ALLOW:
-                        matched.append(rule)
+                        matched.append(_copy_rule(rule))
                         # First ALLOW with highest precedence wins (unless DENY with higher precedence)
                         # Check if there's a higher precedence DENY
+                        # Equal precedence: DENY wins the tie,
+                        # regardless of registration order.
                         higher_deny = any(
-                            r.action == PolicyAction.DENY and r.precedence > rule.precedence
+                            getattr(r, "action", None) is PolicyAction.DENY
+                            and (precedence_or_none(r.precedence) or 0)
+                            >= (precedence_or_none(rule.precedence) or 0)
                             for r in rules
                             if _rule_matches(r, context)
                         )
@@ -1009,7 +1129,7 @@ class PolicyEngine(Kernel):
                                 unresolved_operands=unresolved_operands,
                             )
                     elif rule.action == PolicyAction.DENY:
-                        denied.append(rule)
+                        denied.append(_copy_rule(rule))
                         # DENY with highest precedence wins immediately
                         return PolicyDecision(
                             decision=PolicyEffect.DENY,
@@ -1022,7 +1142,7 @@ class PolicyEngine(Kernel):
                             unresolved_operands=unresolved_operands,
                         )
                     elif rule.action == PolicyAction.ABSTAIN:
-                        abstained.append(rule)
+                        abstained.append(_copy_rule(rule))
                 else:
                     # A DENY rule that declined to apply because a required
                     # attribute was absent is a control that did NOT run. The
@@ -1033,7 +1153,7 @@ class PolicyEngine(Kernel):
                         for condition in rule.conditions:
                             missing.extend(condition.missing_operands(context))
                         if missing:
-                            unapplied_deny_rules.append(rule)
+                            unapplied_deny_rules.append(_copy_rule(rule))
                             for path in missing:
                                 if path not in unresolved_operands:
                                     unresolved_operands.append(path)
@@ -1258,13 +1378,14 @@ class PolicyEngine(Kernel):
         attributes; "actor.type" remains the canonical key for the
         human/agent distinction.
         """
-        actor = dict(actor)
+        actor = dict(actor) if isinstance(actor, dict) else {}
         actor["verified"] = self._compute_verified(actor)
+        action = action if isinstance(action, dict) else {}
         context = {
             "actor": actor,
             "agent": actor,
             "action": action,
-            "resource": resource or {},
+            "resource": resource if isinstance(resource, dict) else {},
         }
         decision = self.evaluate(context, scope)
         logger.debug(
@@ -1376,17 +1497,18 @@ class PolicyEngine(Kernel):
     def stats(self) -> Dict[str, Any]:
         """Get engine statistics."""
         with self._lock:
-            enabled = sum(1 for r in self._rules.values() if r.enabled)
+            enabled = sum(1 for r in self._rules.values()
+                          if getattr(r, "enabled", None) is True)
             return {
                 "total_rules": len(self._rules),
                 "enabled_rules": enabled,
                 "policy_sets": len(self._policy_sets),
                 "by_action": {
-                    "allow": sum(1 for r in self._rules.values() if r.action == PolicyAction.ALLOW),
-                    "deny": sum(1 for r in self._rules.values() if r.action == PolicyAction.DENY),
-                    "abstain": sum(1 for r in self._rules.values() if r.action == PolicyAction.ABSTAIN),
+                    "allow": sum(1 for r in self._rules.values() if getattr(r, "action", None) is PolicyAction.ALLOW),
+                    "deny": sum(1 for r in self._rules.values() if getattr(r, "action", None) is PolicyAction.DENY),
+                    "abstain": sum(1 for r in self._rules.values() if getattr(r, "action", None) is PolicyAction.ABSTAIN),
                 },
-                "by_scope": {s.value: sum(1 for r in self._rules.values() if r.scope == s) for s in PolicyScope},
+                "by_scope": {s.value: sum(1 for r in self._rules.values() if getattr(r, "scope", None) is s) for s in PolicyScope},
             }
 
 
@@ -1416,18 +1538,26 @@ def define_policy_rule(
     scope: PolicyScope = PolicyScope.L0,
     precedence: int = 0,
 ) -> PolicyRule:
-    """Define and register a policy rule."""
+    """Define and register a policy rule (invalid shape raises)."""
+    if not isinstance(conditions, (list, tuple)) \
+            or len(conditions) > 256 \
+            or any(not isinstance(c, dict) for c in conditions):
+        raise ValueError("policy rule shape invalid")
+    try:
+        built = [PolicyCondition(**c) for c in conditions]
+    except TypeError as exc:
+        raise ValueError("policy rule shape invalid") from exc
     rule = PolicyRule(
-        id=id,
-        name=name,
-        description=description,
-        conditions=[PolicyCondition(**c) for c in conditions],
-        action=action,
-        scope=scope,
-        precedence=precedence,
+        id=id, name=name, description=description, conditions=built,
+        action=action, scope=scope, precedence=precedence,
     )
-    get_policy_engine().register_rule(rule, source="define_policy_rule")
-    return rule
+    engine = get_policy_engine()
+    if not engine.register_rule(rule, source="define_policy_rule"):
+        existing = engine.get_rule(id)
+        if existing is None:
+            raise ValueError("policy rule shape invalid")
+        return existing
+    return engine.get_rule(id) or _copy_rule(rule)
 
 
 def evaluate_policy(
