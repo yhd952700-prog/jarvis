@@ -1,4 +1,4 @@
-"""Human-voice judgement boundary validation.
+"""Human-voice judgement boundary validation (dual340 A).
 
 Single authority for the remaining voice numbers that are
 not already judged elsewhere: voiceprint similarity and
@@ -6,25 +6,18 @@ threshold sit behind ``ratio_value``/``cosine``, voice
 settings and VAD/STT segment judgements sit behind their
 TS cores, and TTS voice-name selection sits behind
 ``timbre_value``. What was left judged raw numbers:
+session latency budgets, cloud TTS spend ledger reads,
+TTS char count, and turn timing diagnostics.
 
-* session latency budgets -- env digits were unbounded
-  (a huge budget is no budget) and the transcribe budget
-  crashed on Inf audio seconds;
-* cloud TTS spend ledger reads -- ``float()`` crashed on
-  junk entries, NaN spend poisoned every later budget
-  verdict, negative spend widened the cap;
-* TTS char count -- ``int()`` crashed on NaN/Inf;
-* turn timing diagnostics -- NaN/Inf/negative/huge
-  timings were stored and returned as invalid values.
-
-Fail-closed readings: an unusable budget reads as the
-shipped default, unusable spend/chars read as zero
-(never negative, so a corrupt ledger cannot widen a
-cap), an unusable timing reads as absent.
+Numeric verdicts live in the TS core ``voice.value``
+(sidecar/src/voice-value-judgement.ts); this module keeps
+probes only (kind + float repr; no ledger or env text
+crosses IPC). Core unavailable reads fail safe: budget
+default, transcribe base budget, spend/chars zero,
+timing absent. Former Python verdicts deleted.
 """
 from __future__ import annotations
 
-import math
 from typing import Any, Optional
 
 #: Latency budget ceiling: ten minutes. A voice turn
@@ -36,30 +29,60 @@ MAX_TIMING_MS = 3_600_000.0
 MAX_CHARS = 10_000_000
 
 
-def _finite_number(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or value is None:
+def _judge(method: str, params: dict):
+    from src.dual_engine.voice_value_judgement import judge
+
+    try:
+        verdict = judge(method, "global_legacy", params)
+    except Exception:
+        return None
+    return verdict if isinstance(verdict, dict) else None
+
+
+def _fact(value: Any) -> dict:
+    """Probe: kind + float repr; verdict in TS.
+
+    Digit strings keep the env contract kind; other
+    numeric strings keep the old float() ledger contract
+    kind; everything else numeric is a plain value.
+    """
+    if value is None:
+        return {"kind": "none", "value": None}
+    if isinstance(value, bool):
+        return {"kind": "bool_true" if value else "bool_false",
+                "value": None}
+    if isinstance(value, str):
+        text = value.strip()
+        try:
+            number = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return {"kind": "str", "value": None}
+        kind = "digit_str" if text.isdigit() else "str_num"
+        return {"kind": kind, "value": repr(number)}
+    try:
+        return {"kind": "value", "value": repr(float(value))}
+    except (TypeError, ValueError, OverflowError):
+        return {"kind": "invalid", "value": None}
+
+
+def _verdict_number(method: str, params: dict) -> Optional[float]:
+    verdict = _judge(method, params)
+    raw = verdict.get("value") if verdict else None
+    if not isinstance(raw, str):
         return None
     try:
-        number = float(value)
-    except (TypeError, ValueError, OverflowError):
+        return float(raw)
+    except ValueError:
         return None
-    return number if math.isfinite(number) else None
 
 
 def budget_ms_or_default(value: Any, default: int) -> int:
     """Latency budget ms: strict positive int within the
     ceiling (digit strings accepted, the env contract),
     else the shipped default."""
-    if isinstance(value, str):
-        text = value.strip()
-        if not text.isdigit():
-            return default
-        value = int(text)
-    number = _finite_number(value)
-    if number is None or number != int(number):
-        return default
-    budget = int(number)
-    return budget if 1 <= budget <= MAX_BUDGET_MS else default
+    out = _verdict_number("budget", {
+        "value": _fact(value), "default": _fact(default)})
+    return default if out is None else int(out)
 
 
 def transcribe_budget_ms_value(
@@ -69,13 +92,12 @@ def transcribe_budget_ms_value(
     length reads as zero seconds (base budget), never a
     crash and never an unbounded budget."""
     if isinstance(env_raw, str) and env_raw.strip():
-        budget = budget_ms_or_default(env_raw, 0)
-        if budget:
-            return budget
-    seconds = _finite_number(audio_seconds)
-    if seconds is None or seconds < 0:
-        seconds = 0.0
-    return min(MAX_BUDGET_MS, int(2000 + 250 * seconds))
+        env = _fact(env_raw)
+    else:
+        env = {"kind": "absent", "value": None}
+    out = _verdict_number("transcribe", {
+        "audio": _fact(audio_seconds), "env": env})
+    return 2000 if out is None else int(out)
 
 
 def spend_usd_or_zero(value: Any) -> float:
@@ -83,25 +105,18 @@ def spend_usd_or_zero(value: Any) -> float:
     (numeric strings keep the old ledger contract),
     else zero -- junk never crashes the status read and
     negative/NaN spend never widens or poisons the cap."""
-    number = _finite_number(value)
-    if number is None or number < 0:
-        return 0.0
-    return round(number, 6)
+    out = _verdict_number("spend", {"value": _fact(value)})
+    return 0.0 if out is None else out
 
 
 def char_count_or_zero(value: Any) -> int:
     """TTS char count: finite non-negative, truncated as
     before, capped; junk reads as zero chars."""
-    number = _finite_number(value)
-    if number is None or number < 0:
-        return 0
-    return min(MAX_CHARS, int(number))
+    out = _verdict_number("chars", {"value": _fact(value)})
+    return 0 if out is None else int(out)
 
 
 def timing_ms_or_none(value: Any) -> Optional[float]:
     """Turn timing diagnostic: finite non-negative ms
     within an hour, else absent (None)."""
-    number = _finite_number(value)
-    if number is None or number < 0 or number > MAX_TIMING_MS:
-        return None
-    return number
+    return _verdict_number("timing", {"value": _fact(value)})

@@ -254,7 +254,7 @@ console/ 内的图标与 CSS 为自有资源，未检出第三方字体或 @font
 零新增依赖）。本节为模板手工章节（与第 3 节运行时组件同口径，不随包清单自动
 变化），随构建生成一并输出；每家的完整登记（上游路径、修改记录、商标
 说明）在对应包的 THIRD_PARTY_NOTICES.md 与 SBOM-<家>.json，根级
-CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 365 个移植模块
+CycloneDX SBOM（docs/compliance/sbom-cyclonedx.json）含 366 个移植模块
 组件（由 scripts/generate_sbom.py 读取五家 SBOM 登记生成）。五家名称
 仅用于来源署名，不作本产品品牌，与各上游无隶属或背书关系。
 
@@ -4857,6 +4857,24 @@ JARVIS 双引擎随安装包分发 Node sidecar（无状态执行运行时，Pyt
   转写文本/音频/设置载荷不跨 IPC，
   核心不可用段界/人数读 None、分片/设置读出厂默认
   fail-safe（31458 例差分对拍 0 不一致）。
++ Paperclip dual-engine voice-value judgement — MIT，commit
+  76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
+  sidecar/src/voice-value-judgement.ts（上游
+  packages/shared/src/validators，无 enterprise/ee 路径，
+  上游未检出未拷贝）；
+  语音数值判定（会话延迟预算 digit-string 环境契约或严格
+  正整数 600000 内否则默认、转写预算环境覆盖否则
+  2000+250/音频秒封顶、云 TTS 花费有限非负
+  round-half-even 6 位垃圾/负数读零、TTS 字数有限非负
+  截断封顶、轮次计时有限 0..3600000 否则缺席，
+  bool/NaN/Inf/垃圾永不通过）自 Python
+  voice_value.py 移入本核
+  （Python 适配 src/dual_engine/voice_value_judgement.py，
+  仅 typed facts 进 IPC（kind、float repr 字符串），
+  账本/环境文本不跨 IPC，
+  核心不可用预算读默认、转写读基础预算、花费/字数读零、
+  计时读缺席
+  fail-safe（5608 例差分对拍 0 不一致）。
 + Paperclip dual-engine callback-value judgement — MIT，commit
   76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，validator 判定形移植于
   sidecar/src/callback-value-judgement.ts（上游

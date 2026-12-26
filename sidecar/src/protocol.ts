@@ -468,6 +468,7 @@ export const METHOD_SCHEMAS: Record<
   "callback.value": opMethod(1),
   "price.value": opMethod(1),
   "speech.value": opMethod(1),
+  "voice.value": opMethod(1),
   "warning.value": opMethod(1),
   "volume.value": opMethod(1),
   "bool.value": opMethod(1),

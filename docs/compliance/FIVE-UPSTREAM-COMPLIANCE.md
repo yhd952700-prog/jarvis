@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `c579725409842ff164b8e33ffc358624`, 232563 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `4ceb31725bfba5f299ade15988a0641c`, 233109 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5610,6 +5610,17 @@ SOFTWARE.
   refused); JARVIS speech-value-judgement
   criteria preserved (31458-case differential vs legacy logic,
   0 mismatches).
+- sidecar/src/voice-value-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC voice.value
+  under the global_legacy envelope (payload
+  space_id/voice_value_space_id cross-space claim
+  refused); JARVIS voice-value-judgement
+  criteria preserved (5608-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/callback-value-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -6285,7 +6296,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `b52112b350cff19a4dedcd8cbbcf7bcf`, 597818 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `e682aad94926178ba4d161aa485561cb`, 599739 bytes, verbatim)
 
 ````json
 {
@@ -12463,6 +12474,29 @@ SOFTWARE.
         "src/common/speech_value.py"
       ],
       "wiring_status": "wired default on: speech value judgement (simultaneous segment bounds, diarization speaker count, voice session chunk/settings production callers)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable reads defaults/zero/None, fail safe, no fabricated voice verdict)",
+      "jarvis_path": "src/dual_engine/voice_value_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/voice_value_judgement.py",
+        "sidecar/src/voice-value-judgement.ts",
+        "src/common/voice_value.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 340th batch A (2026-12-26): voice value verdicts (session latency budget digit-string env contract or strict positive int within 600000 else default, transcribe budget env override else 2000+250/audio-second capped, cloud TTS spend finite non-negative round-half-even 6dp junk/negative reads zero, TTS char count finite non-negative truncated capped, turn timing finite 0..3600000 else absent; bool/NaN/Inf/junk never pass) moved to TS sole authority; Python probes typed facts only (kind plus float repr), ledger/env text never crosses IPC; core unavailable budget default/transcribe base/spend+chars zero/timing absent, fail safe; 5608-case differential vs legacy logic, 0 mismatches (legacy superscript digit-string budget ValueError crash now reads default); former Python verdicts deleted",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/voice-value-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/voice_value.py"
+      ],
+      "wiring_status": "wired default on: voice value judgement (voice session budgets, TTS providers spend/chars, voice turns timing production callers)"
     },
     {
       "dependencies_introduced": [],

@@ -511,6 +511,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "callback.value": _op_method(1),
     "price.value": _op_method(1),
     "speech.value": _op_method(1),
+    "voice.value": _op_method(1),
     "warning.value": _op_method(1),
     "volume.value": _op_method(1),
     "bool.value": _op_method(1),
