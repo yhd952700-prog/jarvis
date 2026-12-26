@@ -42,6 +42,7 @@ logger = logging.getLogger("jarvis.ai.cost_anomaly")
 SCHEMA = "jarvis.cost-anomaly/v1"
 MIN_DAYS = 7
 Z_THRESHOLD = 2.0
+ABSOLUTE_FLOOR_USD = 1.0
 
 
 def _day(row: Dict[str, Any]) -> str:
@@ -109,10 +110,27 @@ def scan_cost_anomaly(
             per_bot.setdefault(bot, {}).get(day, 0.0) + cost
         )
     ordered = sorted(per_bot)
-    series_by_bot = {
-        bot: [per_bot[bot][d] for d in sorted(per_bot[bot])]
-        for bot in ordered
-    }
+    # Calendar zero-fill (2026-12-26): days between a bot's first
+    # and last known-price day with no spend are true 0-cost days,
+    # not missing samples -- omitting them compresses the baseline
+    # and hides dormancy-then-spike. Unknown-price rows still count
+    # separately and degrade; they are never filled as 0.
+    series_by_bot = {}
+    zero_filled_days = 0
+    for bot in ordered:
+        days = sorted(per_bot[bot])
+        first = datetime.date.fromisoformat(days[0])
+        last = datetime.date.fromisoformat(days[-1])
+        span = (last - first).days + 1
+        series = []
+        for offset in range(span):
+            day = (first + datetime.timedelta(days=offset)).isoformat()
+            if day in per_bot[bot]:
+                series.append(per_bot[bot][day])
+            else:
+                series.append(0.0)
+                zero_filled_days += 1
+        series_by_bot[bot] = series
     from src.dual_engine.cost_anomaly import GLOBAL_SPACE, default_client
 
     verdict = default_client().call(
@@ -123,6 +141,8 @@ def scan_cost_anomaly(
             "cost_anomaly_space_id": GLOBAL_SPACE,
             "min_days": int(min_days),
             "threshold": float(threshold),
+            "absolute_floor": ABSOLUTE_FLOOR_USD,
+            "zero_filled_days": zero_filled_days,
             "known_rows": known_rows,
             "unknown_rows": unknown_rows,
             "rows_truncated": bool(rows_truncated),
@@ -138,10 +158,11 @@ def scan_cost_anomaly(
     for index, bot in enumerate(ordered):
         days = sorted(per_bot[bot])
         series = series_by_bot[bot]
+        calendar_days = len(series)
         item = judged[index]
         entry: Dict[str, Any] = {
             "bot_id": bot,
-            "days": len(days),
+            "days": calendar_days,
             "last_day": days[-1] if days else "",
             "last_day_cost": round(series[-1], 6) if series else None,
         }
@@ -160,7 +181,7 @@ def scan_cost_anomaly(
                 "day": days[-1],
                 "cost": round(series[-1], 6),
                 "median_daily_cost": entry["median_daily_cost"],
-                "days": len(days),
+                "days": calendar_days,
                 "judgement_basis": entry.get(
                     "judgement_basis", "full_series"),
             })

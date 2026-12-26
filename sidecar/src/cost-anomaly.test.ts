@@ -176,3 +176,28 @@ test("negative series, vacuous min_days, inconsistent rows refuse", () => {
     /known_rows/,
   );
 });
+
+test("absolute floor: micro spike normal, above floor anomaly", () => {
+  const micro = scan({
+    ...base, known_rows: 7, absolute_floor: 1.0,
+    bots: [{ index: 0, series: [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.5] }],
+  });
+  assert.deepEqual(micro.anomalies, []);
+  const big = scan({
+    ...base, known_rows: 7, absolute_floor: 1.0,
+    bots: [{ index: 0, series: [0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 5] }],
+  });
+  assert.deepEqual(big.anomalies, [0]);
+  assert.throws(
+    () => scan({ ...base, absolute_floor: -1, bots: [] }),
+    /absolute_floor/,
+  );
+});
+
+test("zero-filled days satisfy series-day consistency", () => {
+  const out = scan({
+    ...base, known_rows: 2, zero_filled_days: 5,
+    bots: [{ index: 0, series: [1, 0, 0, 0, 0, 0, 40] }],
+  });
+  assert.deepEqual(out.anomalies, [0]);
+});

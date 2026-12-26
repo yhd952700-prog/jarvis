@@ -160,6 +160,17 @@ function scan(params: Obj, envelopeSpace: string): Record<string, unknown> {
     return fail("cost_anomaly_invalid", "min_days must be at least 2");
   }
   const threshold = finiteValue(params.threshold, "threshold");
+  // Absolute floor (2026-12-26 small-item ruling): a statistical
+  // spike whose last day is at/below this USD amount is normal --
+  // micro-spend (cents) must never pause a bot. Absent = 0
+  // (legacy callers keep pure z judgement).
+  const absoluteFloor = params.absolute_floor === undefined
+    ? 0 : finiteValue(params.absolute_floor, "absolute_floor");
+  if (absoluteFloor < 0) {
+    return fail("cost_anomaly_invalid", "absolute_floor must not be negative");
+  }
+  const zeroFilledDays = params.zero_filled_days === undefined
+    ? 0 : countValue(params.zero_filled_days, "zero_filled_days");
   const knownRows = countValue(params.known_rows, "known_rows");
   const unknownRows = countValue(params.unknown_rows, "unknown_rows");
   if (!Array.isArray(params.bots)) {
@@ -200,9 +211,10 @@ function scan(params: Obj, envelopeSpace: string): Record<string, unknown> {
     // Statistics judgement stays with the descriptive-stats
     // core; this core only tiers its verdict.
     const judged = judgeSeries(series, threshold, envelopeSpace);
-    let spike = judged.spike;
+    let spike = judged.spike && series[series.length - 1] > absoluteFloor;
     let basis = "full_series";
-    if (!spike && series.length >= 3) {
+    if (!spike && series.length >= 3 &&
+        series[series.length - 1] > absoluteFloor) {
       // Leave-one-out: re-judge without a single baseline day
       // that is itself an outlier within the baseline (the
       // contaminating day), never an arbitrary day.
@@ -227,7 +239,7 @@ function scan(params: Obj, envelopeSpace: string): Record<string, unknown> {
     });
     if (spike) anomalies.push(index);
   }
-  if (knownRows < totalSeriesDays) {
+  if (knownRows + zeroFilledDays < totalSeriesDays) {
     // Inconsistent facts: every series day came from at least
     // one known-price row. Refuse rather than tier
     // not_configured while still listing (and pausing on)
