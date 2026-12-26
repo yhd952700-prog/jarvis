@@ -388,7 +388,19 @@ class TestBuildOutputIsAValidBundle:
     def test_the_bundle_has_no_absolute_backend_url(self, console_dist):
         # The console must call the API relatively, or it breaks as soon as it
         # is served from any host other than localhost:8080.
+        # 登记例外（Hughes 2026-12-26 产品三项定版）：单文件/演示打开时
+        # 未连接态的唯一「连接本机后端」入口显式连回环默认网关，地址
+        # 只许出现在这三处（注释/title/api 参数各一，test_product_three
+        # 守卫钉住该入口）；默认 API 调用仍相对路径。除此三处外任何
+        # 绝对后端 URL 仍不合格。
         index = (console_dist / "index.html").read_text(encoding="utf-8")
+        for allowed in (
+            "只连回环默认网关 127.0.0.1:8080",
+            "连接本机网关 127.0.0.1:8080（只连回环，保留鉴权）",
+            'u.searchParams.set("api", "http://127.0.0.1:8080")',
+        ):
+            assert index.count(allowed) == 1, allowed
+            index = index.replace(allowed, "")
         assert "127.0.0.1:8080" not in index
         assert "localhost:8080" not in index
 

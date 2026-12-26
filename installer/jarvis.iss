@@ -5348,9 +5348,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\Derivative（工程）、
-      {userappdata}\Derivative（偏好）、
+      (userappdata)\Derivative（偏好）、
       Documents\MadMapper（演出）与
-      {userappdata}\MadMapper（设置）
+      (userappdata)\MadMapper（设置）
       本身三面零覆盖——卸载递归删连带删
       现场演出工程与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -5366,9 +5366,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\Bitwig Studio（工程）、
-      {userappdata}\Bitwig Studio（设置）、
+      (userappdata)\Bitwig Studio（设置）、
       Documents\Reason（歌曲）与
-      {userappdata}\Reason（设置）
+      (userappdata)\Reason（设置）
       本身三面零覆盖——卸载递归删连带删
       音乐工程与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -5384,9 +5384,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\KiCad（工程）、
-      {userappdata}\kicad（设置）、
+      (userappdata)\kicad（设置）、
       Documents\EAGLE（工程）与
-      {userappdata}\Eagle（设置）
+      (userappdata)\Eagle（设置）
       本身三面零覆盖——卸载递归删连带删
       电路板工程与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -5402,9 +5402,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\Altium（工程）、
-      {userappdata}\Altium（设置）、
+      (userappdata)\Altium（设置）、
       Documents\DipTrace（工程）与
-      {userappdata}\DipTrace（设置）
+      (userappdata)\DipTrace（设置）
       本身三面零覆盖——卸载递归删连带删
       电路板工程与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -5420,9 +5420,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\OrCAD（工程）、
-      {userappdata}\OrCAD（设置）、
+      (userappdata)\OrCAD（设置）、
       Documents\EasyEDA（工程）与
-      {userappdata}\EasyEDA（设置）
+      (userappdata)\EasyEDA（设置）
       本身三面零覆盖——卸载递归删连带删
       电路板工程与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -8982,9 +8982,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\Derivative（工程）、
-      {userappdata}\Derivative（偏好）、
+      (userappdata)\Derivative（偏好）、
       Documents\MadMapper（演出）与
-      {userappdata}\MadMapper（设置）
+      (userappdata)\MadMapper（设置）
       本身三面零覆盖——卸载递归删连带删
       现场演出工程与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -9000,9 +9000,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\Bitwig Studio（工程）、
-      {userappdata}\Bitwig Studio（设置）、
+      (userappdata)\Bitwig Studio（设置）、
       Documents\Reason（歌曲）与
-      {userappdata}\Reason（设置）
+      (userappdata)\Reason（设置）
       本身三面零覆盖——卸载递归删连带删
       音乐工程与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -9018,9 +9018,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\KiCad（工程）、
-      {userappdata}\kicad（设置）、
+      (userappdata)\kicad（设置）、
       Documents\EAGLE（工程）与
-      {userappdata}\Eagle（设置）
+      (userappdata)\Eagle（设置）
       本身三面零覆盖——卸载递归删连带删
       电路板工程与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -9036,9 +9036,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\Altium（工程）、
-      {userappdata}\Altium（设置）、
+      (userappdata)\Altium（设置）、
       Documents\DipTrace（工程）与
-      {userappdata}\DipTrace（设置）
+      (userappdata)\DipTrace（设置）
       本身三面零覆盖——卸载递归删连带删
       电路板工程与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }
@@ -9054,9 +9054,9 @@ begin
       同 zip PS1 两 Assert 精确根集、NSI
       JarvisRejectSharedRootExact）：
       Documents\OrCAD（工程）、
-      {userappdata}\OrCAD（设置）、
+      (userappdata)\OrCAD（设置）、
       Documents\EasyEDA（工程）与
-      {userappdata}\EasyEDA（设置）
+      (userappdata)\EasyEDA（设置）
       本身三面零覆盖——卸载递归删连带删
       电路板工程与设置，再无恢复。
       精确相等即危险；专用子目录照常放行。 }

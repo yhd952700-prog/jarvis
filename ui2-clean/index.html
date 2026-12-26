@@ -213,8 +213,8 @@ body .fc .fc-button-group>.fc-button:first-child{border-radius:var(--rd-12) 0 0 
 body .fc .fc-button-group>.fc-button:last-child{border-radius:0 var(--rd-12) var(--rd-12) 0!important}
 body .fc .fc-button:disabled{opacity:.55!important}
 body .jc-npanel button{min-height:var(--ctl);box-sizing:border-box}
-body .jc-npanel .hd button{min-width:32px;height:32px;min-height:32px;padding:0 var(--sp-2);font-size:var(--fs-15);line-height:1}
-@media(max-width:760px){body .jc-npanel .hd button{width:32px;height:32px;min-height:32px}}
+body .jc-npanel .hd button{min-width:var(--sp-8);height:var(--sp-8);min-height:var(--sp-8);padding:0 var(--sp-2);font-size:var(--fs-15);line-height:1}
+@media(max-width:760px){body .jc-npanel .hd button{width:var(--sp-8);height:var(--sp-8);min-height:var(--sp-8)}}
 .side-brand,.ph-back{border-radius:var(--rd-12)}
 .side-brand:hover,.ph-back:hover{background:var(--surface-hover)}
 /* 第二轮美化第6批（详见 programme 日志） */
@@ -230,7 +230,7 @@ body>#pwaBanner{position:static;transform:none;flex:none;order:-1;margin:var(--s
 .jc-dispatch-form{display:flex;flex-direction:column;gap:var(--sp-3)}
 .jc-dispatch-form label{display:flex;flex-direction:column;gap:var(--sp-1);font-size:var(--fs-13);font-weight:var(--fw-med)}
 .jc-dispatch-form textarea{resize:vertical}
-.jc-connect-local{border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:var(--spx-2) var(--sp-1);min-height:32px;line-height:1.4;display:inline-flex;align-items:center}
+.jc-connect-local{border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:var(--spx-2) var(--sp-1);min-height:var(--sp-8);line-height:1.4;display:inline-flex;align-items:center}
 #jcModeBadge{margin:0 var(--sp-2)}
 body.mobile .jc-mention{left:var(--sp-3)!important;right:var(--sp-3);min-width:0;box-sizing:border-box}
 body.mobile .msg .msg-acts button{min-width:var(--ctl);height:var(--ctl);box-sizing:border-box}
@@ -2327,7 +2327,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
           badge = document.createElement("span");
           badge.id = pair[1];
           badge.setAttribute("role", "status");
-          badge.style.cssText = "display:inline-flex;align-items:center;padding:var(--sp-1) var(--sp-2);min-height:32px;box-sizing:border-box;" +
+          badge.style.cssText = "display:inline-flex;align-items:center;padding:var(--sp-1) var(--sp-2);min-height:var(--sp-8);box-sizing:border-box;" +
             "border-radius:var(--rd-pill);background:var(--surface-chip);font-size:var(--fs-11);" +
             "font-weight:650;color:var(--amber);white-space:nowrap;flex:none;margin-top:var(--sp-2)";
           host.insertBefore(badge, host.children[1] || null);

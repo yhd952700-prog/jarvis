@@ -84,7 +84,8 @@ def test_calendar_and_square_keys():
     assert ".react-flow__" not in b
     assert ("body .jc-npanel button{min-height:var(--ctl);"
             "box-sizing:border-box}") in b
-    assert "body .jc-npanel .hd button{min-width:var(--ctl)}" in b
+    # 定版更新(2026-12-26 产品三项/美化5批2):通知面板头键收窄为 32px 紧凑键，令牌 --sp-8=32px 精确等值，旧 --ctl(44px) 断言过期
+    assert "body .jc-npanel .hd button{min-width:var(--sp-8);height:var(--sp-8);min-height:var(--sp-8)" in b
     assert ".side-brand,.ph-back{border-radius:var(--rd-12)}" in b
     assert (".side-brand:hover,.ph-back:hover"
             "{background:var(--surface-hover)}") in b

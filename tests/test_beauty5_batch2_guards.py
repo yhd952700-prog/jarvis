@@ -9,5 +9,5 @@ def test_topbar_plus_aligned():
 def test_notify_panel_compact():
     assert "width:min(360px,calc(100vw - 28px));box-sizing:border-box;max-height:min(480px,72vh)" in INDEX
     assert ".jc-nempty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--sp-1);min-height:72px" in INDEX
-    assert ".jc-npanel .hd button{min-width:32px;height:32px;min-height:32px" in INDEX
+    assert ".jc-npanel .hd button{min-width:var(--sp-8);height:var(--sp-8);min-height:var(--sp-8)" in INDEX
     assert "width:min(var(--win-md),calc(100vw - 28px))" not in INDEX
