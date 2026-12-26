@@ -4359,6 +4359,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/security/upload_scan.py Python judgement deleted (upload-scan verdicts moved to TS sole authority; adapter probes typed facts only, file bytes/filenames never cross IPC, zipfile/tarfile/ClamAV stay Python, core unavailable fails closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-upload-scan-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS upload-scan judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/upload-scan-judgement.ts (IPC security.upload_scan; Python adapter src/dual_engine/upload_scan_judgement.py + src/security/upload_scan.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-upload-scan-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/calendar_ledger/calendar_store.py Python judgement deleted (calendar-store verdicts moved to TS sole authority; adapter probes typed facts only, title/uid/account/dates never cross IPC, sqlite/icalendar stay Python, core unavailable fails closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

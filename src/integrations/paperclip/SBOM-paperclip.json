@@ -6035,6 +6035,29 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated upload-scan verdict)",
+      "jarvis_path": "src/dual_engine/upload_scan_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/upload_scan_judgement.py",
+        "sidecar/src/upload-scan-judgement.ts",
+        "src/security/upload_scan.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 314th batch A (2026-12-26): upload-scan verdicts (entry/size/bomb-ratio thresholds, findings order, ClamAV sequencing, ok/scanner) moved to TS sole authority sidecar/src/upload-scan-judgement.ts (IPC security.upload_scan, global_legacy envelope); Python judgement in src/security/upload_scan.py deleted, adapter probes typed facts only, file bytes/filenames never cross IPC, zipfile/tarfile/ClamAV stay Python, core unavailable fails closed. Validator form after Paperclip MIT packages/shared/src/validators/*, upstream not copied, no enterprise/ee paths.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/upload-scan-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/security/upload_scan.py"
+      ],
+      "wiring_status": "wired default on: upload-scan judgement"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable fails closed, call raises, no fabricated calendar-store verdict)",
       "jarvis_path": "src/dual_engine/calendar_store_judgement.py",
       "jarvis_paths": [

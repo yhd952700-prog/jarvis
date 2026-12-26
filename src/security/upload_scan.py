@@ -4,6 +4,13 @@ Mature cores: stdlib zipfile/tarfile archive inspection (CPython),
 OOXML macro part detection, optional ClamAV clamdscan subprocess when
 installed. Fail-closed on archive bombs, path traversal members,
 macros, and EICAR test signature. No second scanner elsewhere.
+
+双引擎 314A：扫描判定（条目/总量/炸弹比阈值、findings 顺序、
+ClamAV 时序、ok/scanner 裁定）唯一权威在 TS 核心
+sidecar/src/upload-scan-judgement.ts（IPC security.upload_scan，
+global_legacy 信封），本模块只提取 typed facts（布尔/计数/大小）
+——文件字节、成员名、文件名不进 IPC。zipfile/tarfile/ClamAV
+探针留 Python；核心不可用 fail-closed 抛错，绝不放行未扫文件。
 """
 from __future__ import annotations
 import io
@@ -14,9 +21,6 @@ import zipfile
 from dataclasses import dataclass, field
 
 EICAR = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
-MAX_ENTRIES = 10000
-MAX_RATIO = 100
-MAX_TOTAL = 2 * 1024**3
 
 
 @dataclass
@@ -27,54 +31,80 @@ class ScanResult:
 
 
 def _bad_member(name: str) -> bool:
+    """成员名危险事实提取（判定归 TS 核心）。"""
     return name.startswith(("/", "\\")) or ".." in name.replace("\\", "/").split("/")
 
 
+def _judge(params):
+    from src.dual_engine import upload_scan_judgement as contract
+
+    return contract.judge("scan", contract.GLOBAL_SPACE, params)
+
+
 def scan_bytes(data: bytes, filename: str = "") -> ScanResult:
-    findings = []
-    if EICAR in data:
-        findings.append("eicar_test_signature")
+    kind = "none"
+    corrupt = False
+    entries = 0
+    total = 0
+    bad = False
+    macro = False
     if zipfile.is_zipfile(io.BytesIO(data)):
+        kind = "zip"
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as z:
                 infos = z.infolist()
-                if len(infos) > MAX_ENTRIES:
-                    findings.append("archive_too_many_entries")
+                entries = len(infos)
                 total = sum(i.file_size for i in infos)
-                if total > MAX_TOTAL:
-                    findings.append("archive_uncompressed_too_large")
-                if data and total / max(len(data), 1) > MAX_RATIO and total > 10 * 1024**2:
-                    findings.append("archive_bomb_ratio")
-                for i in infos:
-                    if _bad_member(i.filename):
-                        findings.append("archive_path_traversal")
-                        break
-                names = {i.filename.lower() for i in infos}
-                if any(n.endswith("vbaproject.bin") for n in names):
-                    findings.append("office_macro_present")
+                bad = any(_bad_member(i.filename) for i in infos)
+                macro = any(
+                    i.filename.lower().endswith("vbaproject.bin")
+                    for i in infos)
         except zipfile.BadZipFile:
-            findings.append("archive_corrupt")
+            corrupt = True
     elif tarfile.is_tarfile(io.BytesIO(data)):
+        kind = "tar"
         try:
             with tarfile.open(fileobj=io.BytesIO(data)) as t:
                 members = t.getmembers()
-                if len(members) > MAX_ENTRIES:
-                    findings.append("archive_too_many_entries")
-                if any(_bad_member(m.name) or m.issym() or m.islnk() for m in members):
-                    findings.append("archive_path_traversal")
+                entries = len(members)
+                bad = any(_bad_member(m.name) or m.issym() or m.islnk()
+                          for m in members)
         except tarfile.TarError:
-            findings.append("archive_corrupt")
-    if data[:8] == bytes.fromhex("D0CF11E0A1B11AE1"):
-        findings.append("ole_compound_legacy_office")
-    scanner = "builtin-archive"
+            corrupt = True
+    verdict = _judge({
+        "phase": "preliminary",
+        "eicar": EICAR in data,
+        "archive_kind": kind,
+        "archive_corrupt": corrupt,
+        "entry_count": entries,
+        "total_uncompressed": total,
+        "data_len": len(data),
+        "any_bad_member": bad,
+        "any_macro": macro,
+        "ole_compound": data[:8] == bytes.fromhex("D0CF11E0A1B11AE1"),
+    })
+    findings = list(verdict["findings"])
     exe = shutil.which("clamdscan") or shutil.which("clamscan")
-    if exe and not findings:
+    ran = False
+    error = False
+    returncode = None
+    if exe and verdict["run_clamav"]:
         try:
             p = subprocess.run([exe, "--no-summary", "-"], input=data,
                                capture_output=True, timeout=60)
-            scanner = "clamav+builtin-archive"
-            if p.returncode == 1:
-                findings.append("clamav_infected")
+            ran = True
+            returncode = p.returncode
         except (OSError, subprocess.TimeoutExpired):
-            findings.append("clamav_unavailable")
-    return ScanResult(ok=not findings, findings=findings, scanner=scanner)
+            error = True
+    final = _judge({
+        "phase": "final",
+        "finding_count": len(findings),
+        "clamav_present": exe is not None,
+        "clamav_ran": ran,
+        "clamav_error": error,
+        "clamav_returncode": returncode,
+    })
+    if final["append"]:
+        findings.append(final["append"])
+    return ScanResult(ok=bool(final["ok"]), findings=findings,
+                      scanner=str(final["scanner"]))
