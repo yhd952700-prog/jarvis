@@ -25,6 +25,8 @@ from __future__ import annotations
 import abc
 import time
 
+from src.common import provider_value as _pv
+
 from .provider_normalization import normalize_provider_id
 from typing import (
     Any,
@@ -68,15 +70,15 @@ class ProviderCapabilities:
         rate_limit_tpm: int = 10000,
         **kwargs: Any,
     ):
-        self.supports_streaming = supports_streaming
-        self.supports_structured_output = supports_structured_output
-        self.supports_function_calling = supports_function_calling
-        self.supports_vision = supports_vision
-        self.supports_embeddings = supports_embeddings
-        self.max_context_tokens = max_context_tokens
-        self.max_output_tokens = max_output_tokens
-        self.rate_limit_rpm = rate_limit_rpm
-        self.rate_limit_tpm = rate_limit_tpm
+        self.supports_streaming = _pv.capability_flag(supports_streaming)
+        self.supports_structured_output = _pv.capability_flag(supports_structured_output)
+        self.supports_function_calling = _pv.capability_flag(supports_function_calling)
+        self.supports_vision = _pv.capability_flag(supports_vision)
+        self.supports_embeddings = _pv.capability_flag(supports_embeddings)
+        self.max_context_tokens = _pv.capability_count(max_context_tokens, 4096, 1, 100_000_000)
+        self.max_output_tokens = _pv.capability_count(max_output_tokens, 1024, 1, 10_000_000)
+        self.rate_limit_rpm = _pv.capability_count(rate_limit_rpm, 60, 1, 1_000_000)
+        self.rate_limit_tpm = _pv.capability_count(rate_limit_tpm, 10000, 1, 100_000_000)
 
 
 class ProviderAdapter(abc.ABC):
@@ -99,10 +101,12 @@ class ProviderAdapter(abc.ABC):
         # Canonicalize through the normalization core; unknown ids fail
         # closed instead of flowing downstream as free-form strings.
         self.provider_type = normalize_provider_id(provider_type)
-        self.model_name = model_name
+        self.model_name = _pv.model_or_default(model_name, "unknown-model")
         # Not ``self.capabilities``: that would shadow the abstract
         # capabilities() method on every concrete adapter.
-        self._capabilities = capabilities or ProviderCapabilities()
+        self._capabilities = (
+            capabilities if isinstance(capabilities, ProviderCapabilities)
+            else ProviderCapabilities())
         self._health: bool = True
         self._last_request_time: Optional[float] = None
         self._daily_request_count: int = 0
@@ -158,7 +162,7 @@ class ProviderAdapter(abc.ABC):
 
     def set_health(self, healthy: bool) -> None:
         """Set provider health status."""
-        self._health = healthy
+        self._health = healthy is True
 
     def record_request(self) -> None:
         """Record a request for rate limiting."""
@@ -182,22 +186,29 @@ class MockAdapter(ProviderAdapter):
         messages: List[Dict[str, Any]],
         **kwargs: Any,
     ) -> Dict[str, Any]:
-        # Return a deterministic mock response
+        # Return a deterministic mock response. Bare-string messages
+        # are not a message list (never split per character); only
+        # dict rows with string content count.
+        rows = [m for m in messages if isinstance(m, dict)] \
+            if isinstance(messages, (list, tuple)) else []
         last_user_msg = ""
-        for msg in reversed(messages):
-            if msg.get("role") == "user":
-                last_user_msg = msg.get("content", "")
+        for msg in reversed(rows):
+            if msg.get("role") == "user" and isinstance(msg.get("content"), str):
+                last_user_msg = msg["content"]
                 break
 
         mock_content = f"Mock response to: {last_user_msg[:50]}{'...' if len(last_user_msg) > 50 else ''}"
+        prompt_tokens = sum(
+            len(m["content"].split()) for m in rows
+            if isinstance(m.get("content"), str))
 
         return {
             "content": mock_content,
             "model": self.model_name,
             "usage": {
-                "prompt_tokens": sum(len(m.get("content", "").split()) for m in messages),
+                "prompt_tokens": prompt_tokens,
                 "completion_tokens": len(mock_content.split()),
-                "total_tokens": sum(len(m.get("content", "").split()) for m in messages) + len(mock_content.split()),
+                "total_tokens": prompt_tokens + len(mock_content.split()),
             },
             "finished_reason": "stop",
         }
@@ -231,7 +242,10 @@ class MockAdapter(ProviderAdapter):
         )
 
     def validate_request(self, request: Dict[str, Any]) -> Tuple[bool, str]:
-        if "messages" not in request or not request["messages"]:
+        if not isinstance(request, dict):
+            return False, "messages is required"
+        messages = request.get("messages")
+        if not isinstance(messages, (list, tuple)) or not messages:
             return False, "messages is required"
         return True, ""
 

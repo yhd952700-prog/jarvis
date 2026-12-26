@@ -10,6 +10,7 @@ Usage:
    provider = get_provider()  # Auto-detects from env config
 """
 
+from src.common import provider_value as _pv
 from src.common.duration_value import clamped_duration
 from src.common.env_parse import env_int
 from functools import partial
@@ -2241,15 +2242,17 @@ class ProviderCapabilities:
     """Standardized capability metadata for providers"""
 
     def __init__(self, **kwargs):
-        self.supports_streaming = kwargs.get("supports_streaming", False)
-        self.supports_structured_output = kwargs.get("supports_structured_output", False)
-        self.supports_function_calling = kwargs.get("supports_function_calling", False)
-        self.supports_vision = kwargs.get("supports_vision", False)
-        self.supports_embeddings = kwargs.get("supports_embeddings", False)
-        self.max_context_tokens = kwargs.get("max_context_tokens", 4096)
-        self.max_output_tokens = kwargs.get("max_output_tokens", 1024)
-        self.rate_limit_rpm = kwargs.get("rate_limit_rpm", 60)
-        self.rate_limit_tpm = kwargs.get("rate_limit_tpm", 10000)
+        # provider-check: "false" is not a capability, garbage counts
+        # read as defaults (provider_value sole authority).
+        self.supports_streaming = _pv.capability_flag(kwargs.get("supports_streaming"))
+        self.supports_structured_output = _pv.capability_flag(kwargs.get("supports_structured_output"))
+        self.supports_function_calling = _pv.capability_flag(kwargs.get("supports_function_calling"))
+        self.supports_vision = _pv.capability_flag(kwargs.get("supports_vision"))
+        self.supports_embeddings = _pv.capability_flag(kwargs.get("supports_embeddings"))
+        self.max_context_tokens = _pv.capability_count(kwargs.get("max_context_tokens"), 4096, 1, 100_000_000)
+        self.max_output_tokens = _pv.capability_count(kwargs.get("max_output_tokens"), 1024, 1, 10_000_000)
+        self.rate_limit_rpm = _pv.capability_count(kwargs.get("rate_limit_rpm"), 60, 1, 1_000_000)
+        self.rate_limit_tpm = _pv.capability_count(kwargs.get("rate_limit_tpm"), 10000, 1, 100_000_000)
 
 # Base provider class
 
@@ -2305,34 +2308,39 @@ class BaseProvider:
         first_token_timeout: Optional[float] = None,
         proxy: Optional[str] = None,
     ):
-        self.name = name
-        self.model = model
+        # provider-check: identity/key/endpoint shapes judged via
+        # provider_value; a list api_key must never repr into the
+        # Authorization header, garbage never reads as a name/model.
+        self.name = _pv.name_or_default(name)
+        self.model = _pv.model_or_default(model)
         # 拼进 ``Authorization`` 之前必须去首尾空白：带空格的 Key 会让
         # HTTP 客户端抛非法 header 值错误，请求根本
         # 没发出去，用户却以为 Key 本身无效。
-        self.api_key = str(
-            api_key or os.environ.get("AI_PROVIDER_KEY", "[REDACTED]")
-        ).strip()
+        if api_key is None or (isinstance(api_key, str) and not api_key.strip()):
+            api_key = os.environ.get("AI_PROVIDER_KEY", "[REDACTED]")
+        self.api_key = _pv.api_key_or_empty(api_key)
         # 模型配置中心保存的 base_url 需要随实例走：各 provider 的 ``generate``
         # 历史上只读 ``os.environ``/kwargs，导致"界面上填的 base_url"不生效。
-        self.base_url = base_url or None
+        self.base_url = _pv.base_url_or_none(base_url)
         # 所有 provider 都接受 proxy：旧实现只有 OpenAIProvider 在 **kwargs 里读，
         # 构造时传 proxy 会一路冒到 BaseProvider 并抛 TypeError。
-        self.proxy = str(proxy).strip() if isinstance(proxy, str) and proxy.strip() else None
+        self.proxy = _pv.proxy_or_none(proxy)
         # ``None`` = 调用方没配，用类默认值；显式值（哪怕比默认值短）是硬约束，
         # 任何默认下限都不许盖过它。验收脚本用 2 秒超时验证"超时轮不入账"，
         # 静默抬高会让该轮变成"慢成功"。
-        self.timeout_explicit = timeout is not None
+        _timeout = _pv.timeout_or_none(timeout)
+        self.timeout_explicit = _timeout is not None
         self.timeout = (
-            float(timeout) if timeout is not None else DEFAULT_GENERATION_TIMEOUT
+            _timeout if _timeout is not None else DEFAULT_GENERATION_TIMEOUT
         )
         # 首字等待与整体读超时是两个阈值：首字之前允许更长的冷启动时间，
         # 首字之后按正常节奏判定"卡住"。用户显式配置的超时是硬约束，
         # 首字等待一律跟随它；180 秒只在完全没配超时时生效。
         # 旧库里的 30 秒已由一次性迁移改成 120 秒，现在还能出现的 30 秒
         # 只可能来自用户自己写下的配置——那就是明确意图，不做任何特判。
-        if first_token_timeout is not None:
-            self.first_token_timeout = float(first_token_timeout)
+        _first = _pv.timeout_or_none(first_token_timeout)
+        if _first is not None:
+            self.first_token_timeout = _first
         elif not self.timeout_explicit:
             self.first_token_timeout = DEFAULT_FIRST_TOKEN_TIMEOUT
         else:
@@ -2344,10 +2352,7 @@ class BaseProvider:
         # Bounded/finite (retry sweep 2026-12-26): unbounded retries
         # or inf/NaN/negative base delay made the retry loop a storm
         # or a sleep that raises/hangs and masks the provider error.
-        try:
-            self.max_retries = max(0, min(10, int(max_retries)))
-        except (TypeError, ValueError, OverflowError):
-            self.max_retries = 3
+        self.max_retries = _pv.retries_or_default(max_retries)
         try:
             _base = float(retry_base_delay)
         except (TypeError, ValueError):
@@ -2864,12 +2869,13 @@ def provider_health_key(provider: Any) -> str:
     FailoverProvider 每次请求都会重建，健康状态必须挂在进程级注册表上、
     用跨实例稳定的 key 记账，否则"主模型已死、每次请求都先撞一次墙"。
     """
-    config_id = str(getattr(provider, "model_config_id", "") or "").strip()
+    config_id = _pv.credential_ref_or_none(
+        getattr(provider, "model_config_id", "")) or ""
     if config_id:
         return f"cfg:{config_id}"
-    name = str(getattr(provider, "name", "") or "?")
-    model = str(getattr(provider, "model", "") or "?")
-    base_url = str(getattr(provider, "base_url", "") or "")
+    name = _pv.name_or_default(getattr(provider, "name", ""), "?")
+    model = _pv.model_or_default(getattr(provider, "model", ""), "?")
+    base_url = _pv.base_url_or_none(getattr(provider, "base_url", "")) or ""
     return f"prov:{name}:{model}@{base_url}"
 
 
@@ -2897,7 +2903,7 @@ class ProviderHealthRegistry:
         max_cooldown_seconds: float = 600.0,
         clock: Optional[Any] = None,
     ) -> None:
-        self._threshold = failure_threshold or _env_int(
+        self._threshold = _pv.threshold_or_none(failure_threshold) or _env_int(
             "JARVIS_FAILOVER_FAILURE_THRESHOLD", 3
         )
         self._base_cooldown = clamped_duration(
@@ -2907,13 +2913,16 @@ class ProviderHealthRegistry:
         self._max_cooldown = clamped_duration(
             max_cooldown_seconds, default=600.0,
             low=self._base_cooldown, high=86400.0)
-        self._clock = clock or time.monotonic
+        self._clock = clock if callable(clock) else time.monotonic
         self._lock = threading.Lock()
         # key -> {failures, opens, opened_at, cooldown}
         self._state: Dict[str, Dict[str, float]] = {}
 
     def allow(self, key: str) -> bool:
         """该 provider 现在可否尝试（冷却中且未到期 → False）。"""
+        key = _pv.health_key_or_empty(key)
+        if not key:
+            return True
         with self._lock:
             state = self._state.get(key)
             if not state or state["failures"] < self._threshold:
@@ -2925,18 +2934,22 @@ class ProviderHealthRegistry:
 
     def record_failure(self, key: str, reason: str = "unknown",
                        hints=None) -> None:
+        key = _pv.health_key_or_empty(key)
+        if not key:
+            return
         trip_event: Optional[Dict[str, Any]] = None
         with self._lock:
+            if key not in self._state and len(self._state) >= _pv.MAX_HEALTH_STATES:
+                oldest = min(self._state,
+                             key=lambda k: self._state[k]["opened_at"])
+                self._state.pop(oldest, None)
             state = self._state.setdefault(
                 key, {"failures": 0.0, "opens": 0.0, "opened_at": 0.0, "cooldown": 0.0}
             )
             was_open = state["failures"] >= self._threshold
             state["failures"] += 1
-            state["last_reason"] = reason or "unknown"
-            state["last_hints"] = {
-                k: bool((hints or {}).get(k)) for k in (
-                    "retryable", "should_compress",
-                    "should_rotate_credential", "should_fallback")}
+            state["last_reason"] = _pv.reason_or_unknown(reason)
+            state["last_hints"] = _pv.hints_or_empty(hints)
             if state["failures"] >= self._threshold:
                 state["opens"] += 1
                 backoff = self._base_cooldown * (2 ** (state["opens"] - 1))
@@ -2964,6 +2977,9 @@ class ProviderHealthRegistry:
             _notify_circuit_listeners(trip_event)
 
     def record_success(self, key: str) -> None:
+        key = _pv.health_key_or_empty(key)
+        if not key:
+            return
         recovered_event: Optional[Dict[str, Any]] = None
         with self._lock:
             state = self._state.pop(key, None)
@@ -3011,8 +3027,10 @@ _circuit_listeners_lock = threading.Lock()
 
 def register_circuit_listener(fn: Any) -> None:
     """登记熔断事件监听器（跳闸/恢复时以事件 dict 回调，best-effort）。"""
+    if not callable(fn):
+        raise TypeError("circuit listener must be callable")
     with _circuit_listeners_lock:
-        if fn not in _circuit_listeners:
+        if fn not in _circuit_listeners and len(_circuit_listeners) < _pv.MAX_LISTENERS:
             _circuit_listeners.append(fn)
 
 
@@ -3122,7 +3140,9 @@ class FailoverProvider(BaseProvider):
         name: str = "model-chain",
         health_registry: Optional[ProviderHealthRegistry] = None,
     ):
-        if not providers:
+        if (not isinstance(providers, (list, tuple)) or not providers
+                or len(providers) > _pv.MAX_CHAIN
+                or not all(isinstance(p, BaseProvider) for p in providers)):
             raise ValueError("模型链至少需要一个模型服务")
         primary = providers[0]
         super().__init__(
@@ -3133,13 +3153,10 @@ class FailoverProvider(BaseProvider):
             first_token_timeout=getattr(primary, "first_token_timeout", None),
         )
         self._providers = list(providers)
-        self._labels = list(labels) if labels else [
-            str(getattr(p, "model", "") or "模型") for p in self._providers
-        ]
-        if len(self._labels) != len(self._providers):
-            self._labels = [
-                str(getattr(p, "model", "") or "模型") for p in self._providers
-            ]
+        self._labels = _pv.labels_or_derived(labels, [
+            _pv.model_or_default(getattr(p, "model", ""), "模型")
+            for p in self._providers
+        ])
         self._capabilities = primary.capabilities
         # 运行期归属标记与主模型一致：审计里"这一轮用了谁的 Key"仍按主模型算。
         self.model_config_id = getattr(primary, "model_config_id", "")
@@ -3153,7 +3170,9 @@ class FailoverProvider(BaseProvider):
         #: 最近一次切换的前序模型标签（供 done 帧 ``fell_back_from``）。
         self.last_fell_back_from: list[str] = []
         self.last_failover_notice = ""
-        self._health = health_registry or get_provider_health_registry()
+        self._health = (health_registry
+                        if isinstance(health_registry, ProviderHealthRegistry)
+                        else get_provider_health_registry())
         #: 最近一次因熔断冷却被跳过的模型标签（供诊断/状态面展示）。
         self.last_skipped_cooling: list[str] = []
 
@@ -4740,7 +4759,8 @@ def ai_provider_status() -> Dict[str, Any]:
     source = "none"
     cfg = _registry_config()
     if cfg is not None:
-        ptype = str(cfg.get("provider") or "").lower()
+        _raw_type = cfg.get("provider") if isinstance(cfg, dict) else None
+        ptype = _raw_type.strip().lower() if isinstance(_raw_type, str) else ""
         source = "model_config"
     simulated = (os.environ.get("JARVIS_ALLOW_SIMULATED_EXECUTION") or "").strip().lower() in {
         "1", "true", "yes", "on",
@@ -4809,10 +4829,12 @@ class ProviderFactory:
         if provider_type is None:
             provider_type = ProviderType.MOCK
 
-        provider_class = cls._providers.get(str(provider_type).strip().lower())
+        provider_class = (
+            cls._providers.get(provider_type.strip().lower())
+            if isinstance(provider_type, str) else None)
         if not provider_class:
             raise ValueError(
-                f"Unknown provider type: {provider_type}; supported: "
+                f"Unknown provider type: {provider_type!r:.80}; supported: "
                 f"{', '.join(sorted(cls._providers))}"
             )
 
@@ -4957,27 +4979,32 @@ def provider_from_config(cfg: Dict[str, Any]) -> BaseProvider:
     ``cfg`` 来自 ``ModelConfigStore.resolve()``，其中 ``api_key`` 已由存储层解密。
     该函数**不打印**密钥；异常信息也不包含密钥。
     """
-    provider_type = str(cfg.get("provider") or "").strip().lower()
+    if not isinstance(cfg, dict):
+        raise ValueError("provider config must be a mapping")
+    _raw_type = cfg.get("provider")
+    provider_type = _raw_type.strip().lower() if isinstance(_raw_type, str) else ""
     if provider_type not in ProviderFactory._providers:
         raise ValueError(f"Unknown provider type: {provider_type}")
     kwargs: Dict[str, Any] = {
-        "name": cfg.get("name") or "jarvis-assistant",
-        "model": cfg.get("model") or "default",
-        "api_key": cfg.get("api_key") or "[REDACTED]",
+        "name": _pv.name_or_default(cfg.get("name"), "jarvis-assistant"),
+        "model": _pv.model_or_default(cfg.get("model")),
+        "api_key": _pv.api_key_or_empty(cfg.get("api_key")) or "[REDACTED]",
     }
-    if cfg.get("base_url"):
-        kwargs["base_url"] = cfg["base_url"]
-    timeout = cfg.get("timeout")
-    if timeout:
-        configured = float(timeout)
-        # 显式配置必须原样生效：验收脚本用 2 秒超时验证"超时轮不入账"，
-        # 静默抬高会让该轮变成"慢成功"。旧 30 秒默认值由存储层一次性迁移。
+    base_url = _pv.base_url_or_none(cfg.get("base_url"))
+    if base_url:
+        kwargs["base_url"] = base_url
+    # 显式配置必须原样生效：验收脚本用 2 秒超时验证"超时轮不入账"，
+    # 静默抬高会让该轮变成"慢成功"。旧 30 秒默认值由存储层一次性迁移。
+    # 垃圾超时读未配置（默认），不崩、不 NaN 骑行。
+    configured = _pv.timeout_or_none(cfg.get("timeout"))
+    if configured is not None:
         kwargs["timeout"] = configured
     provider = ProviderFactory.create_provider(provider_type, **kwargs)
     provider.timeout_source = "registry" if "timeout" in kwargs else "default"
     # 只作为**运行期归属标记**：供网关写"谁用了谁的 Key"的审计，不参与请求。
-    provider.model_config_id = cfg.get("id") or ""
-    provider.owner_principal = cfg.get("owner_principal") or ""
+    provider.model_config_id = _pv.credential_ref_or_none(cfg.get("id")) or ""
+    provider.owner_principal = _pv.name_or_default(
+        cfg.get("owner_principal"), "")
     return provider
 
 
@@ -5067,6 +5094,8 @@ def _registry_config(
 
 def set_provider(provider: BaseProvider) -> None:
     """Set the global provider instance explicitly."""
+    if not isinstance(provider, BaseProvider):
+        raise TypeError("set_provider expects a BaseProvider instance")
     global _provider_instance, _provider_explicit
     with _provider_cache_lock:
         _provider_instance = provider

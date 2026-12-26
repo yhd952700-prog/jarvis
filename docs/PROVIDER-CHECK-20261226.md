@@ -1,0 +1,56 @@
+# PROVIDER-CHECK 20261226
+
+Scope: model-provider identity/config/capability/health/failover/
+registration/adapter shapes. Provider-id canonicalization stays in
+`provider_normalization`; pricing judgement stays in
+`price_value`/`Pricing`; research-provider selection stays in
+`research_value`; catalogue/visibility stays in `catalog_value`.
+
+New sole shape authority: `src/common/provider_value.py`.
+
+Defects fixed (probe-proven):
+1. `provider_mode_for(["openai"])` read "real" (repr honesty);
+   non-string type now reads "mock". Capability `"false"` rode as
+   a truthy capability and garbage counts rode raw, in both
+   `src/ai/providers.py` and the gateway adapter; now true-True
+   flags and bounded counts with honest defaults.
+2. `BaseProvider` list name/model rode raw, list api_key became
+   the repr `"['sk-x']"` in the Authorization header, timeout
+   NaN/negative rode and `"abc"` crashed, `max_retries=True` read
+   1. Now identity/key/endpoint/timeout judged; garbage timeout
+   reads not-configured, explicit small timeouts still honoured.
+3. `provider_from_config` non-dict crashed AttributeError, list
+   name rode, garbage timeout crashed or NaN rode. Now mapping
+   required, fields judged, garbage timeout reads default.
+4. Health registry: string/negative failure threshold rode, list
+   key crashed unhashable, list hints crashed, list reason rode
+   into snapshot/logs, state unbounded. Now threshold/key/reason/
+   hints judged (`"false"` hints read False), states capped 1000.
+   Circuit listeners accepted non-callables unbounded; now
+   callable-only, capped. `set_provider("nope")` installed garbage
+   as the global provider; now BaseProvider-only.
+5. `FailoverProvider("abc")` split per character and crashed on
+   char capabilities; non-provider items crashed later; bare-string
+   labels split per character. Now list/tuple of BaseProvider
+   capped 64, labels judged or derived, garbage health registry
+   falls back to the process registry.
+6. Registration fields unjudged: list model/credential rode into
+   public views (`has_credential=True` for a list),
+   `javascript:` base_url rode, garbage pricing crashed
+   `public_dict`. Now garbage drops to None (unpriced/no
+   credential/no endpoint). `estimate_cost` negative tokens read
+   negative cost, string crashed, bool read 1; now strict
+   non-negative int tokens, non-Pricing reads unpriced.
+   `restore_registration` could restore another provider/Space's
+   registration into a slot (cross-Space leak); now slot identity
+   must match.
+7. Adapter: list model_name rode, `set_health("false")` read
+   healthy, MockAdapter bare-string messages crashed per
+   character, list content crashed, `validate_request` accepted
+   bare-string messages. Now judged throughout.
+
+Residuals: stored bad config rows are read-judged, not rewritten.
+(Unknown string provider types were tightened to "mock" by the
+parallel vocabulary-check batch; this batch keeps that version.)
+Unverified: CI terminal,
+full conftest, resident old tree, real provider network.

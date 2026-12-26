@@ -43,6 +43,7 @@ import threading
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+from src.common import provider_value as _pv
 from src.common.input_guard import (
     normalize_optional_space_id as _normalize_scope,
 )
@@ -167,13 +168,15 @@ def estimate_cost(
     pricing: Optional[Pricing], *, input_tokens: int, output_tokens: int
 ) -> float:
     """Cost of a request; unpriced raises instead of returning 0."""
-    if pricing is None:
+    if not isinstance(pricing, Pricing):
         raise UnpricedModelError(
             "no pricing configured; refusing to cost an unpriced model as 0"
         )
     return (
-        input_tokens / 1000.0 * pricing.input_per_1k
-        + output_tokens / 1000.0 * pricing.output_per_1k
+        _pv.token_count_or_raise(input_tokens, "input_tokens")
+        / 1000.0 * pricing.input_per_1k
+        + _pv.token_count_or_raise(output_tokens, "output_tokens")
+        / 1000.0 * pricing.output_per_1k
     )
 
 
@@ -195,6 +198,13 @@ class ProviderRegistration:
     def __post_init__(self) -> None:
         self.provider_id = normalize_provider_id(self.provider_id)
         self.space_id = _normalize_scope(self.space_id)
+        # provider-check: garbage fields drop to None (unpriced /
+        # no credential / no endpoint), never ride into public views.
+        self.credential_ref = _pv.credential_ref_or_none(self.credential_ref)
+        self.model = _pv.model_or_none(self.model)
+        self.base_url = _pv.base_url_or_none(self.base_url)
+        if not isinstance(self.pricing, Pricing):
+            self.pricing = None
 
     @property
     def name(self) -> str:
@@ -347,6 +357,14 @@ class ProviderRegistryCore:
         """Restore *previous* only when *current* is still installed."""
         key = normalize_provider_id(provider_id)
         scope = _normalize_scope(space_id)
+        # provider-check: a registration from another provider/Space
+        # must never be restored into this slot (cross-Space leak).
+        if previous is not None and (
+            not isinstance(previous, ProviderRegistration)
+            or previous.provider_id != key
+            or previous.space_id != scope
+        ):
+            return False
         with self._lock:
             target = self._target(scope, create=True)
             if target.get(key) is not current:

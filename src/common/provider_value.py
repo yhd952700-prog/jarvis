@@ -1,0 +1,162 @@
+"""Provider shape sole authority (provider-check 20261226).
+
+Covers model-provider identity/config/capability/health/registration
+shapes. Provider-id canonicalization stays in
+``provider_normalization``; pricing judgement stays in
+``price_value``/``Pricing``; research-provider selection stays in
+``research_value``. Garbage is never str()-ified into a provider
+name, a credential header, a base URL, or a "real" honesty verdict:
+a list api_key must never become the repr ``"['sk-x']"`` in an
+Authorization header, and ``"false"`` must never read as a
+capability, a healthy circuit, or an enabled anything.
+"""
+from __future__ import annotations
+
+import math
+import urllib.parse
+from typing import Any, Dict, List, Optional
+
+MAX_NAME = 128
+MAX_MODEL = 256
+MAX_API_KEY = 8192
+MAX_BASE_URL = 2048
+MAX_CREDENTIAL_REF = 512
+MAX_HEALTH_KEY = 512
+MAX_REASON = 64
+MAX_CHAIN = 64
+MAX_LISTENERS = 64
+MAX_HEALTH_STATES = 1000
+TIMEOUT_LOW = 0.1
+TIMEOUT_HIGH = 3600.0
+
+
+def _single_line(value: Any, max_len: int) -> str:
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    if not text or len(text) > max_len:
+        return ""
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text):
+        return ""
+    return text
+
+
+def name_or_default(value: Any, default: str = "provider") -> str:
+    return _single_line(value, MAX_NAME) or default
+
+
+def model_or_default(value: Any, default: str = "default") -> str:
+    return _single_line(value, MAX_MODEL) or default
+
+
+def model_or_none(value: Any) -> Optional[str]:
+    return _single_line(value, MAX_MODEL) or None
+
+
+def credential_ref_or_none(value: Any) -> Optional[str]:
+    return _single_line(value, MAX_CREDENTIAL_REF) or None
+
+
+def api_key_or_empty(value: Any) -> str:
+    """Only a real string key counts; whitespace/control inside a
+    key makes it garbage (it would break or smuggle headers)."""
+    if not isinstance(value, str):
+        return ""
+    key = value.strip()
+    if not key or len(key) > MAX_API_KEY:
+        return ""
+    if any(ch.isspace() or ord(ch) < 0x20 or ord(ch) == 0x7F
+           for ch in key):
+        return ""
+    return key
+
+
+def base_url_or_none(value: Any) -> Optional[str]:
+    """http(s) URL with a host only; ``javascript:``/repr/list read
+    as no base URL, never as an endpoint."""
+    text = _single_line(value, MAX_BASE_URL)
+    if not text or any(ch.isspace() for ch in text):
+        return None
+    try:
+        parsed = urllib.parse.urlparse(text)
+    except ValueError:
+        return None
+    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+        return None
+    return text
+
+
+def proxy_or_none(value: Any) -> Optional[str]:
+    text = _single_line(value, MAX_BASE_URL)
+    if not text or any(ch.isspace() for ch in text):
+        return None
+    return text
+
+
+def timeout_or_none(value: Any) -> Optional[float]:
+    """Explicit finite timeout clamped 0.1..3600s; garbage/NaN/inf/
+    bool read as *not configured* (None), never crash or hang."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number):
+        return None
+    return max(TIMEOUT_LOW, min(number, TIMEOUT_HIGH))
+
+
+def retries_or_default(value: Any, default: int = 3) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return default
+    return max(0, min(10, value))
+
+
+def capability_flag(value: Any) -> bool:
+    return value is True
+
+
+def capability_count(value: Any, default: int, low: int,
+                     high: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < low:
+        return default
+    return min(high, value)
+
+
+def threshold_or_none(value: Any) -> Optional[int]:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    if value < 1:
+        return None
+    return min(value, 1000)
+
+
+def health_key_or_empty(value: Any) -> str:
+    return _single_line(value, MAX_HEALTH_KEY)
+
+
+def reason_or_unknown(value: Any) -> str:
+    return _single_line(value, MAX_REASON) or "unknown"
+
+
+def hints_or_empty(value: Any) -> Dict[str, bool]:
+    keys = ("retryable", "should_compress",
+            "should_rotate_credential", "should_fallback")
+    if not isinstance(value, dict):
+        return {k: False for k in keys}
+    return {k: value.get(k) is True for k in keys}
+
+
+def token_count_or_raise(value: Any, name: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{name} must be a non-negative integer")
+    return value
+
+
+def labels_or_derived(value: Any, derived: List[str]) -> List[str]:
+    """Chain labels: a bare string is not a label list (never split
+    per character); garbage/mismatch falls back to derived labels."""
+    if not isinstance(value, (list, tuple)):
+        return list(derived)
+    labels = [_single_line(item, MAX_MODEL) for item in value]
+    if len(labels) != len(derived) or not all(labels):
+        return list(derived)
+    return labels
