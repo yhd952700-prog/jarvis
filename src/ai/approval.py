@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from src.common.principal_names import normalize_principal
+from src.common.reason_value import decision_reason_or_none
 
 from .observability import observe
 
@@ -444,6 +445,18 @@ class ApprovalWorkflow:
         # 全程串行：查 pending→审计→落盘→推进内存不可交错，
         # 并发双 decide 恰一成功、审计不双写。
         approver = normalize_principal(approver)
+        # 理由核查 2026-12-26：非字符串/超长理由拒绝决定、
+        # 留 pending 可重试，不静默截断人类证据；合法理由
+        # 去空白后审计与台账存同一份。网关面 cap 1000，
+        # 内部面 (probation/trial) 此前无 cap 无类型校验。
+        normalized_reason = decision_reason_or_none(reason)
+        if normalized_reason is None:
+            logger.warning(
+                "approval %s decision refused: invalid reason type=%s",
+                request_id, type(reason).__name__,
+            )
+            return None
+        reason = normalized_reason
         self._refresh()
         with self._state_lock:
             return self._decide_locked(
