@@ -110,7 +110,7 @@ def test_apprise_sink_delivers_title_body(isolated_env):
     finally:
         del os.environ["JARVIS_NOTIFY_URLS"]
     fake = FakeApprise.instances[-1]
-    assert fake.added == ["json://hook.test/alerts"]
+    assert fake.added == ["json://hook.test/alerts?cto=5&rto=5"]
     assert "Test Delivery Alert" in fake.notified[0]["title"]
     assert fake.notified[0]["body"] == "delivery test"
 
@@ -148,7 +148,7 @@ def test_legacy_webhook_env_still_delivers(isolated_env, monkeypatch):
     store = get_alert_store()
     store.emit_alert(_make_alert())
     fake = FakeApprise.instances[-1]
-    assert fake.added == ["json://hook.test/legacy"]
+    assert fake.added == ["json://hook.test/legacy?cto=5&rto=5"]
     assert len(fake.notified) == 1
 
 

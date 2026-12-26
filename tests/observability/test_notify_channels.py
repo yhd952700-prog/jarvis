@@ -83,7 +83,8 @@ def test_multi_channel_send_via_apprise(monkeypatch):
     sink = nc.AppriseSink(factory=FakeApprise)
     sink.send(_alert())
     fake = FakeApprise.instances[-1]
-    assert fake.added == [SECRET_URL, SECRET2]
+    assert fake.added == [f"{SECRET_URL}?cto=5&rto=5",
+                          f"{SECRET2}?cto=5&rto=5"]
     assert len(fake.notified) == 1
     assert "Notify Test" in fake.notified[0]["title"]
     assert "disk almost full" in fake.notified[0]["body"]
@@ -114,7 +115,8 @@ def test_legacy_webhook_migrates_to_json_channel(monkeypatch):
     sink = nc.AppriseSink(factory=FakeApprise)
     sink.send(_alert())
     fake = FakeApprise.instances[-1]
-    assert fake.added == ["jsons://hooks.example.com/alerts?k=v"]
+    assert fake.added == [
+        "jsons://hooks.example.com/alerts?k=v&cto=5&rto=5"]
     status = nc.notify_status()
     assert status["channel_types"] == ["jsons"]
     assert status["legacy_webhook_migrated"] is True
@@ -176,3 +178,30 @@ def test_real_apprise_parses_channels_without_network():
     obj = apprise.Apprise()
     assert obj.add("json://127.0.0.1:9/alerts")
     assert len(obj) == 1
+
+
+def test_timeout_applied_as_cto_rto(monkeypatch):
+    """JARVIS_NOTIFY_TIMEOUT 必须真落到渠道 URL 的 cto/rto（上游全局参数），
+    旧实现只解析存储从不使用，挂死渠道拖住告警投递。"""
+    monkeypatch.setenv("JARVIS_NOTIFY_URLS", SECRET_URL)
+    monkeypatch.setenv("JARVIS_NOTIFY_TIMEOUT", "2.5")
+    FakeApprise.instances.clear()
+    nc.AppriseSink(factory=FakeApprise).send(_alert())
+    added = FakeApprise.instances[-1].added
+    assert added == [f"{SECRET_URL}?cto=2.5&rto=2.5"]
+
+
+def test_timeout_respects_per_url_cto_rto(monkeypatch):
+    monkeypatch.setenv(
+        "JARVIS_NOTIFY_URLS", f"{SECRET_URL}?cto=9&x=1")
+    monkeypatch.setenv("JARVIS_NOTIFY_TIMEOUT", "2.5")
+    FakeApprise.instances.clear()
+    nc.AppriseSink(factory=FakeApprise).send(_alert())
+    added = FakeApprise.instances[-1].added
+    assert added == [f"{SECRET_URL}?cto=9&x=1&rto=2.5"]
+
+
+@pytest.mark.parametrize("raw", ["0", "-3", "nan", "inf", "abc"])
+def test_timeout_invalid_falls_back_default(monkeypatch, raw):
+    monkeypatch.setenv("JARVIS_NOTIFY_TIMEOUT", raw)
+    assert nc.AppriseSink(factory=FakeApprise).timeout == 5.0

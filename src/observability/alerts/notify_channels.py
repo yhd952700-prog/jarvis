@@ -28,6 +28,7 @@ webhook 等 100+ 渠道由上游维护，不再手写。旧 ``WebhookSink`` 已�
 from __future__ import annotations
 
 import logging
+import math
 import os
 import re
 import threading
@@ -189,7 +190,27 @@ class AppriseSink:
                 timeout = float(raw)
             except (TypeError, ValueError):
                 timeout = _DEFAULT_TIMEOUT
+        # 0/负/nan/inf 不是可用超时：回退默认，绝不把挂死渠道放行。
+        if not math.isfinite(timeout) or timeout <= 0:
+            timeout = _DEFAULT_TIMEOUT
         self.timeout = timeout
+
+    def _effective_url(self, url: str) -> str:
+        """把单渠道超时落到 Apprise 全局参数 cto/rto。
+
+        旧实现只解析存储 timeout 从不使用，挂死渠道按上游默认
+        拖住告警投递（channels-sweep2 实证）。URL 自带 cto/rto
+        时尊重渠道级配置，只补缺失项。
+        """
+        query = url.split("?", 1)[1] if "?" in url else ""
+        keys = {part.split("=", 1)[0].lower()
+                for part in query.split("&") if part}
+        missing = [f"{k}={self.timeout:g}"
+                   for k in ("cto", "rto") if k not in keys]
+        if not missing:
+            return url
+        sep = "&" if query else "?"
+        return url + sep + "&".join(missing)
 
     def _build(self, urls: List[str]):
         if self._factory is not None:
@@ -199,14 +220,14 @@ class AppriseSink:
 
             apobj = apprise.Apprise()
         for url in urls:
-            apobj.add(url)
+            apobj.add(self._effective_url(url))
         return apobj
 
     def send(self, alert: Alert) -> None:
         urls, _rejected, _migrated = configured_channels()
         if not urls:
             return
-        _install_redaction(urls)
+        _install_redaction(urls + [self._effective_url(u) for u in urls])
         title = f"[JARVIS][{alert.severity.name}] {alert.name}"
         body = alert.message
         try:
