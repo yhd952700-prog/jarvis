@@ -1,5 +1,5 @@
 {
-  "count": 275,
+  "count": 276,
   "items": [
     {
       "license": "Apache-2.0",
@@ -1876,6 +1876,13 @@
       "registered": true,
       "risk": "low",
       "version": "0.54.0"
+    },
+    {
+      "license": "Apache-2.0",
+      "name": "vobject",
+      "registered": true,
+      "risk": "low",
+      "version": "0.9.13"
     },
     {
       "license": "MIT License",

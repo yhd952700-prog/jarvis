@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 275 项，未登记 24 项（标 UNREGISTERED，不编造许可证）。
+> 共 276 项，未登记 24 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -275,6 +275,7 @@
 | urllib3 | 2.8.1 | MIT | low |
 | uuid6 | 2025.0.1 | MIT | low |
 | uvicorn | 0.54.0 | BSD-3-Clause | low |
+| vobject | 0.9.13 | Apache-2.0 | low |
 | watchfiles | 1.3.0 | MIT License | low |
 | wcmatch | 13.0.2 | MIT | low |
 | websockets | 17.4 | BSD-3-Clause | low |

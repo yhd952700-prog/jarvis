@@ -10,8 +10,10 @@ vCard 3.0，不假 OCR（OCR 唯一权威 src/ocr RapidOCR Apache-2.0，
 vCard 解析键映射与 FN 门全归 TS；本模块只按旧序探针并
 提取 typed facts（在位/真值布尔、长度、数字位数、身份
 索引），名片原文、姓名、电话、邮箱、网址、地址与 vCard
-值不进 IPC、本地回填，正则提取/转义/反转义留 Python
-探针。无自有 Space，信封走 global_legacy。核心不可用
+值不进 IPC、本地回填，正则提取/转义留 Python 探针；
+vCard 解析探针唯一权威 vobject（Apache-2.0，2026-12-26
+开源替换审计真替换手写 split/replace：行折叠/QP/组前缀/
+ADR 结构）。无自有 Space，信封走 global_legacy。核心不可用
 抛错 fail-closed，绝不编造判定。怪癖保：标签赋值跨行
 覆写（空值也算已设）、邮箱去重按行前列表过滤（同行
 重复保留）、电话去重按实时列表、org 选取须无冒号而
@@ -230,6 +232,55 @@ def to_vcard(card) -> str:
     return "\r\n".join(rows) + "\r\n"
 
 
+def _vcard_line_facts(raw: str, values: _Identities) -> list[dict[str, Any]]:
+    """vobject（Apache-2.0）唯一 vCard 解析探针：行折叠、vCard 2.1
+    quoted-printable/CHARSET、组前缀（item1.EMAIL）、转义与 ADR
+    结构全归成熟库，删手写 split/replace 探针（四类真缺陷见
+    JOURNAL-oss-replacement-audit-20261226）。缺库/解析失败
+    fail-closed，绝不回落手写解析。判定仍归 TS 核心。"""
+    try:
+        import vobject
+    except ImportError as exc:
+        raise OfficeError("vCard 解析组件未安装") from exc
+    try:
+        card = vobject.readOne(raw)
+    except Exception as exc:  # noqa: BLE001 - 畸形 vCard fail-closed
+        raise OfficeError("vCard 解析失败") from exc
+    facts: list[dict[str, Any]] = []
+    for child in card.getChildren():
+        key = str(child.name or "").upper()
+        raw_value = child.value
+        if key == "ADR":
+            parts = [str(part).strip() for part in (
+                getattr(raw_value, "box", ""),
+                getattr(raw_value, "extended", ""),
+                getattr(raw_value, "street", ""),
+                getattr(raw_value, "city", ""),
+                getattr(raw_value, "region", ""),
+                getattr(raw_value, "code", ""),
+                getattr(raw_value, "country", ""),
+            ) if str(part).strip()]
+            value = " ".join(parts)
+        elif isinstance(raw_value, (list, tuple)):
+            # ORG/N 等结构值：分量以 ; 连接（旧面未转义分号形态）。
+            parts = [str(part).strip() for part in raw_value
+                     if str(part).strip()]
+            value = ";".join(parts)
+        else:
+            value = str(raw_value or "").strip()
+            parts = [part for part in value.split(";") if part]
+        facts.append({
+            "has_colon": True,
+            "key_code": _VCARD_KEYS.get(key, 7),
+            "value_index": values.of(value),
+            "value_nonempty": bool(value),
+            "adr_part_count": len(parts),
+            "adr_joined_index": values.of(" ".join(parts))
+            if parts else -1,
+        })
+    return facts
+
+
 def parse_vcard(text) -> dict:
     # Probes staged in legacy order; TS decides.
     raw = str(text or "")
@@ -238,31 +289,7 @@ def parse_vcard(text) -> dict:
     values = _Identities()
     line_facts: list[dict[str, Any]] = []
     if has_begin and has_end:
-        for line in raw.replace("\r\n", "\n").splitlines():
-            if ":" not in line:
-                line_facts.append({
-                    "has_colon": False,
-                    "key_code": 7,
-                    "value_index": -1,
-                    "value_nonempty": False,
-                    "adr_part_count": 0,
-                    "adr_joined_index": -1,
-                })
-                continue
-            key, value = line.split(":", 1)
-            key = key.split(";")[0].upper()
-            value = value.replace("\\;", ";").replace("\\,", ",") \
-                         .replace("\\n", "\n").replace("\\\\", "\\").strip()
-            parts = [part for part in value.split(";") if part]
-            line_facts.append({
-                "has_colon": True,
-                "key_code": _VCARD_KEYS.get(key, 7),
-                "value_index": values.of(value),
-                "value_nonempty": bool(value),
-                "adr_part_count": len(parts),
-                "adr_joined_index": values.of(" ".join(parts))
-                if parts else -1,
-            })
+        line_facts = _vcard_line_facts(raw, values)
     verdict = _judge({
         "phase": "parse_vcard",
         "has_begin": has_begin,
