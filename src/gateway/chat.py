@@ -44,6 +44,7 @@ from .account_context import (
 from ..kernels.identity import _accounts
 from .account_usage import record_usage
 from ..ai.conversation_store import ConversationStoreError
+from ..common.limit_value import clamped_limit
 from ..common.principal_names import HUMAN_ID_PREFIX, normalize_principal
 from ..ai.context_budget import estimate_tokens
 from ..ai.model_config import ModelConfigError
@@ -337,7 +338,7 @@ def _max_sessions() -> int:
         value = int(raw) if raw else _MAX_SESSIONS_DEFAULT
     except ValueError:
         value = _MAX_SESSIONS_DEFAULT
-    return max(1, value)
+    return clamped_limit(value, default=_MAX_SESSIONS_DEFAULT, high=10000)
 
 
 def _close_provider(provider) -> None:

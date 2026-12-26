@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import math
 import time
+
+from .limit_value import bounded_limit
 from typing import Any, Callable, Dict, Iterator
 
 #: 适配器外部真相缓存默认 TTL（秒）：与 fallback 缓存同口径 300。
@@ -33,11 +35,12 @@ class BoundedTtlDict(dict):
         ttl = float(ttl_seconds)
         if not math.isfinite(ttl) or ttl <= 0:
             raise ValueError("ttl_seconds must be finite and > 0")
-        if int(max_entries) < 1:
-            raise ValueError("max_entries must be >= 1")
+        entries = bounded_limit(max_entries, high=1000000)
+        if entries is None:
+            raise ValueError("max_entries must be finite, >= 1 and <= 1000000")
         super().__init__()
         self._ttl = ttl
-        self._max_entries = int(max_entries)
+        self._max_entries = entries
         self._clock = clock
         self._stamps: Dict[Any, float] = {}
 

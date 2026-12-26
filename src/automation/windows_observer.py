@@ -212,8 +212,9 @@ class WindowsObserver:
         clock: Callable[[], float] = time.time,
     ) -> None:
         self._api = backend or PyWin32Backend()
-        self._max_windows = int(max_windows)
-        self._max_elements = int(max_elements)
+        from src.common.limit_value import clamped_limit
+        self._max_windows = clamped_limit(max_windows, default=DEFAULT_MAX_WINDOWS, high=1000)
+        self._max_elements = clamped_limit(max_elements, default=DEFAULT_MAX_ELEMENTS, low=0, high=100000)
         self._clock = clock
 
     def observe(

@@ -53,6 +53,7 @@ from src.common.json_codec import json_safe_inputs
 # import ``src.gateway``，故此处取顶层 import 无循环风险（已验证）。
 from src.kernels.trust import get_trust_manager
 
+from ..common.limit_value import clamped_limit
 from ..common.input_guard import (
     normalize_required_name,
     normalize_required_text,
@@ -1343,7 +1344,7 @@ class AIStateManager(SingletonMixin):
             value = int(raw)
         except (TypeError, ValueError):
             value = 128
-        return max(16, value)
+        return clamped_limit(value, default=128, low=16, high=10000)
 
     def _goals_archive_paths(self, day: Optional[str] = None) -> Tuple[str, str]:
         day = day or time.strftime("%Y%m%d", time.localtime())

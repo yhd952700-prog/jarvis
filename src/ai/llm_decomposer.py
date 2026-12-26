@@ -20,6 +20,7 @@ import re
 import uuid
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set
 
+from src.common.limit_value import clamped_limit
 from src.kernels.execution import Goal, Task
 
 from .llm_support import (
@@ -115,7 +116,7 @@ class LLMTaskDecomposer:
         self._generator = generator or default_generate
         self._capability_provider = capability_provider
         self._timeout = timeout_seconds
-        self._max_tasks = max(1, int(max_tasks))
+        self._max_tasks = clamped_limit(max_tasks, default=MAX_TASKS, high=64)
         #: 可选的花名册提供者：返回 ``[{name, role, capabilities, agent_ids}]``。
         #: 管家自己挑人时只能从这份真实花名册里选，避免模型编造员工。
         self._employee_provider = employee_provider

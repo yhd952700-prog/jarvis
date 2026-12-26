@@ -21,6 +21,7 @@ from src.common.atomic_write import (
     read_text_with_retry,
 )
 from src.common.data_paths import workspace_store_path
+from src.common.limit_value import clamped_limit
 from src.common.pool_bounds import bounded_workers
 from src.common.topo_sort import has_cycle as _topo_has_cycle
 from src.common.topo_sort import topological_order_best_effort
@@ -165,8 +166,8 @@ class GoalTaskGraph:
         """
         self.provider = provider or get_provider()
         self.goal = goal
-        self.max_decomposition_depth = max_decomposition_depth
-        self.max_tasks_per_goal = max_tasks_per_goal
+        self.max_decomposition_depth = clamped_limit(max_decomposition_depth, default=3, high=10)
+        self.max_tasks_per_goal = clamped_limit(max_tasks_per_goal, default=20, high=200)
         self.enable_observability = enable_observability
 
         # Task graph storage

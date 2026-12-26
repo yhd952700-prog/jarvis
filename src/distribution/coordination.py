@@ -1892,8 +1892,10 @@ class DistributedExecutorLease(ExecutorLease):
         self._heartbeat_timeout = float(heartbeat_timeout)
         # P0-3(b)：N+1 上限要么**跨进程成立**，要么明确声明是进程内口径。这里选
         # 前者：把 count+acquire 包进一个全局准入临界区，使它成为原子操作。
+        from src.common.limit_value import clamped_limit
         self._max_executors = (
-            int(max_executors) if max_executors is not None else None
+            clamped_limit(max_executors, default=1, high=10000)
+            if max_executors is not None else None
         )
         self._admission_ttl = float(admission_ttl)
         self._admission_thread_lock = threading.RLock()

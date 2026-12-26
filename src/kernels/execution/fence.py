@@ -871,7 +871,10 @@ class ExecutorFence:
         self.registry = registry
         self.audit_available = audit_available
         self.heartbeat_timeout = heartbeat_timeout
-        self.max_executors = max_executors
+        from src.common.limit_value import clamped_limit
+        self.max_executors = (
+            clamped_limit(max_executors, default=1, high=10000)
+            if max_executors is not None else None)
 
     def acquire_for(
         self, executor_id: str, owner: str, capabilities: Sequence[str], ttl_sec: float = 30.0
@@ -1150,7 +1153,7 @@ def attach_default_executor_fence(
             try:
                 max_executors = int(env_max)
             except ValueError:
-                max_executors = None
+                max_executors = 1  # bad env cap: fail-closed, never unlimited
 
     backend = (
         backend

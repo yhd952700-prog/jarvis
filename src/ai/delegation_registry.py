@@ -36,6 +36,8 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from src.common.limit_value import clamped_limit
+
 #: 委派链深度帽（Hermes MAX_ANCESTOR_HOPS 同值）。
 MAX_DELEGATION_DEPTH = 8
 #: recent 表有界保留（Hermes _RECENT_SUBAGENTS_CAP 同值）。
@@ -145,8 +147,8 @@ class DelegationRegistry:
         self._lock = threading.Lock()
         self._active: Dict[str, DelegationRecord] = {}
         self._recent: Dict[str, DelegationRecord] = {}
-        self._recent_cap = max(1, int(recent_cap))
-        self._max_depth = max(1, int(max_depth))
+        self._recent_cap = clamped_limit(recent_cap, default=RECENT_CAP, high=10000)
+        self._max_depth = clamped_limit(max_depth, default=MAX_DELEGATION_DEPTH, high=32)
         self._spawn_paused = False
 
     # -- spawn 暂停（Hermes set_spawn_paused 模型：只拦新派，活的不动） ------

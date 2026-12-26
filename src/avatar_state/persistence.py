@@ -90,8 +90,9 @@ class AvatarStateStore(SqliteCloseMixin):
             raise ValueError(
                 'retention_seconds must be finite and >= 0')
         self._retention = retention
-        self._dedup_window = int(dedup_window)
-        self._max_rows = int(max_journal_rows)
+        from src.common.limit_value import clamped_limit
+        self._dedup_window = clamped_limit(dedup_window, default=DEFAULT_DEDUP_WINDOW, low=0, high=1000000)
+        self._max_rows = clamped_limit(max_journal_rows, default=DEFAULT_MAX_JOURNAL_ROWS, high=10000000)
         self._clock = clock or time.time
         self._lock = threading.Lock()
         self._engine: AvatarStateEngine | None = None

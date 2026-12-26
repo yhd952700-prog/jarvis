@@ -883,7 +883,8 @@ class OverloadGuardMiddleware:
 
     def __init__(self, app, max_in_flight: int = 150, shedder=None):
         self.app = app
-        self.max_in_flight = max(1, int(max_in_flight))
+        from ..common.limit_value import clamped_limit
+        self.max_in_flight = clamped_limit(max_in_flight, default=150, high=10000)
         self._in_flight = 0
         self._lock = threading.Lock()
         # 未传 shedder 时按环境变量建默认实例（测试直接构造时亦可用）；

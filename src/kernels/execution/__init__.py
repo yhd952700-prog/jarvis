@@ -2221,11 +2221,14 @@ class ExecutionEngine(Kernel):
                 budget_seconds = float(os.environ.get("JARVIS_GOAL_MAX_SECONDS", "600"))
             except (TypeError, ValueError):
                 budget_seconds = 600.0
-            ctx.deadline_monotonic = time.monotonic() + max(1.0, budget_seconds)
+            if budget_seconds != budget_seconds or budget_seconds in (float("inf"), float("-inf")):
+                budget_seconds = 600.0
+            ctx.deadline_monotonic = time.monotonic() + max(1.0, min(86400.0, budget_seconds))
             try:
-                ctx.max_total_attempts = max(
-                    1, int(os.environ.get("JARVIS_GOAL_MAX_ATTEMPTS", "16"))
-                )
+                from src.common.limit_value import clamped_limit
+                ctx.max_total_attempts = clamped_limit(
+                    int(os.environ.get("JARVIS_GOAL_MAX_ATTEMPTS", "16")),
+                    default=16, high=1000)
             except (TypeError, ValueError):
                 ctx.max_total_attempts = 16
 
