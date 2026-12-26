@@ -310,6 +310,7 @@ import { dispatchIntelDecision } from "./intel-decision-judgement.ts";
 import { dispatchGlobalLegacy } from "./global-legacy-judgement.ts";
 import { dispatchRatioValue } from "./ratio-value-judgement.ts";
 import { dispatchDurationValue } from "./duration-value-judgement.ts";
+import { dispatchCountValue } from "./count-value-judgement.ts";
 import { dispatchSizeValue } from "./size-value-judgement.ts";
 import { dispatchMoneyAmount } from "./money-amount-judgement.ts";
 import { dispatchPagination } from "./pagination-judgement.ts";
@@ -912,6 +913,7 @@ async function dispatch(
     case "intel.decision":
     case "ratio.value":
     case "duration.value":
+    case "count.value":
     case "size.value":
     case "money.amount":
     case "list.pagination":
@@ -2537,6 +2539,12 @@ async function dispatch(
                                               })
                                           : method === "duration.value"
                                             ? dispatchDurationValue({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "count.value"
+                                            ? dispatchCountValue({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,

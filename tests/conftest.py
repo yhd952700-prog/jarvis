@@ -6333,6 +6333,21 @@ def _life_trips_ts_core(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _count_value_ts_core(monkeypatch):
+    """Count value TS core (dual329 A) resident test transport."""
+    import shutil
+
+    if not shutil.which("node") and not os.environ.get("JARVIS_NODE_BIN"):
+        yield
+        return
+    import src.dual_engine.count_value_judgement as contract
+
+    client = contract.resident_test_client()
+    monkeypatch.setattr(contract, "default_client", lambda: client)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def _size_value_ts_core(monkeypatch):
     """Size value TS core (dual328 A) resident test transport."""
     import shutil

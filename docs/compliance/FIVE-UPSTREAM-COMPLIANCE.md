@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `ce0c699a386b6ea5ec1682abd4580096`, 226522 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `3b37ccf3f8285b35df6addc0e253e112`, 227067 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5555,6 +5555,17 @@ SOFTWARE.
   refused); JARVIS duration-value-judgement
   criteria preserved (2178-case differential vs legacy logic,
   0 mismatches).
+- sidecar/src/count-value-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC count.value
+  under the global_legacy envelope (payload
+  space_id/count_value_space_id cross-space claim
+  refused); JARVIS count-value-judgement
+  criteria preserved (472-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/size-value-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -6164,7 +6175,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `1428641e74e000ef04c3d0ba03816e55`, 579858 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `3893aa73bc81d388fce95da917213421`, 581416 bytes, verbatim)
 
 ````json
 {
@@ -12227,6 +12238,29 @@ SOFTWARE.
         "src/common/duration_value.py"
       ],
       "wiring_status": "wired default on: ratio value judgement (ops-console/personal-context/kernel-tools/providers-metrics/cost-tracker/a2b/evaluation/identity/voiceprint/advanced-config production callers)"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable reads caller safe default, fail closed, no fabricated count verdict)",
+      "jarvis_path": "src/dual_engine/count_value_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/count_value_judgement.py",
+        "sidecar/src/count-value-judgement.ts",
+        "src/common/count_value.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 329th batch A (2026-12-26): count value verdicts (finite non-negative integer, bool/None/malformed/negative land on caller default, above-ceiling clamps to 2^63-1) moved to TS sole authority sidecar/src/count-value-judgement.ts (IPC count.value); Python adapter probes value kind plus float() repr strings only, core unavailable reads caller safe default fail closed; former Python judgement deleted.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/count-value-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/count_value.py"
+      ],
+      "wiring_status": "wired default on: count value judgement (ai/employee, ai/evidence_chain, ai/opportunity_radar, ai/providers, ai/usage_meter, gateway/a3m production callers)"
     },
     {
       "dependencies_introduced": [],

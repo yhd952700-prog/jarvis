@@ -504,6 +504,7 @@ METHOD_SCHEMAS: dict[str, dict[str, Any]] = {
     "intel.decision": _op_method(1),
     "ratio.value": _op_method(1),
     "duration.value": _op_method(1),
+    "count.value": _op_method(1),
     "size.value": _op_method(1),
     "money.amount": _op_method(1),
     "list.pagination": _op_method(1),

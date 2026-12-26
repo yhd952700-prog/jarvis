@@ -6061,6 +6061,29 @@
     },
     {
       "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable reads caller safe default, fail closed, no fabricated count verdict)",
+      "jarvis_path": "src/dual_engine/count_value_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/count_value_judgement.py",
+        "sidecar/src/count-value-judgement.ts",
+        "src/common/count_value.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 329th batch A (2026-12-26): count value verdicts (finite non-negative integer, bool/None/malformed/negative land on caller default, above-ceiling clamps to 2^63-1) moved to TS sole authority sidecar/src/count-value-judgement.ts (IPC count.value); Python adapter probes value kind plus float() repr strings only, core unavailable reads caller safe default fail closed; former Python judgement deleted.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/count-value-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/count_value.py"
+      ],
+      "wiring_status": "wired default on: count value judgement (ai/employee, ai/evidence_chain, ai/opportunity_radar, ai/providers, ai/usage_meter, gateway/a3m production callers)"
+    },
+    {
+      "dependencies_introduced": [],
       "feature_flag": "none (dual-engine core, always on; sidecar unavailable reads None or caller safe default, fail closed, no fabricated size verdict)",
       "jarvis_path": "src/dual_engine/size_value_judgement.py",
       "jarvis_paths": [
