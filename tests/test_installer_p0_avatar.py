@@ -32,8 +32,17 @@ def test_chief_and_prebuilt_jarvis_get_body_avatar_00(tmp_path):
     chief2 = store.create_bot("alice", {
         "name": "总负责人", "advanced_config": CHIEF_CFG})
     assert chief2["avatar_id"] == "jarvis-family-00"
-    prebuilt = store.create_bot("alice", {"name": "贾维斯"})
-    assert prebuilt["avatar_id"] == "jarvis-family-00"
+    # 同名不授本体（mascot-check 2026-12-26）：成员叫「贾维斯」
+    # 仍是家族款；预建真标识是 id 前缀 jarvis-bot-*。
+    namesake = store.create_bot("alice", {"name": "贾维斯"})
+    assert namesake["avatar_id"] in MASCOT_AVATAR_IDS
+    conn = sqlite3.connect(tmp_path / "wb.db")
+    conn.execute(
+        "UPDATE bots SET id='jarvis-bot-legacy', avatar_id='' WHERE id=?",
+        (namesake["id"],))
+    conn.commit(); conn.close()
+    listed = {b["id"]: b for b in store.list_bots(["alice"])}
+    assert listed["jarvis-bot-legacy"]["avatar_id"] == "jarvis-family-00"
 
 
 def test_old_bot_without_avatar_backfilled_data_kept(tmp_path):

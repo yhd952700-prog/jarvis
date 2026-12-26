@@ -43,6 +43,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse, ServerSentEvent
 
+from src.common.mascot_value import detail_text
 from src.common.profile_value import avatar_url_or_empty
 from src.avatar_state import (
     STATE_LABELS_ZH,
@@ -108,6 +109,11 @@ def _employee_item(bot: Dict[str, Any]) -> Dict[str, Any]:
         and (_raw_avatar_id in VALID_AVATAR_IDS
              or _raw_avatar_id in (JARVIS_MASTER_AVATAR_ID,
                                    CUSTOM_AVATAR_ID))) else ""
+    # 本体 00 只许 chief 持有：存量成员行持有 00（降级残留/按名
+    # 误授）读面不冒充本体，降为未绑定走前端家族默认
+    # （mascot-check 2026-12-26）。
+    if avatar_id == JARVIS_MASTER_AVATAR_ID and not _is_chief_bot(bot):
+        avatar_id = ""
     # chief 员工合法持有本体头像 jarvis-family-00（创建表单 _isChief
     # 写死、后端落库接受）；员工素材校验拒绝 00 可选，但呈现层绝不能
     # 因此抛错拖垮整份 snapshot/stream（fullaccept 实测全员 400）。
@@ -129,7 +135,7 @@ def _employee_item(bot: Dict[str, Any]) -> Dict[str, Any]:
         "bot_id": str(bot["id"]),
         "agent_id": str(bot["id"]),
         "employee_id": str(bot["id"]),
-        "name": str(bot.get("name") or ""),
+        "name": detail_text(bot.get("name"), cap=64),
         "avatar_id": avatar_id,
         "avatar_url": avatar_url_or_empty(
             bot.get("avatar_url"), str(bot["id"])),
@@ -184,7 +190,7 @@ _JARVIS_STATE_RANK = {
 def _is_chief_bot(bot: dict[str, Any]) -> bool:
     # 角色判定唯一权威 role_value；identity 非 dict 不崩。
     return is_chief_config(bot.get("advanced_config")) \
-        and not bot.get("archived")
+        and bot.get("archived") not in (True, 1)
 
 
 def _jarvis_item(context: AccountContext,

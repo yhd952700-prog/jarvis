@@ -70,6 +70,16 @@ from types import MappingProxyType
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
 from src.common.duration_value import bounded_duration
+from src.common.mascot_value import (
+    activity_or_none,
+    collaborators_or_empty,
+    detail_or_empty,
+    detail_text,
+    epoch_or_none,
+    mascot_id_or_none,
+    payload_or_none,
+    seq_or_none,
+)
 
 __all__ = [
     "AvatarState",
@@ -303,27 +313,41 @@ class Event:
     payload: Mapping = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        if not isinstance(self.agent_id, str) or not self.agent_id.strip():
-            raise ValueError("agent_id must be a non-empty string")
-        if not isinstance(self.type, str) or not self.type.strip():
-            raise ValueError("type must be a non-empty string")
-        # 校验并规范化 UUID（非法值抛 ValueError）。
-        object.__setattr__(self, "event_id", str(uuid.UUID(str(self.event_id))))
-        if isinstance(self.seq, bool) or not isinstance(self.seq, int):
-            raise ValueError("seq must be an int")
-        if self.seq < 0:
-            raise ValueError("seq must be >= 0")
+        # 判定唯一权威 mascot_value（mascot-check 2026-12-26）：
+        # id/类型单行有界、seq 真整数界内、时间戳有限界内、
+        # payload 须 JSON 原生有界映射（日志必能落盘）。
+        agent_id = mascot_id_or_none(self.agent_id)
+        if agent_id is None:
+            raise ValueError("agent_id must be a bounded single-line string")
+        object.__setattr__(self, "agent_id", agent_id)
+        event_type = mascot_id_or_none(self.type)
+        if event_type is None:
+            raise ValueError("type must be a bounded single-line string")
+        object.__setattr__(self, "type", event_type)
+        # 校验并规范化 UUID（非法值抛 ValueError；非字符串不 str 化）。
+        if not isinstance(self.event_id, str):
+            raise ValueError("event_id must be a UUID string")
+        object.__setattr__(self, "event_id", str(uuid.UUID(self.event_id)))
+        if seq_or_none(self.seq) is None:
+            raise ValueError("seq must be an int in range")
         for name in ("task_id", "session_id", "run_id"):
             value = getattr(self, name)
-            if value is not None and (
-                not isinstance(value, str) or not value.strip()
-            ):
-                raise ValueError("%s must be None or a non-empty string" % name)
+            if value is not None:
+                judged = mascot_id_or_none(value)
+                if judged is None:
+                    raise ValueError(
+                        "%s must be None or a bounded single-line string"
+                        % name)
+                object.__setattr__(self, name, judged)
         if self.timestamp is not None:
-            object.__setattr__(self, "timestamp", float(self.timestamp))
-        object.__setattr__(
-            self, "payload", MappingProxyType(dict(self.payload or {}))
-        )
+            judged_ts = epoch_or_none(self.timestamp)
+            if judged_ts is None:
+                raise ValueError("timestamp must be a finite epoch")
+            object.__setattr__(self, "timestamp", judged_ts)
+        payload = payload_or_none(self.payload)
+        if payload is None:
+            raise ValueError("payload must be a bounded JSON mapping")
+        object.__setattr__(self, "payload", MappingProxyType(payload))
 
     @property
     def employee_id(self) -> str:
@@ -536,8 +560,13 @@ class AvatarStateEngine:
         self.sink_errors: list[Exception] = []
 
     def remember_event_id(self, event_id: str) -> None:
-        """记入去重窗（有界，超窗淘汰最旧）；持久层重放亦走此路。"""
-        self._seen_event_ids[event_id] = None
+        """记入去重窗（有界，超窗淘汰最旧）；持久层重放亦走此路。
+
+        非字符串/超界 id 不入窗（存量坏行不崩恢复）。"""
+        judged = mascot_id_or_none(event_id)
+        if judged is None:
+            return
+        self._seen_event_ids[judged] = None
         while len(self._seen_event_ids) > MAX_SEEN_EVENT_IDS:
             self._seen_event_ids.pop(next(iter(self._seen_event_ids)))
 
@@ -693,27 +722,24 @@ class AvatarStateEngine:
     def _detail_from_payload(event: Event, target: AvatarState) -> dict:
         payload = event.payload
         detail: Dict[str, object] = {}
+
+        def _first_text(*keys: str) -> str:
+            for key in keys:
+                text = detail_text(payload.get(key))
+                if text:
+                    return text
+            return ""
+
         if target is AvatarState.WAITING_FOR_INPUT:
-            prompt = (
-                payload.get("prompt")
-                or payload.get("question")
-                or payload.get("waiting_for")
-                or payload.get("content")
-                or ""
-            )
-            detail = {"prompt": str(prompt), "waiting_for": str(prompt)}
+            prompt = _first_text(
+                "prompt", "question", "waiting_for", "content")
+            detail = {"prompt": prompt, "waiting_for": prompt}
         elif target is AvatarState.BLOCKED:
-            reason = payload.get("reason") or payload.get("blocked_reason") or ""
-            waiting_on = (
-                payload.get("waiting_on")
-                or payload.get("waiting_for")
-                or payload.get("dependency")
-                or payload.get("blocked_on")
-                or ""
-            )
             detail = {
-                "reason": str(reason),
-                "waiting_on": str(waiting_on),
+                "reason": _first_text("reason", "blocked_reason"),
+                "waiting_on": _first_text(
+                    "waiting_on", "waiting_for", "dependency",
+                    "blocked_on"),
             }
         # 明细带全归属：employee_id/task_id/run_id/session_id/序号 seq，
         # 前端与解除方按此对位，不靠猜（mascot-waiting）。
@@ -747,21 +773,17 @@ class AvatarStateEngine:
         # Collaborating：Working 活动类型，非独立状态。
         payload = event.payload
         if event.type in ("collaboration.started", "collaboration.step"):
-            collaborators = (
-                payload.get("collaborators")
-                or payload.get("collaborating_with")
-                or payload.get("employee_ids")
-                or []
-            )
-            if isinstance(collaborators, (list, tuple)):
-                collaborators = [str(item) for item in collaborators]
-            else:
-                collaborators = [str(collaborators)]
+            collaborators = []
+            for key in ("collaborators", "collaborating_with",
+                        "employee_ids"):
+                collaborators = collaborators_or_empty(payload.get(key))
+                if collaborators:
+                    break
             scope.activity = {
                 "type": "collaborating",
                 "collaborators": collaborators,
                 "task_id": event.task_id,
-                "step": str(payload.get("step") or ""),
+                "step": detail_text(payload.get("step"), cap=500),
             }
         elif event.type == "collaboration.ended":
             scope.activity = None
@@ -771,12 +793,10 @@ class AvatarStateEngine:
         ):
             scope.activity = {
                 "type": "collaborating",
-                "collaborators": [
-                    str(item)
-                    for item in (payload.get("collaborators") or [])
-                ],
+                "collaborators": collaborators_or_empty(
+                    payload.get("collaborators")),
                 "task_id": event.task_id,
-                "step": str(payload.get("step") or ""),
+                "step": detail_text(payload.get("step"), cap=500),
             }
         elif target not in (AvatarState.WORKING, AvatarState.TOOL_RUNNING):
             scope.activity = None
@@ -875,8 +895,10 @@ class AvatarStateEngine:
     # ------------------------------------------------------------------ #
     def tick(self, now: Optional[float] = None) -> List[Snapshot]:
         """推进逻辑时钟：到期 completed 回 idle，返回发生变化的快照。"""
+        moment = epoch_or_none(self._clock() if now is None else now)
+        if moment is None:
+            raise ValueError("now must be a finite epoch")
         with self._lock:
-            moment = float(self._clock()) if now is None else float(now)
             notifications: List[_Notification] = []
             changed = self._expire_all_locked(moment, notifications)
         self._dispatch(notifications)
@@ -918,14 +940,19 @@ class AvatarStateEngine:
     # 快照
     # ------------------------------------------------------------------ #
     def register_agent(self, agent_id: str) -> Snapshot:
-        if not isinstance(agent_id, str) or not agent_id.strip():
-            raise ValueError("agent_id must be a non-empty string")
+        judged = mascot_id_or_none(agent_id)
+        if judged is None:
+            raise ValueError("agent_id must be a bounded single-line string")
         with self._lock:
-            agent = self._agents.setdefault(agent_id, _Agent())
-            return self._snapshot_locked(agent_id, agent)
+            agent = self._agents.setdefault(judged, _Agent())
+            return self._snapshot_locked(judged, agent)
 
     def snapshot(self, agent_id: str) -> Snapshot:
         """单员工快照；未知员工返回 idle 快照且不登记。"""
+        judged = mascot_id_or_none(agent_id)
+        if judged is None:
+            raise ValueError("agent_id must be a bounded single-line string")
+        agent_id = judged
         with self._lock:
             agent = self._agents.get(agent_id)
             if agent is None:
@@ -1016,8 +1043,8 @@ class AvatarStateEngine:
                 {
                     "employee_id": agent_id,
                     "task_id": key,
-                    "reason": str(scope.detail.get("reason") or ""),
-                    "waiting_on": str(scope.detail.get("waiting_on") or ""),
+                    "reason": detail_text(scope.detail.get("reason")),
+                    "waiting_on": detail_text(scope.detail.get("waiting_on")),
                     "run_id": scope.detail.get("run_id"),
                     "session_id": scope.detail.get("session_id"),
                     "seq": scope.detail.get("seq"),
@@ -1031,12 +1058,10 @@ class AvatarStateEngine:
                 {
                     "employee_id": agent_id,
                     "task_id": key,
-                    "prompt": str(scope.detail.get("prompt") or ""),
-                    "waiting_for": str(
-                        scope.detail.get("waiting_for")
-                        or scope.detail.get("prompt")
-                        or ""
-                    ),
+                    "prompt": detail_text(scope.detail.get("prompt")),
+                    "waiting_for": detail_text(
+                        scope.detail.get("waiting_for"))
+                    or detail_text(scope.detail.get("prompt")),
                     "run_id": scope.detail.get("run_id"),
                     "session_id": scope.detail.get("session_id"),
                     "seq": scope.detail.get("seq"),
@@ -1170,50 +1195,86 @@ class AvatarStateEngine:
         return engine
 
     def import_state(self, data: Mapping) -> None:
+        """导入 export_state 快照；存量坏行逐行跳过不拖垮恢复。
+
+        判定唯一权威 mascot_value：next_seq/seen/agent/scope/task
+        形状逐项判定，坏状态/坏截止/坏 detail 只丢该行，好行保留
+        （mascot-check 2026-12-26）。顶层非映射读空。
+        """
+        if not isinstance(data, Mapping):
+            data = {}
         with self._lock:
-            self._next_seq = int(data.get("next_seq") or 1)
+            next_seq = seq_or_none(data.get("next_seq"))
+            self._next_seq = next_seq if next_seq and next_seq >= 1 else 1
             self._seen_event_ids = {}
-            for seen_id in list(data.get("seen_event_ids") or [])[
-                -MAX_SEEN_EVENT_IDS:
-            ]:
-                self._seen_event_ids[str(seen_id)] = None
+            seen = data.get("seen_event_ids")
+            if isinstance(seen, (list, tuple)):
+                for seen_id in seen[-MAX_SEEN_EVENT_IDS:]:
+                    judged = mascot_id_or_none(seen_id)
+                    if judged is not None:
+                        self._seen_event_ids[judged] = None
             self._agents = {}
-            for agent_id, raw in (data.get("agents") or {}).items():
+            agents = data.get("agents")
+            if not isinstance(agents, Mapping):
+                return
+            for agent_id, raw in agents.items():
+                judged_id = mascot_id_or_none(agent_id)
+                if judged_id is None or not isinstance(raw, Mapping):
+                    continue
+                last_seq = seq_or_none(raw.get("last_seq"))
                 agent = _Agent(
-                    last_seq=int(raw.get("last_seq", -1)),
-                    last_event_id=raw.get("last_event_id"),
-                    updated_at=raw.get("updated_at"),
+                    last_seq=last_seq if last_seq is not None else -1,
+                    last_event_id=mascot_id_or_none(
+                        raw.get("last_event_id")),
+                    updated_at=epoch_or_none(raw.get("updated_at")),
                 )
                 agent.scopes = {}
-                for scope_raw in raw.get("scopes") or []:
-                    activity = scope_raw.get("activity")
-                    if activity and isinstance(
-                        activity.get("collaborators"), list
-                    ):
-                        activity = dict(activity)
-                        activity["collaborators"] = list(
-                            activity["collaborators"]
+                scopes = raw.get("scopes")
+                if isinstance(scopes, (list, tuple)):
+                    for scope_raw in scopes:
+                        if not isinstance(scope_raw, Mapping):
+                            continue
+                        try:
+                            state = AvatarState(scope_raw.get("state"))
+                        except ValueError:
+                            continue
+                        task_id = scope_raw.get("task_id")
+                        if task_id is not None:
+                            task_id = mascot_id_or_none(task_id)
+                            if task_id is None:
+                                continue
+                        agent.scopes[task_id] = _Scope(
+                            state=state,
+                            completed_deadline=epoch_or_none(
+                                scope_raw.get("completed_deadline")),
+                            detail=detail_or_empty(scope_raw.get("detail")),
+                            activity=activity_or_none(
+                                scope_raw.get("activity")),
                         )
-                    agent.scopes[scope_raw.get("task_id")] = _Scope(
-                        state=AvatarState(scope_raw["state"]),
-                        completed_deadline=scope_raw.get(
-                            "completed_deadline"
-                        ),
-                        detail=dict(scope_raw.get("detail") or {}),
-                        activity=activity,
-                    )
                 agent.scopes.setdefault(None, _Scope())
-                agent.tasks = {
-                    item["task_id"]: _Task(
-                        status=TaskStatus(item["status"]),
-                        run_id=item.get("run_id"),
-                        detail=dict(item.get("detail") or {}),
-                        last_seq=int(item.get("last_seq", -1)),
-                        updated_at=item.get("updated_at"),
-                    )
-                    for item in raw.get("tasks") or []
-                }
-                self._agents[str(agent_id)] = agent
+                agent.tasks = {}
+                tasks = raw.get("tasks")
+                if isinstance(tasks, (list, tuple)):
+                    for item in tasks:
+                        if not isinstance(item, Mapping):
+                            continue
+                        task_id = mascot_id_or_none(item.get("task_id"))
+                        if task_id is None:
+                            continue
+                        try:
+                            status = TaskStatus(item.get("status"))
+                        except ValueError:
+                            continue
+                        task_seq = seq_or_none(item.get("last_seq"))
+                        agent.tasks[task_id] = _Task(
+                            status=status,
+                            run_id=mascot_id_or_none(item.get("run_id")),
+                            detail=detail_or_empty(item.get("detail")),
+                            last_seq=task_seq if task_seq is not None else -1,
+                            updated_at=epoch_or_none(
+                                item.get("updated_at")),
+                        )
+                self._agents[judged_id] = agent
 
     def expire_transient_on_restore(
         self, now: float | None = None
@@ -1232,7 +1293,8 @@ class AvatarStateEngine:
           锁定作用域的任务保留。offline/idle 保留。
         幂等：重复调用结果一致。返回各类计数供日志/证据。
         """
-        moment = float(self._clock()) if now is None else float(now)
+        judged_now = epoch_or_none(self._clock() if now is None else now)
+        moment = judged_now if judged_now is not None else 0.0
         counts = {
             "locked_kept": 0,
             "executing_expired": 0,

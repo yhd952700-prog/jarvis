@@ -188,17 +188,26 @@ def default_avatar_id(seed: Any, *, chief: bool = False) -> str:
 
 
 def _assigned_avatar_id(bot: Dict[str, Any]) -> str:
-    """旧行/无头像 Bot 应补的头像：chief 或预建「贾维斯」→00，其余默认款。"""
+    """旧行/无头像 Bot 应补的头像：chief 或预建行→00，其余默认款。
+
+    预建真标识是 id 前缀 jarvis-bot-*，绝不按名字识别：首位 CEO
+    预填名正是「贾维斯」，成员同名绝不因此拿到本体 00
+    （mascot-check 2026-12-26，与 gateway _is_prebuilt_bot 同口径）。
+    """
     chief = _is_chief_config(bot.get("advanced_config")) or str(
-        bot.get("name") or ""
-    ).strip() == "贾维斯"
+        bot.get("id") or ""
+    ).startswith("jarvis-bot-")
     return default_avatar_id(bot.get("id"), chief=chief)
 
 
 def _needs_avatar(bot: Dict[str, Any]) -> bool:
-    return str(bot.get("avatar_id") or "") not in (
-        MASCOT_AVATAR_IDS | {CHIEF_AVATAR_ID, "custom"}
-    )
+    avatar_id = str(bot.get("avatar_id") or "")
+    if avatar_id not in (MASCOT_AVATAR_IDS | {CHIEF_AVATAR_ID, "custom"}):
+        return True
+    # 成员持有本体 00（降级残留/按名误授存量行）须换回家族款。
+    if avatar_id == CHIEF_AVATAR_ID:
+        return _assigned_avatar_id(bot) != CHIEF_AVATAR_ID
+    return False
 
 
 def _judged_registry(fields: Dict[str, Any]) -> Dict[str, str]:
@@ -929,7 +938,7 @@ class WorkbenchStore:
             allow_chief=_is_chief_config(fields.get("advanced_config")),
         )
         if not avatar_id:
-            # 创建即有家族头像：chief/预建贾维斯→00，普通按 id 默认款。
+            # 创建即有家族头像：chief/预建行→00，普通按 id 默认款（同名不授）。
             avatar_id = _assigned_avatar_id({
                 "id": bot_id,
                 "name": fields.get("name"),
@@ -1117,9 +1126,14 @@ class WorkbenchStore:
             if order_index_or_none(patch["order_index"]) is None:
                 raise RegistryFieldError(
                     "invalid_order_index", "排序须为整数。")
-        _allow_chief_avatar = _is_chief_config(
-            patch.get("advanced_config")
-        ) or _is_chief_config(existing.get("advanced_config"))
+        _cfg_patched = (
+            "advanced_config" in patch
+            and patch["advanced_config"] is not None)
+        _effective_cfg = (
+            patch.get("advanced_config") if _cfg_patched
+            else existing.get("advanced_config"))
+        _allow_chief_avatar = _is_chief_config(_effective_cfg) or str(
+            existing.get("id") or "").startswith("jarvis-bot-")
         if "avatar_id" in patch:
             _clean_avatar = validate_avatar_id(
                 patch["avatar_id"], allow_chief=_allow_chief_avatar
@@ -1127,7 +1141,16 @@ class WorkbenchStore:
             patch = {
                 **patch,
                 # 清空头像≠字母占位：回落家族默认款（chief→00）。
-                "avatar_id": _clean_avatar or _assigned_avatar_id(existing),
+                "avatar_id": _clean_avatar or _assigned_avatar_id(
+                    {**existing, "advanced_config": _effective_cfg}),
+            }
+        elif (_cfg_patched and not _allow_chief_avatar
+              and existing.get("avatar_id") == CHIEF_AVATAR_ID):
+            # 降级 chief→成员同轮换下本体 00，不留冒充残留。
+            patch = {
+                **patch,
+                "avatar_id": _assigned_avatar_id(
+                    {**existing, "advanced_config": _effective_cfg}),
             }
         sets: List[str] = []
         values: List[Any] = []

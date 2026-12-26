@@ -31,6 +31,7 @@ from typing import Any
 
 from .engine import ApplyResult, AvatarStateEngine, Event
 from src.common.duration_value import bounded_duration
+from src.common.mascot_value import epoch_or_none, seq_or_none
 from src.common.sqlite_store import SqliteCloseMixin
 
 logger = logging.getLogger(__name__)
@@ -119,8 +120,21 @@ class AvatarStateStore(SqliteCloseMixin):
             ).fetchone()
             snap_seq = -1
             if row is not None:
-                engine.import_state(json.loads(row[0]))
-                snap_seq = int(row[1])
+                # 存量坏快照（损坏 JSON/非映射/max_seq 垃圾）只跳过
+                # 快照，日志照常重放，不拖垮整面恢复
+                # （mascot-check 2026-12-26）。
+                try:
+                    state = json.loads(row[0]) \
+                        if isinstance(row[0], str) else None
+                except (ValueError, TypeError):
+                    state = None
+                judged_snap_seq = seq_or_none(row[1])
+                if isinstance(state, dict) and judged_snap_seq is not None:
+                    engine.import_state(state)
+                    snap_seq = judged_snap_seq
+                else:
+                    logger.warning(
+                        "avatar snapshot unreadable, replaying journal")
             meta = self._conn.execute(
                 "SELECT value FROM meta WHERE key='next_seq'"
             ).fetchone()
@@ -135,23 +149,43 @@ class AvatarStateStore(SqliteCloseMixin):
             original_clock = engine._clock
             engine._clock = lambda: replay_now[0]  # noqa: SLF001
             replayed = 0
+            skipped = 0
             try:
                 for (event_id, seq, agent_id, etype, task_id,
                      session_id, run_id, ts, payload, applied) in rows:
+                    judged_seq = seq_or_none(seq)
+                    if judged_seq is None:
+                        skipped += 1
+                        continue
                     if not applied:
                         # 被拒事件不重放状态，但 seen/seq 须保留。
                         engine.remember_event_id(event_id)
                         engine._next_seq = max(  # noqa: SLF001
-                            engine._next_seq, int(seq) + 1)  # noqa: SLF001
+                            engine._next_seq, judged_seq + 1)  # noqa: SLF001
                         continue
-                    replay_now[0] = float(ts)
-                    result = engine.apply(Event(
-                        agent_id=agent_id, type=etype,
-                        event_id=event_id, seq=int(seq),
-                        task_id=task_id, session_id=session_id,
-                        run_id=run_id, timestamp=float(ts),
-                        payload=json.loads(payload or "{}"),
-                    ))
+                    judged_ts = epoch_or_none(ts)
+                    try:
+                        parsed_payload = json.loads(payload) \
+                            if isinstance(payload, str) and payload else {}
+                    except (ValueError, TypeError):
+                        parsed_payload = None
+                    if judged_ts is None or parsed_payload is None:
+                        skipped += 1
+                        continue
+                    replay_now[0] = judged_ts
+                    try:
+                        result = engine.apply(Event(
+                            agent_id=agent_id, type=etype,
+                            event_id=event_id, seq=judged_seq,
+                            task_id=task_id, session_id=session_id,
+                            run_id=run_id, timestamp=judged_ts,
+                            payload=parsed_payload,
+                        ))
+                    except (TypeError, ValueError):
+                        # 存量坏行（空 agent/坏 UUID/坏 payload 形状）
+                        # 只跳本行，好行照常重放。
+                        skipped += 1
+                        continue
                     if result.applied:
                         replayed += 1
                     else:
@@ -161,13 +195,18 @@ class AvatarStateStore(SqliteCloseMixin):
             finally:
                 engine._clock = original_clock  # noqa: SLF001
             if meta is not None:
-                engine._next_seq = max(  # noqa: SLF001
-                    engine._next_seq, int(meta[0]))  # noqa: SLF001
+                meta_seq = None
+                if isinstance(meta[0], str) and meta[0].strip().isdigit():
+                    meta_seq = seq_or_none(int(meta[0].strip()))
+                if meta_seq is not None:
+                    engine._next_seq = max(  # noqa: SLF001
+                        engine._next_seq, meta_seq)  # noqa: SLF001
             counts = engine.expire_transient_on_restore(
                 now=float(self._clock()))
             self._restore_info = {
                 "snapshot_seq": snap_seq,
                 "journal_rows_replayed": replayed,
+                "journal_rows_skipped": skipped,
                 "journal_rows_seen": len(rows),
                 "next_seq": engine._next_seq,  # noqa: SLF001
                 **counts,

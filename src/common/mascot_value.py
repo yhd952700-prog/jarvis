@@ -1,0 +1,215 @@
+"""Mascot (avatar-state) value judgement: single authority.
+
+Mascot-check 2026-12-26. The 13-state engine, its persistence
+journal/snapshot, the presentation adapter and the snapshot API
+all judge ids / epochs / seqs / detail text / collaborators /
+payloads here; no surface keeps a second copy of these bounds.
+
+Rules: ids are single-line bounded strings (never ``str()``-ified
+reprs); epochs are finite non-bool numbers inside the datetime
+range; seqs are true ints inside SQLite INTEGER range; detail
+text is string-only and capped (non-strings read empty, never
+repr); collaborators keep only valid ids, deduped and capped;
+payloads must be JSON-native bounded mappings so the journal can
+always persist them.
+"""
+
+from __future__ import annotations
+
+import math
+import unicodedata
+from collections.abc import Mapping
+from typing import Any
+
+__all__ = [
+    "MAX_ID_CHARS",
+    "MAX_DETAIL_CHARS",
+    "MAX_COLLABORATORS",
+    "mascot_id_or_none",
+    "epoch_or_none",
+    "seq_or_none",
+    "detail_text",
+    "collaborators_or_empty",
+    "payload_or_none",
+    "detail_or_empty",
+    "activity_or_none",
+]
+
+MAX_ID_CHARS = 200
+MAX_DETAIL_CHARS = 2000
+MAX_COLLABORATORS = 50
+_MAX_EPOCH = 253402300799.0  # 9999-12-31T23:59:59Z
+_MAX_SEQ = 2**63 - 1
+_MAX_PAYLOAD_KEYS = 100
+_MAX_PAYLOAD_ITEMS = 100
+_MAX_PAYLOAD_DEPTH = 5
+_MAX_PAYLOAD_STR = 10000
+
+
+def _has_control(text: str) -> bool:
+    # ZWJ/ZWNJ stay legal (emoji sequences); other format/control
+    # characters (incl. bidi overrides) do not ride into ids/text.
+    return any(
+        ch not in ("‍", "‌")
+        and unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+        for ch in text)
+
+
+def mascot_id_or_none(value: Any, *, cap: int = MAX_ID_CHARS) -> str | None:
+    """Agent/task/session/run/event-type id: bounded single line."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text or len(text) > cap or _has_control(text):
+        return None
+    return text
+
+
+def epoch_or_none(value: Any) -> float | None:
+    """Finite epoch seconds inside the datetime range; bool is not
+    an epoch and numeric strings are not coerced."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except (OverflowError, ValueError):
+        return None
+    if not math.isfinite(number) or number < 0 or number > _MAX_EPOCH:
+        return None
+    return number
+
+
+def seq_or_none(value: Any) -> int | None:
+    """True-int sequence inside SQLite INTEGER range."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    if value < 0 or value > _MAX_SEQ:
+        return None
+    return value
+
+
+def detail_text(value: Any, *, cap: int = MAX_DETAIL_CHARS) -> str:
+    """Waiting prompt / blocked reason / step text: string-only,
+    capped; anything else reads empty (never a repr)."""
+    if not isinstance(value, str):
+        return ""
+    text = "".join(
+        ch for ch in value
+        if unicodedata.category(ch) not in ("Cs",)
+        and (ch in ("\n", "\t") or unicodedata.category(ch) != "Cc"))
+    return text[:cap]
+
+
+def collaborators_or_empty(value: Any) -> list[str]:
+    """Collaborator ids: a bare string is one id; only valid ids
+    survive, deduped in order and capped."""
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        return []
+    result: list[str] = []
+    for item in value:
+        judged = mascot_id_or_none(item)
+        if judged is not None and judged not in result:
+            result.append(judged)
+            if len(result) >= MAX_COLLABORATORS:
+                break
+    return result
+
+
+def _json_value_or_none(value: Any, depth: int) -> Any:
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return value if abs(value) <= _MAX_SEQ else None
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, str):
+        if len(value) > _MAX_PAYLOAD_STR or _has_control(
+                value.replace("\n", "").replace("\t", "")):
+            return None
+        return value
+    if depth >= _MAX_PAYLOAD_DEPTH:
+        return None
+    if isinstance(value, (list, tuple)):
+        if len(value) > _MAX_PAYLOAD_ITEMS:
+            return None
+        items = [_json_value_or_none(item, depth + 1) for item in value]
+        # A rejected nested value rejects the payload rather than
+        # silently rewriting the producer's event.
+        if any(item is None and original is not None
+               for item, original in zip(items, value)):
+            return None
+        return items
+    if isinstance(value, Mapping):
+        return _payload_mapping_or_none(value, depth + 1)
+    return None
+
+
+def _payload_mapping_or_none(value: Any, depth: int) -> dict | None:
+    if not isinstance(value, Mapping) or len(value) > _MAX_PAYLOAD_KEYS:
+        return None
+    result: dict[str, Any] = {}
+    for key, item in value.items():
+        judged_key = mascot_id_or_none(key, cap=100)
+        if judged_key is None:
+            return None
+        judged = _json_value_or_none(item, depth)
+        if judged is None and item is not None:
+            return None
+        result[judged_key] = judged
+    return result
+
+
+def payload_or_none(value: Any) -> dict | None:
+    """Event payload: bounded JSON-native mapping or None.
+
+    ``None`` payload reads as the empty mapping (producers may
+    omit it); anything else non-mapping or non-JSON is rejected
+    so the journal never fails to persist an applied event.
+    """
+    if value is None:
+        return {}
+    return _payload_mapping_or_none(value, 0)
+
+
+def detail_or_empty(value: Any) -> dict:
+    """Stored scope/task detail: known display keys judged, other
+    JSON-native bounded entries kept; bad shapes read empty."""
+    if not isinstance(value, Mapping):
+        return {}
+    result: dict[str, Any] = {}
+    for key, item in value.items():
+        judged_key = mascot_id_or_none(key, cap=100)
+        if judged_key is None:
+            continue
+        if judged_key in ("prompt", "waiting_for", "reason", "waiting_on"):
+            result[judged_key] = detail_text(item)
+        elif judged_key in ("employee_id", "task_id", "run_id",
+                            "session_id"):
+            judged = mascot_id_or_none(item)
+            if judged is not None:
+                result[judged_key] = judged
+        elif judged_key == "seq":
+            judged_seq = seq_or_none(item)
+            if judged_seq is not None:
+                result[judged_key] = judged_seq
+        else:
+            judged = _json_value_or_none(item, 0)
+            if judged is not None or item is None:
+                result[judged_key] = judged
+    return result
+
+
+def activity_or_none(value: Any) -> dict | None:
+    """Stored collaborating activity: judged shape or None."""
+    if not isinstance(value, Mapping):
+        return None
+    if value.get("type") != "collaborating":
+        return None
+    return {
+        "type": "collaborating",
+        "collaborators": collaborators_or_empty(value.get("collaborators")),
+        "task_id": mascot_id_or_none(value.get("task_id")),
+        "step": detail_text(value.get("step"), cap=500),
+    }

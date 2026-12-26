@@ -18,6 +18,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from src.common.mascot_value import detail_text
+
 from .engine import STATE_LABELS_ZH, AvatarState
 
 MASCOT_IDS = tuple(f"jarvis-family-{index:02d}" for index in range(1, 15))
@@ -31,7 +33,7 @@ _DETAIL_SOURCES = {
 
 
 def _mascot_index(avatar_id: str) -> int:
-    if avatar_id in MASCOT_IDS:
+    if isinstance(avatar_id, str) and avatar_id in MASCOT_IDS:
         return MASCOT_IDS.index(avatar_id) + 1
     return 0
 
@@ -63,9 +65,10 @@ def _assemble(avatar_id, state, verdict, detail) -> dict:
         "static_badge": verdict["static_badge"],
         "activity_badge": verdict["activity_badge"],
     }
-    detail = detail or {}
+    if not isinstance(detail, Mapping):
+        detail = {}
     for key in verdict["detail_keys"]:
-        result[key] = str(detail.get(_DETAIL_SOURCES[key]) or "")
+        result[key] = detail_text(detail.get(_DETAIL_SOURCES[key]))
     return result
 
 
@@ -76,13 +79,15 @@ def presentation_for(
     detail: Mapping | None = None,
 ) -> dict:
     """单吉祥物单状态表现；未知 avatar_id 按通用占位仍给状态表现。"""
+    clean_avatar = avatar_id if isinstance(avatar_id, str) else ""
     verdict = _present_batch([{
-        "mascot_index": _mascot_index(avatar_id or ""),
+        "mascot_index": _mascot_index(clean_avatar),
         "state": state.value,
         "activity_collaborating": bool(
-            activity and activity.get("type") == "collaborating"),
+            isinstance(activity, Mapping)
+            and activity.get("type") == "collaborating"),
     }])[0]
-    return _assemble(avatar_id, state, verdict, detail)
+    return _assemble(clean_avatar, state, verdict, detail)
 
 
 def full_presentation_matrix() -> dict[str, dict[str, dict]]:
