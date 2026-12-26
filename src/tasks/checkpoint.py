@@ -31,6 +31,10 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from src._time import utc_now_iso_aware as _utc_now_iso
 from src.common.atomic_write import exclusive_file_lock
+from src.common.checkpoint_value import (
+    checkpoint_payload_or_none, item_id_or_none, lock_timeout_or_none,
+    result_or_none, scope_or_none)
+from src.common.journal_value import checkpoint_interval_or_none
 from src.kernels.execution._journal import (
     CheckpointCorruptError,
     CheckpointMissingError,
@@ -57,14 +61,16 @@ def checkpoint_interval_from_env(default: int = DEFAULT_CHECKPOINT_INTERVAL) -> 
     Invalid values (non-integer, < 1) fall back to ``default`` — a bad env
     var must never crash a worker start.
     """
+    fallback = checkpoint_interval_or_none(default) or \
+        DEFAULT_CHECKPOINT_INTERVAL
     raw = (os.environ.get("JARVIS_CHECKPOINT_INTERVAL") or "").strip()
     if not raw:
-        return default
+        return fallback
     try:
         value = int(raw)
     except ValueError:
-        return default
-    return value if value >= 1 else default
+        return fallback
+    return checkpoint_interval_or_none(value) or fallback
 
 
 def _fsync_file(path: Path) -> None:
@@ -119,17 +125,35 @@ class CheckpointedBatch:
         scope: str = "batch",
         lock_timeout_seconds: float = 3600.0,
     ) -> None:
-        if interval < 1:
-            raise ValueError(f"checkpoint interval must be >= 1, got {interval}")
+        judged_interval = checkpoint_interval_or_none(interval)
+        if judged_interval is None:
+            raise ValueError(
+                f"checkpoint interval must be a true int >= 1, "
+                f"got {interval!r}")
+        judged_scope = scope_or_none(scope)
+        if judged_scope is None:
+            raise ValueError(f"checkpoint scope invalid: {scope!r}")
+        judged_timeout = lock_timeout_or_none(lock_timeout_seconds)
+        if judged_timeout is None:
+            raise ValueError(
+                f"lock timeout invalid: {lock_timeout_seconds!r}")
+        if not isinstance(output_path, (str, os.PathLike)) \
+                or not str(output_path):
+            raise ValueError(f"output path invalid: {output_path!r}")
+        if checkpoint_path is not None and (
+                not isinstance(checkpoint_path, (str, os.PathLike))
+                or not str(checkpoint_path)):
+            raise ValueError(
+                f"checkpoint path invalid: {checkpoint_path!r}")
         self.output_path = Path(output_path)
         self.checkpoint_path = (
             Path(checkpoint_path)
             if checkpoint_path
             else Path(str(output_path) + ".checkpoint.json")
         )
-        self.interval = interval
-        self.scope = scope
-        self.lock_timeout_seconds = lock_timeout_seconds
+        self.interval = judged_interval
+        self.scope = judged_scope
+        self.lock_timeout_seconds = judged_timeout
 
     # -- output file -----------------------------------------------------
 
@@ -151,17 +175,18 @@ class CheckpointedBatch:
                         f"JSON ({exc}); refusing to resume past it — inspect "
                         "the line before rebuilding"
                     ) from exc
-                if not isinstance(rec, dict) or "id" not in rec:
+                if not isinstance(rec, dict) \
+                        or item_id_or_none(rec.get("id")) is None:
                     raise CheckpointCorruptError(
-                        f"output {self.output_path} line {lineno} has no 'id'; "
-                        "refusing to resume past it"
+                        f"output {self.output_path} line {lineno} has no "
+                        "valid 'id'; refusing to resume past it"
                     )
                 records.append(rec)
         return records
 
     @staticmethod
     def _ids_hash(records: Sequence[Dict[str, Any]]) -> str:
-        return completed_sha256(str(r["id"]) for r in records)
+        return completed_sha256(r["id"] for r in records)
 
     def _checkpoint_payload(self, records: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
         return {
@@ -199,13 +224,14 @@ class CheckpointedBatch:
                 f"checkpoint {self.checkpoint_path} is unreadable ({exc}); "
                 "refusing to resume — rebuild it from the output file first"
             ) from exc
-        if not isinstance(payload, dict) or payload.get("version") != _CHECKPOINT_VERSION:
+        judged = checkpoint_payload_or_none(payload, scope=self.scope)
+        if judged is None:
             raise CheckpointCorruptError(
-                f"checkpoint {self.checkpoint_path} has an unknown version "
+                f"checkpoint {self.checkpoint_path} shape/scope invalid "
                 f"({payload.get('version') if isinstance(payload, dict) else type(payload)}); "
                 "refusing to resume — rebuild it from the output file first"
             )
-        return payload
+        return judged
 
     # -- verify / rebuild --------------------------------------------------
 
@@ -301,21 +327,33 @@ class CheckpointedBatch:
     ) -> List[Dict[str, Any]]:
         self.verify()
         records = self._read_output()
-        done = {str(r["id"]) for r in records}
+        done = {r["id"] for r in records}
         if len(done) != len(records):
             raise CheckpointCorruptError(
                 f"output {self.output_path} contains duplicate ids "
                 f"({len(records)} rows, {len(done)} unique); refusing to resume"
             )
+        if isinstance(items, (str, bytes)) or items is None:
+            raise ValueError("items must be a sequence of item ids")
+        judged_items = []
+        for raw_id in items:
+            judged_id = item_id_or_none(raw_id)
+            if judged_id is None:
+                raise ValueError(f"item id invalid: {raw_id!r}")
+            judged_items.append(judged_id)
         with open(self.output_path, "a", encoding="utf-8") as f:
-            for item_id in items:
-                item_id = str(item_id)
+            for item_id in judged_items:
                 if item_id in done:
                     continue
-                result = work(item_id)
-                if not isinstance(result, dict):
+                result = result_or_none(work(item_id))
+                if result is None:
+                    # Checkpoint what is already durable before
+                    # refusing, so resume never reads corrupt.
+                    if records:
+                        self._write_checkpoint(records)
                     raise ValueError(
-                        f"work({item_id!r}) must return a dict, got {type(result)}"
+                        f"work({item_id!r}) must return a JSON-native "
+                        "bounded dict"
                     )
                 line = {"id": item_id, "result": result}
                 f.write(json.dumps(line, ensure_ascii=False) + "\n")

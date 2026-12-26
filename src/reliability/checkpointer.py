@@ -57,6 +57,9 @@ import threading
 import time
 from typing import Any, Callable, Dict, Optional
 
+from src.common.checkpoint_value import (
+    MAX_ROLLING_EVERY_N_TICKS, MAX_SEGMENT_EVENTS, count_clean_zero, count_or_zero,
+    estimate_seconds, positive_int_or_none, rooted_flag, status_or_failed)
 from src.common.duration_value import bounded_duration
 
 from .structured_log import get_struct_logger
@@ -76,13 +79,15 @@ def _rooted(cov: Dict[str, Any]) -> bool:
     # policy; the honest claim is rooted at the retention floor.
     # Requiring genesis made every pruned store degraded forever
     # (false-red, residual-C probe).
-    return bool(cov.get("rooted_at_genesis", False)
-                or cov.get("rooted_at_retention_floor", False))
+    if not isinstance(cov, dict):
+        return False
+    return rooted_flag(cov.get("rooted_at_genesis")) \
+        or rooted_flag(cov.get("rooted_at_retention_floor"))
 
 
 def estimate_verify_seconds(events: int, us_per_event: float = US_PER_EVENT_VERIFY) -> float:
     """Predicted wall time to verify ``events`` events (budget helper)."""
-    return max(0.0, float(events) * float(us_per_event) / 1_000_000.0)
+    return estimate_seconds(events, us_per_event)
 
 
 class CheckpointStats:
@@ -113,22 +118,31 @@ class CheckpointStats:
                 self.last_coverage = coverage
 
     def record_incremental(self, result: Dict[str, Any]) -> None:
+        if not isinstance(result, dict):
+            result = {}
         with self._lock:
             self.incremental_runs += 1
-            self.events_verified += int(result.get("events_checked") or 0)
+            self.events_verified += count_or_zero(
+                result.get("events_checked"))
             if result.get("new_checkpoint_id") is not None:
                 self.checkpoints_written += 1
-            if not result.get("segment_verified", False):
+            if result.get("segment_verified") is not True:
                 self.segment_failures += 1
-                self.last_error = f"incremental segment failed: {result.get('failures')}"
+                self.last_error = (
+                    "incremental segment failed: "
+                    f"{str(result.get('failures'))[:500]}")
 
     def record_rolling(self, result: Dict[str, Any]) -> None:
+        if not isinstance(result, dict):
+            result = {}
         with self._lock:
             self.rolling_runs += 1
-            self.events_reverified += int(result.get("events_reverified") or 0)
-            if result.get("failures"):
+            self.events_reverified += count_or_zero(
+                result.get("events_reverified"))
+            failures = result.get("failures")
+            if failures:
                 self.segment_failures += 1
-                self.last_error = f"rolling failures: {result.get('failures')}"
+                self.last_error = f"rolling failures: {str(failures)[:500]}"
 
     def record_error(self, exc: BaseException) -> None:
         with self._lock:
@@ -143,6 +157,7 @@ class CheckpointStats:
         eventually disagree, and then the dashboard and the readiness edge
         disagree about whether verification is working.
         """
+        status = status_or_failed(status)
         with self._lock:
             self.last_status = status
             self.status_counts[status] = self.status_counts.get(status, 0) + 1
@@ -191,7 +206,12 @@ class BackgroundVerifier:
         daemon: bool = False,
     ) -> None:
         self._store_factory = store_factory
-        self.segment_events = int(segment_events)
+        judged_segment = positive_int_or_none(
+            segment_events, high=MAX_SEGMENT_EVENTS)
+        if judged_segment is None:
+            raise ValueError(
+                f"segment_events invalid: {segment_events!r}")
+        self.segment_events = judged_segment
         interval = bounded_duration(
             incremental_interval_sec, low=0.001, high=86400.0)
         if interval is None:
@@ -202,8 +222,15 @@ class BackgroundVerifier:
                 rolling_max_age_sec, low=0.0) is None:
             raise ValueError(
                 'rolling_max_age_sec must be finite and >= 0')
-        self.rolling_every_n_ticks = max(1, int(rolling_every_n_ticks))
+        judged_rolling = positive_int_or_none(
+            rolling_every_n_ticks, high=MAX_ROLLING_EVERY_N_TICKS)
+        if judged_rolling is None:
+            raise ValueError(
+                f"rolling_every_n_ticks invalid: {rolling_every_n_ticks!r}")
+        self.rolling_every_n_ticks = judged_rolling
         self.rolling_max_age_sec = rolling_max_age_sec
+        if not isinstance(daemon, bool):
+            raise ValueError(f"daemon must be a true bool: {daemon!r}")
         # NON-DAEMON by default so a checkpoint write is never killed mid-flight
         # on interpreter exit. The obligation this creates is real: callers MUST
         # call stop() (the gateway lifespan does, in its shutdown half). The
@@ -261,11 +288,14 @@ class BackgroundVerifier:
             #   degraded -- it ran and wrote, but coverage is still behind
             #               (uncovered events or not rooted at genesis)
             #   ok       -- the covered range is complete and genesis-rooted
-            if not inc.get("segment_verified", False) or (
+            if not isinstance(inc, dict) \
+                    or inc.get("segment_verified") is not True or (
                     out.get("rolling") or {}).get("failures"):
                 status = "failed"
-            elif (cov.get("uncovered_events") or 0) > 0 \
-                    or (cov.get("invalid_checkpoint_count") or 0) > 0 \
+            elif not isinstance(cov, dict) \
+                    or not count_clean_zero(cov.get("uncovered_events")) \
+                    or not count_clean_zero(
+                        cov.get("invalid_checkpoint_count")) \
                     or not _rooted(cov):
                 status = "degraded"
             else:
@@ -320,6 +350,8 @@ class BackgroundVerifier:
         return True
 
     def stop(self, timeout: float = 5.0) -> None:
+        judged = bounded_duration(timeout, low=0.0, high=3600.0)
+        timeout = 5.0 if judged is None else judged
         self._stop.set()
         t = self._thread
         if t is not None:
