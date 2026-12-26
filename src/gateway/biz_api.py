@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from ..ai import (contract_expiry, image_batch, seo_check, social_queue,
                   supplier_compare)
@@ -568,6 +568,19 @@ class MidiIn(BaseModel):
 
 class MidiTransposeIn(MidiIn):
     semitones: int = Field(ge=-127, le=127)
+
+    @field_validator("semitones", mode="before")
+    @classmethod
+    def _semitones_not_bool(cls, value):
+        # Pitch-sweep 2026-12-26: JSON true/false is never a
+        # pitch shift; pydantic lax int would read it as 1/0.
+        from src.common.pitch_value import semitones_or_none
+
+        if isinstance(value, bool) or (
+                isinstance(value, int)
+                and semitones_or_none(value) is None):
+            raise ValueError("semitones must be an int in -127..127")
+        return value
 
 
 def _midi_view(info) -> dict[str, Any]:

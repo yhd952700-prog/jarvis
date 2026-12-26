@@ -187,7 +187,16 @@ def transpose_midi(data: bytes, semitones: int) -> bytes:
 
     任一音高移出 0..127 即 MidiError（fail-closed，不钳制不丢音）。
     鼓通道（channel 9）不移调——鼓音高是乐器编号，移了就换乐器。
+
+    Pitch-sweep 2026-12-26: nonzero transpose parse-validates
+    first, like transpose-by-zero already did. Without this a
+    malformed pitch byte (>=128) shifted negative was silently
+    rewritten into valid-looking bytes instead of refusing.
+    Type-error semitones skip pre-validation so their old
+    messages from the TS judgement stay exact.
     """
+    if isinstance(semitones, int):
+        parse_midi(data)
     params = _data_facts(data)
     params["semi_is_zero"] = bool(semitones == 0)
     if isinstance(semitones, bool):
