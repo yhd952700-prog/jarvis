@@ -20,6 +20,7 @@ from enum import Enum
 from typing import Any, Callable, Dict, List, Optional
 from uuid import uuid4
 
+from src.common import failover_value as _fv
 from src.common.circuit_breaking import BreakerCore, BreakerShellMixin
 
 
@@ -89,28 +90,65 @@ class ModelEndpoint:
     enabled: bool = True
     metadata: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        # Shape judgement: failover_value sole authority. Garbage
+        # never rides: enabled="false" is disabled, weight/latency
+        # garbage reads bounded defaults, health string normalizes.
+        self.endpoint_id = _fv.endpoint_id(self.endpoint_id) or str(uuid4())
+        self.model_id = _fv.model_id(self.model_id)
+        self.url = _fv.url_text(self.url)
+        self.provider = _fv.provider_name(self.provider)
+        self.region = _fv.region(self.region)
+        self.weight = _fv.weight(self.weight)
+        self.max_connections = _fv.max_connections(self.max_connections)
+        self.current_connections = _fv.count(self.current_connections)
+        self.total_requests = _fv.count(self.total_requests)
+        self.total_failures = min(
+            _fv.count(self.total_failures), self.total_requests) \
+            if self.total_requests else _fv.count(self.total_failures)
+        self.avg_latency_ms = _fv.latency_ms(self.avg_latency_ms)
+        if isinstance(self.health, str) and not isinstance(
+                self.health, EndpointHealth):
+            try:
+                self.health = EndpointHealth(self.health.strip().lower())
+            except ValueError:
+                self.health = EndpointHealth.UNKNOWN
+        elif not isinstance(self.health, EndpointHealth):
+            self.health = EndpointHealth.UNKNOWN
+        self.last_health_check = _fv.timestamp(self.last_health_check)
+        self.enabled = _fv.flag(self.enabled)
+        self.metadata = _fv.metadata(self.metadata)
+
     @property
     def failure_rate(self) -> float:
         """Failure rate (0-1)."""
-        if self.total_requests == 0:
+        total = _fv.count(self.total_requests)
+        if total == 0:
             return 0.0
-        return self.total_failures / self.total_requests
+        return min(1.0, _fv.count(self.total_failures) / total)
 
     @property
     def utilization(self) -> float:
         """Connection utilization (0-1)."""
-        if self.max_connections == 0:
-            return 0.0
-        return self.current_connections / self.max_connections
+        return _fv.count(self.current_connections) / _fv.max_connections(
+            self.max_connections)
 
     @property
     def is_available(self) -> bool:
         """Whether the endpoint is available to serve requests."""
+        health = self.health
+        if isinstance(health, str) and not isinstance(
+                health, EndpointHealth):
+            try:
+                health = EndpointHealth(health.strip().lower())
+            except ValueError:
+                health = EndpointHealth.UNKNOWN
         return (
-            self.enabled
-            and self.health
+            _fv.flag(self.enabled)
+            and health
             in (EndpointHealth.HEALTHY, EndpointHealth.DEGRADED)
-            and self.current_connections < self.max_connections
+            and _fv.count(self.current_connections)
+            < _fv.max_connections(self.max_connections)
         )
 
 
@@ -136,19 +174,29 @@ class ConnectionPool:
     total_reused: int = 0
     last_used: float = 0.0
 
+    def __post_init__(self) -> None:
+        self.endpoint_id = _fv.endpoint_id(self.endpoint_id)
+        self.pool_size = _fv.max_connections(self.pool_size)
+        self.active_connections = min(
+            _fv.count(self.active_connections), self.pool_size)
+        self.idle_connections = min(
+            _fv.count(self.idle_connections),
+            self.pool_size - self.active_connections)
+        self.total_created = _fv.count(self.total_created)
+        self.total_reused = _fv.count(self.total_reused)
+        self.last_used = _fv.timestamp(self.last_used)
+
     @property
     def available(self) -> int:
         """Number of available connections."""
-        return self.idle_connections + (
-            self.pool_size - self.active_connections - self.idle_connections
-        )
+        return max(0, _fv.max_connections(self.pool_size)
+                   - _fv.count(self.active_connections))
 
     @property
     def utilization_rate(self) -> float:
         """Pool utilization rate (0-1)."""
-        if self.pool_size == 0:
-            return 0.0
-        return self.active_connections / self.pool_size
+        return min(1.0, _fv.count(self.active_connections)
+                   / _fv.max_connections(self.pool_size))
 
     def acquire(self) -> bool:
         """Acquire a connection from the pool.
@@ -156,6 +204,7 @@ class ConnectionPool:
         Returns:
             True if connection was acquired, False if pool is full
         """
+        self.__post_init__()
         if self.active_connections >= self.pool_size:
             return False
 
@@ -171,6 +220,7 @@ class ConnectionPool:
 
     def release(self) -> None:
         """Release a connection back to the pool."""
+        self.__post_init__()
         if self.active_connections > 0:
             self.active_connections -= 1
             self.idle_connections = min(
@@ -198,6 +248,15 @@ class HealthCheckConfig:
     success_threshold: int = 2
     check_fn: Optional[Callable[[ModelEndpoint], bool]] = None
 
+    def __post_init__(self) -> None:
+        self.enabled = _fv.flag(self.enabled)
+        self.interval_seconds = _fv.seconds(self.interval_seconds, 30.0)
+        self.timeout_seconds = _fv.seconds(self.timeout_seconds, 5.0)
+        self.failure_threshold = _fv.threshold(self.failure_threshold, 3)
+        self.success_threshold = _fv.threshold(self.success_threshold, 2)
+        if not callable(self.check_fn):
+            self.check_fn = None
+
 
 @dataclass
 class CircuitBreakerConfig:
@@ -217,6 +276,14 @@ class CircuitBreakerConfig:
     reset_timeout_seconds: float = 30.0
     half_open_limit: int = 3
 
+    def __post_init__(self) -> None:
+        self.enabled = _fv.flag(self.enabled)
+        self.failure_threshold = _fv.threshold(self.failure_threshold, 5)
+        self.success_threshold = _fv.threshold(self.success_threshold, 3)
+        self.reset_timeout_seconds = _fv.seconds(
+            self.reset_timeout_seconds, 30.0)
+        self.half_open_limit = _fv.threshold(self.half_open_limit, 3)
+
 
 class EndpointCircuitBreaker(BreakerShellMixin):
     """端点熔断壳（trigger 分片A）：判定唯一权威 pybreaker。
@@ -230,7 +297,8 @@ class EndpointCircuitBreaker(BreakerShellMixin):
     _breaker_state_enum = CircuitBreakerState
 
     def _breaker_open_threshold(self) -> int:
-        return self.config.failure_threshold
+        return _fv.threshold(
+            getattr(self.config, "failure_threshold", None), 5)
 
     def _on_breaker_reset(self) -> None:
         self.half_open_requests = 0
@@ -240,8 +308,10 @@ class EndpointCircuitBreaker(BreakerShellMixin):
         endpoint_id: str,
         config: Optional[CircuitBreakerConfig] = None,
     ) -> None:
-        self.endpoint_id = endpoint_id
-        self.config = config or CircuitBreakerConfig()
+        self.endpoint_id = _fv.endpoint_id(endpoint_id)
+        self.config = (config if isinstance(config, CircuitBreakerConfig)
+                       else CircuitBreakerConfig())
+        self.config.__post_init__()
         self.last_failure_time = 0.0
         self.last_success_time = 0.0
         self.half_open_requests = 0
@@ -249,19 +319,21 @@ class EndpointCircuitBreaker(BreakerShellMixin):
             fail_max=self.config.failure_threshold,
             reset_timeout=self.config.reset_timeout_seconds,
             success_threshold=self.config.success_threshold,
-            name=f"endpoint:{endpoint_id}",
+            name=f"endpoint:{self.endpoint_id}",
         )
 
     def allow_request(self) -> bool:
-        if not self.config.enabled:
+        if not _fv.flag(getattr(self.config, "enabled", None)):
             return True
         state = self.state
         if state == CircuitBreakerState.CLOSED:
             return True
         if state == CircuitBreakerState.OPEN:
             return False
-        if self.half_open_requests < self.config.half_open_limit:
-            self.half_open_requests += 1
+        if _fv.count(self.half_open_requests) < _fv.threshold(
+                getattr(self.config, "half_open_limit", None), 3):
+            self.half_open_requests = _fv.count(
+                self.half_open_requests) + 1
             return True
         return False
 
@@ -315,16 +387,35 @@ class ModelLoadBalancer:
             health_check_config: Health check configuration
             circuit_breaker_config: Circuit breaker configuration
         """
-        self._default_strategy = strategy
+        self._default_strategy = self._strategy_or_default(strategy)
         self._endpoints: Dict[str, ModelEndpoint] = {}
         self._model_endpoints: Dict[str, List[str]] = {}
         self._pools: Dict[str, ConnectionPool] = {}
         self._circuit_breakers: Dict[str, EndpointCircuitBreaker] = {}
-        self._health_config = health_check_config or HealthCheckConfig()
-        self._cb_config = circuit_breaker_config or CircuitBreakerConfig()
+        self._health_config = (
+            health_check_config
+            if isinstance(health_check_config, HealthCheckConfig)
+            else HealthCheckConfig())
+        self._health_config.__post_init__()
+        self._cb_config = (
+            circuit_breaker_config
+            if isinstance(circuit_breaker_config, CircuitBreakerConfig)
+            else CircuitBreakerConfig())
+        self._cb_config.__post_init__()
         self._round_robin_counters: Dict[str, int] = {}
         self._lock = threading.Lock()
         self._latency_history: Dict[str, List[float]] = {}
+
+    @staticmethod
+    def _strategy_or_default(value: Any) -> LoadBalancingStrategy:
+        if isinstance(value, LoadBalancingStrategy):
+            return value
+        if isinstance(value, str):
+            try:
+                return LoadBalancingStrategy(value.strip().lower())
+            except ValueError:
+                pass
+        return LoadBalancingStrategy.ROUND_ROBIN
 
     # ------------------------------------------------------------------
     # Endpoint management
@@ -336,7 +427,20 @@ class ModelLoadBalancer:
         Args:
             endpoint: Endpoint to add
         """
+        if not isinstance(endpoint, ModelEndpoint):
+            raise TypeError("endpoint must be a ModelEndpoint")
+        endpoint.__post_init__()
         with self._lock:
+            if (endpoint.endpoint_id not in self._endpoints
+                    and len(self._endpoints) >= _fv.MAX_ENDPOINTS):
+                raise ValueError("endpoint registry full")
+            # Duplicate id re-registration: drop stale model routes so
+            # the old model never selects the moved endpoint.
+            for model_id, eids in list(self._model_endpoints.items()):
+                if model_id != endpoint.model_id:
+                    self._model_endpoints[model_id] = [
+                        eid for eid in eids
+                        if eid != endpoint.endpoint_id]
             self._endpoints[endpoint.endpoint_id] = endpoint
 
             if endpoint.model_id not in self._model_endpoints:
@@ -367,6 +471,9 @@ class ModelLoadBalancer:
         Args:
             endpoint_id: ID of endpoint to remove
         """
+        endpoint_id = _fv.endpoint_id(endpoint_id)
+        if not endpoint_id:
+            return
         with self._lock:
             endpoint = self._endpoints.pop(endpoint_id, None)
             if endpoint:
@@ -378,6 +485,7 @@ class ModelLoadBalancer:
                     ]
             self._pools.pop(endpoint_id, None)
             self._circuit_breakers.pop(endpoint_id, None)
+            self._latency_history.pop(endpoint_id, None)
 
     def get_endpoint(self, endpoint_id: str) -> Optional[ModelEndpoint]:
         """Get an endpoint by ID.
@@ -388,7 +496,7 @@ class ModelLoadBalancer:
         Returns:
             Endpoint if found, None otherwise
         """
-        return self._endpoints.get(endpoint_id)
+        return self._endpoints.get(_fv.endpoint_id(endpoint_id))
 
     def list_endpoints(
         self, model_id: Optional[str] = None
@@ -401,10 +509,13 @@ class ModelLoadBalancer:
         Returns:
             List of endpoints
         """
-        if model_id:
+        if model_id is not None:
+            judged = _fv.model_id(model_id)
+            if not judged:
+                return []
             return [
                 self._endpoints[eid]
-                for eid in self._model_endpoints.get(model_id, [])
+                for eid in self._model_endpoints.get(judged, [])
                 if eid in self._endpoints
             ]
         return list(self._endpoints.values())
@@ -430,7 +541,12 @@ class ModelLoadBalancer:
         Returns:
             Selected endpoint, or None if no available endpoints
         """
-        effective_strategy = strategy or self._default_strategy
+        model_id = _fv.model_id(model_id)
+        if not model_id:
+            return None
+        effective_strategy = (
+            self._strategy_or_default(strategy) if strategy is not None
+            else self._strategy_or_default(self._default_strategy))
         available = self._get_available_endpoints(model_id)
 
         if not available:
@@ -447,7 +563,8 @@ class ModelLoadBalancer:
         elif effective_strategy == LoadBalancingStrategy.RANDOM:
             return self._select_random(available)
         elif effective_strategy == LoadBalancingStrategy.IP_HASH:
-            return self._select_ip_hash(model_id, available, request_id or "")
+            return self._select_ip_hash(
+                model_id, available, _fv.endpoint_id(request_id))
         else:
             return self._select_round_robin(model_id, available)
 
@@ -455,7 +572,8 @@ class ModelLoadBalancer:
         self, model_id: str
     ) -> List[ModelEndpoint]:
         """Get list of available endpoints for a model."""
-        endpoint_ids = self._model_endpoints.get(model_id, [])
+        endpoint_ids = self._model_endpoints.get(
+            _fv.model_id(model_id), [])
         available: List[ModelEndpoint] = []
 
         for eid in endpoint_ids:
@@ -474,17 +592,18 @@ class ModelLoadBalancer:
     ) -> ModelEndpoint:
         """Select using round-robin."""
         with self._lock:
-            idx = self._round_robin_counters.get(model_id, 0) % len(available)
-            self._round_robin_counters[model_id] = (
-                self._round_robin_counters.get(model_id, 0) + 1
-            )
+            counter = _fv.count(
+                self._round_robin_counters.get(model_id, 0))
+            idx = counter % len(available)
+            self._round_robin_counters[model_id] = counter + 1
         return available[idx]
 
     def _select_least_connections(
         self, available: List[ModelEndpoint]
     ) -> ModelEndpoint:
         """Select using least connections."""
-        return min(available, key=lambda e: e.current_connections)
+        return min(available,
+                   key=lambda e: _fv.count(e.current_connections))
 
     def _select_weighted(
         self, available: List[ModelEndpoint]
@@ -492,14 +611,14 @@ class ModelLoadBalancer:
         """Select using weighted random."""
         import random
 
-        total_weight = sum(e.weight for e in available)
+        total_weight = sum(_fv.weight(e.weight) for e in available)
         if total_weight == 0:
             return available[0]
 
         pick = random.uniform(0, total_weight)
         current = 0.0
         for endpoint in available:
-            current += endpoint.weight
+            current += _fv.weight(endpoint.weight)
             if current >= pick:
                 return endpoint
         return available[-1]
@@ -510,7 +629,8 @@ class ModelLoadBalancer:
         """Select using least average latency."""
         return min(
             available,
-            key=lambda e: e.avg_latency_ms if e.avg_latency_ms > 0 else float("inf"),
+            key=lambda e: _fv.latency_ms(e.avg_latency_ms)
+            if _fv.latency_ms(e.avg_latency_ms) > 0 else float("inf"),
         )
 
     def _select_random(
@@ -548,6 +668,7 @@ class ModelLoadBalancer:
         Returns:
             True if request was accepted, False otherwise
         """
+        endpoint_id = _fv.endpoint_id(endpoint_id)
         endpoint = self._endpoints.get(endpoint_id)
         if not endpoint:
             return False
@@ -557,8 +678,10 @@ class ModelLoadBalancer:
             return False
 
         with self._lock:
-            endpoint.current_connections += 1
-            endpoint.total_requests += 1
+            endpoint.current_connections = _fv.count(
+                endpoint.current_connections) + 1
+            endpoint.total_requests = _fv.count(
+                endpoint.total_requests) + 1
 
         return True
 
@@ -576,25 +699,31 @@ class ModelLoadBalancer:
             success: Whether the request succeeded
             latency_ms: Request latency in milliseconds
         """
+        endpoint_id = _fv.endpoint_id(endpoint_id)
         endpoint = self._endpoints.get(endpoint_id)
         if not endpoint:
             return
+        success = _fv.flag(success)
+        latency_ms = _fv.latency_ms(latency_ms)
 
         with self._lock:
-            endpoint.current_connections = max(0, endpoint.current_connections - 1)
+            endpoint.current_connections = max(
+                0, _fv.count(endpoint.current_connections) - 1)
 
             if not success:
-                endpoint.total_failures += 1
+                endpoint.total_failures = _fv.count(
+                    endpoint.total_failures) + 1
 
             # Update rolling average latency
             if latency_ms > 0:
-                if endpoint.avg_latency_ms == 0:
+                current_avg = _fv.latency_ms(endpoint.avg_latency_ms)
+                if current_avg == 0:
                     endpoint.avg_latency_ms = latency_ms
                 else:
                     alpha = 0.1
                     endpoint.avg_latency_ms = (
                         alpha * latency_ms
-                        + (1 - alpha) * endpoint.avg_latency_ms
+                        + (1 - alpha) * current_avg
                     )
 
                 # Track latency history
@@ -632,16 +761,17 @@ class ModelLoadBalancer:
         Returns:
             Health status after check
         """
-        endpoint = self._endpoints.get(endpoint_id)
+        endpoint = self._endpoints.get(_fv.endpoint_id(endpoint_id))
         if not endpoint:
             return EndpointHealth.UNKNOWN
 
         endpoint.last_health_check = time.time()
 
-        if self._health_config.check_fn:
+        check_fn = getattr(self._health_config, "check_fn", None)
+        if callable(check_fn):
             try:
-                healthy = self._health_config.check_fn(endpoint)
-                if healthy:
+                healthy = check_fn(endpoint)
+                if healthy is True:
                     endpoint.health = EndpointHealth.HEALTHY
                 else:
                     endpoint.health = EndpointHealth.UNHEALTHY
@@ -687,6 +817,10 @@ class ModelLoadBalancer:
         Returns:
             Failover endpoint, or None if none available
         """
+        failed_endpoint_id = _fv.endpoint_id(failed_endpoint_id)
+        model_id = _fv.model_id(model_id)
+        if not model_id:
+            return None
         available = self._get_available_endpoints(model_id)
         available = [e for e in available if e.endpoint_id != failed_endpoint_id]
 
@@ -696,11 +830,15 @@ class ModelLoadBalancer:
         # Prefer same region, then least latency
         failed = self._endpoints.get(failed_endpoint_id)
         if failed:
-            same_region = [e for e in available if e.region == failed.region]
+            same_region = [
+                e for e in available
+                if _fv.region(e.region) == _fv.region(failed.region)]
             if same_region:
-                return min(same_region, key=lambda e: e.avg_latency_ms)
+                return min(same_region,
+                           key=lambda e: _fv.latency_ms(e.avg_latency_ms))
 
-        return min(available, key=lambda e: e.avg_latency_ms)
+        return min(available,
+                   key=lambda e: _fv.latency_ms(e.avg_latency_ms))
 
     # ------------------------------------------------------------------
     # Statistics
@@ -716,23 +854,37 @@ class ModelLoadBalancer:
         for eid, endpoint in self._endpoints.items():
             pool = self._pools.get(eid)
             cb = self._circuit_breakers.get(eid)
+            health = endpoint.health
+            if isinstance(health, str) and not isinstance(
+                    health, EndpointHealth):
+                try:
+                    health = EndpointHealth(health.strip().lower())
+                except ValueError:
+                    health = EndpointHealth.UNKNOWN
+            elif not isinstance(health, EndpointHealth):
+                health = EndpointHealth.UNKNOWN
             endpoint_stats[eid] = {
-                "model_id": endpoint.model_id,
-                "health": endpoint.health.value,
-                "current_connections": endpoint.current_connections,
-                "max_connections": endpoint.max_connections,
-                "total_requests": endpoint.total_requests,
-                "total_failures": endpoint.total_failures,
+                "model_id": _fv.model_id(endpoint.model_id),
+                "health": health.value,
+                "current_connections": _fv.count(
+                    endpoint.current_connections),
+                "max_connections": _fv.max_connections(
+                    endpoint.max_connections),
+                "total_requests": _fv.count(endpoint.total_requests),
+                "total_failures": _fv.count(endpoint.total_failures),
                 "failure_rate": endpoint.failure_rate,
-                "avg_latency_ms": endpoint.avg_latency_ms,
-                "weight": endpoint.weight,
-                "pool_active": pool.active_connections if pool else 0,
-                "pool_idle": pool.idle_connections if pool else 0,
+                "avg_latency_ms": _fv.latency_ms(endpoint.avg_latency_ms),
+                "weight": _fv.weight(endpoint.weight),
+                "pool_active": _fv.count(pool.active_connections)
+                if pool else 0,
+                "pool_idle": _fv.count(pool.idle_connections)
+                if pool else 0,
                 "circuit_breaker_state": cb.state.value if cb else "unknown",
             }
 
         return {
-            "default_strategy": self._default_strategy.value,
+            "default_strategy": self._strategy_or_default(
+                self._default_strategy).value,
             "total_endpoints": len(self._endpoints),
             "healthy_endpoints": sum(
                 1
@@ -745,5 +897,5 @@ class ModelLoadBalancer:
     def __repr__(self) -> str:
         return (
             f"ModelLoadBalancer(endpoints={len(self._endpoints)}, "
-            f"strategy={self._default_strategy.value})"
+            f"strategy={self._strategy_or_default(self._default_strategy).value})"
         )

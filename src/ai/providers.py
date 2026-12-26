@@ -10,6 +10,7 @@ Usage:
    provider = get_provider()  # Auto-detects from env config
 """
 
+from src.common import failover_value as _fv
 from src.common import provider_value as _pv
 from src.common.duration_value import clamped_duration
 from src.common.env_parse import env_int
@@ -855,28 +856,25 @@ class ProviderHTTPError(RuntimeError):
         upstream_hints: Optional[dict] = None,
     ):
         super().__init__(message)
-        self.status_code = status_code
+        self.status_code = _fv.status_code(status_code)
         #: 上游 ``Retry-After``（秒）；退避时取 ``max(retry_after, 基础退避)``。
-        self.retry_after = retry_after
+        self.retry_after = _fv.retry_after(retry_after)
         #: 服务端错误体里的 ``message``（已脱敏、已截断，≤120 字符）。
         #: 只用于界面「技术详情」；主文案不得拼接它。
-        self.upstream_detail = upstream_detail or ""
-        self.upstream_kind = upstream_kind
+        self.upstream_detail = _fv.detail_text(upstream_detail, 512)
+        self.upstream_kind = _fv.kind_text(upstream_kind) or None
         #: 上游错误体里的 ``code`` / ``type``，**原样**保留（只能是标识符，绝不含正文）。
         #: 日志据此认出 ``insufficient_quota`` / ``model_not_found`` 这类未来新增错误码。
-        self.upstream_code = upstream_code or ""
-        self.upstream_type = upstream_type or ""
+        self.upstream_code = _fv.kind_text(upstream_code)
+        self.upstream_type = _fv.kind_text(upstream_type)
         #: 5xx 且该模型此前从未成功过：文案优先让用户核对接口地址。
         #: 独立于 ``upstream_kind``，避免改变既有的机器分类契约。
         self.never_succeeded = False
         #: Hermes A verdict 传递（B1 纯管道，行为不变）：reason + 四布尔 hints
         #: 只读拷贝，消费方 B2/B3 才用；unknown=无上游判定，不编造。
-        self.upstream_reason = upstream_reason or "unknown"
-        _h = upstream_hints or {}
-        self.upstream_hints = {
-            k: bool(_h.get(k)) for k in (
-                "retryable", "should_compress",
-                "should_rotate_credential", "should_fallback")}
+        #: 形状判定归 failover_value：list hints 不崩、"false" 不读真。
+        self.upstream_reason = _fv.reason(upstream_reason)
+        self.upstream_hints = _fv.hints(upstream_hints)
 
 
 def _error_code_type(raw: Any) -> tuple[str, str]:
@@ -1132,10 +1130,10 @@ def _local_hints(retryable=False, fallback=False):
 
 def _hints_log(hints) -> str:
     """B4 观测：hints 四布尔紧凑串（r/c/rot/fb），原文永不进日志。"""
-    h = hints or {}
+    h = _fv.hints(hints)
     return "r=%d,c=%d,rot=%d,fb=%d" % (
-        bool(h.get("retryable")), bool(h.get("should_compress")),
-        bool(h.get("should_rotate_credential")), bool(h.get("should_fallback")))
+        h["retryable"], h["should_compress"],
+        h["should_rotate_credential"], h["should_fallback"])
 
 
 def _raise_upstream_http(label: str, response: Any, *, had_success: bool = True) -> None:
@@ -1327,10 +1325,8 @@ def _is_retryable_failure(exc: BaseException) -> bool:
     # Hermes B2：reason 已知时 hints.retryable 是唯一重试判定，
     # status/kind 第二判定退役（billing/policy 不原地重试，
     # payload/context 只许压缩后重试，见 generate_with_retry）。
-    reason = getattr(exc, "upstream_reason", None)
-    if isinstance(reason, str) and reason and reason != "unknown":
-        hints = getattr(exc, "upstream_hints", None) or {}
-        return bool(hints.get("retryable"))
+    if _fv.known_reason(getattr(exc, "upstream_reason", None)):
+        return _fv.hints(getattr(exc, "upstream_hints", None))["retryable"]
     # reason=unknown（已脱敏标签/本地构造无判定）：回落 kind 集合，
     # 不编造判定。无 kind 的通用瞬态异常维持旧口径可重试。
     # status>=500 是服务端瞬态的硬事实：通用标签 upstream_error
@@ -1340,8 +1336,8 @@ def _is_retryable_failure(exc: BaseException) -> bool:
     if isinstance(kind, str) and kind and kind != "upstream_error":
         # 已知 kind 是判定：context_length 等即使 status 500 也不重试。
         return kind in _RETRYABLE_KINDS
-    status = getattr(exc, "status_code", None)
-    if isinstance(status, int) and status >= 500:
+    status = _fv.status_code(getattr(exc, "status_code", None))
+    if status is not None and status >= 500:
         return True
     if isinstance(kind, str) and kind:
         return kind in _RETRYABLE_KINDS
@@ -2473,8 +2469,8 @@ class BaseProvider:
             except Exception as e:
                 # Hermes B2 should_compress：只许压缩变短后重发一次；
                 # 压不短/已压过直接抛原错，绝不原样重试、绝不循环。
-                hints = getattr(e, "upstream_hints", None) or {}
-                if hints.get("should_compress"):
+                if _fv.hints(getattr(e, "upstream_hints", None))[
+                        "should_compress"]:
                     if compressed_once:
                         raise
                     compressed_once = True
@@ -2671,8 +2667,9 @@ class BaseProvider:
                 for token in _coalesce_stream(
                     self.chat_stream(messages, cancel_token=cancel_token, **kwargs)
                 ):
-                    if cancel_token is not None:
-                        cancel_token.raise_if_cancelled()
+                    if _fv.is_cancelled(cancel_token):
+                        raise TurnCancelled(_fv.cancel_mode(
+                            getattr(cancel_token, "mode", "")))
                     produced = True
                     yield token
                 return
@@ -2831,14 +2828,17 @@ def _attempt_failure_reason(exc: BaseException) -> Dict[str, str]:
     if isinstance(exc, ProviderTimeoutError) or isinstance(exc, TimeoutError):
         return {"reason": "请求超时（首次加载较慢或网络中断）", "kind": "timeout"}
     if isinstance(exc, ProviderHTTPError):
-        base = _CHAIN_REASON_TEXT.get(exc.upstream_kind or "", "上游返回错误")
+        kind = _fv.kind_text(getattr(exc, "upstream_kind", None))
+        base = _CHAIN_REASON_TEXT.get(kind, "上游返回错误")
         # ``exc`` 的消息已中性化（只有状态码与"详情见服务端日志"），可安全展示。
         # 上游原文只经 ``technical_detail`` 进可展开的技术详情，绝不拼进主文案。
         return {
             "reason": f"{base}；{exc}",
-            "kind": exc.upstream_kind or "upstream_error",
-            "upstream_reason": exc.upstream_reason or "unknown",
-            "upstream_hints": dict(exc.upstream_hints),
+            "kind": kind or "upstream_error",
+            "upstream_reason": _fv.reason(
+                getattr(exc, "upstream_reason", None)),
+            "upstream_hints": _fv.hints(
+                getattr(exc, "upstream_hints", None)),
             "detail": _server_detail_text(exc),
         }
     if _is_address_rejected(exc):
@@ -3059,8 +3059,8 @@ def get_provider_health_registry() -> ProviderHealthRegistry:
 
 def _is_auth_failure(exc: BaseException) -> bool:
     """鉴权类失败（401/403 / key_revoked / invalid_key）。"""
-    kind = getattr(exc, "upstream_kind", None)
-    status = getattr(exc, "status_code", None)
+    kind = _fv.kind_text(getattr(exc, "upstream_kind", None))
+    status = _fv.status_code(getattr(exc, "status_code", None))
     return kind in ("key_revoked", "invalid_key") or status in (401, 403)
 
 
@@ -3094,12 +3094,12 @@ def _failover_decision(exc: BaseException) -> tuple[bool, bool, bool]:
         return (False, False, False)
     if isinstance(exc, (AttributeError, TypeError, IndexError, KeyError)):
         return (False, False, False)
-    reason = getattr(exc, "upstream_reason", None)
-    if isinstance(reason, str) and reason and reason != "unknown":
-        hints = getattr(exc, "upstream_hints", None) or {}
-        can = bool(hints.get("should_fallback") or hints.get("retryable"))
-        rotate = bool(hints.get("should_rotate_credential"))
-        record = bool(hints.get("retryable")) and (
+    reason = _fv.known_reason(getattr(exc, "upstream_reason", None))
+    if reason:
+        hints = _fv.hints(getattr(exc, "upstream_hints", None))
+        can = hints["should_fallback"] or hints["retryable"]
+        rotate = hints["should_rotate_credential"]
+        record = hints["retryable"] and (
             reason in _HEALTH_RECORD_REASONS)
         return (can, rotate, record)
     if _is_retryable_failure(exc):
@@ -3115,10 +3115,11 @@ def _provider_config_fingerprint(provider: Any) -> tuple:
     备用模型完全可能成功（R3 FI F2）。
     """
     return (
-        str(getattr(provider, "PROVIDER_KEY", "") or type(provider).__name__),
-        str(getattr(provider, "model_config_id", "") or ""),
-        str(getattr(provider, "base_url", "") or ""),
-        str(getattr(provider, "api_key", "") or ""),
+        _fv.fingerprint_part(getattr(provider, "PROVIDER_KEY", ""))
+        or type(provider).__name__,
+        _fv.fingerprint_part(getattr(provider, "model_config_id", "")),
+        _fv.fingerprint_part(getattr(provider, "base_url", "")),
+        _fv.fingerprint_part(getattr(provider, "api_key", "")),
     )
 
 
@@ -3159,9 +3160,13 @@ class FailoverProvider(BaseProvider):
         ])
         self._capabilities = primary.capabilities
         # 运行期归属标记与主模型一致：审计里"这一轮用了谁的 Key"仍按主模型算。
-        self.model_config_id = getattr(primary, "model_config_id", "")
-        self.owner_principal = getattr(primary, "owner_principal", "")
-        self.timeout_source = getattr(primary, "timeout_source", "default")
+        # 形状判定归 failover_value：垃圾归属读空，绝不 repr 进账本。
+        self.model_config_id = _fv.served_config_id(
+            getattr(primary, "model_config_id", ""))
+        self.owner_principal = _fv.served_owner(
+            getattr(primary, "owner_principal", ""))
+        self.timeout_source = _fv.kind_text(
+            getattr(primary, "timeout_source", "default")) or "default"
         #: 最近一次成功应答的**实际**模型/归属（跨厂商切换后按它记账）。
         self.last_served_model = self.model
         self.last_served_owner = self.owner_principal
@@ -3170,9 +3175,14 @@ class FailoverProvider(BaseProvider):
         #: 最近一次切换的前序模型标签（供 done 帧 ``fell_back_from``）。
         self.last_fell_back_from: list[str] = []
         self.last_failover_notice = ""
-        self._health = (health_registry
-                        if isinstance(health_registry, ProviderHealthRegistry)
-                        else get_provider_health_registry())
+        # 健康注册表鸭子判定：三方法齐备才认（测试桩/注入实现），
+        # 垃圾回落进程注册表；记账本身 best-effort 见 _health_*。
+        self._health = (
+            health_registry
+            if all(callable(getattr(health_registry, name, None))
+                   for name in ("in_cooldown", "record_success",
+                                "record_failure"))
+            else get_provider_health_registry())
         #: 最近一次因熔断冷却被跳过的模型标签（供诊断/状态面展示）。
         self.last_skipped_cooling: list[str] = []
 
@@ -3190,31 +3200,69 @@ class FailoverProvider(BaseProvider):
             len(self._providers),
             self._labels[index],
             type(exc).__name__,
-            getattr(exc, "upstream_kind", None) or "-",
-            getattr(exc, "upstream_reason", None) or "unknown",
-            _hints_log(getattr(exc, "upstream_hints", None)),
+            _fv.kind_text(getattr(exc, "upstream_kind", None)) or "-",
+            _fv.reason(getattr(exc, "upstream_reason", None)),
+            _hints_log(_fv.hints(getattr(exc, "upstream_hints", None))),
         )
         return {"model": self._labels[index], **item}
 
     def _reset_failover_state(self) -> None:
         self.last_fell_back_from = []
         self.last_failover_notice = ""
-        self.last_served_model = str(
-            getattr(self._providers[0], "model", "") or self.model
-        )
-        self.last_served_owner = getattr(self._providers[0], "owner_principal", "") or ""
-        self.last_served_config_id = getattr(self._providers[0], "model_config_id", "") or ""
+        self.last_served_model = _fv.served_model(
+            getattr(self._providers[0], "model", ""), self.model)
+        self.last_served_owner = _fv.served_owner(
+            getattr(self._providers[0], "owner_principal", ""))
+        self.last_served_config_id = _fv.served_config_id(
+            getattr(self._providers[0], "model_config_id", ""))
 
     def _mark_served(self, index: int) -> None:
         provider = self._providers[index]
-        self.last_served_model = str(getattr(provider, "model", "") or self.model)
-        self.last_served_owner = getattr(provider, "owner_principal", "") or ""
-        self.last_served_config_id = getattr(provider, "model_config_id", "") or ""
+        self.last_served_model = _fv.served_model(
+            getattr(provider, "model", ""), self.model)
+        self.last_served_owner = _fv.served_owner(
+            getattr(provider, "owner_principal", ""))
+        self.last_served_config_id = _fv.served_config_id(
+            getattr(provider, "model_config_id", ""))
         if index > 0:
             self.last_fell_back_from = list(self._labels[:index])
             self.last_failover_notice = FAILOVER_NOTICE_MESSAGE.format(
                 model=self.last_served_model
             )
+
+    def _in_cooldown(self, provider) -> bool:
+        """冷却判定只认真 True；健康面垃圾/抛错读未冷却（照常试）。"""
+        try:
+            return self._health.in_cooldown(
+                provider_health_key(provider)) is True
+        except Exception:  # noqa: BLE001 - 健康面不能堵死模型链
+            logger.debug("model chain: cooldown check failed",
+                         exc_info=True)
+            return False
+
+    def _health_success(self, provider) -> None:
+        """记账 best-effort：已应答后记账失败绝不重跑整链。"""
+        try:
+            self._health.record_success(provider_health_key(provider))
+        except Exception:  # noqa: BLE001
+            logger.debug("model chain: record_success failed",
+                         exc_info=True)
+
+    def _health_failure(self, provider, exc: BaseException) -> None:
+        try:
+            self._health.record_failure(
+                provider_health_key(provider),
+                reason=_fv.reason(getattr(exc, "upstream_reason", None)),
+                hints=_fv.hints(getattr(exc, "upstream_hints", None)))
+        except TypeError:  # 注入的旧签名健康桩
+            try:
+                self._health.record_failure(provider_health_key(provider))
+            except Exception:  # noqa: BLE001
+                logger.debug("model chain: record_failure failed",
+                             exc_info=True)
+        except Exception:  # noqa: BLE001
+            logger.debug("model chain: record_failure failed",
+                         exc_info=True)
 
     def _attempt_plan(self) -> list[int]:
         """本轮尝试顺序（原始下标）：冷却中的先跳过；全在冷却则全试。
@@ -3226,7 +3274,7 @@ class FailoverProvider(BaseProvider):
         cooling = [
             index
             for index, provider in enumerate(self._providers)
-            if self._health.in_cooldown(provider_health_key(provider))
+            if self._in_cooldown(provider)
         ]
         if not cooling:
             return list(range(len(self._providers)))
@@ -3290,21 +3338,14 @@ class FailoverProvider(BaseProvider):
             provider = self._providers[index]
             try:
                 result = call(provider)
-                self._health.record_success(provider_health_key(provider))
+                self._health_success(provider)
                 self._mark_served(index)
                 return result
             except Exception as exc:  # noqa: BLE001 - 逐条记录
                 attempts.append(self._record(index, exc))
                 can, rotate, record = _failover_decision(exc)
                 if record:
-                    try:
-                        self._health.record_failure(
-                            provider_health_key(provider),
-                            reason=getattr(exc, "upstream_reason", "unknown"),
-                            hints=getattr(exc, "upstream_hints", None))
-                    except TypeError:  # 注入的旧签名健康桩
-                        self._health.record_failure(
-                            provider_health_key(provider))
+                    self._health_failure(provider, exc)
                 if not can:
                     # reason=unknown 的 auth 旧例外（FI F2）：后续有
                     # 不同配置候选才回落；其余直接抛。
@@ -3350,30 +3391,25 @@ class FailoverProvider(BaseProvider):
             provider = self._providers[index]
             try:
                 for token in provider.chat_stream(messages, **kwargs):
-                    if cancel_token is not None:
-                        cancel_token.raise_if_cancelled()
+                    if _fv.is_cancelled(cancel_token):
+                        raise TurnCancelled(_fv.cancel_mode(
+                            getattr(cancel_token, "mode", "")))
                     produced = True
                     yield token
-                self._health.record_success(provider_health_key(provider))
+                self._health_success(provider)
                 self._mark_served(index)
                 return
             except Exception as exc:  # noqa: BLE001
-                if cancel_token is not None and cancel_token.cancelled:
-                    raise TurnCancelled(cancel_token.mode or "client_disconnected")
+                if _fv.is_cancelled(cancel_token):
+                    raise TurnCancelled(
+                        _fv.cancel_mode(getattr(cancel_token, "mode", "")))
                 if produced:
                     # 已经吐过字：这一段是真实内容，抛给上层按"断流/不完整"处理。
                     raise
                 attempts.append(self._record(index, exc))
                 can, rotate, record = _failover_decision(exc)
                 if record:
-                    try:
-                        self._health.record_failure(
-                            provider_health_key(provider),
-                            reason=getattr(exc, "upstream_reason", "unknown"),
-                            hints=getattr(exc, "upstream_hints", None))
-                    except TypeError:  # 注入的旧签名健康桩
-                        self._health.record_failure(
-                            provider_health_key(provider))
+                    self._health_failure(provider, exc)
                 remaining: list[int] = []
                 if can:
                     remaining = self._remaining_after(
