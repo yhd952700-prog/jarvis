@@ -55706,3 +55706,100 @@ def test_cleanup_stopped_landing_known_check_spawning_held_stands(
                 proc.kill()
         with contextlib.suppress(Exception):
             sup.stop()
+
+
+def test_stop_clean_landing_known_check_spawning_held_stands(
+        monkeypatch):
+    # 330B: the stop clean landing confirm (235B)
+    # judges the confirm registry read, but a live
+    # ownerless _spawning_child registering during
+    # that retained verdict itself was never judged:
+    # the landing lock cleared _child, pruned only
+    # _survivors and landed STOPPED with no cleanup
+    # reaper over the spawning tree (the cleanup
+    # STOPPED known check, 329B, already re-checks
+    # the known set at its landing lock). A late
+    # candidate outside the confirm known set must
+    # enter the prune registry so a standing one
+    # takes the FAILED cleanup landing and a dead
+    # one doubts nothing.
+    import contextlib
+    import subprocess
+    import sys
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    real_alive = SidecarSupervisor.__dict__[
+        "_process_group_alive"].__func__
+    hook: dict = {"pid": None, "script": None}
+
+    def hooked_alive(cls, proc):
+        if proc.pid == hook["pid"] and hook["script"]:
+            import inspect
+            frame = inspect.currentframe()
+            while frame is not None:
+                if frame.f_code.co_name == \
+                        "_stop_locked_inner" \
+                        and 5080 < frame.f_lineno < 5095:
+                    script, hook["script"] = (
+                        hook["script"], None)
+                    script()
+                    break
+                frame = frame.f_back
+        return real_alive(cls, proc)
+
+    monkeypatch.setattr(
+        SidecarSupervisor, "_process_group_alive",
+        classmethod(hooked_alive))
+    procs: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        SidecarSupervisor._pin_root_identity(proc)
+        return proc
+
+    def dead_proc():
+        proc = spawn()
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return proc
+
+    dead_child = _Child(proc=dead_proc(), token="")
+    spawning = spawn()
+    sup = SidecarSupervisor(FAST)
+    spawning_child = _Child(proc=spawning, token="")
+
+    def register_spawning():
+        with sup._lock:
+            sup._spawning_child = spawning_child
+            sup._spawning_owner = None
+
+    hook["pid"] = dead_child.proc.pid
+    hook["script"] = register_spawning
+    try:
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.RUNNING
+            sup._child = dead_child
+            sup._survivors = [dead_child]
+        sup._stop_locked_inner()
+        assert hook["script"] is None, (
+            "stop clean confirm hook never fired")
+        assert wait_until(
+            lambda: spawning.poll() is not None,
+            timeout_s=10.0), (
+            "stop clean landing dropped a spawning "
+            "tree registered during the confirm "
+            "verdict with no reaper")
+    finally:
+        for proc in procs:
+            with contextlib.suppress(Exception):
+                proc.kill()
+        with contextlib.suppress(Exception):
+            sup.stop()

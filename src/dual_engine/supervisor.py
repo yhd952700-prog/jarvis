@@ -5147,6 +5147,30 @@ class SidecarSupervisor:
                     or self._state
                     is not SupervisorState.STOPPING):
                 return
+            # Spawning held (330B): the confirm
+            # verdict above judged only the confirm
+            # registry read; a live ownerless
+            # spawning tree (or a child promotion)
+            # registering during that verdict was
+            # never judged, and this landing cleared
+            # the child slot, pruned only the
+            # survivors and landed STOPPED with no
+            # cleanup reaper over it (the cleanup
+            # STOPPED known check, 329B, already
+            # re-checks the known set at its
+            # landing lock). Promote any candidate
+            # outside the confirm known set into
+            # the prune registry below: a standing
+            # one takes the FAILED cleanup landing,
+            # a dead one doubts nothing.
+            known = {
+                id(c) for c in confirm if c is not None}
+            for late in (self._child,
+                         self._spawning_child):
+                if (late is not None
+                        and id(late) not in known
+                        and late not in self._survivors):
+                    self._survivors.append(late)
             self._child = None
             self._monitor = None
             # No child is installed after a clean stop: its
