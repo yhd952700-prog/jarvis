@@ -20,6 +20,7 @@ from src.common.data_paths import resolve_store_path
 from src.common.hash_chain import compute_hash, verify_declared_hash, DEFAULT_HASH_ALG
 from .models import Alert, AlertRule, AlertThreshold, AlertSeverity, AlertState, AlertType
 from .sinks import dispatch_alert
+from src.common.warning_value import alert_id_or_none
 
 logger = logging.getLogger(__name__)
 
@@ -86,13 +87,34 @@ class AlertStore:
             try:
                 with open(self.storage_path, 'r', encoding='utf-8') as f:
                     data = json.load(f)
-                self._alerts = {
-                    k: Alert.from_dict(v) for k, v in data.get("alerts", {}).items()
-                }
-                self._rules = {
-                    k: AlertRule.from_dict(v) for k, v in data.get("rules", {}).items()
-                }
-                self._hash_chain = data.get("hash_chain")
+                if not isinstance(data, dict):
+                    raise ValueError("alert store root must be an object")
+                # 存量坏行逐行跳过：一条坏告警/规则不整库清零，
+                # 好行与规则保留（warning-check）。
+                self._alerts = {}
+                raw_alerts = data.get("alerts", {})
+                if isinstance(raw_alerts, dict):
+                    for k, v in raw_alerts.items():
+                        try:
+                            alert = Alert.from_dict(v)
+                        except Exception:
+                            logger.warning(
+                                "skipping invalid stored alert row %r", k)
+                            continue
+                        self._alerts[alert.id] = alert
+                self._rules = {}
+                raw_rules = data.get("rules", {})
+                if isinstance(raw_rules, dict):
+                    for k, v in raw_rules.items():
+                        try:
+                            rule = AlertRule.from_dict(v)
+                        except Exception:
+                            logger.warning(
+                                "skipping invalid stored alert rule %r", k)
+                            continue
+                        self._rules[rule.id] = rule
+                chain = data.get("hash_chain")
+                self._hash_chain = chain if isinstance(chain, list) else None
                 # P0-8c: NO default fallback. An envelope that declares
                 # no algorithm is UNVERIFIED, never silently read as sha256.
                 self._hash_alg = data.get("hash_alg")
@@ -213,7 +235,9 @@ class AlertStore:
         Returns:
             The alert ID
         """
-        eid = alert.id
+        alert.validate()
+        eid = alert_id_or_none(alert.id)
+        alert.id = eid
         with self._lock:
             self._alerts[eid] = alert
             self._save()
@@ -229,7 +253,8 @@ class AlertStore:
 
     def get_alert(self, alert_id: str) -> Optional[Alert]:
         """Get a single alert by ID."""
-        return self._alerts.get(alert_id)
+        clean = alert_id_or_none(alert_id)
+        return self._alerts.get(clean) if clean else None
 
     def list_alerts(self, filters: Optional[Dict[str, Any]] = None) -> List[Alert]:
         """
@@ -282,6 +307,9 @@ class AlertStore:
 
     def resolve_alert(self, alert_id: str) -> bool:
         """Mark an alert as resolved."""
+        alert_id = alert_id_or_none(alert_id)
+        if not alert_id:
+            return False
         with self._lock:
             if alert_id in self._alerts:
                 self._alerts[alert_id].state = AlertState.RESOLVED
@@ -300,7 +328,9 @@ class AlertStore:
         the production rules at every boot used to rewrite the whole
         store file once per rule for no change.
         """
-        eid = rule.id
+        rule.validate()
+        eid = alert_id_or_none(rule.id)
+        rule.id = eid
         with self._lock:
             existing = self._rules.get(eid)
             if existing is not None and _rule_content_hash(existing) == _rule_content_hash(rule):
@@ -316,6 +346,9 @@ class AlertStore:
         (content-hash equal) are skipped, so re-registering an unchanged
         rule set performs zero writes (R2 cold-start fix #5).
         """
+        for rule in rules:
+            rule.validate()
+            rule.id = alert_id_or_none(rule.id)
         changed = 0
         with self._lock:
             for rule in rules:
@@ -330,14 +363,19 @@ class AlertStore:
 
     def get_rule(self, rule_id: str) -> Optional[AlertRule]:
         """Get a rule by ID."""
-        return self._rules.get(rule_id)
+        clean = alert_id_or_none(rule_id)
+        return self._rules.get(clean) if clean else None
 
     def list_rules(self) -> List[AlertRule]:
         """List all alert rules."""
-        return list(self._rules.values())
+        with self._lock:
+            return list(self._rules.values())
 
     def remove_rule(self, rule_id: str) -> bool:
         """Remove a rule."""
+        rule_id = alert_id_or_none(rule_id)
+        if not rule_id:
+            return False
         with self._lock:
             if rule_id in self._rules:
                 del self._rules[rule_id]

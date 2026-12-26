@@ -22,6 +22,19 @@ import logging
 
 from src.common.duration_value import duration_or_default
 from src.common.bool_value import parse_bool
+from src.common.warning_value import (
+    alert_id_or_none,
+    alert_type_or_none,
+    count_or_none,
+    epoch_or_none,
+    extra_or_none,
+    finite_or_none,
+    label_or_none,
+    message_or_none,
+    severity_or_none,
+    state_or_none,
+    tags_or_none,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -130,10 +143,17 @@ class AlertThreshold:
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "AlertThreshold":
-        data = data or {}
+        if data is None:
+            data = {}
+        if not isinstance(data, dict):
+            raise ValueError("alert threshold must be an object")
+        operator = label_or_none(data.get("operator", "gte"))
+        value = finite_or_none(data.get("value", 0.0))
+        if operator is None or value is None:
+            raise ValueError("alert threshold operator/value invalid")
         return cls(
-            operator=data.get("operator", "gte"),
-            value=float(data.get("value", 0.0)),
+            operator=operator,
+            value=value,
             duration=duration_or_default(
                 data.get("duration", 0.0), 0.0, low=0.0, high=86400.0),
             timeout=duration_or_default(
@@ -176,23 +196,80 @@ class Alert:
             "extra": self.extra,
         }
 
+    def validate(self) -> None:
+        """落盘前形状判定（warning_value 唯一权威）：坏形状拒绝，
+        不让半成品进 store 毒化内存与后续保存。"""
+        if alert_id_or_none(self.id) is None \
+                or not isinstance(self.alert_type, AlertType) \
+                or not isinstance(self.severity, AlertSeverity) \
+                or not isinstance(self.state, AlertState) \
+                or label_or_none(self.name, allow_empty=True) is None \
+                or message_or_none(self.message) is None \
+                or label_or_none(self.source, allow_empty=True) is None \
+                or epoch_or_none(self.fired_at) is None \
+                or tags_or_none(self.tags) is None \
+                or extra_or_none(self.extra) is None:
+            raise ValueError("alert shape invalid")
+        if self.metric_name is not None \
+                and label_or_none(self.metric_name) is None:
+            raise ValueError("alert metric_name invalid")
+        if self.resolved_at is not None \
+                and epoch_or_none(self.resolved_at) is None:
+            raise ValueError("alert resolved_at invalid")
+        if self.threshold is not None:
+            if not isinstance(self.threshold, AlertThreshold):
+                raise ValueError("alert threshold invalid")
+            AlertThreshold.from_dict(self.threshold.to_dict())
+
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "Alert":
-        """Create Alert from dictionary."""
+        """Create Alert from dictionary. 坏形状抛 ValueError，
+        存量坏行由 store 逐行跳过，不整库清零。"""
+        if not isinstance(data, dict):
+            raise ValueError("alert must be an object")
+        import uuid
+        alert_id = alert_id_or_none(data.get("id")) \
+            if data.get("id") is not None else uuid.uuid4().hex
+        alert_type = alert_type_or_none(
+            data.get("alert_type", "metric_threshold"))
+        severity = severity_or_none(data.get("severity", "LOW"))
+        state = state_or_none(data.get("state", "FIRING"))
+        name = label_or_none(data.get("name", ""), allow_empty=True)
+        message = message_or_none(data.get("message", ""))
+        source = label_or_none(data.get("source", ""), allow_empty=True)
+        fired_at = epoch_or_none(
+            data.get("fired_at", datetime.now().timestamp()))
+        resolved_at = data.get("resolved_at")
+        if resolved_at is not None:
+            resolved_at = epoch_or_none(resolved_at)
+            if resolved_at is None:
+                raise ValueError("alert resolved_at invalid")
+        metric_name = data.get("metric_name")
+        if metric_name is not None:
+            metric_name = label_or_none(metric_name)
+            if metric_name is None:
+                raise ValueError("alert metric_name invalid")
+        tags = tags_or_none(data.get("tags", {}))
+        extra = extra_or_none(data.get("extra", {}))
+        if None in (alert_id, alert_type, severity, state, name,
+                    message, source, fired_at, tags, extra):
+            raise ValueError("alert shape invalid")
+        threshold = data.get("threshold")
         return cls(
-            id=data.get("id", str(auto())),
-            alert_type=AlertType(data.get("alert_type", "metric_threshold")),
-            name=data.get("name", ""),
-            severity=AlertSeverity[data.get("severity", "LOW")],
-            message=data.get("message", ""),
-            source=data.get("source", ""),
-            metric_name=data.get("metric_name"),
-            threshold=AlertThreshold.from_dict(data.get("threshold", {})) if data.get("threshold") else None,
-            state=AlertState[data.get("state", "FIRING")],
-            fired_at=data.get("fired_at", datetime.now().timestamp()),
-            resolved_at=data.get("resolved_at"),
-            tags=data.get("tags", {}),
-            extra=data.get("extra", {}),
+            id=alert_id,
+            alert_type=alert_type,
+            name=name,
+            severity=severity,
+            message=message,
+            source=source,
+            metric_name=metric_name,
+            threshold=AlertThreshold.from_dict(threshold)
+            if threshold else None,
+            state=state,
+            fired_at=fired_at,
+            resolved_at=resolved_at,
+            tags=tags,
+            extra=extra,
         )
 
 
@@ -275,24 +352,54 @@ class AlertRule:
             "enabled": self.enabled,
         }
 
+    def validate(self) -> None:
+        if alert_id_or_none(self.id) is None \
+                or not isinstance(self.alert_type, AlertType) \
+                or not isinstance(self.severity, AlertSeverity) \
+                or label_or_none(self.name, allow_empty=True) is None \
+                or message_or_none(self.description) is None \
+                or label_or_none(self.metric_name) is None \
+                or label_or_none(self.receiver) is None \
+                or count_or_none(self.evaluation_count) is None \
+                or tags_or_none(self.tags) is None \
+                or not isinstance(self.enabled, bool):
+            raise ValueError("alert rule shape invalid")
+        if not isinstance(self.threshold, AlertThreshold):
+            raise ValueError("alert rule threshold invalid")
+        AlertThreshold.from_dict(self.threshold.to_dict())
+
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "AlertRule":
         """Create AlertRule from dictionary (store load)."""
-        thr = data.get("threshold") or {}
+        if not isinstance(data, dict):
+            raise ValueError("alert rule must be an object")
+        rule_id = alert_id_or_none(data.get("id"))
+        name = label_or_none(data.get("name", ""), allow_empty=True)
+        description = message_or_none(data.get("description", ""))
+        alert_type = alert_type_or_none(
+            data.get("alert_type", "metric_threshold"))
+        metric_name = label_or_none(data.get("metric_name"))
+        severity = severity_or_none(data.get("severity", "MEDIUM"))
+        evaluation_count = count_or_none(data.get("evaluation_count", 1))
+        tags = tags_or_none(data.get("tags", {}))
+        receiver = label_or_none(data.get("receiver", "console"))
+        if None in (rule_id, name, description, alert_type, metric_name,
+                    severity, evaluation_count, tags, receiver):
+            raise ValueError("alert rule shape invalid")
         return cls(
-            id=data.get("id", ""),
-            name=data.get("name", ""),
-            description=data.get("description", ""),
-            alert_type=AlertType(data.get("alert_type", "metric_threshold")),
-            metric_name=data.get("metric_name"),
-            threshold=AlertThreshold.from_dict(thr),
-            severity=AlertSeverity[data.get("severity", "MEDIUM")],
+            id=rule_id,
+            name=name,
+            description=description,
+            alert_type=alert_type,
+            metric_name=metric_name,
+            threshold=AlertThreshold.from_dict(data.get("threshold") or {}),
+            severity=severity,
             evaluation_interval=duration_or_default(
                 data.get("evaluation_interval", 60.0), 60.0,
                 low=1.0, high=86400.0),
-            evaluation_count=int(data.get("evaluation_count", 1)),
-            tags=data.get("tags", {}),
-            receiver=data.get("receiver", "console"),
+            evaluation_count=evaluation_count,
+            tags=tags,
+            receiver=receiver,
             enabled=parse_bool(data.get("enabled", True), True),
         )
 
