@@ -116,7 +116,10 @@ def _default_backup_dir(data_dir: Path) -> Path:
 #: 加密归档：明文 gzip 会被口令 AES-256-GCM 封装进同一个 `.lhbak` 文件。
 _ENCRYPTED_SUFFIX = ".lhbak"
 _ENCRYPTED_FORMAT = "jarvis.cli-backup.encrypted/1"
-_KDF_ITERATIONS = 200_000
+_KDF_ITERATIONS = 600_000
+#: 旧包头部迭代数下限/上限：兼容 200k 旧包，拒绝篡改头部造成的弱派生或 DoS。
+_KDF_MIN_ITERATIONS = 100_000
+_KDF_MAX_ITERATIONS = 2_000_000
 _PASSWORD_ENV = "JARVIS_BACKUP_PASSWORD"
 
 #: ``is_protected_state_file`` 之外的 CLI 专属禁打包项：``app.env`` 里有
@@ -159,12 +162,12 @@ def _is_unsafe_for_plaintext(relpath: str) -> bool:
     return is_protected_state_file(relpath) or name in _CLI_EXTRA_PROTECTED
 
 
-def _derive_key(password: str, salt: bytes) -> bytes:
+def _derive_key(password: str, salt: bytes, iterations: int = _KDF_ITERATIONS) -> bytes:
     return PBKDF2HMAC(
         algorithm=hashes.SHA256(),
         length=32,
         salt=salt,
-        iterations=_KDF_ITERATIONS,
+        iterations=iterations,
     ).derive(password.encode("utf-8"))
 
 
@@ -214,12 +217,15 @@ def _open_archive(path: Path, *, password: str) -> bytes:
         payload = base64.b64decode(document["payload"])
         salt = base64.b64decode(document["kdf"]["salt"])
         nonce = base64.b64decode(document["nonce"])
+        iterations = document["kdf"].get("iterations", _KDF_ITERATIONS)
+        if isinstance(iterations, bool) or not isinstance(iterations, int) or not (_KDF_MIN_ITERATIONS <= iterations <= _KDF_MAX_ITERATIONS):
+            raise ValueError("kdf iterations out of range")
     except (KeyError, TypeError, ValueError) as exc:
         raise ValueError(
             "备份包已损坏或未完整复制（加密数据缺失），无法恢复；"
             "现有数据未被改动。请回源机重新导出。"
         ) from exc
-    key = _derive_key(password, salt)
+    key = _derive_key(password, salt, iterations)
     try:
         raw = AESGCM(key).decrypt(nonce, payload, None)
     except InvalidTag as exc:
