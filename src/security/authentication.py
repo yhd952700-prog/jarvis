@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import math
 import secrets
 import time
 import uuid
@@ -181,6 +182,19 @@ class ApiKeyManager:
         Returns:
             Tuple of (plaintext_key, ApiKey metadata).
         """
+        if expires_in is not None and (
+            isinstance(expires_in, bool)
+            or not isinstance(expires_in, (int, float))
+            or not math.isfinite(expires_in)
+            or expires_in <= 0
+        ):
+            # expires_in=0 used to read as "never expires".
+            raise ValueError("expires_in must be finite and positive")
+        if scopes is not None and (
+            not isinstance(scopes, (list, tuple))
+            or not all(isinstance(s, str) and s.strip() for s in scopes)
+        ):
+            raise ValueError("scopes must be a list of scope names")
         key_id = f"key_{uuid.uuid4().hex[:12]}"
         plaintext = f"lh_{secrets.token_urlsafe(self.KEY_LENGTH)}"
 
@@ -196,8 +210,8 @@ class ApiKeyManager:
             key_prefix=key_prefix,
             name=name,
             created_at=now,
-            expires_at=now + expires_in if expires_in else None,
-            scopes=scopes or [],
+            expires_at=now + float(expires_in) if expires_in is not None else None,
+            scopes=list(scopes) if scopes else [],
         )
 
         self._keys[key_id] = api_key
