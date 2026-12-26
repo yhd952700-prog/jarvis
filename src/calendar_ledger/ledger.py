@@ -29,6 +29,8 @@ from pathlib import Path
 from typing import Collection, Dict, List, Optional
 
 from src.common.data_paths import resolve_store_path
+from src.common.note_value import (
+    MAX_EXPENSE_NOTE_CHARS, note_or_none)
 from src.common.engines import data_dir
 from src.common.sqlite_store import SqlitePathConnectMixin, ensure_column
 
@@ -195,6 +197,11 @@ class LedgerStore(SqlitePathConnectMixin):
     def add(self, expense: Expense) -> Expense:
         if expense.amount_cents <= 0:
             raise ValueError("金额必须大于 0。")
+        clean_note = note_or_none(expense.note, MAX_EXPENSE_NOTE_CHARS)
+        if clean_note is None:
+            raise ValueError(
+                f"记账备注无效（上限 {MAX_EXPENSE_NOTE_CHARS} 字符）。")
+        expense.note = clean_note
         with self._connect() as conn:
             conn.execute(
                 "INSERT INTO expenses VALUES (?,?,?,?,?,?,?,?,?,?)",

@@ -15,6 +15,9 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional
 
+from src.common.note_value import (
+    MAX_DECISION_NOTE_CHARS, note_or_none)
+
 from .store import (PermissionCenterStore, args_fingerprint,
                     target_summary, utc_now_iso)
 
@@ -1005,9 +1008,13 @@ class PermissionCenterService(RequireAgentMixin):
         # 直调冒名一律拒绝。
         if decided_by != "hughes" and not approver_authorized:
             raise ValidationError("审批人只能是 Hughes")
+        clean_note = note_or_none(note, MAX_DECISION_NOTE_CHARS)
+        if clean_note is None:
+            raise ValidationError(
+                f"决定备注无效（上限 {MAX_DECISION_NOTE_CHARS} 字符）")
         decided = self.store.decide_request(
             request_id, "approved" if approve else "rejected",
-            decided_by, note, utc_now_iso())
+            decided_by, clean_note, utc_now_iso())
         if decided is None:
             raise ConflictError("审批已被处置")
         self._audit(decided_by, row["agent_id"],

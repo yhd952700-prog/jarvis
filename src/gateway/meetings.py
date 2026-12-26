@@ -48,6 +48,8 @@ from .account_context import (
     require_account_principal,
     require_write_account_principal,
 )
+from src.common.note_value import (
+    MAX_MEETING_NOTES_CHARS, note_or_none)
 from src.common.sqlite_store import SqlitePathConnectMixin
 from src.calendar_ledger.calendar_store import CalendarStore
 
@@ -268,6 +270,10 @@ class WrapupStore(SqlitePathConnectMixin):
     ) -> Dict[str, Any]:
         import json
 
+        clean_notes = note_or_none(notes, MAX_MEETING_NOTES_CHARS)
+        if clean_notes is None:
+            raise ValueError(
+                f"会议纪要备注无效（上限 {MAX_MEETING_NOTES_CHARS} 字符）")
         now = time.time()
         with self._lock, self._connect() as conn:
             conn.execute(
@@ -281,7 +287,7 @@ class WrapupStore(SqlitePathConnectMixin):
                 (
                     event_id, title, json.dumps(decisions, ensure_ascii=False),
                     json.dumps(follow_ups, ensure_ascii=False),
-                    json.dumps(task_ids), notes, account_id, now, now,
+                    json.dumps(task_ids), clean_notes, account_id, now, now,
                 ),
             )
         return self.get(event_id) or {"event_id": event_id}

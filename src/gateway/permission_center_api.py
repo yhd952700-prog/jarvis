@@ -25,7 +25,7 @@ import threading
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from ..permission_center.service import (
     PermissionCenterError,
@@ -149,7 +149,7 @@ class ApprovalRequestCreate(BaseModel):
 
 
 class DecidePost(BaseModel):
-    note: str = ""
+    note: str = Field(default="", max_length=1000)
 
 
 @router.get("/api/v2/permissions/global-default")

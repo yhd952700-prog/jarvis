@@ -34,6 +34,8 @@ from src.common.fulltext_search import (
 )
 from src.common.hash_chain import sha256_text as _sha256
 from src.common.iso_time import parse_iso_datetime
+from src.common.note_value import (
+    MAX_KNOWLEDGE_NOTE_CHARS, note_or_none)
 from src.common.query_text import like_escape
 
 from .store import (
@@ -1116,6 +1118,10 @@ def _ingest_extracted_impl(
     tags: Optional[Sequence[str]],
     note: str,
 ) -> Dict[str, Any]:
+    clean_note = note_or_none(note, MAX_KNOWLEDGE_NOTE_CHARS)
+    if clean_note is None:
+        raise invalid(
+            f"版本备注无效（上限 {MAX_KNOWLEDGE_NOTE_CHARS} 字符）")
     clean_title = _clean_title(title, Path(filename).stem if filename else "未命名文档")
     key = _stored_doc_key(
         viewer, _normalize_doc_key(doc_key, filename or clean_title)
@@ -1246,7 +1252,7 @@ def _ingest_extracted_impl(
                 mime_for(filename) if filename else "text/plain",
                 size_bytes,
                 text_source,
-                str(note or "").strip(),
+                clean_note,
                 viewer.principal,
                 now,
             ),
