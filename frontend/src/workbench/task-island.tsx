@@ -1189,7 +1189,7 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
                 {snap.detail.resultText ? (
                   <RichTextMount text={snap.detail.resultText} />
                 ) : (
-                  <span className="sub">后端未返回成果正文</span>
+                  <span className="sub">还没有成果</span>
                 )}
               </div>
             </div>

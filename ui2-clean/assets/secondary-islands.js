@@ -17380,7 +17380,7 @@ function eP({ snap: e, bridge: t }) {
     t.onOrgAction ? /* @__PURE__ */ l.jsx(
       Le,
       {
-        title: "组织管理（空间 / 节点 / 模板 / 群聊）",
+        title: "空间、模板与群聊管理",
         className: "jc-adv-org",
         actions: iP,
         spaces: e.spaces,
@@ -17391,7 +17391,7 @@ function eP({ snap: e, bridge: t }) {
       Le,
       {
         title: "空间办公室管理",
-        sub: "3D 办公室的成员、任务与记录都走后端真调用；先选一个具体空间（全部空间不能执行），移除与删除类动作执行前先确认。",
+        sub: "先选一个具体空间（全部空间不能执行），移除与删除类动作执行前先确认。",
         actions: Y1,
         className: "jc-adv-org",
         spaces: e.spaces,
@@ -26754,7 +26754,7 @@ function xT({
     /* @__PURE__ */ l.jsx("div", { className: "bc-sec-head", children: /* @__PURE__ */ l.jsx("h4", { children: "成果" }) }),
     /* @__PURE__ */ l.jsx(Ej, { snap: e.verification }),
     e.live && e.outcome && /* @__PURE__ */ l.jsxs(l.Fragment, { children: [
-      r ? /* @__PURE__ */ l.jsx("div", { className: "bc-item", children: /* @__PURE__ */ l.jsx(nf, { text: r }) }) : /* @__PURE__ */ l.jsx("div", { className: "bc-note", children: "后端未返回成果正文" }),
+      r ? /* @__PURE__ */ l.jsx("div", { className: "bc-item", children: /* @__PURE__ */ l.jsx(nf, { text: r }) }) : /* @__PURE__ */ l.jsx("div", { className: "bc-note", children: "还没有成果" }),
       e.outcome.error && /* @__PURE__ */ l.jsx("div", { className: "bc-err", role: "alert", children: e.outcome.error })
     ] }),
     e.live ? e.loading && n.length === 0 && !r ? /* @__PURE__ */ l.jsx($n, { label: "正在读取成果…", rows: 2, className: "bc-note" }) : n.length === 0 && !r ? /* @__PURE__ */ l.jsx(
@@ -27685,7 +27685,7 @@ function DT({ snap: e, bridge: t }) {
               e.detail.error ? " · " + e.detail.error : ""
             ] })
           ] }) }),
-          e.detail.resultText !== void 0 && /* @__PURE__ */ l.jsx("div", { className: "work-row", children: /* @__PURE__ */ l.jsx("div", { children: e.detail.resultText ? /* @__PURE__ */ l.jsx(nf, { text: e.detail.resultText }) : /* @__PURE__ */ l.jsx("span", { className: "sub", children: "后端未返回成果正文" }) }) }),
+          e.detail.resultText !== void 0 && /* @__PURE__ */ l.jsx("div", { className: "work-row", children: /* @__PURE__ */ l.jsx("div", { children: e.detail.resultText ? /* @__PURE__ */ l.jsx(nf, { text: e.detail.resultText }) : /* @__PURE__ */ l.jsx("span", { className: "sub", children: "还没有成果" }) }) }),
           !!((a = e.detail.artifacts) != null && a.length) && /* @__PURE__ */ l.jsx("div", { className: "work-row", children: /* @__PURE__ */ l.jsxs("div", { children: [
             "成果",
             /* @__PURE__ */ l.jsx("small", { children: e.detail.artifacts.map(

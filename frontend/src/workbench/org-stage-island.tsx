@@ -343,14 +343,14 @@ export function OrgView({ snap, bridge }: { snap: OrgSnapshot; bridge: OrgBridge
   }, []);
   const panel = (<>
     {bridge.onOrgAction ? (
-      <ActionPanel title="组织管理（空间 / 节点 / 模板 / 群聊）"
+      <ActionPanel title="空间、模板与群聊管理"
         className="jc-adv-org"
         actions={ORG_ACTIONS} spaces={snap.spaces}
         onAction={bridge.onOrgAction} />
     ) : null}
     {bridge.onIAction ? (
       <ActionPanel title="空间办公室管理"
-        sub="3D 办公室的成员、任务与记录都走后端真调用；先选一个具体空间（全部空间不能执行），移除与删除类动作执行前先确认。"
+        sub="先选一个具体空间（全部空间不能执行），移除与删除类动作执行前先确认。"
         actions={I_ORG_ACTIONS}
         className="jc-adv-org"
         spaces={snap.spaces} onAction={bridge.onIAction} />

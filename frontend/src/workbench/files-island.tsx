@@ -681,7 +681,7 @@ export function FilesIslandView({
               <RichTextMount text={resultText} />
             </div>
           ) : (
-            <div className="bc-note">后端未返回成果正文</div>
+            <div className="bc-note">还没有成果</div>
           )}
           {snap.outcome.error && (
             <div className="bc-err" role="alert">{snap.outcome.error}</div>

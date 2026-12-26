@@ -3645,8 +3645,10 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     var avatarId = (typeof bot.avatar_id === "string" && AVATAR_ID_RE.test(bot.avatar_id)) ? bot.avatar_id : defaultAvatarId(bot);
     var paused = bot.paused === true || bot.paused === 1;
     var status = paused ? "paused"
-      : (typeof bot.status === "string" && bot.status ? bot.status : "offline");
-    /* 无真实事件源时不冒充待命：offline 为诚实态，真实聊天成功后页面再置 idle */
+      : (typeof bot.status === "string" && bot.status
+        ? (bot.status === "offline" ? "idle" : bot.status) : "idle");
+    /* K3-9 一套状态词：名册里在册员工无事件=待命，与 CEO 同词；
+       离线只留给后端未连接（全局入口说明），不读成员工坏了 */
     return {
       id: String(bot.id),
       name: String(bot.name || "未命名员工"),
@@ -9068,7 +9070,7 @@ function mobileSnapshot(){const e=emp(sel);const cur=(window.companyOptions?comp
  return {spaceLabel:cur?cur.name:"全部空间",unread:window.__jcNotifyUnread||0,
   menuOpen:__mobileMenuOpen,currentView:phView,eggSrc:EGG,
   employee:e?{name:e.name,status:statusOf(e),avatarSrc:avatarAsset(e).src,avatarAlt:avatarAsset(e).alt,
-   stateLabel:`${e.role} · ${STATES[statusOf(e)].n} · ${e.permProfile||"安全默认"} · ${e.approval||e.perm||""}`}:null}}
+   stateLabel:STATES[statusOf(e)].n}:null}}
 function mobileBoot(){if(__mobileIsland)return __mobileIsland;
  if(!window.JarvisIslandsBoot||!JarvisIslandsBoot.mountMobileIsland)return null;
  __mobileIsland=JarvisIslandsBoot.mountMobileIsland({
@@ -10229,7 +10231,7 @@ function badgeOf(id){
  var act=typeof lsActivityOf==="function"?lsActivityOf(id):null;
  if(act&&act.type==="collaborating")return{n:"协作中",c:"var(--blue)"};
  if(id==="jarvis"){var js=typeof lsStateOf==="function"?lsStateOf(id):"idle";if(js==="idle")return{n:"总管 · 待命",c:"var(--green)"};return BADGE[js]||STATES[js]||{n:"待命",c:"var(--green)"}}
- var e=emp(id);if(!e)return{n:"离线",c:"var(--ink3)"};
+ var e=emp(id);if(!e)return{n:"待命",c:"var(--green)"};
  var st=typeof lsStateOf==="function"?lsStateOf(id):(e.paused?"paused":(e.status||"idle"));
  var m=BADGE[st]||(typeof STATES!=="undefined"?STATES[st]:null)||{n:"待命",c:"var(--green)"};
  return m;
