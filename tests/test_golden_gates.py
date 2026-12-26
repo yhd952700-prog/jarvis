@@ -176,3 +176,28 @@ def test_model_and_skill_entrypoints_wired():
     assert 'enforce_golden_gate("换员工模型绑定")' in model_src
     assert 'enforce_golden_gate("启用技能")' in skills_src
     assert 'enforce_golden_gate("批准技能草稿")' in skills_src
+
+
+# --- 真阻断开关（默认关；开时无基线三门真阻断） ---------------------------
+def test_enforce_off_no_baseline_still_allows(monkeypatch):
+    monkeypatch.delenv("JARVIS_GOLDEN_GATE_ENFORCE", raising=False)
+    d = check_golden_gate(status_provider=_provider(NO_BASELINE))
+    assert d.allowed is True and d.state == "no_baseline"
+
+
+def test_enforce_on_no_baseline_blocks_all_three_gates(monkeypatch):
+    monkeypatch.setenv("JARVIS_GOLDEN_GATE_ENFORCE", "1")
+    d = check_golden_gate(status_provider=_provider(NO_BASELINE))
+    assert d.allowed is False and d.state == "no_baseline" and d.blocked
+    with pytest.raises(HTTPException) as ei:
+        enforce_golden_gate("换模型", status_provider=_provider(NO_BASELINE))
+    assert ei.value.status_code == 409
+    r = upgrade_gates.check_golden_regression_gate(
+        status_provider=_provider(NO_BASELINE))
+    assert r.status == "fail"
+
+
+def test_enforce_on_passed_still_allows(monkeypatch):
+    monkeypatch.setenv("JARVIS_GOLDEN_GATE_ENFORCE", "1")
+    d = check_golden_gate(status_provider=_provider(PASSED))
+    assert d.allowed is True and d.state == "passed"

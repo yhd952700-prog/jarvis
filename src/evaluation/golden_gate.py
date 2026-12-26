@@ -23,10 +23,29 @@ from __future__ import annotations
 
 import importlib
 import logging
+import os
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional
 
 logger = logging.getLogger(__name__)
+
+# 真阻断开关：默认关（基线未建立期行为不变，no_baseline 未验放行）；
+# 首基线 eligible 建立后置 1，三门对无基线态一律真阻断。
+ENFORCE_ENV = "JARVIS_GOLDEN_GATE_ENFORCE"
+
+
+def golden_gate_enforced() -> bool:
+    return os.environ.get(ENFORCE_ENV, "").strip().lower() in (
+        "1", "true", "yes", "on")
+
+
+def _apply_enforce(decision: "GoldenGateDecision") -> "GoldenGateDecision":
+    if decision.state == "no_baseline" and golden_gate_enforced():
+        return GoldenGateDecision(
+            False, decision.state,
+            decision.reason + "（真阻断开关已开：无基线阻断）",
+            baseline_set=False, blocked=True, context=decision.context)
+    return decision
 
 # A 的契约函数名（按优先级探测；合并时协调员以 A 实际函数对齐本表）。
 _CANDIDATE_FUNCS = (
@@ -229,6 +248,7 @@ def check_golden_gate(
             "黄金回归模块/基线未就绪（golden_regression 未合并）："
             "未验放行，如实登记，不假装已通过",
             baseline_set=False, context=context)
+        decision = _apply_enforce(decision)
         logger.warning("golden gate [%s]: %s", context or "-", decision.reason)
         return decision
     except Exception as exc:  # A 在位但读状态失败：fail-closed
@@ -238,7 +258,7 @@ def check_golden_gate(
             context=context)
         logger.warning("golden gate [%s]: %s", context or "-", decision.reason)
         return decision
-    decision = normalize_status(raw, context=context)
+    decision = _apply_enforce(normalize_status(raw, context=context))
     if decision.state == "no_baseline":
         logger.warning("golden gate [%s]: %s", context or "-", decision.reason)
     return decision

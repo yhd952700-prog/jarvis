@@ -99,7 +99,7 @@ def check_golden_regression_gate(status_provider=None) -> GateResult:
                           f"黄金回归适配层不可用（{exc}）：未验 skip 登记")
     decision = check_golden_gate("selfupgrade",
                                  status_provider=status_provider)
-    if decision.state == "no_baseline":
+    if decision.state == "no_baseline" and decision.allowed:
         return GateResult(GOLDEN_GATE_NAME, ["golden-regression"], None,
                           "skip", 0.0,
                           f"warning/skip：{decision.reason}")
