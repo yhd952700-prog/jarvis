@@ -99,7 +99,7 @@ def test_owner_summary_offline_one_line_and_appr_anchored():
 def test_top_bottom_bars_equal_size():
     top = rule(".side-head .space-sel,.ph-head .space-sel,"
                ".side-head .jc-search-btn,.ph-head .jc-search-btn,"
-               ".side-head #rosterCollapseBtn,.ph-head .ph-settings-btn,"
+               ".side-head #rosterCollapseBtn,"
                ".side-head .create-plus,.ph-head .create-plus")
     assert "height:40px" in top and "border-radius:var(--rd-12)" in top  # beauty5批2 Hughes定版: 顶栏四键44->40等高
     foot_img = rule(".side-foot .side-brand img,.ph-foot .ph-brand img")

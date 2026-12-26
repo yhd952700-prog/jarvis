@@ -1,7 +1,8 @@
 // Mobile Companion island: phone chrome only (top bar, bottom bar,
 // bottom-sheet menu, chat detail header). Information architecture
 // follows Rakazo mobile (Apache-2.0, upstream 1cf4ae33; RN not ported,
-// shape only): settings top-left, single orange create "+" top-right,
+// shape only): space/search, single orange create "+" top-right
+// (fix I 30: settings gear left the top bar, menu sheet owns 设置),
 // apps/tools/skills bottom-left. Sheet drag + edge-swipe gestures run
 // on @use-gesture/react (MIT 10.3.1, mature gesture core). vaul 1.1.2
 // was measured and rejected: its Radix base bundles MutationObserver,
@@ -13,7 +14,7 @@
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { useDrag } from "@use-gesture/react";
-import { BellIcon, GearIcon, GridIcon, NavIcon, SearchIcon } from "./icons";
+import { BellIcon, GridIcon, NavIcon, SearchIcon } from "./icons";
 import { menuKeyDown } from "./a11y";
 
 export interface MobileSnapshot {
@@ -28,7 +29,6 @@ export interface MobileSnapshot {
   } | null;
 }
 export interface MobileBridge {
-  onSettings(): void;
   onSpaceMenu(el: HTMLElement): void;
   onSearch(): void;
   onCreate(): void;
@@ -42,7 +42,7 @@ export interface MobileBridge {
 }
 
 const MENU: Array<[string, string]> = [
-  ["work", "工作"],
+  ["work-tasks", "工作"],
   ["calendar", "日历"],
   ["org", "组织架构"],
   ["models", "连接模型"],
@@ -53,8 +53,6 @@ const MENU: Array<[string, string]> = [
 export function MobileHeadView({ snap, bridge }: { snap: MobileSnapshot; bridge: MobileBridge }) {
   return (
     <>
-      <button type="button" className="iconbtn ph-settings-btn" aria-label="设置" title="设置"
-        onClick={() => bridge.onSettings()}><GearIcon /></button>
       <button type="button" className="space-sel" aria-label="选择空间" aria-haspopup="menu"
         onClick={(e) => bridge.onSpaceMenu(e.currentTarget)}>{snap.spaceLabel} ▾</button>
       <button type="button" className="jc-search-btn" aria-label="全局搜索" title="搜索"
@@ -143,13 +141,17 @@ export function MobileMenuView({ snap, bridge }: { snap: MobileSnapshot; bridge:
           <div><b>JARVIS</b><span>AI 员工工作台</span></div>
         </div>
         <nav className="nav">
-          {MENU.map(([view, label]) => (
+          {MENU.map(([view, label]) => {
+            const on = snap.currentView === view
+              || (view === "work-tasks" && snap.currentView === "work");
+            return (
             <button type="button" key={view} role="menuitem"
-              aria-current={snap.currentView === view ? "page" : undefined}
-              className={snap.currentView === view ? "on" : ""}
+              aria-current={on ? "page" : undefined}
+              className={on ? "on" : ""}
               onClick={() => bridge.onMenuGo(view)}>
-              <NavIcon view={view} />{label}</button>
-          ))}
+              <NavIcon view={view === "work-tasks" ? "work" : view} />{label}</button>
+            );
+          })}
         </nav>
       </div>
     </>

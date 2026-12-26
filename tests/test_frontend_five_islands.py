@@ -351,9 +351,10 @@ def test_sessions_notify_mobile_islands_third_batch():
                  "ackAllNotifications", "deleteNotification", "jcNotifyToast",
                  "renderMobileChrome", "toggleMobileMenu"):
         assert term in HTML, term
-    # Mobile morphology: settings top-left, single orange +, apps bottom-left,
-    # four-item menu, no drawer; roster/chat/computer stay shared islands.
-    for term in ("onSettings", "create-plus", "onApps", "工作", "组织架构",
+    # Mobile morphology: single orange +, apps bottom-left, menu sheet
+    # owns 设置 (fix I 30: no duplicate top-bar gear), no drawer;
+    # roster/chat/computer stay shared islands.
+    for term in ("create-plus", "onApps", "工作", "组织架构",
                  "连接模型", "设置"):
         assert term in mobile, term
     assert "phHead" in HTML and "phFoot" in HTML and "phMenu" in HTML
