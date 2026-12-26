@@ -54498,3 +54498,78 @@ def test_containment_stand_spawning_held_candidate_confirms():
         for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+def test_orphan_handoff_spawning_held_candidate_stands():
+    # 315B: orphan handoff stands judged only
+    # _survivors and omitted ownerless
+    # _spawning_child (314B twin): maybe-start
+    # transient failure + dead survivors retired
+    # the handoff beside live spawning tree
+    # nobody owns, no reaper ever stood.
+    import contextlib
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    procs: list = []
+    sups: list = []
+
+    def make_sup(owner_alive):
+        sup = SidecarSupervisor(FAST)
+        sups.append(sup)
+        spawning = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(spawning)
+        SidecarSupervisor._pin_root_identity(spawning)
+        release = threading.Event()
+        owner = threading.Thread(
+            target=release.wait, daemon=True)
+        owner.start()
+        if not owner_alive:
+            release.set()
+            owner.join(timeout=5)
+        with sup._lock:
+            sup._state = SupervisorState.FAILED
+            sup._child = None
+            sup._survivors = []
+            sup._spawning_child = _Child(
+                proc=spawning, token="")
+            sup._spawning_owner = owner
+            sup._monitor = None
+            generation = sup._generation
+        sup._maybe_start_orphan_reaper = (
+            lambda gen: False)
+        handed: list = []
+        sup._start_handoff_aux_resilient = (
+            lambda name, fn, owed: handed.append(
+                (name, owed)))
+        return sup, generation, spawning, handed, release
+
+    try:
+        sup, generation, spawning, handed, _ = (
+            make_sup(owner_alive=False))
+        sup._stand_orphan_reaper_or_handoff(generation)
+        assert handed, (
+            "orphan handoff retired beside "
+            "ownerless spawning candidate")
+        assert handed[0][1]()
+        assert spawning.poll() is None
+        sup, generation, spawning, handed, release = (
+            make_sup(owner_alive=True))
+        sup._stand_orphan_reaper_or_handoff(generation)
+        assert not handed
+        release.set()
+    finally:
+        for proc in procs:
+            with contextlib.suppress(Exception):
+                proc.kill()
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()

@@ -12598,6 +12598,23 @@ class SidecarSupervisor:
                     or (self._monitor is not None
                         and self._monitor.is_alive()))
 
+        def orphan_candidates_locked() -> list[_Child]:
+            # Spawning held (315B): handoff stands
+            # judged only survivors; ownerless
+            # spawning tree retired the handoff
+            # beside it (314B twin). Owner-alive
+            # spawning stays its owner's.
+            candidates = list(self._survivors)
+            spawning = self._spawning_child
+            owner = self._spawning_owner
+            if spawning is not None \
+                    and spawning is not self._child \
+                    and spawning not in candidates \
+                    and (owner is None
+                         or not owner.is_alive()):
+                candidates.append(spawning)
+            return candidates
+
         def orphan_snapshot() -> tuple[bool | None, list[_Child]]:
             """(stands, judged candidates).
 
@@ -12606,7 +12623,7 @@ class SidecarSupervisor:
             with self._lock:
                 if orphan_fenced_locked():
                     return None, []
-                survivors = list(self._survivors)
+                survivors = orphan_candidates_locked()
             # 结辩（jarvis-swallow-exception-return-success）：下方
             # except 的 return True 不是谎报成功——orphan_stands 的
             # True 语义是「孤儿仍在 / 继续重试交接」（见 docstring），
@@ -12727,7 +12744,7 @@ class SidecarSupervisor:
             with self._lock:
                 if orphan_fenced_locked():
                     return None
-                confirm = list(self._survivors)
+                confirm = orphan_candidates_locked()
             try:  # nosemgrep: jarvis-swallow-exception-return-success
                 return any(
                     self._survivor_alive(candidate)
@@ -12838,7 +12855,7 @@ class SidecarSupervisor:
             with self._lock:
                 if orphan_fenced_locked():
                     return
-                confirm = list(self._survivors)
+                confirm = orphan_candidates_locked()
             try:
                 stands = any(
                     self._survivor_alive(candidate)
