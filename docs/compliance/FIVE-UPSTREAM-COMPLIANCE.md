@@ -1866,7 +1866,7 @@ International License and credited to NVIDIA where Settings lists it.
 ## Paperclip
 移植包：`src/integrations/paperclip/`
 
-#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `40870a3ff297a4be5dcec2dc20ecae0b`, 223245 bytes, verbatim)
+#### `src/integrations/paperclip/THIRD_PARTY_NOTICES.md` (md5 `39c920a6fe82581078e6a64c74f7a2d9`, 223779 bytes, verbatim)
 
 ````markdown
 # Third-party notices — Paperclip ports
@@ -5544,6 +5544,17 @@ SOFTWARE.
   refused); JARVIS intel-decision-judgement
   criteria preserved verbatim (80000-case differential parity vs
   deleted Python, 0 mismatches).
+- sidecar/src/expiry-judgement.ts: validator judgement form after
+  packages/shared/src/validators/*
+  @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
+  package.json license=MIT, root LICENSE MIT, no enterprise/ee
+  paths, no upstream root NOTICE; upstream source not checked out
+  or copied). IPC security.expiry
+  under the global_legacy envelope (payload
+  space_id/expiry_space_id cross-space claim
+  refused); JARVIS expiry-judgement
+  criteria preserved (459-case differential vs legacy logic,
+  0 mismatches).
 - sidecar/src/pool-bounds-judgement.ts: validator judgement form after
   packages/shared/src/validators/*
   @ 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77 (MIT; packages/shared
@@ -6098,7 +6109,7 @@ SOFTWARE.
   deleted Python, 0 mismatches).
 ````
 
-#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `a787f2fa41e07d13c2beeecf509c5b40`, 570433 bytes, verbatim)
+#### `src/integrations/paperclip/SBOM-paperclip.json` (md5 `89f43a4650721fdf61c0502e2c191712`, 571911 bytes, verbatim)
 
 ````json
 {
@@ -12138,6 +12149,29 @@ SOFTWARE.
         "src/intelligence/decision.py"
       ],
       "wiring_status": "wired default on: intel-decision judgement"
+    },
+    {
+      "dependencies_introduced": [],
+      "feature_flag": "none (dual-engine core, always on; sidecar unavailable reads expired/invalid, fail closed, no fabricated expiry verdict)",
+      "jarvis_path": "src/dual_engine/expiry_judgement.py",
+      "jarvis_paths": [
+        "src/dual_engine/expiry_judgement.py",
+        "sidecar/src/expiry-judgement.ts",
+        "src/common/expiry.py"
+      ],
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt (verbatim upstream LICENSE, md5 31cc2759948d61013f84ef7935e74560)",
+      "modifications": "Dual-engine 323rd batch A (2026-12-26): expiry verdicts (unset vs malformed fail-closed, epoch boundary, nbf leeway, ISO aware exact-microsecond compare, naive/invalid expired) moved to TS sole authority sidecar/src/expiry-judgement.ts (IPC security.expiry); Python adapter probes value kind plus float()/ISO parse only, core unavailable reads expired/invalid fail closed; former Python judgement deleted.",
+      "notice_file": null,
+      "port_type": "TypeScript core port (sidecar/src/expiry-judgement.ts) + Python adapter; validator judgement form, no verbatim copy",
+      "upstream_paths": [
+        "packages/shared/src/validators"
+      ],
+      "vendored_or_third_party": [],
+      "wired_into": [
+        "src/common/expiry.py"
+      ],
+      "wiring_status": "wired default on: expiry judgement (approvals, tokens, pairing codes, leases, cache, JWT exp/nbf production callers)"
     },
     {
       "dependencies_introduced": [],

@@ -4359,6 +4359,21 @@
       "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
     },
     {
+      "delete_old": "src/common/expiry.py Python judgement deleted (expiry verdicts moved to TS sole authority; adapter probes typed facts only, value kind plus decimal-string epochs / exact ISO micros cross IPC, float()/ISO parse probes stay Python, core unavailable reads expired/invalid fail closed)",
+      "license": "MIT",
+      "license_file": "src/integrations/paperclip/LICENSE.txt",
+      "name": "paperclip-expiry-judgement",
+      "notice_note": "Directory-level licence: packages/shared/package.json declares license=MIT and repository root LICENSE is MIT; no enterprise/ee paths. Validator form only, no verbatim copy; JARVIS expiry judgement preserved.",
+      "paths": [
+        "packages/shared/src/validators"
+      ],
+      "ported_into": "sidecar/src/expiry-judgement.ts (IPC security.expiry; Python adapter src/dual_engine/expiry_judgement.py + src/common/expiry.py)",
+      "sbom_action": "append",
+      "sbom_component_name": "paperclip/dual-engine-expiry-judgement",
+      "type": "upstream_core_port",
+      "version": "76e93e69032b5e95ea6023fbfba7c8f02b5ffb77"
+    },
+    {
       "delete_old": "src/common/pool_bounds.py Python judgement deleted (pool bounds verdicts moved to TS sole authority; adapter probes typed facts only, value kind plus decimal-string ints cross IPC, int() conversion probe stays Python, core unavailable returns 1 worker fail closed)",
       "license": "MIT",
       "license_file": "src/integrations/paperclip/LICENSE.txt",

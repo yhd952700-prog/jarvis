@@ -111,6 +111,7 @@ on:
       - "src/intelligence/evaluate_plan.py"
       - "src/ai/context_budget.py"
       - "src/intelligence/decision.py"
+      - "src/common/expiry.py"
       - "src/common/pool_bounds.py"
       - "src/tasks/local_scheduler.py"
       - "src/common/error_detail.py"
@@ -502,6 +503,7 @@ on:
       - "src/intelligence/evaluate_plan.py"
       - "src/ai/context_budget.py"
       - "src/intelligence/decision.py"
+      - "src/common/expiry.py"
       - "src/common/pool_bounds.py"
       - "src/tasks/local_scheduler.py"
       - "src/common/error_detail.py"
@@ -1126,6 +1128,7 @@ jobs:
             tests/test_dual_engine_intel_evaluate_plan.py \
             tests/test_dual_engine_context_budget.py \
             tests/test_dual_engine_intel_decision.py \
+            tests/test_dual_engine_expiry.py \
             tests/test_dual_engine_pool_bounds.py \
             tests/test_dual_engine_error_detail.py \
             tests/test_dual_engine_acl.py \

@@ -308,6 +308,7 @@ import { dispatchIntelEvaluatePlan } from "./intel-evaluate-plan-judgement.ts";
 import { dispatchContextBudget } from "./context-budget-judgement.ts";
 import { dispatchIntelDecision } from "./intel-decision-judgement.ts";
 import { dispatchGlobalLegacy } from "./global-legacy-judgement.ts";
+import { dispatchExpiry } from "./expiry-judgement.ts";
 import { dispatchPoolBounds } from "./pool-bounds-judgement.ts";
 import { dispatchErrorDetail } from "./error-detail-judgement.ts";
 import { dispatchAcl } from "./acl-judgement.ts";
@@ -904,6 +905,7 @@ async function dispatch(
     case "intel.evaluate_plan":
     case "context.budget":
     case "intel.decision":
+    case "security.expiry":
     case "pool.bounds":
     case "error.detail":
     case "security.acl":
@@ -2519,6 +2521,12 @@ async function dispatch(
                                               })
                                           : method === "intel.decision"
                                             ? dispatchIntelDecision({
+                                                space_id: params.space_id as string,
+                                                method: params.op as string,
+                                                params: params.payload as Record<string, unknown>,
+                                              })
+                                          : method === "security.expiry"
+                                            ? dispatchExpiry({
                                                 space_id: params.space_id as string,
                                                 method: params.op as string,
                                                 params: params.payload as Record<string, unknown>,
