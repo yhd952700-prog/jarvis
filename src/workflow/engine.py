@@ -1069,10 +1069,14 @@ class WorkflowRuntime:
             item for item in self.store.list_approvals(run_id=run_id, limit=50)
             if str(item.get("node_id") or "") == node_id
         ]
-        approved = [a for a in approvals if a.get("status") == "approved"]
-        if not approved:
+        # Binding (approval sweep2): only the node's LATEST approval
+        # may advance the current wait. list_approvals is created_at
+        # DESC, so approvals[0] is newest; an older approved slip
+        # must never bypass a newer pending/rejected wait when the
+        # node is revisited (loop/retry).
+        if not approvals or approvals[0].get("status") != "approved":
             return False
-        approval = approved[-1]
+        approval = approvals[0]
         outputs = {
             "outcome": "approved",
             "approval_id": approval["approval_id"],

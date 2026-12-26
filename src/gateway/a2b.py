@@ -779,20 +779,41 @@ def verify_approval_before_action(
         checked.append(f"审批状态：{status}")
         checked.append(f"提交人：{approval.get('submitted_by') or ''}；"
                        f"审批人：{', '.join(approval.get('approvers') or []) or '未指定'}")
-        created = approval.get("created_at")
-        if created:
-            checked.append("创建时间："
-                           + datetime.fromtimestamp(float(created), tz=timezone.utc).isoformat())
-        expires = approval.get("expires_at")
-        if expires:
-            checked.append("过期时间："
-                           + datetime.fromtimestamp(float(expires), tz=timezone.utc).isoformat())
-        if status != "approved":
+        # Malformed timestamps fail closed (approval sweep2): a
+        # slip whose created/expires cannot be parsed is not proof
+        # of a valid approval window.
+
+        def _ts(value: Any) -> Optional[float]:
+            try:
+                parsed = float(value) if value is not None else None
+            except (TypeError, ValueError):
+                return None
+            if parsed is not None and parsed != parsed:  # NaN
+                return None
+            return parsed
+
+        created = _ts(approval.get("created_at"))
+        if approval.get("created_at") is not None and created is None:
+            conclusion = "审批创建时间无法解析：算没批，不能动。"
+            expires = None
+        else:
+            if created:
+                checked.append("创建时间："
+                               + datetime.fromtimestamp(created, tz=timezone.utc).isoformat())
+            expires = _ts(approval.get("expires_at"))
+            if approval.get("expires_at") is not None and expires is None:
+                conclusion = "审批过期时间无法解析：算没批，不能动。"
+            elif expires:
+                checked.append("过期时间："
+                               + datetime.fromtimestamp(expires, tz=timezone.utc).isoformat())
+        if conclusion:
+            pass  # malformed timestamp already decided fail-closed
+        elif status != "approved":
             conclusion = {"pending": "还在等批复：没批，不能动。",
                           "rejected": "已经被拒绝了：算没批，不能动。",
                           "expired": "已经过期失效了：算没批，不能动。"}.get(
                               status, f"审批状态是 {status}：不是“通过”，不能动。")
-        elif expires is not None and time.time() > float(expires):
+        elif expires is not None and time.time() > expires:
             conclusion = "审批虽然显示通过，但已经过了有效期：算没批，不能动。"
         else:
             run = store.get_run(str(approval.get("run_id") or ""))
