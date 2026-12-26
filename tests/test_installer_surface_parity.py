@@ -25340,3 +25340,78 @@ def test_xpedition_designspark_user_data_roots_rejected() -> None:
         assert needle in macro, (
             f"NSI XpeditionDesignSpark用户数据根宏缺 {needle}")
     assert "XpeditionDesignSpark用户数据根" in macro
+
+def test_allegro_pulsonix_user_data_roots_rejected() -> None:
+    """322C: Allegro/Pulsonix user data roots.
+
+    Documents\\Allegro (projects),
+    %APPDATA%\\Allegro (settings),
+    Documents\\Pulsonix (projects) and
+    %APPDATA%\\Pulsonix (settings) are in no
+    exact set on any face. Chosen as program,
+    data or backup dir, recursive deletion
+    removes board projects and settings,
+    with no recovery. Reject exactly on all
+    faces; dedicated subdirs and ordinary
+    same-name dirs stay allowed.
+    """
+    for face, text in (("PS1", PS1), ("ISS", ISS), ("NSI", NSI)):
+        assert "第三百二十二批 C" in text, (
+            f"{face} AllegroPulsonix用户数据根处未登记三面口径")
+    roots = (
+        "c:\\users\\u\\documents\\allegro",
+        "c:\\users\\u\\appdata\\roaming\\allegro",
+        "c:\\users\\u\\documents\\pulsonix",
+        "c:\\users\\u\\appdata\\roaming\\pulsonix",
+    )
+
+    def is_root(path: str) -> bool:
+        return path.rstrip("\\").lower() in roots
+
+    profile = "C:\\Users\\u"
+    appdata = "C:\\Users\\u\\AppData\\Roaming"
+    assert is_root(profile + "\\Documents\\Allegro")
+    assert is_root(appdata + "\\Allegro\\")
+    assert is_root(profile + "\\Documents\\Pulsonix")
+    assert is_root(appdata + "\\Pulsonix")
+    assert not is_root(
+        profile + "\\Documents\\Allegro\\JarvisData")
+    assert not is_root("D:\\Allegro")
+    assert not is_root("D:\\Pulsonix")
+    dedicated = ISS[ISS.index("function IsDangerousDedicatedDir"):]
+    dedicated = dedicated[:dedicated.index(
+        "function IsDangerousProgramDir")]
+    program = ISS[ISS.index("function IsDangerousProgramDir"):]
+    program = program[:program.index("function DriveKindHint")]
+    for label, pred in (("数据/备份", dedicated), ("程序", program)):
+        for const, leaf in (
+                ("{%USERPROFILE}", "Documents\\Allegro"),
+                ("{userappdata}", "Allegro"),
+                ("{%USERPROFILE}", "Documents\\Pulsonix"),
+                ("{userappdata}", "Pulsonix")):
+            assert (f"ExpandConstant('{const}') +\n"
+                    f"      '\\{leaf}')") in pred, (
+                f"ISS {label}危险根集缺AllegroPulsonix用户"
+                f"数据根 {leaf}")
+        assert "AllegroPulsonix用户数据根" in pred
+    install = PS1[PS1.index("function Assert-SafeInstallDir"):]
+    install = install[:install.index(
+        "function Test-HasShortNameSegment")]
+    dedicated_ps = PS1[PS1.index("function Assert-SafeDedicatedDir"):]
+    dedicated_ps = dedicated_ps[:dedicated_ps.index(
+        "function Assert-FreeSpaceMB")]
+    for label, pred in (("程序", install), ("数据/备份", dedicated_ps)):
+        for needle in ('"Allegro"', '"Pulsonix"'):
+            assert needle in pred, (
+                f"PS1 {label}危险根集缺AllegroPulsonix用户"
+                f"数据根 {needle}")
+        assert "AllegroPulsonix用户数据根" in pred
+    macro = NSI[NSI.index("共享系统根精确拒绝（第一百三十八批"):]
+    macro = macro[:macro.index("!macroend")]
+    for needle in ('"$PROFILE\\Documents\\Allegro"',
+                   '"$R3\\Allegro"',
+                   '"$PROFILE\\Documents\\Pulsonix"',
+                   '"$R3\\Pulsonix"'):
+        assert needle in macro, (
+            f"NSI AllegroPulsonix用户数据根宏缺 {needle}")
+    assert "AllegroPulsonix用户数据根" in macro

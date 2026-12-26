@@ -1285,6 +1285,22 @@ Var JarvisUninstallerWriteFailed
   ${OrIf} ${DIR} == "$R3\DesignSpark"
     StrCpy $R0 1
   ${EndIf}
+  ; AllegroPulsonix用户数据根精确同拒（第三百二十二批 C，
+  ; 同 ISS 两危险根判定、zip PS1 两 Assert
+  ; 精确根集）：$PROFILE\Documents\Allegro
+  ; （工程）、$R3\Allegro
+  ; （设置，$R3=APPDATA）、
+  ; $PROFILE\Documents\Pulsonix（工程）与
+  ; $R3\Pulsonix（设置）
+  ; 本身三面零覆盖——卸载 RMDir /r 连带删
+  ; 电路板工程与设置，再无恢复。
+  ; 精确相等即拒；专用子目录照常放行。
+  ${If} ${DIR} == "$PROFILE\Documents\Allegro"
+  ${OrIf} ${DIR} == "$R3\Allegro"
+  ${OrIf} ${DIR} == "$PROFILE\Documents\Pulsonix"
+  ${OrIf} ${DIR} == "$R3\Pulsonix"
+    StrCpy $R0 1
+  ${EndIf}
   ; 通讯与媒体工具数据根精确同拒（第一百九十批 C，
   ; 同 ISS 两危险根判定、zip PS1 两 Assert 精确根集）：
   ; $R3\Telegram Desktop（Telegram Desktop tdata
