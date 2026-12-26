@@ -126,10 +126,30 @@ def load_push_ledger(path: Path, *, client: Any = None) -> dict[str, Any]:
 
 
 def save_push_ledger(path: Path, ledger: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(ledger, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(path)
+    from src.common.atomic_write import atomic_write_text
+
+    atomic_write_text(
+        path, json.dumps(ledger, ensure_ascii=False, indent=1))
+
+
+def _claim_entry(*, lock, ledger_path, key, load_ledger, save_ledger,
+                 entry) -> Optional[bool]:
+    """跨进程认领：True=已占位可发，False=他进程已认领，None=认领失败。"""
+    from src.common.atomic_write import exclusive_file_lock
+
+    try:
+        with lock:
+            with exclusive_file_lock(
+                    f"{ledger_path}.lock", description="推送台账"):
+                ledger = load_ledger()
+                if key in ledger["entries"]:
+                    return False
+                ledger["entries"][key] = entry
+                save_ledger(ledger)
+                return True
+    except Exception:  # noqa: BLE001 - 认领失败 fail-closed 不发送
+        logger.warning("推送台账认领失败（%s）", key)
+        return None
 
 
 def notify_once(
@@ -147,6 +167,7 @@ def notify_once(
     log_label: str,
     include_url: bool = False,
     client: Any = None,
+    ledger_path: Optional[Path] = None,
 ) -> dict[str, Any]:
     """一次推送尝试（判定在 TS 核心，本函数只做 IO 编排）。
 
@@ -154,6 +175,11 @@ def notify_once(
     台账双保险）、无归属账号 fail-closed 不广播、best-effort
     永不抛给调用方、失败如实记账。核心不可用时不发送且不烧
     去重名额，返回 failed（reason=error:<类型>）。
+
+    ``ledger_path`` 给定时跨进程认领：发送前在台账文件锁内复核
+    并写入 ``attempting`` 占位，另一进程同键只能 duplicate_skipped，
+    不会双发；终账也在同一文件锁内读改写，不覆盖他进程条目。
+    进程在发送中途死掉占位保留——与「一生只尝试一次」同口径。
     """
     from src.dual_engine.push_ledger import GLOBAL_SPACE
 
@@ -185,6 +211,22 @@ def notify_once(
         if action == "skip_duplicate":
             return {"status": "duplicate_skipped", "sent": 0, "failed": 0}
         send_mode = verdict.get("send_mode")
+        if ledger_path is not None:
+            claimed = _claim_entry(
+                lock=lock, ledger_path=ledger_path, key=key,
+                load_ledger=load_ledger, save_ledger=save_ledger,
+                entry={
+                    "kind": kind, id_field: item_id,
+                    "title": payload.get("title", ""),
+                    "account": account or "", "at": int(time.time()),
+                    "status": "attempting", "sent": 0, "failed": 0,
+                })
+            if claimed is False:
+                return {"status": "duplicate_skipped",
+                        "sent": 0, "failed": 0}
+            if claimed is None:
+                return {"status": "failed", "sent": 0, "failed": 0,
+                        "reason": "error:claim_failed"}
     except Exception as exc:  # noqa: BLE001 - 核心不可用 fail-closed
         logger.warning(
             "%s判定核心不可用，不发送（%s/%s）：%s",
@@ -269,9 +311,18 @@ def notify_once(
     entry.update(result)
     try:
         with lock:
-            ledger = load_ledger()
-            ledger["entries"][key] = entry
-            save_ledger(ledger)
+            if ledger_path is not None:
+                from src.common.atomic_write import exclusive_file_lock
+
+                with exclusive_file_lock(
+                        f"{ledger_path}.lock", description="推送台账"):
+                    ledger = load_ledger()
+                    ledger["entries"][key] = entry
+                    save_ledger(ledger)
+            else:
+                ledger = load_ledger()
+                ledger["entries"][key] = entry
+                save_ledger(ledger)
     except Exception:  # noqa: BLE001 - 记账失败只记日志，进程内去重仍生效
         logger.warning("%s台账写入失败（%s/%s）", log_label, kind, item_id)
     return result

@@ -131,11 +131,37 @@ def _load_state(path: Optional[Path] = None) -> Dict[str, Any]:
 
 
 def _save_state(state: Dict[str, Any], path: Optional[Path] = None) -> None:
+    from src.common.atomic_write import atomic_write_text
+
     target = path or _state_path()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    tmp = target.with_suffix(".tmp")
-    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(target)
+    atomic_write_text(
+        target, json.dumps(state, ensure_ascii=False, indent=1))
+
+
+class _PatrolStateLock:
+    """巡检泵段跨进程串行锁（async 面，获取/释放走工作线程不堵事件循环）。
+
+    状态读→判定→拉起→落盘整段持锁：两进程同时巡检会双拉起同一
+    Bot 且后写者覆盖护栏记忆（拉起次数清零）。雷达/RSS 等轮询段
+    不在锁内。等待超时抛 TimeoutError 如实失败，不无锁续跑。
+    """
+
+    def __init__(self, state_path: Optional[Path] = None):
+        self._target = state_path or _state_path()
+        self._ctx = None
+
+    async def __aenter__(self):
+        from src.common.atomic_write import exclusive_file_lock
+
+        self._ctx = exclusive_file_lock(
+            f"{self._target}.lock", timeout=120.0,
+            description="Bot 巡检状态")
+        await asyncio.to_thread(self._ctx.__enter__)
+        return self
+
+    async def __aexit__(self, *exc):
+        await asyncio.to_thread(self._ctx.__exit__, *exc)
+        return False
 
 
 def patrol_state(path: Optional[Path] = None) -> Dict[str, Any]:
@@ -430,122 +456,127 @@ async def run_patrol_once(
         queue_status = {}
     estop_active = bool(estop_fn())
 
-    state = _load_state(state_path)
-    bots_state: Dict[str, Any] = state.setdefault("bots", {})
-    report: List[Dict[str, Any]] = []
+    async with _PatrolStateLock(state_path):
+        state = _load_state(state_path)
+        bots_state: Dict[str, Any] = state.setdefault("bots", {})
+        report: List[Dict[str, Any]] = []
 
-    for bot_id, pump in sorted(pumps.items()):
-        entry: Dict[str, Any] = {"bot_id": bot_id}
-        try:
-            status = pump.status()
-            bot_state = bots_state.setdefault(str(bot_id), {})
-            space_id = getattr(pump, "space_id", None)
-            verdict = await asyncio.to_thread(
-                assess_pump,
-                status,
-                queue_status,
-                estop_active=estop_active,
-                bot_state=bot_state,
-                now=ts,
-                stall_seconds=stall_seconds,
-                space_id=space_id,
-                client=client,
-            )
-            entry.update(verdict)
-
-            # Bot 异常信源：泵的 stuck 上报（全路失败）逐条汇入通报。
-            # event_id 由内容派生，alert_push 台账去重，重复观测不重发。
-            for note in getattr(pump, "tried_reports", []) or []:
-                item_id = str(note.get("item_id") or "")
-                tried = note.get("tried") or []
-                digest = hashlib.sha256(
-                    json.dumps(tried, sort_keys=True, default=str).encode("utf-8")
-                ).hexdigest()[:12]
-                anomaly_notifier(
-                    str(bot_id),
-                    f"stuck:{bot_id}:{item_id}:{digest}",
-                    "一件活换了几种办法都没做成，已停下等你看一眼。",
-                    account=getattr(pump, "owner_account_id", None) or None,
+        for bot_id, pump in sorted(pumps.items()):
+            entry: Dict[str, Any] = {"bot_id": bot_id}
+            try:
+                status = pump.status()
+                bot_state = bots_state.setdefault(str(bot_id), {})
+                space_id = getattr(pump, "space_id", None)
+                verdict = await asyncio.to_thread(
+                    assess_pump,
+                    status,
+                    queue_status,
+                    estop_active=estop_active,
+                    bot_state=bot_state,
+                    now=ts,
+                    stall_seconds=stall_seconds,
+                    space_id=space_id,
+                    client=client,
                 )
+                entry.update(verdict)
 
-            if verdict["verdict"] != "stalled":
-                entry["action"] = "none"
-                report.append(entry)
-                continue
-
-            # ── 护栏判定（TS 核心） ──
-            probation = probation_lookup(str(bot_id))
-            guard = await asyncio.to_thread(
-                _restart_guard,
-                probation=probation,
-                bot_state=bot_state,
-                now=ts,
-                window_seconds=window_seconds,
-                max_restarts=max_restarts,
-                probation_max_restarts=probation_max_restarts,
-                base_backoff_seconds=base_backoff_seconds,
-                space_id=space_id,
-                client=client,
-            )
-            recent = list(bot_state.get("restarts") or [])
-            if guard.get("action") == "escalated":
-                entry["action"] = "escalated"
-                if guard.get("escalate_notify"):
-                    window_bucket = guard.get("window_bucket")
-                    bot_state["escalated_window"] = window_bucket
-                    notifier(
-                        f"escalation:{bot_id}:{window_bucket}",
-                        f"Bot 反复停摆：{bot_id}",
-                        f"{bot_id} 这一小时里已经自动拉起 {len(recent)} 次还是停摆，"
-                        "巡检不再自动拉起，需要你看一眼。",
+                # Bot 异常信源：泵的 stuck 上报（全路失败）逐条汇入通报。
+                # event_id 由内容派生，alert_push 台账去重，重复观测不重发。
+                for note in getattr(pump, "tried_reports", []) or []:
+                    item_id = str(note.get("item_id") or "")
+                    tried = note.get("tried") or []
+                    digest = hashlib.sha256(
+                        json.dumps(tried, sort_keys=True, default=str).encode("utf-8")
+                    ).hexdigest()[:12]
+                    anomaly_notifier(
+                        str(bot_id),
+                        f"stuck:{bot_id}:{item_id}:{digest}",
+                        "一件活换了几种办法都没做成，已停下等你看一眼。",
                         account=getattr(pump, "owner_account_id", None) or None,
                     )
-                    _audit(
-                        "patrol.restart_escalated",
-                        "escalated",
-                        {"bot_id": bot_id, "restarts_in_window": len(recent),
-                         "stall_reason": verdict["reason"]},
-                    )
-                report.append(entry)
-                continue
-            if guard.get("action") == "backoff_wait":
-                entry["action"] = "backoff_wait"
-                entry["backoff_seconds"] = guard.get("backoff_seconds")
-                report.append(entry)
-                continue
-            if guard.get("action") != "restart":
-                raise BotPatrolUnavailable(
-                    f"bot patrol core returned unknown guard action: "
-                    f"{guard.get('action')!r}")
 
-            # ── 拉起 ──
-            out = restarter(pump)
-            if asyncio.iscoroutine(out):
-                await out
-            recent.append(ts)
-            bot_state["restarts"] = recent
-            bot_state["snapshot_since"] = ts  # 拉起后重新计无进度时长
-            entry["action"] = "restarted"
-            entry["restarts_in_window"] = len(recent)
-            _audit(
-                "patrol.restart",
-                "success",
-                {"bot_id": bot_id, "stall_reason": verdict["reason"],
-                 "restarts_in_window": len(recent), "probation": probation},
-            )
-            notifier(
-                f"restart:{bot_id}:{int(ts)}",
-                f"Bot 已自动拉起：{bot_id}",
-                f"{bot_id} 刚才停摆了（{verdict['reason']}），巡检已自动拉起，"
-                "它会接着干手头的活。",
-                account=getattr(pump, "owner_account_id", None) or None,
-            )
-        except Exception as exc:  # noqa: BLE001 - 单 Bot 失败不拖垮整轮
-            logger.warning("patrol failed for bot %s", bot_id, exc_info=True)
-            entry["verdict"] = "error"
-            entry["action"] = "none"
-            entry["error"] = type(exc).__name__
-        report.append(entry)
+                if verdict["verdict"] != "stalled":
+                    entry["action"] = "none"
+                    report.append(entry)
+                    continue
+
+                # ── 护栏判定（TS 核心） ──
+                probation = probation_lookup(str(bot_id))
+                guard = await asyncio.to_thread(
+                    _restart_guard,
+                    probation=probation,
+                    bot_state=bot_state,
+                    now=ts,
+                    window_seconds=window_seconds,
+                    max_restarts=max_restarts,
+                    probation_max_restarts=probation_max_restarts,
+                    base_backoff_seconds=base_backoff_seconds,
+                    space_id=space_id,
+                    client=client,
+                )
+                recent = list(bot_state.get("restarts") or [])
+                if guard.get("action") == "escalated":
+                    entry["action"] = "escalated"
+                    if guard.get("escalate_notify"):
+                        window_bucket = guard.get("window_bucket")
+                        bot_state["escalated_window"] = window_bucket
+                        notifier(
+                            f"escalation:{bot_id}:{window_bucket}",
+                            f"Bot 反复停摆：{bot_id}",
+                            f"{bot_id} 这一小时里已经自动拉起 {len(recent)} 次还是停摆，"
+                            "巡检不再自动拉起，需要你看一眼。",
+                            account=getattr(pump, "owner_account_id", None) or None,
+                        )
+                        _audit(
+                            "patrol.restart_escalated",
+                            "escalated",
+                            {"bot_id": bot_id, "restarts_in_window": len(recent),
+                             "stall_reason": verdict["reason"]},
+                        )
+                    report.append(entry)
+                    continue
+                if guard.get("action") == "backoff_wait":
+                    entry["action"] = "backoff_wait"
+                    entry["backoff_seconds"] = guard.get("backoff_seconds")
+                    report.append(entry)
+                    continue
+                if guard.get("action") != "restart":
+                    raise BotPatrolUnavailable(
+                        f"bot patrol core returned unknown guard action: "
+                        f"{guard.get('action')!r}")
+
+                # ── 拉起 ──
+                out = restarter(pump)
+                if asyncio.iscoroutine(out):
+                    await out
+                recent.append(ts)
+                bot_state["restarts"] = recent
+                bot_state["snapshot_since"] = ts  # 拉起后重新计无进度时长
+                entry["action"] = "restarted"
+                entry["restarts_in_window"] = len(recent)
+                _audit(
+                    "patrol.restart",
+                    "success",
+                    {"bot_id": bot_id, "stall_reason": verdict["reason"],
+                     "restarts_in_window": len(recent), "probation": probation},
+                )
+                notifier(
+                    f"restart:{bot_id}:{int(ts)}",
+                    f"Bot 已自动拉起：{bot_id}",
+                    f"{bot_id} 刚才停摆了（{verdict['reason']}），巡检已自动拉起，"
+                    "它会接着干手头的活。",
+                    account=getattr(pump, "owner_account_id", None) or None,
+                )
+            except Exception as exc:  # noqa: BLE001 - 单 Bot 失败不拖垮整轮
+                logger.warning("patrol failed for bot %s", bot_id, exc_info=True)
+                entry["verdict"] = "error"
+                entry["action"] = "none"
+                entry["error"] = type(exc).__name__
+            report.append(entry)
+        try:
+            _save_state(state, state_path)
+        except Exception:  # noqa: BLE001 - 落盘失败只记日志
+            logger.warning("patrol state save failed", exc_info=True)
 
     # ── 目标盯守（V3 主动）：同巡检链一轮，判定 TS 唯一权威 ──
     goal_report: List[Dict[str, Any]] = []
@@ -637,10 +668,6 @@ async def run_patrol_once(
         logger.warning("contract expiry poll failed", exc_info=True)
         contract_report["errors"] += 1
 
-    try:
-        _save_state(state, state_path)
-    except Exception:  # noqa: BLE001 - 落盘失败只记日志（护栏记忆丢失要在报告里如实标注）
-        logger.warning("patrol state save failed", exc_info=True)
     return {
         "at": ts,
         "estop_active": estop_active,

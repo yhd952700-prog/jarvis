@@ -175,6 +175,7 @@ def notify_event(
         lock=_LOCK, attempted=_ATTEMPTED,
         load_ledger=lambda: _load_ledger(),
         save_ledger=lambda ledger: _save_ledger(ledger),
+        ledger_path=_ledger_path(),
         kind=kind, item_id=event_id, id_field="event_id",
         payload=payload, account=account, sender=sender,
         log_label="事件推送",

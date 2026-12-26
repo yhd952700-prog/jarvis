@@ -371,6 +371,14 @@ def decrypt_payload(body: bytes, ua_private_key: Any, auth_b64: str) -> bytes:
 _LOCK = threading.Lock()
 
 
+def _store_write_txn():
+    """订阅库读改写跨进程写事务（进程内锁只串行化同进程线程）。"""
+    from src.common.atomic_write import json_ledger_write_txn
+
+    return json_ledger_write_txn(
+        _store_path(), lock=_LOCK, description="推送订阅库")
+
+
 def _load_store() -> Dict[str, Any]:
     try:
         loaded = json.loads(_store_path().read_text(encoding="utf-8"))
@@ -384,11 +392,11 @@ def _load_store() -> Dict[str, Any]:
 
 
 def _save_store(store: Dict[str, Any]) -> None:
-    push_dir().mkdir(parents=True, exist_ok=True)
+    from src.common.atomic_write import atomic_write_text
+
     path = _store_path()
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(store, ensure_ascii=False, indent=1), encoding="utf-8")
-    tmp.replace(path)
+    atomic_write_text(
+        path, json.dumps(store, ensure_ascii=False, indent=1))
     # 订阅库含 auth 密钥，与 VAPID 私钥同口径收紧到 0600（落地修正）。
     try:
         os.chmod(path, 0o600)
@@ -402,7 +410,7 @@ def push_enabled() -> bool:
 
 
 def set_push_enabled(enabled: bool) -> Dict[str, Any]:
-    with _LOCK:
+    with _store_write_txn():
         store = _load_store()
         store["enabled"] = bool(enabled)
         _save_store(store)
@@ -420,7 +428,7 @@ def add_subscription(account: str, subscription: Dict[str, Any]) -> Dict[str, An
     # 防 SSRF（P1 N2）：不合规 endpoint 拒绝保存（白名单域名 + 443 +
     # DNS 解析公网校验），不进订阅库、更不会被发送路径打到。
     endpoint = validate_push_endpoint(endpoint)
-    with _LOCK:
+    with _store_write_txn():
         store = _load_store()
         if not store.get("enabled"):
             raise ValueError("推送总开关还没开：先开启推送，再登记订阅。")
@@ -443,7 +451,7 @@ def add_subscription(account: str, subscription: Dict[str, Any]) -> Dict[str, An
 
 
 def remove_subscription(account: str, endpoint: str) -> Dict[str, Any]:
-    with _LOCK:
+    with _store_write_txn():
         store = _load_store()
         before = len(store["subscriptions"])
         store["subscriptions"] = [
@@ -566,11 +574,12 @@ def send_push(
             failed += 1
         else:
             failed += 1
-    for endpoint in dead:
-        with _LOCK:
+    if dead:
+        with _store_write_txn():
             store = _load_store()
             store["subscriptions"] = [
-                row for row in store["subscriptions"] if row.get("endpoint") != endpoint
+                row for row in store["subscriptions"]
+                if row.get("endpoint") not in dead
             ]
             _save_store(store)
     return {"sent": sent, "failed": failed, "expired_removed": len(dead)}

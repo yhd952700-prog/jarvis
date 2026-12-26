@@ -168,6 +168,7 @@ def _notify(
         lock=_LOCK, attempted=_ATTEMPTED,
         load_ledger=lambda: _load_ledger(),
         save_ledger=lambda ledger: _save_ledger(ledger),
+        ledger_path=_ledger_path(),
         kind=kind, item_id=approval_id, id_field="approval_id",
         payload=payload, account=account, sender=sender,
         log_label="待批推送", include_url=True,

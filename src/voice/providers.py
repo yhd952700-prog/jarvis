@@ -50,6 +50,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
@@ -60,6 +61,9 @@ from .tts import DEFAULT_VOICE, SynthResult, synthesize_speech, tts_status
 from .wake import WAKE_WORD, contains_wake_word, wake_status
 
 logger = logging.getLogger("jarvis.voice.providers")
+
+#: TTS 花费台账写事务进程内锁（跨进程靠 json_ledger_write_txn 文件锁）。
+_TTS_SPEND_LOCK = threading.RLock()
 
 _CLOUD_HINT = (
     "云端语音还没配好：设置 JARVIS_VOICE_OPENAI_BASE_URL 与 "
@@ -299,10 +303,10 @@ def _save_tts_spend(ledger: Dict[str, Any]) -> None:
     """写台账：临时文件 + 原子替换；写失败只记日志（本次已花过，不重算）。"""
     path = _tts_spend_path()
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(ledger, ensure_ascii=False, sort_keys=True), encoding="utf-8")
-        os.replace(tmp, path)
+        from src.common.atomic_write import atomic_write_text
+
+        atomic_write_text(
+            path, json.dumps(ledger, ensure_ascii=False, sort_keys=True))
     except Exception as exc:  # noqa: BLE001 - 台账写失败不许拖垮语音
         logger.warning("云端 TTS 台账写失败：%s（%s）", path, exc)
 
@@ -490,6 +494,19 @@ def record_tts_spend(
     以未绑余数呈现。失败调用不记账。"""
     if cost_usd <= 0:
         return
+    # 读改写整段进跨进程写事务：并发记账后写者覆盖先写者会少记花费、
+    # 预算上限被绕过（此前无任何锁）。
+    from src.common.atomic_write import json_ledger_write_txn
+
+    with json_ledger_write_txn(
+            _tts_spend_path(), lock=_TTS_SPEND_LOCK,
+            description="云端 TTS 花费台账"):
+        _record_tts_spend_locked(cost_usd, now=now, space_id=space_id)
+
+
+def _record_tts_spend_locked(
+    cost_usd: float, now: Optional[datetime] = None, space_id: str = ""
+) -> None:
     ledger = _load_tts_spend()
     day_key, month_key = _today_month_keys(now)
     ledger["days"][day_key] = round(float(ledger["days"].get(day_key) or 0.0) + cost_usd, 6)

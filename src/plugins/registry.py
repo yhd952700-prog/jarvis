@@ -10,6 +10,7 @@ Provides:
 
 import json
 import os
+import threading
 from typing import Dict, Any, Optional, List, Tuple
 from pathlib import Path
 
@@ -46,6 +47,7 @@ class PluginRegistry:
                 "请设置 JARVIS_WORKSPACE_ROOT 指向可写目录后重试。"
             ) from exc
         self._registry: Dict[str, Dict[str, Any]] = {}
+        self._lock = threading.RLock()
         self._load_registry()
 
     @staticmethod
@@ -75,13 +77,26 @@ class PluginRegistry:
                 self._registry = {}
 
     def _save_registry(self) -> None:
-        """Save registry to persistent storage."""
+        """Save registry to persistent storage (atomic replace)."""
+        from ..common.atomic_write import atomic_write_text
+
         data = {
             "version": 1,
             "saved_at": __import__('time').time(),
             "plugins": self._registry,
         }
-        self.registry_path.write_text(json.dumps(data, indent=2))
+        atomic_write_text(self.registry_path, json.dumps(data, indent=2))
+
+    def _write_txn(self):
+        """读改写跨进程写事务：锁内重读盘上注册表再改。
+
+        此前实例只在构造时读一次，之后拿陈旧内存整份覆盖——
+        另一实例/进程登记的插件会被静默抹掉。
+        """
+        from ..common.atomic_write import json_ledger_write_txn
+
+        return json_ledger_write_txn(
+            self.registry_path, lock=self._lock, description="插件注册表")
 
     # ==================== Plugin Registration ====================
 
@@ -99,6 +114,11 @@ class PluginRegistry:
         """
         plugin_id = metadata.name.lower().replace(" ", "_")
 
+        with self._write_txn():
+            self._load_registry()
+            return self._register_locked(metadata, plugin_id, compatibility)
+
+    def _register_locked(self, metadata, plugin_id, compatibility=None) -> str:
         self._registry[plugin_id] = {
             "name": metadata.name,
             "version": metadata.version,
@@ -121,12 +141,14 @@ class PluginRegistry:
 
     def unregister_plugin(self, plugin_id: str) -> bool:
         """Unregister a plugin from the registry."""
-        if plugin_id in self._registry:
-            del self._registry[plugin_id]
-            self._save_registry()
-            print(f"Plugin unregistered: {plugin_id}")
-            return True
-        return False
+        with self._write_txn():
+            self._load_registry()
+            if plugin_id in self._registry:
+                del self._registry[plugin_id]
+                self._save_registry()
+                print(f"Plugin unregistered: {plugin_id}")
+                return True
+            return False
 
     # ==================== Compatibility Checking ====================
 
@@ -234,12 +256,15 @@ class PluginRegistry:
 
     def reload(self) -> None:
         """Reload registry from disk."""
-        self._load_registry()
+        with self._lock:
+            self._load_registry()
 
     def export_registry(self, path: Optional[str] = None) -> str:
         """Export registry to a JSON file path."""
+        from ..common.atomic_write import atomic_write_text
+
         export_path = Path(path) if path else self.registry_path
-        export_path.write_text(json.dumps(self._registry, indent=2))
+        atomic_write_text(export_path, json.dumps(self._registry, indent=2))
         return str(export_path)
 
     def import_registry(self, path: str) -> int:
@@ -248,12 +273,13 @@ class PluginRegistry:
             with open(path, 'r', encoding='utf-8') as f:
                 imported = json.load(f)
 
-            count = 0
-            for plugin_id, info in imported.get("plugins", {}).items():
-                self._registry[plugin_id] = info
-                count += 1
-
-            self._save_registry()
+            with self._write_txn():
+                self._load_registry()
+                count = 0
+                for plugin_id, info in imported.get("plugins", {}).items():
+                    self._registry[plugin_id] = info
+                    count += 1
+                self._save_registry()
             return count
         except Exception as e:
             print(f"Error importing registry: {e}")
@@ -264,11 +290,16 @@ class PluginRegistry:
 _default_registry: Optional[PluginRegistry] = None
 
 
+_default_registry_lock = threading.Lock()
+
+
 def get_plugin_registry() -> PluginRegistry:
     """Get the default Plugin Registry instance."""
     global _default_registry
     if _default_registry is None:
-        _default_registry = PluginRegistry()
+        with _default_registry_lock:
+            if _default_registry is None:
+                _default_registry = PluginRegistry()
     return _default_registry
 
 

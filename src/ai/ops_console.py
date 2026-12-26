@@ -87,7 +87,11 @@ def default_state_path() -> Path:
 
 
 class OpsStateStore:
-    """Single JSON file for ops-console control state. Thread-safe."""
+    """Single JSON file for ops-console control state.
+
+    Mutations are serialized in-process and cross-process
+    (json_ledger_write_txn); reads see old or new file atomically.
+    """
 
     def __init__(self, path: Optional[Path] = None) -> None:
         self.path = Path(path) if path is not None else default_state_path()
@@ -101,13 +105,18 @@ class OpsStateStore:
             return {}
 
     def _save(self, data: Dict[str, Any]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-        tmp.replace(self.path)
+        from src.common.atomic_write import atomic_write_text
+
+        atomic_write_text(
+            self.path, json.dumps(data, ensure_ascii=False, indent=1))
 
     def _mutate(self, fn: Callable[[Dict[str, Any]], Any]) -> Any:
-        with self._lock:
+        # 读改写整段进跨进程写事务（进程内 RLock 只串行化同进程线程，
+        # 两网关进程并发暂停/接管会互相覆盖）。
+        from src.common.atomic_write import json_ledger_write_txn
+
+        with json_ledger_write_txn(
+                self.path, lock=self._lock, description="运营台状态"):
             data = self._load()
             result = fn(data)
             self._save(data)
