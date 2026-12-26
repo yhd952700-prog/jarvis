@@ -78,7 +78,10 @@ Cross-platform determinism: the final write goes through
 ``.gitattributes`` checks the committed SBOM out as LF — that mismatch
 alone made the Windows ``--check`` fail on every line), normalises CR
 characters that a CRLF checkout of ``requirements.txt`` could leak into
-cyclonedx-py's per-component descriptions, normalises ported-module
+cyclonedx-py's per-component descriptions, drops the hashed lock's
+``--hash=`` tokens cyclonedx-py joins into those descriptions (the
+structured ``externalReferences[].hashes`` are kept), normalises
+ported-module
 paths to forward slashes, and sorts components/dependencies with
 explicit tie-breakers. The byte comparison itself is unchanged.
 
@@ -150,14 +153,28 @@ PORTED_UPSTREAM_FAMILIES = (
 )
 
 
+_HASH_TOKEN = re.compile(r"\s+--hash=[^\s]+")
+
+
 def _normalize_text(value: str) -> str:
-    """CRLF/CR -> LF, trailing line breaks stripped.
+    """CRLF/CR -> LF, trailing line breaks stripped, hash tokens dropped.
 
     SBOM string fields are line-oriented (names, versions, one-line
     descriptions such as cyclonedx-py's ``requirements line N: ...``);
     a CRLF checkout of an input file must not leak ``\\r`` into them.
+
+    Since ``requirements.txt`` became a hashed lock
+    (``uv pip compile --generate-hashes``), cyclonedx-py also joins
+    every ``--hash=sha256:...`` continuation into the component
+    description, duplicating the structured
+    ``externalReferences[].hashes`` it already emits and bloating the
+    SBOM by ~1MB (CI 51955255380 Windows SBOM Repro: committed
+    1,289,064 bytes vs fresh 2,288,486). The canonical description
+    keeps the pin line only; the hashes stay in their structured
+    field, so no supply-chain information is lost.
     """
-    return value.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n")
+    value = value.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n")
+    return _HASH_TOKEN.sub("", value)
 
 
 def _canonicalize(obj):

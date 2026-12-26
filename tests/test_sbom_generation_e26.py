@@ -233,6 +233,42 @@ def test_canonical_write_normalizes_crlf_and_ordering(tmp_path):
     assert candidate.read_bytes() == SBOM.read_bytes()
 
 
+def test_canonical_write_strips_hash_tokens_from_descriptions(tmp_path):
+    """Hashed-lock 回归 (CI 51955255380 Windows SBOM Repro):
+    requirements.txt 带 --generate-hashes 后 cyclonedx-py 把每个
+    --hash=sha256:... 续行拼进组件 description, 与结构化
+    externalReferences[].hashes 重复且使 fresh 生成比 committed
+    大 ~1MB。规范化写入必须剥掉描述里的 hash 串、保留结构化
+    hashes, 剥后与 committed 字节一致。"""
+    gen = _load_script()
+    data = json.loads(SBOM.read_text(encoding="utf-8"))
+    structured = {}
+    for component in data["components"]:
+        refs = component.get("externalReferences") or []
+        hashes = [h for ref in refs for h in ref.get("hashes") or []]
+        if hashes:
+            structured[component["name"]] = hashes
+        if component["name"] == "aiofile":
+            component["description"] += (
+                "     --hash=sha256:" + "a" * 64
+                + "     --hash=sha256:" + "b" * 64)
+    # The hashed lock's structured hashes are part of the SBOM;
+    # stripping the description tokens must not drop them.
+    assert structured, "committed SBOM carries no structured hashes"
+    candidate = tmp_path / "sbom.json"
+    candidate.write_bytes(
+        (json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+        .encode("utf-8"))
+    gen.append_native_components(candidate)
+    gen.append_ported_components(candidate)
+    gen.append_dual_engine_components(candidate)
+    gen.append_frontend_components(candidate)
+    gen.append_dev_gate_components(candidate)
+    gen.append_trimmed_components(candidate)
+    gen.pin_requirements_licenses(candidate)
+    assert candidate.read_bytes() == SBOM.read_bytes()
+
+
 def test_ported_components_normalize_backslash_paths(tmp_path, monkeypatch):
     """登记文件里 jarvis_path/upstream_paths 写成反斜杠 + CRLF 文件内容,
     生成的移植组件必须与正斜杠登记完全一致。"""
