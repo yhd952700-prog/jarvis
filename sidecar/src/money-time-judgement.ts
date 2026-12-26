@@ -112,8 +112,12 @@ function judgeParse(state: string): void {
       "naive local time rejected; store UTC");
   }
 }
-// Decimal string -> exact rational num/den (den > 0)
+// Decimal string -> exact rational num/den (den > 0).
+// Length/exponent caps (exchange-sweep 2026-12-26): an
+// unbounded digit string or 1e10000 went straight into
+// exact BigInt arithmetic; a rate is a short decimal.
 function rateRational(v: string): [bigint, bigint] | null {
+  if (v.trim().length > 64) return null;
   const m = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/
     .exec(v.trim());
   if (!m || (m[2] === "" && !m[3])) return null;
@@ -122,7 +126,7 @@ function rateRational(v: string): [bigint, bigint] | null {
   if (m[1] === "-") num = -num;
   let den = 10n ** BigInt(frac.length);
   const exp = m[4] ? BigInt(m[4]) : 0n;
-  if (exp > 10000n || exp < -10000n) return null;
+  if (exp > 30n || exp < -30n) return null;
   if (exp >= 0n) num *= 10n ** exp;
   else den *= 10n ** (-exp);
   return [num, den];
@@ -185,9 +189,16 @@ function gate(method: string, p: Facts): Verdict {
       const asOf = epochUsOrNull(p, "as_of_us");
       const now = epochUsOrNull(p, "now_us");
       const maxAge = p["max_age_seconds"];
-      if (asOf === null || now === null ||
-          typeof maxAge !== "number" ||
-          !Number.isFinite(maxAge)) return invalid();
+      if (asOf === null || now === null) return invalid();
+      // Integer bound at the core, not only the gateway
+      // field: float/negative/31-day ages passed internal
+      // callers (exchange-sweep 2026-12-26).
+      if (typeof maxAge !== "number" ||
+          !Number.isSafeInteger(maxAge) ||
+          maxAge < 0 || maxAge > 86400 * 30) {
+        return fail("bad_max_age",
+          "fx max_age_seconds must be int in [0, 2592000]");
+      }
       const ageUs = now - asOf;
       if (ageUs < 0 || ageUs > maxAge * 1000000) {
         return fail("snapshot_stale",
@@ -201,6 +212,21 @@ function gate(method: string, p: Facts): Verdict {
       if (rate[0] <= 0n) {
         return fail("rate_not_positive",
           "fx rate must be positive");
+      }
+      // Magnitude band (exchange-sweep 2026-12-26): the
+      // exponent set's real pairs sit far inside
+      // [1e-9, 1e9]; outside is junk, not a rate.
+      if (rate[0] > rate[1] * 1000000000n ||
+          rate[0] * 1000000000n < rate[1]) {
+        return fail("rate_out_of_range",
+          "fx rate outside [1e-9, 1e9]");
+      }
+      // Same-currency conversion at rate != 1 silently
+      // created/destroyed money.
+      if (fromCurrency === toCurrency &&
+          rate[0] !== rate[1]) {
+        return fail("same_currency_rate",
+          "same-currency fx rate must be 1");
       }
       const expFrom = exponent(fromCurrency);
       const minor = minorBig(p, "minor");

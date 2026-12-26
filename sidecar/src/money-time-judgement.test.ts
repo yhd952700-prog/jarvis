@@ -94,6 +94,21 @@ test("convert refusals fail closed", () => {
     MoneyTimeCoreError);
   assert.throws(() => convert({ rate_parse_ok: false, rate: "" }),
     MoneyTimeCoreError);
+  // exchange-sweep 2026-12-26: same-currency rate != 1,
+  // out-of-band magnitude, non-integer max_age refuse.
+  assert.throws(() => convert({ to_currency: "USD",
+    snapshot_to: "USD", rate: "2" }), MoneyTimeCoreError);
+  assert.equal(convert({ to_currency: "USD",
+    snapshot_to: "USD", rate: "1.00" }).minor, "10000");
+  for (const rate of ["1e10000", "1e-10000",
+    "10000000000", "0.0000000001", "9".repeat(5000)]) {
+    assert.throws(() => convert({ rate }),
+      MoneyTimeCoreError);
+  }
+  for (const max_age_seconds of [-1, 3600.5, 86400 * 31]) {
+    assert.throws(() => convert({ max_age_seconds }),
+      MoneyTimeCoreError);
+  }
 });
 
 test("space mismatch and unknown method refuse", () => {

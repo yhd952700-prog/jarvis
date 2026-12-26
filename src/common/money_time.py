@@ -121,35 +121,78 @@ def format_in_zone(dt_utc: datetime, zone_name: str) -> str:
     return verdict["formatted"]
 
 
+def _probe_rate(value) -> tuple[bool, str]:
+    """Rate probe: exact types only, typed fact for TS.
+
+    A float rate was accepted despite the no-float-money
+    rule, ``Decimal(str(...))`` coerced junk containers,
+    and a huge int crashed on the int->str digit limit
+    (exchange-sweep 2026-12-26). Only str/int/Decimal
+    (never bool/float) are exact rate facts.
+    """
+    if isinstance(value, bool) or not isinstance(
+            value, (str, int, Decimal)):
+        return False, ""
+    if isinstance(value, int):
+        if abs(value) > 10 ** 18:
+            return False, ""
+        text = str(value)
+    elif isinstance(value, Decimal):
+        if not value.is_finite():
+            return False, ""
+        text = str(value)
+    else:
+        text = value.strip()
+        if not text or "_" in text:
+            return False, ""
+    if len(text) > 64:
+        return False, ""
+    try:
+        rate = Decimal(text)
+    except InvalidOperation:
+        return False, ""
+    if not rate.is_finite():
+        return False, ""
+    return True, str(rate)
+
+
 def convert_money(money: Money, to_currency: str, snapshot: dict, *,
                   now_utc: str, max_age_seconds: int) -> Money:
     """按汇率快照换算；快照须带来源+时刻且未过期，否则拒绝。"""
+    # Non-dict snapshot crashed AttributeError; non-text
+    # source/from/to/as_of passed by str() coercion. Probe
+    # reports empty facts and the TS core refuses.
+    snap = snapshot if isinstance(snapshot, dict) else {}
+    as_of = snap.get("as_of_utc")
     as_of_state, as_of_us = _probe_utc(
-        str(snapshot.get("as_of_utc") or ""))
+        as_of if isinstance(as_of, str) else "")
     now_state, now_us = _probe_utc(now_utc)
-    try:
-        rate = Decimal(str(snapshot.get("rate")))
-        rate_ok, rate_text = True, str(rate)
-    except InvalidOperation:
-        rate_ok, rate_text = False, ""
+    rate_ok, rate_text = _probe_rate(snap.get("rate"))
+    source = snap.get("source")
+    snap_from = snap.get("from")
+    snap_to = snap.get("to")
     try:
         verdict = _judge("convert", {
             "minor": str(money.minor),
             "from_currency": money.currency,
             "to_currency": to_currency
             if isinstance(to_currency, str) else "",
-            "snapshot_from": str(snapshot.get("from") or ""),
-            "snapshot_to": str(snapshot.get("to") or ""),
-            "has_source": bool(
-                str(snapshot.get("source") or "").strip()),
+            "snapshot_from": snap_from
+            if isinstance(snap_from, str) else "",
+            "snapshot_to": snap_to
+            if isinstance(snap_to, str) else "",
+            "has_source": isinstance(source, str)
+            and bool(source.strip()),
             "as_of_state": as_of_state, "as_of_us": as_of_us,
             "now_state": now_state, "now_us": now_us,
-            "max_age_seconds": max_age_seconds,
+            "max_age_seconds": max_age_seconds
+            if isinstance(max_age_seconds, int)
+            and not isinstance(max_age_seconds, bool) else -1,
             "rate_parse_ok": rate_ok, "rate": rate_text,
         })
     except ValueError as exc:
         if str(exc) == "bad timestamp":
-            bad = snapshot.get("as_of_utc") \
+            bad = snap.get("as_of_utc") \
                 if as_of_state == "bad" else now_utc
             raise ValueError(
                 f"bad timestamp: {str(bad or '')!r}") from exc
