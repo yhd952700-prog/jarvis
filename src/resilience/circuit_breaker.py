@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Callable, Optional, Tuple, Type
 
+from src.common import circuit_value as _cv
 from src.common.circuit_breaking import BreakerCore, BreakerUnavailable
 from src.resilience.decorator import CallDecoratorMixin
 
@@ -28,8 +29,12 @@ _state_listeners_lock = threading.Lock()
 
 def register_state_listener(fn) -> None:
     """登记状态迁移监听器（跳闸时以事件 dict 回调，best-effort）。"""
+    if not callable(fn):
+        raise ValueError("state listener must be callable")
     with _state_listeners_lock:
         if fn not in _state_listeners:
+            if len(_state_listeners) >= _cv.MAX_LISTENERS:
+                raise ValueError("too many state listeners")
             _state_listeners.append(fn)
 
 
@@ -47,7 +52,7 @@ class CircuitOpenError(Exception):
     """Raised when a call is rejected because the circuit is open."""
 
     def __init__(self, name: str = "circuit_breaker", message: str = None):
-        self.name = name
+        self.name = _cv.name_or_empty(name) or "circuit_breaker"
         super().__init__(
             message or f"Circuit breaker '{name}' is OPEN. Calls are rejected."
         )
@@ -64,16 +69,26 @@ class CircuitBreakerMetrics:
     last_success_time: Optional[float] = None
     last_state_change_time: Optional[float] = None
 
+    def __post_init__(self) -> None:
+        for field in ("total_calls", "success_calls", "failure_calls",
+                      "rejected_calls", "state_changes"):
+            setattr(self, field, _cv.count(getattr(self, field)))
+        for field in ("last_failure_time", "last_success_time",
+                      "last_state_change_time"):
+            setattr(self, field, _cv.moment(getattr(self, field)))
+
     def to_dict(self) -> dict:
+        # 读面同清洗：存量/篡改后的垃圾计数不骑行进健康面。
         return {
-            "total_calls": self.total_calls,
-            "success_calls": self.success_calls,
-            "failure_calls": self.failure_calls,
-            "rejected_calls": self.rejected_calls,
-            "state_changes": self.state_changes,
-            "last_failure_time": self.last_failure_time,
-            "last_success_time": self.last_success_time,
-            "last_state_change_time": self.last_state_change_time,
+            "total_calls": _cv.count(self.total_calls),
+            "success_calls": _cv.count(self.success_calls),
+            "failure_calls": _cv.count(self.failure_calls),
+            "rejected_calls": _cv.count(self.rejected_calls),
+            "state_changes": _cv.count(self.state_changes),
+            "last_failure_time": _cv.moment(self.last_failure_time),
+            "last_success_time": _cv.moment(self.last_success_time),
+            "last_state_change_time": _cv.moment(
+                self.last_state_change_time),
         }
 
     def reset(self) -> None:
@@ -87,6 +102,16 @@ class CircuitBreakerConfig:
     half_open_limit: int = 1
     expected_exceptions: Tuple[Type[Exception], ...] = (Exception,)
     name: str = "default"
+
+    def __post_init__(self) -> None:
+        self.failure_threshold = _cv.threshold(
+            "failure_threshold", self.failure_threshold)
+        self.recovery_timeout = _cv.reset_timeout(self.recovery_timeout)
+        self.half_open_limit = _cv.threshold(
+            "half_open_limit", self.half_open_limit)
+        self.expected_exceptions = _cv.expected_exceptions(
+            self.expected_exceptions)
+        self.name = _cv.name(self.name)
 
 
 class CircuitBreaker(CallDecoratorMixin):
@@ -104,7 +129,8 @@ class CircuitBreaker(CallDecoratorMixin):
             failure_threshold=failure_threshold,
             recovery_timeout=recovery_timeout,
             half_open_limit=half_open_limit,
-            expected_exceptions=expected_exceptions or (Exception,),
+            expected_exceptions=(Exception,) if expected_exceptions is None
+            else expected_exceptions,
             name=name,
         )
         self._metrics = CircuitBreakerMetrics()
@@ -125,10 +151,21 @@ class CircuitBreaker(CallDecoratorMixin):
             changes = self._metrics.state_changes
         if new == "open":
             _notify_state_listeners({
-                "name": self._config.name,
+                "name": self._core.name,
                 "state": CircuitState.OPEN.value,
                 "state_changes": changes,
             })
+
+    @property
+    def config(self) -> CircuitBreakerConfig:
+        # 副本：外部改 config 不得与 core 判定脱节/崩 _open_error。
+        return CircuitBreakerConfig(
+            failure_threshold=self._core.fail_max,
+            recovery_timeout=self._core.reset_timeout,
+            half_open_limit=self._core.success_threshold,
+            expected_exceptions=self._config.expected_exceptions,
+            name=self._core.name,
+        )
 
     @property
     def state(self) -> CircuitState:
@@ -145,16 +182,17 @@ class CircuitBreaker(CallDecoratorMixin):
 
     def _open_error(self) -> CircuitOpenError:
         return CircuitOpenError(
-            name=self._config.name,
+            name=self._core.name,
             message=(
-                f"Circuit breaker '{self._config.name}' is OPEN. "
+                f"Circuit breaker '{self._core.name}' is OPEN. "
                 f"Failures: {self._core.fail_counter}/"
-                f"{self._config.failure_threshold}. "
-                f"Retry after: {self._config.recovery_timeout:.1f}s"
+                f"{self._core.fail_max}. "
+                f"Retry after: {self._core.reset_timeout:.1f}s"
             ),
         )
 
     def call(self, func: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        func = _cv.callable_func(func)
         try:
             result = self._core.call(func, *args, **kwargs)
         except BreakerUnavailable:
@@ -209,8 +247,8 @@ class CircuitBreaker(CallDecoratorMixin):
 
     def __repr__(self) -> str:
         return (
-            f"CircuitBreaker(name={self._config.name!r}, "
+            f"CircuitBreaker(name={self._core.name!r}, "
             f"state={self.state.value}, "
             f"failures={self._core.fail_counter}/"
-            f"{self._config.failure_threshold})"
+            f"{self._core.fail_max})"
         )

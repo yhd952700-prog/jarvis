@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import Any, Callable, Dict, List, Optional, Set
 
+from src.common import circuit_value as _cv
 from src.common.circuit_breaking import BreakerCore, BreakerShellMixin
 
 from .model_registry_extended import (
@@ -163,7 +164,7 @@ class CircuitBreaker(BreakerShellMixin):
     _breaker_state_enum = CircuitBreakerState
 
     def _breaker_open_threshold(self) -> int:
-        return self.failure_threshold
+        return self._core.fail_max
 
     def __init__(
         self,
@@ -177,20 +178,38 @@ class CircuitBreaker(BreakerShellMixin):
         last_failure_time: float = 0.0,
         last_success_time: float = 0.0,
     ):
-        self.model_id = model_id
-        self.failure_threshold = failure_threshold
-        self.success_threshold = success_threshold
-        self.reset_timeout = reset_timeout
-        self.last_failure_time = last_failure_time
-        self.last_success_time = last_success_time
+        if not isinstance(state, CircuitBreakerState):
+            raise ValueError("state must be a CircuitBreakerState member")
+        self.model_id = _cv.name(model_id)
+        self.failure_threshold = _cv.threshold(
+            "failure_threshold", failure_threshold)
+        self.success_threshold = _cv.threshold(
+            "success_threshold", success_threshold)
+        self.reset_timeout = _cv.reset_timeout(reset_timeout)
+        failure_count = _cv.restore_count("failure_count", failure_count)
+        success_count = _cv.restore_count("success_count", success_count)
+        self.last_failure_time = _cv.epoch(
+            "last_failure_time", last_failure_time)
+        self.last_success_time = _cv.epoch(
+            "last_success_time", last_success_time)
         self._core = BreakerCore(
-            fail_max=failure_threshold,
-            reset_timeout=reset_timeout,
-            success_threshold=success_threshold,
-            name=f"model:{model_id}",
+            fail_max=self.failure_threshold,
+            reset_timeout=self.reset_timeout,
+            success_threshold=self.success_threshold,
+            name=f"model:{self.model_id}",
         )
-        if state == CircuitBreakerState.OPEN or failure_count >= failure_threshold:
-            for _ in range(failure_threshold):
+        # 恢复语义：部分失败计数真恢复（旧实现 <阈值直接丢弃）；
+        # 半开先跳闸进半开再重放成功计数，达阈值自然关闭。
+        if state == CircuitBreakerState.OPEN \
+                or failure_count >= self.failure_threshold:
+            for _ in range(self.failure_threshold):
+                self._core.record_failure()
+        elif state == CircuitBreakerState.HALF_OPEN:
+            self._core.force_half_open()
+            for _ in range(min(success_count, self.success_threshold)):
+                self._core.record_success()
+        else:
+            for _ in range(failure_count):
                 self._core.record_failure()
 
     def record_failure(self) -> None:

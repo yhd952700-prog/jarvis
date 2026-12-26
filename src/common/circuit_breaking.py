@@ -16,11 +16,12 @@ fail-closed：参数非法抛 ValueError；pybreaker 缺失抛 RuntimeError，
 
 from __future__ import annotations
 
-import math
 import threading
 import time
 import weakref
 from typing import Any, Callable, Optional
+
+from src.common import circuit_value as _cv
 
 __all__ = ["BreakerCore", "BreakerShellMixin", "BreakerUnavailable",
            "breaker_snapshot"]
@@ -30,7 +31,7 @@ class BreakerUnavailable(RuntimeError):
     """熔断打开期间的拒绝（适配层统一异常，壳层再翻译为自有类型）。"""
 
     def __init__(self, name: str = "circuit_breaker"):
-        self.name = name
+        self.name = _cv.name_or_empty(name) or "circuit_breaker"
         super().__init__(f"Circuit breaker '{name}' is OPEN. Calls are rejected.")
 
 
@@ -64,12 +65,6 @@ def _state_name(state: Any) -> str:
     return _STATE_NAMES.get(str(raw), str(raw).lower())
 
 
-def _check_positive_int(name: str, value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-        raise ValueError(f"{name} must be a positive int")
-    return value
-
-
 class BreakerCore:
     """pybreaker 适配核心：判定唯一权威在 pybreaker，本类只做外壳。"""
 
@@ -83,26 +78,21 @@ class BreakerCore:
         name: str = "default",
         on_state_change: Optional[Callable[[str, str], None]] = None,
     ):
-        _check_positive_int("fail_max", fail_max)
-        _check_positive_int("success_threshold", success_threshold)
-        if (isinstance(reset_timeout, bool)
-                or not isinstance(reset_timeout, (int, float))
-                or not math.isfinite(float(reset_timeout))
-                or float(reset_timeout) <= 0):
-            raise ValueError("reset_timeout must be a positive number")
-        if (not isinstance(expected_exceptions, tuple)
-                or not expected_exceptions
-                or not all(isinstance(e, type) and issubclass(e, BaseException)
-                           for e in expected_exceptions)):
-            raise ValueError("expected_exceptions must be a non-empty tuple of exception types")
+        fail_max = _cv.threshold("fail_max", fail_max)
+        success_threshold = _cv.threshold(
+            "success_threshold", success_threshold)
+        reset_timeout = _cv.reset_timeout(reset_timeout)
+        expected_exceptions = _cv.expected_exceptions(expected_exceptions)
+        on_state_change = _cv.listener(on_state_change)
+        name = _cv.name(name)
         try:
             import pybreaker
         except Exception as exc:  # fail-closed，不回落手写状态机
             raise RuntimeError("pybreaker unavailable for circuit breaking") from exc
 
-        self.name = str(name)
+        self.name = name
         self.fail_max = fail_max
-        self.reset_timeout = float(reset_timeout)
+        self.reset_timeout = reset_timeout
         self.success_threshold = success_threshold
         self._expected = expected_exceptions
         self._on_state_change = on_state_change
@@ -123,7 +113,7 @@ class BreakerCore:
 
         self._cb = pybreaker.CircuitBreaker(
             fail_max=fail_max,
-            reset_timeout=float(reset_timeout),
+            reset_timeout=reset_timeout,
             success_threshold=success_threshold,
             exclude=[_Excluded],
             listeners=[_Listener()],
@@ -158,6 +148,7 @@ class BreakerCore:
 
     # -- 调用 ------------------------------------------------------------
     def call(self, func: Callable, *args: Any, **kwargs: Any) -> Any:
+        func = _cv.callable_func(func)
         executed = []
 
         def _inner():
@@ -203,6 +194,17 @@ class BreakerCore:
             self._cb.close()
             self._opened_at = None
 
+    def force_half_open(self) -> None:
+        """恢复/壳赋值用：先跳闸（若未开）再进半开，迁移仍归 pybreaker。"""
+        with self._lock:
+            if self.state == "half_open":
+                return
+            if self.state == "closed":
+                for _ in range(self.fail_max):
+                    self.record_failure()
+            self._cb.half_open()
+            self._opened_at = None
+
 
 class _CountedFailure(Exception):
     pass
@@ -225,8 +227,9 @@ def breaker_snapshot() -> dict:
             continue
         if state in counts:
             counts[state] += 1
-        if state == "open" and len(open_names) < 20:
-            open_names.append(core.name)
+        clean_name = _cv.name_or_empty(getattr(core, "name", None))
+        if state == "open" and clean_name and len(open_names) < 20:
+            open_names.append(clean_name)
     return {
         "authority": "pybreaker",
         "total": sum(counts.values()),
@@ -273,8 +276,13 @@ class BreakerShellMixin:
             self._core.reset()
             self._on_breaker_reset()
         elif value == enum.OPEN:
-            for _ in range(self._breaker_open_threshold()):
+            for _ in range(_cv.threshold(
+                    "failure_threshold", self._breaker_open_threshold())):
                 self._core.record_failure()
+        elif value == enum.HALF_OPEN:
+            self._core.force_half_open()
+        else:
+            raise ValueError("state must be a breaker state enum member")
 
     @property
     def failure_count(self) -> int:
@@ -282,8 +290,9 @@ class BreakerShellMixin:
 
     @failure_count.setter
     def failure_count(self, value: int) -> None:
-        # 兼容旧赋值面：只接受清零（判定归 pybreaker，不手写计数）。
-        if value == 0:
+        # 兼容旧赋值面：合法非负 int 中只清零生效、其余无操作
+        # （判定归 pybreaker）；垃圾/bool 拒绝，False 不得冒充 0 清零。
+        if _cv.restore_count("failure_count", value) == 0:
             self._core.reset()
 
     @property
@@ -292,4 +301,5 @@ class BreakerShellMixin:
 
     @success_count.setter
     def success_count(self, value: int) -> None:
-        pass  # 判定归 pybreaker，旧赋值面保留为无操作
+        _cv.restore_count("success_count", value)
+        # 判定归 pybreaker，合法 int 旧赋值面保留为无操作
