@@ -17847,7 +17847,7 @@ async function pairClaim(){const A=window.JarvisAdapter;if(!LIVE||!A){toast("还
 
 /* device-binding-ui（详见 programme 日志） */
 function pairConnText(d){if(d.revoked)return "已撤销（令牌已失效）";const st=String(d.connection_state||"unknown");if(st==="connected")return "已连接（后端已确证）";if(st==="disconnected")return "已断连"+(d.disconnect_reason==="heartbeat_timeout"?"（心跳超时）":d.disconnect_reason?"（"+String(d.disconnect_reason)+"）":"");return "连接状态未确证（尚无真实连接信号，不代表在线）"}
-function pairAllEmps(){const m=new Map();for(const e of(state.employees||[]))if(e&&e.id)m.set(e.id,e);for(const e of(pairState.allEmps||[]))if(e&&e.id)m.set(e.id,e);return[...m.values()]}
+/* device-binding-xspace */function pairAllEmps(){const m=new Map();for(const e of(state.employees||[]))if(e&&e.id)m.set(e.id,e);for(const e of(pairState.allEmps||[]))if(e&&e.id)m.set(e.id,e);return[...m.values()]}
 function pairEmpById(agentId){return pairAllEmps().find(x=>x.id===agentId)||(pairState.allArchived||[]).find(x=>x.id===agentId)||(state.archived||[]).find(x=>x.id===agentId)||null}
 function pairEmpLabel(agentId){if(agentId===JARVIS_ID)return "JARVIS（总负责人）";const e=pairEmpById(agentId);return e?String(e.name||agentId):("员工 "+String(agentId).slice(0,20)+"（全部空间均查不到，未按名猜测）")}
 function pairSpaceLabel(spaceId){if(!spaceId)return "无所属空间";const list=(state.companies&&state.companies.length)?state.companies:((typeof window!=="undefined"&&window.JarvisClean&&JarvisClean.space)?JarvisClean.space.list():[]);const c=list.find(x=>x.spaceId===spaceId);return c?(String(c.name||"")+" 空间"):("空间 "+String(spaceId).slice(0,20))}

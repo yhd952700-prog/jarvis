@@ -1209,7 +1209,7 @@ def test_fe12_buttons_gaps_wired():
                    "completed", "failed", "cancelled"):
         assert status in task, status
     assert '["sort_by",sm[0]]' in HTML and '["sort_order",sm[1]]' in HTML
-    assert "listTasks(st.taskStatus,sp,st.taskSort)" in HTML
+    assert "listTasks(st.taskStatus,sp,st.taskSort,0," in HTML
     tasks_py = (ROOT / "src/gateway/tasks_api.py").read_text(encoding="utf-8")
     assert "sort_by" in tasks_py and "invalid_status" in tasks_py
     # Session copy transcript with honest clipboard failure.
