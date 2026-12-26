@@ -3193,6 +3193,42 @@ class AIStateManager(SingletonMixin):
                 names.append(str(task["name"]))
         return names or [str(target.get("name") or "")]
 
+    def _precheck_retry_task(self, goal_id, task_id, viewer) -> None:
+        """dispatch claim 前的只读校验（与 _retry_task_claimed 首检
+        同口径；内层保留复核，防校验与执行间状态变化）。"""
+        entry = self._lookup_goal(goal_id)
+        if entry is None or (viewer is not None and not (
+                viewer.owns(entry) and self._goal_space_ok(entry, viewer))):
+            raise GoalWorkError(404, "goal_not_found", f"目标不存在：{goal_id}")
+        tasks = list(entry.get("tasks") or [])
+        target = next((t for t in tasks if t.get("id") == task_id), None)
+        if target is None:
+            raise GoalWorkError(
+                404, "task_not_found", f"目标 {goal_id} 下不存在任务 {task_id}")
+        if entry.get("state") == "running":
+            raise GoalWorkError(
+                409, "goal_running", f"目标 {goal_id} 仍在运行，请等它结束后再重试单个任务")
+        if target.get("status") not in self._retryable_task_states(entry):
+            raise GoalWorkError(
+                409, "task_not_retryable",
+                f"任务 {task_id} 当前状态为 {target.get('status')!r}，只有失败/中断"
+                "（或中断目标里的排队任务）可以重试")
+        self._human_hold_gate(goal_id)
+
+    def _precheck_replan_goal(self, goal_id, viewer) -> None:
+        """dispatch claim 前的只读校验（与 _replan_goal_claimed 首检
+        同口径；内层保留复核）。"""
+        prior_entry = self._lookup_goal(goal_id)
+        if prior_entry is None:
+            if viewer is not None:
+                raise GoalWorkError(404, "goal_not_found", f"目标不存在：{goal_id}")
+            raise ValueError(f"Goal {goal_id} not found")
+        if viewer is not None and not (
+                viewer.owns(prior_entry)
+                and self._goal_space_ok(prior_entry, viewer)):
+            raise GoalWorkError(404, "goal_not_found", f"目标不存在：{goal_id}")
+        self._human_hold_gate(goal_id)
+
     def retry_task(
         self,
         goal_id: str,
@@ -3207,6 +3243,11 @@ class AIStateManager(SingletonMixin):
         run_id, space_id = "", ""
         try:
             if not dispatch_claimed:
+                # 校验先于 dispatch claim：不存在/他人目标/human_hold/
+                # 不可重试必须报自己的 404/409，绝不被 claim 拒绝
+                # （admission_closed/human_hold）掩盖成
+                # goal_already_dispatched（CI 51955255380）。
+                self._precheck_retry_task(goal_id, task_id, viewer)
                 run_id, space_id = self._goal_dispatch_claim(
                     goal_id, "goal_retry")
             entry = self._retry_task_claimed(
@@ -3644,6 +3685,7 @@ class AIStateManager(SingletonMixin):
         self._claim_goal_run(goal_id)
         run_id, space_id = "", ""
         try:
+            self._precheck_replan_goal(goal_id, viewer)
             run_id, space_id = self._goal_dispatch_claim(
                 goal_id, "goal_replan")
             entry = self._replan_goal_claimed(goal_id, viewer=viewer)
