@@ -43,7 +43,7 @@
 --rd-8:8px;--rd-12:12px;--rd-16:16px;--rd-24:24px;--rd-pill:99px;
 --dur-fast:120ms;--dur:180ms;--dur-slow:240ms;--dur-drawer:200ms;--ease-out:cubic-bezier(.22,1,.36,1);--ease-in-out:cubic-bezier(.42,0,.58,1);--dur-pulse:1.4s;--dur-bob:1.6s;--dur-breathe:3.2s;--dur-ambient:7s;--scroll-thumb:var(--border-strong);--scroll-track:transparent;--scroll-thumb-hover:var(--ink3);/* beauty4批2滚动条令牌:引用border-strong/ink3,浅深两套值随主题令牌解析,不另写色值 */ /* beauty4批1动效令牌归拢:ambient常用时长/曲线归令牌(原值不变);逐态循环时长登记:ls-blink4.8/listen1.8/think1.7/plan2.6/work.55/tool.38/await1.4/waitin1.2/blocked1.6/celebrate.9/error.5/collab1.1/bubble1.2/await-low2.5,perf-low降帧值同登记于perf-low块;sheet入场phSheetIn走--dur-drawer+--ease-out */
 /* fe-suggest-d B: exact-value gap tokens (visual unchanged); new literals blocked by tests/test_design_tokens_guard.py */
---surface-hover:#f3ead9;--amber-strong:#8a5a12;--danger-bright:#d33;--err-tint-04:rgba(192,57,43,.04);--err-tint-08:rgba(192,57,43,.08);--err-tint-25:rgba(192,57,43,.25);--spx-1:1px;--spx-2:2px;--fs-14:14px;--pure-white:#fff;--near-black:#1c1a17;--danger-fixed:#b23a2e;--print-line:#ddd;--print-muted:#666;/* 设计系统收敛档位（2026-12-24）：控件高/窗口宽/阴影/z层/图标/字重命名档，变体数守卫只许减 */--ctl-sm:36px;--ctl:44px;--ctl-modal:48px;--ctl-lg:52px;--win-sm:420px;--win-md:560px;--win-lg:720px;--win-xl:980px;--shadow-pop:0 12px 32px rgba(60,45,20,.18);--z-base:1;--z-raised:20;--z-sticky:50;--z-pop:90;--z-overlay:200;--z-modal:400;--z-toast:500;--ico-sm:16px;--ico:20px;--ico-lg:24px;--fw-normal:400;--fw-med:650;--fw-bold:700;--rd-hair:2px;--layout-roster-inset:182px;--layout-roster-pad:222px;}
+--surface-hover:#f3ead9;--amber-strong:#8a5a12;--danger-bright:#d33;--err-tint-04:rgba(192,57,43,.04);--err-tint-08:rgba(192,57,43,.08);--err-tint-25:rgba(192,57,43,.25);--spx-1:1px;--spx-2:2px;--fs-14:14px;--pure-white:#fff;--near-black:#1c1a17;--print-line:#ddd;--print-muted:#666;/* 设计系统收敛档位（2026-12-24）：控件高/窗口宽/阴影/z层/图标/字重命名档，变体数守卫只许减 */--ctl-sm:36px;--ctl:44px;--ctl-modal:48px;--ctl-lg:52px;--win-sm:420px;--win-md:560px;--win-lg:720px;--win-xl:980px;--shadow-pop:0 12px 32px rgba(60,45,20,.18);--z-base:1;--z-raised:20;--z-sticky:50;--z-pop:90;--z-overlay:200;--z-modal:400;--z-toast:500;--ico-sm:16px;--ico:20px;--ico-lg:24px;--fw-normal:400;--fw-med:650;--fw-bold:700;--rd-hair:2px;--layout-roster-inset:182px;--layout-roster-pad:222px;}
 html{color-scheme:light}
 html[data-theme="dark"]{color-scheme:dark;
 --paper:#171410;--panel:#211d17;--raised:#2a251e;
@@ -61,8 +61,8 @@ html[data-theme="dark"]{color-scheme:dark;
 --panel-glass:rgba(33,29,23,.94);
 --scrim:rgba(0,0,0,.55);
 --shadow-float:0 18px 50px var(--veil-1);--shadow-card:0 8px 24px rgba(0,0,0,.35);--shadow-pop:0 12px 32px rgba(0,0,0,.45);
-/* fe-suggest-d B gap tokens, dark values (shade/err-tint rgba keep light: shadow/tint) */
---surface-hover:#332b20;--amber-strong:#e8a04c;--danger-bright:#e0655a;}
+/* beauty4批3深色细调:veil-3聚焦光晕/err-tint报错染色换深色亮值(浅值深底近不可见,err边框1.26->2.49/光晕1.12->1.63);固定不覆盖:--veil-0/1裁剪遮罩+阴影,--pure-white/--near-black/--print-line/--print-muted打印面与头像舞台,--fc-*在.jc-cal引用主题令牌自适应 */
+--surface-hover:#332b20;--amber-strong:#e8a04c;--danger-bright:#e0655a;--veil-3:rgba(232,160,76,.25);--err-tint-04:rgba(255,138,122,.06);--err-tint-08:rgba(255,138,122,.12);--err-tint-25:rgba(255,138,122,.45);}
 
 *{box-sizing:border-box;margin:0;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
 body{background:var(--paper);color:var(--ink)}
@@ -2382,7 +2382,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
           badge.setAttribute("role", "status");
           badge.style.cssText = "display:inline-flex;align-items:center;padding:var(--spx-2) var(--sp-2);" +
             "border-radius:var(--rd-pill);background:var(--surface-chip);font-size:var(--fs-11);" +
-            "font-weight:650;color:var(--amber);white-space:nowrap;flex:none;margin-top:var(--spx-6)";
+            "font-weight:650;color:var(--amber);white-space:nowrap;flex:none;margin-top:var(--sp-2)";
           host.appendChild(badge);
         }
         badge.textContent = ""; badge.style.display = "none";

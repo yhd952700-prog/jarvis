@@ -425,7 +425,7 @@
           badge.setAttribute("role", "status");
           badge.style.cssText = "display:inline-flex;align-items:center;padding:var(--spx-2) var(--sp-2);" +
             "border-radius:var(--rd-pill);background:var(--surface-chip);font-size:var(--fs-11);" +
-            "font-weight:650;color:var(--amber);white-space:nowrap;flex:none;margin-top:var(--spx-6)";
+            "font-weight:650;color:var(--amber);white-space:nowrap;flex:none;margin-top:var(--sp-2)";
           host.appendChild(badge);
         }
         badge.textContent = ""; badge.style.display = "none";
