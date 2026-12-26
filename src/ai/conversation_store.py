@@ -35,6 +35,11 @@ from ..common.search_tokens import expand_run as _expand_token_run
 from ..common.search_tokens import segment_text as _segment_text
 from ..common.search_tokens import token_runs as _token_runs
 from ..common.pagination import clamp_limit, clamp_offset
+from ..common.chat_value import (
+    chat_content_or_none, chat_label_or_none, chat_limit_or_none,
+    chat_principal_or_none, chat_role_or_none, chat_status_or_none,
+    chat_turn_or_none, stored_content, stored_epoch, stored_role,
+    stored_status, stored_turn)
 from ..common.principal_names import HUMAN_ID_PREFIX, normalize_principal
 from ..common.sqlite_no_mmap import apply_no_mmap
 from .observability import observe
@@ -329,6 +334,31 @@ def _parse_attachments(raw: Any) -> List[Dict[str, Any]]:
     except (ValueError, TypeError):
         return []
     return [dict(item) for item in parsed if isinstance(item, dict)]
+
+
+def _judged_message(principal_id, turn, role, content, status):
+    """Chat-check write judgement; refuse, never str()-ify."""
+    principal = chat_principal_or_none(principal_id)
+    judged_turn = chat_turn_or_none(turn)
+    judged_role = chat_role_or_none(role)
+    judged_content = chat_content_or_none(content)
+    judged_status = chat_status_or_none(status)
+    if (principal is None or judged_turn is None or judged_role is None
+            or judged_content is None or judged_status is None):
+        raise ConversationStoreError(
+            "聊天消息不合规（角色/轮次/正文/状态），未保存。")
+    return principal, judged_turn, judged_role, judged_content, judged_status
+
+
+def _turn_row(turn, role, content, created_at, status, attachments):
+    return {
+        "turn": stored_turn(turn),
+        "role": stored_role(role),
+        "content": stored_content(content),
+        "created_at": stored_epoch(created_at),
+        "status": stored_status(status),
+        "attachments": _parse_attachments(attachments),
+    }
 
 
 class ConversationStore:
@@ -1215,9 +1245,11 @@ class ConversationStore:
             if continuous:
                 self._set_indexed_seq(last)
             self._conn.commit()
-        except sqlite3.Error as exc:
+        except Exception as exc:  # noqa: BLE001 - post-commit index
             # 索引失败不能连累已经提交成功的对话正文：记下原因，
-            # 下次 ensure_search_index 会重建这一段。
+            # 下次 ensure_search_index 会重建这一段。分词依赖缺失
+            # （ModuleNotFoundError）同理——正文已提交却报失败会让
+            # 调用方重试、重复落行。
             self._fts_error = str(exc)
             try:
                 self._conn.rollback()
@@ -1399,6 +1431,8 @@ class ConversationStore:
         为 interrupted + 已生成的 partial 文本）。``attachments`` 只用于
         user 行（P1-8 聊天附件）。
         """
+        (principal_id, turn, role, content, status) = _judged_message(
+            principal_id, turn, role, content, status)
         with self._lock:
             def _write():
                 cursor = self._conn.execute(
@@ -1412,7 +1446,7 @@ class ConversationStore:
                         role,
                         content,
                         normalize_principal(owner_principal),
-                        str(status or "completed"),
+                        status,
                         _attachments_json(attachments),
                     ),
                 )
@@ -1456,6 +1490,11 @@ class ConversationStore:
         ``assistant_status``：assistant 行的轮次状态（P0-2 中断恢复）；
         ``attachments``：user 行的附件（P1-8），assistant 行恒为空。
         """
+        (principal_id, turn, _r, user_content, _s) = _judged_message(
+            principal_id, turn, "user", user_content, "completed")
+        (_p, _t, _r, assistant_content, assistant_status) = \
+            _judged_message(principal_id, turn, "assistant",
+                            assistant_content, assistant_status)
         with self._lock:
             def _write():
                 seqs = []
@@ -1474,7 +1513,7 @@ class ConversationStore:
                             role,
                             content,
                             normalize_principal(owner_principal),
-                            str(status or "completed"),
+                            status,
                             _attachments_json(attach),
                         ),
                     )
@@ -1517,7 +1556,14 @@ class ConversationStore:
         presave 遇 503 重试一次时靠它去重。轮次号在锁内取
         ``MAX(turn) + 1``，与 :meth:`get_last_turn` 同口径。
         """
-        key = str(client_request_id or "").strip()
+        if client_request_id is not None and not isinstance(
+                client_request_id, str):
+            raise ConversationStoreError("聊天消息不合规，未保存。")
+        key = chat_label_or_none(client_request_id, 128)
+        if key is None:
+            raise ConversationStoreError("聊天消息不合规，未保存。")
+        (principal_id, _t, _r, content, _s) = _judged_message(
+            principal_id, 1, "user", content, "pending")
         with self._lock:
             if key:
                 row = self._conn.execute(
@@ -1570,7 +1616,9 @@ class ConversationStore:
         assistant 行、user 行状态已翻成 completed/interrupted）的轮次
         不再被二次认领。
         """
-        key = str(client_request_id or "").strip()
+        if not isinstance(client_request_id, str):
+            return None
+        key = client_request_id.strip()
         if not key:
             return None
         with self._lock:
@@ -1591,7 +1639,9 @@ class ConversationStore:
         只删 ``status='pending'`` 的 user 行：已认领/已完成的轮次绝不
         动。FTS 索引同步清理，避免搜索翻出已撤回的消息。
         """
-        key = str(client_request_id or "").strip()
+        if not isinstance(client_request_id, str):
+            return False
+        key = client_request_id.strip()
         if not key:
             return False
         with self._lock:
@@ -1636,12 +1686,16 @@ class ConversationStore:
         只改 user 行；找不到行时静默不做（调用方 best-effort，不因
         状态翻转失败而否决已落盘的对话）。
         """
+        judged_status = chat_status_or_none(status)
+        judged_turn = chat_turn_or_none(turn)
+        if judged_status is None or judged_turn is None:
+            return
         with self._lock:
             try:
                 self._conn.execute(
                     "UPDATE conversation_turns SET status = ? "
                     "WHERE principal_id = ? AND turn = ? AND role = 'user'",
-                    (str(status or "completed"), principal_id, int(turn)),
+                    (judged_status, principal_id, judged_turn),
                 )
                 self._conn.commit()
             except (sqlite3.Error, OSError) as exc:
@@ -1661,11 +1715,19 @@ class ConversationStore:
         )
         params: List[Any] = [principal_id]
         if limit is not None:
+            judged = chat_limit_or_none(limit)
+            if judged is None:
+                return []
             query += " LIMIT ?"
-            params.append(limit)
+            params.append(judged)
         with self._lock:
             rows = self._conn.execute(query, params).fetchall()
-        return [{"role": role, "content": content} for role, content in rows]
+        # Model face: only user/assistant rows may feed context;
+        # a stored system/tool row is never promoted.
+        return [{"role": chat_role_or_none(role),
+                 "content": stored_content(content)}
+                for role, content in rows
+                if chat_role_or_none(role) is not None]
 
     def load_turns(self, principal_id: str) -> List[Dict[str, Any]]:
         """按顺序返回带时间戳的完整消息（导出「人可读对话」用）。
@@ -1682,17 +1744,7 @@ class ConversationStore:
         )
         with self._lock:
             rows = self._conn.execute(query, (principal_id,)).fetchall()
-        return [
-            {
-                "turn": int(turn),
-                "role": str(role),
-                "content": str(content),
-                "created_at": float(created_at or 0),
-                "status": str(status or "completed"),
-                "attachments": _parse_attachments(attachments),
-            }
-            for turn, role, content, created_at, status, attachments in rows
-        ]
+        return [_turn_row(*row) for row in rows]
 
     def load_recent(self, principal_id: str, limit: int) -> List[Dict[str, str]]:
         """返回最近 ``limit`` 条历史消息（保持顺序）。"""
@@ -1700,11 +1752,18 @@ class ConversationStore:
             "SELECT role, content FROM conversation_turns "
             "WHERE principal_id = ? ORDER BY seq DESC LIMIT ?"
         )
+        judged = chat_limit_or_none(limit)
+        if judged is None:
+            return []
         with self._lock:
-            rows = self._conn.execute(query, (principal_id, limit)).fetchall()
+            rows = self._conn.execute(
+                query, (principal_id, judged)).fetchall()
         # 倒序取回后正序返回，保证时间顺序。
         rows = list(reversed(rows))
-        return [{"role": role, "content": content} for role, content in rows]
+        return [{"role": chat_role_or_none(role),
+                 "content": stored_content(content)}
+                for role, content in rows
+                if chat_role_or_none(role) is not None]
 
     def get_summary(self, principal_id: str) -> str:
         """读取该主体已持久化的「超出窗口」分层摘要（无则空串）。"""
@@ -2148,12 +2207,10 @@ class ConversationStore:
                     f"SELECT {cols} FROM conversation_turns "
                     "WHERE principal_id = ? ORDER BY seq DESC LIMIT ?",
                     (principal_id, size + 1)).fetchall()
-        dict_rows = [{
-            "seq": int(seq), "turn": int(turn), "role": str(role),
-            "content": str(content), "created_at": float(created or 0),
-            "status": str(status or "completed"),
-            "attachments": _parse_attachments(attachments),
-        } for seq, turn, role, content, created, status, attachments
+        dict_rows = [
+            dict(_turn_row(turn, role, content, created, status,
+                           attachments), seq=stored_turn(seq))
+            for seq, turn, role, content, created, status, attachments
             in fetched]
         page = _core_page(dict_rows, thread_id=thread_id, page_size=size,
                           before=before, around_seq=around_seq,
@@ -2193,17 +2250,7 @@ class ConversationStore:
                     "WHERE principal_id = ? ORDER BY seq ASC",
                     (principal_id,),
                 ).fetchall()
-                page = [
-                    {
-                        "turn": int(turn),
-                        "role": str(role),
-                        "content": str(content),
-                        "created_at": float(created_at or 0),
-                        "status": str(status or "completed"),
-                        "attachments": _parse_attachments(attachments),
-                    }
-                    for turn, role, content, created_at, status, attachments in rows
-                ][start:]
+                page = [_turn_row(*row) for row in rows][start:]
             else:
                 rows = self._conn.execute(
                     "SELECT turn, role, content, created_at, status, attachments "
@@ -2211,17 +2258,7 @@ class ConversationStore:
                     "WHERE principal_id = ? ORDER BY seq DESC LIMIT ? OFFSET ?",
                     (principal_id, clamp_limit(limit, max_limit=2000), start),
                 ).fetchall()
-                page = [
-                    {
-                        "turn": int(turn),
-                        "role": str(role),
-                        "content": str(content),
-                        "created_at": float(created_at or 0),
-                        "status": str(status or "completed"),
-                        "attachments": _parse_attachments(attachments),
-                    }
-                    for turn, role, content, created_at, status, attachments in reversed(rows)
-                ]
+                page = [_turn_row(*row) for row in reversed(rows)]
         return {
             "history": page,
             "total": total,
@@ -2404,7 +2441,7 @@ class ConversationStore:
                     "turn": int(turn),
                     "role": str(role),
                     "snippet": _snippet(content, text),
-                    "created_at": float(created_at or 0),
+                    "created_at": stored_epoch(created_at),
                 }
                 for _seq, principal_id, turn, role, content, created_at in page
             ]
@@ -2543,7 +2580,7 @@ class ConversationStore:
                 "turn": int(turn),
                 "role": str(role),
                 "snippet": _snippet(content, text),
-                "created_at": float(created_at or 0),
+                "created_at": stored_epoch(created_at),
             }
             for _seq, principal_id, turn, role, content, created_at in rows
         ]
@@ -2580,12 +2617,12 @@ class ConversationStore:
         """清洗参与者名单：去空、去重、保序；不合规时抛错（不静默截断）。"""
         seen: set[str] = set()
         cleaned: List[str] = []
-        for raw in bot_names or []:
-            name = str(raw or "").strip()
+        if isinstance(bot_names, (str, bytes)) or bot_names is None:
+            raise ConversationStoreError("参与 Bot 的名字不能为空。")
+        for raw in bot_names:
+            name = chat_label_or_none(raw, 120)
             if not name:
                 raise ConversationStoreError("参与 Bot 的名字不能为空。")
-            if len(name) > 120:
-                raise ConversationStoreError("参与 Bot 的名字最多 120 个字符。")
             if name in seen:
                 continue
             seen.add(name)
@@ -2610,11 +2647,11 @@ class ConversationStore:
         return {
             "thread_id": str(thread_id),
             "title": str(title or ""),
-            "participants": [str(p) for p in participants],
+            "participants": [p for p in participants if isinstance(p, str)],
             "active_bot": str(active_bot or ""),
             "owner": normalize_principal(owner),
-            "created_at": float(created_at or 0),
-            "updated_at": float(updated_at or 0),
+            "created_at": stored_epoch(created_at),
+            "updated_at": stored_epoch(updated_at),
         }
 
     @staticmethod
@@ -2672,12 +2709,12 @@ class ConversationStore:
         ).fetchall()
         return [
             {
-                "seq": int(seq),
-                "bot_name": str(bot_name or ""),
-                "role": str(role),
-                "kind": str(kind or "message"),
-                "content": str(content),
-                "created_at": float(created_at or 0),
+                "seq": stored_turn(seq),
+                "bot_name": stored_content(bot_name),
+                "role": stored_role(role),
+                "kind": stored_content(kind) or "message",
+                "content": stored_content(content),
+                "created_at": stored_epoch(created_at),
             }
             for seq, bot_name, role, kind, content, created_at in rows
         ]
@@ -2692,9 +2729,10 @@ class ConversationStore:
         E11：归属写死为调用方 principal（路由层传令牌主体）；未传时
         落 ``__unassigned__`` 隔离区，仅根可见处置，绝不猜测归属。
         """
-        clean_title = str(title or "").strip() or "共享话题"
-        if len(clean_title) > 200:
+        clean_title = chat_label_or_none(title, 200)
+        if clean_title is None:
             raise ConversationStoreError("共享话题标题最多 200 个字符。")
+        clean_title = clean_title or "共享话题"
         participants = self._clean_participants(bot_names)
         clean_owner = (
             normalize_principal(owner)
@@ -2801,14 +2839,14 @@ class ConversationStore:
         E11：话题不存在或调用方不可见时一律按“找不到”拒绝，与不存在
         同形；绝不向无权调用方透露话题存在。
         """
-        clean_text = str(text or "")
-        if not clean_text.strip():
+        clean_text = chat_content_or_none(text)
+        if clean_text is None or not clean_text.strip():
             raise ConversationStoreError("发言内容不能为空。")
         if len(clean_text) > self.SHARED_THREAD_MAX_MESSAGE_CHARS:
             raise ConversationStoreError(
                 f"单条发言最多 {self.SHARED_THREAD_MAX_MESSAGE_CHARS} 个字符。"
             )
-        clean_bot = str(bot_name or "").strip()
+        clean_bot = chat_label_or_none(bot_name, 120)
         if not clean_bot:
             raise ConversationStoreError("发言 Bot 的名字不能为空。")
         with self._lock:
@@ -2875,7 +2913,7 @@ class ConversationStore:
         E11：话题不存在或调用方不可见时一律按“找不到”拒绝，与不存在
         同形。
         """
-        clean_to = str(to_bot or "").strip()
+        clean_to = chat_label_or_none(to_bot, 120) or ""
         if not clean_to:
             raise ConversationStoreError("交接目标 Bot 的名字不能为空。")
         with self._lock:
