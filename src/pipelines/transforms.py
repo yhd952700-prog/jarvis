@@ -29,6 +29,22 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
+from src.common.transform_value import (
+    transform_aggregations_or_none,
+    transform_bool_or_none,
+    transform_callable_or_none,
+    transform_enum_or_none,
+    transform_field_names_or_none,
+    transform_field_or_none,
+    transform_flag,
+    transform_key_or_none,
+    transform_mapping_or_none,
+    transform_number_or_none,
+    transform_range_or_none,
+    transform_records_or_none,
+    transform_scalar_text_or_none,
+)
+
 from .base import PipelineContext, PipelineError, PipelineStage
 
 logger = logging.getLogger(__name__)
@@ -80,11 +96,31 @@ class BaseTransform(PipelineStage[Records, Records]):
         Returns:
             List of transformed records.
         """
-        self._stats = TransformStats(input_count=len(data) if data else 0)
-        result = self.transform(data or [], context)
-        self._stats.output_count = len(result)
+        records = transform_records_or_none(data)
+        if records is None:
+            raise PipelineError(
+                "Transform input must be a list of records",
+                stage_name=self.name,
+            )
+        dropped = (len(data) if isinstance(data, (list, tuple)) else 0) \
+            - len(records)
+        self._stats = TransformStats(
+            input_count=len(records) + dropped, errors=dropped)
+        result = self.transform(records, context)
+        judged = transform_records_or_none(result)
+        if judged is None or len(judged) != len(result):
+            raise PipelineError(
+                "Transform output must be a list of records",
+                stage_name=self.name,
+            )
+        self._stats.output_count = len(judged)
         context.set_variable(f"{self.name}_stats", self._stats)
-        return result
+        return judged
+
+    @staticmethod
+    def _warn(context: PipelineContext, label: str, error: Exception) -> None:
+        # Type name only: exception text may carry secret values.
+        context.add_warning(f"{label} error: {type(error).__name__}")
 
     def transform(self, records: Records, context: PipelineContext) -> Records:
         """Core transform logic. Override in subclasses.
@@ -121,10 +157,19 @@ class FilterTransform(BaseTransform):
         description: Optional[str] = None,
     ) -> None:
         super().__init__(name=name or "FilterTransform", description=description)
+        if predicate is not None and transform_callable_or_none(predicate) is None:
+            raise ValueError("FilterTransform predicate must be callable")
+        if field is not None and transform_field_or_none(field) is None:
+            raise ValueError("FilterTransform field must be a field name")
+        judged_op = transform_enum_or_none(operator, (
+            "eq", "ne", "gt", "ge", "lt", "le", "contains", "in",
+            "not_in", "is_none", "is_not_none", "startswith", "endswith"))
+        if judged_op is None:
+            raise ValueError("FilterTransform operator is not supported")
         self.predicate = predicate
-        self.field = field
+        self.field = transform_field_or_none(field) if field else None
         self.value = value
-        self.operator = operator
+        self.operator = judged_op
 
         if predicate is None and field is None:
             raise ValueError("FilterTransform requires either predicate or field parameter")
@@ -132,7 +177,7 @@ class FilterTransform(BaseTransform):
     def _evaluate(self, record: Record) -> bool:
         """Evaluate the filter condition for a single record."""
         if self.predicate:
-            return bool(self.predicate(record))
+            return transform_bool_or_none(self.predicate(record)) is True
 
         assert self.field is not None
         field_value = record.get(self.field)
@@ -156,13 +201,11 @@ class FilterTransform(BaseTransform):
         op_func = ops.get(self.operator)
         if op_func is None:
             raise PipelineError(
-                f"Unknown filter operator: {self.operator}",
-                stage_name=self.name,
-            )
+                "Unknown filter operator", stage_name=self.name)
 
         try:
-            return op_func(field_value, self.value)
-        except TypeError:
+            return op_func(field_value, self.value) is True
+        except Exception:
             return False
 
     def transform(self, records: Records, context: PipelineContext) -> Records:
@@ -176,7 +219,7 @@ class FilterTransform(BaseTransform):
                     self._stats.skipped += 1
             except Exception as e:
                 self._stats.errors += 1
-                context.add_warning(f"Filter error on record: {e}")
+                self._warn(context, "Filter", e)
         return result
 
 
@@ -201,8 +244,14 @@ class MapTransform(BaseTransform):
         description: Optional[str] = None,
     ) -> None:
         super().__init__(name=name or "MapTransform", description=description)
+        if mapper is not None and transform_callable_or_none(mapper) is None:
+            raise ValueError("MapTransform mapper must be callable")
+        if value_func is not None and transform_callable_or_none(value_func) is None:
+            raise ValueError("MapTransform value_func must be callable")
+        if add_field is not None and transform_field_or_none(add_field) is None:
+            raise ValueError("MapTransform add_field must be a field name")
         self.mapper = mapper
-        self.add_field = add_field
+        self.add_field = transform_field_or_none(add_field) if add_field else None
         self.value_func = value_func
 
         if mapper is None and (add_field is None or value_func is None):
@@ -217,6 +266,8 @@ class MapTransform(BaseTransform):
             try:
                 if self.mapper:
                     mapped = self.mapper(record)
+                    if not isinstance(mapped, dict):
+                        raise TypeError("mapper must return a record")
                     result.append(mapped)
                 else:
                     assert self.add_field is not None
@@ -226,7 +277,7 @@ class MapTransform(BaseTransform):
                     result.append(new_record)
             except Exception as e:
                 self._stats.errors += 1
-                context.add_warning(f"MapTransform error: {e}")
+                self._warn(context, "MapTransform", e)
                 result.append(record)  # Pass through unchanged on error
         return result
 
@@ -250,8 +301,15 @@ class ReduceTransform(BaseTransform):
         description: Optional[str] = None,
     ) -> None:
         super().__init__(name=name or "ReduceTransform", description=description)
-        self.group_by = group_by
-        self.aggregations = aggregations or {}
+        if group_by is not None and not callable(group_by) \
+                and transform_field_or_none(group_by) is None:
+            raise ValueError("ReduceTransform group_by is not supported")
+        judged_aggs = transform_aggregations_or_none(aggregations)
+        if judged_aggs is None:
+            raise ValueError("ReduceTransform aggregations are not supported")
+        self.group_by = group_by if callable(group_by) else (
+            transform_field_or_none(group_by) if group_by else None)
+        self.aggregations = judged_aggs
 
     def _get_group_key(self, record: Record) -> Any:
         """Extract the group key from a record."""
@@ -261,12 +319,19 @@ class ReduceTransform(BaseTransform):
             return self.group_by(record)
         return record.get(self.group_by)
 
-    def _aggregate(self, values: List[Any]) -> Dict[str, Any]:
+    def _aggregate(self, values: List[Any],
+                   context: Optional[PipelineContext] = None) -> Dict[str, Any]:
         """Compute all aggregations for a list of records."""
         result: Dict[str, Any] = {}
         for out_field, (src_field, agg_func) in self.aggregations.items():
-            field_values = [v.get(src_field) for v in values if src_field in v]
-            result[out_field] = agg_func(field_values)
+            field_values = [v.get(src_field) for v in values
+                            if isinstance(v, dict) and src_field in v]
+            try:
+                result[out_field] = agg_func(field_values)
+            except Exception as e:
+                self._stats.errors += 1
+                if context is not None:
+                    self._warn(context, "ReduceTransform aggregation", e)
         return result
 
     def transform(self, records: Records, context: PipelineContext) -> Records:
@@ -275,17 +340,24 @@ class ReduceTransform(BaseTransform):
 
         for record in records:
             try:
-                key = self._get_group_key(record)
-                if key not in groups:
-                    groups[key] = []
-                groups[key].append(record)
+                if not isinstance(record, dict):
+                    raise TypeError("record must be a mapping")
+                judged_key = transform_key_or_none(
+                    self._get_group_key(record))
+                if judged_key is None:
+                    raise TypeError("group key must be a scalar")
+                key = judged_key[0]
+                if judged_key not in groups:
+                    groups[judged_key] = []
+                groups[judged_key].append(record)
             except Exception as e:
                 self._stats.errors += 1
-                context.add_warning(f"ReduceTransform grouping error: {e}")
+                self._warn(context, "ReduceTransform grouping", e)
 
         result: Records = []
-        for key, group_records in groups.items():
-            agg_values = self._aggregate(group_records)
+        for judged_key, group_records in groups.items():
+            key = judged_key[0]
+            agg_values = self._aggregate(group_records, context)
             group_record: Record = {"count": len(group_records)}
             if self.group_by is not None:
                 key_field = self.group_by if isinstance(self.group_by, str) else "group_key"
@@ -314,8 +386,19 @@ class SortTransform(BaseTransform):
         description: Optional[str] = None,
     ) -> None:
         super().__init__(name=name or "SortTransform", description=description)
+        if key_func is not None and transform_callable_or_none(key_func) is None:
+            raise ValueError("SortTransform key_func must be callable")
+        if isinstance(key, str):
+            if transform_field_or_none(key) is None:
+                raise ValueError("SortTransform key must be a field name")
+            key = transform_field_or_none(key)
+        elif key is not None:
+            judged_keys = transform_field_names_or_none(key)
+            if not judged_keys:
+                raise ValueError("SortTransform key must be field names")
+            key = judged_keys
         self.key = key
-        self.reverse = reverse
+        self.reverse = transform_flag(reverse)
         self.key_func = key_func
 
         if key is None and key_func is None:
@@ -341,7 +424,7 @@ class SortTransform(BaseTransform):
             return sorted(records, key=key_func, reverse=self.reverse)
         except Exception as e:
             self._stats.errors += 1
-            context.add_warning(f"SortTransform error: {e}")
+            self._warn(context, "SortTransform", e)
             return list(records)
 
 
@@ -362,21 +445,35 @@ class DeduplicateTransform(BaseTransform):
         description: Optional[str] = None,
     ) -> None:
         super().__init__(name=name or "DeduplicateTransform", description=description)
+        if isinstance(key, str):
+            if transform_field_or_none(key) is None:
+                raise ValueError("DeduplicateTransform key must be a field name")
+            key = transform_field_or_none(key)
+        elif key is not None:
+            judged_keys = transform_field_names_or_none(key)
+            if not judged_keys:
+                raise ValueError("DeduplicateTransform key must be field names")
+            key = judged_keys
+        judged_keep = transform_enum_or_none(keep, ("first", "last"))
+        if judged_keep is None:
+            raise ValueError("keep must be 'first' or 'last'")
         self.key = key
-        self.keep = keep
-
-        if keep not in ("first", "last"):
-            raise ValueError(f"keep must be 'first' or 'last', got '{keep}'")
+        self.keep = judged_keep
 
     def _dedup_key(self, record: Record) -> Any:
         """Generate a hashable dedup key from a record."""
         if self.key is None:
-            # Use all fields (frozenset of items for hashability)
-            return tuple(sorted(record.items()))
+            items = []
+            for field_name in sorted(record, key=str):
+                judged = transform_key_or_none(record[field_name])
+                if judged is None or transform_field_or_none(field_name) is None:
+                    return None
+                items.append((field_name, judged[0]))
+            return (tuple(items),)
         if isinstance(self.key, str):
-            return record.get(self.key)
-        else:
-            return tuple(record.get(k) for k in self.key)
+            return transform_key_or_none(record.get(self.key))
+        return transform_key_or_none(
+            tuple(record.get(k) for k in self.key))
 
     def transform(self, records: Records, context: PipelineContext) -> Records:
         """Remove duplicates."""
@@ -384,7 +481,11 @@ class DeduplicateTransform(BaseTransform):
 
         for record in records:
             try:
+                if not isinstance(record, dict):
+                    raise TypeError("record must be a mapping")
                 dedup_key = self._dedup_key(record)
+                if dedup_key is None:
+                    raise TypeError("dedup key must be a scalar")
                 if dedup_key in seen:
                     self._stats.skipped += 1
                     if self.keep == "last":
@@ -393,9 +494,7 @@ class DeduplicateTransform(BaseTransform):
                     seen[dedup_key] = record
             except Exception as e:
                 self._stats.errors += 1
-                context.add_warning(f"DeduplicateTransform error: {e}")
-                # Include records that cause errors
-                seen[id(record)] = record
+                self._warn(context, "DeduplicateTransform", e)
 
         if self.keep == "first":
             return list(seen.values())
@@ -403,14 +502,21 @@ class DeduplicateTransform(BaseTransform):
             # For "last", we need to preserve original order with last occurrences
             last_seen: Dict[Any, int] = {}
             for i, record in enumerate(records):
+                if not isinstance(record, dict):
+                    continue
                 dedup_key = self._dedup_key(record)
-                last_seen[dedup_key] = i
+                if dedup_key is not None:
+                    last_seen[dedup_key] = i
 
             result: Records = []
             seen_keys: set = set()
             for i, record in enumerate(records):
+                if not isinstance(record, dict):
+                    continue
                 dedup_key = self._dedup_key(record)
-                if last_seen.get(dedup_key) == i and dedup_key not in seen_keys:
+                if dedup_key is not None \
+                        and last_seen.get(dedup_key) == i \
+                        and dedup_key not in seen_keys:
                     result.append(record)
                     seen_keys.add(dedup_key)
             return result
@@ -432,13 +538,19 @@ class RenameTransform(BaseTransform):
         description: Optional[str] = None,
     ) -> None:
         super().__init__(name=name or "RenameTransform", description=description)
-        self.mapping = mapping
-        self.keep_original = keep_original
+        judged_mapping = transform_mapping_or_none(mapping)
+        if judged_mapping is None:
+            raise ValueError("RenameTransform mapping is not supported")
+        self.mapping = judged_mapping
+        self.keep_original = transform_flag(keep_original)
 
     def transform(self, records: Records, context: PipelineContext) -> Records:
         """Rename fields in each record."""
         result: Records = []
         for record in records:
+            if not isinstance(record, dict):
+                self._stats.errors += 1
+                continue
             new_record = dict(record) if self.keep_original else {}
             for key, value in record.items():
                 new_key = self.mapping.get(key, key)
@@ -458,12 +570,7 @@ class TypeCastTransform(BaseTransform):
         strict: If True, raise errors on failed casts. If False, skip bad values.
     """
 
-    CAST_FUNCTIONS: Dict[str, Callable[[Any], Any]] = {
-        "int": lambda v: int(v) if v is not None else None,
-        "float": lambda v: float(v) if v is not None else None,
-        "str": lambda v: str(v) if v is not None else None,
-        "bool": lambda v: bool(v) if v is not None else None,
-    }
+    CAST_FUNCTIONS: Dict[str, Callable[[Any], Any]] = {}  # judged below
 
     def __init__(
         self,
@@ -473,8 +580,23 @@ class TypeCastTransform(BaseTransform):
         description: Optional[str] = None,
     ) -> None:
         super().__init__(name=name or "TypeCastTransform", description=description)
-        self.type_map = type_map
-        self.strict = strict
+        if not isinstance(type_map, dict) or len(type_map) > 256:
+            raise ValueError("TypeCastTransform type_map is not supported")
+        judged_map: Dict[str, Any] = {}
+        for field_name, target in type_map.items():
+            judged_field = transform_field_or_none(field_name)
+            if judged_field is None:
+                raise ValueError("TypeCastTransform type_map is not supported")
+            if isinstance(target, str):
+                if transform_enum_or_none(
+                        target.lower(), ("int", "float", "str", "bool")) is None:
+                    raise ValueError("TypeCastTransform target is not supported")
+                target = target.lower()
+            elif not isinstance(target, type) and not callable(target):
+                raise ValueError("TypeCastTransform target is not supported")
+            judged_map[judged_field] = target
+        self.type_map = judged_map
+        self.strict = transform_flag(strict)
 
     def _cast_value(self, value: Any, target: Union[str, type, Callable[[Any], Any]]) -> Any:
         """Cast a single value to the target type."""
@@ -484,37 +606,55 @@ class TypeCastTransform(BaseTransform):
         if callable(target) and not isinstance(target, type):
             return target(value)
 
-        target_str = target.__name__ if isinstance(target, type) else str(target)
-        cast_func = self.CAST_FUNCTIONS.get(target_str.lower())
-
-        if cast_func:
-            return cast_func(value)
-
+        target_str = target.__name__ if isinstance(target, type) else target
+        if target_str == "bool":
+            judged_bool = transform_bool_or_none(value)
+            if judged_bool is None:
+                raise ValueError("value is not a boolean")
+            return judged_bool
+        if target_str == "int":
+            if isinstance(value, bool):
+                raise ValueError("value is not an integer")
+            number = transform_number_or_none(value)
+            if number is None or number != int(number):
+                raise ValueError("value is not an integer")
+            return int(number)
+        if target_str == "float":
+            number = transform_number_or_none(value)
+            if number is None:
+                raise ValueError("value is not a finite number")
+            return number
+        if target_str == "str":
+            text = transform_scalar_text_or_none(value)
+            if text is None:
+                raise ValueError("value is not scalar text")
+            return text
         if isinstance(target, type):
             return target(value)
-
-        raise ValueError(f"Unsupported target type: {target}")
+        raise ValueError("Unsupported target type")
 
     def transform(self, records: Records, context: PipelineContext) -> Records:
         """Cast field types."""
         result: Records = []
         for record in records:
+            if not isinstance(record, dict):
+                self._stats.errors += 1
+                continue
             new_record = dict(record)
             for field, target_type in self.type_map.items():
                 if field in new_record:
                     try:
                         new_record[field] = self._cast_value(new_record[field], target_type)
-                    except (ValueError, TypeError) as e:
+                    except Exception as e:
                         self._stats.errors += 1
                         if self.strict:
                             raise PipelineError(
-                                f"Type cast failed for field '{field}': {e}",
+                                f"Type cast failed for field '{field}'",
                                 stage_name=self.name,
-                                original_error=e,
-                            ) from e
-                        context.add_warning(
-                            f"TypeCastTransform: failed to cast '{field}' to {target_type}: {e}"
-                        )
+                            ) from None
+                        self._warn(
+                            context,
+                            f"TypeCastTransform field '{field}'", e)
             result.append(new_record)
         return result
 
@@ -537,14 +677,41 @@ class NormalizeTransform(BaseTransform):
         description: Optional[str] = None,
     ) -> None:
         super().__init__(name=name or "NormalizeTransform", description=description)
+        if isinstance(fields, dict):
+            judged_fields: Any = {}
+            for field_name, bounds in fields.items():
+                judged_field = transform_field_or_none(field_name)
+                judged_range = transform_range_or_none(bounds)
+                if judged_field is None or judged_range is None:
+                    raise ValueError("NormalizeTransform fields are not supported")
+                judged_fields[judged_field] = judged_range
+            fields = judged_fields
+        else:
+            judged_names = transform_field_names_or_none(fields)
+            if not judged_names:
+                raise ValueError("NormalizeTransform fields are not supported")
+            fields = judged_names
+        if min_max is not None:
+            if not isinstance(min_max, dict):
+                raise ValueError("NormalizeTransform min_max is not supported")
+            judged_min_max = {}
+            for field_name, bounds in min_max.items():
+                judged_field = transform_field_or_none(field_name)
+                judged_range = transform_range_or_none(bounds)
+                if judged_field is None or judged_range is None:
+                    raise ValueError("NormalizeTransform min_max is not supported")
+                judged_min_max[judged_field] = judged_range
+            min_max = judged_min_max
         self.fields = fields
         self.min_max = min_max
 
     def _compute_min_max(self, records: Records, field: str) -> Tuple[float, float]:
         """Compute min and max values for a field."""
         values = [
-            float(r[field]) for r in records
-            if field in r and r[field] is not None
+            number for r in records if isinstance(r, dict)
+            and field in r
+            for number in [transform_number_or_none(r[field])]
+            if number is not None
         ]
         if not values:
             return (0.0, 1.0)
@@ -566,20 +733,21 @@ class NormalizeTransform(BaseTransform):
                     field_ranges[f] = self._compute_min_max(records, f)
 
         for record in records:
+            if not isinstance(record, dict):
+                self._stats.errors += 1
+                continue
             new_record = dict(record)
             for field, (min_val, max_val) in field_ranges.items():
                 if field in new_record and new_record[field] is not None:
-                    try:
-                        val = float(new_record[field])
-                        if max_val == min_val:
-                            new_record[f"{field}_norm"] = 0.0
-                        else:
-                            new_record[f"{field}_norm"] = (val - min_val) / (max_val - min_val)
-                    except (ValueError, TypeError) as e:
+                    val = transform_number_or_none(new_record[field])
+                    if val is None:
                         self._stats.errors += 1
-                        context.add_warning(
-                            f"NormalizeTransform error for '{field}': {e}"
-                        )
+                        continue
+                    if max_val == min_val:
+                        new_record[f"{field}_norm"] = 0.0
+                    else:
+                        new_record[f"{field}_norm"] = \
+                            (val - min_val) / (max_val - min_val)
             result.append(new_record)
 
         return result
@@ -607,16 +775,29 @@ class SplitTransform(BaseTransform):
         description: Optional[str] = None,
     ) -> None:
         super().__init__(name=name or "SplitTransform", description=description)
-        self.source_field = source_field
-        self.target_fields = target_fields
+        judged_source = transform_field_or_none(source_field)
+        judged_targets = transform_field_names_or_none(target_fields)
+        if judged_source is None or not judged_targets:
+            raise ValueError("SplitTransform fields are not supported")
+        if not isinstance(delimiter, str) or not delimiter \
+                or len(delimiter) > 32:
+            raise ValueError("SplitTransform delimiter is not supported")
+        if isinstance(maxsplit, bool) or not isinstance(maxsplit, int) \
+                or not -1 <= maxsplit <= 10000:
+            raise ValueError("SplitTransform maxsplit is not supported")
+        self.source_field = judged_source
+        self.target_fields = judged_targets
         self.delimiter = delimiter
         self.maxsplit = maxsplit
-        self.keep_source = keep_source
+        self.keep_source = transform_flag(keep_source)
 
     def transform(self, records: Records, context: PipelineContext) -> Records:
         """Split fields in each record."""
         result: Records = []
         for record in records:
+            if not isinstance(record, dict):
+                self._stats.errors += 1
+                continue
             new_record = dict(record)
             source_value = new_record.get(self.source_field, "")
 
@@ -625,7 +806,8 @@ class SplitTransform(BaseTransform):
             elif isinstance(source_value, str):
                 parts = source_value.split(self.delimiter, self.maxsplit)
             else:
-                parts = [str(source_value)]
+                text = transform_scalar_text_or_none(source_value)
+                parts = [text] if text is not None else []
 
             for i, target in enumerate(self.target_fields):
                 new_record[target] = parts[i] if i < len(parts) else None
@@ -664,16 +846,22 @@ class JoinTransform(BaseTransform):
         description: Optional[str] = None,
     ) -> None:
         super().__init__(name=name or "JoinTransform", description=description)
-        self.left_key = left_key
-        self.right_key = right_key or left_key
-        self.join_type = join_type
-        self.left_label = left_label
-        self.right_label = right_label
-
-        if join_type not in ("inner", "left", "right", "outer"):
-            raise ValueError(
-                f"join_type must be one of 'inner', 'left', 'right', 'outer', got '{join_type}'"
-            )
+        judged_left = transform_field_or_none(left_key)
+        judged_right = transform_field_or_none(right_key) \
+            if right_key is not None else judged_left
+        judged_type = transform_enum_or_none(
+            join_type, ("inner", "left", "right", "outer"))
+        judged_left_label = transform_field_or_none(left_label)
+        judged_right_label = transform_field_or_none(right_label)
+        if judged_left is None or judged_right is None \
+                or judged_type is None or judged_left_label is None \
+                or judged_right_label is None:
+            raise ValueError("JoinTransform configuration is not supported")
+        self.left_key = judged_left
+        self.right_key = judged_right
+        self.join_type = judged_type
+        self.left_label = judged_left_label
+        self.right_label = judged_right_label
 
     def process(self, data: Any, context: PipelineContext) -> Records:
         """Join two datasets.
@@ -694,8 +882,13 @@ class JoinTransform(BaseTransform):
             )
 
         keys = list(data.keys())
-        left_records = data[keys[0]] or []
-        right_records = data[keys[1]] or []
+        left_records = transform_records_or_none(data[keys[0]])
+        right_records = transform_records_or_none(data[keys[1]])
+        if left_records is None or right_records is None:
+            raise PipelineError(
+                "JoinTransform inputs must be lists of records",
+                stage_name=self.name,
+            )
 
         self._stats.input_count = len(left_records) + len(right_records)
         result = self._join(left_records, right_records, context)
@@ -708,7 +901,13 @@ class JoinTransform(BaseTransform):
         # Build index on right side
         right_index: Dict[Any, List[Record]] = {}
         for r in right:
-            key = r.get(self.right_key)
+            if not isinstance(r, dict):
+                self._stats.errors += 1
+                continue
+            key = transform_key_or_none(r.get(self.right_key))
+            if key is None:
+                self._stats.errors += 1
+                continue
             if key not in right_index:
                 right_index[key] = []
             right_index[key].append(r)
@@ -717,7 +916,13 @@ class JoinTransform(BaseTransform):
         matched_right_keys: set = set()
 
         for left_rec in left:
-            key = left_rec.get(self.left_key)
+            if not isinstance(left_rec, dict):
+                self._stats.errors += 1
+                continue
+            key = transform_key_or_none(left_rec.get(self.left_key))
+            if key is None:
+                self._stats.errors += 1
+                continue
             matches = right_index.get(key, [])
 
             if matches:
@@ -745,8 +950,10 @@ class JoinTransform(BaseTransform):
         # Right/outer join: include unmatched right records
         if self.join_type in ("right", "outer"):
             for r in right:
-                key = r.get(self.right_key)
-                if key not in matched_right_keys:
+                if not isinstance(r, dict):
+                    continue
+                key = transform_key_or_none(r.get(self.right_key))
+                if key is not None and key not in matched_right_keys:
                     merged = dict(r)
                     for k in set().union(*(rec.keys() for rec in left)) if left else []:
                         if k not in merged:
