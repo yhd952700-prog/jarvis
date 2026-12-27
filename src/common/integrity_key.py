@@ -33,6 +33,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 from .env_compat import get_env, platform_data_dir
+from .key_value import (
+    integrity_tag_state,
+    judged_integrity_key,
+    judged_key_path,
+)
 from .fs_permissions import restrict_to_current_user
 from ..security.encryption import (
     read_machine_bound_text,
@@ -84,8 +89,11 @@ def _tighten_permissions(path: Path) -> None:
 def _atomic_write(path: Path, text: str) -> None:
     """同目录临时文件 + ``os.replace``，避免读到写一半的密钥。"""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, stat.S_IRUSR | stat.S_IWUSR)
+    # O_EXCL + random name: a pre-planted symlink at a predictable tmp
+    # name must never redirect the write onto another file.
+    tmp = path.with_name(
+        f".{path.name}.{os.getpid()}-{secrets.token_hex(4)}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, stat.S_IRUSR | stat.S_IWUSR)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
@@ -174,13 +182,26 @@ def read_key_file_status(path: Path) -> Tuple[str, str]:
     密文损坏）；调用方必须据此给出中文恢复步骤，**不得**当作"密钥缺失"直接
     覆盖。
     """
-    if not path.is_file():
+    judged = judged_key_path(path)
+    if judged is None or not judged.is_file():
         return "", "missing"
     try:
-        return read_machine_bound_text(path, purpose=INTEGRITY_DPAPI_PURPOSE)
+        if judged.stat().st_size > 1024 * 1024:
+            return "", "undecryptable"
+        text, state = read_machine_bound_text(
+            judged, purpose=INTEGRITY_DPAPI_PURPOSE)
     except OSError as exc:  # noqa: BLE001
-        logger.warning("读取密钥文件 %s 失败（%s）", path, type(exc).__name__)
+        logger.warning("读取密钥文件 %s 失败（%s）", judged, type(exc).__name__)
         return "", "missing"
+    if state in ("ok", "legacy"):
+        key = judged_integrity_key(text)
+        if key is None:
+            # Weak/unbounded key material is never used; report it like
+            # an undecryptable file so the caller preserves it aside
+            # and generates a strong key instead of signing weak.
+            return "", "undecryptable"
+        return key, state
+    return text, state
 
 
 def read_key_file(path: Path) -> str:
@@ -191,7 +212,7 @@ def read_key_file(path: Path) -> str:
 
 def _registry_path(registry_override: Optional[Path], data_dir: Path) -> Optional[Path]:
     if registry_override is not None:
-        return Path(registry_override)
+        return judged_key_path(registry_override)
     raw = (os.environ.get(IDENTITY_FILE_ENV) or "").strip()
     if raw:
         return Path(raw).expanduser()
@@ -201,8 +222,20 @@ def _registry_path(registry_override: Optional[Path], data_dir: Path) -> Optiona
 
 def _load_registry(path: Path) -> Tuple[Optional[Union[Dict[str, Any], List[Any]]], List[Dict[str, Any]]]:
     """返回 (原始文档, 行列表)；不可读时返回 (None, [])。"""
+    def _no_dupes(pairs):
+        obj = {}
+        for k, v in pairs:
+            if k in obj:
+                raise ValueError("duplicate key")
+            obj[k] = v
+        return obj
+
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        if path.stat().st_size > 16 * 1024 * 1024:
+            raise ValueError("registry too large")
+        payload = json.loads(
+            path.read_text(encoding="utf-8"),
+            object_pairs_hook=_no_dupes)
     except Exception as exc:  # noqa: BLE001 - 登记表损坏不是崩溃理由
         logger.warning("读取身份登记表 %s 失败（%s）", path, type(exc).__name__)
         print(
@@ -238,7 +271,7 @@ def _sign_untagged_rows(path: Path, payload: Union[Dict[str, Any], List[Any]], k
     for entry in entries:
         if not isinstance(entry, dict):
             continue
-        if str(entry.get(FIELD_INTEGRITY) or "").strip():
+        if integrity_tag_state(entry.get(FIELD_INTEGRITY)) != "absent":
             continue
         tag = compute_row_tag(entry, key)
         if tag:
@@ -304,9 +337,23 @@ def ensure_integrity_key(
     读取时自动迁移。换机解不开时按中文步骤提示，并把旧文件改名保留，绝不
     静默覆盖。
     """
-    base = Path(data_dir).expanduser().resolve() if data_dir else resolve_data_dir()
+    if data_dir is not None:
+        judged_dir = judged_key_path(data_dir)
+        if judged_dir is None:
+            raise OSError("invalid data directory")
+        base = judged_dir.resolve()
+    else:
+        base = resolve_data_dir()
     key_path = base / KEY_FILE_REL
-    env_key = (os.environ.get(INTEGRITY_KEY_ENV) or "").strip()
+    raw_env = (os.environ.get(INTEGRITY_KEY_ENV) or "").strip()
+    env_key = judged_integrity_key(raw_env) or ""
+    if raw_env and not env_key:
+        print(
+            f"[warn] 环境变量 {INTEGRITY_KEY_ENV} 中的签名密钥太弱或形状"
+            "不合法，已忽略并改用数据目录中的强密钥；请换一把至少 "
+            "16 字符的密钥。",
+            file=sys.stderr,
+        )
     file_key, state = read_key_file_status(key_path)
 
     if env_key:
@@ -364,7 +411,8 @@ def ensure_integrity_key(
     if registry is not None and registry.is_file():
         payload, rows = _load_registry(registry)
 
-    tagged = [row for row in rows if str(row.get("integrity") or "").strip()]
+    tagged = [row for row in rows
+              if integrity_tag_state(row.get("integrity")) != "absent"]
     if tagged:
         # 密钥丢失/换机解不开但库里有已签名记录：明确说明，而不是静默让人登不上。
         cause = (

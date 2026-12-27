@@ -291,7 +291,9 @@ def _ensure_identity_integrity_key() -> bool:
         resolve_data_dir,
     )
 
-    if (os.environ.get(INTEGRITY_KEY_ENV) or "").strip():
+    from ..common.key_value import judged_integrity_key
+
+    if judged_integrity_key(os.environ.get(INTEGRITY_KEY_ENV)):
         return True
     data_dir = resolve_data_dir()
     key_file_existed = (data_dir / KEY_FILE_REL).is_file()

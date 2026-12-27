@@ -54,6 +54,7 @@ from src.common.data_paths import default_data_file
 from src.common.identity_value import (
     account_row_text_or_default, identity_text_or_empty,
     permissions_or_empty)
+from src.common.key_value import judged_integrity_key
 from src.common.invite_value import (
     account_count_or_zero, activation_attempts_stored,
     activation_expires_or_none, activation_hash_or_empty,
@@ -567,7 +568,9 @@ def _canonical_row(entry: Dict[str, Any]) -> str:
 
 def integrity_key() -> str:
     """The configured registry authentication key, or ``""`` when unset."""
-    return (os.environ.get(HUMAN_IDENTITIES_INTEGRITY_KEY_ENV) or "").strip()
+    # Weak/unbounded key material never counts as configured.
+    return judged_integrity_key(
+        os.environ.get(HUMAN_IDENTITIES_INTEGRITY_KEY_ENV)) or ""
 
 
 def integrity_enforced() -> bool:
@@ -617,7 +620,8 @@ def compute_row_tag(entry: Dict[str, Any], key: str) -> Optional[str]:
     verification cannot be performed without the key, callers refuse the row
     (fail-closed, HC-11 / U6) rather than admitting it unverified.
     """
-    if not key:
+    key = judged_integrity_key(key)
+    if key is None:
         return None
     produce = MAC_ALGORITHMS[DEFAULT_MAC_ALG]
     digest = produce(key.encode("utf-8"), _canonical_row(entry).encode("utf-8"))
@@ -631,8 +635,9 @@ def tag_matches(entry: Dict[str, Any], key: str, tag: Any) -> bool:
     build cannot *verify* is not a tag this build may *accept*, and silently
     falling back to the default algorithm would make the identifier decorative.
     """
-    if not isinstance(key, str) or not key:
-        # No key configured -> verification CANNOT be performed, so the row
+    key = judged_integrity_key(key)
+    if key is None:
+        # No (usable) key configured -> verification CANNOT be performed, so the row
         # cannot be confirmed authentic. Fail-closed: refuse. Admitting an
         # unverifiable (and therefore attacker-writable) row would let it decide
         # who holds sovereignty. HC-11 / U6: the previous ``return True`` here
