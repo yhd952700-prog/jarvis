@@ -175,6 +175,23 @@ try{
  if(_mq.addEventListener)_mq.addEventListener("change",_onMq);
  else if(_mq.addListener)_mq.addListener(_onMq);
 }catch(e){}
+/* 多窗口偏好同步（beauty6-b50，30类#26 残留）：另一窗口改主题/
+   语言/日期/时区/开机模式后本窗口即时跟随，不等刷新；只应用
+   不回写 localStorage/后端、不 toast（发起窗口已做），防乒乓；
+   垃圾值忽略保现状。设置快照重读 localStorage 故重渲设置页。 */
+function jcPrefStorageSync(e){
+ if(!e)return;var v=e.newValue;
+ if(e.key==="jarvis-theme"){
+  if(v!=="dark"&&v!=="light"&&v!=="system")return;applyTheme(v);
+ }else if(e.key==="jarvis-lang"){
+  if(v!=="en"&&v!=="zh-CN")return;
+  document.documentElement.lang=v==="en"?"en":"zh-CN";
+  if(window.JarvisI18n)JarvisI18n.setLanguage(v);
+ }else if(e.key!=="jarvis-datefmt"&&e.key!=="jarvis-tz"
+  &&e.key!=="jarvis-boot-mode")return;
+ if(window.renderSettings)window.renderSettings();
+}
+window.addEventListener("storage",jcPrefStorageSync);
 /* 账号设置真状态（beauty6-b18）：每日摘要/成本路由/离席锁从后端
    读真值显示，开关写后端确认后才更新，不盲切换。 */
 var acctSet={loaded:false,loading:false,digest:null,cost:null,idle:null,err:"",busy:""};
