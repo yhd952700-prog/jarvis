@@ -224,13 +224,13 @@ def test_skill_write_document_error_wrapping(tmp_path):
 # ---------------------------------------------------------------- providers
 def test_stub_providers_single_authority(monkeypatch):
     from src.providers.llm_base import SimulatedStubProvider
-    from src.providers.openai import OpenAIProvider
+    from src.providers.openai import OpenAIStubProvider
     from src.providers.self_host import SelfHostProvider
 
-    assert issubclass(OpenAIProvider, SimulatedStubProvider)
+    assert issubclass(OpenAIStubProvider, SimulatedStubProvider)
     assert issubclass(SelfHostProvider, SimulatedStubProvider)
     monkeypatch.delenv("JARVIS_ALLOW_SIMULATED_EXECUTION", raising=False)
-    for cls, name, model in ((OpenAIProvider, "openai", "openai-stub"),
+    for cls, name, model in ((OpenAIStubProvider, "openai", "openai-stub"),
                              (SelfHostProvider, "self_host", "self-host-stub")):
         provider = cls()
         assert provider.name == name and provider.type == name

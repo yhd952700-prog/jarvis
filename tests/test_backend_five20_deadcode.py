@@ -389,17 +389,17 @@ def test_model_dict_mixin_single_authority():
 def test_breaker_shell_mixin_single_authority():
     from src.common.circuit_breaking import BreakerShellMixin
     from src.model_gateway.load_balancer import (
-        CircuitBreakerState as LbState, EndpointCircuitBreaker)
+        EndpointCircuitBreakerState as LbState, EndpointCircuitBreaker)
     from src.model_gateway.router import (
-        CircuitBreaker, CircuitBreakerState as RouterState)
+        ModelCircuitBreaker, ModelCircuitBreakerState as RouterState)
 
-    for cls in (EndpointCircuitBreaker, CircuitBreaker):
+    for cls in (EndpointCircuitBreaker, ModelCircuitBreaker):
         assert issubclass(cls, BreakerShellMixin), cls
         assert cls.state.fget is BreakerShellMixin.state.fget, cls
         assert cls.failure_count.fget is BreakerShellMixin.failure_count.fget, cls
         assert cls.success_count.fget is BreakerShellMixin.success_count.fget, cls
 
-    breaker = CircuitBreaker(model_id="m1", failure_threshold=2)
+    breaker = ModelCircuitBreaker(model_id="m1", failure_threshold=2)
     assert breaker.state is RouterState.CLOSED
     breaker.state = RouterState.OPEN
     assert breaker.state is RouterState.OPEN

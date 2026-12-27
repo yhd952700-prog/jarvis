@@ -2,7 +2,7 @@
 
 from src.mlops.experiment import Experiment, TrainingJob
 from src.mlops.trainer import Trainer
-from src.mlops.evaluator import Evaluator
+from src.mlops.evaluator import MlopsEvaluator
 from src.mlops.model_registry import FeedbackModelRegistry, FeedbackRegisteredModel
 
 
@@ -30,9 +30,9 @@ def test_trainer_train():
 
 
 def test_evaluator_metrics():
-    """Test Evaluator returns deterministic metrics."""
+    """Test MlopsEvaluator returns deterministic metrics."""
     exp = Experiment(name="test")
-    evaluator = Evaluator()
+    evaluator = MlopsEvaluator()
     metrics = evaluator.evaluate(exp)
     assert metrics["accuracy"] == 0.85
     assert metrics["task_success_rate"] == 0.78

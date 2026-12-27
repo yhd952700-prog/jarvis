@@ -17,7 +17,7 @@ from typing import Dict, Optional
 from src.common import security_evidence_value as _sev
 
 from .errors import UnknownProviderError
-from .interfaces import KeyLifecycle, Signer, TimestampProvider, Verifier
+from .interfaces import KeyLifecycle, Signer, TimestampProvider, EvidenceBundleVerifier
 from .local_provider import LocalRfc3161LikeProvider
 from .rfc3161_provider import Rfc3161TimestampProvider
 from .tpm_provider import TpmTimestampProvider
@@ -70,7 +70,7 @@ def get_key_lifecycle(name: Optional[str] = None) -> KeyLifecycle:
     return provider
 
 
-def get_verifier(name: Optional[str] = None) -> Verifier:
+def get_verifier(name: Optional[str] = None) -> EvidenceBundleVerifier:
     from .verifier import EvidenceVerifier
     provider = get_timestamp_provider(name)
     signer = provider if isinstance(provider, Signer) else None

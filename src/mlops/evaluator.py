@@ -4,8 +4,8 @@ from typing import Dict, Any
 from .experiment import Experiment
 
 
-class Evaluator:
-    """Evaluator with deterministic metrics such as accuracy, task_success_rate,
+class MlopsEvaluator:
+    """MlopsEvaluator with deterministic metrics such as accuracy, task_success_rate,
     human_score, and execution_quality."""
 
     def evaluate(self, experiment: Experiment) -> Dict[str, Any]:

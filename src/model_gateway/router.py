@@ -204,7 +204,7 @@ class RoutingRule:
         self.description = _fv.reason(self.description, "description")
 
 
-class CircuitBreakerState(Enum):
+class ModelCircuitBreakerState(Enum):
     """Circuit breaker states."""
 
     CLOSED = auto()
@@ -212,7 +212,7 @@ class CircuitBreakerState(Enum):
     HALF_OPEN = auto()
 
 
-class CircuitBreaker(BreakerShellMixin):
+class ModelCircuitBreaker(BreakerShellMixin):
     """模型端点熔断壳（trigger 分片A）：判定唯一权威 pybreaker。
 
     经 src.common.circuit_breaking BreakerCore 单出口；保留
@@ -220,7 +220,7 @@ class CircuitBreaker(BreakerShellMixin):
     语义迁移：closed 成功清零连续失败（旧递减 1）。
     """
 
-    _breaker_state_enum = CircuitBreakerState
+    _breaker_state_enum = ModelCircuitBreakerState
 
     def _breaker_open_threshold(self) -> int:
         return self._core.fail_max
@@ -228,7 +228,7 @@ class CircuitBreaker(BreakerShellMixin):
     def __init__(
         self,
         model_id: str,
-        state: CircuitBreakerState = CircuitBreakerState.CLOSED,
+        state: ModelCircuitBreakerState = ModelCircuitBreakerState.CLOSED,
         failure_count: int = 0,
         failure_threshold: int = 5,
         success_count: int = 0,
@@ -237,8 +237,8 @@ class CircuitBreaker(BreakerShellMixin):
         last_failure_time: float = 0.0,
         last_success_time: float = 0.0,
     ):
-        if not isinstance(state, CircuitBreakerState):
-            raise ValueError("state must be a CircuitBreakerState member")
+        if not isinstance(state, ModelCircuitBreakerState):
+            raise ValueError("state must be a ModelCircuitBreakerState member")
         self.model_id = _cv.name(model_id)
         self.failure_threshold = _cv.threshold(
             "failure_threshold", failure_threshold)
@@ -259,11 +259,11 @@ class CircuitBreaker(BreakerShellMixin):
         )
         # 恢复语义：部分失败计数真恢复（旧实现 <阈值直接丢弃）；
         # 半开先跳闸进半开再重放成功计数，达阈值自然关闭。
-        if state == CircuitBreakerState.OPEN \
+        if state == ModelCircuitBreakerState.OPEN \
                 or failure_count >= self.failure_threshold:
             for _ in range(self.failure_threshold):
                 self._core.record_failure()
-        elif state == CircuitBreakerState.HALF_OPEN:
+        elif state == ModelCircuitBreakerState.HALF_OPEN:
             self._core.force_half_open()
             for _ in range(min(success_count, self.success_threshold)):
                 self._core.record_success()
@@ -324,7 +324,7 @@ class SmartRouter(ModelDictMixin):
             raise ValueError("default_strategy must be a RoutingStrategy")
         self._default_strategy = default_strategy
         self._rules: List[RoutingRule] = []
-        self._circuit_breakers: Dict[str, CircuitBreaker] = {}
+        self._circuit_breakers: Dict[str, ModelCircuitBreaker] = {}
         self._round_robin_counters: Dict[str, int] = {}
         self._load_counters: Dict[str, int] = {}
         self._routing_history: List[RoutingDecision] = []
@@ -351,7 +351,7 @@ class SmartRouter(ModelDictMixin):
         _fv.name(model.model_id, "model_id")
         self._models[model.model_id] = model
         if model.model_id not in self._circuit_breakers:
-            self._circuit_breakers[model.model_id] = CircuitBreaker(
+            self._circuit_breakers[model.model_id] = ModelCircuitBreaker(
                 model_id=model.model_id
             )
         if model.model_id not in self._load_counters:

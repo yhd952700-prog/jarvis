@@ -18,12 +18,12 @@ from src.model_gateway.provider_normalization import (
 )
 
 from .mock import MockRiskAssessmentProvider
-from .openai import OpenAIProvider
+from .openai import OpenAIStubProvider
 from .self_host import SelfHostProvider
 
 _PROVIDER_CLASSES: Dict[str, type] = {
     "mock": MockRiskAssessmentProvider,
-    "openai": OpenAIProvider,
+    "openai": OpenAIStubProvider,
     "self_host": SelfHostProvider,
 }
 

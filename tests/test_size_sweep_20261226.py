@@ -76,8 +76,8 @@ def test_prompt_cache_zero_entries_and_nan_size():
 
 
 def test_disk_prompt_cache_enforces_cap(tmp_path):
-    from src.model_gateway.prompt_cache import DiskCache
-    cache = DiskCache(str(tmp_path), max_size_bytes=2000)
+    from src.model_gateway.prompt_cache import PromptDiskCache
+    cache = PromptDiskCache(str(tmp_path), max_size_bytes=2000)
     for i in range(10):
         cache.set(f"k{i}", "x" * 500)
     total = sum(p.stat().st_size for p in tmp_path.glob("*.cache"))

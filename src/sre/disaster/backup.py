@@ -71,7 +71,7 @@ def _is_hex_digest(value: str) -> bool:
 
 
 @dataclass
-class BackupManager:
+class DisasterBackupManager:
 
     backup_dir: str = "./backups"
 

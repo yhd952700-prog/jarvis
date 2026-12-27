@@ -18,7 +18,7 @@ import sys
 import pytest
 
 from src.sre.disaster.backup import (
-    BackupManager,
+    DisasterBackupManager,
     RecoveryManager,
     compute_integrity_hash,
 )
@@ -27,7 +27,7 @@ from src.sre.disaster.backup import (
 @pytest.fixture
 def managers(tmp_path):
     backup_dir = str(tmp_path / "backups")
-    return BackupManager(backup_dir=backup_dir), RecoveryManager(
+    return DisasterBackupManager(backup_dir=backup_dir), RecoveryManager(
         backup_dir=backup_dir
     )
 

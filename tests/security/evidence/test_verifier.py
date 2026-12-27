@@ -1,6 +1,6 @@
-"""HD-05 — the Verifier interface contract, exercised via EvidenceVerifier.
+"""HD-05 — the EvidenceBundleVerifier interface contract, exercised via EvidenceVerifier.
 
-The Verifier is the 5th of the five subsystem interfaces. End-to-end verification
+The EvidenceBundleVerifier is the 5th of the five subsystem interfaces. End-to-end verification
 must be fail-closed: ``ok`` is True only when the digest matches AND the
 timestamp verifies AND any attached signature verifies; any failure (or any
 exception raised during verification) is recorded and turns ``ok`` False.
@@ -13,7 +13,7 @@ from src.security.evidence import (
     EvidenceVerifier,
     LocalRfc3161LikeProvider,
     ManifestEvidenceAdapter,
-    Verifier,
+    EvidenceBundleVerifier,
 )
 
 
@@ -26,7 +26,7 @@ def _seal() -> tuple:
 
 def test_verifier_implements_interface() -> None:
     v = EvidenceVerifier(LocalRfc3161LikeProvider())
-    assert isinstance(v, Verifier)
+    assert isinstance(v, EvidenceBundleVerifier)
 
 
 def test_verify_bundle_ok_for_sealed_artifact() -> None:
@@ -66,7 +66,7 @@ def test_verify_bundle_detects_timestamp_mismatch_fail_closed() -> None:
 
 def test_verify_bundle_with_signature_but_no_signer_configured_fails() -> None:
     adapter, bundle = _seal()
-    # Verifier built with no signer, but the bundle carries a signature.
+    # EvidenceBundleVerifier built with no signer, but the bundle carries a signature.
     verifier = EvidenceVerifier(adapter._provider, None)
     res = verifier.verify_bundle(bundle)
     assert res.ok is False

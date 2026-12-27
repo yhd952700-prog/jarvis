@@ -241,7 +241,7 @@ def breaker_snapshot() -> dict:
 class BreakerShellMixin:
     """熔断壳属性面唯一权威（backend-five20 分片 B）。
 
-    model_gateway router.CircuitBreaker 与 load_balancer.
+    model_gateway router.ModelCircuitBreaker 与 load_balancer.
     EndpointCircuitBreaker 此前各写一份相同的 state 映射
     （closed/open/half_open -> 各自枚举）、state setter
     （CLOSED 清零 / OPEN 按阈值记失败）、failure_count /

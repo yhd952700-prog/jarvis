@@ -401,19 +401,19 @@ class TestSmartRouter:
             SmartRouter,
             RoutingStrategy,
             RoutingRequest,
-            CircuitBreaker,
-            CircuitBreakerState,
+            ModelCircuitBreaker,
+            ModelCircuitBreakerState,
         )
         from src.model_gateway.model_registry_extended import TaskType
 
-        cb = CircuitBreaker(model_id="test", failure_threshold=3)
-        assert cb.state == CircuitBreakerState.CLOSED
+        cb = ModelCircuitBreaker(model_id="test", failure_threshold=3)
+        assert cb.state == ModelCircuitBreakerState.CLOSED
         assert cb.can_send_request()
 
         for _ in range(3):
             cb.record_failure()
 
-        assert cb.state == CircuitBreakerState.OPEN
+        assert cb.state == ModelCircuitBreakerState.OPEN
         assert not cb.can_send_request()
 
     def test_routing_rules(self):
@@ -696,10 +696,10 @@ class TestLoadBalancer:
             ModelEndpoint,
             EndpointHealth,
             LoadBalancingStrategy,
-            CircuitBreakerConfig,
+            EndpointCircuitBreakerConfig,
         )
 
-        cb_config = CircuitBreakerConfig(
+        cb_config = EndpointCircuitBreakerConfig(
             failure_threshold=2, reset_timeout_seconds=0.1,
         )
         lb = ModelLoadBalancer(
@@ -829,10 +829,10 @@ class TestPromptCache:
         assert value == "response1"
 
     def test_disk_cache(self):
-        from src.model_gateway.prompt_cache import DiskCache
+        from src.model_gateway.prompt_cache import PromptDiskCache
 
         with tempfile.TemporaryDirectory() as tmpdir:
-            cache = DiskCache(cache_dir=tmpdir, default_ttl_seconds=3600)
+            cache = PromptDiskCache(cache_dir=tmpdir, default_ttl_seconds=3600)
             cache.set("key1", {"data": "test_value"})
 
             result = cache.get("key1")

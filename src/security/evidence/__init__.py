@@ -7,7 +7,7 @@ interfaces (see :mod:`src.security.evidence.interfaces`):
   * :class:`TimestampProvider` — bind a (digest, time) proof to an artifact.
   * :class:`KeyLifecycle`      — generate / rotate / export / load keys.
   * :class:`EvidenceAdapter`   — seal a manifest into a bundle; open it back.
-  * :class:`Verifier`          — verify a bundle end-to-end, fail-closed.
+  * :class:`EvidenceBundleVerifier`          — verify a bundle end-to-end, fail-closed.
 
 The TEMPORARY adapter is :class:`LocalRfc3161LikeProvider` — an RFC 3161-shaped,
 RSA-3072, OFFLINE mock that makes the whole stack complete and testable without
@@ -56,7 +56,7 @@ from .interfaces import (
     TimestampVerifier,
     TrustAnchor,
     VerificationResult,
-    Verifier,
+    EvidenceBundleVerifier,
     artifact_digest,
 )
 from .local_provider import LocalRfc3161LikeProvider
@@ -79,7 +79,7 @@ __all__ = [
     "TimestampVerifier",
     "KeyLifecycle",
     "EvidenceAdapter",
-    "Verifier",
+    "EvidenceBundleVerifier",
     # providers
     "LocalRfc3161LikeProvider",
     "Rfc3161TimestampProvider",

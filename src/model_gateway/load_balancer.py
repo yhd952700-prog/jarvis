@@ -44,7 +44,7 @@ class EndpointHealth(str, Enum):
     UNKNOWN = "unknown"
 
 
-class CircuitBreakerState(str, Enum):
+class EndpointCircuitBreakerState(str, Enum):
     """Circuit breaker states."""
 
     CLOSED = "closed"
@@ -262,7 +262,7 @@ class HealthCheckConfig:
 
 
 @dataclass
-class CircuitBreakerConfig:
+class EndpointCircuitBreakerConfig:
     """Circuit breaker configuration.
 
     Attributes:
@@ -297,7 +297,7 @@ class EndpointCircuitBreaker(BreakerShellMixin):
     语义迁移：closed 成功清零连续失败（旧递减 1）。
     """
 
-    _breaker_state_enum = CircuitBreakerState
+    _breaker_state_enum = EndpointCircuitBreakerState
 
     def _breaker_open_threshold(self) -> int:
         return _fv.threshold(
@@ -309,11 +309,11 @@ class EndpointCircuitBreaker(BreakerShellMixin):
     def __init__(
         self,
         endpoint_id: str,
-        config: Optional[CircuitBreakerConfig] = None,
+        config: Optional[EndpointCircuitBreakerConfig] = None,
     ) -> None:
         self.endpoint_id = _fv.endpoint_id(endpoint_id)
-        self.config = (config if isinstance(config, CircuitBreakerConfig)
-                       else CircuitBreakerConfig())
+        self.config = (config if isinstance(config, EndpointCircuitBreakerConfig)
+                       else EndpointCircuitBreakerConfig())
         self.config.__post_init__()
         self.last_failure_time = 0.0
         self.last_success_time = 0.0
@@ -332,9 +332,9 @@ class EndpointCircuitBreaker(BreakerShellMixin):
         if not _fv.flag(getattr(self.config, "enabled", None)):
             return True
         state = self.state
-        if state == CircuitBreakerState.CLOSED:
+        if state == EndpointCircuitBreakerState.CLOSED:
             return True
-        if state == CircuitBreakerState.OPEN:
+        if state == EndpointCircuitBreakerState.OPEN:
             return False
         return _fv.count(self.half_open_requests) < _fv.threshold(
             getattr(self.config, "half_open_limit", None), 3)
@@ -344,9 +344,9 @@ class EndpointCircuitBreaker(BreakerShellMixin):
             return True
         with self._lock:
             state = self.state
-            if state == CircuitBreakerState.CLOSED:
+            if state == EndpointCircuitBreakerState.CLOSED:
                 return True
-            if state == CircuitBreakerState.OPEN:
+            if state == EndpointCircuitBreakerState.OPEN:
                 return False
             if _fv.count(self.half_open_requests) < _fv.threshold(
                     getattr(self.config, "half_open_limit", None), 3):
@@ -357,14 +357,14 @@ class EndpointCircuitBreaker(BreakerShellMixin):
 
     def record_success(self) -> None:
         self.last_success_time = time.time()
-        was_half_open = self.state == CircuitBreakerState.HALF_OPEN
+        was_half_open = self.state == EndpointCircuitBreakerState.HALF_OPEN
         self._core.record_success()
-        if was_half_open and self.state == CircuitBreakerState.CLOSED:
+        if was_half_open and self.state == EndpointCircuitBreakerState.CLOSED:
             self.half_open_requests = 0
 
     def record_failure(self) -> None:
         self.last_failure_time = time.time()
-        was_half_open = self.state == CircuitBreakerState.HALF_OPEN
+        was_half_open = self.state == EndpointCircuitBreakerState.HALF_OPEN
         self._core.record_failure()
         if was_half_open:
             self.half_open_requests = 0
@@ -396,7 +396,7 @@ class ModelLoadBalancer:
         self,
         strategy: LoadBalancingStrategy = LoadBalancingStrategy.ROUND_ROBIN,
         health_check_config: Optional[HealthCheckConfig] = None,
-        circuit_breaker_config: Optional[CircuitBreakerConfig] = None,
+        circuit_breaker_config: Optional[EndpointCircuitBreakerConfig] = None,
     ) -> None:
         """Initialize the load balancer.
 
@@ -417,8 +417,8 @@ class ModelLoadBalancer:
         self._health_config.__post_init__()
         self._cb_config = (
             circuit_breaker_config
-            if isinstance(circuit_breaker_config, CircuitBreakerConfig)
-            else CircuitBreakerConfig())
+            if isinstance(circuit_breaker_config, EndpointCircuitBreakerConfig)
+            else EndpointCircuitBreakerConfig())
         self._cb_config.__post_init__()
         self._round_robin_counters: Dict[str, int] = {}
         self._health_streaks: Dict[str, Any] = {}

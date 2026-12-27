@@ -32,15 +32,15 @@ from __future__ import annotations
 import pytest
 
 from src.providers.llm_base import ProviderNotConfiguredError
-from src.providers.openai import OpenAIProvider
+from src.providers.openai import OpenAIStubProvider
 from src.providers.registry import get_provider
 
 _OPT_IN = "JARVIS_ALLOW_SIMULATED_EXECUTION"
 
 
 @pytest.fixture
-def provider() -> OpenAIProvider:
-    return OpenAIProvider()
+def provider() -> OpenAIStubProvider:
+    return OpenAIStubProvider()
 
 
 @pytest.fixture
@@ -145,7 +145,7 @@ def test_fabrication_paths_are_either_closed_or_labelled(monkeypatch, call):
     无论将来谁改实现，只要有任何一条路径在**未 opt-in** 时返回未标注的载荷，
     或 **opt-in** 时返回不带 ``simulated`` 的载荷，这条断言都会红。
     """
-    provider = OpenAIProvider()
+    provider = OpenAIStubProvider()
 
     monkeypatch.delenv(_OPT_IN, raising=False)
     with pytest.raises(ProviderNotConfiguredError):
@@ -162,4 +162,4 @@ def test_fabrication_paths_are_either_closed_or_labelled(monkeypatch, call):
 
 
 def test_registry_still_resolves_openai_to_this_adapter():
-    assert isinstance(get_provider("openai"), OpenAIProvider)
+    assert isinstance(get_provider("openai"), OpenAIStubProvider)

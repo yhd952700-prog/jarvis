@@ -4,7 +4,7 @@ import time
 import pytest
 
 from src.model_gateway.load_balancer import (
-    CircuitBreakerConfig, EndpointHealth, HealthCheckConfig,
+    EndpointCircuitBreakerConfig, EndpointHealth, HealthCheckConfig,
     LoadBalancingStrategy, ModelEndpoint, ModelLoadBalancer,
 )
 
@@ -30,7 +30,7 @@ def test_begin_gates_availability_and_capacity():
 
 
 def test_select_peeks_half_open_begin_consumes():
-    lb = ModelLoadBalancer(circuit_breaker_config=CircuitBreakerConfig(
+    lb = ModelLoadBalancer(circuit_breaker_config=EndpointCircuitBreakerConfig(
         failure_threshold=1, reset_timeout_seconds=0.01, half_open_limit=1))
     lb.add_endpoint(ep())
     lb.end_request("e1", success=False)

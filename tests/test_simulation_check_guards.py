@@ -48,9 +48,9 @@ def test_mock_capability_and_health_honesty():
 
 
 def test_stub_provider_shapes(monkeypatch):
-    from src.providers.openai import OpenAIProvider
+    from src.providers.openai import OpenAIStubProvider
     monkeypatch.setenv("JARVIS_ALLOW_SIMULATED_EXECUTION", "1")
-    p = OpenAIProvider()
+    p = OpenAIStubProvider()
     with pytest.raises(ValueError):
         p.chat("hello")
     with pytest.raises(ValueError):

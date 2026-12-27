@@ -2,8 +2,8 @@
 import pytest
 
 from src.common.circuit_breaking import BreakerCore, breaker_snapshot
-from src.model_gateway.router import CircuitBreaker as RouterBreaker
-from src.model_gateway.router import CircuitBreakerState as RouterState
+from src.model_gateway.router import ModelCircuitBreaker as RouterBreaker
+from src.model_gateway.router import ModelCircuitBreakerState as RouterState
 from src.resilience.circuit_breaker import (
     CircuitBreaker, CircuitBreakerConfig, CircuitBreakerMetrics,
     register_state_listener,

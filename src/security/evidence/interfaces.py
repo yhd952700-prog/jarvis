@@ -10,7 +10,7 @@ swapped by CONFIG without touching call sites:
   * :class:`TimestampVerifier` — independently verifies a proof against a trust anchor.
   * :class:`KeyLifecycle`      — generate / rotate / export / load signing keys.
   * :class:`EvidenceAdapter`   — seals a manifest into a verifiable bundle; opens it.
-  * :class:`Verifier`          — verifies a bundle end-to-end, fail-closed.
+  * :class:`EvidenceBundleVerifier`          — verifies a bundle end-to-end, fail-closed.
 
 ROOT-OF-TRUST DISCIPLINE (this is the core of HD-05):
 -----------------------------------------------------
@@ -442,7 +442,7 @@ class EvidenceAdapter(abc.ABC):
         """Return (manifest_bytes, verified). ``verified`` is fail-closed."""
 
 
-class Verifier(abc.ABC):
+class EvidenceBundleVerifier(abc.ABC):
     """Verifies an :class:`EvidenceBundle` end-to-end, fail-closed."""
 
     @abc.abstractmethod

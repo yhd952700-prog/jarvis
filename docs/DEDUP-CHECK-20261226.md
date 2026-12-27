@@ -72,3 +72,27 @@ A57/B1/C44 不清零，B15 真门不变。
   →`GatewayModelRegistry/GatewayRegisteredModel`，调用方全迁。
 守卫 `tests/test_dedup_check_e_guards.py`（先红 2 后绿）。
 剩余如实：A57/B1/C44 不清零，B15 真门不变。
+
+## dedup-check-f 全仓同名复扫（2026-12-26）
+复扫 src 顶层类 3956 个、唯一名 3810、同名 119 组（多为域内
+DTO/枚举/ORM 行/私有类，职责域内自洽）。本批处置权威类六组，
+规范名各恰一份，生产调用方全迁：
+- BackupManager 唯一 `src/backup/backup_manager`（文件备份权威）；
+  SRE 灾备记录 `src/sre/disaster/backup.BackupManager`
+  →`DisasterBackupManager`（dedup-d 漏网）。
+- CircuitBreaker/CircuitBreakerConfig 唯一
+  `src/resilience/circuit_breaker`；模型路由
+  →`ModelCircuitBreaker/ModelCircuitBreakerState`，负载均衡
+  →`EndpointCircuitBreakerConfig/EndpointCircuitBreakerState`，
+  `CircuitBreakerState` 规范名清零。
+- DiskCache 唯一 `src/performance/cache`；提示缓存
+  →`PromptDiskCache`。
+- Evaluator 唯一 `src/kernels/evaluation`；MLOps
+  →`MlopsEvaluator`。
+- OpenAIProvider 唯一 `src/ai/providers`（真客户端）；契约 stub
+  `src/providers/openai`→`OpenAIStubProvider`（注册表键 openai 不变）。
+- Verifier 唯一 `src/kernels/execution`；证据包 ABC
+  →`EvidenceBundleVerifier`（具体类 EvidenceVerifier 不变）。
+守卫 `tests/test_dedup_check_f_guards.py`（先红 2 后绿）。
+剩余如实：同名 119 组其余多为域内 DTO/枚举/ORM/私有，
+后续逐组复审；A57/B1/C44 不清零，B15 真门不变。

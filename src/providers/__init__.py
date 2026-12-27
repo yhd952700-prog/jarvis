@@ -2,14 +2,14 @@
 
 from .llm_base import LLMProvider
 from .mock import MockRiskAssessmentProvider
-from .openai import OpenAIProvider
+from .openai import OpenAIStubProvider
 from .self_host import SelfHostProvider
 from .registry import get_provider
 
 __all__ = [
     "LLMProvider",
     "MockRiskAssessmentProvider",
-    "OpenAIProvider",
+    "OpenAIStubProvider",
     "SelfHostProvider",
     "get_provider",
 ]

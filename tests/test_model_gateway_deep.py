@@ -13,8 +13,8 @@ import time
 import pytest
 
 from src.model_gateway.router import (
-    CircuitBreaker,
-    CircuitBreakerState,
+    ModelCircuitBreaker,
+    ModelCircuitBreakerState,
     RoutingRule,
     RoutingStrategy,
     RoutingRequest,
@@ -316,15 +316,15 @@ class TestSmartRouter:
             router.route(make_request())
 
     def test_circuit_breaker_recovers(self):
-        cb = CircuitBreaker(model_id="m", failure_threshold=2, success_threshold=1, reset_timeout=0.01)
+        cb = ModelCircuitBreaker(model_id="m", failure_threshold=2, success_threshold=1, reset_timeout=0.01)
         cb.record_failure()
         cb.record_failure()
-        assert cb.state == CircuitBreakerState.OPEN
+        assert cb.state == ModelCircuitBreakerState.OPEN
         assert not cb.can_send_request()
         time.sleep(0.02)
         assert cb.can_send_request()  # half-open
         cb.record_success()
-        assert cb.state == CircuitBreakerState.CLOSED
+        assert cb.state == ModelCircuitBreakerState.CLOSED
 
     def test_record_success_resets(self):
         router = SmartRouter()

@@ -17,14 +17,14 @@ from .interfaces import (
     TimestampProvider,
     TrustAnchor,
     VerificationResult,
-    Verifier,
+    EvidenceBundleVerifier,
     artifact_digest,
 )
 
 
-class EvidenceVerifier(Verifier):
+class EvidenceVerifier(EvidenceBundleVerifier):
     """Verifies bundles end-to-end. Holds the provider (and optional signer)
-    needed to check the embedded trust proofs. Concrete impl of :class:`Verifier`.
+    needed to check the embedded trust proofs. Concrete impl of :class:`EvidenceBundleVerifier`.
 
     Root-of-trust honesty: a bundle whose timestamp is ``self_attested`` verifies
     cryptographically but is NOT independently rooted. ``verify_bundle`` surfaces

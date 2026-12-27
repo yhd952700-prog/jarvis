@@ -11,7 +11,7 @@ from src.datasets.dataset_service import DatasetService
 from src.datasets.dataset_builder import DatasetBuilder
 from src.mlops.experiment import Experiment, TrainingJob
 from src.mlops.trainer import Trainer
-from src.mlops.evaluator import Evaluator
+from src.mlops.evaluator import MlopsEvaluator
 from src.mlops.model_registry import FeedbackModelRegistry, FeedbackRegisteredModel
 
 
@@ -127,9 +127,9 @@ def test_trainer():
 
 
 def test_evaluator():
-    """Test Evaluator evaluate."""
+    """Test MlopsEvaluator evaluate."""
     exp = Experiment(name="test_exp")
-    evaluator = Evaluator()
+    evaluator = MlopsEvaluator()
     metrics = evaluator.evaluate(exp)
     assert "accuracy" in metrics
     assert "task_success_rate" in metrics

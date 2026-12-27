@@ -1,4 +1,4 @@
-"""OpenAIProvider - OpenAI-compatible provider adapter contract.
+"""OpenAIStubProvider - OpenAI-compatible provider adapter contract.
 
 #345 -- honest failure instead of fake success
 ----------------------------------------------
@@ -39,7 +39,7 @@ from src.providers.llm_base import (
 _simulation_opted_in = simulation_opted_in  # five13 身份契约再导出
 
 
-class OpenAIProvider(SimulatedStubProvider):
+class OpenAIStubProvider(SimulatedStubProvider):
     """OpenAI-compatible provider adapter contract (no real client)."""
 
     _provider_name = "openai"
@@ -47,7 +47,7 @@ class OpenAIProvider(SimulatedStubProvider):
     _not_configured_detail = (
         "this adapter has no real OpenAI client and is not simulating. Use src.ai.providers.OpenAIProvider for real calls (AI_PROVIDER_TYPE=openai), or set "
     )
-    _health_detail = "OpenAIProvider is a contract stub with no real OpenAI client; it cannot serve chat/generate/embeddings."
+    _health_detail = "OpenAIStubProvider is a contract stub with no real OpenAI client; it cannot serve chat/generate/embeddings."
     _health_action = (
         "For real calls use src.ai.providers.OpenAIProvider "
         "(AI_PROVIDER_TYPE=openai); set "

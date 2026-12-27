@@ -133,7 +133,7 @@ def test_load_balancer_endpoint_shapes():
 
 
 def test_load_balancer_lifecycle_and_failover():
-    from src.model_gateway.load_balancer import (CircuitBreakerConfig,
+    from src.model_gateway.load_balancer import (EndpointCircuitBreakerConfig,
                                                  EndpointHealth,
                                                  HealthCheckConfig,
                                                  ModelEndpoint,
@@ -141,7 +141,7 @@ def test_load_balancer_lifecycle_and_failover():
 
     lb = ModelLoadBalancer(
         health_check_config=HealthCheckConfig(check_fn=lambda e: "false"),
-        circuit_breaker_config=CircuitBreakerConfig(
+        circuit_breaker_config=EndpointCircuitBreakerConfig(
             enabled="false", failure_threshold="x"))
     lb.add_endpoint(ModelEndpoint(endpoint_id="e1", model_id="m",
                                   health=EndpointHealth.HEALTHY))
