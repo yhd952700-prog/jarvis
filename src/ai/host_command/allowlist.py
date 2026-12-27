@@ -51,8 +51,8 @@ from ...common.atomic_write import atomic_write_text, exclusive_file_lock
 from .capability import HostCommandCapability
 from src.common.shell_value import (
     actor_or_none, cwd_roots_or_none, description_or_none, id_or_none,
-    max_seconds_or_none, program_or_none, string_list_or_none,
-    token_or_none)
+    is_shell_host_program, max_seconds_or_none, program_or_none,
+    string_list_or_none, token_or_none)
 
 logger = logging.getLogger(__name__)
 
@@ -67,9 +67,8 @@ ALLOWLIST_MAX_FILE_BYTES = 1_048_576
 #: 版本清单展示封顶：prune 只留 5 份，目录里被塞再多也不无界列。
 ALLOWLIST_MAX_LISTED_VERSIONS = 50
 
-#: 万能壳：默认不在白名单里；真要用，必须单独列条目并锁死后面的
-#: 参数模板（subcommands 与 arg_patterns 都必须非空）。
-_SHELL_HOSTS = frozenset({"powershell", "pwsh", "cmd", "cmd.exe"})
+#: 万能壳/解释器名单归 shell_value 唯一权威（is_shell_host_program）：
+#: 默认不在白名单里；真要用，必须单独列条目并锁死参数模板。
 
 #: 条目允许的字段（未知字段直接报错——拼错字段名时静默接受是最危险的）。
 #: ``command_glob`` 是已退役字段：出现（非空）由上面的显式检查报错，
@@ -113,10 +112,12 @@ def validate_allowlist_entry(
         return None, "条目必须是对象"
     if entry.get("command_glob") is not None:
         return None, "command_glob 已退役：请改写成 program + subcommands + arg_patterns"
-    unknown = sorted(
-        str(k) for k in entry if k not in _ENTRY_FIELDS)
+    # Unknown keys are never echoed: a direct caller can put a
+    # secret-shaped or container key in, and the error rides to the
+    # gateway/audit (allowlist-check 2026-12-27).
+    unknown = [k for k in entry if k not in _ENTRY_FIELDS]
     if unknown:
-        return None, f"未知字段：{', '.join(unknown)}"
+        return None, "条目含未知字段"
 
     capability_id = id_or_none(entry.get("capability_id"))
     if capability_id is None:
@@ -179,7 +180,7 @@ def validate_allowlist_entry(
         return None, "description 须是有界字符串"
 
     # 万能壳必须锁死参数模板（§2.2 第 3 条）。
-    if program.lower() in _SHELL_HOSTS:
+    if is_shell_host_program(program):
         if not subcommands or not arg_patterns:
             return None, (
                 f"{program} 是万能壳：必须单独列条目并锁死参数模板"
@@ -255,15 +256,19 @@ def load_allowlist() -> Tuple[List[Dict[str, Any]], bool]:
         raw = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return [], False
-    except OSError as exc:
-        logger.warning("host-command allowlist unreadable (%s): %s", path, exc)
+    except (OSError, UnicodeDecodeError) as exc:
+        # Bad encoding is corruption, not a crash (allowlist-check).
+        logger.warning("host-command allowlist unreadable (%s): %s",
+                       path, type(exc).__name__)
         return [], True
     try:
         payload = json.loads(raw)
     except ValueError as exc:
         logger.warning("host-command allowlist corrupt (%s): %s", path, exc)
         return [], True
-    if not isinstance(payload, dict) or not isinstance(payload.get("entries"), list):
+    if not isinstance(payload, dict) \
+            or not isinstance(payload.get("entries"), list) \
+            or payload.get("version", 1) != 1:
         logger.warning("host-command allowlist has bad shape (%s)", path)
         return [], True
     if len(payload["entries"]) > ALLOWLIST_MAX_ENTRIES:
@@ -325,6 +330,10 @@ def list_versions() -> List[Dict[str, Any]]:
     paths = sorted(directory.glob("*.json"),
                    key=lambda p: p.name, reverse=True)
     for path in paths[:ALLOWLIST_MAX_LISTED_VERSIONS]:
+        # Garbage filenames (huge/secret-shaped/control chars) are
+        # not versions this code wrote; never echo them to settings.
+        if _bounded_meta(path.name) is None:
+            continue
         payload: Dict[str, Any] = {}
         count = -1
         try:
@@ -361,7 +370,8 @@ def save_allowlist(entries: List[Dict[str, Any]], *, principal: str) -> Dict[str
     # Direct callers get the same judgement as the gateway: an
     # invalid/duplicate/over-limit table is refused before any
     # write (shell-check 2026-12-26).
-    if actor_or_none(principal) is None:
+    principal = actor_or_none(principal)
+    if principal is None:
         raise ValueError("principal must be a bounded token")
     if not isinstance(entries, list) \
             or len(entries) > ALLOWLIST_MAX_ENTRIES:
@@ -390,17 +400,30 @@ def save_allowlist(entries: List[Dict[str, Any]], *, principal: str) -> Dict[str
     with _lock:
         with exclusive_file_lock(f"{path}.lock", description="主机命令白名单"):
             if path.exists():
-                directory = _versions_dir()
-                directory.mkdir(parents=True, exist_ok=True)
-                backup = directory / f"{stamp}.json"
+                # Backup only a bounded file: an over-limit/corrupt
+                # existing file must not be read and copied whole
+                # (allowlist-check: 3MB garbage was backed up whole).
                 try:
-                    backup.write_text(
-                        path.read_text(encoding="utf-8"), encoding="utf-8"
-                    )
-                    backup_name = backup.name
-                except OSError as exc:
-                    logger.warning("host-command allowlist backup failed: %s", exc)
-                _prune_versions()
+                    oversized = path.stat().st_size > ALLOWLIST_MAX_FILE_BYTES
+                except OSError:
+                    oversized = True
+                if oversized:
+                    logger.warning(
+                        "host-command allowlist backup skipped: over limit")
+                else:
+                    directory = _versions_dir()
+                    directory.mkdir(parents=True, exist_ok=True)
+                    backup = directory / f"{stamp}.json"
+                    try:
+                        backup.write_text(
+                            path.read_text(encoding="utf-8"),
+                            encoding="utf-8")
+                        backup_name = backup.name
+                    except (OSError, UnicodeDecodeError) as exc:
+                        logger.warning(
+                            "host-command allowlist backup failed: %s",
+                            type(exc).__name__)
+                    _prune_versions()
             atomic_write_text(path, text)
     return {
         "count": len(entries),
@@ -435,6 +458,8 @@ def rollback_allowlist(version: str, *, principal: str) -> List[Dict[str, Any]]:
                 or len(payload["entries"]) > ALLOWLIST_MAX_ENTRIES:
             raise ValueError("旧版本文件损坏")
         entries = payload["entries"]
+    except UnicodeDecodeError as exc:
+        raise ValueError("旧版本文件损坏") from exc
     except ValueError:
         raise
     except OSError as exc:

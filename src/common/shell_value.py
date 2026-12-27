@@ -101,6 +101,34 @@ def program_or_none(value: Any) -> Optional[str]:
     return program
 
 
+#: Programs that execute arbitrary code from their arguments: a grant
+#: for one of these without a locked argument template is a grant
+#: for everything (allowlist-check 2026-12-27: only powershell/cmd
+#: bare names were locked, so powershell.exe / bash / python / node
+#: validated unlocked).  Single authority; allowlist delegates here.
+_SHELL_HOST_PROGRAMS = frozenset({
+    "powershell", "pwsh", "cmd", "bash", "sh", "zsh", "fish", "wsl",
+    "python", "py", "node", "deno", "bun", "perl", "ruby", "php",
+    "lua", "wscript", "cscript", "mshta", "rundll32", "regsvr32",
+})
+_PROGRAM_SUFFIXES = (".exe", ".com", ".bat", ".cmd", ".ps1")
+
+
+def is_shell_host_program(value: Any) -> bool:
+    """True for shell/interpreter hosts, any spelling of the name."""
+    program = program_or_none(value)
+    if program is None:
+        return False
+    name = program.lower()
+    for suffix in _PROGRAM_SUFFIXES:
+        if name.endswith(suffix):
+            name = name[:-len(suffix)]
+            break
+    # Versioned interpreter names: python3 / python311 / python3.12.
+    name = re.sub(r"^(python|perl|ruby|php|lua)[\d.]*$", r"\1", name)
+    return name in _SHELL_HOST_PROGRAMS
+
+
 def string_list_or_none(value: Any, *, max_items: int = MAX_LIST_ITEMS,
                         max_chars: int = MAX_ITEM_CHARS,
                         allow_bare: bool = True,
