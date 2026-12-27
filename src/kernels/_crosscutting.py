@@ -1054,7 +1054,21 @@ def kernel_action(
     # (the only rule that reads risk_level requires actor.type == "human"),
     # so feeding the real tier changes what the engine is *told* without
     # changing any *verdict* -- zero enforcement risk.
-    effective_risk = risk_level if risk_level is not _RISK_UNSET else get_kernel_action_risk(action)
+    from src.common.kernel_value import (
+        action_name_or_none, exact_bool_or_none, risk_tier_or_none,
+    )
+
+    if action_name_or_none(action) is None:
+        raise ValueError("kernel_action: action must be an exact action name")
+    for _flag in (enforce, audit, policy, observable, system_actor):
+        if exact_bool_or_none(_flag) is None:
+            raise ValueError("kernel_action: flags must be exact bools")
+    if risk_level is _RISK_UNSET:
+        effective_risk = get_kernel_action_risk(action)
+    else:
+        effective_risk = risk_tier_or_none(risk_level)
+        if effective_risk is None:
+            raise ValueError("kernel_action: risk_level must be a risk tier")
 
     def decorator(fn: Callable) -> Callable:
         @wraps(fn)

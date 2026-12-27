@@ -83,7 +83,9 @@ ENFORCED_TIERS: frozenset = frozenset({RiskTier.HIGH, RiskTier.CRITICAL})
 
 def is_enforced_tier(tier: RiskTier) -> bool:
     """Return True iff ``tier`` would be enforcement-gated under C-2."""
-    return tier in ENFORCED_TIERS
+    from src.common.kernel_value import risk_tier_or_none
+
+    return risk_tier_or_none(tier) in ("HIGH", "CRITICAL")
 
 
 class ActionRisk(NamedTuple):
@@ -362,13 +364,33 @@ def get_kernel_action_risk(action: str) -> str:
     the least dangerous -- and the completeness guard test refuses to let an
     action stay unclassified anyway).
     """
-    rec = KERNEL_ACTION_RISK.get(action)
+    rec = get_action_risk(action)
     return rec.tier.value if rec is not None else RiskTier.LOW.value
 
 
 def get_action_risk(action: str) -> Optional[ActionRisk]:
-    """Return the full :class:`ActionRisk` for ``action`` or ``None``."""
-    return KERNEL_ACTION_RISK.get(action)
+    """Return the full :class:`ActionRisk` for ``action`` or ``None``.
+
+    Garbage action shapes read unknown; a known action whose row was
+    tampered into garbage reads CRITICAL/authority/destructive
+    (fail-closed) instead of crashing or silently disarming.
+    """
+    from src.common.kernel_value import action_name_or_none, judged_risk_row
+
+    name = action_name_or_none(action)
+    if name is None:
+        return None
+    try:
+        rec = KERNEL_ACTION_RISK.get(name)
+    except Exception:
+        return ActionRisk(RiskTier.CRITICAL, True, True, "")
+    if rec is None:
+        return None
+    judged = judged_risk_row(rec)
+    if judged is None:
+        return ActionRisk(RiskTier.CRITICAL, True, True, "")
+    tier, authority, destructive, rationale = judged
+    return ActionRisk(RiskTier(tier), authority, destructive, rationale)
 
 
 def _scan_roots() -> tuple:

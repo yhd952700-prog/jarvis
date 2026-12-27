@@ -34,3 +34,29 @@ identity 等内核已覆盖面不重做，本批查生命周期门禁
 验证：守卫先红 8 后绿 8（见 journal）；回归见 journal。
 残留：存量坏行不回写（删数据待 Hughes 批）；ERROR 状态既有
 放行语义未改。未验：CI 终态、全量 conftest、常驻旧树。
+
+## 续批 20261227 内核残留面（risk/enforcement/decorator）
+
+判定扩唯一权威 `src/common/kernel_value.py`
+（action_name/risk_tier/judged_risk_row/spec_tokens/exact_bool）；
+kernel 首批 lifecycle/registry、lifecycle a/b/c 已判定面未重做，
+探针只临时目录实证。
+
+真缺陷与修复：
+1. risk 查询容器/evil 子类 unhashable 崩；篡改行 tier 字符串
+   崩且 tier 展开静默丢弃（enforcement 悄悄解除）、dict 行崩。
+   现 exact 判定，字符串 tier 归一同枚举，已知动作垃圾行读
+   CRITICAL/authority/destructive fail-closed，未知动作读 LOW。
+2. parse_spec evil str 子类钩子崩 secret 外抛、未知 token 原样
+   回吐、五万 token 无界解析。现有界 exact 字符串、token 封顶、
+   未知 token 不回吐（已判定分类名豁免/低 tier 错误仍具名）。
+3. kernel_action 容器/evil action 装饰期崩；enforce/audit/
+   policy="false" 真值照武装/照跑、risk_level 容器/垃圾照骑行
+   进 policy。现装饰期判定：action exact 名、五开关 exact bool、
+   risk_level 只认 tier，垃圾 ValueError。
+
+验证：守卫先红 4 后绿 4；窄回归守卫+首批+enforcement
+policy/c2+risk+crosscutting 77 passed（--noconftest 高载标注，
+AUDIT_DB_PATH 临时隔离，终态以 CI 为准）。
+残留：存量坏行不回写不删。未验：CI 终态、全量 conftest、
+常驻旧树、Windows 真机、真账号。

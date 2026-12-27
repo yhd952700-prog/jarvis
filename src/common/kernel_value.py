@@ -101,3 +101,82 @@ def safe_text(value: Any, cap: int = 200) -> str:
         return "invalid"
     cleaned = "".join(ch if ch.isprintable() else " " for ch in text)
     return cleaned.strip()[:cap]
+
+#: Risk tier values (mirrors RiskTier values; plain strings so this
+#: module never imports the kernel layer).
+RISK_TIER_VALUES = ("LOW", "MEDIUM", "HIGH", "CRITICAL")
+
+
+def action_name_or_none(value: Any) -> Optional[str]:
+    """Exact kernel action name or None; subclasses never hash/eq."""
+    if type(value) is not str or not value or len(value) > 128:
+        return None
+    if value != value.strip():
+        return None
+    if not all(ch.isalnum() or ch in "._-" for ch in value):
+        return None
+    return value
+
+
+def risk_tier_or_none(value: Any) -> Optional[str]:
+    """Judged risk tier value or None.
+
+    Exact strings normalize strip/upper (a stored ``"critical"``
+    closes the same gate the enum closes); enum members are judged
+    by their exact-string ``.value``.  Containers, numbers, unknown
+    words and str subclasses with hooks are garbage.
+    """
+    if type(value) is str:
+        text = value.strip().upper()
+        return text if text in RISK_TIER_VALUES else None
+    try:
+        inner = getattr(value, "value", None)
+    except Exception:
+        return None
+    if type(inner) is str:
+        text = inner.strip().upper()
+        return text if text in RISK_TIER_VALUES else None
+    return None
+
+
+def judged_risk_row(row: Any) -> Optional[tuple]:
+    """``(tier, authority_changing, destructive, rationale)`` or None.
+
+    A tampered classification row (dict row, garbage tier, string
+    flags, container rationale) reads garbage so callers fail
+    closed instead of silently disarming enforcement.
+    """
+    try:
+        tier = risk_tier_or_none(row.tier)
+        authority = row.authority_changing
+        destructive = row.destructive
+        rationale = row.rationale
+    except Exception:
+        return None
+    if tier is None or type(authority) is not bool \
+            or type(destructive) is not bool \
+            or type(rationale) is not str or len(rationale) > 4096:
+        return None
+    return (tier, authority, destructive, rationale)
+
+
+def spec_tokens_or_none(spec: Any) -> Optional[list]:
+    """Bounded enforcement-spec tokens or None (garbage/oversize).
+
+    Exact strings only: a str subclass hook must never run, and a
+    giant spec must not be parsed token by token without bound.
+    """
+    if spec is None:
+        return []
+    if type(spec) is not str or len(spec) > 4096:
+        return None
+    tokens = [t.strip() for t in spec.split(",")]
+    tokens = [t for t in tokens if t]
+    if len(tokens) > 256 or any(len(t) > 128 for t in tokens):
+        return None
+    return tokens
+
+
+def exact_bool_or_none(value: Any) -> Optional[bool]:
+    """Exact bool or None; ``"false"``/``1`` never arm or disarm."""
+    return value if type(value) is bool else None

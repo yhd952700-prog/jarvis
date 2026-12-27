@@ -111,27 +111,27 @@ def parse_spec(spec: str) -> FrozenSet[str]:
             enforcement-gated (LOW/MEDIUM), or an action name listed in
             :data:`EXEMPT_ACTIONS`.
     """
+    from src.common.kernel_value import spec_tokens_or_none
     from src.kernels._risk_classification import (
         ENFORCED_TIERS,
         KERNEL_ACTION_RISK,
         RiskTier,
+        get_action_risk,
     )
 
-    if spec is None:
-        spec = ""
-    if not isinstance(spec, str):
-        # Fail loud with the documented error type, not an
-        # AttributeError from .strip() on a list/int spec.
-        raise ValueError(f"{ENV_VAR}: spec must be a string")
-    text = spec.strip()
-    if not text:
+    tokens = spec_tokens_or_none(spec)
+    if tokens is None:
+        # Fail loud with the documented error type; exact bounded
+        # strings only, never echo the spec back.
+        raise ValueError(f"{ENV_VAR}: spec must be a bounded string")
+    if not tokens:
         return frozenset()
 
     tier_by_name = {t.value.upper(): t for t in RiskTier}
     gated_tiers = {t for t in ENFORCED_TIERS}
     selected: set = set()
 
-    for raw in text.split(","):
+    for raw in tokens:
         token = raw.strip()
         if not token:
             continue
@@ -145,17 +145,19 @@ def parse_spec(spec: str) -> FrozenSet[str]:
                 )
             selected.update(
                 a
-                for a, r in KERNEL_ACTION_RISK.items()
-                if r.tier is tier and a not in EXEMPT_ACTIONS
+                for a in list(KERNEL_ACTION_RISK)
+                if (get_action_risk(a) is not None
+                    and get_action_risk(a).tier is tier
+                    and a not in EXEMPT_ACTIONS)
             )
             continue
-        if token in KERNEL_ACTION_RISK:
+        rec = get_action_risk(token)
+        if rec is not None:
             if token in EXEMPT_ACTIONS:
                 raise ValueError(
-                    f"{ENV_VAR}: action {token!r} is exempt from enforcement "
-                    f"({EXEMPT_ACTIONS[token]})"
+                    f"{ENV_VAR}: action {token!r} is exempt from enforcement"
                 )
-            tier = KERNEL_ACTION_RISK[token].tier
+            tier = rec.tier
             if tier not in gated_tiers:
                 raise ValueError(
                     f"{ENV_VAR}: action {token!r} is {tier.value}, which the C-3 "
@@ -163,7 +165,7 @@ def parse_spec(spec: str) -> FrozenSet[str]:
                 )
             selected.add(token)
             continue
-        raise ValueError(f"{ENV_VAR}: unknown tier or kernel action {token!r}")
+        raise ValueError(f"{ENV_VAR}: unknown tier or kernel action")
 
     return frozenset(selected)
 
@@ -180,7 +182,9 @@ def is_enforced(action: str, tier: Optional[str] = None) -> bool:
     ``tier`` is optional and only ever *narrows* the answer: LOW/MEDIUM can
     never be enforced, whatever the configuration says.
     """
-    if not isinstance(action, str) or not action:
+    from src.common.kernel_value import action_name_or_none
+
+    if action_name_or_none(action) is None:
         return False
     if tier is not None:
         from src.kernels._risk_classification import ENFORCED_TIERS, RiskTier
