@@ -33,10 +33,12 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import BaseModel, Field, StrictBool, field_validator
 
 from ..common.policy_value import (
     finite_number,
+    judged_epoch,
+    judged_metadata,
     mapping_or_empty,
     pending_seq_or_none,
     scope_set,
@@ -159,7 +161,8 @@ def _validate_bearer_payload(
     enforce_lock: bool,
 ):
     """令牌 -> 已核验 claims 的唯一实现（两个公开依赖共用此体）。"""
-    token = extract_bearer_token(x_jarvis_token or x_liuhao_token, authorization)
+    token = extract_bearer_token(
+        x_jarvis_token, x_liuhao_token, authorization)
     if token is None:
         raise HTTPException(
             status_code=401,
@@ -203,10 +206,10 @@ def _idle_lock_precheck(payload) -> None:
     """
     # 本机会话令牌（回环直达、无账号墙）免离席锁：锁屏等于把登录墙
     # 请回来。密码登录令牌的离席锁原样保留；审批/围栏不受影响。
-    metadata = getattr(payload, "metadata", None)
-    if isinstance(metadata, dict) and metadata.get("auth_method") == "local":
+    metadata = judged_metadata(getattr(payload, "metadata", None))
+    if metadata.get("auth_method") == "local":
         return
-    subject = str(getattr(payload, "sub", "") or "").strip()
+    subject = text_or_empty(getattr(payload, "sub", None)).strip()
     if not subject:
         return
     try:
@@ -221,9 +224,7 @@ def _idle_lock_precheck(payload) -> None:
     try:
         # 新鲜认证基线：非 refresh 令牌的 iat 是一次认证活动（见
         # idle_lock.check_locked）；refresh 令牌 grant=refresh 不破锁。
-        grant = ""
-        if isinstance(metadata, dict):
-            grant = str(metadata.get("grant") or "")
+        grant = text_or_empty(metadata.get("grant"))
         state = check_locked(
             subject,
             token_iat=getattr(payload, "iat", None),
@@ -267,11 +268,13 @@ def optional_bearer_payload(
     (the lock itself is enforced by ``require_bearer_payload`` on every
     endpoint that actually needs authentication).
     """
-    token = extract_bearer_token(x_jarvis_token or x_liuhao_token, authorization)
+    token = extract_bearer_token(
+        x_jarvis_token, x_liuhao_token, authorization)
     if token is None:
         return None
     try:
-        return require_bearer_payload(x_jarvis_token or x_liuhao_token, authorization)
+        return require_bearer_payload(
+            x_jarvis_token, x_liuhao_token, authorization)
     except HTTPException as exc:
         detail = exc.detail if isinstance(exc.detail, dict) else {}
         if exc.status_code == 423 and detail.get("code") == "SESSION_LOCKED":
@@ -285,7 +288,7 @@ def _account_revocation_precheck(payload) -> None:
     Principals without an account node are **not** refused: that is the legacy
     single-account / standalone-peer path, whose behaviour must stay identical.
     """
-    subject = str(getattr(payload, "sub", "") or "").strip()
+    subject = text_or_empty(getattr(payload, "sub", None)).strip()
     if not subject:
         return
     try:
@@ -302,18 +305,16 @@ def _account_revocation_precheck(payload) -> None:
             status_code=403,
             detail={"code": "ACCOUNT_UNAVAILABLE", "message": "该账号当前不可用"},
         )
-    metadata = getattr(payload, "metadata", None)
-    metadata = metadata if isinstance(metadata, dict) else {}
+    metadata = judged_metadata(getattr(payload, "metadata", None))
     if "account_epoch" not in metadata:
         return  # legacy token minted before the tree existed
-    try:
-        token_epoch = int(metadata.get("account_epoch"))
-    except (TypeError, ValueError):
-        raise HTTPException(
-            status_code=401,
-            detail={"code": "CREDENTIAL_STALE", "message": "凭据已失效，请重新登录"},
-        )
-    if token_epoch != int(node.security_epoch):
+    # policy-check-f: epoch judged both sides; True/1.9/"1" never
+    # coerce into a match, garbage node epoch fails closed 401
+    # (never a bare TypeError 500).
+    token_epoch = judged_epoch(metadata.get("account_epoch"))
+    node_epoch = judged_epoch(getattr(node, "security_epoch", None))
+    if token_epoch is None or node_epoch is None \
+            or token_epoch != node_epoch:
         raise HTTPException(
             status_code=401,
             detail={"code": "CREDENTIAL_STALE", "message": "凭据已失效，请重新登录"},
@@ -381,9 +382,9 @@ def _approval_refusal(exc: BaseException, *, fallback: str) -> str:
     lowered = text.lower()
     for needles, message in _APPROVAL_REFUSALS:
         if any(needle in lowered for needle in needles):
-            logger.info("approval refused: %s", text)
+            logger.info("approval refused (%s)", type(exc).__name__)
             return message
-    logger.warning("approval request failed (%s): %s", type(exc).__name__, text)
+    logger.warning("approval request failed (%s)", type(exc).__name__)
     return fallback
 
 
@@ -418,8 +419,7 @@ def _human_claims(payload) -> tuple[str, dict]:
             status_code=401,
             detail="登录凭据不完整，无法确认你的账号。请退出后重新登录再试。",
         )
-    metadata = getattr(payload, "metadata", None)
-    metadata = metadata if isinstance(metadata, dict) else {}
+    metadata = judged_metadata(getattr(payload, "metadata", None))
     if metadata.get("kind") != "human":
         raise HTTPException(
             status_code=403,
@@ -432,7 +432,7 @@ def _human_claims(payload) -> tuple[str, dict]:
 
 
 def _is_admin_claim(payload, metadata: dict) -> bool:
-    scope = str(metadata.get("scope") or "")
+    scope = text_or_empty(metadata.get("scope"))
     # Absent scope is not promoted to L0, but an explicit admin
     # role/permission is itself the claim (the old models/upgrade
     # gates accepted it; backend-five25 single authority keeps
@@ -455,8 +455,7 @@ def admin_claim_ok(payload) -> bool:
     无树 standalone 与 root 不变。require_admin_principal /
     require_write_principal / models.require_model_manager 共用，
     不再各写一份声称表。"""
-    metadata = getattr(payload, "metadata", None)
-    metadata = metadata if isinstance(metadata, dict) else {}
+    metadata = judged_metadata(getattr(payload, "metadata", None))
     if not _is_admin_claim(payload, metadata):
         return False
     from .space_guard import principal_is_root
@@ -674,6 +673,31 @@ class PolicyApprovalRequest(BaseModel):
         description=f"有效期秒数，上限 {MAX_GRANT_TTL_SECONDS:.0f}",
     )
 
+    @field_validator("actions")
+    @classmethod
+    def _bounded_actions(cls, value):
+        # policy-check-f: a grant request is a bounded list of
+        # bounded single-line action names, never a 10k-entry /
+        # 100k-char / blank payload into the grant store.
+        if len(value) > 64:
+            raise ValueError("too many actions")
+        cleaned = []
+        for item in value:
+            text = single_line_text(item, 128)
+            if not text or text != item.strip() or " " in text:
+                raise ValueError("invalid action name")
+            cleaned.append(text)
+        return cleaned
+
+    @field_validator("target")
+    @classmethod
+    def _bounded_target(cls, value):
+        text = single_line_text(value, 512)
+        if not text or len(value.strip()) > 512 \
+                or any(not ch.isprintable() for ch in value):
+            raise ValueError("invalid target")
+        return text
+
 
 #: 手机上不允许"一键批准"的风险档。这两个档正是现有策略会 defer 的档，
 #: 也是"必须当面点头"这条底线的全部内容。
@@ -694,15 +718,20 @@ def _canonical_risk(value) -> str:
 
 def _approval_risk_tier(req: PolicyApprovalRequest) -> str:
     """这条批准请求对应的风险档：优先按待确认卡片，否则按动作白名单取最高档。"""
-    if req.pending_id:
+    if text_or_empty(getattr(req, "pending_id", None)):
         now = time.time()
         for item in _pending_items(now):
-            if str(item.get("pending_id")) == str(req.pending_id):
+            if text_or_empty(item.get("pending_id")) == req.pending_id:
                 return _canonical_risk(item.get("risk_level"))
         # 找不到卡片：不猜、不放行。
         return "UNKNOWN"
+    actions = getattr(req, "actions", None)
+    if not isinstance(actions, (list, tuple)) or not actions \
+            or any(not isinstance(a, str) or not a.strip()
+                   for a in actions):
+        return "UNKNOWN"
     tiers = [_canonical_risk(get_kernel_action_risk(action))
-             for action in req.actions]
+             for action in actions]
     if not tiers:
         return "UNKNOWN"
     return max(tiers, key=lambda tier: _RISK_ORDER.get(tier, 3))
@@ -714,7 +743,7 @@ def _refuse_remote_approval(req: PolicyApprovalRequest) -> None:
     拒绝没有副作用、可以远程做；批准意味着"人类当面对这件事点了头"，
     远程批准等于把这条底线拆掉。UNKNOWN 按最坏情况处理。
     """
-    if req.confirm_wildcard:
+    if true_bool(getattr(req, "confirm_wildcard", None)):
         raise HTTPException(
             status_code=403,
             detail=(
@@ -1242,7 +1271,7 @@ def set_authority_mode(
 class HostCommandConfirmRequest(BaseModel):
     """危险命令「一次确认」的开关请求。**没有** principal 字段。"""
 
-    enabled: bool = Field(..., description="true=执行前确认；false=不再询问")
+    enabled: StrictBool = Field(..., description="true=执行前确认；false=不再询问")
     reason: str = Field("", max_length=500, description="关闭/恢复的理由（记入审计）")
 
 
@@ -1273,7 +1302,7 @@ def set_host_command_confirmation(
     )
 
     before = confirm.is_confirmation_enabled()
-    changed = before != bool(req.enabled)
+    changed = before != req.enabled
     if changed and not req.enabled:
         try:
             record_confirm_disabled(

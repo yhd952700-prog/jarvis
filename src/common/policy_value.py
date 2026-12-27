@@ -278,3 +278,25 @@ def judged_policy_ms(value: Any) -> Optional[int]:
     if number is None or not -62135596800000 <= number <= 253402300799999:
         return None
     return number
+
+
+# --- gateway policy residual shapes (policy-check-f) ---
+
+def judged_metadata(value: Any) -> dict:
+    """Plain-dict token metadata only; evil subclasses read empty.
+
+    A dict subclass ``get`` hook must never run on the auth path
+    (it can crash the gate and leak its message); stored JWT
+    metadata is a plain dict by construction."""
+    return value if type(value) is dict else {}
+
+
+def judged_epoch(value: Any) -> Optional[int]:
+    """Account epoch: a real non-negative int only.
+
+    ``True``/``1.9``/``"1"`` must never int()-coerce into a
+    matching epoch (revocation precheck, policy-check-f)."""
+    number = strict_int(value)
+    if number is None or number < 0 or number > 10 ** 18:
+        return None
+    return number
