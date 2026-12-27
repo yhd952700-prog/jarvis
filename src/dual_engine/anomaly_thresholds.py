@@ -57,12 +57,26 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.threshold_value import (
+    judged_threshold_method,
+    judged_threshold_params,
+    judged_threshold_space,
+    threshold_count_or_none,
+    threshold_error_parts,
+    threshold_indices_or_none,
+    threshold_number_or_none,
+    threshold_rows_or_none,
+    threshold_status_or_none,
+    threshold_text_or_none,
+    threshold_verdict_or_none,
+)
+
 from .computer import (
     ComputerContractError,
+    MissingSpaceError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -93,9 +107,12 @@ class AnomalyThresholdsRefusalError(AnomalyThresholdsContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: judged explicit space, else global bucket.
+
+    threshold-check: a container space stringified (secret
+    fields included) into the envelope and a huge space
+    rode; garbage now reads the global bucket."""
+    return judged_threshold_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -103,29 +120,43 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    """Structural contract validation only; semantics are the TS core's.
+
+    threshold-check: unhashable method crashed, unknown
+    method echoed, bare-string params crashed, secret
+    params rode, huge space rode. All judged fail-closed,
+    nothing echoes."""
+    judged_method = judged_threshold_method(method, METHODS)
+    if judged_method is None:
         raise AnomalyThresholdsContractError(
-            f"unknown anomaly thresholds method: {method}")
+            "unknown anomaly thresholds method")
+    judged_space = judged_threshold_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_threshold_params(params)
+    if judged_params is None:
+        raise AnomalyThresholdsContractError(
+            "anomaly thresholds params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": judged_space,
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise AnomalyThresholdsContractError(
+            "anomaly thresholds core refused: malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(
-        error.get("message") or "anomaly thresholds core refused")
-    reason = error.get("reason")
-    if name == "AnomalyThresholdsCoreError" \
-            and isinstance(reason, str) and reason:
-        raise AnomalyThresholdsRefusalError(reason, message)
-    raise AnomalyThresholdsContractError(f"{name}: {message}")
+    parts = threshold_error_parts(response.get("error"))
+    if parts["name"] == "AnomalyThresholdsCoreError" \
+            and parts["reason"]:
+        raise AnomalyThresholdsRefusalError(
+            parts["reason"], parts["message"])
+    raise AnomalyThresholdsContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class AnomalyThresholdsClient:
@@ -146,7 +177,8 @@ class AnomalyThresholdsClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"anomaly thresholds sidecar unavailable: {exc}"
+                "anomaly thresholds sidecar unavailable: "
+                f"{type(exc).__name__}"
             ) from exc
         return unwrap_response(response)
 
@@ -159,8 +191,22 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # threshold-check: garbage envelope fields rode IPC
+        # construction (secret included), a non-mapping
+        # outcome crashed, sidecar exceptions echoed raw.
+        # Garbage raises before the call (zero sidecar
+        # touch); exceptions keep only the type name, typed
+        # TS refusal maps to envelope.
+        if not isinstance(request, Mapping):
+            raise SidecarUnavailableError(
+                "anomaly thresholds op has no IPC envelope "
+                "without a Space"
+            )
+        space_id = judged_threshold_space(request.get("space_id"))
+        method = judged_threshold_method(
+            request.get("method"), METHODS)
+        params = judged_threshold_params(request.get("params"))
+        if space_id is None or method is None or params is None:
             raise SidecarUnavailableError(
                 "anomaly thresholds op has no IPC envelope "
                 "without a Space"
@@ -170,8 +216,8 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "metrics.anomaly_thresholds",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -187,7 +233,12 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 "anomaly thresholds sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "anomaly thresholds sidecar unavailable: "
+                "malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -322,9 +373,13 @@ def _error_classes() -> dict[str, type[Exception]]:
 def _raise_verdict_error(verdict: dict[str, Any]) -> None:
     error = verdict.get("error")
     if error:
-        raise _error_classes().get(error, ValueError)(
-            verdict.get("message")
-            or f"anomaly thresholds failed: {error}")
+        # threshold-check: a container/huge verdict message
+        # echoed raw; only bounded single-line text surfaces.
+        message = threshold_text_or_none(
+            verdict.get("message"), 2000)
+        name = threshold_text_or_none(error, 128)
+        raise _error_classes().get(name or "", ValueError)(
+            message or f"anomaly thresholds failed: {name or 'error'}")
 
 
 _SAFE_INT = 2**53 - 1
@@ -366,8 +421,39 @@ def _percentile_outcome(values: Any, percent: int) -> dict[str, Any]:
                 "message": str(exc)}
 
 
-def _decode(value: Any) -> float | None:
-    return None if value is None else float(value)
+def _judged_verdict(value: Any) -> dict[str, Any]:
+    verdict = threshold_verdict_or_none(value)
+    if verdict is None:
+        raise AnomalyThresholdsContractError(
+            "anomaly thresholds core refused: malformed verdict")
+    _raise_verdict_error(verdict)
+    return verdict
+
+
+def _judged_number(value: Any) -> float | None:
+    if value is None:
+        return None
+    number = threshold_number_or_none(value)
+    if number is None:
+        raise AnomalyThresholdsContractError(
+            "anomaly thresholds core refused: malformed verdict")
+    return number
+
+
+def _judged_count(value: Any) -> int:
+    count = threshold_count_or_none(value)
+    if count is None:
+        raise AnomalyThresholdsContractError(
+            "anomaly thresholds core refused: malformed verdict")
+    return count
+
+
+def _judged_indices(value: Any, upper: int) -> list[int]:
+    indices = threshold_indices_or_none(value, upper)
+    if indices is None:
+        raise AnomalyThresholdsContractError(
+            "anomaly thresholds core refused: malformed verdict")
+    return indices
 
 
 def judge_anomalies(
@@ -381,67 +467,105 @@ def judge_anomalies(
     the deleted Python's section order (daily, cycle,
     load) so extraction and refusal errors interleave
     exactly as before. Fail closed. Typed facts only;
-    dates and assignee ids refill locally by index."""
-    daily = spend["daily"]
+    dates and assignee ids refill locally by index.
+
+    threshold-check: tampered spend/task/load rows and
+    tampered verdicts crashed or echoed; rows, verdict
+    status/counts/thresholds/indices are now judged
+    fail-closed before any refill."""
+    if not isinstance(spend, Mapping) or not callable(cycle_hours) \
+            or threshold_text_or_none(completed_status, 128) is None:
+        raise AnomalyThresholdsContractError(
+            "anomaly thresholds input must be judged rows")
+    daily = threshold_rows_or_none(spend.get("daily"))
+    task_rows = threshold_rows_or_none(tasks)
+    load_rows = threshold_rows_or_none(load)
+    if daily is None or task_rows is None or load_rows is None \
+            or any("cost_known_part" not in day for day in daily) \
+            or any("open" not in row or "assignee_id" not in row
+                   for row in load_rows):
+        raise AnomalyThresholdsContractError(
+            "anomaly thresholds input must be judged rows")
     parts = [day["cost_known_part"] for day in daily]
     # Fact extraction for the percentile authority, in
     # the old order: the deleted ``part or 0.0`` list.
     daily_costs = [part or 0.0 for part in parts]
-    verdict = default_client().call("daily", GLOBAL_SPACE, {
-        "parts": [_numeric_fact(part) for part in parts],
-        "p90": _percentile_outcome(daily_costs, 90),
-        "p50": _percentile_outcome(daily_costs, 50),
-    })
-    _raise_verdict_error(verdict)
-    if verdict["status"] == "ok":
+    verdict = _judged_verdict(default_client().call(
+        "daily", GLOBAL_SPACE, {
+            "parts": [_numeric_fact(part) for part in parts],
+            "p90": _percentile_outcome(daily_costs, 90),
+            "p50": _percentile_outcome(daily_costs, 50),
+        }))
+    status = threshold_status_or_none(
+        verdict.get("status"), {"ok", "insufficient_sample"})
+    if status is None:
+        raise AnomalyThresholdsContractError(
+            "anomaly thresholds core refused: malformed verdict")
+    if status == "ok":
+        flagged = _judged_indices(
+            verdict.get("flagged_indices"), len(daily))
+        dates = [threshold_text_or_none(daily[i].get("date"), 64)
+                 for i in flagged]
+        if any(date is None for date in dates):
+            raise AnomalyThresholdsContractError(
+                "anomaly thresholds input must be judged rows")
         daily_anomaly: dict[str, Any] = {
             "status": "ok",
-            "sample_days": verdict["sample_days"],
-            "threshold_known_cost": _decode(
-                verdict["threshold_known_cost"]),
-            "flagged_dates": [
-                daily[index]["date"]
-                for index in verdict["flagged_indices"]
-            ],
+            "sample_days": _judged_count(verdict.get("sample_days")),
+            "threshold_known_cost": _judged_number(
+                verdict.get("threshold_known_cost")),
+            "flagged_dates": dates,
         }
     else:
         daily_anomaly = {
             "status": "insufficient_sample",
-            "sample_days": verdict["sample_days"],
-            "required_days": verdict["required_days"],
+            "sample_days": _judged_count(verdict.get("sample_days")),
+            "required_days": _judged_count(
+                verdict.get("required_days")),
             "threshold_known_cost": None,
             "flagged_dates": [],
         }
 
-    cycles = [hours for task in tasks
+    cycles = [hours for task in task_rows
               if task.get("status") == completed_status
               for hours in [cycle_hours(task)] if hours is not None]
-    verdict = default_client().call("cycle", GLOBAL_SPACE, {
-        "cycles": [_numeric_fact(hours) for hours in cycles],
-        "p90": _percentile_outcome(cycles, 90),
-    })
-    _raise_verdict_error(verdict)
+    verdict = _judged_verdict(default_client().call(
+        "cycle", GLOBAL_SPACE, {
+            "cycles": [_numeric_fact(hours) for hours in cycles],
+            "p90": _percentile_outcome(cycles, 90),
+        }))
+    cycle_status = threshold_status_or_none(
+        verdict.get("status"), {"ok", "insufficient_sample"})
+    if cycle_status is None:
+        raise AnomalyThresholdsContractError(
+            "anomaly thresholds core refused: malformed verdict")
     cycle_anomaly = {
-        "status": verdict["status"],
-        "sample": verdict["sample"],
-        "p90_hours": _decode(verdict["p90_hours"]),
-        "over_p90_count": verdict["over_p90_count"],
+        "status": cycle_status,
+        "sample": _judged_count(verdict.get("sample")),
+        "p90_hours": _judged_number(verdict.get("p90_hours")),
+        "over_p90_count": _judged_count(
+            verdict.get("over_p90_count")),
     }
 
-    opens = [row["open"] for row in load]
-    verdict = default_client().call("load", GLOBAL_SPACE, {
-        "opens": [_numeric_fact(value) for value in opens],
-        "p50": _percentile_outcome(opens, 50),
-    })
-    _raise_verdict_error(verdict)
+    opens = [row["open"] for row in load_rows]
+    verdict = _judged_verdict(default_client().call(
+        "load", GLOBAL_SPACE, {
+            "opens": [_numeric_fact(value) for value in opens],
+            "p50": _percentile_outcome(opens, 50),
+        }))
+    overloaded = _judged_indices(
+        verdict.get("overloaded_indices"), len(load_rows))
+    assignees = [threshold_text_or_none(
+        load_rows[i].get("assignee_id"), 256) for i in overloaded]
+    if any(assignee is None for assignee in assignees):
+        raise AnomalyThresholdsContractError(
+            "anomaly thresholds input must be judged rows")
     return {
         "daily_cost": daily_anomaly,
         "cycle": cycle_anomaly,
         "load": {
-            "threshold_open": _decode(verdict["threshold_open"]),
-            "overloaded": [
-                load[index]["assignee_id"]
-                for index in verdict["overloaded_indices"]
-            ],
+            "threshold_open": _judged_number(
+                verdict.get("threshold_open")),
+            "overloaded": assignees,
         },
     }
