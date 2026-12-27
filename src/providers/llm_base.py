@@ -53,15 +53,33 @@ class ProviderNotConfiguredError(ProviderError):
         error_code: str = "NOT_CONFIGURED",
         severity: str = "high",
     ) -> None:
-        super().__init__(message, provider, error_code, severity)
+        # Provider-check C: container message/provider used to ride
+        # as repr ("[['p']] ['msg']") into logs/user errors.
+        from src.common import provider_value as _pv
+
+        if not isinstance(message, str) or not message.strip():
+            message = "provider not configured"
+        super().__init__(
+            message,
+            _pv.name_or_default(provider, "unknown"),
+            _pv.reason_or_unknown(error_code)
+            if _pv.reason_or_unknown(error_code) != "unknown"
+            else "NOT_CONFIGURED",
+            _pv.reason_or_unknown(severity)
+            if _pv.reason_or_unknown(severity) != "unknown" else "high",
+        )
 
 
 class ProviderConfig:
     """Minimal config wrapper used by the provider registry."""
 
     def __init__(self, name: str, api_key: str = "", **kwargs: Any) -> None:
-        self.name = name
-        self.api_key = api_key
+        # Provider-check C: list name/key rode raw (key repr could
+        # reach an Authorization header downstream).
+        from src.common import provider_value as _pv
+
+        self.name = _pv.name_or_default(name)
+        self.api_key = _pv.api_key_or_empty(api_key)
         self.kwargs = kwargs
 
 

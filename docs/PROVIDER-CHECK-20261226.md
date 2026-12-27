@@ -66,3 +66,40 @@ provider_value (model_or_none/api_key_or_empty/base_url_or_none/
 timeout_or_none) or refused; outdated adapter guard updated to
 mock_value's stricter ValueError contract. Guards: 6 red -> 11
 passed with original guards (--noconftest, CI terminal pending).
+
+## C residual (20261226, third dispatch)
+
+A (5788bc787) + B (3b743c2ef) already merged; residual sweep of
+provider metrics / local provider config / voice provider selection.
+Probe-proven defects, all judged via `provider_value` (extended:
+provider/timestamp/latency/database-url-display):
+
+1. Metrics record: container provider/model/timestamp crashed sqlite
+   binding, empty/CRLF provider stored, NaN latency became SQL NULL
+   (IntegrityError), inf/negative/text/bool latency stored and read
+   back raw, non-metric crashed AttributeError. Now human ValueError,
+   nothing stored. `list_recent(limit=-1)` read as SQLite unlimited,
+   container/float/huge limits crashed; now limit_value clamp
+   [0,1000], garbage reads default. Stored bad rows (repr provider,
+   text latency, success_rate 7.5, inf latency) echoed raw; now
+   skipped. Container/int database_url crashed AttributeError and
+   scheme errors could echo garbage; now ValueError with scheme
+   label only. Metrics app health/ready echoed database_url with
+   query secrets; now display-redacted. App record_metric float()
+   coercion crashed TypeError / read bool as 1; repository judges.
+   persist_sample leaked its connection; now closed.
+2. `ProviderConfig` list name/api_key rode raw (key repr could reach
+   a header); `ProviderNotConfiguredError` container message/provider
+   rode as repr. Now judged via provider_value.
+3. Voice: `configured_provider(container)` crashed .upper(), unknown
+   kinds now fail closed to local; `estimate_tts_cost_usd(container
+   model)` crashed .strip() and garbage model must not read as the
+   cheaper tts-1 (unknown + conservative fallback price);
+   `_normalize_space_id(container)` rode as a repr spend bucket and
+   garbage must not merge into the global ledger (ValueError).
+
+Guards: 6 red -> 6 green, with A+B guards 17 passed
+(--noconftest, CI terminal pending).
+Residuals: stored bad metric rows skipped on read, not rewritten
+(deleting data needs Hughes approval). Unverified: CI terminal,
+full conftest, resident old tree, real provider/account.

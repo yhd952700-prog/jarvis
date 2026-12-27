@@ -9,6 +9,7 @@ from .providers_metrics import (
     default_metrics_database_url,
 )
 from ..ai.observability import observe
+from ..common.provider_value import database_url_for_display
 
 
 class MetricsApplication:
@@ -17,8 +18,10 @@ class MetricsApplication:
     def __init__(self, database_url: str | None = None) -> None:
         # 历史默认是相对 cwd 的 ``sqlite:///./verify_metrics.db``：从用户主目录
         # 启动会把指标库悄悄写到 C 盘。未显式配置时改由数据根解析（含旧库迁移）。
+        if database_url is not None and not isinstance(database_url, str):
+            raise ValueError("database_url must be a string or None")
         self.database_url = (
-            database_url
+            (database_url or "").strip()
             or (os.environ.get("DATABASE_URL") or "").strip()
             or default_metrics_database_url()
         )
@@ -28,7 +31,7 @@ class MetricsApplication:
     def health(self) -> dict[str, Any]:
         return {
             "status": "ok",
-            "database_url": self.database_url,
+            "database_url": database_url_for_display(self.database_url),
             "provider_samples": self.repository.count(),
         }
 
@@ -45,7 +48,7 @@ class MetricsApplication:
         count = self.repository.count() if ready else 0
         return {
             "status": "ready" if ready else "not_ready",
-            "database_url": self.database_url,
+            "database_url": database_url_for_display(self.database_url),
             "provider_samples": count,
         }
 
@@ -61,9 +64,11 @@ class MetricsApplication:
         metric = ProviderMetric(
             provider=provider,
             model=model,
-            timestamp=timestamp or "2026-08-25T00:00:00Z",
-            latency_ms=float(latency_ms),
-            success_rate=float(success_rate),
+            # Provider-check C: no float() coercion here (container
+            # crashed TypeError, bool read 1); repository judges.
+            timestamp="2026-08-25T00:00:00Z" if timestamp is None else timestamp,
+            latency_ms=latency_ms,
+            success_rate=success_rate,
         )
         metric = self.repository.record(metric)
         return {

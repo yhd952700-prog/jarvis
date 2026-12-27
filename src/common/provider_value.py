@@ -166,3 +166,53 @@ def labels_or_derived(value: Any, derived: List[str]) -> List[str]:
     if len(labels) != len(derived) or not all(labels):
         return list(derived)
     return labels
+
+
+MAX_TIMESTAMP = 64
+MAX_LATENCY_MS = 1_000_000_000_000.0
+
+
+def provider_or_none(value: Any) -> Optional[str]:
+    """Metric provider identity: real single-line text or None.
+
+    Garbage is rejected by the caller, never renamed to a plausible
+    provider (that would fabricate attribution) and never repr-ridden
+    into storage/logs.
+    """
+    return _single_line(value, MAX_NAME) or None
+
+
+def timestamp_or_none(value: Any) -> Optional[str]:
+    return _single_line(value, MAX_TIMESTAMP) or None
+
+
+def latency_ms_or_none(value: Any) -> Optional[float]:
+    """Finite non-negative latency; bool/string/container/NaN/inf
+    read as invalid (NaN used to become SQL NULL and crash, inf and
+    negative and text used to store and read back raw)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or number < 0 or number > MAX_LATENCY_MS:
+        return None
+    return number
+
+
+def database_url_for_display(value: Any) -> str:
+    """Database URL safe to echo in health/status: scheme + host/path
+    only, never userinfo, query or fragment (they can carry secrets).
+    Garbage reads as empty, never repr."""
+    text = _single_line(value, MAX_BASE_URL)
+    if not text:
+        return ""
+    try:
+        parsed = urllib.parse.urlparse(text)
+    except ValueError:
+        return ""
+    if not parsed.scheme:
+        return ""
+    host = parsed.hostname or ""
+    if parsed.port:
+        host = f"{host}:{parsed.port}"
+    return urllib.parse.urlunparse(
+        (parsed.scheme, host, parsed.path, "", "", ""))

@@ -92,6 +92,10 @@ def _settings_file_providers() -> Dict[str, str]:
 
 def configured_provider(kind: str) -> str:
     """kind = 'stt' | 'tts' → 'local' | 'openai'（默认 local）。"""
+    # Provider-check C: container kind crashed .upper(); unknown
+    # kinds fail closed to local (no cloud spend).
+    if not isinstance(kind, str) or kind not in {"stt", "tts"}:
+        return "local"
     env_name = f"JARVIS_VOICE_{kind.upper()}_PROVIDER"
     raw = (os.environ.get(env_name) or "").strip().lower()
     if raw in {"local", "openai"}:
@@ -225,7 +229,14 @@ def estimate_tts_cost_usd(model: str, chars: int) -> Dict[str, Any]:
     已知模型按官方字符价；未知模型按最高已知字符价保守估算，
     ``price_basis`` 标明是官方价还是保守回落价，不谎报精确价。
     """
-    name = (model or "").strip() or "tts-1"
+    # Provider-check C: container model crashed .strip(); garbage
+    # reads unknown (conservative fallback price), only an absent
+    # model keeps the tts-1 default.
+    from src.common.provider_value import model_or_none
+    if model is None or (isinstance(model, str) and not model.strip()):
+        name = "tts-1"
+    else:
+        name = model_or_none(model) or "unknown"
     if name in TTS_CHAR_PRICES_USD_PER_MILLION:
         rate = TTS_CHAR_PRICES_USD_PER_MILLION[name]
         basis = "openai-listed"
@@ -256,7 +267,14 @@ def _tts_spend_path():
 
 def _normalize_space_id(space_id: str = "") -> str:
     """Space 归一：空/``global`` 都是未绑（不是 id），其余原样去空白。"""
-    space = str(space_id or "").strip()
+    # Provider-check C: container space rode as repr bucket; garbage
+    # must not merge into the global spend ledger either.
+    if space_id is None or space_id == "":
+        return ""
+    if not isinstance(space_id, str) or any(
+            ord(ch) < 0x20 or ord(ch) == 0x7F for ch in space_id):
+        raise ValueError("space_id must be a string")
+    space = space_id.strip()
     return "" if space == "global" else space
 
 

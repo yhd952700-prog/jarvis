@@ -8,9 +8,19 @@ from pathlib import Path
 from typing import Any, List
 from urllib.parse import urlparse
 
+from src.common import provider_value as _pv
 from src.common.close_context import CloseContextMixin
+from src.common.limit_value import clamped_limit
 from src.common.ratio_value import unit_ratio
 from src.tasks._queue_paths import resolve_sqlite_store
+
+
+def _scheme_label(scheme: str) -> str:
+    """Echo only a plausible scheme token; a garbage scheme can carry
+    credentials/control text and must never ride into the error."""
+    import re
+
+    return scheme if re.fullmatch(r"[a-z][a-z0-9+.-]{0,31}", scheme or "") else "unknown"
 
 
 def _app_root() -> Path:
@@ -91,8 +101,12 @@ class ProviderMetricsRepository(CloseContextMixin):
     """
 
     def __init__(self, database_url: str | None = None) -> None:
+        # Provider-check C: a container/int URL used to crash inside
+        # urlparse with AttributeError; garbage is a human ValueError.
+        if database_url is not None and not isinstance(database_url, str):
+            raise ValueError("database_url must be a string or None")
         self.database_url = (
-            database_url
+            (database_url or "").strip()
             or (os.environ.get("DATABASE_URL") or "").strip()
             or default_metrics_database_url()
         )
@@ -104,7 +118,8 @@ class ProviderMetricsRepository(CloseContextMixin):
     def _resolve_sqlite_path(database_url: str) -> Path:
         parsed = urlparse(database_url)
         if parsed.scheme != "sqlite":
-            raise ValueError(f"Unsupported DATABASE_URL scheme: {parsed.scheme!r}")
+            raise ValueError("Unsupported DATABASE_URL scheme: "
+                             + _scheme_label(parsed.scheme))
 
         if parsed.path in ("", ":memory:", "/:memory:"):
             return Path(":memory:")
@@ -134,7 +149,8 @@ class ProviderMetricsRepository(CloseContextMixin):
             connection.row_factory = sqlite3.Row
             return connection
 
-        raise ValueError(f"Unsupported DATABASE_URL scheme: {parsed.scheme!r}")
+        raise ValueError("Unsupported DATABASE_URL scheme: "
+                             + _scheme_label(parsed.scheme))
 
     def _initialize(self) -> None:
         with self._lock:
@@ -153,12 +169,27 @@ class ProviderMetricsRepository(CloseContextMixin):
             self._conn.commit()
 
     def record(self, metric: ProviderMetric) -> ProviderMetric:
+        # Provider-check C: container identity/timestamp used to crash
+        # sqlite binding, NaN latency became SQL NULL, inf/negative/
+        # text latency stored and read back raw. All judged here via
+        # provider_value; garbage is a human ValueError, never stored.
+        if not isinstance(metric, ProviderMetric):
+            raise ValueError("metric must be a ProviderMetric")
+        provider = _pv.provider_or_none(metric.provider)
+        model = _pv.model_or_none(metric.model)
+        timestamp = _pv.timestamp_or_none(metric.timestamp)
+        latency_ms = _pv.latency_ms_or_none(metric.latency_ms)
+        if provider is None or model is None or timestamp is None \
+                or latency_ms is None:
+            raise ValueError(
+                "provider/model/timestamp must be single-line text and "
+                "latency_ms a finite non-negative number")
         success_rate = unit_ratio(metric.success_rate)
         if success_rate is None:
             raise ValueError("success_rate must be a finite ratio in [0, 1]")
         metric = ProviderMetric(
-            provider=metric.provider, model=metric.model,
-            timestamp=metric.timestamp, latency_ms=metric.latency_ms,
+            provider=provider, model=model,
+            timestamp=timestamp, latency_ms=latency_ms,
             success_rate=success_rate)
         with self._lock:
             self._conn.execute(
@@ -172,6 +203,11 @@ class ProviderMetricsRepository(CloseContextMixin):
         return metric
 
     def list_recent(self, limit: int = 10) -> List[dict[str, Any]]:
+        # Provider-check C: limit=-1 used to read as SQLite unlimited,
+        # container/float/huge limits crashed binding. Garbage reads
+        # the default, finite values clamp [0, 1000] (limit_value).
+        # Stored bad rows are skipped, never echoed raw.
+        bounded = clamped_limit(limit, default=10, low=0, high=1000)
         with self._lock:
             rows = self._conn.execute(
                 """
@@ -180,9 +216,23 @@ class ProviderMetricsRepository(CloseContextMixin):
                 ORDER BY id DESC
                 LIMIT ?
                 """,
-                (limit,),
+                (bounded,),
             ).fetchall()
-        return [dict(row) for row in rows]
+        clean: List[dict[str, Any]] = []
+        for row in rows:
+            provider = _pv.provider_or_none(row["provider"])
+            model = _pv.model_or_none(row["model"])
+            timestamp = _pv.timestamp_or_none(row["timestamp"])
+            latency_ms = _pv.latency_ms_or_none(row["latency_ms"])
+            success_rate = unit_ratio(row["success_rate"])
+            if provider is None or model is None or timestamp is None \
+                    or latency_ms is None or success_rate is None:
+                continue
+            clean.append({
+                "provider": provider, "model": model,
+                "timestamp": timestamp, "latency_ms": latency_ms,
+                "success_rate": success_rate})
+        return clean
 
     def count(self) -> int:
         with self._lock:
