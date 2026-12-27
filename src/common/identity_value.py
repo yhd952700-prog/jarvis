@@ -175,3 +175,13 @@ def principals_or_empty(value: Any) -> list:
         if judged and judged not in out:
             out.append(judged)
     return out
+
+
+def account_row_text_or_default(value: Any, default: str = "") -> str:
+    """Stored account-row text: bounded single line (64).
+
+    Garbage/container reads the default instead of riding a
+    repr (secret included) into the row / canonical tag.
+    """
+    judged = judge_single_line(value, 64)
+    return judged if judged else default

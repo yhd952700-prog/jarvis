@@ -106,3 +106,36 @@ passed、mapping supplement -k identity 4 passed
 （--noconftest 高载，终态 CI）；ruff F,E9 净。
 残留：存量坏行不回写待 Hughes 批；CI/全量 conftest/
 常驻旧树未验。
+
+## 续批 c（identity-check-c，2026-12-27）残留面：账号行规范化/tag
+
+前轮本体/解析映射、invite-check-b 的 AccountNode 判定未重做。
+本批查 `_persistence._normalize_account_record` 与
+`_canonical_account`（登记残留：principal 仍 str() 收敛），
+探针先实证。
+
+真缺陷与修复（判定委托既有权威：principal_or_none /
+invite_value 计数与 hash / identity_value 新增
+account_row_text_or_default，_accounts 同步委托删副本）：
+1. **str() 化铸身份**：principal 123/True/["x"]/{api_key:secret}
+   变 "123"/"True"/"['x']"/secret repr 身份，parent/root 同类，
+   换行/十万字/role: 照收。现 principal_or_none 判定，垃圾读
+   "" 调用方拒收，human: 折叠，root 垃圾回 principal。
+2. **计数崩/骑行**：depth/security_epoch/attempts int(inf)
+   OverflowError 崩加载、bool 读 1、1e308 天文数、"5" 文本
+   照收。现 account_count_or_zero 有界（depth 64/epoch
+   2^53-1），attempts 垃圾读耗尽 5。
+3. **hash/文本 repr 骑行**：activation/recovery hash 容器
+   secret repr 落盘进 tag，source/key_auth_source/created_at
+   同类，expires 容器照收。现只认真 sha256 摘要、ISO 到期、
+   64 字单行文本，垃圾读空/默认。
+4. **canonical tag 同面**：容器 principal 进 tag payload、
+   int(inf) 崩 tag 计算。现与 normalize 同判定，合法行
+   序列化不变；存量垃圾行 tag 不再匹配 fail-closed 拒收
+   （须主人重新登记，同前轮残留口径）。
+
+验证：守卫 tests/test_identity_check_c_20261227.py 先红 5
+后绿 5；回归 identity 三批+invite 两批+account 两批 42
+passed（--noconftest 高载标注，终态 CI）；ruff F,E9 净。
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+
+CI 绿轮）；CI/全量 conftest/常驻旧树/Windows/真账号未验。

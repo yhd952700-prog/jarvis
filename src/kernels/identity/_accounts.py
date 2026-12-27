@@ -47,7 +47,8 @@ from src._time import utc_now
 from src.common.coded_error import CodedError
 from src.common import semaphore_value as _sv
 from src.common.identity_value import (
-    permission_or_none, permissions_or_empty, permissions_or_none)
+    account_row_text_or_default, permission_or_none,
+    permissions_or_empty, permissions_or_none)
 from src.common.ttl_value import env_ttl_seconds, judged_ttl
 from src.common.invite_value import (
     account_count_or_zero,
@@ -239,10 +240,8 @@ def _judged_status(value: object) -> str:
 
 
 def _judged_row_text(value: object, default: str = "") -> str:
-    """Stored row text: bounded single line, garbage reads default
-    instead of riding a container repr (secret included)."""
-    judged = judge_single_line(value, 64)
-    return judged if judged else default
+    # Sole authority: identity_value.account_row_text_or_default.
+    return account_row_text_or_default(value, default)
 
 
 @dataclass(frozen=True)

@@ -51,7 +51,14 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 from src._time import utc_now
 from src.common.atomic_write import atomic_write_text, exclusive_file_lock
 from src.common.data_paths import default_data_file
-from src.common.identity_value import permissions_or_empty
+from src.common.identity_value import (
+    account_row_text_or_default, identity_text_or_empty,
+    permissions_or_empty)
+from src.common.invite_value import (
+    account_count_or_zero, activation_attempts_stored,
+    activation_expires_or_none, activation_hash_or_empty,
+    stored_code_hash_or_empty)
+from src.common.principal_names import principal_or_none
 from src.common.ratio_value import clamped_unit_ratio, unit_ratio
 from src.common.sqlite_no_mmap import apply_no_mmap
 
@@ -384,55 +391,59 @@ CREATE TABLE IF NOT EXISTS account_import_receipts (
 """
 
 
+_MAX_STORED_DEPTH = 64
+_MAX_STORED_EPOCH = 2 ** 53 - 1
+_MAX_ACTIVATION_ATTEMPTS = 5
+
+
+def _judged_status(value: Any) -> str:
+    if value in ("active", "suspended", "deleted", "pending_approval"):
+        return str(value)
+    return "active" if not value else "suspended"
+
+
 def _coerce_bool_int(raw: Any) -> int:
     # Only a real True / integer 1 is on; "false" must not read on.
     return 1 if raw is True or (type(raw) is int and raw == 1) else 0
 
 
 def _canonical_account(record: Dict[str, Any]) -> str:
-    """账号树行参与 tag 的权威字段的规范化序列化。"""
-    try:
-        depth = int(record.get(FIELD_DEPTH) or 0)
-    except (TypeError, ValueError):
-        depth = 0
-    try:
-        epoch = int(record.get(FIELD_SECURITY_EPOCH) or 0)
-    except (TypeError, ValueError):
-        epoch = 0
-    try:
-        attempts = int(record.get(FIELD_ACTIVATION_ATTEMPTS) or 0)
-    except (TypeError, ValueError):
-        attempts = 0
+    """账号树行参与 tag 的权威字段的规范化序列化。
+
+    identity-check-c: every field judged by the same authorities
+    as AccountNode.to_record/from_record -- a container principal
+    used to str()-ify into the tag payload (secret included),
+    int(inf) crashed tag computation, and a banana hash rode in.
+    Legit rows serialize byte-identically to before.
+    """
+    principal = principal_or_none(record.get(FIELD_PRINCIPAL)) or ""
     payload = {
-        "principal": str(record.get(FIELD_PRINCIPAL) or "").strip(),
-        FIELD_PARENT_ID: (
-            str(record.get(FIELD_PARENT_ID)).strip()
-            if record.get(FIELD_PARENT_ID)
-            else None
-        ),
-        FIELD_DEPTH: depth,
-        FIELD_ROOT_ID: str(record.get(FIELD_ROOT_ID) or "").strip(),
+        "principal": principal,
+        FIELD_PARENT_ID: principal_or_none(record.get(FIELD_PARENT_ID)),
+        FIELD_DEPTH: account_count_or_zero(
+            record.get(FIELD_DEPTH), _MAX_STORED_DEPTH),
+        FIELD_ROOT_ID: principal_or_none(
+            record.get(FIELD_ROOT_ID)) or principal,
         FIELD_PERMISSIONS: sorted(
             permissions_or_empty(record.get(FIELD_PERMISSIONS))
         ),
         FIELD_ALLOW_SUPERIOR_KEY_USE: bool(_coerce_bool_int(
             record.get(FIELD_ALLOW_SUPERIOR_KEY_USE, True))),
-        FIELD_KEY_AUTH_SOURCE: str(record.get(FIELD_KEY_AUTH_SOURCE) or ""),
-        FIELD_ACCOUNT_STATUS: (
-            record.get(FIELD_ACCOUNT_STATUS)
-            if record.get(FIELD_ACCOUNT_STATUS) in (
-                "active", "suspended", "deleted", "pending_approval")
-            else ("active" if not record.get(FIELD_ACCOUNT_STATUS)
-                  else "suspended")),
-        FIELD_SECURITY_EPOCH: epoch,
-        FIELD_ACTIVATION_HASH: str(record.get(FIELD_ACTIVATION_HASH) or ""),
-        FIELD_ACTIVATION_EXPIRES_AT: (
-            str(record.get(FIELD_ACTIVATION_EXPIRES_AT))
-            if record.get(FIELD_ACTIVATION_EXPIRES_AT)
-            else None
-        ),
-        FIELD_ACTIVATION_ATTEMPTS: attempts,
-        FIELD_RECOVERY_HASH: str(record.get(FIELD_RECOVERY_HASH) or ""),
+        FIELD_KEY_AUTH_SOURCE: account_row_text_or_default(
+            record.get(FIELD_KEY_AUTH_SOURCE)),
+        FIELD_ACCOUNT_STATUS: _judged_status(
+            record.get(FIELD_ACCOUNT_STATUS)),
+        FIELD_SECURITY_EPOCH: account_count_or_zero(
+            record.get(FIELD_SECURITY_EPOCH), _MAX_STORED_EPOCH),
+        FIELD_ACTIVATION_HASH: activation_hash_or_empty(
+            record.get(FIELD_ACTIVATION_HASH)),
+        FIELD_ACTIVATION_EXPIRES_AT: activation_expires_or_none(
+            record.get(FIELD_ACTIVATION_EXPIRES_AT)),
+        FIELD_ACTIVATION_ATTEMPTS: activation_attempts_stored(
+            record.get(FIELD_ACTIVATION_ATTEMPTS, 0),
+            _MAX_ACTIVATION_ATTEMPTS),
+        FIELD_RECOVERY_HASH: stored_code_hash_or_empty(
+            record.get(FIELD_RECOVERY_HASH)),
     }
     return json.dumps(payload, sort_keys=True, separators=(",", ":"))
 
@@ -654,53 +665,52 @@ def tag_matches(entry: Dict[str, Any], key: str, tag: Any) -> bool:
 
 
 def _normalize_account_record(record: Dict[str, Any]) -> Dict[str, Any]:
-    """把一条账号树记录收敛成存储形状（缺省值集中在一处）。"""
-    principal = str(record.get(FIELD_PRINCIPAL) or "").strip()
-    parent = record.get(FIELD_PARENT_ID)
+    """把一条账号树记录收敛成存储形状（缺省值集中在一处）。
+
+    identity-check-c: principal/parent/root judged by
+    principal_or_none (123/True/["x"]/{secret} used to str()-ify
+    into a minted identity), counters bounded (int(inf) crashed
+    load, bool read 1, 1e308 rode), hashes only real digests,
+    text fields bounded single line -- same authorities as
+    AccountNode. Garbage principal reads "" and callers refuse.
+    """
+    if not isinstance(record, dict):
+        record = {}
+    principal = principal_or_none(record.get(FIELD_PRINCIPAL)) or ""
     stamp = utc_now().isoformat()
-    try:
-        depth = max(0, int(record.get(FIELD_DEPTH) or 0))
-    except (TypeError, ValueError):
-        depth = 0
-    try:
-        epoch = max(0, int(record.get(FIELD_SECURITY_EPOCH) or 0))
-    except (TypeError, ValueError):
-        epoch = 0
-    try:
-        attempts = max(0, int(record.get(FIELD_ACTIVATION_ATTEMPTS) or 0))
-    except (TypeError, ValueError):
-        attempts = 0
     return {
         FIELD_PRINCIPAL: principal,
-        FIELD_PARENT_ID: str(parent).strip() if parent else None,
-        FIELD_DEPTH: depth,
-        FIELD_ROOT_ID: str(record.get(FIELD_ROOT_ID) or principal).strip() or principal,
+        FIELD_PARENT_ID: principal_or_none(record.get(FIELD_PARENT_ID)),
+        FIELD_DEPTH: account_count_or_zero(
+            record.get(FIELD_DEPTH), _MAX_STORED_DEPTH),
+        FIELD_ROOT_ID: principal_or_none(
+            record.get(FIELD_ROOT_ID)) or principal,
         FIELD_PERMISSIONS: sorted(
             permissions_or_empty(record.get(FIELD_PERMISSIONS))
         ),
         FIELD_ALLOW_SUPERIOR_KEY_USE: bool(_coerce_bool_int(
             record.get(FIELD_ALLOW_SUPERIOR_KEY_USE, True))),
-        FIELD_KEY_AUTH_SOURCE: str(
-            record.get(FIELD_KEY_AUTH_SOURCE) or "created_default"
-        ),
-        FIELD_ACCOUNT_STATUS: (
-            record.get(FIELD_ACCOUNT_STATUS)
-            if record.get(FIELD_ACCOUNT_STATUS) in (
-                "active", "suspended", "deleted", "pending_approval")
-            else ("active" if not record.get(FIELD_ACCOUNT_STATUS)
-                  else "suspended")),
-        FIELD_SECURITY_EPOCH: epoch,
-        FIELD_ACTIVATION_HASH: str(record.get(FIELD_ACTIVATION_HASH) or ""),
-        FIELD_ACTIVATION_EXPIRES_AT: (
-            str(record.get(FIELD_ACTIVATION_EXPIRES_AT))
-            if record.get(FIELD_ACTIVATION_EXPIRES_AT)
-            else None
-        ),
-        FIELD_ACTIVATION_ATTEMPTS: attempts,
-        FIELD_RECOVERY_HASH: str(record.get(FIELD_RECOVERY_HASH) or ""),
-        FIELD_CREATED_AT: str(record.get(FIELD_CREATED_AT) or stamp),
-        FIELD_UPDATED_AT: str(record.get(FIELD_UPDATED_AT) or stamp),
-        FIELD_SOURCE: str(record.get(FIELD_SOURCE) or "runtime"),
+        FIELD_KEY_AUTH_SOURCE: account_row_text_or_default(
+            record.get(FIELD_KEY_AUTH_SOURCE), "created_default"),
+        FIELD_ACCOUNT_STATUS: _judged_status(
+            record.get(FIELD_ACCOUNT_STATUS)),
+        FIELD_SECURITY_EPOCH: account_count_or_zero(
+            record.get(FIELD_SECURITY_EPOCH), _MAX_STORED_EPOCH),
+        FIELD_ACTIVATION_HASH: activation_hash_or_empty(
+            record.get(FIELD_ACTIVATION_HASH)),
+        FIELD_ACTIVATION_EXPIRES_AT: activation_expires_or_none(
+            record.get(FIELD_ACTIVATION_EXPIRES_AT)),
+        FIELD_ACTIVATION_ATTEMPTS: activation_attempts_stored(
+            record.get(FIELD_ACTIVATION_ATTEMPTS, 0),
+            _MAX_ACTIVATION_ATTEMPTS),
+        FIELD_RECOVERY_HASH: stored_code_hash_or_empty(
+            record.get(FIELD_RECOVERY_HASH)),
+        FIELD_CREATED_AT: identity_text_or_empty(
+            record.get(FIELD_CREATED_AT)) or stamp,
+        FIELD_UPDATED_AT: identity_text_or_empty(
+            record.get(FIELD_UPDATED_AT)) or stamp,
+        FIELD_SOURCE: account_row_text_or_default(
+            record.get(FIELD_SOURCE), "runtime"),
     }
 
 
