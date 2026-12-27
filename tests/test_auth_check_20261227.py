@@ -7,7 +7,7 @@ from src.security.authentication import (
     PasswordAuthenticator)
 from src.security.encryption import HashAlgorithm, PasswordHasher
 
-SECRET = "s3cret-key-12345678901234567890"
+SECRET = "example-secret-key-for-tests-only"
 
 
 def test_extra_claims_cannot_override_reserved():

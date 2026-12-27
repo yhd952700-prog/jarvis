@@ -362,8 +362,21 @@ def ledger_flag_or_none(value: Any) -> Optional[bool]:
     return value if isinstance(value, bool) else None
 
 
+_ROUND6_TEXT = re.compile(r"-?(?:0|[1-9]\d*)(?:\.\d+)?\Z")
+
+
 def ledger_money_or_none(value: Any) -> Optional[float]:
-    """Verdict money: finite non-negative number, else None."""
+    """Verdict money: finite non-negative number, else None.
+
+    The TS billing core returns round6 money as a canonical
+    decimal string (``"0.5"``), never a JSON number; that
+    exact form is accepted, other strings (``nan``/``inf``/
+    exponent/underscore/space forms) still refuse.
+    """
+    if isinstance(value, str):
+        if len(value) > 64 or not _ROUND6_TEXT.match(value):
+            return None
+        value = float(value)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     amount = float(value)

@@ -99,11 +99,13 @@ def test_span_is_reusable_object():
 
 
 def test_non_otel_attribute_types_kept_locally(in_memory_exporter):
-    """非原语属性留在 .attributes/日志，不喂 SDK、不崩、真 span 照常导出。"""
+    """非原语属性不喂 SDK、不崩、真 span 照常导出；span-check
+    起容器值也不留在 .attributes（secret 容器不得骑行本地面）。"""
     tracer = Tracer()
     payload = {"nested": True}
     with tracer.span("attrs", attributes={"payload": payload, "ok": "yes"}) as span:
-        assert span.attributes["payload"] is payload
+        assert "payload" not in span.attributes
+        assert span.attributes["ok"] == "yes"
     (exported,) = in_memory_exporter.get_finished_spans()
     assert exported.attributes["ok"] == "yes"
     assert "payload" not in exported.attributes

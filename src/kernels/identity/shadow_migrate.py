@@ -374,8 +374,12 @@ def _plan_identity(humans: List[Dict[str, Any]],
         normalized = P._normalize_account_record(
             {**record, P.FIELD_PRINCIPAL: raw})
         target = rename_to.get(raw, raw)
-        new_parent, parent_reason = _classify(normalized.get(P.FIELD_PARENT_ID))
-        new_root, root_reason = _classify(normalized.get(P.FIELD_ROOT_ID))
+        # Classify the RAW stored refs: _normalize_account_record
+        # already canonicalizes parent/root, so classifying the
+        # normalized values hid every shadow ref (no rewrite
+        # planned, kid rows never migrated or counted).
+        new_parent, parent_reason = _classify(record.get(P.FIELD_PARENT_ID))
+        new_root, root_reason = _classify(record.get(P.FIELD_ROOT_ID))
         changes = []
         if target != raw:
             changes.append(("principal", raw, target))
@@ -383,13 +387,13 @@ def _plan_identity(humans: List[Dict[str, Any]],
         if new_parent is not None and not parent_reason \
                 and new_parent not in blocked_refs:
             ref_parent = new_parent
-            changes.append(("parent_id", normalized.get(P.FIELD_PARENT_ID),
+            changes.append(("parent_id", record.get(P.FIELD_PARENT_ID),
                             new_parent))
         ref_root = normalized.get(P.FIELD_ROOT_ID)
         if new_root is not None and not root_reason \
                 and new_root not in blocked_refs:
             ref_root = new_root
-            changes.append(("root_id", normalized.get(P.FIELD_ROOT_ID),
+            changes.append(("root_id", record.get(P.FIELD_ROOT_ID),
                             new_root))
         if not changes:
             new_accounts[raw] = record
@@ -440,8 +444,7 @@ def _plan_identity(humans: List[Dict[str, Any]],
                 value = record.get(field)
                 if value in blocked_refs:
                     # 原引用是影子拼写, 还原为原拼写.
-                    orig_value = P._normalize_account_record(
-                        {**original, P.FIELD_PRINCIPAL: raw_key}).get(field)
+                    orig_value = original.get(field)
                     if orig_value != value:
                         record = dict(record)
                         record[field] = orig_value

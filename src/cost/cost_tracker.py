@@ -291,6 +291,9 @@ class Budget:
     @property
     def is_over_budget(self) -> bool:
         """True if over limit; tampered shape fails closed."""
+        # True here is the fail-closed verdict (block spend),
+        # not a success sentinel.
+        # nosemgrep: jarvis-swallow-exception-return-success
         try:
             return self.evaluate().remaining_amount < 0
         except Exception:

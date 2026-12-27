@@ -62,6 +62,7 @@ from .computer import (
     node_oneshot_transport,
 )
 from .contract import (
+    CoreClient,
     CoreContract,
     CoreContractError,
     CoreRefusalError,
@@ -148,7 +149,7 @@ def unwrap_response(response: Mapping[str, Any]) -> Any:
     raise ReminderTimeContractError(f"{parts['name']}: {parts['message']}")
 
 
-class ReminderTimeClient:
+class ReminderTimeClient(CoreClient):
     """Typed-ish facade over the contract; every call is one dispatch."""
 
     SPEC = _SPEC

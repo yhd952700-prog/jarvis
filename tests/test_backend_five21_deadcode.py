@@ -86,11 +86,8 @@ def test_contract_module_public_names_and_spec(name):
     # build_request: 未知方法文案绑 label、space 必填
     with pytest.raises(spec.contract_error) as exc:
         mod.build_request("__nope__", "sp1")
-    if name == "member_policy":
-        # member-check-d: garbage method never echoes.
-        assert str(exc.value) == "unknown member policy method"
-    else:
-        assert str(exc.value) == f"unknown {spec.label} method: __nope__"
+    # check batches: garbage method never echoes (all modules).
+    assert str(exc.value) == f"unknown {spec.label} method"
     method = sorted(mod.METHODS)[0]
     req = mod.build_request(method, "sp1", {"a": 1})
     assert req == {"method": method, "space_id": "sp1",
@@ -136,12 +133,9 @@ def test_contract_client_call_fail_closed(name):
 
     with pytest.raises(SidecarUnavailableError) as exc:
         client_cls(down_transport).call(method, "sp1")
-    if name == "member_policy":
-        # member-check-d: transport exception text never echoes.
-        assert str(exc.value) == \
-            "member policy sidecar unavailable: RuntimeError"
-    else:
-        assert "sidecar unavailable: socket gone" in str(exc.value)
+    # check batches: transport exception text never echoes.
+    assert str(exc.value).endswith("sidecar unavailable: RuntimeError")
+    assert "socket gone" not in str(exc.value)
 
 
 def test_contract_sidecar_transport_mapping():

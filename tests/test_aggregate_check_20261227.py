@@ -126,7 +126,8 @@ def test_judge_inputs_judged(monkeypatch):
 
 def test_judge_verdict_judged(monkeypatch):
     for verdict in (["x"], {"error": S, "message": S},
-                    {"value": S}, {"value": "1.5"}, {"value": True}):
+                    {"value": S}, {"value": "nan"}, {"value": "1_5"},
+                    {"value": " 1.5"}, {"value": True}):
         monkeypatch.setattr(ea, "_default_client", FakeClient(verdict))
         with pytest.raises(Exception) as exc:
             ea.judge_mean([1.0])
@@ -137,6 +138,9 @@ def test_judge_verdict_judged(monkeypatch):
                         FakeClient({"summaries": "abc"}))
     with pytest.raises(ea.EvaluationAggregateContractError):
         ea.judge_all_metrics([("m", [1.0])])
+    # TS encodeFloat verdict text is the real shape
+    monkeypatch.setattr(ea, "_default_client", FakeClient({"value": "1.5"}))
+    assert ea.judge_mean([1.0]) == 1.5
     # typed verdict error still surfaces its class, no echo
     monkeypatch.setattr(ea, "_default_client", FakeClient(
         {"error": "ValueError", "message": "bad operand"}))

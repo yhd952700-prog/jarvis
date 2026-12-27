@@ -78,9 +78,14 @@ class LegacyJsonAuditStore(HashChainStoreMixin):
                     raise ValueError(
                         "audit store shape invalid: hash chain")
             hash_alg = data.get("hash_alg")
-            if hash_alg is not None and vocab_or_none(
-                    hash_alg, HASH_ALGORITHMS) is None:
+            if hash_alg is not None and token_or_none(
+                    hash_alg, 64) is None:
                 raise ValueError("audit store shape invalid: hash alg")
+            # An unknown declared algorithm is not a shape
+            # error: like every other HC store it loads and
+            # verify_integrity() fails closed False (P0-8c),
+            # never a sha256 fallback and never a load crash
+            # that hides the tamper verdict.
         except ValueError:
             raise
         except Exception as exc:
@@ -93,7 +98,7 @@ class LegacyJsonAuditStore(HashChainStoreMixin):
         # no algorithm is UNVERIFIED, never silently read as sha256.
         self._hash_alg = hash_alg
         # Rebuild hash chain if missing or inconsistent
-        if self._hash_alg and (
+        if self._hash_alg in HASH_ALGORITHMS and (
             not self._hash_chain or len(self._hash_chain) != len(self._events)
         ):
             self._hash_chain = None
@@ -104,7 +109,7 @@ class LegacyJsonAuditStore(HashChainStoreMixin):
         # Ensure hash chain is built/updated. 只在缺失时重建是不够的：每次新增
         # 事件后链长度都会落后，`verify_integrity()` 会立刻返回 False，直到进程
         # 重启重载才自愈。长度不一致就重建（重建本身幂等，且只依赖事件内容）。
-        if self._hash_alg and (
+        if self._hash_alg in HASH_ALGORITHMS and (
             self._hash_chain is None or len(self._hash_chain) != len(self._events)
         ):
             # 重建内部会调用 _save() 落盘，这里直接返回，避免同一内容写两遍。

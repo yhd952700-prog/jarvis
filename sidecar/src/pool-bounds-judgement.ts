@@ -70,6 +70,10 @@ function boundGate(f: Facts): Record<string, unknown> {
   const defRaw = asBigInt(f["default"]);
   const defBound = defRaw > 1n ? defRaw : 1n;
   const fallback = defBound < cap ? defBound : cap;
+  // Garbage workers (inf/NaN/container: int() refused) fail
+  // closed to 1, never the default pool (pool-check); only
+  // absent/bool facts read as "use the bounded default".
+  if (kind === "invalid") return { workers: "1" };
   if (kind !== "value") return { workers: fallback.toString() };
   const workers = asBigInt(f["workers"]);
   if (workers === 0n) return { workers: fallback.toString() };

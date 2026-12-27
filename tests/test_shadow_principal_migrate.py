@@ -81,6 +81,34 @@ def _identity_sqlite(path, humans, accounts):
         assert store.upsert(entry)
     for record in accounts:
         assert store.upsert_account(record)
+    # Legacy shadow rows predate write-surface canonicalization:
+    # upsert_account now stores canonical principals, so restore
+    # the shadow spelling raw (integrity tag stays valid: it is
+    # computed over the normalized/canonical record).
+    conn = sqlite3.connect(path)
+    spellings = [r["principal"] for r in accounts]
+    for record in accounts:
+        canonical = record["principal"].removeprefix("human:")
+        if canonical in spellings and record["principal"] != canonical:
+            # Canonical + shadow coexist: duplicate the stored row
+            # under the shadow spelling instead of renaming it.
+            conn.execute(
+                "INSERT INTO account_tree SELECT ?, parent_id, depth,"
+                " ?, permissions, allow_superior_key_use,"
+                " key_auth_source, status, security_epoch,"
+                " activation_hash, activation_expires_at,"
+                " activation_attempts, recovery_hash, created_at,"
+                " updated_at, source, integrity FROM account_tree"
+                " WHERE principal=?",
+                (record["principal"], record["root_id"], canonical))
+            continue
+        conn.execute(
+            "UPDATE account_tree SET principal=?, parent_id=?,"
+            " root_id=? WHERE principal=?",
+            (record["principal"], record["parent_id"],
+             record["root_id"], canonical))
+    conn.commit()
+    conn.close()
     return store
 
 
@@ -239,6 +267,15 @@ def test_identity_json_rename(tmp_path, key_env):
     assert store.upsert_account(_account("human:alice"))
     assert store.upsert_account(
         _account("kid", parent="human:alice", root="human:alice"))
+    # Restore legacy shadow spelling raw (see _identity_sqlite).
+    document = json.loads(path.read_text(encoding="utf-8"))
+    accounts = document["accounts"]
+    accounts["human:alice"] = accounts.pop("alice")
+    accounts["human:alice"]["principal"] = "human:alice"
+    accounts["human:alice"]["root_id"] = "human:alice"
+    accounts["kid"]["parent_id"] = "human:alice"
+    accounts["kid"]["root_id"] = "human:alice"
+    path.write_text(json.dumps(document), encoding="utf-8")
     report = migrate_shadow_principals(
         identity_location=str(path), identity_backend="file", apply=True)
     assert report["identity"]["renamed"] >= 2

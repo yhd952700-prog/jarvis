@@ -1,5 +1,5 @@
 {
-  "count": 276,
+  "count": 277,
   "items": [
     {
       "license": "Apache-2.0",
@@ -1367,6 +1367,13 @@
       "version": "1.20.0"
     },
     {
+      "license": "UNREGISTERED",
+      "name": "qrcode",
+      "registered": false,
+      "risk": "unknown",
+      "version": "8.3.1"
+    },
+    {
       "license": "MIT",
       "name": "qtpy",
       "registered": true,
@@ -1937,5 +1944,7 @@
   "registry": "oss-registry.yaml",
   "sbom": "docs/compliance/sbom-cyclonedx.json",
   "source": "requirements.txt (uv pip compile lock)",
-  "unregistered": []
+  "unregistered": [
+    "qrcode"
+  ]
 }

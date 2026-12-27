@@ -47,7 +47,7 @@
 | 13 | 执行 journal | [ai_management.py](../src/gateway/ai_management.py) | `jarvis_execution.journal` | 工作区 | — |
 | 14 | 产物索引 | [index.py](../src/artifacts/index.py) | `jarvis_artifacts.db` | 工作区 | — |
 | 15 | 插件索引 | [kernels/plugin/__init__.py](../src/kernels/plugin/__init__.py) | `plugins/registry_index.json` | 工作区 | — |
-| 16 | 插件注册表 | [plugins/registry.py](../src/plugins/registry.py) | `plugins/registry.json` | 工作区 | — |
+| 16 | 插件注册表（旧 `src/plugins/registry.py` 已删，登记收 [kernels/plugin/__init__.py](../src/kernels/plugin/__init__.py)） | [kernels/plugin/__init__.py](../src/kernels/plugin/__init__.py) | `plugins/registry.json` | 工作区 | — |
 | 17 | 启动器日志 | [start_jarvis.py](../scripts/start_jarvis.py) | `logs/` | 数据根 | `JARVIS_LOG_DIR` |
 
 第 15、16 项是同一模式的"隐性"成员：旧实现分别用 cwd 相对的 `"./plugins"` 和

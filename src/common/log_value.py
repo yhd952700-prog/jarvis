@@ -30,17 +30,16 @@ MAX_JSON_ITEMS = 1000
 _LEVEL_NAMES = frozenset(
     {"DEBUG", "INFO", "WARNING", "WARN", "ERROR", "CRITICAL", "FATAL", "NOTSET"}
 )
-_SECRET_KEY_PARTS = (
-    "secret",
-    "token",
-    "password",
-    "passwd",
-    "api_key",
-    "apikey",
-    "credential",
-    "private_key",
-    "auth",
-)
+_SECRET_SEGMENTS = frozenset({
+    "secret", "secrets", "password", "passwd", "credential",
+    "credentials", "apikey", "privatekey", "secretkey",
+})
+_SECRET_PAIRS = frozenset({
+    ("api", "key"), ("private", "key"), ("secret", "key"),
+    ("access", "token"), ("refresh", "token"), ("auth", "token"),
+    ("bearer", "token"), ("session", "token"), ("id", "token"),
+    ("client", "secret"), ("auth", "header"), ("auth", "key"),
+})
 
 
 def judged_level_no(value: Any) -> Optional[int]:
@@ -86,9 +85,49 @@ def judged_log_path(value: Any) -> Path:
     return Path(value)
 
 
-def _secret_key(key: str) -> bool:
-    lowered = key.lower()
-    return any(part in lowered for part in _SECRET_KEY_PARTS)
+def _key_segments(key: str) -> list:
+    segments = []
+    current = ""
+    for char in key:
+        if char.isalnum():
+            if char.isupper() and current and current[-1].islower():
+                segments.append(current.lower())
+                current = char
+            else:
+                current += char
+        elif current:
+            segments.append(current.lower())
+            current = ""
+    if current:
+        segments.append(current.lower())
+    return segments
+
+
+def _secret_key(key: str, value: Any = None) -> bool:
+    """Secret-material key name, judged by whole segments.
+
+    Substring matching dropped legitimate typed-fact keys
+    (``tokens_in`` counts, ``repo_token`` identity indices,
+    ``author``) when this log cleaner was reused for IPC
+    params, breaking the aggregate/intel/usage verdicts.
+    Real secret names still drop: api_key, password,
+    access_token, client_secret, a bare ``token``/``auth``,
+    and any ``*_token`` carrying string material (an int
+    ``*_token`` is an identity index, not a credential).
+    """
+    segments = _key_segments(key)
+    if not segments:
+        return True
+    if any(segment in _SECRET_SEGMENTS for segment in segments):
+        return True
+    if any(pair in _SECRET_PAIRS
+           for pair in zip(segments, segments[1:])):
+        return True
+    if segments in (["token"], ["auth"]):
+        return True
+    if segments[-1] == "token" and isinstance(value, str):
+        return True
+    return False
 
 
 def judged_jsonable(
@@ -131,7 +170,7 @@ def judged_jsonable(
             out = {}
             for key, item in list(value.items())[:MAX_JSON_ITEMS]:
                 judged = log_field_key_or_none(key)
-                if judged is None or _secret_key(judged):
+                if judged is None or _secret_key(judged, item):
                     continue
                 out[judged] = judged_jsonable(
                     item, redact, _depth + 1, seen, stringify)

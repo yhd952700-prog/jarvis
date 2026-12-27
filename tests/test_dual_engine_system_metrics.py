@@ -48,12 +48,12 @@ def test_sampling_failure_and_invalid_readings(monkeypatch):
 
     _fake_psutil(monkeypatch, cpu_percent=boom)
     with pytest.raises(sm.SystemMetricsUnavailable,
-                       match="cpu_percent failed: no counter"):
+                       match="cpu_percent failed: RuntimeError"):
         sm.cpu_percent()
 
     _fake_psutil(monkeypatch, cpu_percent=lambda interval=None: -1.0)
     with pytest.raises(sm.SystemMetricsUnavailable,
-                       match=r"cpu_percent invalid: -1\.0"):
+                       match=r"cpu_percent invalid"):
         sm.cpu_percent()
 
     _fake_psutil(monkeypatch, cpu_percent=lambda interval=None: "x")

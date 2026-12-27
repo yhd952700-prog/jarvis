@@ -11,6 +11,7 @@ copy of the rules.
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Mapping
 from typing import Any, Optional
 
@@ -95,16 +96,30 @@ def judged_aggregate_verdict(value: Any) -> Optional[dict]:
     return dict(value)
 
 
-def aggregate_verdict_float(verdict: Any, key: str) -> Optional[float]:
-    """Finite real number verdict field only; bool/string/container
-    garbage reads None, never float()-coerced."""
-    if not isinstance(verdict, Mapping):
-        return None
-    value = verdict.get(key)
+_ENCODE_FLOAT_TEXT = re.compile(
+    r"-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?\Z")
+
+
+def _encoded_float_or_none(value: Any) -> Optional[float]:
+    """TS encodeFloat verdict text (JS String(number)) or a
+    real number; nan/inf/underscore/space forms refuse."""
+    if isinstance(value, str):
+        if len(value) > 64 or not _ENCODE_FLOAT_TEXT.match(value):
+            return None
+        value = float(value)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     number = float(value)
     return number if math.isfinite(number) else None
+
+
+def aggregate_verdict_float(verdict: Any, key: str) -> Optional[float]:
+    """Finite verdict float: the TS core encodeFloats it as
+    canonical decimal text; bool/container/other-string
+    garbage reads None."""
+    if not isinstance(verdict, Mapping):
+        return None
+    return _encoded_float_or_none(verdict.get(key))
 
 
 def aggregate_verdict_count(verdict: Any, key: str) -> Optional[int]:
@@ -134,9 +149,5 @@ def aggregate_decode_num(fact: Any) -> Optional[Any]:
             return int(value)
         return None
     if kind == "float":
-        if isinstance(value, bool) \
-                or not isinstance(value, (int, float)):
-            return None
-        number = float(value)
-        return number if math.isfinite(number) else None
+        return _encoded_float_or_none(value)
     return None
