@@ -21,7 +21,6 @@ The sequence implemented here is the standard one:
 from __future__ import annotations
 
 from contextlib import contextmanager
-import json
 import os
 import tempfile
 import time
@@ -30,8 +29,23 @@ from typing import Any, Callable, Dict, Iterator
 
 import portalocker
 
+from .atomic_value import (
+    atomic_bytes_or_none,
+    atomic_path_or_none,
+    atomic_text_or_none,
+    encoding_or_none,
+    error_type_or_default,
+    exc_errno_or_none,
+    exc_text_or_empty,
+    is_orphan_temp_name,
+    json_payload_text_or_none,
+    label_or_default,
+    lock_or_none,
+    principal_or_none,
+    strict_json_loads,
+)
 from .lock_value import lock_root_or_none, single_line_or_none, timeout_seconds_or_none
-from .path_value import literal_glob_pattern_or_none
+from .path_value import exact_bool, literal_glob_pattern_or_none
 from .retry_value import read_attempts_or_default
 
 #: ``os.replace`` 在 Windows 上会因目标文件正被别的句柄打开而失败
@@ -48,6 +62,9 @@ DEFAULT_LOCK_TIMEOUT_SECONDS = 15.0
 #: 文件可能瞬时返回共享冲突（Errno 13）。只重试，不改变"读不到就报错"。
 _READ_ATTEMPTS = 8
 _READ_RETRY_DELAY = 0.02
+#: 整份读入上限：状态/账本文件远小于此；篡改巨文件不 OOM。
+_MAX_READ_BYTES = 64 * 1024 * 1024
+_MAX_STATE_BYTES = 16 * 1024 * 1024
 
 
 class StorageWriteError(OSError):
@@ -70,10 +87,10 @@ def volume_is_read_only(directory: str | os.PathLike[str]) -> bool:
     超 20s 不返回），而不是立刻报错。先做一次廉价查询，把"卡死"变成
     "明确的中文错误"。
     """
-    try:
-        absolute = os.path.abspath(os.fspath(directory))
-    except (TypeError, ValueError):
+    judged = atomic_path_or_none(directory)
+    if judged is None:
         return False
+    absolute = os.path.abspath(str(judged))
     if os.name != "nt":  # pragma: no cover - POSIX path
         try:
             statvfs = os.statvfs(absolute)
@@ -109,7 +126,7 @@ def is_database_busy(exc: BaseException) -> bool:
     与磁盘满/只读/权限不足严格区分：锁冲突**不需要**用户清理磁盘或改权限，
     把这四种原因混成一句「写入失败」会把人引到错误的修复方向。
     """
-    text = str(exc).lower()
+    text = exc_text_or_empty(exc).lower()
     return (
         "database is locked" in text
         or "database is busy" in text
@@ -121,9 +138,12 @@ def describe_storage_failure(
     exc: BaseException, target: str | os.PathLike[str]
 ) -> str:
     """把底层 ``OSError`` / SQLite 故障翻译成一句中文可行动提示（含目标路径）。"""
-    path = os.fspath(target)
-    errno_value = getattr(exc, "errno", None)
-    winerror = getattr(exc, "winerror", None)
+    judged = atomic_path_or_none(target)
+    if judged is None:
+        raise ValueError("invalid storage target")
+    path = str(judged)
+    errno_value = exc_errno_or_none(exc, "errno")
+    winerror = exc_errno_or_none(exc, "winerror")
     if is_database_busy(exc):
         # 锁冲突是并发写入的瞬时状态：不暴露英文原文，也不提磁盘/权限，
         # 否则用户会去清盘或改 ACL，反而扩大故障面。
@@ -149,7 +169,9 @@ def describe_storage_failure(
         action = "请先检查磁盘可用空间与目录权限，并关闭占用该目录的程序后重试"
     return (
         f"无法写入「{path}」：{reason}。{action}。"
-        f"已成功写入的历史数据不受影响（原始错误：{exc}）。"
+        "已成功写入的历史数据不受影响"
+        + (f"（原始错误：{exc_text_or_empty(exc)}）。"
+           if exc_text_or_empty(exc) else "。")
     )
 
 
@@ -174,11 +196,11 @@ def is_storage_failure(exc: BaseException) -> bool:
     """
     if isinstance(exc, StorageWriteError):
         return True
-    errno_value = getattr(exc, "errno", None)
-    winerror = getattr(exc, "winerror", None)
+    errno_value = exc_errno_or_none(exc, "errno")
+    winerror = exc_errno_or_none(exc, "winerror")
     if errno_value in (28, 30, 112) or winerror in (5, 19, 39, 112):
         return True
-    text = str(exc).lower()
+    text = exc_text_or_empty(exc).lower()
     return any(hint in text for hint in _STORAGE_HINTS)
 
 
@@ -186,9 +208,12 @@ def ensure_writable_directory(
     directory: str | os.PathLike[str], *, purpose: str = "数据目录"
 ) -> None:
     """只读卷上立即失败，避免后续临时文件创建阻塞。"""
-    if volume_is_read_only(directory):
+    judged = atomic_path_or_none(directory)
+    if judged is None:
+        raise ValueError("invalid directory")
+    if volume_is_read_only(judged):
         raise StorageWriteError(
-            f"无法写入{purpose}「{os.fspath(directory)}」：所在磁盘为只读。"
+            f"无法写入{label_or_default(purpose, '数据目录')}「{judged}」：所在磁盘为只读。"
             "请解除磁盘写保护，或把数据目录改到可写磁盘后重试。"
             "已成功写入的历史数据不受影响。"
         )
@@ -202,11 +227,19 @@ def read_text_with_retry(
     ``FileNotFoundError`` 原样抛出（调用方用它判断"还没有文件"）；其它
     ``OSError`` 短暂重试后仍失败则抛出，绝不返回半截内容。
     """
+    judged = atomic_path_or_none(path)
+    judged_encoding = encoding_or_none(encoding)
+    if judged is None or judged_encoding is None:
+        raise ValueError("invalid read path/encoding")
     last: OSError | None = None
     for attempt in range(_READ_ATTEMPTS):
         try:
-            with open(path, "r", encoding=encoding) as handle:
-                return handle.read()
+            with open(judged, "rb") as handle:
+                raw = handle.read(_MAX_READ_BYTES + 1)
+            if len(raw) > _MAX_READ_BYTES:
+                raise StorageWriteError(
+                    f"无法读取「{judged}」：文件过大，拒绝整份读入。")
+            return raw.decode(judged_encoding)
         except FileNotFoundError:
             raise
         except OSError as exc:
@@ -262,7 +295,13 @@ def exclusive_file_lock(
     try:
         if directory:
             os.makedirs(directory, exist_ok=True)
-        handle = open(lock_path, "a+b")
+        # 符号链接锁路径会把占位字节写进链接目标；O_NOFOLLOW 拒绝。
+        fd = os.open(
+            lock_path,
+            os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0),
+            0o600,
+        )
+        handle = os.fdopen(fd, "a+b")
     except OSError as exc:
         raise StorageWriteError(describe_storage_failure(exc, lock_path)) from exc
     acquired = False
@@ -303,8 +342,11 @@ def exclusive_file_lock(
 
 def fsync_directory(directory: Path) -> None:
     """Best-effort durability for the rename itself."""
+    judged = atomic_path_or_none(directory)
+    if judged is None:
+        return
     try:
-        fd = os.open(str(directory), os.O_RDONLY)
+        fd = os.open(str(judged), os.O_RDONLY)
     except OSError:
         # Windows cannot open a directory this way; the rename is still announced
         # by the filesystem metadata and this is a best-effort hardening step.
@@ -336,6 +378,8 @@ def _cleanup_orphan_temps(target: Path) -> None:
     min_age = 0.0 if os.name == "nt" else 300.0
     now = time.time()
     for candidate in candidates:
+        if not is_orphan_temp_name(target.name, candidate.name):
+            continue
         try:
             if min_age and now - candidate.stat().st_mtime < min_age:
                 continue
@@ -351,7 +395,12 @@ def atomic_write_bytes(path: str | os.PathLike[str], data: bytes) -> None:
     :class:`StorageWriteError`，``str(exc)`` 即中文可行动提示；主文件保持
     上一版完整内容，不会出现半写文件。
     """
-    target = Path(path)
+    judged = atomic_path_or_none(path)
+    judged_data = atomic_bytes_or_none(data)
+    if judged is None or judged_data is None:
+        raise ValueError("invalid atomic write path/data")
+    target = judged
+    data = judged_data
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -367,6 +416,15 @@ def atomic_write_bytes(path: str | os.PathLike[str], data: bytes) -> None:
         raise StorageWriteError(describe_storage_failure(exc, target)) from exc
     tmp = Path(tmp_name)
     try:
+        # 既有普通文件权限保留（mkstemp 默认 0600 会悄悄收紧
+        # 0644/0755）；新文件保持 0600。符号链接目标被整体替换，
+        # 不跟随写入链接指向的文件。
+        try:
+            if target.exists() and not target.is_symlink() \
+                    and target.is_file():
+                os.chmod(tmp, target.stat().st_mode & 0o777)
+        except OSError:
+            pass
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
             fh.flush()
@@ -386,7 +444,15 @@ def atomic_write_bytes(path: str | os.PathLike[str], data: bytes) -> None:
 
 def atomic_write_text(path: str | os.PathLike[str], text: str, encoding: str = "utf-8") -> None:
     """Replace ``path`` with ``text`` atomically."""
-    atomic_write_bytes(path, text.encode(encoding))
+    judged_text = atomic_text_or_none(text)
+    judged_encoding = encoding_or_none(encoding)
+    if judged_text is None or judged_encoding is None:
+        raise ValueError("invalid atomic write text/encoding")
+    try:
+        raw = judged_text.encode(judged_encoding)
+    except UnicodeEncodeError:
+        raise ValueError("invalid atomic write text/encoding") from None
+    atomic_write_bytes(path, raw)
 
 
 def atomic_write_json(
@@ -404,10 +470,43 @@ def atomic_write_json(
     ``except OSError`` 分支不变）。格式口径不变：ensure_ascii=False、
     indent=2；mcp_client 的尾随换行由参数保留。
     """
-    text = json.dumps(payload, ensure_ascii=False, indent=2)
-    if trailing_newline:
-        text += "\n"
+    text = json_payload_text_or_none(
+        payload, indent=2, trailing_newline=trailing_newline)
+    if text is None:
+        raise ValueError("invalid JSON payload")
     atomic_write_text(path, text)
+
+
+def _read_bounded_text(target: Path, max_bytes: int) -> str:
+    """Bounded whole-file read with the replace-race short retry."""
+    last: OSError | None = None
+    for attempt in range(_READ_ATTEMPTS):
+        try:
+            with open(target, "rb") as handle:
+                raw = handle.read(max_bytes + 1)
+            if len(raw) > max_bytes:
+                raise StorageWriteError(
+                    f"无法读取「{target}」：文件过大，拒绝整份读入。")
+            return raw.decode("utf-8")
+        except FileNotFoundError:
+            raise
+        except OSError as exc:
+            last = exc
+            if attempt + 1 >= _READ_ATTEMPTS:
+                break
+            time.sleep(min(_READ_RETRY_DELAY * (attempt + 1), 0.2))
+    assert last is not None
+    raise last
+
+
+def _default_state(default_factory: Any) -> Dict[str, Any]:
+    if not callable(default_factory):
+        return {}
+    try:
+        made = default_factory()
+    except Exception:  # noqa: BLE001 - garbage factory reads empty
+        return {}
+    return dict(made) if type(made) is dict else {}
 
 
 def load_json_state(
@@ -420,13 +519,17 @@ def load_json_state(
     不存在/损坏/非 dict 时返回默认空状态（不编数据）；存在时以默认
     为底、文件内容覆盖（新字段自动补齐）。
     """
+    judged = atomic_path_or_none(path)
+    if judged is None:
+        return _default_state(default_factory)
     try:
-        raw = json.loads(read_text_with_retry(path))
+        ok, raw = strict_json_loads(
+            _read_bounded_text(judged, _MAX_STATE_BYTES))
     except (OSError, ValueError):
-        return default_factory()
-    if not isinstance(raw, dict):
-        return default_factory()
-    merged = default_factory()
+        return _default_state(default_factory)
+    if not ok or type(raw) is not dict:
+        return _default_state(default_factory)
+    merged = _default_state(default_factory)
     merged.update(raw)
     return merged
 
@@ -444,15 +547,29 @@ def load_principals_store(
     无记录——那会把已注册凭据静默抹掉）。与 load_json_state 的
     损坏回默认口径刻意分离。
     """
-    target = Path(path)
+    judged_error = error_type_or_default(error_type)
+    judged_label = label_or_default(label)
+    target = atomic_path_or_none(path)
+    if target is None:
+        raise judged_error(f"{judged_label}记录文件格式不对，拒绝读写")
     if not target.is_file():
         return {"version": 1, "principals": {}}
     try:
-        data = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise error_type(f"{label}记录文件损坏，拒绝读写：{exc}") from exc
-    if not isinstance(data, dict) or not isinstance(data.get("principals"), dict):
-        raise error_type(f"{label}记录文件格式不对，拒绝读写")
+        ok, data = strict_json_loads(
+            _read_bounded_text(target, _MAX_STATE_BYTES))
+    except (OSError, ValueError) as exc:
+        raise judged_error(
+            f"{judged_label}记录文件损坏，拒绝读写") from exc
+    version = data.get("version", 1) if type(data) is dict else None
+    principals = data.get("principals") if type(data) is dict else None
+    if not ok:
+        raise judged_error(f"{judged_label}记录文件损坏，拒绝读写")
+    if type(data) is not dict or type(principals) is not dict \
+            or type(version) is not int or not 1 <= version <= 999 \
+            or any(principal_or_none(name) is None
+                   or type(row) is not dict
+                   for name, row in principals.items()):
+        raise judged_error(f"{judged_label}记录文件格式不对，拒绝读写")
     return data
 
 
@@ -471,15 +588,25 @@ def save_principals_store(
     """
     from src.common.fs_permissions import chmod_owner_only
 
-    target = Path(path)
+    target = atomic_path_or_none(path)
+    text = json_payload_text_or_none(data, indent=None) \
+        if type(data) is dict \
+        and type(data.get("principals")) is dict else None
+    if target is None or text is None:
+        if error_type is None:
+            raise ValueError("invalid principals store")
+        raise error_type_or_default(error_type)(
+            f"无法保存{label_or_default(error_label)}记录：数据形状不对")
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write_text(str(target), json.dumps(data, ensure_ascii=False))
+        atomic_write_text(str(target), text)
         chmod_owner_only(str(target))
     except OSError as exc:
         if error_type is None:
             raise
-        raise error_type(f"无法保存{error_label}记录：{exc}") from exc
+        raise error_type_or_default(error_type)(
+            f"无法保存{label_or_default(error_label)}记录："
+            f"{exc_text_or_empty(exc)}") from exc
 
 
 def get_principal_record(
@@ -493,8 +620,13 @@ def get_principal_record(
     """读一条 principals 记录（不存在返回空记录合并副本）。"""
     from src.common.json_codec import merge_known_fields
 
+    judged = principal_or_none(principal)
+    if judged is None:
+        raise ValueError("invalid principal")
     data = load_principals_store(path, label=label, error_type=error_type)
-    return merge_known_fields(data["principals"].get(principal), empty)
+    return merge_known_fields(
+        data["principals"].get(judged),
+        dict(empty) if type(empty) is dict else {})
 
 
 def put_principal_record(
@@ -508,8 +640,12 @@ def put_principal_record(
     save_error_label: str = "",
 ) -> None:
     """写一条 principals 记录（读-改-写，损坏库 fail-closed 不覆盖）。"""
+    judged = principal_or_none(principal)
+    if judged is None or type(record) is not dict \
+            or json_payload_text_or_none(record, indent=None) is None:
+        raise ValueError("invalid principal/record")
     data = load_principals_store(path, label=label, error_type=error_type)
-    data["principals"][principal] = record
+    data["principals"][judged] = record
     save_principals_store(
         path, data, error_type=save_error_type, error_label=save_error_label)
 
@@ -524,10 +660,13 @@ def delete_principal_record(
     save_error_label: str = "",
 ) -> bool:
     """删一条 principals 记录；原本不存在回 False 且不落盘。"""
+    judged = principal_or_none(principal)
+    if judged is None:
+        raise ValueError("invalid principal")
     data = load_principals_store(path, label=label, error_type=error_type)
-    if principal not in data["principals"]:
+    if judged not in data["principals"]:
         return False
-    del data["principals"][principal]
+    del data["principals"][judged]
     save_principals_store(
         path, data, error_type=save_error_type, error_label=save_error_label)
     return True
@@ -552,8 +691,12 @@ def json_ledger_write_txn(
     锁文件 ``<path>.lock`` 长期存在、内容无意义，进程退出
     由内核释放；等待超时抛 ``TimeoutError`` 不静默续写。
     """
-    with lock:
-        with exclusive_file_lock(f"{path}.lock", description=description):
+    judged = atomic_path_or_none(path)
+    judged_lock = lock_or_none(lock)
+    if judged is None or judged_lock is None:
+        raise ValueError("invalid ledger path/lock")
+    with judged_lock:
+        with exclusive_file_lock(f"{judged}.lock", description=description):
             yield
 
 
@@ -565,11 +708,12 @@ def save_json_state(
     description: str,
 ) -> None:
     """JSON 状态落盘唯一权威：进程内锁 + 跨进程文件锁 + 原子写。"""
+    text = json_payload_text_or_none(state, indent=2, sort_keys=True) \
+        if type(state) is dict else None
+    if text is None:
+        raise ValueError("invalid JSON state")
     with json_ledger_write_txn(path, lock=lock, description=description):
-        atomic_write_text(
-            path,
-            json.dumps(state, ensure_ascii=False, indent=2, sort_keys=True),
-        )
+        atomic_write_text(path, text)
 
 
 class JsonDocumentStoreMixin:
@@ -595,46 +739,71 @@ class JsonDocumentStoreMixin:
     _document_error: type = RuntimeError
     _document_read_attempts: int = 3
 
+    def _judged_document(self):
+        error = error_type_or_default(self._document_error)
+        target = atomic_path_or_none(self.path)
+        key = label_or_default(self._document_key)
+        empty_factory = self._document_empty_value
+        if target is None or not key or type(self.VERSION) is not int \
+                or not 1 <= self.VERSION <= 999 \
+                or empty_factory not in (list, dict):
+            raise error("文档 store 形状不可识别，拒绝读写。")
+        return (target, key, label_or_default(self._document_label),
+                label_or_default(self._document_shape), error)
+
     def _empty_document(self) -> Dict[str, Any]:
-        return {"version": self.VERSION,
-                self._document_key: self._document_empty_value()}
+        _target, key, _label, _shape, _error = self._judged_document()
+        return {"version": self.VERSION, key: self._document_empty_value()}
 
     def _load_document(self, *, strict: bool = True) -> Dict[str, Any]:
         """读取整份文档；读不懂就抛错，绝不返回"空库"假装没数据。"""
-        if not os.path.exists(self.path):
+        _ = exact_bool(strict)
+        target, key, label, shape, error = self._judged_document()
+        if not target.exists():
             return self._empty_document()
         last_error: BaseException | None = None
         # retry-check-b: tampered attempts crashed range() / skipped read.
         for _ in range(read_attempts_or_default(self._document_read_attempts)):
             try:
-                with open(self.path, "r", encoding="utf-8") as handle:
-                    raw = json.load(handle)
-                if not isinstance(raw, dict) or not isinstance(
-                    raw.get(self._document_key),
-                    type(self._document_empty_value()),
-                ):
-                    raise self._document_error(
-                        f"{self._document_label}格式不可识别：{self.path}"
-                        f"（期望 {self._document_shape} 结构）。"
-                    )
+                ok, raw = strict_json_loads(
+                    _read_bounded_text(target, _MAX_STATE_BYTES))
+                version = raw.get("version", self.VERSION) \
+                    if type(raw) is dict else None
+                if not ok or type(raw) is not dict \
+                        or type(raw.get(key)) is not type(
+                            self._document_empty_value()) \
+                        or type(version) is not int \
+                        or not 1 <= version <= 999:
+                    raise error(
+                        f"{label}格式不可识别：{target}"
+                        f"（期望 {shape} 结构）。")
                 return raw
-            except (OSError, json.JSONDecodeError) as exc:
+            except error:
+                raise
+            except (OSError, ValueError) as exc:
                 last_error = exc
                 continue
-        raise self._document_error(
-            f"{self._document_label}读取失败：{self.path}（{last_error}）。"
+        raise error(
+            f"{label}读取失败：{target}"
+            f"（{exc_text_or_empty(last_error)}）。"
             "本次操作未执行。"
         )
 
     def _write_document(self, document: Dict[str, Any]) -> None:
         from src._time import utc_now_iso_z
 
+        target, _key, label, _shape, error = self._judged_document()
+        if type(document) is not dict:
+            raise error(f"{label}写入失败：文档形状不对。本次修改没有落盘。")
+        document = dict(document)
         document["version"] = self.VERSION
         document["updated_at"] = utc_now_iso_z()
+        if json_payload_text_or_none(document, indent=2) is None:
+            raise error(f"{label}写入失败：文档形状不对。本次修改没有落盘。")
         try:
-            atomic_write_json(self.path, document)
+            atomic_write_json(target, document)
         except OSError as exc:
-            raise self._document_error(
-                f"{self._document_label}写入失败：{self.path}（{exc}）。"
+            raise error(
+                f"{label}写入失败：{target}（{exc_text_or_empty(exc)}）。"
                 "本次修改没有落盘。"
             ) from exc

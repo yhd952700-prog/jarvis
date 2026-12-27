@@ -34,8 +34,8 @@ def test_literal_pattern_judgement():
 
 
 def test_atomic_cleanup_literal_name(tmp_path):
-    own = tmp_path / "a[1].db.123.tmp"
-    sibling = tmp_path / "a1.db.456.tmp"
+    own = tmp_path / "a[1].db.ab12CD34.tmp"
+    sibling = tmp_path / "a1.db.ef56GH78.tmp"
     for f in (own, sibling):
         f.write_text("x")
         os.utime(f, (time.time() - 1000,) * 2)
