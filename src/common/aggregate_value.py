@@ -27,6 +27,9 @@ __all__ = [
     "judged_aggregate_tokens",
     "judged_aggregate_values",
     "judged_aggregate_verdict",
+    "aggregate_result_rows", "aggregate_text",
+    "aggregate_latency", "aggregate_name",
+    "aggregate_registry", "aggregate_kpi_row",
 ]
 
 
@@ -151,3 +154,68 @@ def aggregate_decode_num(fact: Any) -> Optional[Any]:
     if kind == "float":
         return _encoded_float_or_none(value)
     return None
+
+
+# --- aggregate-check-b: employee aggregate residual shapes ---
+# aggregate_results / aggregate_pool_kpi read live state that may
+# be tampered: garbage results/rows must never crash, container
+# result/error/name must never ride (secret included), garbage
+# latency must never crash or poison the average, a bare-string
+# registry must never count characters.
+
+_MAX_ROWS = 10000
+_MAX_RESULT_TEXT = 20000
+
+
+def aggregate_result_rows(value: Any) -> list:
+    """Plain-dict result rows only; garbage container reads no
+    rows, a garbage row reads an empty row (still counted)."""
+    if type(value) is not dict:
+        return []
+    rows = []
+    for row in list(value.values())[:_MAX_ROWS]:
+        rows.append(row if type(row) is dict else {})
+    return rows
+
+
+def aggregate_text(value: Any) -> str:
+    """Bounded real text only; containers read empty, never repr."""
+    if not isinstance(value, str):
+        return ""
+    return value[:_MAX_RESULT_TEXT]
+
+
+def aggregate_latency(value: Any) -> float:
+    """Finite non-negative latency ms; garbage reads 0."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0.0
+    number = float(value)
+    if not math.isfinite(number) or number < 0:
+        return 0.0
+    return min(number, 1e12)
+
+
+def aggregate_name(value: Any) -> str:
+    from src.common.report_value import report_text
+    return report_text(value)
+
+
+def aggregate_registry(value: Any) -> dict:
+    """Real dict registry, bounded text keys (report authority)."""
+    from src.common.report_value import report_mapping
+    return report_mapping(value)
+
+
+def aggregate_kpi_row(value: Any) -> Optional[dict]:
+    """Cleaned KPI row: plain dict only, count fields judged,
+    secret-named keys dropped; garbage reads None."""
+    if type(value) is not dict:
+        return None
+    from src.common.log_value import judged_jsonable
+    from src.common.report_value import report_count
+    cleaned = judged_jsonable(dict(list(value.items())[:1000]))
+    row = cleaned if isinstance(cleaned, dict) else {}
+    for field in ("total_tasks_submitted", "completed_tasks",
+                  "failed_tasks"):
+        row[field] = report_count(value.get(field))
+    return row

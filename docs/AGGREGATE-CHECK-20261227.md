@@ -27,3 +27,22 @@ regression aggregate+patrol+content guards 20 passed
 (--noconftest, sparse/high-load labelled; terminal by CI).
 Stock bad rows not rewritten/deleted. Unverified: CI terminal,
 full conftest, resident old tree, real sidecar, Windows.
+
+## Continuation b (aggregate-check-b)
+Scope: Employee.aggregate_results + AgentPool.aggregate_pool_kpi
+residual; evaluation-aggregate / outcome aggregate-result /
+aggregation pipelines / result verdict refill not redone.
+Probe-proven: non-dict results/rows crashed, container
+result/error/employee name rode (secret included), string
+latency crashed, NaN/bool/negative latency poisoned average,
+bare-string agents counted characters, 100k result rode;
+pool KPI crashed on tampered counts/bare-string employees,
+container pool name rode.
+Fix: judged helpers in src/common/aggregate_value.py
+(aggregate_result_rows/text/latency/name/registry/kpi_row,
+delegating report_value/log_value, sole authority).
+Guard tests/test_aggregate_check_b_20261227.py red 5 -> green 5;
+regression aggregate a/b + ai_employee 13 passed
+(--noconftest, high-load labelled; terminal by CI).
+Stock bad rows not rewritten/deleted. Unverified: CI terminal,
+full conftest, resident old tree, Windows, real account.

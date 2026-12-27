@@ -933,23 +933,32 @@ class Employee:
         Returns:
             Aggregated summary
         """
-        completed = [r for r in results.values() if r.get("status") == "completed"]
-        failed = [r for r in results.values() if r.get("status") == "failed"]
-
-        all_results = []
-        for r in completed:
-            all_results.append(r.get("result", ""))
-
+        # aggregate-check-b: shapes judged by aggregate_value;
+        # garbage results/rows never crash, container
+        # result/error/name never ride, garbage latency never
+        # poisons the average.
+        from ..common.aggregate_value import (
+            aggregate_latency, aggregate_name, aggregate_registry,
+            aggregate_result_rows, aggregate_text,
+        )
+        rows = aggregate_result_rows(results)
+        completed = [r for r in rows if r.get("status") == "completed"]
+        failed = [r for r in rows if r.get("status") == "failed"]
+        errors = [aggregate_text(r.get("error")) for r in failed]
         return {
-            "employee": self.name,
-            "total_agents": len(self.agents),
-            "total_tasks": len(results),
+            "employee": aggregate_name(getattr(self, "name", None)),
+            "total_agents": len(aggregate_registry(
+                getattr(self, "agents", None))),
+            "total_tasks": len(rows),
             "completed": len(completed),
             "failed": len(failed),
-            "success_rate": len(completed) / len(results) * 100 if results else 0,
-            "results": all_results,
-            "errors": [r.get("error") for r in failed if r.get("error")],
-            "avg_latency_ms": sum(r.get("latency_ms", 0) for r in results.values()) / len(results) if results else 0,
+            "success_rate": len(completed) / len(rows) * 100 if rows else 0,
+            "results": [aggregate_text(r.get("result", ""))
+                        for r in completed],
+            "errors": [e for e in errors if e],
+            "avg_latency_ms": (
+                sum(aggregate_latency(r.get("latency_ms", 0))
+                    for r in rows) / len(rows) if rows else 0),
         }
 
     def generate_kpi_report(self) -> Dict[str, Any]:
@@ -1204,17 +1213,33 @@ class AgentPool:
         total_completed = 0
         total_failed = 0
 
+        # aggregate-check-b: registry/KPI shapes judged by
+        # aggregate_value; tampered counts never crash or fake
+        # the rate, container names never ride.
+        from ..common.aggregate_value import (
+            aggregate_kpi_row, aggregate_name, aggregate_registry,
+        )
+        employees = aggregate_registry(
+            getattr(self, "employees", None))
         employee_kpis = {}
-        for name, emp in self.employees.items():
-            kpi = emp.generate_kpi_report()
+        for name, emp in employees.items():
+            report = getattr(emp, "generate_kpi_report", None)
+            if not callable(report):
+                continue
+            try:
+                kpi = aggregate_kpi_row(report())
+            except Exception:
+                continue
+            if kpi is None:
+                continue
             employee_kpis[name] = kpi
             total_submitted += kpi["total_tasks_submitted"]
             total_completed += kpi["completed_tasks"]
             total_failed += kpi["failed_tasks"]
 
         return {
-            "pool_name": self.name,
-            "employee_count": len(self.employees),
+            "pool_name": aggregate_name(getattr(self, "name", None)),
+            "employee_count": len(employees),
             "total_tasks_submitted": total_submitted,
             "total_completed": total_completed,
             "total_failed": total_failed,
