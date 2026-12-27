@@ -33,6 +33,9 @@ from pathlib import Path
 from typing import Any
 
 from ...common.atomic_write import atomic_write_text, read_text_with_retry
+from ...common.confirm_value import (MAX_SETTINGS_BYTES, env_value_echo,
+                                     stored_switch_or_none,
+                                     updated_by_or_none)
 from ...common.singleton import ReloadableCache
 
 #: 环境变量：``off`` / ``0`` / ``false`` / ``no`` 表示关闭确认。
@@ -81,14 +84,14 @@ def stored_enabled() -> bool:
     """设置页保存的值；缺失/损坏一律按「开」（``_DEFAULT_CONFIRM_ENABLED``）。"""
     payload: Any = None
     try:
-        payload = json.loads(read_text_with_retry(_settings_path()))
+        path = _settings_path()
+        if path.stat().st_size > MAX_SETTINGS_BYTES:
+            return _DEFAULT_CONFIRM_ENABLED
+        payload = json.loads(read_text_with_retry(path))
     except (FileNotFoundError, OSError, ValueError):
         payload = None  # 降级到 fail-closed 缺省，不在 except 里直接返回成功
-    if not isinstance(payload, dict):
-        return _DEFAULT_CONFIRM_ENABLED
-    value = payload.get("confirmation_enabled")
-    from ...common.bool_value import parse_bool
-    return parse_bool(value, _DEFAULT_CONFIRM_ENABLED)
+    judged = stored_switch_or_none(payload)
+    return _DEFAULT_CONFIRM_ENABLED if judged is None else judged
 
 
 def is_confirmation_enabled() -> bool:
@@ -122,17 +125,14 @@ def set_confirmation_enabled(enabled: bool, *, updated_by: str = "") -> dict[str
     # (shell-check 2026-12-26).
     if not isinstance(enabled, bool):
         raise ValueError("confirmation_enabled must be true/false")
-    if updated_by and not isinstance(updated_by, str):
-        raise ValueError("updated_by must be text")
+    judged_by = updated_by_or_none(updated_by)
+    if judged_by is None:
+        raise ValueError("updated_by must be bounded text")
+    updated_by = judged_by
     target = enabled
     path = _settings_path()
+    # Whitelist only: extra keys (secret riding) never preserved.
     payload: dict[str, Any] = {}
-    try:
-        loaded = json.loads(read_text_with_retry(path))
-        if isinstance(loaded, dict):
-            payload = loaded
-    except (FileNotFoundError, OSError, ValueError):
-        payload = {}
     payload["confirmation_enabled"] = target
     payload["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     if updated_by:
@@ -151,7 +151,7 @@ def describe() -> dict[str, Any]:
         "stored_enabled": stored_enabled(),
         "env_override": _env_override() is not None,
         "env_var": ENV_VAR,
-        "env_value": os.environ.get(ENV_VAR, ""),
+        "env_value": env_value_echo(os.environ.get(ENV_VAR, "")),
         "categories": ["dangerous_command", "irreversible_delete"],
         "note": (
             "开启时，危险命令（格式化/分区/关机重启/递归强删）执行前要一次确认；"

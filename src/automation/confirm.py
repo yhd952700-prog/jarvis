@@ -14,6 +14,7 @@ import time
 from typing import Callable
 
 from src.common.clock_value import wall_reading_or_none
+from src.common.confirm_value import db_path_or_none, expiry_ok
 from src.common.automation_value import identity_or_none, kind_or_unknown, preview_or_none, step_or_none
 from src.common.duration_value import clamped_duration
 from src.common.hash_chain import sha256_text as _sha256
@@ -62,6 +63,10 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
         clock: Callable[[], float] = time.time,
         max_ttl: float = MAX_CONFIRMATION_TTL_SECONDS,
     ) -> None:
+        judged_path = db_path_or_none(db_path)
+        if judged_path is None:
+            raise AutomationError("invalid_db_path")
+        db_path = judged_path
         self._db_path = db_path
         self._clock = clock
         self._max_ttl = clamped_duration(
@@ -92,7 +97,7 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
         if kind != "human":
             # 服务身份永远不能确认任何动作。
             raise AutomationError("service_identity", "只有人类主体可以签发确认票据")
-        principal = normalize_principal(principal)
+        principal = identity_or_none(normalize_principal(principal))
         if not principal:
             raise AutomationError("principal_missing")
         session_id = identity_or_none(session_id)
@@ -165,7 +170,9 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
                 or step is None:
             return TicketConsumeResult(ok=False, reason="binding_mismatch")
         ticket_id = _sha256(ticket)
-        principal = normalize_principal(principal)
+        principal = identity_or_none(normalize_principal(principal))
+        if not principal:
+            return TicketConsumeResult(ok=False, reason="binding_mismatch")
         now = wall_reading_or_none(self._clock)
         if now is None:
             return TicketConsumeResult(ok=False, reason="clock_invalid")
@@ -190,6 +197,10 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
                     self._conn.rollback()
                     return TicketConsumeResult(ok=False, reason="binding_mismatch")
 
+                if not expiry_ok(row["created_at"], row["expires_at"],
+                                 now, MAX_CONFIRMATION_TTL_SECONDS):
+                    self._conn.rollback()
+                    return TicketConsumeResult(ok=False, reason="expired")
                 if row["status"] != "pending":
                     self._conn.rollback()
                     return TicketConsumeResult(ok=False, reason="already_consumed")
