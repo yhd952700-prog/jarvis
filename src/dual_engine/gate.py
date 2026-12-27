@@ -226,45 +226,54 @@ def evaluate_sidecar_call(
     安全地板层，不阻塞核心移植。Space 不取消——正式完成必须以
     enforce_space=True 全负测通过为准，False 仅为移植期开关。
     """
+    try:
+        from src.common.actor_value import identity_text_or_empty
+    except ImportError:  # pragma: no cover
+        from ..common.actor_value import identity_text_or_empty  # type: ignore
     required = ("company_id", "space_id", "bot_id", "actor") if enforce_space \
         else ("company_id", "bot_id", "actor")
-    missing = [
-        name
-        for name in required
-        if not str(getattr(context, name) or "").strip()
-    ]
+    judged = {
+        name: identity_text_or_empty(getattr(context, name, None), 128)
+        for name in ("company_id", "space_id", "bot_id", "actor")
+    }
+    # identity tokens never contain whitespace/control (actor_value)
+    judged = {
+        name: (value if value and not any(c.isspace() for c in value) else "")
+        for name, value in judged.items()
+    }
+    missing = [name for name in required if not judged[name]]
     if missing:
         return _deny("missing_identity", "missing: " + ",".join(missing))
     if not str(call.operation or "").strip():
         return _deny("missing_operation")
 
     if enforce_space and space_company is not None:
-        owner = space_company.get(context.space_id or "")
+        owner = space_company.get(judged["space_id"])
         if owner is None:
-            return _deny("unknown_space", context.space_id or "")
-        if owner != context.company_id:
+            return _deny("unknown_space")
+        if owner != judged["company_id"]:
             return _deny("cross_company", "space does not belong to company")
     if enforce_space and bot_space is not None:
-        home = bot_space.get(context.bot_id or "")
+        home = bot_space.get(judged["bot_id"])
         if home is None:
-            return _deny("unknown_bot", context.bot_id or "")
-        if home != context.space_id:
+            return _deny("unknown_bot")
+        if home != judged["space_id"]:
             return _deny("cross_space", "bot does not belong to space")
 
-    if enforce_space and call.target_space_id and call.target_space_id != context.space_id:
+    if enforce_space and call.target_space_id and identity_text_or_empty(call.target_space_id, 128) != judged["space_id"]:
         return _deny("cross_space", "target_space_id mismatch")
-    if call.target_company_id and call.target_company_id != context.company_id:
+    if call.target_company_id and identity_text_or_empty(call.target_company_id, 128) != judged["company_id"]:
         return _deny("cross_company", "target_company_id mismatch")
     payload = call.payload or {}
     if not isinstance(payload, Mapping):
         return _deny("invalid_payload", "payload must be an object")
     for key, expected in (
-        *([("space_id", context.space_id)] if enforce_space else []),
-        ("company_id", context.company_id),
-        ("bot_id", context.bot_id),
+        *([("space_id", judged["space_id"])] if enforce_space else []),
+        ("company_id", judged["company_id"]),
+        ("bot_id", judged["bot_id"]),
     ):
         seen = payload.get(key)
-        if seen is not None and str(seen) != str(expected):
+        if seen is not None and identity_text_or_empty(seen, 128) != expected:
             return _deny("cross_space", f"payload {key} mismatch")
 
     secret_path = find_plaintext_secret(payload)

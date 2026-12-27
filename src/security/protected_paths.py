@@ -149,8 +149,11 @@ def check_write_blocked(
     用户本人（``actor="human"``）不拦截，返回 ``None``。
     审计写失败也不改变拦截决定（fail-closed：拦得住比记得住更重要）。
     """
-    if str(actor or "").strip().lower() == "human":
+    from ..common.actor_value import actor_is_human, judged_actor_or_none
+
+    if actor_is_human(actor):
         return None
+    actor = judged_actor_or_none(actor) or "ai"
     reason = protected_reason(path)
     if reason is None:
         return None
@@ -191,8 +194,10 @@ def note_write(
     reason = protected_reason(path)
     if reason is None:
         return None
+    from ..common.actor_value import judged_actor_or_none
     from .authority_audit import record_protected_touched
 
+    actor = judged_actor_or_none(actor) or "ai"
     try:
         record_protected_touched(
             path=str(path),

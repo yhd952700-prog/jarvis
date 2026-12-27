@@ -279,13 +279,15 @@ def _encode_events(
     extracted = []
     names: set[str] = set()
     for event in events:
-        correlation = str(event.get("correlation_id") or "")
+        from src.common.actor_value import identity_text_or_empty
+
+        correlation = identity_text_or_empty(event.get("correlation_id"))
         seg = ""
         if ":task:" in correlation:
             seg = correlation.split(":task:", 1)[1].split(":", 1)[0].strip()
-        session = str(event.get("session_id") or "")
-        actor = str(event.get("actor") or "")
-        model = str(event.get("model") or "")
+        session = identity_text_or_empty(event.get("session_id"))
+        actor = identity_text_or_empty(event.get("actor"), 128)
+        model = identity_text_or_empty(event.get("model"))
         is_workbench = session.startswith("workbench-") and len(session) > 10
         workbench = session[len("workbench-"):] if is_workbench else ""
         row = {

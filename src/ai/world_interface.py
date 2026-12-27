@@ -296,11 +296,12 @@ class WorldInterface:
         # policy gate (human sovereignty). ``"autonomous"`` flips the default
         # to DENY and additionally blocks host-command (shell=True) execution
         # unless an explicit human-arming policy is injected (see authorize()).
-        if actor not in ("human", "autonomous"):
-            raise ValueError(
-                f"actor must be 'human' or 'autonomous', got {actor!r}"
-            )
-        self._actor = actor
+        from ..common.actor_value import world_actor_or_none
+
+        judged_actor = world_actor_or_none(actor)
+        if judged_actor is None:
+            raise ValueError("actor must be 'human' or 'autonomous'")
+        self._actor = judged_actor
         # Policy gate. For a human actor the gate is default-allow (sovereignty);
         # for an autonomous actor it is default-deny and host-command
         # (shell=True) execution is blocked unless an explicit human-arming
