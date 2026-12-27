@@ -115,6 +115,7 @@ function Roster({ snap, bridge }: { snap: RosterSnapshot; bridge: Bridge }) {
           <BrandAnchor className="roster-empty-brand" />
           <b>还没有员工</b>
           <p>创建第一位员工后，他会出现在这里。</p>
+          <small className="roster-empty-listnote">员工名单将显示在这里</small>
           {/* No org-chain card here (fix batch D item 5): the
               org page carries the reporting chain once; home
               already explains the CEO in the welcome panel. */}

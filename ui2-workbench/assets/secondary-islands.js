@@ -28201,7 +28201,8 @@ function KA({ snap: e, bridge: t }) {
           title: e.employees.length ? e.statusFilter ? "暂无此状态的任务" : "暂无任务" : "还没有员工",
           text: e.employees.length ? e.statusFilter ? "换个状态筛选看看，或在上方派一个新任务。" : "在上方选一位员工、写清要做的事，派第一个任务；点任务标题可看详情。" : "先创建一位员工，再派第一个任务。",
           actionLabel: !e.employees.length && t.onCreateEmployee ? "＋ 创建员工" : void 0,
-          onAction: e.employees.length ? void 0 : t.onCreateEmployee
+          onAction: e.employees.length ? void 0 : t.onCreateEmployee,
+          children: !e.employees.length && /* @__PURE__ */ i.jsx("small", { className: "empty-state-note", children: "创建后，这里显示任务、审批与成果" })
         }
       )
     ] }),

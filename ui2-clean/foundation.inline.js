@@ -77,9 +77,7 @@
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
 
-  /* 备份原文：已存在备份绝不覆盖（首份原文最可信）。
-     凭证卫生：旧数据若含 api_key/key/token 等字段，备份前脱敏，
-     不把凭证复制扩散到新键（原键本身随后由归一化清掉凭证字段）。 */
+  /* 备份原文脱敏 */
   var CRED_KEYS = ["api_key", "apiKey", "key", "token", "access_token", "password", "secret"];
   function redactCreds(v, depth) {
     if (!v || typeof v !== "object" || depth > 4) return v;
@@ -583,11 +581,7 @@
       var m = FIRST_LETTER.exec(text);
       return RTL_LETTER.test(m ? m[0] : "");
     },
-    /* Direction for mixed-script text whose paragraph direction should
-       follow its majority script. `dir="auto"` follows the first letter,
-       so an Arabic sentence opening with a Latin label, number or URL is
-       laid out LTR and its segments reorder. Majority RTL pins `rtl`;
-       anything else keeps `auto`. Only letters vote. */
+    /* dir=auto mixed-script */
     majority: function (text) {
       var letters = String(text == null ? "" : text).match(LETTERS) || [];
       var rtl = letters.filter(function (letter) {
@@ -660,10 +654,7 @@
     });
   }
 
-  /* ③ table-utils.ts：Leading = + - @ after any whitespace would be
-     evaluated as a formula by spreadsheet apps; prefix a quote so
-     exports stay inert. Plain numbers ("-12.5", "+4", "-3%") and a lone
-     "-" placeholder are not formulas, so they pass through. */
+  /* table-utils formula-prefix */
   var FORMULA_PREFIX = /^\s*[=+\-@]/;
   var PLAIN_NUMBER = /^[+-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)%?$/;
   function neutralizeFormula(value) {

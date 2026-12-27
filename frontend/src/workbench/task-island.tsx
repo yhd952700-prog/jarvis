@@ -1135,7 +1135,11 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
           actionLabel={!snap.employees.length && bridge.onCreateEmployee
             ? "＋ 创建员工" : undefined}
           onAction={!snap.employees.length
-            ? bridge.onCreateEmployee : undefined} />
+            ? bridge.onCreateEmployee : undefined}>
+          {!snap.employees.length && (
+            <small className="empty-state-note">创建后，这里显示任务、审批与成果</small>
+          )}
+        </EmptyState>
       ) : (
       <div className="card">
         <DataTable<IslandTask>
