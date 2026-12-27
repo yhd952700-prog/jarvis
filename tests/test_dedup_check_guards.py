@@ -37,10 +37,13 @@ def test_single_plugin_registry():
 
 
 def test_cost_and_tool_names_unambiguous():
-    # CLI reporting is not the tracking CostManager; BaseTool registry
-    # is not the lifecycle ToolRegistry.
+    # CLI reporting is not the tracking CostManager. The BaseTool
+    # registry/executor twin face is retired (dedup-check-c): the
+    # lifecycle ToolRegistry is the sole tool registry/executor.
     assert _classes("CostReportManager") == ["src/cli/cost_commands.py"]
-    assert _classes("BaseToolRegistry") == ["src/ai/tools/base.py"]
+    assert _classes("BaseToolRegistry") == []
+    assert _classes("ToolExecutor") == []
+    assert not (ROOT / "src/ai/tools/executor.py").exists()
     assert _classes("ToolRegistry") == ["src/ai/tool_registry.py"]
     # Sole tracking CostManager (dedup-check-b merged the twins):
     assert _classes("CostManager") == ["src/cost/cost_manager.py"]

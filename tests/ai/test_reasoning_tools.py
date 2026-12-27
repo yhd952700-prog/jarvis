@@ -4,9 +4,8 @@ Covers:
 - Chain-of-Thought reasoning
 - Reflection engine
 - ReAct agent
-- Tool base framework and registry
+- Tool base framework
 - Built-in tools (calculator, web_search, memory, datetime, file, code_runner)
-- Tool executor
 """
 from __future__ import annotations
 
@@ -41,7 +40,6 @@ from src.ai.reasoning import (
 
 from src.ai.tools import (
     BaseTool,
-    BaseToolRegistry,
     ToolResult,
     ParameterSchema,
     ToolCategory,
@@ -53,11 +51,6 @@ from src.ai.tools import (
     MemoryTool,
     DateTimeTool,
     FileTool,
-    ToolExecutor,
-    ToolCandidate,
-    ToolCallStats,
-    ToolExecutorStats,
-    BatchResult,
 )
 
 
@@ -725,84 +718,6 @@ class TestParameterSchema:
         assert valid is False
 
 
-class TestBaseToolRegistry:
-    """Test the tool registry."""
-
-    def test_register_and_get(self):
-        """Test registering and retrieving a tool."""
-        registry = BaseToolRegistry()
-        tool = CalculatorTool()
-        name = registry.register(tool)
-
-        assert name == "calculator"
-        assert registry.has("calculator")
-        retrieved = registry.get("calculator")
-        assert retrieved is not None
-        assert retrieved.name == "calculator"
-
-    def test_register_duplicate_raises(self):
-        """Test that duplicate registration raises ValueError."""
-        registry = BaseToolRegistry()
-        registry.register(CalculatorTool())
-
-        with pytest.raises(ValueError, match="already registered"):
-            registry.register(CalculatorTool())
-
-    def test_unregister(self):
-        """Test unregistering a tool."""
-        registry = BaseToolRegistry()
-        registry.register(CalculatorTool())
-        assert registry.has("calculator")
-
-        result = registry.unregister("calculator")
-        assert result is True
-        assert not registry.has("calculator")
-
-    def test_unregister_nonexistent(self):
-        """Test unregistering a tool that doesn't exist."""
-        registry = BaseToolRegistry()
-        assert registry.unregister("nonexistent") is False
-
-    def test_by_category(self):
-        """Test looking up tools by category."""
-        registry = BaseToolRegistry()
-        registry.register(CalculatorTool())
-        registry.register(DateTimeTool())
-
-        comp_tools = registry.by_category(ToolCategory.COMPUTATION)
-        util_tools = registry.by_category(ToolCategory.UTILITY)
-
-        assert len(comp_tools) == 1
-        assert comp_tools[0].name == "calculator"
-        assert len(util_tools) == 1
-        assert util_tools[0].name == "datetime"
-
-    def test_list_names(self):
-        """Test listing all tool names."""
-        registry = BaseToolRegistry()
-        registry.register(CalculatorTool())
-        registry.register(WebResearchTool())
-
-        names = registry.list_names()
-        assert "calculator" in names
-        assert "web_search" in names
-        assert len(names) == 2
-
-    def test_stats(self):
-        """Test registry statistics."""
-        registry = BaseToolRegistry()
-        registry.register(CalculatorTool())
-        registry.register(WebResearchTool())
-
-        stats = registry.stats()
-        assert stats["total_tools"] == 2
-        assert "categories" in stats
-        assert stats["total_calls"] == 0
-
-    def test_get_nonexistent_returns_none(self):
-        """Test getting a nonexistent tool returns None."""
-        registry = BaseToolRegistry()
-        assert registry.get("nonexistent") is None
 
 
 # ======================================================================
@@ -1146,162 +1061,3 @@ class TestCodeRunnerTool:
 
 # ======================================================================
 # Tool Executor Tests
-# ======================================================================
-
-class TestToolExecutor:
-    """Test the tool executor."""
-
-    def test_execute_tool(self):
-        """Test executing a tool through the executor."""
-        registry = BaseToolRegistry()
-        registry.register(CalculatorTool())
-        executor = ToolExecutor(registry)
-
-        result = executor.execute("calculator", expression="10 + 20")
-        assert result.ok
-        assert result.output["result"] == 30
-
-    def test_execute_nonexistent_tool(self):
-        """Test executing a tool that doesn't exist."""
-        executor = ToolExecutor()
-        result = executor.execute("nonexistent", x=1)
-        assert not result.ok
-        assert "not found" in result.error.lower()
-
-    def test_select_tools(self):
-        """Test tool selection based on task description."""
-        registry = BaseToolRegistry()
-        registry.register(CalculatorTool())
-        registry.register(WebResearchTool())
-        registry.register(DateTimeTool())
-        executor = ToolExecutor(registry)
-
-        candidates = executor.select_tools("calculate the area of a circle")
-        assert len(candidates) > 0
-        assert candidates[0].tool_name == "calculator"
-        assert candidates[0].score > 0
-
-    def test_select_best_tool(self):
-        """Test selecting the single best tool."""
-        registry = BaseToolRegistry()
-        registry.register(CalculatorTool())
-        registry.register(WebResearchTool())
-        executor = ToolExecutor(registry)
-
-        best = executor.select_best("what is 2 plus 2")
-        assert best == "calculator"
-
-    def test_batch_execute(self):
-        """Test batch tool execution."""
-        registry = BaseToolRegistry()
-        registry.register(CalculatorTool())
-        registry.register(DateTimeTool())
-        executor = ToolExecutor(registry)
-
-        batch = executor.batch_execute([
-            ("calculator", {"expression": "1 + 1"}),
-            ("datetime", {"operation": "now"}),
-        ])
-
-        assert isinstance(batch, BatchResult)
-        assert batch.total_calls == 2
-        assert batch.successful == 2
-        assert batch.all_succeeded is True
-
-    def test_batch_stop_on_error(self):
-        """Test batch execution stopping on error."""
-        registry = BaseToolRegistry()
-        registry.register(CalculatorTool())
-        executor = ToolExecutor(registry)
-
-        batch = executor.batch_execute(
-            [
-                ("calculator", {"expression": "invalid !! "}),
-                ("calculator", {"expression": "1 + 1"}),  # Should not run
-            ],
-            stop_on_error=True,
-        )
-
-        assert batch.total_calls == 1
-        assert batch.failed == 1
-
-    def test_statistics_tracking(self):
-        """Test that execution statistics are tracked."""
-        registry = BaseToolRegistry()
-        registry.register(CalculatorTool())
-        executor = ToolExecutor(registry)
-
-        executor.execute("calculator", expression="1 + 1")
-        executor.execute("calculator", expression="2 + 2")
-        executor.execute("nonexistent")
-
-        stats = executor.stats
-        assert stats.total_calls == 3
-        assert stats.successful_calls == 2
-        assert stats.failed_calls == 1
-        assert "calculator" in stats.tool_stats
-        assert stats.tool_stats["calculator"]["calls"] == 2
-
-    def test_reset_stats(self):
-        """Test resetting statistics."""
-        registry = BaseToolRegistry()
-        registry.register(CalculatorTool())
-        executor = ToolExecutor(registry)
-
-        executor.execute("calculator", expression="1 + 1")
-        assert executor.stats.total_calls == 1
-
-        executor.reset_stats()
-        assert executor.stats.total_calls == 0
-
-    def test_format_result_text(self):
-        """Test result formatting in text style."""
-        registry = BaseToolRegistry()
-        registry.register(CalculatorTool())
-        executor = ToolExecutor(registry)
-
-        result = executor.execute("calculator", expression="2 + 2")
-        formatted = executor.format_result(result, style="text")
-        assert "Status: success" in formatted
-        assert "Output:" in formatted
-
-    def test_format_result_brief(self):
-        """Test brief result formatting."""
-        registry = BaseToolRegistry()
-        registry.register(CalculatorTool())
-        executor = ToolExecutor(registry)
-
-        result = executor.execute("calculator", expression="1 + 1")
-        brief = executor.format_result(result, style="brief")
-        assert "[OK]" in brief
-
-    def test_available_tools_listing(self):
-        """Test listing available tools."""
-        registry = BaseToolRegistry()
-        registry.register(CalculatorTool())
-        registry.register(WebResearchTool())
-        executor = ToolExecutor(registry)
-
-        tools = executor.available_tools()
-        assert "calculator" in tools
-        assert "web_search" in tools
-
-    def test_tool_info(self):
-        """Test getting tool info."""
-        registry = BaseToolRegistry()
-        registry.register(CalculatorTool())
-        executor = ToolExecutor(registry)
-
-        info = executor.tool_info("calculator")
-        assert info is not None
-        assert info["name"] == "calculator"
-        assert info["category"] == "computation"
-
-        assert executor.tool_info("nonexistent") is None
-
-    def test_register_tool(self):
-        """Test registering a tool through the executor."""
-        executor = ToolExecutor()
-        name = executor.register_tool(CalculatorTool())
-        assert name == "calculator"
-        assert "calculator" in executor.available_tools()

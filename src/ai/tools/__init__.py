@@ -6,11 +6,8 @@ Provides a complete tool execution system with:
   schema validation (dataclass-based Pydantic-style) and
   standardized results.
 
-- **BaseToolRegistry** — Registry for registering and looking up tools
-  by name and category.
-
-- **ToolExecutor** — Tool execution manager with selection, parameter
-  validation, timeout handling, batch execution, and statistics.
+Registration/lifecycle/execution authority is solely
+``src.ai.tool_registry.ToolRegistry``.
 
 - **Built-in Tools** — Calculator, WebResearch, KnowledgeSearch,
   CodeRunner, Memory, DateTime, and File tools.
@@ -19,7 +16,6 @@ from __future__ import annotations
 
 from .base import (
     BaseTool,
-    BaseToolRegistry,
     ToolResult,
     ParameterSchema,
     ToolCategory,
@@ -37,13 +33,6 @@ from .builtin import (
     FileTool,
 )
 from .jcode_tool import JcodeCodingTool, JcodeUnavailable
-from .executor import (
-    ToolExecutor,
-    ToolCandidate,
-    ToolCallStats,
-    ToolExecutorStats,
-    BatchResult,
-)
 
 # Legacy kernel-backed tool surface (formerly ``src/ai/tools.py``; moved into
 # this package as ``kernel_tools.py`` because a same-named package shadows a
@@ -58,7 +47,6 @@ from .kernel_tools import (
 __all__ = [
     # Base
     "BaseTool",
-    "BaseToolRegistry",
     "ToolResult",
     "ParameterSchema",
     "ToolCategory",
@@ -75,12 +63,6 @@ __all__ = [
     "FileTool",
     "JcodeCodingTool",
     "JcodeUnavailable",
-    # Executor
-    "ToolExecutor",
-    "ToolCandidate",
-    "ToolCallStats",
-    "ToolExecutorStats",
-    "BatchResult",
     # Legacy kernel-backed tools
     "build_tool_prompt",
     "get_personal_context",

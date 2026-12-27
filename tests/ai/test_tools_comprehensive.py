@@ -1,14 +1,12 @@
 """Comprehensive tool tests for Jarvis AI OS.
 
 Covers:
-- BaseTool: registration, lookup, parameter validation, category filtering
+- BaseTool: parameter validation, execution, properties
 - Calculator: basic math, expressions, error handling, safety
 - CodeRunner: execution, sandbox limits, error capture, recursion limits
 - MemoryTool: add/get/search/list/remove/clear integration with working memory
 - DateTime: current time, formatting, date math, parsing
 - FileTool: read/write/append/list/exists, path safety
-- ToolExecutor: selection, batch execution, timeout, statistics
-- BaseToolRegistry: register/unregister/list/search/categories
 """
 from __future__ import annotations
 
@@ -19,7 +17,6 @@ from pathlib import Path
 
 from src.ai.tools import (
     BaseTool,
-    BaseToolRegistry,
     ToolResult,
     ParameterSchema,
     ToolCategory,
@@ -31,11 +28,6 @@ from src.ai.tools import (
     MemoryTool,
     DateTimeTool,
     FileTool,
-    ToolExecutor,
-    ToolCandidate,
-    ToolCallStats,
-    ToolExecutorStats,
-    BatchResult,
 )
 
 
@@ -196,102 +188,8 @@ class TestToolResult:
         assert ResultStatus.REJECTED in statuses
 
 
-# ======================================================================
-# BaseToolRegistry Tests (8 tests)
-# ======================================================================
-
-class TestBaseToolRegistry:
-    """Tests for BaseToolRegistry."""
-
-    def test_register_tool(self):
-        """Test registering a tool."""
-        registry = BaseToolRegistry()
-        name = registry.register(CalculatorTool())
-        assert name == "calculator"
-        assert registry.has("calculator")
-        assert registry.tool_count == 1
-
-    def test_register_duplicate_raises(self):
-        """Test that registering duplicate tool names raises ValueError."""
-        registry = BaseToolRegistry()
-        registry.register(CalculatorTool())
-        with pytest.raises(ValueError, match="already registered"):
-            registry.register(CalculatorTool())
-
-    def test_register_nameless_tool_raises(self):
-        """Test that registering a tool without name raises ValueError."""
-        class EmptyTool(BaseTool):
-            name = ""
-            def _execute(self, **kwargs):
-                pass
-        registry = BaseToolRegistry()
-        with pytest.raises(ValueError, match="name"):
-            registry.register(EmptyTool())
-
-    def test_unregister_tool(self):
-        """Test unregistering a tool."""
-        registry = BaseToolRegistry()
-        registry.register(CalculatorTool())
-        assert registry.has("calculator")
-        result = registry.unregister("calculator")
-        assert result is True
-        assert not registry.has("calculator")
-        assert registry.tool_count == 0
-
-    def test_unregister_nonexistent(self):
-        """Test unregistering a tool that doesn't exist."""
-        registry = BaseToolRegistry()
-        result = registry.unregister("nonexistent")
-        assert result is False
-
-    def test_get_tool(self):
-        """Test getting a tool by name."""
-        registry = BaseToolRegistry()
-        registry.register(CalculatorTool())
-        tool = registry.get("calculator")
-        assert tool is not None
-        assert tool.name == "calculator"
-
-    def test_get_nonexistent_returns_none(self):
-        """Test getting a nonexistent tool returns None."""
-        registry = BaseToolRegistry()
-        assert registry.get("nonexistent") is None
-
-    def test_by_category(self):
-        """Test filtering tools by category."""
-        registry = BaseToolRegistry()
-        registry.register(CalculatorTool())
-        registry.register(WebResearchTool())
-        registry.register(DateTimeTool())
-
-        computation = registry.by_category(ToolCategory.COMPUTATION)
-        info = registry.by_category(ToolCategory.INFORMATION)
-        utility = registry.by_category(ToolCategory.UTILITY)
-
-        assert len(computation) == 1
-        assert len(info) == 1
-        assert len(utility) == 1
-
-    def test_list_names(self):
-        """Test listing all tool names."""
-        registry = BaseToolRegistry()
-        registry.register(CalculatorTool())
-        registry.register(WebResearchTool())
-        names = registry.list_names()
-        assert names == ["calculator", "web_search"]
-
-    def test_stats(self):
-        """Test registry statistics."""
-        registry = BaseToolRegistry()
-        registry.register(CalculatorTool())
-        registry.register(WebResearchTool())
-        stats = registry.stats()
-        assert stats["total_tools"] == 2
-        assert "categories" in stats
-        assert "total_calls" in stats
 
 
-# ======================================================================
 # CalculatorTool Tests (8 tests)
 # ======================================================================
 
@@ -663,107 +561,8 @@ class TestFileTool:
         assert result.ok is False
 
 
-# ======================================================================
-# ToolExecutor Tests (8 tests)
-# ======================================================================
-
-class TestToolExecutor:
-    """Tests for ToolExecutor."""
-
-    @pytest.fixture
-    def executor(self):
-        """Create a ToolExecutor with registered tools."""
-        registry = BaseToolRegistry()
-        registry.register(CalculatorTool())
-        registry.register(WebResearchTool())
-        registry.register(DateTimeTool())
-        return ToolExecutor(registry)
-
-    def test_execute_tool(self, executor):
-        """Test executing a tool through the executor."""
-        result = executor.execute("calculator", expression="2 + 2")
-        assert result.ok is True
-        assert result.output["result"] == 4
-
-    def test_execute_nonexistent_tool(self, executor):
-        """Test executing a tool that doesn't exist."""
-        result = executor.execute("nonexistent", foo="bar")
-        assert result.ok is False
-
-    def test_select_tools_keyword(self, executor):
-        """Test tool selection based on keywords."""
-        candidates = executor.select_tools("calculate the sum of 5 and 3")
-        assert len(candidates) > 0
-        assert candidates[0].tool_name == "calculator"
-
-    def test_select_tools_search_keyword(self, executor):
-        """Test tool selection for search queries."""
-        candidates = executor.select_tools("find information about python")
-        assert len(candidates) > 0
-        assert any(c.tool_name == "web_search" for c in candidates)
-
-    def test_tool_candidate_to_dict(self):
-        """Test ToolCandidate to_dict."""
-        tc = ToolCandidate(
-            tool_name="calc",
-            score=0.9,
-            reason="math needed",
-            matched_keywords=["calculate"],
-        )
-        d = tc.to_dict()
-        assert d["tool_name"] == "calc"
-        assert d["score"] == 0.9
-        assert d["reason"] == "math needed"
-        assert d["matched_keywords"] == ["calculate"]
-
-    def test_batch_execute(self, executor):
-        """Test batch tool execution."""
-        batch = [
-            ("calculator", {"expression": "1 + 1"}),
-            ("calculator", {"expression": "2 * 3"}),
-        ]
-        batch_result = executor.batch_execute(batch)
-        assert isinstance(batch_result, BatchResult)
-        assert batch_result.total_calls == 2
-        assert batch_result.successful == 2
-        assert batch_result.all_succeeded is True
-
-    def test_executor_stats(self, executor):
-        """Test executor statistics tracking."""
-        executor.execute("calculator", expression="1+1")
-        executor.execute("calculator", expression="2+2")
-        executor.execute("nonexistent", x=1)  # will fail
-
-        stats = executor.stats
-        assert isinstance(stats, ToolExecutorStats)
-        assert stats.total_calls >= 3
-        assert stats.successful_calls >= 2
-        assert stats.failed_calls >= 1
-
-    def test_executor_stats_to_dict(self, executor):
-        """Test ToolExecutorStats to_dict."""
-        executor.execute("calculator", expression="1+1")
-        stats = executor.stats
-        d = stats.to_dict()
-        assert d["total_calls"] >= 1
-        assert "success_rate" in d
-        assert "avg_time_ms" in d
-        assert "per_tool" in d
-
-    def test_batch_result_all_succeeded_false(self, executor):
-        """Test BatchResult all_succeeded when some fail."""
-        batch = [
-            ("calculator", {"expression": "1+1"}),
-            ("nonexistent", {}),
-        ]
-        batch_result = executor.batch_execute(batch)
-        assert batch_result.total_calls == 2
-        assert batch_result.successful == 1
-        assert batch_result.failed == 1
-        assert batch_result.all_succeeded is False
 
 
-# ======================================================================
 # BaseTool Properties Tests (5 tests)
 # ======================================================================
 
@@ -808,6 +607,3 @@ class TestBaseToolProperties:
         calc = CalculatorTool()
         assert calc.status == ToolStatus.REGISTERED
 
-        registry = BaseToolRegistry()
-        registry.register(calc)
-        assert calc.status == ToolStatus.VALID

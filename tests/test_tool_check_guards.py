@@ -9,9 +9,7 @@ import pytest
 from src.ai.tool_registry import (
     Tool, ToolRegistry, ToolRouter, validate_tool_inputs)
 from src.ai.tools.base import (
-    BaseTool, ParameterSchema, ToolCategory,
-    BaseToolRegistry as BaseRegistry, ToolResult)
-from src.ai.tools.executor import ToolExecutor
+    BaseTool, ParameterSchema, ToolCategory, ToolResult)
 
 
 def _tool(**kw):
@@ -157,18 +155,10 @@ class _Echo(BaseTool):
         return {"text": kwargs.get("text")}
 
 
-def test_base_registry_and_executor_shape():
-    reg = BaseRegistry()
-    reg.register(_Echo())
-    assert reg.get(["echo"]) is None
-    assert reg.has(["echo"]) is False
-    assert reg.unregister(["echo"]) is False
-    with pytest.raises(ValueError):
-        ToolExecutor(default_timeout=math.nan)
-    ex = ToolExecutor(reg)
-    assert ex.select_tools(["echo"]) == []
-    assert ex.select_tools("echo", top_k=-1) == []
-    assert ex.select_tools("echo", top_k=True) == []
-    assert ex.execute(["echo"]).ok is False
-    assert ex.execute("echo", timeout="x", text="hi").ok is False
-    assert ex.execute("echo", text="hi").ok is True
+def test_base_tool_execute_shape():
+    # dedup-check-c: BaseTool is only the builtin-tool contract;
+    # registration/execution authority is lifecycle ToolRegistry.
+    tool = _Echo()
+    assert tool.execute(text="hi").ok is True
+    assert tool.execute(text=["hi"]).ok is False
+    assert tool.execute().ok is False

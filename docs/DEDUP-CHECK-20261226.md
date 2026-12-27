@@ -14,8 +14,8 @@ Hughes 问「代码没有重叠跟补丁吧」。实查四组同名双份，本�
 
 ## 同名改域名（不同职责，不再同名重叠）
 - CLI 报表 `cli.CostManager` → `CostReportManager`（跟踪型 CostManager 另有其人）。
-- BaseTool 登记 `ai.tools.base.ToolRegistry` → `BaseToolRegistry`
-  （生命周期登记唯一 `ai.tool_registry.ToolRegistry`）。
+- BaseTool 登记曾改名 `BaseToolRegistry`，已于 dedup-check-c 整面退役
+  （见下）。
 
 ## 如实剩余（不报零）
 - 跟踪型 `CostManager` 两份已于 dedup-check-b 合并：唯一权威
@@ -24,8 +24,12 @@ Hughes 问「代码没有重叠跟补丁吧」。实查四组同名双份，本�
   free=self_host/mock/opensource 已知 0、预算按 provider 归属成本+
   Paperclip 裁决（space 作用域）、未知价 unknown_price 不放行、
   usage_by_model 键 provider/model。守卫钉恰好一份。
-- `BaseToolRegistry` 与生命周期 `ToolRegistry` 仍是两套工具面
-  （BaseTool/执行器仅测试消费），整面退役属能力处置批。
+- BaseTool 两套已于 dedup-check-c 合并退役：删 `BaseToolRegistry`
+  与 `src/ai/tools/executor.py`（ToolExecutor）整面（无生产消费方，
+  仅测试）；唯一登记/生命周期/执行权威
+  `src.ai.tool_registry.ToolRegistry`。`BaseTool` 本体保留为
+  builtin 工具契约（plugin_tools 生产消费 Calculator/Knowledge/
+  WebResearch），不再自带登记/执行器。
 - 补丁重叠总账 A57/B1/C44 不因本批清零；B15 仍在。
 
 守卫：`tests/test_dedup_check_guards.py`（先红 4 后绿）。
