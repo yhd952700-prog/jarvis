@@ -45,6 +45,7 @@ from src._time import utc_now_iso_z as _now
 from src.common.atomic_write import JsonDocumentStoreMixin
 from src.common.data_paths import workspace_store_path
 from src.common.name_clean import clean_required_name
+from src.common.principal_names import principal_or_none
 
 logger = logging.getLogger(__name__)
 
@@ -236,7 +237,11 @@ class SkillBindingStore(JsonDocumentStoreMixin):
         clean_skill = _clean_name(skill_id, "技能 id", 128)
         clean_employee = _clean_name(employee, "员工名", _EMPLOYEE_LIMIT)
         raw_id = str(employee_id or "").strip()
-        raw_actor = str(actor or "").strip()
+        # Actor is a principal: container/role:/newline shapes
+        # read empty (-> gate actor_unknown), human: spelling
+        # canonicalises; never str() repr into created_by
+        # (principal-check-e).
+        raw_actor = principal_or_none(actor) or ""
         gate = _judge({
             "phase": "bind_gate",
             "employee_id_length": len(raw_id),

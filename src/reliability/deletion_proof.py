@@ -47,7 +47,45 @@ import time
 import uuid
 from typing import Any, Callable, Dict, Optional
 
+from src.common.log_value import judged_space_id_or_none
+from src.common.principal_names import principal_or_none
+
 logger = logging.getLogger("jarvis.reliability.deletion_proof")
+
+
+def _judged_principal(value: Any) -> str:
+    """Canonical principal or empty; container/role:/newline
+    shapes never ride into the signed receipt or audit actor
+    (principal-check-e)."""
+    return principal_or_none(value) or ""
+
+
+def _principal_match(stored: Any, expected: Any) -> bool:
+    # Blank exact text is the unbound principal; garbage on
+    # either side never matches (repr equality is not identity).
+    def canon(v: Any) -> Optional[str]:
+        judged = principal_or_none(v)
+        if judged:
+            return judged
+        if isinstance(v, str) and not str.__str__(v).strip():
+            return ""
+        return None
+
+    left, right = canon(stored), canon(expected)
+    return left is not None and left == right
+
+
+def _space_match(stored: Any, expected: Any) -> bool:
+    def canon(v: Any) -> Optional[str]:
+        judged = judged_space_id_or_none(v)
+        if judged:
+            return judged
+        if isinstance(v, str) and not str.__str__(v).strip():
+            return ""
+        return None
+
+    left, right = canon(stored), canon(expected)
+    return left is not None and left == right
 
 SCHEMA = "jarvis.deletion-proof/v1"
 
@@ -182,9 +220,9 @@ def issue_deletion_proof(
         "schema": SCHEMA,
         "proof_id": uuid.uuid4().hex,
         "source": str(source),
-        "actor": str(actor or ""),
-        "principal": str(principal or ""),
-        "space_id": str(space_id or ""),
+        "actor": _judged_principal(actor),
+        "principal": _judged_principal(principal),
+        "space_id": judged_space_id_or_none(space_id) or "",
         "counts": clean_counts,
         "retained": clean_retained,
         "retained_categories": sorted(clean_retained),
@@ -300,13 +338,11 @@ def verify_deletion_proof(
             "uncovered_categories": uncovered,
             "digest_match": digest_match,
             "space_checked": expected_space_id is not None,
-            "space_match": (
-                str(proof.get("space_id") or "")
-                == str(expected_space_id)),
+            "space_match": _space_match(
+                proof.get("space_id"), expected_space_id),
             "principal_checked": expected_principal is not None,
-            "principal_match": (
-                str(proof.get("principal") or "")
-                == str(expected_principal)),
+            "principal_match": _principal_match(
+                proof.get("principal"), expected_principal),
             "audit_event_present": audit_event_present,
             "audit_found": audit_found,
             "audit_digest_match": audit_digest_match,

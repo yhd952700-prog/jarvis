@@ -47,7 +47,9 @@ def normalize_principal(principal: object) -> str:
     """
     if not isinstance(principal, str):
         return ""
-    value = principal
+    # Exact copy: an evil str subclass's strip/startswith hooks
+    # must never run (principal-check-e: crash + secret throw).
+    value = str.__str__(principal)
     while True:
         value = value.strip()
         if not value.startswith(HUMAN_ID_PREFIX):
@@ -92,10 +94,18 @@ def principals_or_empty(value: Any) -> FrozenSet[str]:
         # principal-check-b: a mapping is not a visibility set
         # (its keys silently became principals); bytes likewise.
         return frozenset()
-    try:
-        items = list(value)[:MAX_PRINCIPALS]
-    except TypeError:
-        return frozenset()
+    if isinstance(value, (list, tuple)):
+        # Unbound copy: evil subclass __iter__ hooks never run.
+        items = list.__getitem__(value, slice(MAX_PRINCIPALS)) \
+            if isinstance(value, list) \
+            else tuple.__getitem__(value, slice(MAX_PRINCIPALS))
+    else:
+        try:
+            items = list(value)[:MAX_PRINCIPALS]
+        except Exception:
+            # Garbage iterable hooks fail closed, secret-bearing
+            # errors never propagate (principal-check-e).
+            return frozenset()
     out = set()
     for item in items:
         canonical = principal_or_none(item)
@@ -116,10 +126,18 @@ def principals_list_or_none(value: Any) -> Optional[list]:
     """
     if isinstance(value, str):
         value = [value]
-    if not isinstance(value, (list, tuple)) or len(value) > MAX_PRINCIPALS:
+    if not isinstance(value, (list, tuple)):
         return None
+    size = list.__len__(value) if isinstance(value, list) \
+        else tuple.__len__(value)
+    if size > MAX_PRINCIPALS:
+        return None
+    # Unbound copy: evil subclass __iter__ hooks never run.
+    items = list.__getitem__(value, slice(None)) \
+        if isinstance(value, list) \
+        else tuple.__getitem__(value, slice(None))
     out: list = []
-    for item in value:
+    for item in items:
         canonical = principal_or_none(item)
         if canonical is None:
             return None
@@ -136,4 +154,5 @@ def is_reserved_role_principal(principal: object) -> bool:
     """
     if not isinstance(principal, str):
         return False
-    return principal.strip().casefold().startswith(RESERVED_ROLE_PREFIX)
+    exact = str.__str__(principal)
+    return exact.strip().casefold().startswith(RESERVED_ROLE_PREFIX)
