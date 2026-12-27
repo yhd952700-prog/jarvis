@@ -13,7 +13,7 @@ def test_b9_busy_no_cancel_and_enter_safe():
     assert "disabled={busy} onClick={() => bridge.onClose()}" in MODAL
     assert 'e.key === "Enter" && !snap.danger' in MODAL
 def test_b9_secret_copy():
-    assert "复制密钥" in MODAL and "copyText(r.value)" in MODAL
+    assert "复制密钥" in MODAL and "<CopyButton text={r.value}" in MODAL  # b70: copy via assist authority with feedback
 def test_b9_print_empty_guard():
     assert "beauty6-b9: empty print doc" in PRINT
     assert "!snap.printSections.length" in PRINT
