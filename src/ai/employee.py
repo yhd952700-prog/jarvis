@@ -141,8 +141,59 @@ class Agent:
     #: 不长期持有构建时的快照，否则控制台改 Key/改默认模型后仍用旧 Key。
     provider_resolver: Optional[Callable[[], BaseProvider]] = None
 
+    def __post_init__(self) -> None:
+        # 生命周期形状判定唯一权威 src/common/lifecycle_value.py
+        # （lifecycle-check 20261226）：字符串状态归一同枚举，
+        # 垃圾状态直构拒绝，计数判定。
+        from ..common.count_value import nonneg_int
+        from ..common.lifecycle_value import agent_status_value
+        from ..common.money_amount import finite_nonnegative
+
+        judged = agent_status_value(self.status)
+        if not judged:
+            raise ValueError("invalid agent status")
+        self.status = AgentStatus(judged)
+        self.completed_tasks = nonneg_int(self.completed_tasks)
+        self.failed_tasks = nonneg_int(self.failed_tasks)
+        self.total_latency_ms = finite_nonnegative(
+            self.total_latency_ms) or 0.0
+        if not isinstance(self.metadata, dict):
+            self.metadata = {}
+
+    def _status_value(self) -> str:
+        from ..common.lifecycle_value import agent_status_value
+
+        if isinstance(self.status, AgentStatus):
+            return self.status.value
+        return agent_status_value(self.status) or ""
+
     def execute(self, task: str, **kwargs) -> Dict[str, Any]:
-        """Execute a task using this agent's provider."""
+        """Execute a task using this agent's provider.
+
+        PAUSED 已暂停、STOPPED 终态、RUNNING/RECOVERING 进行中、
+        垃圾状态一律拒绝且不调 provider（lifecycle-check
+        20261226）；任务非文本同样拒绝不崩；kwargs 敏感键剥离。
+        """
+        from ..common.lifecycle_value import (
+            EXECUTABLE_VALUES,
+            clean_provider_kwargs,
+        )
+
+        judged = self._status_value()
+        if judged not in EXECUTABLE_VALUES or not isinstance(task, str) \
+                or not task.strip():
+            return {
+                "agent_id": self.id,
+                "agent_type": self.agent_type,
+                "task": task if isinstance(task, str) else None,
+                "result": None,
+                "status": "failed",
+                "latency_ms": 0.0,
+                "error": f"agent not executable: {judged or 'invalid'}"
+                if judged not in EXECUTABLE_VALUES
+                else "invalid task",
+            }
+        kwargs = clean_provider_kwargs(kwargs)
         self.status = AgentStatus.RUNNING
         self.current_task = task
         start_time = time.time()
@@ -228,7 +279,8 @@ class Agent:
 
     def pause(self) -> bool:
         """Pause the agent if it is idle or running (lifecycle: pause)."""
-        if self.status in (AgentStatus.IDLE, AgentStatus.RUNNING):
+        if self._status_value() in (
+                AgentStatus.IDLE.value, AgentStatus.RUNNING.value):
             self.status = AgentStatus.PAUSED
             from ..avatar_state_adapters import notify_agent_paused
 
@@ -239,7 +291,7 @@ class Agent:
 
     def resume(self) -> bool:
         """Resume a paused agent (lifecycle: resume)."""
-        if self.status == AgentStatus.PAUSED:
+        if self._status_value() == AgentStatus.PAUSED.value:
             self.status = AgentStatus.IDLE
             from ..avatar_state_adapters import notify_agent_resumed
 
@@ -259,35 +311,34 @@ class Agent:
 
     def checkpoint(self) -> Dict[str, Any]:
         """Snapshot current execution state for later recovery."""
-        snapshot = {
-            "status": self.status.value,
-            "current_task": self.current_task,
-            "completed_tasks": self.completed_tasks,
-            "failed_tasks": self.failed_tasks,
-            "total_latency_ms": self.total_latency_ms,
-            "metadata": dict(self.metadata),
-        }
+        from ..common.lifecycle_value import checkpoint_snapshot
+
+        snapshot = checkpoint_snapshot(
+            self._status_value(), self.current_task,
+            self.completed_tasks, self.failed_tasks,
+            self.total_latency_ms, self.metadata)
         self.checkpoint_state = snapshot
         return snapshot
 
     def recover(self) -> bool:
         """Restore execution state from a checkpoint (lifecycle: recover)."""
-        if self.checkpoint_state is None:
+        if not isinstance(self.checkpoint_state, dict):
             return False
-        self.status = AgentStatus.RECOVERING
-        self.current_task = self.checkpoint_state.get("current_task")
-        from ..common.count_value import nonneg_int
-        from ..common.money_amount import finite_nonnegative
+        from ..common.lifecycle_value import checkpoint_snapshot
 
-        self.completed_tasks = nonneg_int(
-            self.checkpoint_state.get("completed_tasks", 0))
-        self.failed_tasks = nonneg_int(
-            self.checkpoint_state.get("failed_tasks", 0))
-        self.total_latency_ms = finite_nonnegative(
-            self.checkpoint_state.get("total_latency_ms", 0.0)) or 0.0
-        meta = self.checkpoint_state.get("metadata")
-        if isinstance(meta, dict):
-            self.metadata = dict(meta)
+        snap = checkpoint_snapshot(
+            "idle", self.checkpoint_state.get("current_task"),
+            self.checkpoint_state.get("completed_tasks", 0),
+            self.checkpoint_state.get("failed_tasks", 0),
+            self.checkpoint_state.get("total_latency_ms", 0.0),
+            self.checkpoint_state.get("metadata"))
+        self.status = AgentStatus.RECOVERING
+        self.current_task = snap["current_task"]
+        self.completed_tasks = snap["completed_tasks"]
+        self.failed_tasks = snap["failed_tasks"]
+        self.total_latency_ms = snap["total_latency_ms"]
+        if snap["metadata"]:
+            self.metadata = snap["metadata"]
         self.status = AgentStatus.IDLE
         from ..avatar_state_adapters import notify_connection_restored
 
