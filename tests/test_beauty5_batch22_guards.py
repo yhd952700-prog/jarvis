@@ -50,14 +50,19 @@ def test_comp_cards_and_composer_symmetric():
         in comp_in[0]
     phone = [r for r in _rule(IDX, ".phone .comp-in")]
     assert phone and "gap:var(--sp-2)" in phone[0]
-    assert "padding:var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-1)" \
+    # beauty6批3: phone composer 与桌面同形, padding sp-1->sp-2 对称
+    assert "padding:var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-2)" \
         in phone[0]
 
 
 def test_top_toggle_and_foot_bell_aligned():
-    tog = [r for r in _rule(IDX, ".comp-toggle") if "position:fixed" in r]
-    assert tog and "right:var(--sp-4)" in tog[0]
-    assert "top:var(--sp-4)" in tog[0]
+    # beauty6批6(Hughes截图:打印键被fixed toggle遮): toggle 入
+    # header 流 static pill ctl44, 不再 fixed 覆盖 (b6守卫同口径)
+    tog = [r for r in _rule(IDX, ".comp-toggle")
+           if "position:static" in r]
+    assert tog and "height:var(--ctl)" in tog[0]
+    assert "border-radius:var(--rd-pill)" in tog[0]
+    assert "position:fixed;right:var(--sp-4);top:var(--sp-4)" not in IDX
     bell = _rule(IDX, "#notifyBellDesk")
     assert any("height:var(--ctl)" in r for r in bell)
 

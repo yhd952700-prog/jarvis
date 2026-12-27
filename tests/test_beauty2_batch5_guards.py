@@ -84,8 +84,9 @@ def test_calendar_and_square_keys():
     assert ".react-flow__" not in b
     assert ("body .jc-npanel button{min-height:var(--ctl);"
             "box-sizing:border-box}") in b
-    # beauty5批24:通知头键32->桌面40px; ci5令牌化 --sp-10=40px 精确等值(区块内禁字面)
-    assert "body .jc-npanel .hd button{min-width:var(--sp-10);height:var(--sp-10);min-height:var(--sp-10)" in b
+    # beauty5批24:通知头键32->40px; beauty6批3横向统一再升 ctl44
+    # (与 modal-close/全站 ctl 同档, test_beauty6_b3_guards 守新值)
+    assert "body .jc-npanel .hd button{min-width:var(--ctl);height:var(--ctl);min-height:var(--ctl)" in b
     assert ".side-brand,.ph-back{border-radius:var(--rd-12)}" in b
     assert (".side-brand:hover,.ph-back:hover"
             "{background:var(--surface-hover)}") in b

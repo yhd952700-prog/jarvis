@@ -28,12 +28,14 @@ def test_icon_keys_align_top_tier_40():
     icon = _rule(IDX, ".iconbtn")
     assert icon and "width:40px;height:40px" in icon[0]
     assert "38px" not in icon[0]
+    # beauty6批6: toggle 入 header 流 static pill, 高 ctl44 非40图标档
     toggle = [r for r in _rule(IDX, ".comp-toggle")
-              if "position:fixed" in r]
-    assert toggle and "width:40px;height:40px" in toggle[0]
+              if "position:static" in r]
+    assert toggle and "height:var(--ctl)" in toggle[0]
+    assert "width:auto" in toggle[0]
     # top tier peers unchanged (shape)
     plus = _rule(IDX, ".create-plus")
-    assert plus and "width:40px;height:40px" in plus[0]
+    assert any("width:40px;height:40px" in r for r in plus)
 
 
 def test_connect_and_notify_head_keys_not_smallest():
@@ -42,9 +44,11 @@ def test_connect_and_notify_head_keys_not_smallest():
     assert "border-radius:var(--rd-12)" in conn[0]
     assert "min-height:var(--sp-8)" not in conn[0]
     head = _rule(IDX, "body .jc-npanel .hd button")
-    assert head and "height:var(--sp-10)" in head[0]  # ci5: 40px令牌化 sp-10
-    assert "min-height:var(--sp-10)" in head[0]
+    # beauty6批3: 通知头键 40(sp-10)->ctl44, 与 modal-close 同族
+    assert head and "height:var(--ctl)" in head[0]
+    assert "min-height:var(--ctl)" in head[0]
     assert "var(--sp-8)" not in head[0]
+    assert "var(--sp-10)" not in head[0]
     assert "body.mobile .jc-npanel .hd button" in IDX
     mobile = _rule(IDX, "body.mobile .jc-npanel .hd button")
     assert mobile and "height:var(--ctl)" in mobile[0]
@@ -82,6 +86,6 @@ def test_floating_surfaces_one_shadow_tier():
 def test_dual_entry_in_sync():
     for marker in (".iconbtn{width:40px;height:40px",
                    "min-height:var(--ctl-sm);line-height:var(--lh-snug)",
-                   "body .jc-npanel .hd button{min-width:var(--sp-10);height:var(--sp-10)"):
+                   "body .jc-npanel .hd button{min-width:var(--ctl);height:var(--ctl)"):
         assert marker in IDX and marker in WB
     assert IDX == WB

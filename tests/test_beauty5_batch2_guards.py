@@ -9,5 +9,5 @@ def test_topbar_plus_aligned():
 def test_notify_panel_compact():
     assert "width:min(224px,calc(100vw - 28px));box-sizing:border-box;max-height:min(480px,72vh)" in INDEX  # beauty5批23三弹层统一224
     assert ".jc-nempty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--sp-1);min-height:56px" in INDEX
-    assert "body .jc-npanel .hd button{min-width:var(--sp-10);height:var(--sp-10);min-height:var(--sp-10)" in INDEX  # beauty5批24头键40=sp-10
+    assert "body .jc-npanel .hd button{min-width:var(--ctl);height:var(--ctl);min-height:var(--ctl)" in INDEX  # beauty6批3头键ctl44
     assert "width:min(var(--win-md),calc(100vw - 28px))" not in INDEX
