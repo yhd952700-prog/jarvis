@@ -287,3 +287,131 @@ def chaos_verdict_or_none(value: Any, method: Any,
             return None
         return value
     return None
+
+
+# --- chaos-check 20261227: ops ledger chaos report judgement ---
+# Simulation-check judged the adapter envelope/verdict; the ledger
+# record/read/facts faces still took tampered shapes raw: a fake
+# ready report with a secret key rode into the ledger and the
+# status facts, tampered counts crashed the facts probe, garbage
+# rows inflated the count, and a shallow copy let the caller
+# poison the stored row. Judgement only: a report is accepted
+# exactly in the shape run_chaos_drill emits, counts/tier must
+# agree with the scenarios, and the judged copy is deep.
+CHAOS_SCENARIOS = (
+    ("process_kill", "杀进程恢复"),
+    ("network_outage", "断网恢复"),
+    ("disk_full", "磁盘满恢复"),
+    ("db_lock", "数据库锁恢复"),
+)
+CHAOS_HISTORY_CAP = 20
+_CHAOS_REPORT_KEYS = frozenset({
+    "schema", "drill_id", "started_at", "finished_at", "isolated",
+    "real_data_touched", "isolation", "scenarios", "counts", "tier"})
+_CHAOS_SCENARIO_KEYS = frozenset({
+    "id", "label", "status", "detail", "evidence", "duration_ms"})
+
+
+def _chaos_text(value: Any, limit: int) -> Optional[str]:
+    if type(value) is not str or not value or len(value) > limit:
+        return None
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        return None
+    return value
+
+
+def _chaos_evidence(value: Any) -> Optional[dict]:
+    if type(value) is not dict or len(value) > 16:
+        return None
+    from .payload_value import secret_key
+    out = {}
+    for key, item in value.items():
+        if _chaos_text(key, 64) is None or secret_key(key):
+            return None
+        if type(item) is bool or item is None:
+            out[key] = item
+        elif type(item) is int and abs(item) <= 10 ** 9:
+            out[key] = item
+        elif type(item) is float and math.isfinite(item):
+            out[key] = item
+        elif _chaos_text(item, 512) is not None:
+            out[key] = item
+        else:
+            return None
+    return out
+
+
+def chaos_report_or_none(value: Any) -> Optional[dict]:
+    """Judged deep copy of a chaos drill report, or None.
+
+    Exact emitted shape only: extra keys (secret riding), fake
+    counts/tier disagreeing with the scenarios, string booleans
+    for isolated/real_data_touched, and garbage scenario rows
+    all fail closed.
+    """
+    if type(value) is not dict or set(value) != _CHAOS_REPORT_KEYS:
+        return None
+    if value.get("schema") != "jarvis.chaos-drill/v1" \
+            or value.get("isolated") is not True \
+            or value.get("real_data_touched") is not False \
+            or value.get("isolation") \
+            != "temporary directory stand-ins only":
+        return None
+    drill_id = _chaos_text(value.get("drill_id"), 64)
+    started = _chaos_text(value.get("started_at"), 64)
+    finished = _chaos_text(value.get("finished_at"), 64)
+    if drill_id is None or started is None or finished is None:
+        return None
+    raw_scenarios = value.get("scenarios")
+    if type(raw_scenarios) is not list \
+            or len(raw_scenarios) != len(CHAOS_SCENARIOS):
+        return None
+    scenarios = []
+    passed = 0
+    for raw, (sid, label) in zip(raw_scenarios, CHAOS_SCENARIOS):
+        if type(raw) is not dict or set(raw) != _CHAOS_SCENARIO_KEYS \
+                or raw.get("id") != sid or raw.get("label") != label \
+                or raw.get("status") not in ("passed", "failed"):
+            return None
+        detail = _chaos_text(raw.get("detail"), 512)
+        evidence = _chaos_evidence(raw.get("evidence"))
+        duration = raw.get("duration_ms")
+        if detail is None or evidence is None \
+                or type(duration) is not int \
+                or not 0 <= duration <= 3_600_000:
+            return None
+        passed += raw["status"] == "passed"
+        scenarios.append({
+            "id": sid, "label": label, "status": raw["status"],
+            "detail": detail, "evidence": evidence,
+            "duration_ms": duration})
+    counts = {"total": len(scenarios), "passed": passed,
+              "failed": len(scenarios) - passed}
+    tier = "ready" if passed == len(scenarios) else "degraded"
+    got_counts = value.get("counts")
+    if type(got_counts) is not dict or got_counts != counts \
+            or any(type(v) is not int for v in got_counts.values()) \
+            or value.get("tier") != tier:
+        return None
+    return {
+        "schema": "jarvis.chaos-drill/v1", "drill_id": drill_id,
+        "started_at": started, "finished_at": finished,
+        "isolated": True, "real_data_touched": False,
+        "isolation": "temporary directory stand-ins only",
+        "scenarios": scenarios, "counts": counts, "tier": tier}
+
+
+def judged_chaos_history(value: Any) -> list:
+    """Valid ledger rows only, newest last, capped at the ledger
+    cap; garbage/tampered rows are skipped, never counted."""
+    if type(value) is not list:
+        return []
+    out = []
+    for row in reversed(value[-1000:]):
+        judged = chaos_report_or_none(row)
+        if judged is not None:
+            out.append(judged)
+            if len(out) >= CHAOS_HISTORY_CAP:
+                break
+    out.reverse()
+    return out

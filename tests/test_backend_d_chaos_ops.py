@@ -41,10 +41,13 @@ def test_drill_report_single_ledger_capped(store, monkeypatch):
     report = ops.run_and_record_chaos_drill(store=store)
     assert store.last_chaos_drill()["drill_id"] == report["drill_id"]
     assert store.chaos_drill_count() == 1
+    # chaos-check: only the exact emitted report shape enters the
+    # ledger; cap behaviour is proven with valid-shaped reports.
     for i in range(25):
-        store.record_chaos_drill({"drill_id": str(i), "counts": {}})
+        extra = dict(report, drill_id=f"{i:016x}")
+        store.record_chaos_drill(extra)
     assert store.chaos_drill_count() == 20
-    assert store.last_chaos_drill()["drill_id"] == "24"
+    assert store.last_chaos_drill()["drill_id"] == f"{24:016x}"
 
 
 def test_backend_d_status_five_items_honest_tiers(store):

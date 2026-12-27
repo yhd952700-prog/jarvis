@@ -42,11 +42,12 @@ from typing import Any, Callable, Dict, List
 
 from src.common.atomic_write import atomic_write_text, is_database_busy
 from src.common.disk_pressure import is_disk_full_error, probe_write
-from src.common.simulation_value import chaos_verdict_or_none
+from src.common.simulation_value import (
+    CHAOS_SCENARIOS, chaos_verdict_or_none)
 from src.dual_engine import chaos_drill_judgement as _contract
 from src.dual_engine.chaos_drill_judgement import judge as _judge
 
-SCENARIO_IDS = ("process_kill", "network_outage", "disk_full", "db_lock")
+SCENARIO_IDS = tuple(sid for sid, _label in CHAOS_SCENARIOS)
 
 
 def _now() -> str:
@@ -303,12 +304,14 @@ def _drill_db_lock(work: Path) -> Dict[str, Any]:
             "integrity_check": integrity}
 
 
+_DRILL_FNS = {
+    "process_kill": _drill_process_kill,
+    "network_outage": _drill_network_outage,
+    "disk_full": _drill_disk_full,
+    "db_lock": _drill_db_lock,
+}
 _DRILLS: List[tuple] = [
-    ("process_kill", "杀进程恢复", _drill_process_kill),
-    ("network_outage", "断网恢复", _drill_network_outage),
-    ("disk_full", "磁盘满恢复", _drill_disk_full),
-    ("db_lock", "数据库锁恢复", _drill_db_lock),
-]
+    (sid, label, _DRILL_FNS[sid]) for sid, label in CHAOS_SCENARIOS]
 
 
 def run_chaos_drill() -> Dict[str, Any]:

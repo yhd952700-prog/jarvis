@@ -201,7 +201,7 @@ def lock_or_none(value: Any) -> Any:
     """Real threading lock/RLock only; garbage None."""
     if type(value) is type(threading.Lock()):
         return value
-    if type(value).__module__ == "threading" \
+    if type(value).__module__ in ("threading", "_thread") \
             and type(value).__name__ == "RLock":
         return value
     return None

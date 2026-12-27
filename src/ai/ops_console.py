@@ -298,24 +298,32 @@ class OpsStateStore:
     # chaos drill reports (backend-D) -----------------------------------
     # 演练报告只进本单账本（同一 JSON 状态文件），不另建第二账本。
     def record_chaos_drill(self, report: Dict[str, Any]) -> Dict[str, Any]:
+        # chaos-check: only the exact emitted report shape enters
+        # the ledger (judged deep copy); fake/secret/garbage
+        # reports are refused before any write.
+        from src.common.simulation_value import (
+            CHAOS_HISTORY_CAP, chaos_report_or_none,
+            judged_chaos_history)
+        judged = chaos_report_or_none(report)
+        if judged is None:
+            raise ValueError("chaos drill report shape is invalid")
+
         def fn(data: Dict[str, Any]) -> Dict[str, Any]:
-            history = data.setdefault("chaos_drills", [])
-            if not isinstance(history, list):
-                history = data["chaos_drills"] = []
-            history.append(dict(report))
-            del history[:-20]  # 只留最近 20 份，防账本无限膨胀
-            return dict(report)
+            history = judged_chaos_history(data.get("chaos_drills"))
+            history.append(judged)
+            data["chaos_drills"] = history[-CHAOS_HISTORY_CAP:]
+            return chaos_report_or_none(judged)
         return self._mutate(fn)
 
     def last_chaos_drill(self) -> Optional[Dict[str, Any]]:
-        history = self._load().get("chaos_drills") or []
-        if isinstance(history, list) and history and isinstance(history[-1], dict):
-            return dict(history[-1])
-        return None
+        from src.common.simulation_value import judged_chaos_history
+        history = judged_chaos_history(self._load().get("chaos_drills"))
+        return history[-1] if history else None
 
     def chaos_drill_count(self) -> int:
-        history = self._load().get("chaos_drills") or []
-        return len(history) if isinstance(history, list) else 0
+        from src.common.simulation_value import judged_chaos_history
+        return len(judged_chaos_history(
+            self._load().get("chaos_drills")))
 
     # self-heal incidents (fault-selfheal) ------------------------------
     # 自愈事故只进本单账本，不另建第二账本。
@@ -1798,11 +1806,13 @@ def _facts_chaos(store: OpsStateStore) -> Dict[str, Any]:
         return {"facts": {"has_last": False, "passed": 0, "total": 0},
                 "local": {},
                 "source": "ops ledger chaos_drills"}
-    counts = last.get("counts") or {}
+    # last is a judged report (chaos-check): counts/finished_at
+    # are exact shapes agreeing with the scenarios.
+    counts = last["counts"]
     return {"facts": {"has_last": True,
-                      "passed": int(counts.get("passed") or 0),
-                      "total": int(counts.get("total") or 0)},
-            "local": {"finished_at": str(last.get("finished_at") or "")[:19],
+                      "passed": counts["passed"],
+                      "total": counts["total"]},
+            "local": {"finished_at": last["finished_at"][:19],
                       "drill_count": store.chaos_drill_count()},
             "source": "ops ledger chaos_drills"}
 
