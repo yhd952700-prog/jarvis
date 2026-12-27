@@ -378,7 +378,7 @@ def _session_key(principal: Optional[str], session_id: str) -> str:
     同一进程内实例, 不分裂两份历史/画像."""
     from src.common.mutex_value import clean_key_part
     judged_session = clean_key_part(session_id)
-    if judged_session is None:
+    if not judged_session:
         raise ValueError("invalid session id")
     canonical = clean_key_part(normalize_principal(principal) or "")
     if canonical:

@@ -26,3 +26,12 @@
 等价+queue+knowledge 29 passed（--noconftest 高载，CI 终态为准）。
 残留：存量坏行不回写（删数据待 Hughes 批）。未验：CI 终态、全量 conftest、
 常驻旧树、Windows 真机互斥。
+
+## 续批 2026-12-27
+范围：mutex 本体残留面 + workflow 键控锁 + 工具缓存主体锁 + 会话空键 + MCP server 锁表；lock a-d、mutex 首批已判定面未重做，探针只临时目录实证。
+1. mutex_key 256 截断：两长 id 同前缀撞同一把锁。现超长拒绝不截断；evil str 子类钩子崩且 secret 外抛，现 exact 类型；stem 保留名 CON/尾点照收，现拒绝；name/clean 无界，现封顶。
+2. workflow _lock_for 容器 run_id 崩、None/True==1/空共享、空白拼写分裂、表无界、篡改行照当锁。现判定键+引用计数上下文，用完删条目，等待者持引用不分裂。
+3. _shared_tools 容器主体崩、None/空/空白共享或分裂工具缓存与构建锁。现主体判定，垃圾 ValueError。
+4. 会话空 session_id 共享空键。现拒绝。MCP server 锁表无界，现 512 封顶淘汰空闲锁。
+守卫 tests/test_mutex_check_20261227.py 先红 4 后绿 4；窄回归 mutex 两批+portalocker+workflow-d 23 passed、lock c/d 16 passed（--noconftest 高载标注，CI 终态为准）；ruff F,E9 净。
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。

@@ -207,6 +207,14 @@ def _shared_tools(profile_principal: str) -> "tuple[List[Any], str, ToolRegistry
     全局锁只护缓存字典；真正的构建在按主体的 build lock 下完成，因此不同主体
     可以并发构建，同一主体只有第一个线程重放注册审计，其余线程等待后直接命中。
     """
+    # mutex-check: container principals crashed unhashable and
+    # None/empty/whitespace spellings shared or split the per-principal
+    # tool cache + build lock. Judge the identity first.
+    from src.common.mutex_value import mutex_key_or_none
+    judged = mutex_key_or_none(profile_principal)
+    if judged is None:
+        raise ValueError("invalid profile principal")
+    profile_principal = judged
     with _TOOL_CACHE_LOCK:
         entry = _TOOL_CACHE.get(profile_principal)
         if entry is not None:

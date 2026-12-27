@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import logging
 import math
@@ -778,13 +779,38 @@ class WorkflowRuntime:
                 exc_info=True,
             )
 
-    def _lock_for(self, run_id: str) -> threading.RLock:
+    @contextlib.contextmanager
+    def _lock_for(self, run_id: str):
+        # mutex-check: garbage run ids crashed unhashable or shared one
+        # lock (None/True==1/empty), whitespace spellings split exclusion,
+        # and the table grew unbounded per run. Judge the key, refcount
+        # the entry, and drop it when the last user leaves — a waiter
+        # holds a ref, so removal can never split exclusion.
+        from src.common.mutex_value import is_real_lock, mutex_key_or_none
+        judged = mutex_key_or_none(run_id)
+        if judged is None:
+            raise ValueError("invalid run lock id")
+        if type(getattr(self, "_locks", None)) is not dict:
+            self._locks = {}
+        if not is_real_lock(getattr(self, "_locks_guard", None)):
+            self._locks_guard = threading.Lock()
         with self._locks_guard:
-            lock = self._locks.get(run_id)
-            if lock is None:
-                lock = threading.RLock()
-                self._locks[run_id] = lock
-            return lock
+            entry = self._locks.get(judged)
+            if not (type(entry) is list and len(entry) == 2
+                    and is_real_lock(entry[0])
+                    and type(entry[1]) is int and entry[1] >= 0):
+                entry = [threading.RLock(), 0]
+                self._locks[judged] = entry
+            entry[1] += 1
+            lock = entry[0]
+        try:
+            with lock:
+                yield lock
+        finally:
+            with self._locks_guard:
+                entry[1] -= 1
+                if entry[1] <= 0 and self._locks.get(judged) is entry:
+                    del self._locks[judged]
 
     def _durable_db_dir_resolved(self) -> str:
         if self._durable_db_dir:

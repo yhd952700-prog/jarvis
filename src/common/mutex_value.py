@@ -12,7 +12,7 @@ import re
 import threading
 from typing import Any, Optional
 
-from .lock_value import lock_root_or_none, single_line_or_none
+from .lock_value import lock_root_or_none
 
 __all__ = [
     "mutex_key_or_none", "mutex_stem_or_none", "mutex_name_stem",
@@ -24,24 +24,32 @@ _LOCK_TYPES = (type(threading.Lock()), type(threading.RLock()))
 
 
 def mutex_key_or_none(value: Any) -> Optional[str]:
-    """Keyed-lock identity: non-empty single-line text, stripped spelling."""
-    judged = single_line_or_none(value, 256)
-    if judged is None or "\x00" in judged:
+    """Keyed-lock identity: non-empty single-line text, stripped spelling.
+
+    Overlong keys are rejected, never truncated: truncation made two
+    distinct long ids sharing a 256-char prefix collide on one lock.
+    """
+    if type(value) is not str or "\x00" in value or len(value) > 4096:
+        return None
+    judged = " ".join(value.split())
+    if not judged or len(judged) > 256:
         return None
     return judged
 
 
 def mutex_stem_or_none(value: Any) -> Optional[str]:
-    if not isinstance(value, str) or not _STEM.match(value):
+    if type(value) is not str or not _STEM.match(value):
         return None
-    if ".." in value:
+    if ".." in value or value.endswith("."):
+        return None
+    if value.split(".")[0].upper() in _WINDOWS_RESERVED:
         return None
     return value
 
 
 def mutex_name_stem(name: Any) -> Optional[str]:
     """Lease name -> filename stem; digest always survives truncation."""
-    if not isinstance(name, str) or not name.strip():
+    if type(name) is not str or len(name) > 4096 or not name.strip():
         return None
     try:
         digest = hashlib.sha1(
@@ -67,11 +75,11 @@ def mutex_root_or_none(value: Any):
 
 
 def is_real_lock(value: Any) -> bool:
-    return isinstance(value, _LOCK_TYPES)
+    return type(value) in _LOCK_TYPES
 
 
 def clean_key_part(value: Any) -> Optional[str]:
     """Composite-key part: text only, separator NUL never rides in."""
-    if not isinstance(value, str):
+    if type(value) is not str or len(value) > 1024:
         return None
     return value.replace("\x00", "")

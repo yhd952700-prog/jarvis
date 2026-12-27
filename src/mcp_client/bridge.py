@@ -312,8 +312,20 @@ class _LoopRunner:
         name, tool_name, arguments, agent_id, space_id = \
             _judge_call(server_cfg, tool_name, arguments,
                         agent_id, space_id)
+        if type(getattr(self, "_server_locks", None)) is not dict:
+            self._server_locks = {}
         lock = self._server_locks.get(name)
-        if lock is None:
+        if type(lock) is not asyncio.Lock:
+            # mutex-check: table grew unbounded per server name; evict
+            # idle locks past the cap (a held/waited lock reads locked,
+            # and get->enter has no await point, so no split exclusion).
+            if len(self._server_locks) >= 512:
+                for key in list(self._server_locks):
+                    if len(self._server_locks) < 512:
+                        break
+                    old = self._server_locks[key]
+                    if type(old) is not asyncio.Lock or not old.locked():
+                        del self._server_locks[key]
             lock = self._server_locks[name] = asyncio.Lock()
         async with lock:
             return await self._call_locked(
