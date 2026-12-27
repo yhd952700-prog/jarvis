@@ -119,10 +119,7 @@
       .trim();
   }
 
-  /* ---- IME Enter 守卫（composer #44135 形态移植） ----
-     组字中 Enter 只确认预编辑、绝不发送；compositionend 丢失时
-     composing 标志会卡死——keydown 的 isComposing 为真值源自愈，
-     blur 亦清标志（组字不跨失焦存活）。 */
+  /* ---- IME Enter 守卫（composer 形态移植） ----*/
   function imeEnter(el, onEnter) {
     if (!el || el.__jcImeEnter) return;
     el.__jcImeEnter = true;

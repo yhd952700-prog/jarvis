@@ -329,7 +329,7 @@ body.mobile .jc-appr button{min-height:var(--ctl)}
 .av{position:relative;flex:none}.face{width:40px;height:40px;border-radius:var(--rd-12);overflow:hidden;display:block}.face img{pointer-events:none}
 .face img,.face svg{width:100%;height:100%;object-fit:cover;display:block}
 .dot{position:absolute;right:-2px;bottom:-2px;width:12px;height:12px;border-radius:50%;border:2.5px solid var(--panel);transition:background-color var(--dur-fast) var(--ease-out)}
-/* beauty4批1:13态->5语义档单源DOT_TIER;waiting用--amber/muted用--ink3过非文本3:1(浅色amber2 2.16/status-neutral 1.75不过,amber 5.28/ink3 6.23) */.dot-on{background:var(--green)}.dot-working{background:var(--blue)}.dot-waiting{background:var(--amber)}.dot-alert{background:var(--red)}.dot-muted{background:var(--ink3)}
+/*beauty4批1*/.dot-on{background:var(--green)}.dot-working{background:var(--blue)}.dot-waiting{background:var(--amber)}.dot-alert{background:var(--red)}.dot-muted{background:var(--ink3)}
 .bot .tx{flex:1;min-width:0}.nm{display:flex;gap:var(--sp-2);align-items:baseline;line-height:var(--lh-tight);white-space:nowrap;overflow:hidden}.nm b{font-size:var(--fs-14);overflow:hidden;text-overflow:ellipsis}.nm span{font-size:var(--fs-12);color:var(--ink3);overflow:hidden;text-overflow:ellipsis;flex:none}
 .pv{font-size:var(--fs-12);line-height:var(--lh-snug);color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pv-st{font-weight:var(--fw-med)}.bot .pv{display:block}.pv-unread{color:var(--amber);font-weight:var(--fw-bold)}.roster-empty-note{padding:var(--sp-4);color:var(--ink3);font-size:var(--fs-13)}.roster-space-empty{padding:var(--sp-5) var(--sp-4)}.roster-space-empty p{color:var(--ink3)}
 .tagchip{font-size:var(--fs-11);background:var(--surface-chip);color:var(--amber);border-radius:var(--rd-pill);padding:var(--spx-1) var(--sp-2);font-weight:var(--fw-med)}
@@ -1630,8 +1630,7 @@ body.mobile #appsExtra .grid2,body.mobile #phAppsExtra .grid2{grid-template-colu
 .jc-log-plain{white-space:pre-wrap;font-size:var(--fs-13);line-height:var(--lh-relaxed)}
 .set-wrap button.chip{min-height:var(--ctl)}
 
-/* beauty6-b40 owner-eye: unified status badge (dot+soft tint, same
-   height/font, centred, not a button) + owner card + chip centre */
+/*beauty6-b40*/
 .set-state-badge,.set-tag{display:inline-flex;align-items:center;justify-content:center;gap:var(--sp-2);min-height:var(--ctl-sm);padding:0 var(--sp-3);font-size:var(--fs-13);font-weight:var(--fw-med);line-height:var(--lh-flat);text-align:center;vertical-align:middle;border-radius:var(--rd-pill);background:var(--surface-chip);color:var(--ink2);cursor:default;user-select:none;box-sizing:border-box;flex:none}
 .set-state-badge::before,.set-tag::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ink3);flex:none}
 .set-state-badge.on,.set-tag.on{background:var(--surface-selected);color:var(--green)}
@@ -1670,7 +1669,7 @@ body.mobile #appsExtra .grid2,body.mobile #phAppsExtra .grid2{grid-template-colu
 .org-owner{width:100%;box-sizing:border-box}
 @media(max-width:760px){.org-owner{max-width:none}}
 
-/* beauty6-b42 warm 3D overview + chat layout */
+/*beauty6-b42*/
 #jcLiving3D:has(#jcL3Cards[style*="block"]){background:var(--paper);color:var(--ink)}
 #jcLiving3D:has(#jcL3Cards[style*="block"]) .jcL3Top{background:var(--panel);border-bottom:1px solid var(--line)}
 #jcLiving3D:has(#jcL3Cards[style*="block"]) .jcL3Chip{border-color:var(--border-strong);color:var(--ink2)}
@@ -1689,7 +1688,7 @@ body.mobile #appsExtra .grid2,body.mobile #phAppsExtra .grid2{grid-template-colu
 #jcLiving3D:has(#jcL3Cards[style*="block"]){background:var(--surface-chip)}
 #jcL3Cards{position:relative;z-index:var(--z-l1)}
 
-/* beauty6-b71 first-echelon sitewide (Hughes nodded 2026-12-27 06:11 PST): */
+/*beauty6-b71*/
 .btn-p,.btn-g,.set-btn,.chip{min-height:var(--ctl);border-radius:var(--rd-12);text-align:center;transition:background-color var(--dur-fast) var(--ease-out),border-color var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out),transform 80ms var(--ease-out),box-shadow var(--dur-fast) var(--ease-out)}
 .chip{border-radius:var(--rd-pill)}
 .btn-g:not(:disabled):hover,.set-btn:not(:disabled):hover,.chip:not(:disabled):hover{background:var(--surface-hover);border-color:var(--amber2)}
@@ -1709,7 +1708,7 @@ h2{font-size:var(--fs-18);font-weight:var(--fw-bold);line-height:var(--lh-snug)}
 :where(.stream,.roster,.page,.ph-stream,.ph-list,.ph-view,.comp,.modal,.scrim,.org-scroll,.jc-table-scroll,.jf-search-list,.jc-npanel,.jc-queue-panel,.jc-create-scroll,.jc-sp-msgs,.set-nav){scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}
 :where(.stream,.roster,.page,.ph-stream,.ph-list,.ph-view,.comp,.modal,.scrim,.org-scroll,.jc-table-scroll,.jf-search-list,.jc-npanel,.jc-queue-panel,.jc-create-scroll,.jc-sp-msgs,.set-nav)::-webkit-scrollbar{width:6px;height:6px}
 @media(prefers-reduced-motion:reduce){.btn-p,.btn-g,.set-btn,.chip,.jc-switch::before,.jc-switch span{transition:none}.btn-p:not(:disabled):active,.btn-g:not(:disabled):active,.set-btn:not(:disabled):active,.chip:not(:disabled):active{transform:none}}
-/* beauty6-b72 rename + work-page sample + back ghost key. */
+/*beauty6-b72*/
 .jc-crumb{gap:var(--sp-2);flex-wrap:nowrap;min-height:32px}
 .jc-crumb-back{min-height:32px;padding:0 var(--sp-2);border:none;background:transparent;color:var(--ink2);font-size:var(--fs-13);font-weight:var(--fw-med);border-radius:var(--rd-8);flex:none}
 .jc-crumb-back:hover{background:var(--surface-hover);color:var(--ink)}
@@ -1730,7 +1729,7 @@ h2{font-size:var(--fs-18);font-weight:var(--fw-bold);line-height:var(--lh-snug)}
 #view-work details>summary,#phWorkWrap details>summary{display:inline-flex;align-items:center;min-height:var(--ctl);padding:0 var(--sp-4);border:1px solid var(--line);border-radius:var(--rd-pill);background:var(--raised);color:var(--ink2);font-size:var(--fs-13);font-weight:var(--fw-med);cursor:pointer;margin:var(--sp-2) 0}
 #view-work .work-row b,#phWorkWrap .work-row b{font-size:var(--fs-15)}
 
-/* b72 notify popup + apps page (Hughes screenshots, taste spec): */
+/*b72*/
 .jc-npanel{bottom:calc(var(--ctl-lg) + var(--sp-6));background:color-mix(in srgb,var(--paper) 30%,var(--raised));border-radius:var(--rd-16);padding:var(--sp-4)}
 .jc-npanel .hd button{min-width:32px;width:32px;height:32px;min-height:32px;padding:0;border:none;background:transparent;color:var(--ink3);font-size:var(--fs-15);border-radius:var(--rd-8)}
 .jc-npanel .hd button:hover{background:var(--surface-hover);color:var(--ink)}
@@ -1748,8 +1747,7 @@ body.mobile .jc-npanel{bottom:calc(var(--ctl-lg) + var(--sp-8));left:var(--sp-3)
 #view-apps .btn-p,#phAppsWrap .btn-p{background:var(--surface-selected);color:var(--amber);border:1px solid var(--amber2);box-shadow:none}
 #view-apps .sub,#phAppsWrap .sub{max-width:720px;line-height:var(--lh-relaxed)}
 
-/* beauty6-b73 skills page taste: bg fresh not beige, card wall
-   calmer (denser grid, desc clamp), detail ghost-small, cats soft. */
+/*beauty6-b73*/
 #view-skills,#view-tools,#phSkillsWrap,#phToolsWrap{background:color-mix(in srgb,var(--paper) 42%,var(--raised))}
 #view-skills .jc-skill-card,#phSkillsWrap .jc-skill-card{background:var(--raised);border:1px solid var(--line);padding:var(--sp-4)}
 #view-skills .jc-skill-card p,#phSkillsWrap .jc-skill-card p{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--ink2);line-height:var(--lh-normal)}
@@ -1760,7 +1758,7 @@ body.mobile .jc-npanel{bottom:calc(var(--ctl-lg) + var(--sp-8));left:var(--sp-3)
 .jc-skill-cats .chip.chip-ok{background:var(--surface-selected);border-color:var(--amber2);color:var(--amber)}
 .jc-comp-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--sp-4);text-align:center;padding:var(--sp-8) var(--sp-4);min-height:280px}.jc-comp-empty-line{color:var(--ink2);font-size:var(--fs-14);line-height:var(--lh-relaxed);margin:0}
 
-/* beauty6-b74 no-employee right zone collapse (Hughes nodded */
+/*beauty6-b74*/
 body.no-emp .comp{display:none}
 body.no-emp #view-chat.on{grid-template-columns:minmax(0,1fr)}
 body.no-emp .empty-create{margin-inline:auto;text-align:center}
@@ -1768,7 +1766,7 @@ body.no-emp .empty-create{margin-inline:auto;text-align:center}
 .comp .screen{flex:1;min-height:0}
 @media(prefers-reduced-motion:reduce){.jc-crumb-back{transition:none}}
 
-/* beauty6-b75 right-zone height + position spacing (Hughes */
+/*beauty6-b75*/
 #view-chat.on{grid-template-rows:minmax(0,1fr);height:100%}
 #view-chat .chat,#view-chat .comp{min-height:0;height:100%}
 .comp{overflow-y:auto}
@@ -1781,7 +1779,7 @@ body.no-emp .empty-create{margin-inline:auto;text-align:center}
 .page h2{margin-bottom:var(--sp-4)}
 .comp{gap:var(--sp-3)}
 
-/* beauty6-b76 layout/shape/destination sitewide (Hughes nodded all */
+/*beauty6-b76*/
 .app{grid-template-columns:248px minmax(0,1fr)}
 #view-chat.on{grid-template-columns:minmax(0,1fr) 320px}
 body.comp-expanded #view-chat.on{grid-template-columns:minmax(0,1fr) 380px}
@@ -1801,7 +1799,7 @@ body.comp-expanded #view-chat.on{grid-template-columns:minmax(0,1fr) 380px}
 @media(prefers-reduced-motion:reduce){.app{transition:none}}
 
 
-/*beauty6-b77 click-audit round3 checker defects*/
+/*beauty6-b77*/
 .side-head{gap:6px;padding-left:var(--sp-3);padding-right:var(--sp-3)}
 .side-head .space-sel{min-width:104px;flex:1 1 104px}
 .side-head .jc-search-btn,.side-head #rosterCollapseBtn,.side-head .iconbtn,.side-head .create-plus{width:36px;min-width:36px;flex:none}
@@ -1827,7 +1825,7 @@ body.mobile .roster-empty-note p{display:none}
 #channelsWrap .app-card{display:flex;flex-direction:column;align-items:flex-start;gap:var(--sp-2);height:100%}
 #channelsWrap .app-card button{margin-top:auto;align-self:flex-end}
 
-/*beauty6-b78 Hughes: no header box/big title, one-line crumb row*/
+/*beauty6-b78*/
 .jc-crumb{margin:0;padding:var(--sp-2) var(--sp-6) 0;min-height:32px;box-sizing:border-box;max-width:1180px;width:100%;margin-left:auto;margin-right:auto}
 .jc-crumb-path b{color:var(--ink);font-weight:var(--fw-med)}
 .jc-crumb-act{margin-left:auto;flex:none}.jc-crumb-act .chip{min-height:32px}
@@ -2025,6 +2023,10 @@ body.no-emp:not(.mobile):has(.view.on:not(#view-chat)) .roster-empty-note .roste
 #channelsWrap .app-card,#phChannelsWrap .app-card{height:auto}
 #channelsWrap .app-card button,#phChannelsWrap .app-card button{margin-top:calc(var(--sp-8)*-1)}
 @media(max-width:640px){#phChannelsWrap .cards{grid-template-columns:1fr 1fr}#phChannelsWrap .app-card button{min-width:72px}}
+/*beauty6-b98 group/home/work/org*/
+@media(min-width:641px){body.no-emp .roster-empty-note{padding-block:96px}body.no-emp:has(#view-chat.on) .roster-empty-note{padding-block:150px}body.no-emp:has(#view-chat.on) .roster-empty-brand{display:none}body.no-emp:has(#view-chat.on) .roster-empty-note::after{content:"员工名单将显示在这里";color:var(--ink3);font-size:var(--fs-12)}html[lang=en] body.no-emp:has(#view-chat.on) .roster-empty-note::after{content:"Your employee list will appear here"}body.no-emp:has(#view-work.on) .roster-empty-note::before,body.no-emp:has(#view-org.on) .roster-empty-note::before{order:1;white-space:pre-line;color:var(--ink3);font-size:var(--fs-13);line-height:2.4}body.no-emp:has(#view-work.on) .roster-empty-note::after,body.no-emp:has(#view-org.on) .roster-empty-note::after{order:2}body.no-emp:has(#view-work.on) .roster-empty-note::before{content:"任务\A审批\A成果"}body.no-emp:has(#view-org.on) .roster-empty-note::before{content:"空间\A负责人\A成员"}html[lang=en] body.no-emp:has(#view-work.on) .roster-empty-note::before{content:"Tasks\AApprovals\AResults"}html[lang=en] body.no-emp:has(#view-org.on) .roster-empty-note::before{content:"Spaces\ALeads\AMembers"}#workWrap .empty-state{min-height:560px}}
+.org-empty-chain span:first-child,.org-empty-chain i:first-of-type{display:none}
+@media(max-width:640px){.org-empty-chain{grid-template-columns:repeat(3,1fr)}}
 </style><script>
 /*__JARVIS_ISLANDS_START__
 __JARVIS_ISLANDS_END__*/
