@@ -83,9 +83,12 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from ..common.filter_value import split_filter_list
+from ..common.grant_value import (
+    consent_flag_or_none, consent_map_or_empty, grant_id_or_none,
+    stored_consent_on)
 from ..common.goal_value import (
     goal_label,
     goal_limit,
@@ -290,7 +293,8 @@ def list_members() -> List[Dict[str, Any]]:
     manager = _manager()
     nodes = manager.account_nodes()
     profiles = load_state().get("assistant_profiles", {})
-    opt_out = load_state().get("absorption_opt_out", {})
+    opt_out = consent_map_or_empty(
+        load_state().get("absorption_opt_out", {}))
     out: List[Dict[str, Any]] = []
     for principal in sorted(nodes):
         node = nodes[principal]
@@ -307,7 +311,8 @@ def list_members() -> List[Dict[str, Any]]:
             else MEMBER_ASSISTANT_NAME)
         entry["avatar_id"] = _assistant_avatar_or_default(
             profile.get("avatar_id"), is_root=False)
-        entry["absorption_opt_out"] = bool(opt_out.get(principal, False))
+        entry["absorption_opt_out"] = stored_consent_on(
+            opt_out.get(principal, False))
         out.append(entry)
     return out
 
@@ -878,9 +883,7 @@ def owner_account_summary(owner: str, target: str) -> Dict[str, Any]:
         "key_configured": bool(own_key_status(target)["configured"]),
         "memory_count": _count_entries(target),
         "bot_count": bot_count,
-        "absorption_opt_out": bool(
-            load_state().get("absorption_opt_out", {}).get(str(target), False)
-        ),
+        "absorption_opt_out": absorption_opted_out(target),
     }
 
 
@@ -889,7 +892,19 @@ def owner_account_summary(owner: str, target: str) -> Dict[str, Any]:
 # --------------------------------------------------------------------------- #
 
 def absorption_opted_out(principal: str) -> bool:
-    return bool(load_state().get("absorption_opt_out", {}).get(str(principal), False))
+    """Opt-out fact (consent-check): only stored True opts out.
+
+    Stored "false"/1/container never reads as a decision, a
+    tampered non-dict map never crashes the absorption check,
+    a padded principal still hits its opt-out, and a garbage
+    principal fails closed (skip absorption).
+    """
+    judged = grant_id_or_none(principal)
+    if judged is None:
+        return True
+    opt_out = consent_map_or_empty(
+        load_state().get("absorption_opt_out", {}))
+    return stored_consent_on(opt_out.get(judged, False))
 
 
 def set_absorption_opt_out(owner: str, principal: str, opted_out: bool) -> Dict[str, Any]:
@@ -897,21 +912,30 @@ def set_absorption_opt_out(owner: str, principal: str, opted_out: bool) -> Dict[
 
     关了就不再吸那个人新的；之前吸来的留着，并标明来源（不动已吸记录）。
     """
+    judged_flag = consent_flag_or_none(opted_out)
+    judged_principal = grant_id_or_none(principal)
+    if judged_flag is None or judged_principal is None:
+        raise deny(422, "A3M_OPT_OUT_INVALID", "吸取开关形状非法")
     manager = _manager()
-    node = _target_node(manager, principal)
+    node = _target_node(manager, judged_principal)
     if node.is_root:
         raise deny(409, "A3M_NOT_A_MEMBER", "该账号不需要吸取开关")
     state = load_state()
-    opt_out = state.setdefault("absorption_opt_out", {})
-    if opted_out:
-        opt_out[str(principal)] = True
+    if not isinstance(state, dict):
+        state = _default_state()
+    opt_out = consent_map_or_empty(state.get("absorption_opt_out", {}))
+    state["absorption_opt_out"] = opt_out
+    if judged_flag:
+        opt_out[judged_principal] = True
     else:
-        opt_out.pop(str(principal), None)
+        opt_out.pop(judged_principal, None)
     save_state(state)
     _owner_audit(
-        "absorption.opt_out", owner, principal, {"opted_out": bool(opted_out)}
+        "absorption.opt_out", owner, judged_principal,
+        {"opted_out": judged_flag},
     )
-    return {"account": str(principal), "absorption_opt_out": bool(opted_out)}
+    return {"account": judged_principal,
+            "absorption_opt_out": judged_flag}
 
 
 def _absorbed_source_ids() -> set:
@@ -1419,7 +1443,7 @@ class AssistantProfileBody(BaseModel):
 
 
 class OptOutBody(BaseModel):
-    opt_out: bool = True
+    opt_out: StrictBool = True
 
 
 class A3mDispatchBody(BaseModel):

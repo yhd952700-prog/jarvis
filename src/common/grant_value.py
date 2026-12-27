@@ -34,9 +34,11 @@ MAX_CONSENT_SECONDS = 100 * 365 * 24 * 3600
 
 __all__ = [
     "MAX_CONSENT_SECONDS", "MAX_GRANT_ITEMS", "actor_or_none",
-    "consent_flag_or_none", "consent_scope_or_none", "enum_or_none",
+    "consent_flag_or_none", "consent_map_or_empty",
+    "consent_scope_or_none", "enum_or_none",
     "expires_seconds_or_none", "grant_id_or_none", "grant_ids_or_none",
     "grant_reason_or_none", "lease_grant_id_or_none",
+    "stored_consent_on",
     "lease_grant_ttl_or_none", "stored_enabled", "stored_grant_ids",
     "text_or_none", "true_flag",
 ]
@@ -85,6 +87,25 @@ def consent_flag_or_none(value: Any) -> Optional[bool]:
     (grant-check-c 20261227: desktop auto-login consent).
     """
     return value if isinstance(value, bool) else None
+
+
+def stored_consent_on(value: Any) -> bool:
+    """Stored consent/opt-out flag: only exactly True is on.
+
+    Stored ``"false"`` / ``1`` / a container never reads as a
+    consent decision (consent-check 20261227: a3m absorption
+    opt-out).
+    """
+    return consent_flag_or_none(value) is True
+
+
+def consent_map_or_empty(value: Any) -> dict:
+    """Stored per-principal consent map: non-dict reads empty.
+
+    A tampered bare string / number map must never crash the
+    consent check that reads it.
+    """
+    return value if isinstance(value, dict) else {}
 
 
 def stored_grant_ids(value: Any) -> List[str]:

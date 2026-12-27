@@ -38,7 +38,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from fastapi import (APIRouter, Depends, File, Header, HTTPException, Query,
                      Request, UploadFile)
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from ..common.input_guard import normalize_required_text, reject_unsafe_text
 from ..common.profile_value import AVATAR_SHAPES
@@ -207,9 +207,9 @@ class BotCreationDraftPatchRequest(BaseModel):
     name: Optional[str] = Field(default=None, max_length=64)
     avatar_id: Optional[str] = Field(default=None, max_length=32)
     advanced: Optional[Dict[str, Any]] = None
-    acknowledgeLocalAuto: Optional[bool] = None
-    acknowledgePeerScope: Optional[bool] = None
-    autoApprove: Optional[bool] = None
+    acknowledgeLocalAuto: Optional[StrictBool] = None
+    acknowledgePeerScope: Optional[StrictBool] = None
+    autoApprove: Optional[StrictBool] = None
     routines: Optional[List[Any]] = None
     skills: Optional[List[Any]] = None
     memory: Optional[Dict[str, Any]] = None
@@ -256,7 +256,7 @@ class BotArchiveRequest(BaseModel):
     # 可恢复；调用方必须显式 confirm 并声明 data_handling="retain"。
     # 想删数据走 DELETE /bots/{id}（独立确认面），归档接口绝不删数据，
     # 传 "delete" 一律 422 拒绝，不静默降级。
-    confirm: bool = False
+    confirm: StrictBool = False
     data_handling: str = Field(default="retain", max_length=32)
 
 

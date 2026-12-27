@@ -484,18 +484,38 @@ class ConsentManager:
         self._consents: dict[str, list[ConsentRecord]] = {}  # user_id -> consent history
 
     def _rows(self, user_id: str) -> list[ConsentRecord]:
-        """Stored consent rows, cleaned (grant-check-c).
+        """Stored consent rows, cleaned (grant-check-c, consent-check).
 
         A tampered history (bare string / container rows) reads
         as no consent for those rows -- one bad row never
-        poisons the whole history or crashes the check.
+        poisons the whole history or crashes the check.  A row
+        whose status is the bare string "granted" (not the
+        enum), whose user_id does not match the history owner,
+        or whose granted_at is not a finite epoch grants
+        nothing either.
         """
         if not isinstance(self._consents, dict):
             return []
-        rows = self._consents.get(user_id)
+        judged = grant_id_or_none(user_id)
+        if judged is None:
+            return []
+        rows = self._consents.get(judged)
+        if not isinstance(rows, list):
+            rows = self._consents.get(user_id)
         if not isinstance(rows, list):
             return []
-        return [r for r in rows[:10000] if isinstance(r, ConsentRecord)]
+        clean = []
+        for r in rows[:10000]:
+            if not isinstance(r, ConsentRecord):
+                continue
+            if not valid_enum_member(r.status, ConsentStatus):
+                continue
+            if grant_id_or_none(r.user_id) != judged:
+                continue
+            if compliance_epoch(r.granted_at) is None:
+                continue
+            clean.append(r)
+        return clean
 
     def grant_consent(
         self,
@@ -652,7 +672,18 @@ class ConsentManager:
         if purpose:
             records = [r for r in records
                        if grant_id_or_none(r.purpose) == purpose]
-        return list(records)
+        from dataclasses import replace
+
+        cleaned = []
+        for r in records:
+            try:
+                metadata = compliance_details(r.metadata)
+            except ValueError:
+                metadata = {}
+            cleaned.append(replace(
+                r, metadata=metadata,
+                scope=consent_scope_or_none(r.scope) or []))
+        return cleaned
 
     def get_active_consents(self, user_id: str) -> list[ConsentRecord]:
         """Get all currently active consents for a user."""

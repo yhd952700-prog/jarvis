@@ -43,7 +43,7 @@ from fastapi import (
     Response,
     UploadFile,
 )
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 
 from .account_context import AccountContext, require_account_principal
 from .golden_gate_http import enforce_golden_gate
@@ -480,7 +480,7 @@ class SkillUpdateRequest(BaseModel):
 
 class SkillEnableRequest(BaseModel):
     #: 高危/风险未知时必须显式确认，并复述当前风险档位（见 ``enable_skill``）。
-    confirm: bool = False
+    confirm: StrictBool = False
     acknowledge_risk: Optional[str] = None
 
 

@@ -22,7 +22,7 @@ import logging
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from ..kernels.identity import get_identity_manager
 from .account_context import (
@@ -334,10 +334,10 @@ def erase_my_data(
 
 
 class DeleteMyDataRequest(BaseModel):
-    confirm: bool = Field(
+    confirm: StrictBool = Field(
         False, description="必须显式传 true 才执行删除；dry_run 预览也建议传 true"
     )
-    dry_run: bool = Field(False, description="只计数、不删除")
+    dry_run: StrictBool = Field(False, description="只计数、不删除")
 
 
 @owner_router.post("/delete-my-data")
