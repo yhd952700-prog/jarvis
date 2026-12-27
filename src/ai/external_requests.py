@@ -27,7 +27,6 @@ import json
 import logging
 import math
 import re
-import string
 import threading
 import time
 import uuid
@@ -166,28 +165,21 @@ def _money(value: Decimal) -> str:
 # profile 配置（目录/底线/适配器全是数据，核心不认具体业务）
 # ---------------------------------------------------------------------------
 
-def _validate_template(template: str) -> None:
+def _validate_template(template: Any) -> str:
     """草稿模板只许 {greeting}/{lines}/{name} 纯占位。
 
-    str.format 的属性/下标访问（{name.__class__}）会把对象信息
-    漏进对外草稿，未知占位会在登记时 KeyError 炸掉请求——配置
-    时 fail-closed 校验。
+    判定唯一权威 template_value（template-check）：容器/非文本、
+    属性/下标访问、未知占位、转换与无界格式宽度（填充 DoS）
+    一律 fail-closed，不回吐模板内容。
     """
-    if len(template) > 5000:
-        raise ExternalRequestError("draft_template 过长")
-    try:
-        parsed = list(string.Formatter().parse(template))
-    except ValueError as exc:
+    from src.common.template_value import judged_template
+
+    judged = judged_template(
+        template, ("greeting", "lines", "name"), max_chars=5000)
+    if judged is None:
         raise ExternalRequestError(
-            f"draft_template 格式非法：{exc}") from exc
-    for _lit, field, spec, conversion in parsed:
-        if field is None:
-            continue
-        if field not in ("greeting", "lines", "name") \
-                or conversion or "{" in (spec or ""):
-            raise ExternalRequestError(
-                "draft_template 只许 {greeting}/{lines}/{name} "
-                f"纯占位，拒绝：{{{field}}}")
+            "draft_template 只许 {greeting}/{lines}/{name} 纯占位")
+    return judged
 
 
 def configure_profile(*, space_id: str, name: str,
@@ -206,7 +198,7 @@ def configure_profile(*, space_id: str, name: str,
     if pricing_adapter:
         _load_adapter(pricing_adapter)  # 配置即验，坏路径 fail-closed
     if draft_template is not None:
-        _validate_template(str(draft_template))
+        draft_template = _validate_template(draft_template)
     try:
         follow_days = int(followup_days)
     except (TypeError, ValueError) as exc:
@@ -554,9 +546,17 @@ def _draft_body(profile: Dict[str, Any], contact: Dict[str, Any],
             f"(quantity {ln['qty']})")
     template = profile.get("draft_template")
     if template:
-        return template.format(
-            greeting=greeting, lines="\n".join(rows),
-            name=contact_name_or_empty(contact.get("name")))
+        # 篡改账本的模板渲染时复判（template-check）：垃圾模板
+        # 回落默认草稿，不崩、不漏属性、不无界填充。
+        from src.common.template_value import render_judged_template
+
+        rendered = render_judged_template(
+            template,
+            {"greeting": greeting, "lines": "\n".join(rows),
+             "name": contact_name_or_empty(contact.get("name"))},
+            ("greeting", "lines", "name"), max_chars=5000)
+        if rendered is not None:
+            return rendered
     extra = ""
     if unpriced:
         extra = ("\n\nWe are still checking: "

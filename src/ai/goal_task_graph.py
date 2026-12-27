@@ -241,12 +241,20 @@ Example output format:
 
         self.goal.status = GoalStatus.DECOMPOSING
 
-        # Build prompt
-        prompt = self.decomposition_prompt_template.format(
-            goal_description=self.goal.description,
-            priority=self.goal.priority,
-            max_tasks=self.max_tasks_per_goal,
-        )
+        # Build prompt (template-check: judged template/scalars,
+        # tampered template falls back to bounded goal text)
+        from src.common.render_value import render_scalar
+        from src.common.template_value import render_judged_template
+
+        prompt = render_judged_template(
+            self.decomposition_prompt_template,
+            {"goal_description": self.goal.description,
+             "priority": self.goal.priority,
+             "max_tasks": self.max_tasks_per_goal},
+            ("goal_description", "priority", "max_tasks"),
+            max_chars=20000) or (
+                "Decompose the following goal into tasks.\nGoal: "
+                + render_scalar(self.goal.description)[:2000])
 
         # Use tracing for decomposition
         span = create_span(

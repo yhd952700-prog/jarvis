@@ -104,11 +104,20 @@ class ErrorDefinition:
         Returns:
             Formatted error message string.
         """
-        try:
-            return self.message_template.format(**kwargs)
-        except (KeyError, IndexError):
-            # If formatting fails, return the template as-is
-            return self.message_template
+        # Judgement sole authority template_value (template-check):
+        # garbage template/spec/attribute access fails closed to
+        # the default text, container values never echo via repr,
+        # padding is bounded; a judged template with missing
+        # params returns as-is (existing contract).
+        from src.common.template_value import (
+            judged_template, render_judged_template)
+
+        rendered = render_judged_template(
+            self.message_template, kwargs, max_chars=2000)
+        if rendered is not None:
+            return rendered
+        judged = judged_template(self.message_template, max_chars=2000)
+        return judged if judged is not None else "An error occurred"
 
 
 class JarvisErrorCodeError(Exception):
