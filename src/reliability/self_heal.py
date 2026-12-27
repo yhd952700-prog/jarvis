@@ -24,6 +24,12 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
+from ..common.reliability_value import (
+    MAX_COMPONENTS, auto_states, clock_or_none, counts_or_none,
+    detail_text, estop_active as _estop_judged, identity_or,
+    pid_or_none, state_or_unknown,
+)
+
 MAX_AUTO_RESTARTS = 3
 RESTART_WINDOW_S = 600.0
 BACKOFF_BASE_S = 5.0
@@ -54,7 +60,8 @@ class SelfHealWatchdog:
 
     def _budget_ok(self, cid: str, now: float) -> bool:
         hist = [t for t in self._restarts.get(cid, [])
-                if now - t < RESTART_WINDOW_S]
+                if clock_or_none(t) is not None
+                and now - t < RESTART_WINDOW_S]
         self._restarts[cid] = hist
         if len(hist) >= MAX_AUTO_RESTARTS:
             return False
@@ -67,44 +74,67 @@ class SelfHealWatchdog:
         with self._lock:
             results: List[Dict[str, Any]] = []
             incidents: List[Dict[str, Any]] = []
-            for comp in self.components:
+            components = self.components \
+                if isinstance(self.components, (list, tuple)) else []
+            for comp in list(components)[:MAX_COMPONENTS]:
+                if not isinstance(comp, Component) \
+                        or not callable(comp.probe):
+                    continue
+                cid = identity_or(comp.id, "unknown")
                 try:
-                    snap = dict(comp.probe() or {})
+                    raw = comp.probe()
+                    snap = dict(raw) if isinstance(raw, dict) else {}
                 except Exception as exc:  # noqa: BLE001 探针失败如实报
                     snap = {"state": "unknown",
-                            "detail": f"探针失败：{type(exc).__name__}: {exc}"[:200]}
-                snap.setdefault("state", "unknown")
+                            "detail": f"探针失败：{type(exc).__name__}"}
+                snap["state"] = state_or_unknown(snap.get("state"))
                 action = "none"
-                if (snap["state"] in comp.auto_restart_states
-                        and comp.restart is not None):
-                    if self.estop_active():
+                if (snap["state"] in auto_states(comp.auto_restart_states)
+                        and callable(comp.restart)):
+                    try:
+                        stopped = _estop_judged(self.estop_active()) \
+                            if callable(self.estop_active) else True
+                    except Exception:  # noqa: BLE001 急停读不到不盲拉
+                        stopped = True
+                    now = None
+                    try:
+                        now = clock_or_none(self.clock()) \
+                            if callable(self.clock) else None
+                    except Exception:  # noqa: BLE001
+                        now = None
+                    if stopped:
                         action = "blocked_estop"
-                    elif not self._budget_ok(comp.id, self.clock()):
+                    elif now is None or not self._budget_ok(cid, now):
                         action = "budget_exhausted"
                     else:
-                        self._restarts.setdefault(comp.id, []).append(
-                            self.clock())
+                        self._restarts.setdefault(cid, []).append(now)
                         try:
                             comp.restart()
                             action = "restarted"
                         except Exception as exc:  # noqa: BLE001
                             action = "restart_failed"
-                            snap["restart_error"] = (
-                                f"{type(exc).__name__}: {exc}"[:200])
+                            snap["restart_error"] = type(exc).__name__
                         try:
-                            after = dict(comp.probe() or {})
-                            snap = {**snap, **after}
+                            raw_after = comp.probe()
+                            if isinstance(raw_after, dict):
+                                snap = {**snap, **raw_after}
+                                snap["state"] = state_or_unknown(
+                                    snap.get("state"))
                         except Exception:  # noqa: BLE001 复探失败保留原快照
                             pass
-                entry = {"id": comp.id, "label": comp.label,
+                entry = {"id": cid,
+                         "label": identity_or(comp.label, cid),
                          "state": snap["state"],
-                         "detail": str(snap.get("detail") or ""),
+                         "detail": detail_text(snap.get("detail")),
                          "action": action,
                          "auto_restarts_in_window": len(
-                             self._restarts.get(comp.id, []))}
-                for k in ("pid", "counts"):
-                    if k in snap:
-                        entry[k] = snap[k]
+                             self._restarts.get(cid, []))}
+                pid = pid_or_none(snap.get("pid"))
+                if pid is not None:
+                    entry["pid"] = pid
+                counts = counts_or_none(snap.get("counts"))
+                if counts is not None:
+                    entry["counts"] = counts
                 results.append(entry)
                 if snap["state"] in ("down", "degraded") or action != "none":
                     incidents.append(dict(entry))

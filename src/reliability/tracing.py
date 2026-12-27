@@ -19,6 +19,7 @@ from __future__ import annotations
 import time
 from typing import Dict, Optional
 
+from ..common.reliability_value import identity_or, otel_attributes
 from ..observability import tracing as _otel
 from .metrics import histogram
 from .structured_log import get_struct_logger
@@ -36,15 +37,7 @@ _OTEL_ATTR_TYPES = (str, bool, int, float)
 
 
 def _otel_attributes(attributes: Dict[str, object]) -> Dict[str, object]:
-    out: Dict[str, object] = {}
-    for key, value in attributes.items():
-        if isinstance(value, _OTEL_ATTR_TYPES):
-            out[key] = value
-        elif isinstance(value, (list, tuple)) and all(
-            isinstance(item, _OTEL_ATTR_TYPES) for item in value
-        ):
-            out[key] = list(value)
-    return out
+    return otel_attributes(attributes)
 
 
 class TracingSpan:
@@ -62,8 +55,9 @@ class TracingSpan:
         attributes: Optional[Dict[str, object]] = None,
     ) -> None:
         self._tracer = tracer
-        self.name = name
-        self.attributes: Dict[str, object] = dict(attributes or {})
+        self.name = identity_or(name, "span")
+        self.attributes: Dict[str, object] = (
+            dict(attributes) if isinstance(attributes, dict) else {})
         self.start: float = 0.0
         self.end: float = 0.0
         self.duration: float = 0.0
@@ -78,7 +72,8 @@ class TracingSpan:
             attributes=_otel_attributes(self.attributes),
         )
         self.otel_span = self._cm.__enter__()
-        _tracer_logger.debug("span_start", span=self.name, **self.attributes)
+        _tracer_logger.debug("span_start", span=self.name,
+                             **_otel_attributes(self.attributes))
         return self
 
     def __exit__(self, exc_type, exc, tb) -> bool:
@@ -96,16 +91,20 @@ class TracingSpan:
                 span=self.name,
                 duration_s=round(self.duration, 6),
                 status="error" if exc_type is not None else "ok",
-                **self.attributes,
+                **_otel_attributes(self.attributes),
             )
         return False  # never suppress exceptions
 
     # 真 span 方法面透传（未进入 with 时 otel_span 为 None，静默 no-op，
     # 与权威层降级面同口径：可观测性不得打断业务）。
     def set_attribute(self, key, value) -> None:
-        self.attributes[key] = value
-        if self.otel_span is not None and isinstance(value, _OTEL_ATTR_TYPES):
-            self.otel_span.set_attribute(key, value)
+        clean = identity_or(key, "")
+        if not clean:
+            return
+        self.attributes[clean] = value
+        judged = otel_attributes({clean: value})
+        if self.otel_span is not None and clean in judged:
+            self.otel_span.set_attribute(clean, judged[clean])
 
     def record_exception(self, exception) -> None:
         if self.otel_span is not None:
@@ -132,7 +131,7 @@ class Tracer:
     """Creates spans via the OTel authority. Safe to share a single instance."""
 
     def __init__(self, name: str = "jarvis.reliability") -> None:
-        self.name = name
+        self.name = identity_or(name, "jarvis.reliability")
 
     def span(self, name: str, attributes: Optional[Dict[str, object]] = None) -> TracingSpan:
         return TracingSpan(self, name, attributes)
