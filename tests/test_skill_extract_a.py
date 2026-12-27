@@ -149,6 +149,17 @@ EXTRACTED = {
     "react-performance": "MIT",
     "prisma-patterns": "MIT",
     "research-ops": "MIT",
+    # 2026-12-26 skills-connect-d: ECC remaining suitable batch.
+    "agent-eval": "MIT",
+    "benchmark": "MIT",
+    "canary-watch": "MIT",
+    "competitive-report-structure": "MIT",
+    "conventional-commit-review": "MIT",
+    "design-system": "MIT",
+    "frontend-slides": "MIT",
+    "metric-reconciliation": "MIT",
+    "product-capability": "MIT",
+    "project-flow-ops": "MIT",
 }
 
 SUPERPOWERS = {
