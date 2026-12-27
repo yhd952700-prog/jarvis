@@ -21,12 +21,12 @@ def test_b101_roster_welcome_work_tighter():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
         assert '.roster-empty-note{min-height:340px}' in g, rel
-        assert 'min-height:min(380px' in g, rel
+        assert 'min-height:min(420px'  # b102 home blank in g, rel
         assert '#workWrap .empty-state{flex:none;min-height:400px}' in g, rel
 def test_b101_disabled_not_orange_hint_above():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
-        assert '.btn-p:disabled{background:var(--surface-chip);color:var(--ink3);opacity:1}' in g, rel
+        assert '.btn-p:disabled{background:var(--surface-chip);color:var(--ink3);opacity:1;border:1px solid var(--border-strong)}' in g, rel
         assert '.jc-connect-hint{order:1' in g, rel
 def test_b101_dual_identical():
     import hashlib

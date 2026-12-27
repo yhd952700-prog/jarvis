@@ -7,8 +7,8 @@ def seg(rel):
 def test_b98_panel_grouped():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
-        assert '.roster-empty-note{padding-block:calc(var(--sp-6)*4)}' in g, rel
-        assert 'has(#view-chat.on) .roster-empty-note{padding-block:calc(var(--sp-6)*6.25)}' in g, rel
+        assert '.roster-empty-note{padding-block:var(--sp-5)}'  # b102 unified no-jump in g, rel
+        assert 'has(#view-chat.on) .roster-empty-note{padding-block:var(--sp-5)}' in g, rel
 def test_b98_home_single_mascot():
     for rel in ['ui2-clean/index.html','ui2-workbench/index.html']:
         g=seg(rel)
