@@ -122,3 +122,55 @@ def header_info(info: Any) -> Tuple[int, int, int]:
 def retry_after_seconds(reset: int) -> int:
     wait = int(reset - time.time())
     return max(1, min(MAX_RETRY_AFTER, wait))
+
+
+def judged_failure_stamps(values: Any, *, now: float,
+                          window: float) -> list:
+    """Login-failure stamps inside the window; garbage/future dropped.
+
+    One stock bad row (text/NULL/inf) must not poison the whole
+    table into the memory fallback (throttle bypass), and a
+    far-future stamp must not lock a principal out forever.
+    """
+    if not isinstance(values, (list, tuple)):
+        return []
+    cutoff = now - window
+    out = []
+    for v in values:
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            continue
+        f = float(v)
+        if math.isfinite(f) and cutoff <= f <= now + 60:
+            out.append(f)
+    return sorted(out)
+
+
+def judged_throttle_key(value: Any) -> str:
+    """Counter key: real bounded text only, garbage reads empty."""
+    return value if isinstance(value, str) and len(value) <= 512 else ""
+
+
+def judged_throttle_limit(value: Any, default: int = 5) -> int:
+    return rate_or_default(value, default, low=1, high=100000)
+
+
+def judged_throttle_keys(value: Any) -> list:
+    """[(key, limit)] judged; bare/garbage rows dropped, deduped."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    out, seen = [], set()
+    for row in value:
+        if not isinstance(row, (list, tuple)) or len(row) != 2:
+            continue
+        key = judged_throttle_key(row[0])
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        out.append((key, judged_throttle_limit(row[1])))
+    return out
+
+
+def judged_rowid(value: Any) -> Optional[int]:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if value > 0 else None

@@ -66,6 +66,9 @@ from pydantic import BaseModel, Field
 from src.common.base64_codec import b64_decode as _unb64, b64_encode as _b64
 from src.common.env_parse import env_int as _env_int
 from src.common.retry_value import retry_after_seconds_or_default
+from src.common.throttle_value import (
+    judged_failure_stamps, judged_rowid, judged_throttle_key,
+    judged_throttle_keys, judged_throttle_limit)
 from src.common.credential_value import (
     clean_credential_record, iterations_or_none, principal_or_empty,
     salt_or_none, secret_or_empty,
@@ -747,7 +750,9 @@ def _recent_failures(key: str) -> List[float]:
     SQLite is the source of truth; the in-memory dict is only the fallback
     when the DB is unusable, so a restart keeps the count.
     """
-    cutoff = time.time() - FAILURE_WINDOW_SECONDS
+    key = judged_throttle_key(key)
+    now = time.time()
+    cutoff = now - FAILURE_WINDOW_SECONDS
     try:
         conn = _throttle_connect()
         try:
@@ -760,27 +765,32 @@ def _recent_failures(key: str) -> List[float]:
                 " WHERE principal = ? ORDER BY failed_at",
                 (key,),
             ).fetchall()
-            return [float(r[0]) for r in rows]
+            return judged_failure_stamps(
+                [r[0] for r in rows], now=now,
+                window=FAILURE_WINDOW_SECONDS)
         finally:
             conn.close()
     except Exception as exc:  # noqa: BLE001 - throttle DB must never break login
         logger.warning("登录节流库不可用，退回内存计数：%s", exc)
-        return [stamp for stamp in _failures.get(key, []) if stamp >= cutoff]
+        return judged_failure_stamps(
+            _failures.get(key, []), now=now,
+            window=FAILURE_WINDOW_SECONDS)
 
 
 def _throttled_error(key: str, recent: List[float], limit: int) -> AuthError:
     # retry-check-b: stock garbage timestamps (inf/NaN/text) crashed
     # int(wait); judge the wait, bounded, never crash the 429 path.
-    stamps = [s for s in (recent or [])
-              if isinstance(s, (int, float)) and not isinstance(s, bool)
-              and s == s and abs(s) != float("inf")]
+    key = judged_throttle_key(key)
+    limit = judged_throttle_limit(limit)
+    stamps = judged_failure_stamps(
+        recent, now=time.time(), window=FAILURE_WINDOW_SECONDS)
     wait = (FAILURE_WINDOW_SECONDS - (time.time() - stamps[0])
             if stamps else FAILURE_WINDOW_SECONDS)
     retry_after = retry_after_seconds_or_default(wait, FAILURE_WINDOW_SECONDS)
     _audit(
         "login_throttled",
         key,
-        {"reason": "too_many_failures", "failures": len(recent)},
+        {"reason": "too_many_failures", "failures": len(stamps)},
         event_type="LOGIN_THROTTLED",
     )
     return AuthError(
@@ -808,6 +818,7 @@ def _reserve_login_attempt(
     且不写入任何键。返回 {键: rowid} 供成功时精确释放；节流库不可
     用时退回内存计数（进程内锁保证原子），rowid 为 None。
     """
+    keys = judged_throttle_keys(keys)
     now = time.time()
     cutoff = now - FAILURE_WINDOW_SECONDS
     with _failures_lock:
@@ -824,11 +835,12 @@ def _reserve_login_attempt(
                         " WHERE principal = ? ORDER BY failed_at",
                         (key,),
                     ).fetchall()
-                    if len(rows) >= limit:
+                    stamps = judged_failure_stamps(
+                        [r[0] for r in rows], now=now,
+                        window=FAILURE_WINDOW_SECONDS)
+                    if len(stamps) >= limit:
                         conn.rollback()
-                        raise _throttled_error(
-                            key, [float(r[0]) for r in rows], limit
-                        )
+                        raise _throttled_error(key, stamps, limit)
                 reserved: Dict[str, Optional[int]] = {}
                 for key, _limit in keys:
                     cursor = conn.execute(
@@ -846,7 +858,9 @@ def _reserve_login_attempt(
         except Exception as exc:  # noqa: BLE001 - throttle DB must never break login
             logger.warning("登录节流库不可用，退回内存计数：%s", exc)
             for key, limit in keys:
-                recent = [s for s in _failures.get(key, []) if s >= cutoff]
+                recent = judged_failure_stamps(
+                    _failures.get(key, []), now=now,
+                    window=FAILURE_WINDOW_SECONDS)
                 _failures[key] = recent
                 if len(recent) >= limit:
                     raise _throttled_error(key, recent, limit)
@@ -857,6 +871,8 @@ def _reserve_login_attempt(
 
 def _release_reservation(key: str, rowid: Optional[int]) -> None:
     """成功登录释放自己那条预留（IP 键用；账号键成功时整键清零）。"""
+    key = judged_throttle_key(key)
+    rowid = judged_rowid(rowid)
     with _failures_lock:
         if rowid is not None:
             try:
@@ -878,6 +894,7 @@ def _release_reservation(key: str, rowid: Optional[int]) -> None:
 
 
 def _clear_failures(key: str) -> None:
+    key = judged_throttle_key(key)
     with _failures_lock:
         try:
             conn = _throttle_connect()
@@ -910,7 +927,8 @@ def reset_throttle() -> None:
 
 def throttle_failure_count(principal: str) -> int:
     """Failures inside the window for one principal (0 when the DB is down)."""
-    return len(_recent_failures(str(principal or "").strip().lower()))
+    key = judged_throttle_key(principal)
+    return len(_recent_failures(key.strip().lower()))
 
 
 # ---------------------------------------------------------------------------

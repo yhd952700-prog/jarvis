@@ -31,3 +31,11 @@ rate-sweep + 守卫 21 passed（`--noconftest` 高载标注，终态
 残留：存量坏行不回写不删（Hughes 已批删坏行，须备份+清单+
 CI 绿轮，本线未删数据）。未验：CI 终态、全量 conftest、
 常驻旧树、Windows 真机。
+
+## 续批 b（登录节流残留面）
+探针实证：存量一坏行（text/inf）毒化整表退回空内存计数绕过
+节流；未来/inf 时间戳永久锁；垃圾 limit/key 崩预留；429
+垃圾 recent/limit 崩/ repr 进头；内存回退垃圾 stamp 崩。
+修复扩唯一权威 throttle_value（judged_failure_stamps/key/
+limit/keys/rowid），auth 七面接线，坏行跳过不删不回写。
+守卫先红 5 后绿，含首批共 11 passed（--noconftest 高载标注）。
