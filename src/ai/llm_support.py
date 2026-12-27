@@ -17,7 +17,6 @@ The execution kernel must not import this module (strict layering:
 from __future__ import annotations
 
 import contextvars
-import json
 import logging
 import os
 import re
@@ -31,6 +30,12 @@ from src.common.failure_value import (
     failure_record_text,
     failure_text_or_empty,
     failure_verdict_text,
+)
+from src.common.output_value import (
+    artifact_paths as _judged_artifact_paths,
+    output_failed as _judged_output_failed,
+    output_text as _judged_output_text,
+    result_sources as _judged_result_sources,
 )
 from src.common.retry_value import judged_text_or_default, retryable_flag
 from src.common.timeout_value import (
@@ -207,90 +212,18 @@ def parse_json_payload(text: str) -> Any:
 
 
 def _output_text(value: Any) -> str:
-    """Flatten a task output into user-readable text."""
-    if value is None:
-        return ""
-    if isinstance(value, str):
-        return value.strip()
-    if isinstance(value, dict):
-        # file_write 的输出是结构化回执：直接读路径，别把整段 JSON 当"结果"
-        # 塞进汇总（那会变成用户看不懂的流水账）。
-        path = value.get("rel_path") or value.get("path") or value.get("saved_path")
-        if isinstance(path, str) and path.strip():
-            size = value.get("bytes")
-            if isinstance(size, int) and value.get("verified") is True:
-                # 数字来自 file_write 的磁盘回读，不是模型自述。
-                suffix = f"（磁盘回读 {size} 字节）"
-            elif isinstance(size, int):
-                suffix = f"（{size} 字节）"
-            else:
-                suffix = ""
-            return f"已写入文件 {path.strip()}{suffix}"
-        if value.get("success") is False:
-            for key in ("error", "message", "reason"):
-                candidate = value.get(key)
-                if isinstance(candidate, str) and candidate.strip():
-                    return candidate.strip()
-        for key in ("result", "text", "summary", "content", "answer", "output"):
-            candidate = value.get(key)
-            if isinstance(candidate, str) and candidate.strip():
-                return candidate.strip()
-            if isinstance(candidate, (dict, list)):
-                nested = _output_text(candidate)
-                if nested:
-                    return nested
-        try:
-            return json.dumps(value, ensure_ascii=False)[:2000]
-        except (TypeError, ValueError):
-            return str(value)[:2000]
-    if isinstance(value, (list, tuple)):
-        return "；".join(part for part in (_output_text(v) for v in value) if part)[:2000]
-    return str(value).strip()
+    """Flatten a task output (judgement: src.common.output_value)."""
+    return _judged_output_text(value)
 
 
 def _result_sources(value: Any) -> List[Dict[str, Any]]:
-    """Extract real, citable sources from a tool output (empty when none)."""
-    if not isinstance(value, dict):
-        return []
-    sources = value.get("sources")
-    if not isinstance(sources, list):
-        return []
-    return [
-        item for item in sources
-        if isinstance(item, dict) and str(item.get("url") or "").strip()
-    ]
+    """Cleaned citable sources (judgement: src.common.output_value)."""
+    return _judged_result_sources(value)
 
 
 def _artifact_paths(value: Any) -> List[str]:
-    """Real file paths a tool output says it produced (never invented)."""
-    if not isinstance(value, dict):
-        return []
-    paths: List[str] = []
-    relative = value.get("rel_path")
-    if isinstance(relative, str) and relative.strip():
-        paths.append(relative.strip())
-    else:
-        for key in ("path", "saved_path", "file_path"):
-            candidate = value.get(key)
-            if isinstance(candidate, str) and candidate.strip():
-                paths.append(candidate.strip())
-    for key in ("artifacts", "files", "outputs"):
-        items = value.get(key)
-        if not isinstance(items, list):
-            continue
-        for item in items:
-            if isinstance(item, str) and item.strip():
-                paths.append(item.strip())
-            elif isinstance(item, dict):
-                for sub in ("path", "file_path"):
-                    candidate = item.get(sub)
-                    if isinstance(candidate, str) and candidate.strip():
-                        paths.append(candidate.strip())
-    ordered: List[str] = []
-    for path in paths:
-        if path not in ordered:
-            ordered.append(path)
-    return ordered
+    """Judged artifact paths (judgement: src.common.output_value)."""
+    return _judged_artifact_paths(value)
 
 
 #: 示例/占位域名：任何输出里都不允许出现（用户会当真）。
@@ -351,12 +284,15 @@ def task_output_facts(result: Any, *, require_artifact: bool = False) -> tuple:
     produced while ``artifacts`` stayed empty -- the same false success in a new
     shape.
     """
-    if isinstance(result, dict) and result.get("success") is False:
+    if _judged_output_failed(result):
+        return False, []
+    if isinstance(result, bool) or (
+            isinstance(result, (int, float)) and not result):
         return False, []
     paths = _artifact_paths(result)
     if paths:
         return True, paths
-    if require_artifact:
+    if require_artifact is True:
         # 目标要文件：没有真实路径就不算产出，文本不能替代交付物。
         return False, []
     text = _output_text(result).strip()
@@ -1197,7 +1133,9 @@ def _collect_source_dicts(
             continue
         result = record.get("result")
         if not fetched_at and isinstance(result, dict):
-            fetched_at = str(result.get("fetched_at") or "")
+            fetched_at = result.get("fetched_at") if isinstance(
+                result.get("fetched_at"), str) else ""
+            fetched_at = fetched_at.strip()[:100]
         for item in _result_sources(result):
             url = str(item.get("url") or "").strip()
             if url in seen:
