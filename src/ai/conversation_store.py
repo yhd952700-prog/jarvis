@@ -42,10 +42,14 @@ from ..common.chat_value import (
     chat_attachments_or_none, chat_content_or_none, chat_label_or_none,
     chat_limit_or_none, chat_principal_or_none, chat_role_or_none,
     chat_snippet_width, chat_status_or_none, chat_turn_or_none,
-    stored_attachments, stored_content, stored_epoch, stored_flag,
+    shared_include_unassigned, shared_participants_or_empty,
+    shared_thread_id_or_none, stored_attachments, stored_content,
+    stored_epoch, stored_flag, stored_shared_active_bot,
+    stored_shared_message, stored_shared_title,
     stored_label, stored_role, stored_status, stored_turn)
 from ..common.principal_names import (
-    HUMAN_ID_PREFIX, normalize_principal, principal_or_none)
+    HUMAN_ID_PREFIX, normalize_principal, principal_or_none,
+    principals_or_empty)
 from ..common.session_value import (
     chat_session_id_or_none, session_epoch_or_none,
     session_id_or_none, session_label_or_none,
@@ -2805,7 +2809,7 @@ class ConversationStore:
         """清洗参与者名单：去空、去重、保序；不合规时抛错（不静默截断）。"""
         seen: set[str] = set()
         cleaned: List[str] = []
-        if isinstance(bot_names, (str, bytes)) or bot_names is None:
+        if type(bot_names) not in (list, tuple) or len(bot_names) > 1000:
             raise ConversationStoreError("参与 Bot 的名字不能为空。")
         for raw in bot_names:
             name = chat_label_or_none(raw, 120)
@@ -2826,17 +2830,12 @@ class ConversationStore:
     @staticmethod
     def _shared_thread_view(row: Tuple[Any, ...]) -> Dict[str, Any]:
         thread_id, title, participants_json, active_bot, owner, created_at, updated_at = row
-        try:
-            participants = json.loads(participants_json or "[]")
-        except (json.JSONDecodeError, TypeError):
-            participants = []
-        if not isinstance(participants, list):
-            participants = []
+        participants = shared_participants_or_empty(participants_json)
         return {
-            "thread_id": str(thread_id),
-            "title": str(title or ""),
-            "participants": [p for p in participants if isinstance(p, str)],
-            "active_bot": str(active_bot or ""),
+            "thread_id": shared_thread_id_or_none(thread_id) or "",
+            "title": stored_shared_title(title),
+            "participants": participants,
+            "active_bot": stored_shared_active_bot(active_bot, participants),
             "owner": normalize_principal(owner),
             "created_at": stored_epoch(created_at),
             "updated_at": stored_epoch(updated_at),
@@ -2852,12 +2851,10 @@ class ConversationStore:
         内，或为仅根可见的 ``__unassigned__`` 隔离区行。``principals``
         为空即无人可见（fail-closed；路由层恒传调用方可见范围）。"""
         owner = normalize_principal(owner)
-        if owner and principals is not None and owner in [
-            normalize_principal(p) for p in principals
-        ]:
+        if owner and owner in principals_or_empty(principals):
             return True
         return bool(
-            include_unassigned
+            shared_include_unassigned(include_unassigned)
             and owner == ConversationStore.SHARED_THREAD_UNASSIGNED_OWNER
         )
 
@@ -2866,7 +2863,7 @@ class ConversationStore:
         return self._conn.execute(
             "SELECT thread_id, title, participants, active_bot, owner, created_at, "
             "updated_at FROM shared_threads WHERE thread_id = ?",
-            (str(thread_id or ""),),
+            (shared_thread_id_or_none(thread_id) or "",),
         ).fetchone()
 
     def _visible_shared_thread_row(
@@ -2891,21 +2888,13 @@ class ConversationStore:
     def _shared_thread_messages(self, thread_id: str) -> List[Dict[str, Any]]:
         assert self._conn is not None
         rows = self._conn.execute(
+            "SELECT seq, bot_name, role, kind, content, created_at FROM ("
             "SELECT seq, bot_name, role, kind, content, created_at "
-            "FROM shared_thread_messages WHERE thread_id = ? ORDER BY seq ASC",
-            (str(thread_id or ""),),
+            "FROM shared_thread_messages WHERE thread_id = ? "
+            "ORDER BY seq DESC LIMIT 1000) ORDER BY seq ASC",
+            (shared_thread_id_or_none(thread_id) or "",),
         ).fetchall()
-        return [
-            {
-                "seq": stored_turn(seq),
-                "bot_name": stored_content(bot_name),
-                "role": stored_role(role),
-                "kind": stored_content(kind) or "message",
-                "content": stored_content(content),
-                "created_at": stored_epoch(created_at),
-            }
-            for seq, bot_name, role, kind, content, created_at in rows
-        ]
+        return [stored_shared_message(row) for row in rows]
 
     @observe("conversation.shared_thread.create")
     @audited("v10.shared_thread.create", module="src.ai.conversation_store")
@@ -2966,7 +2955,7 @@ class ConversationStore:
             )
             if row is None:
                 raise ConversationStoreError(
-                    f"找不到共享话题「{thread_id}」。"
+                    f"找不到共享话题「{shared_thread_id_or_none(thread_id) or '' }」。"
                 )
             view = self._shared_thread_view(row)
             view["messages"] = self._shared_thread_messages(thread_id)
@@ -2982,8 +2971,7 @@ class ConversationStore:
         的 ``__unassigned__`` 隔离区只在 include_unassigned（仅根）
         时返回，成员列表里绝不出现他人话题。"""
         with self._lock:
-            visible = [normalize_principal(p) for p in (principals or [])
-                       if normalize_principal(p)]
+            visible = sorted(principals_or_empty(principals))
             params: List[Any] = []
             if visible:
                 placeholders = ",".join("?" * len(visible))
@@ -2991,7 +2979,7 @@ class ConversationStore:
                 params.extend(visible)
             else:
                 where = "1=0"
-            if include_unassigned:
+            if shared_include_unassigned(include_unassigned):
                 where = f"({where} OR owner = ?)"
                 params.append(self.SHARED_THREAD_UNASSIGNED_OWNER)
             rows = self._conn.execute(
@@ -3044,7 +3032,7 @@ class ConversationStore:
                 )
                 if row is None:
                     raise ConversationStoreError(
-                        f"找不到共享话题「{thread_id}」。"
+                        f"找不到共享话题「{shared_thread_id_or_none(thread_id) or '' }」。"
                     )
                 view = self._shared_thread_view(row)
                 if clean_bot not in view["participants"]:
@@ -3055,12 +3043,12 @@ class ConversationStore:
                     "INSERT INTO shared_thread_messages "
                     "(thread_id, bot_name, role, kind, content) "
                     "VALUES (?, ?, 'bot', 'message', ?)",
-                    (thread_id, clean_bot, clean_text),
+                    (view["thread_id"], clean_bot, clean_text),
                 )
                 self._conn.execute(
                     "UPDATE shared_threads SET updated_at = "
                     "strftime('%s', 'now') WHERE thread_id = ?",
-                    (thread_id,),
+                    (view["thread_id"],),
                 )
                 self._conn.commit()
                 seq = int(cursor.lastrowid)
@@ -3111,7 +3099,7 @@ class ConversationStore:
                 )
                 if row is None:
                     raise ConversationStoreError(
-                        f"找不到共享话题「{thread_id}」。"
+                        f"找不到共享话题「{shared_thread_id_or_none(thread_id) or '' }」。"
                     )
                 view = self._shared_thread_view(row)
                 if clean_to not in view["participants"]:
@@ -3128,12 +3116,12 @@ class ConversationStore:
                     "INSERT INTO shared_thread_messages "
                     "(thread_id, bot_name, role, kind, content) "
                     "VALUES (?, ?, 'event', 'event', ?)",
-                    (thread_id, clean_to, event_text),
+                    (view["thread_id"], clean_to, event_text),
                 )
                 self._conn.execute(
                     "UPDATE shared_threads SET active_bot = ?, updated_at = "
                     "strftime('%s', 'now') WHERE thread_id = ?",
-                    (clean_to, thread_id),
+                    (clean_to, view["thread_id"]),
                 )
                 self._conn.commit()
             except ConversationStoreError:

@@ -334,3 +334,105 @@ def chat_nav_verdict_or_none(
     judged = {"matched": matched, "page_id": page_id,
               "page_index": page_index}
     return judged if judged == expected else None
+
+
+# -- shared threads (share-check 2026-12-27) --
+# Residual faces after skill_share (market-check): the shared-thread
+# store/router trusted include_unassigned truthiness ("false" exposed
+# the __unassigned__ quarantine to any member), split bare-string /
+# dict principals into characters/keys, and echoed tampered stored
+# rows verbatim (newline/5000-char title, 103 participants, ghost
+# active_bot forged into the handoff event, 100k message content).
+SHARED_TITLE_MAX_CHARS = 200
+SHARED_BOT_MAX_CHARS = 120
+SHARED_MAX_PARTICIPANTS = 20
+SHARED_MESSAGE_MAX_CHARS = 8000
+SHARED_THREAD_ID_MAX_CHARS = 200
+
+
+def shared_include_unassigned(value: Any) -> bool:
+    """Only exact True opens the unassigned quarantine (root face)."""
+    return value is True
+
+
+def shared_thread_id_or_none(value: Any) -> Optional[str]:
+    return chat_label_or_none(value, SHARED_THREAD_ID_MAX_CHARS) or None
+
+
+def shared_participants_or_empty(value: Any) -> List[str]:
+    """Stored participants JSON/list -> clean bounded participant list.
+
+    Exact list only (a bare string/dict never splits), each entry a
+    bounded single-line label, duplicates folded, capped at the
+    create-face maximum.  Garbage entries drop, never ride.
+    """
+    if type(value) is str:
+        if len(value) > 65536:
+            return []
+        try:
+            value = json.loads(value)
+        except (json.JSONDecodeError, ValueError):
+            return []
+    if type(value) is not list:
+        return []
+    out: List[str] = []
+    for item in list.__getitem__(value, slice(1000)):
+        name = chat_label_or_none(item, SHARED_BOT_MAX_CHARS)
+        if name and name not in out:
+            out.append(name)
+            if len(out) >= SHARED_MAX_PARTICIPANTS:
+                break
+    return out
+
+
+def shared_participant_names_or_none(value: Any) -> Optional[List[str]]:
+    """Participants argument for gates: bare string is ONE name.
+
+    None reads empty (no participants to gate); dict/container-entry
+    garbage reads None so callers fail closed instead of iterating
+    keys/characters through a membership gate.
+    """
+    if value is None:
+        return []
+    if type(value) is str:
+        name = chat_label_or_none(value, SHARED_BOT_MAX_CHARS)
+        return [name] if name else None
+    if type(value) not in (list, tuple):
+        return None
+    if len(value) > 1000:
+        return None
+    out = []
+    for item in value:
+        name = chat_label_or_none(item, SHARED_BOT_MAX_CHARS)
+        if not name:
+            return None
+        out.append(name)
+    return out
+
+
+def stored_shared_title(value: Any) -> str:
+    return chat_label_or_none(value, SHARED_TITLE_MAX_CHARS) or ""
+
+
+def stored_shared_active_bot(value: Any, participants: List[str]) -> str:
+    name = chat_label_or_none(value, SHARED_BOT_MAX_CHARS)
+    return name if name and name in participants else ""
+
+
+def stored_shared_message(row: Any) -> Dict[str, Any]:
+    seq, bot_name, role, kind, content, created_at = row
+    clean_kind = kind if kind in ("message", "event") else "message"
+    clean_role = role if role in ("bot", "event", "user", "assistant") else ""
+    text = content if type(content) is str else ""
+    if chat_content_or_none(text) is None:
+        text = text[:SHARED_MESSAGE_MAX_CHARS]
+        if chat_content_or_none(text) is None:
+            text = ""
+    return {
+        "seq": stored_turn(seq),
+        "bot_name": chat_label_or_none(bot_name, SHARED_BOT_MAX_CHARS) or "",
+        "role": clean_role,
+        "kind": clean_kind,
+        "content": text[:SHARED_MESSAGE_MAX_CHARS],
+        "created_at": stored_epoch(created_at),
+    }

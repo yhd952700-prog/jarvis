@@ -25,6 +25,9 @@ from src.ai.conversation_store import (
     ConversationStoreError,
     get_conversation_store,
 )
+from src.common.chat_value import shared_participant_names_or_none
+from src.common.principal_names import principals_or_empty
+
 from .policy import require_human_principal
 
 logger = logging.getLogger(__name__)
@@ -47,9 +50,10 @@ def _visibility(principal: str):
         from src.kernels.identity import get_identity_manager
 
         manager = get_identity_manager()
-        principals = list(manager.subtree_principals(principal) or [])
+        principals = sorted(
+            principals_or_empty(manager.subtree_principals(principal)))
         node = manager.get_account(principal)
-        is_root = bool(node is not None and node.is_root)
+        is_root = bool(node is not None and node.is_root is True)
     except Exception:  # noqa: BLE001 - 身份未就绪时只认本人
         principals, is_root = [], False
     if principal not in principals:
@@ -95,9 +99,12 @@ def _participants_space_ok(principal: str, participants,
     未绑/自由文本参与者沿 E11 账号口径。"""
     from .space_guard import agent_name_space_member_ok, principal_is_root
 
-    root = bool(is_root or principal_is_root(principal))
+    names = shared_participant_names_or_none(participants)
+    if names is None:
+        return False
+    root = bool(is_root is True or principal_is_root(principal))
     return all(agent_name_space_member_ok(principal, name, is_root=root)
-               for name in (participants or []))
+               for name in names)
 
 
 def _require_thread_space(principal: str, thread: Dict[str, Any],
