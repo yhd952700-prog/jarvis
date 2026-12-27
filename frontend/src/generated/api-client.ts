@@ -102,7 +102,6 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   recoverylocalhandoffv1accountsrecoverylocalpost: { method: "POST", path: "/v1/accounts/recovery/local" },
   getaccountv1accountsprincipalget: { method: "GET", path: "/v1/accounts/{principal}" },
   accountusagev1accountsprincipalusageget: { method: "GET", path: "/v1/accounts/{principal}/usage" },
-  accountusageeventsv1accountsprincipalusageeventsget: { method: "GET", path: "/v1/accounts/{principal}/usage/events" },
   listalertsv1alertsget: { method: "GET", path: "/v1/alerts" },
   listalertrulesv1alertsrulesget: { method: "GET", path: "/v1/alerts/rules" },
   listapprovalsv1approvalsget: { method: "GET", path: "/v1/approvals" },
@@ -1137,4 +1136,4 @@ export const API_OPERATIONS: Record<string, ApiOperation> = {
   getworkspacenamev1workspacenameget: { method: "GET", path: "/v1/workspace/name" },
   updateworkspacenamev1workspacenameput: { method: "PUT", path: "/v1/workspace/name" },
 };
-export const API_OPERATION_COUNT = 1135;
+export const API_OPERATION_COUNT = 1134;

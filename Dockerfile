@@ -99,15 +99,10 @@ COPY --chown=app:app scripts/ ./scripts/
 #   src/kernels/plugin）不 import 它，但内核插件注册表的回退状态目录
 #   就是 <repo>/plugins（src/kernels/plugin/__init__.py 的
 #   _default_registry_dir）；此前镜像里只有下面那个 mkdir 建的空目录。
-# - libs/：libs/jarvis-core
-#   是独立小库，二者今天都不被网关 import；随镜像发布是为了容器内的
-#   源码与仓库一致，而不是因为运行时需要它们 —— 别把"在镜像里"
-#   误读成"被加载了"。
 # - pyproject.toml：已安装发行版的元数据来源（版本、依赖声明），留在
 #   镜像里供 `pip show jarvis-ai-os` / 排障时核对。
 COPY --chown=app:app main.py ./main.py
 COPY --chown=app:app plugins/ ./plugins/
-COPY --chown=app:app libs/ ./libs/
 COPY --chown=app:app pyproject.toml ./pyproject.toml
 
 # 迁移图（alembic.ini + alembic/versions/*）。缺了它，镜像只能靠运行时的

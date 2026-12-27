@@ -745,7 +745,7 @@ def usage_double_entry(report: Report, inst: Instance, tokens: Dict[str, Any]) -
     surfaces = (
         ("登录自述", "GET", "/v1/auth/me"),
         ("本人详情", "GET", "/v1/accounts/member1"),
-        ("用量事件", "GET", "/v1/accounts/member1/usage/events"),
+        ("用量事件", "GET", "/v1/owner/usage/events?member=member1"),
         ("用量", "GET", "/v1/accounts/member1/usage"),
         ("文件", "GET", "/v1/files"),
         ("记忆", "GET", "/v1/memory/entries?scope=self"),

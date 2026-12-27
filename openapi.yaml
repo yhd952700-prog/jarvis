@@ -17469,119 +17469,6 @@ paths:
       summary: Account Usage
       tags:
       - accounts
-  /v1/accounts/{principal}/usage/events:
-    get:
-      deprecated: true
-      description: '逐笔用量明细：按 ``correlation_id`` / 时间 / actor / key_owner 过滤并分页。
-
-
-        权限与 ``/{principal}/usage`` 完全一致：根可看目标子树（可按 actor 与
-
-        key_owner 过滤），成员只能看到 ``actor=本人`` 的行。'
-      operationId: account_usage_events_v1_accounts__principal__usage_events_get
-      parameters:
-      - in: path
-        name: principal
-        required: true
-        schema:
-          title: Principal
-          type: string
-      - in: query
-        name: correlation_id
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Correlation Id
-      - in: query
-        name: actor
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Actor
-      - in: query
-        name: key_owner
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Key Owner
-      - in: query
-        name: since
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Since
-      - in: query
-        name: until
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Until
-      - in: query
-        name: limit
-        required: false
-        schema:
-          default: 50
-          title: Limit
-          type: integer
-      - in: query
-        name: offset
-        required: false
-        schema:
-          default: 0
-          title: Offset
-          type: integer
-      - in: header
-        name: x-jarvis-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Jarvis-Token
-      - in: header
-        name: x-liuhao-token
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: X-Liuhao-Token
-      - in: header
-        name: authorization
-        required: false
-        schema:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Authorization
-      responses:
-        '200':
-          content:
-            application/json:
-              schema:
-                additionalProperties: true
-                title: Response Account Usage Events V1 Accounts  Principal  Usage Events Get
-                type: object
-          description: Successful Response
-        '422':
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPValidationError'
-          description: Validation Error
-      summary: Account Usage Events
-      tags:
-      - accounts
   /v1/alerts:
     get:
       description: '列出告警（只读）。返回 firing 告警与最近告警；库为空时 count=0，不是错误。
@@ -52714,9 +52601,17 @@ paths:
       - owner
   /v1/owner/usage/events:
     get:
-      description: 主人逐笔用量明细（等效旧 /v1/accounts/{principal}/usage/events 查自己）。
+      description: 主人逐笔用量明细；member 缺省本人，权限同旧面（根查任意成员、成员只查自己）。
       operationId: owner_usage_events_v1_owner_usage_events_get
       parameters:
+      - in: query
+        name: member
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Member
       - in: query
         name: correlation_id
         required: false

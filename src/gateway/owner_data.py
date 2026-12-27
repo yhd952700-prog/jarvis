@@ -685,7 +685,6 @@ def account_usage(
     )
 
 
-@router.get("/{principal}/usage/events")
 def account_usage_events(
     principal: str,
     correlation_id: Optional[str] = None,
@@ -768,6 +767,7 @@ def owner_usage(context: AccountContext = Depends(require_account_principal)) ->
 
 @owner_router.get("/usage/events")
 def owner_usage_events(
+    member: Optional[str] = None,
     correlation_id: Optional[str] = None,
     actor: Optional[str] = None,
     key_owner: Optional[str] = None,
@@ -777,9 +777,9 @@ def owner_usage_events(
     offset: int = 0,
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    """主人逐笔用量明细（等效旧 /v1/accounts/{principal}/usage/events 查自己）。"""
+    """主人逐笔用量明细；member 缺省本人，权限同旧面（根查任意成员、成员只查自己）。"""
     return account_usage_events(
-        context.principal, correlation_id=correlation_id, actor=actor,
+        member or context.principal, correlation_id=correlation_id, actor=actor,
         key_owner=key_owner, since=since, until=until, limit=limit,
         offset=offset, context=context)
 

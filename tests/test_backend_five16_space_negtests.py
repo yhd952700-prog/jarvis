@@ -253,7 +253,7 @@ def test_usage_omit_space_removed_member_counts_gated(env):
     # accounts 用量面同根因：汇总与逐笔明细甲行同消失。
     body = c.get("/v1/accounts/dave/usage").json()
     assert body["calls"] == 1 and body["tokens_in"] == 10, body
-    body = c.get("/v1/accounts/dave/usage/events").json()
+    body = c.get("/v1/owner/usage/events?member=dave").json()
     assert body["total"] == 1, body
     assert env["space_id"] not in {
         e.get("space_id") for e in body["events"]}, body

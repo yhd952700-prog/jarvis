@@ -544,7 +544,7 @@ def main() -> int:
         # ---- 逐笔明细端点 + 成本展示 -------------------------------------
         item = "逐笔明细与成本"
         status, detail = request(
-            "GET", inst.base + "/v1/accounts/root1/usage/events?limit=200", token=tokens["root1"],
+            "GET", inst.base + "/v1/owner/usage/events?member=root1&limit=200", token=tokens["root1"],
         )
         report.check(item, "根查整树逐笔明细", status, 200, str(detail)[:120])
         report.check(item, "根明细条数=账本行数", detail.get("total"), len(rows))
@@ -573,12 +573,12 @@ def main() -> int:
         )
 
         status, by_actor = request(
-            "GET", inst.base + "/v1/accounts/root1/usage/events?actor=root1", token=tokens["root1"],
+            "GET", inst.base + "/v1/owner/usage/events?member=root1&actor=root1", token=tokens["root1"],
         )
         report.check(item, "根按 actor 过滤", (status, by_actor.get("total")), (200, 4))
 
         status, member = request(
-            "GET", inst.base + "/v1/accounts/child_a/usage/events?limit=200", token=tokens["child_a"],
+            "GET", inst.base + "/v1/owner/usage/events?member=child_a&limit=200", token=tokens["child_a"],
         )
         report.check(item, "成员明细只看自己", (status, member.get("total")), (200, 2))
         report.check(
@@ -586,7 +586,7 @@ def main() -> int:
             sorted({e.get("actor") for e in member.get("events") or []}), ["child_a"],
         )
         status, cross = request(
-            "GET", inst.base + "/v1/accounts/child_a/usage/events?actor=root1", token=tokens["child_a"],
+            "GET", inst.base + "/v1/owner/usage/events?member=child_a&actor=root1", token=tokens["child_a"],
         )
         # 成员传别人的 actor 时，过滤条件被"actor=本人"覆盖：既不会泄漏 root1
         # 的行，也不会伪装成 0 条（仍然是自己的 2 条）。
@@ -599,7 +599,7 @@ def main() -> int:
         status, by_corr = request(
             "GET",
             inst.base
-            + f"/v1/accounts/root1/usage/events?correlation_id={success[0]['correlation_id']}",
+            + f"/v1/owner/usage/events?member=root1&correlation_id={success[0]['correlation_id']}",
             token=tokens["root1"],
         )
         report.check(

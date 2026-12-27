@@ -7,7 +7,6 @@ from types import SimpleNamespace
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "libs/jarvis-core/src"))
 
 from src.common.circuit_breaking import BreakerCore, BreakerUnavailable
 
@@ -52,28 +51,3 @@ def test_tampered_timing_and_counters_do_not_crash_or_coerce():
     assert core2.success_counter == 0
 
 
-def test_libs_breaker_names_judged_and_kwargs_real(monkeypatch):
-    import types
-    fake = types.ModuleType("pybreaker")
-
-    class FakeBreaker:
-        def __init__(self, **kwargs):
-            # Real pybreaker 1.4 signature surface used by BreakerCore.
-            assert set(kwargs) <= {
-                "fail_max", "reset_timeout", "success_threshold",
-                "exclude", "listeners", "name", "throw_new_error_on_trip",
-                "state_storage"}
-            self.kwargs = kwargs
-
-    fake.CircuitBreaker = FakeBreaker
-    monkeypatch.setitem(sys.modules, "pybreaker", fake)
-    sys.modules.pop("jarvis_core.circuit_breaker", None)
-    import jarvis_core.circuit_breaker as mod
-
-    assert mod.get_circuit_breaker("db") is mod.db_circuit_breaker
-    assert mod.get_circuit_breaker("api") is mod.api_circuit_breaker
-    assert mod.get_circuit_breaker() is mod.api_circuit_breaker
-    for bad in ("unknown", "dB ", None, 123, ["db"], {"k": "secret"}, True):
-        with pytest.raises(ValueError) as exc:
-            mod.get_circuit_breaker(bad)
-        assert "secret" not in str(exc.value)
