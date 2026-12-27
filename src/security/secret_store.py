@@ -45,6 +45,7 @@ from typing import Any, Dict, List, Optional
 
 from src.common.atomic_write import atomic_write_bytes, exclusive_file_lock, fsync_directory
 from src.common.data_paths import resolve_store_path
+from src.common.path_value import literal_glob_pattern_or_none
 from src.common.env_compat import (
     get_env,
     legacy_home_subdir,
@@ -211,7 +212,10 @@ def _migrate_store_dir_if_needed(target: Path, legacy: Path) -> Path:
 
 def _cleanup_orphan_store_staging(target: Path) -> None:
     """清理上次迁移被强杀留下的 staging 目录（只能在持有迁移锁时调用）。"""
-    for orphan in target.parent.glob(target.name + ".migrating.*"):
+    pattern = literal_glob_pattern_or_none(target.name, ".migrating.*")
+    if pattern is None:
+        return
+    for orphan in target.parent.glob(pattern):
         try:
             shutil.rmtree(orphan)
             logger.info("已清理上次中断留下的密钥库迁移临时目录：%s", orphan)

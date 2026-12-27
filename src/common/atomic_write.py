@@ -31,6 +31,7 @@ from typing import Any, Callable, Dict, Iterator
 import portalocker
 
 from .lock_value import lock_root_or_none, single_line_or_none, timeout_seconds_or_none
+from .path_value import literal_glob_pattern_or_none
 from .retry_value import read_attempts_or_default
 
 #: ``os.replace`` 在 Windows 上会因目标文件正被别的句柄打开而失败
@@ -325,8 +326,11 @@ def _cleanup_orphan_temps(target: Path) -> None:
     文件删不掉（PermissionError），天然不会误删活跃写入；POSIX 上 unlink
     对打开中的文件也成功，因此只清理超过 5 分钟的旧孤儿。
     """
+    pattern = literal_glob_pattern_or_none(target.name, ".*.tmp")
+    if pattern is None:
+        return
     try:
-        candidates = list(target.parent.glob(target.name + ".*.tmp"))
+        candidates = list(target.parent.glob(pattern))
     except OSError:
         return
     min_age = 0.0 if os.name == "nt" else 300.0

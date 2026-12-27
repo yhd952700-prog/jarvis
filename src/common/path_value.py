@@ -16,6 +16,7 @@ path_guard/redirect_guard (guard-check) surfaces not redone.
 """
 from __future__ import annotations
 
+import glob as _glob
 import re
 from pathlib import Path
 from typing import Any, Optional
@@ -25,6 +26,7 @@ __all__ = [
     "exact_bool",
     "glob_pattern_or_none",
     "glob_relpath_or_none",
+    "literal_glob_pattern_or_none",
     "path_text_or_none",
     "quote_value_or_none",
     "store_filename_or_none",
@@ -99,6 +101,23 @@ def glob_relpath_or_none(value: Any) -> Optional[str]:
 def glob_pattern_or_none(value: Any) -> Optional[str]:
     """Exact bounded glob pattern; garbage None (reads protected)."""
     return _exact_text(value, _MAX_PATTERN_CHARS)
+
+
+def literal_glob_pattern_or_none(name: Any, tail: Any) -> Optional[str]:
+    """Glob pattern matching a literal filename plus a pattern tail.
+
+    glob-check 2026-12-27: cleanup helpers interpolated ``target.name``
+    unescaped, so ``a[1].db`` deleted sibling ``a1.db.*.tmp`` orphans
+    and missed its own, ``key*`` deleted sibling key staging, and the
+    secret-store cleanup ``rmtree``-d a sibling directory.  The literal
+    name is escaped here (sole authority); garbage reads None and the
+    caller skips cleanup fail-closed.
+    """
+    literal = _exact_text(name, _MAX_FILENAME_CHARS)
+    suffix = _exact_text(tail, _MAX_PATTERN_CHARS)
+    if not literal or suffix is None or "/" in literal or "\\" in literal:
+        return None
+    return _glob.escape(literal) + suffix
 
 
 def quote_value_or_none(value: Any) -> Optional[str]:

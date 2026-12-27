@@ -34,6 +34,7 @@ from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 from src.common.atomic_write import exclusive_file_lock
 from src.common.env_compat import get_env
+from src.common.path_value import literal_glob_pattern_or_none
 from src.common.fs_permissions import (
     ensure_restricted_to_current_user,
     is_restricted_to_current_user,
@@ -993,7 +994,10 @@ def _data_root_master_key_file() -> Optional[Path]:
 
 def _cleanup_orphan_key_staging(target: Path) -> None:
     """清理上次迁移被强杀留下的临时密钥文件（只能在持锁时调用）。"""
-    for orphan in target.parent.glob(target.name + ".migrating.*"):
+    pattern = literal_glob_pattern_or_none(target.name, ".migrating.*")
+    if pattern is None:
+        return
+    for orphan in target.parent.glob(pattern):
         try:
             orphan.unlink()
             logger.info("已清理上次中断留下的主密钥迁移临时文件：%s", orphan)

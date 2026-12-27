@@ -32,9 +32,9 @@ independently testable without touching the live chain.
 from __future__ import annotations
 
 import base64
-import glob
 import os
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from cryptography.hazmat.primitives import serialization
@@ -52,6 +52,7 @@ from .trusted_timestamp import (
     TrustedTimestampAuthority,
 )
 from src.common.base64_codec import b64_decode
+from src.common.path_value import path_text_or_none
 
 #: Path (PEM private key) that, when set, arms the Root of Trust. Opt-in.
 ROOT_TRUST_KEY_ENV = "JARVIS_AUDIT_ROT_KEY"
@@ -164,10 +165,22 @@ class KeyRing:
 
     @classmethod
     def from_directory(cls, dir_path: str) -> "KeyRing":
+        # glob-check: the directory is a literal path, never a glob
+        # pattern (``ring[1]`` loaded zero keys); garbage reads empty.
+        judged = path_text_or_none(dir_path)
+        if judged is None:
+            return cls({})
         ring: Dict[str, bytes] = {}
-        for p in sorted(glob.glob(os.path.join(dir_path, "*.pem"))):
-            with open(p, "rb") as fh:
-                ring[key_id_of(fh.read())] = fh.read()
+        try:
+            candidates = sorted(Path(judged).glob("*.pem"))
+        except OSError:
+            return cls({})
+        for p in candidates:
+            try:
+                pem = p.read_bytes()
+            except OSError:
+                continue
+            ring[key_id_of(pem)] = pem
         return cls(ring)
 
     @classmethod
