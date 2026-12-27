@@ -32,6 +32,16 @@ import json
 import os
 from typing import Any, Callable, Optional
 
+from src.common.stream_value import (
+    plain_list_or_none,
+    plain_mapping_or_none,
+    stream_description_or_empty,
+    stream_id_or_none,
+    stream_model_or_empty,
+    stream_params_or_none,
+    stream_token_iterable,
+)
+
 from .host_callback import Handler
 from .runtime import RuntimeContractError
 
@@ -57,45 +67,47 @@ def _validate_tools(payload: dict[str, Any]) -> list[dict[str, Any]]:
     tools = payload.get("tools")
     if tools is None:
         return []
-    if not isinstance(tools, list) or len(tools) > _MAX_TOOLS:
+    if plain_list_or_none(tools) is None or len(tools) > _MAX_TOOLS:
         raise _refuse("payload_invalid", "tools must be a capped list")
     cleaned, seen = [], set()
     for entry in tools:
-        if not isinstance(entry, dict):
+        if plain_mapping_or_none(entry) is None:
             raise _refuse("payload_invalid", "tool entries must be objects")
-        name = entry.get("name")
-        params = entry.get("parameters", {})
-        if not (isinstance(name, str) and name.strip()
-                and len(name) <= 256 and name not in seen
-                and isinstance(params, dict)):
+        name = stream_id_or_none(entry.get("name"))
+        params = stream_params_or_none(entry.get("parameters", {}))
+        if name is None or name in seen or params is None:
             raise _refuse("payload_invalid",
                           "tool needs unique name and object parameters")
         seen.add(name)
-        desc = entry.get("description", "")
-        cleaned.append({"name": name,
-                        "description": desc if isinstance(desc, str) else "",
-                        "parameters": params})
+        cleaned.append({
+            "name": name,
+            "description": stream_description_or_empty(
+                entry.get("description", "")),
+            "parameters": params})
     return cleaned
 
 
 def _validate_tool_call(raw: Any) -> dict[str, Any]:
-    if not isinstance(raw, dict):
+    if plain_mapping_or_none(raw) is None:
         raise _refuse("provider_stream_invalid",
                       "malformed tool_call from provider")
-    call_id, name = raw.get("id"), raw.get("name")
+    call_id = stream_id_or_none(raw.get("id"))
+    name = stream_id_or_none(raw.get("name"))
     args = raw.get("arguments", {})
     if isinstance(args, str):
+        if len(args) > _MAX_MESSAGE_CHARS:
+            raise _refuse("provider_stream_invalid",
+                          "tool_call arguments too large")
         try:
             args = json.loads(args) if args else {}
         except Exception:
             raise _refuse("provider_stream_invalid",
                           "tool_call arguments not JSON") from None
-    if not (isinstance(call_id, str) and call_id
-            and isinstance(name, str) and name
-            and isinstance(args, dict)):
+    judged_args = stream_params_or_none(args)
+    if call_id is None or name is None or judged_args is None:
         raise _refuse("provider_stream_invalid",
                       "malformed tool_call from provider")
-    return {"id": call_id, "name": name, "arguments": args}
+    return {"id": call_id, "name": name, "arguments": judged_args}
 
 
 # provider_factory(employee_id, model_pk) -> provider | None.
@@ -121,7 +133,7 @@ def _default_provider_factory(service: Any = None) -> ProviderFactory:
 
 def _validate_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
     messages = payload.get("messages")
-    if not isinstance(messages, list) or not messages:
+    if plain_list_or_none(messages) is None or not messages:
         raise _refuse("payload_invalid",
                       "model.stream requires a non-empty messages list")
     if len(messages) > _MAX_MESSAGES:
@@ -130,7 +142,7 @@ def _validate_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
     cleaned: list[dict[str, str]] = []
     total = 0
     for entry in messages:
-        if not isinstance(entry, dict):
+        if plain_mapping_or_none(entry) is None:
             raise _refuse("payload_invalid",
                           "model.stream messages must be objects")
         role = entry.get("role")
@@ -146,17 +158,19 @@ def _validate_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
                           "model.stream messages exceed the host cap")
         msg: dict[str, Any] = {"role": role, "content": content}
         if entry.get("tool_calls") is not None:
-            if role != "assistant" or not isinstance(
-                    entry["tool_calls"], list):
+            if role != "assistant" or plain_list_or_none(
+                    entry["tool_calls"]) is None or len(
+                    entry["tool_calls"]) > _MAX_TOOL_CALLS:
                 raise _refuse("payload_invalid",
                               "tool_calls only on assistant messages")
             msg["tool_calls"] = [
                 _validate_tool_call(c) for c in entry["tool_calls"]]
         if entry.get("tool_call_id") is not None:
-            if role != "tool" or not isinstance(entry["tool_call_id"], str):
+            tool_call_id = stream_id_or_none(entry["tool_call_id"])
+            if role != "tool" or tool_call_id is None:
                 raise _refuse("payload_invalid",
                               "tool_call_id only on tool messages")
-            msg["tool_call_id"] = entry["tool_call_id"]
+            msg["tool_call_id"] = tool_call_id
         cleaned.append(msg)
     return cleaned
 
@@ -176,7 +190,15 @@ def make_model_stream_handler(
     factory = provider_factory or _default_provider_factory(service)
 
     def handler(req: dict[str, Any]) -> dict[str, Any]:
-        payload = req.get("payload") or {}
+        if plain_mapping_or_none(req) is None:
+            raise _refuse("payload_invalid",
+                          "model.stream request must be an object")
+        payload = req.get("payload")
+        if payload is None:
+            payload = {}
+        if plain_mapping_or_none(payload) is None:
+            raise _refuse("payload_invalid",
+                          "model.stream payload must be an object")
         if "apiKey" in payload or "api_key" in payload:
             raise _refuse("payload_invalid",
                           "credentials never enter model.stream options")
@@ -190,12 +212,17 @@ def make_model_stream_handler(
                 "structured tool_calls switch is off; refusing "
                 "instead of silently dropping tools")
         model_pk = payload.get("model_pk")
-        if model_pk is not None and not (
-                isinstance(model_pk, str) and model_pk):
+        if model_pk is not None:
+            model_pk = stream_id_or_none(model_pk)
+            if model_pk is None:
+                raise _refuse("payload_invalid",
+                              "model_pk must be a bounded id")
+        employee_id = stream_id_or_none(req.get("employee_id"))
+        if employee_id is None:
             raise _refuse("payload_invalid",
-                          "model_pk must be a non-empty string")
+                          "employee_id must be a bounded id")
         try:
-            provider = factory(str(req.get("employee_id") or ""), model_pk)
+            provider = factory(employee_id, model_pk)
         except RuntimeContractError:
             raise
         except Exception as exc:  # Model Hub BindingInvalidError etc.
@@ -212,7 +239,11 @@ def make_model_stream_handler(
                 "provider_unconfigured",
                 "no model provider connected for this employee; "
                 "refusing instead of faking a stream")
-        if tools and not getattr(provider, "supports_tool_calls", False):
+        try:
+            supports = getattr(provider, "supports_tool_calls", False)
+        except Exception:
+            supports = False
+        if tools and supports is not True:
             raise _refuse(
                 "tools_unsupported",
                 "connected provider has no structured tool_calls "
@@ -224,12 +255,19 @@ def make_model_stream_handler(
         try:
             stream = (provider.chat_stream(messages, tools=tools)
                       if tools else provider.chat_stream(messages))
+            if not stream_token_iterable(stream):
+                raise _refuse("provider_stream_invalid",
+                              "provider stream is not a token stream")
             for token in stream:
                 tokens += 1
                 if tokens > _MAX_STREAM_TOKENS:
                     raise _refuse("provider_stream_too_large",
                                   "provider stream exceeds the host cap")
                 if isinstance(token, dict):
+                    if plain_mapping_or_none(token) is None:
+                        raise _refuse(
+                            "provider_stream_invalid",
+                            "provider stream yielded a malformed event")
                     if token.get("type") == "tool_call":
                         if len(tool_calls) >= _MAX_TOOL_CALLS:
                             raise _refuse(
@@ -263,10 +301,13 @@ def make_model_stream_handler(
         if not text and not tool_calls:
             raise _refuse("provider_empty_response",
                           "model provider returned an empty stream")
-        model = getattr(provider, "model", "")
+        try:
+            model = getattr(provider, "model", "")
+        except Exception:
+            model = ""
         return {"text": text, "chunks": chunks,
                 "chunk_count": len(chunks), "tool_calls": tool_calls,
-                "model": model if isinstance(model, str) else ""}
+                "model": stream_model_or_empty(model)}
 
     return handler
 
@@ -287,8 +328,10 @@ def make_budget_check_handler(budget_checker: Any = None) -> Handler:
         except Exception:
             raise _refuse("budget_unverifiable",
                           "host budget check failed") from None
-        allowed = (verdict.get("allowed") if isinstance(verdict, dict)
-                   else verdict)
+        allowed = (verdict.get("allowed")
+                   if plain_mapping_or_none(verdict) is not None
+                   else verdict if not isinstance(verdict, dict)
+                   else None)
         # Literal True only (slice B): truthy non-True is not a yes.
         return {"allowed": allowed is True}
 
