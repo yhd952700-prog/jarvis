@@ -30,6 +30,10 @@ __all__ = [
     "judged_text",
     "judged_text_or_none",
     "judged_timestamp",
+    "judged_memory_method",
+    "judged_memory_params",
+    "judged_memory_space",
+    "memory_error_parts",
 ]
 _SENSITIVE = {
     "token",
@@ -227,3 +231,34 @@ def judged_embedding(value: Any) -> Optional[list]:
             return None
         out.append(number)
     return out
+
+
+# ── memory-check-b 20261227: dual-engine memory contracts ──
+# Residual faces: memory tool/cli/sleep + working-memory
+# envelope/build/unwrap/transport echoed container reprs
+# (secrets included), crashed on unhashable method / bare
+# params / non-mapping response, error or sidecar outcome,
+# and echoed transport/sidecar exception raw text.
+# Judgement delegates to failure_value; no second copy.
+
+def judged_memory_space(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_memory_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_memory_params(value: Any) -> Optional[dict]:
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def memory_error_parts(error: Any, refused: str) -> dict:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = refused
+    return parts

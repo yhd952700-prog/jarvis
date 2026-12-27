@@ -29,3 +29,46 @@ mem0/model memory loop, Windows real machine. Not pushed public,
 no tags. Stock bad rows are skipped/read-cleaned, not rewritten or
 deleted (Hughes approved deletion; backup + list + CI-green round
 still required, not done in this line).
+
+## Memory-check-b residual — dual-engine memory contracts
+
+Episodic/meta, curated/sleep/watchdog, knowledge-memory write
+faces (above), working-memory dual judgement semantics and
+account-memory sweep not redone. Residual surface: the four
+dual-engine memory contract adapters — memory tool, memory
+CLI, memory sleep, working memory
+(`src/dual_engine/memory_tool_judgement.py`,
+`memory_cli_judgement.py`, `memory_sleep.py`,
+`working_memory.py`) envelope/build/unwrap/transport shapes.
+Judgement stays in the sole authority
+`src/common/memory_value.py` (extended:
+judged_memory_space/method/params, memory_error_parts;
+delegated to failure_value, no second copy). Memory CLI
+gained the missing envelope_space_id for contract parity.
+
+Probe-proven defects fixed (all four contracts): container
+space_id str() repr (secret included) into the IPC envelope
+and astronomical length accepted; unhashable method crashed
+build_request, bare-string params crashed, secret-named
+params rode into the request; non-mapping response/error
+crashed unwrap_response while container error name/message
+rode repr into the raised error; transport/sidecar
+exceptions echoed raw text (secrets included); non-mapping
+sidecar outcome crashed; container space/method/params rode
+into the sidecar call. Garbage now fails closed: bounded
+single-token space (else global_legacy), judged method and
+params (secret keys dropped), neutral error parts, type-name
+only exception text, malformed outcome refused.
+
+Guards `tests/test_memory_check_b_20261227.py` red 16 ->
+green 16. Regression: dual-engine memory cli/tool/sleep/
+working + memory guards b/c/20261227, 45 passed, 3 red
+pre-existing (stash before/after same reds: CliMemoryType
+rename regex x2, sleep duplicate clusters), `--noconftest`
+under high load, terminal proof is CI.
+
+Unverified: CI terminal, full conftest, resident old tree,
+live sidecar memory judgement, Windows real machine. Not
+pushed public, no tags. Stock bad rows untouched (Hughes
+approved deletion; backup + list + CI-green round still
+required, not done in this line).
