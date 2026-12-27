@@ -215,6 +215,16 @@ EXTRACTED = {
     "perl-security": "MIT",
     "perl-testing": "MIT",
     "quarkus-patterns": "MIT",
+    "quarkus-security": "MIT",
+    "quarkus-tdd": "MIT",
+    "quarkus-verification": "MIT",
+    "rails-security": "MIT",
+    "springboot-security": "MIT",
+    "springboot-tdd": "MIT",
+    "springboot-verification": "MIT",
+    "swift-actor-persistence": "MIT",
+    "swift-concurrency-6-2": "MIT",
+    "swift-protocol-di-testing": "MIT",
 }
 
 SUPERPOWERS = {
