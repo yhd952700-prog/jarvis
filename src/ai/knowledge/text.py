@@ -29,6 +29,7 @@ from src.common.text_value import (
     filename_or_none,
     supported_verdict_or_none,
 )
+from src.common.filetype_value import error_shape_or_default
 from src.common.search_tokens import query_terms as _common_query_terms
 from src.common.search_tokens import segment_text as _common_segment_text
 from src.common.search_tokens import token_runs as _token_runs
@@ -64,6 +65,8 @@ class TextExtractionError(Exception):
     """带 HTTP 语义的提取失败；路由层直接映射状态码。"""
 
     def __init__(self, message: str, *, code: str = "extraction_failed", status: int = 422):
+        # filetype-check: judged shape, container never stringified.
+        message, code, status = error_shape_or_default(message, code, status)
         super().__init__(message)
         self.code = code
         self.status = status
@@ -186,7 +189,17 @@ def extract_content(
             metadata=metadata,
         )
     if verdict["action"] == "image":
-        data = path.read_bytes()
+        # filetype-check: bounded read (20MB product cap),
+        # raw OSError path never echoed.
+        try:
+            with path.open("rb") as handle:
+                data = handle.read(20 * 1024 * 1024 + 1)
+        except OSError:
+            raise TextExtractionError(
+                "图片读取失败", code="extraction_failed", status=422) from None
+        if len(data) > 20 * 1024 * 1024:
+            raise TextExtractionError(
+                "图片过大（上限 20MB）", code="file_too_large", status=413)
         width, height = _image_size(data)
         lines = [f"图片文件：{filename}"]
         if width and height:

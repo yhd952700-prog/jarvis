@@ -99,6 +99,13 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple, Union
 from src.common.html_text import HtmlTextError, extract_html_text
 from src.common.web_extract import WebExtractError, extract_web_article
 from src.common.text_decode import TextDecodeError, decode_text_bytes
+from src.common.filetype_value import (
+    attachment_rows_or_empty,
+    judged_limits_fields,
+    source_or_none,
+    suffix_or_empty,
+)
+from src.common.text_value import filename_or_none
 
 _TEXT_SUFFIXES = frozenset({".txt", ".md"})
 _PDF_SUFFIXES = frozenset({".pdf"})
@@ -284,7 +291,7 @@ def assess_text_quality(
     text: str, limits: Optional[ExtractionLimits] = None
 ) -> TextQuality:
     """Measure broken glyphs; never guesses, just counts what is there."""
-    caps = limits or DEFAULT_LIMITS
+    caps = _judged_caps(limits)
     total_chars = len(re.sub(r"\s+", "", text or ""))
     garbled_chars = len(_GARBLED_RE.findall(text or ""))
     ratio = (garbled_chars / total_chars) if total_chars else 0.0
@@ -304,7 +311,7 @@ def _quality_or_raise(
     text: str, limits: ExtractionLimits, allow_low_quality: bool
 ) -> TextQuality:
     quality = assess_text_quality(text, limits)
-    if quality.low_quality and not allow_low_quality:
+    if quality.low_quality and allow_low_quality is not True:
         raise LowQualityText(
             "该文件可能是扫描件或字体嵌入异常，提取质量差"
             f"（乱码 {quality.garbled_chars} 字符，占比 {quality.ratio:.1%}）；"
@@ -350,7 +357,17 @@ ExtractionSource = Union[bytes, bytearray, Path, str]
 
 
 def _suffix_of(filename: str) -> str:
-    return Path(filename).suffix.lower()
+    # filetype-check: judged probe, garbage reads unknown.
+    return suffix_or_empty(filename)
+
+
+def _judged_caps(limits: Optional[ExtractionLimits]) -> ExtractionLimits:
+    fields = judged_limits_fields(
+        limits, {f: getattr(DEFAULT_LIMITS, f)
+                 for f in ExtractionLimits.__dataclass_fields__})
+    if fields is None:
+        raise ExtractionError("提取限额无效")
+    return ExtractionLimits(**fields)
 
 
 def _source_size(source: ExtractionSource) -> int:
@@ -415,7 +432,22 @@ def extract_document(
     caller maps ``http_status`` directly onto its response. Never returns an
     empty document for a format that had content but no readable text.
     """
-    caps = limits or DEFAULT_LIMITS
+    # filetype-check: dispatch shapes judged fail-closed --
+    # garbage filename/source/caps/callbacks never crash raw,
+    # echo, or open a cap; flag only true True.
+    if filename_or_none(filename) is None:
+        raise UnsupportedFileType("不支持的文件类型：未知后缀")
+    judged_source = source_or_none(source)
+    if judged_source is None:
+        raise ExtractionError("提取来源无效")
+    source = judged_source
+    caps = _judged_caps(limits)
+    allow_low_quality = allow_low_quality is True
+    if not callable(on_page):
+        on_page = None
+    if cancel_event is not None and not callable(
+            getattr(cancel_event, "is_set", None)):
+        cancel_event = None
     suffix = _suffix_of(filename)
     _check_size(_source_size(source), caps)
 
@@ -1462,9 +1494,23 @@ def _attachment_sections(
     sections: List[str] = []
     records: List[Dict[str, Any]] = []
     total_bytes = 0
-    for index, (name, data) in enumerate(attachments):
+    limits = _judged_caps(limits)
+    allow_low_quality = allow_low_quality is True
+    if type(depth) is not int or depth < 0:
+        depth = 0
+    # filetype-check: judged rows; garbage name/data is a
+    # visible failed record, never a crash or secret ride.
+    for index, (judged_name, judged_data) in enumerate(
+            attachment_rows_or_empty(attachments)):
+        name = judged_name if judged_name is not None else "附件"
+        data = judged_data if judged_data is not None else b""
         record: Dict[str, Any] = {"name": name, "bytes": len(data)}
         records.append(record)
+        if judged_name is None or judged_data is None:
+            record["status"] = "extraction_failed"
+            record["error"] = "附件形状无效"
+            sections.append(f"# 附件：{name}\n（附件形状无效，未索引）")
+            continue
         if index >= limits.max_email_attachments:
             record["status"] = "skipped_attachment_cap"
             sections.append(
@@ -1515,14 +1561,18 @@ def _attachment_sections(
                     allow_low_quality=allow_low_quality,
                 )
         except ExtractionError as exc:
+            # filetype-check: bounded judged message only.
+            from src.common.filetype_value import error_shape_or_default
+            message = error_shape_or_default(str(exc), exc.code,
+                                             exc.http_status)[0]
             record["status"] = "extraction_failed"
-            record["error"] = str(exc)
-            sections.append(f"# 附件：{name}\n（附件解析失败，未索引：{exc}）")
+            record["error"] = message
+            sections.append(f"# 附件：{name}\n（附件解析失败，未索引：{message}）")
             continue
         except Exception as exc:  # noqa: BLE001 - visible note, not a 500
             record["status"] = "extraction_failed"
-            record["error"] = f"{type(exc).__name__}: {exc}"
-            sections.append(f"# 附件：{name}\n（附件解析失败，未索引：{exc}）")
+            record["error"] = type(exc).__name__
+            sections.append(f"# 附件：{name}\n（附件解析失败，未索引）")
             continue
         record["status"] = "extracted"
         record["file_type"] = extracted.file_type
