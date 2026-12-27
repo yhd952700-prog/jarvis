@@ -30,12 +30,20 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from src.common.contract_value import (
+    contract_error_parts,
+    judged_contract_method,
+    judged_contract_params,
+    judged_contract_space,
+)
+from src.common.failure_value import failure_text_or_empty
+
 from .computer import (
     ComputerContractError,
+    MissingSpaceError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -45,10 +53,13 @@ GLOBAL_SPACE = "global_legacy"
 _REFUSAL_RE = re.compile(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", re.S)
 
 
-def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+def envelope_space_id(space_id: Any = None) -> str:
+    """Envelope Space for a call: judged space, else global bucket.
+
+    Container/huge/multi-word garbage reads the global bucket;
+    its repr (secret fields included) never rides the envelope.
+    """
+    return judged_contract_space(space_id) or GLOBAL_SPACE
 
 
 def sidecar_core_path(filename: str) -> Path:
@@ -64,8 +75,9 @@ class CoreRefusalError(CoreContractError):
     """The TS core refused; ``reason`` is machine-readable."""
 
     def __init__(self, reason: str, message: str):
-        self.reason = reason
-        super().__init__(message or reason)
+        self.reason = failure_text_or_empty(reason, 128) or "refused"
+        super().__init__(
+            failure_text_or_empty(message) or self.reason)
 
 
 @dataclass(frozen=True)
@@ -88,26 +100,39 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in spec.methods:
-        raise spec.contract_error(f"unknown {spec.label} method: {method}")
+    """Structural contract validation only; semantics are the TS core's.
+
+    Garbage shapes fail closed neutrally: unhashable/unknown
+    methods never echo, bare-string params never crash or
+    char-split, secret-named params drop, and a missing/garbage
+    Space stays MissingSpaceError.
+    """
+    judged_method = judged_contract_method(method, spec.methods)
+    if judged_method is None:
+        raise spec.contract_error(f"unknown {spec.label} method")
+    judged_space = judged_contract_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_contract_params(params)
+    if judged_params is None:
+        raise spec.contract_error(f"invalid {spec.label} params")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": judged_space,
+        "params": judged_params,
     }
 
 
 def unwrap_response(spec: CoreContract, response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise spec.contract_error(f"{spec.label} core malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or f"{spec.label} core refused")
-    reason = error.get("reason")
-    if name == spec.ts_error_name and isinstance(reason, str) and reason:
-        raise spec.refusal_error(reason, message)
-    raise spec.contract_error(f"{name}: {message}")
+    parts = contract_error_parts(
+        response.get("error"), f"{spec.label} core refused")
+    if parts["name"] == spec.ts_error_name and parts["reason"]:
+        raise spec.refusal_error(parts["reason"], parts["message"])
+    raise spec.contract_error(f"{parts['name']}: {parts['message']}")
 
 
 class CoreClient:
@@ -131,7 +156,8 @@ class CoreClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"{spec.label} sidecar unavailable: {exc}") from exc
+                f"{spec.label} sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(spec, response)
 
 
@@ -142,8 +168,16 @@ def sidecar_transport(spec: CoreContract, sidecar: Any) -> Transport:
     caller fails closed — never a local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # Garbage envelopes fail closed with zero sidecar touch.
+        if not isinstance(request, Mapping):
+            raise SidecarUnavailableError(
+                f"{spec.label} op has no IPC envelope without a Space"
+            )
+        space_id = judged_contract_space(request.get("space_id"))
+        method = judged_contract_method(
+            request.get("method"), spec.methods)
+        params = judged_contract_params(request.get("params"))
+        if space_id is None or method is None or params is None:
             raise SidecarUnavailableError(
                 f"{spec.label} op has no IPC envelope without a Space"
             )
@@ -152,21 +186,29 @@ def sidecar_transport(spec: CoreContract, sidecar: Any) -> Transport:
                 spec.ipc_method,
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
-            match = _REFUSAL_RE.match(message)
+            raw = getattr(exc, "message", None)
+            message = raw if isinstance(raw, str) else str(exc)
+            match = _REFUSAL_RE.match(message) \
+                if len(message) <= 4096 else None
             if match and match.group(1) == spec.ts_error_name:
                 return {"ok": False, "error": {
                     "name": spec.ts_error_name,
-                    "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "reason": failure_text_or_empty(
+                        match.group(2), 128),
+                    "message": failure_text_or_empty(match.group(3))
+                    or f"{spec.label} core refused"}}
             raise SidecarUnavailableError(
-                f"{spec.label} sidecar unavailable: {message}") from exc
+                f"{spec.label} sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                f"{spec.label} sidecar unavailable: malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport

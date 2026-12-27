@@ -139,3 +139,61 @@ def review_text_or_none(value: Any) -> Optional[str]:
     if any(0xD800 <= ord(ch) <= 0xDFFF for ch in value):
         return None
     return value
+
+
+# --- shared dual-engine contract本体 (contract-check-b 20261227) ---
+# The 20 core modules bind CoreContract specs in
+# src/dual_engine/contract.py; per-core adapters were judged in
+# earlier batches but the shared本体 still stringified container
+# space ids into the IPC envelope, crashed on unhashable methods
+# / bare-string params / non-mapping responses and outcomes,
+# echoed unknown methods and transport/sidecar exception text,
+# and let garbage envelopes reach the sidecar. Shape judgement
+# delegates to failure_value; TS judgement order unchanged.
+
+def judged_contract_space(value: Any) -> Optional[str]:
+    """Bounded single-token Space id only; garbage reads None."""
+    from src.common.failure_value import failure_space_or_none
+
+    return failure_space_or_none(value)
+
+
+def judged_contract_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+
+    return failure_method_or_none(value, methods)
+
+
+def judged_contract_params(value: Any) -> Optional[dict]:
+    """Real mapping params, secret-named keys dropped; else None."""
+    from src.common.failure_value import failure_params_or_none
+
+    return failure_params_or_none(value)
+
+
+def contract_error_parts(error: Any, default_message: str) -> dict:
+    """Judged error envelope parts; garbage reads neutral defaults."""
+    from src.common.failure_value import (
+        failure_params_or_none,
+        failure_text_or_empty,
+    )
+
+    from collections.abc import Mapping
+
+    if not isinstance(error, Mapping):
+        return {"name": "Error", "message": default_message,
+                "reason": None, "params": {}}
+    try:
+        name = error.get("name")
+        message = error.get("message")
+        reason = error.get("reason")
+        params = error.get("params")
+    except Exception:  # noqa: BLE001 - shape judgement
+        return {"name": "Error", "message": default_message,
+                "reason": None, "params": {}}
+    return {
+        "name": failure_text_or_empty(name, 128) or "Error",
+        "message": failure_text_or_empty(message) or default_message,
+        "reason": failure_text_or_empty(reason, 128) or None,
+        "params": failure_params_or_none(params) or {},
+    }
