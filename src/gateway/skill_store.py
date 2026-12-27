@@ -78,7 +78,7 @@ def _judge(op: str, params: dict[str, Any]) -> dict[str, Any]:
     return contract.judge(op, contract.GLOBAL_SPACE, params)
 
 
-class _Facts:
+class _SkillStoreFacts:
     """Conversion-error capture + equality tokens for one call."""
 
     def __init__(self) -> None:
@@ -100,7 +100,7 @@ class _Facts:
 
 
 def _list_facts(
-    values: Any, facts: _Facts,
+    values: Any, facts: _SkillStoreFacts,
 ) -> tuple[dict[str, Any], list[str]]:
     """Typed facts + locally cleaned items for a string list."""
     if values is None:
@@ -146,7 +146,7 @@ def _list_facts(
 
 
 def _deps_facts(
-    values: Any, facts: _Facts,
+    values: Any, facts: _SkillStoreFacts,
 ) -> tuple[dict[str, Any], list[dict[str, str]]]:
     """Typed facts + locally cleaned rows for storage dependencies."""
     if not isinstance(values, (list, tuple)):
@@ -199,7 +199,7 @@ def _deps_facts(
 
 
 def _text_fact(
-    produce: Any, facts: _Facts,
+    produce: Any, facts: _SkillStoreFacts,
 ) -> tuple[dict[str, Any], str]:
     """Run one local text extraction, capturing conversion errors."""
     try:
@@ -211,7 +211,7 @@ def _text_fact(
 
 def normalize_name(value: Any) -> str:
     """收敛技能名：去首尾空白、合并连续空白，并校验长度。"""
-    facts = _Facts()
+    facts = _SkillStoreFacts()
     fact, cleaned = _text_fact(
         lambda: _WS_RE.sub(" ", str(value or "")).strip(), facts)
     fact["empty"] = not cleaned
@@ -225,7 +225,7 @@ def normalize_name(value: Any) -> str:
 
 
 def normalize_description(value: Any) -> str:
-    facts = _Facts()
+    facts = _SkillStoreFacts()
     fact, cleaned = _text_fact(
         lambda: str(value or "").strip(), facts)
     verdict = _judge("description", fact)
@@ -237,7 +237,7 @@ def normalize_description(value: Any) -> str:
 
 def normalize_capabilities(values: Any) -> list[str]:
     """能力 id 列表：去空、去重、保序，超过上限直接报错而不是悄悄截断。"""
-    facts = _Facts()
+    facts = _SkillStoreFacts()
     fact, cleaned = _list_facts(values, facts)
     verdict = _judge("capabilities", fact)
     facts.replay(verdict)
@@ -249,7 +249,7 @@ def normalize_capabilities(values: Any) -> list[str]:
 
 
 def _normalize_str_list(values: Any) -> list[str]:
-    facts = _Facts()
+    facts = _SkillStoreFacts()
     fact, cleaned = _list_facts(values, facts)
     verdict = _judge("str_list", fact)
     facts.replay(verdict)
@@ -262,7 +262,7 @@ def normalize_dependencies(values: Any) -> list[dict[str, str]]:
     解析期的严格校验在 ``skill_import.normalize_dependencies``；这里是落盘前
     的最后一道形状收敛，保证注册表里永远只有干净结构。
     """
-    facts = _Facts()
+    facts = _SkillStoreFacts()
     fact, local = _deps_facts(values, facts)
     verdict = _judge("dependencies", fact)
     facts.replay(verdict)
@@ -270,7 +270,7 @@ def normalize_dependencies(values: Any) -> list[dict[str, str]]:
 
 
 def _check_source(source: Any) -> None:
-    facts = _Facts()
+    facts = _SkillStoreFacts()
     eq: list[bool] = []
     conv_ref = None
     for allowed in _ALLOWED_SOURCES:
@@ -289,7 +289,7 @@ def _check_conflict(
     entries: list[tuple[bool, Any]], clean_name: str, message: Any,
 ) -> None:
     """Same-name conflict scan; ``entries`` are (skip, record)."""
-    facts = _Facts()
+    facts = _SkillStoreFacts()
     target = facts.token(clean_name.casefold())
     existing: list[dict[str, Any]] = []
     for skip, record in entries:
@@ -365,7 +365,7 @@ class SkillStore(JsonDocumentStoreMixin):
     def find_by_name(self, name: str) -> Optional[dict[str, Any]]:
         clean_name = normalize_name(name)
         records = self.list_records()
-        facts = _Facts()
+        facts = _SkillStoreFacts()
         target = facts.token(clean_name.casefold())
         rows: list[dict[str, Any]] = []
         for record in records:
@@ -440,7 +440,7 @@ class SkillStore(JsonDocumentStoreMixin):
                 )
                 stamp = _now()
                 skill_id = f"skill_{uuid.uuid4().hex[:12]}"
-                facts = _Facts()
+                facts = _SkillStoreFacts()
                 params: dict[str, Any] = {}
                 local: dict[str, Any] = {}
                 params["version"], local["version"] = _text_fact(
@@ -654,7 +654,7 @@ class SkillStore(JsonDocumentStoreMixin):
                 record = document["skills"].get(skill_id)
                 if not isinstance(record, dict):
                     raise SkillNotFound(skill_id)
-                facts = _Facts()
+                facts = _SkillStoreFacts()
                 params: dict[str, Any] = {}
                 local: dict[str, Any] = {}
 

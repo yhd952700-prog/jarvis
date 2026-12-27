@@ -196,7 +196,7 @@ def _judge(method: str, facts: dict[str, Any],
     return verdict
 
 
-class _Probe:
+class _ContextBudgetProbe:
     """Legacy-order probe state: facts for the TS
     core and captured probe errors. Probing stops
     at the first potential refusal or probe error,
@@ -234,7 +234,7 @@ def resolve_context_window(
     ModelConfig 目前没有 ``context_window`` 字段，调用方可先传 ``None``。
     判定在 TS 核心；本适配按旧序探针并在首个潜在定案处停探。
     """
-    probe = _Probe()
+    probe = _ContextBudgetProbe()
     env_value: int | None = None
     raw = ""
     stage = "env_probe"
@@ -333,7 +333,7 @@ def deterministic_summary(
     分层/去重/截断判定在 TS 核心；本适配按旧序
     探针候选（标签/句切/提示词/首句），原文不进 IPC。
     """
-    probe = _Probe()
+    probe = _ContextBudgetProbe()
     candidates: list[dict[str, Any]] = []
     texts: list[str] = []
     eq_ids: dict[str, int] = {}
@@ -450,7 +450,7 @@ def trim_history(
     分组/装填/拟合/摘要合并截断判定在 TS 核心；
     本适配按旧序分阶段探针，原文不进 IPC。
     """
-    probe = _Probe()
+    probe = _ContextBudgetProbe()
     stage = "window_probe"
     items: list[Any] = []
     second_items: list[Any] = []
@@ -620,7 +620,7 @@ def trim_history(
         header = f"\n\n## 早期对话摘要（已省略 {dropped_turns} 轮）\n"
         available = budget - base_tokens - used_tokens - \
             estimate_tokens(header)
-        finish = _Probe()
+        finish = _ContextBudgetProbe()
         stage = "truncate_probe"
         try:
             summary_truthy = bool(summary)
@@ -662,7 +662,7 @@ def trim_history(
     for index in selected_indices:
         messages.append(items[index])
     messages.append({"role": "user", "content": current_message})
-    counts = _Probe()
+    counts = _ContextBudgetProbe()
     stage = "counts_probe"
     try:
         block_estimate = estimate_tokens(summary_block)

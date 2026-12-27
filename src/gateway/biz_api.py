@@ -31,6 +31,7 @@ from typing import Any, List, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 
+from .space_in import SpaceIn
 from ..ai import (contract_expiry, image_batch, seo_check, social_queue,
                   supplier_compare)
 from ..company_space import SPACE_WRITE_ROLES
@@ -80,10 +81,6 @@ def _decode_b64(text: str) -> bytes:
     except (binascii.Error, ValueError) as exc:
         raise HTTPException(422, detail="data_b64 不是合法 base64") \
             from exc
-
-
-class SpaceIn(BaseModel):
-    space_id: str = Field(min_length=1, max_length=128)
 
 
 # ---------------------------------------------------------- 合同到期提醒

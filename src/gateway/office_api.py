@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from .space_in import SpaceIn
 from ..company_space import SPACE_WRITE_ROLES
 from ..office import OfficeError
 from ..office.business_card import (parse_business_card_text, parse_vcard,
@@ -149,10 +150,6 @@ class DocCommentIn(BaseModel):
     body: str = Field(min_length=1, max_length=4000)
     anchor: Optional[Dict[str, Any]] = None
     parent_id: Optional[str] = Field(default=None, max_length=64)
-
-
-class SpaceIn(BaseModel):
-    space_id: str = Field(min_length=1, max_length=128)
 
 
 @router.get("/doc-comments")

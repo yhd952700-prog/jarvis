@@ -11481,7 +11481,7 @@ components:
           type: array
       title: AllowlistReplaceIn
       type: object
-    src__gateway__inbox_triage__RunBody:
+    src__gateway__inbox_triage__InboxRunBody:
       properties:
         space_id:
           anyOf:
@@ -11489,9 +11489,9 @@ components:
             type: string
           - type: 'null'
           title: Space Id
-      title: RunBody
+      title: InboxRunBody
       type: object
-    src__gateway__knowledge_enterprise__SearchRequest:
+    src__gateway__knowledge_enterprise__EnterpriseKnowledgeSearchRequest:
       properties:
         category_id:
           default: ''
@@ -11530,7 +11530,7 @@ components:
           type: integer
       required:
       - query
-      title: SearchRequest
+      title: EnterpriseKnowledgeSearchRequest
       type: object
     LanAccessEnableRequest:
       properties:
@@ -11717,7 +11717,7 @@ components:
       - migration_id
       title: TaskMigrationRollbackRequest
       type: object
-    src__gateway__voice__TranslateRequest:
+    src__gateway__voice__VoiceTranslateRequest:
       properties:
         agent_id:
           default: ''
@@ -11747,7 +11747,7 @@ components:
       required:
       - text
       - target_language
-      title: TranslateRequest
+      title: VoiceTranslateRequest
       type: object
     WorkbenchMigrateRequest:
       properties:
@@ -38246,7 +38246,7 @@ paths:
           application/json:
             schema:
               anyOf:
-              - $ref: '#/components/schemas/src__gateway__inbox_triage__RunBody'
+              - $ref: '#/components/schemas/src__gateway__inbox_triage__InboxRunBody'
               - type: 'null'
               title: Body
       responses:
@@ -41173,7 +41173,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/src__gateway__knowledge_enterprise__SearchRequest'
+              $ref: '#/components/schemas/src__gateway__knowledge_enterprise__EnterpriseKnowledgeSearchRequest'
         required: true
       responses:
         '200':
@@ -70149,7 +70149,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/src__gateway__voice__TranslateRequest'
+              $ref: '#/components/schemas/src__gateway__voice__VoiceTranslateRequest'
         required: true
       responses:
         '200':

@@ -264,7 +264,7 @@ class DocumentUpdate(BaseModel):
     source_ref: Optional[str] = Field(default=None, max_length=500)
 
 
-class SearchRequest(BaseModel):
+class EnterpriseKnowledgeSearchRequest(BaseModel):
     # query/top_k 上限对齐 /v1/knowledge 孪生面与 service.search 钳制。
     query: str = Field(min_length=1, max_length=8000)
     category_id: str = Field(default="", max_length=128)
@@ -560,7 +560,7 @@ def download_document(
 
 @router.post("/search")
 def search_documents(
-    payload: SearchRequest, viewer: Viewer = Depends(require_viewer)
+    payload: EnterpriseKnowledgeSearchRequest, viewer: Viewer = Depends(require_viewer)
 ) -> Dict[str, Any]:
     return _call(
         service.search,

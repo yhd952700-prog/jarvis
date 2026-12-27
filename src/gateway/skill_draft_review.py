@@ -96,7 +96,7 @@ def _iso(epoch: Any) -> str:
             time.time(), tz=UTC).isoformat()
 
 
-class _Facts:
+class _SkillDraftFacts:
     """Typed-fact extraction: captured conversion errors
     replay only when the TS core reaches them in the old
     evaluation order; equality tokens keep text local."""
@@ -128,7 +128,7 @@ def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
     return contract.judge(method, "", params)
 
 
-def _status_fact(facts: _Facts, produce: Callable[[], Any],
+def _status_fact(facts: _SkillDraftFacts, produce: Callable[[], Any],
                  values: tuple[str, ...]) -> tuple[dict[str, Any], str]:
     ref, text = facts.capture(lambda: _text(produce()).lower())
     text = text or ""
@@ -136,21 +136,21 @@ def _status_fact(facts: _Facts, produce: Callable[[], Any],
             "present": bool(text)}, text
 
 
-def _text_fact(facts: _Facts,
+def _text_fact(facts: _SkillDraftFacts,
                produce: Callable[[], Any]) -> tuple[dict[str, Any], str]:
     ref, text = facts.capture(lambda: _text(produce()))
     text = text or ""
     return {"conv_ref": ref, "present": bool(text)}, text
 
 
-def _clip_fact(facts: _Facts,
+def _clip_fact(facts: _SkillDraftFacts,
                produce: Callable[[], Any]) -> tuple[dict[str, Any], str]:
     ref, text = facts.capture(lambda: _collapsed(produce()))
     text = text or ""
     return {"conv_ref": ref, "length": len(text)}, text
 
 
-def _id_facts(facts: _Facts, row: dict[str, Any],
+def _id_facts(facts: _SkillDraftFacts, row: dict[str, Any],
               key: str) -> tuple[dict[str, Any], dict[str, Any], str]:
     cond, cond_text = _text_fact(facts, lambda: row.get(key))
     if cond_text:
@@ -168,7 +168,7 @@ def build_goal_retrospective(
     判定在 TS 核心（见模块头）；本函数只抽 typed facts 并按
     核心证据计划本地回填原文。核心不可用抛错（fail-closed）。
     """
-    facts = _Facts()
+    facts = _SkillDraftFacts()
     if not isinstance(entry, dict):
         verdict = _judge("goal", {"is_dict": False})
         facts.replay(verdict)
@@ -397,7 +397,7 @@ def on_team_task_failure_retrospective(
     （fail-closed，不编造复盘），不拖垮派活。
     """
     try:
-        facts = _Facts()
+        facts = _SkillDraftFacts()
         error_fact, collapsed = _clip_fact(facts, lambda: error_text)
         title_fact, title_text = _text_fact(facts, lambda: task_title)
         verdict = _judge("team_failure", {
@@ -451,7 +451,7 @@ def build_workflow_retrospective(
     判定在 TS 核心（见模块头）；本函数只抽 typed facts 并按
     核心证据计划本地回填原文。核心不可用抛错（fail-closed）。
     """
-    facts = _Facts()
+    facts = _SkillDraftFacts()
     if not isinstance(run, dict):
         verdict = _judge("workflow", {"is_dict": False})
         facts.replay(verdict)

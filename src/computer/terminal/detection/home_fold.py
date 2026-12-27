@@ -18,13 +18,13 @@ import re
 import sys
 
 
-class _Facts:
+class _HomeFoldFacts:
     @staticmethod
     def os_family():
         return "win32" if sys.platform.startswith("win") else "posix"
 
 
-facts = _Facts()
+facts = _HomeFoldFacts()
 
 
 # Shell metacharacters, quotes, and whitespace that terminate a path token.

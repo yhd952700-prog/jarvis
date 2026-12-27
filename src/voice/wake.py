@@ -295,7 +295,7 @@ def _safe_extract_tar(tf: tarfile.TarFile, dest_dir: Path) -> None:
             _write_member_file(source, dest_dir, target)
 
 
-class _DownloadState:
+class _WakeDownloadState:
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.running = False
@@ -305,7 +305,7 @@ class _DownloadState:
         self.done = False
 
 
-_DOWNLOAD = _DownloadState()
+_DOWNLOAD = _WakeDownloadState()
 
 
 def _download_small_model() -> None:

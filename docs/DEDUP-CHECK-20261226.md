@@ -379,3 +379,24 @@ regen 等价性待 CI 验）。守卫
 剩余如实：同名 8 组（RunBody/SearchRequest/SpaceIn/
 TranslateRequest 与私有 _DownloadState/_Facts/_Probe/_Probes），
 后续逐组复审；A57/B1/C44 不清零，B15 真门不变。
+
+## dedup-check-q 续批（2026-12-26，同名清零）
+复扫 src 顶层类 3956、唯一名 3941、同名 8 组；处置后
+3951/3951/**0 组**（SpaceIn 六份合一净减 5）。
+- SpaceIn 六份完全相同定义（biz/intelligence/office/
+  tech_cluster/data/life）合并唯一权威
+  `src/gateway/space_in.py`，六模块 import 同一类，
+  子类与 openapi SpaceIn schema 不变，身份实证同一对象。
+- RunBody 唯一 `src/gateway/golden_api`；收件箱
+  →`InboxRunBody`。
+- SearchRequest 唯一 `src/api/routes/knowledge`；企业知识
+  →`EnterpriseKnowledgeSearchRequest`（调用方测试同步）。
+- TranslateRequest 唯一 `src/gateway/plugins`；语音
+  →`VoiceTranslateRequest`。
+- 私有类全改域名前缀：_Voiceprint/_WakeDownloadState、
+  _SkillDraft/_SkillStore/_HomeFoldFacts、
+  _ContextBudget/_Decision/_EvaluatePlan/_RecommendIntentProbe、
+  _EmailRule/_SeoProbes。
+openapi.yaml 三 schema 名/引用/title 同轮同步（regen 等价待 CI）。
+守卫 `tests/test_dedup_check_q_guards.py`（先红 2 后绿）。
+同名类清零；A57/B1/C44 不清零，B15 真门不变。

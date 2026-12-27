@@ -182,7 +182,7 @@ def _calendar_conflicts(viewer: Any) -> List[Dict[str, Any]]:
     return items
 
 
-class RunBody(BaseModel):
+class InboxRunBody(BaseModel):
     space_id: Optional[str] = Field(default=None, max_length=200)
 
 
@@ -259,7 +259,7 @@ def build_router(
                 "by_category": by_category}
 
     @router.post("/run")
-    def run_triage(body: Optional[RunBody] = None,
+    def run_triage(body: Optional[InboxRunBody] = None,
                    viewer: Any = Depends(write_dependency)) -> Dict[str, Any]:
         """对可见未分诊消息落盘分类；已分诊不覆盖人工改动（幂等）。"""
         from src.ai.inbox_triage import classify_message

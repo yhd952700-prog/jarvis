@@ -655,7 +655,7 @@ async def voice_diarize(
     }
 
 
-class TranslateRequest(BaseModel):
+class VoiceTranslateRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=5000)
     target_language: str = Field(..., min_length=1, max_length=50)
     source_language: str = Field(default="auto", max_length=50)
@@ -665,7 +665,7 @@ class TranslateRequest(BaseModel):
 
 @router.post("/translate")
 async def voice_translate(
-    body: TranslateRequest,
+    body: VoiceTranslateRequest,
     context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """文本翻译（模型网关档；凭证只经 Model Hub 引用，不出网关）。"""

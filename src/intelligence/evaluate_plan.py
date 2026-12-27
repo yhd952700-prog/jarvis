@@ -107,7 +107,7 @@ def _space_gate(method: str, space_id: Any) -> str:
     return envelope
 
 
-class _Probe:
+class _EvaluatePlanProbe:
     """Legacy-order probe state: facts for the TS
     core, captured errors and refusal messages
     rendered locally. Probing stops at the first
@@ -139,7 +139,7 @@ class _Probe:
                       self.errors, self.refusals)
 
 
-def _finite(probe: _Probe, value: Any, name: str,
+def _finite(probe: _EvaluatePlanProbe, value: Any, name: str,
             action: str) -> float | None:
     """Probe finite_number in legacy order."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -156,7 +156,7 @@ def _finite(probe: _Probe, value: Any, name: str,
     return out
 
 
-def _get(probe: _Probe, obj: Any, key: str,
+def _get(probe: _EvaluatePlanProbe, obj: Any, key: str,
          default: Any = _MISSING) -> Any:
     try:
         if default is _MISSING:
@@ -167,7 +167,7 @@ def _get(probe: _Probe, obj: Any, key: str,
         return None
 
 
-def _same_space(probe: _Probe, space: Any, items: Any,
+def _same_space(probe: _EvaluatePlanProbe, space: Any, items: Any,
                 name: str) -> tuple[list[Any], int]:
     """Probe same_space_items in legacy order."""
     if not isinstance(items, list):
@@ -208,7 +208,7 @@ def _same_space(probe: _Probe, space: Any, items: Any,
     return kept, dropped
 
 
-def _text_ok(probe: _Probe, value: Any, source: str) -> bool:
+def _text_ok(probe: _EvaluatePlanProbe, value: Any, source: str) -> bool:
     """Probe ``isinstance(value, str) and value.strip()``."""
     if not isinstance(value, str):
         return False
@@ -226,7 +226,7 @@ def _codepoints(value: str) -> list[int]:
 def eval_verdict(space_id: str, *, deterministic_checks: Any,
                  judge_score: Any = None) -> dict:
     envelope = _space_gate("eval_verdict", space_id)
-    probe = _Probe("eval")
+    probe = _EvaluatePlanProbe("eval")
     kept, dropped = _same_space(
         probe, space_id, deterministic_checks, "checks")
     judge: float | None = None
@@ -279,7 +279,7 @@ def eval_verdict(space_id: str, *, deterministic_checks: Any,
 def plan_validate(space_id: str, *, steps: Any,
                   resource_caps: Any = None) -> dict:
     envelope = _space_gate("plan_validate", space_id)
-    probe = _Probe("plan")
+    probe = _EvaluatePlanProbe("plan")
     kept, dropped = _same_space(probe, space_id, steps, "steps")
     if not probe.stopped and not kept:
         probe.refuse("refuse_steps", "steps required")
@@ -518,7 +518,7 @@ def clarification_policy(space_id: str, *, missing_params: Any,
                          risk: str, reversible: Any,
                          ambiguity: Any = False) -> dict:
     envelope = _space_gate("clarification_policy", space_id)
-    probe = _Probe("clarification")
+    probe = _EvaluatePlanProbe("clarification")
     missing: list[Any] = []
     if not isinstance(missing_params, list):
         probe.refuse("refuse_missing",
@@ -597,7 +597,7 @@ def conflict_scan(space_id: str, *, records: Any) -> dict:
     """Same key, different values -> side-by-side
     conflict, never auto-fix."""
     envelope = _space_gate("conflict_scan", space_id)
-    probe = _Probe("conflict")
+    probe = _EvaluatePlanProbe("conflict")
     kept, dropped = _same_space(probe, space_id, records, "records")
     groups: list[dict[str, Any]] = []
     by_key: dict[Any, int] = {}

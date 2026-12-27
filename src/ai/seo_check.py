@@ -94,7 +94,7 @@ def _save(state: dict[str, Any], path: Path | None = None) -> None:
     atomic_write_json(_store_path(path), state)
 
 
-class _Probes:
+class _SeoProbes:
     """Capture conversion/probe errors for TS-order replay."""
 
     def __init__(self) -> None:
@@ -120,7 +120,7 @@ def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
 
 
 def _space_fact(space_id: Any,
-                probes: _Probes) -> tuple[str, dict[str, Any]]:
+                probes: _SeoProbes) -> tuple[str, dict[str, Any]]:
     space, ref = probes.run(
         lambda: str(space_id or "").strip(), "")
     fact: dict[str, Any] = {"space_present": bool(space)}
@@ -130,7 +130,7 @@ def _space_fact(space_id: Any,
 
 
 def _require_space(space_id: Any) -> str:
-    probes = _Probes()
+    probes = _SeoProbes()
     space, fact = _space_fact(space_id, probes)
     verdict = _judge("validate_space", fact)
     probes.raise_replay(verdict)
@@ -156,7 +156,7 @@ def analyze(*, space_id: str, title: str, body: str,
             keywords: list[str] | None = None,
             meta_description: str = "",
             path: Path | None = None) -> dict[str, Any]:
-    probes = _Probes()
+    probes = _SeoProbes()
     space, space_fact = _space_fact(space_id, probes)
 
     def _body() -> tuple[str, bool]:

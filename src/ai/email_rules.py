@@ -68,7 +68,7 @@ _ENABLED_CANDIDATES = ("1", "true", "yes", "on")
 _ACTION_CANDIDATES = ("create_task", "create_task_and_summarize")
 
 
-class _Probes:
+class _EmailRuleProbes:
     """Capture conversion/probe errors for TS-order replay."""
 
     def __init__(self) -> None:
@@ -95,7 +95,7 @@ def _judge(phase: str, params: dict[str, Any]) -> dict[str, Any]:
         {"phase": phase, **params})
 
 
-def _enabled_matches(probes: _Probes) -> tuple[list[bool], int | None]:
+def _enabled_matches(probes: _EmailRuleProbes) -> tuple[list[bool], int | None]:
     def _probe() -> list[bool]:
         normalized = (
             os.environ.get(EMAIL_RULES_ENABLED_ENV) or ""
@@ -108,7 +108,7 @@ def _enabled_matches(probes: _Probes) -> tuple[list[bool], int | None]:
 
 def email_rules_enabled() -> bool:
     """自动处理开关：默认关；只有显式设 1/true 才开（建的是草稿也要他点头才开）。"""
-    probes = _Probes()
+    probes = _EmailRuleProbes()
     matches, ref = _enabled_matches(probes)
     params: dict[str, Any] = {"matches": matches}
     if ref is not None:
@@ -131,7 +131,7 @@ def mailbox_status() -> Dict[str, Any]:
         connected = bool(google.get("configured"))
     except Exception:  # noqa: BLE001 - 接入层导入失败按未接通报，不许假装接通
         google, connected = {}, False
-    probes = _Probes()
+    probes = _EmailRuleProbes()
     matches, ref = _enabled_matches(probes)
     params: dict[str, Any] = {"connected": connected, "matches": matches}
     if ref is not None:
@@ -212,7 +212,7 @@ class EmailRule:
 
     @classmethod
     def from_dict(cls, raw: Dict[str, Any]) -> "EmailRule":
-        probes = _Probes()
+        probes = _EmailRuleProbes()
         fields = (
             "id", "name", "sender_contains", "subject_contains",
             "subject_regex", "body_contains", "action",
@@ -340,7 +340,7 @@ def save_rules(rules: List[EmailRule], path: Optional[Path] = None) -> Path:
 def add_rule(rule: EmailRule, path: Optional[Path] = None) -> EmailRule:
     """追加一条规则（没给 id 就生成一个）。"""
     rules = load_rules(path)
-    probes = _Probes()
+    probes = _EmailRuleProbes()
     id_present, ref = probes.run(lambda: bool(rule.id), False)
     params: dict[str, Any] = {"id_present": id_present}
     if ref is not None:
@@ -394,7 +394,7 @@ def _body_contained(email: EmailMessage, rule: EmailRule) -> bool:
 
 def match_rule(email: EmailMessage, rule: EmailRule) -> bool:
     """一条规则是否命中：所有写了的条件都要满足（AND），没写条件不算命中。"""
-    probes = _Probes()
+    probes = _EmailRuleProbes()
     enabled, ref = probes.run(lambda: bool(rule.enabled), False)
     conditions: list[dict[str, Any]] = []
     if ref is None and enabled:
@@ -506,7 +506,7 @@ def process_incoming_email(
             "summary": None,
             "note": "没有规则命中这封邮件，没建任务。",
         }
-    probes = _Probes()
+    probes = _EmailRuleProbes()
     needs_summary, ref = probes.run(
         lambda: bool(matched.action == "create_task_and_summarize"),
         False)

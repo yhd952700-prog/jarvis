@@ -579,7 +579,7 @@ def delete_enrollment(principal: str) -> bool:
 # --------------------------------------------------------------------------- #
 
 
-class _DownloadState:
+class _VoiceprintDownloadState:
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.running = False
@@ -589,7 +589,7 @@ class _DownloadState:
         self.done = False
 
 
-_DOWNLOAD = _DownloadState()
+_DOWNLOAD = _VoiceprintDownloadState()
 
 
 def _download_model() -> None:

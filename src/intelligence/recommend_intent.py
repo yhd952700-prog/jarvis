@@ -112,7 +112,7 @@ def _space_gate(method: str, space_id: Any) -> str:
     return envelope
 
 
-class _Probe:
+class _RecommendIntentProbe:
     """Legacy-order probe state: facts for the TS
     core, captured errors and refusal messages
     rendered locally. Probing stops at the first
@@ -144,7 +144,7 @@ class _Probe:
                       self.errors, self.refusals)
 
 
-def _finite(probe: _Probe, value: Any, name: str,
+def _finite(probe: _RecommendIntentProbe, value: Any, name: str,
             action: str) -> float | None:
     """Probe finite_number in legacy order."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -161,7 +161,7 @@ def _finite(probe: _Probe, value: Any, name: str,
     return out
 
 
-def _get(probe: _Probe, obj: Any, key: str,
+def _get(probe: _RecommendIntentProbe, obj: Any, key: str,
          default: Any = _MISSING) -> Any:
     try:
         if default is _MISSING:
@@ -172,7 +172,7 @@ def _get(probe: _Probe, obj: Any, key: str,
         return None
 
 
-def _same_space(probe: _Probe, space: Any, items: Any,
+def _same_space(probe: _RecommendIntentProbe, space: Any, items: Any,
                 name: str) -> tuple[list[Any], int]:
     """Probe same_space_items in legacy order."""
     if not isinstance(items, list):
@@ -213,7 +213,7 @@ def _same_space(probe: _Probe, space: Any, items: Any,
     return kept, dropped
 
 
-def _text_ok(probe: _Probe, value: Any, source: str) -> bool:
+def _text_ok(probe: _RecommendIntentProbe, value: Any, source: str) -> bool:
     """Probe ``isinstance(value, str) and value.strip()``."""
     if not isinstance(value, str):
         return False
@@ -231,7 +231,7 @@ def _codepoints(value: str) -> list[int]:
 def rule_recommend(space_id: str, *, items: Any,
                    preferences: Any) -> dict:
     envelope = _space_gate("rule_recommend", space_id)
-    probe = _Probe("recommend")
+    probe = _RecommendIntentProbe("recommend")
     prefs: dict[str, float] = {}
     if not isinstance(preferences, dict):
         probe.refuse("refuse_preferences",
@@ -356,7 +356,7 @@ def rule_recommend(space_id: str, *, items: Any,
 
 def intent_gate(space_id: str, *, text: str) -> dict:
     envelope = _space_gate("intent_gate", space_id)
-    probe = _Probe("intent")
+    probe = _RecommendIntentProbe("intent")
     lowered_points: list[int] = []
     if not _text_ok(probe, text, "text_probe"):
         if not probe.stopped:
@@ -385,7 +385,7 @@ def intent_gate(space_id: str, *, text: str) -> dict:
 
 def emotion_triage(space_id: str, *, messages: Any) -> dict:
     envelope = _space_gate("emotion_triage", space_id)
-    probe = _Probe("emotion")
+    probe = _RecommendIntentProbe("emotion")
     kept, dropped = _same_space(probe, space_id, messages,
                                 "messages")
     ids: list[Any] = []
@@ -453,7 +453,7 @@ def emotion_triage(space_id: str, *, messages: Any) -> dict:
             "auto_replied": verdict.get("auto_replied")}
 
 
-def _member_fact(probe: _Probe, value: Any,
+def _member_fact(probe: _RecommendIntentProbe, value: Any,
                  allowed: Any) -> tuple[str, list[int], bool]:
     """Probe set/tuple membership; TS re-decides
     from codepoints for exact strings."""
@@ -470,7 +470,7 @@ def _member_fact(probe: _Probe, value: Any,
 
 def multimodal_manifest(space_id: str, *, items: Any) -> dict:
     envelope = _space_gate("multimodal_manifest", space_id)
-    probe = _Probe("manifest")
+    probe = _RecommendIntentProbe("manifest")
     kept, dropped = _same_space(probe, space_id, items, "items")
     rows: list[dict[str, Any]] = []
     modalities: list[Any] = []

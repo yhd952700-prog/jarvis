@@ -8,7 +8,7 @@ from pydantic import ValidationError
 def test_enterprise_models_bounded():
     from src.gateway.knowledge_enterprise import (
         MemoryCreate,
-        SearchRequest,
+        EnterpriseKnowledgeSearchRequest,
         TextIngest,
     )
 
@@ -21,19 +21,19 @@ def test_enterprise_models_bounded():
     with pytest.raises(ValidationError):
         TextIngest(text="ok", expiry_notice_days=3651)
     with pytest.raises(ValidationError):
-        SearchRequest(query="q" * 8001)
+        EnterpriseKnowledgeSearchRequest(query="q" * 8001)
     with pytest.raises(ValidationError):
-        SearchRequest(query="q", top_k=51)
+        EnterpriseKnowledgeSearchRequest(query="q", top_k=51)
     with pytest.raises(ValidationError):
-        SearchRequest(query="q", top_k=0)
+        EnterpriseKnowledgeSearchRequest(query="q", top_k=0)
     with pytest.raises(ValidationError):
-        SearchRequest(query="q", min_score=1.5)
+        EnterpriseKnowledgeSearchRequest(query="q", min_score=1.5)
     with pytest.raises(ValidationError):
         MemoryCreate(content="x" * 20_001)
     with pytest.raises(ValidationError):
         MemoryCreate(content="ok", confidence=2.0)
     # in-bounds still accepted
-    assert SearchRequest(query="q", top_k=50).top_k == 50
+    assert EnterpriseKnowledgeSearchRequest(query="q", top_k=50).top_k == 50
     assert MemoryCreate(content="ok", confidence=1.0).confidence == 1.0
 
 

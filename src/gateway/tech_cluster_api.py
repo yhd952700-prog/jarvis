@@ -22,8 +22,9 @@ import binascii
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import Field
 
+from .space_in import SpaceIn
 from ..common import (
     canary_gate,
     capacity_budget,
@@ -90,10 +91,6 @@ def _read_gate(ctx: AccountContext, space_id: str) -> str:
 def _write_gate(ctx: AccountContext, space_id: str) -> str:
     require_space_context(ctx, space_id, SPACE_WRITE_ROLES)
     return space_id
-
-
-class SpaceIn(BaseModel):
-    space_id: str = Field(min_length=1, max_length=128)
 
 
 # ---------------------------------------------------------------- 总览

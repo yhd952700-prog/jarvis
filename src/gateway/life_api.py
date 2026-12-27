@@ -18,8 +18,9 @@ from datetime import date
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import Field
 
+from .space_in import SpaceIn
 from ..company_space import SPACE_WRITE_ROLES
 from ..life import care, health_remind, household, shopping, study, trips
 from ..life._common import LifeError
@@ -65,10 +66,6 @@ def _owner_gate(ctx: AccountContext, space_id: str,
             status_code=403,
             detail="健康提醒仅 Owner 本人可访问，Bot/成员不可读")
     return space_id
-
-
-class SpaceIn(BaseModel):
-    space_id: str = Field(min_length=1, max_length=128)
 
 
 def _today(value: Optional[str]) -> str:

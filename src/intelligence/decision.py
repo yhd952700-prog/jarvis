@@ -108,7 +108,7 @@ def _space_gate(method: str, space_id: Any) -> str:
     return envelope
 
 
-class _Probe:
+class _DecisionProbe:
     """Legacy-order probe state: facts for the TS
     core, captured errors and refusal messages
     rendered locally. Probing stops at the first
@@ -140,7 +140,7 @@ class _Probe:
                       self.errors, self.refusals)
 
 
-def _text_ok(probe: _Probe, value: Any, source: str) -> bool:
+def _text_ok(probe: _DecisionProbe, value: Any, source: str) -> bool:
     """Probe ``isinstance(value, str) and value.strip()``."""
     if not isinstance(value, str):
         return False
@@ -151,7 +151,7 @@ def _text_ok(probe: _Probe, value: Any, source: str) -> bool:
         return False
 
 
-def _finite(probe: _Probe, value: Any, name: str,
+def _finite(probe: _DecisionProbe, value: Any, name: str,
             action: str) -> float | None:
     """Probe finite_number in legacy order."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -168,7 +168,7 @@ def _finite(probe: _Probe, value: Any, name: str,
     return out
 
 
-def _nonneg(probe: _Probe, value: Any, name: str,
+def _nonneg(probe: _DecisionProbe, value: Any, name: str,
             action: str) -> int | None:
     """Probe nonneg_int; return the count capped
     for IPC (the TS core only compares it against
@@ -190,7 +190,7 @@ def _nonneg(probe: _Probe, value: Any, name: str,
     return value if value < 1000000 else 1000000
 
 
-def _get(probe: _Probe, obj: Any, key: str,
+def _get(probe: _DecisionProbe, obj: Any, key: str,
          default: Any = _MISSING) -> Any:
     try:
         if default is _MISSING:
@@ -201,7 +201,7 @@ def _get(probe: _Probe, obj: Any, key: str,
         return None
 
 
-def _same_space(probe: _Probe, space: Any, items: Any,
+def _same_space(probe: _DecisionProbe, space: Any, items: Any,
                 name: str) -> tuple[list[Any], int]:
     """Probe same_space_items in legacy order."""
     if not isinstance(items, list):
@@ -246,7 +246,7 @@ def forecast_decision_gate(space_id: str, *, sample_count: Any,
                            forecast: Any, action_kind: str) -> dict:
     """Gate a forecast-backed decision; never executes the action."""
     envelope = _space_gate("forecast_decision_gate", space_id)
-    probe = _Probe("forecast")
+    probe = _DecisionProbe("forecast")
     capped = _nonneg(probe, sample_count, "sample_count",
                      "refuse_sample_count")
     confidence: float | None = None
@@ -308,7 +308,7 @@ def forecast_decision_gate(space_id: str, *, sample_count: Any,
 def score_options(space_id: str, *, options: Any, weights: Any) -> dict:
     """Explicit-weight MCDA scoring; evidence required per option."""
     envelope = _space_gate("score_options", space_id)
-    probe = _Probe("score")
+    probe = _DecisionProbe("score")
     clean: dict[str, float] = {}
     if not isinstance(weights, dict):
         probe.refuse("refuse_weights", "weights required")
@@ -495,7 +495,7 @@ def score_options(space_id: str, *, options: Any, weights: Any) -> dict:
 def risk_signals(space_id: str, *, signals: Any) -> dict:
     """Rule-based risk register; no probability without enough samples."""
     envelope = _space_gate("risk_signals", space_id)
-    probe = _Probe("risk")
+    probe = _DecisionProbe("risk")
     kept, dropped = _same_space(
         probe, space_id, signals, "signals")
     names: list[Any] = []
@@ -605,7 +605,7 @@ def opportunity_cards(space_id: str, *, signals: Any, now: Any = None) -> dict:
     this only dedupes, requires source+timestamp, flags staleness.
     """
     envelope = _space_gate("opportunity_cards", space_id)
-    probe = _Probe("opportunity")
+    probe = _DecisionProbe("opportunity")
     kept, dropped = _same_space(
         probe, space_id, signals, "signals")
     moment: Any = None
