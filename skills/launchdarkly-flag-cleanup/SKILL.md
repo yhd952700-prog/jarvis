@@ -19,7 +19,7 @@ metadata:
 
 You're using a skill that will guide you through safely removing a feature flag from a codebase while preserving production behavior. Your job is to explore the codebase to understand how the flag is used, query LaunchDarkly to determine the correct forward value, remove the flag code cleanly, and verify the result.
 
-If you haven't already identified which flag to clean up, use the [flag discovery skill](../launchdarkly-flag-discovery/SKILL.md) first to audit the landscape and find candidates.
+If you haven't already identified which flag to clean up, use the flag discovery skill first to audit the landscape and find candidates.
 
 ## Prerequisites
 

@@ -40,9 +40,9 @@ Comprehensive guidance for ClickHouse covering schema design, query optimization
 
 Before querying ClickHouse, agents must establish a connection and follow the discovery workflow:
 
-1. `rules/agent-connect-mcp.md` - Connection setup (MCP + CLI), credential discovery, output format selection
-2. `rules/agent-discovery-schema.md` - **CRITICAL**: 7-step schema discovery workflow
-3. `rules/agent-query-safety.md` - **CRITICAL**: LIMIT, timeouts, progressive exploration
+1. agent connect mcp - Connection setup (MCP + CLI), credential discovery, output format selection
+2. agent discovery schema - **CRITICAL**: 7-step schema discovery workflow
+3. agent query safety - **CRITICAL**: LIMIT, timeouts, progressive exploration
 
 **Every agent session should follow this sequence:**
 
@@ -67,15 +67,15 @@ If your system dispatches ClickHouse tasks to specialized subagents:
 
 **Read these rule files in order:**
 
-1. `rules/schema-pk-plan-before-creation.md` - ORDER BY is immutable
-2. `rules/schema-pk-cardinality-order.md` - Column ordering in keys
-3. `rules/schema-pk-prioritize-filters.md` - Filter column inclusion
-4. `rules/schema-types-native-types.md` - Proper type selection
-5. `rules/schema-types-minimize-bitwidth.md` - Numeric type sizing
-6. `rules/schema-types-lowcardinality.md` - LowCardinality usage
-7. `rules/schema-types-avoid-nullable.md` - Nullable vs DEFAULT
-8. `rules/schema-partition-low-cardinality.md` - Partition count limits
-9. `rules/schema-partition-lifecycle.md` - Partitioning purpose
+1. schema pk plan before creation - ORDER BY is immutable
+2. schema pk cardinality order - Column ordering in keys
+3. schema pk prioritize filters - Filter column inclusion
+4. schema types native types - Proper type selection
+5. schema types minimize bitwidth - Numeric type sizing
+6. schema types lowcardinality - LowCardinality usage
+7. schema types avoid nullable - Nullable vs DEFAULT
+8. schema partition low cardinality - Partition count limits
+9. schema partition lifecycle - Partitioning purpose
 
 **Check for:**
 - [ ] PRIMARY KEY / ORDER BY column order (low-to-high cardinality)
@@ -88,11 +88,11 @@ If your system dispatches ClickHouse tasks to specialized subagents:
 
 **Read these rule files:**
 
-1. `rules/query-join-choose-algorithm.md` - Algorithm selection
-2. `rules/query-join-filter-before.md` - Pre-join filtering
-3. `rules/query-join-use-any.md` - ANY vs regular JOIN
-4. `rules/query-index-skipping-indices.md` - Secondary index usage
-5. `rules/schema-pk-filter-on-orderby.md` - Filter alignment with ORDER BY
+1. query join choose algorithm - Algorithm selection
+2. query join filter before - Pre-join filtering
+3. query join use any - ANY vs regular JOIN
+4. query index skipping indices - Secondary index usage
+5. schema pk filter on orderby - Filter alignment with ORDER BY
 
 **Check for:**
 - [ ] Filters use ORDER BY prefix columns
@@ -104,11 +104,11 @@ If your system dispatches ClickHouse tasks to specialized subagents:
 
 Read the relevant files directly:
 
-1. `rules/query-index-text-native.md` - Native postings, version baseline, granularity, legacy indexes
-2. `rules/query-index-text-semantics.md` - Full search operation map, correctness, phrases, and capability boundaries
-3. `rules/query-index-text-analysis.md` - Tokenizers, languages, normalization, stemming, and stop words
-4. `rules/query-index-text-plan.md` - Direct read, hints, fallback, and EXPLAIN evidence
-5. `rules/query-index-text-lifecycle.md` - Existing-part materialization and migration
+1. query index text native - Native postings, version baseline, granularity, legacy indexes
+2. query index text semantics - Full search operation map, correctness, phrases, and capability boundaries
+3. query index text analysis - Tokenizers, languages, normalization, stemming, and stop words
+4. query index text plan - Direct read, hints, fallback, and EXPLAIN evidence
+5. query index text lifecycle - Existing-part materialization and migration
 
 For any full-text-search question, establish the search contract (tokens, substrings, phrases, language, fields, ranking), deployed version/build, and indexed expression. Native text indexes store row-ID postings: their large granularity does not restrict them to part-level decisions. Eligible predicates can be exact, candidate hints, or ordinary pruning; preserve the original match semantics.
 
@@ -123,11 +123,11 @@ Do not promise native BM25/fuzzy ranking, universal language segmentation, same-
 
 **Read these rule files:**
 
-1. `rules/insert-batch-size.md` - Batch sizing requirements
-2. `rules/insert-mutation-avoid-update.md` - UPDATE alternatives
-3. `rules/insert-mutation-avoid-delete.md` - DELETE alternatives
-4. `rules/insert-async-small-batches.md` - Async insert usage
-5. `rules/insert-optimize-avoid-final.md` - OPTIMIZE TABLE risks
+1. insert batch size - Batch sizing requirements
+2. insert mutation avoid update - UPDATE alternatives
+3. insert mutation avoid delete - DELETE alternatives
+4. insert async small batches - Async insert usage
+5. insert optimize avoid final - OPTIMIZE TABLE risks
 
 **Check for:**
 - [ ] Batch size 10K-100K rows per INSERT

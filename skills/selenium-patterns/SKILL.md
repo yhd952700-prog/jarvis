@@ -139,7 +139,7 @@ Exit code 0 is a pass, 1 is a failed objective, 2 is a setup or auth error, 3 is
 
 ## Reference and related skills
 
-- Debugging table and CI setup: [reference/playbook.md](reference/playbook.md)
+- Debugging table and CI setup: reference/playbook.md
 - TestMu AI cloud capabilities and devices: `shared/testmu-cloud-reference.md` in the agent-skills repository
 - To scaffold a new Selenium project or run on the TestMu AI cloud grid, use `selenium-skill`. For intermittent failures, use `flaky-test-fixes-skill`.
 

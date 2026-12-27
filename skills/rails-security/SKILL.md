@@ -21,7 +21,7 @@ Security practices for Ruby on Rails applications (Rails 7.1+ and 8.x). Rails is
 default in most places; the vulnerabilities that reach production usually come from opting
 out of a default rather than failing to add protection. This skill is the "how." For the
 decisions about which control to reach for, see the Ruby security rules —
-`rules/ruby/security.md` in this repository, installed as `rules/ecc/ruby/security.md`.
+security in this repository, installed as security.
 
 ## When to Activate
 

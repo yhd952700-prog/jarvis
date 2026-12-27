@@ -62,7 +62,7 @@ calls for.
 
 - **`elastic` CLI:** the [CLI operations](references/cli-operations.md) reference maps each shorthand to the equivalent
   `elastic` CLI command. Check the command's `--help` before adding flags a row doesn't show.
-- **mcp.elastic.co:** the [MCP operations](references/mcp-operations.md) reference maps each shorthand to the equivalent
+- **mcp.elastic.co:** the MCP operations reference maps each shorthand to the equivalent
   tool call.
   - Call `list_projects` first and pass the chosen project's `id` as `<project-id>`. Ask the user when several projects
     could apply, and skip any marked `restricted`. When no listed project is the one the user is working with,

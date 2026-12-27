@@ -86,23 +86,23 @@ Decide this before routing. The natural wording ("set up an alert for high laten
    "continuous profiling", "flame graph", "profile", "hotspot", "where does `<service>` spend CPU",
    "memory leak in `<service>`", "lock contention", "which services are profiled / send
    profiles" → **CloudWatch** (Profiles;
-   [cloudwatch/profiles.md](references/cloudwatch/profiles.md)). **PromQL** is in both
+   cloudwatch/profiles.md). **PromQL** is in both
    products — CloudWatch runs PromQL queries, alarms, and dashboard widgets, and Omni runs
    PromQL queries, alerts, and panels — so PromQL alone does not pick a product; the rest of
    the ask does. Either way, write and run the PromQL per
-   [cloudwatch/promql.md](references/cloudwatch/promql.md). A "log group" named inside an agent-evaluation request is the
+   cloudwatch/promql.md. A "log group" named inside an agent-evaluation request is the
    online-evaluation data source to verify, not a CloudWatch signal. A bare "alarm" (or "alert") with no other product
    signal is ambiguous — fall through to rule 3 and probe: a Space → Omni alert
-   ([alerts.md](references/cloudwatch-omni/alerts.md)); no Space → CloudWatch alarm
-   ([cloudwatch/alarms.md](references/cloudwatch/alarms.md)). Say in the answer what the
+   (alerts.md); no Space → CloudWatch alarm
+   (cloudwatch/alarms.md). Say in the answer what the
    probe found and which product that picks, and let the user switch before anything is
    built. A "PromQL **alarm**" is a
-   CloudWatch alarm on OTel metrics ([cloudwatch/alarms.md](references/cloudwatch/alarms.md)).
+   CloudWatch alarm on OTel metrics (cloudwatch/alarms.md).
 2. **Knowledge or how-to question** ("what is an Omni alert", "does Omni have an API",
    "how do alerts differ from alarms") → answer from the reference files directly. Do
    **not** probe the account, and do not divert to the other product. Whether a
    capability exists is a fact about the product, not the account.
-   [concepts.md](references/cloudwatch-omni/concepts.md) carries the full feature-equivalence matrix.
+   concepts.md carries the full feature-equivalence matrix.
 2a. **Authoring / how-to alert request** — "create / set up / write an Omni alert that
    fires when X", "how should I alert on Y" — with no Space or Region supplied and no
    go-ahead to actually create it, is a **HOW-TO** request. Deliver the authoring guidance

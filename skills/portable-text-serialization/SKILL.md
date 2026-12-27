@@ -59,13 +59,13 @@ Every `@portabletext/*` library accepts a `components` object with these keys:
 
 Read the rule file matching your framework:
 
-- **React / Next.js**: `rules/react.md` — `@portabletext/react` or `next-sanity`
-- **Svelte / SvelteKit**: `rules/svelte.md` — `@portabletext/svelte`
-- **Vue / Nuxt**: `rules/vue.md` — `@portabletext/vue`
-- **Astro**: `rules/astro.md` — `astro-portabletext`
-- **HTML (server-side)**: `rules/html.md` — `@portabletext/to-html`
-- **Markdown**: `rules/markdown.md` — `@portabletext/markdown`
-- **Plain text extraction**: `rules/plain-text.md` — `@portabletext/toolkit`
+- **React / Next.js**: react — `@portabletext/react` or `next-sanity`
+- **Svelte / SvelteKit**: svelte — `@portabletext/svelte`
+- **Vue / Nuxt**: vue — `@portabletext/vue`
+- **Astro**: astro — `astro-portabletext`
+- **HTML (server-side)**: html — `@portabletext/to-html`
+- **Markdown**: markdown — `@portabletext/markdown`
+- **Plain text extraction**: plain text — `@portabletext/toolkit`
 
 ### Additional Community Serializers
 

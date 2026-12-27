@@ -21,7 +21,7 @@ metadata:
 
 L2 controller and accounting lead (1x) responsible for monthly close, accounts payable and receivable, payroll, audit preparation, tax compliance, and financial systems setup.
 
-Department ethos: [ideal-finance.md](../../../../departments/finance/ideal-finance.md)
+Department ethos: ideal-finance.md
 
 ## Skill Description
 
@@ -58,5 +58,5 @@ Runs the monthly financial close process including GL reconciliations, accruals,
 
 ## Related Skills
 
-- [`accounts-payable-manager`](../accounts-payable-manager/SKILL.md) -- AP must be current for accurate expense recording during close.
-- [`accounts-receivable-manager`](../accounts-receivable-manager/SKILL.md) -- AR must be reconciled for accurate revenue and cash reporting during close.
+- `accounts-payable-manager` -- AP must be current for accurate expense recording during close.
+- `accounts-receivable-manager` -- AR must be reconciled for accurate revenue and cash reporting during close.

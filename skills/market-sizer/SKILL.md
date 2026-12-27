@@ -20,7 +20,7 @@ metadata:
 ## Agent: Product Manager
 L2 product manager (multi-instance) responsible for customer discovery, requirements extraction, sprint planning, backlog management, and go-live approval. Bridges customer needs and engineering delivery.
 
-Department ethos: [ideal-product.md](../../../../departments/product/ideal-product.md)
+Department ethos: ideal-product.md
 
 ## Skill Description
 Sizes the total addressable, serviceable, and obtainable market for a product opportunity using top-down and bottom-up estimation methods.
@@ -49,25 +49,25 @@ Sizes the total addressable, serviceable, and obtainable market for a product op
 **On failure**: Report which estimates could not be completed (missing data sources, unreliable segment definitions, irreconcilable top-down vs. bottom-up gap), what was attempted, and recommend specific data acquisitions or customer interviews to close the gaps.
 
 ## Related Skills
-- [`backlog-groomer`](../backlog-groomer/SKILL.md) — sibling skill under the same agent — combine with backlog-groomer for end-to-end coverage
-- [`backlog-populator`](../backlog-populator/SKILL.md) — sibling skill under the same agent — combine with backlog-populator for end-to-end coverage
-- [`customer-discovery-planner`](../customer-discovery-planner/SKILL.md) — sibling skill under the same agent — combine with customer-discovery-planner for end-to-end coverage
-- [`demand-validator`](../demand-validator/SKILL.md) — sibling skill under the same agent — combine with demand-validator for end-to-end coverage
-- [`dependency-mapper-review`](../dependency-mapper-review/SKILL.md) — sibling skill under the same agent — combine with dependency-mapper-review for end-to-end coverage
-- [`dependency-resolver`](../dependency-resolver/SKILL.md) — sibling skill under the same agent — combine with dependency-resolver for end-to-end coverage
-- [`design-approval`](../design-approval/SKILL.md) — sibling skill under the same agent — combine with design-approval for end-to-end coverage
-- [`flow-designer-review`](../flow-designer-review/SKILL.md) — sibling skill under the same agent — combine with flow-designer-review for end-to-end coverage
-- [`go-live-approver`](../go-live-approver/SKILL.md) — sibling skill under the same agent — combine with go-live-approver for end-to-end coverage
-- [`internal-demo-runner`](../internal-demo-runner/SKILL.md) — sibling skill under the same agent — combine with internal-demo-runner for end-to-end coverage
-- [`jtbd-to-stories`](../jtbd-to-stories/SKILL.md) — sibling skill under the same agent — combine with jtbd-to-stories for end-to-end coverage
-- [`launch-checklist-runner`](../launch-checklist-runner/SKILL.md) — sibling skill under the same agent — combine with launch-checklist-runner for end-to-end coverage
-- [`risk-register-builder`](../risk-register-builder/SKILL.md) — sibling skill under the same agent — combine with risk-register-builder for end-to-end coverage
-- [`story-writer`](../story-writer/SKILL.md) — sibling skill under the same agent — combine with story-writer for end-to-end coverage
-- [`milestone-definer`](../milestone-definer/SKILL.md) — sibling skill under the same agent — combine with milestone-definer for end-to-end coverage
-- [`performance-budget-setter`](../performance-budget-setter/SKILL.md) — sibling skill under the same agent — combine with performance-budget-setter for end-to-end coverage
-- [`phase-planner`](../phase-planner/SKILL.md) — sibling skill under the same agent — combine with phase-planner for end-to-end coverage
-- [`phase-scope-adjuster`](../phase-scope-adjuster/SKILL.md) — sibling skill under the same agent — combine with phase-scope-adjuster for end-to-end coverage
-- [`pmm-pre-briefer`](../pmm-pre-briefer/SKILL.md) — sibling skill under the same agent — combine with pmm-pre-briefer for end-to-end coverage
-- [`requirements-extractor`](../requirements-extractor/SKILL.md) — sibling skill under the same agent — combine with requirements-extractor for end-to-end coverage
+- `backlog-groomer` — sibling skill under the same agent — combine with backlog-groomer for end-to-end coverage
+- `backlog-populator` — sibling skill under the same agent — combine with backlog-populator for end-to-end coverage
+- `customer-discovery-planner` — sibling skill under the same agent — combine with customer-discovery-planner for end-to-end coverage
+- `demand-validator` — sibling skill under the same agent — combine with demand-validator for end-to-end coverage
+- `dependency-mapper-review` — sibling skill under the same agent — combine with dependency-mapper-review for end-to-end coverage
+- `dependency-resolver` — sibling skill under the same agent — combine with dependency-resolver for end-to-end coverage
+- `design-approval` — sibling skill under the same agent — combine with design-approval for end-to-end coverage
+- `flow-designer-review` — sibling skill under the same agent — combine with flow-designer-review for end-to-end coverage
+- `go-live-approver` — sibling skill under the same agent — combine with go-live-approver for end-to-end coverage
+- `internal-demo-runner` — sibling skill under the same agent — combine with internal-demo-runner for end-to-end coverage
+- `jtbd-to-stories` — sibling skill under the same agent — combine with jtbd-to-stories for end-to-end coverage
+- `launch-checklist-runner` — sibling skill under the same agent — combine with launch-checklist-runner for end-to-end coverage
+- `risk-register-builder` — sibling skill under the same agent — combine with risk-register-builder for end-to-end coverage
+- `story-writer` — sibling skill under the same agent — combine with story-writer for end-to-end coverage
+- `milestone-definer` — sibling skill under the same agent — combine with milestone-definer for end-to-end coverage
+- `performance-budget-setter` — sibling skill under the same agent — combine with performance-budget-setter for end-to-end coverage
+- `phase-planner` — sibling skill under the same agent — combine with phase-planner for end-to-end coverage
+- `phase-scope-adjuster` — sibling skill under the same agent — combine with phase-scope-adjuster for end-to-end coverage
+- `pmm-pre-briefer` — sibling skill under the same agent — combine with pmm-pre-briefer for end-to-end coverage
+- `requirements-extractor` — sibling skill under the same agent — combine with requirements-extractor for end-to-end coverage
 
 See references/overflow.md for the remainder.

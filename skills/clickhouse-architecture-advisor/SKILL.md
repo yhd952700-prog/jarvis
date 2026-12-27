@@ -60,20 +60,20 @@ When using `field`, include:
 ## Read these rule files by scenario
 
 ### Real-time ingestion design
-1. `rules/decision-ingestion-strategy.md`
-2. `rules/decision-real-time-preaggregation.md`
+1. decision ingestion strategy
+2. decision real time preaggregation
 3. Relevant best-practices insert rules
 
 ### Time-series and retention design
-1. `rules/decision-partitioning-timeseries.md`
+1. decision partitioning timeseries
 2. Relevant best-practices schema partition rules
 
 ### Enrichment and dimension lookups
-1. `rules/decision-join-enrichment.md`
+1. decision join enrichment
 2. Relevant best-practices query join rules
 
 ### Mutable state / late-arriving events
-1. `rules/decision-late-arriving-upserts.md`
+1. decision late arriving upserts
 2. Relevant best-practices mutation avoidance rules
 
 ## Output format

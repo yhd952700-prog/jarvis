@@ -19,7 +19,7 @@ metadata:
 
 # Captions Overlay Doctrine
 
-> **Overlay doctrine — supplements the upstream `/hyperframes` skill's `references/captions.md`. Applies ON TOP of it; do not expect it folded into the upstream skill.**
+> **Overlay doctrine — supplements the upstream `/hyperframes` skill's captions. Applies ON TOP of it; do not expect it folded into the upstream skill.**
 
 Two ideas combine here. First, the **caption model** — every spoken phrase is `drop`,
 `rail`, or `embed`, and embed is the scarce earned peak, not the default. Second, the

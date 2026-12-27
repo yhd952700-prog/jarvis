@@ -42,7 +42,7 @@ Detailed procedures live in reference files — read each one when its step says
 - [Bounded execution](references/bounded-execution.md) — bounded output per turn, efficient reads, the append-only progress file and resume, parallel-or-serial, context hygiene, size tiers, when stopping early is allowed, and the useful PARTIAL report
 - [Lens guidance](references/lens-guidance.md) — when and how to apply Well-Architected Lenses
 - [Risk assessment](references/risk-assessment.md) — impact × likelihood matrix and cross-pillar trade-offs
-- [Report template](assets/report-template.md) — the full report structure for the report step
+- Report template — the full report structure for the report step
 - [Security considerations](references/security-considerations.md) — secure handling of workload data, review tooling, findings, and persisted artifacts
 - [Structured output](references/structured-output.md) — opt-in `aws-well-architected-review.json` (schema: `assets/output-schema.json`), only when the user asks for machine-readable output
 - [Guardrails](references/guardrails.md): turn findings or named best practices into Config rules, CloudWatch alarms, permissions boundaries, SCPs and CI policy checks mapped to BP IDs; plan, confirm, deploy, verify; optionally a governance steering file for AI coding agents

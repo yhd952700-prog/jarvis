@@ -29,10 +29,10 @@ After completing a complex task, the agent pauses to rate its own output against
 
 ## Supporting Files
 
-- [Evaluation criteria](references/evaluation-criteria.md) — concrete score anchors for distinguishing adjacent ratings
-- [High-score example](examples/high-score-example.md) — a fully verified evaluation report
-- [Low-score example](examples/low-score-example.md) — an evaluation that identifies substantive gaps
-- [Report template](templates/evaluation-report.md) — copy-ready scorecard and scoring triggers
+- Evaluation criteria — concrete score anchors for distinguishing adjacent ratings
+- High-score example — a fully verified evaluation report
+- Low-score example — an evaluation that identifies substantive gaps
+- Report template — copy-ready scorecard and scoring triggers
 - [Evaluator script](scripts/evaluate.py) — optional heuristic first pass for file or piped output
 
 ## Core Concepts
@@ -87,7 +87,7 @@ Do NOT average the scores in your head first and then work backwards. Score each
 
 ### Step 3: Produce the Evaluation Report
 
-Use the [evaluation report template](templates/evaluation-report.md). The report must include:
+Use the evaluation report template. The report must include:
 
 ```
 - One-line summary

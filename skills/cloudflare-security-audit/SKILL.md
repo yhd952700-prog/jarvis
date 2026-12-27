@@ -27,8 +27,8 @@ Each workflow finds a different kind of defect. Choose from what the user asks a
 
 | Workflow | Unit of work | Finds | Misses | Cost (measured, 4 agents at a time) |
 |----------|--------------|-------|--------|------|
-| Diff review ([DIFF-REVIEW.md](DIFF-REVIEW.md)) | one change, one agent | defects that the change brings | defects that were there before | 1 agent, minutes |
-| Unit review ([UNIT-REVIEW.md](UNIT-REVIEW.md)) | about 12 files; one reviewer each, with the ordinary attack classes of [ATTACK-CLASSES.md](ATTACK-CLASSES.md) and the companion sections that fit its code in its packet | defects whose cause and missing control are in the same few files | a defect that needs two units, or a fact outside the repository | one agent per unit: 50-65 agents, 1-1.5 h for 50-80k lines |
+| Diff review (DIFF-REVIEW.md) | one change, one agent | defects that the change brings | defects that were there before | 1 agent, minutes |
+| Unit review (UNIT-REVIEW.md) | about 12 files; one reviewer each, with the ordinary attack classes of ATTACK-CLASSES.md and the companion sections that fit its code in its packet | defects whose cause and missing control are in the same few files | a defect that needs two units, or a fact outside the repository | one agent per unit: 50-65 agents, 1-1.5 h for 50-80k lines |
 | + second unit pass | the third of the units that the first pass left most open, or all units | what one pass missed: each pass misses some of what another finds | nothing new in kind | one agent per unit of the pass: a third of the units, or all |
 | + second check | every finding of each step | false positives, a severity that is off, and primitives: real weaknesses that need another defect | new defects | 1 agent per 10 findings |
 | + cross-unit pass, round 1 | the open questions of the units: leads, `open` conditions, inferred steps, dropped candidates | the answer to what a unit reviewer suspected; duplicate root causes | defects that no reviewer suspected | 1 agent per 40 items: 4-5 agents |
@@ -46,7 +46,7 @@ Decide in this order:
 
 1. The request is one change: diff review. With the baseline of the last unit review when one exists.
 2. The request is a security question or a focused review: guidance mode. No audit files.
-3. The request is a full audit: unit review, the second check, then the cross-unit pass. When the user gives the baseline of a last audit, or asks for an audit of the changes since it, run the incremental audit of [UNIT-REVIEW.md](UNIT-REVIEW.md) (`--baseline` with `--stale-only`). These are the default steps of one audit, not options: the merge prints the next step when one is due.
+3. The request is a full audit: unit review, the second check, then the cross-unit pass. When the user gives the baseline of a last audit, or asks for an audit of the changes since it, run the incremental audit of UNIT-REVIEW.md (`--baseline` with `--stale-only`). These are the default steps of one audit, not options: the merge prints the next step when one is due.
 4. Add round 2 of the cross-unit pass when items are unresolved and name a repository or a dependency. Ask the user which ones the agents may read. The source of a dependency is optional: the merge recommends at most 5 packages on a critical route, with their sizes, and the user approves the fetch. A deployed setting stays unresolved: give it to the owners.
 
 Continued in references/overflow.md.

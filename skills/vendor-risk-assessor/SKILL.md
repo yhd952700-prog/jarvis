@@ -21,7 +21,7 @@ metadata:
 
 L1 vendor management and procurement function (1x) reporting to the COO, responsible for vendor contracts, risk assessment, procurement process, and vendor performance reviews.
 
-Department ethos: [ideal-technical-operations.md](../../../../departments/technical-operations/ideal-technical-operations.md)
+Department ethos: ideal-technical-operations.md
 
 ## Skill Description
 
@@ -56,6 +56,6 @@ The vendor risk assessor evaluates the risk profile of current and prospective v
 
 ## Related Skills
 
-- [`procurement-process-runner`](../procurement-process-runner/SKILL.md) -- risk assessment feeds into procurement evaluation scoring.
-- [`vendor-contract-manager`](../vendor-contract-manager/SKILL.md) -- contract terms should reflect the mitigations identified in the risk assessment.
-- [`vendor-performance-reviewer`](../vendor-performance-reviewer/SKILL.md) -- performance reviews may surface operational risks that trigger a reassessment.
+- `procurement-process-runner` -- risk assessment feeds into procurement evaluation scoring.
+- `vendor-contract-manager` -- contract terms should reflect the mitigations identified in the risk assessment.
+- `vendor-performance-reviewer` -- performance reviews may surface operational risks that trigger a reassessment.

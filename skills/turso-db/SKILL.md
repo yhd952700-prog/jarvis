@@ -43,22 +43,22 @@ Before writing any Turso code, you MUST know these constraints:
 Use this to decide which reference file to load:
 
 **Need vector similarity search?** (embeddings, nearest neighbors, cosine distance)
-→ Read `references/vector-search.md`
+→ Read vector search
 
 **Need full-text search?** (keyword search, BM25 ranking, tokenizers, fts_match/fts_score)
-→ Read `references/full-text-search.md`
+→ Read full text search
 
 **Need to track database changes?** (audit log, change feed, replication)
-→ Read `references/cdc.md`
+→ Read cdc
 
 **Need concurrent write transactions?** (multiple writers, snapshot isolation, BEGIN CONCURRENT)
-→ Read `references/mvcc.md`
+→ Read mvcc
 
 **Need database encryption?** (encryption at rest, AES-GCM, AEGIS ciphers)
-→ Read `references/encryption.md`
+→ Read encryption
 
 **Need remote sync / replication?** (push/pull, offline-first, embedded replicas)
-→ Read `references/sync.md`
+→ Read sync
 
 ## SDK Decision Tree
 
@@ -66,7 +66,7 @@ Use this to decide which reference file to load:
 → Read `sdks/javascript.md`
 
 **JavaScript / TypeScript / Node.js with sync?** (local-first/offline-first, remote sync)
-→ Use `@tursodatabase/sync` instead — same API as `@tursodatabase/database` plus push/pull. See `sdks/javascript.md` for API and `references/sync.md` for sync operations.
+→ Use `@tursodatabase/sync` instead — same API as `@tursodatabase/database` plus push/pull. See `sdks/javascript.md` for API and sync for sync operations.
 
 **Serverless / Edge functions?** (Cloudflare Workers, Vercel, Deno Deploy, remote HTTP connection)
 → Read `sdks/serverless.md`
@@ -175,12 +175,12 @@ Official docs: **https://docs.turso.tech** (Mintlify — append `.md` to any URL
 | File | Description |
 |------|-------------|
 | `SKILL.md` | Main entry point — decision trees, critical rules, quick references |
-| `references/vector-search.md` | Vector types, distance functions, semantic search examples |
-| `references/full-text-search.md` | FTS with Tantivy: tokenizers, query syntax, fts_match/fts_score/fts_highlight |
-| `references/cdc.md` | Change Data Capture: modes, CDC table schema, usage examples |
-| `references/mvcc.md` | MVCC: BEGIN CONCURRENT, snapshot isolation, conflict handling |
-| `references/encryption.md` | Page-level encryption: ciphers, key setup, URI format |
-| `references/sync.md` | Remote sync: push/pull, conflict resolution, bootstrap, WAL streaming |
+| vector search | Vector types, distance functions, semantic search examples |
+| full text search | FTS with Tantivy: tokenizers, query syntax, fts_match/fts_score/fts_highlight |
+| cdc | Change Data Capture: modes, CDC table schema, usage examples |
+| mvcc | MVCC: BEGIN CONCURRENT, snapshot isolation, conflict handling |
+| encryption | Page-level encryption: ciphers, key setup, URI format |
+| sync | Remote sync: push/pull, conflict resolution, bootstrap, WAL streaming |
 | `sdks/javascript.md` | @tursodatabase/database: connect, prepare, run/get/all/iterate |
 | `sdks/serverless.md` | @tursodatabase/serverless: fetch()-based driver for Turso Cloud, edge/serverless |
 | `sdks/wasm.md` | @tursodatabase/database-wasm: browser WASM, OPFS, sync-wasm |

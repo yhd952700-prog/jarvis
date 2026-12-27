@@ -78,8 +78,8 @@ permissions:
 ## Support Files (references/)
 
 - `references/phase-workflows.md` — Phase-by-phase implementation checklist
-- `references/error-patterns.md` — Common error patterns and fixes from this session
-- `references/api-endpoints.md` — Any external API endpoint specifications
+- error patterns — Common error patterns and fixes from this session
+- api endpoints — Any external API endpoint specifications
 
 ## Templates (templates/)
 

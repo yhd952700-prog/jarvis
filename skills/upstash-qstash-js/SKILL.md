@@ -64,25 +64,25 @@ const result = await client.publishJSON({
 
 For fundamental QStash operations, see:
 
-- [Publishing Messages](fundamentals/publishing-messages.md)
-- [Messages and Logs](fundamentals/messages-and-logs.md) - get, cancel (by id or filter) and `runNow` a message, query logs, errors and client retries
-- [Schedules](fundamentals/schedules.md)
-- [Queues and Flow Control](fundamentals/queues-and-flow-control.md)
-- [URL Groups](fundamentals/url-groups.md)
-- [Local Development](fundamentals/local-development.md) - automatic dev server via `devMode: true` or `QSTASH_DEV=true`, `startDevServer()`
+- Publishing Messages
+- Messages and Logs - get, cancel (by id or filter) and `runNow` a message, query logs, errors and client retries
+- Schedules
+- Queues and Flow Control
+- URL Groups
+- Local Development - automatic dev server via `devMode: true` or `QSTASH_DEV=true`, `startDevServer()`
 
 For verifying incoming messages:
 
-- [Receiver Verification](verification/receiver.md) - Core signature verification with the Receiver class
+- Receiver Verification - Core signature verification with the Receiver class
 - Platform-Specific Verifiers:
-  - [Next.js](verification/platform-specific/nextjs.md) - App Router, Pages Router, and Edge Runtime
+  - Next.js - App Router, Pages Router, and Edge Runtime
 
 For advanced features:
 
-- [Callbacks](advanced/callbacks.md)
-- [Dead Letter Queue (DLQ)](advanced/dlq.md)
-- [Message Deduplication](advanced/deduplication.md)
-- [Region migration & multi-region support](advanced/multi-region/summary.md)
+- Callbacks
+- Dead Letter Queue (DLQ)
+- Message Deduplication
+- Region migration & multi-region support
 
 ## Platform Support
 

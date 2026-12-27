@@ -26,7 +26,7 @@ It encodes a specific taste — the **angelcore / cloud-trance / hyperpop** fami
 from a corpus of saved Reels and a tour through a ~70-entry visual-genre library. It
 is opinionated on purpose. Taste is a point of view, not a menu.
 
-> The companion file `references/genre-taxonomy.md` holds the full named-genre catalog.
+> The companion file genre taxonomy holds the full named-genre catalog.
 > This file is the actionable layer: mood, grammar, pipeline, and a beat-mapped shot plan.
 
 ## When to Activate
@@ -59,7 +59,7 @@ This skill sits **on top of** `video-editing` (the mechanics) and `remotion-vide
 ## The Aesthetic Vocabulary (distilled)
 
 The reference corpus tours a large library of *named* visual genres. The full list lives in
-`references/genre-taxonomy.md`. The useful move is not memorizing 70 names — it is seeing
+genre taxonomy. The useful move is not memorizing 70 names — it is seeing
 that **a genre name is a complete prompt-and-grade preset.** When you pick one, you inherit
 its palette, texture, lighting, and subject matter as a unit.
 

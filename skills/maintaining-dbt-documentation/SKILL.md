@@ -35,7 +35,7 @@ Two ways it's used:
   those, and re-verify.
 
 This is the systematic, coverage-driven companion to `using-dbt-for-analytics-engineering`
-(which covers one-off model building and its `references/writing-documentation.md`
+(which covers one-off model building and its writing documentation
 guide). Use that skill for the *content* principles of a good description; use this
 one to find the gaps and backfill them at scale in a consistent style.
 

@@ -211,7 +211,7 @@ def generate_pdf_report(self, report_id: int) -> str:
 ### Delivery Guarantees
 
 Late acknowledgement, worker-loss redelivery, and commit-aware publication are separate
-choices. Read [Delivery Reliability](references/reliability.md) before
+choices. Read Delivery Reliability before
 changing acknowledgement settings or publishing tasks from a database transaction.
 
 

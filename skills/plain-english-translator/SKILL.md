@@ -21,7 +21,7 @@ metadata:
 
 L2 corporate counsel (1x) responsible for compliance scanning, legal risk register, third-party TOS review, entity formation, corporate governance, and founder equity.
 
-Department ethos: [ideal-legal.md](../../../../departments/legal/ideal-legal.md)
+Department ethos: ideal-legal.md
 Tool policy: [allowed-tools.yaml](../../../../allowed-tools.yaml)
 
 ## Skill Description
@@ -42,7 +42,7 @@ Translates complex legal language into plain English at an 8th-grade reading lev
 
 3. **Annotate Legal Significance**: Tag each translated clause: binding obligation, right, limitation, or risk. Add one-sentence key takeaway per clause. Deliverable: annotated translations with significance flags.
 
-4. **Produce Plain-English Summary**: Assemble output using [plain-english-output-template.md](assets/plain-english-output-template.md). Include contract title, parties, summary table, overall summary, and glossary of terms that could not be simplified without losing meaning. Deliverable: plain-English summary document.
+4. **Produce Plain-English Summary**: Assemble output using plain-english-output-template.md. Include contract title, parties, summary table, overall summary, and glossary of terms that could not be simplified without losing meaning. Deliverable: plain-English summary document.
 
 ## Anti-Patterns
 
@@ -60,6 +60,6 @@ Translates complex legal language into plain English at an 8th-grade reading lev
 
 ## Related Skills
 
-- [`contract-review-orchestrator`](../contract-review-orchestrator/SKILL.md) — Produces review reports that may need plain-English translation for non-legal stakeholders.
-- [`contract-risk-analyst`](../contract-risk-analyst/SKILL.md) — Risk findings can be translated into plain English to help business teams understand specific risks.
-- [`missing-protections-finder`](../missing-protections-finder/SKILL.md) — Gap analysis results may need plain-English explanation for stakeholders deciding whether to accept the gaps.
+- `contract-review-orchestrator` — Produces review reports that may need plain-English translation for non-legal stakeholders.
+- `contract-risk-analyst` — Risk findings can be translated into plain English to help business teams understand specific risks.
+- `missing-protections-finder` — Gap analysis results may need plain-English explanation for stakeholders deciding whether to accept the gaps.

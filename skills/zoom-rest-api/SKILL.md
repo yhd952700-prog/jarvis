@@ -27,11 +27,11 @@ Expert guidance for building server-side integrations with the Zoom REST API. Th
 
 **New to Zoom REST API? Follow this path:**
 
-1. **[API Architecture](concepts/api-architecture.md)** - Base URLs, regional URLs, `me` keyword, ID vs UUID, time formats
-2. **[Authentication Flows](concepts/authentication-flows.md)** - OAuth setup (S2S, User, PKCE, Device Code)
-3. **[Meeting URLs vs Meeting SDK](concepts/meeting-urls-and-sdk-joining.md)** - Stop mixing `join_url` with Meeting SDK
-3. **[Meeting Lifecycle](examples/meeting-lifecycle.md)** - Create → Update → Start → End → Delete with webhooks
-4. **[Rate Limiting Strategy](concepts/rate-limiting-strategy.md)** - Plan tiers, per-user limits, retry patterns
+1. **API Architecture** - Base URLs, regional URLs, `me` keyword, ID vs UUID, time formats
+2. **Authentication Flows** - OAuth setup (S2S, User, PKCE, Device Code)
+3. **Meeting URLs vs Meeting SDK** - Stop mixing `join_url` with Meeting SDK
+3. **Meeting Lifecycle** - Create → Update → Start → End → Delete with webhooks
+4. **Rate Limiting Strategy** - Plan tiers, per-user limits, retry patterns
 
 **Reference:**
 - **[Meetings](references/meetings.md)** - Meeting CRUD, types, settings
@@ -41,24 +41,24 @@ Expert guidance for building server-side integrations with the Zoom REST API. Th
 - **[Marketplace Apps](references/marketplace-apps.md)** - App creation, manifest validation, native app types, and response quirks
 - **[Marketplace Templates](references/marketplace-app-templates.md)** - Scenario manifests, native create requests, and merge-only feature fragments
 - **[Connect, Actions, and Triggers](references/marketplace-connect-actions-triggers.md)** - External REST/MCP connectors and manifest-managed workflow capabilities
-- **[GraphQL Queries](examples/graphql-queries.md)** - Alternative query API (beta)
+- **GraphQL Queries** - Alternative query API (beta)
 - **Integrated Index** - see the section below in this file
 
 Most domain files under `references/` are aligned to the official API Hub `endpoints.json` inventories. Treat those files as the local source of truth for method/path discovery.
 
 **Having issues?**
-- Start with preflight checks → [5-Minute Runbook](RUNBOOK.md)
-- 401 Unauthorized → [Authentication Flows](concepts/authentication-flows.md) (check token expiry, scopes)
-- 429 Too Many Requests → [Rate Limiting Strategy](concepts/rate-limiting-strategy.md)
-- Error codes → [Common Errors](troubleshooting/common-errors.md)
-- Pagination confusion → [Common Issues](troubleshooting/common-issues.md)
-- Webhooks not arriving → [Webhook Server](examples/webhook-server.md)
-- Forum-derived FAQs → [Forum Top Questions](troubleshooting/forum-top-questions.md)
-- Token/scope failures → [Token + Scope Playbook](troubleshooting/token-scope-playbook.md)
+- Start with preflight checks → 5-Minute Runbook
+- 401 Unauthorized → Authentication Flows (check token expiry, scopes)
+- 429 Too Many Requests → Rate Limiting Strategy
+- Error codes → Common Errors
+- Pagination confusion → Common Issues
+- Webhooks not arriving → Webhook Server
+- Forum-derived FAQs → Forum Top Questions
+- Token/scope failures → Token + Scope Playbook
 
 **Building event-driven integrations?**
-- [Webhook Server](examples/webhook-server.md) - Express.js server with CRC validation
-- [Recording Pipeline](examples/recording-pipeline.md) - Auto-download via webhook events
+- Webhook Server - Express.js server with CRC validation
+- Recording Pipeline - Auto-download via webhook events
 
 ## Quick Start
 

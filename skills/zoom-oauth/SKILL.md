@@ -24,11 +24,11 @@ Authentication and authorization for Zoom APIs.
 For comprehensive guides, production patterns, and troubleshooting, see **Integrated Index section below**.
 
 Quick navigation:
-- **[5-Minute Runbook](RUNBOOK.md)** - Preflight checks before deep debugging
-- **[OAuth Flows](concepts/oauth-flows.md)** - Which flow to use and how each works
-- **[Token Lifecycle](concepts/token-lifecycle.md)** - Expiration, refresh, and revocation
-- **[Production Examples](examples/s2s-oauth-redis.md)** - Redis caching, MySQL storage, auto-refresh
-- **[Troubleshooting](troubleshooting/common-errors.md)** - Error codes 4700-4741
+- **5-Minute Runbook** - Preflight checks before deep debugging
+- **OAuth Flows** - Which flow to use and how each works
+- **Token Lifecycle** - Expiration, refresh, and revocation
+- **Production Examples** - Redis caching, MySQL storage, auto-refresh
+- **Troubleshooting** - Error codes 4700-4741
 
 ## Prerequisites
 
@@ -37,10 +37,10 @@ Quick navigation:
 - For S2S OAuth: Account ID
 
 > **Need to create/select the app first?** Use
-> [Marketplace app management](../rest-api/references/marketplace-apps.md) for API-driven app
+> Marketplace app management for API-driven app
 > creation, manifest validation, app type selection, app-owned Marketplace scopes, and credential
 > response shapes before implementing token flows. Use the
-> [template selector](../rest-api/references/marketplace-app-templates.md) for S2S, user-managed,
+> template selector for S2S, user-managed,
 > admin-managed, and app-owned credential scenarios. Automation services should also inspect the
 > [machine-readable template index](../rest-api/assets/marketplace-apps/marketplace-manifest-template-index.json)
 > before selecting an app type.

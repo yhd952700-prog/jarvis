@@ -26,16 +26,16 @@ metadata:
 
 | Language   | Migration    | Reference |
 |------------|--------------|-----------|
-| JavaScript | v4 → v5      | [references/javascript.md](references/javascript.md) |
-| Python     | v3 → v4      | [references/python.md](references/python.md) |
-| Go         | v3 → v4      | [references/go.md](references/go.md) |
-| PHP        | v3 → v4      | [references/php.md](references/php.md) |
-| Java       | v3 → v4      | [references/java.md](references/java.md) |
-| C#         | v6 → v7      | [references/csharp.md](references/csharp.md) |
-| Ruby       | v2 → v3      | [references/ruby.md](references/ruby.md) |
-| Kotlin     | v2 → v3      | [references/kotlin.md](references/kotlin.md) |
-| Scala      | v1 → v2      | [references/scala.md](references/scala.md) |
-| Swift      | v8 → v9      | [references/swift.md](references/swift.md) |
+| JavaScript | v4 → v5      | references/javascript.md |
+| Python     | v3 → v4      | references/python.md |
+| Go         | v3 → v4      | references/go.md |
+| PHP        | v3 → v4      | references/php.md |
+| Java       | v3 → v4      | references/java.md |
+| C#         | v6 → v7      | references/csharp.md |
+| Ruby       | v2 → v3      | references/ruby.md |
+| Kotlin     | v2 → v3      | references/kotlin.md |
+| Scala      | v1 → v2      | references/scala.md |
+| Swift      | v8 → v9      | references/swift.md |
 
 Open the matching reference file before writing any migration code.
 

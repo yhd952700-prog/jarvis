@@ -21,7 +21,7 @@ metadata:
 
 L2 corporate counsel (1x) responsible for compliance scanning, legal risk register, third-party TOS review, entity formation, corporate governance, and founder equity.
 
-Department ethos: [ideal-legal.md](../../../../departments/legal/ideal-legal.md)
+Department ethos: ideal-legal.md
 Tool policy: [allowed-tools.yaml](../../../../allowed-tools.yaml)
 
 ## Skill Description
@@ -44,7 +44,7 @@ Performs side-by-side comparison of two contract versions or a contract against 
 
 4. **Calculate Overall Favorability Shift**: Aggregate clause-level favorability into an overall assessment. Count and weight differences by severity: Critical differences weighted 3x, Material weighted 2x, Minor weighted 1x. Calculate net favorability score. Deliverable: overall favorability summary with net score and direction.
 
-5. **Produce Comparison Report**: Assemble the final report using the output template (see [comparison-report-template.md](assets/comparison-report-template.md)). Include executive summary with overall favorability, side-by-side clause table, key deviations, and negotiation priorities. Deliverable: comparison report.
+5. **Produce Comparison Report**: Assemble the final report using the output template (see comparison-report-template.md). Include executive summary with overall favorability, side-by-side clause table, key deviations, and negotiation priorities. Deliverable: comparison report.
 
 ## Anti-Patterns
 
@@ -62,7 +62,7 @@ Performs side-by-side comparison of two contract versions or a contract against 
 
 ## Related Skills
 
-- [`contract-review-orchestrator`](../contract-review-orchestrator/SKILL.md) — Dispatches this skill when standard terms are available for comparison; consumes the favorability analysis in the overall contract review.
-- [`contract-risk-analyst`](../contract-risk-analyst/SKILL.md) — Provides risk dimension scores that inform whether deviations from standard terms increase risk exposure.
-- [`negotiation-strategist`](../../../legal/general-counsel/negotiation-strategist/SKILL.md) — Consumes the key deviations and negotiation priorities to develop counterproposals.
-- [`missing-protections-finder`](../../../legal/general-counsel/missing-protections-finder/SKILL.md) — Identifies protections present in standard terms but absent from the counterparty version.
+- `contract-review-orchestrator` — Dispatches this skill when standard terms are available for comparison; consumes the favorability analysis in the overall contract review.
+- `contract-risk-analyst` — Provides risk dimension scores that inform whether deviations from standard terms increase risk exposure.
+- `negotiation-strategist` — Consumes the key deviations and negotiation priorities to develop counterproposals.
+- `missing-protections-finder` — Identifies protections present in standard terms but absent from the counterparty version.

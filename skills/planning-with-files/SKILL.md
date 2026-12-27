@@ -80,7 +80,7 @@ For an existing translated plan, use the installed checker that matches its head
 
 Preserve each native `### Phase N: Name` heading and exactly one `**Status:** pending`, `**Status:** in_progress`, or `**Status:** complete` line per phase. A standalone `## Phases` checklist or numbered summary cannot substitute for these markers. Validate before substantive work and after changing phase structure. Validation checks the plan format. Check completion and deliverable evidence separately.
 
-Report an invalid existing plan to its owner before changing it. If initialization is unavailable, copy the shipped [task plan](templates/task_plan.md), [findings](templates/findings.md), and [progress](templates/progress.md) templates without overwriting files. Preserve their structure and disclose any missing validation.
+Report an invalid existing plan to its owner before changing it. If initialization is unavailable, copy the shipped task plan, findings, and progress templates without overwriting files. Preserve their structure and disclose any missing validation.
 
 ## Check the work
 
