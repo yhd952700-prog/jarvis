@@ -290,7 +290,7 @@ export function LiveBannerView({ snap, bridge, hostEl }: {
       )}
       {shown.action === "models" && (
         <button type="button" onClick={() => bridge.onGoModels()}>
-          去连接模型</button>
+          连接模型</button>
       )}
     </>
   );

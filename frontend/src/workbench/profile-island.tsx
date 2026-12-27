@@ -395,8 +395,8 @@ function ProfileView({ bridge, data, onEdit }: {
         <div className="dz-title">危险操作</div>
         <div className="dz-note">{COPY.archiveNote}</div>
         <div className="dz-btns">
-          <button type="button" onClick={() => bridge.onArchive()}>归档员工</button>
-          <button type="button" onClick={() => bridge.onDelete()}>删除员工</button>
+          <button type="button" onClick={() => bridge.onArchive()}>归档</button>
+          <button type="button" onClick={() => bridge.onDelete()}>删除</button>
         </div>
       </div>
       <div className="modal-foot">
@@ -677,7 +677,7 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
           onClick={() => {
             const a = bridge.avatars[Math.floor(Math.random() * bridge.avatars.length)];
             if (a) set({ avatarId: a.id, customAvatar: null });
-          }}>随机一款</button>
+          }}>换一个</button>
       </div>
       {pendingAvatar && bridge.onUploadAvatar ? (
         <AvatarEditor
@@ -756,7 +756,7 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
               ? "主模型和备用模型同源，每个都标注来源（订阅 / API Key·供应商）。订阅授权后自动拉取该账号真实可用模型。"
               : <>还没有已连接的模型，现在只能继承全局默认。
                   <button type="button" className="chip"
-                    onClick={() => bridge.onShowModels()}>去连接模型</button>
+                    onClick={() => bridge.onShowModels()}>连接模型</button>
                   {" "}连接后这里会出现真实模型名。</>}
           </div>
           <label>记忆范围
@@ -924,8 +924,8 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
         <div className="dz-title">危险操作</div>
         <div className="dz-note">{COPY.archiveNote}</div>
         <div className="dz-btns">
-          <button type="button" onClick={() => bridge.onArchive()}>归档员工</button>
-          <button type="button" onClick={() => bridge.onDelete()}>删除员工</button>
+          <button type="button" onClick={() => bridge.onArchive()}>归档</button>
+          <button type="button" onClick={() => bridge.onDelete()}>删除</button>
         </div>
       </div>
       {err && <p className="err" role="alert">{err}</p>}

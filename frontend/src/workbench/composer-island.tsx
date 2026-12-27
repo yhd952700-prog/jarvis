@@ -278,7 +278,7 @@ function ComposerView({ bridge, input, chipsEl, attachNames, sending, queued, re
                   onClick={() => bridge.onQueuePromote(i)}>先发</button>
                 <button type="button"
                   title="停下当前回复，紧接着发送这条（改向）"
-                  onClick={() => bridge.onQueueSteer(i)}>改向发送</button>
+                  onClick={() => bridge.onQueueSteer(i)}>转派发送</button>
                 <button type="button" aria-label="删除这条排队消息"
                   onClick={() => bridge.onQueueRemove(i)}>删除</button>
               </span>

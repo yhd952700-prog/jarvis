@@ -12845,7 +12845,7 @@ function kC({ props: e, bridge: t }) {
               children: e.nodeTypes.filter((x) => x.type !== "start").map((x) => /* @__PURE__ */ P.jsx("option", { value: x.type, children: x.label }, x.type))
             }
           ),
-          /* @__PURE__ */ P.jsx("button", { type: "button", className: "chip", onClick: m, children: "＋ 添加节点" }),
+          /* @__PURE__ */ P.jsx("button", { type: "button", className: "chip", onClick: m, children: "＋ 添加" }),
           /* @__PURE__ */ P.jsx(
             "input",
             {

@@ -151,7 +151,7 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
             onChange={(e) => setName(e.target.value)} />
           {!first && (
           <button type="button" className="jc-name-random"
-            onClick={() => setName(bridge.suggestName())}>随机名字</button>)}
+            onClick={() => setName(bridge.suggestName())}>换个名字</button>)}
         </span>
       </FormField>
       <FormField label="一句话职责" htmlFor="fDesc" error={err || undefined}>

@@ -619,7 +619,7 @@ function OpsRows({ snap, bridge }: { snap: SettingsSnapshot; bridge: SettingsBri
           placeholder="权重 ID" />
         <button className="set-btn" disabled={o.busy === "local-weights"}
           onClick={() => bridge.onOps("local-weights-verify",
-            lwIdRef.current?.value ?? "")}>校验</button>
+            lwIdRef.current?.value ?? "")}>检查</button>
         <button className="set-btn" disabled={o.busy === "local-weights"}
           onClick={() => bridge.onOps("local-weights-delete",
             lwIdRef.current?.value ?? "")}>删除</button>
@@ -986,7 +986,7 @@ function P35Card({ group, snap, bridge }: {
           <p className="p35-note-sub">连接后端后，这里会显示{sub}；
             现在缺的是后端连接，所以先不显示任何数字。</p>)}
       </div>) : null;
-  const viewBtn = (kind: string, txt = "查看", value = "") => (
+  const viewBtn = (kind: string, txt = "详情", value = "") => (
     <button className="set-btn" disabled={!!st.busy}
       aria-expanded={st.kind === kind && !!st.text}
       onClick={() => bridge.onP35(group, kind, value)}>
@@ -1008,7 +1008,7 @@ function P35Card({ group, snap, bridge }: {
               <input className="p35-run" placeholder="任务编号" aria-label="任务编号"
                 style={{ maxWidth: 150 }} value={runId}
                 onChange={(e) => setRunId(e.target.value)} />
-              {viewBtn("verification", "查看", runId)}
+              {viewBtn("verification", "详情", runId)}
             </SetRow>{note("verification", "验证交付清单",
               "该任务的交付验证项")}
           </>
@@ -1371,7 +1371,7 @@ function P35OpsFold({ group, snap, bridge }: {
             const q = (forms.globalQ ?? "").trim();
             if (q) setForms({ ...forms, globalQ: q });
             act("fdo", "global-search");
-          }}>执行搜索</button></>)}
+          }}>搜索</button></>)}
         {hist.length ? (
           <div className="set-row">
             <div className="tx"><b>搜索历史/收藏（本机）</b>
@@ -2393,7 +2393,7 @@ function SettingsPage({ snap, bridge }: { snap: SettingsSnapshot; bridge: Settin
             </Line>
             <Line t="离席锁（本机）" d="可选：设 PIN 后一键锁或闲置自动锁，锁定时只显有新消息不显内容；不设则打开直达">
               <span className="row2">
-                <button className="set-btn" onClick={() => window.dispatchEvent(new CustomEvent("jarvis-away-lock", { detail: { action: "set-pin" } }))}>设置 PIN</button>
+                <button className="set-btn" onClick={() => window.dispatchEvent(new CustomEvent("jarvis-away-lock", { detail: { action: "set-pin" } }))}>设置密码</button>
                 <button className="set-btn" onClick={() => window.dispatchEvent(new CustomEvent("jarvis-away-lock", { detail: { action: "lock-now" } }))}>立即锁定</button>
               </span>
             </Line>

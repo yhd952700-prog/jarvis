@@ -318,7 +318,7 @@ function WorkflowEditorView({ props, bridge }: {
             <option key={t.type} value={t.type}>{t.label}</option>
           ))}
         </select>
-        <button type="button" className="chip" onClick={addNode}>＋ 添加节点</button>
+        <button type="button" className="chip" onClick={addNode}>＋ 添加</button>
         <input aria-label="选中节点名称" placeholder="选中节点后改名"
           value={selected ? String(selected.data.wfName || "") : ""}
           disabled={!selected}

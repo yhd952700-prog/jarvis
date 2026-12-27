@@ -381,7 +381,7 @@ function ReminderCard({ snap, bridge }: { snap: ReminderSnapshot; bridge: CardBr
             <div className="set-ctl">
               <button className="set-btn" disabled={snap.ackBusy}
                 onClick={() => bridge.onAct("rrAckPending", snap.pendingId)}>
-                {snap.ackBusy ? "确认中…" : "知道了"}
+                {snap.ackBusy ? "确认中…" : "好"}
               </button>
               <button className="chip" disabled={snap.ackBusy}
                 onClick={() => bridge.onAct("rrClosePending", snap.pendingId, "done")}>
@@ -707,7 +707,7 @@ function FileToolsSection({ snap, bridge }:
             </>
           ) : (
             <button className="chip chip-danger" disabled={!!busy || !approvalId.trim()}
-              onClick={() => setConfirm("execDel")}>执行删除</button>
+              onClick={() => setConfirm("execDel")}>删除</button>
           )}
         </span>
       </div>

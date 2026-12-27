@@ -515,7 +515,7 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
           </b>
           <div className={snap.notice.kind === "ok" ? "mh-note" : "mh-err"}>{snap.notice.text}</div>
           <div className="mh-actions">
-            <button className="chip" onClick={() => bridge.onDismissNotice()}>知道了</button>
+            <button className="chip" onClick={() => bridge.onDismissNotice()}>好</button>
           </div>
         </div>
       )}

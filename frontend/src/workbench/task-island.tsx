@@ -164,6 +164,7 @@ export interface TaskSnapshot {
 export interface TaskBridge {
   onFilter(status: string, sort: string): void;
   onAssign(employeeId: string, text: string): Promise<boolean>;
+  onCreateEmployee?(): void;
   onDetail(id: string): void;
   onCloseDetail?(): void;
   onRetry(id: string): void;
@@ -404,7 +405,7 @@ function InquirySection({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBrid
               aria-invalid={err ? true : undefined}
               onChange={(e) => { setText(e.target.value); if (err) setErr(""); }} />
             <button className="chip" disabled={busy}
-              onClick={() => void create()}>登记并出草稿</button>
+              onClick={() => void create()}>生成草稿</button>
           </div>
           {err && <p className="dnd-error work-form-err" role="alert">{err}</p>}
           {inquiry.items.length ? inquiry.items.map((r) => (
@@ -1124,10 +1125,17 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
       <TaskFilterBar snap={snap} bridge={bridge} />
       {!snap.tasks.length ? (
         <EmptyState variant="page"
-          title={snap.statusFilter ? "暂无此状态的任务" : "暂无任务"}
-          text={snap.statusFilter
-            ? "换个状态筛选看看，或在上方派一个新任务。"
-            : "在上方选一位员工、写清要做的事，派第一个任务；点任务标题可看详情。"} />
+          title={!snap.employees.length ? "还没有员工"
+            : snap.statusFilter ? "暂无此状态的任务" : "暂无任务"}
+          text={!snap.employees.length
+            ? "先创建一位员工，再派第一个任务。"
+            : snap.statusFilter
+              ? "换个状态筛选看看，或在上方派一个新任务。"
+              : "在上方选一位员工、写清要做的事，派第一个任务；点任务标题可看详情。"}
+          actionLabel={!snap.employees.length && bridge.onCreateEmployee
+            ? "＋ 创建员工" : undefined}
+          onAction={!snap.employees.length
+            ? bridge.onCreateEmployee : undefined} />
       ) : (
       <div className="card">
         <DataTable<IslandTask>
@@ -1164,7 +1172,7 @@ function TaskList({ snap, bridge }: { snap: TaskSnapshot; bridge: TaskBridge }) 
             <div className="k jc-grow">任务详情</div>
             {bridge.onCloseDetail && (
               <button type="button" className="chip"
-                onClick={() => bridge.onCloseDetail?.()}>关闭详情</button>
+                onClick={() => bridge.onCloseDetail?.()}>收起</button>
             )}
           </div>
           <VerificationLine snap={snap.detail.verification} />

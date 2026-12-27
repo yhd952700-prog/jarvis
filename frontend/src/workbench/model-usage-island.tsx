@@ -334,10 +334,10 @@ function UsagePanel({ snap, bridge }: { snap: UsageSnapshot; bridge: UsageBridge
           </FormSelect>
         )}
         <button className="chip" onClick={() => bridge.onRefresh()}>刷新</button>
-        {snap.live && d && <button className="chip" onClick={() => bridge.onExport()}>导出 CSV</button>}
+        {snap.live && d && <button className="chip" onClick={() => bridge.onExport()}>导出表格</button>}
       </div>
       {snap.err && <ErrorRetry text={snap.err} onRetry={() => bridge.onRefresh()}
-        retryLabel="重试读取" />}
+        retryLabel="重试" />}
       {!snap.live
         ? <EmptyUsage snap={snap} bridge={bridge} withSoft />
         : snap.loading && !d
@@ -551,7 +551,7 @@ function ApprovalTier({ snap, bridge }: { snap: ApprovalTierSnapshot; bridge: Ap
       {!snap.live && (
         <span className="set-state-badge">未连接 · 只存本机</span>)}
       {snap.live && snap.err && (
-        <button className="set-btn" onClick={() => bridge.onRetry()}>重试读取</button>
+        <button className="set-btn" onClick={() => bridge.onRetry()}>重试</button>
       )}
     </span>
   );

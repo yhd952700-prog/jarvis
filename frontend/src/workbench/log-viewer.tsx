@@ -138,7 +138,7 @@ export function LogViewer({ lines, emptyText, height }: LogViewerProps) {
             ? { borderColor: "var(--amber)", color: "var(--amber)",
                 fontWeight: 700 }
             : undefined}
-          onClick={() => setFollow(!follow)}>跟随尾部</button>
+          onClick={() => setFollow(!follow)}>跟随最新</button>
         <span className="bc-note" style={{ margin: 0 }}>
           显示 {filtered.length} / 共 {lines.length} 条
         </span>

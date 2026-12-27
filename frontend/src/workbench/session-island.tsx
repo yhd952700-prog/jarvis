@@ -138,8 +138,8 @@ export function SessionIslandView({ snap, bridge }: { snap: SessionSnapshot; bri
     return (
       <div className="jc-sessions">
         <div className="row2">
-          <button type="button" onClick={() => bridge.onBack()}>← 全部会话</button>
-          <button type="button" disabled={snap.busy} onClick={() => bridge.onExport(d.id)}>导出此会话</button>
+          <button type="button" onClick={() => bridge.onBack()}>← 返回</button>
+          <button type="button" disabled={snap.busy} onClick={() => bridge.onExport(d.id)}>导出</button>
           <button type="button" disabled={d.messages.length === 0}
             title="把本会话记录复制到剪贴板"
             onClick={() => {
@@ -181,7 +181,7 @@ export function SessionIslandView({ snap, bridge }: { snap: SessionSnapshot; bri
       {snap.mode === "search" && snap.search && (
         <div aria-label="搜索结果">
           <div className="row2">
-            <button type="button" onClick={() => bridge.onBack()}>← 全部会话</button>
+            <button type="button" onClick={() => bridge.onBack()}>← 返回</button>
             <span className="st">「{snap.search.query}」命中 {snap.search.hits.length} 条</span>
           </div>
           {snap.search.degraded && <p className="st">搜索降级中，结果可能较慢/不完整。</p>}
@@ -191,7 +191,7 @@ export function SessionIslandView({ snap, bridge }: { snap: SessionSnapshot; bri
           {snap.search.hits.map((h, i) => (
             <div className="jc-session-row" key={h.sessionId + i}>
               <span><b>{h.sessionId}</b><small>{h.snippet}</small></span>
-              <button type="button" onClick={() => bridge.onView(h.sessionId)}>查看</button>
+              <button type="button" onClick={() => bridge.onView(h.sessionId)}>详情</button>
             </div>
           ))}
         </div>
@@ -200,7 +200,7 @@ export function SessionIslandView({ snap, bridge }: { snap: SessionSnapshot; bri
         <>
           <div className="row2">
             <button type="button" disabled={snap.busy} onClick={() => bridge.onRefresh()}>刷新</button>
-            <button type="button" disabled={snap.busy} onClick={() => bridge.onExport("")}>导出全部会话</button>
+            <button type="button" disabled={snap.busy} onClick={() => bridge.onExport("")}>导出全部</button>
             <span className="st">
               {snap.live ? "真实后端会话" : "本机会话"} · 共 {snap.total} 个
             </span>
@@ -232,7 +232,7 @@ export function SessionIslandView({ snap, bridge }: { snap: SessionSnapshot; bri
                   <button type="button" aria-pressed={s.pinned}
                     onClick={() => bridge.onPin(s.id, !s.pinned)}>
                     {s.pinned ? "取消置顶" : "置顶"}</button>
-                  <button type="button" onClick={() => bridge.onView(s.id)}>查看</button>
+                  <button type="button" onClick={() => bridge.onView(s.id)}>详情</button>
                   <button type="button" disabled={snap.busy}
                     onClick={() => bridge.onExport(s.id)}>导出</button>
                   {snap.live && (

@@ -82,7 +82,7 @@ function Foot({ foot, bridge }: { foot: NotifyFoot; bridge: NotifyBridge }) {
           <div className="row2">
             <button type="button" onClick={() => bridge.onPushToggle()}>
               {foot.push.enabled ? "关闭推送" : "开启推送"}</button>
-            <button type="button" onClick={() => bridge.onPushSubscribe()}>订阅这台设备</button>
+            <button type="button" onClick={() => bridge.onPushSubscribe()}>订阅通知</button>
             <button type="button" onClick={() => bridge.onPushTest()}>发测试推送</button>
           </div>
         </>

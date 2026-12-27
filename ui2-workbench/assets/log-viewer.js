@@ -7836,7 +7836,7 @@ function Mh({ lines: e, emptyText: t, height: n }) {
             fontWeight: 700
           } : void 0,
           onClick: () => u(!o),
-          children: "跟随尾部"
+          children: "跟随最新"
         }
       ),
       /* @__PURE__ */ ee.jsxs("span", { className: "bc-note", style: { margin: 0 }, children: [

@@ -125,7 +125,7 @@ function Roster({ snap, bridge }: { snap: RosterSnapshot; bridge: Bridge }) {
           <button type="button" className="btn-p roster-empty-create"
             onClick={() => bridge.onCreate()}>＋ 创建第一位员工</button>
           <button type="button" className="roster-empty-create roster-empty-models"
-            onClick={() => bridge.onGoModels()}>去连接模型</button>
+            onClick={() => bridge.onGoModels()}>连接模型</button>
         </div>
       );
     if (snap.query)
@@ -441,7 +441,7 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
                 <div className="kind-decided">{m.decided}</div>
               ) : m.kind === "notice" ? (
                 <div className="acts">
-                  <button className="ok" onClick={() => bridge.onGoModels()}>去连接模型</button>
+                  <button className="ok" onClick={() => bridge.onGoModels()}>连接模型</button>
                 </div>
               ) : null}
               <time>{m.time ?? ""}</time>

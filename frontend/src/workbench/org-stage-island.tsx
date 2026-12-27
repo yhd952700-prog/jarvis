@@ -716,7 +716,7 @@ export function VaultView({ snap, bridge }:
           onClick={() => bridge.onAct("lock", "")}>锁定</button></>
       )) : null}
       <button type="button" className="btn-p"
-        onClick={() => bridge.onAct("add", "")}>＋ 添加条目</button>
+        onClick={() => bridge.onAct("add", "")}>＋ 添加</button>
     </div>
     {(snap.posture || snap.keyring) ? (
       <p className="sub" role="status">
@@ -738,7 +738,7 @@ export function VaultView({ snap, bridge }:
           }} />
       </label>
       <button type="button" className="chip"
-        onClick={() => bridge.onAct("export", "")}>导出掩码备份</button>
+        onClick={() => bridge.onAct("export", "")}>导出备份</button>
     </div>
     <div style={rowFlex}>
       {snap.cats.map(([id, label]) => (
@@ -784,7 +784,7 @@ export function VaultView({ snap, bridge }:
             <p>{e.secretPresent ? "凭据已保存（掩码显示）" : "无凭据字段"}</p>
             <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
               <button type="button" className="chip"
-                onClick={() => bridge.onAct("reveal", e.id)}>查看</button>
+                onClick={() => bridge.onAct("reveal", e.id)}>详情</button>
               <button type="button" className="chip"
                 onClick={() => bridge.onAct("edit", e.id)}>编辑</button>
               <button type="button" className="chip"
@@ -805,7 +805,7 @@ export function VaultView({ snap, bridge }:
           onClick={() => tool("generate", [])}>生成强密码</button>
         {tin("vaultStrengthPw", "测强度的密码", true)}
         <button type="button" className="chip"
-          onClick={() => tool("strength", ["vaultStrengthPw"])}>测强度</button>
+          onClick={() => tool("strength", ["vaultStrengthPw"])}>测一测</button>
       </div>
       {snap.genShown ? (
         <div style={rowFlex}>
@@ -814,7 +814,7 @@ export function VaultView({ snap, bridge }:
           {snap.genStrength ? <span>强度 {snap.genStrength}</span> : null}
           <span>用完立即清除；不存本机、不进日志</span>
           <button type="button" className="chip"
-            onClick={() => bridge.onAct("gen-clear", "")}>清除显示</button>
+            onClick={() => bridge.onAct("gen-clear", "")}>清屏</button>
         </div>
       ) : null}
     </div>
@@ -826,7 +826,7 @@ export function VaultView({ snap, bridge }:
         <OwnPick snap={snap.connPick} />
         {tin("notionToken", "Notion 令牌（只写不回显）", true)}
         <button type="button" className="chip"
-          onClick={() => tool("conn-notion", ["notionToken"])}>连Notion</button>
+          onClick={() => tool("conn-notion", ["notionToken"])}>连接 Notion</button>
       </div>
       <div style={rowFlex}>
         <span>连接 Slack</span>
@@ -835,7 +835,7 @@ export function VaultView({ snap, bridge }:
         {tin("slackSecret", "Slack 签名密钥", true)}
         <button type="button" className="chip"
           onClick={() => tool("conn-slack",
-            ["slackToken", "slackSecret"])}>连 Slack</button>
+            ["slackToken", "slackSecret"])}>连接 Slack</button>
       </div>
       <div style={rowFlex}>
         <span>连接 WordPress</span>
@@ -845,7 +845,7 @@ export function VaultView({ snap, bridge }:
         {tin("wpAppPw", "WordPress 应用密码", true)}
         <button type="button" className="chip"
           onClick={() => tool("conn-wordpress",
-            ["wpSite", "wpUser", "wpAppPw"])}>连 WordPress</button>
+            ["wpSite", "wpUser", "wpAppPw"])}>连接 WordPress</button>
       </div>
     </div>
     {snap.msg ? <p className="sub" role="status">{snap.msg}</p> : null}

@@ -205,7 +205,7 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
             <>
               <div className="bc-note">还没指派空间：负责人先有空间，才能管成员和任务。建空间时选上这位负责人，就完成指派。</div>
               <button type="button" className="bc-btn"
-                onClick={() => bridge.onAction("lead-space")}>建空间并指派</button>
+                onClick={() => bridge.onAction("lead-space")}>建空间</button>
             </>
           )}
           {snap.leadRollup.members.length === 0 ? (
@@ -230,7 +230,7 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
             {snap.memberRollup.duty ? " · 职责：" + snap.memberRollup.duty : ""}</div>
           <div className="bc-note">成员范围：只处理派给自己的任务；对外发送和重要动作先经批准。暂停、停止、接管、终端是 Hughes 的控制键，不是成员自己的权限。</div>
           <button type="button" className="bc-btn"
-            onClick={() => bridge.onAction("member-escalate")}>请示负责人</button>
+            onClick={() => bridge.onAction("member-escalate")}>问负责人</button>
         </section>
       )}
       <div className="jc-comp">
@@ -301,12 +301,12 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
                 onClick={() => bridge.onAction("nav", url)}>打开网页</button>
             </div>
             <div className="row2">
-              <button type="button" onClick={() => bridge.onAction("bscreen")}>看浏览器画面</button>
+              <button type="button" onClick={() => bridge.onAction("bscreen")}>浏览器</button>
               <button type="button" onClick={() => bridge.onAction("bclose")}>关闭浏览器</button>
               {snap.desktop?.active ? (
                 <>
-                  <button type="button" onClick={() => bridge.onAction("dscreen")}>看桌面画面</button>
-                  <button type="button" onClick={() => bridge.onAction("stream")}>画面流真帧</button>
+                  <button type="button" onClick={() => bridge.onAction("dscreen")}>桌面</button>
+                  <button type="button" onClick={() => bridge.onAction("stream")}>看画面</button>
                   {snap.desktop.paused
                     ? <button type="button" onClick={() => bridge.onAction("resume")}>继续桌面</button>
                     : <button type="button" onClick={() => bridge.onAction("pause")}>暂停桌面</button>}
@@ -383,7 +383,7 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
                 {t.waitingOn && <small>等 {t.waitingOn}</small>}
                 {t.canSupply
                   ? <small><button type="button" className="bc-btn"
-                      onClick={() => bridge.onSupplyMaterial(t.taskId)}>材料已补齐，继续</button></small>
+                      onClick={() => bridge.onSupplyMaterial(t.taskId)}>继续</button></small>
                   : snap.live && t.waitingOn && t.waitingOn !== "Hughes"
                     ? <small>不是等补材料，补齐入口不适用</small> : null}
               </div>

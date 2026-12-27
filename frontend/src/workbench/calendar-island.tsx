@@ -302,7 +302,7 @@ function CalendarView({ snap, bridge }:
           <div className="jc-detail-row"><span>时间</span>
             <b>{sel.start.replace("T", " ").slice(0, 16)}</b></div>
           <button type="button" className="chip"
-            onClick={() => setSel(null)}>关闭详情</button>
+            onClick={() => setSel(null)}>收起</button>
         </div>
       ) : null}
       {bridge && <CalendarControls snap={snap} bridge={bridge} />}

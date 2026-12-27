@@ -13165,7 +13165,7 @@ function gS({ snap: t, bridge: e }) {
           type: "button",
           className: "chip",
           onClick: () => r(null),
-          children: "关闭详情"
+          children: "收起"
         }
       )
     ] }) : null,

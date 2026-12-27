@@ -151,7 +151,7 @@ function BuiltinCards({ title, items, live, bridge }:
       {items.map((it) => (
         <div className="card tap-card jc-builtin-card" key={it.kind + ":" + it.name}
           tabIndex={0} role="button"
-          aria-label={it.name + "，查看详情"}
+          aria-label={it.name + "，详情"}
           onClick={(e) => {
             if ((e.target as HTMLElement)
               .closest("button,select,input,a")) return;
@@ -175,8 +175,8 @@ function BuiltinCards({ title, items, live, bridge }:
               <span className={"jc-builtin-dot" + (it.on ? "" : " off")} aria-hidden="true" />
               {it.on ? it.onLabel : "已停用"}</span>
             <button type="button" className="chip jc-builtin-detail"
-              aria-label={it.name + "，查看详情"}
-              onClick={() => bridge.onBuiltinDetail?.(it.kind, it.name)}>查看详情</button>
+              aria-label={it.name + "，详情"}
+              onClick={() => bridge.onBuiltinDetail?.(it.kind, it.name)}>详情</button>
           </div>
         </div>
       ))}
@@ -197,7 +197,7 @@ function SkillCard({ k, snap, bridge }:
   };
   return (
     <div className="app-card tap-card" tabIndex={0} role="button"
-      aria-label={k.name + "，" + k.riskLabel + "，查看详情"}
+      aria-label={k.name + "，" + k.riskLabel + "，详情"}
       data-skill-id={k.name} data-sk-skill={k.id} onClick={open}
       onKeyDown={(e) => { if (!e.repeat && e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { /* b58 */
         e.preventDefault(); bridge.onSkillDetail(k.name); } }}>
@@ -216,7 +216,7 @@ function SkillCard({ k, snap, bridge }:
       {k.testResult ? <p data-sk-test={k.id}>测试：{k.testResult}</p> : null}
       <div className="jc-card-acts">
         <button className="chip tap-main"
-          onClick={() => bridge.onSkillDetail(k.name)}>查看详情</button>
+          onClick={() => bridge.onSkillDetail(k.name)}>详情</button>
         {k.enabled
           ? <button className="chip"
               onClick={() => bridge.onSkillDisable(k.id)}>停用</button>
@@ -358,9 +358,9 @@ function SkillsPage({ snap, bridge }:
         <button className="btn-p jc-btn-inline" title={snap.live ? "新建一个技能" : "还没连接后端：可以先写草稿，连接后才能启用"} onClick={() => bridge.onSkillAdd()}>
           ＋ 新建技能</button>
         <button className="chip" onClick={() => {
-          setLibStats("正在读取技能库分类与用量…");
+          setLibStats("正在读取技能分类…");
           void bridge.onLibraryStats().then(setLibStats);
-        }}>技能库分类与用量</button>
+        }}>技能分类</button>
       </div>
       {libStats ? libStats.split("\n").map((line, i) => (
         <p key={i} role="status">{line}</p>)) : null}
@@ -382,7 +382,7 @@ function SkillsPage({ snap, bridge }:
           {snap.library.map((s) => (
             <div className="app-card tap-card" key={s.name} tabIndex={0}
               role="button" data-skill-id={s.name}
-              aria-label={s.name + "，已安装技能，查看详情"}
+              aria-label={s.name + "，已安装技能，详情"}
               onClick={(e) => {
                 if ((e.target as HTMLElement)
                   .closest("button,select,input,a")) return;
@@ -441,7 +441,7 @@ function SkillsPage({ snap, bridge }:
           {snap.tools.map((t) => (
             <div className="app-card tap-card" key={t.id} tabIndex={0}
               role="button" data-tool-id={t.name} data-sk-tool={t.id}
-              aria-label={t.name + "，查看详情"}
+              aria-label={t.name + "，详情"}
               onClick={(e) => {
                 if ((e.target as HTMLElement)
                   .closest("button,select,input,a")) return;
@@ -462,7 +462,7 @@ function SkillsPage({ snap, bridge }:
               {t.permission ? <p>{t.permission}</p> : null}
               <div className="jc-card-acts">
                 <button className="chip tap-main"
-                  onClick={() => bridge.onToolDetail(t.name)}>查看详情</button>
+                  onClick={() => bridge.onToolDetail(t.name)}>详情</button>
                 {t.available ? (t.enabled
                   ? <button className="chip"
                       onClick={() => bridge.onToolDisable(t.id)}>停用</button>
@@ -652,9 +652,9 @@ function SkillsModalView({ modal, live, bridge }:
         <button className="btn-g"
           onClick={() => bridge.onSkillTest(k.id)}>测试</button>
         <button className="btn-g" onClick={() => {
-          setAudit("正在读取审计记录…");
+          setAudit("正在读取操作记录…");
           void bridge.onSkillAudit(k.id).then(setAudit);
-        }}>审计记录</button>
+        }}>操作记录</button>
       </>}>
         <p className="sub jc-modal-sub">{k.description || "暂无说明。"}</p>
         <div className="jc-detail-rows">

@@ -126,7 +126,7 @@ export function SplitPrintView({ snap, bridge }:
             onClick={() => bridge.onBackToCompare()}>返回分屏</button>
           <button type="button" className="chip jc-sp-primary"
             disabled={snap.printLoading || !!snap.printError || !snap.printSections.length}
-            onClick={() => bridge.onDoPrint()}>打印 / 导出 PDF</button>
+            onClick={() => bridge.onDoPrint()}>打印</button>
           <button type="button" className="chip"
             onClick={() => bridge.onClose()}>关闭</button>
         </div>
