@@ -521,6 +521,17 @@ EXTRACTED = {
     "feature-flags-architect": "MIT",
     "data-quality-auditor": "MIT",
     "commit-craft": "MIT",
+    # 2026-12-26 skills-connect-am: cloudflare/huggingface/mongodb/addyosmani/obra suitable batch.
+    "web-perf": "Apache-2.0",
+    "workers-profiling": "Apache-2.0",
+    "huggingface-papers": "Apache-2.0",
+    "train-sentence-transformers": "Apache-2.0",
+    "mongodb-search-and-ai": "Apache-2.0",
+    "mongodb-qe-size-estimation": "Apache-2.0",
+    "idea-refine": "MIT",
+    "interview-me": "MIT",
+    "verification-before-completion": "MIT",
+    "requesting-code-review": "MIT",
 }
 
 SUPERPOWERS = {

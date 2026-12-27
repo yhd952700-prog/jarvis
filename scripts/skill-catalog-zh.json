@@ -907,6 +907,10 @@
   "Gradio 界面搭建",
   "用 Python 搭建 Gradio 网页界面和演示应用。"
  ],
+ "huggingface-papers": [
+  "Hugging Face 论文查阅",
+  "查阅 Hugging Face 论文页与结构化元数据，解读 AI 研究论文。"
+ ],
  "humanizer": [
   "去 AI 味改写",
   "把带 AI 腔的英文改得像真人写的，且不改变原意。"
@@ -914,6 +918,10 @@
  "i18n-sync": [
   "多语言文案同步",
   "翻译并同步应用的语言文件，保持各语言文案一致。"
+ ],
+ "idea-refine": [
+  "想法打磨",
+  "把模糊想法打磨成清晰可执行的概念并压力测试假设。"
  ],
  "impeccable": [
   "前端设计打磨",
@@ -934,6 +942,10 @@
  "intent-driven-development": [
   "意图驱动开发",
   "把模糊的大改动变成范围清楚、可验收的要求。"
+ ],
+ "interview-me": [
+  "需求访谈",
+  "通过结构化提问摸清真实需求与约束再定方案。"
  ],
  "inventory-demand-planning": [
   "库存需求计划",
@@ -1123,6 +1135,10 @@
   "模块回归治理",
   "用回归台账记录各模块情况，治理跨模块回归问题。"
  ],
+ "mongodb-qe-size-estimation": [
+  "MongoDB 可查询加密容量估算",
+  "估算可查询加密字段的存储与内存影响。"
+ ],
  "mongodb-query-optimizer": [
   "MongoDB 查询优化",
   "在用户需要时优化 MongoDB 查询并设计索引。"
@@ -1130,6 +1146,10 @@
  "mongodb-schema-design": [
   "MongoDB结构设计",
   "设计或审查MongoDB数据模型，避开常见反模式。"
+ ],
+ "mongodb-search-and-ai": [
+  "MongoDB 搜索与 AI",
+  "设计 MongoDB 全文、向量与混合搜索。"
  ],
  "motion-doctrine": [
   "视频动效法则",
@@ -1519,6 +1539,10 @@
   "仓库扫描安装",
   "从固定版本安装外部的仓库扫描技能。"
  ],
+ "requesting-code-review": [
+  "请求代码审查",
+  "完成任务或合并前请求独立审查核对需求。"
+ ],
  "research": [
   "深度调研",
   "查高可信一手来源调研问题，并把结论存成Markdown。"
@@ -1819,6 +1843,10 @@
   "独立站运营核对",
   "读产品页快照对照总表核对，出改动清单，不真改站。"
  ],
+ "train-sentence-transformers": [
+  "句向量模型训练",
+  "训练或微调句向量、重排、稀疏与多向量检索模型。"
+ ],
  "transformers-js": [
   "浏览器端机器学习",
   "用 Transformers.js 在 JavaScript 里直接运行机器学习模型。"
@@ -1907,6 +1935,10 @@
   "React 页面过渡动画",
   "用 React 视图过渡接口实现流畅自然的界面动画。"
  ],
+ "verification-before-completion": [
+  "完成前验证",
+  "声称完成前先跑验证命令并确认输出，证据先于断言。"
+ ],
  "verification-loop": [
   "编码验证闭环",
   "用项目锁定的构建、类型、规范和测试检查改动。"
@@ -1927,6 +1959,10 @@
   "网页界面规范审查",
   "按网页界面指南审查界面代码，含无障碍等方面。"
  ],
+ "web-perf": [
+  "网页性能审计",
+  "审计网页加载与交互性能、核心网页指标与 Lighthouse 分数。"
+ ],
  "web-perimeter-owasp-2025-audit": [
   "网站外围安全审计",
   "被动无破坏地审计网站外围，对照 OWASP 2025 风险清单。"
@@ -1946,6 +1982,10 @@
  "workers-best-practices": [
   "Workers 最佳实践",
   "Cloudflare Workers 生产应用的编写、审查与配置最佳实践。"
+ ],
+ "workers-profiling": [
+  "Workers 性能剖析",
+  "剖析已部署 Workers 与 Durable Objects 的 CPU 与内存占用。"
  ],
  "workspace-surface-audit": [
   "工作区全面审计",
