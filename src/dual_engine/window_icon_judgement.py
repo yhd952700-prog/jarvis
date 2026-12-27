@@ -58,12 +58,19 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.window_value import (
+    judged_window_method,
+    judged_window_params,
+    judged_window_space,
+    window_error_parts,
+)
+
 from .computer import (
     ComputerContractError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
+    MissingSpaceError,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -99,28 +106,42 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    """Structural contract validation only; semantics are the TS core's.
+
+    window-check: unhashable method crashed, unknown method
+    echoed, bare-string params crashed, secret params rode,
+    huge space rode. All judged fail-closed, nothing echoes.
+    """
+    judged_method = judged_window_method(method, METHODS)
+    if judged_method is None:
         raise WindowIconContractError(
-            f"unknown window icon method: {method}")
+            "unknown window icon method")
+    judged_space = judged_window_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_window_params(params)
+    if judged_params is None:
+        raise WindowIconContractError(
+            "window icon params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": judged_space,
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise WindowIconContractError(
+            "window icon core refused: malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "window icon core refused")
-    reason = error.get("reason")
-    if name == "WindowIconCoreError" \
-            and isinstance(reason, str) and reason:
-        raise WindowIconRefusalError(reason, message, error.get("params"))
-    raise WindowIconContractError(f"{name}: {message}")
+    parts = window_error_parts(response.get("error"), "window icon")
+    if parts["name"] == "WindowIconCoreError" and parts["reason"]:
+        raise WindowIconRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise WindowIconContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class WindowIconClient:
@@ -141,7 +162,8 @@ class WindowIconClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"window icon sidecar unavailable: {exc}"
+                "window icon sidecar unavailable: "
+                f"{type(exc).__name__}"
             ) from exc
         return unwrap_response(response)
 
@@ -154,19 +176,27 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # window-check: garbage envelope fields rode IPC (secret
+        # included), a non-mapping outcome crashed, and sidecar
+        # exceptions echoed raw. Garbage raises before the call
+        # (zero sidecar touch); exceptions keep only the type
+        # name, except a typed TS refusal mapped to envelope.
+        if not isinstance(request, Mapping):
             raise SidecarUnavailableError(
-                "window icon op has no IPC envelope "
-                "without a Space"
-            )
+                "window icon op has no IPC envelope without a Space")
+        space_id = judged_window_space(request.get("space_id"))
+        method = judged_window_method(request.get("method"), METHODS)
+        params = judged_window_params(request.get("params"))
+        if space_id is None or method is None or params is None:
+            raise SidecarUnavailableError(
+                "window icon op has no IPC envelope without a Space")
         try:
             outcome = sidecar.call(
                 "window.icon",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -182,7 +212,12 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 "window icon sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "window icon sidecar unavailable: "
+                "malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -296,4 +331,4 @@ def judge(
     does not touch account/Space), so it travels
     under the global_legacy bucket."""
     return default_client().call(
-        method, GLOBAL_SPACE, dict(params or {}))
+        method, GLOBAL_SPACE, params)

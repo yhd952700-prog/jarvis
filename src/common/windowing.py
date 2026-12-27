@@ -49,12 +49,17 @@ def _judge(params: dict[str, Any],
     )
 
     verdict = judge("windowing", GLOBAL_SPACE, params)
+    # window-check: a non-mapping verdict crashed .get and a
+    # container action/source rode repr into the error.
+    if not isinstance(verdict, dict):
+        raise TypeError(
+            "sliding window verdict malformed")
     if verdict.get("action") == "raise":
-        source = str(verdict.get("source"))
-        if source in errors:
+        source = verdict.get("source")
+        if isinstance(source, str) and source in errors:
             raise errors[source]
         raise TypeError(
-            f"sliding window probe {source} failed "
+            "sliding window probe failed "
             "without a captured error")
     return verdict
 
@@ -78,11 +83,10 @@ def _positive_int(value: Any, phase: str, label: str) -> int:
          "error_source": f"{phase}_probe" if errors else None},
         errors)
     if verdict.get("action") == f"raise_{phase}":
-        raise WindowingError(f"{label}须正整数：{value!r}")
+        raise WindowingError(f"{label}须正整数")
     if verdict.get("action") != "continue":
         raise TypeError(
-            f"sliding window {phase} verdict unexpected: "
-            f"{verdict.get('action')!r}")
+            f"sliding window {phase} verdict unexpected")
     return value
 
 
@@ -113,8 +117,7 @@ def sliding_windows(
             f"窗口输入不是序列：{type(items).__name__}")
     if verdict.get("action") != "continue":
         raise TypeError(
-            "sliding window items verdict unexpected: "
-            f"{verdict.get('action')!r}")
+            "sliding window items verdict unexpected")
     errors: dict[str, BaseException] = {}
     iterator: Any = None
     outcome = "ok"
@@ -134,8 +137,7 @@ def sliding_windows(
             f"窗口输入不可迭代：{type(items).__name__}")
     if verdict.get("action") != "continue":
         raise TypeError(
-            "sliding window iter verdict unexpected: "
-            f"{verdict.get('action')!r}")
+            "sliding window iter verdict unexpected")
 
     from more_itertools import windowed
 
@@ -145,8 +147,7 @@ def sliding_windows(
         {})
     if verdict.get("action") != "plan":
         raise TypeError(
-            "sliding window plan verdict unexpected: "
-            f"{verdict.get('action')!r}")
+            "sliding window plan verdict unexpected")
     complete_only = verdict.get("complete_only") is True
 
     def _complete() -> Iterator[Tuple[Any, ...]]:
