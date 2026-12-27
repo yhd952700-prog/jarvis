@@ -34,7 +34,8 @@ __all__ = [
     "jira_issue_key_or_raise", "jira_labels_or_none",
     "jira_name_list_or_none", "jira_optional_text_or_raise",
     "jira_positive_id_or_raise", "jira_project_key_or_raise",
-    "jira_rows", "jira_sprint_state_or_none",
+    "jira_extra_value", "jira_identity_ok", "jira_rows",
+    "jira_sprint_name", "jira_sprint_state_or_none", "jira_url_value",
     "jira_story_points_or_raise", "jira_text_or_raise",
     "jira_transition_fields_or_raise",
 ]
@@ -198,17 +199,76 @@ def jira_custom_fields_or_raise(value: Any) -> dict:
     return out
 
 
+_TRANSITION_FORBIDDEN = {"project", "issuetype", "key", "id", "self"}
+
+
 def jira_transition_fields_or_raise(value: Any) -> dict:
+    """转场字段：项目/类型/身份不可经转场偷换（此前 project
+    可静默改写议题归属）。"""
     if value is None:
         return {}
     if not isinstance(value, dict) or len(value) > _MAX_ITEMS:
         raise ValueError("invalid jira transition fields")
     out = {}
     for key, item in value.items():
-        if not isinstance(key, str) or not _FIELD_NAME.match(key):
+        if not isinstance(key, str) or not _FIELD_NAME.match(key) \
+                or key in _TRANSITION_FORBIDDEN:
             raise ValueError("invalid jira transition fields")
         out[key] = _json_bounded(item, "transition fields")
     return out
+
+
+def jira_url_value(value: Any) -> str:
+    """读面 URL 只认 http(s) 有 host 无 userinfo；javascript:/data:
+    此前原样骑行进看板/附件/头像链接。"""
+    text = _clean(value, 2048)
+    if text is None or any(ch.isspace() for ch in text):
+        return ""
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        return ""
+    if parts.scheme not in ("http", "https") or not parts.hostname \
+            or parts.username or parts.password:
+        return ""
+    return text
+
+
+def jira_extra_value(value: Any) -> dict:
+    """extra 深拷贝并剔敏感键（approval_id/token 此前原样落记录）。"""
+    from src.common.excerpt_value import clean_extra
+    copied = crm_deep_copy(value)
+    return clean_extra(copied) if isinstance(copied, dict) else {}
+
+
+def jira_identity_ok(value: Any) -> bool:
+    """connect 身份：myself 须带合法 accountId，空 dict 此前
+    读成 CONNECTED 假身份。"""
+    if not isinstance(value, dict):
+        return False
+    try:
+        jira_account_id_or_raise(value.get("accountId"))
+    except ValueError:
+        return False
+    return True
+
+
+def jira_sprint_name(fields: Any) -> str:
+    """议题冲刺名：customfield_10020 列表/ dict /裸串形状清洗，
+    此前 sprint 恒空。"""
+    if not isinstance(fields, dict):
+        return ""
+    raw = fields.get("customfield_10020")
+    if isinstance(raw, list):
+        for row in raw[:50]:
+            if isinstance(row, dict):
+                name = crm_text_value(row.get("name"), 255)
+                if name:
+                    return name
+        return ""
+    if isinstance(raw, dict):
+        return crm_text_value(raw.get("name"), 255)
+    return crm_text_value(raw, 255)
 
 
 def jira_board_type_or_none(value: Any) -> Optional[str]:

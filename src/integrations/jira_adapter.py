@@ -32,6 +32,8 @@ from src.common.jira_value import (
     crm_text_value, crm_total_value, jira_account_id_or_raise,
     jira_adf_text, jira_base_url, jira_board_type_or_none,
     jira_custom_fields_or_raise, jira_date_or_raise,
+    jira_extra_value, jira_identity_ok, jira_sprint_name,
+    jira_url_value,
     jira_fields_or_none, jira_issue_key_or_raise,
     jira_labels_or_none, jira_name_list_or_none,
     jira_optional_text_or_raise, jira_positive_id_or_raise,
@@ -106,6 +108,24 @@ class JiraIssue:
     url: str = ""
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self):
+        for f, lim in (("key", 96), ("summary", 500),
+                       ("issue_type", 128), ("status", 255),
+                       ("priority", 128), ("description", 100000),
+                       ("project_key", 64), ("project_name", 255),
+                       ("assignee_name", 255), ("assignee_email", 320),
+                       ("reporter_name", 255), ("reporter_email", 320),
+                       ("created", 64), ("updated", 64),
+                       ("resolved", 64), ("due_date", 64),
+                       ("epic_link", 96), ("sprint", 255)):
+            setattr(self, f, crm_text_value(getattr(self, f), lim))
+        self.labels = _clean_text_list(self.labels)
+        self.components = _clean_text_list(self.components)
+        points = crm_float_value(self.story_points)
+        self.story_points = points if points > 0 else 0.0
+        self.url = jira_url_value(self.url)
+        self.extra = jira_extra_value(self.extra)
+
 
 @dataclass
 class JiraProject:
@@ -121,6 +141,16 @@ class JiraProject:
     issue_types: List[str] = field(default_factory=list)
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self):
+        for f, lim in (("key", 64), ("name", 255), ("id", 64),
+                       ("description", 10000), ("project_type", 128),
+                       ("lead_name", 255)):
+            setattr(self, f, crm_text_value(getattr(self, f), lim))
+        self.avatar_url = jira_url_value(self.avatar_url)
+        self.url = jira_url_value(self.url)
+        self.issue_types = _clean_text_list(self.issue_types)
+        self.extra = jira_extra_value(self.extra)
+
 
 @dataclass
 class JiraUser:
@@ -132,6 +162,15 @@ class JiraUser:
     avatar_url: str = ""
     time_zone: str = ""
     extra: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self):
+        self.account_id = crm_text_value(self.account_id, 255)
+        self.display_name = crm_text_value(self.display_name, 255)
+        self.email_address = crm_text_value(self.email_address, 320)
+        self.active = self.active is True
+        self.avatar_url = jira_url_value(self.avatar_url)
+        self.time_zone = crm_text_value(self.time_zone, 128)
+        self.extra = jira_extra_value(self.extra)
 
 
 @dataclass
@@ -148,6 +187,17 @@ class JiraSprint:
     origin_board_id: int = 0
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self):
+        self.id = _clean_nonneg_int(self.id)
+        self.name = crm_text_value(self.name, 255)
+        self.state = crm_text_value(self.state, 64)
+        self.board_id = _clean_nonneg_int(self.board_id)
+        for f in ("start_date", "end_date", "complete_date"):
+            setattr(self, f, crm_text_value(getattr(self, f), 64))
+        self.goal = crm_text_value(self.goal, 2000)
+        self.origin_board_id = _clean_nonneg_int(self.origin_board_id)
+        self.extra = jira_extra_value(self.extra)
+
 
 @dataclass
 class JiraBoard:
@@ -158,6 +208,14 @@ class JiraBoard:
     project_key: str = ""
     url: str = ""
     extra: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self):
+        self.id = _clean_nonneg_int(self.id)
+        self.name = crm_text_value(self.name, 255)
+        self.type = crm_text_value(self.type, 64)
+        self.project_key = crm_text_value(self.project_key, 64)
+        self.url = jira_url_value(self.url)
+        self.extra = jira_extra_value(self.extra)
 
 
 @dataclass
@@ -170,6 +228,15 @@ class JiraComment:
     created: str = ""
     updated: str = ""
     extra: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self):
+        self.id = crm_text_value(self.id, 64)
+        self.body = crm_text_value(self.body, 100000)
+        self.author_name = crm_text_value(self.author_name, 255)
+        self.author_email = crm_text_value(self.author_email, 320)
+        self.created = crm_text_value(self.created, 64)
+        self.updated = crm_text_value(self.updated, 64)
+        self.extra = jira_extra_value(self.extra)
 
 
 @dataclass
@@ -185,6 +252,17 @@ class JiraAttachment:
     thumbnail_url: str = ""
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self):
+        self.id = crm_text_value(self.id, 64)
+        self.filename = crm_text_value(self.filename, 255)
+        self.size = _clean_nonneg_int(self.size)
+        self.mime_type = crm_text_value(self.mime_type, 255)
+        self.author_name = crm_text_value(self.author_name, 255)
+        self.created = crm_text_value(self.created, 64)
+        self.content_url = jira_url_value(self.content_url)
+        self.thumbnail_url = jira_url_value(self.thumbnail_url)
+        self.extra = jira_extra_value(self.extra)
+
 
 @dataclass
 class JiraSearchResult:
@@ -193,6 +271,28 @@ class JiraSearchResult:
     total: int
     start_at: int
     max_results: int
+
+    def __post_init__(self):
+        self.issues = [i for i in self.issues
+                       if isinstance(i, JiraIssue)] \
+            if isinstance(self.issues, (list, tuple)) else []
+        self.total = _clean_nonneg_int(self.total)
+        self.start_at = _clean_nonneg_int(self.start_at)
+        self.max_results = _clean_nonneg_int(self.max_results)
+
+
+def _clean_text_list(value: Any) -> List[str]:
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        return []
+    return [t for t in (crm_text_value(x, 255)
+                        for x in list(value)[:200]) if t]
+
+
+def _clean_nonneg_int(value: Any) -> int:
+    return max(crm_int_value(value), 0)
+
 
 
 class JiraAdapter(BaseIntegrationAdapter):
@@ -250,7 +350,8 @@ class JiraAdapter(BaseIntegrationAdapter):
         try:
             # Get current user info
             myself = self._api_call("GET", "rest/api/3/myself")
-            if not isinstance(myself, dict):
+            if not jira_identity_ok(myself):
+                self._status = ConnectionStatus.ERROR
                 raise self._handle_error("Jira myself response malformed")
             self._current_user = crm_text_value(
                 myself.get("displayName"), 255)
@@ -1026,8 +1127,9 @@ class JiraAdapter(BaseIntegrationAdapter):
             due_date=crm_text_value(fields.get("duedate"), 64),
             story_points=points if points > 0 else 0.0,
             epic_link=crm_text_value(fields.get("customfield_10014"), 96),
+            sprint=jira_sprint_name(fields),
             url=f"{base_url}/browse/{quote_segment(key)}" if key else "",
-            extra=crm_deep_copy(data),
+            extra=jira_extra_value(data),
         )
 
     def _parse_project(self, data: Dict[str, Any]) -> JiraProject:
@@ -1043,12 +1145,12 @@ class JiraAdapter(BaseIntegrationAdapter):
             description=crm_text_value(data.get("description"), 10000),
             project_type=crm_text_value(data.get("projectTypeKey"), 128),
             lead_name=self._nested_name(data.get("lead"), "displayName"),
-            avatar_url=self._nested_name(data.get("avatarUrls"), "48x48", 2048),
+            avatar_url=jira_url_value(self._nested_name(data.get("avatarUrls"), "48x48", 2048)),
             url=f"{base_url}/projects/{quote_segment(key)}" if key else "",
             issue_types=[name for name in (
                 self._nested_name(t, limit=128)
                 for t in jira_rows(data, "issueTypes")) if name],
-            extra=crm_deep_copy(data),
+            extra=jira_extra_value(data),
         )
 
     def _parse_user(self, data: Dict[str, Any]) -> JiraUser:
@@ -1061,9 +1163,9 @@ class JiraAdapter(BaseIntegrationAdapter):
             # active 缺席读 True（既有口径），在场只认真 True，
             # "false" 此前真值读成活跃。
             active=data.get("active", True) is True,
-            avatar_url=self._nested_name(data.get("avatarUrls"), "48x48", 2048),
+            avatar_url=jira_url_value(self._nested_name(data.get("avatarUrls"), "48x48", 2048)),
             time_zone=crm_text_value(data.get("timeZone"), 128),
-            extra=crm_deep_copy(data),
+            extra=jira_extra_value(data),
         )
 
     def _parse_sprint(self, data: Dict[str, Any],
@@ -1081,7 +1183,7 @@ class JiraAdapter(BaseIntegrationAdapter):
             goal=crm_text_value(data.get("goal"), 2000),
             origin_board_id=max(
                 crm_int_value(data.get("originBoardId")), 0),
-            extra=crm_deep_copy(data),
+            extra=jira_extra_value(data),
         )
 
     def _parse_board(self, data: Dict[str, Any]) -> JiraBoard:
@@ -1093,8 +1195,8 @@ class JiraAdapter(BaseIntegrationAdapter):
             type=crm_text_value(data.get("type"), 64),
             project_key=self._nested_name(
                 data.get("location"), "projectKey", 64),
-            url=crm_text_value(data.get("self"), 2048),
-            extra=crm_deep_copy(data),
+            url=jira_url_value(data.get("self")),
+            extra=jira_extra_value(data),
         )
 
     def _parse_comment(self, data: Dict[str, Any]) -> JiraComment:
@@ -1109,7 +1211,7 @@ class JiraAdapter(BaseIntegrationAdapter):
                 data.get("author"), "emailAddress", 320),
             created=crm_text_value(data.get("created"), 64),
             updated=crm_text_value(data.get("updated"), 64),
-            extra=crm_deep_copy(data),
+            extra=jira_extra_value(data),
         )
 
     def _parse_attachment(self, data: Dict[str, Any]) -> JiraAttachment:
@@ -1123,9 +1225,9 @@ class JiraAdapter(BaseIntegrationAdapter):
             author_name=self._nested_name(
                 data.get("author"), "displayName"),
             created=crm_text_value(data.get("created"), 64),
-            content_url=crm_text_value(data.get("content"), 2048),
-            thumbnail_url=crm_text_value(data.get("thumbnail"), 2048),
-            extra=crm_deep_copy(data),
+            content_url=jira_url_value(data.get("content")),
+            thumbnail_url=jira_url_value(data.get("thumbnail")),
+            extra=jira_extra_value(data),
         )
 
     # ------------------------------------------------------------------
