@@ -31,7 +31,7 @@ from .pii import (
 )
 from .models import (
     MessageDirection,
-    MessageStatus,
+    KnowledgeMessageStatus,
     PlatformAccount,
     PlatformAccountStatus,
     PlatformContact,
@@ -59,7 +59,7 @@ __all__ = [
     "redact_text",
     "detect_pii",
     "MessageDirection",
-    "MessageStatus",
+    "KnowledgeMessageStatus",
     "PlatformAccount",
     "PlatformAccountStatus",
     "PlatformContact",

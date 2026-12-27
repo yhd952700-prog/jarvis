@@ -5,14 +5,14 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from src.ai.evolution import EvolutionEngine, RiskTier, tier_for_category
+from src.ai.evolution import EvolutionEngine, EvolutionRiskTier, tier_for_category
 
 
 def test_tier_mapping_fail_closed():
-    assert tier_for_category("preference") is RiskTier.LOW
-    assert tier_for_category("skill") is RiskTier.MEDIUM
-    assert tier_for_category("core_code") is RiskTier.HIGH
-    assert tier_for_category("whatever") is RiskTier.HIGH
+    assert tier_for_category("preference") is EvolutionRiskTier.LOW
+    assert tier_for_category("skill") is EvolutionRiskTier.MEDIUM
+    assert tier_for_category("core_code") is EvolutionRiskTier.HIGH
+    assert tier_for_category("whatever") is EvolutionRiskTier.HIGH
 
 
 def test_high_tier_needs_owner_approval(tmp_path):

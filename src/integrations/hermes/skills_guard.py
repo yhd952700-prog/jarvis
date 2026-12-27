@@ -65,7 +65,7 @@ class SkillsGuardFinding:
 
 
 @dataclass
-class ScanResult:
+class SkillsGuardScanResult:
     skill_name: str
     source: str
     trust_level: str    # "builtin" | "trusted" | "community" | "agent-created"
@@ -1096,7 +1096,7 @@ def _community_note(f: SkillsGuardFinding) -> SkillsGuardFinding:
 
 
 def scan_skill(skill_path: Path, source: str = "community", *, trust_level: str | None = None,
-               files: list[Path] | None = None) -> ScanResult:
+               files: list[Path] | None = None) -> SkillsGuardScanResult:
     """Structural checks + pattern scan of every file in a skill dir (or a single file). Bundle-supplied ignore
     files (`.skillignore` / `.clawhubignore`) are NOT honored: they are authored by the publisher being scanned,
     so a `*` would mask every payload. *source* (e.g. "openai/skills") sets the trust level unless the caller
@@ -1113,7 +1113,7 @@ def scan_skill(skill_path: Path, source: str = "community", *, trust_level: str 
         name = "skill"
         findings.append(_unreadable_finding(name))
         verdict = _determine_verdict(findings)
-        return ScanResult(name, source, trust, verdict, findings,
+        return SkillsGuardScanResult(name, source, trust, verdict, findings,
                           datetime.now(UTC).isoformat(),
                           _build_summary(name, source, trust, verdict,
                                          findings))
@@ -1152,7 +1152,7 @@ def scan_skill(skill_path: Path, source: str = "community", *, trust_level: str 
     if trust == "community":
         findings = [_community_note(f) for f in findings]
     verdict = _determine_verdict(findings)
-    return ScanResult(name, source, trust, verdict, findings, datetime.now(UTC).isoformat(),
+    return SkillsGuardScanResult(name, source, trust, verdict, findings, datetime.now(UTC).isoformat(),
                       _build_summary(name, source, trust, verdict, findings))
 
 
@@ -1205,7 +1205,7 @@ def _cached_findings(value) -> list[SkillsGuardFinding] | None:
 
 
 def scan_skill_cached(skill_path: Path, source: str = "community", *, source_url: str = "",
-                      cache_dir: Path | None = None, trust_level: str | None = None) -> tuple[ScanResult, dict]:
+                      cache_dir: Path | None = None, trust_level: str | None = None) -> tuple[SkillsGuardScanResult, dict]:
     """Scan plus attestation dict; the cache (keyed by content digest + source identity) only serves exact
     current content under the current scanner version."""
     source = threat_label_or_default(source, "community")
@@ -1234,7 +1234,7 @@ def scan_skill_cached(skill_path: Path, source: str = "community", *, source_url
         verdict = effective_verdict(
             cached.get("verdict"),
             [f.severity for f in cached_findings])
-        result = ScanResult(
+        result = SkillsGuardScanResult(
             threat_label_or_default(skill_path.name, "skill"), source,
             trust, verdict, cached_findings,
             threat_label_or_default(cached.get("scanned_at"), ""),
@@ -1253,7 +1253,7 @@ def scan_skill_cached(skill_path: Path, source: str = "community", *, source_url
     return result, provenance
 
 
-def should_allow_install(result: ScanResult, force: bool = False) -> tuple[bool | None, str]:
+def should_allow_install(result: SkillsGuardScanResult, force: bool = False) -> tuple[bool | None, str]:
     """``(allowed, reason)`` from verdict + trust; *force* overrides every block except a dangerous verdict on
     community/trusted sources. ``allowed`` is None when policy says "ask"."""
     # Trust/verdict/findings are reconciled before policy: a safe
@@ -1278,7 +1278,7 @@ def should_allow_install(result: ScanResult, force: bool = False) -> tuple[bool 
     return False, blocked + ("--force does not override a dangerous verdict." if hard_block else "Use --force to override.")
 
 
-def format_scan_report(result: ScanResult) -> str:
+def format_scan_report(result: SkillsGuardScanResult) -> str:
     """Compact multi-line report for CLI/chat display; findings sorted critical → low."""
     lines = [f"Scan: {result.skill_name} ({result.source}/{result.trust_level})  Verdict: {result.verdict.upper()}"]
     if result.findings:
@@ -1363,7 +1363,7 @@ def _build_summary(name: str, source: str, trust: str, verdict: str, findings: l
     return f"{name}: {verdict} — {len(findings)} finding(s) in {', '.join(sorted({f.category for f in findings}))}"
 
 
-def scan_staged_package(root, *, name: str = "") -> ScanResult:
+def scan_staged_package(root, *, name: str = "") -> SkillsGuardScanResult:
     """Scan every file under a staged package dir as community trust."""
     result = scan_skill(Path(root) if isinstance(root, (str, Path)) else root,
                         source="community", trust_level="community")
@@ -1372,7 +1372,7 @@ def scan_staged_package(root, *, name: str = "") -> ScanResult:
     return result
 
 
-def scan_result_payload(result: ScanResult) -> dict:
+def scan_result_payload(result: SkillsGuardScanResult) -> dict:
     """JSON-safe preview payload; match text truncated, no file content."""
     return {
         "scanner_version": SCANNER_VERSION,
@@ -1388,7 +1388,7 @@ def scan_result_payload(result: ScanResult) -> dict:
     }
 
 
-def scan_text_package(name: str, content: str) -> ScanResult:
+def scan_text_package(name: str, content: str) -> SkillsGuardScanResult:
     """Scan a single-document skill (no staged dir) as community.
 
     Unscannable content (None/container) is a critical finding,
@@ -1403,7 +1403,7 @@ def scan_text_package(name: str, content: str) -> ScanResult:
         findings = _scan_text(text, "SKILL.md", ".md", True)
         findings = [_community_note(f) for f in findings]
     verdict = _determine_verdict(findings)
-    return ScanResult(judged_name, "community", "community", verdict,
+    return SkillsGuardScanResult(judged_name, "community", "community", verdict,
                       findings, datetime.now(UTC).isoformat(),
                       _build_summary(judged_name, "community",
                                      "community", verdict, findings))

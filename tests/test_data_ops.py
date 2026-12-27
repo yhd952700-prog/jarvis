@@ -196,7 +196,7 @@ def test_market_intel_dedupe_topics_digest():
 
 
 def test_market_intel_fail_closed_and_caps():
-    with pytest.raises(market_intel.IntelError):
+    with pytest.raises(market_intel.MarketIntelError):
         market_intel.build_digest(space_id="", entries=ENTRIES)
     out = market_intel.build_digest(
         space_id="s1", entries=ENTRIES, limit=1)

@@ -16,7 +16,7 @@ from .interfaces import (
     Signer,
     TimestampProvider,
     TrustAnchor,
-    VerificationResult,
+    EvidenceVerificationResult,
     EvidenceBundleVerifier,
     artifact_digest,
 )
@@ -28,7 +28,7 @@ class EvidenceVerifier(EvidenceBundleVerifier):
 
     Root-of-trust honesty: a bundle whose timestamp is ``self_attested`` verifies
     cryptographically but is NOT independently rooted. ``verify_bundle`` surfaces
-    this via :attr:`VerificationResult.self_attested` and a recorded check, so the
+    this via :attr:`EvidenceVerificationResult.self_attested` and a recorded check, so the
     result can never be silently presented as production-grade / independently
     verified.
     """
@@ -38,8 +38,8 @@ class EvidenceVerifier(EvidenceBundleVerifier):
         self._signer = signer
 
     def verify_bundle(self, bundle: EvidenceBundle,
-                      anchor: Optional[TrustAnchor] = None) -> VerificationResult:
-        res = VerificationResult(ok=True)
+                      anchor: Optional[TrustAnchor] = None) -> EvidenceVerificationResult:
+        res = EvidenceVerificationResult(ok=True)
         if not isinstance(bundle, EvidenceBundle):
             return res.with_failure("evidence bundle shape invalid")
         canonical = None

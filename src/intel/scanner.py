@@ -66,7 +66,7 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 @dataclass
-class ScanResult:
+class IntelScanResult:
     """一轮扫描的完整结果（同时已写入 SQLite）。"""
 
     repo_urls: list[str] = field(default_factory=list)
@@ -118,7 +118,7 @@ class IntelScanner:
         report_path: Path | str | None = None,
         write_report_file: bool = True,
         generated_at: str | None = None,
-    ) -> ScanResult:
+    ) -> IntelScanResult:
         if budget is not None and not isinstance(budget, ScanBudget):
             raise ValueError("budget must be ScanBudget or None")
         budget = budget if budget is not None else ScanBudget()
@@ -126,7 +126,7 @@ class IntelScanner:
             category = LicenseCategory(category)
         except (ValueError, TypeError):
             raise ValueError("invalid license category") from None
-        result = ScanResult()
+        result = IntelScanResult()
         result.repo_urls = repo_urls_clean(repo_urls)
         timestamp = single_line(generated_at, 64) or utc_now().isoformat()
 
@@ -197,7 +197,7 @@ class IntelScanner:
     # ------------------------------------------------------------------ #
     def _scan_one(
         self,
-        result: ScanResult,
+        result: IntelScanResult,
         *,
         owner: str,
         name: str,
@@ -404,7 +404,7 @@ class IntelScanner:
     # ------------------------------------------------------------------ #
     def _record_unavailable(
         self,
-        result: ScanResult,
+        result: IntelScanResult,
         *,
         repo_url: str,
         name: str,
@@ -541,4 +541,4 @@ class IntelScanner:
             return path.as_posix()
 
 
-__all__ = ["IntelScanner", "ScanResult"]
+__all__ = ["IntelScanner", "IntelScanResult"]

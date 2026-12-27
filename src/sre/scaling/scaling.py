@@ -6,7 +6,7 @@ from enum import Enum
 import time
 
 
-class ResourceType(Enum):
+class ScalingResourceType(Enum):
     """Resource types for scaling decisions."""
     CPU = "cpu"
     MEMORY = "memory"
@@ -18,7 +18,7 @@ class ResourceType(Enum):
 @dataclass
 class ResourceSample:
     """A resource sample from the monitor."""
-    resource_type: ResourceType
+    resource_type: ScalingResourceType
     value: float
     timestamp: float = field(default_factory=lambda: time.time())
 
@@ -41,26 +41,26 @@ class ScalingPolicy:
     worker_load_threshold: float = 80.0
     llm_request_threshold: float = 90.0
 
-    def decide(self, samples: Dict[ResourceType, float]) -> ScalingDecision:
+    def decide(self, samples: Dict[ScalingResourceType, float]) -> ScalingDecision:
         """Decide scaling action based on resource samples."""
         # Check CPU threshold
-        if ResourceType.CPU in samples and samples[ResourceType.CPU] > self.cpu_threshold:
+        if ScalingResourceType.CPU in samples and samples[ScalingResourceType.CPU] > self.cpu_threshold:
             return ScalingDecision.SCALE_UP
 
         # Check memory threshold
-        if ResourceType.MEMORY in samples and samples[ResourceType.MEMORY] > self.memory_threshold:
+        if ScalingResourceType.MEMORY in samples and samples[ScalingResourceType.MEMORY] > self.memory_threshold:
             return ScalingDecision.SCALE_UP
 
         # Check task queue threshold
-        if ResourceType.TASK_QUEUE in samples and samples[ResourceType.TASK_QUEUE] > self.task_queue_threshold:
+        if ScalingResourceType.TASK_QUEUE in samples and samples[ScalingResourceType.TASK_QUEUE] > self.task_queue_threshold:
             return ScalingDecision.SCALE_UP
 
         # Check worker load threshold
-        if ResourceType.WORKER_LOAD in samples and samples[ResourceType.WORKER_LOAD] > self.worker_load_threshold:
+        if ScalingResourceType.WORKER_LOAD in samples and samples[ScalingResourceType.WORKER_LOAD] > self.worker_load_threshold:
             return ScalingDecision.SCALE_UP
 
         # Check LLM request load threshold
-        if ResourceType.LLM_REQUEST in samples and samples[ResourceType.LLM_REQUEST] > self.llm_request_threshold:
+        if ScalingResourceType.LLM_REQUEST in samples and samples[ScalingResourceType.LLM_REQUEST] > self.llm_request_threshold:
             return ScalingDecision.SCALE_UP
 
         return ScalingDecision.MAINTAIN
@@ -72,7 +72,7 @@ class CapacityPlanner:
 
     policy: ScalingPolicy = field(default_factory=ScalingPolicy)
 
-    def plan(self, samples: Dict[ResourceType, float]) -> Dict[str, Any]:
+    def plan(self, samples: Dict[ScalingResourceType, float]) -> Dict[str, Any]:
         """Plan capacity based on resource samples."""
         decision = self.policy.decide(samples)
 

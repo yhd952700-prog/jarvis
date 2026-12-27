@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 
-from src.security.evidence import LocalRfc3161LikeProvider, SignatureToken, TimestampToken
+from src.security.evidence import LocalRfc3161LikeProvider, SignatureToken, EvidenceTimestampToken
 
 
 def test_timestamp_stamp_and_verify_offline() -> None:
@@ -22,7 +22,7 @@ def test_timestamp_detects_tampered_artifact() -> None:
 def test_timestamp_rejects_unknown_algorithm_fail_closed() -> None:
     p = LocalRfc3161LikeProvider()
     token = p.timestamp(b"x")
-    bogus = TimestampToken(
+    bogus = EvidenceTimestampToken(
         source=token.source, alg="BOGUS-ALG", ts=token.ts,
         digest=token.digest, token=token.token, pubkey_id=token.pubkey_id,
     )

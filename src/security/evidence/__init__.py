@@ -52,10 +52,10 @@ from .interfaces import (
     Signer,
     TimestampIssuer,
     TimestampProvider,
-    TimestampToken,
+    EvidenceTimestampToken,
     TimestampVerifier,
     TrustAnchor,
-    VerificationResult,
+    EvidenceVerificationResult,
     EvidenceBundleVerifier,
     artifact_digest,
 )
@@ -67,9 +67,9 @@ from .verifier import EvidenceVerifier
 __all__ = [
     # value types
     "SignatureToken",
-    "TimestampToken",
+    "EvidenceTimestampToken",
     "EvidenceBundle",
-    "VerificationResult",
+    "EvidenceVerificationResult",
     "TrustAnchor",
     "artifact_digest",
     # interfaces

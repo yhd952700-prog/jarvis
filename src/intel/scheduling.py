@@ -37,7 +37,7 @@ from src.dual_engine import intel_weekly_judgement as _contract
 from src.intel.github_client import GitHubClient
 from src.intel.models import ScanBudget
 from src.intel.osv_client import OsvClient
-from src.intel.scanner import IntelScanner, ScanResult
+from src.intel.scanner import IntelScanner, IntelScanResult
 from src.intel.store import IntelStore
 
 WEEKLY_SCAN_JOB = "jarvis.intel.weekly_scan"
@@ -313,7 +313,7 @@ def execute_weekly_scan(
             summary.update(branch["patch"])
         else:
             report_path = _report_path(report_dir, timestamp)
-            result: ScanResult = context.scanner.scan(
+            result: IntelScanResult = context.scanner.scan(
                 tracked,
                 budget=budget,
                 report_path=report_path,

@@ -70,7 +70,7 @@ class ExperimentStatus(Enum):
     REJECTED = "REJECTED"
 
 
-class RiskTier(Enum):
+class EvolutionRiskTier(Enum):
     """Hughes approval tiers for self-modification (2026-12-19).
 
     LOW: preference/memory adaptation - may auto-approve once benchmarked
@@ -86,22 +86,22 @@ class RiskTier(Enum):
 
 
 _CATEGORY_TIER = {
-    "preference": RiskTier.LOW,
-    "memory": RiskTier.LOW,
-    "skill": RiskTier.MEDIUM,
-    "workflow": RiskTier.MEDIUM,
-    "core_code": RiskTier.HIGH,
-    "security": RiskTier.HIGH,
-    "data_delete": RiskTier.HIGH,
-    "money": RiskTier.HIGH,
-    "external": RiskTier.HIGH,
-    "production_upgrade": RiskTier.HIGH,
+    "preference": EvolutionRiskTier.LOW,
+    "memory": EvolutionRiskTier.LOW,
+    "skill": EvolutionRiskTier.MEDIUM,
+    "workflow": EvolutionRiskTier.MEDIUM,
+    "core_code": EvolutionRiskTier.HIGH,
+    "security": EvolutionRiskTier.HIGH,
+    "data_delete": EvolutionRiskTier.HIGH,
+    "money": EvolutionRiskTier.HIGH,
+    "external": EvolutionRiskTier.HIGH,
+    "production_upgrade": EvolutionRiskTier.HIGH,
 }
 
 
-def tier_for_category(category: str) -> RiskTier:
+def tier_for_category(category: str) -> EvolutionRiskTier:
     """Unknown categories fail closed to HIGH (never silently low-risk)."""
-    return _CATEGORY_TIER.get((category or "").strip().lower(), RiskTier.HIGH)
+    return _CATEGORY_TIER.get((category or "").strip().lower(), EvolutionRiskTier.HIGH)
 
 
 # States from which an experiment can still be terminated by rejection.
@@ -156,7 +156,7 @@ class Experiment:
     rehearsal: Optional[Dict[str, object]] = None
 
     @property
-    def tier(self) -> RiskTier:
+    def tier(self) -> EvolutionRiskTier:
         return tier_for_category(self.category)
     history: List[Dict[str, object]] = field(default_factory=list)
     created_at: float = field(default_factory=time.time)
@@ -507,12 +507,12 @@ class EvolutionEngine:
                          state=exp.status.value)
             return False
         tier = exp.tier
-        if tier is RiskTier.HIGH and not owner_approved:
+        if tier is EvolutionRiskTier.HIGH and not owner_approved:
             self._record(exp, "approve_rejected",
                          reason="high_tier_needs_owner_approval",
                          category=exp.category)
             return False
-        if tier is RiskTier.MEDIUM and exp.proposer and approver == exp.proposer:
+        if tier is EvolutionRiskTier.MEDIUM and exp.proposer and approver == exp.proposer:
             self._record(exp, "approve_rejected",
                          reason="medium_tier_needs_distinct_approver")
             return False
@@ -561,11 +561,11 @@ class EvolutionEngine:
                 exp, "deploy_rejected", reason="not_improved", improvement=exp.improvement()
             )
             return False
-        if exp.tier is RiskTier.HIGH and not exp.owner_approved:
+        if exp.tier is EvolutionRiskTier.HIGH and not exp.owner_approved:
             self._record(exp, "deploy_rejected",
                          reason="high_tier_needs_owner_approval")
             return False
-        if exp.tier is not RiskTier.LOW and not (
+        if exp.tier is not EvolutionRiskTier.LOW and not (
                 exp.rehearsal and exp.rehearsal.get("passed")):
             self._record(exp, "deploy_rejected",
                          reason="sandbox_rehearsal_not_passed")
@@ -585,7 +585,7 @@ class EvolutionEngine:
                          reason="golden_regression_blocked",
                          golden_gate=golden.to_dict())
             return False
-        if exp.tier is RiskTier.HIGH and exp.deploy_gate_status != "approved":
+        if exp.tier is EvolutionRiskTier.HIGH and exp.deploy_gate_status != "approved":
             # 高风险/核心类 deploy 不再只改状态：生成 selfupgrade/
             # 发布门待办单（workflow_approvals），owner 批准后经
             # apply_deploy_gate_decision 才真应用；未批准绝不应用，

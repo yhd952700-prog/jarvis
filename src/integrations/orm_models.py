@@ -291,7 +291,7 @@ class JWTToken(Base):
     created_at = Column(DateTime, nullable=False, default=utc_now)
 
 
-class RBACRole(Base):
+class OrmRBACRole(Base):
     __tablename__ = "rbac_roles"
     id = Column(String(36), primary_key=True, default=gen_uuid)
     name = Column(String(100), nullable=False, unique=True, index=True)
@@ -488,7 +488,7 @@ class SandboxExecution(Base):
     updated_at = Column(DateTime, nullable=False, default=utc_now, onupdate=utc_now)
 
 
-class SandboxResult(Base):
+class OrmSandboxResult(Base):
     __tablename__ = "sandbox_results"
     id = Column(String(36), primary_key=True, default=gen_uuid)
     execution_id = Column(String(36), ForeignKey("sandbox_executions.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -578,7 +578,7 @@ class WorkflowExecution(Base):
 
 # --- Knowledge / Memory Models ---
 
-class MemoryItem(Base):
+class OrmMemoryItem(Base):
     __tablename__ = "memory_items"
     id = Column(String(36), primary_key=True, default=gen_uuid)
     content = Column(Text, nullable=False)
@@ -595,7 +595,7 @@ class MemoryItem(Base):
     agent_id = Column(String(36), nullable=True, index=True)
 
 
-class StorageEntry(Base):
+class OrmStorageEntry(Base):
     __tablename__ = "storage_entries"
     key = Column(String(500), primary_key=True)
     value = Column(Text, nullable=True)
@@ -989,13 +989,13 @@ SessionLocal = get_session
 
 # Collect all model classes for auto-registration
 ALL_MODELS = [
-    OrmAPIKey, JWTToken, RBACRole, RBACPermission, RBACRolePermission,
+    OrmAPIKey, JWTToken, OrmRBACRole, RBACPermission, RBACRolePermission,
     RBACUser, RBACUserRole, AuditLog,
     Span, Metric, Alert,
-    OrmPlugin, PluginVersion, SandboxExecution, SandboxResult,
+    OrmPlugin, PluginVersion, SandboxExecution, OrmSandboxResult,
     PluginDependency, PluginConflict,
     Goal, Task, WorkflowExecution,
-    MemoryItem, StorageEntry, DeploymentConfig, DeploymentRelease,
+    OrmMemoryItem, OrmStorageEntry, DeploymentConfig, DeploymentRelease,
     AIModel, CostTracking, DeviceAdapter, ConfigSnapshot,
     Deployment, Budget,
     # Tables defined by migrations 003-005
@@ -1023,7 +1023,7 @@ __all__ = [
     # Model classes
     "OrmAPIKey",
     "JWTToken",
-    "RBACRole",
+    "OrmRBACRole",
     "RBACPermission",
     "RBACRolePermission",
     "RBACUser",
@@ -1035,14 +1035,14 @@ __all__ = [
     "OrmPlugin",
     "PluginVersion",
     "SandboxExecution",
-    "SandboxResult",
+    "OrmSandboxResult",
     "PluginDependency",
     "PluginConflict",
     "Goal",
     "Task",
     "WorkflowExecution",
-    "MemoryItem",
-    "StorageEntry",
+    "OrmMemoryItem",
+    "OrmStorageEntry",
     "DeploymentConfig",
     "DeploymentRelease",
     "AIModel",

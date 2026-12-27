@@ -19,7 +19,7 @@ from src.common.threat_value import (
 )
 from src.integrations.hermes.skills_guard import (
     SkillsGuardFinding,
-    ScanResult,
+    SkillsGuardScanResult,
     scan_file,
     scan_skill,
     scan_text_package,
@@ -139,12 +139,12 @@ def test_skills_guard_fail_open_paths(tmp_path):
 
 def test_install_decision_consistency():
     critical = SkillsGuardFinding("p", "critical", "c", "f", 1, "m", "d")
-    inconsistent = ScanResult("x", "s", "community", "safe", [critical])
+    inconsistent = SkillsGuardScanResult("x", "s", "community", "safe", [critical])
     assert should_allow_install(inconsistent)[0] is False
     assert should_allow_install(inconsistent, force="false")[0] is False
-    garbage = ScanResult("x", "s", ["community"], "safe", [])
+    garbage = SkillsGuardScanResult("x", "s", ["community"], "safe", [])
     assert should_allow_install(garbage)[0] is True  # reads community/safe
-    unknown = ScanResult("x", "s", "community", "garbage", [])
+    unknown = SkillsGuardScanResult("x", "s", "community", "garbage", [])
     assert should_allow_install(unknown)[0] is False
-    dangerous = ScanResult("x", "s", "community", "dangerous", [])
+    dangerous = SkillsGuardScanResult("x", "s", "community", "dangerous", [])
     assert should_allow_install(dangerous, force=True)[0] is False

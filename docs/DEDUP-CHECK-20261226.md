@@ -247,3 +247,35 @@ DTO/枚举/ORM 行/私有类，职责域内自洽）。本批处置权威类六�
 守卫 `tests/test_dedup_check_l_guards.py`（先红 2 后绿）。
 剩余如实：同名 50 组其余多为域内 DTO/枚举/ORM/私有，
 后续逐组复审；A57/B1/C44 不清零，B15 真门不变。
+
+## dedup-check-m 同名组续批（2026-12-26）
+复扫 src 顶层类 3957 个、唯一名 3881、同名 50 组。本批处置
+权威类十二组，规范名各恰一份，生产调用方全迁，处置后同名
+38 组：
+- SandboxResult 唯一 `src/plugins/sandbox/models`；ORM 行
+  →`OrmSandboxResult`（表名 sandbox_results 不变）。
+- StorageEntry 唯一 `src/storage/backends`；ORM 行
+  →`OrmStorageEntry`（表名 storage_entries 不变）。
+- VerificationResult 唯一 `src/kernels/execution`；证据包
+  →`EvidenceVerificationResult`（包导出同步）。
+- TimestampToken 唯一 `src/kernels/audit/trusted_timestamp`；
+  证据包 →`EvidenceTimestampToken`（包导出/三 provider 同步）。
+- ScanResult 唯一 `src/security/upload_scan`；情报扫描
+  →`IntelScanResult`，技能守卫 →`SkillsGuardScanResult`。
+- AuditUnavailableError 唯一 `src/kernels/audit`；执行围栏
+  →`FenceAuditUnavailableError`。
+- MemoryItem 唯一 `src/knowledge/memory`；ORM 行
+  →`OrmMemoryItem`（表名 memory_items 不变，storage 同步）。
+- RBACRole 唯一 `src/kernels/security`；ORM 行
+  →`OrmRBACRole`（表名 rbac_roles 不变，storage 同步）。
+- IntelError 唯一 `src/intelligence/_common`；市场情报
+  →`MarketIntelError`（网关 data_api 同步）。
+- MessageStatus 唯一 `src/kernels/network`；知识模型
+  →`KnowledgeMessageStatus`（knowledge/integrations 包导出同步）。
+- ResourceType 唯一 `src/kernels/resource`；SRE 扩缩
+  →`ScalingResourceType`。
+- RiskTier 唯一 `src/kernels/_risk_classification`；演化
+  →`EvolutionRiskTier`。
+守卫 `tests/test_dedup_check_m_guards.py`（先红 2 后绿）。
+剩余如实：同名 38 组其余多为域内 DTO/枚举/ORM/私有，
+后续逐组复审；A57/B1/C44 不清零，B15 真门不变。

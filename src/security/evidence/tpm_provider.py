@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from .interfaces import KeyLifecycle, Signer, TimestampProvider, TimestampToken, TrustAnchor
+from .interfaces import KeyLifecycle, Signer, TimestampProvider, EvidenceTimestampToken, TrustAnchor
 
 
 class TpmTimestampProvider(Signer, TimestampProvider, KeyLifecycle):
@@ -65,12 +65,12 @@ class TpmTimestampProvider(Signer, TimestampProvider, KeyLifecycle):
 
     # -- TimestampProvider not wired in phase 1 ----------------------------
 
-    def timestamp(self, data: bytes) -> TimestampToken:
+    def timestamp(self, data: bytes) -> EvidenceTimestampToken:
         raise NotImplementedError(
             "TpmTimestampProvider.timestamp is not wired: no TPM/PKCS#11 "
             "binding is configured. Provide a hardware signer before use (HD-05)."
         )
 
-    def verify(self, data: bytes, token: TimestampToken,
+    def verify(self, data: bytes, token: EvidenceTimestampToken,
                anchor: Optional[TrustAnchor] = None) -> bool:
         raise NotImplementedError("TpmTimestampProvider.verify is not implemented (HD-05).")

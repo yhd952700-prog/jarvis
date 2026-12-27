@@ -24,7 +24,7 @@ either:
     fine for dev/test and for tamper-evidence, but it is NOT third-party trust
     and MUST NEVER be presented as production-grade / independently verified.
 
-Every :class:`TimestampToken` therefore carries two explicit fields:
+Every :class:`EvidenceTimestampToken` therefore carries two explicit fields:
 
   * ``authority``     — who attests the timestamp (e.g. ``"local"``, a TSA host,
     or a configured anchor id).
@@ -102,7 +102,7 @@ class SignatureToken:
 
 
 @dataclass
-class TimestampToken:
+class EvidenceTimestampToken:
     """An RFC 3161-shaped trusted-timestamp proof bound to an artifact digest.
 
     Models the three things a TimeStampToken conveys: the *messageImprint*
@@ -155,7 +155,7 @@ class TimestampToken:
         return d
 
     @classmethod
-    def from_dict(cls, d: Dict[str, Any]) -> "TimestampToken":
+    def from_dict(cls, d: Dict[str, Any]) -> "EvidenceTimestampToken":
         if not isinstance(d, dict):
             raise ValueError("timestamp token shape invalid")
         return cls(
@@ -230,7 +230,7 @@ class EvidenceBundle:
 
     manifest: Dict[str, Any]
     artifact_digest: str
-    timestamp: TimestampToken
+    timestamp: EvidenceTimestampToken
     signature: Optional[SignatureToken] = None
 
     def __post_init__(self) -> None:
@@ -241,7 +241,7 @@ class EvidenceBundle:
         self.artifact_digest = _sev.digest_or_empty(self.artifact_digest)
         if not self.artifact_digest:
             raise ValueError("evidence bundle digest shape invalid")
-        if not isinstance(self.timestamp, TimestampToken):
+        if not isinstance(self.timestamp, EvidenceTimestampToken):
             raise ValueError("evidence bundle timestamp shape invalid")
         if self.signature is not None and not isinstance(
                 self.signature, SignatureToken):
@@ -267,7 +267,7 @@ class EvidenceBundle:
         return cls(
             manifest=d.get("manifest"),
             artifact_digest=d.get("artifact_digest"),
-            timestamp=TimestampToken.from_dict(d.get("timestamp")),
+            timestamp=EvidenceTimestampToken.from_dict(d.get("timestamp")),
             signature=(SignatureToken.from_dict(d["signature"])
                        if d.get("signature") is not None else None),
         )
@@ -281,7 +281,7 @@ class EvidenceBundle:
 
 
 @dataclass
-class VerificationResult:
+class EvidenceVerificationResult:
     """End-to-end verification outcome. Fail-closed: ``ok`` is True only when no
     check failed. ``checked`` lists what was examined; ``failures`` lists why
     ``ok`` is False (empty when ``ok`` is True).
@@ -304,11 +304,11 @@ class VerificationResult:
         # ok only when exactly True and no recorded failure.
         self.ok = self.ok is True and not self.failures
 
-    def with_check(self, name: str) -> "VerificationResult":
+    def with_check(self, name: str) -> "EvidenceVerificationResult":
         self.checked.append(name)
         return self
 
-    def with_failure(self, reason: str) -> "VerificationResult":
+    def with_failure(self, reason: str) -> "EvidenceVerificationResult":
         self.failures.append(reason)
         self.ok = False
         return self
@@ -338,7 +338,7 @@ class TimestampIssuer(abc.ABC):
     """Produces a (digest, time) trusted-timestamp proof bound to an artifact.
 
     The issuer MAY be self-attested (the local mock). The returned
-    :class:`TimestampToken` MUST carry ``authority`` and ``self_attested`` so
+    :class:`EvidenceTimestampToken` MUST carry ``authority`` and ``self_attested`` so
     callers can never mistake a self-attested proof for an independently-verified
     one.
     """
@@ -364,7 +364,7 @@ class TimestampIssuer(abc.ABC):
         """
 
     @abc.abstractmethod
-    def timestamp(self, data: bytes) -> TimestampToken:
+    def timestamp(self, data: bytes) -> EvidenceTimestampToken:
         """Return a trusted-timestamp token for ``data`` (binds sha256(data)+now).
 
         The token MUST set ``authority`` and ``self_attested`` explicitly.
@@ -372,7 +372,7 @@ class TimestampIssuer(abc.ABC):
 
 
 class TimestampVerifier(abc.ABC):
-    """Independently verifies a :class:`TimestampToken` against a trust anchor.
+    """Independently verifies a :class:`EvidenceTimestampToken` against a trust anchor.
 
     Verification DISPATCHES ON the token's declared ``alg`` and ``source``; an
     unknown / mismatched provider is rejected (fail-closed). When ``anchor`` is
@@ -387,7 +387,7 @@ class TimestampVerifier(abc.ABC):
         """Backend name this verifier accepts (``local`` / ``rfc3161`` / ``tpm``)."""
 
     @abc.abstractmethod
-    def verify(self, data: bytes, token: TimestampToken,
+    def verify(self, data: bytes, token: EvidenceTimestampToken,
                anchor: Optional[TrustAnchor] = None) -> bool:
         """Return True iff ``token`` is a valid, anchored timestamp for ``data``.
 
@@ -446,6 +446,6 @@ class EvidenceBundleVerifier(abc.ABC):
     """Verifies an :class:`EvidenceBundle` end-to-end, fail-closed."""
 
     @abc.abstractmethod
-    def verify_bundle(self, bundle: EvidenceBundle) -> VerificationResult:
-        """Return a :class:`VerificationResult`; ``ok`` is True only if every
+    def verify_bundle(self, bundle: EvidenceBundle) -> EvidenceVerificationResult:
+        """Return a :class:`EvidenceVerificationResult`; ``ok`` is True only if every
         check passed (digest matches AND timestamp verifies AND alg known)."""

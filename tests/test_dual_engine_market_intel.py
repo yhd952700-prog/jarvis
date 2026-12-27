@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.data_ops.market_intel import IntelError, build_digest
+from src.data_ops.market_intel import MarketIntelError, build_digest
 from src.dual_engine.market_intel_judgement import build_request
 
 
@@ -71,15 +71,15 @@ def test_digest_evil_lt_negative_limit_slice_count():
 
 
 def test_digest_gates_fail_closed():
-    with pytest.raises(IntelError):
+    with pytest.raises(MarketIntelError):
         build_digest(space_id="  ", entries=[])
-    with pytest.raises(IntelError):
+    with pytest.raises(MarketIntelError):
         build_digest(space_id="s", entries="nope")
-    with pytest.raises(IntelError):
+    with pytest.raises(MarketIntelError):
         build_digest(space_id="s", entries=[], topics=["nope"])
-    with pytest.raises(IntelError):
+    with pytest.raises(MarketIntelError):
         build_digest(space_id="s", entries=[], limit=0)
-    with pytest.raises(IntelError):
+    with pytest.raises(MarketIntelError):
         build_digest(space_id="s", entries=["nope"])
 
 

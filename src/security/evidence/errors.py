@@ -1,7 +1,7 @@
 """HD-05 — error hierarchy for the provider-neutral evidence / trusted-timestamp subsystem.
 
 Fail-closed discipline: verification failures are *reported*, never silently
-swallowed. A ``VerificationResult`` (see ``interfaces``) carries the reasons; the
+swallowed. A ``EvidenceVerificationResult`` (see ``interfaces``) carries the reasons; the
 exceptions here are for operational errors (unknown provider, unparseable key)
 where the only honest action is to stop.
 """

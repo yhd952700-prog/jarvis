@@ -56,7 +56,7 @@ from src.common.asn1_der import (
 )
 
 from .errors import TimestampVerificationError
-from .interfaces import TimestampProvider, TimestampToken, TrustAnchor, artifact_digest
+from .interfaces import TimestampProvider, EvidenceTimestampToken, TrustAnchor, artifact_digest
 from . import rfc3161_cms as _cms
 from src.common.base64_codec import b64_decode
 from src.common import security_evidence_value as _sev
@@ -143,7 +143,7 @@ class Rfc3161TimestampProvider(TimestampProvider):
 
     # -- issuer -------------------------------------------------------------
 
-    def timestamp(self, data: bytes) -> TimestampToken:
+    def timestamp(self, data: bytes) -> EvidenceTimestampToken:
         data = _sev.bytes_judged(data)
         if data is None:
             raise TimestampVerificationError("cannot timestamp non-bytes data")
@@ -155,7 +155,7 @@ class Rfc3161TimestampProvider(TimestampProvider):
         """
         cms_der = _cms.build_timestamp_token(data, self._key, self._cert_der)
         ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        return TimestampToken(
+        return EvidenceTimestampToken(
             source=self.source_name, alg=self.alg, ts=ts,
             digest=artifact_digest(data), token=base64.b64encode(cms_der).decode("ascii"),
             pubkey_id=self._cert_thumbprint(),
@@ -168,7 +168,7 @@ class Rfc3161TimestampProvider(TimestampProvider):
 
     # -- verifier (REAL, offline-capable) -----------------------------------
 
-    def verify(self, data: bytes, token: TimestampToken,
+    def verify(self, data: bytes, token: EvidenceTimestampToken,
                anchor: Optional[TrustAnchor] = None) -> bool:
         """Verify a CMS TimeStampToken against a trust anchor (fail-closed).
 
@@ -179,7 +179,7 @@ class Rfc3161TimestampProvider(TimestampProvider):
         missing nonce returns False — never a silent pass.
         """
         data = _sev.bytes_judged(data)
-        if data is None or not isinstance(token, TimestampToken):
+        if data is None or not isinstance(token, EvidenceTimestampToken):
             return False
         if token.source != self.source_name:
             return False

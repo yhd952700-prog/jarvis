@@ -11,7 +11,7 @@ from src.security.evidence import (
     LocalRfc3161LikeProvider,
     Signer,
     TimestampProvider,
-    TimestampToken,
+    EvidenceTimestampToken,
 )
 
 
@@ -28,7 +28,7 @@ def test_local_provider_implements_all_interfaces() -> None:
 def test_timestamp_token_is_self_describing() -> None:
     p = LocalRfc3161LikeProvider()
     token = p.timestamp(b"artifact-bytes")
-    assert isinstance(token, TimestampToken)
+    assert isinstance(token, EvidenceTimestampToken)
     # Algorithm identifier travels INSIDE the token (fail-closed dispatch).
     assert token.alg == "RS256-RSA3072"
     assert token.source == "local"
@@ -44,6 +44,6 @@ def test_timestamp_token_is_self_describing() -> None:
 def test_token_round_trips_through_dict() -> None:
     p = LocalRfc3161LikeProvider()
     token = p.timestamp(b"x")
-    again = TimestampToken.from_dict(token.to_dict())
+    again = EvidenceTimestampToken.from_dict(token.to_dict())
     assert again == token
     assert p.verify(b"x", again) is True

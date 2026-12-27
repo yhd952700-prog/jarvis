@@ -32,7 +32,7 @@ from .space_guard import require_space_context
 router = APIRouter(prefix="/v1/data", tags=["data"])
 
 _DATA_ERRORS = (report_render.ReportError, anomaly_rules.AnomalyError,
-                competitor_watch.WatchError, market_intel.IntelError,
+                competitor_watch.WatchError, market_intel.MarketIntelError,
                 survey_analysis.SurveyError)
 
 

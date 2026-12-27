@@ -22,9 +22,9 @@ from sqlalchemy import select, func, and_, or_, desc
 import logging
 
 from src.integrations.orm_models import (
-    BaseModel, get_session, AIModel, OrmAPIKey, RBACUser, RBACRole, RBACPermission,
+    BaseModel, get_session, AIModel, OrmAPIKey, RBACUser, OrmRBACRole, RBACPermission,
     RBACUserRole, RBACRolePermission, OrmPlugin, Goal, Task, Span,
-    MemoryItem, Metric, AuditLog,
+    OrmMemoryItem, Metric, AuditLog,
 )
 
 logger = logging.getLogger(__name__)
@@ -248,14 +248,14 @@ class StorageManager:
         return self.get_repository(RBACUser)
 
     @property
-    def rbac_roles(self) -> OrmRepository[RBACRole]:
-        return self.get_repository(RBACRole)
+    def rbac_roles(self) -> OrmRepository[OrmRBACRole]:
+        return self.get_repository(OrmRBACRole)
 
     @property
     def rbac_permissions(self) -> OrmRepository[RBACPermission]:
         return self.get_repository(RBACPermission)
 
-    def get_user_roles(self, user_id: str) -> List[RBACRole]:
+    def get_user_roles(self, user_id: str) -> List[OrmRBACRole]:
         """Get roles for an active, non-deleted user.
 
         rbac-check: deleted roles and inactive/deleted users never
@@ -265,14 +265,14 @@ class StorageManager:
         if user_id is None:
             return []
         stmt = (
-            select(RBACRole)
-            .join(RBACUserRole, RBACUserRole.role_id == RBACRole.id)
+            select(OrmRBACRole)
+            .join(RBACUserRole, RBACUserRole.role_id == OrmRBACRole.id)
             .join(RBACUser, RBACUser.id == RBACUserRole.user_id)
             .where(
                 RBACUserRole.user_id == user_id,
                 RBACUser.is_active.is_(True),
                 RBACUser.is_deleted.is_(False),
-                RBACRole.is_deleted.is_(False),
+                OrmRBACRole.is_deleted.is_(False),
             )
         )
         return self._session.execute(stmt).scalars().all()
@@ -288,10 +288,10 @@ class StorageManager:
                 RBACRolePermission,
                 RBACRolePermission.permission_id == RBACPermission.id,
             )
-            .join(RBACRole, RBACRole.id == RBACRolePermission.role_id)
+            .join(OrmRBACRole, OrmRBACRole.id == RBACRolePermission.role_id)
             .where(
                 RBACRolePermission.role_id == role_id,
-                RBACRole.is_deleted.is_(False),
+                OrmRBACRole.is_deleted.is_(False),
             )
         )
         return self._session.execute(stmt).scalars().all()
@@ -352,12 +352,12 @@ class StorageManager:
     # --- Memory ---
 
     @property
-    def memory_items(self) -> OrmRepository[MemoryItem]:
-        return self.get_repository(MemoryItem)
+    def memory_items(self) -> OrmRepository[OrmMemoryItem]:
+        return self.get_repository(OrmMemoryItem)
 
-    def get_memories_by_user(self, user_id: str) -> List[MemoryItem]:
+    def get_memories_by_user(self, user_id: str) -> List[OrmMemoryItem]:
         """Get memories by user ID."""
-        stmt = select(MemoryItem).where(MemoryItem.user_id == user_id)
+        stmt = select(OrmMemoryItem).where(OrmMemoryItem.user_id == user_id)
         return self._session.execute(stmt).scalars().all()
 
 

@@ -8,7 +8,7 @@ remains in the knowledge package.
 
 from src.knowledge.models import (
     MessageDirection,
-    MessageStatus,
+    KnowledgeMessageStatus,
     PlatformAccount,
     PlatformAccountStatus,
     PlatformContact,
@@ -18,7 +18,7 @@ from src.knowledge.models import (
 
 __all__ = [
     "MessageDirection",
-    "MessageStatus",
+    "KnowledgeMessageStatus",
     "PlatformAccount",
     "PlatformAccountStatus",
     "PlatformContact",

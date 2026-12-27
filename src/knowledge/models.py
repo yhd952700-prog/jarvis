@@ -45,7 +45,7 @@ class MessageDirection(str, Enum):
     OUTBOUND = "outbound"
 
 
-class MessageStatus(str, Enum):
+class KnowledgeMessageStatus(str, Enum):
     """Delivery state of a platform message."""
 
     SENT = "sent"
@@ -101,7 +101,7 @@ class PlatformMessage:
     content: str
     account_id: Optional[str] = None
     contact_id: Optional[str] = None
-    status: MessageStatus = MessageStatus.RECEIVED
+    status: KnowledgeMessageStatus = KnowledgeMessageStatus.RECEIVED
     metadata: Dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
@@ -111,7 +111,7 @@ class PlatformMessage:
         self.content = judged_content(self.content)
         self.account_id = judged_optional_label(self.account_id, "account_id")
         self.contact_id = judged_optional_label(self.contact_id, "contact_id")
-        self.status = judged_enum(self.status, MessageStatus, "status")
+        self.status = judged_enum(self.status, KnowledgeMessageStatus, "status")
         self.metadata = clean_metadata(self.metadata)
 
 
@@ -119,7 +119,7 @@ __all__ = [
     "PlatformType",
     "PlatformAccountStatus",
     "MessageDirection",
-    "MessageStatus",
+    "KnowledgeMessageStatus",
     "PlatformAccount",
     "PlatformContact",
     "PlatformMessage",

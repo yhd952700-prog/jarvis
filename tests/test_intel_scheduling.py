@@ -8,7 +8,7 @@ from pathlib import Path
 from src.intel.github_client import GitHubClient
 from src.intel.models import Candidate, ScanBudget
 from src.intel.osv_client import OsvClient
-from src.intel.scanner import IntelScanner, ScanResult
+from src.intel.scanner import IntelScanner, IntelScanResult
 from src.intel.scheduling import (
     WEEKLY_SCAN_JOB,
     ScanContext,
@@ -80,7 +80,7 @@ def test_weekly_scan_runs_and_chains_next_week(tmp_path):
         def scan(self, repo_urls, *, budget, report_path=None, generated_at=None):
             self.calls += 1
             candidate = _tracked_candidate()
-            return ScanResult(
+            return IntelScanResult(
                 repo_urls=list(repo_urls),
                 candidates=[candidate],
                 report_text="fake-report",

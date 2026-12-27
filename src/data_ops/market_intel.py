@@ -30,7 +30,7 @@ MAX_TOPICS = 50
 _NORM_RE = re.compile(r"[\s\W_]+", re.UNICODE)
 
 
-class IntelError(ValueError):
+class MarketIntelError(ValueError):
     """市场情报非法请求（fail-closed）。"""
 
 
@@ -56,7 +56,7 @@ def build_digest(*, space_id: str,
     verdict = _judge(envelope, {
         "phase": "space", "space_blank": not space})
     if verdict.get("action") == "refuse_space":
-        raise IntelError("必须带 space_id（Space 隔离，fail-closed）")
+        raise MarketIntelError("必须带 space_id（Space 隔离，fail-closed）")
     entries_is_list = isinstance(entries, list)
     verdict = _judge(envelope, {
         "phase": "entries_gate",
@@ -64,7 +64,7 @@ def build_digest(*, space_id: str,
         "entries_len": len(entries) if entries_is_list else 0,
     })
     if verdict.get("action") == "refuse_entries":
-        raise IntelError("entries 须为列表且不超过上限")
+        raise MarketIntelError("entries 须为列表且不超过上限")
     topic_map = topics or {}
     topics_is_dict = isinstance(topic_map, dict)
     verdict = _judge(envelope, {
@@ -73,7 +73,7 @@ def build_digest(*, space_id: str,
         "topics_len": len(topic_map) if topics_is_dict else 0,
     })
     if verdict.get("action") == "refuse_topics":
-        raise IntelError("topics 须为 dict 且不超过上限")
+        raise MarketIntelError("topics 须为 dict 且不超过上限")
     limit_is_int = isinstance(limit, int)
     verdict = _judge(envelope, {
         "phase": "limit_gate",
@@ -81,7 +81,7 @@ def build_digest(*, space_id: str,
         "limit_below_one": bool(limit < 1) if limit_is_int else None,
     })
     if verdict.get("action") == "refuse_limit":
-        raise IntelError("limit 须为正整数")
+        raise MarketIntelError("limit 须为正整数")
 
     rows: list[dict[str, Any]] = []
     refills: list[dict[str, Any]] = []
@@ -147,7 +147,7 @@ def build_digest(*, space_id: str,
         "rows": rows,
     })
     if verdict.get("action") == "refuse_entry":
-        raise IntelError("entries 每条须为 dict")
+        raise MarketIntelError("entries 每条须为 dict")
     slice_verdict = _judge(envelope, {
         "phase": "slice",
         "limit_text": str(int.__int__(limit)),

@@ -115,7 +115,7 @@ def test_orm_deleted_or_inactive_rbac_rows_do_not_grant():
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
     from src.integrations.orm_models import (
-        Base, RBACPermission, RBACRole as OrmRole, RBACRolePermission,
+        Base, RBACPermission, OrmRBACRole as OrmRole, RBACRolePermission,
         RBACUser, RBACUserRole)
     from src.integrations.storage import StorageManager
     eng = create_engine("sqlite://")

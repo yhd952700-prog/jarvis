@@ -6,7 +6,7 @@ from src.security.evidence.adapter import ManifestEvidenceAdapter
 from src.security.evidence.factory import get_timestamp_provider
 from src.security.evidence.errors import AdapterError, EvidenceUnknownProviderError
 from src.security.evidence.interfaces import (
-    EvidenceBundle, SignatureToken, TimestampToken, VerificationResult,
+    EvidenceBundle, SignatureToken, EvidenceTimestampToken, EvidenceVerificationResult,
     artifact_digest,
 )
 from src.security.evidence.verifier import EvidenceVerifier
@@ -19,7 +19,7 @@ def _bundle(**kw):
     return EvidenceBundle(
         manifest=manifest,
         artifact_digest=artifact_digest(canonical_bytes(manifest)),
-        timestamp=TimestampToken(
+        timestamp=EvidenceTimestampToken(
             source="local", alg="A", ts="2026-01-01T00:00:00Z",
             digest=DIGEST, token="t", self_attested=kw.get("sa", False)),
         signature=SignatureToken(alg="A", source="s", token="t"))
@@ -40,11 +40,11 @@ def test_false_string_never_verifies():
 
 
 def test_missing_self_attested_reads_self_attested():
-    tok = TimestampToken.from_dict({
+    tok = EvidenceTimestampToken.from_dict({
         "source": "local", "alg": "A", "ts": "2026-01-01T00:00:00Z",
         "digest": DIGEST, "token": "t"})
     assert tok.self_attested is True
-    tok2 = TimestampToken.from_dict({
+    tok2 = EvidenceTimestampToken.from_dict({
         "source": "local", "alg": "A", "ts": "2026-01-01T00:00:00Z",
         "digest": DIGEST, "token": "t", "self_attested": "false"})
     assert tok2.self_attested is True
@@ -61,8 +61,8 @@ def test_garbage_shapes_refused_not_crash():
     with pytest.raises(ValueError):
         SignatureToken.from_dict({"alg": ["A"], "source": {"x": 1},
                                   "token": 123})
-    assert VerificationResult(ok="false").ok is False
-    assert VerificationResult(ok=True, failures=["x"]).ok is False
+    assert EvidenceVerificationResult(ok="false").ok is False
+    assert EvidenceVerificationResult(ok=True, failures=["x"]).ok is False
 
 
 def test_garbage_bundle_fail_closed():

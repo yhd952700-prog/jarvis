@@ -47,7 +47,7 @@ from .interfaces import (
     SignatureToken,
     Signer,
     TimestampProvider,
-    TimestampToken,
+    EvidenceTimestampToken,
     TrustAnchor,
     artifact_digest,
 )
@@ -154,7 +154,7 @@ class LocalRfc3161LikeProvider(Signer, TimestampProvider, KeyLifecycle):
 
     def verify(self, data: bytes, token, anchor: Optional[TrustAnchor] = None) -> bool:
         """Unified verify for both :class:`SignatureToken` and
-        :class:`TimestampToken` (the two interfaces share the ``verify`` name but
+        :class:`EvidenceTimestampToken` (the two interfaces share the ``verify`` name but
         different token types, so dispatch on the runtime type).
 
         ``anchor`` is accepted for interface compatibility but a self-attested
@@ -165,7 +165,7 @@ class LocalRfc3161LikeProvider(Signer, TimestampProvider, KeyLifecycle):
         data = _sev.bytes_judged(data)
         if data is None:
             return False
-        if isinstance(token, TimestampToken):
+        if isinstance(token, EvidenceTimestampToken):
             return self._verify_timestamp(data, token)
         if isinstance(token, SignatureToken):
             return self._verify_signature(data, token)
@@ -208,7 +208,7 @@ class LocalRfc3161LikeProvider(Signer, TimestampProvider, KeyLifecycle):
             return None
         return self._public_key
 
-    def timestamp(self, data: bytes) -> TimestampToken:
+    def timestamp(self, data: bytes) -> EvidenceTimestampToken:
         data = _sev.bytes_judged(data)
         if data is None:
             raise KeyLifecycleError("cannot timestamp non-bytes data")
@@ -217,14 +217,14 @@ class LocalRfc3161LikeProvider(Signer, TimestampProvider, KeyLifecycle):
         # RFC 3161 binds (messageImprint, genTime); we sign that binding.
         payload = digest.encode("utf-8") + b"|" + ts.encode("utf-8")
         token = self._sign_bytes(payload)
-        return TimestampToken(
+        return EvidenceTimestampToken(
             source=self.source_name, alg=ALG, ts=ts, digest=digest, token=token,
             pubkey_id=self.public_key_id(),
             authority=self.authority,
             self_attested=True,  # the local mock is self-attested by definition
         )
 
-    def _verify_timestamp(self, data: bytes, token: TimestampToken,
+    def _verify_timestamp(self, data: bytes, token: EvidenceTimestampToken,
                           anchor: Optional[TrustAnchor] = None) -> bool:
         """Verify a timestamp token for ``data`` (fail-closed).
 

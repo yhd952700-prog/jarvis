@@ -12,13 +12,13 @@ from datetime import datetime
 
 from src.integrations.orm_models import (
     Base, get_engine, get_session, ALL_MODELS, gen_uuid,
-    OrmAPIKey, JWTToken, RBACRole, RBACPermission,
+    OrmAPIKey, JWTToken, OrmRBACRole, RBACPermission,
     RBACUser, RBACRolePermission, RBACUserRole,
     AuditLog, Span, Metric, Alert,
-    OrmPlugin, PluginVersion, SandboxExecution, SandboxResult,
+    OrmPlugin, PluginVersion, SandboxExecution, OrmSandboxResult,
     PluginDependency, PluginConflict,
     Goal, Task, WorkflowExecution,
-    MemoryItem, StorageEntry, DeploymentConfig, DeploymentRelease,
+    OrmMemoryItem, OrmStorageEntry, DeploymentConfig, DeploymentRelease,
     AIModel, CostTracking, DeviceAdapter, ConfigSnapshot,
     Deployment, Budget,
 )
@@ -267,7 +267,7 @@ class TestStorageManager:
 
     def test_get_user_roles(self, storage):
         """get_user_roles returns roles for a user."""
-        role = storage.get_repository(RBACRole).create(name="admin", description="Admin role")
+        role = storage.get_repository(OrmRBACRole).create(name="admin", description="Admin role")
         user = storage.rbac_users.create(username="testuser", email="test@test.com")
         storage._session.add(RBACUserRole(user_id=user.id, role_id=role.id))
         storage._session.commit()

@@ -215,7 +215,7 @@ class ExecutorLimitExceeded(ExecutorFenceDenied):
     (concern 11, the N+1th)."""
 
 
-class AuditUnavailableError(ExecutorFenceDenied):
+class FenceAuditUnavailableError(ExecutorFenceDenied):
     """The audit channel is required but unavailable -- fail-closed (concern 16)."""
 
 
@@ -972,7 +972,7 @@ class ExecutorFence:
         # Concern 16 / audit fail-closed: if the audit channel is required and
         # down, refuse rather than risk an unrecorded autonomous action.
         if self.audit_available is not None and not self.audit_available():
-            raise AuditUnavailableError("audit channel unavailable; refusing execution")
+            raise FenceAuditUnavailableError("audit channel unavailable; refusing execution")
         # Concern 9/11: unknown executor (no lease row at all).
         view = self.lease.current(ctx.executor_id)
         if view.executor_id is None:

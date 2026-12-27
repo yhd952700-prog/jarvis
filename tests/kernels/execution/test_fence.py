@@ -14,7 +14,7 @@ import sqlite3
 import time
 
 from src.kernels.execution.fence import (
-    AuditUnavailableError,
+    FenceAuditUnavailableError,
     CapabilityEscalationError,
     ExecutorFence,
     ExecutorFenceDenied,
@@ -327,7 +327,7 @@ def test_audit_unavailable_denies():
     try:
         fence.enforce(ctx, "act")
         assert False
-    except AuditUnavailableError:
+    except FenceAuditUnavailableError:
         pass
 
 

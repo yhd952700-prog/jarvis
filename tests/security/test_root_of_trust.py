@@ -9,7 +9,7 @@ These tests PROVE the root-of-trust discipline from ADR-root-of-trust-hd05.md:
   * provider mismatch, missing anchor, and wrong anchor are fail-closed (return
     False / raise), never a silent pass;
   * the local mock is clearly non-production (``LOCAL_IS_PRODUCTION_GRADE`` is
-    False and ``VerificationResult.self_attested`` is True for a self-attested
+    False and ``EvidenceVerificationResult.self_attested`` is True for a self-attested
     bundle).
 
 The local mock is never claimed to be independently verified. The FINAL provider
