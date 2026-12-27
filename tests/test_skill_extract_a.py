@@ -532,6 +532,17 @@ EXTRACTED = {
     "interview-me": "MIT",
     "verification-before-completion": "MIT",
     "requesting-code-review": "MIT",
+    # 2026-12-26 skills-connect-an: clickhouse/chroma/turso/weaviate/launchdarkly suitable batch.
+    "clickhouse-best-practices": "Apache-2.0",
+    "clickhouse-architecture-advisor": "Apache-2.0",
+    "chdb-sql": "Apache-2.0",
+    "chroma-local": "MIT",
+    "turso-db": "MIT",
+    "weaviate-best-practices": "BSD-3-Clause",
+    "weaviate-cookbooks": "BSD-3-Clause",
+    "launchdarkly-experiment-hypothesis-builder": "Apache-2.0",
+    "launchdarkly-flag-cleanup": "Apache-2.0",
+    "launchdarkly-metric-choose": "Apache-2.0",
 }
 
 SUPERPOWERS = {

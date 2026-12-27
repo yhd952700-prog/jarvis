@@ -251,6 +251,14 @@
   "混沌工程",
   "先写假设和影响范围，真实注入故障须批准并备回滚。"
  ],
+ "chdb-sql": [
+  "chDB 本地 SQL",
+  "用内嵌 chDB 对本地文件跑分析 SQL，无需先搭服务器。"
+ ],
+ "chroma-local": [
+  "Chroma 本地向量库",
+  "本地或自托管 Chroma 做语义搜索，含持久化与查询更新。"
+ ],
  "citation-management": [
   "引用管理",
   "查论文核元数据、验引用、生成规范 BibTeX，不编论文和 DOI。"
@@ -262,6 +270,14 @@
  "click-path-audit": [
   "点击路径审计",
   "追踪每个按钮点击后的完整状态变化，找出隐藏的毛病。"
+ ],
+ "clickhouse-architecture-advisor": [
+  "ClickHouse 架构顾问",
+  "为具体负载设计 ClickHouse 架构，在摄入与建模方案间做有依据的选择。"
+ ],
+ "clickhouse-best-practices": [
+  "ClickHouse 最佳实践",
+  "按三十六条规则审查 ClickHouse 表结构、查询与配置并引用具体规则。"
  ],
  "clickhouse-io": [
   "ClickHouse 数据库",
@@ -1038,6 +1054,18 @@
  "latency-critical-systems": [
   "低延迟系统优化",
   "优化并验证延迟敏感系统，如实时看板与行情推送。"
+ ],
+ "launchdarkly-experiment-hypothesis-builder": [
+  "实验假设搭建",
+  "把粗想法打磨成可检验的实验假设，或按三项标准给现有假设打分。"
+ ],
+ "launchdarkly-flag-cleanup": [
+  "功能开关清理",
+  "上线完成后安全移除代码里的功能开关，保持生产行为不变。"
+ ],
+ "launchdarkly-metric-choose": [
+  "实验指标选择",
+  "为实验与灰度发布选主指标和护栏指标，先看已有指标再推荐。"
  ],
  "legacy-modernizer": [
   "老系统现代化",
@@ -1867,6 +1895,10 @@
   "排查 dbt 任务失败",
   "看运行日志和历史记录，定位 dbt 云端任务为什么失败。"
  ],
+ "turso-db": [
+  "Turso 本地数据库",
+  "进程内 SQLite 兼容数据库，含向量搜索、全文搜索、加密与同步。"
+ ],
  "twilio-debugging-observability": [
   "Twilio 排错与监控",
   "排查 Twilio 集成问题，并搭建线上运行监控。"
@@ -1954,6 +1986,14 @@
  "vue-patterns": [
   "Vue 开发模式",
   "提供 Vue 3 组件、响应式和状态管理等常用做法。"
+ ],
+ "weaviate-best-practices": [
+  "Weaviate 最佳实践",
+  "构建与审查 Weaviate 应用：表结构、索引、批量导入与混合搜索。"
+ ],
+ "weaviate-cookbooks": [
+  "Weaviate 方案菜谱",
+  "Weaviate 常见应用蓝图索引：RAG、智能体 RAG 与文档搜索。"
  ],
  "web-design-guidelines": [
   "网页界面规范审查",
