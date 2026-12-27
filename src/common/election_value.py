@@ -14,7 +14,11 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional, Tuple
 
-from src.common.expiry_value import epoch_or_none, positive_duration_ms_or_none
+from src.common.expiry_value import (
+    epoch_or_none,
+    finite_number_or_none,
+    positive_duration_ms_or_none,
+)
 from src.common.lease_value import id_or_none, true_flag
 
 #: Lease states a stats view may report; anything else reads None.
@@ -38,14 +42,16 @@ def contestant_or_none(value: Any) -> Optional[str]:
 
 
 def token_int_or_none(value: Any) -> Optional[int]:
-    """Fencing token as a real non-negative int, or None.
+    """Fencing token as a real positive int, or None.
 
     ``FencingToken`` (an int subclass) and plain ints count;
     bool/float/string/container garbage never coerces into a token.
+    Zero never counts: the first minted token is 1, so a zero
+    verdict is backend garbage, not a crown (leader-check).
     """
     if isinstance(value, bool) or not isinstance(value, int):
         return None
-    if not 0 <= value <= 2**63 - 1:
+    if not 1 <= value <= 2**63 - 1:
         return None
     return int(value)
 
@@ -92,26 +98,58 @@ def candidate_heartbeat_or_none(row: Any) -> Optional[float]:
 
 
 def view_holder_or_none(view: Any) -> Optional[str]:
-    """Judged lease holder from a stats view, or None."""
-    return contestant_or_none(getattr(view, "holder", None))
+    """Judged lease holder from a stats view, or None.
+
+    An exploding ``holder`` property reads None: the stats surface
+    never crashes on a garbage view (leader-check).
+    """
+    try:
+        holder = getattr(view, "holder", None)
+    except Exception:  # noqa: BLE001 - garbage view reads None
+        return None
+    return contestant_or_none(holder)
 
 
 def view_state_or_none(view: Any) -> Optional[str]:
-    """Judged lease state from a stats view, or None."""
-    state = getattr(view, "state", None)
+    """Judged lease state from a stats view, or None.
+
+    Only a real string in the known set counts; an object whose
+    ``__eq__`` explodes never reaches the membership test.
+    """
+    try:
+        state = getattr(view, "state", None)
+    except Exception:  # noqa: BLE001 - garbage view reads None
+        return None
+    if not isinstance(state, str):
+        return None
     return state if state in LEASE_STATES else None
 
 
+#: Heartbeats are stamped by this process's clock; a heartbeat
+#: further in the future than this is garbage, not activity.
+MAX_HEARTBEAT_SKEW_SEC = 5.0
+
+
 def judged_candidates(
-        candidates: Any) -> Dict[str, Dict[str, Any]]:
-    """Candidate table with only judged identities/heartbeats."""
+        candidates: Any,
+        now: Optional[float] = None) -> Dict[str, Dict[str, Any]]:
+    """Candidate table with only judged identities/heartbeats.
+
+    A future heartbeat (beyond clock skew) is dropped when ``now``
+    is given: it would otherwise count active forever and never
+    prune (leader-check).
+    """
     if not isinstance(candidates, dict):
         return {}
+    judged_now = finite_number_or_none(now) if now is not None else None
     out: Dict[str, Dict[str, Any]] = {}
     for key, row in candidates.items():
         judged = contestant_or_none(key)
         heartbeat = candidate_heartbeat_or_none(row)
         if judged is None or heartbeat is None:
+            continue
+        if judged_now is not None \
+                and heartbeat > judged_now + MAX_HEARTBEAT_SKEW_SEC:
             continue
         out[judged] = {"last_heartbeat": heartbeat}
         if len(out) >= MAX_CANDIDATES:
@@ -122,6 +160,7 @@ def judged_candidates(
 __all__ = [
     "LEASE_STATES",
     "MAX_CANDIDATES",
+    "MAX_HEARTBEAT_SKEW_SEC",
     "MAX_LISTENERS",
     "acquire_verdict_or_none",
     "candidate_heartbeat_or_none",
