@@ -45,6 +45,7 @@ from logging.handlers import RotatingFileHandler
 from tkinter import messagebox
 from typing import Any
 
+from ..common.open_value import judged_base_url, judged_open_url, open_result_ok
 from ..common.quit_value import (
     call_quietly,
     join_thread_quietly,
@@ -339,9 +340,10 @@ def _with_web_mode(url: str) -> str:
     前端据此显示「· 浏览器模式」标识；原生窗口加载的地址**不带**这个参数，
     两端因此可区分。
     """
-    if not url:
+    judged = judged_open_url(url)
+    if not judged:
         return ""
-    base, _, fragment = url.partition("#")
+    base, _, fragment = judged.partition("#")
     joiner = "&" if "?" in base else "?"
     suffix = f"#{fragment}" if fragment else ""
     return f"{base}{joiner}{WEB_MODE_QUERY}{suffix}"
@@ -1098,8 +1100,8 @@ class DesktopApp:
     def _console_url(self) -> str:
         # 不写死 8080 兜底：端口未分配时宁可返回空串，也不能拼出一个可能是
         # 别人服务的地址（P0：8080 被占用时会把占用者的页面当成贾维斯打开）。
-        base = self.service.base_url
-        return base.rstrip("/") + "/" if base else ""
+        base = judged_base_url(getattr(self.service, "base_url", None))
+        return base + "/" if base else ""
 
     def _with_local_proof(self, url: str) -> str:
         """把本机恢复码交接的一次性令牌放进 URL fragment（不进日志/历史）。"""
@@ -1242,18 +1244,18 @@ class DesktopApp:
             return
         logger.info("用户选择在浏览器中打开贾维斯（网页模式）：%s", url.split("#", 1)[0])
         try:
-            webbrowser.open(url)
+            if not open_result_ok(webbrowser.open(url)):
+                raise OSError("browser_refused")
         except Exception as exc:  # noqa: BLE001 - 打开失败不能静默
-            logger.warning("打开系统浏览器失败：%s", exc)
-            if "next" in self._labels:
-                self._labels["next"].config(text="下一步：浏览器没能打开，请检查默认浏览器设置。")
+            logger.warning("打开系统浏览器失败：%s", type(exc).__name__)
+            labels = getattr(self, "_labels", None)
+            if isinstance(labels, dict) and "next" in labels:
+                label_config_quietly(
+                    labels, "next",
+                    "下一步：浏览器没能打开，请检查默认浏览器设置。")
             else:
-                _windows_message(
-                    "贾维斯：浏览器没能打开",
-                    "系统默认浏览器没有响应。请检查默认浏览器设置，"
-                    "或从开始菜单重新打开贾维斯。",
-                    warning=True,
-                )
+                self._notify_unavailable(
+                    "在浏览器中打开", "系统默认浏览器没有响应")
 
     def _open_console(self) -> None:
         if self.window_mode == WINDOW_NATIVE and self._native is not None:
@@ -1443,8 +1445,9 @@ class DesktopApp:
         return payload if isinstance(payload, dict) else {}
 
     def _published_console_url(self) -> str:
-        url = str(self._published_holder().get("url") or "").strip()
-        return url.rstrip("/") + "/" if url else ""
+        holder = self._published_holder()
+        url = judged_base_url(holder.get("url")) if isinstance(holder, dict) else ""
+        return url + "/" if url else ""
 
     def _foreign_gateway_holds_data(self) -> bool:
         """同一份数据目录是否已有网关在跑（本进程尚未启动网关）。
@@ -1823,10 +1826,14 @@ class DesktopApp:
         if not ok:
             self._notify_unavailable("打开设置页", reason)
             return
-        if self.window_mode == WINDOW_NATIVE and self._native is not None:
-            self._native.load_console(url, show=not self.hidden)
+        judged = judged_open_url(url)
+        if not judged:
+            self._notify_unavailable("打开设置页", "地址不可用")
             return
-        webbrowser.open(_with_web_mode(url))
+        if self.window_mode == WINDOW_NATIVE and self._native is not None:
+            self._native.load_console(judged, show=not self.hidden)
+            return
+        webbrowser.open(_with_web_mode(judged))
 
     def _on_data_dir_changed(self, path: str) -> None:
         """修复面板改过数据目录后同步窗口上的展示，避免两处说法不一致。"""

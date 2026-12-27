@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from ..common.open_value import judged_base_url, judged_model_id, open_result_ok
 from ..common.redaction import mask_user_path, redact_text
 from ..common.restart_value import (
     judged_address,
@@ -478,11 +479,11 @@ def model_settings_target(service: Any, model_id: str | None = None) -> dict[str
     """
     # 不写死 8080：网关未启动/未分配端口时宁可返回空地址，由调用方拦截，
     # 也不能把 8080 上别人的页面当成"设置页"打开。
-    base = (getattr(service, "base_url", None) or "").rstrip("/")
+    base = judged_base_url(getattr(service, "base_url", None))
     url = f"{base}/?p=settings" if base else ""
     return {
         "url": url,
-        "model": model_id or "",
+        "model": judged_model_id(model_id),
         "focus_supported": False,
         "note": (
             "已打开「系统设置」页并在剪贴板放入模型名；当前驾驶舱构建产物没有"
@@ -505,19 +506,25 @@ def open_model_settings(
     target = model_settings_target(service, model_id)
     opened = False
     error: str | None = None
-    try:
-        (opener or (lambda url: None))(target["url"])
-        opened = True
-    except Exception as exc:  # noqa: BLE001 - 打不开浏览器也要给出可复制的地址
-        error = _err(exc)
-    copied = False
-    if target["model"] and clipboard is not None:
+    if not target["url"]:
+        error = "gateway_not_ready"
+    elif opener is not None and not callable(opener):
+        error = "opener_unavailable"
+    else:
         try:
-            clipboard(target["model"])
-            copied = True
+            result = (opener or (lambda url: None))(target["url"])
+            opened = open_result_ok(result)
+            if not opened:
+                error = "opener_refused"
+        except Exception as exc:  # noqa: BLE001 - 打不开浏览器也要给出可复制的地址
+            error = _err(exc)
+    copied = False
+    if target["model"] and callable(clipboard):
+        try:
+            copied = open_result_ok(clipboard(target["model"]))
         except Exception as exc:  # noqa: BLE001 - 剪贴板被占用不影响跳转
             _log("open_model_settings", "clipboard_failed", log_dir=log_dir, error=_err(exc))
-    _log("open_model_settings", "open", log_dir=log_dir, opened=opened, model=model_id or "")
+    _log("open_model_settings", "open", log_dir=log_dir, opened=opened, model=target["model"])
     evidence = [
         _evidence("地址", target["url"]),
         _evidence("模型", target["model"] or "（未指定，设置页里手动选择）"),

@@ -27,6 +27,8 @@ import re
 from typing import Any, Callable, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
+
+from ..common.open_value import judged_text, phrases_tuple
 from pydantic import BaseModel, Field
 
 # page_id -> (title, trigger phrases). Phrases are matched as
@@ -135,7 +137,7 @@ def resolve_open_view(text: str) -> Optional[Dict[str, Any]]:
     """
     from src.dual_engine.chat_nav import GLOBAL_SPACE, judge
 
-    raw = str(text or "").strip()
+    raw = judged_text(text, 500)
     lowered = raw.lower()
     plan = judge(
         "resolve",
@@ -145,18 +147,25 @@ def resolve_open_view(text: str) -> Optional[Dict[str, Any]]:
             "open_hint": bool(raw and _OPEN_HINT.search(raw)),
             "page_hits": [
                 any(phrase.lower() in lowered
-                    for phrase in info["phrases"])
+                    for phrase in phrases_tuple(
+                        info.get("phrases") if isinstance(info, dict) else None))
                 for info in PAGES.values()
             ],
         },
     )
-    if not plan["matched"]:
+    if not isinstance(plan, dict) or plan.get("matched") is not True:
         return None
-    page_id = plan["page_id"]
+    page_id = plan.get("page_id")
+    info = PAGES.get(page_id) if isinstance(page_id, str) else None
+    if not isinstance(info, dict):
+        return None
+    title = judged_text(info.get("title"), 200)
+    if not title:
+        return None
     return {
         "page_id": page_id,
         "hash": f"#/p/{page_id}",
-        "title": PAGES[page_id]["title"],
+        "title": title,
     }
 
 

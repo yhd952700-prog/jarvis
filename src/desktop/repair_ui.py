@@ -17,6 +17,7 @@ from collections.abc import Callable
 from tkinter import filedialog, messagebox
 from typing import Any
 
+from ..common.open_value import judged_open_url, judged_text
 from . import dpi, repair
 
 _ROW_SPECS = (
@@ -416,17 +417,23 @@ class RepairDialog:
     # 小工具
     # ------------------------------------------------------------------ #
     def _open_url(self, url: str) -> None:
+        judged = judged_open_url(url)
+        if not judged:
+            return
         callback = getattr(self._app, "_open_url", None)
         if callable(callback):
-            callback(url)
+            callback(judged)
             return
         import webbrowser
 
-        webbrowser.open(url)
+        webbrowser.open(judged)
 
     def _copy_text(self, text: str) -> None:
+        judged = judged_text(text, 4096)
+        if not judged:
+            return
         self.window.clipboard_clear()
-        self.window.clipboard_append(text)
+        self.window.clipboard_append(judged)
         self.window.update_idletasks()
 
     def close(self) -> None:
@@ -440,12 +447,14 @@ class RepairDialog:
 def open_repair_dialog(app: Any) -> RepairDialog:
     """打开（或前置已有的）修复面板。"""
     existing = getattr(app, "_repair_dialog", None)
-    if existing is not None:
-        with contextlib.suppress(Exception):
+    if isinstance(existing, RepairDialog):
+        try:
             existing.window.deiconify()
             existing.window.lift()
             existing.window.focus_force()
             return existing
+        except Exception:  # noqa: BLE001 - 坏窗口重建，不假装已打开
+            pass
     dialog = RepairDialog(app)
     with contextlib.suppress(Exception):
         app._repair_dialog = dialog
