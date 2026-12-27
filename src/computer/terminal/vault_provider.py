@@ -95,10 +95,13 @@ def vault_secret_provider(space_id: str, names: List[str], *,
         release_vault_claims)
     from src.gateway import vault as vault_mod
 
+    from src.common.vault_value import vault_claim_ids, vault_code, vault_id
     try:
         entry_ids = vault_mod.find_env_entry_ids(wanted, space_id=space_id)
     except PermissionError as exc:
-        raise VaultSecretBlockedError(str(exc)) from exc
+        raise VaultSecretBlockedError(
+            f"{vault_code(str(exc))}: vault secret lookup blocked; "
+            "command not executed") from exc
     except Exception as exc:  # noqa: BLE001 - 解析故障 fail-closed，不回明文
         logger.warning("vault env lookup failed agent=%s: %s",
                        agent_id, type(exc).__name__)
@@ -106,16 +109,23 @@ def vault_secret_provider(space_id: str, names: List[str], *,
             "vault_unavailable: env secret lookup failed; "
             "command not executed") from exc
 
-    refs = [{"entry_id": entry_ids[name], "field": "value",
+    if not isinstance(entry_ids, dict) or any(
+            not vault_id(entry_ids.get(name)) for name in wanted):
+        raise VaultSecretBlockedError(
+            "vault_unavailable: env secret lookup failed; "
+            "command not executed")
+    refs = [{"entry_id": vault_id(entry_ids[name]), "field": "value",
              "inject_as": name} for name in wanted]
     exec_args, _secrets, error, claim_ids = inject_vault_refs_claimed(
         {}, refs, agent_id=agent_id, space_id=space_id,
         tool_name="bot_terminal")
+    claim_ids = vault_claim_ids(claim_ids)
     if error is not None:
-        code = str(error.get("code") or (
-            "vault_use_not_approved"
-            if error.get("status") == "awaiting_approval"
-            else "vault_unavailable"))
+        code = vault_code(error.get("code"), "vault_use_not_approved") \
+            if isinstance(error, dict) and \
+            error.get("status") == "awaiting_approval" \
+            else vault_code(error.get("code")) \
+            if isinstance(error, dict) else "vault_unavailable"
         raise VaultSecretBlockedError(
             f"{code}: vault secret injection not approved/available; "
             "command not executed")
@@ -158,7 +168,8 @@ def vault_secret_provider(space_id: str, names: List[str], *,
         release_vault_claims(
             claim_ids, agent_id=agent_id,
             reason="vault_finalize_failed")
-        code = str(finalize_error.get("code") or "vault_unavailable")
+        code = vault_code(finalize_error.get("code")) \
+            if isinstance(finalize_error, dict) else "vault_unavailable"
         raise VaultSecretBlockedError(
             f"{code}: vault approval finalize failed; command not executed")
     return VaultSecretLease(env, claim_ids, agent_id)

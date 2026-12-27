@@ -21,7 +21,8 @@ __all__ = [
     "vault_owner_space", "vault_priority", "vault_backend_name",
     "vault_kek_entry", "vault_transit_name",
     "vault_transit_key_type", "vault_transit_text",
-    "vault_transit_data", "vault_transit_version",
+    "vault_transit_data", "vault_transit_version", "vault_code",
+    "vault_claim_ids", "vault_needles", "vault_finalize_result",
 ]
 
 _SEG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]*$")
@@ -226,3 +227,65 @@ def vault_transit_version(value: Any) -> int:
             or value < 1 or value > 10 ** 6:
         return 1
     return value
+
+
+_CODE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
+
+
+def vault_code(value: Any, fallback: str = "vault_unavailable") -> str:
+    """错误/结果 code：只认小写蛇形词，容器 repr 读 fallback。"""
+    if isinstance(value, str) and _CODE.match(value.strip()):
+        return value.strip()
+    return fallback if fallback == "" or _CODE.match(fallback or "") else "vault_unavailable"
+
+
+def vault_claim_ids(value: Any) -> list:
+    """claim id 集：裸串是一个 id 绝不逐字拆，垃圾条目丢弃去重封顶。"""
+    if isinstance(value, str):
+        items = [value]
+    elif isinstance(value, (list, tuple)):
+        items = list(value)[:64]
+    else:
+        return []
+    out = []
+    for item in items:
+        judged = vault_id(item)
+        if judged and judged not in out:
+            out.append(judged)
+    return out
+
+
+def vault_needles(value: Any) -> list:
+    """脱敏针集：裸串是一根针绝不逐字拆，垃圾针丢弃。"""
+    if isinstance(value, str):
+        items = [value]
+    elif isinstance(value, (list, tuple)):
+        items = list(value)[:64]
+    else:
+        return []
+    return [s for s in items if isinstance(s, str) and s
+            and len(s) <= 100000]
+
+
+def vault_finalize_result(value: Any) -> dict:
+    """finalize 详细结果判定：ok 只认真 True，outcome/states 清洗。
+
+    ok 假值串/缺失/非 dict 一律 fail-closed unavailable，绝不假
+    成功；states 只留 id->code 词形，容器骑行丢弃。
+    """
+    if not isinstance(value, dict):
+        return {"ok": False, "outcome": "unavailable", "states": {}}
+    outcome = vault_code(value.get("outcome"), "unavailable")
+    states = {}
+    raw_states = value.get("states")
+    if isinstance(raw_states, dict):
+        for key, state in list(raw_states.items())[:64]:
+            judged_key = vault_id(key)
+            judged_state = vault_code(state, "")
+            if judged_key and judged_state:
+                states[judged_key] = judged_state
+    if value.get("ok") is True and outcome != "unavailable":
+        return {"ok": True, "outcome": outcome, "states": states}
+    return {"ok": False,
+            "outcome": outcome if outcome != "finalized" else "unavailable",
+            "states": states}
