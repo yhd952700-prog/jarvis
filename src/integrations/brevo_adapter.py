@@ -27,6 +27,12 @@ from .base_adapter import (
     HmacHexWebhookMixin,
 )
 from src.common.path_quote import quote_segment
+from src.common.sms_value import (
+    sms_content_or_raise, sms_count_or_raise, sms_credits_or_raise,
+    sms_events_value, sms_extra_value, sms_recipient_or_raise,
+    sms_response_fields, sms_scheduled_or_raise, sms_sender_or_raise,
+    sms_tag_or_raise, sms_type_or_raise, sms_web_url_or_raise,
+)
 from src.common.mail_value import (
     mail_attachments_or_raise, mail_body_or_raise,
     mail_date_or_raise, mail_dict_value,
@@ -35,7 +41,7 @@ from src.common.mail_value import (
     mail_id_list_or_raise, mail_id_list_value, mail_id_or_raise,
     mail_int_value, mail_json_or_raise, mail_limit_or_raise,
     mail_name_or_raise, mail_offset_or_raise,
-    mail_optional_text_or_raise, mail_phone_or_raise,
+    mail_optional_text_or_raise,
     mail_recipient_or_raise,
     mail_recipients_or_raise, mail_rows,
     mail_scheduled_or_raise, mail_str_list_or_raise,
@@ -252,6 +258,16 @@ class BrevoSmsMessage:
     web_url: str = ""
     scheduled_at: str = ""
 
+    def __post_init__(self):
+        # sms-check：直构同判定，容器/repr 不骑行。
+        self.sender = sms_sender_or_raise(self.sender)
+        self.recipient = sms_recipient_or_raise(self.recipient)
+        self.content = sms_content_or_raise(self.content)
+        self.type = sms_type_or_raise(self.type)
+        self.tag = sms_tag_or_raise(self.tag)
+        self.web_url = sms_web_url_or_raise(self.web_url)
+        self.scheduled_at = sms_scheduled_or_raise(self.scheduled_at)
+
 
 @dataclass
 class BrevoSmsResponse:
@@ -262,6 +278,21 @@ class BrevoSmsResponse:
     used_credits: int = 0
     remaining_credits: float = 0.0
     extra: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self):
+        if not isinstance(self.reference, str) \
+                or len(self.reference) > 512:
+            raise ValueError("invalid sms reference")
+        self.message_id = sms_count_or_raise(
+            self.message_id, "message_id")
+        self.sms_count = sms_count_or_raise(self.sms_count, "sms_count")
+        self.used_credits = sms_count_or_raise(
+            self.used_credits, "used_credits")
+        self.remaining_credits = sms_credits_or_raise(
+            self.remaining_credits)
+        if not isinstance(self.extra, dict):
+            raise ValueError("invalid sms extra")
+        self.extra = sms_extra_value(self.extra)
 
 
 @dataclass
@@ -841,42 +872,27 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     def send_sms(self, message: BrevoSmsMessage) -> BrevoSmsResponse:
         if not isinstance(message, BrevoSmsMessage):
             raise ValueError("invalid mail sms message")
-        if message.type not in ("transactional", "marketing"):
-            raise ValueError("invalid mail sms type")
+        # sms-check：发送面再判定（构造后改字段同拦）。
         payload: Dict[str, Any] = {
-            "sender": mail_text_or_raise(message.sender, "sender", 64),
-            "recipient": mail_phone_or_raise(message.recipient),
-            "content": mail_body_or_raise(message.content, "content"),
-            "type": message.type,
+            "sender": sms_sender_or_raise(message.sender),
+            "recipient": sms_recipient_or_raise(message.recipient),
+            "content": sms_content_or_raise(message.content),
+            "type": sms_type_or_raise(message.type),
         }
-        if not payload["content"] or len(payload["content"]) > 1600:
-            raise ValueError("invalid mail sms content")
-        if message.tag:
-            payload["tag"] = mail_text_or_raise(message.tag, "tag", 128)
-        if message.web_url:
-            payload["webUrl"] = mail_url_or_raise(message.web_url)
-        if message.scheduled_at:
-            payload["scheduledAt"] = mail_scheduled_or_raise(
-                message.scheduled_at)
+        tag = sms_tag_or_raise(message.tag)
+        if tag:
+            payload["tag"] = tag
+        web_url = sms_web_url_or_raise(message.web_url)
+        if web_url:
+            payload["webUrl"] = web_url
+        scheduled = sms_scheduled_or_raise(message.scheduled_at)
+        if scheduled:
+            payload["scheduledAt"] = scheduled
 
         result = self._api_call(
             "transactionalSMS/sms", data=payload, http_method="POST"
         )
-        if not isinstance(result, dict):
-            raise ValueError("invalid mail sms response")
-        credits = result.get("remainingCredits")
-        return BrevoSmsResponse(
-            reference=mail_text_value(result.get("reference"), 512),
-            message_id=mail_int_value(result.get("messageId")),
-            sms_count=mail_int_value(result.get("smsCount")),
-            used_credits=mail_int_value(result.get("usedCredits")),
-            remaining_credits=float(credits) if isinstance(
-                credits, (int, float))
-                and not isinstance(credits, bool)
-                and credits == credits
-                and abs(credits) != float("inf") else 0.0,
-            extra=mail_dict_value(result),
-        )
+        return BrevoSmsResponse(**sms_response_fields(result))
 
     def send_sms_simple(self, sender: str, recipient: str,
                         content: str, tag: str = "") -> BrevoSmsResponse:
@@ -897,8 +913,8 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
             "limit": mail_limit_or_raise(limit),
             "offset": mail_offset_or_raise(offset)}
         if phone_number:
-            params["phoneNumber"] = mail_phone_or_raise(
-                phone_number, "phone_number")
+            params["phoneNumber"] = sms_recipient_or_raise(
+                phone_number)
         if event:
             if not isinstance(event, BrevoSmsEventType):
                 raise ValueError("invalid mail sms event")
@@ -906,7 +922,7 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         params.update(mail_extra_or_raise(kwargs))
 
         result = self._api_call("transactionalSMS/history", params=params)
-        return mail_dict_value(result)
+        return sms_events_value(result)
 
     # ------------------------------------------------------------------
     # Templates
