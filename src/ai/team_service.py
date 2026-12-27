@@ -939,11 +939,13 @@ class TeamService:
         target = self._acquire_member(role, reserve=True)
         if target is None:
             return {"status": "failed", "error": f"no available {role.value} agent"}
+        from src.common.delegate_value import judged_timeout
+
         correlation_id = str(record.get("correlation_id") or task_id)
         result = self._start_orchestrated(
             role=role, target=target, task=str(record["title"]),
             correlation_id=correlation_id,
-            timeout=float(meta.get("timeout") or DEFAULT_DELEGATE_TIMEOUT_SECONDS),
+            timeout=(judged_timeout(meta.get("timeout")) or DEFAULT_DELEGATE_TIMEOUT_SECONDS),
             space_id=str(meta.get("space_id") or ""),
             child_space_id=str(meta.get("child_space_id") or "") or None,
             create_record=lambda: None,

@@ -45,6 +45,7 @@ import time
 from typing import Any, Callable, Dict, List, Optional
 
 from src.common.duration_value import clamped_duration
+from src.common.timeout_value import timeout_seconds_or_default
 from src.common.bool_value import parse_bool
 
 logger = logging.getLogger(__name__)
@@ -189,7 +190,8 @@ class ResidentPump:
     async def wait_stopped(self, timeout: float = 10.0) -> Dict[str, Any]:
         if self._task is not None:
             try:
-                await asyncio.wait_for(asyncio.shield(self._task), timeout=timeout)
+                await asyncio.wait_for(asyncio.shield(self._task),
+                                       timeout=timeout_seconds_or_default(timeout, 10.0, high=3600.0))
             except asyncio.TimeoutError:
                 pass
             except asyncio.CancelledError:

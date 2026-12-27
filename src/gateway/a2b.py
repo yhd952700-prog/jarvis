@@ -728,12 +728,11 @@ def run_reliable_operation(
     if not math.isfinite(backoff_base):
         backoff_base = 1.0
     backoff_base = min(max(backoff_base, 0.0), 60.0)
-    try:
-        timeout = float(timeout_seconds)
-    except (TypeError, ValueError):
-        timeout = OP_SHELL_TIMEOUT_SECONDS
-    if not math.isfinite(timeout) or timeout <= 0:
-        timeout = OP_SHELL_TIMEOUT_SECONDS
+    from ..common.timeout_value import retry_allowed, timeout_seconds_or_default
+
+    timeout = timeout_seconds_or_default(
+        timeout_seconds, OP_SHELL_TIMEOUT_SECONDS, high=3600.0)
+    retry_on_timeout = retry_allowed(retry_on_timeout)
     last_error = ""
     attempts_made = 0
     for attempt in range(1, attempts + 1):

@@ -57,6 +57,7 @@ from ..common.instance_lock import (
     instance_root,
 )
 from ..common.redaction import redact_log_text
+from ..common.timeout_value import timeout_seconds_or_default
 from ..logging_config import (
     RotatingTextWriter,
     load_uvicorn_log_config,
@@ -421,7 +422,7 @@ class _GatewayLogCapture:
         """
         thread = self._thread
         if thread is not None and thread is not threading.current_thread():
-            thread.join(timeout=timeout)
+            thread.join(timeout=timeout_seconds_or_default(timeout, 2.0, high=60.0))
 
     def close(self) -> None:
         self.drain()
@@ -505,7 +506,7 @@ def stop_process(
             result["error"] = f"{type(exc).__name__}: {exc}"
 
     try:
-        proc.wait(timeout=timeout)
+        proc.wait(timeout=timeout_seconds_or_default(timeout, GRACEFUL_TIMEOUT, high=300.0))
     except subprocess.TimeoutExpired:
         result["forced"] = True
         with contextlib.suppress(Exception):
@@ -723,6 +724,7 @@ class GatewayService:
         with self._lock:
             if self._proc is not None and self._proc.poll() is None:
                 return True
+        timeout = timeout_seconds_or_default(timeout, DEFAULT_TIMEOUT, high=3600.0)
         self.last_error = None
         self.last_failure = None
         self.port_conflict = None
@@ -1167,6 +1169,7 @@ class GatewayService:
         base = self.base_url
         if not base:
             return False
+        timeout = timeout_seconds_or_default(timeout, DEFAULT_TIMEOUT, high=3600.0)
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             with self._lock:
