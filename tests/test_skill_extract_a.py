@@ -302,6 +302,17 @@ EXTRACTED = {
     "retro": "MIT",
     "triage": "MIT",
     "teach": "MIT",
+    # 2026-12-26 skills-connect-s: planning-with-files + emilkowalski + coreyhaines31 suitable batch.
+    "planning-with-files": "MIT",
+    "animation-vocabulary": "MIT",
+    "break-ui": "MIT",
+    "fix-layout-shift": "MIT",
+    "gestures": "MIT",
+    "mobile-native": "MIT",
+    "customer-research": "MIT",
+    "pricing": "MIT",
+    "product-marketing": "MIT",
+    "sales-enablement": "MIT",
 }
 
 SUPERPOWERS = {
