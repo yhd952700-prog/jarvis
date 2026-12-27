@@ -19,7 +19,10 @@ from __future__ import annotations
 
 import os
 import sqlite3
+from urllib.request import pathname2url
 from typing import Tuple
+
+from src.common import audit_value as _av
 
 _VALID_LEVELS = ("OFF", "NORMAL", "FULL", "EXTRA")
 # PRAGMA synchronous returns an integer code (0=OFF,1=NORMAL,2=FULL,3=EXTRA);
@@ -33,8 +36,11 @@ def configure_audit_durability(conn: sqlite3.Connection, level: str = "FULL") ->
     Use ``FULL`` (or ``EXTRA``) for the evidence-grade audit store so commits
     are fsync'd and survive power loss.
     """
-    if level not in _VALID_LEVELS:
-        raise ValueError(f"invalid synchronous level {level!r}; want one of {_VALID_LEVELS}")
+    judged = _av.sync_level_or_none(level)
+    if judged is None:
+        raise ValueError(
+            f"invalid synchronous level; want one of {_VALID_LEVELS}")
+    level = judged
     conn.execute(f"PRAGMA synchronous={level}")
     row = conn.execute("PRAGMA synchronous").fetchone()
     if row is None:
@@ -46,7 +52,10 @@ def configure_audit_durability(conn: sqlite3.Connection, level: str = "FULL") ->
 
 
 def _count_audit_events(path: str) -> int:
-    conn = sqlite3.connect(path)
+    judged = _av.db_path_or_none(path)
+    if judged is None or not os.path.isfile(judged):
+        raise ValueError("invalid audit db path shape")
+    conn = sqlite3.connect(f"file:{pathname2url(judged)}?mode=ro", uri=True)
     try:
         row = conn.execute("SELECT COUNT(*) FROM audit_events").fetchone()
         return row[0] if row else 0
@@ -71,14 +80,23 @@ def vacuum_into(
     loses committed data (the R11 hazard), and a ``cp``-ed ``-wal`` replayed
     against a different main file corrupts it.
     """
+    src_text = _av.db_path_or_none(src_path)
+    dst_text = _av.db_path_or_none(dst_path)
+    timeout = _av.busy_timeout_or_none(busy_timeout_ms)
+    if src_text is None or dst_text is None or timeout is None:
+        raise ValueError("invalid snapshot path or busy_timeout shape")
+    src_path, dst_path = src_text, dst_text
+    if not os.path.isfile(src_path):
+        # 缺失源绝不让 sqlite connect 凭空建空库再快照出假成功。
+        raise FileNotFoundError("snapshot source does not exist")
     if os.path.exists(dst_path):
         raise FileExistsError(
             f"snapshot destination already exists: {dst_path} "
             f"(VACUUM INTO requires a non-existent target)"
         )
-    src = sqlite3.connect(src_path)
+    src = sqlite3.connect(f"file:{pathname2url(src_path)}?mode=ro", uri=True)
     try:
-        src.execute(f"PRAGMA busy_timeout={busy_timeout_ms}")
+        src.execute(f"PRAGMA busy_timeout={timeout}")
         # NOTE: VACUUM INTO cannot run inside an explicit transaction
         # ("cannot VACUUM from within a transaction"). It is itself a
         # transaction-consistent copy of the source as of the command start, so

@@ -20,7 +20,7 @@ from src.common.upgrade_value import judged_flag, judged_required_text
 __all__ = [
     "judged_alg", "judged_bytes", "judged_chain_ids", "judged_digest",
     "judged_id", "judged_paused", "judged_record_dict", "judged_text",
-    "judged_version", "record_canonical",
+    "judged_version", "record_canonical", "canonical_dict_text",
 ]
 
 _DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -111,3 +111,20 @@ def judged_chain_ids(value: Any) -> Tuple[str, ...]:
 
 def judged_paused(value: Any) -> bool:
     return judged_flag(value)
+
+
+def canonical_dict_text(value: Any) -> Optional[str]:
+    """审计链 canonical JSON：只认有限 JSON dict（字符串键）。
+
+    NaN/Infinity 会写出非法 JSON、int 键会被 json 强制成字符串
+    与真字符串键碰撞、非 dict 不是链记录——全读 None 由调用方
+    fail-closed。合法输入字节与旧 dumps 口径逐字一致。
+    """
+    judged = judged_record_dict(value)
+    if judged is None:
+        return None
+    try:
+        return json.dumps(judged, sort_keys=True,
+                          separators=(",", ":"), allow_nan=False)
+    except (TypeError, ValueError):
+        return None

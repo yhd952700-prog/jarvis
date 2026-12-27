@@ -317,3 +317,28 @@ def projection_redact(value: Any, *, max_items: int = 20,
         return value if value == value and abs(value) != float("inf") \
             else "[truncated]"
     return "[unsupported]"
+
+
+# --- audit-chain residual (2026-12-26): durability shapes ---
+_SYNC_LEVELS = ("OFF", "NORMAL", "FULL", "EXTRA")
+
+
+def sync_level_or_none(value: Any) -> Optional[str]:
+    """PRAGMA synchronous 等级只认真文本白名单，容器不回吐。"""
+    return value if isinstance(value, str) and value in _SYNC_LEVELS else None
+
+
+def busy_timeout_or_none(value: Any) -> Optional[int]:
+    """busy_timeout 只认真 int 0..600000，绝不拼进 PRAGMA 的垃圾。"""
+    num = strict_int(value)
+    return num if num is not None and 0 <= num <= 600_000 else None
+
+
+def db_path_or_none(value: Any) -> Optional[str]:
+    """DB 路径只认非空文本/PathLike，容器/空串读 None 不回吐。"""
+    import os
+    if isinstance(value, os.PathLike):
+        value = os.fspath(value)
+    if not isinstance(value, str) or not value.strip() or "\x00" in value:
+        return None
+    return value

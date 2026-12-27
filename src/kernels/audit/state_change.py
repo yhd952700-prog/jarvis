@@ -12,6 +12,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Callable, Dict
 
+from src.common import audit_value as _av
+
 
 def make_state_auditor(
     logger: logging.Logger, label: str
@@ -20,18 +22,31 @@ def make_state_auditor(
 
     def _audit(action: str, *, principal_id: str, outcome: str,
                details: Dict[str, Any], correlation_id: str) -> None:
+        # 保留字段 action 绝不被 details 伪造；垃圾形状不进链、
+        # 也不把容器 repr（含敏感字段）写进 warning 日志。
+        clean_action = _av.token_or_none(action, 256)
+        clean_outcome = _av.token_or_none(outcome, 64)
+        clean_principal = (_av.token_or_none(principal_id, 256)
+                           if principal_id else "system")
+        cid_ok, clean_cid = _av.optional_token_or_none(correlation_id, 256)
+        clean_details = _av.details_copy_or_none(details)
+        if (clean_action is None or clean_outcome is None
+                or clean_principal is None or not cid_ok
+                or clean_details is None):
+            logger.warning("%s audit failed: invalid shape", label)
+            return
         try:
             from src.kernels.audit import AuditEventType, AuditScope, log_event
 
             log_event(
                 AuditEventType.STATE_CHANGE,
-                principal_id or "system",
+                clean_principal,
                 AuditScope.L1,
-                outcome,
-                {"action": action, **details},
-                correlation_id=correlation_id,
+                clean_outcome,
+                {**clean_details, "action": clean_action},
+                correlation_id=clean_cid,
             )
         except Exception:  # noqa: BLE001 - 审计写不进去不能拖垮业务
-            logger.warning("%s audit failed: %s", label, action)
+            logger.warning("%s audit failed: %s", label, clean_action)
 
     return _audit
