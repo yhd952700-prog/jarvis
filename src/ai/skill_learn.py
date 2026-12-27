@@ -31,7 +31,12 @@ import json
 import time
 from typing import Any, Dict, List, Optional
 
+from src.common.draft_value import (
+    clean_draft_label, clean_extra_metadata, draft_grade_or_none,
+    record_metadata,
+)
 from src.common.principal_names import principal_or_none
+from src.common.redaction import redact_text
 
 #: 分级为 D（永不上线）的危险信号：做法里出现任一即判 D。
 DANGEROUS_MARKERS = (
@@ -54,7 +59,9 @@ _PRIVATE_MARKERS = ("key", "密钥", "密码", "password", "token", "secret")
 
 def classify_draft(content: str) -> str:
     """自动分级：D（危险，永不上线）/ B（需确认）/ A（纯做法）。"""
-    lowered = (content or "").lower()
+    if not isinstance(content, str):
+        return "D"
+    lowered = content.lower()
     for marker in DANGEROUS_MARKERS:
         if marker.lower() in lowered:
             return "D"
@@ -66,9 +73,14 @@ def classify_draft(content: str) -> str:
 
 def scrub_lines(text: str, *, max_lines: int = 20) -> List[str]:
     """提炼做法：去隐私行、去空行、截断（只提炼做法，不抄对话原文）。"""
+    if not isinstance(text, str):
+        return []
+    if not isinstance(max_lines, int) or isinstance(max_lines, bool) \
+            or not 1 <= max_lines <= 100:
+        max_lines = 20
     kept: List[str] = []
-    for raw in (text or "").splitlines():
-        line = raw.strip()
+    for raw in text.splitlines():
+        line = clean_draft_label(redact_text(raw[:2000]), 500)
         if not line:
             continue
         lowered = line.lower()
@@ -89,7 +101,12 @@ def build_skill_draft(
     task_id: str = "",
 ) -> Dict[str, Any]:
     """从一次完成的任务提炼 SKILL.md 草稿（agentskills.io 格式）。"""
-    title = (task_title or "未命名任务").strip()
+    title = clean_draft_label(redact_text(task_title[:2000])
+                              if isinstance(task_title, str) else "", 200) \
+        or "未命名任务"
+    role = clean_draft_label(role, 100)
+    plan_id = clean_draft_label(plan_id, 200)
+    task_id = clean_draft_label(task_id, 200)
     steps = scrub_lines(result_text)
     if not steps:
         steps = ["这次任务的做法没有留下可复用的文字步骤（只记结论，不编做法）。"]
@@ -160,37 +177,47 @@ def submit_draft(
     去重：同名草稿已在审核队列（status=draft）时直接返回已有的——
     做完 3 个同类任务只出 1 个草稿，不刷出 3 个重复项。
     """
-    for record in store.list_records():
-        metadata = record.get("metadata") or {}
+    if not isinstance(draft, dict):
+        raise ValueError("草稿形状不对，不能进审核队列")
+    name = clean_draft_label(draft.get("name"), 200)
+    description = clean_draft_label(draft.get("description"), 500)
+    content = draft.get("content")
+    grade = draft_grade_or_none(draft.get("grade"))
+    if not name or not description or grade is None \
+            or not isinstance(content, str) or not content.strip() \
+            or len(content) > 50000:
+        raise ValueError("草稿形状不对，不能进审核队列")
+    slug = clean_draft_label(draft.get("slug"), 100)
+    records = store.list_records()
+    for record in records if isinstance(records, list) else []:
+        metadata = record_metadata(record)
         if (
             metadata.get("origin") == "skill_learn"
             and metadata.get("status") == "draft"
             and (
-                str(record.get("name") or "").casefold() == draft["name"].casefold()
-                or (
-                    draft.get("slug")
-                    and str(metadata.get("slug") or "") == str(draft["slug"])
-                )
+                clean_draft_label(record.get("name"), 200).casefold()
+                == name.casefold()
+                or (slug and metadata.get("slug") == slug)
             )
         ):
             return record
     record = store.create(
-        name=draft["name"],
-        description=draft["description"],
+        name=name,
+        description=description,
         source="learned",
-        content=draft["content"],
+        content=content,
         enabled=False,
         fmt="agentskills",
         metadata={
+            **clean_extra_metadata(extra_metadata),
             "origin": "skill_learn",
             "status": "draft",
-            "grade": draft["grade"],
-            "slug": draft.get("slug") or "",
-            "role": draft.get("role") or "",
-            "plan_id": draft.get("plan_id") or "",
-            "task_id": draft.get("task_id") or "",
-            "learned_from": draft.get("task_id") or "",
-            **(extra_metadata or {}),
+            "grade": grade,
+            "slug": slug,
+            "role": clean_draft_label(draft.get("role"), 100),
+            "plan_id": clean_draft_label(draft.get("plan_id"), 200),
+            "task_id": clean_draft_label(draft.get("task_id"), 200),
+            "learned_from": clean_draft_label(draft.get("task_id"), 200),
         },
     )
     return record
@@ -219,22 +246,18 @@ def draft_from_task(
 def approve_draft(store: Any, skill_id: str, approver: str) -> Dict[str, Any]:
     """Hughes 点启用：D 级永不上线；草稿才可批；批了才生效。"""
     record = store.get(skill_id)
-    metadata = record.get("metadata") or {}
+    metadata = record_metadata(record)
     if metadata.get("origin") != "skill_learn":
         raise ValueError("这条技能不是自写草稿，不走学习循环审批")
     if metadata.get("status") != "draft":
-        raise ValueError(f"草稿已是 {metadata.get('status')} 状态，不能重复审批")
-    if (metadata.get("grade") or "") == "D":
+        raise ValueError("草稿状态不对，不能重复审批")
+    if draft_grade_or_none(metadata.get("grade")) in (None, "D"):
         raise ValueError(
             "这条草稿分级为 D（含危险做法），永不上线，不能启用"
         )
-    risk_findings = metadata.get("risk_findings") or []
+    risk_findings = metadata.get("risk_findings")
     if risk_findings:
-        raise ValueError(
-            "这条草稿有安全扫描命中（"
-            + "、".join(str(item) for item in risk_findings)
-            + "），不能启用"
-        )
+        raise ValueError("这条草稿有安全扫描命中，不能启用")
     store.set_enabled(skill_id, True)
     stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     store.set_metadata(
@@ -255,11 +278,11 @@ def approve_draft(store: Any, skill_id: str, approver: str) -> Dict[str, Any]:
 def reject_draft(store: Any, skill_id: str, approver: str) -> Dict[str, Any]:
     """Hughes 点拒绝：草稿留痕（不删除，不断审计链），永不启用。"""
     record = store.get(skill_id)
-    metadata = record.get("metadata") or {}
+    metadata = record_metadata(record)
     if metadata.get("origin") != "skill_learn":
         raise ValueError("这条技能不是自写草稿，不走学习循环审批")
     if metadata.get("status") != "draft":
-        raise ValueError(f"草稿已是 {metadata.get('status')} 状态，不能重复审批")
+        raise ValueError("草稿状态不对，不能重复审批")
     store.set_enabled(skill_id, False)
     stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     store.set_metadata(
@@ -279,11 +302,14 @@ def reject_draft(store: Any, skill_id: str, approver: str) -> Dict[str, Any]:
 def list_drafts(store: Any) -> List[Dict[str, Any]]:
     """审核队列：全部自写草稿（待审核 + 已批 + 已拒，状态写在 metadata 里）。"""
     drafts = []
-    for record in store.list_records():
-        metadata = record.get("metadata") or {}
-        if metadata.get("origin") == "skill_learn":
+    records = store.list_records()
+    for record in records if isinstance(records, list) else []:
+        if record_metadata(record).get("origin") == "skill_learn":
             drafts.append(record)
-    drafts.sort(key=lambda r: str(r.get("created_at") or ""), reverse=True)
+    drafts.sort(
+        key=lambda r: r.get("created_at")
+        if isinstance(r.get("created_at"), str) else "",
+        reverse=True)
     return drafts
 
 
@@ -303,24 +329,24 @@ def teach_skill_to_bot(
     ``taught_to``），可追溯是谁教给谁、谁点的头。
     """
     record = skill_store.get(skill_id)
-    metadata = record.get("metadata") or {}
+    metadata = record_metadata(record)
     if metadata.get("origin") != "skill_learn":
         raise ValueError("这条技能不是自写草稿，不走学习循环")
     if metadata.get("status") != "approved":
-        raise ValueError(
-            "这条本事还没经过 Hughes 确认（现在是 "
-            f"{metadata.get('status')} 状态），不能教给别的 Bot"
-        )
-    if not record.get("enabled"):
+        raise ValueError("这条本事还没经过 Hughes 确认，不能教给别的 Bot")
+    if record.get("enabled") is not True:
         raise ValueError("这条本事还没启用，不能教给别的 Bot")
-    target = str(target_bot or "").strip()
+    target = clean_draft_label(target_bot, 200)
     if not target:
         raise ValueError("要教给哪个 Bot 没写（target_bot 不能为空）")
     binding = binding_store.bind(
         skill_id=skill_id, employee=target,
         actor=principal_or_none(approver) or "",
     )
-    taught_to = list(metadata.get("taught_to") or [])
+    raw_taught = metadata.get("taught_to")
+    taught_to = [clean_draft_label(item, 200) for item in raw_taught[:100]
+                 if clean_draft_label(item, 200)] \
+        if isinstance(raw_taught, list) else []
     if target not in taught_to:
         taught_to.append(target)
     skill_store.set_metadata(

@@ -107,3 +107,86 @@ def clean_draft_body(value: Any, max_chars: int) -> str:
     cleaned = "".join(
         " " if _unsafe(char, body=True) else char for char in text)
     return cleaned.strip()[:max_chars].strip()
+
+
+#: Skill-draft state keys extra metadata must never override.
+SKILL_DRAFT_RESERVED = frozenset({
+    "origin", "status", "grade", "slug", "role", "plan_id", "task_id",
+    "learned_from", "approved_by", "approved_at", "rejected_by",
+    "rejected_at", "default_available", "registered_at", "risk_findings",
+})
+_SECRET_KEY_PARTS = ("key", "token", "secret", "password", "credential")
+
+
+def draft_grade_or_none(value: Any) -> Optional[str]:
+    """Only exact A/B/D grades are real; anything else is None."""
+    return value if value in ("A", "B", "D") else None
+
+
+def record_metadata(record: Any) -> dict:
+    """Metadata dict of a possibly tampered record, {} if garbage."""
+    if not isinstance(record, dict):
+        return {}
+    metadata = record.get("metadata")
+    return metadata if isinstance(metadata, dict) else {}
+
+
+def clean_extra_metadata(value: Any) -> dict:
+    """Bounded extra metadata: reserved/secret keys dropped.
+
+    Values keep only bounded JSON-ish shapes (str/int/float/bool/
+    None, flat lists/dicts of those); containers with secret keys
+    or unbounded text never ride into the store.
+    """
+    if not isinstance(value, dict):
+        return {}
+    cleaned: dict = {}
+    for key, item in list(value.items())[:50]:
+        if not isinstance(key, str) or not key or len(key) > 100:
+            continue
+        if key in SKILL_DRAFT_RESERVED:
+            continue
+        if key not in ("auto_source_key", "review_evidence_key") and any(
+                part in key.lower() for part in _SECRET_KEY_PARTS):
+            continue
+        judged = _bounded_value(item)
+        if judged is not _DROP:
+            cleaned[key] = judged
+    return cleaned
+
+
+class _Drop:
+    pass
+
+
+_DROP = _Drop()
+
+
+def _bounded_value(item: Any) -> Any:
+    if item is None or isinstance(item, bool):
+        return item
+    if isinstance(item, (int, float)):
+        return item if item == item and abs(item) != float("inf") else _DROP
+    if isinstance(item, str):
+        label = draft_label_or_none(item[:2000])
+        return label[:500] if label else _DROP
+    if isinstance(item, list):
+        out = []
+        for entry in item[:300]:
+            judged = _bounded_value(entry) if not isinstance(
+                entry, (list, dict)) else _DROP
+            if judged is not _DROP:
+                out.append(judged)
+        return out
+    if isinstance(item, dict):
+        out = {}
+        for key, entry in list(item.items())[:20]:
+            if not isinstance(key, str) or any(
+                    part in key.lower() for part in _SECRET_KEY_PARTS):
+                continue
+            judged = _bounded_value(entry) if not isinstance(
+                entry, (list, dict)) else _DROP
+            if judged is not _DROP:
+                out[key[:100]] = judged
+        return out
+    return _DROP
