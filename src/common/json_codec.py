@@ -41,7 +41,15 @@ orjson 3.13.0（MPL-2.0 AND (Apache-2.0 OR MIT)，未修改轮子，
 """
 from __future__ import annotations
 
-from typing import Any, Dict
+import datetime
+import decimal
+import enum
+import math
+import pathlib
+import uuid
+from typing import Any, Dict, Optional
+
+from .redaction import _is_secret_key
 
 import orjson
 import pydantic_core
@@ -53,6 +61,157 @@ def _raise_unserializable(value: Any) -> Any:
     raise TypeError(
         f"Object of type {type(value).__name__} is not JSON serializable"
     )
+
+# json-check 20261227 residual judgement bounds.  loads_or promised
+# never-raise yet an evil str __eq__ crashed it echoing secret;
+# json_safe_inputs rode secret-named keys plaintext into task
+# snapshots (disk + frontend), crashed on evil __str__ hooks in its
+# fallback and kept NaN/unbounded/deep values; deep_merge crashed
+# on garbage/evil-nested config, aliased both sides' containers and
+# RecursionError'd on deep/cyclic YAML-anchor shapes;
+# merge_known_fields mutated the caller's template, aliased raw
+# nested values, crashed on evil dict hooks and returned garbage
+# templates.  Documented semantics stay (legacy NaN literals load,
+# extended types degrade, override wins, known fields only); only
+# shapes are judged, exact/unbound access so hooks never run.
+_MAX_DEPTH = 64
+_MAX_NODES = 100000
+_MAX_TEXT = 1000000
+_TRUNCATED = "[truncated]"
+
+
+def _exact_text(value: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    return str.__getitem__(value, slice(None))
+
+
+def _bounded_text(text: str) -> str:
+    if len(text) <= _MAX_TEXT:
+        return text
+    return text[:_MAX_TEXT - len(_TRUNCATED)] + _TRUNCATED
+
+
+def _judged_key(key: Any) -> Optional[Any]:
+    """Exact scalar dict key; evil/container keys drop."""
+    text = _exact_text(key)
+    if text is not None:
+        return _bounded_text(text)
+    if type(key) in (int, bool) or key is None:
+        return key
+    if type(key) is float and math.isfinite(key):
+        return key
+    return None
+
+
+def _type_marker(value: Any) -> str:
+    name = type(value).__name__
+    clean = "".join(
+        ch for ch in name if ch.isalnum() or ch in "_.-")[:64]
+    return f"<{clean or 'object'}>"
+
+
+def _safe_value(value: Any, depth: int, seen: frozenset,
+                budget: list) -> Any:
+    budget[0] += 1
+    if budget[0] > _MAX_NODES or depth > _MAX_DEPTH:
+        return _TRUNCATED
+    if value is None or type(value) is bool:
+        return value
+    if isinstance(value, enum.Enum):
+        try:
+            inner = object.__getattribute__(value, "value")
+        except Exception:
+            return _type_marker(value)
+        return _safe_value(inner, depth + 1, seen, budget)
+    text = _exact_text(value)
+    if text is not None:
+        return _bounded_text(text)
+    if type(value) is int:
+        return value if value.bit_length() <= 3320 else _type_marker(value)
+    if type(value) is float:
+        return value if math.isfinite(value) else str(value)
+    if isinstance(value, dict):
+        if id(value) in seen:
+            return "[circular]"
+        seen = seen | {id(value)}
+        out: Dict[str, Any] = {}
+        for key, item in dict.items(value):
+            judged = _judged_key(key)
+            if judged is None:
+                continue
+            name = judged if type(judged) is str else (
+                "true" if judged is True else
+                "false" if judged is False else
+                "null" if judged is None else str(judged))
+            out[name] = ("[REDACTED]" if _is_secret_key(name) else
+                         _safe_value(item, depth + 1, seen, budget))
+        return out
+    if isinstance(value, (list, tuple, set, frozenset)):
+        if id(value) in seen:
+            return "[circular]"
+        seen = seen | {id(value)}
+        iterator = (list.__iter__(value) if isinstance(value, list) else
+                    tuple.__iter__(value) if isinstance(value, tuple) else
+                    set.__iter__(value) if isinstance(value, set) else
+                    frozenset.__iter__(value))
+        return [_safe_value(item, depth + 1, seen, budget)
+                for item in iterator]
+    if isinstance(value, (bytes, bytearray)):
+        raw = bytes.__getitem__(bytes(value), slice(None)) \
+            if type(value) is bytes else bytes(bytearray(value))
+        return _bounded_text(raw.decode("utf-8", "replace"))
+    if isinstance(value, datetime.datetime):
+        return datetime.datetime.isoformat(value)
+    if isinstance(value, datetime.date):
+        return datetime.date.isoformat(value)
+    if isinstance(value, datetime.time):
+        return datetime.time.isoformat(value)
+    if isinstance(value, uuid.UUID):
+        return uuid.UUID.__str__(value)
+    if isinstance(value, decimal.Decimal):
+        return _bounded_text(decimal.Decimal.__str__(value))
+    if isinstance(value, pathlib.PurePath):
+        return _bounded_text(pathlib.PurePath.__str__(value))
+    return _type_marker(value)
+
+
+def _copy_shape(value: Any, depth: int, seen: frozenset,
+                budget: list) -> Any:
+    """Deep-copy exact containers; scalars/objects alias as-is."""
+    budget[0] += 1
+    if budget[0] > _MAX_NODES or depth > _MAX_DEPTH:
+        return {} if isinstance(value, dict) else _TRUNCATED
+    if isinstance(value, dict):
+        if id(value) in seen:
+            return {}
+        seen = seen | {id(value)}
+        out: Dict[Any, Any] = {}
+        for key, item in dict.items(value):
+            judged = _judged_key(key)
+            if judged is not None:
+                out[judged] = _copy_shape(item, depth + 1, seen, budget)
+        return out
+    if isinstance(value, (list, tuple, set, frozenset)):
+        if id(value) in seen:
+            return [] if isinstance(value, list) else _TRUNCATED
+        seen = seen | {id(value)}
+        iterator = (list.__iter__(value) if isinstance(value, list) else
+                    tuple.__iter__(value) if isinstance(value, tuple) else
+                    set.__iter__(value) if isinstance(value, set) else
+                    frozenset.__iter__(value))
+        items = [_copy_shape(item, depth + 1, seen, budget)
+                 for item in iterator]
+        if isinstance(value, tuple):
+            return tuple(items)
+        if isinstance(value, (set, frozenset)):
+            try:
+                return type(value)(items)
+            except TypeError:
+                return items
+        return items
+    text = _exact_text(value)
+    return text if text is not None else value
 
 
 def engine_info() -> Dict[str, Any]:
@@ -81,12 +240,26 @@ def loads_json(text: Any) -> Any:
 
 
 def loads_or(text: Any, fallback: Any) -> Any:
-    """JSON 文本 -> 对象；None/空串/非法一律回落 ``fallback``，绝不抛。"""
-    if text is None or text == "":
+    """JSON 文本 -> 对象；None/空串/非法一律回落 ``fallback``，绝不抛。
+
+    Exact-copy judgement first: an evil str subclass __eq__ hook
+    must not crash the never-raise contract or echo its secret.
+    """
+    exact = _exact_text(text)
+    if exact is not None:
+        if exact == "":
+            return fallback
+        payload: Any = exact
+    elif isinstance(text, (bytes, bytearray)):
+        payload = bytes(text) if type(text) is bytearray else \
+            bytes.__getitem__(text, slice(None))
+        if not payload:
+            return fallback
+    else:
         return fallback
     try:
-        return _from_json(text)
-    except (TypeError, ValueError):
+        return _from_json(payload)
+    except Exception:
         return fallback
 
 
@@ -119,15 +292,18 @@ def dumps_json(value: Any) -> str:
 def json_safe_inputs(value: Any) -> Dict[str, Any]:
     """任务 inputs 随 JSON 落盘前强制可序列化；非 dict 按空处理。
 
-    异常值降级为字符串；循环引用等 dumps 失败时逐值 str()，
-    不能让整个快照因一个坏值写不进去。
+    Secret-named keys mask at any depth (snapshots land on disk
+    and the frontend; credentials belong in the vault, not task
+    inputs).  Unknown/evil values degrade to a neutral type marker
+    without running their hooks; cycles, depth, nodes and text
+    are bounded; non-finite floats degrade to text instead of
+    riding as invalid JSON.  Extended types (datetime/Path/
+    Decimal/UUID/Enum/set/bytes) keep their old degradation.
     """
     if not isinstance(value, dict):
         return {}
-    try:
-        return _from_json(_to_json(value, fallback=str))
-    except (TypeError, ValueError):
-        return {str(k): str(v) for k, v in value.items()}
+    judged = _safe_value(value, 0, frozenset(), [0])
+    return judged if type(judged) is dict else {}
 
 
 __all__ = [
@@ -142,20 +318,45 @@ __all__ = [
 ]
 
 
+def _merge_dicts(base: Dict[str, Any], override: Any, depth: int,
+                 seen: frozenset, budget: list) -> Dict[str, Any]:
+    merged = _copy_shape(base, depth, seen, budget)
+    if type(merged) is not dict:
+        merged = {}
+    if not isinstance(override, dict) or depth > _MAX_DEPTH:
+        return merged
+    if id(override) in seen:
+        return merged
+    seen = seen | {id(override)}
+    for key, value in dict.items(override):
+        judged = _judged_key(key)
+        if judged is None:
+            continue
+        budget[0] += 1
+        if budget[0] > _MAX_NODES:
+            break
+        current = merged.get(judged)
+        if isinstance(value, dict) and type(current) is dict:
+            merged[judged] = _merge_dicts(
+                current, value, depth + 1, seen, budget)
+        else:
+            merged[judged] = _copy_shape(value, depth + 1, seen, budget)
+    return merged
+
+
 def deep_merge(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
     """dict 深合并唯一权威（backend-five24）。
 
     gateway.main 配置层叠与 knowledge.embedding 此前逐字复制：
     override 的 dict 值与 base 同键 dict 递归合并，其余覆盖；
-    不改 base，override 为 None 按空处理。
+    不改 base，override 为 None 按空处理。  Garbage base/override
+    judge to empty instead of crashing config load, evil nested
+    dict hooks never run, both sides' containers deep-copy so
+    caller mutation cannot poison the other side, and deep/cyclic
+    YAML-anchor shapes stop at the depth bound.
     """
-    merged = dict(base)
-    for key, value in (override or {}).items():
-        if isinstance(value, dict) and isinstance(merged.get(key), dict):
-            merged[key] = deep_merge(merged[key], value)
-        else:
-            merged[key] = value
-    return merged
+    judged_base = base if isinstance(base, dict) else {}
+    return _merge_dicts(judged_base, override, 0, frozenset(), [0])
 
 
 def merge_known_fields(raw: Any, empty: Dict[str, Any]) -> Dict[str, Any]:
@@ -163,11 +364,24 @@ def merge_known_fields(raw: Any, empty: Dict[str, Any]) -> Dict[str, Any]:
 
     gateway.totp / voice.voiceprint 的 ``_get_record`` 此前逐字
     复制同一判定：以空记录为底、只认已知键、未知键丢弃、raw
-    非 dict 时回空记录。调用方传入各自的空记录副本与原始行。
+    非 dict 时回空记录。  Returns a fresh record (the caller's
+    template is never mutated), nested containers deep-copy so
+    raw/template aliasing cannot poison either side, evil dict
+    hooks never run, and a garbage template judges to ``{}``.
     """
-    record = empty
-    if isinstance(raw, dict):
-        for key in record:
-            if key in raw:
-                record[key] = raw[key]
+    if not isinstance(empty, dict):
+        return {}
+    record: Dict[Any, Any] = {}
+    budget = [0]
+    for key, default in dict.items(empty):
+        judged = _judged_key(key)
+        if judged is None:
+            continue
+        value = default
+        if isinstance(raw, dict):
+            try:
+                value = dict.__getitem__(raw, key)
+            except KeyError:
+                pass
+        record[judged] = _copy_shape(value, 0, frozenset(), budget)
     return record
