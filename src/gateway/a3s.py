@@ -57,6 +57,9 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from ..common.filter_value import exact_tag_like_pattern
+from ..common.rollback_value import (
+    judged_checks, judged_minutes, judged_port, judged_records,
+)
 from ..common.input_guard import normalize_required_text
 from .account_context import (
     AccountContext,
@@ -798,15 +801,19 @@ def evaluate_startup_and_rollback(*, checks: Optional[List[Dict[str, Any]]] = No
     """
     from .a2a import restore_latest_backup, run_startup_checks
 
-    items = list(checks) if checks is not None else run_startup_checks()
-    failed = [c for c in items if str(c.get("status")) == "fail"]
+    raw = checks if checks is not None else run_startup_checks()
+    items = judged_checks(raw)
+    if items is None:
+        return {"ok": False, "rolled_back": False, "failed_checks": [],
+                "message": "启动自检结果看不懂（形状不对），没回滚、也没当通过：请手动看一眼。"}
+    failed = [c for c in items if c["status"] == "fail"]
     if not failed:
         return {
             "ok": True, "rolled_back": False, "failed_checks": [],
             "message": "启动自检都过了（没配好的项只是没配好，不算失败），不用回滚。",
         }
-    failed_names = [str(c.get("name") or c.get("label") or "?") for c in failed]
-    if dry_run:
+    failed_names = [(c["name"] or c["label"] or "?") for c in failed]
+    if dry_run is True:
         return {
             "ok": True, "rolled_back": False, "dry_run": True,
             "failed_checks": failed_names,
@@ -816,38 +823,54 @@ def evaluate_startup_and_rollback(*, checks: Optional[List[Dict[str, Any]]] = No
             ),
         }
     outcome = restore_latest_backup()
+    if not isinstance(outcome, dict):
+        outcome = {"ok": False, "message": "恢复结果看不懂"}
+    restore_ok = outcome.get("ok") is True
+    backup_id = outcome.get("backup_id")
+    if not isinstance(backup_id, str):
+        backup_id = None
+    restore_message = outcome.get("message")
+    if not isinstance(restore_message, str):
+        restore_message = ""
     record = {
         "at": _now_iso(),
         "reason": "启动自检没过，自动回滚",
         "failed_checks": failed_names,
         "failed_details": [
-            {"name": str(c.get("name") or ""), "label": str(c.get("label") or ""),
-             "detail": str(c.get("detail") or "")} for c in failed
+            {"name": c["name"], "label": c["label"], "detail": c["detail"]}
+            for c in failed
         ],
-        "backup_id": outcome.get("backup_id"),
-        "restore_ok": bool(outcome.get("ok")),
-        "restore_message": str(outcome.get("message") or ""),
+        "backup_id": backup_id,
+        "restore_ok": restore_ok,
+        "restore_message": restore_message,
     }
-    if outcome.get("ok"):
+    if restore_ok:
         record["message"] = (
             "新版本起不来，已经自动回到上一个好的版本，不用你动手。"
-            f"没过的自检：{', '.join(failed_names)}；回到的备份：{outcome.get('backup_id')}。"
+            f"没过的自检：{', '.join(failed_names)}；回到的备份：{backup_id}。"
         )
     else:
         record["message"] = (
             "新版本起不来，想回滚但没回成："
-            f"{outcome.get('message') or '没有可恢复的备份'}。"
+            f"{restore_message or '没有可恢复的备份'}。"
             f"没过的自检：{', '.join(failed_names)}。请手动处理，现有数据没动。"
         )
     state = load_state()
-    state.setdefault("rollback_records", []).append(record)
+    if not isinstance(state, dict):
+        state = {}
+    existing = state.get("rollback_records")
+    state["rollback_records"] = (
+        existing if isinstance(existing, list) else []) + [record]
     save_state(state)
-    return {"ok": bool(outcome.get("ok")), "rolled_back": bool(outcome.get("ok")),
+    return {"ok": restore_ok, "rolled_back": restore_ok,
             "record": record, "message": record["message"]}
 
 
 def list_rollback_records() -> List[Dict[str, Any]]:
-    return list(load_state().get("rollback_records", []))
+    state = load_state()
+    if not isinstance(state, dict):
+        return []
+    return judged_records(state.get("rollback_records"))
 
 
 #: 回滚循环保护：10 分钟内已有回滚记录就不再自动回滚一次。
@@ -863,6 +886,10 @@ def _with_real_port_check(checks: List[Dict[str, Any]], listen_port: int) -> Lis
     """
     import socket
 
+    judged = judged_port(listen_port)
+    if judged is None:
+        return list(checks)
+    listen_port = judged
     try:
         with socket.create_connection(("127.0.0.1", listen_port), timeout=2):
             item = {"name": "port", "label": "本机网关端口", "status": "pass",
@@ -870,15 +897,19 @@ def _with_real_port_check(checks: List[Dict[str, Any]], listen_port: int) -> Lis
     except Exception as exc:  # noqa: BLE001
         item = {"name": "port", "label": "本机网关端口", "status": "fail",
                 "detail": f"127.0.0.1:{listen_port} 连不上（{exc}）：网关可能还没启动。"}
-    return [c for c in checks if str(c.get("name")) != "port"] + [item]
+    return [c for c in checks if isinstance(c, dict) and c.get("name") != "port"] + [item]
 
 
 def _recent_rollback_record(*, minutes: int) -> Optional[str]:
     """最近一次回滚记录的时间（ISO）；没有或超过 ``minutes`` 分钟就返回 None。"""
+    window = judged_minutes(minutes)
+    if window is None:
+        return None
+    minutes = window
     records = list_rollback_records()
     if not records:
         return None
-    raw = str(records[-1].get("at") or "")
+    raw = records[-1]["at"]
     try:
         at = datetime.fromisoformat(raw)
     except ValueError:
@@ -912,12 +943,17 @@ def startup_self_check_and_rollback(*, listen_port: Optional[int] = None) -> Dic
         return {"ok": False, "rolled_back": False, "failed_checks": [],
                 "message": f"开机自检没跑成：{exc}。没回滚，服务继续跑。"}
     if listen_port is not None:
-        checks = _with_real_port_check(checks, int(listen_port))
-    failed = [c for c in checks if str(c.get("status")) == "fail"]
+        checks = _with_real_port_check(checks, listen_port)
+    judged = judged_checks(checks)
+    if judged is None:
+        return {"ok": False, "rolled_back": False, "failed_checks": [],
+                "message": "开机自检结果看不懂（形状不对），没回滚、也没当通过。"}
+    checks = judged
+    failed = [c for c in checks if c["status"] == "fail"]
     if not failed:
         return {"ok": True, "rolled_back": False, "failed_checks": [],
                 "message": "开机自检都过了，不用回滚。"}
-    failed_names = [str(c.get("name") or c.get("label") or "?") for c in failed]
+    failed_names = [(c["name"] or c["label"] or "?") for c in failed]
     recent = _recent_rollback_record(minutes=_ROLLBACK_LOOP_GUARD_MINUTES)
     if recent is not None:
         return {"ok": True, "rolled_back": False, "skipped": True,
@@ -927,9 +963,13 @@ def startup_self_check_and_rollback(*, listen_port: Optional[int] = None) -> Dic
                     "10 分钟内不再重复回滚：请手动看一眼是什么问题。"
                 )}
     outcome = evaluate_startup_and_rollback(checks=checks)
-    return {"ok": bool(outcome.get("ok")), "rolled_back": bool(outcome.get("rolled_back")),
+    if not isinstance(outcome, dict):
+        outcome = {}
+    message = outcome.get("message")
+    return {"ok": outcome.get("ok") is True,
+            "rolled_back": outcome.get("rolled_back") is True,
             "failed_checks": failed_names, "record": outcome.get("record"),
-            "message": str(outcome.get("message") or "")}
+            "message": message if isinstance(message, str) else ""}
 
 
 def auto_rollback_status() -> Dict[str, Any]:
