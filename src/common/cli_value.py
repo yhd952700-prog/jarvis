@@ -152,3 +152,31 @@ def command_label(value: Any) -> str:
     if text is None or any(ch.isspace() for ch in text):
         return "<invalid>"
     return text
+
+
+def argv_text_or_none(value: Any, *, max_len: int = _MAX_TEXT) -> str | None:
+    """One spawnable argv/stdin text: bounded, no NUL/surrogates."""
+    if not isinstance(value, str) or len(value) > max_len:
+        return None
+    return _clean_text(value, allow_empty=True)
+
+
+def argv_items_or_none(value: Any, *, allow_empty: bool = True,
+                       max_items: int = 256) -> list[str] | None:
+    """Child-process argv items, or None.
+
+    Bare strings never split per character, containers/numbers are
+    never str()-coerced (repr must not ride into a child argv), and
+    unspawnable text (NUL, surrogates, unbounded) fails closed.
+    """
+    if not isinstance(value, (list, tuple)) or len(value) > max_items:
+        return None
+    if not value and not allow_empty:
+        return None
+    out = []
+    for item in value:
+        text = argv_text_or_none(item)
+        if text is None:
+            return None
+        out.append(text)
+    return out

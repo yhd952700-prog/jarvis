@@ -22,6 +22,7 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
+from ...common.cli_value import argv_items_or_none, argv_text_or_none
 from ...common.computer_value import (
     finite_seconds_or_default, forbidden_keys, label_or_empty, strict_coord,
     text_or_none)
@@ -158,8 +159,23 @@ class AgentDesktopBackend:
         if write:
             self._check_estop()
         binary = self._require_binary()
-        argv: List[str] = [binary, *args, "--session", self._session]
-        if any(str(a).strip().lower() in (
+        # argv-check: bare strings never split per character,
+        # containers never ride into the child argv, stdin garbage
+        # never reaches the runner, and callers cannot smuggle a
+        # second --session past the Space-derived one.
+        clean_args = argv_items_or_none(args, allow_empty=False)
+        clean_stdin = None if stdin_text is None else \
+            argv_text_or_none(stdin_text)
+        if clean_args is None or (stdin_text is not None
+                                  and clean_stdin is None) or any(
+                a == "--session" or a.startswith("--session=")
+                for a in clean_args or []):
+            raise AutomationError(
+                "agent_desktop_bad_argv",
+                "agent-desktop 参数形状非法（fail-closed）")
+        stdin_text = clean_stdin
+        argv: List[str] = [binary, *clean_args, "--session", self._session]
+        if any(a.strip().lower() in (
                 "--headed", "--mcp", "--clipboard", "--sandbox",
                 "--eval", "--force", "--script",
                 "clipboard", "sandbox", "mcp", "eval", "script")

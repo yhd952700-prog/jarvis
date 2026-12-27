@@ -34,6 +34,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, Callable, Dict, Mapping, Optional, Sequence
 
+from src.common.cli_value import argv_text_or_none
 from src.common.exit_value import judged_exit_code
 from src.common.protocol_value import parse_ndjson_event_lines
 from src.common.telemetry_value import judged_env_text
@@ -154,10 +155,14 @@ def build_argv(binary: str, *, provider: str, model: Optional[str],
     start/phase/error 事件；--json 错误面 stdout 为空，永不使用。
     json_events=False 仅供调用方明确要纯文本时关。
     """
-    if not isinstance(binary, str) or not binary.strip() \
-            or "\x00" in binary:
+    # argv-check: unspawnable text (control chars in the binary
+    # path, NUL/surrogates/unbounded prompt) fails here, not as a
+    # Popen crash after env/Key assembly.
+    if argv_text_or_none(binary, max_len=4096) is None \
+            or not binary.strip() or any(
+                ord(ch) < 32 or ord(ch) == 127 for ch in binary):
         raise ValueError("invalid binary")
-    if not isinstance(prompt, str):
+    if argv_text_or_none(prompt) is None:
         raise ValueError("invalid prompt")
     if not isinstance(provider, str) or not _NAME_RE.match(provider):
         raise ValueError("invalid provider")

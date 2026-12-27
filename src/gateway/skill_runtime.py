@@ -39,6 +39,7 @@ from src.common.file_hash import sha256_file as _sha256_file
 # 公开名再导出（供 skills.py 安装校验复用，backend-five16 单权威）。
 from src.common.file_hash import sha256_file  # noqa: F401
 from src.common.bool_value import parse_bool as _parse_bool
+from src.common.cli_value import argv_items_or_none
 from src.common.hash_value import sha256_matches
 from src.common.sandbox_value import true_flag as _true_flag
 
@@ -1395,7 +1396,12 @@ def run_package(
                 f"本机没有可用的 {entry.get('interpreter')} 解释器。"
             )
         # 关闭权限继承的额外静态参数只接受清单里的固定值，不接受用户输入。
-        fixed_args = [str(arg) for arg in (entry.get("args") or [])]
+        # argv-check: bare strings never split per character and
+        # containers are never str()-coerced into the child argv;
+        # garbage fixed args refuse the run instead of riding repr.
+        fixed_args = argv_items_or_none(entry.get("args") or [])
+        if fixed_args is None:
+            raise SkillRuntimeError("技能固定参数形状非法，拒绝运行。")
         if fixed_args:
             argv = argv + fixed_args
         job = _create_job(limits)
