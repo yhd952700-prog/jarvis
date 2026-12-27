@@ -27,6 +27,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from src._time import utc_now
 from src.common.data_paths import resolve_store_path
+from src.common.knowledge_value import judged_tags
 from src.common.sqlite_no_mmap import apply_no_mmap
 
 KNOWLEDGE_DB_ENV = "JARVIS_KNOWLEDGE_ENTERPRISE_DB"
@@ -389,15 +390,16 @@ def open_memory() -> sqlite3.Connection:
 
 
 def loads_tags(raw: Any) -> List[str]:
-    if isinstance(raw, list):
-        return [str(item) for item in raw if str(item).strip()]
+    # 存量坏行只清洗不回写：容器/数字标签绝不 str() repr 骑行。
+    if isinstance(raw, (list, tuple)):
+        return judged_tags(raw, MAX_TAGS, MAX_TAG_CHARS)
+    if not isinstance(raw, str):
+        return []
     try:
         value = json.loads(raw or "[]")
-    except (TypeError, ValueError):
+    except ValueError:
         return []
-    if not isinstance(value, list):
-        return []
-    return [str(item) for item in value if str(item).strip()]
+    return judged_tags(value, MAX_TAGS, MAX_TAG_CHARS)
 
 
 #: 标签落库上限（knowledge sweep2）：与 enterprise 请求模型同口径，
@@ -407,11 +409,7 @@ MAX_TAG_CHARS = 64
 
 
 def dumps_tags(tags: Optional[Iterable[str]]) -> str:
-    cleaned = [
-        str(item).strip()[:MAX_TAG_CHARS]
-        for item in (tags or [])
-        if str(item).strip()
-    ][:MAX_TAGS]
+    cleaned = judged_tags(tags, MAX_TAGS, MAX_TAG_CHARS)
     return json.dumps(cleaned, ensure_ascii=False)
 
 

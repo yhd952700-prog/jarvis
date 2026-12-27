@@ -26,6 +26,8 @@ from src.common.global_legacy import (
     legacy_visible,
 )
 
+from src.common.knowledge_value import judged_confidence, judged_text_or_empty
+
 from .service import (
     Viewer,
     _MAX_TITLE,
@@ -50,7 +52,9 @@ def _clean_optional(value: Any, field: str, limit: int = _MAX_IDENTIFIER) -> str
 
 
 def _normalize_scope(value: Any, default: str = "personal") -> str:
-    scope = str(value or "").strip().lower() or default
+    if value is not None and not isinstance(value, str):
+        raise invalid(f"记忆范围只能是 {' / '.join(MEMORY_SCOPES)}")
+    scope = (value or "").strip().lower() or default
     if scope not in MEMORY_SCOPES:
         raise invalid(f"记忆范围只能是 {' / '.join(MEMORY_SCOPES)}")
     return scope
@@ -143,7 +147,7 @@ def create_memory(
     confidence: Optional[float] = None,
     expires_at: Optional[str] = None,
 ) -> Dict[str, Any]:
-    body = (content or "").strip()
+    body = judged_text_or_empty(content)
     if not body:
         raise invalid("记忆内容不能为空")
     if len(body) > _MAX_CONTENT:
@@ -155,13 +159,13 @@ def create_memory(
         raise invalid("project 范围的记忆必须指定 project_id")
     if clean_scope == "employee" and not clean_employee:
         raise invalid("employee 范围的记忆必须指定 employee_id")
-    clean_title = str(title or "").strip()[:_MAX_TITLE] if title else body.splitlines()[0][:80]
+    clean_title = judged_text_or_empty(title)[:_MAX_TITLE] if judged_text_or_empty(title) else body.splitlines()[0][:80]
     if clean_title == "":
         clean_title = "未命名记忆"
     clean_confidence = None
     if confidence is not None:
         try:
-            clean_confidence = max(0.0, min(float(confidence), 1.0))
+            clean_confidence = judged_confidence(confidence)
         except (TypeError, ValueError) as exc:
             raise invalid("confidence 必须是 0..1 的数字") from exc
     stamp = _now()
@@ -339,7 +343,7 @@ def update_memory(
         updates: List[str] = []
         params: List[Any] = []
         if content is not None:
-            body = content.strip()
+            body = judged_text_or_empty(content)
             if not body:
                 raise invalid("记忆内容不能为空")
             if len(body) > _MAX_CONTENT:
@@ -370,7 +374,7 @@ def update_memory(
         if confidence is not None:
             try:
                 updates.append("confidence = ?")
-                params.append(max(0.0, min(float(confidence), 1.0)))
+                params.append(judged_confidence(confidence))
             except (TypeError, ValueError) as exc:
                 raise invalid("confidence 必须是 0..1 的数字") from exc
         if clear_expiry:
@@ -534,7 +538,7 @@ def claim_global_legacy(
     子树认领，成员只能认自己的）。不存在/已认领/越权返回 None。
     Space 本身的可见性由网关层校验（require_space_context 口径）。
     """
-    target = str(space_id or "").strip()
+    target = judged_text_or_empty(space_id)
     if not target:
         raise invalid("认领必须指定目标 Space")
     owners = viewer.owners
@@ -544,13 +548,13 @@ def claim_global_legacy(
             "UPDATE lt_memories SET space_id = ?, updated_at = ?"
             f" WHERE id = ? AND space_id = '' AND deleted_at IS NULL"
             f" AND owner IN ({slots})",
-            (target, _now(), str(memory_id), *owners),
+            (target, _now(), judged_text_or_empty(memory_id), *owners),
         )
         if cursor.rowcount == 0:
             connection.rollback()
             return None
         connection.commit()
-        return _memory_view(connection, _memory_row(connection, str(memory_id)), viewer)
+        return _memory_view(connection, _memory_row(connection, judged_text_or_empty(memory_id)), viewer)
 
 
 __all__ = [

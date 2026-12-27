@@ -38,6 +38,9 @@ from src.common.expiry_value import notice_days_or_default
 from src.common.note_value import (
     MAX_KNOWLEDGE_NOTE_CHARS, note_or_none)
 from src.common.query_text import like_escape
+from src.common.knowledge_value import (
+    judged_db_flag, judged_owners, judged_scope_flag, judged_scope_text,
+    judged_text_or_empty)
 from src.common.search_value import (
     search_flag, search_identity_or_none, search_limit,
     search_min_score, search_offset, search_query_or_none)
@@ -115,26 +118,44 @@ class Viewer:
     is_root: bool = False
     space_id: Optional[str] = None
 
+    def __post_init__(self) -> None:
+        # 直构形状判定（knowledge-check-b）：容器 principal/space
+        # 绝不 repr 匹配/落命名空间、裸串 subtree 绝不子串授权、
+        # is_root "false" 绝不真值。垃圾读空/空集/False；
+        # 垃圾 space 读不可达哨兵（fail-closed，不进任何 Space）。
+        object.__setattr__(self, "principal",
+                           judged_scope_text(self.principal) or "")
+        object.__setattr__(self, "subtree",
+                           judged_owners(self.subtree) or ())
+        object.__setattr__(self, "is_root",
+                           judged_scope_flag(self.is_root))
+        if self.space_id is not None:
+            judged = judged_scope_text(self.space_id)
+            object.__setattr__(
+                self, "space_id",
+                judged if judged is not None else "\x00invalid-space")
+
     @property
     def owners(self) -> Tuple[str, ...]:
-        return self.subtree or (self.principal,)
+        return self.subtree or ((self.principal,) if self.principal else ())
 
     @property
     def write_space_id(self) -> str:
         """新写入的 Space 归属：带上下文写该 Space，否则 global_legacy。"""
-        return str(self.space_id or "").strip()
+        return judged_text_or_empty(self.space_id)
 
     def covers_space(self, space_id: Optional[str]) -> bool:
         if self.space_id is None:
             return True
-        return str(space_id or "").strip() == str(self.space_id).strip()
+        return judged_scope_text(space_id) == self.space_id if space_id is not None else self.space_id == ""
 
     def can_see(
         self, owner: str, visibility: str, space_id: Optional[str] = None
     ) -> bool:
         if not self.covers_space(space_id):
             return False
-        if owner == self.principal:
+        owner = judged_scope_text(owner) or ""
+        if owner and owner == self.principal:
             return True
         if visibility == "private":
             return False
@@ -145,7 +166,7 @@ class Viewer:
     def can_write(
         self, owner: str, space_id: Optional[str] = None
     ) -> bool:
-        return self.covers_space(space_id) and owner == self.principal
+        return self.covers_space(space_id) and bool(self.principal) and judged_scope_text(owner) == self.principal
 
 
 # ---------------------------------------------------------------------------
@@ -162,14 +183,18 @@ def _now() -> str:
 
 
 def _clean_identifier(value: Any, field: str, limit: int) -> str:
-    text = str(value or "").strip()
+    if value is not None and not isinstance(value, str):
+        raise invalid(f"{field} 格式不对")
+    text = (value or "").strip()
     if len(text) > limit:
         raise invalid(f"{field} 过长（上限 {limit} 字符）")
     return text
 
 
 def _clean_title(value: Any, fallback: str) -> str:
-    title = str(value or "").strip() or fallback.strip()
+    if value is not None and not isinstance(value, str):
+        raise invalid("标题格式不对")
+    title = (value or "").strip() or judged_text_or_empty(fallback)
     if not title:
         raise invalid("标题不能为空")
     if len(title) > _MAX_TITLE:
@@ -178,7 +203,9 @@ def _clean_title(value: Any, fallback: str) -> str:
 
 
 def _normalize_doc_key(value: Any, fallback: str) -> str:
-    raw = str(value or "").strip() or fallback.strip()
+    if value is not None and not isinstance(value, str):
+        raise invalid("文档标识格式不对")
+    raw = (value or "").strip() or judged_text_or_empty(fallback)
     raw = raw.lower()
     if not raw:
         raise invalid("文档标识不能为空")
@@ -214,7 +241,9 @@ def _display_doc_key(stored: str) -> str:
 
 
 def _normalize_visibility(value: Any, default: str) -> str:
-    text = str(value or "").strip().lower() or default
+    if value is not None and not isinstance(value, str):
+        raise invalid(f"可见性只能是 {' / '.join(VISIBILITIES)}")
+    text = (value or "").strip().lower() or default
     if text not in VISIBILITY_RANK:
         raise invalid(f"可见性只能是 {' / '.join(VISIBILITIES)}")
     return text
@@ -327,27 +356,27 @@ def _breadcrumb(categories: Dict[str, Dict[str, Any]], category_id: Optional[str
 def _can_manage_category(viewer: Viewer, category: Dict[str, Any]) -> bool:
     # 带 Space 上下文时只能管理本 Space 分类；系统分类（global_legacy
     # 分类体系）仍只归根账号，Space 上下文不放宽。
-    if not category.get("system") and not viewer.covers_space(
+    if not judged_db_flag(category.get("system")) and not viewer.covers_space(
         category.get("space_id")
     ):
         return False
     if category.get("created_by") == viewer.principal:
         return True
-    return bool(category.get("system")) and viewer.is_root
+    return judged_db_flag(category.get("system")) and viewer.is_root
 
 
 def _can_see_category(viewer: Viewer, category: Dict[str, Any]) -> bool:
     """分类可见性：系统分类是共享分类体系（无文档内容）恒可见；
     非系统分类须同 Space 上下文（covers_space）且 private 只见自己、
     team 见子树、enterprise 全见。与文档 can_see 同口径。"""
-    if category.get("system"):
+    if judged_db_flag(category.get("system")):
         return True
     if not viewer.covers_space(category.get("space_id")):
         return False
-    creator = str(category.get("created_by") or "")
+    creator = judged_text_or_empty(category.get("created_by"))
     if creator == viewer.principal:
         return True
-    vis = str(category.get("visibility") or "team")
+    vis = judged_text_or_empty(category.get("visibility")) or "team"
     if vis == "private":
         return False
     if vis == "team":
@@ -430,7 +459,7 @@ def create_category(
                 clean_name,
                 parent or None,
                 path,
-                str(description or "").strip(),
+                judged_text_or_empty(description),
                 vis,
                 viewer.principal,
                 viewer.write_space_id,
@@ -474,7 +503,7 @@ def update_category(
             params.append(clean_name)
         if description is not None:
             updates.append("description = ?")
-            params.append(str(description).strip())
+            params.append(judged_text_or_empty(description))
         moved = False
         if parent_id is not None:
             target = parent_id.strip()
@@ -597,7 +626,7 @@ def _category_view(
         "description": row.get("description") or "",
         "created_by": row.get("created_by") or "",
         "space_id": row.get("space_id") or "",
-        "system": bool(row.get("system")),
+        "system": judged_db_flag(row.get("system")),
         "document_count": int(count),
         "children": children,
     }
@@ -977,7 +1006,7 @@ def _mirror_to_vector_index(
         return {
             "indexed": True,
             "chunks": result.get("chunks"),
-            "deduplicated": bool(result.get("deduplicated")),
+            "deduplicated": judged_scope_flag(result.get("deduplicated")) if isinstance(result, dict) else False,
         }
     except Exception as exc:  # noqa: BLE001 - 镜像失败不能否决企业库入库
         logger.warning(
@@ -985,7 +1014,7 @@ def _mirror_to_vector_index(
             document_id,
             exc,
         )
-        return {"indexed": False, "reason": str(exc)}
+        return {"indexed": False, "reason": type(exc).__name__}
 
 
 def ingest_file(
@@ -1254,7 +1283,7 @@ def _ingest_extracted_impl(
                     mime_for(filename) if filename else "text/plain",
                     vis,
                     tag_json,
-                    str(description or "").strip(),
+                    judged_text_or_empty(description),
                     expiry,
                     notice_days,
                     now,
@@ -1303,7 +1332,7 @@ def _ingest_extracted_impl(
                     mime_for(filename) if filename else "text/plain",
                     vis,
                     tag_json,
-                    str(description or "").strip(),
+                    judged_text_or_empty(description),
                     expiry,
                     notice_days,
                     now,
@@ -1903,7 +1932,7 @@ def update_document(
             params.append(dumps_tags(tags))
         if description is not None:
             updates.append("description = ?")
-            params.append(str(description).strip())
+            params.append(judged_text_or_empty(description))
         if project_id is not None:
             updates.append("project_id = ?")
             params.append(_clean_identifier(project_id, "项目标识", _MAX_KEY))
@@ -2000,7 +2029,7 @@ def _remove_vector_mirror(viewer: Viewer, document: Dict[str, Any]) -> bool:
             outcome = get_knowledge_service().delete_document(
                 f"enterprise:{document_id}"
             )
-        return bool(outcome.get("deleted"))
+        return judged_scope_flag(outcome.get("deleted")) if isinstance(outcome, dict) else False
     except Exception as exc:  # noqa: BLE001 - 镜像清理失败不能否决企业库删除
         logger.warning(
             "enterprise kb: vector mirror removal failed document=%s: %s",

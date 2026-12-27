@@ -22,6 +22,10 @@ __all__ = [
     "judged_scope_flag",
     "judged_scope_text",
     "scope_text_or_raise",
+    "judged_tags",
+    "judged_text_or_empty",
+    "judged_confidence",
+    "judged_db_flag",
 ]
 _SENSITIVE = {
     "token",
@@ -130,3 +134,41 @@ def clean_metadata(value: Any) -> dict:
     if not isinstance(value, dict):
         raise ValueError("invalid knowledge metadata")
     return _clean(value)
+
+
+def judged_text_or_empty(value: Any) -> str:
+    """真文本 strip，None/垃圾读空（绝不 str() 容器骑行）。"""
+    if value is None:
+        return ""
+    text = judged_required_text(value)
+    return text.strip() if text else ""
+
+
+def judged_tags(value: Any, cap: int = 50, chars: int = 64) -> list:
+    """标签只认 list/tuple 真文本项，裸串/容器项丢弃，有界。"""
+    if not isinstance(value, (list, tuple)):
+        return []
+    out = []
+    for item in value:
+        text = judged_text_or_empty(item)
+        if text:
+            out.append(text[:chars])
+        if len(out) >= cap:
+            break
+    return out
+
+
+def judged_confidence(value: Any) -> float:
+    """confidence 只认真有限数（bool/NaN/inf/串拒绝），钳 0..1。"""
+    import math
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError("invalid knowledge confidence")
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("invalid knowledge confidence")
+    return max(0.0, min(number, 1.0))
+
+
+def judged_db_flag(value: Any) -> bool:
+    """DB 旗标只认真 True 或整数 1；"false"/"true"/2/容器 False。"""
+    return value is True or (type(value) is int and value == 1)
