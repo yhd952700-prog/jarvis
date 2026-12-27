@@ -1209,32 +1209,41 @@ class TeamService:
         传 provider/model/base_url 直配是不接受的：队员不直接存 Key，
         Key 只由 Hughes 在设置 → 模型管理里填一次。
         """
-        role_key = (role or "").strip().lower()
+        from src.common.delegate_value import judged_role
+        from src.common.member_value import (
+            MEMBER_MODEL_ID_MAX, member_optional_text)
+
+        role_key = judged_role(role) or ""
         if role_key not in ROLE_BY_NAME or role_key == "manager":
-            raise ValueError(f"没有这个队员角色：{role}")
-        config_id = (model_config_id or "").strip()
+            raise ValueError("没有这个队员角色")
+        config_id = member_optional_text(
+            model_config_id, MEMBER_MODEL_ID_MAX)
+        if config_id is None:
+            raise ValueError("模型配置不合法")
         if config_id:
             cfg = self._resolve_model_config(config_id)
             if cfg is None:
                 raise ValueError(
-                    f"模型配置找不到了：{config_id}（不存在或已禁用），"
+                    "模型配置找不到了（不存在或已禁用），"
                     "请在设置 → 模型与 Key 里确认后再配"
                 )
             self._store.set_member_model(
                 role_key,
                 model_config_id=config_id,
-                model_provider=str(cfg.get("provider") or ""),
-                model_name=str(cfg.get("model") or cfg.get("name") or ""),
-                model_base_url=str(cfg.get("base_url") or ""),
+                model_provider=cfg.get("provider") or "",
+                model_name=cfg.get("model") or cfg.get("name") or "",
+                model_base_url=cfg.get("base_url") or "",
             )
         else:
             self._store.set_member_model(role_key)
         return self._store.get_member(role_key)
 
     def get_member_model(self, role: str) -> Dict[str, Any]:
-        role_key = (role or "").strip().lower()
+        from src.common.delegate_value import judged_role
+
+        role_key = judged_role(role) or ""
         if role_key not in ROLE_BY_NAME:
-            raise ValueError(f"没有这个队员角色：{role}")
+            raise ValueError("没有这个队员角色")
         return self._store.get_member(role_key)
 
     @staticmethod

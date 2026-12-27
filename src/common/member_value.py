@@ -25,6 +25,19 @@ else is skipped (never rewritten, never upgraded into access).
 A garbage ``created_at`` reads 0.0.  ``required_roles``: a bare
 string is ONE role; specified-but-all-invalid reads ``()`` so
 the caller denies instead of allowing any member.
+
+Member residual (member-check 2026-12-27): the squad members
+(``src/team/store.py``), the gateway member projection, and the
+ai team_store members judged almost nothing -- container
+kind/name/model/agent ``str()``-rode into storage (secret repr
+included), a container owner/id crashed sqlite binding,
+``active="false"`` read enabled on write and in the projection,
+huge names were stored unbounded, and legacy garbage rows
+(blob name, ``active=2``/``"false"``, inf/text epochs, unknown
+ai role/status) rode back raw.  Text/flag/base-url judgement
+delegates to ``catalog_value``; garbage writes are refused
+without echo, garbage reads are a clean miss, legacy garbage
+rows are skipped (never rewritten).
 """
 from __future__ import annotations
 
@@ -32,6 +45,7 @@ import math
 from typing import Any, Dict, Optional, Tuple
 
 from ..company_space.roles import SPACE_ROLES, parse_space_role
+from .catalog_value import base_url_or_none, flag_or_none, label_or_none
 from .principal_names import principal_or_none
 from .record_value import record_id_or_none
 
@@ -102,3 +116,133 @@ def required_roles_or_none(value: Any) -> Optional[Tuple[str, ...]]:
         if role and role not in roles:
             roles.append(role)
     return tuple(roles)
+
+
+# --- squad / ai-team member residual shapes (member-check 20261227) ---
+
+MEMBER_KIND_MAX = 64
+MEMBER_NAME_MAX = 128
+MEMBER_OWNER_MAX = 256
+MEMBER_MODEL_ID_MAX = 128
+MEMBER_AGENT_ID_MAX = 256
+MEMBER_FAILURES_MAX = 1000000
+TEAM_MEMBER_STATUSES = ("idle", "running", "failed")
+
+
+def member_text_or_none(value: Any, cap: int) -> Optional[str]:
+    """Bounded single-line member text, else None (no str() ride)."""
+    return label_or_none(value, cap)
+
+
+def member_owner_or_none(value: Any) -> Optional[str]:
+    return label_or_none(value, MEMBER_OWNER_MAX)
+
+
+def member_id_or_none(value: Any) -> Optional[str]:
+    return label_or_none(value, MEMBER_AGENT_ID_MAX)
+
+
+def member_flag_or_none(value: Any) -> Optional[bool]:
+    """Active/escalated flag: only real True/False/1/0 judge."""
+    return flag_or_none(value)
+
+
+def member_optional_text(value: Any, cap: int) -> Optional[str]:
+    """Optional member text: unset/empty reads "", garbage None."""
+    if value is None:
+        return ""
+    if isinstance(value, str) and not value.strip():
+        return ""
+    return label_or_none(value, cap)
+
+
+def member_model_id_or_none(value: Any) -> Optional[str]:
+    """Optional model id: unset reads None, garbage reads False-y
+    sentinel via ``member_model_id_judged``; here None = unset."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    return label_or_none(value, MEMBER_MODEL_ID_MAX)
+
+
+def squad_member_row_out(row: Any) -> Optional[Dict[str, Any]]:
+    """Clean one stored squad-member row, or None when it is not a
+    judged member (legacy garbage rows skipped fail-closed)."""
+    if not isinstance(row, dict):
+        return None
+    member_id = member_id_or_none(row.get("member_id"))
+    owner = member_owner_or_none(row.get("owner"))
+    kind = member_text_or_none(row.get("kind"), MEMBER_KIND_MAX)
+    name = member_text_or_none(row.get("name"), MEMBER_NAME_MAX)
+    agent_id = member_optional_text(row.get("agent_id"),
+                                     MEMBER_AGENT_ID_MAX)
+    active = flag_or_none(row.get("active"))
+    if member_id is None or owner is None or kind is None \
+            or name is None or agent_id is None or active is None:
+        return None
+    raw_model = row.get("model_id")
+    if raw_model is not None and not (
+            isinstance(raw_model, str) and not raw_model.strip()):
+        model_id = member_model_id_or_none(raw_model)
+        if model_id is None:
+            return None
+    else:
+        model_id = None
+    return {
+        "member_id": member_id, "owner": owner, "kind": kind,
+        "name": name, "agent_id": agent_id, "model_id": model_id,
+        "active": 1 if active else 0,
+        "created_at": member_epoch(row.get("created_at")),
+        "updated_at": member_epoch(row.get("updated_at")),
+    }
+
+
+def public_member_out(member: Any) -> Dict[str, Any]:
+    """Gateway member projection: judged fields only, never repr."""
+    row = member if isinstance(member, dict) else {}
+    active = flag_or_none(row.get("active"))
+    return {
+        "member_id": member_id_or_none(row.get("member_id")) or "",
+        "kind": member_text_or_none(row.get("kind"),
+                                     MEMBER_KIND_MAX) or "",
+        "name": member_text_or_none(row.get("name"),
+                                     MEMBER_NAME_MAX) or "",
+        "model_id": member_model_id_or_none(row.get("model_id")),
+        "active": bool(active),
+        "created_at": member_epoch(row.get("created_at")),
+        "updated_at": member_epoch(row.get("updated_at")),
+    }
+
+
+def team_member_row_out(row: Any,
+                        roles: Tuple[str, ...]) -> Optional[Dict[str, Any]]:
+    """Clean one stored ai-team member row, or None for a row whose
+    role is not a team role.  Garbage status/failures/escalated/
+    epochs/model fields read safe defaults, never raw."""
+    if not isinstance(row, dict):
+        return None
+    role = row.get("role")
+    if role not in roles:
+        return None
+    status = row.get("status")
+    failures = row.get("consecutive_failures")
+    if type(failures) is not int or failures < 0:
+        failures = 0
+    base_url = base_url_or_none(row.get("model_base_url"))
+    return {
+        "role": role,
+        "agent_id": member_optional_text(
+            row.get("agent_id"), MEMBER_AGENT_ID_MAX) or "",
+        "display_name": member_text_or_none(
+            row.get("display_name"), MEMBER_NAME_MAX) or "",
+        "status": status if status in TEAM_MEMBER_STATUSES else "idle",
+        "consecutive_failures": min(failures, MEMBER_FAILURES_MAX),
+        "escalated": flag_or_none(row.get("escalated")) is True,
+        "updated_at": member_epoch(row.get("updated_at")),
+        "model_config_id": member_optional_text(
+            row.get("model_config_id"), MEMBER_MODEL_ID_MAX) or "",
+        "model_provider": member_optional_text(
+            row.get("model_provider"), MEMBER_KIND_MAX) or "",
+        "model_name": member_optional_text(
+            row.get("model_name"), MEMBER_NAME_MAX) or "",
+        "model_base_url": base_url or "",
+    }

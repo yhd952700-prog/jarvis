@@ -45,7 +45,18 @@ from src.common.data_paths import resolve_store_path
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.sqlite_store import SqliteCloseMixin
 from src.common.singleton import LazySingleton
+from src.common.catalog_value import base_url_or_none as _base_url_or_none
 from src.common.interrupt_value import interrupt_reason as _interrupt_reason
+from src.common.member_value import (
+    MEMBER_AGENT_ID_MAX,
+    MEMBER_KIND_MAX,
+    MEMBER_MODEL_ID_MAX,
+    MEMBER_NAME_MAX,
+    TEAM_MEMBER_STATUSES,
+    member_epoch,
+    member_optional_text,
+    team_member_row_out,
+)
 
 # 固定队形（7-3 §3）：队长 + 4 个固定角色，每角色默认 1 名队员。
 TEAM_ROLES = ("manager", "researcher", "analyst", "reminder", "coder")
@@ -167,23 +178,9 @@ def default_team_db() -> str:
     )
 
 
-def _row_to_member(row: sqlite3.Row) -> Dict[str, Any]:
-    keys = set(row.keys())
-    return {
-        "role": row["role"],
-        "agent_id": row["agent_id"],
-        "display_name": row["display_name"],
-        "status": row["status"],
-        "consecutive_failures": row["consecutive_failures"],
-        "escalated": bool(row["escalated"]),
-        "updated_at": row["updated_at"],
-        # P6：队员可配不同模型（存模型配置 id + 展示用 provider/model/base_url；
-        # Key 永远只存在模型配置中心，队员表里不存 Key）。
-        "model_config_id": row["model_config_id"] if "model_config_id" in keys else "",
-        "model_provider": row["model_provider"] if "model_provider" in keys else "",
-        "model_name": row["model_name"] if "model_name" in keys else "",
-        "model_base_url": row["model_base_url"] if "model_base_url" in keys else "",
-    }
+def _row_to_member(row: sqlite3.Row) -> Optional[Dict[str, Any]]:
+    # P6 model fields judged in member_value; Key never stored here.
+    return team_member_row_out(dict(row), TEAM_ROLES)
 
 
 def _row_to_task(row: sqlite3.Row) -> Dict[str, Any]:
@@ -820,31 +817,37 @@ class TeamStore(SqliteCloseMixin):
         队员是正常的——空白开局，不预摆。
         """
         if role not in TEAM_ROLES:
-            raise ValueError(f"unknown team role: {role}")
+            raise ValueError("unknown team role")
+        judged_agent = member_optional_text(agent_id, MEMBER_AGENT_ID_MAX)
+        if judged_agent is None:
+            raise ValueError("member agent id is invalid")
         now = time.time()
         with self._lock:
             self._conn.execute(
                 "INSERT OR IGNORE INTO team_members"
                 " (role, agent_id, display_name, status, updated_at)"
                 " VALUES (?, ?, ?, 'idle', ?)",
-                (role, agent_id or f"team-{role}", ROLE_DISPLAY_NAMES[role], now),
+                (role, judged_agent or f"team-{role}",
+                 ROLE_DISPLAY_NAMES[role], now),
             )
-            if agent_id:
+            if judged_agent:
                 self._conn.execute(
                     "UPDATE team_members SET agent_id = ?, updated_at = ? WHERE role = ?",
-                    (agent_id, now, role),
+                    (judged_agent, now, role),
                 )
             self._conn.commit()
             return self.get_member(role)
 
     def get_member(self, role: str) -> Dict[str, Any]:
+        if role not in TEAM_ROLES:
+            raise KeyError("unknown team member role")
         with self._lock:
             row = self._conn.execute(
                 "SELECT * FROM team_members WHERE role = ?", (role,)
             ).fetchone()
-            if row is None:
-                raise KeyError(f"unknown team member role: {role}")
-            member = _row_to_member(row)
+            member = _row_to_member(row) if row is not None else None
+            if member is None:
+                raise KeyError("unknown team member role")
             self._attach_task_info(member)
         return member
 
@@ -858,7 +861,7 @@ class TeamStore(SqliteCloseMixin):
                    if t.get("status") in ("pending", "running")]
         member["current_task"] = current[-1] if current else None
         done = [t for t in mine if t.get("status") == "done"]
-        done.sort(key=lambda t: float(t.get("ended_at") or 0))
+        done.sort(key=lambda t: member_epoch(t.get("ended_at")))
         member["latest_result"] = done[-1] if done else None
 
     def list_members(self) -> List[Dict[str, Any]]:
@@ -873,7 +876,8 @@ class TeamStore(SqliteCloseMixin):
                 " CASE role WHEN 'manager' THEN 0 WHEN 'researcher' THEN 1"
                 " WHEN 'analyst' THEN 2 WHEN 'reminder' THEN 3 ELSE 4 END"
             ).fetchall()
-            members = [_row_to_member(row) for row in rows]
+            cleaned = [_row_to_member(row) for row in rows]
+            members = [m for m in cleaned if m is not None]
             for member in members:
                 self._attach_task_info(member)
         return members
@@ -885,7 +889,7 @@ class TeamStore(SqliteCloseMixin):
                     meta: Optional[Dict[str, Any]] = None,
                     started: bool = False) -> Dict[str, Any]:
         if role not in TEAM_ROLES:
-            raise ValueError(f"unknown team role: {role}")
+            raise ValueError("unknown team role")
         if not title.strip():
             raise ValueError("task title must not be empty")
         task_id = _new_id("team_task")
@@ -904,6 +908,8 @@ class TeamStore(SqliteCloseMixin):
         }
 
     def _set_member_status(self, role: str, status: str) -> None:
+        if role not in TEAM_ROLES or status not in TEAM_MEMBER_STATUSES:
+            return
         with self._lock:
             self._conn.execute(
                 "UPDATE team_members SET status = ?, updated_at = ?"
@@ -1008,9 +1014,18 @@ class TeamStore(SqliteCloseMixin):
         的口子；不存在时 get_member 抛 KeyError，网关层转 404。
         """
         if role not in TEAM_ROLES:
-            raise ValueError(f"unknown team role: {role}")
+            raise ValueError("unknown team role")
         if role == "manager":
             raise ValueError("队长（贾维斯本体）用默认模型，不单独配")
+        judged_config = member_optional_text(
+            model_config_id, MEMBER_MODEL_ID_MAX)
+        judged_provider = member_optional_text(
+            model_provider, MEMBER_KIND_MAX)
+        judged_name = member_optional_text(model_name, MEMBER_NAME_MAX)
+        judged_url = _base_url_or_none(model_base_url)
+        if judged_config is None or judged_provider is None \
+                or judged_name is None or judged_url is None:
+            raise ValueError("队员模型配置不合法")
         now = time.time()
         with self._lock:
             self.get_member(role)
@@ -1018,10 +1033,10 @@ class TeamStore(SqliteCloseMixin):
                 "UPDATE team_members SET model_config_id = ?, model_provider = ?,"
                 " model_name = ?, model_base_url = ?, updated_at = ? WHERE role = ?",
                 (
-                    model_config_id,
-                    model_provider,
-                    model_name,
-                    model_base_url,
+                    judged_config,
+                    judged_provider,
+                    judged_name,
+                    judged_url,
                     now,
                     role,
                 ),

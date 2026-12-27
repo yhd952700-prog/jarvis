@@ -9,6 +9,18 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from src.common.member_value import (
+    MEMBER_AGENT_ID_MAX,
+    MEMBER_KIND_MAX,
+    MEMBER_NAME_MAX,
+    member_flag_or_none,
+    member_id_or_none,
+    member_model_id_or_none,
+    member_optional_text,
+    member_owner_or_none,
+    member_text_or_none,
+    squad_member_row_out,
+)
 from src.common.sqlite_store import SqlitePathConnectMixin
 
 _SCHEMA = """
@@ -215,9 +227,9 @@ class SquadTaskStore(SqlitePathConnectMixin):
 
         不知道的 kind 返回 None（不建记录），调用方按原有分支处理。
         """
-        owner = str(owner or "").strip()
-        kind = str(kind or "").strip()
-        if not owner or not kind:
+        owner = member_owner_or_none(owner)
+        kind = member_text_or_none(kind, MEMBER_KIND_MAX)
+        if owner is None or kind is None:
             return None
         existing = self.get_member_by_kind(owner, kind)
         if existing is not None:
@@ -230,17 +242,25 @@ class SquadTaskStore(SqlitePathConnectMixin):
 
     def list_members(self, owner: str) -> List[Dict[str, Any]]:
         """只读：返回该 owner 已有的成员；全新状态下是空列表，不再播种。"""
-        owner = str(owner or "").strip()
-        if not owner:
+        owner = member_owner_or_none(owner)
+        if owner is None:
             return []
         with self._lock, self._connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM team_members WHERE owner=? ORDER BY created_at",
                 (owner,),
             ).fetchall()
-            return [dict(row) for row in rows]
+            cleaned = [squad_member_row_out(dict(row)) for row in rows]
+            return [row for row in cleaned if row is not None]
 
     def get_member(self, member_id: str, owner: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        member_id = member_id_or_none(member_id)
+        if member_id is None:
+            return None
+        if owner is not None:
+            owner = member_owner_or_none(owner)
+            if owner is None:
+                return None
         with self._lock, self._connect() as conn:
             if owner is not None:
                 row = conn.execute(
@@ -251,15 +271,19 @@ class SquadTaskStore(SqlitePathConnectMixin):
                 row = conn.execute(
                     "SELECT * FROM team_members WHERE member_id=?", (member_id,)
                 ).fetchone()
-            return dict(row) if row else None
+            return squad_member_row_out(dict(row)) if row else None
 
     def get_member_by_kind(self, owner: str, kind: str) -> Optional[Dict[str, Any]]:
+        owner = member_owner_or_none(owner)
+        kind = member_text_or_none(kind, MEMBER_KIND_MAX)
+        if owner is None or kind is None:
+            return None
         with self._lock, self._connect() as conn:
             row = conn.execute(
                 "SELECT * FROM team_members WHERE owner=? AND kind=?",
                 (owner, kind),
             ).fetchone()
-            return dict(row) if row else None
+            return squad_member_row_out(dict(row)) if row else None
 
     def create_member(
         self,
@@ -269,10 +293,19 @@ class SquadTaskStore(SqlitePathConnectMixin):
         model_id: Optional[str] = None,
         agent_id: str = "",
     ) -> Dict[str, Any]:
-        kind = str(kind or "").strip()
-        name = str(name or "").strip()
-        if not kind or not name:
+        owner = member_owner_or_none(owner)
+        kind = member_text_or_none(kind, MEMBER_KIND_MAX)
+        name = member_text_or_none(name, MEMBER_NAME_MAX)
+        if owner is None or kind is None or name is None:
             raise ValueError("成员类型和名字都不能为空")
+        judged_model = member_model_id_or_none(model_id)
+        if model_id is not None and not (
+                isinstance(model_id, str) and not model_id.strip()) \
+                and judged_model is None:
+            raise ValueError("成员模型不合法")
+        judged_agent = member_optional_text(agent_id, MEMBER_AGENT_ID_MAX)
+        if judged_agent is None:
+            raise ValueError("成员标识不合法")
         now = time.time()
         member_id = f"member-{uuid.uuid4().hex[:12]}"
         with self._lock, self._connect() as conn:
@@ -282,8 +315,7 @@ class SquadTaskStore(SqlitePathConnectMixin):
                 " VALUES(?,?,?,?,?,?,1,?,?)",
                 (
                     member_id, owner, kind, name,
-                    str(agent_id or "").strip(),
-                    (str(model_id).strip() or None) if model_id is not None else None,
+                    judged_agent, judged_model,
                     now, now,
                 ),
             )
@@ -291,22 +323,38 @@ class SquadTaskStore(SqlitePathConnectMixin):
 
     def update_member(self, member_id: str, owner: str, **fields: Any) -> Optional[Dict[str, Any]]:
         """改成员：名字 / 模型 / 停用启用（active 0/1）。不在自己名下返回 None。"""
+        member_id = member_id_or_none(member_id)
+        owner = member_owner_or_none(owner)
+        if member_id is None or owner is None:
+            return None
         allowed: Dict[str, Any] = {}
         if "name" in fields:
-            name = str(fields["name"] or "").strip()
-            if not name:
+            name = member_text_or_none(fields["name"], MEMBER_NAME_MAX)
+            if name is None:
                 raise ValueError("成员名字不能为空")
             allowed["name"] = name
         if "model_id" in fields:
             raw = fields["model_id"]
-            allowed["model_id"] = (str(raw).strip() or None) if raw is not None else None
+            judged = member_model_id_or_none(raw)
+            if raw is not None and not (
+                    isinstance(raw, str) and not raw.strip()) \
+                    and judged is None:
+                raise ValueError("成员模型不合法")
+            allowed["model_id"] = judged
         if "active" in fields:
-            allowed["active"] = 1 if fields["active"] else 0
+            flag = member_flag_or_none(fields["active"])
+            if flag is None:
+                raise ValueError("成员启用状态不合法")
+            allowed["active"] = 1 if flag else 0
         if "agent_id" in fields:
-            allowed["agent_id"] = str(fields["agent_id"] or "").strip()
+            agent = member_optional_text(
+                fields["agent_id"], MEMBER_AGENT_ID_MAX)
+            if agent is None:
+                raise ValueError("成员标识不合法")
+            allowed["agent_id"] = agent
         if "kind" in fields:
-            kind = str(fields["kind"] or "").strip()
-            if not kind:
+            kind = member_text_or_none(fields["kind"], MEMBER_KIND_MAX)
+            if kind is None:
                 raise ValueError("成员类型不能为空")
             allowed["kind"] = kind
         if not allowed:
@@ -326,15 +374,16 @@ class SquadTaskStore(SqlitePathConnectMixin):
         self, owner: str, agent_id: str
     ) -> Optional[Dict[str, Any]]:
         """按不可变 Agent ID 取成员（同 owner 内；空 id 不冒认）。"""
-        agent_id = str(agent_id or "").strip()
-        if not agent_id:
+        agent_id = member_optional_text(agent_id, MEMBER_AGENT_ID_MAX)
+        owner = member_owner_or_none(owner)
+        if not agent_id or owner is None:
             return None
         with self._lock, self._connect() as conn:
             row = conn.execute(
                 "SELECT * FROM team_members WHERE owner=? AND agent_id=?",
-                (str(owner or "").strip(), agent_id),
+                (owner, agent_id),
             ).fetchone()
-            return dict(row) if row else None
+            return squad_member_row_out(dict(row)) if row else None
 
     def backfill_agent_ids(self, *, bots=(), employees=()) -> Dict[str, Any]:
         """存量成员补 agent_id：同 owner 内唯一名解析才补。

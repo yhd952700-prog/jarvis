@@ -22,6 +22,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from ..common.member_value import public_member_out
 from ..team import get_squad_task_store
 from .account_context import (
     require_account_principal,
@@ -57,15 +58,7 @@ class TeamMemberUpdate(BaseModel):
 
 
 def _public_member(member: Dict[str, Any]) -> Dict[str, Any]:
-    return {
-        "member_id": str(member.get("member_id") or ""),
-        "kind": str(member.get("kind") or ""),
-        "name": str(member.get("name") or ""),
-        "model_id": member.get("model_id"),
-        "active": bool(member.get("active")),
-        "created_at": member.get("created_at"),
-        "updated_at": member.get("updated_at"),
-    }
+    return public_member_out(member)
 
 
 def _push_refresh(principal: str) -> None:
