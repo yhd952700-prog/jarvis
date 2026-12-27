@@ -36,6 +36,11 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from src.common.team_value import (
+    team_artifacts, team_dict, team_flag, team_id, team_sample_limit,
+    team_text, team_total,
+)
+
 logger = logging.getLogger(__name__)
 
 _PAGE = 200
@@ -51,22 +56,26 @@ def _ledger_team_rows(ledger: Any) -> dict[str, dict[str, Any]]:
     rows: dict[str, dict[str, Any]] = {}
     offset = 0
     while True:
-        page = ledger.list_tasks(source="team", limit=_PAGE, offset=offset)
-        items = list(page.get("items") or [])
+        page = team_dict(
+            ledger.list_tasks(source="team", limit=_PAGE, offset=offset))
+        raw = page.get("items")
+        items = raw if isinstance(raw, list) else []
         for item in items:
-            rows[str(item["task_id"])] = item
+            if isinstance(item, dict) and team_id(item.get("task_id")):
+                rows[team_id(item.get("task_id"))] = item
         offset += len(items)
-        if not items or offset >= int(page.get("total") or 0):
+        if not items or offset >= team_total(page.get("total"), offset):
             return rows
 
 
 def _expected_status(ledger: Any, record: dict[str, Any]) -> str:
     mapper = getattr(ledger, "map_view_status", None)
     if mapper is None:
-        return str(record.get("status") or "")
-    return str(mapper(
-        record.get("status"),
-        has_assignee=bool(record.get("agent_id") or record.get("role")),
+        return team_text(record.get("status"))
+    return team_text(mapper(
+        team_text(record.get("status")),
+        has_assignee=bool(team_id(record.get("agent_id"))
+                          or team_text(record.get("role"))),
     ))
 
 
@@ -74,21 +83,21 @@ def _diff_facts(
     ledger: Any, record: dict[str, Any], row: dict[str, Any]
 ) -> dict[str, Any]:
     """旧 _diff_fields 的探针序，只提取相等布尔，字段判定归 TS。"""
-    title_eq = str(row.get("title") or "") == str(record.get("title") or "")
-    status_eq = str(row.get("status") or "") == _expected_status(ledger, record)
-    assignee = row.get("assignee") or {}
+    title_eq = team_text(row.get("title")) == team_text(record.get("title"))
+    status_eq = team_text(row.get("status")) == _expected_status(ledger, record)
+    assignee = team_dict(row.get("assignee"))
     assignee_id_eq = (
-        str(assignee.get("id") or "") == str(record.get("agent_id") or ""))
+        team_id(assignee.get("id")) == team_id(record.get("agent_id")))
     assignee_name_eq = (
-        str(assignee.get("name") or "") == str(record.get("role") or ""))
+        team_text(assignee.get("name")) == team_text(record.get("role")))
     # A 侧 Space 只在 meta 里（派活时也可能只传参不落 meta）：
     # A 为空不算差、绝不据此清台账 Space；A 有值才比。
-    meta = record.get("meta") or {}
-    space_id = str(meta.get("space_id") or "")
+    meta = team_dict(record.get("meta"))
+    space_id = team_id(meta.get("space_id"))
     space_eq = (
-        str(row.get("space_id") or "") == space_id) if space_id else None
+        team_id(row.get("space_id")) == space_id) if space_id else None
     artifacts_eq = (
-        list(row.get("artifacts") or []) == list(record.get("artifacts") or []))
+        team_artifacts(row.get("artifacts")) == team_artifacts(record.get("artifacts")))
     return {
         "title_eq": title_eq,
         "status_eq": status_eq,
@@ -101,24 +110,24 @@ def _diff_facts(
 
 
 def _apply_record(ledger: Any, record: dict[str, Any]) -> None:
-    meta = record.get("meta") or {}
+    meta = team_dict(record.get("meta"))
     sync_execution = getattr(ledger, "sync_team_execution", None)
     if sync_execution is not None:
         # 存量执行记录一并迁台账 steps/runs（停 A 写后唯一执行面）。
         sync_execution(
-            record, space_id=str(meta.get("space_id") or "") or None)
+            record, space_id=team_id(meta.get("space_id")) or None)
         return
     ledger.sync_view_task(
-        task_id=str(record["task_id"]),
-        title=str(record.get("title") or ""),
-        status=str(record.get("status") or "running"),
+        task_id=team_id(record.get("task_id")),
+        title=team_text(record.get("title")),
+        status=team_text(record.get("status")) or "running",
         source="team",
-        space_id=str(meta.get("space_id") or "") or None,
-        assignee_type="bot" if record.get("agent_id") else "none",
-        assignee_id=str(record.get("agent_id") or ""),
-        assignee_name=str(record.get("role") or ""),
+        space_id=team_id(meta.get("space_id")) or None,
+        assignee_type="bot" if team_id(record.get("agent_id")) else "none",
+        assignee_id=team_id(record.get("agent_id")),
+        assignee_name=team_text(record.get("role")),
         created_at=record.get("created_at"),
-        artifacts=list(record.get("artifacts") or []),
+        artifacts=team_artifacts(record.get("artifacts")),
     )
 
 
@@ -135,20 +144,23 @@ def reconcile_team_tasks(
     冲突/孤儿全零时为真（人工接管单列，不算差也不冒充零差
     之外的东西）。apply 失败逐条记 failures，不中断其余行。
     """
-    records = list(store.list_all_tasks())
+    raw_records = store.list_all_tasks()
+    records = [r for r in raw_records
+               if isinstance(r, dict) and team_id(r.get("task_id"))]
+    apply = team_flag(apply)
     ledger_rows = _ledger_team_rows(ledger)
     by_id: dict[str, dict[str, Any]] = {}
     record_ids: list[str] = []
     last_index: dict[str, int] = {}
     for index, record in enumerate(records):
-        task_id = str(record["task_id"])
+        task_id = team_id(record.get("task_id"))
         record_ids.append(task_id)
         by_id[task_id] = record
         last_index[task_id] = index
 
     facts: list[dict[str, Any]] = []
     for record in records:
-        task_id = str(record["task_id"])
+        task_id = team_id(record.get("task_id"))
         row = ledger_rows.get(task_id)
         fact: dict[str, Any] = {
             "row_present": row is not None,
@@ -172,7 +184,7 @@ def reconcile_team_tasks(
             diff = _judge(
                 {"phase": "diff", "records": [fact], "ledger": []})
             if diff["fields"][0]:
-                fact["human_hold"] = bool(row.get("human_hold"))
+                fact["human_hold"] = team_flag(row.get("human_hold"))
         facts.append(fact)
 
     ledger_ids = list(ledger_rows)
@@ -198,18 +210,18 @@ def reconcile_team_tasks(
             except Exception as exc:  # noqa: BLE001 - 逐条记，不中断
                 outcomes.append(False)
                 failures[position] = {
-                    "task_id": str(record["task_id"]),
+                    "task_id": team_id(record.get("task_id")),
                     "error": type(exc).__name__,
                 }
                 logger.exception(
                     "team reconcile apply failed: %s", record.get("task_id"))
 
-    cap_raw = int(sample_limit)
+    cap_raw = team_sample_limit(sample_limit)
     report = _judge({
         "phase": "report",
         "records": facts,
         "ledger": ledger_facts,
-        "apply": bool(apply),
+        "apply": apply,
         "outcomes": outcomes,
         "cap_raw": cap_raw,
     })
@@ -256,7 +268,7 @@ def reconcile_team_tasks_safe(
             return None
         from src.gateway.task_ledger import get_task_ledger
 
-        report = reconcile_team_tasks(store, get_task_ledger(), apply=apply)
+        report = reconcile_team_tasks(store, get_task_ledger(), apply=team_flag(apply))
         if not report["zero_diff"] or report["applied"]:
             logger.info("team task reconcile: %s", {
                 k: report[k] for k in (
