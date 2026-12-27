@@ -47,10 +47,10 @@ def test_discovery_is_local_uses_normalization():
 
     # "LM-Studio" alias-folded to lm_studio: private LAN allowed to
     # reach transport (which we stub to fail), not SSRF-blocked.
-    from src.model_hub.oauth import TransportError
+    from src.model_hub.oauth import OAuthTransportError
 
     def failing_transport(*a, **k):
-        raise TransportError("stub")
+        raise OAuthTransportError("stub")
 
     result = discover_models(
         protocol="openai_chat", base_url="http://192.168.1.50:1234/v1",

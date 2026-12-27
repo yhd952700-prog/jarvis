@@ -167,3 +167,26 @@ DTO/枚举/ORM 行/私有类，职责域内自洽）。本批处置权威类六�
 守卫 `tests/test_dedup_check_i_guards.py`（先红 2 后绿）。
 剩余如实：同名 79 组其余多为域内 DTO/枚举/ORM/私有，
 后续逐组复审；A57/B1/C44 不清零，B15 真门不变。
+
+## dedup-check-j 同名组续批（2026-12-26）
+复扫 src 顶层类 3956 个、唯一名 3851、同名 79 组。本批处置
+权威类九组（十名），规范名各恰一份（CaseStatus 清零），生产
+调用方全迁，处置后同名 70 组：
+- AgentStatus 唯一 `src/ai/employee`；CLI →`CliAgentStatus`。
+- BackupRecord 唯一 `src/sre/disaster/backup`；CLI
+  →`CliBackupRecord`。
+- CacheEntry/CacheStats 唯一 `src/performance/cache_models`；
+  提示缓存 →`PromptCacheEntry/PromptCacheStats`。
+- CaseStatus 两适配器各改域名 →`JiraCaseStatus` /
+  `SalesforceCaseStatus`，规范名清零。
+- ComplianceReport 唯一 `src/compliance/registry`；安全审计
+  轨迹 →`AuditTrailComplianceReport`。
+- PipelineStatus 唯一 `src/pipelines/base`；GitLab
+  →`GitlabPipelineStatus`。
+- TransportError 唯一 `src/sync/transport`；模型中心 OAuth
+  →`OAuthTransportError`（`__all__`/子类/发现面同步）。
+- ValidationReport 唯一 `src/pipelines/validation`；主机命令
+  →`HostCommandValidationReport`。
+守卫 `tests/test_dedup_check_j_guards.py`（先红 2 后绿）。
+剩余如实：同名 70 组其余多为域内 DTO/枚举/ORM/私有，
+后续逐组复审；A57/B1/C44 不清零，B15 真门不变。

@@ -23,7 +23,7 @@ from enum import Enum
 from typing import Any, Dict, Optional
 
 
-class AgentStatus(str, Enum):
+class CliAgentStatus(str, Enum):
     """Agent runtime status."""
     IDLE = "idle"
     RUNNING = "running"
@@ -38,7 +38,7 @@ class AgentRecord:
     agent_id: str
     name: str
     role: str
-    status: AgentStatus = AgentStatus.IDLE
+    status: CliAgentStatus = CliAgentStatus.IDLE
     description: str = ""
     created_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
     last_run: Optional[str] = None
@@ -136,7 +136,7 @@ class AgentManager:
             agent_id=agent_id,
             name=name,
             role=role,
-            status=AgentStatus(verdict["status"]),
+            status=CliAgentStatus(verdict["status"]),
             description=description,
             config=config if verdict.get("use_config") else {},
         )
@@ -193,7 +193,7 @@ class AgentManager:
         })
         if not verdict.get("found"):
             raise ValueError(f"Agent not found: {agent_id}")
-        agent.status = AgentStatus(verdict["status"])
+        agent.status = CliAgentStatus(verdict["status"])
         agent.last_run = datetime.utcnow().isoformat()
         agent.total_tasks = verdict["total_tasks"]
         return {
@@ -223,7 +223,7 @@ class AgentManager:
         })
         if not verdict.get("found"):
             raise ValueError(f"Agent not found: {agent_id}")
-        agent.status = AgentStatus(verdict["status"])
+        agent.status = CliAgentStatus(verdict["status"])
         agent.total_tasks = verdict["total_tasks"]
         return {
             "agent_id": agent_id,

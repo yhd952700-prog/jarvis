@@ -73,7 +73,7 @@ class JiraIssueState(str, Enum):
     ALL = "all"
 
 
-class CaseStatus(str, Enum):
+class JiraCaseStatus(str, Enum):
     """Jira case/issue status names."""
     TO_DO = "To Do"
     IN_PROGRESS = "In Progress"

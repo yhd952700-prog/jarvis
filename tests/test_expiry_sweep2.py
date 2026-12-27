@@ -207,7 +207,7 @@ def test_bundle_and_grant_and_trust_expiry():
 
 
 def test_prompt_cache_nan():
-    from src.model_gateway.prompt_cache import CacheEntry as PromptEntry
+    from src.model_gateway.prompt_cache import PromptCacheEntry as PromptEntry
 
     entry = PromptEntry(key="k", value=1, expires_at=math.nan)
     assert entry.is_expired() is True

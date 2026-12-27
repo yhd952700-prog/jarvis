@@ -31,7 +31,7 @@ from src.model_gateway.provider_normalization import (
     normalize_provider_id,
 )
 
-from .oauth import HttpResponse, Transport, TransportError, TransportTimeout, default_transport
+from .oauth import HttpResponse, Transport, OAuthTransportError, TransportTimeout, default_transport
 
 __all__ = [
     "SUPPORTED_PROTOCOLS",
@@ -353,7 +353,7 @@ def discover_models(
             "models": [],
             "error": _error("timeout", "请求上游发现端点超时。"),
         }
-    except TransportError:
+    except OAuthTransportError:
         return {
             "discovery_supported": True,
             "models": [],

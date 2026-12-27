@@ -79,7 +79,7 @@ class CliBackupSource(str, Enum):
 
 
 @dataclass
-class BackupRecord:
+class CliBackupRecord:
     """A backup record (kept for API compatibility)."""
     backup_id: str
     backup_type: CliBackupType

@@ -104,7 +104,7 @@ _PROTECTED_BASENAMES = frozenset({
 
 
 @dataclass(frozen=True)
-class ValidationReport:
+class HostCommandValidationReport:
     """一次参数校验的结果。"""
 
     ok: bool
@@ -177,10 +177,10 @@ def validate_command(
     *,
     use_shell: bool = False,
     allowed_roots: Optional[List[str]] = None,
-) -> ValidationReport:
+) -> HostCommandValidationReport:
     """按 §2.2 逐条校验一条命令的参数层面。"""
     if command is not None and not isinstance(command, str):
-        return ValidationReport(
+        return HostCommandValidationReport(
             ok=False, rule_code="deny:param:invalid-command",
             reason="命令形状不合法，拒绝执行")
     # Bare-string roots are ONE root, never its characters (a "/"
@@ -191,24 +191,24 @@ def validate_command(
     text = command or ""
 
     if not text.strip():
-        return ValidationReport(
+        return HostCommandValidationReport(
             ok=False, rule_code="deny:param:empty", reason="命令为空")
     if len(text) > MAX_COMMAND_LENGTH:
-        return ValidationReport(
+        return HostCommandValidationReport(
             ok=False, rule_code="deny:param:too-long",
             reason=f"命令超过 {MAX_COMMAND_LENGTH} 字符")
 
     # 第 4 条：编码/拼接命令（先于注入判定——编码命令本身就是绕过手段）。
     if _ENCODED_FLAG.search(text):
-        return ValidationReport(
+        return HostCommandValidationReport(
             ok=False, rule_code="deny:param:encoded-command",
             reason="命令含编码形态（-enc/-EncodedCommand），拒绝执行")
     if _ENV_SPLICE.search(text):
-        return ValidationReport(
+        return HostCommandValidationReport(
             ok=False, rule_code="deny:param:env-splice",
             reason="命令含环境变量拼接（%VAR%/$env:），拒绝执行")
     if _CARET_SPLICE.search(text):
-        return ValidationReport(
+        return HostCommandValidationReport(
             ok=False, rule_code="deny:param:caret-splice",
             reason="命令含 ^ 转义拼接，拒绝执行")
     argv_for_b64 = text.split()
@@ -219,7 +219,7 @@ def validate_command(
             except binascii.Error:
                 continue
             if _BASE64_PAYLOAD_VERB.search(decoded):
-                return ValidationReport(
+                return HostCommandValidationReport(
                     ok=False, rule_code="deny:param:base64-payload",
                     reason="命令含 base64 编码的命令载荷，拒绝执行")
 
@@ -229,17 +229,17 @@ def validate_command(
         if guard.is_suspicious(text):
             if use_shell:
                 # shell 语法本身就含管道/重定向：不直接 DENY，改走审批。
-                return ValidationReport(
+                return HostCommandValidationReport(
                     ok=True, needs_approval=True,
                     rule_code="escalate:param:shell-metachars",
                     reason="命令含 shell 元字符（管道/重定向），须人工审批")
-            return ValidationReport(
+            return HostCommandValidationReport(
                 ok=False, rule_code="deny:param:injection",
                 reason="命令含注入元字符（; | & ` $() 等），拒绝执行")
 
     argv = _tokenize(text)
     if argv is None:
-        return ValidationReport(
+        return HostCommandValidationReport(
             ok=False, rule_code="deny:param:unparseable",
             reason="命令无法分词，拒绝执行")
 
@@ -255,20 +255,20 @@ def validate_command(
         head = token.split("*")[0].split("?")[0]
         head = head.strip().strip("\"'")
         if re.match(r"^[A-Za-z]:\\?$", head.strip()) or head in ("", "\\"):
-            return ValidationReport(
+            return HostCommandValidationReport(
                 ok=False, rule_code="deny:param:wildcard-too-broad",
                 reason="通配符覆盖整个盘符或无目录约束，拒绝执行")
         if protected_basename_hit(
             re.split(r"[\\/]", token.strip().strip("\"'"))[-1],
             _PROTECTED_BASENAMES,
         ):
-            return ValidationReport(
+            return HostCommandValidationReport(
                 ok=False, rule_code="deny:param:protected-path",
                 reason="通配符可能展开到受保护文件，拒绝执行")
         if _looks_like_path(head) and not _under_roots(
             _normalize_path(head), roots
         ):
-            return ValidationReport(
+            return HostCommandValidationReport(
                 ok=False, rule_code="deny:param:path-outside-roots",
                 reason=f"通配符的目录不在允许目录内（{head}），拒绝执行")
         wildcard_needs_approval = True
@@ -288,21 +288,21 @@ def validate_command(
         normalized = _normalize_path(token)
         basename = normalized.split("\\")[-1].lower()
         if protected_basename_hit(basename, _PROTECTED_BASENAMES):
-            return ValidationReport(
+            return HostCommandValidationReport(
                 ok=False, rule_code="deny:param:protected-path",
                 reason=f"路径指向受保护文件（{basename}），拒绝执行")
         if normalized.startswith(".."):
-            return ValidationReport(
+            return HostCommandValidationReport(
                 ok=False, rule_code="deny:param:path-escape",
                 reason="路径试图越界（..），拒绝执行")
         if not _under_roots(normalized, roots):
-            return ValidationReport(
+            return HostCommandValidationReport(
                 ok=False, rule_code="deny:param:path-outside-roots",
                 reason=f"路径不在允许目录内（{normalized}），拒绝执行")
 
     # 第 7 条：管道/重定向（use_shell 模式下才出现）。
     if use_shell and re.search(r"[|<>]", text):
-        return ValidationReport(
+        return HostCommandValidationReport(
             ok=True, needs_approval=True,
             rule_code="escalate:param:shell-redirect",
             reason="命令含管道/重定向，须人工审批")
@@ -310,26 +310,26 @@ def validate_command(
     # 第 8 条：危险开关。
     for token in argv:
         if dangerous_flag(token, DANGEROUS_FLAGS):
-            return ValidationReport(
+            return HostCommandValidationReport(
                 ok=True, needs_approval=True,
                 rule_code="escalate:param:dangerous-flag",
                 reason=f"命令含危险开关（{token}），须人工审批")
 
     # 通配符（第 6 条的后半段）：展开结果须写进审批单、人工审批。
     if wildcard_needs_approval:
-        return ValidationReport(
+        return HostCommandValidationReport(
             ok=True, needs_approval=True,
             rule_code="escalate:param:wildcard",
             reason="命令含通配符，展开结果须写进审批单、人工审批")
 
     # use_shell=True 的请求一律人工审批（不能只靠白名单放行；§2.2 第 7 条）。
     if use_shell:
-        return ValidationReport(
+        return HostCommandValidationReport(
             ok=True, needs_approval=True,
             rule_code="escalate:param:use-shell",
             reason="use_shell=True 的请求一律人工审批")
 
-    return ValidationReport(ok=True)
+    return HostCommandValidationReport(ok=True)
 
 
 # ---------------------------------------------------------------------------

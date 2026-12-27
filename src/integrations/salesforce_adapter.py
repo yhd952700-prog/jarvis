@@ -68,7 +68,7 @@ class SObjectType(str, Enum):
     CAMPAIGN = "Campaign"
 
 
-class CaseStatus(str, Enum):
+class SalesforceCaseStatus(str, Enum):
     """Case status values."""
     NEW = "New"
     WORKING = "Working"
@@ -418,7 +418,7 @@ class SalesforceAdapter(BaseIntegrationAdapter):
         return self.create_record("Opportunity", fields)
 
     def create_case(self, subject: str,
-                    status: str = CaseStatus.NEW.value,
+                    status: str = SalesforceCaseStatus.NEW.value,
                     contact_id: Optional[str] = None,
                     account_id: Optional[str] = None,
                     priority: str = "Medium",

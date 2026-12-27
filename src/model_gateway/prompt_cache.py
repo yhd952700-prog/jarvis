@@ -54,7 +54,7 @@ class CacheInvalidationStrategy(str, Enum):
 
 
 @dataclass
-class CacheEntry:
+class PromptCacheEntry:
     """A single cache entry.
 
     Attributes:
@@ -96,7 +96,7 @@ class CacheEntry:
 
 
 @dataclass
-class CacheStats:
+class PromptCacheStats:
     """Cache statistics.
 
     Attributes:
@@ -178,7 +178,7 @@ class MemoryCache:
             default_ttl_seconds: Default TTL in seconds (0 = no expiry)
             invalidation_strategy: Eviction strategy to use
         """
-        self._cache: Dict[str, CacheEntry] = {}
+        self._cache: Dict[str, PromptCacheEntry] = {}
         # 尺寸判定唯一权威：0/负条目上限曾让淘汰死循环，
         # NaN 字节上限比较全 False 曾让缓存无界。
         self._max_entries = clamped_size(
@@ -188,7 +188,7 @@ class MemoryCache:
             low=1, high=16 * 1024 * 1024 * 1024)
         self._default_ttl = default_ttl_seconds
         self._strategy = invalidation_strategy
-        self._stats = CacheStats()
+        self._stats = PromptCacheStats()
         self._lock = threading.Lock()
 
     def get(self, key: str) -> Optional[Any]:
@@ -243,7 +243,7 @@ class MemoryCache:
             except Exception:
                 size_bytes = len(str(value).encode())
 
-            entry = CacheEntry(
+            entry = PromptCacheEntry(
                 key=key,
                 value=value,
                 expires_at=expires_at,
@@ -348,14 +348,14 @@ class MemoryCache:
         self._stats.evictions += 1
         self._stats.total_entries = len(self._cache)
 
-    def get_stats(self) -> CacheStats:
+    def get_stats(self) -> PromptCacheStats:
         """Get cache statistics.
 
         Returns:
             Cache statistics
         """
         with self._lock:
-            stats = CacheStats(
+            stats = PromptCacheStats(
                 hits=self._stats.hits,
                 misses=self._stats.misses,
                 evictions=self._stats.evictions,
@@ -406,7 +406,7 @@ class PromptDiskCache:
             max_size_bytes, default=1024 * 1024 * 1024,
             low=1, high=64 * 1024 * 1024 * 1024)
         self._default_ttl = default_ttl_seconds
-        self._stats = CacheStats()
+        self._stats = PromptCacheStats()
         self._lock = threading.Lock()
 
         os.makedirs(cache_dir, exist_ok=True)
@@ -478,7 +478,7 @@ class PromptDiskCache:
         except Exception:
             size_bytes = len(str(value).encode())
 
-        entry = CacheEntry(
+        entry = PromptCacheEntry(
             key=key,
             value=value,
             expires_at=expires_at,
@@ -579,14 +579,14 @@ class PromptDiskCache:
         """
         return self.get(key) is not None
 
-    def get_stats(self) -> CacheStats:
+    def get_stats(self) -> PromptCacheStats:
         """Get cache statistics.
 
         Returns:
             Cache statistics
         """
         with self._lock:
-            return CacheStats(
+            return PromptCacheStats(
                 hits=self._stats.hits,
                 misses=self._stats.misses,
                 evictions=self._stats.evictions,
@@ -625,7 +625,7 @@ class SemanticCache:
             max_entries, default=5000, low=1, high=1_000_000)
         self._embedding_fn = embedding_fn
         self._entries: Dict[str, Tuple[List[float], Any, Dict[str, Any]]] = {}
-        self._stats = CacheStats()
+        self._stats = PromptCacheStats()
         self._lock = threading.Lock()
 
     def _embed(self, text: str) -> List[float]:
@@ -751,14 +751,14 @@ class SemanticCache:
             self._entries.clear()
             self._stats.total_entries = 0
 
-    def get_stats(self) -> CacheStats:
+    def get_stats(self) -> PromptCacheStats:
         """Get cache statistics.
 
         Returns:
             Cache statistics
         """
         with self._lock:
-            return CacheStats(
+            return PromptCacheStats(
                 hits=self._stats.hits,
                 misses=self._stats.misses,
                 evictions=self._stats.evictions,

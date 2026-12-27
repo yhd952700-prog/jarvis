@@ -42,7 +42,7 @@ class GitlabMRState(str, Enum):
     ALL = "all"
 
 
-class PipelineStatus(str, Enum):
+class GitlabPipelineStatus(str, Enum):
     """GitLab CI pipeline statuses."""
     RUNNING = "running"
     PENDING = "pending"
@@ -590,7 +590,7 @@ class GitlabAdapter(BaseIntegrationAdapter):
     # ------------------------------------------------------------------
 
     def list_pipelines(self, project_id_or_path: str,
-                       status: Optional[PipelineStatus] = None,
+                       status: Optional[GitlabPipelineStatus] = None,
                        ref: Optional[str] = None,
                        sha: Optional[str] = None,
                        source: Optional[str] = None,

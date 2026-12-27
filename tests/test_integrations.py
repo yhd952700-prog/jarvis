@@ -81,7 +81,7 @@ from integrations.jira_adapter import (
     JiraSearchResult,
     JiraIssueState,
     JiraPriority,
-    CaseStatus,
+    JiraCaseStatus,
 )
 from integrations.salesforce_adapter import (
     SalesforceAdapter,

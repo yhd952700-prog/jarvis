@@ -240,7 +240,7 @@ class AuditRetentionPolicy:
 
 
 @dataclass
-class ComplianceReport:
+class AuditTrailComplianceReport:
     """Generated compliance report from audit data."""
 
     report_id: str
@@ -1104,7 +1104,7 @@ class AuditTrailManager:
         self,
         period_start: Optional[float] = None,
         period_end: Optional[float] = None,
-    ) -> ComplianceReport:
+    ) -> AuditTrailComplianceReport:
         """Generate a compliance report from audit data.
 
         Args:
@@ -1112,7 +1112,7 @@ class AuditTrailManager:
             period_end: End of report period (default: now).
 
         Returns:
-            ComplianceReport with summary and statistics.
+            AuditTrailComplianceReport with summary and statistics.
         """
         now = time.time()
         if period_end is None:
@@ -1183,7 +1183,7 @@ class AuditTrailManager:
             f"Security alerts: {security_alerts}."
         )
 
-        return ComplianceReport(
+        return AuditTrailComplianceReport(
             report_id=str(uuid.uuid4()),
             generated_at=now,
             period_start=period_start,

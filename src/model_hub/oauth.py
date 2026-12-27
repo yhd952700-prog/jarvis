@@ -54,7 +54,7 @@ from src.common.url_parse import UrlParseError, parse_absolute_url
 __all__ = [
     "HttpResponse",
     "Transport",
-    "TransportError",
+    "OAuthTransportError",
     "TransportTimeout",
     "default_transport",
     "SecretStoreLike",
@@ -101,11 +101,11 @@ class HttpResponse:
             self.text = ""
 
 
-class TransportError(RuntimeError):
+class OAuthTransportError(RuntimeError):
     """网络层失败。消息已脱敏：不含 URL 查询串（可能带 Key）、不含凭据。"""
 
 
-class TransportTimeout(TransportError):
+class TransportTimeout(OAuthTransportError):
     """请求超时。"""
 
 
@@ -173,7 +173,7 @@ def default_transport(
         except httpx.TimeoutException:
             raise TransportTimeout("请求上游服务超时。") from None
         except httpx.HTTPError:
-            raise TransportError("无法连接上游服务。") from None
+            raise OAuthTransportError("无法连接上游服务。") from None
         try:
             payload = resp.json()
         except ValueError:
@@ -209,7 +209,7 @@ def default_transport(
     except TimeoutError:
         raise TransportTimeout("请求上游服务超时。") from None
     except (urllib.error.URLError, OSError):
-        raise TransportError("无法连接上游服务。") from None
+        raise OAuthTransportError("无法连接上游服务。") from None
     text = raw.decode("utf-8", "replace")
     try:
         payload = json.loads(text) if text else None
@@ -678,7 +678,7 @@ def discover_oidc_config(
         )
     except TransportTimeout:
         raise OAuthError("timeout", "请求 OIDC discovery 文档超时。") from None
-    except TransportError:
+    except OAuthTransportError:
         raise OAuthError("network_error", "无法连接 OIDC issuer。") from None
     # oauth-check: transport/doc shapes judged; containers never
     # str()-ify into endpoints, bare-string declarations never
@@ -858,7 +858,7 @@ def _token_request(
         )
     except TransportTimeout:
         raise OAuthError("timeout", "请求 token 端点超时。") from None
-    except TransportError:
+    except OAuthTransportError:
         raise OAuthError("network_error", "无法连接 token 端点。") from None
 
     # oauth-check: payload whitelist judged; a container
