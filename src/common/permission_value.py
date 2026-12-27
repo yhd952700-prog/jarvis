@@ -215,3 +215,76 @@ def clamped_limit(value: Any, *, default: int = 100,
     if type(value) is not int:
         return default
     return max(low, min(value, high))
+
+
+MAX_TOOL_NAME_CHARS = 256
+
+
+def tool_name_or_none(value: Any) -> Optional[str]:
+    """Runtime tool name: one bounded token, never str()-ified.
+
+    A container tool name used to repr() into the operation
+    (secret riding the decision/approval card) and an unbounded
+    name became an unbounded operation/title. Garbage reads
+    None; the gate treats it as an unknown tool, fail-closed.
+    """
+    judged = judge_single_line(value, MAX_TOOL_NAME_CHARS)
+    if not judged or any(char.isspace() for char in judged):
+        return None
+    return judged
+
+
+def declared_operation_texts(value: Any) -> List[str]:
+    """Bounded texts inside a self-declared operation value.
+
+    Args are untrusted LLM input: ``operation_type=["payment"]``
+    or ``{"op": "payment"}`` used to be ignored, so hiding the
+    declaration in a container downgraded a reserved operation
+    to read. Collect bounded strings (depth 1) for the gate's
+    upgrade-only scan; garbage yields no texts and the caller
+    upgrades past read instead of trusting the shape.
+    """
+    out: List[str] = []
+
+    def _add(item: Any) -> None:
+        if isinstance(item, str) and item.strip() \
+                and len(item) <= MAX_OPERATION_CHARS * 4:
+            out.append(item.strip())
+
+    if isinstance(value, str):
+        _add(value)
+    elif isinstance(value, (list, tuple)):
+        for item in list(value)[:16]:
+            _add(item)
+    elif isinstance(value, dict):
+        for key, item in list(value.items())[:16]:
+            _add(key)
+            _add(item)
+    return out[:32]
+
+
+_EVALUATION_FLAGS = (
+    "reserved_boundary", "agent_exists", "permission_configured",
+    "approval_configured", "allowed", "requires_approval",
+    "approval_denied")
+
+
+def evaluation_or_none(value: Any) -> Optional[Dict[str, Any]]:
+    """Gate evaluation read face: only canonical True flags count.
+
+    ``allowed="false"`` / ``agent_exists="false"`` were truthy,
+    so a tampered/garbage evaluation allowed a configured agent
+    and skipped the unknown-agent branch; a non-dict evaluation
+    crashed check_tool outright. Reasons are bounded judged
+    text, never repr. Non-dict reads None (gate denies).
+    """
+    if not isinstance(value, dict):
+        return None
+    out: Dict[str, Any] = {
+        flag: flag_is_true(value.get(flag))
+        for flag in _EVALUATION_FLAGS}
+    for key in ("reason", "approval_reason"):
+        judged = detail_or_none(value.get(key)) \
+            if value.get(key) is not None else ""
+        out[key] = judged or None
+    return out

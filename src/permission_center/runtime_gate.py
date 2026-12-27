@@ -44,6 +44,10 @@ from .service import (
     PermissionCenterService,
     normalize_operation,
 )
+from src.common.permission_value import (
+    claim_ids_or_empty, declared_operation_texts, detail_or_none,
+    evaluation_or_none, id_or_none, operation_or_none,
+    tool_name_or_none)
 from src.common.reserved_boundary import reserved_operation_in
 
 from .store import args_fingerprint, target_summary
@@ -213,9 +217,12 @@ def map_tool(
     uninstall 自报 read 仍按 payment/delete 批）。args 是 LLM
     不可信输入，自报 read 不是免批凭据。
     """
-    name = str(tool_name or "").strip()
+    # 工具名判定（permission-check 续批）：容器/无界名不 str()
+    # 化成 repr operation，垃圾名按未知工具 call_tool 兜底。
+    name = tool_name_or_none(tool_name) or ""
     category, action, operation = TOOL_PERMISSION_MAP.get(
-        name, ("external_mcp", "call_tool", name or "call_tool"))
+        name, ("external_mcp", "call_tool",
+               operation_or_none(name) or "call_tool"))
     # 系统判定：工具名命中保留词即保留边界、命中高风险词即
     # 高风险（不看自报，只许升级不许降级映射表判定）。
     lowered = name.lower()
@@ -247,15 +254,29 @@ def map_tool(
     # action_type=payment 不许靠键位藏保留声明），复合写法
     # （make_payment）经词元扫描升级，声明只许升级不许降级。
     declared = None
+    declared_values = []
     if isinstance(args, dict):
-        for key in _OPERATION_ARG_KEYS:
-            value = args.get(key)
-            if isinstance(value, str) and value.strip():
-                candidate = _scan_op(value.strip()) or _normalize_op(
-                    value.strip())
-                if declared is None or _operation_rank(candidate) > \
-                        _operation_rank(declared):
-                    declared = candidate
+        declared_values = [args[key] for key in _OPERATION_ARG_KEYS
+                           if key in args]
+    elif args is not None:
+        # args 非 dict（裸串/容器自报）同样只许升级不许藏。
+        declared_values = [args]
+    for value in declared_values:
+        texts = declared_operation_texts(value)
+        if not texts:
+            if value is None or value == "":
+                continue
+            # 垃圾自报形状：升级过只读，不信任其无害。
+            candidate = "call_tool"
+            if declared is None or _operation_rank(candidate) > \
+                    _operation_rank(declared):
+                declared = candidate
+            continue
+        for text in texts:
+            candidate = _scan_op(text) or _normalize_op(text)
+            if declared is None or _operation_rank(candidate) > \
+                    _operation_rank(declared):
+                declared = candidate
     if declared and _operation_rank(declared) > _operation_rank(operation):
         operation = declared
         # 自报升级到本类已知动作时动作轴同步升级（如 filesystem
@@ -321,7 +342,9 @@ def _find_gate_request(
     except Exception:  # noqa: BLE001 - 查不到按无处理，消费仍是判据
         return None
     op = normalize_operation(operation)
-    for req in rows:
+    for req in rows if isinstance(rows, (list, tuple)) else []:
+        if not isinstance(req, dict):
+            continue
         if req.get("category") != category \
                 or req.get("action") != action \
                 or normalize_operation(req.get("operation_type")) != op:
@@ -332,9 +355,14 @@ def _find_gate_request(
             continue
         if req.get("consumed_at"):
             continue
-        from src.common.expiry import iso_expired
+        # 到期判定故障按已过期 fail-closed，不崩闸、不误认批准。
+        try:
+            from src.common.expiry import iso_expired
 
-        if iso_expired(req.get("expires_at")):
+            expired = iso_expired(req.get("expires_at")) is True
+        except Exception:  # noqa: BLE001
+            expired = True
+        if expired:
             continue
         return req
     return None
@@ -357,7 +385,9 @@ def _find_claimed_gate_request(
     except Exception:  # noqa: BLE001
         return None
     op = normalize_operation(operation)
-    for req in rows:
+    for req in rows if isinstance(rows, (list, tuple)) else []:
+        if not isinstance(req, dict):
+            continue
         if req.get("category") != category \
                 or req.get("action") != action \
                 or normalize_operation(req.get("operation_type")) != op:
@@ -384,27 +414,34 @@ def reconcile_claims() -> None:
 
 
 def release_claims(claim_ids, agent_id=None, reason=""):
-    """补偿 release 一批 claim（批准恢复、重试复用）。"""
+    """补偿 release 一批 claim（批准恢复、重试复用）。
+
+    claim_ids 判定走唯一权威：裸串是一个 claim，绝不 list()
+    逐字拆（曾把 "claim123" 拆成单字逐个 release）。"""
     return get_gate_service().release_approval_claims(
-        list(claim_ids or []), agent_id=agent_id, reason=reason)
+        claim_ids_or_empty(claim_ids),
+        agent_id=id_or_none(agent_id),
+        reason=detail_or_none(reason) or "")
 
 
 def finalize_claims(claim_ids, agent_id=None) -> bool:
     """执行前批量 finalize（全有全无）；False 时绝不执行。"""
-    return get_gate_service().finalize_approval_claims(
-        list(claim_ids or []), agent_id=agent_id)
+    result = get_gate_service().finalize_approval_claims(
+        claim_ids_or_empty(claim_ids), agent_id=id_or_none(agent_id))
+    # 只认真 True 成功；"false" 等假值旗标不放行执行。
+    return result is True
 
 
 def finalize_claims_detailed(claim_ids, agent_id=None):
     """finalize 详细结果（重复 finalize 区分 already_finalized）。"""
     return get_gate_service().finalize_approval_claims_detailed(
-        list(claim_ids or []), agent_id=agent_id)
+        claim_ids_or_empty(claim_ids), agent_id=id_or_none(agent_id))
 
 
 def complete_claims(claim_ids, agent_id=None):
     """执行返回后解除在途标记。"""
     return get_gate_service().complete_approval_claims(
-        list(claim_ids or []), agent_id=agent_id)
+        claim_ids_or_empty(claim_ids), agent_id=id_or_none(agent_id))
 
 
 def check_tool(
@@ -437,7 +474,23 @@ def check_tool(
     批量 finalize。崩溃遗留 claim 租约过期后对账恢复。
     """
     mode = gate_mode()
+    # 严旗标/身份判定（permission-check 续批）：peek/claim
+    # "false" 曾真值进预检/认领路（不建单/不消费）；容器
+    # agent_id 曾 repr 进 actor 并照常 evaluate 放行。
+    peek = peek is True
+    claim = claim is True
+    judged_agent = id_or_none(agent_id)
+    judged_tool = tool_name_or_none(tool_name)
     category, action, operation = map_tool(tool_name, tool_id, args)
+    if judged_agent is None or judged_tool is None:
+        return _decision(
+            "deny", mode=mode, category=category, action=action,
+            operation=operation, peek=peek,
+            reason="员工或工具标识无效，已拦截（fail-closed）")
+    agent_id = judged_agent
+    tool_name = judged_tool
+    tool_id = id_or_none(tool_id)
+    session_id = id_or_none(session_id)
     # 审批绑参：本次调用 args 指纹，建单/复用/消费全程同指纹，
     # 批A的单消费不了B（args 为空按空参绑，口径恒定）。
     fingerprint = args_fingerprint(args if isinstance(args, dict) else {})
@@ -462,12 +515,18 @@ def check_tool(
         from src.workbench.store import get_workbench_store
 
         _bot = get_workbench_store().get_bot_unscoped(agent_id)
-        _cfg = (_bot or {}).get("advanced_config") or {}
-        _st = _cfg.get("skills_tools") or {}
+        _cfg = (_bot or {}).get("advanced_config") \
+            if isinstance(_bot, dict) else {}
+        if not isinstance(_cfg, dict):
+            _cfg = {}
+        _st = _cfg.get("skills_tools")
+        if not isinstance(_st, dict):
+            _st = {}
         if tool_name == "run_skill":
             _sid = ""
             if isinstance(args, dict):
-                _sid = str(args.get("skill_id") or args.get("skill") or "")
+                _sid = id_or_none(
+                    args.get("skill_id") or args.get("skill")) or ""
             if _sid and not skill_enabled(_cfg, _sid):
                 return _decision(
                     "deny", mode=mode, category=category, action=action,
@@ -497,9 +556,19 @@ def check_tool(
         return _decision(
             "deny", mode=mode, category=category, action=action,
             operation=operation, peek=peek,
-            reason=f"权限评估失败，已拦截（fail-closed）：{exc}")
+            reason="权限评估失败，已拦截（fail-closed）："
+                   f"{type(exc).__name__}")
 
-    reserved = bool(evaluation.get("reserved_boundary"))
+    # evaluation 形状判定：allowed/agent_exists "false" 曾真值
+    # 放行/跳过未知员工分支，非 dict 曾崩闸。垃圾 fail-closed。
+    judged_evaluation = evaluation_or_none(evaluation)
+    if judged_evaluation is None:
+        return _decision(
+            "deny", mode=mode, category=category, action=action,
+            operation=operation, peek=peek,
+            reason="权限评估结果无效，已拦截（fail-closed）")
+    evaluation = judged_evaluation
+    reserved = evaluation["reserved_boundary"]
     if not evaluation.get("agent_exists"):
         # 身份收敛过渡：员工运行时旧 ID（未入权威注册表）在 compat
         # 模式非保留操作兼容放行（不锁死现有功能），enforce 或
@@ -514,8 +583,8 @@ def check_tool(
             operation=operation, peek=peek, evaluation=evaluation,
             reason=evaluation.get("reason") or "员工不存在")
 
-    permission_configured = bool(evaluation.get("permission_configured"))
-    approval_configured = bool(evaluation.get("approval_configured"))
+    permission_configured = evaluation["permission_configured"]
+    approval_configured = evaluation["approval_configured"]
     strict_permission = mode == "enforce" or permission_configured
 
     def _approval_path(reason: str) -> Dict[str, Any]:
