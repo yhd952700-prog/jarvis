@@ -113,17 +113,27 @@ class TokenBucketRateLimiter(CallDecoratorMixin):
         with self._lock:
             return RateLimiterMetrics(**self._metrics.to_dict())
 
+    def _judged_config(self) -> RateLimiterConfig:
+        # Mutated fields must not widen the limiter: re-judge the
+        # live config at every use (sole judgement in __post_init__).
+        return RateLimiterConfig(
+            rate=self._config.rate, unit=self._config.unit,
+            burst_capacity=self._config.burst_capacity,
+            name=self._config.name)
+
     @property
     def available_tokens(self) -> float:
+        config = self._judged_config()
         return float(self._counter.bucket_remaining(
-            self._key, capacity=self._config.burst_capacity,
-            refill_rate=self._config.refill_rate,
+            self._key, capacity=config.burst_capacity,
+            refill_rate=config.refill_rate,
         ))
 
     def _hit(self, tokens: float):
+        config = self._judged_config()
         return self._counter.hit_bucket(
-            self._key, capacity=self._config.burst_capacity,
-            refill_rate=self._config.refill_rate, cost=tokens,
+            self._key, capacity=config.burst_capacity,
+            refill_rate=config.refill_rate, cost=tokens,
         )
 
     def try_acquire(self, tokens: float = 1.0) -> bool:
@@ -137,9 +147,10 @@ class TokenBucketRateLimiter(CallDecoratorMixin):
         return hit.allowed
 
     def _check_tokens_fit(self, tokens: float) -> None:
+        config = self._judged_config()
         validate_bucket_params(
-            self._config.burst_capacity, self._config.refill_rate, tokens)
-        if float(tokens) > self._config.burst_capacity:
+            config.burst_capacity, config.refill_rate, tokens)
+        if float(tokens) > config.burst_capacity:
             raise ValueError("tokens exceed burst_capacity; never fits")
 
     def acquire(self, tokens: float = 1.0, timeout: Optional[float] = None) -> bool:
@@ -172,16 +183,18 @@ class TokenBucketRateLimiter(CallDecoratorMixin):
         self._check_tokens_fit(tokens)
         if self.available_tokens >= tokens:
             return 0.0
+        config = self._judged_config()
         reset = self._counter.bucket_reset_time(
-            self._key, capacity=self._config.burst_capacity,
-            refill_rate=self._config.refill_rate,
+            self._key, capacity=config.burst_capacity,
+            refill_rate=config.refill_rate,
         )
         return max(0.0, reset - time.time())
 
     def reset(self) -> None:
+        config = self._judged_config()
         self._counter.clear_bucket(
-            self._key, capacity=self._config.burst_capacity,
-            refill_rate=self._config.refill_rate,
+            self._key, capacity=config.burst_capacity,
+            refill_rate=config.refill_rate,
         )
         with self._lock:
             self._metrics.reset()
