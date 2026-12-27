@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+
+from src.common import resilience_value as _rv
 from typing import Any, Callable
 
 
@@ -39,8 +41,7 @@ class CallDecoratorMixin:
         raise NotImplementedError
 
     def __call__(self, func: Callable) -> Callable:
-        if not callable(func):
-            raise TypeError("decorated target must be callable")
+        _rv.callable_func(func, "decorated target")
 
         @functools.wraps(func)
         def wrapper(*args: Any, **kwargs: Any) -> Any:

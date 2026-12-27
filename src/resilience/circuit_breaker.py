@@ -13,6 +13,7 @@ from enum import Enum
 from typing import Any, Callable, Optional, Tuple, Type
 
 from src.common import circuit_value as _cv
+from src.common import resilience_value as _rv
 from src.common.circuit_breaking import BreakerCore, BreakerUnavailable
 from src.resilience.decorator import CallDecoratorMixin
 
@@ -29,8 +30,7 @@ _state_listeners_lock = threading.Lock()
 
 def register_state_listener(fn) -> None:
     """登记状态迁移监听器（跳闸时以事件 dict 回调，best-effort）。"""
-    if not callable(fn):
-        raise ValueError("state listener must be callable")
+    _rv.callable_func(fn, "state listener")
     with _state_listeners_lock:
         if fn not in _state_listeners:
             if len(_state_listeners) >= _cv.MAX_LISTENERS:
@@ -43,7 +43,7 @@ def _notify_state_listeners(event: dict) -> None:
         listeners = list(_state_listeners)
     for fn in listeners:
         try:
-            fn(event)
+            _rv.close_awaitable(fn(event))
         except Exception:  # noqa: BLE001 监听失败不反噬熔断
             pass
 
@@ -53,9 +53,10 @@ class CircuitOpenError(Exception):
 
     def __init__(self, name: str = "circuit_breaker", message: str = None):
         self.name = _cv.name_or_empty(name) or "circuit_breaker"
-        super().__init__(
-            message or f"Circuit breaker '{name}' is OPEN. Calls are rejected."
-        )
+        super().__init__(_rv.error_message(
+            message,
+            f"Circuit breaker '{self.name}' is OPEN. "
+            "Calls are rejected."))
 
 
 @dataclass

@@ -25,10 +25,10 @@ class BulkheadFullError(Exception):
     """Raised when a bulkhead's concurrency limit is reached."""
 
     def __init__(self, name: str = "bulkhead", message: str = None):
-        self.name = name
-        super().__init__(
-            message or f"Bulkhead '{name}' is full. Call rejected."
-        )
+        self.name = rv.error_name(name, "bulkhead")
+        super().__init__(rv.error_message(
+            message,
+            f"Bulkhead '{self.name}' is full. Call rejected."))
 
 
 @dataclass
@@ -318,7 +318,8 @@ class Bulkhead(CallDecoratorMixin):
             )
 
         try:
-            result = func(*args, **kwargs)
+            result = rv.reject_awaitable(
+                func(*args, **kwargs), "bulkhead target")
         except BaseException:
             with self._condition:
                 if self._active > 0:

@@ -7,6 +7,7 @@ fallback/rate/retry 残留面的配置/身份/旗标/计数形状，防假值
 """
 from __future__ import annotations
 
+import inspect
 import math
 from typing import Any, Callable, List, Optional, Tuple, Type
 
@@ -98,29 +99,87 @@ def exception_tuple(value: Any, field: str) -> Tuple[Type[Exception], ...]:
     return tuple(value)
 
 
+def is_async_callable(value: Any) -> bool:
+    """Async function / partial / async-__call__ object detection."""
+    if inspect.iscoroutinefunction(value):
+        return True
+    call = getattr(value, "__call__", None)
+    return inspect.iscoroutinefunction(call)
+
+
+def _sync(value: Any, field: str) -> Callable:
+    # Sync resilience patterns never await: an async target would
+    # return an un-awaited coroutine counted as success (fallback
+    # never fires, retry never retries, bulkhead slot released
+    # before the work runs). Refuse the wiring error up front.
+    if not callable(value):
+        raise TypeError(f"{field} must be callable")
+    if is_async_callable(value):
+        raise TypeError(
+            f"{field} must be a synchronous callable; "
+            "async targets are not executed here")
+    return value
+
+
 def callable_list(value: Any, field: str) -> List[Callable]:
     if value is None:
         return []
     if callable(value):
-        return [value]
+        return [_sync(value, field)]
     if not isinstance(value, (list, tuple)) \
-            or len(value) > MAX_CALLABLES \
-            or not all(callable(v) for v in value):
+            or len(value) > MAX_CALLABLES:
         raise ValueError(f"{field} must be a list of callables")
-    return list(value)
+    return [_sync(v, field) for v in value]
 
 
 def callable_or_none(value: Any, field: str) -> Optional[Callable]:
     if value is None:
         return None
-    if not callable(value):
-        raise ValueError(f"{field} must be callable or None")
-    return value
+    try:
+        return _sync(value, field)
+    except TypeError:
+        raise ValueError(
+            f"{field} must be a synchronous callable or None") from None
 
 
 def callable_func(value: Any, field: str = "call target") -> Callable:
-    if not callable(value):
-        raise TypeError(f"{field} must be callable")
+    return _sync(value, field)
+
+
+def reject_awaitable(value: Any, field: str = "call target") -> Any:
+    """Sync target returning a coroutine is the same wiring error:
+    close it (no never-awaited warning) and refuse, never count
+    the un-run coroutine as success."""
+    if inspect.iscoroutine(value):
+        value.close()
+        raise TypeError(
+            f"{field} returned a coroutine; "
+            "async targets are not executed here")
+    return value
+
+
+def close_awaitable(value: Any) -> bool:
+    """Close a stray coroutine result; True if one was closed."""
+    if inspect.iscoroutine(value):
+        value.close()
+        return True
+    return False
+
+
+def error_name(value: Any, default: str) -> str:
+    try:
+        return name(value)
+    except ValueError:
+        return default
+
+
+def error_message(value: Any, default: str) -> str:
+    """Only bounded single-line text rides an error; container
+    repr (which can carry secrets) reads as the default."""
+    if not isinstance(value, str) or not value.strip() \
+            or len(value) > MAX_TEXT or any(
+                ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        return default
     return value
 
 

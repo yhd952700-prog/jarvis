@@ -62,12 +62,14 @@ class MaxRetriesExceededError(Exception):
     """Raised when all retry attempts have been exhausted."""
 
     def __init__(self, message: str = None, attempts: int = 0, last_exception: Exception = None):
-        self.attempts = attempts
-        self.last_exception = last_exception
-        super().__init__(
-            message or f"Max retries ({attempts}) exceeded. "
-            f"Last error: {last_exception}"
-        )
+        self.attempts = rv.count(attempts)
+        self.last_exception = (
+            last_exception if isinstance(last_exception, Exception)
+            else None)
+        super().__init__(rv.error_message(
+            message,
+            f"Max retries ({self.attempts}) exceeded. "
+            f"Last error: {self.last_exception}"))
 
 
 @dataclass
@@ -306,7 +308,10 @@ class Retry(CallDecoratorMixin):
         # Check custom retry condition if provided
         if self._config.retry_condition is not None:
             try:
-                return self._config.retry_condition(exc) is True
+                verdict = self._config.retry_condition(exc)
+                if rv.close_awaitable(verdict):
+                    return False
+                return verdict is True
             except Exception:
                 return False
 
@@ -345,20 +350,32 @@ class Retry(CallDecoratorMixin):
 
         attempts_made = 0
         last_exception: Optional[Exception] = None
+        wiring_error: Optional[TypeError] = None
 
         def _invoke() -> Any:
-            nonlocal attempts_made, last_exception
+            nonlocal attempts_made, last_exception, wiring_error
             attempts_made += 1
             try:
-                return func(*args, **kwargs)
+                return rv.reject_awaitable(
+                    func(*args, **kwargs), "retry target")
+            except TypeError as exc:
+                # Async wiring error: never retried, never masked
+                # as MaxRetriesExceededError.
+                if "returned a coroutine" in str(exc):
+                    wiring_error = exc
+                last_exception = exc
+                raise
             except Exception as exc:
                 last_exception = exc
                 raise
 
+        def _retry_predicate(exc: BaseException) -> bool:
+            return wiring_error is None and self._should_retry(exc)
+
         retrying = Retrying(
             stop=stop_after_attempt(self._config.max_retries + 1),
             wait=self._wait,
-            retry=retry_if_exception(self._should_retry),
+            retry=retry_if_exception(_retry_predicate),
             reraise=True,
         )
         try:
@@ -377,6 +394,8 @@ class Retry(CallDecoratorMixin):
                 self._stats.total_failures += 1
                 self._stats.total_retries += retries
                 self._stats.last_retry_count = retries
+            if wiring_error is not None:
+                raise wiring_error
             raise MaxRetriesExceededError(
                 message=(
                     f"Max retries ({self._config.max_retries}) exceeded after "

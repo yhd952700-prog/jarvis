@@ -22,6 +22,7 @@ import weakref
 from typing import Any, Callable, Optional
 
 from src.common import circuit_value as _cv
+from src.common import resilience_value as _rv
 
 __all__ = ["BreakerCore", "BreakerShellMixin", "BreakerUnavailable",
            "breaker_snapshot"]
@@ -154,7 +155,9 @@ class BreakerCore:
         def _inner():
             executed.append(True)
             try:
-                return func(*args, **kwargs)
+                return _rv.reject_awaitable(
+                    func(*args, **kwargs),
+                    "circuit breaker call target")
             except BaseException as exc:
                 if isinstance(exc, self._expected):
                     raise

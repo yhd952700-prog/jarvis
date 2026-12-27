@@ -109,17 +109,15 @@ def expected_exceptions(
 
 
 def listener(value: Any) -> Optional[Callable]:
-    if value is None:
-        return None
-    if not callable(value):
-        raise ValueError("on_state_change must be callable or None")
-    return value
+    from src.common import resilience_value as _rv
+
+    return _rv.callable_or_none(value, "on_state_change")
 
 
 def callable_func(value: Any) -> Callable:
-    if not callable(value):
-        raise TypeError("circuit breaker call target must be callable")
-    return value
+    from src.common import resilience_value as _rv
+
+    return _rv.callable_func(value, "circuit breaker call target")
 
 
 def count(value: Any) -> int:

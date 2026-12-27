@@ -31,7 +31,8 @@ class RateLimitExceededError(Exception):
         except ValueError:
             name = "rate_limiter"
         self.name = name
-        super().__init__(message or f"Rate limit exceeded for '{name}'.")
+        super().__init__(rv.error_message(
+            message, f"Rate limit exceeded for '{name}'."))
 
 
 @dataclass
@@ -205,7 +206,8 @@ class TokenBucketRateLimiter(CallDecoratorMixin):
         @functools.wraps(func)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             self.acquire()
-            return func(*args, **kwargs)
+            return rv.reject_awaitable(
+                func(*args, **kwargs), "rate-limited target")
         return wrapper
 
     def __repr__(self) -> str:
@@ -230,6 +232,8 @@ def rate_limited(
     )
 
     def decorator(func: Callable) -> Callable:
+        rv.callable_func(func, "rate-limited target")
+
         @functools.wraps(func)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             if blocking:
@@ -241,6 +245,7 @@ def rate_limited(
                              f"'{limiter.config.name}': {rate} per "
                              f"{limiter.config.unit.value}"),
                 )
-            return func(*args, **kwargs)
+            return rv.reject_awaitable(
+                func(*args, **kwargs), "rate-limited target")
         return wrapper
     return decorator

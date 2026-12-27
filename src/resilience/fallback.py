@@ -292,6 +292,16 @@ class FallbackHandler:
         # Try primary function
         try:
             result = func(*args, **kwargs)
+        except self._catch_exceptions:
+            result = None
+            primary_failed = True
+        else:
+            primary_failed = False
+        if not primary_failed:
+            # Coroutine result = async wiring error, not success;
+            # raised outside the catch so TypeError catch lists
+            # cannot mask it as a fallback trigger.
+            rv.reject_awaitable(result, "fallback primary")
             duration = time.monotonic() - start_time
             with self._lock:
                 self._metrics.total_calls += 1
@@ -304,14 +314,13 @@ class FallbackHandler:
                 source="primary",
                 duration_seconds=duration,
             )
-        except self._catch_exceptions:
-            # Primary failed, try fallbacks
-            pass
 
         # Try each fallback in order
         for idx, fallback in enumerate(self._fallbacks, start=1):
             try:
                 result = fallback()
+                if rv.close_awaitable(result):
+                    continue
                 duration = time.monotonic() - start_time
                 with self._lock:
                     self._metrics.total_calls += 1
@@ -386,6 +395,8 @@ class FallbackHandler:
         Returns:
             Wrapped function with fallback logic.
         """
+        rv.callable_func(func, "fallback target")
+
         @functools.wraps(func)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             result = self.call(func, *args, **kwargs)
@@ -499,6 +510,8 @@ class DegradationChain:
         for idx, level in enumerate(levels):
             try:
                 result = level["handler"](*args, **kwargs)
+                if rv.close_awaitable(result):
+                    continue
                 duration = time.monotonic() - start_time
                 self._current_level = level["name"]
                 return FallbackResult(
