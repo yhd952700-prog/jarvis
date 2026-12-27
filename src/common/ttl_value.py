@@ -31,8 +31,9 @@ from .duration_value import (
     clamped_duration,
 )
 
-__all__ = ["approval_timeout_or_raise", "env_ttl_seconds",
-           "judged_ttl", "judged_ttl_timedelta", "ttl_or_raise"]
+__all__ = ["approval_timeout_or_raise", "dedupe_seen_at",
+           "env_ttl_seconds", "judged_now_or_raise", "judged_ttl",
+           "judged_ttl_timedelta", "ttl_or_raise"]
 
 
 def judged_ttl(
@@ -104,4 +105,36 @@ def approval_timeout_or_raise(value: Any) -> Optional[float]:
     judged = judged_ttl(value)
     if judged is None or judged <= 0:
         raise ValueError("timeout_seconds must be finite TTL seconds")
+    return judged
+
+
+def judged_now_or_raise(value: Any, name: str = "now") -> float:
+    """Judged epoch ``now`` or ValueError; garbage never rides.
+
+    Dedupe claim/commit clocks: NaN/inf/container ``now`` used to
+    be stored as ``seen_at`` and block replay forever (or crash
+    float()); a huge finite now minted the same eternal row.
+    """
+    from .expiry_value import epoch_or_none
+
+    judged = epoch_or_none(value)
+    if judged is None or judged <= 0:
+        raise ValueError(f"{name} must be a finite epoch")
+    return judged
+
+
+def dedupe_seen_at(value: Any, now: float) -> float:
+    """Stored dedupe ``seen_at`` bounded to ``now``.
+
+    Corrupt (bool/string/container/NaN/inf) or future/huge rows
+    keep the anti-replay block, but only for one TTL from ``now``:
+    callers normalize the row to this value on prune/writeback,
+    so a tampered row can neither pin forever nor crash sorting.
+    A judged past epoch is returned unchanged.
+    """
+    from .expiry_value import epoch_or_none
+
+    judged = epoch_or_none(value)
+    if judged is None or judged > now:
+        return float(now)
     return judged

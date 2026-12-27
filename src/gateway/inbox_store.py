@@ -237,16 +237,14 @@ def _entry_live(entry: Dict[str, Any], now: float) -> bool:
     # Corrupt stored values fail closed (duration-sweep): an
     # unparseable seen_at keeps the dedupe block, a bad ttl falls
     # back to the default window instead of crashing / replaying /
-    # pinning forever (inf).
+    # pinning forever (inf). ttl-check-c: future/huge/container
+    # seen_at is bounded to now (dedupe_seen_at), so the block
+    # lasts at most one TTL; _prune_dedupe normalizes the row.
     # 结辩：True 在此是「去重条目仍活、继续拦重放」，seen_at 畸形
     # 按仍活处理是 fail-closed 防重放，不是谎报成功。
-    # nosemgrep: jarvis-swallow-exception-return-success
-    try:
-        seen_at = float(entry.get("seen_at"))
-    except (TypeError, ValueError):
-        return True
-    if seen_at != seen_at or seen_at in (float("inf"), float("-inf")):
-        return True
+    from src.common.ttl_value import dedupe_seen_at
+
+    seen_at = dedupe_seen_at(entry.get("seen_at"), now)
     ttl = duration_or_default(
         entry.get("ttl"), DEDUPE_DEFAULT_TTL_SECONDS,
         low=1.0, high=DEDUPE_DEFAULT_TTL_SECONDS)
@@ -257,11 +255,21 @@ def _entry_live(entry: Dict[str, Any], now: float) -> bool:
 
 def _prune_dedupe(entries: List[Dict[str, Any]],
                   now: float) -> List[Dict[str, Any]]:
-    kept = [e for e in entries if _entry_live(e, now)]
+    from src.common.ttl_value import dedupe_seen_at
+
+    kept = []
+    for e in entries:
+        if not _entry_live(e, now):
+            continue
+        # Normalize corrupt/future seen_at so the next writeback
+        # bounds the block to one TTL from now (ttl-check-c).
+        seen_at = dedupe_seen_at(e.get("seen_at"), now)
+        kept.append(e if e.get("seen_at") == seen_at
+                    else {**e, "seen_at": seen_at})
     if len(kept) > _MAX_DEDUPE:
         committed = sorted(
             (e for e in kept if e.get("state") == "committed"),
-            key=lambda e: float(e.get("seen_at") or 0))
+            key=lambda e: dedupe_seen_at(e.get("seen_at"), now))
         claimed = [e for e in kept if e.get("state") != "committed"]
         room = max(0, _MAX_DEDUPE - len(claimed))
         kept = claimed + (committed[-room:] if room else [])
@@ -313,7 +321,9 @@ def claim_dedupe(key: str, *,
     key = str(key or "").strip()
     if not key:
         raise ValueError("dedupe key is required")
-    at = time.time() if now is None else float(now)
+    from src.common.ttl_value import judged_now_or_raise
+
+    at = time.time() if now is None else judged_now_or_raise(now)
     with _lock:
         with _locked():
             payload = _load_payload()
@@ -325,7 +335,9 @@ def claim_dedupe(key: str, *,
 
 def commit_dedupe(key: str, *, now: Optional[float] = None) -> bool:
     """Mark claimed key handled; committed blocks replay to TTL."""
-    at = time.time() if now is None else float(now)
+    from src.common.ttl_value import judged_now_or_raise
+
+    at = time.time() if now is None else judged_now_or_raise(now)
     with _lock:
         with _locked():
             payload = _load_payload()
@@ -356,13 +368,18 @@ def release_dedupe(key: str) -> bool:
 def dedupe_warmup(
         now: Optional[float] = None) -> List[Tuple[str, float, float]]:
     """Live committed (key, seen_at, ttl) rows for memory warmup."""
-    at = time.time() if now is None else float(now)
+    from src.common.ttl_value import judged_now_or_raise
+
+    at = time.time() if now is None else judged_now_or_raise(now)
+    from src.common.ttl_value import dedupe_seen_at
+
     return [
-        (str(e.get("key")), float(e.get("seen_at") or 0),
+        (e["key"], dedupe_seen_at(e.get("seen_at"), at),
          duration_or_default(e.get("ttl"), DEDUPE_DEFAULT_TTL_SECONDS,
                              low=1.0, high=DEDUPE_DEFAULT_TTL_SECONDS))
         for e in _load_payload()["dedupe"]
         if e.get("state") == "committed" and _entry_live(e, at)
+        and isinstance(e.get("key"), str) and e["key"]
     ]
 
 
@@ -375,7 +392,9 @@ def claim_and_persist(record: Dict[str, Any], *, dedupe_key: str,
     True = claimed+persisted; False = known duplicate (dedupe table
     or legacy inbox id); raises OSError on unwritable store.
     """
-    at = time.time() if now is None else float(now)
+    from src.common.ttl_value import judged_now_or_raise
+
+    at = time.time() if now is None else judged_now_or_raise(now)
     channel = str(record.get("channel") or "").strip()
     if not channel:
         raise ValueError("外部入站消息必须带 channel")

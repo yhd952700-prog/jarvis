@@ -1459,21 +1459,22 @@ class _DedupEntry:
 
 
 def _dedup_window() -> float:
-    raw = (os.environ.get("JARVIS_CHAT_DEDUP_WINDOW_SECONDS") or "").strip()
-    try:
-        value = float(raw) if raw else _DEDUP_WINDOW_DEFAULT
-    except ValueError:
-        value = _DEDUP_WINDOW_DEFAULT
-    return max(0.0, min(value, 300.0))
+    # ttl-check-c: env TTL judgement is ttl_value's; NaN used to
+    # silently disable dedupe (max/min endpoint), garbage now
+    # falls back to the shipped default, finite values clamp.
+    from ..common.ttl_value import env_ttl_seconds
+
+    return env_ttl_seconds(
+        "JARVIS_CHAT_DEDUP_WINDOW_SECONDS", _DEDUP_WINDOW_DEFAULT,
+        low=0.0, high=300.0)
 
 
 def _dedup_idempotency_ttl() -> float:
-    raw = (os.environ.get("JARVIS_CHAT_IDEMPOTENCY_TTL_SECONDS") or "").strip()
-    try:
-        value = float(raw) if raw else _DEDUP_IDEMPOTENCY_TTL_DEFAULT
-    except ValueError:
-        value = _DEDUP_IDEMPOTENCY_TTL_DEFAULT
-    return max(1.0, min(value, 86400.0))
+    from ..common.ttl_value import env_ttl_seconds
+
+    return env_ttl_seconds(
+        "JARVIS_CHAT_IDEMPOTENCY_TTL_SECONDS",
+        _DEDUP_IDEMPOTENCY_TTL_DEFAULT, low=1.0, high=86400.0)
 
 
 def _dedup_fingerprint(
@@ -1546,12 +1547,30 @@ def _dedup_token(
 
 
 def _prune_dedup(now: float) -> None:
+    from ..common.ttl_value import judged_ttl
+
     for key, entry in list(_dedup_entries.items()):
         if entry.state == "inflight":
             # 在途请求由等待方/超时逻辑处理，不能在这里删掉别人的占位。
             continue
-        if now - entry.finished_at > entry.ttl:
+        # ttl-check-c: tampered inf/NaN/container TTL or finish
+        # time prunes instead of pinning forever / crashing.
+        ttl = judged_ttl(getattr(entry, "ttl", None), high=86400.0)
+        finished = getattr(entry, "finished_at", None)
+        if ttl is None or isinstance(finished, bool) \
+                or not isinstance(finished, (int, float)) \
+                or finished != finished \
+                or finished in (float("inf"), float("-inf")) \
+                or now - finished > ttl:
             _dedup_entries.pop(key, None)
+
+
+def _dedup_sort_at(value: object) -> float:
+    """Monotonic stamp for capacity sorting; garbage sorts first."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0.0
+    return float(value) if value == value and abs(value) != float("inf") \
+        else 0.0
 
 
 def _enforce_dedup_capacity() -> None:
@@ -1564,7 +1583,7 @@ def _enforce_dedup_capacity() -> None:
     if len(_dedup_entries) < _DEDUP_MAX_ENTRIES:
         return
     finished = sorted(
-        (entry.finished_at, key)
+        (_dedup_sort_at(entry.finished_at), key)
         for key, entry in _dedup_entries.items()
         if entry.state != "inflight"
     )
@@ -1573,7 +1592,7 @@ def _enforce_dedup_capacity() -> None:
         _dedup_entries.pop(key, None)
     if len(_dedup_entries) >= _DEDUP_MAX_ENTRIES:
         inflight = sorted(
-            (entry.created_at, key)
+            (_dedup_sort_at(entry.created_at), key)
             for key, entry in _dedup_entries.items()
             if entry.state == "inflight"
         )
@@ -1591,6 +1610,14 @@ def _dedup_claim(
     """
     if not key:
         return None, None
+    from ..common.ttl_value import judged_ttl
+
+    # ttl-check-c: garbage TTL runs without dedupe, never stores
+    # a NaN/inf/container TTL that would pin the entry forever.
+    judged = judged_ttl(ttl, high=86400.0)
+    if judged is None or judged <= 0:
+        return None, None
+    ttl = judged
     deadline = time.monotonic() + _DEDUP_WAIT_SECONDS
     while True:
         with _dedup_lock:
