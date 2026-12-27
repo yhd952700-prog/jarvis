@@ -46,6 +46,11 @@ from dataclasses import dataclass, field
 from typing import List, Optional
 
 from src.common.shell_value import cwd_roots_or_none, shell_flag
+from src.common.validation_value import (
+    dangerous_flag,
+    program_basename,
+    protected_basename_hit,
+)
 
 try:  # pragma: no cover - exercised through the public functions
     from src.security.input_sanitizer import CommandInjectionGuard
@@ -253,6 +258,13 @@ def validate_command(
             return ValidationReport(
                 ok=False, rule_code="deny:param:wildcard-too-broad",
                 reason="通配符覆盖整个盘符或无目录约束，拒绝执行")
+        if protected_basename_hit(
+            re.split(r"[\\/]", token.strip().strip("\"'"))[-1],
+            _PROTECTED_BASENAMES,
+        ):
+            return ValidationReport(
+                ok=False, rule_code="deny:param:protected-path",
+                reason="通配符可能展开到受保护文件，拒绝执行")
         if _looks_like_path(head) and not _under_roots(
             _normalize_path(head), roots
         ):
@@ -275,7 +287,7 @@ def validate_command(
             continue
         normalized = _normalize_path(token)
         basename = normalized.split("\\")[-1].lower()
-        if basename in _PROTECTED_BASENAMES:
+        if protected_basename_hit(basename, _PROTECTED_BASENAMES):
             return ValidationReport(
                 ok=False, rule_code="deny:param:protected-path",
                 reason=f"路径指向受保护文件（{basename}），拒绝执行")
@@ -297,8 +309,7 @@ def validate_command(
 
     # 第 8 条：危险开关。
     for token in argv:
-        lowered = token.lower()
-        if lowered in DANGEROUS_FLAGS or _COMBINED_RF.match(token):
+        if dangerous_flag(token, DANGEROUS_FLAGS):
             return ValidationReport(
                 ok=True, needs_approval=True,
                 rule_code="escalate:param:dangerous-flag",
@@ -350,11 +361,21 @@ def classify_big_action(command: str) -> Optional[str]:
     argv = _tokenize(command or "")
     if not argv:
         return None
-    program = argv[0].strip().lower()
-    for suffix in (".exe", ".com", ".bat", ".cmd"):
-        if program.endswith(suffix):
-            program = program[: -len(suffix)]
-            break
+    program = program_basename(argv[0])
+    # Shell wrappers: the inner command is the real action.
+    if program in ("cmd", "powershell", "pwsh", "bash", "sh", "zsh"):
+        inner = [t for t in argv[1:]
+                 if t.lower() not in ("/c", "/k", "-c", "-command",
+                                      "-noprofile", "-noninteractive",
+                                      "-executionpolicy", "bypass")]
+        if inner:
+            return classify_big_action(" ".join(inner))
+        return None
+    # python -m pip install / uv pip install are installs.
+    lowered_argv = [program_basename(t) for t in argv]
+    if "pip" in lowered_argv[1:3] and any(
+            t.lower() in ("install", "add") for t in argv[1:]):
+        return "install"
 
     # 删文件：删除类程序本身就是大事（无论带不带 -rf）。
     if program in _DELETE_PROGRAMS:

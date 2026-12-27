@@ -47,6 +47,7 @@ Jarvis adaptations (modification record):
 from __future__ import annotations
 
 from src.common.env_parse import env_flag
+from src.common.validation_value import judged_enabled, judged_text
 
 import re
 from typing import Any
@@ -64,9 +65,7 @@ def text_sanitize_enabled() -> bool:
 
 
 def _require_enabled(enabled: bool | None) -> None:
-    if enabled is None:
-        enabled = text_sanitize_enabled()
-    if not enabled:
+    if not judged_enabled(enabled, text_sanitize_enabled()):
         raise HermesTextSanitizeDisabled(
             f"{ENABLED_ENV} is explicitly off; Hermes text sanitizing "
             "is not enabled"
@@ -125,6 +124,7 @@ def _strip_unicode_tags(text: str) -> str:
 def strip_ansi(text: str, *, enabled: bool | None = None) -> str:
     """Remove ANSI/ECMA-48 escape sequences; clean text is unchanged."""
     _require_enabled(enabled)
+    text = judged_text(text)
     return _strip_ansi(text)
 
 
@@ -135,6 +135,7 @@ def sanitize_display_text(text: str, *, enabled: bool | None = None) -> str:
     overwrite cannot hide earlier content.
     """
     _require_enabled(enabled)
+    text = judged_text(text)
     if not text or not _MAYBE_CONTROL_RE.search(text):
         return text
     cleaned = _strip_ansi(text)
@@ -146,12 +147,14 @@ def sanitize_display_text(text: str, *, enabled: bool | None = None) -> str:
 def strip_unicode_tags(text: str, *, enabled: bool | None = None) -> str:
     """Remove invisible Unicode TAG chars, keeping emoji tag sequences."""
     _require_enabled(enabled)
+    text = judged_text(text)
     return _strip_unicode_tags(text)
 
 
 def strip_tool_metadata_text(text: str, *, enabled: bool | None = None) -> str:
     """TAG stripping plus bidi-control stripping, for tool metadata."""
     _require_enabled(enabled)
+    text = judged_text(text)
     cleaned = _strip_unicode_tags(text)
     if not cleaned or not _BIDI_RE.search(cleaned):
         return cleaned
@@ -164,14 +167,28 @@ def strip_unicode_tags_deep(value: Any, *, enabled: bool | None = None) -> Any:
     return _strip_deep(value)
 
 
-def _strip_deep(value: Any) -> Any:
+def _strip_deep(value: Any, _seen: frozenset = frozenset()) -> Any:
     if isinstance(value, str):
         return _strip_unicode_tags(value)
-    if isinstance(value, dict):
-        return {
-            _strip_unicode_tags(k) if isinstance(k, str) else k: _strip_deep(v)
-            for k, v in value.items()
-        }
-    if isinstance(value, (list, tuple)):
-        return type(value)(_strip_deep(v) for v in value)
+    if isinstance(value, (dict, list, tuple, set, frozenset)):
+        if id(value) in _seen:
+            raise ValueError("cyclic structure in deep tag stripping")
+        seen = _seen | {id(value)}
+        if isinstance(value, dict):
+            out = {}
+            for k, v in value.items():
+                key = _strip_unicode_tags(k) if isinstance(k, str) else k
+                if key in out:
+                    raise ValueError(
+                        "key collision after tag stripping; refusing "
+                        "to silently drop an entry")
+                out[key] = _strip_deep(v, seen)
+            return out
+        items = [_strip_deep(v, seen) for v in value]
+        if isinstance(value, (set, frozenset)):
+            return type(value)(items)
+        try:
+            return type(value)(items)
+        except TypeError:
+            return type(value)(*items)
     return value
