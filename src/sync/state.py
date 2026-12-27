@@ -27,6 +27,10 @@ from ..common.pairing_value import (
     peer_token_or_raise,
     peer_url_or_raise,
 )
+from ..common.sync_value import (
+    clean_conflict, clean_crdt_docs, clean_tombstones, label_or_none,
+    stamp_or_none,
+)
 from ..common.token_value import hash_hex_or_none, subject_or_none, token_text_or_none
 
 _LOCK = threading.RLock()
@@ -135,6 +139,22 @@ def load_state() -> Dict[str, Any]:
                 if isinstance(data, dict):
                     state = _default_state()
                     state.update(data)
+                    # 存量形状清洗：enabled 只有真 True 开同步，
+                    # 垃圾 peers/tombstones/crdt_docs 不崩状态面。
+                    state["enabled"] = state.get("enabled") is True
+                    state["peers"] = _peer_rows(state)
+                    hashes = state.get("pairing_token_hashes")
+                    state["pairing_token_hashes"] = (
+                        [h for h in (hash_hex_or_none(e) for e in hashes) if h]
+                        if isinstance(hashes, list) else [])
+                    state["tombstones"] = clean_tombstones(
+                        state.get("tombstones"))
+                    state["crdt_docs"] = clean_crdt_docs(
+                        state.get("crdt_docs"))
+                    if label_or_none(state.get("node_id")) is None:
+                        state["node_id"] = _default_state()["node_id"]
+                    if not isinstance(state.get("owner"), str):
+                        state["owner"] = ""
                     return state
             except (OSError, ValueError):
                 pass
@@ -261,16 +281,23 @@ def update_peer(name: str, **fields: Any) -> None:
 
 
 def record_tombstone(kind: str, entity_id: str, deleted_at: str) -> None:
+    judged_kind = label_or_none(kind)
+    judged_id = label_or_none(entity_id)
+    judged_at = stamp_or_none(deleted_at)
+    if judged_kind is None or judged_id is None or judged_at is None:
+        raise ValueError("tombstone kind/id/deleted_at must be bounded labels")
     state = load_state()
-    tombs = state.setdefault("tombstones", {})
-    bucket = tombs.setdefault(kind, {})
-    if iso_order_key(deleted_at) >= iso_order_key(bucket.get(entity_id)):
-        bucket[entity_id] = deleted_at
+    bucket = state["tombstones"].setdefault(judged_kind, {})
+    if iso_order_key(judged_at) >= iso_order_key(bucket.get(judged_id)):
+        bucket[judged_id] = judged_at
     save_state(state)
 
 
 def tombstones(kind: str) -> Dict[str, str]:
-    return dict((load_state().get("tombstones") or {}).get(kind) or {})
+    judged = label_or_none(kind)
+    if judged is None:
+        return {}
+    return dict(load_state()["tombstones"].get(judged) or {})
 
 
 _CONFLICT_IDENTITY = (
@@ -285,8 +312,11 @@ def log_conflict(record: Dict[str, Any]) -> bool:
     同一冲突重放（每轮同步都撞同一分叉）只留痕一次：按身份字段
     与既有留痕去重，返回是否新写入。报告层计数不受影响。
     """
-    identity = tuple(record.get(k) for k in _CONFLICT_IDENTITY)
-    record = {"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), **record}
+    cleaned = clean_conflict(record)
+    if cleaned is None:
+        return False
+    identity = tuple(cleaned.get(k) for k in _CONFLICT_IDENTITY)
+    record = {"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), **cleaned}
     path = sync_dir() / "conflicts.jsonl"
     # 去重读必须与追加同锁：读在锁外时两个进程都查不到既有行，
     # 同一冲突各追加一行，去重承诺落空。线程锁只覆盖本进程，
@@ -306,13 +336,17 @@ def read_conflicts(limit: int = 50) -> List[Dict[str, Any]]:
     path = sync_dir() / "conflicts.jsonl"
     if not path.exists():
         return []
-    lines = path.read_text(encoding="utf-8").splitlines()[-max(1, limit):]
+    judged_limit = limit if isinstance(limit, int) and not isinstance(
+        limit, bool) and limit > 0 else 50
+    lines = path.read_text(encoding="utf-8").splitlines()[-judged_limit:]
     out: List[Dict[str, Any]] = []
     for line in lines:
         try:
-            out.append(json.loads(line))
+            cleaned = clean_conflict(json.loads(line))
         except ValueError:
             continue
+        if cleaned is not None:
+            out.append(cleaned)
     return out
 
 
@@ -328,11 +362,12 @@ def client_id() -> int:
 
 
 def crdt_doc(key: str) -> Optional[str]:
-    return (load_state().get("crdt_docs") or {}).get(key)
+    judged = label_or_none(key, 512)
+    return load_state()["crdt_docs"].get(judged) if judged else None
 
 
 def crdt_docs() -> Dict[str, str]:
-    return dict(load_state().get("crdt_docs") or {})
+    return dict(load_state()["crdt_docs"])
 
 
 def save_crdt_docs(docs: Dict[str, str]) -> None:
@@ -340,7 +375,7 @@ def save_crdt_docs(docs: Dict[str, str]) -> None:
     if not docs:
         return
     state = load_state()
-    merged = dict(state.get("crdt_docs") or {})
-    merged.update(docs)
+    merged = dict(state["crdt_docs"])
+    merged.update(clean_crdt_docs(docs))
     state["crdt_docs"] = merged
     save_state(state)

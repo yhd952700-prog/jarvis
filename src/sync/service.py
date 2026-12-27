@@ -96,6 +96,8 @@ def apply_remote_bundle(bundle: Dict[str, Any], owner: str, *, adapter: Optional
     # 隔离：bundle 归属必须与本地同步归属一致。配对是同一用户两台
     # 设备之间的事；归属不符的包（串账号/串 Space 数据）整包拒绝，
     # 绝不合并进本地 owner 的 store。
+    if not isinstance(bundle, dict):
+        raise ValueError("同步包不对，已拒绝合并")
     if str(bundle.get("owner") or "") != str(owner or ""):
         raise ValueError("同步包归属与本机同步账号不一致，已拒绝合并")
     adapter = adapter or SyncAdapter(owner)
@@ -182,7 +184,7 @@ def _peer_push(base: str, client, bundle: Dict[str, Any]) -> Dict[str, Any]:
 def sync_with_peer(peer_name: str, owner: str, *, adapter: Optional[SyncAdapter] = None) -> Dict[str, Any]:
     """与一个已配对设备完成一轮双向同步（拉 → 合并 → 推 → 对端合并）。"""
     state = sync_state.load_state()
-    if not state.get("enabled"):
+    if state.get("enabled") is not True:
         raise RuntimeError("多端同步还没开启（默认关），请先开启再同步")
     peer = sync_state.get_peer(peer_name)
     if peer is None:

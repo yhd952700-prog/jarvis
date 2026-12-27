@@ -97,7 +97,7 @@ def _require_peer_proof(method: str, path: str, pub: Optional[str],
     from ..sync.transport import TransportError, verify_proof
 
     state = sync_state.load_state()
-    if not state.get("enabled"):
+    if state.get("enabled") is not True:
         raise HTTPException(status_code=403, detail="本机未开启多端同步")
     try:
         verify_proof(

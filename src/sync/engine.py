@@ -44,6 +44,7 @@ from pycrdt import Doc, Map
 
 from ..common.iso_time import iso_order_key
 from src.common.base64_codec import b64_decode
+from src.common.sync_value import MAX_ENTITIES, entity_shape_ok, label_or_none, stamp_or_none
 
 BUNDLE_FORMAT = "jarvis.sync.v2"
 APPEND_ONLY_KINDS = {"conversations"}
@@ -58,11 +59,20 @@ def entity_sha(payload: Any) -> str:
 
 def make_entity(kind: str, entity_id: str, updated_at: str, payload: Dict[str, Any],
                 *, deleted: bool = False, crdt: Optional[str] = None) -> Dict[str, Any]:
+    judged_kind = label_or_none(kind)
+    judged_id = label_or_none(entity_id)
+    judged_stamp = stamp_or_none(updated_at)
+    if judged_kind is None or judged_id is None or judged_stamp is None:
+        raise ValueError("entity kind/id/updated_at must be bounded labels")
+    if not isinstance(deleted, bool) or not isinstance(payload, dict):
+        raise ValueError("entity deleted must be bool and payload an object")
+    if crdt is not None and not isinstance(crdt, str):
+        raise ValueError("entity crdt must be base64 text")
     entity = {
-        "kind": kind,
-        "id": str(entity_id),
-        "updated_at": str(updated_at or ""),
-        "deleted": bool(deleted),
+        "kind": judged_kind,
+        "id": judged_id,
+        "updated_at": judged_stamp,
+        "deleted": deleted,
         "payload": payload if not deleted else {},
         "sha256": entity_sha(payload if not deleted else {}),
     }
@@ -100,10 +110,10 @@ def verify_bundle(bundle: Dict[str, Any], *, expected_owner: str | None = None) 
         # 不回显对方 owner：跨账号包整包拒绝，不合并、不留痕对方身份。
         raise ValueError("同步包归属与本机账号不一致，已拒绝合并")
     entities = bundle.get("entities") or []
-    if not isinstance(entities, list):
+    if not isinstance(entities, list) or len(entities) > MAX_ENTITIES:
         raise ValueError("同步包实体列表不对，已拒绝合并")
     for entity in entities:
-        if not isinstance(entity, dict):
+        if not entity_shape_ok(entity):
             raise ValueError("同步包实体不对，已拒绝合并")
         payload = {} if entity.get("deleted") else (entity.get("payload") or {})
         if entity.get("sha256") != entity_sha(payload):
