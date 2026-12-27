@@ -73,7 +73,10 @@ def to_account_handle(
     The value is returned unchanged when accepted; it is never trimmed
     or otherwise normalised (see module docstring for the aliasing risk).
     """
-    if enabled is False:
+    # account-check-b: only None (env/default) or real True opens
+    # the gate; "false"/0/[] garbage previously ran the validator
+    # because only literal False was honoured.
+    if enabled is not None and enabled is not True:
         raise PaperclipAccountHandleDisabled(
             f"{ENABLED_ENV} gate explicitly closed by caller (enabled=False)"
         )

@@ -384,26 +384,61 @@ class AccountNode:
 # 枚举与树算法
 # --------------------------------------------------------------------------- #
 
+def _node_map(nodes: object) -> Dict[str, AccountNode]:
+    """Judged node map (account-check-b): only real AccountNode
+    rows with a valid canonical principal survive, keyed by that
+    principal.  Tampered rows (dicts, container principals,
+    key/principal mismatches) drop out fail-closed instead of
+    crashing tree walks or riding reprs into projections.
+    Duplicate principals keep the first row, never merge."""
+    out: Dict[str, AccountNode] = {}
+    if not isinstance(nodes, dict):
+        return out
+    for node in nodes.values():
+        if not isinstance(node, AccountNode):
+            continue
+        principal = principal_or_none(node.principal)
+        if principal is None or principal in out:
+            continue
+        out[principal] = node
+    return out
+
+
+def _parent_of(node: AccountNode) -> Optional[str]:
+    return principal_or_none(node.parent_id)
+
+
+def _root_of(node: AccountNode) -> Optional[str]:
+    return principal_or_none(node.root_id)
+
 
 def subtree_of(nodes: Dict[str, AccountNode], principal: str) -> List[str]:
-    """返回 ``principal`` 的整棵子树（含自己）；未知主体返回空。"""
-    node = nodes.get(principal)
-    if node is None:
+    """返回 ``principal`` 的整棵子树（含自己）；未知主体返回空。
+
+    account-check-b: judged node map + canonical principal;
+    unhashable/garbage principals and tampered rows read empty
+    instead of crashing the walk."""
+    judged = principal_or_none(principal)
+    node_map = _node_map(nodes)
+    if judged is None or judged not in node_map:
         return []
-    root = node.root_id
+    root = _root_of(node_map[judged])
     out: List[str] = []
-    for candidate in nodes.values():
-        if candidate.root_id != root:
+    for candidate_principal, candidate in node_map.items():
+        candidate_root = _root_of(candidate)
+        if root is not None and candidate_root is not None \
+                and candidate_root != root:
             continue
         # 用 parent 链证明后代关系：不信任 depth（depth 只是索引，不决定真伪）。
-        cursor: Optional[AccountNode] = candidate
-        guard = 0
-        while cursor is not None and guard <= len(nodes) + 1:
-            if cursor.principal == principal:
-                out.append(candidate.principal)
+        cursor: Optional[str] = candidate_principal
+        seen = set()
+        while cursor is not None and cursor not in seen:
+            if cursor == judged:
+                out.append(candidate_principal)
                 break
-            cursor = nodes.get(cursor.parent_id) if cursor.parent_id else None
-            guard += 1
+            seen.add(cursor)
+            cursor_node = node_map.get(cursor)
+            cursor = _parent_of(cursor_node) if cursor_node else None
     return out
 
 
@@ -413,26 +448,32 @@ def account_path(nodes: Dict[str, AccountNode], principal: str) -> str:
     路径只由 parent 链推导，**不信任存库的 depth**（depth 只是索引）。调用方
     只能把"本人的 path"返回给本人；整树结构只允许根账号视图返回。
     """
-    node = nodes.get(principal)
-    if node is None:
+    judged = principal_or_none(principal)
+    node_map = _node_map(nodes)
+    if judged is None or judged not in node_map:
         return ""
     parts: List[str] = []
-    cursor: Optional[AccountNode] = node
-    guard = 0
-    while cursor is not None and guard <= len(nodes) + 1:
-        parts.append(cursor.principal)
-        cursor = nodes.get(cursor.parent_id) if cursor.parent_id else None
-        guard += 1
+    cursor: Optional[str] = judged
+    seen = set()
+    while cursor is not None and cursor in node_map and cursor not in seen:
+        parts.append(cursor)
+        seen.add(cursor)
+        cursor = _parent_of(node_map[cursor])
     return "/" + "/".join(reversed(parts))
 
 
 def is_within_subtree(nodes: Dict[str, AccountNode], viewer: str, target: str) -> bool:
-    return target in subtree_of(nodes, viewer)
+    judged_target = principal_or_none(target)
+    return judged_target is not None and judged_target in subtree_of(nodes, viewer)
 
 
 def is_direct_child(nodes: Dict[str, AccountNode], actor: str, target: str) -> bool:
-    node = nodes.get(target)
-    return bool(node and node.parent_id == actor)
+    judged_actor = principal_or_none(actor)
+    judged_target = principal_or_none(target)
+    if judged_actor is None or judged_target is None:
+        return False
+    node = _node_map(nodes).get(judged_target)
+    return bool(node and _parent_of(node) == judged_actor)
 
 
 def can_manage(nodes: Dict[str, AccountNode], actor: str, target: str) -> bool:
@@ -441,17 +482,26 @@ def can_manage(nodes: Dict[str, AccountNode], actor: str, target: str) -> bool:
     * 根账号：整棵树（产品的"主账号能控制所有子账号的权限"）；
     * 普通账号：**只**能对自己的直接下级（"只能控制自己的子账号"）。
     """
-    actor_node = nodes.get(actor)
-    target_node = nodes.get(target)
+    judged_actor = principal_or_none(actor)
+    judged_target = principal_or_none(target)
+    if judged_actor is None or judged_target is None:
+        return False
+    node_map = _node_map(nodes)
+    actor_node = node_map.get(judged_actor)
+    target_node = node_map.get(judged_target)
     if actor_node is None or target_node is None:
         return False
-    if actor_node.principal == target_node.principal:
+    if judged_actor == judged_target:
         return False  # 改自己的权限属于另一个流程，不允许自助提权
-    if actor_node.root_id != target_node.root_id:
+    actor_root = _root_of(actor_node)
+    if actor_root is None or actor_root != _root_of(target_node):
         return False
-    if actor_node.is_root:
+    # Root privilege needs a coherent root row (no parent and
+    # root_id is itself); a tampered parent_id=None row pointing
+    # at another root is not that tree's root.
+    if actor_node.parent_id is None and actor_root == judged_actor:
         return True
-    return target_node.parent_id == actor_node.principal
+    return _parent_of(target_node) == judged_actor
 
 
 def can_read(nodes: Dict[str, AccountNode], viewer: str, target: str) -> bool:
@@ -467,10 +517,13 @@ def can_borrow_key(nodes: Dict[str, AccountNode], actor: str, owner: str) -> boo
     只能用自己的 Key**。主账号也不能用子账号的 Key，子账号也不能用主
     账号的 Key。旧的 ``allow_superior_key_use`` 开关已彻底移除
     （2026-11-15），历史库里的旧值是惰性字段，不再被读取。
+
+    account-check-b: only a real canonical principal is itself;
+    two garbage identities (``""``/``None``/equal containers)
+    are not the same account.
     """
-    if actor == owner:
-        return True
-    return False
+    judged_actor = principal_or_none(actor)
+    return judged_actor is not None and judged_actor == principal_or_none(owner)
 
 
 def grant_decision(
@@ -480,7 +533,8 @@ def grant_decision(
 
     防提权：授予者不能授出自己没有的 scope；``account:key_borrow`` 永不可授。
     """
-    actor_node = nodes.get(actor)
+    judged_actor = principal_or_none(actor)
+    actor_node = _node_map(nodes).get(judged_actor) if judged_actor else None
     if actor_node is None:
         return "deny", "ACCOUNT_SCOPE_DENIED"
     # invite-check-b: None/int grant crashed iteration, a dict
@@ -502,7 +556,8 @@ def grant_decision(
 def revoke_decision(
     nodes: Dict[str, AccountNode], actor: str, target: str, scopes: Iterable[str]
 ) -> Tuple[str, Optional[str]]:
-    actor_node = nodes.get(actor)
+    judged_actor = principal_or_none(actor)
+    actor_node = _node_map(nodes).get(judged_actor) if judged_actor else None
     if actor_node is None:
         return "deny", "ACCOUNT_SCOPE_DENIED"
     judged = permissions_or_none(scopes)
@@ -728,34 +783,43 @@ def public_member(node: AccountNode) -> Dict[str, object]:
 def tree_view(
     nodes: Dict[str, AccountNode], root_principal: str
 ) -> Dict[str, object]:
-    """根账号视图的嵌套成员树（唯一会返回结构信息的地方）。"""
+    """根账号视图的嵌套成员树（唯一会返回结构信息的地方）。
 
-    def build(principal: str) -> Dict[str, object]:
-        node = nodes[principal]
+    account-check-b: same judged projection as public_member
+    (bare-string permissions never character-split, container
+    fields never ride), and a parent cycle terminates instead
+    of recursing forever."""
+    node_map = _node_map(nodes)
+    judged_root = principal_or_none(root_principal)
+    if judged_root is None or judged_root not in node_map:
+        return {"principal": judged_root or "", "permissions": [],
+                "children": []}
+
+    def build(principal: str, seen: frozenset) -> Dict[str, object]:
+        node = node_map[principal]
         children = sorted(
             (
-                build(child.principal)
-                for child in nodes.values()
-                if child.parent_id == principal
+                build(child_principal, seen | {principal})
+                for child_principal, child in node_map.items()
+                if _parent_of(child) == principal
+                and child_principal not in seen
+                and child_principal != principal
             ),
             key=lambda item: str(item["principal"]),
         )
         return {
-            "principal": node.principal,
-            "permissions": sorted(node.permissions),
-            "status": node.status,
-            "created_at": node.created_at,
+            "principal": principal,
+            "permissions": sorted(permissions_or_empty(node.permissions)),
+            "status": judge_single_line(node.status, 64) or "",
+            "created_at": judge_single_line(node.created_at, 64) or "",
             "children": children,
         }
 
-    node = nodes.get(root_principal)
-    if node is None:
-        return {"principal": root_principal, "permissions": [], "children": []}
-    return build(root_principal)
+    return build(judged_root, frozenset())
 
 
 def roots(nodes: Dict[str, AccountNode]) -> List[AccountNode]:
-    return [n for n in nodes.values() if n.is_root]
+    return [n for n in _node_map(nodes).values() if n.parent_id is None]
 
 
 def detect_cycles(nodes: Dict[str, AccountNode]) -> List[str]:
@@ -764,16 +828,17 @@ def detect_cycles(nodes: Dict[str, AccountNode]) -> List[str]:
     载入不可信存储时必须先查环，否则 :func:`subtree_of` 的父链遍历会退化成
     "整张图"，把别人的子树算进自己的可见范围。
     """
+    node_map = _node_map(nodes)
     bad: List[str] = []
-    for principal in nodes:
+    for principal in node_map:
         seen: Set[str] = set()
-        cursor: Optional[AccountNode] = nodes.get(principal)
-        while cursor is not None:
-            if cursor.principal in seen:
+        cursor: Optional[str] = principal
+        while cursor is not None and cursor in node_map:
+            if cursor in seen:
                 bad.append(principal)
                 break
-            seen.add(cursor.principal)
-            cursor = nodes.get(cursor.parent_id) if cursor.parent_id else None
+            seen.add(cursor)
+            cursor = _parent_of(node_map[cursor])
     return bad
 
 
