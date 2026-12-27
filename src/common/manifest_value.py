@@ -152,3 +152,67 @@ def clean_requires(value: Any) -> tuple[list[str], bool]:
     rows = [row.strip() for row in value
             if isinstance(row, str) and row.strip()]
     return rows, len(rows) != len(value)
+
+
+# --- skill manifest dual wrapper shapes (skill-manifest-check) ---
+# Envelope/method/params/response judgement delegates to quality_value
+# (the shared contract-face authority); only the skill-manifest
+# refusal/exc labels live here.
+def wrapper_space(value: Any, global_space: str) -> str | None:
+    from src.common.quality_value import space_or_none
+    return space_or_none(value, global_space)
+
+
+def wrapper_method(value: Any, methods: Any) -> str | None:
+    from src.common.quality_value import method_or_none
+    return method_or_none(value, methods)
+
+
+def wrapper_params(value: Any) -> dict | None:
+    from src.common.quality_value import params_or_none
+    return params_or_none(value)
+
+
+def wrapper_error_parts(response: Any) -> tuple | None:
+    """(name, message, reason) judged; None only for a true ok face.
+
+    Garbage response/error faces read a generic refusal, container
+    name/message/reason never repr-ride.
+    """
+    from collections.abc import Mapping as _Mapping
+    from src.common.quality_value import error_parts
+    if not isinstance(response, _Mapping) or response.get("ok") is not True:
+        parts = error_parts(response)
+        if parts is None:
+            return ("Error", "skill manifest core refused", None)
+    else:
+        return None
+    name, message, reason, _params = parts
+    if name == "Error" and message == "quality core refused":
+        message = "skill manifest core refused"
+    return name, message, reason
+
+
+def wrapper_outcome(outcome: Any) -> tuple[bool, Any]:
+    from src.common.quality_value import outcome_or_none
+    from collections.abc import Mapping as _Mapping
+    if not isinstance(outcome, _Mapping) or "outcome" not in outcome:
+        return False, None
+    return True, outcome_or_none(outcome)
+
+
+def wrapper_text(value: Any, fallback: str) -> str:
+    """Real single-line text or fallback; containers never repr-ride."""
+    return clean_text(value, max_len=500) or fallback
+
+
+def wrapper_exc_label(exc: BaseException) -> str:
+    """Exception label for error text: type name only when the
+    message is not real text (container args repr-ride otherwise)."""
+    message = getattr(exc, "message", None)
+    if isinstance(message, str) and message.strip():
+        return message.strip()[:500]
+    args = getattr(exc, "args", ())
+    if len(args) == 1 and isinstance(args[0], str) and args[0].strip():
+        return args[0].strip()[:500]
+    return type(exc).__name__

@@ -64,7 +64,9 @@ def test_normalize_rejections_keep_old_messages_and_order():
     with pytest.raises(SkillManifestError) as host:
         normalize_permission_manifest(
             {"network": [{"host": "https://x.com/a"}]})
-    assert "https://x.com/a" in str(host.value)
+    # manifest-check-c: host errors never echo the declared value.
+    assert "https://x.com/a" not in str(host.value)
+    assert "主机名" in str(host.value)
     with pytest.raises(SkillManifestError):
         normalize_permission_manifest({"bogus": []})
     with pytest.raises(SkillManifestError):
@@ -93,7 +95,8 @@ def test_declared_legacy_and_approval_gate_through_ts_core():
     assert approval_problems(high, confirmed=True) == []
     low = normalize_permission_manifest(["filesystem.read"])
     assert approval_problems(low, confirmed=False) == []
-    assert approval_problems(None, confirmed=False) == []
+    # manifest-check-c: a missing manifest fails closed at install.
+    assert approval_problems(None, confirmed=False)
 
 
 def test_core_unavailable_fails_closed_not_legacy(monkeypatch):

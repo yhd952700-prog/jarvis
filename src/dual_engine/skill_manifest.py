@@ -84,14 +84,23 @@ class SkillManifestRefusalError(SkillManifestContractError):
     """The TS skill manifest core refused; ``reason`` is readable."""
 
     def __init__(self, reason: str, message: str):
-        self.reason = reason
-        super().__init__(message or reason)
+        from src.common.manifest_value import wrapper_text
+        self.reason = wrapper_text(reason, "refused")
+        super().__init__(wrapper_text(message, self.reason))
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: explicit real space, else global; garbage refuses.
+
+    A container space must never repr-ride into the envelope nor
+    silently widen to the global bucket (skill-manifest-check).
+    """
+    from src.common.manifest_value import wrapper_space
+    space = wrapper_space(space_id, GLOBAL_SPACE)
+    if space is None:
+        raise SkillManifestContractError(
+            "skill manifest space must be real text")
+    return space
 
 
 def build_request(
@@ -100,26 +109,29 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    from src.common.manifest_value import wrapper_method, wrapper_params
+    judged_method = wrapper_method(method, METHODS)
+    if judged_method is None:
         raise SkillManifestContractError(
-            f"unknown skill manifest method: {method}")
+            "unknown skill manifest method")
+    judged_params = wrapper_params(params)
+    if judged_params is None:
+        raise SkillManifestContractError(
+            "skill manifest params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": require_space_id(envelope_space_id(space_id)),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
-        return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(
-        error.get("message") or "skill manifest core refused")
-    reason = error.get("reason")
-    if name == "SkillManifestCoreError" \
-            and isinstance(reason, str) and reason:
+    from src.common.manifest_value import wrapper_error_parts
+    parts = wrapper_error_parts(response)
+    if parts is None:
+        return response.get("result")  # type: ignore[union-attr]
+    name, message, reason = parts
+    if name == "SkillManifestCoreError" and reason:
         raise SkillManifestRefusalError(reason, message)
     raise SkillManifestContractError(f"{name}: {message}")
 
@@ -141,8 +153,10 @@ class SkillManifestClient:
         except ComputerContractError:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
+            from src.common.manifest_value import wrapper_exc_label
             raise SidecarUnavailableError(
-                f"skill manifest sidecar unavailable: {exc}") from exc
+                "skill manifest sidecar unavailable: "
+                f"{wrapper_exc_label(exc)}") from exc
         return unwrap_response(response)
 
 
@@ -154,23 +168,36 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        from src.common.manifest_value import (
+            wrapper_exc_label,
+            wrapper_method,
+            wrapper_outcome,
+            wrapper_params,
+            wrapper_space,
+        )
+        if not isinstance(request, Mapping):
             raise SidecarUnavailableError(
-                "skill manifest op has no IPC envelope without a Space"
+                "skill manifest op request must be a mapping")
+        space_id = wrapper_space(request.get("space_id"), "")
+        method = wrapper_method(request.get("method"), METHODS)
+        payload = wrapper_params(request.get("params"))
+        if not space_id or method is None or payload is None:
+            raise SidecarUnavailableError(
+                "skill manifest op has no IPC envelope without a "
+                "real Space, method and mapping params"
             )
         try:
             outcome = sidecar.call(
                 "skill.manifest",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": payload,
                 },
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
+            message = wrapper_exc_label(exc)
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
             if match and match.group(1) == "SkillManifestCoreError":
                 return {"ok": False, "error": {
@@ -179,7 +206,11 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 f"skill manifest sidecar unavailable: {message}") from exc
-        return {"ok": True, "result": outcome["outcome"]}
+        present, result = wrapper_outcome(outcome)
+        if not present:
+            raise SidecarUnavailableError(
+                "skill manifest sidecar returned no outcome")
+        return {"ok": True, "result": result}
 
     return transport
 

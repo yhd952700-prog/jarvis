@@ -62,3 +62,23 @@ approval confirmed="false" 读真确认、清单非对象崩、requires
 b 守卫同跑 11 passed（`--noconftest` 高载，CI 终态为准）；
 既有 gateway 技能清单测试 5 passed，1 红为 tools-venv 缺
 frontmatter 的既有环境问题（非本批面）。
+
+## skill-manifest-check 残留面（同日续批）
+
+a 查清单文件、b 查 install/startup 形状、c 查网关技能权限清单
+适配器；本批查双引擎 wrapper 残留面（dual_engine/skill_manifest，
+TS 判定核心不动，探针先实证）：容器 space repr（含敏感字段）成
+envelope 身份、CRLF space 照过、容器/不可哈希 method 裸崩、
+params 列表照转 dict/裸串崩、unwrap 非映射/错误裸串崩、容器
+error name/message repr 骑行、refusal 容器字段骑行、client 垃圾
+响应崩/容器异常消息骑行、sidecar 垃圾 request/params/outcome
+缺失 KeyError/容器异常骑行。
+修：判定扩唯一权威 `src/common/manifest_value.py`（wrapper_*
+委托 quality_value 契约面判定），wrapper 全面委托；垃圾 space
+拒绝不落全局桶，错误只报判定后文本/异常类型。
+守卫 `tests/test_skill_manifest_check_guards.py` 先红 6 后绿 6，
+b/c 守卫同跑 17 passed；dual 技能清单回归 5 passed（同轮配套
+更新 manifest-c 后两条旧断言：host 错误不回吐原文、缺失清单
+装前 fail-closed）。gateway 两红为 tools-venv 缺 frontmatter 与
+sparse 树缺 ui2-clean 的既有环境问题（`--noconftest` 高载，
+CI 终态为准）。
