@@ -21,6 +21,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional, Union
 
+from src.common.audio_value import (
+    audio_duration_or_none,
+    audio_duration_read_clean,
+    audio_path_or_raise,
+    audio_text_or_raise,
+)
+
 
 @dataclass
 class Playlist:
@@ -56,7 +63,7 @@ def _require_space(space_id: str) -> str:
     """Space gate verdict is the TS core's (IPC
     music.playlists); Python only probes the
     stripped length and refills the local text."""
-    cleaned = (space_id or "").strip()
+    cleaned = audio_text_or_raise(space_id, "space_id").strip()
     verdict = _judge(cleaned, "space", {"space_len": len(cleaned)})
     if verdict.get("action") == "raise_space":
         raise ValueError("space_id is required (fail-closed, no global bucket)")
@@ -67,7 +74,9 @@ class PlaylistStore:
     """一个 SQLite 文件存全部 Space 的歌单，靠 space_id 列隔离。"""
 
     def __init__(self, path: Union[str, Path]) -> None:
-        self.path = Path(path)
+        self.path = audio_path_or_raise(path)
+        if self.path.is_dir():
+            raise ValueError("playlist store path must be a file")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as conn:
             conn.execute(
@@ -101,10 +110,11 @@ class PlaylistStore:
         return conn
 
     def create_playlist(self, space_id: str, name: str) -> Playlist:
-        cleaned = (space_id or "").strip()
+        cleaned = audio_text_or_raise(space_id, "space_id").strip()
+        name = audio_text_or_raise(name, "name")
         verdict = _judge(cleaned, "create", {
             "space_len": len(cleaned),
-            "name_len": len((name or "").strip()) if cleaned else 0,
+            "name_len": len(name.strip()) if cleaned else 0,
         })
         if verdict.get("action") == "raise_space":
             raise ValueError(
@@ -135,6 +145,7 @@ class PlaylistStore:
 
     def get_playlist(self, space_id: str, playlist_id: str) -> Optional[Playlist]:
         space_id = _require_space(space_id)
+        playlist_id = audio_text_or_raise(playlist_id, "playlist_id")
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT * FROM music_playlists WHERE id = ? AND space_id = ?",
@@ -144,6 +155,7 @@ class PlaylistStore:
 
     def delete_playlist(self, space_id: str, playlist_id: str) -> bool:
         space_id = _require_space(space_id)
+        playlist_id = audio_text_or_raise(playlist_id, "playlist_id")
         with self._connect() as conn:
             cur = conn.execute(
                 "DELETE FROM music_playlists WHERE id = ? AND space_id = ?",
@@ -166,7 +178,15 @@ class PlaylistStore:
         duration_seconds: Optional[float] = None,
         source_path: str = "", license_note: str = "",
     ) -> Track:
-        cleaned = (space_id or "").strip()
+        cleaned = audio_text_or_raise(space_id, "space_id").strip()
+        playlist_id = audio_text_or_raise(playlist_id, "playlist_id")
+        title = audio_text_or_raise(title, "title")
+        artist = audio_text_or_raise(artist, "artist")
+        album = audio_text_or_raise(album, "album")
+        source_path = audio_text_or_raise(source_path, "source_path")
+        license_note = audio_text_or_raise(
+            license_note, "license_note")
+        duration_seconds = audio_duration_or_none(duration_seconds)
         exists = False
         max_position = None
         if cleaned:
@@ -183,7 +203,7 @@ class PlaylistStore:
                     ).fetchone()[0]
         verdict = _judge(cleaned, "add_track", {
             "space_len": len(cleaned),
-            "title_len": len((title or "").strip()) if cleaned else 0,
+            "title_len": len(title.strip()) if cleaned else 0,
             "exists": exists,
             "max_position": max_position,
         })
@@ -214,6 +234,7 @@ class PlaylistStore:
 
     def list_tracks(self, space_id: str, playlist_id: str) -> List[Track]:
         space_id = _require_space(space_id)
+        playlist_id = audio_text_or_raise(playlist_id, "playlist_id")
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT id, playlist_id, space_id, title, artist, album, "
@@ -221,4 +242,12 @@ class PlaylistStore:
                 "FROM music_tracks WHERE playlist_id = ? AND space_id = ? "
                 "ORDER BY position, id", (playlist_id, space_id),
             ).fetchall()
-        return [Track(**dict(row)) for row in rows]
+        tracks = []
+        for row in rows:
+            item = dict(row)
+            # Legacy garbage durations read as None, never
+            # rewritten (deleting data needs Hughes approval).
+            item["duration_seconds"] = audio_duration_read_clean(
+                item["duration_seconds"])
+            tracks.append(Track(**item))
+        return tracks

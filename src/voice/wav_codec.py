@@ -9,6 +9,7 @@ import io
 import wave
 from typing import Any
 
+from src.common.audio_value import wav_samples_or_raise
 from src.common.rate_value import sample_rate_or_default
 
 
@@ -20,7 +21,11 @@ def samples_to_wav_bytes(samples: Any, sample_rate: int = 16000) -> bytes:
     """
     import numpy as np
 
-    arr = np.asarray(samples, dtype=np.float32)
+    # Shape judged by the audio_value authority: 2-D stereo used
+    # to interleave silently into mono, None/scalar became one
+    # frame, bool/str/object leaked raw numpy errors
+    # (audio-check 2026-12-26).
+    arr = np.asarray(wav_samples_or_raise(samples), dtype=np.float32)
     # NaN samples are silence, never an int-cast coin flip
     # (volume-sweep 2026-12-26); Inf clips to full scale.
     arr = np.nan_to_num(arr, nan=0.0, posinf=1.0, neginf=-1.0)

@@ -25,6 +25,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from src.common.audio_value import (
+    audio_duration_or_none,
+    audio_path_or_raise,
+    audio_positive_int_or_none,
+    audio_text_or_raise,
+    read_id3_tag_bytes,
+)
+
 
 @dataclass
 class AudioMetadata:
@@ -35,6 +43,20 @@ class AudioMetadata:
     duration_seconds: float | None = None
     channels: int | None = None
     sample_rate: int | None = None
+
+    def __post_init__(self) -> None:
+        # Direct-construction garbage judged by audio_value
+        # (audio-check 2026-12-26); parsed values already fit.
+        self.format = audio_text_or_raise(self.format, "format")
+        self.title = audio_text_or_raise(self.title, "title")
+        self.artist = audio_text_or_raise(self.artist, "artist")
+        self.album = audio_text_or_raise(self.album, "album")
+        self.duration_seconds = audio_duration_or_none(
+            self.duration_seconds, max_seconds=None)
+        self.channels = audio_positive_int_or_none(
+            self.channels, "channels")
+        self.sample_rate = audio_positive_int_or_none(
+            self.sample_rate, "sample_rate")
 
 
 def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -131,7 +153,10 @@ def _parse_wav(path: Path) -> AudioMetadata:
 
 
 def _parse_mp3_id3v2(path: Path) -> AudioMetadata:
-    data = path.read_bytes()
+    # Bounded ID3 tag read only: whole-file read_bytes blew the
+    # 1MB IPC body limit on any real MP3 and loaded it all into
+    # memory (audio-check 2026-12-26).
+    data = read_id3_tag_bytes(path)
     verdict = _judge("mp3", {"data_bytes": list(data)})
     return AudioMetadata(
         format=verdict["format"],
@@ -143,7 +168,7 @@ def _parse_mp3_id3v2(path: Path) -> AudioMetadata:
 
 def parse_audio_metadata(path: str | Path) -> AudioMetadata:
     """按扩展名+文件头解析；未知格式 ValueError（fail-closed）。"""
-    p = Path(path)
+    p = audio_path_or_raise(path)
     if p.is_file():
         suffix = p.suffix.lower()
         verdict = _judge("dispatch", {
