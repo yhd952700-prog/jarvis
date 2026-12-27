@@ -1973,6 +1973,12 @@ body.no-emp:has(#view-work.on) .roster-empty-note b,body.no-emp:has(#view-org.on
 body.no-emp:has(#view-work.on) .roster-empty-note p,body.no-emp:has(#view-org.on) .roster-empty-note p{display:block}
 #orgWrap{min-height:calc(100dvh - 122px)}
 @media(max-width:640px){#phOrgWrap{min-height:calc(100dvh - 196px)}.org-empty-chain{gap:var(--sp-1);font-size:var(--fs-13)}.org-empty-chain span{padding:var(--sp-1) var(--sp-2)}}
+/*beauty6-b92 work/settings blank fill*/
+#workWrap{display:flex;flex-direction:column;min-height:calc(100dvh - 122px)}
+#workTasksIsland{flex:1;display:flex;flex-direction:column}
+#workWrap .empty-state{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;width:100%;box-sizing:border-box;min-height:220px}
+@media(min-width:641px){.set-wrap .set-nav{position:sticky;top:var(--sp-4);min-height:calc(100dvh - 140px);box-sizing:border-box}}
+@media(max-width:640px){.set-wrap .set-row{grid-template-columns:minmax(0,1fr) auto}.set-wrap .set-ctl{justify-content:flex-end}}
 </style><script>
 /*__JARVIS_ISLANDS_START__
 __JARVIS_ISLANDS_END__*/
