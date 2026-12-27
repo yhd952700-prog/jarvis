@@ -87,3 +87,30 @@ common 事务）——清除=共享账本助手保各模块错误/形状口径�
 playlists SQLite 未走 connect_no_mmap（存量存储、biz 路由新
 暴露）——清除=journal/mmap 口径专项核对后切换。102 计数不变
 A57/B1/C44，B15 真门不变。
+
+## 2026-12-26 复审（基线 integration=5b965157b 实查，overlap-check）
+
+12-25 复核（ab96c32a5）后 979 提交、3839 文件变更逐面复扫，
+计数维持 **A57/B1/C44=102**，剩余 B1 = B15，不报假零。
+实查证据：B15 activepieces-manifest 与 B09 restic-manifest
+bundling.formal_package_built 均 false，releases/latest 不存在，
+正式包真打 + Windows 真机 piece 执行验收真门不变；
+console/ 与 console-src/ ls-tree 仍 0 文件，ui2 唯一前端，
+B19/B20 承重兼容口径不变。
+新重叠面处置实证：同名顶层类 119 组（12-26 晚 dedup a–q）
+清至 0 组（src 顶层类 3951、唯一名 3951，AST 实扫）；
+四组重复登记表各剩唯一权威（APIKeyManager
+src/security/api_keys.py、PluginRegistry src/kernels/plugin、
+CostManager src/cost/cost_manager.py、ToolRegistry
+src/ai/tool_registry.py，旧 ApiKeyManager/BaseToolRegistry/
+ToolExecutor 与 src/plugins/registry.py 已删零引用）；
+技能/工具/聊天/社媒/连接应用五目录改后端注册表生成器
+（scripts/generate_skill_catalog.py + generate_catalogs.py，
+--check 守卫，后端新条目前端无文案即报错）非第二作者源；
+聊天 16+4+4、社媒 12、订阅 8 家、供应商 12 类均后端注册表
+唯一出处、前端投影。守卫 tests/test_overlap_check_guards.py
+钉住计数/B15 门/无第二前端树/同名零/登记表唯一。
+登记未清不变：dual-engine judgement 客户端模板、installer
+数据根清单三面、JSON 账本样板、agent-core-callbacks 未接线、
+playlists connect_no_mmap，清除条件同 12-25 节。
+未验：CI 终态、全量 conftest、常驻旧树、Windows 真机。
