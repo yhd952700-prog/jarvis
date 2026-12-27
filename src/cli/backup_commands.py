@@ -41,7 +41,7 @@ from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from src.common.base64_codec import b64_encode as _b64, b64_decode
 from src.common.pagination import clamp_page
 from src.common.file_hash import sha256_file as _sha256_file
-from src.common.hash_value import sha256_matches
+from src.common.hash_value import judged_sha256, sha256_matches
 from src.backup.backup_manager import (
     BackupManager as _FileBackupManager,
     BackupMetadata,
@@ -120,6 +120,11 @@ class CliBackupRecord:
         enum_or_raise(self.status, "status", CliBackupStatus)
         int_or_raise(self.size_bytes, "size_bytes", minimum=0)
         text_or_raise(self.checksum, "checksum", allow_empty=True)
+        if self.checksum:
+            judged = judged_sha256(self.checksum)
+            if judged is None:
+                raise ValueError("invalid checksum")
+            self.checksum = judged
         text_or_raise(self.created_at, "created_at")
         optional_text_or_raise(self.completed_at, "completed_at")
         bool_or_raise(self.encrypted, "encrypted")
@@ -1125,7 +1130,7 @@ class BackupCommandManager:
                 "error": "backup file missing",
             }
         actual_checksum = _sha256_file(path)
-        checksum_match = actual_checksum == meta.checksum
+        checksum_match = sha256_matches(actual_checksum, meta.checksum)
         size_match = path.stat().st_size == meta.size_bytes
         decoded = _archive_reads(path)
         decrypted = False

@@ -159,6 +159,14 @@ def verify_export_archive(data: bytes) -> dict[str, Any]:
 
 def member_checksums(members: dict[str, bytes]) -> dict[str, str]:
     """成员校验和：键序判定归 TS 核心，sha256 探针留本地。"""
+    if not isinstance(members, dict):
+        raise TypeError("members must be a dict")
+    for _name, _content in members.items():
+        if not isinstance(_name, str) or not _name.strip() \
+                or len(_name) > 1024:
+            raise ValueError("invalid member name")
+        if not isinstance(_content, (bytes, bytearray)):
+            raise TypeError("member content must be bytes")
     errors: dict[str, Exception] = {}
     keys: list[Any] = []
     hashes: list[str] = []

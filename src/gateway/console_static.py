@@ -363,7 +363,10 @@ def _if_none_match_matches(header: str, etag: str) -> bool:
     只认当前标签与 ``*``：旧/过期标签不命中，调用方回 200 全量
     （L06 旧 ETag 门）。
     """
-    for part in (header or "").split(","):
+    if not isinstance(header, str) or not isinstance(etag, str) \
+            or not etag:
+        return False
+    for part in header.split(","):
         candidate = part.strip()
         if candidate.startswith("W/"):
             candidate = candidate[2:].strip()

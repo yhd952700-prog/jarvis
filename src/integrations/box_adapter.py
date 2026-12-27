@@ -25,6 +25,8 @@ from src.common.box_value import (
     box_text_or_raise, box_text_value, box_url_value,
     crm_bool_or_raise, crm_limit_or_raise, crm_offset_or_raise,
 )
+from src.common.checksum_value import (
+    judged_content_md5, judged_etag, judged_sha1_hex)
 from src.common.multipart_form import MultipartField, encode_multipart_form
 from .base_adapter import (
     credential_safe_urlopen,
@@ -38,6 +40,17 @@ from .base_adapter import (
     RateLimitError,
 )
 from src.common.path_quote import quote_segment
+
+
+
+def _content_md5_or_raise(value):
+    """Content-MD5 只认真 base64/hex MD5；垃圾零调用拒绝不进头。"""
+    if value is None or value == "":
+        return ""
+    judged = judged_content_md5(value)
+    if judged is None:
+        raise ValueError("invalid box content_md5")
+    return judged
 
 
 class BoxItemType(str, Enum):
@@ -130,8 +143,8 @@ class BoxFile:
         self.owned_by = box_dict_value(self.owned_by)
         self.status = box_enum_value(
             self.status, BoxItemStatus, BoxItemStatus.ACTIVE)
-        self.sha1 = box_text_value(self.sha1, 128)
-        self.etag = box_text_value(self.etag, 128)
+        self.sha1 = judged_sha1_hex(self.sha1) or ""
+        self.etag = judged_etag(self.etag) or ""
         self.version_number = box_text_value(
             self.version_number, 128)
         self.url = box_url_value(self.url)
@@ -185,7 +198,7 @@ class BoxFolder:
         self.owned_by = box_dict_value(self.owned_by)
         self.status = box_enum_value(
             self.status, BoxItemStatus, BoxItemStatus.ACTIVE)
-        self.etag = box_text_value(self.etag, 128)
+        self.etag = judged_etag(self.etag) or ""
         self.item_status = box_enum_value(
             self.item_status, BoxItemStatus,
             BoxItemStatus.ACTIVE).value
@@ -224,7 +237,7 @@ class BoxFileVersion:
         self.modified_by = box_dict_value(self.modified_by)
         self.version_number = box_text_value(
             self.version_number, 128)
-        self.sha1 = box_text_value(self.sha1, 128)
+        self.sha1 = judged_sha1_hex(self.sha1) or ""
         self.trashed_at = box_text_value(self.trashed_at, 64)
         self.purged_at = box_text_value(self.purged_at, 64)
         self.extra = box_dict_value(self.extra)
@@ -562,8 +575,7 @@ class BoxAdapter(BaseIntegrationAdapter):
         parent_id = box_id_or_raise(parent_id, "parent_id")
         name = _upload_name(name)
         file_data = _file_bytes(file_data)
-        content_md5 = box_optional_text(content_md5, "content_md5",
-                                        128)
+        content_md5 = _content_md5_or_raise(content_md5)
         description = box_optional_text(
             description, "description", 100000, multiline=True)
         crm_bool_or_raise(preflight_check, "preflight_check")
@@ -583,8 +595,7 @@ class BoxAdapter(BaseIntegrationAdapter):
                            content_md5: str = "") -> BoxFile:
         file_id = box_id_or_raise(file_id, "file_id")
         file_data = _file_bytes(file_data)
-        content_md5 = box_optional_text(content_md5, "content_md5",
-                                        128)
+        content_md5 = _content_md5_or_raise(content_md5)
         fields = []
         if name:
             fields.append(MultipartField(

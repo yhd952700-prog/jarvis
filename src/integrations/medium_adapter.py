@@ -24,6 +24,7 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.checksum_value import judged_md5_hex
 from src.common.path_quote import quote_segment
 
 
@@ -100,6 +101,16 @@ class MediumUploadedImage:
     """Represents an uploaded image on Medium."""
     url: str
     md5: str = ""
+
+    def __post_init__(self):
+        # 垃圾 url/md5 不骑行：容器/控制字符 url 归空，
+        # md5 只认真 32hex（checksum_value 唯一权威）。
+        url = self.url.strip() if isinstance(self.url, str) else ""
+        if len(url) > 2048 or any(
+                ord(ch) < 32 or ord(ch) == 127 for ch in url):
+            url = ""
+        self.url = url
+        self.md5 = judged_md5_hex(self.md5) or ""
 
 
 class MediumAdapter(BaseIntegrationAdapter):
@@ -483,7 +494,8 @@ class MediumAdapter(BaseIntegrationAdapter):
                 )
                 result = json.loads(response_body)
 
-                if "data" not in result:
+                if not isinstance(result, dict) \
+                        or not isinstance(result.get("data"), dict):
                     raise self._handle_error(
                         "Image upload failed",
                         status_code=response.status,
