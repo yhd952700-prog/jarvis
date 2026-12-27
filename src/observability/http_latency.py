@@ -23,6 +23,7 @@ import threading
 from collections import deque
 from typing import Any, Callable, Dict, Optional
 
+from src.common import observability_value as _ov
 from src.common.percentile import percentile
 
 __all__ = [
@@ -53,8 +54,8 @@ def register_http_metrics_hooks(
 ) -> None:
     """metrics 模块 import 时调用：recorder/collector 即刻接线。"""
     global _http_prometheus_recorder, _metric_collector_getter
-    _http_prometheus_recorder = recorder
-    _metric_collector_getter = collector_getter
+    _http_prometheus_recorder = _ov.hook_or_none(recorder)
+    _metric_collector_getter = _ov.hook_or_none(collector_getter)
 
 
 def http_prometheus_recorder() -> Optional[Callable[..., None]]:
@@ -101,9 +102,7 @@ def endpoint_template(scope: Any) -> str:
         template = getattr(route, "path", None)
     except Exception:  # pragma: no cover - a malformed scope must not raise
         template = None
-    if isinstance(template, str) and template:
-        return template
-    return UNMATCHED_ENDPOINT_LABEL
+    return _ov.endpoint_label(template, UNMATCHED_ENDPOINT_LABEL)
 
 
 # ============================================================
@@ -135,16 +134,16 @@ _latency_total = 0
 def record_http_latency(endpoint: str, status_code: int, duration_seconds: float) -> None:
     """把一次请求记入内存延迟窗（永不抛错，不拖垮请求路径）。"""
     global _latency_total
-    try:
-        status_class = f"{int(status_code) // 100}xx"
-    except (TypeError, ValueError):  # pragma: no cover - 非法状态码不入窗
-        status_class = "other"
-    if status_class not in ("2xx", "3xx", "4xx", "5xx"):
-        status_class = "other"
-    try:
-        duration_ms = float(duration_seconds) * 1000.0
-    except (TypeError, ValueError):  # pragma: no cover - 非法耗时不入窗
+    # Only a real int status counts ("500"/500.9 never fabricate a
+    # 5xx); garbage duration is no observation at all (NaN/inf/
+    # negative previously entered the window and crashed snapshot).
+    status_class = _ov.status_class(status_code)
+    judged_duration = _ov.duration_seconds_or_none(duration_seconds)
+    if judged_duration is None:
         return
+    duration_ms = judged_duration * 1000.0
+    endpoint = _ov.endpoint_label(endpoint, UNMATCHED_ENDPOINT_LABEL) \
+        if endpoint != _LATENCY_OTHER_ENDPOINT else endpoint
     with _latency_lock:
         _latency_total += 1
         _latency_status_counts[status_class] = (
@@ -163,7 +162,9 @@ def record_http_latency(endpoint: str, status_code: int, duration_seconds: float
 
 def _latency_summary(samples: deque) -> Dict[str, Any]:
     """一条端点的延迟摘要（毫秒；空窗返回全零计数）。"""
-    ordered = sorted(samples)
+    ordered = sorted(
+        v for v in samples
+        if _ov.point_value_or_none(v) is not None and v >= 0)
     count = len(ordered)
     if count == 0:
         return {

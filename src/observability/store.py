@@ -20,6 +20,8 @@ from src.common.atomic_write import (
 from src.common.hash_chain import DEFAULT_HASH_ALG, HashChainStoreMixin
 from typing import Dict, List, Optional, Any
 
+from src.common import observability_value as _ov
+
 from .models import Span, Metric
 
 #: 同进程内多个 store 实例（以及多 worker 进程）的写入串行锁。
@@ -40,6 +42,9 @@ class ObservabilityStore(HashChainStoreMixin):
     _hash_chain_records_attr = "_spans"
 
     def __init__(self, storage_path: str = "data/observability/spans.json"):
+        if not isinstance(storage_path, (str, Path)) or not str(
+                storage_path).strip():
+            raise ValueError("observability storage_path must be text")
         self.storage_path = Path(storage_path)
         self.storage_path.parent.mkdir(parents=True, exist_ok=True)
         self._spans: Dict[str, Span] = {}
@@ -53,12 +58,23 @@ class ObservabilityStore(HashChainStoreMixin):
         if self.storage_path.exists():
             try:
                 data = json.loads(read_text_with_retry(self.storage_path))
-                self._spans = {
-                    k: Span.from_dict(v) for k, v in data.get("spans", {}).items()
-                }
-                self._metrics = {
-                    k: Metric.from_dict(v) for k, v in data.get("metrics", {}).items()
-                }
+                if not isinstance(data, dict):
+                    raise ValueError("observability store must be an object")
+                # One tampered row skips; it never wipes the store.
+                self._spans = {}
+                rows = data.get("spans")
+                if isinstance(rows, dict):
+                    for row in rows.values():
+                        if isinstance(row, dict):
+                            span = Span.from_dict(row)
+                            self._spans[span.span_id] = span
+                self._metrics = {}
+                rows = data.get("metrics")
+                if isinstance(rows, dict):
+                    for row in rows.values():
+                        if isinstance(row, dict):
+                            metric = Metric.from_dict(row)
+                            self._metrics[metric.name] = metric
                 self._hash_chain = data.get("hash_chain")
                 # P0-8c: NO default fallback. An envelope that declares
                 # no algorithm is UNVERIFIED, never silently read as sha256.
@@ -109,7 +125,7 @@ class ObservabilityStore(HashChainStoreMixin):
                 # Temp file + fsync + os.replace: the old full rewrite truncated
                 # the store first, so a crash mid-write lost every previously
                 # recorded span.
-                atomic_write_text(path, json.dumps(data, indent=2))
+                atomic_write_text(path, json.dumps(data, indent=2, allow_nan=False))
 
     def _merge_disk_state(self) -> None:
         """锁内重读磁盘；磁盘独有 span/metric 并回内存，同 id 以内存为准。"""
@@ -120,12 +136,20 @@ class ObservabilityStore(HashChainStoreMixin):
             raise ValueError(
                 f"可观测性存储结构不合法（{self.storage_path}）：期望 JSON 对象"
             )
-        for key, value in (data.get("spans") or {}).items():
-            if key not in self._spans:
-                self._spans[key] = Span.from_dict(value)
-        for key, value in (data.get("metrics") or {}).items():
-            if key not in self._metrics:
-                self._metrics[key] = Metric.from_dict(value)
+        rows = data.get("spans")
+        if isinstance(rows, dict):
+            for value in rows.values():
+                if isinstance(value, dict):
+                    span = Span.from_dict(value)
+                    if span.span_id not in self._spans:
+                        self._spans[span.span_id] = span
+        rows = data.get("metrics")
+        if isinstance(rows, dict):
+            for value in rows.values():
+                if isinstance(value, dict):
+                    metric = Metric.from_dict(value)
+                    if metric.name not in self._metrics:
+                        self._metrics[metric.name] = metric
 
     # ==================== Span Operations ====================
 
@@ -139,6 +163,9 @@ class ObservabilityStore(HashChainStoreMixin):
         Returns:
             The span ID
         """
+        if not isinstance(span, Span):
+            raise TypeError("emit_span expects a Span")
+        span = Span.from_dict(span.to_dict())  # re-judge mutations
         eid = span.span_id
         self._spans[eid] = span
         self._save()
@@ -146,7 +173,8 @@ class ObservabilityStore(HashChainStoreMixin):
 
     def get_span(self, span_id: str) -> Optional[Span]:
         """Get a single span by ID."""
-        return self._spans.get(span_id)
+        judged = _ov.optional_id(span_id)
+        return self._spans.get(judged) if judged else None
 
     def list_spans(self, filters: Optional[Dict[str, Any]] = None) -> List[Span]:
         """
@@ -162,6 +190,10 @@ class ObservabilityStore(HashChainStoreMixin):
         """
         spans = list(self._spans.values())
 
+        if filters is None:
+            return spans
+        if not isinstance(filters, dict):
+            return []  # garbage filters never widen to everything
         if not filters:
             return spans
 
@@ -170,10 +202,15 @@ class ObservabilityStore(HashChainStoreMixin):
             match = True
             for key, value in filters.items():
                 # Handle nested attribute filters like "attributes.color"
-                if key == "attributes" and isinstance(value, dict):
-                    span_val = span.attributes
+                if key == "attributes":
+                    if not isinstance(value, dict) or not isinstance(
+                            span.attributes, dict):
+                        match = False
+                        break
                     for k, v in value.items():
-                        if k in span_val and span_val[k] != v:
+                        # A missing attribute key is not a match.
+                        if not isinstance(k, str) or \
+                                span.attributes.get(k) != v:
                             match = False
                             break
                     if not match:
@@ -192,28 +229,45 @@ class ObservabilityStore(HashChainStoreMixin):
 
     def filter_by_name(self, name: str) -> List[Span]:
         """Filter spans by name."""
-        return [s for s in self._spans.values() if s.name == name]
+        judged = _ov.model_name(name, None)  # type: ignore[arg-type]
+        return [s for s in self._spans.values() if s.name == judged]
 
     def filter_by_trace_id(self, trace_id: str) -> List[Span]:
         """Filter spans by trace ID."""
-        return [s for s in self._spans.values() if s.trace_id == trace_id]
+        judged = _ov.optional_id(trace_id)
+        return [s for s in self._spans.values()
+                if judged and s.trace_id == judged]
 
     def filter_by_kind(self, kind: str) -> List[Span]:
         """Filter spans by kind."""
-        return [s for s in self._spans.values() if s.kind == kind]
+        judged = kind if isinstance(kind, str) and kind in _ov.SPAN_KINDS else None
+        return [s for s in self._spans.values()
+                if judged and s.kind == judged]
 
     def filter_by_parent(self, parent_span_id: str) -> List[Span]:
         """Filter spans by parent span ID."""
-        return [s for s in self._spans.values() if s.parent_span_id == parent_span_id]
+        judged = _ov.optional_id(parent_span_id)
+        return [s for s in self._spans.values()
+                if judged and s.parent_span_id == judged]
 
     def filter_by_time_range(self, start_time: int, end_time: int) -> List[Span]:
         """Filter spans by timestamp range."""
+        start = _ov.timestamp_ns_or_none(start_time)
+        end = _ov.timestamp_ns_or_none(end_time)
+        if start is None or end is None:
+            return []
         return [s for s in self._spans.values()
-                if start_time <= (s.start_time or 0) <= end_time]
+                if start <= (_ov.timestamp_ns_or_none(s.start_time) or 0)
+                <= end]
 
     def filter_by_attribute(self, key: str, value: Any) -> List[Span]:
         """Filter spans by attribute value."""
-        return [s for s in self._spans.values() if s.attributes.get(key) == value]
+        if not isinstance(key, str):
+            return []
+        return [s for s in self._spans.values()
+                if isinstance(s.attributes, dict)
+                and key in s.attributes
+                and s.attributes.get(key) == value]
 
     # ==================== Metric Operations ====================
 
@@ -227,6 +281,9 @@ class ObservabilityStore(HashChainStoreMixin):
         Returns:
             The metric ID
         """
+        if not isinstance(metric, Metric):
+            raise TypeError("emit_metric expects a Metric")
+        metric = Metric.from_dict(metric.to_dict())  # re-judge
         eid = metric.name
         self._metrics[eid] = metric
         self._save()
@@ -234,7 +291,9 @@ class ObservabilityStore(HashChainStoreMixin):
 
     def get_metric(self, metric_name: str) -> Optional[Metric]:
         """Get a single metric by name."""
-        return self._metrics.get(metric_name)
+        judged = _ov.metric_name(metric_name)
+        return self._metrics.get(judged) \
+            if judged != "unknown" or metric_name == "unknown" else None
 
     def list_metrics(self) -> List[Metric]:
         """List all metrics."""
@@ -252,12 +311,15 @@ class ObservabilityStore(HashChainStoreMixin):
         # Count by kind
         kind_counts: Dict[str, int] = {}
         for span in self._spans.values():
-            kind_counts[span.kind] = kind_counts.get(span.kind, 0) + 1
+            judged_kind = _ov.kind(span.kind)
+            kind_counts[judged_kind] = kind_counts.get(judged_kind, 0) + 1
 
         # Count status
         status_counts: Dict[str, int] = {}
         for span in self._spans.values():
-            status_counts[span.status] = status_counts.get(span.status, 0) + 1
+            judged_status = _ov.status(span.status)
+            status_counts[judged_status] = status_counts.get(
+                judged_status, 0) + 1
 
         return {
             "total_spans": span_count,
