@@ -16,8 +16,10 @@ from ..tasks._queue_paths import resolve_sqlite_store
 from .audit import AutomationAudit
 from .confirm import SqliteConfirmationBroker
 from .contracts import BackendKind
-from .estop import EmergencyStop, get_emergency_stop
+from .estop import EmergencyStop, HotkeyRegistration, get_emergency_stop
 from .gate import AutomationGate, GateDecision
+from ..common.automation_value import (
+    clean_detail, clean_label, identity_or_none, verdict_flag)
 from ..computer.guard import Guard
 from .sessions import AutomationSessionRegistry, get_session_registry
 
@@ -77,16 +79,25 @@ def build_automation_tools(
 
     # 本机桌面控制默认关、逐 Space 开：缺 space_id 时 Space 闸关闭，
     # 工具列表为空（fail-closed），与三重闸同一语义。
-    decision: GateDecision = (gate or AutomationGate()).evaluate(
-        principal, metadata=metadata, space_id=space_id
-    )
-    if not decision.allowed:
+    # automation-check-b: an injected gate returning garbage
+    # (allowed="false", a dict, None) registers zero tools --
+    # only a judged GateDecision whose as_dict reads open opens.
+    try:
+        decision = (gate if gate is not None
+                    else AutomationGate()).evaluate(
+            principal, metadata=metadata, space_id=space_id)
+    except Exception:  # noqa: BLE001 - gate failure reads closed
+        return []
+    if not isinstance(decision, GateDecision) \
+            or decision.as_dict()["allowed"] is not True:
         return []
 
-    registry = registry or get_session_registry()
-    estop = estop or get_emergency_stop()
-    broker = broker or get_confirmation_broker()
-    audit = audit or AutomationAudit()
+    registry = registry if registry is not None \
+        else get_session_registry()
+    estop = estop if estop is not None else get_emergency_stop()
+    broker = broker if broker is not None \
+        else get_confirmation_broker()
+    audit = audit if audit is not None else AutomationAudit()
 
     # 只有闸门放行后才尝试接入真实热键；默认环境变量缺省 → 不注册。
     from .hotkey_windows import configure_from_env
@@ -94,11 +105,16 @@ def build_automation_tools(
     configure_from_env(estop)
 
     def _json(payload: Dict[str, Any]) -> str:
-        return json.dumps(payload, ensure_ascii=False, default=str)
+        # Never default=str: a garbage payload value must not
+        # repr-ride a secret into the tool result.
+        return json.dumps(clean_detail(payload), ensure_ascii=False,
+                          default=lambda _value: None)
 
     def open_session(backend: str = "", **kwargs: Any) -> str:
         """打开自动化会话（native 真后端；fake 仅测试注入不经此面）。"""
-        requested = str(backend or kwargs.get("backend") or decision.backend_kind.value)
+        raw = backend if backend != "" else kwargs.get("backend", "")
+        requested = identity_or_none(raw) if raw != "" \
+            else decision.backend_kind.value
         if requested != decision.backend_kind.value:
             return _json({"status": "error", "error": "backend_not_allowed"})
         from ..computer.backends import (
@@ -109,7 +125,8 @@ def build_automation_tools(
         try:
             backend_impl = create_computer_backend(BackendKind(requested))
         except ComputerBackendUnavailable as exc:
-            return _json({"status": "error", "error": str(exc)})
+            return _json({"status": "error",
+                          "error": f"backend_unavailable:{type(exc).__name__}"})
         # 允许清单由运维配置，绝不接受模型自带参数；默认空 → 不能执行任何目标。
         session = registry.open(
             principal=principal,
@@ -124,25 +141,42 @@ def build_automation_tools(
 
     def close_session(session_id: str = "", **kwargs: Any) -> str:
         """关闭当前主体的自动化会话（不传 session_id 时关闭全部）。"""
-        sid = str(session_id or kwargs.get("session") or "")
-        if sid:
+        # Only an absent id closes all; falsy/container garbage
+        # (0/False/[]/{...}) must never close every session.
+        raw = session_id if session_id != "" \
+            else kwargs.get("session", "")
+        if raw != "":
+            sid = identity_or_none(raw)
+            if sid is None:
+                return _json({"status": "error",
+                              "error": "invalid_session_id",
+                              "closed": 0})
             closed = registry.close(sid, principal=principal)
-            return _json({"status": "ok", "closed": 1 if closed else 0})
-        return _json({"status": "ok", "closed": registry.close_all(principal=principal)})
+            return _json({"status": "ok",
+                          "closed": 1 if closed is True else 0})
+        return _json({"status": "ok",
+                      "closed": registry.close_all(principal=principal)})
 
     def session_status() -> str:
         """返回会话、急停与闸门的真实状态。"""
         payload = registry.status(principal=principal)
+        if type(payload) is not dict:
+            payload = {"principal": "", "sessions": []}
+        registration = getattr(estop, "registration", None)
         payload["emergency_stop"] = {
-            "active": estop.active,
+            "active": verdict_flag(getattr(estop, "active", None)),
             "registration": (
                 {
-                    "registered": estop.registration.registered,
-                    "combo": estop.registration.combo,
-                    "reason": estop.registration.reason,
-                    "attempts": [dict(item) for item in estop.registration.attempts],
+                    "registered": verdict_flag(registration.registered),
+                    "combo": identity_or_none(registration.combo),
+                    "reason": clean_label(registration.reason, 200),
+                    "attempts": [
+                        clean_detail(item)
+                        for item in registration.attempts[:16]
+                    ] if type(registration.attempts) in (list, tuple)
+                    else [],
                 }
-                if estop.registration
+                if isinstance(registration, HotkeyRegistration)
                 else None
             ),
         }
@@ -151,7 +185,11 @@ def build_automation_tools(
 
     def emergency_stop(reason: str = "manual", **kwargs: Any) -> str:
         """触发急停：置取消令牌、冻结全部会话、清理修饰键残留。"""
-        report = estop.trigger(str(reason or kwargs.get("reason") or "manual"))
+        raw = reason if reason != "manual" \
+            else kwargs.get("reason", reason)
+        report = estop.trigger(clean_label(raw, 200) or "manual")
+        if type(report) is not dict:
+            report = {"stopped": True, "reason": "manual"}
         report["frozen_sessions"] = registry.freeze_all("emergency_stop")
         return _json({"status": "ok", "emergency_stop": report})
 

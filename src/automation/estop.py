@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import threading
 import time
-from src.common.automation_value import clean_hotkeys, clean_label, verdict_flag
+from src.common.automation_value import (
+    clean_detail, clean_hotkeys, clean_label, verdict_flag)
 from src.common.estop_value import combo_or_none, registrar_ok, release_ok, releaser_ok
 from src.common.hotkey_value import clean_attempts, timeout_or_none
 from dataclasses import dataclass
@@ -107,7 +108,7 @@ class EmergencyStop:
         with self._lock:
             if registrar is self._registrar:
                 return True
-            if self._registration is not None and self._registration.registered and replace is not True:
+            if self.registration is not None and self.registration.registered and replace is not True:
                 return False
             self._registrar = registrar
             self._registration = None
@@ -125,10 +126,10 @@ class EmergencyStop:
 
     def _register_locked(self) -> HotkeyRegistration:
         with self._lock:
-            if self._registration is not None and self._registration.registered:
-                return self._registration
+            if self.registration is not None and self.registration.registered:
+                return self.registration
         attempts: List[Dict[str, object]] = []
-        if self._registrar is None:
+        if self._registrar is None or not registrar_ok(self._registrar):
             registration = HotkeyRegistration(
                 registered=False,
                 attempts=(),
@@ -136,7 +137,8 @@ class EmergencyStop:
             )
             self._registration = registration
             return registration
-        if not self._hotkeys:
+        hotkeys = clean_hotkeys(self._hotkeys)
+        if not hotkeys:
             registration = HotkeyRegistration(
                 registered=False,
                 attempts=(),
@@ -145,13 +147,17 @@ class EmergencyStop:
             self._registration = registration
             return registration
 
-        for combo in self._hotkeys:
+        for combo in hotkeys:
             label = "+".join(combo)
             try:
                 ok = self._call_register(combo)
             except Exception as exc:  # noqa: BLE001 - 注册失败要上报，不能吞
-                message = f"{type(exc).__name__}: {exc}"[:200]
-                attempts.append({"combo": label, "ok": False, "error": message})
+                # Redacted text only: exception text may carry
+                # secrets, but the failure stays reported.
+                attempts.append({"combo": label, "ok": False,
+                                 "error": clean_label(
+                                     f"{type(exc).__name__}: {exc}",
+                                     200)})
                 continue
             attempts.append({"combo": label, "ok": ok})
             if ok:
@@ -177,7 +183,7 @@ class EmergencyStop:
 
         with self._lock:
             registrar = self._registrar
-            registration = self._registration
+            registration = self.registration
             if registrar is None or registration is None or not registration.registered:
                 return {"unregistered": False, "reason": "not_registered"}
             self._registration = None
@@ -196,7 +202,8 @@ class EmergencyStop:
             return {
                 "unregistered": False,
                 "reason": f"unregister_failed:{type(exc).__name__}",
-                "error": str(exc)[:200],
+                "error": clean_label(
+                    f"{type(exc).__name__}: {exc}", 200),
                 "combo": registration.combo,
             }
         if not release_ok(released):
@@ -211,12 +218,20 @@ class EmergencyStop:
 
     @property
     def registration(self) -> Optional[HotkeyRegistration]:
-        return self._registration
+        # Tampered state reads unregistered, never crashes/fakes.
+        return self._registration \
+            if isinstance(self._registration, HotkeyRegistration) \
+            else None
 
     # ---------------------------------------------------------------- 急停
+    def _event_or_new(self) -> threading.Event:
+        if not isinstance(self._event, threading.Event):
+            self._event = threading.Event()
+        return self._event
+
     def trigger(self, reason: str = "manual") -> Dict[str, object]:
         with self._lock:
-            self._event.set()
+            self._event_or_new().set()
             self._triggered_at = time.time()
         # Dual-engine sidecar: a started (or still-starting) sidecar
         # is latched stopped so budget/lease/routine decisions fail
@@ -232,10 +247,10 @@ class EmergencyStop:
                 emergency_stop_default_sidecar,
             )
 
-            sidecar = dict(emergency_stop_default_sidecar())
+            sidecar = clean_detail(emergency_stop_default_sidecar())
         except Exception as exc:  # noqa: BLE001 - report, do not hide
-            sidecar = {"latched": False,
-                       "error": f"{type(exc).__name__}: {exc}"[:200]}
+            sidecar = {"latched": False, "error": clean_label(
+                f"{type(exc).__name__}: {exc}", 200)}
         return {
             "stopped": True,
             "reason": clean_label(reason, 200) or "manual",
@@ -246,22 +261,24 @@ class EmergencyStop:
 
     @property
     def active(self) -> bool:
-        return self._event.is_set()
+        # Garbage event state reads stopped (fail-closed).
+        return self._event.is_set() \
+            if isinstance(self._event, threading.Event) else True
 
     def reset(self) -> None:
         with self._lock:
-            self._event.clear()
+            self._event_or_new().clear()
             self._triggered_at = None
 
     def wait(self, timeout: Optional[float] = None) -> bool:
         """阻塞等待急停触发（可被取消令牌复用）。"""
 
         if timeout is None:
-            return self._event.wait()
+            return self._event_or_new().wait()
         judged = timeout_or_none(timeout, 0.0, 86400.0)
         if judged is None:
             raise ValueError("invalid_wait_timeout")
-        return self._event.wait(judged)
+        return self._event_or_new().wait(judged)
 
     # ---------------------------------------------------------------- 修饰键
     def clear_modifiers(self) -> Dict[str, object]:

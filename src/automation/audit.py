@@ -10,7 +10,7 @@ from src.common.hash_chain import sha256_text as _sha256_text
 from typing import Any, Dict, Mapping, Optional
 
 from ..common.audit_value import flag_true, token_or_none
-from ..common.redaction import _is_secret_key
+from ..common.redaction import _is_secret_key, contains_secret
 from ..kernels.audit import AuditEventType, AuditScope
 from .contracts import ElementInfo, Observation, WindowInfo
 
@@ -38,7 +38,7 @@ def _strict_int(value: Any, *, optional: bool = False,
                 minimum: Optional[int] = None) -> Optional[int]:
     if value is None and optional:
         return None
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         raise ValueError("garbage integer in automation audit")
     if abs(value) > 10 ** 18 or (minimum is not None and value < minimum):
         raise ValueError("garbage integer in automation audit")
@@ -48,7 +48,7 @@ def _strict_int(value: Any, *, optional: bool = False,
 def _opt_digest(value: Any) -> Optional[Dict[str, Any]]:
     if value is None or value == "":
         return None
-    if not isinstance(value, str):
+    if type(value) is not str:
         raise ValueError("garbage text in automation audit")
     return _text_digest(value)
 
@@ -100,13 +100,13 @@ def _sanitize_param(key: str, value: Any, _depth: int = 0,
     """
     if _depth > _MAX_PARAM_DEPTH:
         raise ValueError("automation params nested too deep")
-    if isinstance(key, str) and _is_secret_key(key):
+    if type(key) is str and _is_secret_key(key):
         return "[redacted]"
-    if isinstance(value, str):
+    if type(value) is str:
         return _text_digest(value)
-    if isinstance(value, bool) or value is None:
+    if type(value) is bool or value is None:
         return value
-    if isinstance(value, (int, float)):
+    if type(value) in (int, float):
         if isinstance(value, int) and abs(value) > 10 ** 18:
             return "[truncated]"
         if isinstance(value, float) and (
@@ -119,7 +119,7 @@ def _sanitize_param(key: str, value: Any, _depth: int = 0,
                 return {"normalized": round(number, 4)}
             return {"invalid_coordinate": True}
         return value
-    if isinstance(value, Mapping):
+    if type(value) is dict:
         seen = _seen if _seen is not None else set()
         if id(value) in seen:
             raise ValueError("automation params contain a cycle")
@@ -129,21 +129,29 @@ def _sanitize_param(key: str, value: Any, _depth: int = 0,
         try:
             out: Dict[str, Any] = {}
             for item_key, item_value in value.items():
-                if not isinstance(item_key, str) or len(item_key) > 256:
+                if type(item_key) is not str or len(item_key) > 256:
                     raise ValueError("garbage automation param key")
-                out[item_key] = _sanitize_param(
+                # A secret used as a param *name* must not ride
+                # plaintext either; hash-shaped keys keep only a
+                # correlation digest.
+                safe_key = item_key
+                if contains_secret(item_key) or any(
+                        char.isspace() or ord(char) < 32
+                        for char in item_key):
+                    safe_key = "sha256:" + _sha256_text(item_key)[:16]
+                out[safe_key] = _sanitize_param(
                     item_key, item_value, _depth + 1, seen)
             return {name: out[name] for name in sorted(out)}
         finally:
             seen.discard(id(value))
-    if isinstance(value, (list, tuple, set, frozenset)):
+    if type(value) in (list, tuple, set, frozenset):
         if len(value) > 10000:
             raise ValueError("automation params too large")
         parts = []
         for item in list(value)[:1000]:
             cleaned = _sanitize_param(key, item, _depth + 1, _seen)
             parts.append(repr(cleaned)[:512])
-        if isinstance(value, (set, frozenset)):
+        if type(value) in (set, frozenset):
             parts.sort()
         return {"items": len(value),
                 "sha256": _sha256_text("\n".join(parts))}
@@ -185,27 +193,41 @@ class AutomationAudit:
     ) -> str:
         """写入一条 AUTOMATION_ACTION 事件，返回 event_id。失败即抛异常。"""
         try:
-            clean_principal = token_or_none(principal)
-            clean_action = token_or_none(action)
-            clean_outcome = token_or_none(outcome)
-            clean_target = token_or_none(target) if target else ""
-            clean_stage = stage if stage in _STAGES else None
+            clean_principal = token_or_none(principal) \
+                if type(principal) is str else None
+            clean_action = token_or_none(action) \
+                if type(action) is str else None
+            clean_outcome = token_or_none(outcome) \
+                if type(outcome) is str else None
+            clean_target = token_or_none(target) \
+                if type(target) is str and target else \
+                ("" if target == "" else None)
+            clean_stage = stage if type(stage) is str \
+                and stage in _STAGES else None
             clean_step = _strict_int(step_no, minimum=0)
             if (clean_principal is None or clean_action is None
                     or clean_outcome is None or clean_target is None
                     or clean_stage is None
-                    or not isinstance(session_id, str)
-                    or not isinstance(target_ref, str)
-                    or not isinstance(fingerprint, str)
+                    or type(session_id) is not str
+                    or type(target_ref) is not str
+                    or type(fingerprint) is not str
                     or len(fingerprint) > 256
                     or (expected_focus is not None
-                        and not isinstance(expected_focus, str))
-                    or (error is not None and not isinstance(error, str))
+                        and type(expected_focus) is not str)
+                    or (error is not None and type(error) is not str)
                     or (reversibility is not None
-                        and token_or_none(reversibility) is None)
+                        and (type(reversibility) is not str
+                             or token_or_none(reversibility) is None))
                     or (params is not None
-                        and not isinstance(params, Mapping))):
+                        and type(params) is not dict)):
                 raise ValueError("garbage automation audit shape")
+            # Only a real sha256 fingerprint rides plaintext; any
+            # other caller string is digested, never stored raw.
+            clean_fingerprint = fingerprint if (
+                len(fingerprint) == 64 and all(
+                    char in "0123456789abcdef"
+                    for char in fingerprint)) else (
+                _sha256_text(fingerprint) if fingerprint else "")
             details: Dict[str, Any] = {
                 "stage": clean_stage,
                 "session": _text_digest(session_id),
@@ -217,8 +239,8 @@ class AutomationAudit:
                     _text_digest(expected_focus)
                     if expected_focus is not None else None
                 ),
-                "action_fingerprint": fingerprint,
-                "params": _sanitize_param("params", dict(params or {})),
+                "action_fingerprint": clean_fingerprint,
+                "params": _sanitize_param("params", params or {}),
             }
             if reversibility is not None:
                 details["reversibility"] = token_or_none(reversibility)
@@ -234,10 +256,11 @@ class AutomationAudit:
         except AutomationAuditError:
             raise
         except Exception as exc:  # noqa: BLE001 - fail-closed，必须向上抛
-            raise AutomationAuditError(f"审计写入失败: {type(exc).__name__}") from exc
+            raise AutomationAuditError(
+                f"审计写入失败: {type(exc).__name__}") from None
 
         event_id = getattr(event, "event_id", "")
-        return event_id if isinstance(event_id, str) else ""
+        return event_id if type(event_id) is str else ""
 
     def record_observation(
         self,
@@ -256,31 +279,45 @@ class AutomationAudit:
         """
 
         try:
-            clean_principal = token_or_none(principal)
-            clean_outcome = token_or_none(outcome)
+            clean_principal = token_or_none(principal) \
+                if type(principal) is str else None
+            clean_outcome = token_or_none(outcome) \
+                if type(outcome) is str else None
             if clean_principal is None or clean_outcome is None:
                 raise ValueError("garbage automation audit shape")
-            if not isinstance(observation.windows, (tuple, list)) \
-                    or not isinstance(observation.elements, (tuple, list)):
+            if type(observation.windows) not in (tuple, list) \
+                    or type(observation.elements) not in (tuple, list) \
+                    or not all(isinstance(item, WindowInfo)
+                               for item in observation.windows) \
+                    or not all(isinstance(item, ElementInfo)
+                               for item in observation.elements) \
+                    or (observation.foreground is not None
+                        and not isinstance(
+                            observation.foreground, WindowInfo)):
                 raise ValueError("garbage observation shape")
             windows = tuple(observation.windows)
             elements = tuple(observation.elements)
             if len(windows) > 10000 or len(elements) > 100000:
                 raise ValueError("observation too large")
             captured = observation.captured_at
-            if isinstance(captured, bool) \
-                    or not isinstance(captured, (int, float)) \
+            if type(captured) not in (int, float) \
                     or captured != captured \
                     or abs(float(captured)) == float("inf") \
                     or not 0 <= float(captured) <= 4102444800:
                 raise ValueError("garbage captured_at")
             backend = token_or_none(observation.backend) \
-                if observation.backend else ""
+                if type(observation.backend) is str \
+                and observation.backend else \
+                ("" if observation.backend == "" else None)
             scope_value = getattr(observation.scope, "value", None)
             digest = observation.digest()
-            if backend is None or token_or_none(scope_value) is None \
-                    or not isinstance(digest, str) or len(digest) > 256:
+            if backend is None or type(scope_value) is not str \
+                    or token_or_none(scope_value) is None \
+                    or type(digest) is not str or len(digest) > 256:
                 raise ValueError("garbage observation shape")
+            if not (len(digest) == 64 and all(
+                    char in "0123456789abcdef" for char in digest)):
+                digest = _sha256_text(digest)
             details: Dict[str, Any] = {
                 "stage": "observation",
                 "backend": backend,
@@ -324,7 +361,8 @@ class AutomationAudit:
         except AutomationAuditError:
             raise
         except Exception as exc:  # noqa: BLE001 - fail-closed，必须向上抛
-            raise AutomationAuditError(f"审计写入失败: {type(exc).__name__}") from exc
+            raise AutomationAuditError(
+                f"审计写入失败: {type(exc).__name__}") from None
 
         event_id = getattr(event, "event_id", "")
-        return event_id if isinstance(event_id, str) else ""
+        return event_id if type(event_id) is str else ""

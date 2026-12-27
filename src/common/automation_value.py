@@ -9,6 +9,12 @@ tickets issued for bool/float steps and repr session identities,
 garbage consume crashed instead of refusing, and garbage audit
 rows crashed replay.  Write faces refuse; read faces clean.
 Label/step/flag judgement delegates to ``action_value``.
+
+automation-check-b: decision consumption (gate/guard verdict
+objects), tool arguments, ticket tokens and result detail were
+still bool()/str()-read -- allowed="false" registered tools and
+executed actions, falsy garbage session ids closed every
+session, and container reasons/details repr-rode secrets.
 """
 from __future__ import annotations
 
@@ -19,12 +25,14 @@ from .action_value import (
     finite_time_or_none, flag_or_false, step_or_none, text_or_none,
 )
 from .policy_value import strict_int
+from .redaction import redact_secrets, redact_text
 
 __all__ = [
-    "clean_count_or_zero", "clean_hotkeys", "clean_label",
-    "clean_params", "clean_replay_text", "clean_timestamp",
-    "flag_or_false", "identity_or_none", "kind_or_unknown",
-    "preview_or_none", "step_or_none", "verdict_flag",
+    "clean_count_or_zero", "clean_detail", "clean_hotkeys",
+    "clean_label", "clean_params", "clean_replay_text",
+    "clean_timestamp", "decision_open", "flag_or_false",
+    "identity_or_none", "kind_or_unknown", "preview_or_none",
+    "step_or_none", "verdict_flag",
 ]
 
 
@@ -35,14 +43,33 @@ def identity_or_none(value: Any) -> Optional[str]:
 
 
 def preview_or_none(value: Any, high: int = 200) -> Optional[str]:
+    if type(value) is not str:
+        return None
     text = text_or_none(value, 2000)
     return None if text is None else text[:high]
 
 
 def kind_or_unknown(value: Any) -> str:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return "unknown"
     return value.strip().lower() or "unknown"
+
+
+def decision_open(decision: Any, fields: Tuple[str, ...]) -> bool:
+    """A verdict object opens only when every named field is the
+    true boolean True; garbage objects/properties read closed,
+    never bool()-read and never crash the caller."""
+    try:
+        return all(getattr(decision, field, None) is True
+                   for field in fields)
+    except Exception:  # noqa: BLE001 - evil property reads closed
+        return False
+
+
+def clean_detail(value: Any) -> Dict[str, Any]:
+    """Result/guard detail: judged JSON copy, secret-named values
+    masked, garbage reads empty -- never a live alias or repr."""
+    return redact_secrets(clean_summary(value))
 
 
 def verdict_flag(value: Any) -> bool:
@@ -53,13 +80,12 @@ def verdict_flag(value: Any) -> bool:
 def clean_hotkeys(value: Any) -> Tuple[Tuple[str, ...], ...]:
     """Hotkey combos: a bare string is not a combo list, garbage
     keys drop the combo, never repr a key into a registration."""
-    if isinstance(value, (str, bytes)) or not isinstance(
-            value, (list, tuple)):
+    if type(value) not in (list, tuple):
         return ()
     combos = []
     for combo in value[:16]:
-        if isinstance(combo, (str, bytes)) or not isinstance(
-                combo, (list, tuple)) or not 1 <= len(combo) <= 6:
+        if type(combo) not in (list, tuple) \
+                or not 1 <= len(combo) <= 6:
             continue
         keys = [action_label_or_none(key, 32) for key in combo]
         if all(keys):
@@ -68,15 +94,17 @@ def clean_hotkeys(value: Any) -> Tuple[Tuple[str, ...], ...]:
 
 
 def clean_label(value: Any, high: int = MAX_REF) -> str:
-    return clean_text(value, high)
+    if type(value) is not str:
+        return ""
+    return redact_text(clean_text(value, high))
 
 
 def clean_replay_text(value: Any) -> str:
-    return clean_text(value, MAX_REF)
+    return clean_label(value, MAX_REF)
 
 
 def clean_params(value: Any) -> Dict[str, Any]:
-    return clean_summary(value)
+    return redact_secrets(clean_summary(value))
 
 
 def clean_timestamp(value: Any) -> float:

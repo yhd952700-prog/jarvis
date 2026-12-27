@@ -36,6 +36,9 @@ from ..common.session_value import (
     session_principal_or_none,
     session_reason_clean,
 )
+from ..common.automation_value import (
+    clean_count_or_zero, clean_detail, clean_label, decision_open,
+    identity_or_none, verdict_flag)
 from ..computer.guard import Guard
 
 #: Registry bound: closed sessions are purged first, then new
@@ -101,9 +104,11 @@ class AutomationSession:
     # ---------------------------------------------------------------- 状态
     @property
     def status(self) -> SessionStatus:
-        if self._closed:
+        if self._closed is True:
             return SessionStatus.CLOSED
-        if self._frozen or self.guard.tripped or self.estop.active:
+        if self._frozen is True \
+                or verdict_flag(getattr(self.guard, "tripped", None)) \
+                or verdict_flag(getattr(self.estop, "active", None)):
             return SessionStatus.FROZEN
         return SessionStatus.OPEN
 
@@ -112,21 +117,24 @@ class AutomationSession:
         return self._step_no
 
     def status_dict(self) -> Dict[str, object]:
+        from .contracts import BackendKind
+
+        kind = getattr(self.backend, "kind", None)
         return {
-            "session_id": self.session_id,
-            "principal": self.principal,
+            "session_id": identity_or_none(self.session_id) or "",
+            "principal": identity_or_none(self.principal) or "",
             "status": self.status.value,
-            "step_no": self._step_no,
-            "backend": getattr(self.backend, "kind", None).value
-            if getattr(self.backend, "kind", None)
-            else None,
-            "consecutive_failures": self.guard.consecutive_failures,
-            "freeze_reason": self.freeze_reason,
+            "step_no": clean_count_or_zero(self._step_no),
+            "backend": kind.value
+            if isinstance(kind, BackendKind) else None,
+            "consecutive_failures": clean_count_or_zero(
+                getattr(self.guard, "consecutive_failures", None)),
+            "freeze_reason": clean_label(self.freeze_reason, 200),
         }
 
     def close(self, reason: str = "") -> bool:
         with self._lock:
-            if self._closed:
+            if self._closed is True:
                 return False
             self._closed = True
             self.closed_at = time.time()
@@ -140,7 +148,7 @@ class AutomationSession:
         freeze_all/estop counts never recount already-frozen sessions.
         """
         with self._lock:
-            if self._closed or self._frozen:
+            if self._closed is True or self._frozen is True:
                 return False
             self._frozen = True
             self.freeze_reason = session_reason_clean(reason)
@@ -257,25 +265,43 @@ class AutomationSession:
                 return self._reject(plan, "step_out_of_order")
 
             observation = self._observe(plan)
-            decision = self.guard.check(plan, observation)
-            if not decision.allowed:
+            try:
+                decision = self.guard.check(plan, observation)
+            except Exception:  # noqa: BLE001 - guard failure closes
+                decision = None
+            # automation-check-b: allowed="false" executed before;
+            # only the true boolean True allows, garbage refuses.
+            if not decision_open(decision, ("allowed",)):
+                reason = clean_label(
+                    getattr(decision, "reason", None), 160) \
+                    or "unavailable"
                 return self._reject(
                     plan,
-                    f"guard_{decision.reason}",
+                    f"guard_{reason}",
                     observation,
-                    message=decision.message,
-                    detail=dict(decision.detail),
+                    message=clean_label(
+                        getattr(decision, "message", None), 2000),
+                    detail=clean_detail(
+                        getattr(decision, "detail", None)),
                 )
 
+            token = identity_or_none(getattr(ticket, "ticket", None))
+            if token is None:
+                return self._reject(plan, "ticket_invalid", observation)
             consumed: TicketConsumeResult = self.broker.consume(
-                ticket=ticket.ticket,
+                ticket=token,
                 principal=self.principal,
                 session_id=self.session_id,
                 step_no=plan.step_no,
                 action_fingerprint=plan.fingerprint(),
             )
             if getattr(consumed, "ok", None) is not True:
-                return self._reject(plan, f"ticket_{getattr(consumed, 'reason', '') or 'invalid'}", observation)
+                return self._reject(
+                    plan,
+                    "ticket_" + (clean_label(
+                        getattr(consumed, "reason", None), 160)
+                        or "invalid"),
+                    observation)
 
             self.guard.record_attempt()
             capability = self._capability(plan)
@@ -307,6 +333,16 @@ class AutomationSession:
                 result = AutomationActionResult(
                     status="failed", action=plan.action, ok=False,
                     error="invalid_backend_result")
+            # Tampered result fields clean before audit/return:
+            # detail secret, container error/observation and a
+            # garbage status/action never ride or crash audit.
+            result.ok = result.ok is True
+            result.status = "executed" if result.ok else "failed"
+            result.action = plan.action
+            result.error = clean_label(result.error, 2000) or None
+            result.detail = clean_detail(result.detail)
+            if not isinstance(result.observation, Observation):
+                result.observation = None
             if result.ok is True:
                 self.guard.record_success()
             else:
@@ -337,7 +373,8 @@ class AutomationSession:
             result.observation = post
             result.detail.setdefault("reversibility", capability.reversibility.value)
             if not capability.reversible:
-                result.detail["irreversible_reason"] = capability.reason
+                result.detail["irreversible_reason"] = clean_label(
+                    capability.reason, 2000)
             return result
 
     def verify(self, plan: ActionRequest, result: AutomationActionResult) -> bool:
@@ -352,8 +389,10 @@ class AutomationSession:
             observation = self._observe(plan)
         if observation is None:
             return False
-        if plan.expected_focus is not None:
-            return observation.focus == plan.expected_focus
+        expected = getattr(plan, "expected_focus", None)
+        if expected is not None:
+            return type(expected) is str \
+                and observation.focus == expected
         return True
 
     # ---------------------------------------------------------------- 回滚
@@ -400,19 +439,22 @@ class AutomationSession:
             except AutomationError as exc:
                 return self._rollback_reject(plan, exc.reason, str(exc))
 
+            token = identity_or_none(getattr(ticket, "ticket", None))
+            if token is None:
+                return self._rollback_reject(
+                    plan, "ticket_invalid", "回滚票据无效")
             consumed: TicketConsumeResult = self.broker.consume(
-                ticket=ticket.ticket,
+                ticket=token,
                 principal=self.principal,
                 session_id=self.session_id,
                 step_no=plan.step_no,
                 action_fingerprint=rollback_plan.fingerprint(),
             )
             if getattr(consumed, "ok", None) is not True:
+                reason = clean_label(
+                    getattr(consumed, "reason", None), 160) or "invalid"
                 return self._rollback_reject(
-                    plan,
-                    f"ticket_{consumed.reason}",
-                    f"回滚票据无效: {consumed.reason}",
-                )
+                    plan, f"ticket_{reason}", f"回滚票据无效: {reason}")
 
             backend_rollback = getattr(self.backend, "rollback", None)
             if backend_rollback is None:
@@ -463,7 +505,8 @@ class AutomationSession:
                 )
 
             ok = getattr(rollback_result, "ok", None) is True
-            error = getattr(rollback_result, "error", None) or (
+            error = clean_label(
+                getattr(rollback_result, "error", None), 2000) or (
                 None if ok else "rollback_incomplete"
             )
             self.audit.record_action(
@@ -487,7 +530,10 @@ class AutomationSession:
                     rollback_plan,
                     reason=str(error),
                     message=f"回滚未完成：{error}",
-                    observation=getattr(rollback_result, "observation", None),
+                    observation=getattr(rollback_result, "observation", None)
+                    if isinstance(getattr(
+                        rollback_result, "observation", None), Observation)
+                    else None,
                 )
 
             self._rolled_back.add(plan.step_no)
@@ -495,7 +541,10 @@ class AutomationSession:
                 status="executed",
                 action=rollback_plan.action,
                 ok=True,
-                observation=getattr(rollback_result, "observation", None),
+                observation=getattr(rollback_result, "observation", None)
+                if isinstance(getattr(
+                    rollback_result, "observation", None), Observation)
+                else None,
                 detail={
                     "rollback_completed": True,
                     "message": "回滚已完成",
@@ -518,7 +567,8 @@ class AutomationSession:
                 capability = declare(plan)
             except Exception:  # noqa: BLE001 - fail closed below
                 capability = None
-            if isinstance(capability, ActionCapability):
+            if isinstance(capability, ActionCapability) \
+                    and capability.action == plan.action:
                 return capability
         # 未声明/垃圾能力一律按不可逆处理：宁可不回滚，也不假装能撤，
         # 也不让垃圾 reversibility 在 describe/审计里崩 .value。
@@ -581,29 +631,36 @@ class AutomationSession:
         reason: str,
         message: str,
     ) -> AutomationActionResult:
+        step_no = clean_count_or_zero(getattr(plan, "step_no", None))
+        action = clean_label(getattr(plan, "action", None), 160) \
+            or "unknown"
+        target = getattr(plan, "target", None)
         self.audit.record_action(
             principal=self.principal,
             session_id=self.session_id,
-            step_no=plan.step_no,
-            action=f"rollback:{plan.action}",
-            target=plan.target.value,
-            target_ref=plan.target_ref,
-            expected_focus=plan.expected_focus,
-            params={"of_step": plan.step_no},
+            step_no=step_no,
+            action=f"rollback:{action}",
+            target=target.value if isinstance(target, TargetScope)
+            else "",
+            target_ref=clean_label(
+                getattr(plan, "target_ref", None), 512),
+            expected_focus=clean_label(
+                getattr(plan, "expected_focus", None), 512) or None,
+            params={"of_step": step_no},
             fingerprint="",
             outcome="deny",
             stage="rollback_intent",
-            error=reason,
+            error=clean_label(reason, 160) or "rollback_rejected",
         )
         return AutomationActionResult(
             status="rejected",
-            action=f"rollback:{plan.action}",
+            action=f"rollback:{action}",
             ok=False,
-            error=reason,
+            error=clean_label(reason, 160) or "rollback_rejected",
             detail={
                 "rollback_completed": False,
-                "message": message,
-                "of_step": plan.step_no,
+                "message": clean_label(message, 2000),
+                "of_step": step_no,
             },
         )
 
@@ -653,10 +710,9 @@ class AutomationSession:
             error=reason,
         )
         payload: Dict[str, object] = {}
-        if message:
-            payload["message"] = message
-        if detail:
-            payload.update(detail)
+        if clean_label(message, 2000):
+            payload["message"] = clean_label(message, 2000)
+        payload.update(clean_detail(detail))
         return AutomationActionResult(
             status="rejected",
             action=plan.action,
@@ -705,6 +761,8 @@ class AutomationSessionRegistry:
             estop=estop,
         )
         with self._lock:
+            if type(self._sessions) is not dict:
+                self._sessions = {}
             if len(self._sessions) >= MAX_REGISTRY_SESSIONS:
                 self.purge_closed()
             if len(self._sessions) >= MAX_REGISTRY_SESSIONS:
@@ -722,8 +780,9 @@ class AutomationSessionRegistry:
         if judged_id is None:
             return None
         with self._lock:
-            session = self._sessions.get(judged_id)
-        if session is None:
+            session = self._sessions.get(judged_id) \
+                if type(self._sessions) is dict else None
+        if not isinstance(session, AutomationSession):
             return None
         if principal is not None:
             canonical = session_principal_or_none(principal)
@@ -742,12 +801,17 @@ class AutomationSessionRegistry:
         if canonical is None:
             return 0
         with self._lock:
-            targets = [s for s in self._sessions.values() if s.principal == canonical]
+            targets = [s for s in self._sessions.values()
+                       if isinstance(s, AutomationSession)
+                       and s.principal == canonical] \
+                if type(self._sessions) is dict else []
         return sum(1 for s in targets if s.close("closed_by_request"))
 
     def freeze_all(self, reason: str) -> int:
         with self._lock:
-            targets = list(self._sessions.values())
+            targets = [s for s in self._sessions.values()
+                       if isinstance(s, AutomationSession)] \
+                if type(self._sessions) is dict else []
         return sum(1 for session in targets if session.freeze(reason))
 
     def status(self, *, principal: str) -> Dict[str, object]:
@@ -755,7 +819,10 @@ class AutomationSessionRegistry:
         if canonical is None:
             return {"principal": "", "sessions": []}
         with self._lock:
-            targets = [s for s in self._sessions.values() if s.principal == canonical]
+            targets = [s for s in self._sessions.values()
+                       if isinstance(s, AutomationSession)
+                       and s.principal == canonical] \
+                if type(self._sessions) is dict else []
         return {
             "principal": canonical,
             "sessions": [s.status_dict() for s in targets],
@@ -763,7 +830,12 @@ class AutomationSessionRegistry:
 
     def purge_closed(self) -> int:
         with self._lock:
-            closed = [sid for sid, s in self._sessions.items() if s.status is SessionStatus.CLOSED]
+            if type(self._sessions) is not dict:
+                self._sessions = {}
+                return 0
+            closed = [sid for sid, s in self._sessions.items()
+                      if isinstance(s, AutomationSession)
+                      and s.status is SessionStatus.CLOSED]
             for sid in closed:
                 self._sessions.pop(sid, None)
         return len(closed)

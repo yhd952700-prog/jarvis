@@ -23,7 +23,9 @@ import os
 from dataclasses import dataclass
 from typing import Callable, Mapping, Optional, Sequence, Tuple
 
-from src.common.automation_value import identity_or_none, kind_or_unknown, verdict_flag
+from src.common.automation_value import (
+    clean_label, decision_open, identity_or_none, kind_or_unknown,
+    verdict_flag)
 
 from .contracts import BackendKind
 
@@ -50,17 +52,50 @@ class GateDecision:
     space_open: bool = False
     space_id: str = ""
 
+    def __post_init__(self) -> None:
+        # automation-check-b: direct construction meets the same
+        # judgement as evaluate() -- allowed="false"/1/container
+        # or a sub-gate closed never reads as an open gate, and
+        # garbage kind/space/reason never repr-rides downstream.
+        for name in ("assembly_open", "backend_open",
+                     "principal_open", "space_open"):
+            object.__setattr__(
+                self, name, verdict_flag(getattr(self, name)))
+        kind = self.backend_kind
+        object.__setattr__(
+            self, "backend_kind",
+            kind if isinstance(kind, BackendKind) else None)
+        object.__setattr__(
+            self, "principal_kind", kind_or_unknown(self.principal_kind))
+        object.__setattr__(
+            self, "space_id", identity_or_none(self.space_id) or "")
+        reason_ok = type(self.reason) is str
+        object.__setattr__(self, "reason", clean_label(self.reason, 200))
+        object.__setattr__(self, "allowed", reason_ok and decision_open(self, (
+            "allowed", "assembly_open", "backend_open",
+            "principal_open", "space_open"))
+            and self.backend_kind is not None
+            and self.principal_kind == "human" and bool(self.space_id))
+
     def as_dict(self) -> dict:
+        # Tampered fields clean on read too.
+        kind = self.backend_kind
         return {
-            "allowed": self.allowed,
-            "reason": self.reason,
-            "assembly_open": self.assembly_open,
-            "backend_open": self.backend_open,
-            "principal_open": self.principal_open,
-            "space_open": self.space_open,
-            "space_id": self.space_id,
-            "backend_kind": self.backend_kind.value if self.backend_kind else None,
-            "principal_kind": self.principal_kind,
+            "allowed": type(self.reason) is str and decision_open(self, (
+                "allowed", "assembly_open", "backend_open",
+                "principal_open", "space_open"))
+            and isinstance(kind, BackendKind)
+            and kind_or_unknown(self.principal_kind) == "human"
+            and bool(identity_or_none(self.space_id)),
+            "reason": clean_label(self.reason, 200),
+            "assembly_open": verdict_flag(self.assembly_open),
+            "backend_open": verdict_flag(self.backend_open),
+            "principal_open": verdict_flag(self.principal_open),
+            "space_open": verdict_flag(self.space_open),
+            "space_id": identity_or_none(self.space_id) or "",
+            "backend_kind": kind.value
+            if isinstance(kind, BackendKind) else None,
+            "principal_kind": kind_or_unknown(self.principal_kind),
         }
 
 
