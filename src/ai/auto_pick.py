@@ -62,12 +62,12 @@ def get_auto_pick_settings(path: Optional[str] = None) -> Dict[str, Any]:
     target = path_or_none(path) if path is not None else default_settings_path()
     if target is None:
         return {"enabled": False}
-    try:
-        with open(target, "r", encoding="utf-8") as handle:
-            raw = json.load(handle)
-    except (OSError, json.JSONDecodeError):
-        return {"enabled": False}
-    if not isinstance(raw, dict):
+    # model-check c: strict bounded read (duplicate keys / NaN /
+    # symlink / oversize read unreadable -> default off).
+    from src.common.upgrade_value import read_marker_json_file
+
+    status, raw = read_marker_json_file(target)
+    if status != "ok" or raw is None:
         return {"enabled": False}
     return {"enabled": parse_bool(raw.get("enabled", False))}
 
@@ -196,10 +196,7 @@ def _discover_default(candidates: List[Dict[str, Any]]) -> Optional[Dict[str, An
         logger.warning("auto_pick: default model lookup failed", exc_info=True)
     # 回落判定（最贵已定价 / 首个 / 无）是 TS 核心的；这里只送
     # 价格事实、按返回下标取回候选本体（id/name 不进 IPC）。
-    verdict = _pick_call(
-        "reference",
-        {"candidates": [_price_fact(c) for c in candidates]},
-    )
+    verdict = _judged_reference([_price_fact(c) for c in candidates])
     _pick_raise(verdict)
     index = verdict.get("reference_index")
     return dict(candidates[index]) if index is not None else None
@@ -241,6 +238,34 @@ def _pick_call(method: str, facts: dict[str, Any]) -> dict[str, Any]:
     from src.dual_engine.model_pick import GLOBAL_SPACE, default_client
 
     return default_client().call(method, GLOBAL_SPACE, facts)
+
+
+def _judged_reference(facts: list) -> dict[str, Any]:
+    from src.common.model_value import reference_verdict_or_none
+
+    verdict = reference_verdict_or_none(
+        _pick_call("reference", {"candidates": facts}), facts)
+    if verdict is None:
+        raise ValueError("model pick verdict rejected")
+    return verdict
+
+
+def _judged_pick(difficulty: str, tokens: int, facts: list,
+                 reference: Any) -> dict[str, Any]:
+    from src.common.model_value import pick_verdict_or_none
+
+    verdict = pick_verdict_or_none(
+        _pick_call("pick", {
+            "difficulty": difficulty,
+            "estimated_tokens": tokens,
+            "candidates": facts,
+            "reference": reference,
+        }),
+        difficulty=difficulty, estimated_tokens=tokens,
+        candidates=facts, reference=reference)
+    if verdict is None:
+        raise ValueError("model pick verdict rejected")
+    return verdict
 
 
 def _pick_raise(verdict: dict[str, Any]) -> None:
@@ -287,12 +312,7 @@ def pick_model(
 
     pool = judged_pool(candidates) if candidates is not None else judged_pool(_discover_candidates())
     if not pool:
-        verdict = _pick_call("pick", {
-            "difficulty": difficulty,
-            "estimated_tokens": estimated_tokens,
-            "candidates": [],
-            "reference": None,
-        })
+        verdict = _judged_pick(difficulty, estimated_tokens, [], None)
         _pick_raise(verdict)
         return {
             "model_id": None,
@@ -307,12 +327,10 @@ def pick_model(
         }
     judged_default = judged_candidate(default_model) if default_model is not None else None
     reference = judged_default if judged_default is not None else _discover_default(pool)
-    verdict = _pick_call("pick", {
-        "difficulty": difficulty,
-        "estimated_tokens": estimated_tokens,
-        "candidates": [_price_fact(c) for c in pool],
-        "reference": _price_fact(reference) if reference is not None else None,
-    })
+    verdict = _judged_pick(
+        difficulty, estimated_tokens,
+        [_price_fact(c) for c in pool],
+        _price_fact(reference) if reference is not None else None)
     if verdict.get("error_stage") != "savings":
         _pick_raise(verdict)
     if reference is None:
