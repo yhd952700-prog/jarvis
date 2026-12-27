@@ -392,3 +392,82 @@ def fence_counter_or_none(value: Any) -> Optional[int]:
     if type(value) is not int or not 1 <= value <= FENCE_MAX:
         return None
     return value
+
+
+# --- Hermes lifecycle verdict refill shapes (e 2026-12-27) ---
+# Only the TS core's true emitted shapes refill locally; garbage
+# verdicts fail closed neutral, container repr never rides errors.
+LIFECYCLE_TITLE_N_MAX = 10 ** 6
+LIFECYCLE_SEGMENTS_MAX = 512
+LIFECYCLE_COMPONENT_MAX = 96
+
+
+def lifecycle_verdict_or_none(phase: Any, verdict: Any,
+                              text_len: int = 0) -> Optional[Dict[str, Any]]:
+    """Judged lifecycle verdict for one phase, or None if garbage."""
+    if type(verdict) is not dict:
+        return None
+    action = verdict.get("action")
+    if action == "raise":
+        source = verdict.get("source")
+        if type(source) is str and source and len(source) <= 64 \
+                and all(c.isalnum() or c == "_" for c in source):
+            return {"action": "raise", "source": source}
+        return None
+    if phase == "enabled" and action == "enabled" \
+            and type(verdict.get("enabled")) is bool:
+        return {"action": action, "enabled": verdict["enabled"]}
+    if phase in ("validate_source",) and action in ("valid", "invalid"):
+        return {"action": action}
+    if phase == "auto_title_allowed" and action == "allowed" \
+            and type(verdict.get("allowed")) is bool:
+        return {"action": action, "allowed": verdict["allowed"]}
+    if phase == "next_title":
+        if action == "empty_base":
+            return {"action": action}
+        n = verdict.get("n")
+        if action == "title" and type(n) is int \
+                and (n == 0 or 2 <= n <= LIFECYCLE_TITLE_N_MAX):
+            return {"action": action, "n": n}
+        return None
+    if phase in ("clean_label", "clean_reason"):
+        if action == "default" and phase == "clean_reason":
+            take = verdict.get("take")
+            if type(take) is int and 0 <= take <= 5:
+                return {"action": action, "take": take}
+            return None
+        segments = verdict.get("segments")
+        if action != "clean" or type(segments) is not list \
+                or len(segments) > LIFECYCLE_SEGMENTS_MAX:
+            return None
+        judged = []
+        total = 0
+        for seg in segments:
+            if type(seg) is not list or len(seg) != 2:
+                return None
+            start, end = seg
+            if type(start) is not int or type(end) is not int:
+                return None
+            if start == -1 and end == -1:
+                total += 1
+            elif 0 <= start <= end <= text_len:
+                total += end - start
+            else:
+                return None
+            if total > 120:
+                return None
+            judged.append([start, end])
+        return {"action": action, "segments": judged}
+    if phase == "safe_component" and action == "component":
+        start, end = verdict.get("start"), verdict.get("end")
+        if type(verdict.get("use_session")) is not bool \
+                or type(verdict.get("needs_digest")) is not bool \
+                or type(start) is not int or type(end) is not int \
+                or not 0 <= start <= end <= text_len \
+                or end - start > LIFECYCLE_COMPONENT_MAX \
+                or verdict["use_session"] is not (start == end):
+            return None
+        return {"action": action, "start": start, "end": end,
+                "use_session": verdict["use_session"],
+                "needs_digest": verdict["needs_digest"]}
+    return None

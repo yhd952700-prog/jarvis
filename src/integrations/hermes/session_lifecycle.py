@@ -53,12 +53,21 @@ _OFF_ALPHABET = "0falseno"
 
 
 def _judge(phase: str, params: dict[str, Any],
-           errors: dict[str, BaseException]) -> dict[str, Any]:
+           errors: dict[str, BaseException],
+           text_len: int = 0) -> dict[str, Any]:
+    from src.common.session_value import lifecycle_verdict_or_none
     from src.dual_engine.session_lifecycle_judgement import judge
 
-    verdict = judge("session_lifecycle", {"phase": phase, **params})
-    if verdict.get("action") == "raise":
-        raise errors[str(verdict.get("source"))]
+    verdict = lifecycle_verdict_or_none(
+        phase, judge("session_lifecycle", {"phase": phase, **params}),
+        text_len)
+    if verdict is None:
+        raise RuntimeError("session lifecycle verdict refused")
+    if verdict["action"] == "raise":
+        error = errors.get(verdict["source"])
+        if error is None:
+            raise RuntimeError("session lifecycle verdict refused")
+        raise error
     return verdict
 
 
@@ -101,7 +110,7 @@ def _validate_source(source: str, candidates: tuple,
     verdict = _judge(
         "validate_source", {"kind": kind, "probes": probes}, errors)
     if verdict.get("action") != "valid":
-        raise ValueError(f"{message}: {source!r}")
+        raise ValueError(message)
     return source
 
 
@@ -204,7 +213,7 @@ def _clean(value: Any, cap: Any, phase: str) -> str:
                 errors["cap_probe"] = exc
                 params["error_source"] = "cap_probe"
         params["cap"] = 120
-    verdict = _judge(phase, params, errors)
+    verdict = _judge(phase, params, errors, len(text))
     if verdict.get("action") == "default":
         return "ended"[: int(verdict["take"])]
     return "".join(
@@ -248,7 +257,7 @@ def safe_session_filename_component(session_id: str) -> str:
         else:
             classes.append(0)
     params["classes"] = classes
-    verdict = _judge("safe_component", params, errors)
+    verdict = _judge("safe_component", params, errors, len(raw))
     if verdict.get("use_session"):
         sanitized = "session"
     else:

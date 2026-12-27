@@ -101,3 +101,32 @@ principal 委托既有规范化）：
 为准）；ruff F,E9 净。存量坏行不回写不删（Hughes 已批删，须
 备份+清单+CI 绿轮）。CI 终态、全量 conftest、常驻旧树、
 Windows 真机未验。
+
+## 续批 e（Hermes 生命周期 verdict 回填）
+
+范围：`src/integrations/hermes/session_lifecycle.py` verdict
+回填面（enabled/validate/allowed/next_title/clean/component/
+raise）；双引擎信封（续批 c）、TS 判定核心不动，探针假 judge
+临时目录先实证。
+
+真缺陷与修复（判定扩唯一权威 `src/common/session_value.py`：
+`lifecycle_verdict_or_none`，只认 TS 核真发形状）：
+
+1. `enabled="false"`/容器 bool() 读真、缺字段 KeyError；
+   `allowed="false"` 同类。现只认真 bool，垃圾中性 RuntimeError。
+2. validate 错误回吐 source repr（容器 secret 骑行）、action
+   垃圾跌穿。现错误不回吐原值，action 只认 valid/invalid。
+3. next_title n 字符串/负/1/bool/天文照收（`Base (-5)`、
+   `Base (1)`），action 垃圾跌穿。现 n 只认 0 或 2..10^6 真 int。
+4. clean segments 越界/十万段产出十万字、裸串崩、take 负/巨
+   切错默认词。现段界/段数/总长 120 判定，take 0..5。
+5. component `use_session="false"` 读真、start/end 越界
+   IndexError 崩。现真 bool + 界内 + 96 封顶 + use_session
+   与空段一致；raise source 容器/未知 KeyError 现中性拒绝。
+
+验证：守卫 `tests/test_session_check_e_20261227.py` 先红 5 后
+绿 5；回归本批+前批会话守卫 21 passed，dual lifecycle 6 红
+为稀疏树缺 sidecar 既有环境（`--noconftest` 高载标注，终态
+以 CI 为准）；ruff F,E9 净。存量坏行不回写不删（Hughes 已
+批删，须备份+清单+CI 绿轮）。CI 终态、全量 conftest、常驻
+旧树、真 sidecar、Windows 真机未验。
