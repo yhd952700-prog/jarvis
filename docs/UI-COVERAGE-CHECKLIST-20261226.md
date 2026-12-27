@@ -163,3 +163,10 @@ NO-VISUAL-CHANGE: beauty6-b24 checklist finalization + three symmetry CSS fixes 
 - 量到不对称二：设置搜索/文本输入实测 fs-15（.page input[type=text] 权重高于 .set-wrap input fs-14），与设置其余输入 fs-14 不齐；修设置域输入统一 fs-14。
 - 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：真 Key 连接保存、订阅真授权、设置真保存刷新、权限档位真改与隔离、通知真到达、CI 终态。
 NO-VISUAL-CHANGE: beauty6-b26 two symmetry CSS fixes only, shape unchanged, baseline docs/visual-baseline-beauty6-b26-20261226.md.
+
+### 逐页审第三批（b27：技能页 / 工具页 / 连接应用页，设计规范横比）
+- 横比量测：三页 h2 24px、节标题 17px 左缘 x304 对齐；技能/工具卡网格同为 316x156；三页主 CTA（新建技能/添加外部工具接口/添加自定义连接器）同为 48px/fs-15 主档保留；分类 chip fs-13 两页一致。
+- 量到不对称一：技能/工具高级面板执行键 .jc-adv-run 实测 48px（ID 域 #view-skills .btn-p ctl-modal 主 CTA 规则连带盖住执行键），设置页执行键 44px；修 ID 域执行键压回 ctl（技能/工具/连接应用/保险库双端）。
+- 量到不对称二：技能/连接应用搜索输入实测 fs-15（.page input[type=search]），三页其余输入 fs-14；修搜索输入统一 fs-14。
+- 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：技能开关真启停、工具真执行、连接应用真授权连接、通知真到达、CI 终态。
+NO-VISUAL-CHANGE: beauty6-b27 two symmetry CSS fixes only, shape unchanged, baseline docs/visual-baseline-beauty6-b27-20261226.md.
