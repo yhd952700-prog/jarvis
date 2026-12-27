@@ -254,18 +254,11 @@ def _pick_raise(verdict: dict[str, Any]) -> None:
 
 
 def _savings_value(fact: dict[str, Any] | None) -> float | None:
-    if fact is None:
-        return None
-    kind = fact.get("kind")
-    if kind == "nan":
-        return float("nan")
-    if kind == "inf":
-        return float("inf")
-    if kind == "-inf":
-        return float("-inf")
-    if fact.get("neg_zero"):
-        return -0.0
-    return float(fact.get("value") or 0.0)
+    # savings-check: tampered verdict kind/value must not read
+    # as NaN/inf savings or crash; unknown reads None.
+    from src.common.savings_value import savings_fact_or_none
+
+    return savings_fact_or_none(fact)
 
 
 # ─── 主入口 ──────────────────────────────────────────────────

@@ -172,6 +172,11 @@ def savings_estimate(
 
     任一模型价格未知 → savings 为 None + 未知价，绝不报 0。
     """
+    # savings-check: bool/huge/container tokens never price.
+    from src.common.savings_value import savings_tokens
+
+    tokens_in = savings_tokens(tokens_in)
+    tokens_out = savings_tokens(tokens_out)
     actual = _estimate(actual_model, tokens_in, tokens_out, price_table)
     baseline = _estimate(baseline_model, tokens_in, tokens_out, price_table)
 
@@ -207,16 +212,17 @@ def savings_estimate(
         unknown.append(actual_model)
     if outcome.get("unknown_baseline") is True:
         unknown.append(baseline_model)
+    # savings-check: tampered outcome numbers read unknown,
+    # never NaN/inf savings or a container crash.
+    from src.common.savings_value import judged_savings
+
     return {
         "mock": outcome.get("mock") is True,
         "actual_model": actual_model,
         "baseline_model": baseline_model,
-        "actual_cost": None if outcome.get("actual_cost") is None
-        else float(outcome["actual_cost"]),
-        "baseline_cost": None if outcome.get("baseline_cost") is None
-        else float(outcome["baseline_cost"]),
-        "savings": None if outcome.get("savings") is None
-        else float(outcome["savings"]),
+        "actual_cost": judged_savings(outcome.get("actual_cost")),
+        "baseline_cost": judged_savings(outcome.get("baseline_cost")),
+        "savings": judged_savings(outcome.get("savings")),
         "pricing_status": outcome.get("pricing_status"),
         "unknown_models": unknown,
         "message": "未知价：价格表没有该模型，节省无法计算（不报 0）"

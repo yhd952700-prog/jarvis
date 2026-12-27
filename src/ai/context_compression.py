@@ -576,9 +576,12 @@ class CompressionOutcome:
 
     @property
     def tokens_saved(self) -> Optional[int]:
-        if self.tokens_before is None or self.tokens_after is None:
-            return None
-        return self.tokens_before - self.tokens_after
+        # savings-check: bool/negative/container counts read
+        # unknown, never a fabricated or crashing difference.
+        from src.common.savings_value import tokens_saved_or_none
+
+        return tokens_saved_or_none(self.tokens_before,
+                                    self.tokens_after)
 
 
 def _strip_headroom_markers(text: str) -> str:
