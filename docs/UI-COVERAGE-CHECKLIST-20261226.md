@@ -156,3 +156,10 @@ NO-VISUAL-CHANGE: beauty6-b24 checklist finalization + three symmetry CSS fixes 
 - 工作导航：桌面菜单「工作」原 view="work" 被 show 映射回聊天（空名册=创建Bot脸），手机已是 work-tasks；桌面 NAV 改 work-tasks，工作只进工作页、创建只从创建入口，守卫回归；双端真点菜单→工作页 overflow0 pageerror0。
 - 日历空框：无事件不再渲染 FullCalendar 大空列表，改空状态（图话+新建日程下一步）；重复「还没连接后端」删一剩一；fc 键统一 ctl 高、今天禁用键提对比；页标题随日历页签变「日历」（菜单独立入口感，形状不动）；双端真点 overflow0 pageerror0。
 - 未查/待连后端：真日程新建保存、真事件月/列表键、通知真到达、CI 终态。
+
+### 逐页审第二批（b26：连接模型页 / 设置页 / 权限页，设计规范横比）
+- 横比量测：三页 h2 24px、内容卡列宽 760px、输入高 44px 对齐；连接模型主按钮对（获取可用模型/连接）48px/fs-15 为主 CTA 档位、行内等高保留。
+- 量到不对称一：高级面板执行键 .jc-adv-run 实测 48px（.page .btn-p ctl-modal 后置同权重盖过声明的 ctl 高），与三页其余键 44px 不齐；修后置同权重规则压回 ctl。
+- 量到不对称二：设置搜索/文本输入实测 fs-15（.page input[type=text] 权重高于 .set-wrap input fs-14），与设置其余输入 fs-14 不齐；修设置域输入统一 fs-14。
+- 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：真 Key 连接保存、订阅真授权、设置真保存刷新、权限档位真改与隔离、通知真到达、CI 终态。
+NO-VISUAL-CHANGE: beauty6-b26 two symmetry CSS fixes only, shape unchanged, baseline docs/visual-baseline-beauty6-b26-20261226.md.
