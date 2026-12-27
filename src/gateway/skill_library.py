@@ -46,16 +46,24 @@ from .skill_store import SkillStore
 def catalog_dir() -> str:
     """本地技能库目录：库里可装的包就放在这里（目录或 .zip）。"""
     override = os.environ.get("JARVIS_SKILL_CATALOG_DIR")
-    if override:
-        return override
+    # catalog-check-d: whitespace/control env is not a directory;
+    # fall back to the default instead of scanning a bogus path.
+    if override and override.strip() and all(
+            ord(c) >= 32 for c in override):
+        return override.strip()
     return os.path.join(data_root(), "skill_catalog")
 
 
 def resolved_tier(record: Dict[str, Any]) -> str:
     """一条记录的最终来源分级（含旧记录无字段时的保守兜底）。"""
+    # catalog-check-d: container fields never ride as repr and a
+    # non-dict record reads the conservative default tier.
+    from ..common.catalog_value import label_or_empty
+    if not isinstance(record, dict):
+        record = {}
     return resolve_source_tier(
-        str(record.get("source_tier") or ""),
-        record_source=str(record.get("source") or ""),
+        label_or_empty(record.get("source_tier"), 64),
+        record_source=label_or_empty(record.get("source"), 64),
     )
 
 
@@ -304,7 +312,7 @@ def scan_catalog() -> List[Dict[str, Any]]:
                 {
                     "name": name,
                     "version": "",
-                    "error": f"{type(exc).__name__}: {exc}"[:500],
+                    "error": type(exc).__name__,  # catalog-check-d: no exc text ride
                 }
             )
         entries.append(row)
