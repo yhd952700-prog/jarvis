@@ -237,3 +237,82 @@ def export_redact_or_none(obj: Any, _depth: int = 0):
     if obj is None or isinstance(obj, (int, bool)):
         return obj
     return None
+
+
+# --- trail-check 2026-12-26: remaining trail surfaces ---------------------
+# Gateway projection, capability/state/automation/authority writers,
+# permission audit report, audit metrics and approval reconciliation
+# previously kept local shape/redaction judgements.  Probes: gateway
+# projection leaked otp/pin/dsn/x-api-key/auth_token and list details
+# bypassed it entirely; capability/state details could forge the
+# reserved action/layer and carried plain credential values into the
+# chain; automation sanitize recursed forever on cycles and recorded
+# target plaintext; authority command redaction leaked env-assignment,
+# URL-userinfo, otp/cookie/dsn/pin forms.
+
+def flag_true(value: Any) -> bool:
+    """Only a real True is true; "false"/1 never open a gate."""
+    return value is True
+
+
+def trail_details_or_none(details: Any, reserved=()) -> Optional[dict]:
+    """Bounded JSON details copy for a trail write, else None.
+
+    Reserved keys are dropped (the writer's own action/module/layer
+    wins, a caller detail can never forge them); credential fields
+    are masked and quoted secrets in string values redacted, so a
+    plain ``password=...`` value never enters the chain in clear.
+    """
+    cleaned = details_copy_or_none(details)
+    if cleaned is None:
+        return None
+    for key in reserved:
+        cleaned.pop(key, None)
+    redacted = export_redact_or_none(cleaned)
+    return redacted if isinstance(redacted, dict) else None
+
+
+def projection_redact(value: Any, *, max_items: int = 20,
+                      max_string: int = 256, max_depth: int = 4,
+                      _depth: int = 0) -> Any:
+    """Bounded HTTP projection of stored audit details.
+
+    Credential fields (shared redaction vocabulary, any separator/
+    case form) mask whole; string values go through ``redact_text``
+    before truncation; non-finite/huge numbers and unsupported
+    shapes read a placeholder, never repr, never crash.
+    """
+    if _depth > max_depth:
+        return "[truncated]"
+    if isinstance(value, dict):
+        result: dict = {}
+        items = list(value.items())
+        for key, item in items[:max_items]:
+            name = key if isinstance(key, str) else "[non-string key]"
+            if isinstance(key, str) and _is_secret_key(key):
+                result[name] = "[redacted]"
+            else:
+                result[name] = projection_redact(
+                    item, max_items=max_items, max_string=max_string,
+                    max_depth=max_depth, _depth=_depth + 1)
+        if len(items) > max_items:
+            result["_truncated_keys"] = len(items) - max_items
+        return result
+    if isinstance(value, (list, tuple)):
+        return [projection_redact(item, max_items=max_items,
+                                   max_string=max_string,
+                                   max_depth=max_depth, _depth=_depth + 1)
+                for item in list(value)[:max_items]]
+    if isinstance(value, str):
+        text = redact_text(value)
+        if len(text) > max_string:
+            return text[:max_string] + "...[truncated]"
+        return text
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return value if abs(value) <= 10 ** 18 else "[truncated]"
+    if isinstance(value, float):
+        return value if value == value and abs(value) != float("inf") \
+            else "[truncated]"
+    return "[unsupported]"

@@ -96,44 +96,77 @@ def _events_for_approval(audit_store, approval_id: str, run_id: str, action: str
         except Exception as exc:  # noqa: BLE001 - a failed lookup must not kill the run
             logger.warning("reconciliation audit lookup failed (%s): %s", correlation_id, exc)
             continue
-        for event in events or []:
-            details = event.get("details") or {}
+        if not isinstance(events, (list, tuple)):
+            logger.warning(
+                "reconciliation audit lookup returned garbage (%s)",
+                correlation_id)
+            continue
+        for event in events:
+            if not isinstance(event, dict):
+                continue
+            details = event.get("details")
+            if not isinstance(details, dict):
+                continue
             if details.get("action") != action:
                 continue
             if details.get("approval_id") != approval_id:
                 continue
-            event_id = str(event.get("event_id") or "")
-            if event_id and event_id in seen:
+            event_id = event.get("event_id")
+            if not isinstance(event_id, str) or not event_id:
                 continue
-            if event_id:
-                seen.add(event_id)
+            if event_id in seen:
+                continue
+            seen.add(event_id)
             found.append(event)
     return found
 
 
 def _event_fact(event: Dict[str, Any]) -> Dict[str, Any]:
     """The event facts the TS core judges on (ref fields + decision)."""
+    details = event.get("details")
     return {
         "event_id": event.get("event_id"),
         "seq": event.get("seq"),
         "event_hash": event.get("event_hash"),
         "timestamp": event.get("timestamp"),
         "correlation_id": event.get("correlation_id"),
-        "decision": (event.get("details") or {}).get("decision"),
+        "decision": details.get("decision")
+        if isinstance(details, dict) else None,
     }
 
 
 def _iter_approvals(workflow_store, status: str) -> List[Dict[str, Any]]:
+    """Page approvals; a store ignoring offset must not loop forever.
+
+    Trail-check: a full page repeated verbatim (offset ignored)
+    looped unboundedly, growing memory until OOM.  Repeated page
+    identity / row ids and a hard page cap fail closed instead.
+    """
     out: List[Dict[str, Any]] = []
     offset = 0
-    while True:
-        page = workflow_store.list_approvals(status=status, limit=_PAGE_SIZE, offset=offset)
+    seen_ids: set = set()
+    for _page_no in range(10000):
+        page = workflow_store.list_approvals(
+            status=status, limit=_PAGE_SIZE, offset=offset)
         if not page:
             break
-        out.extend(page)
+        if not isinstance(page, (list, tuple)):
+            raise ValueError("approval store returned garbage page")
+        for row in page:
+            if not isinstance(row, dict):
+                raise ValueError("approval store returned garbage row")
+            row_id = row.get("approval_id")
+            if isinstance(row_id, str) and row_id:
+                if row_id in seen_ids:
+                    raise ValueError(
+                        "approval pagination repeated a row (offset ignored?)")
+                seen_ids.add(row_id)
+            out.append(row)
         if len(page) < _PAGE_SIZE:
             break
         offset += _PAGE_SIZE
+    else:
+        raise ValueError("approval pagination exceeded page cap")
     return out
 
 
@@ -143,15 +176,20 @@ def _approval_fact(audit_store, approval: Dict[str, Any]) -> Dict[str, Any]:
     The row's ``space_id`` deliberately does not cross: the nightly
     run is global and travels under the ``global_legacy`` bucket.
     """
-    approval_id = str(approval.get("approval_id") or "")
-    run_id = str(approval.get("run_id") or "")
+    if not isinstance(approval, dict):
+        raise ValueError("garbage approval row")
+    approval_id = approval.get("approval_id")
+    approval_id = approval_id if isinstance(approval_id, str) else ""
+    run_id = approval.get("run_id")
+    run_id = run_id if isinstance(run_id, str) else ""
     return {
         "approval_id": approval.get("approval_id"),
         "run_id": approval.get("run_id"),
         "status": approval.get("status"),
         "decided_by": approval.get("decided_by"),
         "decided_at": approval.get("decided_at"),
-        "kind": str(approval.get("kind") or ""),
+        "kind": approval.get("kind")
+        if isinstance(approval.get("kind"), str) else "",
         "events": {
             group: [
                 _event_fact(event)
@@ -214,18 +252,25 @@ def reconcile_approval_audit(
     # itself reported in the chain section, never silently skipped.
     try:
         ok, count = audit_store.verify_integrity()
+        if ok is not True and ok is not False:
+            raise ValueError("garbage integrity verdict")
+        if isinstance(count, bool) or not isinstance(count, int) \
+                or count < 0:
+            raise ValueError("garbage integrity count")
         chain_verify: Dict[str, Any] = {
-            "verified": bool(ok),
-            "events": int(count),
+            "verified": ok,
+            "events": count,
         }
     except Exception as exc:  # noqa: BLE001 - verification failure must not kill the run
         chain_verify = {
             "verified": None,
             "events": None,
-            "error": f"{type(exc).__name__}: {exc}",
+            "error": type(exc).__name__,
         }
     try:
         coverage = audit_store.verification_coverage()
+        if not isinstance(coverage, dict):
+            raise ValueError("garbage verification coverage")
         chain_coverage: Dict[str, Any] = {
             "tail_seq": coverage.get("tail_seq"),
             "covered_through": coverage.get("covered_through"),
@@ -245,6 +290,9 @@ def reconcile_approval_audit(
             "chain_coverage": chain_coverage,
         },
     )
+    if not isinstance(verdict, dict) or not all(
+            key in verdict for key in ("totals", "gaps", "counts", "chain")):
+        raise ValueError("garbage reconciliation verdict")
     return {
         "generated_at": generated_at,
         "generated_at_text": datetime.fromtimestamp(
@@ -268,14 +316,31 @@ def default_report_path(data_dir: Optional[str] = None) -> str:
 
 
 def write_report(report: Dict[str, Any], path: str) -> str:
-    """Write the report as fsync'd JSON. The report is the evidence; the
-    audit chain itself is never touched."""
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
-        fh.write(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
-        fh.write("\n")
-        fh.flush()
-        os.fsync(fh.fileno())
+    """Write the report as fsync'd JSON, atomically.
+
+    The report is the evidence; a garbage/unserializable report or a
+    crash mid-write must leave any prior report intact, never a
+    truncated file that reads as evidence (trail-check).
+    """
+    if not isinstance(report, dict) or not isinstance(path, str) or not path:
+        raise ValueError("garbage report path")
+    text = json.dumps(report, ensure_ascii=False, indent=2,
+                      sort_keys=True, allow_nan=False) + "\n"
+    directory = os.path.dirname(path) or "."
+    os.makedirs(directory, exist_ok=True)
+    tmp_path = f"{path}.tmp-{os.getpid()}"
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
     return path
 
 

@@ -72,43 +72,19 @@ logger = logging.getLogger(__name__)
 _MAX_LIMIT = 1000
 _DEFAULT_LIMIT = 100
 
-#: Keys whose values must never leave the gateway in clear text.
-_SENSITIVE_KEYS = frozenset(
-    {
-        "api_key", "apikey", "secret", "password", "passwd", "token",
-        "access_token", "refresh_token", "authorization", "credential",
-        "credentials", "private_key", "client_secret", "cookie",
-    }
-)
-_MAX_DETAIL_STRING = 256
-_MAX_DETAIL_ITEMS = 20
-_MAX_DETAIL_DEPTH = 4
-
-
 def _redact(value: Any, depth: int = 0) -> Any:
     """Trim and mask audit ``details`` before they reach an API client.
 
-    Audit payloads are written by many subsystems and can contain credentials
-    or oversized blobs. The on-disk record stays untouched (tamper-evidence);
-    only the HTTP projection is reduced.
+    Judgement delegates to ``audit_value.projection_redact`` (shared
+    credential vocabulary + ``redact_text``); the local key list it
+    replaced leaked otp/pin/dsn/x-api-key/auth_token forms and quoted
+    secrets in string values (trail-check 2026-12-26).  The on-disk
+    record stays untouched (tamper-evidence); only the HTTP
+    projection is reduced.
     """
-    if depth > _MAX_DETAIL_DEPTH:
-        return "[truncated]"
-    if isinstance(value, dict):
-        result: Dict[str, Any] = {}
-        for key, item in list(value.items())[:_MAX_DETAIL_ITEMS]:
-            if str(key).lower() in _SENSITIVE_KEYS:
-                result[str(key)] = "[redacted]"
-            else:
-                result[str(key)] = _redact(item, depth + 1)
-        if len(value) > _MAX_DETAIL_ITEMS:
-            result["_truncated_keys"] = len(value) - _MAX_DETAIL_ITEMS
-        return result
-    if isinstance(value, (list, tuple)):
-        return [_redact(item, depth + 1) for item in list(value)[:_MAX_DETAIL_ITEMS]]
-    if isinstance(value, str) and len(value) > _MAX_DETAIL_STRING:
-        return value[:_MAX_DETAIL_STRING] + "...[truncated]"
-    return value
+    from ..common.audit_value import projection_redact
+
+    return projection_redact(value, _depth=depth)
 
 
 def _caller_identity(payload) -> tuple[str, bool]:
@@ -269,9 +245,12 @@ def _row_to_event(row) -> Dict[str, Any]:
         details = {"_unparseable_details": True}
     # The persisted row stays byte-identical (hash chain); only the projection
     # handed to an HTTP caller is redacted.
-    safe_details = _redact(details) if isinstance(details, dict) else details
-    action = details.get("action") if isinstance(details, dict) else None
-    target = details.get("target") if isinstance(details, dict) else None
+    # List/scalar details go through the same projection (they used
+    # to bypass it raw); action/target are lifted from the redacted
+    # projection, never from raw stored details.
+    safe_details = _redact(details)
+    action = safe_details.get("action") if isinstance(safe_details, dict) else None
+    target = safe_details.get("target") if isinstance(safe_details, dict) else None
     return {
         "seq": seq,
         "event_id": event_id,
@@ -969,18 +948,32 @@ def summary(
             tail = conn.execute(
                 "SELECT COALESCE(MAX(seq), 0) FROM audit_events" + where, args
             ).fetchone()[0]
-            by_outcome = {
-                r[0]: r[1] for r in conn.execute(
+            def _group_key(value):
+                if value is None:
+                    return "(none)"
+                text = _redact(str(value))
+                return text if isinstance(text, str) else "(none)"
+
+            by_outcome = {}
+            for r in conn.execute(
                     "SELECT outcome, COUNT(*) FROM audit_events" + where
-                    + " GROUP BY outcome", args
-                ).fetchall()
-            }
-            by_action_raw = conn.execute(
-                "SELECT json_extract(details, '$.action') AS a, COUNT(*) "
-                "FROM audit_events" + where + " GROUP BY a", args
-            ).fetchall()
-            by_action = {(r[0] if r[0] is not None else "(none)"): r[1]
-                         for r in by_action_raw}
+                    + " GROUP BY outcome", args).fetchall():
+                key = _group_key(r[0])
+                by_outcome[key] = by_outcome.get(key, 0) + int(r[1])
+            by_action = {}
+            for r in conn.execute(
+                    "SELECT json_extract(details, '$.action') AS a, COUNT(*) "
+                    "FROM audit_events" + where + " GROUP BY a",
+                    args).fetchall():
+                key = _group_key(r[0])
+                by_action[key] = by_action.get(key, 0) + int(r[1])
+            # Stored action text is unbounded distinct values; cap the
+            # projection (largest groups first) instead of returning
+            # an unbounded map built from chain contents.
+            if len(by_action) > 200:
+                ranked = sorted(by_action.items(), key=lambda kv: -kv[1])
+                by_action = dict(ranked[:200])
+                by_action["_truncated_groups"] = len(ranked) - 200
             correlations = conn.execute(
                 "SELECT COUNT(DISTINCT correlation_id) FROM audit_events"
                 + where, args

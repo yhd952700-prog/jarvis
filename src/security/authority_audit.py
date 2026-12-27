@@ -43,25 +43,72 @@ def _audit():
 
 
 def _principal_of(actor: Any) -> str:
-    """把各种 actor 形态收敛成审计主体字符串。"""
+    """把各种 actor 形态收敛成审计主体字符串（垃圾读 unknown，绝不 repr）。"""
+    from src.common.audit_value import token_or_none
+
     if isinstance(actor, str):
-        return actor or "unknown"
+        return token_or_none(actor) or "unknown"
+    candidates = []
     if isinstance(actor, dict):
-        for key in ("principal", "principal_id", "id", "name"):
-            value = actor.get(key)
-            if value:
-                return str(value)
-        return str(actor.get("kind") or "unknown")
-    for attr in ("principal", "principal_id", "id"):
-        value = getattr(actor, attr, None)
-        if value:
-            return str(value)
+        candidates = [actor.get(key) for key in
+                      ("principal", "principal_id", "id", "name", "kind")]
+    else:
+        candidates = [getattr(actor, attr, None)
+                      for attr in ("principal", "principal_id", "id")]
+    for value in candidates:
+        clean = token_or_none(value) if value else None
+        if clean:
+            return clean
     return "unknown"
+
+
+def _token_or_raise(value: Any, name: str) -> str:
+    from src.common.audit_value import token_or_none
+
+    clean = token_or_none(value)
+    if clean is None:
+        raise ValueError(f"garbage {name} in authority audit")
+    return clean
+
+
+def _correlation_or_none(value: Any):
+    if value is None or value == "":
+        return None
+    return _token_or_raise(value, "correlation_id")
+
+
+def _reason_or_raise(reason: Any):
+    from src.common.audit_value import message_or_none
+
+    if reason is None:
+        return None
+    clean = message_or_none(reason)
+    if clean is None:
+        raise ValueError("garbage reason in authority audit")
+    return clean
+
+
+def _categories_or_raise(categories: Any) -> list:
+    from src.common.audit_value import token_or_none
+
+    if isinstance(categories, str):
+        categories = [categories]
+    if not isinstance(categories, Iterable):
+        raise ValueError("garbage categories in authority audit")
+    out = []
+    for item in categories:
+        clean = token_or_none(item)
+        if clean is None:
+            raise ValueError("garbage categories in authority audit")
+        out.append(clean)
+        if len(out) > 100:
+            raise ValueError("too many categories in authority audit")
+    return sorted(set(out))
 
 
 _SECRET_PATTERNS = (
     # --password=xxx / --token xxx / --api-key=xxx
-    re.compile(r"(?i)(--?[a-z0-9_-]*(?:password|passwd|token|secret|api-?key)[a-z0-9_-]*)"
+    re.compile(r"(?i)(--?[a-z0-9_-]*(?:password|passwd|token|secret|api-?key|otp|pin|cookie|dsn|credential|session|private-?key|access-?key)[a-z0-9_-]*)"
                r"(\s*=\s*|\s+)(\"[^\"]*\"|'[^']*'|\S+)"),
     # sk-xxxx / bearer xxxx
     re.compile(r"(?i)\b(sk-[A-Za-z0-9_\-]{6,})"),
@@ -74,13 +121,20 @@ def redact_command(command: str) -> str:
 
     审计要求「记完整命令行（含参数）」，但不允许把 API Key / 口令写进日志。
     """
-    text = command or ""
+    if not isinstance(command, str):
+        return ""
+    text = command
     for pattern in _SECRET_PATTERNS:
         if pattern.groups == 3:
             text = pattern.sub(lambda m: f"{m.group(1)}{m.group(2)}***", text)
         else:
             text = pattern.sub(lambda m: f"{m.group(1)}***", text)
-    return text
+    # Shared redaction covers env assignments, URL userinfo,
+    # Authorization headers and labelled secrets the local flag
+    # patterns missed (trail-check).
+    from src.common.redaction import redact_text
+
+    return redact_text(text)
 
 
 def record_mode_changed(
@@ -93,6 +147,11 @@ def record_mode_changed(
     correlation_id: str | None = None,
 ):
     """G1：完全授权模式切换。"""
+    from src.common.audit_value import message_or_none
+
+    clean_reason = message_or_none(reason) if reason is not None else None
+    if reason is not None and clean_reason is None:
+        raise ValueError("garbage reason in authority audit")
     AuditEventType, AuditScope, log_event = _audit()
     return log_event(
         AuditEventType.AUTHORITY_MODE_CHANGED,
@@ -101,13 +160,13 @@ def record_mode_changed(
         "success",
         {
             "event": "authority.mode_changed",
-            "previous_mode": previous,
-            "current_mode": current,
-            "source_channel": source,
-            "reason": reason,
+            "previous_mode": _token_or_raise(previous, "previous_mode"),
+            "current_mode": _token_or_raise(current, "current_mode"),
+            "source_channel": _token_or_raise(source, "source"),
+            "reason": clean_reason,
             "pid": os.getpid(),
         },
-        correlation_id,
+        _correlation_or_none(correlation_id),
     )
 
 
@@ -122,24 +181,32 @@ def record_irreversible_allowed(
     extra: dict[str, Any] | None = None,
 ):
     """G2：完全授权模式下一条不可逆动作被放行（在执行**之前**写）。"""
+    from src.common.audit_value import text_or_none, trail_details_or_none
+
+    clean_target = text_or_none(target) if target is not None else None
+    if target is not None and clean_target is None:
+        raise ValueError("garbage target in authority audit")
+    clean_extra = trail_details_or_none(extra, reserved=(
+        "event", "action", "risk_tier", "mode", "confirm_state", "target"))
+    if clean_extra is None:
+        raise ValueError("garbage extra in authority audit")
     AuditEventType, AuditScope, log_event = _audit()
     details: dict[str, Any] = {
         "event": "authority.irreversible_allowed",
-        "action": action,
-        "risk_tier": str(tier),
+        "action": _token_or_raise(action, "action"),
+        "risk_tier": _token_or_raise(tier, "tier"),
         "mode": "full",
-        "confirm_state": confirm_state,
-        "target": target,
+        "confirm_state": _token_or_raise(confirm_state, "confirm_state"),
+        "target": clean_target,
     }
-    if extra:
-        details.update(extra)
+    details.update(clean_extra)
     return log_event(
         AuditEventType.AUTHORITY_IRREVERSIBLE_ALLOWED,
         _principal_of(actor),
         AuditScope[_SCOPE_EXECUTION],
         "authorized",
         details,
-        correlation_id,
+        _correlation_or_none(correlation_id),
     )
 
 
@@ -159,9 +226,9 @@ def record_confirm_disabled(
         "success",
         {
             "event": "authority.confirm_disabled",
-            "categories": sorted(str(c) for c in categories),
-            "source_channel": source,
-            "reason": reason,
+            "categories": _categories_or_raise(categories),
+            "source_channel": _token_or_raise(source, "source"),
+            "reason": _reason_or_raise(reason),
         },
     )
 
@@ -181,8 +248,8 @@ def record_confirm_restored(
         "success",
         {
             "event": "authority.confirm_restored",
-            "categories": sorted(str(c) for c in categories),
-            "source_channel": source,
+            "categories": _categories_or_raise(categories),
+            "source_channel": _token_or_raise(source, "source"),
         },
     )
 
@@ -200,6 +267,20 @@ def record_host_command(
     use_shell: bool = False,
 ):
     """G5：主机命令真实执行。命令行脱敏后完整保留，含参数。"""
+    from src.common.audit_value import duration_ms_or_none, flag_true, text_or_none
+
+    if not isinstance(command, str) or not command.strip():
+        raise ValueError("garbage command in authority audit")
+    clean_cwd = text_or_none(cwd) if cwd is not None else None
+    if cwd is not None and clean_cwd is None:
+        raise ValueError("garbage cwd in authority audit")
+    if exit_code is not None and (
+            isinstance(exit_code, bool) or not isinstance(exit_code, int)
+            or abs(exit_code) > 10 ** 9):
+        raise ValueError("garbage exit_code in authority audit")
+    ok, clean_duration = duration_ms_or_none(duration_ms)
+    if not ok:
+        raise ValueError("garbage duration_ms in authority audit")
     AuditEventType, AuditScope, log_event = _audit()
     return log_event(
         AuditEventType.HOST_COMMAND_EXECUTED,
@@ -209,15 +290,15 @@ def record_host_command(
         {
             "event": "host.command.executed",
             "command": redact_command(command),
-            "cwd": cwd,
+            "cwd": clean_cwd,
             "exit_code": exit_code,
-            "duration_ms": duration_ms,
-            "dangerous": bool(dangerous),
-            "confirm_state": confirm_state,
-            "use_shell": bool(use_shell),
+            "duration_ms": clean_duration,
+            "dangerous": flag_true(dangerous),
+            "confirm_state": _token_or_raise(confirm_state, "confirm_state"),
+            "use_shell": flag_true(use_shell),
             "mode": "full",
         },
-        correlation_id,
+        _correlation_or_none(correlation_id),
     )
 
 
@@ -257,25 +338,35 @@ def record_protected_touched(
     这条记录回答「谁想动、动了哪里、属于哪一类、有没有被拦下」，写失败
     也不改变调用方的拦截决定（由调用方决定是否降级）。
     """
+    from src.common.audit_value import text_or_none, trail_details_or_none
+
+    clean_path = text_or_none(path) if path is not None else None
+    if path is not None and clean_path is None:
+        raise ValueError("garbage path in authority audit")
+    if command is not None and not isinstance(command, str):
+        raise ValueError("garbage command in authority audit")
+    # Only a real False reads allowed; garbage blocked stays denied.
+    clean_blocked = blocked is not False
+    attribution = trail_details_or_none(_attribution_payload())
     AuditEventType, AuditScope, log_event = _audit()
     details: dict[str, Any] = {
         "event": "authority.protected_path_touched",
         "authority_event": "protected_path_touched",
-        "path": path,
-        "reason": reason,
-        "channel": channel,
-        "operation": operation,
+        "path": clean_path,
+        "reason": _reason_or_raise(reason),
+        "channel": _token_or_raise(channel, "channel"),
+        "operation": _token_or_raise(operation, "operation"),
         "command": redact_command(command) if command else None,
         "mode": _current_mode(),
         "would_have_blocked": True,
-        "blocked": bool(blocked),
-        "task_attribution": _attribution_payload(),
+        "blocked": clean_blocked,
+        "task_attribution": attribution,
     }
     return log_event(
         AuditEventType.AUTHORITY_PROTECTED_PATH_TOUCHED,
         _principal_of(actor),
         AuditScope[_SCOPE_EXECUTION],
-        "denied" if blocked else "allowed",
+        "denied" if clean_blocked else "allowed",
         details,
-        correlation_id,
+        _correlation_or_none(correlation_id),
     )

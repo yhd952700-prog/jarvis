@@ -84,7 +84,8 @@ def set_checkpointer_status(status: Any) -> None:
     failure must not break the verifier.
     """
     audit_checkpointer_status.set(
-        _CHECKPOINTER_STATUS_VALUES.get(str(status), -1.0)
+        _CHECKPOINTER_STATUS_VALUES.get(status, -1.0)
+        if isinstance(status, str) else -1.0
     )
 
 
@@ -117,11 +118,21 @@ def refresh_audit_metrics(with_integrity_check: bool = False) -> Dict[str, Any]:
         )
     except Exception as exc:  # pragma: no cover - defensive
         audit_evidence_status.set(0)
-        status["error"] = f"import_failed:{exc!r}"
+        status["error"] = f"import_failed:{type(exc).__name__}"
         return status
 
     try:
-        failures = int(audit_failure_count())
+        # Trail-check: garbage counts / "false" integrity must never
+        # read reachable/green; only real non-negative ints and a
+        # real True integrity verdict count.
+        if with_integrity_check is not True and \
+                with_integrity_check is not False:
+            raise ValueError("garbage with_integrity_check")
+        raw_failures = audit_failure_count()
+        if isinstance(raw_failures, bool) \
+                or not isinstance(raw_failures, int) or raw_failures < 0:
+            raise ValueError("garbage audit failure count")
+        failures = raw_failures
         # Counter 只增不减（prometheus_client 唯一权威）：按增量推进；
         # 计数源同值幂等、回退（不应发生）不减小也不误报 evidence missing。
         delta = failures - audit_failure_total.sample()
@@ -129,8 +140,13 @@ def refresh_audit_metrics(with_integrity_check: bool = False) -> Dict[str, Any]:
             audit_failure_total.inc(delta)
         status["failures"] = failures
 
-        stats = audit_stats() or {}
-        total = int(stats.get("total_events", 0))
+        stats = audit_stats()
+        if not isinstance(stats, dict):
+            raise ValueError("garbage audit stats")
+        total = stats.get("total_events", 0)
+        if isinstance(total, bool) or not isinstance(total, int) \
+                or total < 0:
+            raise ValueError("garbage audit total_events")
         audit_total_events.set(total)
         status["total_events"] = total
 
@@ -139,11 +155,14 @@ def refresh_audit_metrics(with_integrity_check: bool = False) -> Dict[str, Any]:
 
         if with_integrity_check:
             ok, _verified = verify_audit_integrity()
+            if ok is not True and ok is not False:
+                raise ValueError("garbage integrity verdict")
             audit_integrity_ok.set(1 if ok else 0)
-            status["integrity_ok"] = bool(ok)
+            status["integrity_ok"] = ok
     except Exception as exc:
         # Store was importable but a call failed -> treat as Evidence=missing.
         audit_evidence_status.set(0)
-        status["error"] = f"store_error:{exc!r}"
+        status["store_reachable"] = False
+        status["error"] = f"store_error:{type(exc).__name__}"
 
     return status

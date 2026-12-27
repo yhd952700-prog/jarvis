@@ -49,15 +49,21 @@ _LAYER = "capability"
 def _resolve_correlation_id(explicit: Optional[str] = None) -> str:
     """复用调用链上下文里的 correlation/trace id；没有则新生成一个。"""
     if explicit:
-        return explicit
+        from src.common.audit_value import token_or_none
+
+        clean = token_or_none(explicit)
+        if clean:
+            return clean
     try:
         from src.ai.observability import TraceContext
 
         ctx = TraceContext.current()
-        if ctx.correlation_id:
-            return ctx.correlation_id
-        if ctx.trace_id:
-            return ctx.trace_id
+        from src.common.audit_value import token_or_none
+
+        for candidate in (ctx.correlation_id, ctx.trace_id):
+            clean = token_or_none(candidate) if candidate else None
+            if clean:
+                return clean
     except Exception:  # pragma: no cover - 观测性模块不可用时降级
         pass
     return uuid.uuid4().hex
@@ -90,20 +96,50 @@ def emit(
         True 表示审计已写入；False 表示写入失败（已记 warning）。
     """
     try:
+        from src.common.audit_value import (
+            message_or_none, token_or_none, trail_details_or_none)
         from src.kernels.audit import AuditEventType, AuditScope, log_event
 
-        payload: Dict[str, Any] = {"action": action, "module": module, "layer": _LAYER}
-        if reason:
-            payload["reason"] = reason
-        payload.update(details)
+        # Shape judgement (trail-check): garbage identity/outcome
+        # writes nothing and reads False; details can never forge
+        # action/module/layer/reason or carry plain credentials.
+        clean_action = token_or_none(action)
+        clean_module = token_or_none(module)
+        clean_outcome = token_or_none(outcome)
+        clean_reason = message_or_none(reason)
+        if actor is None or actor == "":
+            clean_actor = _LAYER
+        else:
+            clean_actor = token_or_none(actor)
+        if correlation_id is None or correlation_id == "":
+            clean_correlation = None
+        else:
+            clean_correlation = token_or_none(correlation_id)
+            if clean_correlation is None:
+                raise ValueError("garbage correlation_id")
+        if scope is not None and not isinstance(scope, AuditScope):
+            raise ValueError("garbage scope")
+        clean_details = trail_details_or_none(
+            details, reserved=("action", "module", "layer", "reason"))
+        if (clean_action is None or clean_module is None
+                or clean_outcome is None or clean_reason is None
+                or clean_actor is None or clean_details is None):
+            raise ValueError("garbage audit shape")
+
+        payload: Dict[str, Any] = {
+            "action": clean_action, "module": clean_module,
+            "layer": _LAYER}
+        if clean_reason:
+            payload["reason"] = clean_reason
+        payload.update(clean_details)
 
         log_event(
             event_type=AuditEventType.STATE_CHANGE,
-            principal_id=actor,
+            principal_id=clean_actor,
             scope=scope if scope is not None else AuditScope.L1,
-            outcome=outcome,
+            outcome=clean_outcome,
             details=payload,
-            correlation_id=_resolve_correlation_id(correlation_id),
+            correlation_id=_resolve_correlation_id(clean_correlation),
         )
         return True
     except Exception as exc:

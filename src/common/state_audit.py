@@ -16,14 +16,25 @@ def state_change_audit(action: str, principal: str, outcome: str,
                        fallback_principal: str, log_label: str,
                        logger: Any) -> None:
     try:
+        from src.common.audit_value import token_or_none, trail_details_or_none
         from src.kernels.audit import AuditEventType, AuditScope, get_audit_store
 
+        # Details can never forge the action or carry plain
+        # credentials; garbage shapes write nothing (trail-check).
+        clean_action = token_or_none(action)
+        clean_outcome = token_or_none(outcome)
+        clean_principal = token_or_none(principal) or token_or_none(
+            fallback_principal)
+        clean_details = trail_details_or_none(details, reserved=("action",))
+        if (clean_action is None or clean_outcome is None
+                or clean_principal is None or clean_details is None):
+            raise ValueError("garbage audit shape")
         get_audit_store().log_event(
             event_type=AuditEventType.STATE_CHANGE,
-            principal_id=principal or fallback_principal,
+            principal_id=clean_principal,
             scope=AuditScope.L1,
-            outcome=outcome,
-            details={"action": action, **details},
+            outcome=clean_outcome,
+            details={"action": clean_action, **clean_details},
         )
     except Exception:  # noqa: BLE001 - 审计不可用不阻断机制本身
         logger.warning("%s: %s", log_label, action, exc_info=True)
