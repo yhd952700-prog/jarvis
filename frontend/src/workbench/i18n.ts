@@ -248,8 +248,13 @@ function startFollow(): void {
   if (timer !== null) return;
   // 250ms：宿主异步 load 渲染（work/skills/settings）与周期重渲染
   // 不走 enhancer，旧 1 秒节流下中文相位长达 1 秒，实拍整页中文；
-  // applyTo 已做 CJK 先判 + 结果缓存，单次全扫为毫秒级。
-  timer = window.setInterval(() => applyTo(document), 250);
+  // applyTo 已做 CJK 先判 + 结果缓存，单次全扫为毫秒级。页面隐藏
+  // （最小化/切标签/整夜长开）时跳 tick 不杀定时器，回页下一 tick
+  // 自恢复（b51 三处宿主轮询同口径，本处为 islands 残留）。
+  timer = window.setInterval(() => {
+    if (document.hidden) return;
+    applyTo(document);
+  }, 250);
 }
 
 function stopFollow(): void {
@@ -282,6 +287,13 @@ export function initI18n(): void {
       if (dictLoaded && i18next.language === "en") applyTo(document);
     }, 90);
   }
+  // 隐藏期跳过的异步渲染在回页瞬间补应用，不等 250ms tick，
+  // 回页用户不见中文闪帧；中文模式/词典未载不跑。
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && dictLoaded && i18next.language === "en") {
+      applyTo(document);
+    }
+  });
   if (storedLang() === "en") {
     const boot = () => {
       void ensureDict().then(() => { applyTo(document); startFollow(); });

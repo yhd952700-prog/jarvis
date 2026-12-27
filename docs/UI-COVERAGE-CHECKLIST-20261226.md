@@ -315,3 +315,8 @@ NO-VISUAL-CHANGE: beauty6-b40 owner-eye work/calendar routing status badge colla
 - [x] 真缺陷修（30类 长开性能）：页面隐藏（最小化/切走/过夜）时三处宿主定时器仍空转——600ms 3D入口按钮定位扫描、1500ms 3D办公室快照渲染轮询、30s 主机健康网络轮询；同类提醒/配对轮询早有 document.hidden 守卫，此三处漏。修三处跳 tick（不杀定时器，回页下一 tick 自恢复）；守卫 test_beauty6_b51_hidden_poll 先红3后绿，b46-b51 共27 passed --noconftest（高载标注，终态 CI）。
 - [x] sync 双入口一致；形状不动（纯轮询逻辑）。
 - [ ] 未验如实：真浏览器长开 CPU/网络实测（本地 Chromium 策略拦，待 CI artifact/浏览器恢复，不假装）；英文模式 i18n 250ms 全页扫描隐藏空转残留（islands 构建链，待重建批）；Windows/GPU；Hughes 视觉验收。
+
+## 第二十四批 beauty6-b52 英文 i18n 隐藏空转（2026-12-27）
+- [x] 真缺陷修（30类 长开性能，b51 明示残留）：英文模式 250ms 全页 DOM 翻译扫描页面隐藏时仍空转。修 i18n.ts 唯一源跳隐藏 tick（不杀定时器）+ visibilitychange 回页立即补应用不见中文闪帧；islands 重建注入（配额 Errno122 中断 secondary 构建，已还原截断文件，calendar/boot/living3d 未重建如实）；守卫 test_beauty6_b52_i18n_hidden 先红3后绿。
+- [x] sync 双入口 md5 一致 + build:sw；形状不动（纯扫描逻辑）。
+- [ ] 未验如实：真浏览器长开 CPU 实测/截图（Chromium 策略拦，待 CI artifact/软件渲染，不假装）；Windows/GPU；Hughes 视觉验收。
