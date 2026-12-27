@@ -246,6 +246,16 @@ EXTRACTED = {
     "motion-patterns": "MIT",
     "santa-method": "MIT",
     "test-collaboration": "MIT",
+    "investor-materials": "MIT",
+    "plan-canvas": "MIT",
+    "ui-canvas": "MIT",
+    "ui-demo": "MIT",
+    "blender-motion-state-inspection": "MIT",
+    "manim-video": "MIT",
+    "short-video-distribution": "MIT",
+    "yoruba-localization-testing": "MIT",
+    "taste": "MIT",
+    "taste-distillation": "MIT",
 }
 
 SUPERPOWERS = {
