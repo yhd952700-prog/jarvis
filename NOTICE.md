@@ -459,3 +459,9 @@ not bundled or redistributed.
 Chrome DevTools MCP (chrome-devtools-mcp, BSD-3-Clause):
 optional MCP preset invoked via npx with usage statistics
 disabled; not bundled or redistributed.
+
+Microsoft MarkItDown MCP (markitdown-mcp, MIT), Excel MCP Server
+(haris-musa/excel-mcp-server, MIT), DuckDuckGo MCP Server
+(nickclyde/duckduckgo-mcp-server, MIT): optional MCP presets
+invoked via uvx on the user's own machine when the owner adds
+and enables them; not bundled or redistributed.

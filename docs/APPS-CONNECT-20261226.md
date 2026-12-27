@@ -67,3 +67,17 @@ MCP 预设），本批核 Composio / Pipedream / MCP 社区服务器，
   权威，不重复预置假入口；用到时逐件接。
 - 社区长尾（Smithery/Glama 等目录）：目录本身不背书，
   逐个核许可证+安全+维护后抽单件，不整仓搬。
+
+## 续批 c（2026-12-26 晚）：社区免费本机件逐件审抽
+- 新抽三件入预设 9→12，默认停用、无账号无 Key、本机 stdio：
+  Microsoft MarkItDown MCP（MIT，uvx markitdown-mcp，文档转
+  Markdown；包仍 alpha、只 stdio 不开 HTTP 无认证面）；
+  haris-musa Excel MCP（MIT，uvx excel-mcp-server stdio
+  --allow-dir . 限目录、宏写默认关）；nickclyde DuckDuckGo
+  MCP（MIT，uvx duckduckgo-mcp-server，免费搜索读页、
+  私网 URL 默认不放行）。NOTICE 同轮登记。
+- 拒/延：Everything 仅测试件不预置；SQLite/PostgreSQL/
+  Puppeteer/Redis 等官方归档件不预置（归档无维护，数据库
+  归既有工具权威、浏览器归 Playwright）；AGPL 搜索件
+  （agent-web-search）特殊许可证拒；OpenSERP 需另起服务
+  延后；Desktop Commander/Serena 与终端/编码面重复延后。

@@ -102,3 +102,14 @@ def test_vendor_preset_shapes():
     problems = vp.validate_vendor_presets(supported_providers="openai")
     assert not any("预设 openai 的 provider" in p for p in problems)
     assert any("预设 deepseek 的 provider" in p for p in problems)
+
+
+def test_free_local_mcp_presets_c():
+    ids = [p["id"] for p in mp.PRESETS]
+    assert len(ids) == 12 and len(set(ids)) == 12
+    for pid in ("markitdown", "excel", "duckduckgo"):
+        preset = mp.get_preset(pid)
+        assert preset["command"] == "uvx"
+        assert preset["requires_credential"] is False
+        assert preset["env"] is None
+    assert "--allow-dir" in mp.get_preset("excel")["args"]

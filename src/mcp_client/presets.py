@@ -1,4 +1,4 @@
-"""MCP 预置服务目录（常用服务 9 卡）：后端唯一真源。
+"""MCP 预置服务目录（常用服务 12 卡）：后端唯一真源。
 
 此前 6 卡只活在侧聊固定名 HTML 的前端硬编码里，integration 无此
 目录——前端硬编码与后端注册面两套真相。本模块把目录收回后端：
@@ -162,6 +162,45 @@ PRESETS: List[Dict[str, Any]] = [
         # 关使用统计：不向 Google 回传用量。
         "args": ["-y", "chrome-devtools-mcp@latest",
                  "--no-usage-statistics"],
+        "env": None,
+        "requires_credential": False,
+        "credential_env": "",
+        "credential_ref": "",
+    },
+    {
+        "id": "markitdown",
+        "name": "markitdown",
+        "title": "文档转 Markdown",
+        "description": "微软 MarkItDown MCP（MIT），本机把 PDF/Word/Excel/PPT 转 Markdown；添加后默认停用。",
+        "transport": "stdio",
+        "command": "uvx",
+        "args": ["markitdown-mcp"],
+        "env": None,
+        "requires_credential": False,
+        "credential_env": "",
+        "credential_ref": "",
+    },
+    {
+        "id": "excel",
+        "name": "excel",
+        "title": "Excel 表格",
+        "description": "社区 Excel MCP（MIT），本机建/读/改 Excel 图表公式透视表；添加后默认停用，可改命令加 --allow-dir 限目录。",
+        "transport": "stdio",
+        "command": "uvx",
+        "args": ["excel-mcp-server", "stdio", "--allow-dir", "."],
+        "env": None,
+        "requires_credential": False,
+        "credential_env": "",
+        "credential_ref": "",
+    },
+    {
+        "id": "duckduckgo",
+        "name": "duckduckgo",
+        "title": "免费搜索",
+        "description": "社区 DuckDuckGo MCP（MIT），无账号无 Key 本机搜索读页；添加后默认停用。",
+        "transport": "stdio",
+        "command": "uvx",
+        "args": ["duckduckgo-mcp-server"],
         "env": None,
         "requires_credential": False,
         "credential_env": "",
