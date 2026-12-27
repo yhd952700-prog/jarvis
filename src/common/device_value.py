@@ -1,0 +1,113 @@
+"""Device shape judgement (device-check 2026-12-27).
+
+Single authority for residual device shapes not covered by
+pairing/heartbeat/token judgement: write-face timestamps and
+secret hashes, stored id lists, online-id sets, owner/root
+flags, audit fields and collection totals. Garbage fails
+closed: ``"false"`` never proves owner/root/available/audit,
+containers never ride as repr, a bare string never splits
+into characters. Epoch/text judgement delegates to
+heartbeat_value / token_value.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any, Dict, List, Set
+
+from .heartbeat_value import heartbeat_text, now_or_default
+from .pairing_value import device_id_or_none
+from .token_value import optional_label_or_none
+
+_HASH_RE = re.compile(r"[^\s]{16,128}")
+MAX_ID_LIST = 1000
+_SENSITIVE_KEYS = ("secret", "password")
+_SENSITIVE_SUFFIXES = ("_token", "_key", "_hash", "_code_hash")
+
+
+def device_now(value: Any) -> float:
+    """Injected now: garbage reads wall clock, never stored."""
+    return now_or_default(value)
+
+
+def secret_hash_or_raise(value: Any) -> str:
+    """Stored secret hash: bounded whitespace-free text only
+    (hash_value mints sha256 hex), never a container."""
+    if not isinstance(value, str) or not _HASH_RE.fullmatch(value):
+        raise ValueError("secret_hash must be a bounded digest")
+    return value
+
+
+def secret_hash_or_none(value: Any):
+    if isinstance(value, str) and _HASH_RE.fullmatch(value):
+        return value
+    return None
+
+
+def clean_id_list(value: Any) -> List[str]:
+    """Stored id list: bare string reads [], garbage skipped,
+    duplicates dropped, capped."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    out: List[str] = []
+    for item in value[:MAX_ID_LIST]:
+        text = heartbeat_text(item)
+        if text and text not in out:
+            out.append(text)
+    return out
+
+
+def online_id_set(value: Any) -> Set[str]:
+    """Relay online ids: bare string/container reads empty,
+    only judged device ids count as online proof."""
+    if not isinstance(value, (list, tuple, set, frozenset)):
+        return set()
+    out = set()
+    for item in list(value)[:MAX_ID_LIST]:
+        judged = device_id_or_none(item)
+        if judged:
+            out.add(judged)
+    return out
+
+
+def true_flag(value: Any) -> bool:
+    """Owner/root/available flags: only real True counts."""
+    return value is True
+
+
+def audit_text(value: Any, cap: int = 256) -> str:
+    return optional_label_or_none(value, cap) or ""
+
+
+def audit_details(value: Any) -> Dict[str, Any]:
+    """Audit details: scalar labels/counts only; sensitive
+    keys and containers dropped, never repr-ridden."""
+    if not isinstance(value, dict):
+        return {}
+    out: Dict[str, Any] = {}
+    for key, item in list(value.items())[:32]:
+        name = audit_text(key, 64)
+        lower = name.lower()
+        if not name or lower in ("token", "key", "hash") or any(
+                s in lower for s in _SENSITIVE_KEYS) or lower.endswith(
+                _SENSITIVE_SUFFIXES):
+            continue
+        if isinstance(item, bool):
+            out[name] = item
+        elif isinstance(item, int) and abs(item) <= 10 ** 12:
+            out[name] = item
+        elif isinstance(item, float) and item == item \
+                and abs(item) != float("inf"):
+            out[name] = item
+        else:
+            text = audit_text(item, 128)
+            if text:
+                out[name] = text
+    return out
+
+
+def collection_total(value: Any, fallback: int) -> int:
+    """Collection total: real non-negative int only."""
+    if isinstance(value, bool) or not isinstance(value, int) \
+            or value < 0:
+        return fallback
+    return min(value, 10 ** 12)

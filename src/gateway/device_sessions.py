@@ -29,6 +29,7 @@ from typing import Deque, Dict, Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from ..common.device_value import true_flag
 from ..common.fs_permissions import restrict_to_current_user
 from ..common.session_value import (
     device_id_or_none,
@@ -193,7 +194,12 @@ def _root_principal() -> Optional[str]:
         nodes = get_identity_manager().account_nodes()
     except Exception:  # noqa: BLE001 - 账号内核不可用按"没有可登录账号"处理
         return None
-    roots = sorted(node.principal for node in nodes.values() if node.is_root)
+    roots = sorted(
+            judged for node in nodes.values()
+            if true_flag(getattr(node, "is_root", False))
+            for judged in [session_label_or_none(
+                getattr(node, "principal", None), 256)]
+            if judged)
     return roots[0] if roots else None
 
 
@@ -230,6 +236,8 @@ _ISSUE_MAX_DEVICES = 1000
 
 
 def _rate_limited(device_id: str) -> bool:
+    if device_id_or_none(device_id) is None:
+        return True
     now = time.time()
     with _issue_lock:
         # Purge expired device entries so the history cannot

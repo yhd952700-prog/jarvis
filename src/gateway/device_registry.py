@@ -45,6 +45,7 @@ from ..common.pairing_value import (
     device_name_or_default,
     epoch_or_none,
 )
+from ..common.device_value import device_now, secret_hash_or_raise
 from ..common.token_value import jti_or_none, subject_or_none
 from .device_sessions import relay_dir
 
@@ -86,7 +87,7 @@ def _clean_token_jtis(value: Any) -> List[Dict[str, Any]]:
         out.append({
             "access_jti": access,
             "refresh_jti": refresh,
-            "issued_at": entry.get("issued_at"),
+            "issued_at": epoch_or_none(entry.get("issued_at")),
         })
     return out[-MAX_TOKEN_JTIS_PER_DEVICE:]
 
@@ -217,7 +218,7 @@ def register_relay_device(
     now: Optional[float] = None,
 ) -> Dict[str, Any]:
     """relay 配对/换令牌时登记设备；已撤销的 tombstone 不复活。"""
-    now = time.time() if now is None else now
+    now = device_now(now)
     if device_id_or_none(relay_device_id) is None:
         raise ValueError("relay_device_id must be a bounded id")
     judged_principal = subject_or_none(principal)
@@ -288,7 +289,7 @@ def bind_pairing_claim(
     * 已撤销 tombstone 不复活；主体不一致不跨主体合并、不回对方
       设备任何信息（跨主体不可见口径保持）。
     """
-    now = time.time() if now is None else now
+    now = device_now(now)
     if device_id_or_none(relay_device_id) is None:
         raise ValueError("relay_device_id must be a bounded id")
     judged_principal = subject_or_none(principal)
@@ -296,6 +297,7 @@ def bind_pairing_claim(
         raise ValueError("device principal must be a bounded label")
     principal = judged_principal
     name = device_name_or_default(name)
+    secret_hash = secret_hash_or_raise(secret_hash)
     matches = [
         d for d in _device_rows(data)
         if d.get("relay_device_id") == relay_device_id
@@ -361,7 +363,7 @@ def record_token_jtis(
     refresh_jti = jti_or_none(refresh_jti) or ""
     if not access_jti and not refresh_jti:
         return
-    now = time.time() if now is None else now
+    now = device_now(now)
     jtis = _clean_token_jtis(device.get("token_jtis"))
     jtis.append(
         {"access_jti": access_jti, "refresh_jti": refresh_jti, "issued_at": now}
@@ -373,6 +375,8 @@ def record_token_jtis(
 def revoke_token_jtis(access_jti: str = "", refresh_jti: str = "") -> int:
     """吊销一对刚签发的令牌 JTI（撤销竞态兜底）；失败如实少计。"""
     revoked = 0
+    access_jti = jti_or_none(access_jti) or ""
+    refresh_jti = jti_or_none(refresh_jti) or ""
     if not access_jti and not refresh_jti:
         return 0
     try:
@@ -397,7 +401,7 @@ def revoke_device_record(device: Dict[str, Any], now: Optional[float] = None) ->
     （吊销表不可用）不阻断标记撤销——relay 同步与 auth/device 拒绝
     仍会挡住后续使用，但这里如实少计，不假装吊销成功。
     """
-    now = time.time() if now is None else now
+    now = device_now(now)
     if not device.get("revoked_at"):
         device["revoked_at"] = now
     revoked = 0

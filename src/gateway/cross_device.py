@@ -82,6 +82,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, field_validator
 
+from src.common.device_value import (
+    audit_details,
+    audit_text,
+    collection_total,
+    secret_hash_or_none,
+    true_flag,
+)
 from src.common.pairing_value import (
     code_alive,
     device_id_or_none,
@@ -143,7 +150,7 @@ def _is_owner(ctx: Any) -> bool:
     ``AccountContext.is_root`` 是唯一判据；缺该属性的上下文一律非
     Owner（fail-closed），绝不因上下文形状异常放行撤销。
     """
-    return bool(getattr(ctx, "is_root", False))
+    return true_flag(getattr(ctx, "is_root", False))
 
 
 def _audit_device_event(
@@ -163,15 +170,15 @@ def _audit_device_event(
     try:
         from ..kernels.identity import get_identity_manager
 
-        return bool(get_identity_manager().record_event(
-            action=action,
-            actor=str(actor or ""),
-            target=str(target or ""),
-            outcome=outcome,
-            details=details,
+        return true_flag(get_identity_manager().record_event(
+            action=audit_text(action),
+            actor=audit_text(actor),
+            target=audit_text(target),
+            outcome=audit_text(outcome, 64),
+            details=audit_details(details),
         ))
     except Exception:  # noqa: BLE001 - 审计不可用不阻断已判定结果
-        logger.warning("device audit failed for %s -> %s", actor, target)
+        logger.warning("device audit failed")
         return False
 
 
@@ -185,6 +192,7 @@ def _drop_inline_relay_device(relay_device_id: str) -> bool:
     独立 relay 进程靠 relay-revocations 同步（数秒内）；这里返回是否
     当场掐掉，如实回报，不假装 Cookie 已失效。
     """
+    relay_device_id = device_id_or_none(relay_device_id) or ""
     if not relay_device_id:
         return False
     try:
@@ -203,12 +211,16 @@ def _drop_inline_relay_device(relay_device_id: str) -> bool:
 
 def _revoke_relay_stored_tokens(relay_device_id: str) -> int:
     """吊销 relay 设备表里存的令牌（注册表 JTI 之外的存量令牌）。"""
+    relay_device_id = device_id_or_none(relay_device_id) or ""
     if not relay_device_id:
         return 0
     tokens: List[str] = []
     for entry in device_registry.relay_store_devices():
-        if entry["relay_device_id"] == relay_device_id:
-            tokens = entry["tokens"]
+        if isinstance(entry, dict) and \
+                entry.get("relay_device_id") == relay_device_id:
+            raw = entry.get("tokens")
+            tokens = [tok for tok in raw if isinstance(tok, str)] \
+                if isinstance(raw, list) else []
             break
     if not tokens:
         return 0
@@ -218,7 +230,7 @@ def _revoke_relay_stored_tokens(relay_device_id: str) -> int:
 
         handler = get_jwt_handler()
         for token in tokens:
-            if handler.revoke_token(token):
+            if true_flag(handler.revoke_token(token)):
                 revoked += 1
     except Exception:  # noqa: BLE001
         pass
@@ -475,9 +487,9 @@ def verify_device(body: DeviceVerify, request: Request) -> Dict[str, Any]:
         ok = bool(
             device
             and not device.get("revoked_at")
-            and device.get("secret_hash")
+            and secret_hash_or_none(device.get("secret_hash"))
             and secrets.compare_digest(
-                str(device.get("secret_hash") or "").encode("utf-8"),
+                secret_hash_or_none(device.get("secret_hash")).encode("utf-8"),
                 device_registry.hash_value(body.device_secret).encode("utf-8"),
             )
         )
@@ -1026,20 +1038,21 @@ def _collection(
 ) -> Dict[str, Any]:
     """集合版本哈希含可用性与总数：存储异常的空集 ≠ 真空集，
     截断集合在截断窗外的增减也必须改变版本（不假一致）。"""
+    judged_total = collection_total(total, len(items))
     version = _version_of([{
         "items": items,
-        "available": bool(available),
-        "total": len(items) if total is None else int(total),
+        "available": true_flag(available),
+        "total": judged_total,
     }])
     out: Dict[str, Any] = {
         "count": len(items),
         "version": version,
-        "available": bool(available),
+        "available": true_flag(available),
         "items": items,
     }
     if total is not None:
-        out["total"] = int(total)
-        out["truncated"] = int(total) > len(items)
+        out["total"] = judged_total
+        out["truncated"] = judged_total > len(items)
     return out
 
 
