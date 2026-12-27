@@ -76,3 +76,42 @@ automation batch2 42 passed（`--noconftest` 主机高载如实
 父树 stash 对照同红（父 4 红/本批 5 红，高载顺序污染
 既有面，单例复跑绿）。CI 终态、全量 conftest、常驻旧树、
 真机终端/手机中继/语音未验。
+
+## 续批（同日再派，残留面）
+
+前轮四面已合本地，本批查残留会话面不重做：ACP 外部 agent
+会话（`src/ai/tools/acp_driver.py`）、per-bot 浏览器会话
+（`src/ai/tools/browser_tools.py`）、聊天会话登记/读面
+（`src/ai/conversation_store.py`）。判定仍委托
+`src/common/session_value.py` 唯一权威（新增 chat session id、
+token 集、command argv、epoch 判定）。
+
+1. **ACP 会话**：list session_id 撞 unhashable 崩、list
+   space_id 照存、空白/换行 session 照开、list driver/action
+   崩；裸字符串 capabilities 自报逐字拆交集为空、登记崩；
+   裸字符串 command `"rm -rf"` 照登记；显式空 env 回落
+   `os.environ`（开关可被环境泄漏打开）；reap_idle NaN/字符串
+   崩或不回收无判定；帧编解码 list 崩/照编、超大帧无上限；
+   会话注册表无上限。现直构与注册表同判定、裸串是一个
+   token、command 只认 argv、显式 env 权威、垃圾 reap 不
+   回收、帧 1MB 封顶、会话封顶 1000（先回收 closed）。
+2. **浏览器 per-bot 会话**：list bot_id 变 repr 会话
+   `"['bot1']"`、换行 bot 照建、list space 哈希 repr；
+   **falsy 非字符串 space（0/False）静默丢 Space 隔离**。
+   现 bot/space token 判定，垃圾抛 BrowserError，空/None
+   才是无 Space。
+3. **聊天会话登记**：list session_id 登记 repr 键
+   `jarvis-['s1']`、空白登记 `jarvis-`、list agent/space/
+   title/parent repr 落盘、垃圾 owner 静默变无主会话。现
+   写面判定拒绝（ConversationStoreError）；读面垃圾读无、
+   lifecycle 裸字符串不再逐字拆、归档 `"false"` 不再
+   bool() 读归档、活动时间戳 NaN 拒绝、列表过滤垃圾读空、
+   删 agent/可见 Space 裸串是一个 token。
+
+验证：守卫 `tests/test_session_check_b2_20261226.py` 先红 3
+后绿 3；回归 ACP/浏览器隔离/Hermes 生命周期/前轮会话守卫
+35 passed（`--noconftest` 高载标注）；account_backup_sessions
+2 红为 `--noconftest` 缺 AUDIT_DB_PATH 环境（conftest 依赖），
+带 conftest 复跑主机 OOM 未完成，如实标注终态以 CI 为准。
+存量坏行不回写（删数据待 Hughes 批）。CI 终态、全量
+conftest、常驻旧树、真 ACP 子进程/真浏览器未验。

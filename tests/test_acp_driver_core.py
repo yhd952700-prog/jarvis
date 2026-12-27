@@ -64,10 +64,14 @@ def test_frame_codec_rejects_garbage():
 
 def test_duplicate_and_unknown_capability_rejected():
     r = builtin_registry()
-    for d in (DriverDescriptor("jcode", ("x",), frozenset()),
-              DriverDescriptor("ok", ("x",), frozenset({"bogus"}))):
-        try:
-            r.register(d)
-            raise AssertionError("should reject")
-        except ValueError:
-            pass
+    try:
+        r.register(DriverDescriptor("jcode", ("x",), frozenset()))
+        raise AssertionError("should reject")
+    except ValueError:
+        pass
+    # Unknown capability is judged at construction (session-check-b续).
+    try:
+        DriverDescriptor("ok", ("x",), frozenset({"bogus"}))
+        raise AssertionError("should reject")
+    except ValueError:
+        pass

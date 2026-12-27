@@ -1,7 +1,8 @@
 """Session identity/shape judgement (session check b 2026-12-26).
 
 Single authority for what may name or shape a session across the
-automation, terminal, device-relay and voice session faces.
+automation, terminal, device-relay, voice, ACP external-agent,
+per-bot browser and chat session faces.
 Before this, each face str()-ified its own inputs: a list
 principal became the repr principal ``"['alice']"``, a bare
 secret-name string was split into single characters before the
@@ -195,6 +196,98 @@ def stored_config_principal(settings: Any) -> Optional[str]:
     if not isinstance(settings, dict):
         return None
     return principal_or_none(settings.get("principal"))
+
+
+CHAT_SESSION_ID_MAX_CHARS = 512
+TOKEN_SET_MAX_ITEMS = 64
+COMMAND_MAX_ITEMS = 64
+COMMAND_ITEM_MAX_CHARS = 4096
+
+
+def chat_session_id_or_none(value: Any) -> Optional[str]:
+    """Chat session bare id / persisted key, or None.
+
+    Persisted keys (``jarvis-{owner}-{session}``) run longer
+    than a bare token, so the bound is wider; shape is the
+    same single token -- a list previously registered the
+    repr key ``jarvis-['s1']`` and a blank id ``jarvis-``.
+    """
+    return session_id_or_none(value, CHAT_SESSION_ID_MAX_CHARS)
+
+
+def session_token_set_or_none(
+        value: Any, *, allowed: Any = None) -> Optional[frozenset]:
+    """Capability/action token set, or None.
+
+    A bare string is ONE token, never its characters (a bare
+    ``"prompt"`` self-report previously intersected to empty
+    and a bare registered set crashed the registry).  When
+    ``allowed`` is given every token must be in it.
+    """
+    if value is None:
+        return frozenset()
+    if isinstance(value, str):
+        items: List[Any] = [value]
+    elif isinstance(value, (list, tuple, set, frozenset)):
+        items = list(value)
+    else:
+        return None
+    if len(items) > TOKEN_SET_MAX_ITEMS:
+        return None
+    tokens = set()
+    for item in items:
+        token = session_id_or_none(item, 64)
+        if token is None:
+            return None
+        token = token.lower()
+        if allowed is not None and token not in allowed:
+            return None
+        tokens.add(token)
+    return frozenset(tokens)
+
+
+def session_token_set_clean(value: Any) -> frozenset:
+    """Read-face token set: garbage items clean away, no crash."""
+    if isinstance(value, str):
+        items: List[Any] = [value]
+    elif isinstance(value, (list, tuple, set, frozenset)):
+        items = list(value)[:TOKEN_SET_MAX_ITEMS]
+    else:
+        return frozenset()
+    tokens = set()
+    for item in items:
+        token = session_id_or_none(item, 64)
+        if token is not None:
+            tokens.add(token.lower())
+    return frozenset(tokens)
+
+
+def session_command_or_none(value: Any) -> Optional[tuple]:
+    """External-agent command argv, or None.
+
+    A bare string is a shell string, never argv: ``"rm -rf"``
+    previously registered as a driver command verbatim.
+    """
+    if not isinstance(value, (list, tuple)) or not value \
+            or len(value) > COMMAND_MAX_ITEMS:
+        return None
+    argv = []
+    for item in value:
+        if not isinstance(item, str) or not item.strip() \
+                or len(item) > COMMAND_ITEM_MAX_CHARS \
+                or any(unicodedata.category(ch) in ("Cc", "Cs")
+                       for ch in item):
+            return None
+        argv.append(item)
+    return tuple(argv)
+
+
+def session_epoch_or_none(value: Any) -> Optional[float]:
+    """Finite epoch/activity timestamp, or None (bool refused)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) and number >= 0 else None
 
 
 def session_text_clean(value: Any, max_chars: int) -> str:

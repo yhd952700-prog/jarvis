@@ -40,7 +40,12 @@ from ..common.chat_value import (
     chat_principal_or_none, chat_role_or_none, chat_status_or_none,
     chat_turn_or_none, stored_content, stored_epoch, stored_role,
     stored_status, stored_turn)
-from ..common.principal_names import HUMAN_ID_PREFIX, normalize_principal
+from ..common.principal_names import (
+    HUMAN_ID_PREFIX, normalize_principal, principal_or_none)
+from ..common.session_value import (
+    chat_session_id_or_none, session_epoch_or_none,
+    session_id_or_none, session_label_or_none,
+    session_token_set_clean)
 from ..common.sqlite_no_mmap import apply_no_mmap
 from .observability import observe
 from .audit import audited
@@ -593,24 +598,74 @@ class ConversationStore:
         （含空串）才改。返回 PK。
         """
         assert self._conn is not None
-        owner = normalize_principal(owner_principal)
-        key = self._chat_session_key(session_id, owner)
-        resolved_agent = str(agent_id or "").strip() or agent_id_from_session_key(
-            key, owner
-        )
+        # Session identity/shape judgement delegates to
+        # session_value (session-check-b续): a list session id
+        # previously registered the repr key "jarvis-['s1']",
+        # blank ids "jarvis-", list agent/space/title reprs.
+        raw_session = chat_session_id_or_none(session_id)
+        if raw_session is None:
+            raise ConversationStoreError("invalid chat session id")
+        if owner_principal is None or owner_principal == "":
+            owner = ""
+        else:
+            owner = principal_or_none(owner_principal) or ""
+            if not owner:
+                raise ConversationStoreError("invalid session owner")
+        key = self._chat_session_key(raw_session, owner)
+        if agent_id is None or agent_id == "":
+            resolved_agent = agent_id_from_session_key(key, owner)
+            if session_id_or_none(resolved_agent) is None:
+                resolved_agent = "jarvis"
+        else:
+            resolved_agent = session_id_or_none(agent_id) or ""
+            if not resolved_agent:
+                raise ConversationStoreError("invalid session agent")
+        if title is not None and \
+                session_label_or_none(title, 500) is None:
+            raise ConversationStoreError("invalid session title")
+        clean_title = None if title is None else \
+            session_label_or_none(title, 500)
+        if source is None or source == "":
+            clean_source = ""
+        else:
+            clean_source = session_id_or_none(source, 64) or ""
+            if not clean_source:
+                raise ConversationStoreError("invalid session source")
+        if title_source is None or title_source == "":
+            clean_title_source = ""
+        else:
+            clean_title_source = \
+                session_id_or_none(title_source, 64) or ""
+            if not clean_title_source:
+                raise ConversationStoreError(
+                    "invalid session title source")
+        if parent_session_id is None or parent_session_id == "":
+            clean_parent = ""
+        else:
+            clean_parent = \
+                chat_session_id_or_none(parent_session_id) or ""
+            if not clean_parent:
+                raise ConversationStoreError(
+                    "invalid parent session id")
         # realfix2-B：space_id 按归属员工绑定写入；显式给优先，
         # 解析不到（jarvis 本人/未绑定）留 NULL，不进任何 Space。
-        resolved_space = str(space_id or "").strip() or None
+        if space_id is None or space_id == "":
+            explicit_space = None
+        else:
+            explicit_space = session_id_or_none(space_id)
+            if explicit_space is None:
+                raise ConversationStoreError("invalid session space")
+        resolved_space = explicit_space
         if resolved_space is None:
             try:
                 from src.company_space import resolve_bot_space
-                resolved_space = resolve_bot_space(resolved_agent)
+                resolved_space = session_id_or_none(
+                    resolve_bot_space(resolved_agent))
             except Exception:
                 resolved_space = None
         # Space binding is write-once: an explicit Space that differs
         # from the bound Space is a cross-Space operation, fail closed.
         # (Bot-derived space only fills a NULL binding, never rebinds.)
-        explicit_space = str(space_id or "").strip() or None
         existing = self._conn.execute(
             "SELECT space_id FROM chat_sessions WHERE session_id = ?",
             (key,),
@@ -644,9 +699,9 @@ class ConversationStore:
             " THEN excluded.parent_session_id"
             " ELSE chat_sessions.parent_session_id END, "
             "updated_at = excluded.updated_at",
-            (key, resolved_agent, owner, str(title or ""),
-             resolved_space, now, now, title_source, str(source or ""),
-             str(parent_session_id or ""), title, title),
+            (key, resolved_agent, owner, clean_title or "",
+             resolved_space, now, now, clean_title_source,
+             clean_source, clean_parent, clean_title, clean_title),
         )
         return key
 
@@ -709,7 +764,13 @@ class ConversationStore:
         row = self.get_chat_session(session_id)
         if row is None:
             raise ConversationStoreError("chat session not found")
-        explicit = str(space_id or "").strip() or None
+        if space_id is None or space_id == "":
+            explicit = None
+        else:
+            explicit = session_id_or_none(space_id)
+            if explicit is None:
+                raise ChatSessionSpaceMismatch(
+                    "chat session is bound to another Space")
         if explicit and row.get("space_id") != explicit:
             raise ChatSessionSpaceMismatch(
                 "chat session is bound to another Space")
@@ -726,7 +787,9 @@ class ConversationStore:
         if row["lifecycle_status"] == "ended":
             raise ChatSessionEnded("chat session has ended")
         label = clean_activity_label(description or provenance or "")
-        when = float(ts or time.time())
+        when = time.time() if ts is None else session_epoch_or_none(ts)
+        if when is None:
+            raise ConversationStoreError("invalid activity timestamp")
         with self._lock:
             self._conn.execute(
                 "UPDATE chat_sessions SET activity_label = ?,"
@@ -771,7 +834,13 @@ class ConversationStore:
     def session_lifecycle_statuses(
         self, session_ids: Sequence[str]
     ) -> Dict[str, str]:
-        ids = [str(s) for s in (session_ids or []) if s]
+        # A bare string is not a list of ids (it previously
+        # split into characters); garbage items clean away.
+        if not isinstance(session_ids, (list, tuple)):
+            return {}
+        ids = [token for token in (
+            chat_session_id_or_none(item)
+            for item in list(session_ids)[:1000]) if token]
         if not ids:
             return {}
         marks = ",".join("?" for _ in ids)
@@ -795,12 +864,18 @@ class ConversationStore:
     ) -> Optional[Dict[str, Any]]:
         """读一个 ChatSession；裸 id 按 owner 拼键，owner 未知时
         后缀唯一命中才返回（多账号同名会话不猜）。"""
-        raw = str(session_id or "").strip()
+        raw = chat_session_id_or_none(session_id)
+        if raw is None:
+            return None
+        if owner_principal is None or owner_principal == "":
+            owner = ""
+        else:
+            owner = principal_or_none(owner_principal) or ""
+            if not owner:
+                return None
         candidates = [raw]
-        if owner_principal:
-            candidates.append(
-                self._chat_session_key(raw, str(owner_principal))
-            )
+        if owner:
+            candidates.append(self._chat_session_key(raw, owner))
         candidates.append(self._chat_session_key(raw))
         with self._lock:
             for candidate in dict.fromkeys(candidates):
@@ -811,7 +886,7 @@ class ConversationStore:
                 ).fetchone()
                 if row is not None:
                     return _chat_session_dict(row)
-            if not owner_principal and not raw.startswith("jarvis-"):
+            if not owner and not raw.startswith("jarvis-"):
                 rows = self._conn.execute(
                     f"SELECT {_CHAT_SESSION_COLS} FROM chat_sessions"
                 ).fetchall()
@@ -832,15 +907,24 @@ class ConversationStore:
         clauses: List[str] = []
         params: List[Any] = []
         if owner_principal is not None:
+            owner = principal_or_none(owner_principal)
+            if owner is None:
+                return []
             clauses.append("owner_principal = ?")
-            params.append(normalize_principal(owner_principal))
+            params.append(owner)
         if agent_id is not None:
+            agent = session_id_or_none(agent_id)
+            if agent is None:
+                return []
             clauses.append("agent_id = ?")
-            params.append(str(agent_id))
+            params.append(agent)
         if space_id is not None:
+            space = session_id_or_none(space_id)
+            if space is None:
+                return []
             clauses.append("space_id = ?")
-            params.append(str(space_id))
-        if not include_archived:
+            params.append(space)
+        if include_archived is not True:
             clauses.append("archived = 0")
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
         with self._lock:
@@ -865,12 +949,22 @@ class ConversationStore:
         existing = self.get_chat_session(session_id, owner_principal)
         if existing is None:
             return None
+        # Only a real True/1 archives; "false" previously
+        # bool()-read as archive.  Garbage changes nothing.
+        if archived is True or archived == 1 and not isinstance(
+                archived, bool):
+            flag = 1
+        elif archived is False or archived == 0 and not isinstance(
+                archived, bool):
+            flag = 0
+        else:
+            return existing
         with self._lock:
             try:
                 self._conn.execute(
                     "UPDATE chat_sessions SET archived = ?,"
                     " updated_at = ? WHERE session_id = ?",
-                    (1 if archived else 0, time.time(), existing["session_id"]),
+                    (flag, time.time(), existing["session_id"]),
                 )
                 self._conn.commit()
             except (sqlite3.Error, OSError) as exc:
@@ -894,7 +988,8 @@ class ConversationStore:
         clause = "owner_principal = ?"
         params = [normalize_principal(owner_principal)]
         if visible_space_ids is not None:
-            visible = [str(s) for s in visible_space_ids if s]
+            visible = sorted(session_token_set_clean(
+                visible_space_ids))
             if visible:
                 marks = ",".join("?" for _ in visible)
                 clause += (
@@ -919,17 +1014,23 @@ class ConversationStore:
 
         删 Bot 级联用：无消息的登记实体也要随 Bot 一起走。
         """
+        agent = session_id_or_none(agent_id)
+        if agent is None:
+            return 0
         with self._lock:
             if owner_principal is None:
                 cursor = self._conn.execute(
                     "DELETE FROM chat_sessions WHERE agent_id = ?",
-                    (str(agent_id or ""),),
+                    (agent,),
                 )
             else:
+                owner = principal_or_none(owner_principal)
+                if owner is None:
+                    return 0
                 cursor = self._conn.execute(
                     "DELETE FROM chat_sessions"
                     " WHERE agent_id = ? AND owner_principal = ?",
-                    (str(agent_id or ""), normalize_principal(owner_principal)),
+                    (agent, owner),
                 )
             self._conn.commit()
             return int(cursor.rowcount or 0)

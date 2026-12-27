@@ -1283,24 +1283,36 @@ _bot_sessions_lock = threading.Lock()
 
 
 def _bot_session_key(bot_id: str, space_id: str = "") -> str:
-    bot = str(bot_id or "").strip()
-    if not bot:
-        raise BrowserError("bot_id 不能为空")
-    if not space_id:
+    # Session identity judgement delegates to session_value
+    # (session-check-b续): a list bot id previously became the
+    # repr session "['bot1']", and a falsy non-string space
+    # (0/False) silently dropped Space isolation entirely.
+    from src.common.session_value import session_id_or_none
+
+    bot = session_id_or_none(bot_id)
+    if bot is None:
+        raise BrowserError("bot_id 不合法")
+    if space_id is None or space_id == "":
         return bot
+    space = session_id_or_none(space_id)
+    if space is None:
+        raise BrowserError("space_id 不合法")
     from src.gateway.be_suggest_c import browser_isolation_key
-    return browser_isolation_key(space_id=space_id, agent_id=bot)
+    return browser_isolation_key(space_id=space, agent_id=bot)
 
 
 def get_bot_session(bot_id: str, *, space_id: str = "") -> BotBrowserHandle:
     """取（或懒建）某 Bot 的专属浏览器句柄；Space 不同会话不同。"""
     key = _bot_session_key(bot_id, space_id)
+    from src.common.session_value import session_id_or_none
+
     with _bot_sessions_lock:
         sess = _bot_sessions.get(key)
         if sess is None:
             sess = BotBrowserHandle(
-                key, space_id=space_id,
-                agent_id=str(bot_id or "").strip())
+                key,
+                space_id=session_id_or_none(space_id) or "",
+                agent_id=session_id_or_none(bot_id) or "")
             _bot_sessions[key] = sess
         return sess
 
