@@ -44,3 +44,30 @@ fixture 环境 error）；ruff F,E9 净。
 残留：存量坏行只跳过/清洗不回写（Hughes 已批删坏行，须
 备份+清单+CI 绿轮，本线未删数据）。如实未验：CI 终态、
 全量 conftest、常驻旧树、Windows 真机、真 sidecar 语音环。
+
+## 续批 b（2026-12-27）
+
+范围：双引擎 reminder-settings 契约（envelope/build/unwrap/
+client/sidecar/judge）、account_settings 存量键、log
+RetentionUpdate 强转。首批开关/聚合/voice、lock 账号策略、
+retention 判定未重做。判定扩唯一权威 `settings_value`
+（judged_reminder_space/method/params、reminder_error_parts
+委托 failure_value、judged_account_settings 委托 lock_value）。
+
+真缺陷与修复：容器 space repr（含 secret）进信封/十万字照收，
+现垃圾读 global_legacy；unhashable method 崩、未知 method
+回吐、裸串 params 崩、secret params 骑行，现全判定
+fail-closed；非映射 response 崩、容器 error name/message
+repr 回吐、refusal params secret 骑行，现判定中性；
+transport/sidecar 异常原文回吐、非映射 outcome 崩、垃圾
+信封触达 sidecar，现只留类型名、垃圾零触达；account 未知/
+天文存量键每次保存原样重写，现读面只留已知键判定值（源文件
+读不回写）；log retention int 强转 bool/str，现 StrictInt。
+
+验证：守卫先红后绿 4 passed（`--noconftest` 高载标注，终态
+以 CI 为准）；dual reminder-settings/reminder-check 回归在
+稀疏树因缺 src.kernels 等模块红，为既有环境面；ruff F,E9 净。
+
+残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+清单
++CI 绿轮，本线未删数据）。如实未验：CI 终态、全量 conftest、
+常驻旧树、真 sidecar、Windows 真机、真账号。

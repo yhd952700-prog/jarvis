@@ -24,7 +24,12 @@ from .open_value import judged_text
 from .restart_value import judged_flag
 
 __all__ = [
+    "judged_account_settings",
     "judged_enabled",
+    "judged_reminder_method",
+    "judged_reminder_params",
+    "judged_reminder_space",
+    "reminder_error_parts",
     "judged_flag",
     "judged_overrides",
     "judged_path",
@@ -133,4 +138,55 @@ def voice_load_verdict(verdict: Any, stored: dict) -> dict:
             raise ValueError("voice settings verdict malformed")
         out[key] = value
     out["env_override"] = judged_flag(verdict.get("env_override"))
+    return out
+
+
+def judged_reminder_space(value: Any) -> Optional[str]:
+    """Bounded single-token envelope Space; garbage reads None."""
+    from .failure_value import failure_space_or_none
+
+    return failure_space_or_none(value)
+
+
+def judged_reminder_method(value: Any, methods: Any) -> Optional[str]:
+    from .failure_value import failure_method_or_none
+
+    return failure_method_or_none(value, methods)
+
+
+def judged_reminder_params(value: Any) -> Optional[dict]:
+    """Real mapping params, secret-named keys dropped; else None."""
+    from .failure_value import failure_params_or_none
+
+    return failure_params_or_none(value)
+
+
+def reminder_error_parts(error: Any) -> dict:
+    from .failure_value import failure_error_parts
+
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = "reminder_settings core refused"
+    return parts
+
+
+def judged_account_settings(raw: Any) -> dict:
+    """Stored account policy: known keys with judged values only.
+
+    Unknown/unbounded keys (and secret-bearing values under them)
+    are dropped instead of being rewritten forever on each save;
+    the source file itself is not rewritten by a read.
+    """
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    allow = judged_enabled(raw.get("allow_self_registration"))
+    if allow is not None:
+        out["allow_self_registration"] = allow
+    from .lock_value import idle_timeout_int_or_none
+
+    idle = idle_timeout_int_or_none(
+        raw.get("idle_lock_timeout_seconds"))
+    if idle is not None:
+        out["idle_lock_timeout_seconds"] = idle
     return out

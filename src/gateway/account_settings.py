@@ -43,7 +43,12 @@ def load_settings() -> Dict[str, Any]:
         raw = json.loads(read_text_with_retry(_settings_path()))
     except (OSError, ValueError):
         return {}
-    return raw if isinstance(raw, dict) else {}
+    # settings-check-b: only known keys with judged values survive
+    # a read; unknown/unbounded stored keys are not rewritten
+    # forever on the next save (source file untouched by reads).
+    from ..common.settings_value import judged_account_settings
+
+    return judged_account_settings(raw)
 
 
 def allow_self_registration() -> bool:

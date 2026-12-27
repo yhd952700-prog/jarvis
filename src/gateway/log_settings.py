@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 
 from ..logging_config import (
     log_usage,
@@ -59,8 +59,8 @@ def _state() -> dict[str, Any]:
 
 
 class RetentionUpdate(BaseModel):
-    retention_days: int = Field(ge=0, le=3650)
-    max_total_bytes: int = Field(ge=0, le=_MAX_BYTES)
+    retention_days: StrictInt = Field(ge=0, le=3650)
+    max_total_bytes: StrictInt = Field(ge=0, le=_MAX_BYTES)
 
 
 @router.get("")

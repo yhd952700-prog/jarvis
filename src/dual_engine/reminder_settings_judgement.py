@@ -109,9 +109,14 @@ class ReminderSettingsRefusalError(ReminderSettingsContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space for a call: explicit space, else global bucket.
+
+    settings-check-b: only a bounded single-token Space is
+    honoured; a container/unbounded value reads the global
+    bucket instead of riding its repr into the envelope."""
+    from src.common.settings_value import judged_reminder_space
+
+    return judged_reminder_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -120,27 +125,41 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    from src.common.settings_value import (
+        judged_reminder_method,
+        judged_reminder_params,
+        judged_reminder_space,
+    )
+
+    judged_method = judged_reminder_method(method, METHODS)
+    if judged_method is None:
         raise ReminderSettingsContractError(
-            f"unknown reminder_settings method: {method}")
+            "unknown reminder_settings method")
+    judged_params = judged_reminder_params(params)
+    if judged_params is None:
+        raise ReminderSettingsContractError(
+            "reminder_settings params malformed")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": require_space_id(judged_reminder_space(space_id)),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    from src.common.settings_value import reminder_error_parts
+
+    if not isinstance(response, Mapping):
+        raise ReminderSettingsContractError(
+            "reminder_settings response malformed")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "reminder_settings core refused")
-    reason = error.get("reason")
-    if name == "ReminderSettingsCoreError" \
-            and isinstance(reason, str) and reason:
-        raise ReminderSettingsRefusalError(reason, message, error.get("params"))
-    raise ReminderSettingsContractError(f"{name}: {message}")
+    parts = reminder_error_parts(response.get("error"))
+    if parts["name"] == "ReminderSettingsCoreError" and parts["reason"]:
+        raise ReminderSettingsRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise ReminderSettingsContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class ReminderSettingsClient:
@@ -161,7 +180,8 @@ class ReminderSettingsClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"reminder_settings sidecar unavailable: {exc}"
+                "reminder_settings sidecar unavailable: "
+                f"{type(exc).__name__}"
             ) from exc
         return unwrap_response(response)
 
@@ -174,19 +194,28 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        from src.common.settings_value import (
+            judged_reminder_method,
+            judged_reminder_params,
+            judged_reminder_space,
+        )
+
+        if not isinstance(request, Mapping):
             raise SidecarUnavailableError(
-                "reminder_settings op has no IPC envelope "
-                "without a Space"
-            )
+                "reminder_settings envelope malformed")
+        space_id = judged_reminder_space(request.get("space_id"))
+        method = judged_reminder_method(request.get("method"), METHODS)
+        params = judged_reminder_params(request.get("params"))
+        if not space_id or method is None or params is None:
+            raise SidecarUnavailableError(
+                "reminder_settings envelope malformed")
         try:
             outcome = sidecar.call(
                 "reminder.settings",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -196,13 +225,24 @@ def sidecar_transport(sidecar: Any) -> Transport:
                              message, re.S)
             if match and match.group(1) == \
                     "ReminderSettingsCoreError":
-                return {"ok": False, "error": {
+                from src.common.settings_value import (
+                    reminder_error_parts,
+                )
+
+                parts = reminder_error_parts({
                     "name": "ReminderSettingsCoreError",
                     "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "message": match.group(3)})
+                return {"ok": False, "error": {
+                    "name": "ReminderSettingsCoreError",
+                    "reason": parts["reason"],
+                    "message": parts["message"]}}
             raise SidecarUnavailableError(
                 "reminder_settings sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "reminder_settings sidecar outcome malformed")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -313,5 +353,10 @@ def judge(
 ) -> dict[str, Any]:
     """One judgement call to the TS core. Fail closed;
     no verdict is fabricated locally."""
-    return default_client().call(
-        method, GLOBAL_SPACE, dict(params or {}))
+    from src.common.settings_value import judged_reminder_params
+
+    judged = judged_reminder_params(params)
+    if judged is None:
+        raise ReminderSettingsContractError(
+            "reminder_settings params malformed")
+    return default_client().call(method, GLOBAL_SPACE, judged)
