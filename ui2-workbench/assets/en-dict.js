@@ -8317,7 +8317,13 @@ const e = {
   "还没连接后端：连接后在这里看钱花在哪个模型上": "Backend not connected yet: connect it to see which model the money goes to",
   "后端还没连上，推送、语音、本地小模型和拍照识字的状态连上后显示。": "Backend isn't connected yet; push, voice, local model and OCR status will show once connected.",
   "还没连后端，先看本机演示": "Backend not connected yet; local demo for now",
-  "后端已连接，员工状态是真的": "Backend connected; employee status is real"
+  "后端已连接，员工状态是真的": "Backend connected; employee status is real",
+  "离席锁（本机）": "Away lock (this device)",
+  "设置 PIN": "Set PIN",
+  立即锁定: "Lock now",
+  开机音效: "Boot sound",
+  "关（默认）": "Off (default)",
+  "开（轻音效）": "On (soft chime)"
 }, t = e;
 export {
   t as dict
