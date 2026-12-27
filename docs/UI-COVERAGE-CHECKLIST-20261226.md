@@ -310,3 +310,8 @@ NO-VISUAL-CHANGE: beauty6-b40 owner-eye work/calendar routing status badge colla
 - [x] 真缺陷修（30类#26 残留+深色/英文/设置）：主题/语言/日期格式/时区/开机模式一窗口改另一窗口不即时同步（b49 明示残留），双窗口主题语言不一致、旧设置页可回存旧值。修 jcPrefStorageSync（host-settings 唯一源）：五键 storage 监听、值校验垃圾忽略、只应用不回写 localStorage/后端不 toast 防乒乓、重渲设置页；守卫 test_beauty6_b50_pref_sync 先红4后绿，b46-b50 共23 passed --noconftest（高载标注，终态 CI），node --check 过。
 - [x] sync 双入口一致；形状不动（纯同步逻辑）。
 - [ ] 未验如实：双窗口真浏览器截图对照（本地 Chromium 策略拦，待 CI artifact/浏览器恢复，不假装）；真后端主题/语言同步；Windows/GPU；Hughes 视觉验收。
+
+## 第二十三批 beauty6-b51 长开隐藏轮询（2026-12-27）
+- [x] 真缺陷修（30类 长开性能）：页面隐藏（最小化/切走/过夜）时三处宿主定时器仍空转——600ms 3D入口按钮定位扫描、1500ms 3D办公室快照渲染轮询、30s 主机健康网络轮询；同类提醒/配对轮询早有 document.hidden 守卫，此三处漏。修三处跳 tick（不杀定时器，回页下一 tick 自恢复）；守卫 test_beauty6_b51_hidden_poll 先红3后绿，b46-b51 共27 passed --noconftest（高载标注，终态 CI）。
+- [x] sync 双入口一致；形状不动（纯轮询逻辑）。
+- [ ] 未验如实：真浏览器长开 CPU/网络实测（本地 Chromium 策略拦，待 CI artifact/浏览器恢复，不假装）；英文模式 i18n 250ms 全页扫描隐藏空转残留（islands 构建链，待重建批）；Windows/GPU；Hughes 视觉验收。

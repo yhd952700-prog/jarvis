@@ -10099,7 +10099,7 @@ function p35fSaveBlob(blob,name){const url=URL.createObjectURL(blob);const a=doc
 function p35fSearchStore(){const s=lsLoadJSON("jarvis-p35f-search-v1",v=>_isObj(v));return{history:_strArr(s&&s.history),favs:_strArr(s&&s.favs)}}
 function p35fSearchSave(s){lsSaveJSON("jarvis-p35f-search-v1",s,"搜索历史")}
 function p35fFav(q){const s=p35fSearchStore();const i=s.favs.indexOf(q);if(i>=0)s.favs.splice(i,1);else s.favs.unshift(q);p35fSearchSave(s);renderSettings()}
-function p35fHealthTick(){const A=window.JarvisAdapter;if(!LIVE||!A||!A.healthBar)return;A.healthBar().then(d=>{const pct=v=>v==null?"—":Math.round(v)+"%";p35fHealthText="CPU "+pct(d.cpuPercent)+"，内存 "+pct(d.memoryPercent)+"，磁盘已用 "+pct(d.diskUsedPercent)+"，磁盘剩余 "+(d.diskFreeGb==null?"—":d.diskFreeGb+" GB")+"，网关 "+(d.gatewayStatus==="ok"?"正常":d.gatewayStatus==="degraded"?"降级":"—")+"（"+new Date().toLocaleTimeString("zh-CN",{hour12:false})+" 更新，每 30 秒轮询）";document.querySelectorAll(".p35f-health").forEach(e=>{e.textContent=p35fHealthText})}).catch(e=>{p35fHealthText="主机健康读取失败："+p35eErr(e)+"（30 秒后重试，不显示假数值）";document.querySelectorAll(".p35f-health").forEach(x=>{x.textContent=p35fHealthText})})}
+function p35fHealthTick(){const A=window.JarvisAdapter;if(document.hidden||!LIVE||!A||!A.healthBar)return;A.healthBar().then(d=>{const pct=v=>v==null?"—":Math.round(v)+"%";p35fHealthText="CPU "+pct(d.cpuPercent)+"，内存 "+pct(d.memoryPercent)+"，磁盘已用 "+pct(d.diskUsedPercent)+"，磁盘剩余 "+(d.diskFreeGb==null?"—":d.diskFreeGb+" GB")+"，网关 "+(d.gatewayStatus==="ok"?"正常":d.gatewayStatus==="degraded"?"降级":"—")+"（"+new Date().toLocaleTimeString("zh-CN",{hour12:false})+" 更新，每 30 秒轮询）";document.querySelectorAll(".p35f-health").forEach(e=>{e.textContent=p35fHealthText})}).catch(e=>{p35fHealthText="主机健康读取失败："+p35eErr(e)+"（30 秒后重试，不显示假数值）";document.querySelectorAll(".p35f-health").forEach(x=>{x.textContent=p35fHealthText})})}
 function p35fHealthStart(){if(p35fHealthTimer||!LIVE)return;p35fHealthTick();p35fHealthTimer=setInterval(p35fHealthTick,30000)}
 async function p35fLoad(kind){
   const loaders={
@@ -11388,6 +11388,7 @@ window.JarvisLivingSpace={
    handle=h;loading.style.display="none";
    if(handle.stats)onStats(handle.stats());
    poll=setInterval(function(){
+    if(document.hidden)return;
     var cc=companies.find(function(x){return x.id===curSpaceId});
     if(cc&&handle){var s=snapOf(cc);setLive(s.live);renderTeam(s.actors);handle.update(s)}
    },1500);
@@ -11412,6 +11413,7 @@ window.JarvisLivingSpace={
  btn.style.cssText="display:none;border:0;border-radius:var(--rd-pill);padding:var(--sp-2) var(--sp-4);min-height:44px;background:var(--amber-strong);color:var(--on-accent);font-weight:var(--fw-med);cursor:pointer;margin:var(--sp-4) auto";
  btn.onclick=showOverview;document.body.appendChild(btn);
  setInterval(function(){
+  if(document.hidden)return;
   document.querySelectorAll("#jcLiving3DBtn").forEach(function(x){
    if(x!==btn)x.remove()});
   btn.onclick=showOverview;
