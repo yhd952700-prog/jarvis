@@ -133,3 +133,45 @@ def num_speakers_or_none(value: Any) -> Optional[int]:
     """-1 (auto) or a known speaker count 1..64, else None."""
     out = _verdict_number("speakers", {"value": _num_fact(value)})
     return None if out is None else int(out)
+
+
+# --- speech-check 2026-12-27: contract shape judgement ---
+# Speech-family dual-engine adapters (speech value / stt / tts /
+# voice translate / voice turns / voice value / vad) took
+# tampered shapes straight through: a container space
+# stringified (secret fields included) into the IPC envelope,
+# an unhashable method crashed build_request, unknown methods
+# echoed, bare params crashed, secret params rode, non-mapping
+# responses/errors crashed unwrap_response while container
+# error name/message rode repr, transport/sidecar exceptions
+# echoed raw, garbage envelopes rode IPC, and a non-mapping
+# sidecar outcome crashed. Judgement delegates to
+# failure_value; garbage fails closed, nothing echoes.
+# Briefing-speech (brief-check), voice shapes (voice-check-b)
+# and audio/subtitle are not redone.
+
+
+def judged_speech_space(value: Any) -> Optional[str]:
+    """Bounded single-token envelope Space; garbage reads None."""
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_speech_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_speech_params(value: Any) -> Optional[dict]:
+    """Real mapping params, secret-named keys dropped; else None."""
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def speech_error_parts(error: Any, label: str) -> dict:
+    """Judged error parts; neutral message carries the core label."""
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = f"{label} core refused"
+    return parts
