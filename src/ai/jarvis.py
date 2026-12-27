@@ -1225,15 +1225,19 @@ class JarvisAssistant:
 
     def close(self) -> None:
         """关闭当前及已退休的 provider（会话被删除/淘汰时调用）。"""
+        # close-check: garbage retired list/lock crashed close.
+        from src.common.close_value import items_list, lock_or_new
+        self._provider_lock = lock_or_new(
+            getattr(self, "_provider_lock", None))
         with self._provider_lock:
-            providers: List[BaseProvider] = []
-            seen: set = set()
-            for provider in [self.provider] + list(self._retired_providers):
-                if provider is not None and id(provider) not in seen:
-                    seen.add(id(provider))
-                    providers.append(provider)
-            self._retired_providers.clear()
+            retired = items_list(getattr(self, "_retired_providers", None))
+            self._retired_providers = []
+            providers = [getattr(self, "provider", None)] + retired
+        seen: set = set()
         for provider in providers:
+            if provider is None or id(provider) in seen:
+                continue
+            seen.add(id(provider))
             self._close_provider_quietly(provider)
 
     @staticmethod
@@ -1243,7 +1247,9 @@ class JarvisAssistant:
             try:
                 closer()
             except Exception as exc:  # noqa: BLE001 - closing must not raise
-                _log.warning("jarvis: provider close failed: %s", exc)
+                # close-check: exception text may carry secrets.
+                _log.warning("jarvis: provider close failed: %s",
+                             type(exc).__name__)
 
     @staticmethod
     def _ensure_chat_policy() -> None:

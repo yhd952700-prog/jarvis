@@ -410,10 +410,14 @@ class _GatewayLogCapture:
         data = redact_log_text(text)
         if not data:
             return
+        from ..common.close_value import closed_flag, lock_or_new
+        self._lock = lock_or_new(getattr(self, "_lock", None))
         with self._lock:
-            if self._closed:
+            if closed_flag(getattr(self, "_closed", False)):
                 return
-            self._writer.write(data)
+            write = getattr(getattr(self, "_writer", None), "write", None)
+            if callable(write):
+                write(data)
 
     def drain(self, timeout: float = 2.0) -> None:
         """等泵线程把管道里的剩余行写完（停止后读日志前必须调用）。
@@ -421,15 +425,20 @@ class _GatewayLogCapture:
         子进程退出后管道 EOF，``readline`` 返回空串，泵线程自行结束；这里
         只等它把最后几行落盘，超时也不阻塞停止流程。
         """
-        thread = self._thread
-        if thread is not None and thread is not threading.current_thread():
+        thread = getattr(self, "_thread", None)
+        if isinstance(thread, threading.Thread) \
+                and thread is not threading.current_thread():
             thread.join(timeout=timeout_seconds_or_default(timeout, 2.0, high=60.0))
 
     def close(self) -> None:
+        # close-check: garbage lock/writer/thread crashed close;
+        # _closed="false" must not fake closed.
+        from ..common.close_value import close_quietly, lock_or_new
         self.drain()
+        self._lock = lock_or_new(getattr(self, "_lock", None))
         with self._lock:
             self._closed = True
-            self._writer.close()
+            close_quietly(getattr(self, "_writer", None))
 
 
 def _read_log_since(path: Path | None, offset: int) -> str:

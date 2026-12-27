@@ -634,33 +634,25 @@ class BrowserSession:
     def close(self) -> None:
         """关掉全部标签/context/browser/Playwright（已关则无操作）。
         配置了会话持久时先保存 storage_state（失败不拦关闭）。"""
-        if self._storage_state_path is not None and self._context is not None:
+        # close-check: garbage _pages crashed / iterated text;
+        # garbage context/browser/playwright handles judged.
+        from src.common.close_value import close_all_quietly, close_quietly, items_list
+        if getattr(self, "_storage_state_path", None) is not None \
+                and getattr(self, "_context", None) is not None:
             try:
-                # close 可能在持锁路径中被调用（_ensure 失败清理），
-                # 直接走无锁内层，绝不重入会话锁死锁。
                 self._save_storage_state_locked(self._storage_state_path)
             except Exception:
                 pass
-        for page in list(self._pages):
+        close_all_quietly(items_list(getattr(self, "_pages", None)))
+        close_quietly(getattr(self, "_context", None))
+        close_quietly(getattr(self, "_browser", None))
+        pw = getattr(self, "_playwright", None)
+        stop = getattr(pw, "stop", None) if pw is not None else None
+        if callable(stop):
             try:
-                page.close()
+                stop()
             except Exception:
                 pass
-        try:
-            if self._context is not None:
-                self._context.close()
-        except Exception:
-            pass
-        try:
-            if self._browser is not None:
-                self._browser.close()
-        except Exception:
-            pass
-        try:
-            if self._playwright is not None:
-                self._playwright.stop()
-        except Exception:
-            pass
         self._page = None
         self._pages = []
         self._snapshot = {}
@@ -1376,14 +1368,27 @@ class BotBrowserHandle:
         return self._run(self._session.screenshot_png, 20)
 
     def close(self) -> None:
-        if self._closed:
+        # close-check: _closed="false" faked closed; garbage
+        # executor/session crashed close.
+        from src.common.close_value import closed_flag
+        if closed_flag(getattr(self, "_closed", False)):
             return
-        try:
-            self._executor.submit(self._session.close).result(timeout=15)
-        except Exception:
-            pass
         self._closed = True
-        self._executor.shutdown(wait=False)
+        executor = getattr(self, "_executor", None)
+        session = getattr(self, "_session", None)
+        submit = getattr(executor, "submit", None)
+        close = getattr(session, "close", None)
+        if callable(submit) and callable(close):
+            try:
+                submit(close).result(timeout=15)
+            except Exception:
+                pass
+        shutdown = getattr(executor, "shutdown", None)
+        if callable(shutdown):
+            try:
+                shutdown(wait=False)
+            except Exception:
+                pass
 
 
 _bot_sessions: Dict[str, BotBrowserHandle] = {}

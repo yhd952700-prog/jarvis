@@ -118,7 +118,10 @@ class IdempotencyStore:
             self._conn.commit()
 
     def close(self):
-        self._conn.close()
+        # close-check: garbage/None conn crashed; clear ref first.
+        from ..common.close_value import close_quietly
+        conn, self._conn = getattr(self, "_conn", None), None
+        close_quietly(conn)
 
     def _row(self, principal: str, key: str):
         return self._conn.execute(

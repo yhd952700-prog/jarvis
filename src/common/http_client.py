@@ -253,13 +253,20 @@ class _HttpStreamResponse:
         return False
 
     def close(self):
-        if self._closed:
+        # close-check: _closed="false" faked closed; garbage
+        # client/stream crashed close. Only real True is closed.
+        from src.common.close_value import close_quietly, closed_flag
+        if closed_flag(getattr(self, "_closed", False)):
             return
         self._closed = True
-        try:
-            self._stream_cm.__exit__(None, None, None)
-        finally:
-            self._client.close()
+        cm = getattr(self, "_stream_cm", None)
+        exit_cm = getattr(cm, "__exit__", None)
+        if callable(exit_cm):
+            try:
+                exit_cm(None, None, None)
+            except Exception:  # noqa: BLE001 - close never echoes
+                pass
+        close_quietly(getattr(self, "_client", None))
 
     @property
     def status_code(self):

@@ -379,8 +379,12 @@ class ComputerLeaseRegistry:
             self._conn.executescript(_SCHEMA)
 
     def close(self) -> None:
+        # close-check: garbage lock/conn crashed close.
+        from ..common.close_value import close_quietly, lock_or_new
+        self._lock = lock_or_new(getattr(self, "_lock", None))
         with self._lock:
-            self._conn.close()
+            conn, self._conn = getattr(self, "_conn", None), None
+            close_quietly(conn)
 
     def _idle_client(self, idle_client=None) -> ComputerIdleClient:
         """Idle/wake decision client: injected, else derived from the

@@ -395,7 +395,10 @@ class CompanySpaceStore:
             self._conn.commit()
 
     def close(self):
-        self._conn.close()
+        # close-check: garbage/None conn crashed; clear ref first.
+        from ..common.close_value import close_quietly
+        conn, self._conn = getattr(self, "_conn", None), None
+        close_quietly(conn)
 
     def _audit(self, space_id, actor, action, detail=""):
         self._conn.execute("INSERT INTO space_audit VALUES(?,?,?,?,?,?)",

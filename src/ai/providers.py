@@ -3402,11 +3402,10 @@ class FailoverProvider(BaseProvider):
         raise ProviderChainError(attempts)
 
     def close(self) -> None:
-        for provider in self._providers:
-            try:
-                provider.close()
-            except Exception:  # noqa: BLE001 - 关闭失败不影响已完成的请求
-                logger.debug("model chain: closing %r failed", provider, exc_info=True)
+        # close-check: garbage provider list crashed / iterated
+        # text; provider repr (secret fields) rode into logs.
+        from src.common.close_value import close_all_quietly
+        close_all_quietly(getattr(self, "_providers", None))
 
 
 def _guard_base_url(url) -> str:
