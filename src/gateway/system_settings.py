@@ -21,8 +21,10 @@ from typing import Any, Dict, List
 from fastapi import APIRouter, Depends
 
 from .account_context import AccountContext, require_account_principal
+from ..common.log_value import judged_jsonable
 from ..common.open_value import judged_text
 from ..common.restart_value import judged_flag
+from ..common.settings_value import judged_key_status
 
 logger = logging.getLogger(__name__)
 
@@ -41,15 +43,15 @@ def _models_section(principal: str) -> Dict[str, Any]:
         visible_to=scope.visible_to, allow_unowned=scope.allow_unowned
     )
     entries: List[Dict[str, Any]] = []
-    for record in models if isinstance(models, (list, tuple)) else []:
+    for record in (models[:500]
+                   if isinstance(models, (list, tuple)) else []):
         if not isinstance(record, dict):
             continue
         model_id = judged_text(record.get("id"), 200)
         if not model_id:
             continue
-        status = key_status_payload(record)
-        if not isinstance(status, dict):
-            status = {}
+        # settings-check-d: raw status rode secret/container rows
+        status = judged_key_status(key_status_payload(record))
         entries.append(
             {
                 "id": model_id,
@@ -78,13 +80,20 @@ def _logs_section() -> Dict[str, Any]:
 def _usage_section(context: AccountContext) -> Dict[str, Any]:
     from .account_usage import usage_summary
 
-    return usage_summary(
-        context.principal,
+    owners = None
+    if judged_flag(context.is_root) and type(context.subtree) in (
+            list, tuple):
+        # bare-string subtree must not split into char owners
+        owners = [name for name in (
+            judged_text(item, 200) for item in context.subtree)
+            if name][:512]
+    summary = usage_summary(
+        judged_text(context.principal, 200),
         include_callers=judged_flag(context.is_root),
-        owners=(list(context.subtree)
-                if judged_flag(context.is_root)
-                and isinstance(context.subtree, (list, tuple)) else None),
+        owners=owners,
     )
+    judged = judged_jsonable(summary)
+    return judged if isinstance(judged, dict) else {}
 
 
 def _account_section(context: AccountContext) -> Dict[str, Any]:

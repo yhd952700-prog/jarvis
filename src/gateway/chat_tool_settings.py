@@ -761,7 +761,7 @@ def is_chat_tool_enabled(tool_id: str, *, path: Optional[str] = None) -> bool:
     if tool_id == WEB_SEARCH_TOOL_ID:
         from src.ai import web_research
 
-        return bool(web_research.enabled())
+        return web_research.enabled() is True
     grade = grade_for(tool_id)
     overrides = _read_overrides(path)
     if tool_id in overrides:
@@ -805,17 +805,19 @@ def effective_settings(path: Optional[str] = None) -> Dict[str, bool]:
         if tool_id == WEB_SEARCH_TOOL_ID:
             from src.ai import web_research
 
-            result[tool_id] = bool(web_research.enabled())
+            result[tool_id] = web_research.enabled() is True
         elif tool_id in overrides:
             result[tool_id] = overrides[tool_id]
         else:
-            result[tool_id] = bool(grade["default_enabled"])
+            # settings-check-d: tampered "false" must not read True
+            result[tool_id] = judged_grade(grade)["default_enabled"]
     return result
 
 
 def known_tool_ids() -> List[str]:
     """已登记的聊天工具 id（分档表里的全部）。"""
-    return list(CHAT_TOOL_GRADES.keys())
+    return [tid for tid in list(dict.keys(CHAT_TOOL_GRADES))
+            if judged_tool_id(tid) == tid][:512]
 
 
 __all__ = [

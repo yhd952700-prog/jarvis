@@ -96,3 +96,34 @@ src.gateway.account_context 既有环境红；ruff F,E9 净。
 残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+
 清单，本线未删数据）。未验：CI 终态、全量 conftest、
 常驻旧树、真 sidecar、Windows 真机、真账号。
+
+## 续批 d（2026-12-27）
+
+范围：日志保留设置/报告、系统聚合 key_status/usage、聊天
+有效开关、语音 fact/env、settings_value evil 钩子残留面。
+判定扩唯一权威 settings_value（judged_retention_settings/
+report、judged_key_status、judged_voice_fact、exact 文本）。
+
+真缺陷与修复：保留文件无界整读、重复键 last-wins（999 胜）、
+未知 api_key/junk 保存原样重写，现 stat 有界+判定文档+只留
+已知键；清理报告 api_key/五千字名原样回吐前端，现白名单
+判定有界，报告 tmp 可预测名跟随符号链接覆写目录外文件，
+现 atomic 唯一权威；env 垃圾值读 override 真但实际回落，
+现只有可解析整数算生效覆盖；effective 篡改
+default_enabled="false" bool() 读 True 与 is_enabled 不一致、
+web enabled()="false" 读 True，现只认真 True；语音 _fact
+巨 int str() 崩、env 原值无界进 IPC，现判定 fact+env 有界；
+系统聚合 key_status 原样骑行 secret/容器、usage 原样、
+裸串 subtree 逐字拆 owners、模型无界，现全判定封顶；
+judged_path/overrides/grade evil 子类钩子崩且 secret 外抛，
+现 exact 类型/unbound 访问钩子不跑；log_usage/prune 容器
+目录裸崩，现 judged_log_path 中性拒绝。
+
+验证：守卫先红后绿 6 passed；回归 settings a/b/c+
+retention+log+retention-defaults 28 passed、dual voice
+4 passed（--noconftest 高载标注，终态以 CI 为准）；
+ruff F,E9 净。
+
+残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+
+清单+CI 绿轮，本线未删数据）。未验：CI 终态、全量
+conftest、常驻旧树、Windows 真机、真账号。

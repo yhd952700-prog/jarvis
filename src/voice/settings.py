@@ -22,7 +22,6 @@ typed facts（值类型 + 数值）与环境变量原值送进 IPC，文件路�
 
 from __future__ import annotations
 
-import math
 import os
 from pathlib import Path
 from typing import Any, Dict
@@ -30,7 +29,7 @@ from typing import Any, Dict
 from src.common.atomic_write import atomic_write_json, exclusive_file_lock
 from src.common.engines import data_dir
 from src.common.settings_value import (
-    judged_settings_document, judged_voice_save,
+    judged_settings_document, judged_voice_fact, judged_voice_save,
     voice_load_verdict, voice_validate_verdict)
 
 #: 7-5 §5.1 的调参办法：min_silence_duration_ms 只在这四档里跑，
@@ -61,23 +60,10 @@ def _client(client: Any) -> Any:
 
 
 def _fact(value: Any) -> Dict[str, Any]:
-    """形状转换：Python 值 -> typed fact（类型 + 数值），不做判定。"""
+    """Shape conversion via settings_value sole authority."""
     if value is _MISSING:
         return {"kind": "missing", "value": None}
-    if value is None:
-        return {"kind": "null", "value": None}
-    if isinstance(value, bool):
-        return {"kind": "bool", "value": value}
-    if isinstance(value, int):
-        return {"kind": "int", "value": str(value)}
-    if isinstance(value, float):
-        if math.isfinite(value):
-            return {"kind": "float", "value": value}
-        tag = "nan" if math.isnan(value) else ("inf" if value > 0 else "-inf")
-        return {"kind": "float", "value": tag}
-    if isinstance(value, str):
-        return {"kind": "string", "value": None}
-    return {"kind": "other", "value": None}
+    return judged_voice_fact(value)
 
 
 def _call(client: Any, method: str, params: Dict[str, Any]) -> Dict[str, Any]:
@@ -108,8 +94,9 @@ def load_voice_settings(client: Any = None) -> Dict[str, Any]:
     path = settings_path()
     try:
         if path.is_file() and path.stat().st_size <= 1_048_576:
-            stored = judged_settings_document(
-                path.read_text(encoding="utf-8"))
+            with open(path, "r", encoding="utf-8") as handle:
+                stored = judged_settings_document(
+                    handle.read(1_048_577))
     except OSError:
         stored = {}
     silence = stored.get("min_silence_duration_ms", _MISSING)
@@ -119,7 +106,9 @@ def load_voice_settings(client: Any = None) -> Dict[str, Any]:
         "silence": _fact(silence),
         "interrupt_min": _fact(interrupt_min),
         "cooldown": _fact(cooldown),
-        "env_raw": os.environ.get(_ENV_MIN_SILENCE),
+        # bounded: an unbounded env string must not ride IPC
+        "env_raw": (os.environ.get(_ENV_MIN_SILENCE) or "")[:64]
+        or None,
     })
     resolved = voice_load_verdict(verdict, {
         "silence": None if silence is _MISSING else silence,

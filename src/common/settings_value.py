@@ -17,7 +17,6 @@ the TS core -- this module only judges verdict shape.
 from __future__ import annotations
 
 import math
-import os
 from typing import Any, Iterable, Optional
 
 from .open_value import judged_text
@@ -25,6 +24,10 @@ from .restart_value import judged_flag
 
 __all__ = [
     "judged_account_settings",
+    "judged_key_status",
+    "judged_retention_report",
+    "judged_retention_settings",
+    "judged_voice_fact",
     "judged_enabled",
     "judged_reminder_method",
     "judged_reminder_params",
@@ -47,9 +50,31 @@ _VOICE_FIELDS = frozenset({"silence", "interrupt_min", "cooldown"})
 _VOICE_SOURCES = frozenset({"stored", "default", "env"})
 
 
+def _exact_text(value: Any, max_chars: int) -> str:
+    """Exact str only: subclass hooks never run, never a repr."""
+    if type(value) is not str:
+        return ""
+    return judged_text(value, max_chars)
+
+
+def _exact_int(value: Any, lo: int, hi: int) -> Optional[int]:
+    if type(value) is not int:
+        return None
+    return value if lo <= value <= hi else None
+
+
+def _exact_number(value: Any) -> Optional[float]:
+    if type(value) is int:
+        return float(value) if abs(value) <= 10 ** 15 else None
+    if type(value) is float and math.isfinite(value) \
+            and abs(value) <= 10 ** 15:
+        return value
+    return None
+
+
 def judged_tool_id(value: Any) -> str:
     """Bounded single-token tool id, else empty (never a repr)."""
-    text = judged_text(value, MAX_TOOL_ID_CHARS)
+    text = _exact_text(value, MAX_TOOL_ID_CHARS)
     if not text or any(ch.isspace() for ch in text):
         return ""
     return text
@@ -64,9 +89,13 @@ def judged_path(value: Any) -> Optional[str]:
     """Settings file path: bounded str/PathLike, else None."""
     if value is None:
         return None
-    if isinstance(value, os.PathLike):
-        value = os.fspath(value)
-    if not isinstance(value, str) or not value \
+    # Exact str / concrete Path only: a PathLike subclass hook
+    # must not run (it can crash and throw its secret).
+    from pathlib import Path
+
+    if type(value) is Path:
+        value = str(value)
+    if type(value) is not str or not value \
             or len(value) > MAX_PATH_CHARS or "\x00" in value:
         return None
     return value
@@ -76,11 +105,12 @@ def judged_overrides(raw: Any, known: Iterable[str]) -> dict:
     """Stored overrides: known tool ids with real-bool values only."""
     if not isinstance(raw, dict):
         return {}
-    known_set = set(known)
+    known_set = {k for k in known if type(k) is str}
     return {
         tool_id: value
-        for tool_id, value in raw.items()
-        if tool_id in known_set and isinstance(value, bool)
+        for tool_id, value in dict.items(raw)
+        if type(tool_id) is str and tool_id in known_set
+        and type(value) is bool
     }
 
 
@@ -215,14 +245,16 @@ def judged_grade(entry: Any) -> dict:
         return {}
     out = {}
     for key in ("grade", "confirm", "source_kind"):
-        text = judged_text(entry.get(key), 64)
+        text = _exact_text(dict.get(entry, key), 64)
         if text:
             out[key] = text
-    perms = entry.get("permissions")
+    perms = dict.get(entry, "permissions")
     out["permissions"] = [
-        p for p in perms if judged_text(p, 64)
-    ][:16] if isinstance(perms, list) else []
-    out["default_enabled"] = entry.get("default_enabled") is True
+        text for text in (_exact_text(p, 64)
+                          for p in list.__iter__(perms))
+        if text
+    ][:16] if type(perms) is list else []
+    out["default_enabled"] = dict.get(entry, "default_enabled") is True
     return out
 
 
@@ -243,3 +275,159 @@ def judged_voice_save(silence: Any, interrupt: Any,
             return None
         values[key] = value
     return values
+
+
+def judged_voice_fact(value: Any) -> dict:
+    """Typed fact for the TS voice core; garbage reads ``other``.
+
+    A huge int crashed str() conversion (digit limit) and an
+    unbounded env/int string rode IPC; exact shapes only, ints
+    bounded well past every tuning band.
+    """
+    if value is None:
+        return {"kind": "null", "value": None}
+    if type(value) is bool:
+        return {"kind": "bool", "value": value}
+    if type(value) is int:
+        if abs(value) > 10 ** 9:
+            return {"kind": "other", "value": None}
+        return {"kind": "int", "value": str(value)}
+    if type(value) is float:
+        if math.isfinite(value):
+            return {"kind": "float", "value": value}
+        tag = "nan" if math.isnan(value) else (
+            "inf" if value > 0 else "-inf")
+        return {"kind": "float", "value": tag}
+    if isinstance(value, str):
+        return {"kind": "string", "value": None}
+    return {"kind": "other", "value": None}
+
+
+def judged_retention_settings(raw: Any) -> dict:
+    """Stored log-retention preference: known judged keys only.
+
+    Unknown/secret keys are dropped instead of being rewritten
+    forever on each save (source file untouched by reads).
+    """
+    if not isinstance(raw, dict):
+        return {}
+    from .journal_value import (
+        retention_bytes_or_none, retention_days_or_none)
+
+    out = {}
+    days = retention_days_or_none(dict.get(raw, "retention_days"))
+    if days is not None:
+        out["retention_days"] = days
+    cap = retention_bytes_or_none(dict.get(raw, "max_total_bytes"))
+    if cap is not None:
+        out["max_total_bytes"] = cap
+    updated = _exact_text(dict.get(raw, "updated_at"), 64)
+    if updated:
+        out["updated_at"] = updated
+    return out
+
+
+def _judged_report_rows(raw: Any) -> list:
+    if type(raw) is not list:
+        return []
+    rows = []
+    for item in list.__iter__(raw):
+        if not isinstance(item, dict):
+            continue
+        rows.append({
+            "name": _exact_text(dict.get(item, "name"), 200),
+            "bytes": _exact_int(dict.get(item, "bytes"), 0, 10 ** 15)
+            or 0,
+            "reason": _exact_text(dict.get(item, "reason"), 500),
+            "age_days": _exact_number(dict.get(item, "age_days")),
+            "active": dict.get(item, "active") is True,
+        })
+        if len(rows) >= 200:
+            break
+    return rows
+
+
+def judged_retention_report(raw: Any) -> dict:
+    """Last prune report read face: whitelist, judged, bounded.
+
+    A tampered report rode secret keys / unbounded names
+    straight to the settings page; only the report's own
+    fields survive, flags only real True.
+    """
+    raw = raw if isinstance(raw, dict) else {}
+    from .journal_value import (
+        retention_bytes_or_none, retention_days_or_none)
+
+    env = dict.get(raw, "env_override")
+    env = env if isinstance(env, dict) else {}
+    return {
+        "generated_at": _exact_text(dict.get(raw, "generated_at"), 64),
+        "status": _exact_text(dict.get(raw, "status"), 64),
+        "notice": _exact_text(dict.get(raw, "notice"), 500),
+        "policy": _exact_text(dict.get(raw, "policy"), 500),
+        "retention_days": retention_days_or_none(
+            dict.get(raw, "retention_days")),
+        "max_total_bytes": retention_bytes_or_none(
+            dict.get(raw, "max_total_bytes")),
+        "env_override": {
+            "retention_days": dict.get(env, "retention_days") is True,
+            "max_total_bytes": dict.get(env, "max_total_bytes") is True,
+        },
+        "kept": _judged_report_rows(dict.get(raw, "kept")),
+        "deleted": _judged_report_rows(dict.get(raw, "deleted")),
+        "failed": _judged_report_rows(dict.get(raw, "failed")),
+        "total_bytes_before": _exact_int(
+            dict.get(raw, "total_bytes_before"), 0, 10 ** 15) or 0,
+        "total_bytes_after": _exact_int(
+            dict.get(raw, "total_bytes_after"), 0, 10 ** 15) or 0,
+        "report_written": dict.get(raw, "report_written") is True,
+    }
+
+
+def _judged_spend(raw: Any) -> dict:
+    raw = raw if isinstance(raw, dict) else {}
+    return {
+        "days": _exact_int(dict.get(raw, "days"), 0, 3650),
+        "cost": _exact_number(dict.get(raw, "cost")),
+        "pricing_status": _exact_text(
+            dict.get(raw, "pricing_status"), 64),
+        "calls": _exact_int(dict.get(raw, "calls"), 0, 10 ** 12),
+        "total_tokens": _exact_int(
+            dict.get(raw, "total_tokens"), 0, 10 ** 15),
+        "last_used_at": _exact_text(dict.get(raw, "last_used_at"), 64),
+    }
+
+
+def judged_key_status(raw: Any) -> dict:
+    """Model Key status read face: status only, never key matter.
+
+    The aggregate rode the raw status dict; a tampered row's
+    secret-named keys / containers reached the settings page.
+    Whitelist fields, judged shapes, flags only real True.
+    """
+    raw = raw if isinstance(raw, dict) else {}
+    allowed = dict.get(raw, "allowed_models")
+    return {
+        "id": _exact_text(dict.get(raw, "id"), 200),
+        "name": _exact_text(dict.get(raw, "name"), 200),
+        "provider": _exact_text(dict.get(raw, "provider"), 200),
+        "vendor": _exact_text(dict.get(raw, "vendor"), 200),
+        "model": _exact_text(dict.get(raw, "model"), 200),
+        "enabled": dict.get(raw, "enabled") is True,
+        "key_present": dict.get(raw, "key_present") is True,
+        "validity": _exact_text(dict.get(raw, "validity"), 64),
+        "last_verified_at": _exact_text(
+            dict.get(raw, "last_verified_at"), 64),
+        "limit_status": _exact_text(dict.get(raw, "limit_status"), 64),
+        "limits_invalid": dict.get(raw, "limits_invalid") is True,
+        "allowed_models": [
+            text for text in (_exact_text(m, 200)
+                              for m in list.__iter__(allowed))
+            if text
+        ][:64] if type(allowed) is list else None,
+        "period_days": _exact_int(dict.get(raw, "period_days"), 0, 3650),
+        "spend_cap": _exact_number(dict.get(raw, "spend_cap")),
+        "spend_period": _judged_spend(dict.get(raw, "spend_period")),
+        "spend_30d": _judged_spend(dict.get(raw, "spend_30d")),
+        "last_used_at": _exact_text(dict.get(raw, "last_used_at"), 64),
+    }

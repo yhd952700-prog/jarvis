@@ -38,7 +38,7 @@ from typing import Any
 
 from functools import partial
 from .common.env_parse import env_int
-from .common.atomic_write import atomic_write_text, exclusive_file_lock, read_text_with_retry
+from .common.atomic_write import atomic_write_text, exclusive_file_lock
 from .common.env_compat import app_data_dir, get_env
 from .common.redaction import REDACTION_VERSION, redact_log_text
 from .common.journal_value import (
@@ -772,11 +772,20 @@ def retention_settings_path() -> Path:
 
 
 def _read_retention_settings() -> dict[str, Any]:
+    # settings-check-d: bounded judged document (duplicate keys
+    # rejected, unknown/secret keys dropped, never rewritten).
+    from .common.settings_value import (
+        judged_retention_settings, judged_settings_document)
+
+    path = retention_settings_path()
     try:
-        payload = json.loads(read_text_with_retry(retention_settings_path()))
-    except (OSError, ValueError):
+        if path.stat().st_size > 1_048_576:
+            return {}
+        with open(path, "r", encoding="utf-8") as handle:
+            text = handle.read(1_048_577)
+    except OSError:
         return {}
-    return payload if isinstance(payload, dict) else {}
+    return judged_retention_settings(judged_settings_document(text))
 
 
 def _stored_int(payload: dict[str, Any], key: str, default: int) -> int:
@@ -793,6 +802,7 @@ def save_retention_limits(retention_days: int, max_total_bytes: int) -> dict[str
     if days is None or cap is None:
         raise ValueError("invalid log retention limits")
     payload = _read_retention_settings()
+    payload.pop("updated_at", None)
     payload["retention_days"] = days
     payload["max_total_bytes"] = cap
     payload["updated_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
@@ -804,9 +814,21 @@ def save_retention_limits(retention_days: int, max_total_bytes: int) -> dict[str
 
 def retention_env_overrides() -> dict[str, bool]:
     """哪些维度正被环境变量覆盖（界面需要明示「改了也不生效」）。"""
+    # settings-check-d: garbage env falls back in retention_limits,
+    # so it must not read as an effective override here.
+    def _effective(name: str) -> bool:
+        raw = (os.environ.get(name) or "").strip()
+        if not raw or len(raw) > 32:
+            return False
+        try:
+            int(raw)
+        except ValueError:
+            return False
+        return True
+
     return {
-        "retention_days": bool((os.environ.get(RETENTION_DAYS_ENV) or "").strip()),
-        "max_total_bytes": bool((os.environ.get(RETENTION_BYTES_ENV) or "").strip()),
+        "retention_days": _effective(RETENTION_DAYS_ENV),
+        "max_total_bytes": _effective(RETENTION_BYTES_ENV),
     }
 
 
@@ -832,7 +854,7 @@ def retention_limits() -> tuple[int, int]:
 def log_usage(log_dir: Path | None = None) -> dict[str, Any]:
     """统计一个日志目录的日志占用（只算 ``*.log`` 与 ``*.log.N``）。"""
     directory = (
-        Path(log_dir)
+        judged_log_path(log_dir)
         if log_dir is not None
         else resolve_log_file(Path("logs") / "jarvis.log").parent
     )
@@ -890,14 +912,18 @@ def _remove_with_reason(path: Path) -> str | None:
 
 
 def _write_retention_report(directory: Path, report: dict[str, Any]) -> bool:
-    temp = directory / f".{RETENTION_REPORT_NAME}.tmp"
+    # settings-check-d: predictable tmp name followed a planted
+    # symlink and overwrote outside the log dir; atomic sole
+    # authority (mkstemp + replace) never follows it.
+    from .common.settings_value import judged_retention_report
+
     try:
-        temp.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-        replace_with_retry(str(temp), str(directory / RETENTION_REPORT_NAME))
+        atomic_write_text(
+            directory / RETENTION_REPORT_NAME,
+            json.dumps(judged_retention_report(report),
+                       ensure_ascii=False, indent=2))
         return True
-    except OSError:
-        with contextlib.suppress(OSError):
-            temp.unlink()
+    except (OSError, ValueError):
         return False
 
 
@@ -920,7 +946,7 @@ def prune_log_retention(
       可直接进入诊断包。
     """
     directory = (
-        Path(log_dir)
+        judged_log_path(log_dir)
         if log_dir is not None
         else resolve_log_file(Path("logs") / "jarvis.log").parent
     )
@@ -1061,11 +1087,19 @@ def prune_log_retention(
 
 def read_retention_report(log_dir: Path) -> dict[str, Any] | None:
     """读最近一次清理报告；不存在或损坏时返回 ``None``。"""
+    from .common.settings_value import (
+        judged_retention_report, judged_settings_document)
+
     try:
-        payload = json.loads((Path(log_dir) / RETENTION_REPORT_NAME).read_text(encoding="utf-8"))
+        path = judged_log_path(log_dir) / RETENTION_REPORT_NAME
+        if path.stat().st_size > 1_048_576:
+            return None
+        with open(path, "r", encoding="utf-8") as handle:
+            text = handle.read(1_048_577)
     except (OSError, ValueError):
         return None
-    return payload if isinstance(payload, dict) else None
+    payload = judged_settings_document(text)
+    return judged_retention_report(payload) if payload else None
 
 
 class RotatingTextWriter:
