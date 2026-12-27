@@ -281,12 +281,25 @@ EXTRACTED = {
     "customer-billing-ops": "MIT",
     "finance-billing-ops": "MIT",
     "unified-notifications-ops": "MIT",
+    "security-threat-model": "Apache-2.0",
+    "gh-fix-ci": "Apache-2.0",
+    "gh-address-comments": "Apache-2.0",
+    "jupyter-notebook": "Apache-2.0",
+    "define-goal": "Apache-2.0",
+    "cli-creator": "Apache-2.0",
+    "aspnet-core": "Apache-2.0",
+    "brainstorming": "MIT",
+    "writing-plans": "MIT",
+    "using-git-worktrees": "MIT",
 }
 
 SUPERPOWERS = {
     "dispatching-parallel-agents",
     "receiving-code-review",
     "finishing-a-development-branch",
+    "brainstorming",
+    "writing-plans",
+    "using-git-worktrees",
 }
 
 # 2026-12-25 ECC current-stack batch B: references scanned too.
