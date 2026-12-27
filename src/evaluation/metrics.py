@@ -402,7 +402,20 @@ def _metrics_call(method: str, params: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(str(exc)) from exc
     except Exception as exc:  # core unavailable: fail closed
         raise RuntimeError(f"evaluation metrics core unavailable: {exc}") from exc
-    return result
+    # metrics-check-d: verdict backfill judged [0, 1] exactly.
+    from src.common.metrics_value import (
+        metric_value_verdict_or_none, prf_verdict_or_none)
+    if method == "precision_recall_f1":
+        judged = prf_verdict_or_none(result)
+        if judged is None:
+            raise RuntimeError(
+                "evaluation metrics core returned an invalid verdict")
+        return judged
+    value = metric_value_verdict_or_none(result, 0.0, 1.0)
+    if value is None:
+        raise RuntimeError(
+            "evaluation metrics core returned an invalid verdict")
+    return {"value": value}
 
 
 def pass_at_k(

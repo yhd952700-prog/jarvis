@@ -247,7 +247,18 @@ def _agreement_call(method: str, params: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(str(exc)) from exc
     except Exception as exc:  # core unavailable: fail closed
         raise RuntimeError(f"agreement metrics core unavailable: {exc}") from exc
-    return result
+    # metrics-check-d: verdict backfill judged, tampered
+    # value/code/confidence never accepted or crash raw.
+    if method == "majority_vote":
+        return result
+    from src.common.metrics_value import metric_value_verdict_or_none
+    low, high = (None, 1.0) if method == "krippendorffs_alpha" \
+        else (-1.0, 1.0)
+    value = metric_value_verdict_or_none(result, low, high)
+    if value is None:
+        raise RuntimeError(
+            "agreement metrics core returned an invalid verdict")
+    return {"value": value}
 
 
 def cohens_kappa(
@@ -310,9 +321,14 @@ def majority_vote(annotations: list[Any]) -> tuple[Any, float]:
     encoder = _LabelEncoder()
     codes = encoder.encode_all(_sized_list(annotations, "annotations"))
     result = _agreement_call("majority_vote", {"annotations": codes})
-    code = int(result["code"])
+    from src.common.metrics_value import majority_verdict_or_none
+    judged = majority_verdict_or_none(result, len(encoder.labels))
+    if judged is None:
+        raise RuntimeError(
+            "agreement metrics core returned an invalid verdict")
+    code, confidence = judged
     value = encoder.labels[code] if code >= 0 else None
-    return value, float(result["confidence"])
+    return value, confidence
 
 
 def mean_aggregation(values: List[float]) -> Tuple[float, float]:

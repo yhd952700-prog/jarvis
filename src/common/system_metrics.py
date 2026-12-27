@@ -53,14 +53,20 @@ def _judge(params: dict[str, Any],
         judge,
     )
 
-    verdict = judge("system_metrics", GLOBAL_SPACE, params)
-    if verdict.get("action") == "raise":
-        source = str(verdict.get("source"))
+    raw = judge("system_metrics", GLOBAL_SPACE, params)
+    # metrics-check-d: verdict backfill judged per phase;
+    # clamped="false" never clamps, container source never
+    # echoes, non-dict verdict never crashes raw.
+    from src.common.metrics_value import system_verdict_or_none
+    verdict = system_verdict_or_none(raw, params.get("phase"))
+    if verdict is None:
+        raise TypeError("system_metrics verdict invalid")
+    if verdict["action"] == "raise":
+        source = verdict["source"]
         if source in errors:
             raise errors[source]
         raise TypeError(
-            f"system_metrics probe {source} failed "
-            "without a captured error")
+            "system_metrics probe failed without a captured error")
     return verdict
 
 
@@ -200,7 +206,9 @@ def _percent(value: object, what: str) -> float:
     if action == "raise_invalid":
         raise SystemMetricsUnavailable(f"{what} invalid")
     if action == "ok":
-        return 100.0 if verdict.get("clamped") else number
+        if verdict["clamped"] != (number > 100.0):
+            raise _unexpected("percent", verdict)
+        return 100.0 if verdict["clamped"] else number
     raise _unexpected("percent", verdict)
 
 
@@ -384,5 +392,7 @@ def process_memory_percent(pid: int | None = None) -> float:
         raise OverflowError(
             "integer division result too large for a float")
     if action == "ok":
-        return float(verdict["value_text"])
+        if (rss_value >= total_value) != (verdict["value"] == 100.0):
+            raise _unexpected("rss_total", verdict)
+        return verdict["value"]
     raise _unexpected("rss_total", verdict)

@@ -110,3 +110,38 @@ Judgement extended in sole authority `src/common/metrics_value.py`
 Residual: stored bad rows not rewritten/deleted (Hughes approved
 deletion, backup+list+CI-green round); CI terminal / full
 conftest / resident old tree / real sidecar / Windows unverified.
+
+## Residual d (metrics-check-d, same day)
+
+Scope: verdict backfill faces of the three metric contracts
+(agreement/evaluation/system consumers); envelope a/b/c,
+registry, counters, text, system error-echo and audit counts
+not redone. Probe first (fake client, temp only).
+
+1. Agreement value verdict float()-ed raw: "0.5"/999/NaN/True
+   accepted as kappa, container/non-dict crashed raw, extra
+   secret keys rode. Judged exact {value} finite, kappa
+   [-1, 1], alpha <= 1.
+2. Majority vote code 999 IndexError, code -5 fake None,
+   True/"0" code and confidence 2/inf/"0.5" accepted.
+   Judged code -1 (confidence 0) or a real label index,
+   confidence finite [0, 1].
+3. Evaluation value 999/"0.5"/NaN accepted as pass@k;
+   precision/recall/f1 out-of-range or string crashed raw.
+   Judged exact shapes, each finite [0, 1].
+4. System clamped="false"/1 read clamped (50% became 100),
+   clamped inconsistent with the number accepted, raise
+   source container secret echoed, non-dict verdict
+   AttributeError. Judged per-phase exact action/keys,
+   clamped exact bool consistent with >100, rss_total
+   value_text bounded percent consistent with rss>=total,
+   raise source bounded label never echoed.
+
+Judgement extended in sole authority
+`src/common/metrics_value.py`
+(metric_value/majority/prf/system verdict_or_none);
+TS cores untouched.
+
+Residual: stored bad rows not rewritten/deleted (Hughes
+approved deletion, backup+list+CI-green round); CI terminal /
+full conftest / resident old tree / Windows unverified.

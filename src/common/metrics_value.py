@@ -374,3 +374,138 @@ def presentation_gate_or_none(value: Any) -> Optional[dict]:
             "insufficient_sample":
         return None
     return {**verdict, "proceed": False}
+
+
+# -- metrics-check-d 20261227: verdict backfill --
+# Agreement/evaluation consumers float()-ed tampered verdicts
+# ("0.5"/999/NaN/True accepted, container/non-dict crashed,
+# majority code 999 IndexError / -5 fake None / confidence
+# 2/inf accepted); system clamped="false" read clamped and
+# raise source container secret echoed. Only the shape the
+# TS cores really emit; garbage reads None, fail closed.
+
+def _exact_number(value: Any) -> Optional[float]:
+    if type(value) not in (int, float):
+        return None
+    return _finite(value)
+
+
+def metric_value_verdict_or_none(
+        value: Any, low: Optional[float],
+        high: Optional[float]) -> Optional[float]:
+    """{value: finite number in [low, high]} exactly."""
+    if type(value) is not dict or set(value) != {"value"}:
+        return None
+    number = _exact_number(value["value"])
+    if number is None:
+        return None
+    if low is not None and number < low:
+        return None
+    if high is not None and number > high:
+        return None
+    return number
+
+
+def majority_verdict_or_none(
+        value: Any, label_count: int) -> Optional[tuple[int, float]]:
+    """{code, confidence}: code -1 (empty, confidence 0) or a
+    real label index; confidence finite in [0, 1]."""
+    if type(value) is not dict or set(value) != {"code", "confidence"}:
+        return None
+    code = value["code"]
+    confidence = _exact_number(value["confidence"])
+    if type(code) is not int or confidence is None:
+        return None
+    if not 0.0 <= confidence <= 1.0:
+        return None
+    if code == -1:
+        return (code, confidence) if confidence == 0.0 else None
+    if not 0 <= code < label_count:
+        return None
+    return code, confidence
+
+
+def prf_verdict_or_none(value: Any) -> Optional[dict]:
+    """{precision, recall, f1} each finite in [0, 1] exactly."""
+    if type(value) is not dict or set(value) != {
+            "precision", "recall", "f1"}:
+        return None
+    cleaned = {}
+    for key in ("precision", "recall", "f1"):
+        number = _exact_number(value[key])
+        if number is None or not 0.0 <= number <= 1.0:
+            return None
+        cleaned[key] = number
+    return cleaned
+
+
+_SYSTEM_ACTIONS = {
+    "interval": {"none", "raise_interval_type",
+                 "raise_interval_range", "ok"},
+    "pid": {"none", "raise_pid_type", "raise_pid_positive", "ok"},
+    "percent": {"raise_not_numeric", "raise_invalid", "ok"},
+    "rss": {"raise_rss_invalid", "raise_rss_not_integer",
+            "raise_rss_negative", "ok"},
+    "rss_total": {"raise_pair_invalid", "raise_pair_not_integer",
+                  "raise_pair_sign", "raise_pair_overflow", "ok"},
+    "sample": {"raise_sample", "continue"},
+}
+_SAMPLE_LABELS = {"cpu_percent", "cpu_memory", "rss",
+                  "process_memory"}
+
+
+def system_verdict_or_none(
+        value: Any, phase: Any) -> Optional[dict]:
+    """System-metrics verdict for one phase: exact action set
+    and keys; clamped exact bool, value_text a bounded
+    percent number, raise source a bounded label."""
+    if type(value) is not dict or type(phase) is not str:
+        return None
+    action = value.get("action")
+    if type(action) is not str:
+        return None
+    if action == "raise":
+        source = value.get("source")
+        if set(value) != {"action", "source"}:
+            return None
+        if label(source, default="") != source or not source:
+            return None
+        return {"action": action, "source": source}
+    if action not in _SYSTEM_ACTIONS.get(phase, set()):
+        return None
+    if phase == "percent" and action == "ok":
+        if set(value) != {"action", "clamped"}:
+            return None
+        if type(value["clamped"]) is not bool:
+            return None
+        return {"action": action, "clamped": value["clamped"]}
+    if phase == "rss_total" and action == "ok":
+        if set(value) != {"action", "value_text"}:
+            return None
+        text = value["value_text"]
+        if type(text) is not str or len(text) > 32:
+            return None
+        try:
+            number = float(text)
+        except ValueError:
+            return None
+        if not math.isfinite(number) or not 0.0 <= number <= 100.0:
+            return None
+        if text.strip() != text or text.lower() in (
+                "nan", "inf", "-inf", "+inf"):
+            return None
+        return {"action": action, "value_text": text,
+                "value": number}
+    if phase == "sample" and action == "raise_sample":
+        if set(value) != {"action", "source", "label"}:
+            return None
+        source = value["source"]
+        if label(source, default="") != source or not source:
+            return None
+        if value["label"] not in _SAMPLE_LABELS:
+            return None
+        return {"action": action, "source": source,
+                "label": value["label"]}
+    if set(value) != {"action"}:
+        return None
+    return {"action": action}
