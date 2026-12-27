@@ -116,3 +116,60 @@ def meta_label(value: Any, high: int = 128) -> str:
 
 def flag(value: Any) -> bool:
     return true_flag(value)
+
+
+# --- migration-check-b: startup migration + p08 stamp shapes ---
+
+OUTCOME_ACTIONS = frozenset({
+    "up_to_date", "migrated", "fresh_install",
+    "skipped_unsupported", "unversioned_migrated",
+})
+KNOWN_HASH_ALGS = frozenset({"sha256"})
+
+
+def revision_or_none(value: Any) -> Optional[str]:
+    """Alembic revision: bounded id, never a path fragment."""
+    from src.common.plugin_value import plugin_id_or_none
+
+    return plugin_id_or_none(value)
+
+
+def path_or_none(value: Any) -> Optional[str]:
+    """Filesystem path text; containers/bytes/garbage read None."""
+    import os
+
+    if isinstance(value, os.PathLike):
+        value = os.fspath(value)
+    if not isinstance(value, str) or not value or "\x00" in value:
+        return None
+    return value
+
+
+def roots_or_empty(value: Any) -> list:
+    """Scan roots: real list/tuple of path texts; bare string empty."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    return [p for p in (path_or_none(v) for v in value) if p]
+
+
+def declared_alg_or_none(value: Any) -> Optional[str]:
+    """Declared hash_alg only when a known algorithm name."""
+    from src.common.chain_value import judged_alg
+
+    return judged_alg(value, KNOWN_HASH_ALGS)
+
+
+def outcome_action(value: Any) -> str:
+    return value if isinstance(value, str) \
+        and value in OUTCOME_ACTIONS else "unknown"
+
+
+def outcome_checks(value: Any) -> dict:
+    """Check map: judged labels, only real True reads True."""
+    checks = dict_or_empty(value)
+    out = {}
+    for key, val in checks.items():
+        label = label_or_none(key, 128)
+        if label:
+            out[label] = val is True
+    return out

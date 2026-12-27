@@ -59,6 +59,8 @@ import sqlite3
 from dataclasses import dataclass, field
 
 from src.common.data_paths import repo_root
+from src.common.migration_value import (
+    outcome_action, outcome_checks, path_or_none, revision_or_none)
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, Optional
@@ -94,6 +96,14 @@ class MigrationOutcome:
     detail: str = ""
     checks: Dict[str, bool] = field(default_factory=dict)
 
+    def __post_init__(self):
+        self.action = outcome_action(self.action)
+        self.from_revision = revision_or_none(self.from_revision)
+        self.to_revision = revision_or_none(self.to_revision)
+        self.backup_dir = path_or_none(self.backup_dir)
+        self.detail = self.detail if isinstance(self.detail, str) else ""
+        self.checks = outcome_checks(self.checks)
+
 
 # ----------------------------------------------------------------------
 # 路径与修订读取
@@ -106,12 +116,15 @@ def resolve_main_db_path(data_dir: Path) -> Optional[Path]:
     if raw:
         if not raw.startswith("sqlite:///"):
             return None
-        p = raw[len("sqlite:///"):]
-        if p in ("", ":memory:"):
+        p = raw[len("sqlite:///"):].split("?", 1)[0]
+        if p in ("", ":memory:") or "%" in p:
             return None
         path = Path(p)
         return path if path.is_absolute() else (Path.cwd() / path).resolve()
-    return (data_dir / "jarvis_ai_os.db").resolve()
+    judged = path_or_none(data_dir)
+    if judged is None:
+        return None
+    return (Path(judged) / "jarvis_ai_os.db").resolve()
 
 
 def _sqlite_query(db: Path, q: str):
@@ -123,9 +136,13 @@ def _sqlite_query(db: Path, q: str):
 
 
 def revision_of(db: Path) -> Optional[str]:
+    if path_or_none(db) is None:
+        return None
     try:
         rows = _sqlite_query(db, "SELECT version_num FROM alembic_version")
-        return rows[0][0] if rows else None
+        if len(rows) != 1:
+            return None
+        return revision_or_none(rows[0][0])
     except sqlite3.Error:
         return None
 
@@ -158,8 +175,14 @@ def core_row_counts(db: Path) -> Dict[str, int]:
 
 
 def manifest(root: Path) -> Dict[str, Dict[str, object]]:
+    judged = path_or_none(root)
+    if judged is None:
+        raise ValueError("manifest root must be a path")
+    root = Path(judged)
     out = {}
     for p in sorted(root.rglob("*")):
+        if p.is_symlink():
+            continue
         if p.is_file():
             h = hashlib.sha256()
             h.update(p.read_bytes())
@@ -243,9 +266,10 @@ def _static_head_and_chain(versions_dir: Optional[Path] = None):
                 rev = literal
             else:
                 down = literal
-        if not isinstance(rev, str) or not rev or rev in down_of:
+        if revision_or_none(rev) is None or rev in down_of:
             return None
-        if down is _sentinel or not (down is None or isinstance(down, str)):
+        if down is _sentinel or not (down is None
+                                     or revision_or_none(down) is not None):
             return None  # 缺声明/分支合并（tuple）等形态不猜
         down_of[rev] = down
     referenced = {d for d in down_of.values() if d is not None}
@@ -332,6 +356,9 @@ def _make_backup(data_dir: Path, db: Path, from_rev: str,
 def _rollback(data_dir: Path, backup_dir: Path, man_before: dict,
               log: list) -> bool:
     """§6：现场改名留存 → 快照整体还原 → 清单哈希逐项比对。"""
+    if not (backup_dir / "snapshot").is_dir():
+        log.append("rollback aborted: snapshot missing, data untouched")
+        return False
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
     parked = data_dir.parent / f"{data_dir.name}.failed-{ts}"
     shutil.move(str(data_dir), str(parked))
@@ -350,7 +377,11 @@ def _rollback(data_dir: Path, backup_dir: Path, man_before: dict,
 
 def ensure_data_migrated(data_dir: Path) -> MigrationOutcome:
     """启动前把主库升到 head；失败回滚并抛 StartupMigrationBlocked。"""
-    data_dir = Path(data_dir).expanduser().resolve()
+    judged_dir = path_or_none(data_dir)
+    if judged_dir is None:
+        raise StartupMigrationBlocked(
+            "数据升级已中止：数据目录无效，本次没有修改任何数据。")
+    data_dir = Path(judged_dir).expanduser().resolve()
     db = resolve_main_db_path(data_dir)
     if db is None:
         logger.info("启动迁移跳过：DATABASE_URL 非本地 SQLite，不在本线范围")

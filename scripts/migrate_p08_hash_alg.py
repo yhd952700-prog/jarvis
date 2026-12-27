@@ -59,6 +59,16 @@ def _is_chain_file(payload: object) -> bool:
 
 def migrate_file(path: str, apply: bool) -> str:
     """Return a one-line status for *path*."""
+    sys.path.insert(0, os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), ".."))
+    from src.common.migration_value import (
+        declared_alg_or_none, flag, path_or_none)
+
+    judged_path = path_or_none(path)
+    if judged_path is None:
+        return "SKIP (invalid path)"
+    path = judged_path
+    apply = flag(apply)
     try:
         with open(path, "r", encoding="utf-8") as f:
             payload = json.load(f)
@@ -68,8 +78,9 @@ def migrate_file(path: str, apply: bool) -> str:
     if not _is_chain_file(payload):
         return "SKIP (not a hash-chain file)"
 
-    if payload.get("hash_alg"):
-        return f"ALREADY-DECLARED ({payload['hash_alg']})"
+    declared = declared_alg_or_none(payload.get("hash_alg"))
+    if declared:
+        return f"ALREADY-DECLARED ({declared})"
 
     if not apply:
         return f"WOULD-STAMP -> {LEGACY_HASH_ALG} (dry run)"
@@ -86,7 +97,11 @@ def migrate_file(path: str, apply: bool) -> str:
 
 
 def _iter_candidate_files(roots: List[str]):
-    for root in roots:
+    sys.path.insert(0, os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), ".."))
+    from src.common.migration_value import roots_or_empty
+
+    for root in roots_or_empty(roots):
         if os.path.isfile(root):
             yield root
             continue
