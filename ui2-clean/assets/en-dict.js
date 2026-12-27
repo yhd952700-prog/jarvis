@@ -8213,7 +8213,16 @@ const e = {
   "官方授权需要你自己注册的应用 ID，Jarvis 不内置或借用他人的；没有就先用上方 API Key。": "Official authorization needs your own registered app ID; Jarvis never bundles or borrows someone else's. Without one, use the API Key above.",
   已登录: "Signed in",
   官方授权: "Official authorization",
-  "（刷新/断开在下方供应商卡）": " (refresh/disconnect on the provider card below)"
+  "（刷新/断开在下方供应商卡）": " (refresh/disconnect on the provider card below)",
+  "Bot Token（xoxb- 开头）": "Bot Token (starts with xoxb-)",
+  "这个服务要成对填写下面几项，只填一个 Key 连不上。凭据只进后端加密存储，输入后立即清空，员工看不到。真验通过才显示已连接，无法确认显示已保存待验证。": "This service needs the paired fields below; a single Key cannot connect it. Credentials go only to encrypted backend storage and are cleared after entry; employees cannot see them. Connected shows only after real verification, otherwise saved-unverified.",
+  "连接（站点+应用密码）": "Connect (site + app password)",
+  "连接（Bot Token+Secret）": "Connect (Bot Token + Secret)",
+  "连接（Twilio SID+Token）": "Connect (Twilio SID + Token)",
+  "请填站点地址、用户名和应用密码": "Enter site URL, username and application password",
+  "请填 Bot Token 和 Signing Secret": "Enter Bot Token and Signing Secret",
+  "请填 Twilio Account SID 和 Auth Token": "Enter Twilio Account SID and Auth Token",
+  尚未健康检查: "No health check yet"
 }, t = e;
 export {
   t as dict

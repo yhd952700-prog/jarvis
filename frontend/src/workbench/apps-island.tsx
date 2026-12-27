@@ -45,7 +45,9 @@ export interface AppSection {
 export interface AppAccount {
   id: string; title: string; status: string; statusLabel: string;
   spaceLabel: string; credentialLine: string; isDrive: boolean;
-  canConnect: boolean; canHealth: boolean; canDisable: boolean;
+  canConnect: boolean; canOAuth: boolean; connectLabel: string;
+  metaLine: string;
+  canHealth: boolean; canDisable: boolean;
   canEnable: boolean; canRevoke: boolean; canConnectRuntime: boolean;
 }
 export interface ActivepiecesSnap {
@@ -66,7 +68,7 @@ export interface AppsSnapshot {
 export type AppsModal =
   | { kind: "add"; services: { id: string; name: string }[];
       spaces: { spaceId: string; name: string }[] }
-  | { kind: "key"; id: string; title: string }
+  | { kind: "key"; id: string; title: string; serviceId: string }
   | { kind: "detail"; id: string; title: string; statusLabel: string;
       spaceGrants: string[]; toolGrants: string[];
       employees: { id: string; name: string }[];
@@ -99,7 +101,7 @@ export interface AppsBridge {
   onModalClose(): void;
   onAddSave(form: { serviceId: string; customId: string; label: string;
     spaceId: string }): Promise<string>;
-  onKeySave(id: string, key: string): Promise<string>;
+  onKeySave(id: string, fields: Record<string, string>): Promise<string>;
   onRevokeConfirm(id: string): Promise<string>;
   onGrantSpace(id: string, spaceId: string, maxAccess: string): Promise<string>;
   onGrantTool(id: string, agentId: string, toolId: string, access: string,
@@ -257,6 +259,7 @@ function AppsPage({ snap, bridge }:
               <span className="chip">{a.spaceLabel}</span>
             </div>
             <p>{a.credentialLine}</p>
+            {a.metaLine ? <p className="sub">{a.metaLine}</p> : null}
             {a.isDrive ? (
               <p>按裁定先不连 Drive；接通前置：OAuth 应用编号与密钥 与测试账号授权。</p>
             ) : null}
@@ -270,9 +273,11 @@ function AppsPage({ snap, bridge }:
                   连接本地运行时</button>
               ) : a.canConnect ? (<>
                 <button className="chip"
-                  onClick={() => bridge.onKey(a.id)}>连接 Key</button>
+                  onClick={() => bridge.onKey(a.id)}>{a.connectLabel}</button>
+                {a.canOAuth ? (
                 <button className="chip"
                   onClick={() => bridge.onOAuth(a.id)}>OAuth 授权</button>
+                ) : null}
               </>) : null}
               {a.canHealth ? (
                 <button className="chip"
@@ -353,6 +358,8 @@ function AppsModalView({ modal, live, bridge }:
   const [label, setLabel] = useState("");
   const [spaceId, setSpaceId] = useState("");
   const [apiKey, setApiKey] = useState("");
+  const [f1, setF1] = useState("");
+  const [f2, setF2] = useState("");
   const [gSpace, setGSpace] = useState(
     modal.kind === "detail" && modal.spaces[0] ? modal.spaces[0].spaceId : "");
   const [gMax, setGMax] = useState("read");
@@ -410,18 +417,55 @@ function AppsModalView({ modal, live, bridge }:
     );
   }
   if (modal.kind === "key") {
+    const svc = modal.serviceId;
+    const multi = svc === "wordpress" || svc === "slack"
+      || svc === "whatsapp";
+    const labels: Record<string, [string, string, string]> = {
+      wordpress: ["站点地址", "用户名", "应用密码"],
+      slack: ["Bot Token（xoxb- 开头）", "Signing Secret", ""],
+      whatsapp: ["Twilio Account SID", "Auth Token", ""],
+    };
+    const lb = labels[svc] || ["API Key", "", ""];
+    const fields = (): Record<string, string> =>
+      svc === "wordpress"
+        ? { site_url: f1, username: f2, app_password: apiKey }
+        : svc === "slack"
+          ? { bot_token: f1, signing_secret: f2 }
+          : svc === "whatsapp"
+            ? { account_sid: f1, auth_token: f2 }
+            : { api_key: apiKey };
     return (
-      <Shell title={"连接 Key · " + modal.title} err={err} acts={<>
+      <Shell title={"连接 · " + modal.title} err={err} acts={<>
         {cancel}
         <button className="btn-p" onClick={() => {
-          const key = apiKey; setApiKey("");
-          void run(bridge.onKeySave(modal.id, key));
+          const body = fields();
+          setApiKey(""); setF1(""); setF2("");
+          void run(bridge.onKeySave(modal.id, body));
         }}>连接</button>
       </>}>
-        <p className="sub jc-modal-sub">Key 只进后端加密存储，输入后立即清空，员工看不到。真验通过才显示已连接，无法确认显示已保存待验证。</p>
-        <label>API Key</label>
-        <input aria-label="API Key" type="password" autoComplete="off" placeholder="粘贴 Key" value={apiKey}
-          onChange={(e) => setApiKey(e.target.value)} />
+        <p className="sub jc-modal-sub">{multi
+          ? "这个服务要成对填写下面几项，只填一个 Key 连不上。凭据只进后端加密存储，输入后立即清空，员工看不到。真验通过才显示已连接，无法确认显示已保存待验证。"
+          : "Key 只进后端加密存储，输入后立即清空，员工看不到。真验通过才显示已连接，无法确认显示已保存待验证。"}</p>
+        {multi ? (<>
+          <label>{lb[0]}</label>
+          <input aria-label={lb[0]} type="text" autoComplete="off"
+            value={f1} onChange={(e) => setF1(e.target.value)} />
+          <label>{lb[1]}</label>
+          <input aria-label={lb[1]}
+            type={svc === "wordpress" ? "text" : "password"}
+            autoComplete="off" value={f2}
+            onChange={(e) => setF2(e.target.value)} />
+          {lb[2] ? (<>
+            <label>{lb[2]}</label>
+            <input aria-label={lb[2]} type="password" autoComplete="off"
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)} />
+          </>) : null}
+        </>) : (<>
+          <label>API Key</label>
+          <input aria-label="API Key" type="password" autoComplete="off" placeholder="粘贴 Key" value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)} />
+        </>)}
       </Shell>
     );
   }

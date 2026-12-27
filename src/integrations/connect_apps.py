@@ -52,7 +52,8 @@ import urllib.request
 import uuid
 from typing import Any, Callable, Dict, List, Optional
 
-from .connection_center import PROVIDERS, ConnectionCenter, OAuthStateError
+from .connection_center import (
+    PROVIDERS, ConnectionCenter, OAuthStateError, oauth_available)
 from src.common.grant_value import (
     actor_or_none, enum_or_none, grant_id_or_none,
     grant_ids_or_none, stored_enabled, true_flag)
@@ -333,6 +334,14 @@ class ConnectAppsService(SqlitePathConnectMixin):
             "verified": row["status"] == "connected",
             "upstream_verifiable": row["service_id"]
             in UPSTREAM_VERIFIABLE_SERVICES,
+            # 连接真相随账号出：OAuth 是否真可用、多字段连接形态，
+            # 前端不再硬编码服务集猜按钮（b21 对账）。
+            "oauth_available": oauth_available(row["service_id"]),
+            "connect_kind": (
+                row["service_id"]
+                if row["service_id"] in ("wordpress", "slack", "whatsapp")
+                else "oauth" if oauth_available(row["service_id"])
+                else "key"),
             "auth_method": row["auth_method"],
             "credential_ref": row["credential_ref"],
             "has_credential": bool(row["credential_ref"]),

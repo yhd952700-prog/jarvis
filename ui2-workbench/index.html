@@ -4571,6 +4571,20 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
       { method: "POST", body: { api_key: apiKey },
         headers: idemKey ? { "Idempotency-Key": idemKey } : undefined });
   }
+  function connectAppFields(id, suffix, body, idemKey) {
+    return request("/v1/connect-apps/accounts/" + encodeURIComponent(id) + suffix,
+      { method: "POST", body: body,
+        headers: idemKey ? { "Idempotency-Key": idemKey } : undefined });
+  }
+  function connectAppWordpress(id, body, idemKey) {
+    return connectAppFields(id, "/connect-wordpress", body, idemKey);
+  }
+  function connectAppSlack(id, body, idemKey) {
+    return connectAppFields(id, "/connect-slack", body, idemKey);
+  }
+  function connectAppWhatsapp(id, body, idemKey) {
+    return connectAppFields(id, "/connect-whatsapp", body, idemKey);
+  }
   function startAppOAuth(id, redirectUri) {
     return request("/v1/connect-apps/accounts/" + encodeURIComponent(id) + "/oauth/start",
       { method: "POST", body: { redirect_uri: redirectUri } });
@@ -7510,7 +7524,9 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     deleteVaultEntry: deleteVaultEntry,
     appsSummary: appsSummary, listAppAccounts: listAppAccounts,
     createAppAccount: createAppAccount, getAppAccount: getAppAccount,
-    connectAppApiKey: connectAppApiKey, startAppOAuth: startAppOAuth,
+    connectAppApiKey: connectAppApiKey, connectAppWordpress: connectAppWordpress,
+    connectAppSlack: connectAppSlack, connectAppWhatsapp: connectAppWhatsapp,
+    startAppOAuth: startAppOAuth,
     revokeAppAccount: revokeAppAccount, disableAppAccount: disableAppAccount,
     putAppSpaceGrant: putAppSpaceGrant, putAppToolGrant: putAppToolGrant,
     authorizeApp: authorizeApp, healthCheckApp: healthCheckApp,
@@ -11999,6 +12015,16 @@ function snapshot(){
      :(a.has_credential?"凭据已保存（后端加密，员工看不到 Token）":"尚无凭据")+
       (a.upstream_verifiable===false?" · 此服务无上游验证，保存后仍是待验证":"")),
     isDrive:isDrive(a),
+    metaLine:[a.auth_method?("连接方式 "+a.auth_method):"",
+     (a.scopes&&a.scopes.length)?("权限范围 "+a.scopes.length+" 项"):"",
+     a.last_health_at?("上次健康检查 "+new Date(a.last_health_at*1000).toLocaleString()):"尚未健康检查",
+     a.health_detail?("健康说明 "+a.health_detail):""].filter(Boolean).join(" · "),
+    canOAuth:!isDrive(a)&&k!=="revoked"&&(a.oauth_available===true||
+     (a.oauth_available===undefined&&
+      CATALOG.some(function(c){return c[0]===a.service_id&&c[2]==="oauth"}))),
+    connectLabel:a.service_id==="wordpress"?"连接（站点+应用密码）"
+     :a.service_id==="slack"?"连接（Bot Token+Secret）"
+     :a.service_id==="whatsapp"?"连接（Twilio SID+Token）":"连接 Key",
     canConnect:!isDrive(a)&&k!=="revoked"&&a.auth_method!=="local_runtime",
     canConnectRuntime:a.service_id==="activepieces-piece-http"&&k!=="connected"&&k!=="revoked"&&k!=="disabled",
     canHealth:k!=="revoked",
@@ -12178,16 +12204,26 @@ function addSave(form){
 }
 function keyForm(id){
  var a=find(id);if(!a)return;
- openModal({kind:"key",id:id,title:a.display_name||a.service_id});
+ openModal({kind:"key",id:id,title:a.display_name||a.service_id,serviceId:a.service_id});
 }
-function keySave(id,key){
- if(!key)return Promise.resolve("请填 Key");
+function keySave(id,fields){
+ var a=find(id);var svc=a?a.service_id:"";
+ var body=(fields&&typeof fields==="object")?fields:{api_key:fields};
+ var vals=Object.keys(body).map(function(k){return String(body[k]||"").trim()});
+ if(!vals.length||vals.some(function(v){return !v}))
+  return Promise.resolve(svc==="wordpress"?"请填站点地址、用户名和应用密码"
+   :svc==="slack"?"请填 Bot Token 和 Signing Secret"
+   :svc==="whatsapp"?"请填 Twilio Account SID 和 Auth Token":"请填 Key");
  if(!live()){
-  var a=find(id);if(a){a.status="saved_unverified";a.verified=false;a.has_credential=true}
+  if(a){a.status="saved_unverified";a.verified=false;a.has_credential=true}
   closeAppsModal();render();if(window.toast)toast("未连接后端：已保存待验证，未真实连接");
   return Promise.resolve("");
  }
- return JarvisAdapter.connectAppApiKey(id,key,idem()).then(function(r){
+ var call=svc==="wordpress"?JarvisAdapter.connectAppWordpress(id,body,idem())
+  :svc==="slack"?JarvisAdapter.connectAppSlack(id,body,idem())
+  :svc==="whatsapp"?JarvisAdapter.connectAppWhatsapp(id,body,idem())
+  :JarvisAdapter.connectAppApiKey(id,body.api_key,idem());
+ return call.then(function(r){
   closeAppsModal();load();
   if(window.toast)toast(r&&r.status==="connected"&&r.verified===true?"已连接（真验通过）":"已保存待验证，未显示已连接");
   return"";
