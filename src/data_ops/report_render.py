@@ -216,7 +216,25 @@ def _cell(value: Any) -> str:
         return ""
     if isinstance(value, bool):
         return "true" if value else "false"
-    return str(value)
+    if isinstance(value, str):
+        return str.__str__(value)
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, (dict, list, tuple)):
+        # 容器绝不 repr 骑行：敏感键清洗后 JSON 文本。
+        import json
+
+        from src.common.export_value import clean_export_value
+        return json.dumps(clean_export_value(value),
+                          ensure_ascii=False,
+                          separators=(", ", ": "))
+    isoformat = getattr(value, "isoformat", None)
+    if callable(isoformat):
+        try:
+            return str(isoformat())
+        except Exception:
+            return ""
+    return ""
 
 
 def _markdown(title: str, rows: list[dict[str, Any]],
@@ -241,17 +259,21 @@ def _csv(envelope: str, rows: list[dict[str, Any]],
          columns: list[str]) -> str:
     buf = io.StringIO()
     writer = csv.writer(buf, lineterminator="\n")
-    writer.writerow(columns)
     rendered = [[_cell(row.get(col)) for col in columns]
                 for row in rows]
+    # 表头同为公式面，与单元格同批判定中和。
+    header = [_cell(col) for col in columns]
     classes = [_CSV_CLASSES.get(text[:1], "other" if text else "empty")
-               for cells in rendered for text in cells]
+               for cells in [header, *rendered] for text in cells]
     verdict = _judge(
         envelope,
         {"phase": "csv_cells", "classes": classes,
          "error_source": None},
         {})
     prefixes = iter(verdict.get("prefixes") or [])
+    writer.writerow(
+        [("'" + text) if next(prefixes) else text
+         for text in header])
     for cells in rendered:
         writer.writerow(
             [("'" + text) if next(prefixes) else text

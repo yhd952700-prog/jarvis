@@ -197,7 +197,16 @@ class FileSource(BaseSource):
         self.file_path = file_path
         self.file_format = file_format.lower()
         self.encoding = validate_text_encoding(encoding, self.name)
-        self.csv_delimiter = csv_delimiter
+        from src.common.csv_value import csv_delimiter_or_none
+        delimiter = csv_delimiter_or_none(csv_delimiter)
+        if delimiter is None:
+            raise PipelineError(
+                "csv_delimiter 须为单字符分隔符",
+                stage_name=self.name)
+        self.csv_delimiter = delimiter
+        if not isinstance(csv_has_header, bool):
+            raise PipelineError(
+                "csv_has_header 须为布尔值", stage_name=self.name)
         self.csv_has_header = csv_has_header
         self.json_path = json_path
         self._file: Optional[io.TextIOBase] = None
@@ -280,11 +289,21 @@ class FileSource(BaseSource):
     def _read_csv(self) -> Iterator[Dict[str, Any]]:
         """Read CSV file row by row."""
         assert self._file is not None
-        reader = csv.DictReader(self._file, delimiter=self.csv_delimiter)
-        for row in reader:
+        from src.common.csv_value import csv_header_names, csv_row_dict
+        reader = csv.reader(self._file, delimiter=self.csv_delimiter)
+        names: Optional[List[str]] = None
+        for cells in reader:
+            if not cells:
+                continue
             self._line_num += 1
+            if names is None:
+                if self.csv_has_header:
+                    names = csv_header_names(cells)
+                    continue
+                names = csv_header_names(
+                    [""] * len(cells))
             self._stats.records_read += 1
-            yield dict(row)
+            yield csv_row_dict(names, cells)
 
     def _read_json(self) -> Iterator[Dict[str, Any]]:
         """Read JSON file. Expects a list of objects or a single object."""

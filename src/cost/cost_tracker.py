@@ -1003,24 +1003,18 @@ class CostTracker:
             "provider", "resource_id", "description",
         ])
 
-        def _cell(value):
-            text = value if isinstance(value, str) else value
-            # Spreadsheet formula injection: provider/description
-            # starting =,+,-,@ executed on open.
-            if isinstance(text, str) and text[:1] in (
-                    "=", "+", "-", "@", "\t", "\r"):
-                return "'" + text
-            return text
+        # 公式判定唯一权威 csv_guard，不另立本地副本。
+        from src.common.csv_guard import csv_safe_cell
 
         for view in self._clean_views():
             writer.writerow([
-                _cell(view["record_id"]),
+                csv_safe_cell(view["record_id"]),
                 view["timestamp"],
-                view["category"],
+                csv_safe_cell(view["category"]),
                 view["amount"],
-                _cell(view["provider"]),
-                _cell(view["resource_id"] or ""),
-                _cell(view["description"]),
+                csv_safe_cell(view["provider"]),
+                csv_safe_cell(view["resource_id"] or ""),
+                csv_safe_cell(view["description"]),
             ])
         return output.getvalue()
 

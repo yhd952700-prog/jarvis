@@ -182,7 +182,13 @@ class FileSink(BaseSink):
         self.file_format = file_format.lower()
         self.encoding = validate_text_encoding(encoding, self.name)
         self.mode = mode
-        self.csv_delimiter = csv_delimiter
+        from src.common.csv_value import csv_delimiter_or_none
+        delimiter = csv_delimiter_or_none(csv_delimiter)
+        if delimiter is None:
+            raise PipelineError(
+                "csv_delimiter 须为单字符分隔符",
+                stage_name=self.name)
+        self.csv_delimiter = delimiter
         self.indent = indent
         self._file: Optional[TextIO] = None
         self._csv_writer: Optional[csv.DictWriter] = None
@@ -277,18 +283,30 @@ class FileSink(BaseSink):
         if not records:
             return 0
 
-        fieldnames = list(records[0].keys())
+        from src.common.csv_value import (csv_cell,
+                                          csv_fieldnames_or_none)
+        fieldnames = csv_fieldnames_or_none(records)
+        if fieldnames is None:
+            raise PipelineError(
+                "CSV 记录须为文本键 dict", stage_name=self.name)
         if self._csv_writer is None:
             self._csv_writer = csv.DictWriter(
-                self._file, fieldnames=fieldnames, delimiter=self.csv_delimiter
-            )
+                self._file, fieldnames=fieldnames,
+                delimiter=self.csv_delimiter)
             if not self._header_written:
-                self._csv_writer.writeheader()
+                self._csv_writer.writerow(
+                    {name: csv_cell(name) for name in fieldnames})
                 self._header_written = True
+        elif not set(fieldnames) <= set(self._csv_writer.fieldnames):
+            # 表头已落盘，后批新列整批拒收，绝不半批写入。
+            raise PipelineError(
+                "CSV 后批出现新列，整批拒收", stage_name=self.name)
 
         count = 0
         for record in records:
-            self._csv_writer.writerow(record)
+            self._csv_writer.writerow(
+                {name: csv_cell(record.get(name))
+                 for name in self._csv_writer.fieldnames})
             count += 1
         self._stats.records_written += count
         return count
