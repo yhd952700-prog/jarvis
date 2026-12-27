@@ -33,7 +33,8 @@ class BreakerUnavailable(RuntimeError):
 
     def __init__(self, name: str = "circuit_breaker"):
         self.name = _cv.name_or_empty(name) or "circuit_breaker"
-        super().__init__(f"Circuit breaker '{name}' is OPEN. Calls are rejected.")
+        super().__init__(
+            f"Circuit breaker '{self.name}' is OPEN. Calls are rejected.")
 
 
 class _Excluded(Exception):
@@ -47,23 +48,8 @@ class _Excluded(Exception):
 _registry: "weakref.WeakSet[BreakerCore]" = weakref.WeakSet()
 _registry_lock = threading.Lock()
 
-_STATE_NAMES = {
-    "CircuitClosedState": "closed",
-    "CircuitOpenState": "open",
-    "CircuitHalfOpenState": "half_open",
-    "closed": "closed",
-    "open": "open",
-    "half-open": "half_open",
-    "half_open": "half_open",
-}
-
-
 def _state_name(state: Any) -> str:
-    if isinstance(state, str):
-        raw = state
-    else:
-        raw = getattr(state, "name", None) or type(state).__name__
-    return _STATE_NAMES.get(str(raw), str(raw).lower())
+    return _cv.judged_state(state)
 
 
 class BreakerCore:
@@ -130,19 +116,26 @@ class BreakerCore:
     def state(self) -> str:
         with self._lock:
             current = _state_name(self._cb.current_state)
-            if (current == "open" and self._opened_at is not None
-                    and time.monotonic() - self._opened_at >= self.reset_timeout):
+            opened_at = _cv.moment(getattr(self, "_opened_at", None))
+            try:
+                reset_timeout = _cv.reset_timeout(
+                    getattr(self, "reset_timeout", None))
+            except ValueError:
+                reset_timeout = None
+            if (current == "open" and opened_at is not None
+                    and reset_timeout is not None
+                    and time.monotonic() - opened_at >= reset_timeout):
                 self._cb.half_open()
                 current = _state_name(self._cb.current_state)
             return current
 
     @property
     def fail_counter(self) -> int:
-        return int(self._cb.fail_counter)
+        return _cv.count(getattr(self._cb, "fail_counter", None))
 
     @property
     def success_counter(self) -> int:
-        return int(self._cb.success_counter)
+        return _cv.count(getattr(self._cb, "success_counter", None))
 
     def can_execute(self) -> bool:
         return self.state != "open"

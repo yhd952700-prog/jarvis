@@ -171,3 +171,30 @@ def circuit_error_parts(error: Any) -> dict:
     if parts["message"] == "model failure core refused":
         parts["message"] = "circuit value core refused"
     return parts
+
+
+_STATE_NAMES = {
+    "CircuitClosedState": "closed",
+    "CircuitOpenState": "open",
+    "CircuitHalfOpenState": "half_open",
+    "closed": "closed",
+    "open": "open",
+    "half-open": "half_open",
+    "half_open": "half_open",
+}
+
+
+def judged_state(value: Any) -> str:
+    """Known breaker state or fail-closed ``open``.
+
+    Garbage/tampered state shapes (container repr, huge text,
+    unknown labels) must never read as executable or ride into
+    listeners/health; unknown rejects like an open breaker.
+    """
+    if isinstance(value, str):
+        raw = value
+    else:
+        raw = getattr(value, "name", None)
+        if not isinstance(raw, str):
+            raw = type(value).__name__
+    return _STATE_NAMES.get(raw, "open")
