@@ -25,6 +25,7 @@ from .base_adapter import (
     RateLimitError,
 )
 from src.common.path_quote import quote_path_segments, quote_segment
+from src.common.page_value import page_number_or_raise, per_page_or_raise
 
 
 class PullRequestState(str, Enum):
@@ -273,7 +274,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
             List of GitHubRepository objects.
         """
         params = {"visibility": visibility, "sort": sort,
-                  "per_page": per_page, "page": page}
+                  "per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)}
         if user:
             path = f"users/{quote_segment(user)}/repos"
         else:
@@ -340,8 +341,8 @@ class GitHubAdapter(BaseIntegrationAdapter):
             "state": state.value,
             "sort": sort.value,
             "direction": direction,
-            "per_page": per_page,
-            "page": page,
+            "per_page": per_page_or_raise(per_page, 100),
+            "page": page_number_or_raise(page),
         }
         if labels:
             params["labels"] = ",".join(labels)
@@ -416,7 +417,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
             Tuple of (issues list, total count).
         """
         params = {"q": query, "sort": sort, "order": order,
-                  "per_page": per_page, "page": page}
+                  "per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)}
         data = self._api_call("GET", "search/issues", params=params)
         issues = [
             self._parse_issue(i, i.get("repository_url", "").replace(
@@ -470,8 +471,8 @@ class GitHubAdapter(BaseIntegrationAdapter):
             "state": state.value,
             "sort": sort,
             "direction": direction,
-            "per_page": per_page,
-            "page": page,
+            "per_page": per_page_or_raise(per_page, 100),
+            "page": page_number_or_raise(page),
         }
         if head:
             params["head"] = head
@@ -560,7 +561,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
         Returns:
             Tuple of (results list, total count).
         """
-        params = {"q": query, "per_page": per_page, "page": page,
+        params = {"q": query, "per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page),
                   "sort": sort, "order": order}
         data = self._api_call("GET", "search/code", params=params)
         return data.get("items", []), data.get("total_count", 0)
@@ -600,7 +601,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
                            per_page: int = 30,
                            page: int = 1) -> Tuple[List[GitHubWorkflowRun], int]:
         """List workflow runs for a repository."""
-        params: Dict[str, Any] = {"per_page": per_page, "page": page}
+        params: Dict[str, Any] = {"per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)}
         if status:
             params["status"] = status
         if branch:
@@ -635,7 +636,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
                      per_page: int = 30,
                      page: int = 1) -> List[GitHubCommit]:
         """List commits in a repository."""
-        params: Dict[str, Any] = {"per_page": per_page, "page": page}
+        params: Dict[str, Any] = {"per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)}
         if branch:
             params["sha"] = branch
         if path:
@@ -661,7 +662,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
         """List branches in a repository."""
         return self._api_call(
             "GET", f"repos/{quote_path_segments(repo)}/branches",
-            params={"per_page": per_page, "page": page},
+            params={"per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)},
         )
 
     def get_branch(self, repo: str, branch: str) -> Dict[str, Any]:
@@ -674,7 +675,7 @@ class GitHubAdapter(BaseIntegrationAdapter):
         """List releases for a repository."""
         data = self._api_call(
             "GET", f"repos/{quote_path_segments(repo)}/releases",
-            params={"per_page": per_page, "page": page},
+            params={"per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)},
         )
         return [self._parse_release(r, repo) for r in data]
 

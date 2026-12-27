@@ -25,6 +25,7 @@ from .base_adapter import (
     RateLimitError,
 )
 from src.common.path_quote import quote_segment
+from src.common.page_value import page_number_or_raise, per_page_or_raise
 
 
 class GitlabIssueState(str, Enum):
@@ -313,8 +314,8 @@ class GitlabAdapter(BaseIntegrationAdapter):
             "membership": str(membership).lower(),
             "sort": sort,
             "order_by": order_by,
-            "per_page": per_page,
-            "page": page,
+            "per_page": per_page_or_raise(per_page, 100),
+            "page": page_number_or_raise(page),
         }
         if owned:
             params["owned"] = "true"
@@ -393,8 +394,8 @@ class GitlabAdapter(BaseIntegrationAdapter):
             "state": state.value,
             "sort": sort,
             "order_by": order_by,
-            "per_page": per_page,
-            "page": page,
+            "per_page": per_page_or_raise(per_page, 100),
+            "page": page_number_or_raise(page),
         }
         if labels:
             params["labels"] = ",".join(labels)
@@ -506,8 +507,8 @@ class GitlabAdapter(BaseIntegrationAdapter):
             "state": state.value,
             "sort": sort,
             "order_by": order_by,
-            "per_page": per_page,
-            "page": page,
+            "per_page": per_page_or_raise(per_page, 100),
+            "page": page_number_or_raise(page),
         }
         if source_branch:
             params["source_branch"] = source_branch
@@ -603,8 +604,8 @@ class GitlabAdapter(BaseIntegrationAdapter):
         params: Dict[str, Any] = {
             "order_by": order_by,
             "sort": sort,
-            "per_page": per_page,
-            "page": page,
+            "per_page": per_page_or_raise(per_page, 100),
+            "page": page_number_or_raise(page),
         }
         if status:
             params["status"] = status.value
@@ -689,7 +690,7 @@ class GitlabAdapter(BaseIntegrationAdapter):
                            per_page: int = 20,
                            page: int = 1) -> List[Dict[str, Any]]:
         """List jobs in a pipeline."""
-        params: Dict[str, Any] = {"per_page": per_page, "page": page}
+        params: Dict[str, Any] = {"per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)}
         if scope:
             for i, s in enumerate(scope):
                 params[f"scope[{i}]"] = s
@@ -715,7 +716,7 @@ class GitlabAdapter(BaseIntegrationAdapter):
                      per_page: int = 20,
                      page: int = 1) -> List[GitlabCommit]:
         """List commits in a project repository."""
-        params: Dict[str, Any] = {"per_page": per_page, "page": page}
+        params: Dict[str, Any] = {"per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)}
         if ref_name:
             params["ref_name"] = ref_name
         if path:
@@ -749,7 +750,7 @@ class GitlabAdapter(BaseIntegrationAdapter):
                       per_page: int = 20,
                       page: int = 1) -> List[Dict[str, Any]]:
         """List repository branches."""
-        params: Dict[str, Any] = {"per_page": per_page, "page": page}
+        params: Dict[str, Any] = {"per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)}
         if search:
             params["search"] = search
         return self._api_call(
@@ -791,7 +792,7 @@ class GitlabAdapter(BaseIntegrationAdapter):
         """Search for users."""
         data = self._api_call(
             "GET", "users",
-            params={"search": search, "per_page": per_page, "page": page},
+            params={"search": search, "per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)},
         )
         return [self._parse_user(u) for u in data]
 
@@ -805,7 +806,7 @@ class GitlabAdapter(BaseIntegrationAdapter):
                     per_page: int = 20,
                     page: int = 1) -> List[GitlabGroup]:
         """List groups."""
-        params: Dict[str, Any] = {"per_page": per_page, "page": page}
+        params: Dict[str, Any] = {"per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)}
         if search:
             params["search"] = search
         if owned:
@@ -830,7 +831,7 @@ class GitlabAdapter(BaseIntegrationAdapter):
         data = self._api_call(
             "GET",
             f"groups/{self._encode_path(group_id_or_path)}/projects",
-            params={"per_page": per_page, "page": page},
+            params={"per_page": per_page_or_raise(per_page, 100), "page": page_number_or_raise(page)},
         )
         return [self._parse_project(p) for p in data]
 

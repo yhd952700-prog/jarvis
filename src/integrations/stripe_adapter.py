@@ -28,6 +28,8 @@ from .base_adapter import (
     RateLimitError,
 )
 from src.common.path_quote import quote_segment
+from src.common.page_value import (
+    page_cursor_or_raise, page_envelope, stripe_page_params)
 from src.common.payment_value import (
     bool_or_default, dict_list_or_empty, dict_or_empty, id_or_empty,
     metadata_or_empty, minor_amount_or_zero, nested_data_list,
@@ -517,17 +519,17 @@ class StripeAdapter(BaseIntegrationAdapter):
                        starting_after: str = "",
                        ending_before: str = "",
                        **kwargs: Any) -> Dict[str, Any]:
-        params: Dict[str, Any] = {"limit": limit}
+        params: Dict[str, Any] = {}
         if email:
             params["email"] = email
         if starting_after:
-            params["starting_after"] = starting_after
+            params["starting_after"] = page_cursor_or_raise(starting_after)
         if ending_before:
-            params["ending_before"] = ending_before
-        params.update(kwargs)
+            params["ending_before"] = page_cursor_or_raise(ending_before)
+        params = stripe_page_params(limit, kwargs, params)
 
         result = self._api_call("customers", params=params)
-        customers_data = result.get("data", [])
+        customers_data, has_more, url = page_envelope(result)
         customers = [self._parse_customer(c) for c in customers_data]
         for c in customers:
             if c.id:
@@ -535,8 +537,8 @@ class StripeAdapter(BaseIntegrationAdapter):
 
         return {
             "customers": customers,
-            "has_more": result.get("has_more", False),
-            "url": result.get("url", ""),
+            "has_more": has_more,
+            "url": url,
         }
 
     def _parse_customer(self, data: Dict[str, Any]) -> StripeCustomer:
@@ -617,20 +619,20 @@ class StripeAdapter(BaseIntegrationAdapter):
                      customer: str = "",
                      created: Optional[Dict[str, Any]] = None,
                      **kwargs: Any) -> Dict[str, Any]:
-        params: Dict[str, Any] = {"limit": limit}
+        params: Dict[str, Any] = {}
         if customer:
             params["customer"] = customer
         if created:
             for key, val in created.items():
                 params[f"created[{key}]"] = val
-        params.update(kwargs)
+        params = stripe_page_params(limit, kwargs, params)
 
         result = self._api_call("charges", params=params)
-        charges_data = result.get("data", [])
+        charges_data, has_more, url = page_envelope(result)
         return {
             "charges": [self._parse_charge(c) for c in charges_data],
-            "has_more": result.get("has_more", False),
-            "url": result.get("url", ""),
+            "has_more": has_more,
+            "url": url,
         }
 
     def _parse_charge(self, data: Dict[str, Any]) -> StripeCharge:
@@ -750,17 +752,17 @@ class StripeAdapter(BaseIntegrationAdapter):
                            customer: str = "",
                            status: str = "all",
                            **kwargs: Any) -> Dict[str, Any]:
-        params: Dict[str, Any] = {"limit": limit, "status": status}
+        params: Dict[str, Any] = {"status": status}
         if customer:
             params["customer"] = customer
-        params.update(kwargs)
+        params = stripe_page_params(limit, kwargs, params)
 
         result = self._api_call("subscriptions", params=params)
-        subs_data = result.get("data", [])
+        subs_data, has_more, url = page_envelope(result)
         return {
             "subscriptions": [self._parse_subscription(s) for s in subs_data],
-            "has_more": result.get("has_more", False),
-            "url": result.get("url", ""),
+            "has_more": has_more,
+            "url": url,
         }
 
     def _parse_subscription(self, data: Dict[str, Any]) -> StripeSubscription:
@@ -855,21 +857,21 @@ class StripeAdapter(BaseIntegrationAdapter):
                       status: str = "",
                       subscription: str = "",
                       **kwargs: Any) -> Dict[str, Any]:
-        params: Dict[str, Any] = {"limit": limit}
+        params: Dict[str, Any] = {}
         if customer:
             params["customer"] = customer
         if status:
             params["status"] = status
         if subscription:
             params["subscription"] = subscription
-        params.update(kwargs)
+        params = stripe_page_params(limit, kwargs, params)
 
         result = self._api_call("invoices", params=params)
-        inv_data = result.get("data", [])
+        inv_data, has_more, url = page_envelope(result)
         return {
             "invoices": [self._parse_invoice(i) for i in inv_data],
-            "has_more": result.get("has_more", False),
-            "url": result.get("url", ""),
+            "has_more": has_more,
+            "url": url,
         }
 
     def _parse_invoice(self, data: Dict[str, Any]) -> StripeInvoice:
@@ -982,19 +984,19 @@ class StripeAdapter(BaseIntegrationAdapter):
     def list_products(self, limit: int = 10,
                       active: bool = True,
                       **kwargs: Any) -> Dict[str, Any]:
-        params: Dict[str, Any] = {"limit": limit, "active": str(active).lower()}
-        params.update(kwargs)
+        params: Dict[str, Any] = {"active": str(active).lower()}
+        params = stripe_page_params(limit, kwargs, params)
 
         result = self._api_call("products", params=params)
-        products_data = result.get("data", [])
+        products_data, has_more, url = page_envelope(result)
         products = [self._parse_product(p) for p in products_data]
         for p in products:
             if p.id:
                 self._cached_products[p.id] = p
         return {
             "products": products,
-            "has_more": result.get("has_more", False),
-            "url": result.get("url", ""),
+            "has_more": has_more,
+            "url": url,
         }
 
     def create_price(self, product: str,
@@ -1030,17 +1032,17 @@ class StripeAdapter(BaseIntegrationAdapter):
                     product: str = "",
                     active: bool = True,
                     **kwargs: Any) -> Dict[str, Any]:
-        params: Dict[str, Any] = {"limit": limit, "active": str(active).lower()}
+        params: Dict[str, Any] = {"active": str(active).lower()}
         if product:
             params["product"] = product
-        params.update(kwargs)
+        params = stripe_page_params(limit, kwargs, params)
 
         result = self._api_call("prices", params=params)
-        prices_data = result.get("data", [])
+        prices_data, has_more, url = page_envelope(result)
         return {
             "prices": [self._parse_price(p) for p in prices_data],
-            "has_more": result.get("has_more", False),
-            "url": result.get("url", ""),
+            "has_more": has_more,
+            "url": url,
         }
 
     def _parse_product(self, data: Dict[str, Any]) -> StripeProduct:
@@ -1262,19 +1264,19 @@ class StripeAdapter(BaseIntegrationAdapter):
                      charge: str = "",
                      payment_intent: str = "",
                      **kwargs: Any) -> Dict[str, Any]:
-        params: Dict[str, Any] = {"limit": limit}
+        params: Dict[str, Any] = {}
         if charge:
             params["charge"] = charge
         if payment_intent:
             params["payment_intent"] = payment_intent
-        params.update(kwargs)
+        params = stripe_page_params(limit, kwargs, params)
 
         result = self._api_call("refunds", params=params)
-        refunds_data = result.get("data", [])
+        refunds_data, has_more, url = page_envelope(result)
         return {
             "refunds": [self._parse_refund(r) for r in refunds_data],
-            "has_more": result.get("has_more", False),
-            "url": result.get("url", ""),
+            "has_more": has_more,
+            "url": url,
         }
 
     def _parse_refund(self, data: Dict[str, Any]) -> StripeRefund:

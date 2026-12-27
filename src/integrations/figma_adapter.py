@@ -27,6 +27,7 @@ from .base_adapter import (
     RateLimitError,
 )
 from src.common.path_quote import quote_segment
+from src.common.page_value import page_cursor_or_raise, per_page_or_raise
 
 
 class FigmaNodeType(str, Enum):
@@ -547,9 +548,10 @@ class FigmaAdapter(BaseIntegrationAdapter):
                           page_size: int, cursor: Optional[str]
                           ) -> Dict[str, Any]:
         """get_team_components/styles 唯一判定（backend-five22）。"""
-        params: Dict[str, Any] = {"page_size": page_size}
-        if cursor:
-            params["cursor"] = cursor
+        params: Dict[str, Any] = {
+            "page_size": per_page_or_raise(page_size, 1000)}
+        if cursor is not None:
+            params["cursor"] = page_cursor_or_raise(cursor, 4096)
         return self._api_call(f"teams/{quote_segment(team_id)}/{quote_segment(kind)}", params=params)
 
     def get_team_components(self, team_id: str,
