@@ -223,6 +223,18 @@
   "浏览器自动验收",
   "上线后用浏览器自动化工具自动检查界面是否正常。"
  ],
+ "buildkite-build-failures": [
+  "Buildkite 构建失败诊断",
+  "诊断 Buildkite 构建失败、看日志、判断 flaky 与卡住的任务。"
+ ],
+ "buildkite-cache": [
+  "Buildkite 构建缓存",
+  "配置 Buildkite 依赖缓存的键、回退与保存恢复，加速构建。"
+ ],
+ "buildkite-pipelines": [
+  "Buildkite 流水线",
+  "编写和优化 Buildkite CI 流水线 YAML、步骤、重试与并行。"
+ ],
  "bun-runtime": [
   "Bun 运行时",
   "用 Bun 作运行时、包管理、打包与测试工具，并判断何时替代 Node。"
@@ -590,6 +602,14 @@
  "dialogue-systems": [
   "对话系统",
   "用 Ink、Yarn 或 JSON 做分支对话，查条件变量与死路。"
+ ],
+ "discourse-css": [
+  "Discourse CSS 规范",
+  "按 Discourse 的 BEM 变体写核心、主题与插件的 CSS。"
+ ],
+ "discourse-javascript": [
+  "Discourse JavaScript 规范",
+  "按 Ember 模式写 Discourse 核心、主题与插件的 JavaScript。"
  ],
  "dispatching-parallel-agents": [
   "并行派发智能体",
@@ -1290,6 +1310,14 @@
  "nextjs-turbopack": [
   "Next.js 与 Turbopack",
   "Next.js 16 与 Turbopack 指南，含增量打包与文件缓存加速。"
+ ],
+ "notion-apps": [
+  "Notion 应用搭建",
+  "用 Notion Apps SDK 与 ntn 脚手架搭建 Notion 应用。"
+ ],
+ "notion-cli": [
+  "Notion 命令行",
+  "用 ntn 命令行调用 Notion 接口、管理 worker 与上传文件。"
  ],
  "nuxt4-patterns": [
   "Nuxt 4 写法",
@@ -2126,5 +2154,17 @@
  "yoruba-localization-testing": [
   "约鲁巴语本地化测试",
   "测试约鲁巴语与英文双语界面的声调、字符与编码问题。"
+ ],
+ "zoom-oauth": [
+  "Zoom OAuth 授权",
+  "实现 Zoom 四种 OAuth 授权流程与令牌管理。"
+ ],
+ "zoom-rest-api": [
+  "Zoom REST 接口",
+  "用 Zoom REST 接口管理会议、用户、录制与报告。"
+ ],
+ "zoom-webhooks": [
+  "Zoom Webhook 事件",
+  "接收和验证 Zoom 实时事件通知，管理 webhook 订阅。"
  ]
 }

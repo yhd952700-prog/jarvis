@@ -565,6 +565,17 @@ EXTRACTED = {
     "prisma-orm-setup": "MIT",
     "redis-search": "MIT",
     "expo-animation": "MIT",
+    # 2026-12-26 skills-connect-aq: buildkite/notion/discourse/zoom suitable batch.
+    "buildkite-pipelines": "MIT",
+    "buildkite-build-failures": "MIT",
+    "buildkite-cache": "MIT",
+    "notion-apps": "MIT",
+    "notion-cli": "MIT",
+    "discourse-css": "MIT",
+    "discourse-javascript": "MIT",
+    "zoom-webhooks": "MIT",
+    "zoom-oauth": "MIT",
+    "zoom-rest-api": "MIT",
 }
 
 SUPERPOWERS = {
