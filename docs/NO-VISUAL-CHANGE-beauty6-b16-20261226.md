@@ -1,0 +1,1 @@
+NO-VISUAL-CHANGE beauty6-b16: create-Bot advanced settings vs backend item-by-item (permission profile, ask_all approval, backup model, split plugins/mcp, post-create fields named in form), shape unchanged, dual-end probe in journal.

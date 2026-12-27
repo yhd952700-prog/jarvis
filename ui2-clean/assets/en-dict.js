@@ -8142,7 +8142,18 @@ const e = {
   "📋 规划中": "📋 Planning",
   "🔧 工具运行": "🔧 Tool running",
   "🙋 等你输入": "🙋 Waiting for your input",
-  "🤝 协作中": "🤝 Collaborating"
+  "🤝 协作中": "🤝 Collaborating",
+  "备用模型（主模型不可用时顶上）": "Backup model (steps in if the primary is unavailable)",
+  "权限档位（它能做什么）": "Permission level (what it may do)",
+  "外部工具接口（MCP）": "External tool interface (MCP)",
+  "自定义（创建后在员工资料细调）": "Custom (fine-tune in employee profile after creation)",
+  "全部开放（付款/合同等保留边界仍问你）": "Fully open (payment/contract boundaries still ask you)",
+  "汇报对象按汇报链自动落位，创建后可在员工资料里改选。生日就是创建日，创建后不可改。性格连上真模型后由它自己讲述。": "The reporting line is set automatically; change it in the employee profile after creation. Birthday is the creation date and cannot change. Personality is told by the real model once connected.",
+  "空间与公司知识共享创建后在员工资料的记忆范围里开。": "Space and company knowledge sharing can be turned on in the employee profile memory scope after creation.",
+  "全部技能与工具默认可用，创建后在技能页、工具页按员工关闭；工具类别（浏览器/电脑/终端/文件等）与关闭的技能、连接应用名单也在员工资料里逐项设。": "All skills and tools are available by default; turn them off per employee on the Skills/Tools pages after creation. Tool categories (browser/computer/terminal/files) and disabled skills/apps are also set item by item in the employee profile.",
+  "成员的插件与外部工具接口默认先关闭，需要时再开。": "Plugins and the external tool interface start off for members; turn them on when needed.",
+  "协作名单创建后在员工资料里勾选具体对象；通知（任务完成/受阻/等待审批/预算提醒）也在员工资料里逐项开关，默认全开。CEO 和空间负责人可提创建草稿，你确认后才真创建。": "Pick collaboration partners in the employee profile after creation; notifications (completed/blocked/approval/budget) are also toggled there, all on by default. The CEO and space leads may propose creation drafts; nothing is created until you confirm.",
+  "这里只是每月提醒，不中断运行；美元软上限与提醒比例创建后在员工资料里设。花费上限在设置里统一管（默认每位员工每天 5 美元、每任务 1 美元，超限自动停）。": "This is only a monthly reminder and never interrupts work; the USD soft limit and warning ratio are set in the employee profile after creation. Spend caps live in Settings (default $5/day and $1/task per employee, auto-stop over the cap)."
 }, t = e;
 export {
   t as dict

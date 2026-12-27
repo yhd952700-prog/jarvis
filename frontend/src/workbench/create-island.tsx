@@ -15,8 +15,9 @@ import { COPY } from "./copy";
 
 export interface CreateAdvanced {
   identity: string; companyId: string; role: string; dept: string;
-  model: string; memoryScope: string; approval: string; budget: string;
-  pluginsMcp: string; collabMode: string;
+  model: string; backupModel: string; memoryScope: string;
+  permProfile: string; approval: string; budget: string;
+  plugins: string; mcp: string; collabMode: string;
 }
 export interface CreateBridge {
   avatars: { id: string; name: string; src: string }[];
@@ -54,9 +55,10 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
     companyId: bridge.spaces.some((s) => s.id === bridge.defaultSpaceId)
       ? bridge.defaultSpaceId : "",
     role: first ? "CEO" : "成员", dept: "",
-    model: "继承全局默认", memoryScope: "private",
+    model: "继承全局默认", backupModel: "继承全局默认",
+    memoryScope: "private", permProfile: "inherit_global",
     approval: "ask_risky", budget: "",
-    pluginsMcp: first ? "on" : "off",
+    plugins: first ? "on" : "off", mcp: first ? "on" : "off",
     collabMode: !first && bridge.defaultSpaceId ? "same_space" : "selected",
   });
   const [openGroup, setOpenGroup] = useState(-1);
@@ -72,7 +74,9 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
     dept: v === "member" ? adv.dept : "",
     memoryScope: v === "member" ? adv.memoryScope
       : adv.memoryScope === "department" ? "private" : adv.memoryScope,
-    pluginsMcp: pluginsTouched.current ? adv.pluginsMcp
+    plugins: pluginsTouched.current ? adv.plugins
+      : v === "member" ? "off" : "on",
+    mcp: pluginsTouched.current ? adv.mcp
       : v === "member" ? "off" : "on",
   });
   const [err, setErr] = useState("");
@@ -229,7 +233,7 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
                 <input id="fDept" value={adv.dept} placeholder="可选部门，例如：销售部"
                   onChange={(e) => set({ dept: e.target.value })} />
               </FormField>)}
-              <p className="field-hint">生日就是创建日，创建后不可改。性格连上真模型后由它自己讲述。</p>
+              <p className="field-hint">汇报对象按汇报链自动落位，创建后可在员工资料里改选。生日就是创建日，创建后不可改。性格连上真模型后由它自己讲述。</p>
             </>)}
             {i === 1 && (<>
               <FormField label="模型" htmlFor="fModel">
@@ -242,8 +246,18 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
                     : gr.options.map((o) => <option key={o} value={o}>{o}</option>))}
                 </FormSelect>
               </FormField>
+              <FormField label="备用模型（主模型不可用时顶上）" htmlFor="fBackupModel">
+                <FormSelect id="fBackupModel" aria-label="备用模型" value={adv.backupModel}
+                  onValueChange={(v) => set({ backupModel: v })}>
+                  {bridge.modelGroups.map((gr) => gr.label
+                    ? <optgroup key={gr.label} label={gr.label}>
+                        {gr.options.map((o) => <option key={o} value={o}>{o}</option>)}
+                      </optgroup>
+                    : gr.options.map((o) => <option key={o} value={o}>{o}</option>))}
+                </FormSelect>
+              </FormField>
               {bridge.modelGroups.reduce((n, g) => n + g.options.length, 0) <= 1 && (
-              <p className="field-hint">还没有已连接的模型，先继承全局默认；去连接模型页连上后，这里会出现真实模型。备用模型创建后在员工资料里设。</p>)}
+              <p className="field-hint">还没有已连接的模型，先继承全局默认；去连接模型页连上后，这里会出现真实模型。</p>)}
               <FormField label="记忆范围" htmlFor="fMemoryScope">
                 <FormSelect id="fMemoryScope" aria-label="记忆范围" value={adv.memoryScope}
                   onValueChange={(v) => set({ memoryScope: v })}>
@@ -252,27 +266,46 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
                   <option value="global">全局共享</option>
                 </FormSelect>
               </FormField>
+              <p className="field-hint">空间与公司知识共享创建后在员工资料的记忆范围里开。</p>
             </>)}
             {i === 2 && (<>
-              <p className="field-hint">全部技能与工具默认可用，创建后在技能页、工具页按员工关闭。{adv.identity === "member" ? "成员的插件与外部工具默认先关闭，需要时再开。" : ""}</p>
-              <FormField label="插件与外部工具接口" htmlFor="fPluginsMcp">
-                <FormSelect id="fPluginsMcp" aria-label="插件与外部工具接口"
-                  value={adv.pluginsMcp}
-                  onValueChange={(v) => { pluginsTouched.current = true; set({ pluginsMcp: v }); }}>
+              <p className="field-hint">全部技能与工具默认可用，创建后在技能页、工具页按员工关闭；工具类别（浏览器/电脑/终端/文件等）与关闭的技能、连接应用名单也在员工资料里逐项设。{adv.identity === "member" ? "成员的插件与外部工具接口默认先关闭，需要时再开。" : ""}</p>
+              <FormField label="插件" htmlFor="fPlugins">
+                <FormSelect id="fPlugins" aria-label="插件"
+                  value={adv.plugins}
+                  onValueChange={(v) => { pluginsTouched.current = true; set({ plugins: v }); }}>
+                  <option value="on">默认开启</option>
+                  <option value="off">创建时先关闭</option>
+                </FormSelect>
+              </FormField>
+              <FormField label="外部工具接口（MCP）" htmlFor="fMcp">
+                <FormSelect id="fMcp" aria-label="外部工具接口"
+                  value={adv.mcp}
+                  onValueChange={(v) => { pluginsTouched.current = true; set({ mcp: v }); }}>
                   <option value="on">默认开启</option>
                   <option value="off">创建时先关闭</option>
                 </FormSelect>
               </FormField>
             </>)}
-            {i === 3 && (
-              <FormField label="审批" htmlFor="fApproval">
+            {i === 3 && (<>
+              <FormField label="权限档位（它能做什么）" htmlFor="fPermProfile">
+                <FormSelect id="fPermProfile" aria-label="权限档位" value={adv.permProfile}
+                  onValueChange={(v) => set({ permProfile: v })}>
+                  <option value="inherit_global">继承全局默认</option>
+                  <option value="readonly">只读与拟稿</option>
+                  <option value="custom">自定义（创建后在员工资料细调）</option>
+                  <option value="all_open">全部开放（付款/合同等保留边界仍问你）</option>
+                </FormSelect>
+              </FormField>
+              <FormField label="审批（做之前要不要等你批准）" htmlFor="fApproval">
                 <FormSelect id="fApproval" aria-label="审批" value={adv.approval}
                   onValueChange={(v) => set({ approval: v })}>
+                  <option value="ask_all">{COPY.approvalAskAll}</option>
                   <option value="ask_risky">{COPY.approvalAskRisky}</option>
                   <option value="auto_all">全部运行（购买始终问）</option>
                 </FormSelect>
               </FormField>
-            )}
+            </>)}
             {i === 4 && (<>
               <FormField label="协作范围" htmlFor="fCollabMode">
                 <FormSelect id="fCollabMode" aria-label="协作范围"
@@ -284,10 +317,10 @@ function CreateForm({ bridge, first }: { bridge: CreateBridge; first: boolean })
                   <option value="none">先不协作</option>
                 </FormSelect>
               </FormField>
-              <p className="field-hint">创建后在员工详情里勾选具体协作对象。CEO 和空间负责人可提创建草稿，你确认后才真创建。</p>
+              <p className="field-hint">协作名单创建后在员工资料里勾选具体对象；通知（任务完成/受阻/等待审批/预算提醒）也在员工资料里逐项开关，默认全开。CEO 和空间负责人可提创建草稿，你确认后才真创建。</p>
             </>)}
             {i === 5 && (<>
-              <p className="field-hint">这里只是每月提醒，不中断运行；花费上限在设置里统一管（默认每位员工每天 5 美元、每任务 1 美元，超限自动停）。</p>
+              <p className="field-hint">这里只是每月提醒，不中断运行；美元软上限与提醒比例创建后在员工资料里设。花费上限在设置里统一管（默认每位员工每天 5 美元、每任务 1 美元，超限自动停）。</p>
               <FormField label="每月用量提醒（tokens，只提醒不中断，留空不设）" htmlFor="fBudget">
                 <input id="fBudget" inputMode="numeric" value={adv.budget}
                   placeholder="例如 1000000 tokens"

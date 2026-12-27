@@ -35,6 +35,7 @@
 | 全审核七问+细项 | ✓ | ✓ | ✓ | ✓ | b12：桌面9页+手机量数 overflow0 pageerror0，字号令牌统一、控件高44为主、无<32px（组织页 React Flow 署名11px 第三方除外）；渠道卡死键修为禁用按钮；深色+英文打开 overflow0、Tab 焦点可见；创建员工高级设置六组逐项（补工具/花费上限说明） |
 | 技能目录自动追平守卫 | ✓ | ✓ | ✓ | ✓ | b14：scripts/generate_skill_catalog.py 唯一生成器+--check 守卫，目录与 skills 源逐件对账，空/折叠描述清零 |
 | 工具/连接应用/聊天渠道/社媒目录自动追平守卫 | ✓ | ✓ | ✓ | ✓ | b15：scripts/generate_catalogs.py 唯一生成器+--check 守卫；工具 26→34 追平后端（OCR/FFmpeg/下载/地图/TTS/图表/CalDAV/翻译原来看不见），聊天渠道官方16+自托管4+非官方桥4 全列，社媒12 按后端顺序小红书最后，连接应用106 与后端服务/接线对账 |
+| 创建Bot高级设置逐项对后端 | ✓ | ✓ | ✓ | ✓ | b16：后端六组+草稿白名单逐项对账；补权限档位/审批全部先批/备用模型/插件与外部接口分开四项（后端草稿链已通、表单原缺）；工具类别/通知/美元软上限/协作名单/汇报对象等创建后设的在表单写明去向；双端真点六组全开 overflow0 pageerror0 |
 | 连后端真数据/慢网断网/多标签/键盘/手势/打印导出/通知/长开/权限/时区 | ☐ | ☐ | ☐ | ☐ | 需连后端与真机，逐项排 |
 
 NO-VISUAL-CHANGE: beauty6-b11 sections/catalog only, shape unchanged.
@@ -45,3 +46,5 @@ NO-VISUAL-CHANGE: beauty6-b12 full-audit measurement/hints only, shape unchanged
 NO-VISUAL-CHANGE: beauty6-b14 skill catalog generator/guard + catalog data only, shape unchanged.
 
 NO-VISUAL-CHANGE: beauty6-b15 catalog generator/guard + catalog data only, shape unchanged.
+
+NO-VISUAL-CHANGE: beauty6-b16 create advanced fields/hints only, shape unchanged.
