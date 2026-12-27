@@ -3992,3 +3992,13 @@ non_python_components:
       只调用用户本机已装 ffmpeg 外部进程做媒体转换/推镜，不链接、
       不打包、不分发二进制；GPL 构建不随包，NOTICE 已登记。
     action: 保持；外部进程，默认关工具面。
+  - name: yt-dlp
+    license: Unlicense
+    category: tool
+    used: "external-process"
+    risk: low
+    acknowledged: >
+      只调用用户本机已装 yt-dlp 外部进程下载 Hughes 指定的音视频，
+      不打包、不分发二进制；Hughes 2026-12-26 更宽规矩：让下的就下，
+      工具页可见可开关（B 档默认关），下载记录落数据目录可查。
+    action: 保持；外部进程，默认关工具面。

@@ -63,7 +63,7 @@ from .browser_tools import (
     browser_wait,
 )
 from .media_tools import image_generate, video_generate
-from .oss_tools import media_convert_ffmpeg, ocr_tesseract
+from .oss_tools import media_convert_ffmpeg, media_download_ytdlp, ocr_tesseract
 from .voice_tools import voice_speak, voice_transcribe
 from .deep_research_tools import deep_research
 from src.common.data_paths import legacy_plugins_dir
@@ -408,6 +408,18 @@ PLUGIN_TOOL_CATALOG: List[Dict[str, Any]] = [
         "available": True,
         "grade": "B",
         "permissions": ["exec"],
+        "confirm": "none",
+        "source_kind": "plugin",
+    },
+    {
+        "id": "jarvis.tools.download",
+        "name": "media_download_ytdlp",
+        "source": "src/ai/tools/oss_tools.py:media_download_ytdlp",
+        "description": "下载音视频（本机 yt-dlp 外部进程 Unlicense；Hughes 让下的就下，记录可查）",
+        "permission": "只写数据目录 downloads/；默认关闭，需用户在设置里打开",
+        "available": True,
+        "grade": "B",
+        "permissions": ["exec", "network"],
         "confirm": "none",
         "source_kind": "plugin",
     },
@@ -1302,6 +1314,16 @@ def build_plugin_tools() -> List[Tool]:
             }, "required": ["input_path"]},
             media_convert_ffmpeg,
         ),
+        (
+            "jarvis.tools.download", "media_download_ytdlp", "1.0.0",
+            "下载音视频（本机 yt-dlp 外部进程，记录可查）",
+            "tools.download",
+            {"type": "object", "properties": {
+                "url": {"type": "string"},
+                "kind": {"type": "string", "default": "video"},
+            }, "required": ["url"]},
+            media_download_ytdlp,
+        ),
     ]
     return [
         Tool(
@@ -1346,4 +1368,5 @@ __all__ = [
     "video_generate",
     "ocr_tesseract",
     "media_convert_ffmpeg",
+    "media_download_ytdlp",
 ]

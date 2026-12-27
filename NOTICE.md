@@ -432,3 +432,8 @@ builds): optional external processes invoked on the user's own
 machine when installed (src/ai/tools/oss_tools.py); neither binary
 is bundled or redistributed. GPL FFmpeg builds are not shipped;
 users who install one do so under that build's own licence.
+
+yt-dlp (Unlicense): optional external process invoked on the user's
+own machine when installed (src/ai/tools/oss_tools.py); not bundled
+or redistributed. Download rule set by Hughes 2026-12-26: download
+what Hughes asks; every download is recorded in the data directory.

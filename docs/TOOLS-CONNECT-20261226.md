@@ -10,7 +10,7 @@
 
 ## 不接/待批
 - Pandoc（GPL）：单独批，未接。
-- yt-dlp：等 Hughes 规矩，未接。
+- yt-dlp：Hughes 2026-12-26 18:43 PST 定更宽规矩后已接（见下）。
 
 ## 扩审计候选（Hughes 18:40 PST 问其他工具）
 | 候选 | 许可证 | 建议 |
@@ -31,3 +31,11 @@
 - ECC / agent-skills：同口径，抽单件、去脚本钩子遥测、留 NOTICE。
 - 社区技能：来源不明不抽；每件许可证+扫描+人工看三门齐才入。
 - 既有登记见 oss-registry 与技能库管理面，本批不新增技能文件。
+
+## yt-dlp 已接（Hughes 更宽规矩，2026-12-26 18:43 PST）
+- `media_download_ytdlp` 外部进程工具（Unlicense 本体，不打包二进制），
+  Hughes 让下的就下、不拦内容；工具页可见可开关（B 档默认关）。
+- 工具边界：只收 http/https 链接、参数列表传参防注入、只写数据目录
+  downloads/、单条不下播放列表；每次下载（成功/失败/未装）记录落
+  downloads/download-log.jsonl，Hughes 随时可查。
+- 本机未装 yt-dlp 时如实 unavailable，不假装下载成功。
