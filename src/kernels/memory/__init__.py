@@ -421,8 +421,14 @@ class MemoryKernel(Kernel):
         """
         with self._lock:
             expires_at = None
-            if ttl:
-                expires_at = utc_now() + ttl
+            if ttl is not None:
+                from src.common.ttl_value import judged_ttl_timedelta
+
+                judged_ttl = judged_ttl_timedelta(ttl)
+                if judged_ttl is None:
+                    raise ValueError(
+                        "memory ttl must be finite TTL seconds")
+                expires_at = utc_now() + judged_ttl
             elif tier == MemoryTier.SHORT_TERM:
                 expires_at = utc_now() + timedelta(minutes=5)
             elif tier == MemoryTier.MID_TERM:

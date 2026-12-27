@@ -25,6 +25,7 @@ from src.common.agent_value import (
     token_count_or_none,
 )
 from src.common.money_amount import finite_nonnegative
+from src.common.ttl_value import judged_ttl
 
 _log = logging.getLogger(__name__)
 
@@ -126,9 +127,9 @@ class AgentMemory:
             judged_scope = MemoryScope(memory_scope_or_none(scope))
         else:
             raise ValueError("memory scope must be L0..L7")
-        judged_ttl = None if ttl is None else finite_nonnegative(ttl)
-        if ttl is not None and judged_ttl is None:
-            raise ValueError("memory ttl must be finite and non-negative")
+        ttl_seconds = None if ttl is None else judged_ttl(ttl)
+        if ttl is not None and ttl_seconds is None:
+            raise ValueError("memory ttl must be finite TTL seconds")
         merged = tags_or_empty(tags) | {f"agent:{principal}"}
         return self._kernel.store(
             judged_key,
@@ -136,7 +137,7 @@ class AgentMemory:
             tier=judged_tier,
             scope=judged_scope,
             tags=merged,
-            ttl=judged_ttl,
+            ttl=ttl_seconds,
             # 显式 space_id > Agent 绑定 Space > 上下文/legacy 桶。
             space_id=(_judged_space(space_id) or None)
             if space_id is not None else (bound_space or None),

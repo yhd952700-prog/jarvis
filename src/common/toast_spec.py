@@ -12,7 +12,7 @@ from __future__ import annotations
 import time
 import uuid
 
-from src.common.expiry_value import finite_number_or_none
+from src.common.expiry_value import epoch_or_none, finite_number_or_none
 
 LEVELS = ("info", "success", "warning", "error")
 TTL_SECONDS = {"info": 5, "success": 5, "warning": 8, "error": 12}
@@ -21,30 +21,38 @@ ACTIONS = ("undo", "retry", "open", "dismiss")
 
 
 def make_toast(level, title, body="", actions=None, dedupe_key=None, now=None):
+    # Container shapes never str()-ride to screen (ttl-check-b):
+    # title must be real text, body/dedupe garbage reads empty/None,
+    # errors never echo the garbage value, and a huge clock must
+    # not mint expires_at == now (never-expire toast).
     if level not in LEVELS:
-        raise ValueError(f"unknown toast level: {level!r}")
-    title = str(title or "").strip()
-    if not title:
+        raise ValueError("unknown toast level")
+    if not isinstance(title, str) or not title.strip():
         raise ValueError("toast title required")
+    title = title.strip()[:500]
     acts = []
     if isinstance(actions, str):
         actions = [actions]
     for a in actions or []:
         kind = a.get("kind") if isinstance(a, dict) else a
         if kind not in ACTIONS:
-            raise ValueError(f"unknown toast action: {kind!r}")
-        acts.append({"kind": kind, "label": (a.get("label") if isinstance(a, dict) else None) or kind})
-    judged_now = time.time() if now is None else finite_number_or_none(now)
+            raise ValueError("unknown toast action")
+        label = a.get("label") if isinstance(a, dict) else None
+        acts.append({"kind": kind,
+                     "label": label[:100] if isinstance(label, str)
+                     and label.strip() else kind})
+    judged_now = time.time() if now is None else epoch_or_none(now)
     if judged_now is None:
-        raise ValueError("toast now must be a finite number")
+        raise ValueError("toast now must be a finite epoch")
     now = judged_now
     return {
         "id": uuid.uuid4().hex,
         "level": level,
         "title": title,
-        "body": str(body or ""),
+        "body": body[:2000] if isinstance(body, str) else "",
         "actions": acts,
-        "dedupe_key": dedupe_key or None,
+        "dedupe_key": dedupe_key[:200] if isinstance(dedupe_key, str)
+        and dedupe_key.strip() else None,
         "count": 1,
         "created_at": now,
         "expires_at": now + TTL_SECONDS[level],

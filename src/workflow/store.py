@@ -27,6 +27,7 @@ from src.common.json_codec import loads_or as _loads
 from src.common.pagination import clamp_page
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.sqlite_store import SqliteTxMixin
+from src.common.ttl_value import approval_timeout_or_raise
 from src.common.step_value import (
     PLAN_STATUSES as _PLAN_STATUSES,
     STEP_ATTEMPT_MAX as _STEP_ATTEMPT_MAX,
@@ -1215,7 +1216,9 @@ class WorkflowStore(SqliteTxMixin):
     ) -> Dict[str, Any]:
         approval_id = approval_id or _new_id("ap", 12)
         now = time.time()
-        expires_at = now + int(timeout_seconds) if timeout_seconds else None
+        judged_timeout = approval_timeout_or_raise(timeout_seconds)
+        expires_at = (now + judged_timeout
+                      if judged_timeout is not None else None)
         with self._tx() as conn:
             conn.execute(
                 "INSERT INTO workflow_approvals(approval_id, run_id, step_id, node_id, def_id,"
@@ -1305,7 +1308,9 @@ class WorkflowStore(SqliteTxMixin):
         run_id = _new_id("run", 12)
         step_id = _new_id("st", 12)
         approval_id = _new_id("ap", 12)
-        expires_at = now + int(timeout_seconds) if timeout_seconds else None
+        judged_timeout = approval_timeout_or_raise(timeout_seconds)
+        expires_at = (now + judged_timeout
+                      if judged_timeout is not None else None)
         with self._tx() as conn:
             if reusable_matcher is not None:
                 rows = conn.execute(

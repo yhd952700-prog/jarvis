@@ -22,6 +22,7 @@ neither mint permanent tokens nor crash expiry arithmetic.
 from __future__ import annotations
 
 import os
+from datetime import timedelta
 from typing import Any, Optional
 
 from .duration_value import (
@@ -30,7 +31,8 @@ from .duration_value import (
     clamped_duration,
 )
 
-__all__ = ["env_ttl_seconds", "judged_ttl", "ttl_or_raise"]
+__all__ = ["approval_timeout_or_raise", "env_ttl_seconds",
+           "judged_ttl", "judged_ttl_timedelta", "ttl_or_raise"]
 
 
 def judged_ttl(
@@ -73,3 +75,33 @@ def env_ttl_seconds(
     if not raw:
         return float(default)
     return clamped_duration(raw, default=float(default), low=low, high=high)
+
+
+def judged_ttl_timedelta(value: Any) -> Optional[timedelta]:
+    """Judged TTL as timedelta: timedelta or numeric seconds.
+
+    Zero is judged (expires now); negative/huge/garbage is None.
+    Memory-kernel residual: numeric seconds crashed datetime+float,
+    negative timedeltas were born expired, huge ones near-permanent,
+    timedelta(0) silently read the tier default.
+    """
+    if isinstance(value, timedelta):
+        value = value.total_seconds()
+    judged = judged_ttl(value)
+    return None if judged is None else timedelta(seconds=judged)
+
+
+def approval_timeout_or_raise(value: Any) -> Optional[float]:
+    """Workflow approval timeout: None/0 = no expiry (documented
+    caller meaning), else judged positive TTL seconds or raise.
+
+    Garbage never crashes int() and huge values never mint a
+    near-permanent approval; the garbage value never rides.
+    """
+    if value is None or value == 0 and not isinstance(value, bool) \
+            and isinstance(value, (int, float)):
+        return None
+    judged = judged_ttl(value)
+    if judged is None or judged <= 0:
+        raise ValueError("timeout_seconds must be finite TTL seconds")
+    return judged
