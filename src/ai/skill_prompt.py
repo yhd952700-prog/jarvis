@@ -29,6 +29,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from src.common.prompt_value import prompt_single_line, prompt_text
 from src.common.render_value import (
     judged_budget,
     mapping_or_empty,
@@ -233,12 +234,12 @@ def _load_disabled_skills(
             values = (config.get("skills_tools") or {}).get("disabled_skills")
             if isinstance(values, list):
                 for item in values:
-                    text = str(item)
-                    if text not in disabled:
+                    text = prompt_single_line(item, 200)
+                    if text and text not in disabled:
                         disabled.append(text)
         return disabled
     except Exception as exc:  # noqa: BLE001 - 配置读不到不阻断注入
-        logger.warning("skill_prompt: disabled_skills unavailable: %s", exc)
+        logger.warning("skill_prompt: disabled_skills unavailable: %s", type(exc).__name__)
     return []
 
 
@@ -256,7 +257,7 @@ def _render_run_results(ordered: Sequence[Tuple[Dict[str, Any], str]]) -> str:
 
         rows = latest_results(skill_ids)
     except Exception as exc:  # noqa: BLE001 - 运行库读不到不影响技能正文
-        logger.warning("skill_prompt: run results unavailable: %s", exc)
+        logger.warning("skill_prompt: run results unavailable: %s", type(exc).__name__)
         return ""
     if not rows:
         return ""
@@ -311,16 +312,16 @@ def render_skill_prompt(
 
             records = SkillStore().list_records()
         except Exception as exc:  # noqa: BLE001 - 读不到技能库不能把派活卡死
-            logger.warning("skill_prompt: skill store unavailable: %s", exc)
-            return SkillPrompt(omitted=[("（技能库）", f"读取失败：{exc}")])
+            logger.warning("skill_prompt: skill store unavailable: %s", type(exc).__name__)
+            return SkillPrompt(omitted=[("（技能库）", "读取失败")])
     if bindings is None:
         try:
             from src.gateway.skill_bindings import SkillBindingStore
 
             bindings = SkillBindingStore().list_all()
         except Exception as exc:  # noqa: BLE001 - 同上
-            logger.warning("skill_prompt: bindings unavailable: %s", exc)
-            return SkillPrompt(omitted=[("（绑定表）", f"读取失败：{exc}")])
+            logger.warning("skill_prompt: bindings unavailable: %s", type(exc).__name__)
+            return SkillPrompt(omitted=[("（绑定表）", "读取失败")])
 
     if disabled_skills is None:
         # 注入 records/bindings 的调用方（测试）不碰工作台库；
@@ -418,10 +419,11 @@ def current_skill_block() -> str:
 
 def apply_skill_block(prompt: str) -> str:
     """把当前作用域的技能块拼到 prompt 前面；没有块时原样返回。"""
-    block = _SKILL_BLOCK.get()
+    block = prompt_text(_SKILL_BLOCK.get())
+    clean = prompt_text(prompt)
     if not block:
-        return prompt
-    return f"{block}\n\n----\n\n{prompt}"
+        return clean
+    return f"{block}\n\n----\n\n{clean}" if clean else block
 
 
 @contextmanager

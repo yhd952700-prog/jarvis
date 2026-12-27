@@ -21,6 +21,7 @@ from ...kernels.memory import (
     filter_memory,
 )
 from ...common.principal_names import HUMAN_ID_PREFIX, normalize_principal
+from ...common.prompt_value import prompt_single_line, prompt_tools
 from ...common.ratio_value import ratio_or_default
 from ..observability import observe
 from ..personal_context import get_personal_context
@@ -2591,16 +2592,22 @@ def _tool_params_hint(tool: Tool) -> str:
     properties = schema.get("properties")
     if not isinstance(properties, dict) or not properties:
         return ""
-    required = set(schema.get("required") or [])
-    names = [
-        f"{name}*" if name in required else str(name) for name in properties
-    ]
-    return "；参数：" + " / ".join(names)
+    raw_required = schema.get("required")
+    required = {
+        item for item in raw_required if isinstance(item, str)
+    } if isinstance(raw_required, (list, tuple, set, frozenset)) else set()
+    names = []
+    for name in properties:
+        clean = prompt_single_line(name, 100)
+        if clean:
+            names.append(f"{clean}*" if name in required else clean)
+    return "；参数：" + " / ".join(names) if names else ""
 
 
 @observe("tools.build_tool_prompt")
 def build_tool_prompt(tools: List[Tool]) -> str:
     """生成注入 system prompt 的工具描述段。"""
+    tools = prompt_tools(tools)
     if not tools:
         return ""
     lines = [
@@ -2610,7 +2617,12 @@ def build_tool_prompt(tools: List[Tool]) -> str:
         "可用的工具：",
     ]
     for t in tools:
-        lines.append(f"- {t.name}: {t.description}{_tool_params_hint(t)}")
+        name = prompt_single_line(getattr(t, "name", None), 100)
+        if not name:
+            continue
+        description = prompt_single_line(
+            getattr(t, "description", None), 500)
+        lines.append(f"- {name}: {description}{_tool_params_hint(t)}")
     # 保险库运行时取用协议（vault-runtime）：模型只写引用，明文由
     # 服务端在 Hughes 批准后注入工具执行内存，模型永不见明文。
     try:

@@ -33,6 +33,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from src.tasks.teach import redact_text
 from src.common.pagination import clamp_page
+from src.common.prompt_value import prompt_flag, prompt_mapping, prompt_text
 from src.common.singleton import LazySingleton
 from src.common.sqlite_store import SqliteCloseMixin, open_sqlite_schema
 
@@ -661,14 +662,16 @@ def fewshot_prompt(assistant: Any, block: Dict[str, Any]):
     不污染后续轮次。block 未启用（used=False 或无 context）时原样透传
     ——非轻档路径走的正是这一支，prompt 逐字不变。
     """
-    if not block.get("used") or not block.get("context"):
+    judged = prompt_mapping(block)
+    context = prompt_text(judged.get("context"))
+    if not prompt_flag(judged.get("used")) or not context:
         yield
         return
     original = getattr(assistant, "system_prompt", None)
     if not isinstance(original, str):
         yield
         return
-    assistant.system_prompt = original + "\n\n" + str(block["context"])
+    assistant.system_prompt = original + "\n\n" + context
     try:
         yield
     finally:
