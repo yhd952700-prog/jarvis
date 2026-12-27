@@ -32,6 +32,11 @@ from ..common.windows_acl import (
 from ..kernels.identity import _accounts, _persistence
 from src.common.base64_codec import b64_decode
 from src.common.ttl_value import env_ttl_seconds
+from src.common.handoff_value import (
+    code_or_none, degradation_or_empty, parse_payload_bytes,
+    read_notice_file, read_wrapper_file, wiped_bytes_or_zero,
+)
+from src.common.principal_names import principal_or_none
 
 logger = logging.getLogger(__name__)
 
@@ -93,7 +98,7 @@ def remote_recovery_enabled() -> bool:
 
 
 def last_degradation() -> str:
-    return str(_state.get("degradation") or "")
+    return degradation_or_empty(_state.get("degradation"))
 
 
 def scratch_buffer() -> Optional[bytearray]:
@@ -102,7 +107,7 @@ def scratch_buffer() -> Optional[bytearray]:
 
 
 def last_wiped_bytes() -> int:
-    return int(_state.get("last_wiped_bytes") or 0)
+    return wiped_bytes_or_zero(_state.get("last_wiped_bytes"))
 
 
 # --------------------------------------------------------------------------- #
@@ -181,6 +186,15 @@ def write_handoff(
     target: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """把恢复码写成交接文件；返回实际使用的保护方式。"""
+    # handoff-check: garbage principal/code/target never written
+    # (container repr previously landed in the payload verbatim).
+    judged_principal = principal_or_none(principal)
+    judged_code = code_or_none(code)
+    if judged_principal is None or judged_code is None:
+        raise ValueError("invalid handoff principal/code")
+    if target is not None and type(target) not in (str, Path):
+        raise ValueError("invalid handoff target")
+    principal, code = judged_principal, judged_code
     path = Path(target) if target is not None else handoff_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     created = datetime.now(timezone.utc)
@@ -240,51 +254,37 @@ def take_handoff() -> Optional[str]:
     """
     with _handoff_lock:
         path = handoff_path()
-        try:
-            raw = path.read_bytes()
-        except FileNotFoundError:
+        # handoff-check: bounded no-follow strict read; duplicate
+        # keys cannot revive an expired fallback, container code
+        # never rides its repr out, schema/extra keys judged.
+        status, wrapper = read_wrapper_file(path)
+        if status == "missing":
             return None
-        except OSError:
-            logger.warning("读取恢复码交接文件失败：%s", path, exc_info=True)
-            return None
-
         try:
-            try:
-                wrapper = json.loads(raw.decode("utf-8"))
-            except (UnicodeDecodeError, json.JSONDecodeError):
-                logger.warning("恢复码交接文件格式不可识别，按失效处理并删除：%s", path)
+            if wrapper is None:
+                logger.warning("恢复码交接文件不可识别，按失效处理并删除")
                 return None
-
-            protection = str(wrapper.get("protection") or "")
-            if protection == "dpapi-current-user":
+            if wrapper["protection"] == "dpapi-current-user":
                 try:
-                    blob = b64_decode(str(wrapper.get("blob") or ""))
+                    blob = b64_decode(wrapper["blob"])
                 except (ValueError, TypeError):
-                    logger.warning("恢复码交接密文损坏，按失效处理并删除：%s", path)
                     return None
                 plain = bytearray(_dpapi_unprotect(blob))
                 _state["scratch"] = plain
                 try:
-                    payload = json.loads(bytes(plain).decode("utf-8"))
+                    payload = parse_payload_bytes(bytes(plain))
                 finally:
                     _wipe(plain)
-            elif protection == "acl-fallback":
-                if _expired(wrapper.get("expires_at")):
-                    logger.warning("恢复码交接文件已过期，删除：%s", path)
-                    return None
-                payload = wrapper.get("payload") or {}
-            else:
-                logger.warning("恢复码交接文件保护方式未知，按失效处理并删除：%s", path)
+                return payload["code"] if payload else None
+            if _expired(wrapper.get("expires_at")):
+                logger.warning("恢复码交接文件已过期，删除")
                 return None
-
-            code = str(payload.get("code") or "").strip()
-            return code or None
+            return wrapper["payload"]["code"]
         except Exception:  # noqa: BLE001 - 解密失败一律按失效处理
-            logger.warning("恢复码交接文件解密失败，按失效处理并删除：%s", path, exc_info=True)
+            logger.warning("恢复码交接文件解密失败，按失效处理并删除")
             return None
         finally:
             _remove(path)
-
 
 def clear_handoff() -> None:
     """作废当前交接文件（生成新码 / 重置成功后调用）。"""
@@ -302,22 +302,16 @@ def _expired(value: Any) -> bool:
 def purge_expired() -> bool:
     """删除过期的降级文件；加密文件没有 TTL，不受影响。"""
     path = handoff_path()
-    if not path.is_file():
+    status, wrapper = read_wrapper_file(path)
+    if status != "ok" or wrapper is None:
         return False
-    try:
-        wrapper = json.loads(path.read_bytes().decode("utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        return False
-    if not isinstance(wrapper, dict):
-        return False
-    if wrapper.get("protection") == "dpapi-current-user":
+    if wrapper["protection"] != "acl-fallback":
         return False
     if _expired(wrapper.get("expires_at")):
-        logger.warning("删除已过期的明文降级恢复码文件：%s", path)
+        logger.warning("删除已过期的明文降级恢复码文件")
         _remove(path)
         return True
     return False
-
 
 # --------------------------------------------------------------------------- #
 # 旧明文迁移与提示
@@ -343,12 +337,8 @@ def _write_legacy_notice() -> None:
 
 def rotate_recommended() -> bool:
     """是否建议登录后重新生成恢复码（旧明文迁移过且用户尚未换新）。"""
-    try:
-        data = json.loads(legacy_notice_path().read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-        return False
-    return bool(isinstance(data, dict) and data.get("legacy_plaintext_migrated"))
-
+    # handoff-check: exact True + schema; "false" no longer reads True.
+    return read_notice_file(legacy_notice_path())
 
 def clear_legacy_notice() -> None:
     _remove(legacy_notice_path())
@@ -362,12 +352,24 @@ def migrate_legacy_plaintext(manager) -> str:
     ``kept`` 表示加密写盘失败、原明文仍保留（启动自检会持续告警）。
     """
     path = handoff_path()
+    # handoff-check: bounded no-follow read; a symlinked or huge
+    # legacy file is kept for the selfcheck to flag, never followed
+    # or slurped unbounded.
+    import os as _os
+    import stat as _stat
     try:
-        text = path.read_text(encoding="utf-8")
+        info = _os.lstat(path)
     except FileNotFoundError:
         return "absent"
+    except OSError:
+        return "kept"
+    if _stat.S_ISLNK(info.st_mode) or not _stat.S_ISREG(info.st_mode) \
+            or info.st_size > 65536:
+        return "kept"
+    try:
+        text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
-        logger.warning("读取旧恢复码文件失败：%s", path, exc_info=True)
+        logger.warning("读取旧恢复码文件失败")
         return "kept"
 
     if text.lstrip().startswith("{"):
@@ -380,7 +382,10 @@ def migrate_legacy_plaintext(manager) -> str:
             code = candidate
             break
 
-    root = manager.account_root()
+    try:
+        root = manager.account_root()
+    except Exception:  # noqa: BLE001 - evil manager never crashes/echoes
+        return "kept"
     if root is None or not code:
         _remove(path)
         logger.warning("删除无法迁移的旧恢复码文件（无对应根或内容为空）：%s", path)
@@ -414,15 +419,23 @@ def migrate_legacy_plaintext(manager) -> str:
 
 
 def code_matches_root(code: str, root: Any) -> bool:
-    stored = str(getattr(root, "recovery_hash", "") or "")
-    if not stored:
+    judged = code_or_none(code)
+    if judged is None:
         return False
-    if _accounts.code_matches(code, stored):
-        return True
-    # 兼容早期绑定本机完整性密钥的恢复码。
-    legacy_key = _persistence.integrity_key() or ""
-    return bool(legacy_key and _accounts.code_matches(code, stored, legacy_key))
-
+    try:
+        stored = getattr(root, "recovery_hash", "")
+    except Exception:  # noqa: BLE001 - evil root property
+        return False
+    if type(stored) is not str or not stored or len(stored) > 4096:
+        return False
+    try:
+        if _accounts.code_matches(judged, stored):
+            return True
+        legacy_key = _persistence.integrity_key() or ""
+        return bool(type(legacy_key) is str and legacy_key
+                    and _accounts.code_matches(judged, stored, legacy_key))
+    except Exception:  # noqa: BLE001
+        return False
 
 # --------------------------------------------------------------------------- #
 # 启动自检
@@ -441,11 +454,37 @@ def handoff_selfcheck() -> List[str]:
             f"恢复码交接文件 ACL 未收紧到当前用户：{path.name}"
         )
 
+    # handoff-check: bounded no-follow judged read (was unbounded
+    # read_bytes through symlinks, wrapper shape unjudged).
+    import os as _os
+    import stat as _stat
+    try:
+        info = _os.lstat(path)
+    except OSError:
+        problems.append(f"恢复码交接文件不可读：{path.name}")
+        return problems
+    if _stat.S_ISLNK(info.st_mode) or not _stat.S_ISREG(info.st_mode):
+        problems.append("恢复码交接文件不是普通文件")
+        return problems
+    if info.st_size > 65536:
+        problems.append("恢复码交接文件异常过大")
+        return problems
     try:
         raw = path.read_bytes()
     except OSError:
         problems.append(f"恢复码交接文件不可读：{path.name}")
         return problems
+    if not raw.lstrip().startswith(b"{"):
+        if b"RC-" in raw:
+            problems.append("恢复码交接文件仍是明文恢复码")
+        return problems
+    status, wrapper = read_wrapper_file(path)
+    if status != "ok" or wrapper is None:
+        problems.append("恢复码交接文件格式不可识别")
+        return problems
+    if wrapper["protection"] == "dpapi-current-user" and b"RC-" in raw:
+        problems.append("DPAPI 交接文件疑似包含明文恢复码")
+    return problems
 
     if not raw.lstrip().startswith(b"{"):
         if b"RC-" in raw:

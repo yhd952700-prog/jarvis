@@ -18,7 +18,6 @@ IP 回环，必须再加一层**进程级证明**：
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import socket
 import time
@@ -26,6 +25,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from .deadline_value import monotonic_deadline, wait_seconds_or_default
+from .handoff_value import bundle_or_none
 from .integrity_key import resolve_data_dir
 
 #: HTTP 头：交接令牌与重置令牌各一枚，前端按用途分别携带。
@@ -59,6 +59,8 @@ class LocalProofUnavailable(RuntimeError):
 
 def _resolve(data_dir: Optional[Path]) -> Path:
     if data_dir is not None:
+        if type(data_dir) not in (str, Path) or len(str(data_dir)) > 4096:
+            raise LocalProofUnavailable("本机证明数据目录无效")
         return Path(data_dir).expanduser().resolve()
     return resolve_data_dir()
 
@@ -83,21 +85,13 @@ def request_token_bundle(
 ) -> Dict[str, Any]:
     """向网关的 DACL 通道申请一对一次性令牌。"""
     reply = _transact(data_dir=data_dir, timeout=timeout)
-    try:
-        payload = json.loads(reply.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise LocalProofUnavailable("本机证明通道返回了无法解析的响应") from exc
-    if not isinstance(payload, dict):
-        raise LocalProofUnavailable("本机证明通道返回了意外的响应")
-    handoff = str(payload.get("handoff_token") or "")
-    reset = str(payload.get("reset_token") or "")
-    if not handoff or not reset:
+    # handoff-check: strict judged bundle; container tokens no
+    # longer str()-ride into the console fragment, duplicate keys
+    # and fragment metacharacters reject the whole reply.
+    bundle = bundle_or_none(reply)
+    if bundle is None:
         raise LocalProofUnavailable("本机证明通道没有返回完整令牌")
-    return {
-        "handoff_token": handoff,
-        "reset_token": reset,
-        "expires_in": payload.get("expires_in"),
-    }
+    return bundle
 
 
 def request_token(*, data_dir: Optional[Path] = None, timeout: float = 5.0) -> str:
