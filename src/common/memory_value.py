@@ -1,0 +1,67 @@
+"""记忆形状判定唯一权威（memory-check b 20261226）。
+
+情景/元记忆：容器 goal/claim 绝不崩/repr、裸串 lessons/tags/sources
+绝不逐字拆、banana outcome/confidence 绝不照存、"false" 旗标绝不
+真值读、NaN importance/confidence 绝不破坏排序、垃圾 id/limit 读面
+绝不崩、context/data 敏感键绝不骑行。通用旗标委托 upgrade_value。
+"""
+from __future__ import annotations
+import math
+from typing import Any, Optional
+from src.common.upgrade_value import judged_flag
+
+__all__ = ["clean_context","judged_count","judged_enum","judged_flag","judged_id","judged_limit","judged_score","judged_str_list","judged_text"]
+_SENSITIVE = {"token","approval_id","password","secret","api_key","apikey","authorization","credential","credentials","private_key","access_token","refresh_token"}
+
+def judged_text(value: Any, what: str, cap: int = 10000) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value) > cap:
+        raise ValueError(f"invalid memory {what}")
+    return value.strip()
+
+def judged_id(value: Any) -> Optional[str]:
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+def judged_str_list(value: Any, cap: int = 200) -> list:
+    if value is None: return []
+    if isinstance(value, str): value = [value]
+    if not isinstance(value, (list, tuple)): return []
+    out = []
+    for item in value[:cap]:
+        if isinstance(item, str) and item.strip(): out.append(item.strip())
+    return out
+
+def judged_limit(value: Any, default: int = 10, cap: int = 10000) -> int:
+    if isinstance(value, bool) or not isinstance(value, int): return default
+    return min(cap, max(0, value))
+
+def judged_count(value: Any, default: int, lo: int = 1, hi: int = 100000) -> int:
+    if isinstance(value, bool) or not isinstance(value, int): return default
+    return min(hi, max(lo, value))
+
+def judged_score(value: Any, default: float = 0.5) -> float:
+    if isinstance(value, bool): return default
+    try: number = float(value)
+    except (TypeError, ValueError): return default
+    if not math.isfinite(number): return default
+    return min(1.0, max(0.0, number))
+
+def judged_enum(value: Any, enum_cls: Any, what: str) -> Any:
+    if isinstance(value, enum_cls): return value
+    if isinstance(value, str):
+        try: return enum_cls(value.strip())
+        except ValueError: pass
+    raise ValueError(f"invalid memory {what}")
+
+def _clean(value: Any, depth: int = 0) -> Any:
+    if depth > 6: return None
+    if isinstance(value, dict):
+        return {k: _clean(v, depth+1) for k, v in value.items() if isinstance(k, str) and k.lower() not in _SENSITIVE}
+    if isinstance(value, (list, tuple)): return [_clean(v, depth+1) for v in value[:100]]
+    if isinstance(value, float) and not math.isfinite(value): return None
+    if isinstance(value, (str, int, float, bool)) or value is None: return value
+    return None
+
+def clean_context(value: Any) -> dict:
+    if value is None: return {}
+    if not isinstance(value, dict): raise ValueError("invalid memory context")
+    return _clean(value)

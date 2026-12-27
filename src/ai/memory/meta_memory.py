@@ -23,6 +23,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 import time
 import uuid
+from src.common.memory_value import judged_count, judged_enum, judged_id, judged_limit, judged_score, judged_str_list, judged_text
 
 
 class MemoryConfidence(str, Enum):
@@ -68,6 +69,16 @@ class KnowledgeGap:
     related_topics: List[str] = field(default_factory=list)
     status: str = "open"         # "open", "investigating", "filled", "wont_fix"
 
+    def __post_init__(self):
+        self.topic = self.topic.strip() if isinstance(self.topic,str) else ""
+        self.description = self.description if isinstance(self.description,str) else ""
+        if self.gap_type not in ("knowledge","skill","context","memory"): self.gap_type = "knowledge"
+        self.importance = judged_score(self.importance)
+        self.urgency = judged_score(self.urgency, 0.3)
+        self.encounter_count = judged_count(self.encounter_count, 1, 0, 1000000)
+        self.related_topics = judged_str_list(self.related_topics)
+        if self.status not in ("open","investigating","filled","wont_fix"): self.status = "open"
+
     @property
     def priority_score(self) -> float:
         """Combined importance * urgency score."""
@@ -86,6 +97,16 @@ class MemoryBelief:
     last_verified: Optional[float] = None
     contradictions: List[str] = field(default_factory=list)
     related_beliefs: List[str] = field(default_factory=list)
+
+    def __post_init__(self):
+        self.claim = self.claim.strip() if isinstance(self.claim,str) else ""
+        try: self.confidence = judged_enum(self.confidence, MemoryConfidence, "confidence")
+        except ValueError: self.confidence = MemoryConfidence.UNKNOWN
+        self.confidence_score = judged_score(self.confidence_score, _CONFIDENCE_SCORES.get(self.confidence,0.5))
+        self.sources = judged_str_list(self.sources)
+        self.evidence_count = judged_count(self.evidence_count, 1, 0, 1000000)
+        self.contradictions = judged_str_list(self.contradictions)
+        self.related_beliefs = judged_str_list(self.related_beliefs)
 
 
 class MetaMemory:
@@ -145,11 +166,15 @@ class MetaMemory:
         related_topics: Optional[List[str]] = None,
     ) -> MemoryBelief:
         """Add or update a belief."""
+        claim = judged_text(claim, "claim")
+        confidence = judged_enum(confidence, MemoryConfidence, "confidence")
+        sources = judged_str_list(sources)
+        related_topics = judged_str_list(related_topics)
         # Check for existing similar belief
         existing = self._find_belief(claim)
         if existing is not None:
             # Update: strengthen with additional evidence
-            existing.evidence_count += 1
+            existing.evidence_count = judged_count(existing.evidence_count,1,0,1000000) + 1
             if sources:
                 for s in sources:
                     if s not in existing.sources:
@@ -168,12 +193,12 @@ class MetaMemory:
             claim=claim,
             confidence=confidence,
             confidence_score=_CONFIDENCE_SCORES.get(confidence, 0.5),
-            sources=sources or [],
+            sources=sources,
             last_verified=time.time(),
         )
 
         self._beliefs[belief_id] = belief
-        self._index_belief(belief, related_topics or [])
+        self._index_belief(belief, related_topics)
 
         return belief
 
@@ -184,18 +209,21 @@ class MetaMemory:
         reason: str = "",
     ) -> bool:
         """Update a belief's confidence level."""
-        belief = self._beliefs.get(belief_id)
+        belief_id = judged_id(belief_id)
+        belief = self._beliefs.get(belief_id) if belief_id else None
         if belief is None:
             return False
-
+        new_confidence = judged_enum(new_confidence, MemoryConfidence, "confidence")
         belief.confidence = new_confidence
         belief.confidence_score = _CONFIDENCE_SCORES.get(new_confidence, 0.5)
-        if reason:
-            belief.contradictions.append(f"update: {reason}")
+        if isinstance(reason,str) and reason.strip():
+            belief.contradictions = judged_str_list(belief.contradictions) + [f"update: {reason.strip()}"]
         return True
 
     def get_beliefs_about(self, topic: str, limit: int = 10) -> List[MemoryBelief]:
         """Find beliefs related to a topic."""
+        if not isinstance(topic,str) or not topic.strip(): return []
+        limit = judged_limit(limit, 10)
         topic_lower = topic.lower()
         candidate_ids: set = set()
 
@@ -206,7 +234,7 @@ class MetaMemory:
 
         # Also search claim text
         for belief in self._beliefs.values():
-            if topic_lower in belief.claim.lower():
+            if isinstance(belief.claim,str) and topic_lower in belief.claim.lower():
                 candidate_ids.add(belief.id)
 
         # Get and sort by confidence
@@ -216,7 +244,7 @@ class MetaMemory:
             if belief:
                 results.append(belief)
 
-        results.sort(key=lambda b: b.confidence_score, reverse=True)
+        results.sort(key=lambda b: judged_score(b.confidence_score), reverse=True)
         return results[:limit]
 
     def confidence_in_topic(self, topic: str) -> MemoryConfidence:
@@ -232,8 +260,8 @@ class MetaMemory:
         total_weight = 0
         weighted_sum = 0
         for belief in beliefs:
-            weight = belief.evidence_count
-            weighted_sum += belief.confidence_score * weight
+            weight = judged_count(belief.evidence_count,0,0,1000000)
+            weighted_sum += judged_score(belief.confidence_score) * weight
             total_weight += weight
 
         if total_weight == 0:
@@ -259,12 +287,17 @@ class MetaMemory:
 
         If the gap already exists, update its counters instead.
         """
+        topic = judged_text(topic, "topic")
+        description = description if isinstance(description,str) else ""
+        if gap_type not in ("knowledge","skill","context","memory"): gap_type = "knowledge"
+        importance = judged_score(importance); urgency = judged_score(urgency,0.3)
+        related_topics = judged_str_list(related_topics)
         existing = self._find_gap(topic)
         if existing is not None:
-            existing.encounter_count += 1
+            existing.encounter_count = judged_count(existing.encounter_count,1,0,1000000) + 1
             existing.last_encountered = time.time()
-            existing.importance = max(existing.importance, importance)
-            existing.urgency = max(existing.urgency, urgency)
+            existing.importance = max(judged_score(existing.importance), importance)
+            existing.urgency = max(judged_score(existing.urgency,0.3), urgency)
             if description and not existing.description:
                 existing.description = description
             return existing
@@ -277,7 +310,7 @@ class MetaMemory:
             gap_type=gap_type,
             importance=importance,
             urgency=urgency,
-            related_topics=related_topics or [],
+            related_topics=related_topics,
         )
 
         self._gaps[gap_id] = gap
@@ -286,7 +319,8 @@ class MetaMemory:
 
     def close_gap(self, gap_id: str, method: str = "learned") -> bool:
         """Mark a knowledge gap as filled."""
-        gap = self._gaps.get(gap_id)
+        gap_id = judged_id(gap_id)
+        gap = self._gaps.get(gap_id) if gap_id else None
         if gap is None:
             return False
         gap.status = "filled"
@@ -298,6 +332,8 @@ class MetaMemory:
         status: str = "open",
     ) -> List[KnowledgeGap]:
         """Get the highest-priority knowledge gaps."""
+        limit = judged_limit(limit, 10)
+        if status not in ("open","investigating","filled","wont_fix"): return []
         gaps = [g for g in self._gaps.values() if g.status == status]
         gaps.sort(key=lambda g: g.priority_score, reverse=True)
         return gaps[:limit]
@@ -312,6 +348,9 @@ class MetaMemory:
         Returns True if confidence is above threshold, meaning we
         probably don't need to look it up.
         """
+        if isinstance(threshold,bool) or not isinstance(threshold,(int,float)): return False
+        import math
+        if not math.isfinite(threshold): return False
         confidence = self.confidence_in_topic(topic)
         score = _CONFIDENCE_SCORES.get(confidence, 0.5)
         return score >= threshold
@@ -334,6 +373,7 @@ class MetaMemory:
         Used to calibrate metacognitive accuracy — how good is the
         system at knowing whether it knows something?
         """
+        if not isinstance(correct,bool): return
         self._total_recalls += 1
         if correct:
             self._correct_recalls += 1
@@ -344,6 +384,7 @@ class MetaMemory:
         If the system said "I'm sure" and was right (or "I'm not sure"
         and was wrong), that's accurate metacognition.
         """
+        if not isinstance(accurate,bool): return
         self._total_judgments += 1
         if accurate:
             self._accurate_judgments += 1
@@ -370,7 +411,7 @@ class MetaMemory:
         """Get meta-memory statistics."""
         confidence_dist: Dict[str, int] = {}
         for belief in self._beliefs.values():
-            c = belief.confidence.value
+            c = belief.confidence.value if isinstance(belief.confidence,MemoryConfidence) else 'unknown'
             confidence_dist[c] = confidence_dist.get(c, 0) + 1
 
         gap_statuses: Dict[str, int] = {}
@@ -395,6 +436,7 @@ class MetaMemory:
     @staticmethod
     def _score_to_confidence(score: float) -> MemoryConfidence:
         """Convert a numeric confidence score to enum level."""
+        score = judged_score(score, 0.0)
         if score >= 0.95:
             return MemoryConfidence.CERTAIN
         elif score >= 0.80:
@@ -410,17 +452,19 @@ class MetaMemory:
 
     def _find_belief(self, claim: str) -> Optional[MemoryBelief]:
         """Find an existing belief by exact claim text."""
+        if not isinstance(claim,str): return None
         claim_lower = claim.lower().strip()
         for belief in self._beliefs.values():
-            if belief.claim.lower().strip() == claim_lower:
+            if isinstance(belief.claim,str) and belief.claim.lower().strip() == claim_lower:
                 return belief
         return None
 
     def _find_gap(self, topic: str) -> Optional[KnowledgeGap]:
         """Find an existing gap by topic."""
+        if not isinstance(topic,str): return None
         topic_lower = topic.lower().strip()
         for gap in self._gaps.values():
-            if gap.topic.lower().strip() == topic_lower:
+            if isinstance(gap.topic,str) and gap.topic.lower().strip() == topic_lower:
                 return gap
         return None
 
@@ -433,7 +477,7 @@ class MetaMemory:
             if belief.id not in self._topic_beliefs[kw]:
                 self._topic_beliefs[kw].append(belief.id)
 
-        for topic in topics:
+        for topic in judged_str_list(topics):
             tl = topic.lower()
             if tl not in self._topic_beliefs:
                 self._topic_beliefs[tl] = []
@@ -453,5 +497,6 @@ class MetaMemory:
     def _extract_keywords(text: str) -> List[str]:
         """Extract keywords from text for indexing."""
         import re
+        if not isinstance(text,str): return []
         words = re.findall(r"[a-zA-Z0-9_\u4e00-\u9fff]+", text.lower())
         return [w for w in words if len(w) >= 3]

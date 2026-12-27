@@ -48,3 +48,16 @@ Worktrees registered 60 at 19:37Z. Recount live before quoting.
   never 700MB+ in /tmp; no quota probe.
 - Unverified: cgroup ceiling, out-of-namespace memory split,
   oom_kill victim, CI terminal state.
+
+## Agent memory residual check (memory-check b, 2026-12-26)
+Host-memory register above unchanged. Residual surface: episodic +
+meta memory (working memory already dual-engine judged, not redone).
+New sole authority `src/common/memory_value.py`, flag judgement
+delegated to upgrade_value. Probe-proven defects fixed: container
+goal/claim crash, bare-string lessons/tags/sources char-split,
+banana outcome/confidence stored, "false" recall/judgment counted
+correct, NaN importance/confidence, garbage id/limit read crashes,
+context token riding. Guards `tests/test_memory_value_guards.py`
+red 6 -> green; enhanced-memory regression included.
+Unverified: CI terminal, full conftest, resident old tree, live
+model memory loop. Not pushed public, no tags.
