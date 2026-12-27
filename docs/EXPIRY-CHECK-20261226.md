@@ -64,3 +64,43 @@ with first batch 10 passed. Regression external+expiry sweeps
 12 env red (missing regex), `--noconftest` high load, CI terminal.
 Residual: stored bad rows not rewritten (delete needs Hughes);
 CI/full conftest/resident/Windows unverified.
+
+## Residual c (2026-12-27)
+
+Shape judgement extended in `src/common/expiry_value.py`
+(`remaining_seconds_or_none`/`expires_at_from_expires_in`/
+`apply_expires_in`/`epoch_or_numeric_text_or_none`, delegating
+finite/TTL shape to `capability_value`); expiry judgement
+itself stays with `src.common.expiry`. Numeric text stays
+accepted where the wire contract already sent it (desktop
+auto-login pins `"1700000000"`), still epoch/TTL bounded.
+
+1. Workflow approvals (old face): `_enrich`/summary coerced
+   stored `expires_at` with bare `float()` -- garbage/container/
+   NaN/inf rows crashed list and summary (one bad row poisoned
+   the table), string/huge coerced into eternal remaining.
+   Remaining now judged (None mirrors approvals-center);
+   present-but-garbage counts overdue, matching
+   `epoch_expired` fail-closed.
+2. Connect-apps + connection-center OAuth write faces (4
+   sites): upstream `expires_in` inf/NaN/huge minted
+   `Infinity`/eternal vault expiries, bool/negative coerced,
+   garbage silently stored no expiry (read face can treat as
+   non-expiring). Judged (0, 10y]; present-but-garbage fails
+   closed to `expires_at` 0 with raw garbage dropped; absent
+   stays absent for non-expiring providers.
+3. Desktop auto-login session: inf/NaN/bool/huge `expires_at`
+   rode into the session, inf then read as no-expiry by the
+   tray token face (never refreshing). Garbage reads 0
+   (unknown); numeric text contract preserved, bounded.
+
+Guards `tests/test_expiry_check_c_guards.py` red (collection)
+-> green 4; auto-login regression 27 passed 1 skipped with
+guards (`--noconftest` high load, CI terminal). Sparse-tree
+env reds: expiry b guards (missing `error_types` chain),
+connection-center oauth subset (missing sidecar entry),
+license guard (missing `src.licensing` in sparse tree) --
+pre-existing sparse environment, not this batch.
+Residual: stored bad rows not rewritten/deleted (Hughes
+approved deletion, needs backup+list+CI-green round);
+CI/full conftest/resident/Windows/real accounts unverified.

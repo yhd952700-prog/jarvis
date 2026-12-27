@@ -11,6 +11,7 @@ to ``capability_value``; no second numeric authority.
 """
 from __future__ import annotations
 
+import re
 from datetime import date, datetime
 from typing import Any, Optional, Tuple
 
@@ -100,3 +101,91 @@ def fresh_within(ready_at: Any, now: Any, ttl_seconds: float) -> bool:
     if ready is None or current is None or ready <= 0:
         return False
     return ready <= current and current - ready <= ttl_seconds
+
+
+_NUMERIC_TEXT = re.compile(
+    r"^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$")
+
+
+def _number_or_none(value: Any) -> Optional[float]:
+    """True number or decimal numeric text (existing wire contract).
+
+    bool/container/NaN/inf/garbage text -> None. Numeric text is
+    preserved where the upstream/session contract already sent
+    it (desktop auto-login test pins ``"1700000000"``); it is
+    still bounded by the caller's epoch/TTL judgement.
+    """
+    if isinstance(value, str):
+        text = value.strip()
+        if not _NUMERIC_TEXT.match(text):
+            return None
+        value = float(text)
+    return finite_number_or_none(value)
+
+
+def epoch_or_numeric_text_or_none(value: Any) -> Optional[float]:
+    """Renderable epoch from a number or decimal numeric text."""
+    return epoch_or_none(_number_or_none(value))
+
+
+#: OAuth expires_in ceiling: ten years is already malformed
+#: (mirrors model_hub oauth _expires_in_seconds judgement).
+MAX_EXPIRES_IN_SECONDS = 10 * 365 * 86400.0
+
+
+def expires_at_from_expires_in(value: Any, now: Any) -> Optional[float]:
+    """Judged OAuth ``expires_in`` -> absolute expiry epoch or None.
+
+    Only a finite number (or decimal numeric text, the
+    existing upstream wire shape) in (0, 10y] counts --
+    bool/garbage-string/
+    container/NaN/inf/negative/huge upstream values used to mint
+    ``Infinity``/eternal expiries in the vault, or (on float()
+    failure) silently store no expiry at all, which the read face
+    can treat as non-expiring. Garbage reads None; callers that
+    saw an ``expires_in`` key must fail closed (see
+    :func:`apply_expires_in`), never store it raw.
+    """
+    seconds = ttl_or_none(_number_or_none(value),
+                          MAX_EXPIRES_IN_SECONDS)
+    current = epoch_or_none(now)
+    if seconds is None or current is None:
+        return None
+    return current + seconds
+
+
+def apply_expires_in(token: dict, now: Any) -> None:
+    """Stamp a judged ``expires_at`` onto an upstream token dict.
+
+    Absent ``expires_in`` stays absent (non-expiring providers).
+    Present-but-garbage fails closed: ``expires_at`` 0 (already
+    expired, so the read face refreshes or invalidates) and the
+    raw garbage ``expires_in`` is dropped so ``Infinity``/``NaN``
+    never reaches vault JSON.
+    """
+    if token.get("expires_in") is None:
+        return
+    judged = expires_at_from_expires_in(token.get("expires_in"), now)
+    if judged is None:
+        token.pop("expires_in", None)
+        token["expires_at"] = 0.0
+    else:
+        token["expires_at"] = judged
+
+
+def remaining_seconds_or_none(
+        expires_at: Any, now: Any) -> Optional[int]:
+    """Seconds until a stored expiry, or None when unjudgeable.
+
+    Garbage/string/bool/container/NaN/inf/huge stored rows used
+    to crash the approvals list/summary (one bad row poisoned
+    the table) or coerce into an effectively-eternal remaining
+    count. None mirrors the approvals-center presentation;
+    summary callers count a present-but-unjudgeable expiry as
+    overdue, matching ``epoch_expired`` fail-closed semantics.
+    """
+    expires = epoch_or_none(expires_at)
+    current = epoch_or_none(now)
+    if expires is None or current is None:
+        return None
+    return max(0, int(expires - current))

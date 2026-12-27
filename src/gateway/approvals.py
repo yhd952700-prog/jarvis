@@ -560,11 +560,9 @@ def build_router(
 
     def _enrich(approval: Dict[str, Any]) -> Dict[str, Any]:
         item = _stamp(dict(approval))
-        expires_at = approval.get("expires_at")
-        remaining = None
-        if expires_at is not None:
-            remaining = max(0, int(float(expires_at) - time.time()))
-        item["remaining_seconds"] = remaining
+        from src.common.expiry_value import remaining_seconds_or_none
+        item["remaining_seconds"] = remaining_seconds_or_none(
+            approval.get("expires_at"), time.time())
         # 可撤性明示：列表/详情/决定回执都经 _enrich，机主在批准前
         # 恒能看到「批了能不能反悔」；未知类别按不可撤销（见上方映射）。
         item["reversibility"] = classify_reversibility(approval)
@@ -603,8 +601,13 @@ def build_router(
             expires_at = item.get("expires_at")
             if expires_at is None:
                 continue
-            remaining = float(expires_at) - now
-            if remaining <= 0:
+            from src.common.expiry_value import (
+                remaining_seconds_or_none)
+            remaining = remaining_seconds_or_none(expires_at, now)
+            if remaining is None or remaining <= 0:
+                # present-but-garbage expiry reads expired
+                # (epoch_expired fail-closed), never crashes
+                # or hides from the overdue count.
                 overdue += 1
             elif remaining <= 300:
                 soon += 1

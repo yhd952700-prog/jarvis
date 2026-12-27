@@ -702,12 +702,8 @@ class ConnectAppsService(SqlitePathConnectMixin):
                 f"连接 {service_id} refresh 换新失败：响应无 access_token")
         merged = dict(new_token)
         merged.setdefault("refresh_token", refresh)
-        if merged.get("expires_in") is not None:
-            try:
-                merged["expires_at"] = time.time() + float(
-                    merged["expires_in"])
-            except (TypeError, ValueError):
-                pass
+        from src.common.expiry_value import apply_expires_in
+        apply_expires_in(merged, time.time())
         self.vault.set(ref, json.dumps(merged))
         return str(merged["access_token"])
 
@@ -1028,11 +1024,8 @@ class ConnectAppsService(SqlitePathConnectMixin):
                                  health_detail="oauth_no_access_token")
             raise OAuthStateError("换 token 失败：响应无 access_token")
         token = dict(token)
-        if token.get("expires_in") is not None:
-            try:
-                token["expires_at"] = time.time() + float(token["expires_in"])
-            except (TypeError, ValueError):
-                pass
+        from src.common.expiry_value import apply_expires_in
+        apply_expires_in(token, time.time())
         scopes = (str(token.get("scope") or "").replace(",", " ").split()
                   or json.loads(pending["scopes"] or "[]"))
         stored = json.dumps(token)

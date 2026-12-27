@@ -161,11 +161,14 @@ def session_from_login(body: dict[str, Any]) -> dict[str, Any]:
     permissions = body.get("permissions")
     if not isinstance(permissions, list):
         permissions = []
-    expires_at = body.get("expires_at") or 0
-    try:
-        expires_at = float(expires_at)
-    except (TypeError, ValueError):
-        expires_at = 0.0
+    from src.common.expiry_value import (
+        epoch_or_numeric_text_or_none)
+    # inf/NaN/garbage-string/bool/huge expiry used to ride
+    # into the session (inf then read as no-expiry by the
+    # tray token
+    # face, never refreshing); garbage reads 0 = unknown.
+    expires_at = epoch_or_numeric_text_or_none(
+        body.get("expires_at")) or 0.0
     return {
         "token": token,
         "principal": str(body.get("principal") or ""),

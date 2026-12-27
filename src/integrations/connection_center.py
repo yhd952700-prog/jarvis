@@ -820,12 +820,8 @@ class ConnectionCenter:
             raise TokenRefreshError(f"连接 {service_id} refresh 换新失败：响应无 access_token")
         merged = dict(new_token)
         merged.setdefault("refresh_token", refresh)
-        expires_in = merged.get("expires_in")
-        if expires_in is not None:
-            try:
-                merged["expires_at"] = time.time() + float(expires_in)
-            except (TypeError, ValueError):
-                pass
+        from src.common.expiry_value import apply_expires_in
+        apply_expires_in(merged, time.time())
         self._vault_set(ref, json.dumps(merged))  # refresh 保留归属
         return str(merged["access_token"])
 
@@ -910,12 +906,8 @@ class ConnectionCenter:
         if not token.get("access_token"):
             raise OAuthStateError("换 token 失败：响应无 access_token")
         token = dict(token)
-        expires_in = token.get("expires_in")
-        if expires_in is not None:
-            try:
-                token["expires_at"] = time.time() + float(expires_in)
-            except (TypeError, ValueError):
-                pass
+        from src.common.expiry_value import apply_expires_in
+        apply_expires_in(token, time.time())
         scopes = str(token.get("scope") or "").replace(",", " ").split() or pending["scopes"]
         vault_id = vault_id_for(service_id)
         self._vault_set(vault_id, json.dumps(token), ownership=bound)
