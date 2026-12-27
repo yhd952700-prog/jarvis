@@ -172,7 +172,7 @@ class ProviderAdapter(abc.ABC):
 
 
 class MockAdapter(ProviderAdapter):
-    """Mock provider adapter for development and testing."""
+    """Mock adapter: labelled simulated notice, never echoes prompt."""
 
     def __init__(
         self,
@@ -186,29 +186,22 @@ class MockAdapter(ProviderAdapter):
         messages: List[Dict[str, Any]],
         **kwargs: Any,
     ) -> Dict[str, Any]:
-        # Return a deterministic mock response. Bare-string messages
-        # are not a message list (never split per character); only
-        # dict rows with string content count.
-        rows = [m for m in messages if isinstance(m, dict)] \
-            if isinstance(messages, (list, tuple)) else []
-        last_user_msg = ""
-        for msg in reversed(rows):
-            if msg.get("role") == "user" and isinstance(msg.get("content"), str):
-                last_user_msg = msg["content"]
-                break
-
-        mock_content = f"Mock response to: {last_user_msg[:50]}{'...' if len(last_user_msg) > 50 else ''}"
-        prompt_tokens = sum(
-            len(m["content"].split()) for m in rows
-            if isinstance(m.get("content"), str))
-
+        from src.common.mock_value import (
+            MOCK_NOT_CONFIGURED_CONTENT, messages_or_none)
+        rows = messages_or_none(messages)
+        if rows is None:
+            raise ValueError("mock completion messages shape invalid")
+        content = MOCK_NOT_CONFIGURED_CONTENT
+        prompt_tokens = sum(len(m["content"].split()) for m in rows)
+        completion_tokens = len(content.split())
         return {
-            "content": mock_content,
+            "content": content,
             "model": self.model_name,
+            "simulated": True,
             "usage": {
                 "prompt_tokens": prompt_tokens,
-                "completion_tokens": len(mock_content.split()),
-                "total_tokens": prompt_tokens + len(mock_content.split()),
+                "completion_tokens": completion_tokens,
+                "total_tokens": prompt_tokens + completion_tokens,
             },
             "finished_reason": "stop",
         }
@@ -218,19 +211,20 @@ class MockAdapter(ProviderAdapter):
         messages: List[Dict[str, Any]],
         **kwargs: Any,
     ) -> AsyncGenerator[Dict[str, Any], None]:
+        from src.common.mock_value import (
+            MOCK_STREAM_CONTENT, messages_or_none)
+        if messages_or_none(messages) is None:
+            raise ValueError("mock streaming messages shape invalid")
         yield {
-            "content": "Mock response start",
+            "content": MOCK_STREAM_CONTENT,
             "model": self.model_name,
-            "done": False,
-        }
-        yield {
-            "content": "Mock response content",
-            "model": self.model_name,
+            "simulated": True,
             "done": False,
         }
         yield {
             "content": "",
             "model": self.model_name,
+            "simulated": True,
             "done": True,
         }
 
@@ -242,11 +236,11 @@ class MockAdapter(ProviderAdapter):
         )
 
     def validate_request(self, request: Dict[str, Any]) -> Tuple[bool, str]:
+        from src.common.mock_value import messages_or_none
         if not isinstance(request, dict):
             return False, "messages is required"
-        messages = request.get("messages")
-        if not isinstance(messages, (list, tuple)) or not messages:
-            return False, "messages is required"
+        if messages_or_none(request.get("messages")) is None:
+            return False, "messages shape invalid"
         return True, ""
 
 

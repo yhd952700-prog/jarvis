@@ -160,7 +160,8 @@ _BINDING_COLS = (
 
 def _provider_row(row: sqlite3.Row) -> Dict[str, Any]:
     d = dict(row)
-    d["is_mock"] = bool(d["is_mock"])
+    from src.common.mock_value import stored_is_mock
+    d["is_mock"] = stored_is_mock(d["is_mock"])
     d["oauth_config"] = _loads(d["oauth_config"], None)
     d["last_error"] = _loads(d["last_error"], None)
     return d

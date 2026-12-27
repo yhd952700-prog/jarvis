@@ -450,7 +450,7 @@ class ModelHubService(RequireAgentMixin):
             "protocol": protocol,
             "base_url": base_url,
             "auth_kind": auth_kind,
-            "is_mock": bool(is_mock),
+            "is_mock": is_mock is True,
             "status": "not_connected",  # 提交凭证不等于已连接；只有真实测试可达 connected
             "oauth_config": oauth_config,
             "last_error": None,
@@ -465,7 +465,7 @@ class ModelHubService(RequireAgentMixin):
         self._audit(actor, "provider_created", {
             "provider_id": provider_id, "display_name": display_name,
             "adapter_type": adapter_type, "auth_kind": auth_kind,
-            "is_mock": bool(is_mock),
+            "is_mock": is_mock is True,
             "credential_submitted": bool(api_key),
         })
         return self.get_provider(provider_id)

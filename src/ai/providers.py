@@ -2714,7 +2714,8 @@ class MockProvider(BaseProvider):
         super().__init__(name, model, api_key, **kwargs)
         # 调用方专属未配置引导（如工作台指向「连接模型」）；缺省用
         # 通用文案。只回引导、绝不调用真实模型。
-        self._notice = notice
+        from src.common.mock_value import notice_or_none
+        self._notice = notice_or_none(notice)
         self._capabilities = ProviderCapabilities(
             supports_streaming=False,
             supports_structured_output=False,
