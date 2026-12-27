@@ -19,6 +19,7 @@ import threading
 from typing import Any, Callable
 
 from src.common.interval_value import interval_seconds_or_default
+from src.common.watch_value import judged_parent_pid
 
 PARENT_PID_ENV = "JARVIS_PARENT_PID"
 
@@ -35,21 +36,27 @@ def watch_parent(
     返回线程（便于测试等待）；没有可看护的父进程时返回 ``None``。
     """
     interval = interval_seconds_or_default(interval, 2.0, low=0.05)
-    pid = parent_pid
-    if pid is None:
+    pid = judged_parent_pid(parent_pid)
+    if pid is None and parent_pid is None:
         raw = (os.environ.get(PARENT_PID_ENV) or "").strip()
         try:
-            pid = int(raw) if raw else None
+            pid = judged_parent_pid(int(raw)) if raw else None
         except ValueError:
             pid = None
-    if not pid or pid == os.getpid():
+    if pid is None or pid == os.getpid():
         return None
 
     def _stop() -> None:
-        if on_exit is not None:
-            on_exit()
-            return
-        server.should_exit = True
+        if callable(on_exit):
+            try:
+                on_exit()
+                return
+            except Exception:  # noqa: BLE001 - 回调失败仍须停机
+                pass
+        try:
+            server.should_exit = True
+        except Exception:  # noqa: BLE001 - 无 server 不拖死看护线程
+            pass
 
     def _run() -> None:
         try:
@@ -58,7 +65,7 @@ def watch_parent(
             return
         try:
             parent = psutil.Process(pid)
-        except psutil.Error:
+        except (psutil.Error, ValueError, TypeError, OverflowError):
             _stop()
             return
         while True:

@@ -645,16 +645,25 @@ class TaskDispatchStore:
         reported untouched; nothing is killed, the slot is freed
         and one wake is requeued so the task can dispatch again.
         """
-        from src.common.dispatch_value import judged_dispatch_count
+        from src.common.dispatch_value import (
+            judged_dispatch_count, judged_view_text)
+        from src.common.watch_value import WATCHDOG_LEASE_MAX_EPOCH
         ts = _now(now)
         expired: List[Dict[str, Any]] = []
         with self._lock:
             conn = self._connection()
             conn.execute("BEGIN IMMEDIATE")
             try:
+                # Tampered lease rows (text/blob/inf/astronomical)
+                # never match a plain ``< now`` in SQLite type
+                # ordering and would pin the live slot forever;
+                # a real lease is heartbeat + at most one day.
                 sql = ("SELECT * FROM execution_claims WHERE "
-                       "settled_at IS NULL AND lease_expires_at < ?")
-                params: List[Any] = [ts]
+                       "settled_at IS NULL AND ("
+                       "typeof(lease_expires_at) NOT IN "
+                       "('integer','real') OR lease_expires_at < ? "
+                       "OR lease_expires_at > ?)")
+                params: List[Any] = [ts, WATCHDOG_LEASE_MAX_EPOCH]
                 if space_id is not None:
                     sql += " AND space_id=?"
                     params.append(_s(space_id))
@@ -675,10 +684,16 @@ class TaskDispatchStore:
                             (ts, row["wake_id"]))
                         requeued = int(cur.rowcount or 0) == 1
                     expired.append({
-                        "claim_id": row["claim_id"],
-                        "space_id": row["space_id"],
-                        "task_id": row["task_id"], "run_id": row["run_id"],
-                        "agent_id": row["agent_id"],
+                        "claim_id": judged_view_text(
+                            row["claim_id"], 128) or "",
+                        "space_id": judged_view_text(
+                            row["space_id"], 128) or "",
+                        "task_id": judged_view_text(
+                            row["task_id"], 128) or "",
+                        "run_id": judged_view_text(
+                            row["run_id"], 128) or "",
+                        "agent_id": judged_view_text(
+                            row["agent_id"], 128) or "",
                         "attempt": judged_dispatch_count(row["attempt"]),
                         "wake_requeued": requeued})
                 conn.execute("COMMIT")

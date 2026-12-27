@@ -2644,20 +2644,28 @@ def _metrics_payload_sync(trace_id: str, loop_watchdog: Any = None) -> Dict[str,
             "last_heartbeat_age_seconds": None,
             "status": "unknown",
         }
+    if not isinstance(beat, dict):
+        beat = {}
+    from src.common.dispatch_value import judged_view_text
+    from src.common.heartbeat_value import (
+        heartbeat_age_seconds, heartbeat_text, stall_threshold_seconds)
+    _wd_status = heartbeat_text(beat.get("status"), limit=32)
     metrics_data["watchdog"] = {
-        "loop_last_heartbeat_at": beat.get("last_heartbeat_at"),
-        "loop_last_heartbeat_age_seconds": beat.get("last_heartbeat_age_seconds"),
-        "loop_stall_threshold_seconds": float(
-            getattr(loop_watchdog, "threshold", 15.0) or 15.0
-        ),
-        "status": str(beat.get("status") or "unknown"),
+        "loop_last_heartbeat_at": judged_view_text(
+            beat.get("last_heartbeat_at"), 64),
+        "loop_last_heartbeat_age_seconds": heartbeat_age_seconds(
+            beat.get("last_heartbeat_age_seconds")),
+        "loop_stall_threshold_seconds": stall_threshold_seconds(
+            getattr(loop_watchdog, "threshold", 15.0)),
+        "status": _wd_status if _wd_status in (
+            "ok", "stalled", "unknown") else "unknown",
     }
     # 网关总体：看护停滞或磁盘降级任一成立即降级，否则 ok；看护未知且磁盘
     # 未降级时仍报 ok（未知≠降级，未知态只体现在 watchdog.status 里）。
     metrics_data["gateway"] = {
         "status": (
             "degraded"
-            if beat.get("status") == "stalled" or disk.get("degraded")
+            if metrics_data["watchdog"]["status"] == "stalled" or disk.get("degraded")
             else "ok"
         )
     }

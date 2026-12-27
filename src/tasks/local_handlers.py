@@ -1294,7 +1294,7 @@ async def dispatch_watchdog_poll(
         scheduler.audit_event(
             "local_scheduler.dispatch_watchdog",
             "error",
-            {"error": f"{type(exc).__name__}: {exc}",
+            {"error": type(exc).__name__,
              "scheduler_owner": scheduler.owner},
         )
         raise

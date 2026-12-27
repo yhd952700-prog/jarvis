@@ -25,7 +25,9 @@ __all__ = [
     "judged_count",
     "judged_error_text",
     "judged_flag_true",
+    "WATCHDOG_LEASE_MAX_EPOCH",
     "judged_interval_s",
+    "judged_parent_pid",
     "judged_min_free",
     "judged_threshold",
     "judged_ts_or_none",
@@ -103,3 +105,24 @@ def judged_ts_or_none(value: Any) -> Optional[float]:
 
 def judged_action(value: Any) -> str:
     return value if isinstance(value, str) and value in _ACTIONS else "ok"
+
+
+# ── watchdog-check 20261227: residual watchdog surfaces ──
+# Dispatch watchdog_scan tampered lease rows (text/inf/astronomical
+# lease_expires_at) never matched ``lease_expires_at < now`` in
+# SQLite type ordering, pinning a live claim slot forever; expired
+# entries echoed tampered repr rows into the return/audit.
+# parent_watch took garbage pid (bool=True watched pid 1, negative/
+# string/container crashed the watch thread) and a non-callable
+# on_exit crashed instead of stopping the server.
+
+#: A real claim lease is heartbeat + at most one day; anything past
+#: 2100-01-01 is a tampered row, never a live lease.
+WATCHDOG_LEASE_MAX_EPOCH = 4102444800.0
+
+
+def judged_parent_pid(value: Any) -> Optional[int]:
+    """Parent pid: real int in [1, 2**31-1], else None (no watch)."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 1 <= value <= 2147483647 else None
