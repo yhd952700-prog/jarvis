@@ -598,6 +598,17 @@ EXTRACTED = {
     "sinch-mailgun-inspect": "Apache-2.0",
     "sinch-number-lookup-api": "Apache-2.0",
     "agora-rtc": "MIT",
+    # 2026-12-26 skills-connect-at: supabase/firebase/callstack/kotlin/plugin87/dbt suitable batch.
+    "supabase": "MIT",
+    "firebase-crashlytics": "Apache-2.0",
+    "firebase-remote-config-basics": "Apache-2.0",
+    "react-native-best-practices": "MIT",
+    "react-navigation": "MIT",
+    "writing-user-docs": "MIT",
+    "kotlin-backend-jpa-entity-mapping": "Apache-2.0",
+    "kotlin-tooling-native-build-performance": "Apache-2.0",
+    "ux-a11y-audit": "MIT",
+    "building-dbt-semantic-layer": "Apache-2.0",
 }
 
 SUPERPOWERS = {

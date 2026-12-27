@@ -231,6 +231,10 @@
   "浏览器自动验收",
   "上线后用浏览器自动化工具自动检查界面是否正常。"
  ],
+ "building-dbt-semantic-layer": [
+  "dbt 语义层搭建",
+  "创建与修改 dbt 语义模型、指标、维度与实体。"
+ ],
  "buildkite-build-failures": [
   "Buildkite 构建失败诊断",
   "诊断 Buildkite 构建失败、看日志、判断 flaky 与卡住的任务。"
@@ -819,9 +823,17 @@
   "开发分支收尾",
   "实现完成且测试通过后，决定如何把工作合入主线。"
  ],
+ "firebase-crashlytics": [
+  "Firebase 崩溃监控",
+  "给应用接 Firebase Crashlytics，监控崩溃与客户端错误。"
+ ],
  "firebase-firestore": [
   "Firestore 数据库",
   "搭建、管理、查询和配置 Cloud Firestore 数据库。"
+ ],
+ "firebase-remote-config-basics": [
+  "Firebase 远程配置",
+  "管理 Firebase Remote Config 模板、功能开关与加载策略。"
  ],
  "firebase-security-rules-auditor": [
   "Firebase规则审计",
@@ -1099,6 +1111,10 @@
   "知识库运维",
   "在本地文件等多层存储间管理、导入、同步与检索知识库。"
  ],
+ "kotlin-backend-jpa-entity-mapping": [
+  "Kotlin JPA 实体映射",
+  "正确建模 Kotlin 与 Spring Data JPA/Hibernate 的实体与关系。"
+ ],
  "kotlin-coroutines-flows": [
   "Kotlin 协程与流",
   "Kotlin 协程与 Flow 的结构化并发和数据流写法。"
@@ -1118,6 +1134,10 @@
  "kotlin-testing": [
   "Kotlin 测试",
   "用 Kotest、MockK 等工具写 Kotlin 测试并看覆盖率。"
+ ],
+ "kotlin-tooling-native-build-performance": [
+  "Kotlin/Native 构建性能",
+  "诊断并修复 Kotlin/Native 编译与链接慢的问题。"
  ],
  "kubernetes-patterns": [
   "Kubernetes 模式",
@@ -1639,9 +1659,17 @@
   "React 邮件模板",
   "用 React 组件写邮件模板，本地草稿先行、发送须批准。"
  ],
+ "react-native-best-practices": [
+  "React Native 性能优化",
+  "优化 React Native 的帧率、启动时间、包体积与内存。"
+ ],
  "react-native-patterns": [
   "React Native 写法",
   "React Native 与 Expo 应用的导航和状态分离写法。"
+ ],
+ "react-navigation": [
+  "React Navigation 导航",
+  "用 React Navigation 做堆栈、页签、抽屉与安全区导航。"
  ],
  "react-patterns": [
   "React 开发模式",
@@ -1923,6 +1951,10 @@
   "Stripe 接入规划",
   "规划 Stripe 产品选型与接入架构，用于初次或重大改造。"
  ],
+ "supabase": [
+  "Supabase 开发",
+  "Supabase 数据库、登录、存储与边缘函数的开发与排障。"
+ ],
  "supabase-postgres-best-practices": [
   "Postgres 最佳实践",
   "Supabase 维护的 Postgres 最佳实践，适用于各处部署。"
@@ -2127,6 +2159,10 @@
   "uv 包管理",
   "用 uv 快速管理 Python 依赖和虚拟环境。"
  ],
+ "ux-a11y-audit": [
+  "无障碍审计",
+  "按 WCAG 2.2 与 ARIA 审计界面无障碍，给严重程度与修法。"
+ ],
  "ux-copy": [
   "界面文案写作",
   "写或审界面文案，包括提示、报错、空状态和按钮。"
@@ -2226,6 +2262,10 @@
  "writing-plans": [
   "实施计划编写",
   "有规格或需求后、动手写代码前，先写多步实施计划。"
+ ],
+ "writing-user-docs": [
+  "写用户文档",
+  "按用户视角写帮助、教程、发布说明与常见问题。"
  ],
  "xlsx": [
   "电子表格处理",
