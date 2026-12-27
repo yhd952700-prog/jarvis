@@ -22,6 +22,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Collection, List, Optional
 
+from src.common.calendar_value import (
+    DESCRIPTION_MAX, LOCATION_MAX, SOURCE_MAX, TITLE_MAX, UID_MAX,
+    account_ids_or_none, account_or_none, datetime_or_none,
+    due_minutes, event_id_or_none, path_or_none, text_or_none,
+)
 from src.common.data_paths import resolve_store_path
 from src.common.engines import EngineUnavailableError, data_dir
 from src.common.sqlite_store import SqlitePathConnectMixin, ensure_column
@@ -42,6 +47,8 @@ def _judge(method, envelope, facts, errors):
     from src.dual_engine.calendar_store_judgement import judge
 
     verdict = judge(method, envelope, facts)
+    if not isinstance(verdict, dict):
+        raise TypeError("calendar store probe verdict malformed")
     if verdict.get("action") == "raise":
         source = str(verdict.get("source"))
         if source in errors:
@@ -60,13 +67,13 @@ def _gate(method, envelope, phase, facts, errors):
 def _envelope(account_id=""):
     from src.dual_engine.calendar_store_judgement import GLOBAL_SPACE
 
-    account = str(account_id or "").strip()
+    account = account_or_none(account_id)
     return account or GLOBAL_SPACE
 
 
 def _account_set_gate(method, account_ids):
     """空账号集判定归 TS；返回 (ids_or_None, verdict_action)。"""
-    ids = None if account_ids is None else list(account_ids)
+    ids = account_ids_or_none(account_ids)
     envelope = _envelope(ids[0]) if ids and len(ids) == 1 else _envelope()
     verdict = _gate(method, envelope, "account_set",
                     {"filtered": ids is not None,
@@ -114,7 +121,10 @@ class CalendarStore(SqlitePathConnectMixin):
     """日程的本机存储：一个 SQLite 文件，无云端。"""
 
     def __init__(self, path: Optional[Path] = None) -> None:
-        self.path = Path(path) if path else _store_path()
+        judged = path_or_none(path) if path is not None else None
+        if path is not None and judged is None:
+            raise ValueError("日历存储路径无效。")
+        self.path = judged if judged is not None else _store_path()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._init()
 
@@ -144,18 +154,55 @@ class CalendarStore(SqlitePathConnectMixin):
         )
 
     @staticmethod
-    def _from_row(row: sqlite3.Row) -> CalendarEvent:
+    def _from_row(row: sqlite3.Row) -> Optional[CalendarEvent]:
+        # 一坏存量行跳过不毒化整表；坏 end 读 None，文本垃圾读空。
+        try:
+            start = _utc(datetime.fromisoformat(row["start"]))
+        except (TypeError, ValueError):
+            return None
+        title = text_or_none(row["title"], TITLE_MAX)
+        event_id = event_id_or_none(row["id"])
+        if title is None or event_id is None:
+            return None
+        end = None
+        if row["end"]:
+            try:
+                end = _utc(datetime.fromisoformat(row["end"]))
+            except (TypeError, ValueError):
+                end = None
         return CalendarEvent(
-            id=row["id"], title=row["title"],
-            start=_utc(datetime.fromisoformat(row["start"])),
-            end=_utc(datetime.fromisoformat(row["end"])) if row["end"] else None,
-            location=row["location"] or "", description=row["description"] or "",
-            source=row["source"] or "local", uid=row["uid"] or "",
-            account_id=row["account_id"] if "account_id" in row.keys() else "",
+            id=event_id, title=title, start=start, end=end,
+            location=text_or_none(row["location"], LOCATION_MAX,
+                                  allow_empty=True) or "",
+            description=text_or_none(row["description"], DESCRIPTION_MAX,
+                                     allow_empty=True) or "",
+            source=text_or_none(row["source"], SOURCE_MAX) or "local",
+            uid=text_or_none(row["uid"], UID_MAX, allow_empty=True) or "",
+            account_id=account_or_none(
+                row["account_id"] if "account_id" in row.keys() else "") or "",
         )
 
     @staticmethod
     def _validate(event: CalendarEvent, method: str = "add") -> None:
+        title = text_or_none(event.title, TITLE_MAX, allow_empty=True)
+        location = text_or_none(event.location, LOCATION_MAX, allow_empty=True)
+        description = text_or_none(event.description, DESCRIPTION_MAX,
+                                   allow_empty=True)
+        source = text_or_none(event.source, SOURCE_MAX, allow_empty=True)
+        uid = text_or_none(event.uid, UID_MAX, allow_empty=True)
+        account = account_or_none(event.account_id)
+        event_id = event_id_or_none(event.id) if event.id else ""
+        start = datetime_or_none(event.start)
+        end = datetime_or_none(event.end) if event.end is not None else None
+        if (title is None or location is None or description is None
+                or source is None or uid is None or account is None
+                or event_id is None or start is None
+                or (event.end is not None and end is None)):
+            raise ValueError("日程字段无效。")
+        event.title, event.location = title, location
+        event.description, event.source = description, source or "local"
+        event.uid, event.account_id = uid, account
+        event.id, event.start, event.end = event_id, start, end
         errors, title_empty, inverted = {}, True, False
         try:
             title_empty = not (event.title or "").strip()
@@ -219,7 +266,10 @@ class CalendarStore(SqlitePathConnectMixin):
                  _utc(event.end).isoformat() if event.end else None,
                  event.location, event.description, event.source, keep),
             )
-            for extra in rows[1:1 + int(verdict.get("extra_count") or 0)]:
+            extra_count = verdict.get("extra_count")
+            if isinstance(extra_count, bool) or not isinstance(extra_count, int):
+                extra_count = 0
+            for extra in rows[1:1 + max(0, extra_count)]:
                 conn.execute(
                     "DELETE FROM calendar_events WHERE id = ?", (extra["id"],))
             event.id = keep
@@ -231,9 +281,9 @@ class CalendarStore(SqlitePathConnectMixin):
                source: str = "local", uid: str = "",
                account_id: str = "") -> CalendarEvent:
         return self.add(CalendarEvent(
-            id=uuid.uuid4().hex[:16], title=title.strip(), start=start, end=end,
+            id=uuid.uuid4().hex[:16], title=title, start=start, end=end,
             location=location, description=description, source=source,
-            uid=uid or uuid.uuid4().hex, account_id=account_id,
+            uid=uid if uid else uuid.uuid4().hex, account_id=account_id,
         ))
 
     def list(self, start: Optional[datetime] = None,
@@ -253,15 +303,26 @@ class CalendarStore(SqlitePathConnectMixin):
             sql += " WHERE account_id IN (%s)" % ",".join("?" * len(ids))
             args.extend(ids)
         with self._connect() as conn:
-            events = [self._from_row(r) for r in conn.execute(sql, args)]
+            events = [e for e in (self._from_row(r)
+                                  for r in conn.execute(sql, args))
+                      if e is not None]
         if start is not None:
-            events = [e for e in events if e.start >= _utc(start)]
+            judged_start = datetime_or_none(start)
+            if judged_start is None:
+                raise ValueError("日程查询开始时间无效。")
+            events = [e for e in events if e.start >= _utc(judged_start)]
         if end is not None:
-            events = [e for e in events if e.start < _utc(end)]
+            judged_end = datetime_or_none(end)
+            if judged_end is None:
+                raise ValueError("日程查询结束时间无效。")
+            events = [e for e in events if e.start < _utc(judged_end)]
         events.sort(key=lambda e: e.start)
         return events
 
     def get(self, event_id: str) -> Optional[CalendarEvent]:
+        event_id = event_id_or_none(event_id)
+        if event_id is None:
+            return None
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT * FROM calendar_events WHERE id = ?", (event_id,)
@@ -270,6 +331,9 @@ class CalendarStore(SqlitePathConnectMixin):
 
     def delete(self, event_id: str,
                account_ids: Optional[Collection[str]] = None) -> bool:
+        event_id = event_id_or_none(event_id)
+        if event_id is None:
+            return False
         ids, action = _account_set_gate("delete", account_ids)
         if action == "empty":
             return False
@@ -290,8 +354,13 @@ class CalendarStore(SqlitePathConnectMixin):
                    within_minutes: int = 60,
                    account_ids: Optional[Collection[str]] = None) -> List[CalendarEvent]:
         """``now`` 起 ``within_minutes`` 分钟内开始的日程（提醒用）。"""
-        now = now or datetime.now(timezone.utc)
-        return self.list(start=now, end=now + timedelta(minutes=within_minutes),
+        now = datetime_or_none(now) if now is not None \
+            else datetime.now(timezone.utc)
+        if now is None:
+            raise ValueError("提醒查询时间无效。")
+        return self.list(
+            start=now,
+            end=now + timedelta(minutes=due_minutes(within_minutes)),
                          account_ids=account_ids)
 
     # -- .ics 导入导出（icalendar，BSD-2） ---------------------------------
@@ -321,14 +390,22 @@ class CalendarStore(SqlitePathConnectMixin):
     def import_ics(self, data: bytes, source: str = "ics-import",
                    account_id: str = "") -> int:
         """解析 .ics 字节并幂等入库（同账号同 UID 更新不复制），返回处理条数。格式坏了抛 ValueError。"""
+        if isinstance(data, str):
+            data = data.encode("utf-8")
+        if not isinstance(data, (bytes, bytearray)):
+            raise ValueError(".ics 文件无效。")
+        source = text_or_none(source, SOURCE_MAX)
+        account_id = account_or_none(account_id)
+        if source is None or account_id is None:
+            raise ValueError("日历导入参数无效。")
         try:
             from icalendar import Calendar
         except Exception as exc:
             raise EngineUnavailableError("导入 .ics 需要 icalendar。", _ICALENDAR_HINT) from exc
         try:
-            cal = Calendar.from_ical(data)
+            cal = Calendar.from_ical(bytes(data))
         except Exception as exc:
-            raise ValueError(f".ics 文件解析失败：{exc}") from exc
+            raise ValueError(".ics 文件解析失败。") from exc
         count = 0
         for component in cal.walk("VEVENT"):
             summary = str(component.get("summary") or "").strip()
@@ -361,13 +438,16 @@ class CalendarStore(SqlitePathConnectMixin):
                       "inverted": end is not None and end < start},
                      {}).get("action") == "skip":
                 continue  # 倒置时间不入库，不编造修正
-            self.upsert_imported(CalendarEvent(
-                id="", title=summary, start=start, end=end,
-                location=str(component.get("location") or ""),
-                description=str(component.get("description") or ""),
-                source=source, uid=str(component.get("uid") or ""),
-                account_id=account_id,
-            ))
+            try:
+                self.upsert_imported(CalendarEvent(
+                    id="", title=summary, start=start, end=end,
+                    location=str(component.get("location") or ""),
+                    description=str(component.get("description") or ""),
+                    source=source, uid=str(component.get("uid") or ""),
+                    account_id=account_id,
+                ))
+            except ValueError:
+                continue  # 一坏行跳过，不毒化整批导入
             count += 1
         return count
 
@@ -388,6 +468,12 @@ def sync_caldav(url: str, username: str, password: str,
         raise EngineUnavailableError(
             "接外部日历需要 caldav。", _CALDAV_HINT,
         ) from exc
+    url = text_or_none(url, 2048)
+    username = text_or_none(username, 256)
+    account_id = account_or_none(account_id)
+    if url is None or username is None or account_id is None \
+            or not isinstance(password, str) or not password:
+        raise ValueError("外部日历连接参数无效。")
     store = store or CalendarStore()
     client = caldav.DAVClient(url=url, username=username, password=password)
     principal = client.principal()

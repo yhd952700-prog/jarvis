@@ -234,7 +234,7 @@ async def caldav_sync(
             detail={"message": exc.detail, "install_hint": exc.install_hint},
         ) from exc
     except Exception as exc:  # noqa: BLE001 - 外部服务错误如实转 502
-        raise HTTPException(status_code=502, detail=f"CalDAV 同步失败：{exc}") from exc
+        raise HTTPException(status_code=502, detail="CalDAV 同步失败。") from exc
     return {"imported": count, "license_note": "caldav 按 Apache-2.0 使用"}
 
 
