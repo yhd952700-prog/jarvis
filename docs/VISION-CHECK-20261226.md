@@ -72,3 +72,31 @@ combine 判定仍归 TS 核心 `sidecar/src/perception-judgement.ts`，
 守卫 `tests/test_vision_check_20261226.py` 先红 7 后绿 7；
 回归见 JOURNAL-vision-check-20261226.md（`--noconftest`
 高载如实标注，终态以 CI 为准）。
+
+## 续批 b：image_batch + image_format 残留形状
+判定扩唯一权威 `src/common/vision_value.py`
+（space/bound/strict-int/allowed-formats）。
+1. **image_batch 身份/格式 repr**：space_id 容器照绑、
+   target_format 容器 repr 进错误。现判定，垃圾 space
+   fail-closed、错误有界标签；旧数字 space id 兼容。
+2. **images 形状崩整批**：裸串逐字拆后 AttributeError、
+   dict/条目非 dict 崩。现非列表明确 ImageBatchError
+   （None 空批旧契约保留），坏条目逐项 error 不拖垮。
+3. **尺寸/质量强转**：max_width True 读 1、2.9 截断、
+   容器 TypeError 崩；quality True 照收。现 bound 只认
+   真整数/旧数字串、quality 只认真整数逐项 error。
+4. **name/data 骑行**：name 容器 repr（含 token）/换行
+   伪造行照出，data 非字节错误原文。现裸名判定、
+   data 只认字节类、错误单行有界。
+5. **allowed_formats 裸串逐字拆**："PNG" 拆 P/N/G 报
+   未知，容器条目 repr（含 token）进错误，非迭代崩。
+   现裸串是一个格式、垃圾条目有界 unknown。
+6. **verify 假值开启**：verify="false" 照做完整性校验。
+   现只有真 True。
+7. **ImageProbe 直构垃圾**：容器 format/字符串宽/负高
+   照存。现直构判定，格式归一大写、尺寸真正整数。
+
+验证：守卫 `tests/test_vision_check_b_20261226.py`
+先红 6 后绿 6；回归 vision+dual image_batch/format+
+pillow 等价+seo image 75 passed（`--noconftest` 高载
+如实标注，终态以 CI 为准）。

@@ -137,3 +137,55 @@ def relations_or_empty(value: Any) -> List[dict]:
 def deep_copy(value: Any) -> Any:
     """Read-surface deep copy (crm_value authority)."""
     return crm_deep_copy(value)
+
+
+def space_id_or_empty(value: Any) -> str:
+    """Space identity: text (legacy int id ok), never container repr."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        return str(value)
+    return single_line_text(value, 256)
+
+
+def strict_int_or_none(value: Any) -> Optional[int]:
+    """True int only: bool/float/str/container read None."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def bound_int_or_none(value: Any) -> Optional[int]:
+    """Dimension bound: true int or legacy digit string."""
+    strict = strict_int_or_none(value)
+    if strict is not None:
+        return strict
+    if isinstance(value, str) and value.strip().isdigit():
+        return int(value.strip())
+    return None
+
+
+def allowed_formats_judged(value: Any, known: Any):
+    """Allowed-format set judgement.
+
+    A bare string is one format (previously split into
+    characters); garbage entries read as bounded unknown
+    labels, never container repr (a token dict rode into the
+    error text).  Returns (frozenset, unknown_sorted).
+    """
+    if isinstance(value, str):
+        entries: Any = [value]
+    elif isinstance(value, (list, tuple, set, frozenset)):
+        entries = value
+    else:
+        return frozenset(), ["<invalid>"]
+    allowed = set()
+    unknown = []
+    for entry in entries:
+        if isinstance(entry, str):
+            name = entry.strip().upper()
+            if name in known:
+                allowed.add(name)
+            elif name:
+                unknown.append(single_line_text(name, 32))
+        else:
+            unknown.append("<invalid>")
+    return frozenset(allowed), sorted(set(unknown))

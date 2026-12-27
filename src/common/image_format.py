@@ -59,6 +59,27 @@ class ImageProbe:
     width: int
     height: int
 
+    def __post_init__(self) -> None:
+        from src.common.vision_value import (label_or_empty,
+                                             strict_int_or_none)
+        fmt = label_or_empty(self.format, 32).upper()
+        width = strict_int_or_none(self.width)
+        height = strict_int_or_none(self.height)
+        if not fmt or width is None or height is None \
+                or width <= 0 or height <= 0:
+            raise ValueError("图片探针形状非法")
+        for field in ("media_type", "extension"):
+            value = getattr(self, field)
+            if value is not None and not isinstance(value, str):
+                raise ValueError("图片探针形状非法")
+            object.__setattr__(
+                self, field,
+                label_or_empty(value, 64) or None
+                if value is not None else None)
+        object.__setattr__(self, "format", fmt)
+        object.__setattr__(self, "width", width)
+        object.__setattr__(self, "height", height)
+
 
 def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
     from src.dual_engine.image_format_judgement import judge
@@ -87,12 +108,12 @@ def probe_image(
     }
     if allowed_formats is not None:
         try:
-            allowed = frozenset(
-                str(name).upper() for name in allowed_formats)
-            unknown = allowed - FORMAT_MEDIA_TYPES.keys()
-            allowed_facts["unknown_truthy"] = bool(unknown)
-            if allowed_facts["unknown_truthy"]:
-                unknown_sorted = sorted(unknown)
+            from src.common.vision_value import allowed_formats_judged
+            allowed, unknown_sorted = allowed_formats_judged(
+                allowed_formats, FORMAT_MEDIA_TYPES.keys())
+            allowed_facts["unknown_truthy"] = bool(unknown_sorted)
+            if not allowed_facts["unknown_truthy"]:
+                unknown_sorted = None
         except BaseException as exc:  # noqa: BLE001 - old-order probe
             allowed_facts["allowed_outcome"] = "error"
             allowed_facts["unknown_truthy"] = None
@@ -153,7 +174,7 @@ def probe_image(
             with Image.open(io.BytesIO(raw)) as image:
                 fmt = image.format
                 width, height = image.size
-            if verify:
+            if verify is True:
                 with Image.open(io.BytesIO(raw)) as image:
                     image.verify()
     except Exception:  # noqa: BLE001 - 坏图/缺依赖一律 fail-closed

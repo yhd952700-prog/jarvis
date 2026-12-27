@@ -53,7 +53,11 @@ def convert_batch(*, space_id: str, images: List[Dict[str, Any]],
     # Preflight probes staged in legacy order, stopping
     # where the old gates would have raised; the TS core
     # decides the refusal itself.
-    space_text = str(space_id or "").strip()
+    from src.common.vision_value import (filename_or_default,
+                                         label_or_empty,
+                                         space_id_or_empty,
+                                         bound_int_or_none, strict_int_or_none)
+    space_text = space_id_or_empty(space_id)
     space_blank = not bool(space_text)
     envelope = space_text or GLOBAL_SPACE
     format_is_jpg: bool | None = None
@@ -65,20 +69,28 @@ def convert_batch(*, space_id: str, images: List[Dict[str, Any]],
     height_le_zero: bool | None = None
     items: list[Any] = []
     if not space_blank:
-        fmt = str(target_format or "").strip().upper()
+        fmt = label_or_empty(target_format, 32).upper()
         format_is_jpg = fmt == "JPG"
         format_index = _FORMATS.index(fmt) if fmt in _FORMATS else -1
         if format_is_jpg or format_index >= 0:
-            items = list(images or [])
+            if images is None:
+                items = []
+            elif not isinstance(images, (list, tuple)):
+                raise ImageBatchError("images 须为列表")
+            else:
+                items = list(images)
             batch_count = len(items)
             if batch_count <= _MAX_BATCH:
                 width_present = max_width is not None
                 if width_present:
-                    width_le_zero = int(max_width) <= 0
+                    width_value = bound_int_or_none(max_width)
+                    width_le_zero = width_value is None or width_value <= 0
                 if not width_le_zero:
                     height_present = max_height is not None
                     if height_present:
-                        height_le_zero = int(max_height) <= 0
+                        height_value = bound_int_or_none(max_height)
+                        height_le_zero = (height_value is None
+                                          or height_value <= 0)
     verdict = _judge(envelope, {
         "phase": "preflight", "space_blank": space_blank,
         "format_is_jpg": format_is_jpg,
@@ -92,7 +104,8 @@ def convert_batch(*, space_id: str, images: List[Dict[str, Any]],
     if action == "refuse_space":
         raise ImageBatchError("必须带 space_id（Space 隔离，fail-closed）")
     if action == "refuse_format":
-        raise ImageBatchError(f"不支持的目标格式：{target_format!r}")
+        raise ImageBatchError(
+            f"不支持的目标格式：{label_or_empty(target_format, 32)}")
     if action == "refuse_batch":
         raise ImageBatchError(f"单批上限 {_MAX_BATCH} 张")
     if action == "refuse_bound":
@@ -104,7 +117,12 @@ def convert_batch(*, space_id: str, images: List[Dict[str, Any]],
 
     staged: list[dict[str, Any]] = []
     for item in items:
-        name = str((item or {}).get("name") or "image")
+        if not isinstance(item, dict):
+            staged.append({"name": "image", "ok": False,
+                           "error": "ImageBatchError: 条目须为对象",
+                           "result": None})
+            continue
+        name = filename_or_default(item.get("name"), "image")
         row: dict[str, Any] = {"name": name, "ok": False,
                                "error": None, "result": None}
         staged.append(row)
@@ -112,7 +130,10 @@ def convert_batch(*, space_id: str, images: List[Dict[str, Any]],
         # dimensions, copy, bound/mode facts. A probe
         # failure is this item's error, never the batch's.
         try:
-            data = (item or {}).get("data") or b""
+            raw_data = item.get("data")
+            if not isinstance(raw_data, (bytes, bytearray, memoryview)):
+                raise ImageBatchError("图片数据须为字节")
+            data = bytes(raw_data)
             with Image.open(io.BytesIO(data)) as im:
                 im.load()
                 width, height = im.width, im.height
@@ -134,8 +155,8 @@ def convert_batch(*, space_id: str, images: List[Dict[str, Any]],
                         any_bound = False
                 thumb_width = thumb_height = None
                 if any_bound:
-                    thumb_width = int(max_width or img.width)
-                    thumb_height = int(max_height or img.height)
+                    thumb_width = bound_int_or_none(max_width) or img.width
+                    thumb_height = bound_int_or_none(max_height) or img.height
                 facts = {"phase": "item",
                          "width_text": str(int(width)),
                          "height_text": str(int(height)),
@@ -150,12 +171,14 @@ def convert_batch(*, space_id: str, images: List[Dict[str, Any]],
                          "mode_is_rgb": img.mode == "RGB",
                          "mode_is_l": img.mode == "L"}
         except Exception as exc:  # 逐项 fail-closed，不拖垮整批
-            row["error"] = f"{type(exc).__name__}: {exc}"
+            row["error"] = label_or_empty(
+                f"{type(exc).__name__}: {exc}", 300)
             continue
         plan = _judge(envelope, facts)
         if plan.get("action") == "refuse_pixels":
             exc = ImageBatchError("图片像素超上限，拒绝处理")
-            row["error"] = f"{type(exc).__name__}: {exc}"
+            row["error"] = label_or_empty(
+                f"{type(exc).__name__}: {exc}", 300)
             continue
         # Stage 2 execution per TS plan, then the quality
         # probe at its legacy point (after convert).
@@ -168,14 +191,14 @@ def convert_batch(*, space_id: str, images: List[Dict[str, Any]],
             if plan.get("convert"):
                 img = img.convert("RGB")
         except Exception as exc:  # 逐项 fail-closed，不拖垮整批
-            row["error"] = f"{type(exc).__name__}: {exc}"
+            row["error"] = label_or_empty(
+                f"{type(exc).__name__}: {exc}", 300)
             continue
         save_kw: dict[str, Any] = {}
         if quality_applies:
-            try:
-                quality_value = int(quality)
-            except Exception as exc:  # 逐项 fail-closed
-                row["error"] = f"{type(exc).__name__}: {exc}"
+            quality_value = strict_int_or_none(quality)
+            if quality_value is None:
+                row["error"] = "ImageBatchError: quality 须为整数"
                 continue
             save_kw["quality"] = _judge(envelope, {
                 "phase": "quality",
@@ -189,7 +212,8 @@ def convert_batch(*, space_id: str, images: List[Dict[str, Any]],
                              "data": buf.getvalue(), "error": None}
             row["ok"] = True
         except Exception as exc:  # 逐项 fail-closed，不拖垮整批
-            row["error"] = f"{type(exc).__name__}: {exc}"
+            row["error"] = label_or_empty(
+                f"{type(exc).__name__}: {exc}", 300)
     final = _judge(envelope, {
         "phase": "final",
         "rows": [{"ok": row["ok"],
