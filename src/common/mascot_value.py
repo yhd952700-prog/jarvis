@@ -33,6 +33,10 @@ __all__ = [
     "payload_or_none",
     "detail_or_empty",
     "activity_or_none",
+    "persist_path_or_none",
+    "applied_flag",
+    "seen_ids_or_empty",
+    "meta_seq_or_none",
 ]
 
 MAX_ID_CHARS = 200
@@ -213,3 +217,57 @@ def activity_or_none(value: Any) -> dict | None:
         "task_id": mascot_id_or_none(value.get("task_id")),
         "step": detail_text(value.get("step"), cap=500),
     }
+
+
+def persist_path_or_none(value: Any) -> str | None:
+    """Persistence db path: bounded single-line str/PathLike only.
+
+    Containers/None/numbers are never str()-ified into a repr
+    filename (secret riding the path and status()).
+    """
+    import os
+    if isinstance(value, os.PathLike):
+        try:
+            value = os.fspath(value)
+        except (TypeError, ValueError):
+            return None
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text or len(text) > 4096 or _has_control(text):
+        return None
+    return text
+
+
+def applied_flag(value: Any) -> bool:
+    """Stored applied flag: only true 1/True replays; the text
+    'false' (or any other garbage) is a rejected event."""
+    return value is True or (
+        isinstance(value, int) and not isinstance(value, bool)
+        and value == 1)
+
+
+def seen_ids_or_empty(value: Any) -> list[str]:
+    """Exported seen_event_ids: list/tuple of judged ids only; a
+    bare string is not iterated character by character."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    result: list[str] = []
+    seen: set[str] = set()
+    for item in value[:1000000]:
+        judged = mascot_id_or_none(item)
+        if judged is not None and judged not in seen:
+            seen.add(judged)
+            result.append(judged)
+    return result
+
+
+def meta_seq_or_none(value: Any) -> int | None:
+    """Stored meta next_seq text: short digit string in seq range;
+    huge-digit garbage never reaches int() conversion limits."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text.isdigit() or len(text) > 19:
+        return None
+    return seq_or_none(int(text))

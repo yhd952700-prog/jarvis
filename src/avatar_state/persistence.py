@@ -31,7 +31,10 @@ from typing import Any
 
 from .engine import AvatarApplyResult, AvatarStateEngine, AvatarEvent
 from src.common.duration_value import bounded_duration
-from src.common.mascot_value import epoch_or_none, seq_or_none
+from src.common.mascot_value import (
+    applied_flag, epoch_or_none, mascot_id_or_none, meta_seq_or_none,
+    payload_or_none, persist_path_or_none, seen_ids_or_empty,
+    seq_or_none)
 from src.common.sqlite_store import SqliteCloseMixin
 
 logger = logging.getLogger(__name__)
@@ -85,7 +88,12 @@ class AvatarStateStore(SqliteCloseMixin):
         max_journal_rows: int = DEFAULT_MAX_JOURNAL_ROWS,
         clock: Callable[[], float] | None = None,
     ) -> None:
-        self._path = str(db_path)
+        judged_path = persist_path_or_none(db_path)
+        if judged_path is None:
+            raise ValueError("db_path must be a bounded path string")
+        self._path = judged_path
+        if clock is not None and not callable(clock):
+            raise ValueError("clock must be callable or None")
         retention = bounded_duration(retention_seconds, low=0.0)
         if retention is None:
             raise ValueError(
@@ -109,6 +117,18 @@ class AvatarStateStore(SqliteCloseMixin):
         self._conn.executescript(_SCHEMA)
         self._conn.commit()
 
+    def _now(self) -> float:
+        """Judged clock reading; garbage (inf/nan/str/bool/huge or
+        a raising clock) falls back to real time, never persists
+        and never purges the journal via an infinite cutoff."""
+        try:
+            judged = epoch_or_none(self._clock())
+        except Exception:  # noqa: BLE001 - clock is a collaborator
+            judged = None
+        if judged is not None:
+            return judged
+        return epoch_or_none(time.time()) or 0.0
+
     # ------------------------------------------------------------------ #
     # 恢复：快照 + 日志重放 + 瞬时态过期
     # ------------------------------------------------------------------ #
@@ -125,7 +145,8 @@ class AvatarStateStore(SqliteCloseMixin):
                 # （mascot-check 2026-12-26）。
                 try:
                     state = json.loads(row[0]) \
-                        if isinstance(row[0], str) else None
+                        if isinstance(row[0], str) \
+                        and len(row[0]) <= 16 * 1024 * 1024 else None
                 except (ValueError, TypeError):
                     state = None
                 judged_snap_seq = seq_or_none(row[1])
@@ -145,7 +166,7 @@ class AvatarStateStore(SqliteCloseMixin):
                 (snap_seq,),
             ).fetchall()
             # 重放时钟 = 事件时间戳：截止/updated_at 确定性复现。
-            replay_now = [float(self._clock())]
+            replay_now = [self._now()]
             original_clock = engine._clock
             engine._clock = lambda: replay_now[0]  # noqa: SLF001
             replayed = 0
@@ -157,7 +178,7 @@ class AvatarStateStore(SqliteCloseMixin):
                     if judged_seq is None:
                         skipped += 1
                         continue
-                    if not applied:
+                    if not applied_flag(applied):
                         # 被拒事件不重放状态，但 seen/seq 须保留。
                         engine.remember_event_id(event_id)
                         engine._next_seq = max(  # noqa: SLF001
@@ -166,7 +187,9 @@ class AvatarStateStore(SqliteCloseMixin):
                     judged_ts = epoch_or_none(ts)
                     try:
                         parsed_payload = json.loads(payload) \
-                            if isinstance(payload, str) and payload else {}
+                            if isinstance(payload, str) and payload \
+                            and len(payload) <= 1024 * 1024 else (
+                                {} if not payload else None)
                     except (ValueError, TypeError):
                         parsed_payload = None
                     if judged_ts is None or parsed_payload is None:
@@ -195,14 +218,12 @@ class AvatarStateStore(SqliteCloseMixin):
             finally:
                 engine._clock = original_clock  # noqa: SLF001
             if meta is not None:
-                meta_seq = None
-                if isinstance(meta[0], str) and meta[0].strip().isdigit():
-                    meta_seq = seq_or_none(int(meta[0].strip()))
+                meta_seq = meta_seq_or_none(meta[0])
                 if meta_seq is not None:
                     engine._next_seq = max(  # noqa: SLF001
                         engine._next_seq, meta_seq)  # noqa: SLF001
             counts = engine.expire_transient_on_restore(
-                now=float(self._clock()))
+                now=self._now())
             self._restore_info = {
                 "snapshot_seq": snap_seq,
                 "journal_rows_replayed": replayed,
@@ -222,7 +243,25 @@ class AvatarStateStore(SqliteCloseMixin):
         duplicate 事件 INSERT OR IGNORE（原行保留），但 meta 仍
         推进——被拒消耗的 seq 不回收，序号永不重复。
         """
-        now = float(self._clock())
+        now = self._now()
+        # Tampered event/result shapes fail neutrally before any
+        # write; a mid-transaction failure rolls back so the next
+        # record cannot commit a partial row.
+        seq = seq_or_none(getattr(event, "seq", None))
+        payload = payload_or_none(getattr(event, "payload", None))
+        reason = mascot_id_or_none(
+            getattr(getattr(result, "reason", None), "value", None))
+        judged_ts = epoch_or_none(getattr(event, "timestamp", None))
+        if (seq is None or payload is None or reason is None
+                or mascot_id_or_none(
+                    getattr(event, "event_id", None)) is None
+                or mascot_id_or_none(
+                    getattr(event, "agent_id", None)) is None
+                or mascot_id_or_none(
+                    getattr(event, "type", None)) is None):
+            with self._lock:
+                self._record_errors += 1
+            raise ValueError("event shape is not persistable")
         with self._lock:
             try:
                 self._conn.execute(
@@ -230,11 +269,14 @@ class AvatarStateStore(SqliteCloseMixin):
                     " agent_id, type, task_id, session_id, run_id,"
                     " timestamp, payload, applied, reason, recorded_at)"
                     " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (event.event_id, event.seq, event.agent_id,
-                     event.type, event.task_id, event.session_id,
-                     event.run_id, float(event.timestamp or now),
-                     json.dumps(dict(event.payload), ensure_ascii=False),
-                     1 if result.applied else 0, result.reason.value,
+                    (event.event_id, seq, event.agent_id,
+                     event.type,
+                     mascot_id_or_none(event.task_id),
+                     mascot_id_or_none(event.session_id),
+                     mascot_id_or_none(event.run_id),
+                     judged_ts if judged_ts is not None else now,
+                     json.dumps(payload, ensure_ascii=False),
+                     1 if result.applied is True else 0, reason,
                      now),
                 )
                 self._conn.execute(
@@ -242,14 +284,18 @@ class AvatarStateStore(SqliteCloseMixin):
                     " ON CONFLICT(key) DO UPDATE SET value ="
                     " MAX(CAST(value AS INTEGER), CAST(excluded.value"
                     " AS INTEGER))",
-                    (str(event.seq + 1),),
+                    (str(seq + 1),),
                 )
                 self._conn.commit()
                 self._recorded += 1
             except Exception:
                 self._record_errors += 1
+                try:
+                    self._conn.rollback()
+                except Exception:  # noqa: BLE001 - closed conn
+                    pass
                 logger.warning("avatar event persist failed seq=%s",
-                               event.seq, exc_info=True)
+                               seq, exc_info=True)
                 raise
             rows = self._conn.execute(
                 "SELECT COUNT(*) FROM events").fetchone()[0]
@@ -271,10 +317,14 @@ class AvatarStateStore(SqliteCloseMixin):
     # ------------------------------------------------------------------ #
     def compact(self, engine: AvatarStateEngine) -> dict[str, Any]:
         """写快照并清理过期日志/终态作用域；锁定态永不清。"""
-        now = float(self._clock())
+        now = self._now()
         engine.prune_terminal(now - self._retention)
         state = engine.export_state()
-        max_seq = int(state.get("next_seq") or 1) - 1
+        if not isinstance(state, dict):
+            state = {}
+        judged_next = seq_or_none(state.get("next_seq"))
+        max_seq = (judged_next - 1) if judged_next else 0
+        state["next_seq"] = max_seq + 1
         with self._lock:
             # seen 只保留去重窗内 id（按日志 seq 判定）；窗外旧
             # seq 事件由员工高水位 stale 拦截。
@@ -285,7 +335,8 @@ class AvatarStateStore(SqliteCloseMixin):
                     (keep_from,))
             }
             state["seen_event_ids"] = sorted(
-                set(state.get("seen_event_ids") or []) & recent_ids)
+                set(seen_ids_or_empty(state.get("seen_event_ids")))
+                & recent_ids)
             self._conn.execute(
                 "INSERT INTO snapshot (id, state, max_seq, created_at)"
                 " VALUES (1, ?, ?, ?)"
@@ -329,8 +380,8 @@ class AvatarStateStore(SqliteCloseMixin):
             "enabled": True,
             "db_path": self._path,
             "journal_rows": rows,
-            "snapshot_seq": int(snap[0]) if snap else None,
-            "snapshot_at": float(snap[1]) if snap else None,
+            "snapshot_seq": seq_or_none(snap[0]) if snap else None,
+            "snapshot_at": epoch_or_none(snap[1]) if snap else None,
             "recorded": self._recorded,
             "record_errors": self._record_errors,
             "compactions": self._compactions,
