@@ -19,6 +19,9 @@ from __future__ import annotations
 import json
 from typing import Any, Union, get_args, get_origin
 
+from .payload_value import clean_label, secret_key, secret_text, strict_json_ok, valid_bound
+from .payload_value import is_unsafe_text as _payload_is_unsafe_text
+
 #: 请求体允许的最大 JSON 嵌套层级（``{}``/``[]`` 各算一层）。
 MAX_JSON_DEPTH = 64
 
@@ -48,6 +51,8 @@ def scan_json_shape(payload: str) -> None:
     因此不会把文本里的括号误判成结构；命中上限时立刻中止，不会把攻击样本完整读完。
     """
 
+    if not isinstance(payload, str):
+        _raise_shape("请求体不是合法的 JSON，请检查格式后重试。")
     depth = 0
     #: 每一层容器：[逗号数量, 是否出现过 token]
     frames: list[list[Any]] = [[0, False]]
@@ -76,6 +81,8 @@ def scan_json_shape(payload: str) -> None:
                 )
             frames.append([0, False])
         elif char in "}]":
+            if depth <= 0 or len(frames) <= 1:
+                _raise_shape("请求体不是合法的 JSON，请检查格式后重试。")
             commas, saw_token = frames.pop()
             elements = commas + 1 if saw_token else 0
             if elements > MAX_JSON_ELEMENTS:
@@ -137,12 +144,15 @@ def ensure_json_serializable(value: Any, field_label: str = "该字段") -> None
     用于知识库 metadata 这类「用户可塞任意结构、落库前必须可序列化」的字段。
     """
 
+    field_label = clean_label(field_label)
+    if not strict_json_ok(value):
+        raise JsonShapeError(f"{field_label}包含无法序列化的内容（键须为文本、数字须有限）。")
     if _exceeds_depth(value, MAX_JSON_DEPTH):
         raise JsonShapeError(
             f"{field_label}嵌套层级过深，最多允许 {MAX_JSON_DEPTH} 层；请拆分后再试。"
         )
     try:
-        json.dumps(value, ensure_ascii=False)
+        json.dumps(value, ensure_ascii=False, allow_nan=False)
     except (RecursionError, ValueError, TypeError) as exc:  # pragma: no cover - 兜底分支
         raise JsonShapeError(
             f"{field_label}包含无法序列化的内容（嵌套层级过深或存在循环引用）。"
@@ -150,30 +160,17 @@ def ensure_json_serializable(value: Any, field_label: str = "该字段") -> None
 
 
 def is_unsafe_text(value: str) -> bool:
-    """是否包含 NUL、孤立代理对或其他不允许的控制字符。"""
-
-    for char in value:
-        code = ord(char)
-        if code < 0x20 and char not in _ALLOWED_CONTROL:
-            return True
-        if code == 0x7F:
-            return True
-        if 0xD800 <= code <= 0xDFFF:
-            return True
-    return False
+    """是否包含 NUL、孤立代理对、C1/双向控制等不允许字符（判定在 payload_value）。"""
+    return _payload_is_unsafe_text(value)
 
 
 def reject_unsafe_text(value: str, field_label: str) -> None:
-    """发现 NUL / 控制字符 / 孤立代理对时抛中文 :class:`UnsafeTextError`。"""
-
-    for char in value:
-        code = ord(char)
-        if code < 0x20 and char not in _ALLOWED_CONTROL:
-            raise UnsafeTextError(f"{field_label}包含不允许的控制字符，请检查后重试。")
-        if code == 0x7F:
-            raise UnsafeTextError(f"{field_label}包含不允许的控制字符，请检查后重试。")
-        if 0xD800 <= code <= 0xDFFF:
-            raise UnsafeTextError(f"{field_label}包含无效的 Unicode 字符，请检查后重试。")
+    """发现危险字符时抛中文 UnsafeTextError；非文本同样拒绝不崩。"""
+    field_label = clean_label(field_label)
+    if not isinstance(value, str):
+        raise UnsafeTextError(f"{field_label}必须是文本，请检查后重试。")
+    if _payload_is_unsafe_text(value):
+        raise UnsafeTextError(f"{field_label}包含不允许的控制字符，请检查后重试。")
 
 
 def _length_prefix(field_label: str) -> str:
@@ -195,6 +192,8 @@ def normalize_required_text(
     返回原始值（不静默改写用户内容）。
     """
 
+    if not valid_bound(min_chars) or not valid_bound(max_chars, allow_none=True):
+        raise ValueError("min_chars/max_chars 须为非负整数")
     reject_unsafe_text(value, field_label)
     if len(value.strip()) < min_chars:
         raise UnsafeTextError(f"{field_label}不能为空，请填写有效内容。")
@@ -218,6 +217,8 @@ def normalize_required_name(
     后为空才 422「不能为空」。
     """
 
+    if not valid_bound(max_chars, allow_none=True):
+        raise ValueError("max_chars 须为非负整数")
     reject_unsafe_text(value, field_label)
     for char in value:
         if char in ("\n", "\r", "\t"):
@@ -234,7 +235,10 @@ def normalize_required_name(
 def trim_for_error(
     value: Any, *, max_text: int = 96, max_items: int = 8, _depth: int = 0
 ) -> Any:
-    """把回显用的 ``input`` 截断到安全长度，避免错误体被超长原文撑爆。"""
+    """把回显用的 ``input`` 截断到安全长度并脱敏，避免错误体泄密/撑爆。"""
+    if not valid_bound(max_text): max_text = 96
+    if not valid_bound(max_items): max_items = 8
+    if not valid_bound(_depth): _depth = 0
     if isinstance(value, str):
         if len(value) <= max_text:
             return value
@@ -250,8 +254,10 @@ def trim_for_error(
         return "…（嵌套过深，已省略）"
     if isinstance(value, dict):
         return {
-            str(key): trim_for_error(
-                item, max_text=max_text, max_items=max_items, _depth=_depth + 1
+            (key if isinstance(key, str) else "…"): (
+                "***" if secret_key(key) else trim_for_error(
+                    item, max_text=max_text, max_items=max_items, _depth=_depth + 1
+                )
             )
             for key, item in list(value.items())[:max_items]
         }
@@ -298,16 +304,16 @@ def field_label_from_info(info: Any, fallback: str = "") -> str:
         getattr(info, "title", None),
         getattr(info, "description", None),
     ):
-        if not candidate:
+        if not isinstance(candidate, str) or not candidate.strip():
             continue
-        text = str(candidate).strip()
+        text = candidate.strip()
         for separator in ("（", "(", "：", ":", "，", ",", "。", "."):
             if separator in text:
                 text = text.split(separator)[0]
         text = text.strip()
         if text:
             return text
-    return fallback or "该字段"
+    return clean_label(fallback)
 
 
 _STRING_TYPES = frozenset({"string_type", "string_unicode"})
@@ -342,8 +348,8 @@ def translate_validation_error(
     说明会以 ``Value error, ...`` 的形式带出来，去掉前缀后直接复用。
     """
 
-    label = label or "该字段"
-    err_type = str(err_type or "")
+    label = clean_label(label)
+    err_type = err_type if isinstance(err_type, str) else ""
     if err_type == "missing":
         return f"缺少必填字段：{label}"
     if err_type == "model_attributes_type":
@@ -376,7 +382,7 @@ def translate_validation_error(
         message = (raw_message or "").strip()
         if message.startswith("Value error, "):
             message = message[len("Value error, "):].strip()
-        if message:
+        if message and not secret_text(message) and len(message) <= 200:
             return message
         return f"{label}不符合要求，请检查后重试。"
     if err_type in ("less_than", "greater_than", "less_than_equal",
@@ -390,7 +396,10 @@ def validate_name_field(value, label: str, *, max_chars: int) -> str:
     与 gateway.projects 项目名此前各写一份（strip+空名中文报错+
     normalize_required_name）；label/上限由调用方绑定，返回 strip
     后文本。None 的可选字段口径归调用方（org patch）。"""
-    cleaned = str(value or "").strip()
+    label = clean_label(label)
+    if value is not None and not isinstance(value, str):
+        raise ValueError(f"{label}必须是文本")
+    cleaned = (value or "").strip()
     if not cleaned:
         raise ValueError(f"{label}不能为空")
     normalize_required_name(cleaned, label, max_chars=max_chars)
@@ -401,7 +410,12 @@ def validate_description_field(value, label: str, *, max_chars: int) -> str:
     """说明字段校验唯一判定（backend-five23）：同上两处此前各写
     一份（超长中文报错+非空才 reject_unsafe_text）；不 strip，
     原文返回。"""
-    cleaned = str(value or "")
+    label = clean_label(label)
+    if value is not None and not isinstance(value, str):
+        raise ValueError(f"{label}必须是文本")
+    if not valid_bound(max_chars):
+        raise ValueError("max_chars 须为非负整数")
+    cleaned = value or ""
     if len(cleaned) > max_chars:
         raise ValueError(f"{label}最多 {max_chars} 个字")
     if cleaned:
@@ -419,6 +433,6 @@ def normalize_optional_space_id(space_id: Any) -> str | None:
     """
     if space_id is None:
         return None
-    if not isinstance(space_id, str) or not space_id.strip():
+    if not isinstance(space_id, str) or not space_id.strip() or _payload_is_unsafe_text(space_id):
         raise ValueError("space_id must be a non-empty string or None")
     return space_id.strip()
