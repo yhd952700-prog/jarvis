@@ -364,3 +364,8 @@ NO-VISUAL-CHANGE: beauty6-b60 calendar mutating-act in-flight guards only, shape
 - [x] 真缺陷修（30类 派活，b59/b60 残留同类）：任务行/市场/看板变更键（重试/接管/确认取消/认领/自动派工/建发送审批/改派/改状态/批量取消）岛+宿主双无在途守卫，宿主 taskBridge 每点直发异步调用，双击重试任务重跑两次、双击建发送审批出重复审批、双击认领竞态。修宿主唯一权威 taskInFlight：按 act+目标键重入丢弃+人话提示、settle 释放，批量取消在途防重新武装确认，改派/改状态同目标重复丢弃报已在途不回滚看板；派任务/外部请求登记/工作流保存岛侧已有 busy 不重做，只读详情不拦；新文案 en.json/en-dict 配套；守卫 test_beauty6_b61_task_busy 先红2后绿，b5x+b6x 守卫共60 passed --noconftest（高载标注，终态 CI）；node --check 宿主脚本过；sync 双入口 md5 一致+build:sw+build:en-dict（借 fix-b2 node_modules symlink 已撤）；形状不动。
 - [ ] 未验如实：真浏览器双击实测/截图（本地无浏览器二进制/Chromium 策略拦，待 CI artifact/软件渲染，不假装）；真后端/真账号；Windows/GPU；Hughes 视觉验收。
 NO-VISUAL-CHANGE: beauty6-b61 task mutating-act in-flight guards only, shape unchanged.
+
+## 第三十四批 beauty6-b62 知识库操作防双击重复提交（2026-12-27）
+- [x] 真缺陷修（30类 文件/知识，b59-b61 残留同类）：知识岛普通键已 disabled=busy，但文件上传/导入 label 未禁，宿主 knRun 只设 st.kn.busy 从不检查，双选文件或在途重入会重复入库任务/企业文档/企业记忆/导出授权/分类/导入。修宿主唯一权威 knRun 在途重入丢弃+人话提示、settle 既有清 busy 释放；新文案 en.json/en-dict 配套；守卫 test_beauty6_b62_knowledge_busy 先红1后绿，b5x+b6x 守卫共63 passed --noconftest（高载标注，终态 CI）；sync 双入口 md5 一致+build:sw+build:en-dict（借 fix-b2 node_modules symlink 已撤）；形状不动。
+- [ ] 未验如实：真浏览器双击实测/截图（本地无浏览器二进制/Chromium 策略拦，待 CI artifact/软件渲染，不假装）；真后端/真账号；Windows/GPU；Hughes 视觉验收。
+NO-VISUAL-CHANGE: beauty6-b62 knowledge act in-flight guard only, shape unchanged.

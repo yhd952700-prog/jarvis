@@ -673,6 +673,7 @@ const e = {
   上一页: "Previous",
   "上一条日历操作还在处理，请稍候，不要重复点。": "The previous calendar action is still running. Please wait and do not click again.",
   "上一条任务操作还在处理，请稍候，不要重复点。": "The previous task action is still running. Please wait and do not click again.",
+  "上一条知识库操作还在处理，请稍候，不要重复点。": "The previous knowledge-base action is still running. Please wait and do not click again.",
   上下文数据接口: "Context data API",
   "上传中…": "Uploading…",
   上传企业文档: "Upload enterprise document",

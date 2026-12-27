@@ -13587,8 +13587,9 @@ function knowledgeSnapshot(){
   detail:st.kn.detail||"",jobId:st.kn.jobId||"",docs:st.kn.docs,
   categories:st.kn.categories,entDocs:st.kn.entDocs,
   memories:st.kn.memories,grants:st.kn.grants}}
-function knRun(label,fn,ok){
+function knRun(label,fn,ok){/* beauty6-b62: drop re-entry while a knowledge act is in flight; file labels are not busy-disabled, double pick duplicated ingest/grants/imports */
  if(!live()){st.kn.msg="还没连接后端，「"+label+"」未执行。";render();return}
+ if(st.kn.busy){st.kn.msg="上一条知识库操作还在处理，请稍候，不要重复点。";render();return}
  st.kn.busy=label;st.kn.msg="";render();
  fn(JarvisAdapter).then(function(d){
   st.kn.busy="";
