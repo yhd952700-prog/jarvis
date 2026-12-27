@@ -15,7 +15,8 @@ import logging
 import sys
 
 from src.common.worker_value import (
-    MAX_SCAN_REPORT, clean_execution_id, clean_flag, error_label)
+    MAX_SCAN_REPORT, clean_checkpoint, clean_execution_id, clean_flag,
+    clean_found, clean_rc, error_label)
 from src.tasks.journal import get_execution_journal
 from src.tasks.local_scheduler import local_scheduler_enabled
 from src.workers._support import (
@@ -48,8 +49,8 @@ def _startup_execution_scan() -> int:
                 if cp is None:
                     entry["checkpoint"] = None
                 else:
-                    rendered = cp.to_dict()
-                    if not isinstance(rendered, dict):
+                    rendered = clean_checkpoint(cp.to_dict())
+                    if rendered is None:
                         raise TypeError("checkpoint is not a mapping")
                     entry["checkpoint"] = rendered
                     try:
@@ -86,11 +87,12 @@ def _startup_execution_scan() -> int:
 async def _run(*, with_local_scheduler: bool = True) -> int:
     with_local_scheduler = clean_flag(with_local_scheduler)
     require_audit_env()
-    found = _startup_execution_scan()
+    found = clean_found(_startup_execution_scan())
     audit("worker.start", "started",
           {"unfinished_at_start": found,
            "local_scheduler": with_local_scheduler})
-    rc = await run_local_scheduler_host(enabled=with_local_scheduler)
+    rc = clean_rc(await run_local_scheduler_host(
+        enabled=with_local_scheduler))
     audit("worker.stop", "failure" if rc else "success", {"rc": rc})
     return rc
 

@@ -16,7 +16,7 @@ import asyncio
 import logging
 import sys
 
-from src.common.worker_value import clean_flag, clean_poll_interval
+from src.common.worker_value import clean_flag, clean_poll_interval, clean_rc
 from src.tasks.local_scheduler import local_scheduler_enabled
 from src.workers._support import (
     audit, require_audit_env, run_local_scheduler_host)
@@ -33,8 +33,8 @@ async def _run(poll_interval: float, *, with_local_scheduler: bool = True) -> in
     audit("scheduler.start", "started",
           {"system_jobs_backend": "local",
            "local_scheduler": with_local_scheduler})
-    rc = await run_local_scheduler_host(
-        enabled=with_local_scheduler, poll_interval=judged_poll)
+    rc = clean_rc(await run_local_scheduler_host(
+        enabled=with_local_scheduler, poll_interval=judged_poll))
     audit("scheduler.stop", "failure" if rc else "success", {"rc": rc})
     return rc
 

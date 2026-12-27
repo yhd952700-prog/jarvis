@@ -9,7 +9,8 @@ import signal
 from typing import Any, Dict, Optional
 
 from src.common.worker_value import (
-    clean_details, clean_flag, clean_label, clean_poll_interval)
+    clean_audit_path, clean_detail_value, clean_details, clean_flag,
+    clean_label, clean_poll_interval, error_label)
 from src.kernels.audit import AuditEventType, AuditScope, log_event
 
 logger = logging.getLogger("jarvis.worker")
@@ -24,7 +25,7 @@ def require_audit_env() -> None:
     would silently pollute the frozen evidence store). We surface that
     requirement at process start instead of at the first task.
     """
-    if not (os.environ.get("AUDIT_DB_PATH") or "").strip():
+    if clean_audit_path(os.environ.get("AUDIT_DB_PATH")) is None:
         raise RuntimeError(
             "AUDIT_DB_PATH is not set. Workers refuse to run without an audit "
             "store; point AUDIT_DB_PATH at the AuditStore sqlite file."
@@ -133,7 +134,8 @@ async def run_local_scheduler_host(
             "local scheduler disabled or another host owns it")
     audit("local_scheduler.host_start", "started", {
         "hosting": local_task is not None,
-        "local_scheduler_db": local.db_path if local else None,
+        "local_scheduler_db": clean_detail_value(
+            local.db_path) if local else None,
     })
     error: Optional[BaseException] = None
     try:
@@ -159,9 +161,10 @@ async def run_local_scheduler_host(
             audit("local_scheduler.stop",
                   "attention" if (local.dead_letter_count() or error)
                   else "success",
-                  {"stats": local.stats(),
-                   "dead_letters": local.dead_letter_count(),
-                   "error": str(error) if error else None})
+                  {"stats": clean_detail_value(local.stats()),
+                   "dead_letters": clean_detail_value(
+                       local.dead_letter_count()),
+                   "error": error_label(error) if error else None})
             local.close()
         if guard is not None:
             try:
@@ -169,6 +172,7 @@ async def run_local_scheduler_host(
             except Exception:  # noqa: BLE001
                 logger.exception("local scheduler lock release failed")
     if error is not None:
-        logger.error("local scheduler host stopped with error: %s", error)
+        logger.error("local scheduler host stopped with error: %s",
+                     error_label(error))
         return 1
     return 0

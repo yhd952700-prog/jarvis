@@ -15,3 +15,13 @@
 - 回归 workers supervisor/death_report/supervisor 守卫（--noconftest 高载标注，终态以 CI 为准）。
 
 如实未验：CI 终态、全量 conftest、常驻旧树、真账号、Windows 真机。存量坏行只跳过不回写（删数据待 Hughes 批）。
+
+## 续批 b（2026-12-27）
+范围：details 值/checkpoint 渲染/error 原文/rc/扫描计数/AUDIT_DB_PATH 形状残留，探针先实证，判定扩唯一权威 `worker_value.py`。
+1. details 值无界骑行：容器 secret、10 万字文本、NaN/Inf、万项列表原样进审计。现深清洗有界（键64/项64/深4/文本512），敏感键脱敏，垃圾读 None。
+2. checkpoint to_dict 原样进审计（secret+无界）。现 clean_checkpoint 同口径清洗。
+3. AUDIT_DB_PATH 控制字符/天文长度照过。现单行有界判定拒绝。
+4. host rc 垃圾（dict 含 secret）照返照审计、冒充结果。现 clean_rc 只认真 int [0,255]，垃圾读 1 失败。
+5. 扫描计数垃圾骑行、宿主 stop error 原文进审计/日志、stats/dead_letters/db_path 未判定。现 clean_found/error_label/clean_detail_value。
+验证：守卫 `tests/test_worker_check_b_guards.py` 先红 5 后绿 5；首批守卫同跑绿（--noconftest 高载标注）；entrypoints 1 红为 sparse 树缺 config/supervisor.conf 既有环境。ruff F,E9 净。
+如实未验：CI 终态、全量 conftest、常驻旧树、Windows 真机。存量坏行不回写（删数据待 Hughes 批）。
