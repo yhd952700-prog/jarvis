@@ -37,7 +37,7 @@ from typing import (
 )
 
 
-class ProviderType:
+class GatewayProviderType:
     """Canonical provider ids (single authority: provider_normalization)."""
 
     OPENAI = "openai"
@@ -53,7 +53,7 @@ class ProviderType:
     CUSTOM_ENDPOINT = "custom_endpoint"
 
 
-class ProviderCapabilities:
+class GatewayProviderCapabilities:
     """Standardized capability metadata for providers."""
 
     def __init__(
@@ -93,9 +93,9 @@ class ProviderAdapter(abc.ABC):
 
     def __init__(
         self,
-        provider_type: ProviderType,
+        provider_type: GatewayProviderType,
         model_name: str,
-        capabilities: Optional[ProviderCapabilities] = None,
+        capabilities: Optional[GatewayProviderCapabilities] = None,
         **kwargs: Any,
     ):
         # Canonicalize through the normalization core; unknown ids fail
@@ -105,8 +105,8 @@ class ProviderAdapter(abc.ABC):
         # Not ``self.capabilities``: that would shadow the abstract
         # capabilities() method on every concrete adapter.
         self._capabilities = (
-            capabilities if isinstance(capabilities, ProviderCapabilities)
-            else ProviderCapabilities())
+            capabilities if isinstance(capabilities, GatewayProviderCapabilities)
+            else GatewayProviderCapabilities())
         self._health: bool = True
         self._last_request_time: Optional[float] = None
         self._daily_request_count: int = 0
@@ -144,7 +144,7 @@ class ProviderAdapter(abc.ABC):
         ...
 
     @abc.abstractmethod
-    def capabilities(self) -> ProviderCapabilities:
+    def capabilities(self) -> GatewayProviderCapabilities:
         """Return provider capabilities."""
         ...
 
@@ -179,7 +179,7 @@ class MockAdapter(ProviderAdapter):
         model_name: str = "mock-model",
         **kwargs: Any,
     ):
-        super().__init__(ProviderType.MOCK, model_name, **kwargs)
+        super().__init__(GatewayProviderType.MOCK, model_name, **kwargs)
 
     async def completion(
         self,
@@ -228,8 +228,8 @@ class MockAdapter(ProviderAdapter):
             "done": True,
         }
 
-    def capabilities(self) -> ProviderCapabilities:
-        return ProviderCapabilities(
+    def capabilities(self) -> GatewayProviderCapabilities:
+        return GatewayProviderCapabilities(
             supports_streaming=True,
             supports_structured_output=False,
             supports_function_calling=False,

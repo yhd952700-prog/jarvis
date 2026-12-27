@@ -25,7 +25,7 @@ from src.backup.backup_manager import (
     BackupStatus,
     RestoreStatus,
     RetentionPolicyType,
-    RetentionPolicy,
+    BackupRetentionPolicy,
     BackupMetadata,
     RestoreResult,
     BackupStatistics,
@@ -535,7 +535,7 @@ class TestRetentionPolicy:
         manager = BackupManager(
             backup_dir=tmp_path / "backups",
             source_paths={BackupSource.CONFIG: source_dir},
-            retention_policy=RetentionPolicy(
+            retention_policy=BackupRetentionPolicy(
                 policy_type=RetentionPolicyType.COUNT_BASED,
                 max_backups=3,
                 always_keep_full=False,
@@ -556,7 +556,7 @@ class TestRetentionPolicy:
         manager = BackupManager(
             backup_dir=tmp_path / "backups",
             source_paths={BackupSource.CONFIG: source_dir},
-            retention_policy=RetentionPolicy(
+            retention_policy=BackupRetentionPolicy(
                 policy_type=RetentionPolicyType.TIME_BASED,
                 max_age_days=1,  # 1 day
                 always_keep_full=False,
@@ -582,7 +582,7 @@ class TestRetentionPolicy:
         manager = BackupManager(
             backup_dir=tmp_path / "backups",
             source_paths={BackupSource.CONFIG: source_dir},
-            retention_policy=RetentionPolicy(
+            retention_policy=BackupRetentionPolicy(
                 policy_type=RetentionPolicyType.COUNT_BASED,
                 max_backups=0,  # would delete all
                 always_keep_full=True,  # but keep at least one full
@@ -597,7 +597,7 @@ class TestRetentionPolicy:
 
     def test_retention_policy_defaults(self):
         """Test default retention policy values."""
-        policy = RetentionPolicy()
+        policy = BackupRetentionPolicy()
         # Wave 5 卫生②：默认与自动备份口径统一（7 天/7 份双上限）。
         assert policy.policy_type == RetentionPolicyType.BOTH
         assert policy.max_backups == 7
@@ -609,7 +609,7 @@ class TestRetentionPolicy:
         manager = BackupManager(
             backup_dir=tmp_path / "backups",
             source_paths={BackupSource.CONFIG: source_dir},
-            retention_policy=RetentionPolicy(
+            retention_policy=BackupRetentionPolicy(
                 policy_type=RetentionPolicyType.BOTH,
                 max_backups=5,
                 max_age_days=30,
@@ -628,7 +628,7 @@ class TestRetentionPolicy:
         manager = BackupManager(
             backup_dir=tmp_path / "backups",
             source_paths={BackupSource.CONFIG: source_dir},
-            retention_policy=RetentionPolicy(
+            retention_policy=BackupRetentionPolicy(
                 policy_type=RetentionPolicyType.COUNT_BASED,
                 max_backups=2,
                 always_keep_full=False,

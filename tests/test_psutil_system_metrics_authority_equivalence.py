@@ -146,7 +146,7 @@ def test_watchdog_rss_survives_no_proc(monkeypatch):
 
 
 def test_caller_contracts_preserved():
-    from src.cli.health_commands import HealthStatus, _probe_process
+    from src.cli.health_commands import CliHealthStatus, _probe_process
     from src.gateway.system_health import _cpu_memory
     from src.observability.metrics import MetricCollector
 
@@ -157,7 +157,7 @@ def test_caller_contracts_preserved():
     assert 0.0 <= snap["cpu_usage_percent"] <= 100.0
     assert 0.0 < snap["memory_usage_percent"] <= 100.0
     probe = _probe_process()
-    assert probe.status is HealthStatus.HEALTHY
+    assert probe.status is CliHealthStatus.HEALTHY
     assert "RSS" in probe.message
 
 

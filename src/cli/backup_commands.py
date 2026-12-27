@@ -47,21 +47,21 @@ from src.backup.backup_manager import (
     BackupSource as _FileBackupSource,
     BackupStatus as _FileBackupStatus,
     BackupType as _FileBackupType,
-    RetentionPolicy,
+    BackupRetentionPolicy,
     RetentionPolicyType,
     safe_join,
 )
 from src.upgrade.backups import is_protected_state_file
 
 
-class BackupType(str, Enum):
+class CliBackupType(str, Enum):
     """Types of backup strategies."""
     FULL = "full"
     INCREMENTAL = "incremental"
     DIFFERENTIAL = "differential"
 
 
-class BackupStatus(str, Enum):
+class CliBackupStatus(str, Enum):
     """Status of a backup operation."""
     PENDING = "pending"
     IN_PROGRESS = "in_progress"
@@ -70,7 +70,7 @@ class BackupStatus(str, Enum):
     VERIFIED = "verified"
 
 
-class BackupSource(str, Enum):
+class CliBackupSource(str, Enum):
     """Categories of data that can be backed up."""
     CONFIG = "config"
     MEMORY_DATA = "memory_data"
@@ -82,9 +82,9 @@ class BackupSource(str, Enum):
 class BackupRecord:
     """A backup record (kept for API compatibility)."""
     backup_id: str
-    backup_type: BackupType
+    backup_type: CliBackupType
     sources: List[str]
-    status: BackupStatus = BackupStatus.COMPLETED
+    status: CliBackupStatus = CliBackupStatus.COMPLETED
     size_bytes: int = 0
     checksum: str = ""
     created_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
@@ -1074,14 +1074,14 @@ class BackupCommandManager:
         """Prune old backups according to the real retention policy."""
         manager = self._get_manager()
         if older_than_days:
-            manager.retention_policy = RetentionPolicy(
+            manager.retention_policy = BackupRetentionPolicy(
                 policy_type=RetentionPolicyType.BOTH,
                 max_backups=keep_last,
                 max_age_days=older_than_days,
                 always_keep_full=True,
             )
         else:
-            manager.retention_policy = RetentionPolicy(
+            manager.retention_policy = BackupRetentionPolicy(
                 policy_type=RetentionPolicyType.COUNT_BASED,
                 max_backups=keep_last,
                 always_keep_full=True,

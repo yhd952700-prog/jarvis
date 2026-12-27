@@ -45,7 +45,7 @@ class ModelTier(str, Enum):
     PREMIUM = "premium"
 
 
-class ModelStatus(str, Enum):
+class GatewayModelStatus(str, Enum):
     """Model lifecycle status."""
 
     ACTIVE = "active"
@@ -187,7 +187,7 @@ class RegisteredModelExtended:
     model_name: str
     provider: str
     tier: ModelTier = ModelTier.STANDARD
-    status: ModelStatus = ModelStatus.ACTIVE
+    status: GatewayModelStatus = GatewayModelStatus.ACTIVE
     capabilities: Set[Capability] = field(default_factory=set)
     context_window: int = 8192
     max_output_tokens: int = 2048
@@ -230,7 +230,7 @@ class RegisteredModelExtended:
     def is_active(self) -> bool:
         """Whether the model is active and available."""
         return (
-            self.status == ModelStatus.ACTIVE and self.feature_flags.enabled
+            self.status == GatewayModelStatus.ACTIVE and self.feature_flags.enabled
         )
 
     def has_capability(self, capability: Capability) -> bool:
@@ -311,7 +311,7 @@ class RegisteredModelExtended:
             model_name=data["model_name"],
             provider=data["provider"],
             tier=ModelTier(data.get("tier", "standard")),
-            status=ModelStatus(data.get("status", "active")),
+            status=GatewayModelStatus(data.get("status", "active")),
             capabilities={Capability(c) for c in data.get("capabilities", [])},
             context_window=data.get("context_window", 8192),
             max_output_tokens=data.get("max_output_tokens", 2048),
@@ -367,7 +367,7 @@ class ModelRegistryExtended(ModelDictMixin):
         self._provider_index: Dict[str, List[str]] = {}
         self._capability_index: Dict[Capability, List[str]] = {}
         self._tier_index: Dict[ModelTier, List[str]] = {}
-        self._status_index: Dict[ModelStatus, List[str]] = {}
+        self._status_index: Dict[GatewayModelStatus, List[str]] = {}
 
     # ------------------------------------------------------------------
     # Model CRUD
@@ -486,7 +486,7 @@ class ModelRegistryExtended(ModelDictMixin):
         return self._models_from_index(self._tier_index, tier)
 
     def filter_by_status(
-        self, status: ModelStatus
+        self, status: GatewayModelStatus
     ) -> List[RegisteredModelExtended]:
         """Filter models by status.
 
@@ -516,7 +516,7 @@ class ModelRegistryExtended(ModelDictMixin):
         *,
         capabilities: Optional[Set[Capability]] = None,
         tier: Optional[ModelTier] = None,
-        status: Optional[ModelStatus] = None,
+        status: Optional[GatewayModelStatus] = None,
         provider: Optional[str] = None,
         min_context_window: Optional[int] = None,
         max_cost_per_1k_input: Optional[float] = None,
@@ -625,7 +625,7 @@ class ModelRegistryExtended(ModelDictMixin):
         candidates = self.query(
             capabilities=capabilities,
             tier=tier,
-            status=ModelStatus.ACTIVE,
+            status=GatewayModelStatus.ACTIVE,
         )
 
         if not candidates:

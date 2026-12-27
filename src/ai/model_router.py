@@ -45,7 +45,7 @@ from src.ai.model_config import vendor_for
 from src.model_gateway import (
     GatewayModelRegistry,
     ModelRouter,
-    ProviderCapabilities,
+    GatewayProviderCapabilities,
     GatewayRegisteredModel,
     RouteResult,
 )
@@ -78,7 +78,7 @@ class ModelProfile:
     provider: str
     model_name: str
     tier: ModelTier
-    capabilities: ProviderCapabilities
+    capabilities: GatewayProviderCapabilities
     cost_per_1k_tokens: float = 0.0
     typical_latency_ms: int = 1000
     base_url: str = ""
@@ -100,9 +100,9 @@ class ModelProfile:
         object.__setattr__(
             self, "tier",
             _rtv.enum_member(self.tier, ModelTier, "tier"))
-        if not isinstance(self.capabilities, ProviderCapabilities):
+        if not isinstance(self.capabilities, GatewayProviderCapabilities):
             raise ValueError(
-                "capabilities must be ProviderCapabilities")
+                "capabilities must be GatewayProviderCapabilities")
         object.__setattr__(
             self, "cost_per_1k_tokens",
             _rtv.cost(self.cost_per_1k_tokens, "cost_per_1k_tokens"))
@@ -115,8 +115,8 @@ class ModelProfile:
                            _rtv.config_text(self.vendor, "vendor"))
 
 
-def _caps(**kwargs: Any) -> ProviderCapabilities:
-    return ProviderCapabilities(**kwargs)
+def _caps(**kwargs: Any) -> GatewayProviderCapabilities:
+    return GatewayProviderCapabilities(**kwargs)
 
 
 DEFAULT_CATALOG: List[ModelProfile] = [
@@ -427,10 +427,10 @@ def route_task(task_type: Optional[str] = None, **overrides: Any) -> RouteResult
 _EMBEDDING_PROVIDERS = frozenset({ProviderType.OPENAI, ProviderType.GOOGLE, ProviderType.OLLAMA})
 
 
-def _capabilities_for_provider(provider: str) -> ProviderCapabilities:
+def _capabilities_for_provider(provider: str) -> GatewayProviderCapabilities:
     provider = provider.strip().lower() \
         if isinstance(provider, str) else ""
-    return ProviderCapabilities(
+    return GatewayProviderCapabilities(
         supports_streaming=True,
         supports_structured_output=provider in {"openai", "anthropic", "google"},
         supports_function_calling=provider in {"openai", "anthropic", "deepseek"},

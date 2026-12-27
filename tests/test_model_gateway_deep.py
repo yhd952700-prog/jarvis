@@ -24,7 +24,7 @@ from src.model_gateway.model_registry_extended import (
     Capability,
     ModelPerformance,
     ModelRegistryExtended,
-    ModelStatus,
+    GatewayModelStatus,
     ModelTier,
     RegisteredModelExtended,
     TaskType,
@@ -52,7 +52,7 @@ def make_model(
     model_id: str,
     *,
     tier: ModelTier = ModelTier.STANDARD,
-    status: ModelStatus = ModelStatus.ACTIVE,
+    status: GatewayModelStatus = GatewayModelStatus.ACTIVE,
     capabilities=None,
     cost_in: float = 0.001,
     cost_out: float = 0.002,
@@ -131,9 +131,9 @@ class TestModelRegistryExtended:
         reg = ModelRegistryExtended()
         reg.register(make_model("eco", tier=ModelTier.ECONOMY))
         reg.register(make_model("prem", tier=ModelTier.PREMIUM))
-        reg.register(make_model("dep", status=ModelStatus.DEPRECATED))
+        reg.register(make_model("dep", status=GatewayModelStatus.DEPRECATED))
         assert [m.model_id for m in reg.filter_by_tier(ModelTier.PREMIUM)] == ["prem"]
-        assert [m.model_id for m in reg.filter_by_status(ModelStatus.DEPRECATED)] == ["dep"]
+        assert [m.model_id for m in reg.filter_by_status(GatewayModelStatus.DEPRECATED)] == ["dep"]
 
     def test_filter_by_provider(self):
         reg = ModelRegistryExtended()
@@ -269,8 +269,8 @@ class TestSmartRouter:
 
     def test_inactive_model_excluded(self):
         router = SmartRouter()
-        router.add_model(make_model("dep", status=ModelStatus.DEPRECATED))
-        router.add_model(make_model("act", status=ModelStatus.ACTIVE))
+        router.add_model(make_model("dep", status=GatewayModelStatus.DEPRECATED))
+        router.add_model(make_model("act", status=GatewayModelStatus.ACTIVE))
         decision = router.route(make_request())
         assert decision.model.model_id == "act"
 

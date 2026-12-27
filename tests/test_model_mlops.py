@@ -33,7 +33,7 @@ class TestModelRegistryExtended:
             ModelRegistryExtended,
             RegisteredModelExtended,
             ModelTier,
-            ModelStatus,
+            GatewayModelStatus,
             Capability,
         )
 
@@ -103,20 +103,20 @@ class TestModelRegistryExtended:
             ModelRegistryExtended,
             RegisteredModelExtended,
             ModelTier,
-            ModelStatus,
+            GatewayModelStatus,
             Capability,
         )
 
         registry = ModelRegistryExtended()
         m1 = RegisteredModelExtended(
             model_id="m1", model_name="M1", provider="openai",
-            tier=ModelTier.PREMIUM, status=ModelStatus.ACTIVE,
+            tier=ModelTier.PREMIUM, status=GatewayModelStatus.ACTIVE,
             capabilities={Capability.TEXT_GENERATION, Capability.VISION},
             context_window=128000,
         )
         m2 = RegisteredModelExtended(
             model_id="m2", model_name="M2", provider="openai",
-            tier=ModelTier.STANDARD, status=ModelStatus.ACTIVE,
+            tier=ModelTier.STANDARD, status=GatewayModelStatus.ACTIVE,
             capabilities={Capability.TEXT_GENERATION},
             context_window=8192,
         )
@@ -162,19 +162,19 @@ class TestModelRegistryExtended:
             ModelRegistryExtended,
             RegisteredModelExtended,
             ModelTier,
-            ModelStatus,
+            GatewayModelStatus,
             TaskType,
         )
 
         registry = ModelRegistryExtended()
         m1 = RegisteredModelExtended(
             model_id="m1", model_name="M1", provider="p",
-            tier=ModelTier.PREMIUM, status=ModelStatus.ACTIVE,
+            tier=ModelTier.PREMIUM, status=GatewayModelStatus.ACTIVE,
             benchmarks={"code_generation": 0.85},
         )
         m2 = RegisteredModelExtended(
             model_id="m2", model_name="M2", provider="p",
-            tier=ModelTier.STANDARD, status=ModelStatus.ACTIVE,
+            tier=ModelTier.STANDARD, status=GatewayModelStatus.ACTIVE,
             benchmarks={"code_generation": 0.70},
         )
         registry.register(m1)
@@ -219,7 +219,7 @@ class TestSmartRouter:
         from src.model_gateway.model_registry_extended import (
             RegisteredModelExtended,
             ModelTier,
-            ModelStatus,
+            GatewayModelStatus,
             Capability,
             TaskType,
         )
@@ -230,7 +230,7 @@ class TestSmartRouter:
                 model_name="Cheap Model",
                 provider="test",
                 tier=ModelTier.ECONOMY,
-                status=ModelStatus.ACTIVE,
+                status=GatewayModelStatus.ACTIVE,
                 capabilities={Capability.TEXT_GENERATION},
                 context_window=8192,
                 cost_per_1k_input=0.0005,
@@ -242,7 +242,7 @@ class TestSmartRouter:
                 model_name="Fast Model",
                 provider="test",
                 tier=ModelTier.STANDARD,
-                status=ModelStatus.ACTIVE,
+                status=GatewayModelStatus.ACTIVE,
                 capabilities={Capability.TEXT_GENERATION, Capability.STREAMING},
                 context_window=16384,
                 cost_per_1k_input=0.001,
@@ -254,7 +254,7 @@ class TestSmartRouter:
                 model_name="Premium Model",
                 provider="test",
                 tier=ModelTier.PREMIUM,
-                status=ModelStatus.ACTIVE,
+                status=GatewayModelStatus.ACTIVE,
                 capabilities={
                     Capability.TEXT_GENERATION, Capability.VISION,
                     Capability.FUNCTION_CALLING,

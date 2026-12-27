@@ -10,7 +10,7 @@ Implements:
 - Tool Calling
 """
 
-from .provider_adapter import ProviderAdapter, ProviderType, ProviderCapabilities
+from .provider_adapter import ProviderAdapter, GatewayProviderType, GatewayProviderCapabilities
 from .provider_normalization import (
     Pricing,
     ProviderNotAvailableError,
@@ -26,8 +26,8 @@ from .model_router import ModelRouter, RoutingRule, RouteResult
 
 __all__ = [
     "ProviderAdapter",
-    "ProviderType",
-    "ProviderCapabilities",
+    "GatewayProviderType",
+    "GatewayProviderCapabilities",
     "GatewayModelRegistry",
     "GatewayRegisteredModel",
     "ModelRouter",

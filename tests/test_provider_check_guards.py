@@ -10,7 +10,7 @@ import pytest
 def test_mode_and_capabilities_honest():
     from src.ai.providers import ProviderCapabilities, provider_mode_for
     from src.model_gateway.provider_adapter import (
-        ProviderCapabilities as AdapterCaps,
+        GatewayProviderCapabilities as AdapterCaps,
     )
 
     assert provider_mode_for(["openai"]) == "mock"

@@ -39,7 +39,7 @@ from src.backup.backup_manager import (
     BackupMetadata,
     BackupSource,
     BackupStatus,
-    RetentionPolicy,
+    BackupRetentionPolicy,
     RetentionPolicyType,
 )
 from src.common.backup_value import (
@@ -243,7 +243,7 @@ def run_daily_auto_backup(
     manager = BackupManager(
         backup_dir=data_dir / "backups" / AUTO_BACKUP_SUBDIR,
         source_paths=auto_backup_source_paths(data_dir),
-        retention_policy=RetentionPolicy(
+        retention_policy=BackupRetentionPolicy(
             policy_type=RetentionPolicyType.BOTH,
             max_backups=AUTO_BACKUP_MAX_BACKUPS,
             max_age_days=AUTO_BACKUP_RETENTION_DAYS,
@@ -279,7 +279,7 @@ def run_pre_restore_snapshot(
     manager = BackupManager(
         backup_dir=data_dir / "backups" / PRE_RESTORE_SUBDIR,
         source_paths=auto_backup_source_paths(data_dir),
-        retention_policy=RetentionPolicy(
+        retention_policy=BackupRetentionPolicy(
             policy_type=RetentionPolicyType.BOTH,
             max_backups=PRE_RESTORE_MAX_BACKUPS,
             max_age_days=PRE_RESTORE_RETENTION_DAYS,

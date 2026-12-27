@@ -38,7 +38,7 @@ class PluginMetadata:
     is_singleton: bool = False
 
 
-class PluginStatus:
+class PluginBaseStatus:
     """Plugin execution status."""
     LOADED = "loaded"
     INITIALIZED = "initialized"
@@ -73,7 +73,7 @@ class Plugin(ABC):
 
     def __init__(self, metadata: PluginMetadata):
         self.metadata = metadata
-        self.status = PluginStatus.LOADED
+        self.status = PluginBaseStatus.LOADED
         self.initialized_at: Optional[float] = None
         self.started_at: Optional[float] = None
         self.stopped_at: Optional[float] = None
@@ -128,7 +128,7 @@ class Plugin(ABC):
 
     def can_execute(self) -> bool:
         """ Check if plugin is in a state to execute """
-        return self.status == PluginStatus.STARTED and self.error is None
+        return self.status == PluginBaseStatus.STARTED and self.error is None
 
 
 # Convenience function

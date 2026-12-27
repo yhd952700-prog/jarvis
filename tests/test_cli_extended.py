@@ -29,9 +29,9 @@ if str(SRC_PATH) not in sys.path:
 
 from src.cli.agent_commands import AgentManager, AgentStatus
 from src.cli.memory_commands import MemoryCommandManager, MemoryType
-from src.cli.health_commands import HealthChecker, HealthStatus
+from src.cli.health_commands import HealthChecker, CliHealthStatus
 from src.cli.cost_commands import CostReportManager
-from src.cli.backup_commands import BackupCommandManager, BackupType
+from src.cli.backup_commands import BackupCommandManager, CliBackupType
 from src.backup.backup_manager import BackupSource
 from src.cli.org_commands import OrgManager, OrgRole
 from src.cli.solution_commands import SolutionManager, SolutionStatus

@@ -70,14 +70,14 @@ def test_knowledge_shape_judgement_and_bare_string_policy():
     assert kp.detect_pii(["13800138000"])["detected"] is False
     assert kp.redact_text(13800138000) == ""
     assert kp.redact_text(b"13800138000") == "[REDACTED]"
-    policy = kp.KnowledgeSecurityPolicy(allowed_operations="read", allowed_users="alice")
+    policy = kp.KnowledgePiiPolicy(allowed_operations="read", allowed_users="alice")
     assert policy.check_operation("read", "alice") is True
     assert policy.check_operation("rea", "a") is False
     assert policy.check_operation(["read"], "alice") is False
     # garbage redact flag fails closed (still redacts); only exact False disables
-    assert "13800138000" not in kp.KnowledgeSecurityPolicy(redact_pii="false").redact_text("13800138000")
+    assert "13800138000" not in kp.KnowledgePiiPolicy(redact_pii="false").redact_text("13800138000")
     with pytest.raises(TypeError):
-        kp.set_knowledge_security_policy(object())
+        kp.set_knowledge_pii_policy(object())
     assert "13800138000" not in kp.redact_text("13800138000")  # old policy retained
 
 

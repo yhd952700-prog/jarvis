@@ -7,7 +7,7 @@ from src.backup.auto_backup import format_backup_time
 from src.backup.backup_manager import (
     BackupManager, BackupMetadata, BackupSource, BackupStatistics,
     BackupStatus, BackupType, RestoreResult, RestoreStatus,
-    RetentionPolicy, RetentionPolicyType,
+    BackupRetentionPolicy, RetentionPolicyType,
 )
 
 
@@ -72,13 +72,13 @@ def test_direct_construction_judged():
 
 
 def test_retention_restore_statistics_judged():
-    policy = RetentionPolicy(policy_type="both", max_backups=7, max_age_days=7)
+    policy = BackupRetentionPolicy(policy_type="both", max_backups=7, max_age_days=7)
     assert policy.policy_type is RetentionPolicyType.BOTH
     for kwargs in (dict(max_backups=True), dict(max_backups=-1),
                    dict(max_age_days=-1), dict(always_keep_full="false"),
                    dict(policy_type="banana")):
         with pytest.raises(ValueError):
-            RetentionPolicy(**kwargs)
+            BackupRetentionPolicy(**kwargs)
     result = RestoreResult(success=True, backup_id="b", restored_sources=["config"],
                            status="completed")
     assert result.restored_sources == [BackupSource.CONFIG]

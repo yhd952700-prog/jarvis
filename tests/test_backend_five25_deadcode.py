@@ -88,7 +88,7 @@ def test_kernel_pause_resume_single_authority(monkeypatch):
 # ---------------------------------------------------------- plugins lifecycle
 def test_plugin_lifecycle_single_authority():
     from src.plugins.manager import PluginManager
-    from src.plugins.base import PluginStatus
+    from src.plugins.base import PluginBaseStatus
 
     assert "_lifecycle_plugin" in _src("src/plugins/manager.py")
     mgr = PluginManager.__new__(PluginManager)
@@ -102,7 +102,7 @@ def test_plugin_lifecycle_single_authority():
     calls = []
 
     class _Plugin:
-        status = PluginStatus.LOADED
+        status = PluginBaseStatus.LOADED
         error = None
 
         async def initialize(self):
@@ -118,14 +118,14 @@ def test_plugin_lifecycle_single_authority():
     mgr._plugins["p"] = plugin
     assert asyncio.run(mgr.start_plugin("p")) is True
     assert calls == ["initialize", "start"]
-    assert mgr._status["p"] is PluginStatus.STARTED
+    assert mgr._status["p"] is PluginBaseStatus.STARTED
     assert plugin.started_at > 0
     assert asyncio.run(mgr.stop_plugin("p")) is True
-    assert mgr._status["p"] is PluginStatus.STOPPED
+    assert mgr._status["p"] is PluginBaseStatus.STOPPED
     assert plugin.stopped_at > 0
 
     class _Bad:
-        status = PluginStatus.INITIALIZED
+        status = PluginBaseStatus.INITIALIZED
         error = None
 
         async def initialize(self):
@@ -133,7 +133,7 @@ def test_plugin_lifecycle_single_authority():
 
     mgr._plugins["bad"] = _Bad()
     assert asyncio.run(mgr.initialize_plugin("bad")) is False
-    assert mgr._status["bad"] is PluginStatus.ERROR
+    assert mgr._status["bad"] is PluginBaseStatus.ERROR
     assert "bad" in mgr._errors
 
 
@@ -217,10 +217,10 @@ def test_builder_hooks_single_authority():
 
 # ---------------------------------------------------------- pii detect
 def test_pii_detect_single_authority():
-    from src.knowledge.pii import KnowledgeSecurityPolicy, PIIType
+    from src.knowledge.pii import KnowledgePiiPolicy, PIIType
 
     assert "_detect_regex" in _src("src/knowledge/pii.py")
-    detector = KnowledgeSecurityPolicy()
+    detector = KnowledgePiiPolicy()
     email = detector._detect_email("mail me at a@b.example please")
     assert email.pii_type is PIIType.EMAIL and email.detected
     assert email.matches == ["a@b.example"]

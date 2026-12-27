@@ -41,11 +41,11 @@ def _manager(tmp_path, policy):
 def test_count_retention_through_ts_core(ts_core, tmp_path):
     from src.backup.backup_manager import (
         BackupType,
-        RetentionPolicy,
+        BackupRetentionPolicy,
         RetentionPolicyType,
     )
 
-    manager = _manager(tmp_path, RetentionPolicy(
+    manager = _manager(tmp_path, BackupRetentionPolicy(
         policy_type=RetentionPolicyType.COUNT_BASED,
         max_backups=3,
         always_keep_full=False,
@@ -59,11 +59,11 @@ def test_count_retention_through_ts_core(ts_core, tmp_path):
 def test_time_retention_and_keep_full_through_ts_core(ts_core, tmp_path):
     from src.backup.backup_manager import (
         BackupType,
-        RetentionPolicy,
+        BackupRetentionPolicy,
         RetentionPolicyType,
     )
 
-    manager = _manager(tmp_path, RetentionPolicy(
+    manager = _manager(tmp_path, BackupRetentionPolicy(
         policy_type=RetentionPolicyType.TIME_BASED,
         max_age_days=1,
         always_keep_full=True,
@@ -79,12 +79,12 @@ def test_core_unavailable_fails_closed_deletes_nothing(monkeypatch, tmp_path):
     import src.dual_engine.backup_retention as contract
     from src.backup.backup_manager import (
         BackupType,
-        RetentionPolicy,
+        BackupRetentionPolicy,
         RetentionPolicyType,
     )
     from src.dual_engine.computer import SidecarUnavailableError
 
-    manager = _manager(tmp_path, RetentionPolicy(
+    manager = _manager(tmp_path, BackupRetentionPolicy(
         policy_type=RetentionPolicyType.COUNT_BASED,
         max_backups=7,
         always_keep_full=False,

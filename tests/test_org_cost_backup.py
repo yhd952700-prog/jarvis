@@ -27,7 +27,7 @@ from src.backup.backup_manager import (
     BackupType,
     BackupSource,
     BackupStatus,
-    RetentionPolicy,
+    BackupRetentionPolicy,
     RetentionPolicyType,
     BackupManager,
     RestoreStatus,
@@ -320,7 +320,7 @@ class TestBackupManager:
         manager = BackupManager(
             backup_dir=backup_dir,
             source_paths={BackupSource.CONFIG: source_dir},
-            retention_policy=RetentionPolicy(
+            retention_policy=BackupRetentionPolicy(
                 policy_type=RetentionPolicyType.COUNT_BASED,
                 max_backups=3,
                 always_keep_full=False,

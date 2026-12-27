@@ -120,3 +120,27 @@ DTO/枚举/ORM 行/私有类，职责域内自洽）。本批处置权威类六�
 守卫 `tests/test_dedup_check_g_guards.py`（先红 2 后绿）。
 剩余如实：同名 106 组其余多为域内 DTO/枚举/ORM/私有，
 后续逐组复审；A57/B1/C44 不清零，B15 真门不变。
+
+## dedup-check-h 同名组续批（2026-12-26）
+复扫 src 顶层类 3957 个、唯一名 3832、同名 99 组。本批处置
+权威类六组，规范名各恰一份，生产调用方全迁：
+- RetentionPolicy 唯一 `src/kernels/retention/policy`（保留裁决
+  ABC）；备份保留 →`BackupRetentionPolicy`。
+- KnowledgeSecurityPolicy 唯一 `src/knowledge/security`（访问门）；
+  PII 检测/脱敏 →`KnowledgePiiPolicy`
+  （`get/set_knowledge_pii_policy` 同步改名）。
+- ProviderType/ProviderCapabilities 唯一 `src/ai/providers`
+  （真客户端）；网关适配 →`GatewayProviderType/
+  GatewayProviderCapabilities`（model_router 消费方同步）。
+- PluginStatus 唯一 `src/kernels/plugin`（登记生命周期）；
+  插件基类 →`PluginBaseStatus`。
+- ModelStatus 唯一 `src/models/registry`（版本/定价登记）；
+  网关扩展登记 →`GatewayModelStatus`。
+- HealthStatus/CheckType 唯一 `src/health/health_check`；
+  CLI 健康 →`CliHealthStatus/CliCheckType`。
+- BackupType/BackupStatus/BackupSource 唯一
+  `src/backup/backup_manager`（文件备份权威）；CLI 兼容枚举
+  →`CliBackupType/CliBackupStatus/CliBackupSource`。
+守卫 `tests/test_dedup_check_h_guards.py`（先红 2 后绿）。
+剩余如实：同名 99 组其余多为域内 DTO/枚举/ORM/私有，
+后续逐组复审；A57/B1/C44 不清零，B15 真门不变。

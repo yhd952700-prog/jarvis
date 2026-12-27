@@ -167,7 +167,7 @@ def _text_or_empty(value: Any) -> str:
     return ""
 
 
-class KnowledgeSecurityPolicy:
+class KnowledgePiiPolicy:
     """Security policy for knowledge base operations.
 
     Defines access control, PII handling, and redaction rules for knowledge base interactions.
@@ -357,31 +357,31 @@ class KnowledgeSecurityPolicy:
 
 
 # Module-level convenience functions
-_default_policy: Optional[KnowledgeSecurityPolicy] = None
+_default_policy: Optional[KnowledgePiiPolicy] = None
 
 
-def get_knowledge_security_policy() -> KnowledgeSecurityPolicy:
+def get_knowledge_pii_policy() -> KnowledgePiiPolicy:
     """Get the default knowledge security policy instance."""
     global _default_policy
     if _default_policy is None:
-        _default_policy = KnowledgeSecurityPolicy()
+        _default_policy = KnowledgePiiPolicy()
     return _default_policy
 
 
-def set_knowledge_security_policy(policy: KnowledgeSecurityPolicy) -> None:
+def set_knowledge_pii_policy(policy: KnowledgePiiPolicy) -> None:
     """Set the default knowledge security policy instance.
 
     A garbage policy is refused at set time and the previous policy is
     retained, instead of crashing every later redaction call."""
     global _default_policy
-    if not isinstance(policy, KnowledgeSecurityPolicy):
-        raise TypeError("policy must be a KnowledgeSecurityPolicy")
+    if not isinstance(policy, KnowledgePiiPolicy):
+        raise TypeError("policy must be a KnowledgePiiPolicy")
     _default_policy = policy
 
 
 def redact_text(text: str) -> str:
     """Redact PII from text using the default policy."""
-    return get_knowledge_security_policy().redact_text(text)
+    return get_knowledge_pii_policy().redact_text(text)
 
 
 def detect_pii(text: str) -> Dict[str, Any]:
@@ -391,7 +391,7 @@ def detect_pii(text: str) -> Dict[str, Any]:
     RAG pipeline can subscript it directly (``result["detected"]``,
     ``result["types"]``). The underlying :class:`PIIResult` is converted here.
     """
-    result = get_knowledge_security_policy().detect_pii(text)
+    result = get_knowledge_pii_policy().detect_pii(text)
     return {
         "detected": result.detected,
         "types": [t.value for t in result.pii_types],
@@ -399,13 +399,13 @@ def detect_pii(text: str) -> Dict[str, Any]:
 
 
 __all__ = [
-    "KnowledgeSecurityPolicy",
+    "KnowledgePiiPolicy",
     "PIIType",
     "PIIMatch",
     "PIIResult",
     "REDACTION_TOKEN",
-    "get_knowledge_security_policy",
-    "set_knowledge_security_policy",
+    "get_knowledge_pii_policy",
+    "set_knowledge_pii_policy",
     "redact_text",
     "detect_pii",
 ]

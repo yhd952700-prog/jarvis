@@ -6,23 +6,23 @@ import json
 import pytest
 
 from src.model_gateway.model_registry import (
-    ModelRegistry,
-    RegisteredModel,
+    GatewayModelRegistry,
+    GatewayRegisteredModel,
 )
 from src.model_gateway.provider_adapter import (
-    ProviderCapabilities,
+    GatewayProviderCapabilities,
 )
 
 
 def _model(mid, provider="p1", status="active", **caps):
-    return RegisteredModel(
+    return GatewayRegisteredModel(
         model_id=mid, provider=provider,
         model_name=mid.upper(), status=status,
-        capabilities=ProviderCapabilities(**caps))
+        capabilities=GatewayProviderCapabilities(**caps))
 
 
 def _registry(tmp_path=None):
-    reg = ModelRegistry(
+    reg = GatewayModelRegistry(
         str(tmp_path / "reg.json") if tmp_path else None)
     reg.register(_model(
         "a", supports_streaming=True,
@@ -94,7 +94,7 @@ def test_merge_disk_models_order_deleted_grouping(tmp_path):
 
 
 def test_merge_legacy_list_and_falsy_grouping(tmp_path):
-    reg = ModelRegistry(str(tmp_path / "reg.json"))
+    reg = GatewayModelRegistry(str(tmp_path / "reg.json"))
     disk = {"models": [
         {"model_id": "x", "provider": "", "status": None},
         {"provider": "p1"},

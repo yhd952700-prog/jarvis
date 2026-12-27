@@ -489,7 +489,7 @@ class RetentionPolicyType(str, Enum):
 
 
 @dataclass
-class RetentionPolicy:
+class BackupRetentionPolicy:
     """Backup retention policy configuration.
 
     Attributes:
@@ -804,7 +804,7 @@ class BackupManager:
     backup_dir: Path
     source_paths: Dict[BackupSource, Path] = field(default_factory=dict)
     backups: Dict[str, BackupMetadata] = field(default_factory=dict)
-    retention_policy: RetentionPolicy = field(default_factory=RetentionPolicy)
+    retention_policy: BackupRetentionPolicy = field(default_factory=BackupRetentionPolicy)
     compression_level: int = 6
     encryption_enabled: bool = False
     encryption_key: Optional[bytes] = None
@@ -844,7 +844,7 @@ class BackupManager:
             source_paths[source] = Path(path_text)
         if not isinstance(self.backups, dict):
             raise ValueError("invalid backup manager shape")
-        if not isinstance(self.retention_policy, RetentionPolicy):
+        if not isinstance(self.retention_policy, BackupRetentionPolicy):
             raise ValueError("invalid backup manager shape")
         compression_level = judged_count(self.compression_level)
         if compression_level is None or not 1 <= compression_level <= 9:

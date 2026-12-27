@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from src.knowledge import pii
-from src.knowledge.pii import KnowledgeSecurityPolicy, PIIType
+from src.knowledge.pii import KnowledgePiiPolicy, PIIType
 from src.knowledge.security import KnowledgeSecurityPolicy as GatePolicy
 
 
@@ -27,7 +27,7 @@ class TestRedactionActuallyRewritesText:
 
     def test_detect_returns_spans_and_list_matches(self):
         text = "手机号 13900001111"
-        result = KnowledgeSecurityPolicy().detect_pii(text)
+        result = KnowledgePiiPolicy().detect_pii(text)
         assert PIIType.PHONE in result.pii_types
         phone = result.matches[PIIType.PHONE]
         assert isinstance(phone.matches, list)
@@ -48,7 +48,7 @@ class TestNameDetectionIsConservative:
 
     def test_ordinary_capitalised_words_are_not_treated_as_names(self):
         text = "Python Is A Programming Language. Monday Is A Day Of The Week."
-        result = KnowledgeSecurityPolicy().detect_pii(text)
+        result = KnowledgePiiPolicy().detect_pii(text)
         assert PIIType.NAME not in result.pii_types
         assert result.redacted_text == text
 

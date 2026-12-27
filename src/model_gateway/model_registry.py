@@ -30,7 +30,7 @@ from src.common.atomic_write import (
     read_text_with_retry,
 )
 
-from .provider_adapter import ProviderCapabilities
+from .provider_adapter import GatewayProviderCapabilities
 
 #: 同进程内多个 registry 实例（以及多 worker 进程）的写入串行锁。
 _PROCESS_WRITE_LOCK = threading.Lock()
@@ -111,7 +111,7 @@ class GatewayRegisteredModel:
         provider: str,
         model_name: str,
         version: str = "1.0.0",
-        capabilities: Optional[ProviderCapabilities] = None,
+        capabilities: Optional[GatewayProviderCapabilities] = None,
         status: str = "active",
         owner: Optional[str] = None,
     ):
@@ -119,7 +119,7 @@ class GatewayRegisteredModel:
         self.provider = provider
         self.model_name = model_name
         self.version = version
-        self.capabilities = capabilities or ProviderCapabilities()
+        self.capabilities = capabilities or GatewayProviderCapabilities()
         self.status = status
         self.owner = owner
         self.created_at = datetime.now(timezone.utc)
@@ -153,8 +153,8 @@ class GatewayRegisteredModel:
     def from_dict(cls, data: Dict[str, Any]) -> GatewayRegisteredModel:
         """Create from dictionary."""
         caps_data = data.get("capabilities", {})
-        from .provider_adapter import ProviderCapabilities
-        caps = ProviderCapabilities(
+        from .provider_adapter import GatewayProviderCapabilities
+        caps = GatewayProviderCapabilities(
             supports_streaming=caps_data.get("supports_streaming", False),
             supports_structured_output=caps_data.get("supports_structured_output", False),
             supports_function_calling=caps_data.get("supports_function_calling", False),

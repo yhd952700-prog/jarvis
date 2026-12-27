@@ -42,7 +42,7 @@ _UNPROBED_MESSAGE = (
 
 def _status_fact(status: Any) -> Any:
     """Typed IPC fact for a component status value."""
-    if isinstance(status, HealthStatus):
+    if isinstance(status, CliHealthStatus):
         return status.value
     if status is None or isinstance(status, (str, bool, int)):
         return status
@@ -67,7 +67,7 @@ def _judge(statuses: list[Any], process_present: bool = False,
 
 
 def _probe_status(kind: str, ok: bool,
-                  used_fraction: float | None = None) -> HealthStatus:
+                  used_fraction: float | None = None) -> CliHealthStatus:
     if used_fraction is None:
         fraction: Any = None
     elif used_fraction != used_fraction:
@@ -81,7 +81,7 @@ def _probe_status(kind: str, ok: bool,
     verdict = _call("probe", {
         "probe_kind": kind, "ok": ok, "used_fraction": fraction,
     })
-    return HealthStatus(verdict["status"])
+    return CliHealthStatus(verdict["status"])
 
 
 def _probe_process() -> ComponentHealth:
@@ -125,7 +125,7 @@ def _probe_disk() -> ComponentHealth:
         )
 
 
-class HealthStatus(str, Enum):
+class CliHealthStatus(str, Enum):
     """Overall health status."""
     HEALTHY = "healthy"
     DEGRADED = "degraded"
@@ -133,7 +133,7 @@ class HealthStatus(str, Enum):
     UNKNOWN = "unknown"
 
 
-class CheckType(str, Enum):
+class CliCheckType(str, Enum):
     """Types of health checks."""
     LIVENESS = "liveness"
     READINESS = "readiness"
@@ -144,7 +144,7 @@ class CheckType(str, Enum):
 class ComponentHealth:
     """Health status of a single component."""
     name: str
-    status: HealthStatus
+    status: CliHealthStatus
     message: str = ""
     response_time_ms: float = 0.0
     last_checked: str = field(default_factory=lambda: datetime.utcnow().isoformat())
@@ -154,7 +154,7 @@ class ComponentHealth:
 class HealthHistoryEntry:
     """A historical health check record."""
     timestamp: str
-    overall_status: HealthStatus
+    overall_status: CliHealthStatus
     components: Dict[str, str]
 
 
@@ -171,7 +171,7 @@ class HealthChecker:
     def __init__(self) -> None:
         self._components: Dict[str, ComponentHealth] = {
             name: ComponentHealth(
-                name=name, status=HealthStatus.UNKNOWN, message=_UNPROBED_MESSAGE
+                name=name, status=CliHealthStatus.UNKNOWN, message=_UNPROBED_MESSAGE
             )
             for name in (
                 "database",
@@ -201,14 +201,14 @@ class HealthChecker:
         if len(self._history) > 100:
             self._history = self._history[-100:]
 
-    def _compute_overall(self) -> HealthStatus:
+    def _compute_overall(self) -> CliHealthStatus:
         """Overall health status from components (TS core verdict).
 
         "unknown" is never reported as "healthy": if any component is
         unprobed, the overall status is at best UNKNOWN.
         """
         verdict = _judge([c.status for c in self._components.values()])
-        return HealthStatus(verdict["overall"])
+        return CliHealthStatus(verdict["overall"])
 
     def run_check(self) -> Dict[str, Any]:
         """Run a full health check on all components.
@@ -381,7 +381,7 @@ class HealthChecker:
         comp = self._components.get(component)
         if not comp:
             raise ValueError(f"Component not found: {component}")
-        comp.status = HealthStatus(status)
+        comp.status = CliHealthStatus(status)
         comp.message = message
         comp.last_checked = datetime.utcnow().isoformat()
         return {

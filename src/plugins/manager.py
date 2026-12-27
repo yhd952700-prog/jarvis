@@ -27,7 +27,7 @@ from src.common.atomic_write import (
     read_text_with_retry,
 )
 
-from ..plugins.base import Plugin, PluginMetadata, PluginLoadError, PluginStatus
+from ..plugins.base import Plugin, PluginMetadata, PluginLoadError, PluginBaseStatus
 from ..config_manager import ConfigManager
 from ..common.plugin_value import (
     capabilities_or_empty, label_or_none, plugin_id_or_none,
@@ -255,7 +255,7 @@ class PluginManager:
 
             # Store plugin
             self._plugins[plugin_name] = plugin
-            self._status[plugin_name] = PluginStatus.LOADED
+            self._status[plugin_name] = PluginBaseStatus.LOADED
 
             # Save state
             self._save_state()
@@ -266,13 +266,13 @@ class PluginManager:
         except PluginLoadError as e:
             message = _friendly_plugin_error(plugin_name, e, "加载")
             self._errors[plugin_name] = message
-            self._status[plugin_name] = PluginStatus.ERROR
+            self._status[plugin_name] = PluginBaseStatus.ERROR
             print(f"Failed to load plugin {plugin_name}: {message}")
             return False
         except Exception as e:
             message = _friendly_plugin_error(plugin_name, e, "加载")
             self._errors[plugin_name] = message
-            self._status[plugin_name] = PluginStatus.ERROR
+            self._status[plugin_name] = PluginBaseStatus.ERROR
             print(f"Unexpected error loading plugin {plugin_name}: {message}")
             return False
 
@@ -329,7 +329,7 @@ class PluginManager:
 
     async def _lifecycle_plugin(
         self, plugin_name: str, action: str, *, stage: str,
-        status: "PluginStatus", stamp_attr: str, done_word: str,
+        status: "PluginBaseStatus", stamp_attr: str, done_word: str,
         ensure_initialized: bool = False,
     ) -> bool:
         """initialize/start/stop 唯一判定（backend-five25）：未加载回
@@ -342,7 +342,7 @@ class PluginManager:
 
         plugin = self._plugins[plugin_name]
 
-        if ensure_initialized and plugin.status != PluginStatus.INITIALIZED:
+        if ensure_initialized and plugin.status != PluginBaseStatus.INITIALIZED:
             result = await self.initialize_plugin(plugin_name)
             if not result:
                 return False
@@ -360,7 +360,7 @@ class PluginManager:
         except Exception as e:
             message = _friendly_plugin_error(plugin_name, e, stage)
             plugin.error = message
-            self._status[plugin_name] = PluginStatus.ERROR
+            self._status[plugin_name] = PluginBaseStatus.ERROR
             self._errors[plugin_name] = message
             print(f"Failed to {action} plugin {plugin_name}: {message}")
             return False
@@ -373,7 +373,7 @@ class PluginManager:
         """
         return await self._lifecycle_plugin(
             plugin_name, "initialize", stage="初始化",
-            status=PluginStatus.INITIALIZED, stamp_attr="initialized_at",
+            status=PluginBaseStatus.INITIALIZED, stamp_attr="initialized_at",
             done_word="initialized",
         )
 
@@ -385,7 +385,7 @@ class PluginManager:
         """
         return await self._lifecycle_plugin(
             plugin_name, "start", stage="启动",
-            status=PluginStatus.STARTED, stamp_attr="started_at",
+            status=PluginBaseStatus.STARTED, stamp_attr="started_at",
             done_word="started", ensure_initialized=True,
         )
 
@@ -397,7 +397,7 @@ class PluginManager:
         """
         return await self._lifecycle_plugin(
             plugin_name, "stop", stage="停止",
-            status=PluginStatus.STOPPED, stamp_attr="stopped_at",
+            status=PluginBaseStatus.STOPPED, stamp_attr="stopped_at",
             done_word="stopped",
         )
 

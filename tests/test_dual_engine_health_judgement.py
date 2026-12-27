@@ -25,7 +25,7 @@ def ts_core(monkeypatch):
 
 
 def test_health_judgement_through_ts_core(ts_core):
-    from src.cli.health_commands import HealthChecker, HealthStatus
+    from src.cli.health_commands import HealthChecker, CliHealthStatus
 
     checker = HealthChecker()
     status = checker.get_status()
@@ -42,7 +42,7 @@ def test_health_judgement_through_ts_core(ts_core):
         checker.set_component_status(name, "healthy")
     assert checker.get_status()["overall_status"] == "healthy"
     assert checker.check_readiness()["ready"] is True
-    checker._components["process"].status = HealthStatus.UNHEALTHY
+    checker._components["process"].status = CliHealthStatus.UNHEALTHY
     liveness = checker.check_liveness()
     assert liveness["status"] == "dead"
     assert liveness["alive"] is False

@@ -28,7 +28,7 @@ from .model_registry_extended import (
     Capability,
     ModelDictMixin,
     ModelTier,
-    ModelStatus,
+    GatewayModelStatus,
     RegisteredModelExtended,
     TaskType,
 )
@@ -437,7 +437,7 @@ class SmartRouter(ModelDictMixin):
         eligible: List[RegisteredModelExtended] = []
         for model in self._models.values():
             # Status check
-            if model.status != ModelStatus.ACTIVE:
+            if model.status != GatewayModelStatus.ACTIVE:
                 continue
 
             # Circuit breaker check
@@ -894,7 +894,7 @@ class SmartRouter(ModelDictMixin):
             "active_models": sum(
                 1
                 for m in self._models.values()
-                if m.status == ModelStatus.ACTIVE
+                if m.status == GatewayModelStatus.ACTIVE
             ),
             "rules_count": len(self._rules),
             "default_strategy": self._default_strategy.value,
