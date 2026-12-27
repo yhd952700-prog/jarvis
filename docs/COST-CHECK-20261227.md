@@ -51,3 +51,32 @@ ruff F,E9 净。
 备份+清单+CI 绿轮，本线未删数据）。如实未验：
 CI 终态、全量 conftest、常驻旧树、Windows 真机、
 真模型结算。
+
+## 续批 b（同日）
+
+范围：成本异常适配面（`src/ai/cost_anomaly.py`）残留形状；
+TS 分档判定、CostOptimizer、双 CostManager、预算/提醒/
+账本已判定面未重做，探针先实证。
+
+真缺陷：天文 int 账行 OverflowError 整扫崩；裸串/dict/
+None rows 逐字迭代或崩；容器/bool/NaN min_days/threshold
+崩或骑行 IPC（threshold 错误回吐原值）；rows_truncated=
+"false" 读 True；容器 today 崩；十万字 actor 骑行报告；
+scan_and_pause paused="false" 读已暂停（假暂停）、容器
+delegated_to 骑行、非 dict 结果崩；核心 verdict 盲信
+（容器 tier/median 骑行、缺行 KeyError、无 median 的
+anomaly 崩）。
+
+修复：判定扩唯一权威 `src/common/cost_value.py`
+（min_days/threshold/actor/verdict 清洗，旗标委托
+restart_value.judged_flag、金额委托 money_amount）；
+入参垃圾中性 ValueError 零回吐；verdict 词表外 tier 降
+insufficient_data、无判定 median 的 anomaly 不暂停；
+存量坏行只计数不回写不删。
+
+验证：守卫 `tests/test_cost_check_b_20261227.py` 先红 7
+后绿 7；回归 cost 20261226/27+anomaly-small+residual
+23 passed（--noconftest 高载标注，终态以 CI 为准）；
+ruff F,E9 净。未验：CI 终态、全量 conftest、常驻旧树、
+Windows 真机、真 sidecar 分档（本地缺 portalocker，
+守卫 mock 判定面）。

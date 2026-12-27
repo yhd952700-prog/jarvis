@@ -290,3 +290,77 @@ def cost_metadata_or_empty(value: Any) -> dict:
 
     cleaned = judged_jsonable(value)
     return cleaned if isinstance(cleaned, dict) else {}
+
+
+#: Anomaly adapter faces (cost-check-b 2026-12-27): the
+#: cost-anomaly adapter trusted caller/verdict shapes --
+#: huge-int ledger cost OverflowError'd the scan, bare-string
+#: rows iterated garbage, container threshold echoed in the
+#: error, "false" truncated/paused flags read True (fake
+#: pause), 100k actor rode to the report, verdict container
+#: tier/median rode out or KeyError'd.
+COST_ANOMALY_TIERS = ("ready", "degraded", "not_configured")
+COST_ANOMALY_BOT_TIERS = ("anomaly", "normal", "insufficient_data")
+COST_ANOMALY_BASES = ("full_series", "leave_one_out_baseline_outlier")
+MAX_COST_ANOMALY_DAYS = 366
+MAX_COST_ANOMALY_THRESHOLD = 1000.0
+
+
+def cost_anomaly_min_days_or_none(value: Any) -> Optional[int]:
+    """True-int sample floor in [1, 366]; bool/str refuse."""
+    return cost_count_or_none(
+        value, minimum=1, cap=MAX_COST_ANOMALY_DAYS)
+
+
+def cost_anomaly_threshold_or_none(value: Any) -> Optional[float]:
+    """Finite positive z threshold; container/NaN refuse."""
+    amount = cost_money_or_none(value)
+    if amount is None or amount <= 0 or (
+            amount > MAX_COST_ANOMALY_THRESHOLD):
+        return None
+    return amount
+
+
+def cost_anomaly_actor_or_empty(value: Any) -> str:
+    """Bounded single-line bot label, else empty (unattributed)."""
+    return cost_label_or_none(
+        value, MAX_COST_ENTITY_CHARS) or ""
+
+
+def cost_anomaly_verdict_or_none(value: Any) -> Optional[dict]:
+    """Cleaned core verdict, else None (fail closed).
+
+    Overall tier must be in vocabulary and bots a list; each
+    bot row keeps only a vocabulary tier, finite non-negative
+    median/mean pair and vocabulary basis. An anomaly row
+    without a judged median downgrades to insufficient_data
+    (never a pause on unjudged numbers)."""
+    if not isinstance(value, dict):
+        return None
+    tier = value.get("tier")
+    bots = value.get("bots")
+    if tier not in COST_ANOMALY_TIERS or not isinstance(bots, list):
+        return None
+    cleaned = {}
+    for item in bots:
+        if not isinstance(item, dict):
+            continue
+        index = cost_count_or_none(item.get("index"), cap=10_000_000)
+        if index is None or index in cleaned:
+            continue
+        bot_tier = item.get("tier")
+        if bot_tier not in COST_ANOMALY_BOT_TIERS:
+            bot_tier = "insufficient_data"
+        entry: dict = {"tier": bot_tier}
+        median = cost_money_or_none(item.get("median_daily_cost"))
+        mean = cost_money_or_none(item.get("mean_daily_cost"))
+        if median is not None and mean is not None:
+            entry["median_daily_cost"] = median
+            entry["mean_daily_cost"] = mean
+        elif bot_tier == "anomaly":
+            entry["tier"] = "insufficient_data"
+        basis = item.get("judgement_basis")
+        if basis in COST_ANOMALY_BASES:
+            entry["judgement_basis"] = basis
+        cleaned[index] = entry
+    return {"tier": tier, "bots": cleaned}

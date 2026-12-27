@@ -74,7 +74,10 @@ def _known_cost(value: Any) -> float | None:
     """
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    cost = float(value)
+    try:
+        cost = float(value)
+    except OverflowError:
+        return None
     if not math.isfinite(cost) or cost < 0:
         return None
     return cost
@@ -89,6 +92,25 @@ def scan_cost_anomaly(
     today: datetime.date | None = None,
 ) -> Dict[str, Any]:
     """按员工日花费序列判突增；只读判定，不执行暂停。"""
+    from src.common.cost_value import (
+        cost_anomaly_actor_or_empty,
+        cost_anomaly_min_days_or_none,
+        cost_anomaly_threshold_or_none,
+        cost_anomaly_verdict_or_none,
+    )
+    from src.common.restart_value import judged_flag
+
+    if not isinstance(rows, (list, tuple)):
+        raise ValueError("rows must be a list of usage rows")
+    judged_min_days = cost_anomaly_min_days_or_none(min_days)
+    if judged_min_days is None:
+        raise ValueError("min_days must be an int in [1, 366]")
+    judged_threshold = cost_anomaly_threshold_or_none(threshold)
+    if judged_threshold is None:
+        raise ValueError("threshold must be finite and positive")
+    if today is not None and not isinstance(today, datetime.date):
+        raise ValueError("today must be a date")
+    rows_truncated = judged_flag(rows_truncated)
     # Future-dated spend is a corrupt ledger row, never the
     # judged last day: it counts unattributed/degrading like
     # other corrupt rows. One grace day covers timezone edges
@@ -104,8 +126,7 @@ def scan_cost_anomaly(
             unknown_rows += 1
             unattributed_rows += 1
             continue
-        actor = row.get("actor")
-        bot = actor.strip() if isinstance(actor, str) else ""
+        bot = cost_anomaly_actor_or_empty(row.get("actor"))
         day = _day(row)
         if not bot or not day or (
                 datetime.date.fromisoformat(day) > horizon):
@@ -162,8 +183,8 @@ def scan_cost_anomaly(
         {
             "space_id": GLOBAL_SPACE,
             "cost_anomaly_space_id": GLOBAL_SPACE,
-            "min_days": int(min_days),
-            "threshold": float(threshold),
+            "min_days": judged_min_days,
+            "threshold": judged_threshold,
             "absolute_floor": ABSOLUTE_FLOOR_USD,
             "zero_filled_days": zero_filled_days,
             "known_rows": known_rows,
@@ -175,14 +196,18 @@ def scan_cost_anomaly(
             ],
         },
     )
-    judged = {int(item["index"]): item for item in verdict["bots"]}
+    cleaned = cost_anomaly_verdict_or_none(verdict)
+    if cleaned is None:
+        raise ValueError("cost anomaly verdict shape invalid")
+    verdict = cleaned
+    judged = verdict["bots"]
     bots: List[Dict[str, Any]] = []
     anomalies: List[Dict[str, Any]] = []
     for index, bot in enumerate(ordered):
         days = sorted(per_bot[bot])
         series = series_by_bot[bot]
         calendar_days = len(series)
-        item = judged[index]
+        item = judged.get(index, {"tier": "insufficient_data"})
         entry: Dict[str, Any] = {
             "bot_id": bot,
             "days": calendar_days,
@@ -196,7 +221,7 @@ def scan_cost_anomaly(
                 float(item["mean_daily_cost"]), 6)
         entry["tier"] = item["tier"]
         if "judgement_basis" in item:
-            entry["judgement_basis"] = str(item["judgement_basis"])
+            entry["judgement_basis"] = item["judgement_basis"]
         bots.append(entry)
         if item["tier"] == "anomaly":
             anomalies.append({
@@ -249,11 +274,18 @@ def scan_and_pause(
     for anomaly in report["anomalies"]:
         result = control_fn(
             anomaly["bot_id"], "pause", actor=actor, store=store)
+        from src.common.cost_value import cost_label_or_none
+        from src.common.restart_value import judged_flag
+
+        if not isinstance(result, dict):
+            result = {}
         actions.append({
             "bot_id": anomaly["bot_id"],
             "action": "pause",
-            "paused": bool(result.get("paused")),
-            "delegated_to": result.get("delegated_to", ""),
+            "paused": judged_flag(result.get("paused")),
+            "delegated_to": cost_label_or_none(
+                result.get("delegated_to"), 128,
+                required=False) or "",
             "reason": (
                 f"cost spike {anomaly['cost']} on {anomaly['day']} "
                 f"(median {anomaly['median_daily_cost']})"
