@@ -21,6 +21,7 @@ from enum import Enum
 from typing import Any, ClassVar, Optional
 
 from .breach import BreachDeadlineMixin, BreachWindowMixin
+from src.common.export_value import clean_export_value
 from src.common.compliance_value import (
     compliance_count, compliance_details, compliance_enum,
     compliance_enum_list, compliance_epoch, compliance_flag, compliance_id,
@@ -373,6 +374,17 @@ class DataSubjectRightsManager:
 
     # ---- Right-specific operations ----
 
+    def _clean_user_data(self, user_id: Any) -> dict[str, Any]:
+        """导出读面唯一清洗（export-check e）：存量篡改表读空、
+        敏感键剥离、非 JSON 值读 None、深拷贝绝不活别名。"""
+        uid = compliance_id(user_id)
+        if uid is None or not isinstance(self._user_data, dict):
+            return {}
+        raw = self._user_data.get(uid)
+        if not isinstance(raw, dict):
+            return {}
+        return clean_export_value(raw)
+
     def get_data_for_access(self, user_id: str) -> dict[str, Any]:
         """Compile all personal data for a data subject access request.
 
@@ -380,12 +392,10 @@ class DataSubjectRightsManager:
         about the user.
         """
         uid = compliance_id(user_id)
-        user_data = self._user_data.get(uid, {}) if uid else {}
-        if not isinstance(user_data, dict):
-            user_data = {}
+        user_data = self._clean_user_data(user_id)
         return {
             "user_id": uid,
-            "data_categories": [k for k in user_data if isinstance(k, str)],
+            "data_categories": list(user_data),
             "data": user_data,
             "generated_at": time.time(),
             "format": "json",
@@ -398,9 +408,7 @@ class DataSubjectRightsManager:
         their activities.
         """
         uid = compliance_id(user_id)
-        user_data = self._user_data.get(uid, {}) if uid else {}
-        if not isinstance(user_data, dict):
-            user_data = {}
+        user_data = self._clean_user_data(user_id)
         try:
             fmt = compliance_optional_text(format, "format") or "json"
         except ValueError:
@@ -410,7 +418,7 @@ class DataSubjectRightsManager:
             "export_format": fmt,
             "exported_at": time.time(),
             "data": user_data,
-            "portable_fields": [k for k in user_data if isinstance(k, str)],
+            "portable_fields": list(user_data),
         }
 
     def erase_data(
@@ -462,9 +470,11 @@ class DataSubjectRightsManager:
         uid = compliance_text(user_id, "user id")
         if not isinstance(data, dict):
             raise ValueError("invalid compliance user data")
+        if not isinstance(self._user_data, dict):
+            self._user_data = {}
         if uid not in self._user_data or not isinstance(self._user_data[uid], dict):
             self._user_data[uid] = {}
-        self._user_data[uid].update(data)
+        self._user_data[uid].update(clean_export_value(data))
 
 
 # ---------------------------------------------------------------------------
@@ -841,9 +851,12 @@ class ProcessingRecordsManager:
 
         Returns a structured report suitable for regulatory review.
         """
+        rows = (list(self._records.values())[:10000]
+                if isinstance(self._records, dict) else [])
         active = [
-            r for r in self._records.values()
-            if r.ended_at is None
+            r for r in rows
+            if isinstance(r, DataProcessingRecord)
+            and r.ended_at is None
             and valid_enum_member(r.activity_type, ProcessingActivityType)
             and isinstance(r.data_categories, (list, tuple))
         ]
@@ -858,11 +871,34 @@ class ProcessingRecordsManager:
                     by_category[cat.value] = by_category.get(cat.value, 0) + 1
 
         return {
-            "total_records": len(self._records),
+            "total_records": len(rows),
             "active_records": len(active),
             "by_activity_type": by_type,
             "by_data_category": by_category,
-            "records": [r.__dict__ for r in active],
+            "records": [clean_export_value({
+                "record_id": compliance_id(r.record_id),
+                "controller": compliance_id(r.controller),
+                "processor": compliance_id(r.processor),
+                "activity_type": r.activity_type.value,
+                "data_categories": [
+                    c.value for c in r.data_categories
+                    if valid_enum_member(c, DataCategory)],
+                "data_subjects": compliance_str_list(r.data_subjects),
+                "purposes": compliance_str_list(r.purposes),
+                "recipients": compliance_str_list(r.recipients),
+                "transfers_to_third_countries": compliance_str_list(
+                    r.transfers_to_third_countries),
+                "retention_period": compliance_id(r.retention_period),
+                "security_measures": compliance_str_list(
+                    r.security_measures),
+                "legal_basis": compliance_id(r.legal_basis),
+                "started_at": compliance_epoch(r.started_at),
+                "ended_at": compliance_epoch(r.ended_at),
+                "description": compliance_id(r.description)
+                if isinstance(r.description, str) else {},
+                "risk_level": r.risk_level
+                if r.risk_level in ("low", "medium", "high") else "medium",
+            }) for r in active],
             "generated_at": time.time(),
         }
 
