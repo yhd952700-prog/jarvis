@@ -111,7 +111,7 @@ def test_storage_entry_and_memory_backend_nan():
     with pytest.raises(ValueError):
         backend.put("k", 1, ttl=math.nan)
     backend.put("k", 1, ttl=3600)
-    backend._entries["k"]["expiry"] = math.nan
+    backend._entries["k"].expiry = math.nan
     assert backend.contains("k") is False
     assert backend.cleanup() == 1
 

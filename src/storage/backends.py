@@ -14,6 +14,9 @@ import json
 from src.common.atomic_write import atomic_write_text
 from src.common.expiry import epoch_expired, finite_ttl
 from src.common.ttl_value import judged_ttl, ttl_or_raise
+from src.common.storage_value import (
+    storage_count, storage_json_value, storage_key_or_none,
+    storage_key_or_raise, storage_tags, storage_timestamp)
 from src.common.hash_chain import DEFAULT_HASH_ALG, HashChainStoreMixin
 import time
 
@@ -70,13 +73,15 @@ class StorageEntry:
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "StorageEntry":
-        """Create StorageEntry from dictionary."""
+        """Create StorageEntry from dictionary (garbage never rides)."""
+        if not isinstance(data, dict):
+            raise ValueError("storage entry must be a mapping")
         return cls(
-            key=data.get("key", ""),
+            key=storage_key_or_none(data.get("key")) or "",
             value=data.get("value"),
-            created_at=data.get("created_at", time.time()),
-            updated_at=data.get("updated_at", time.time()),
-            tags=data.get("tags", {}),
+            created_at=storage_timestamp(data.get("created_at")),
+            updated_at=storage_timestamp(data.get("updated_at")),
+            tags=storage_tags(data.get("tags")),
             ttl=data.get("ttl"),
         )
 
@@ -95,17 +100,20 @@ class StorageStats:
     @property
     def utilization(self) -> float:
         """Calculate utilization ratio."""
-        if self.max_size == 0:
+        current = storage_count(self.current_size)
+        maximum = storage_count(self.max_size)
+        if maximum == 0:
             return 0.0
-        return self.current_size / self.max_size
+        return min(current / maximum, 1.0)
 
     @property
     def hit_rate(self) -> float:
         """Calculate hit rate."""
-        total = self.hit_count + self.miss_count
+        hits = storage_count(self.hit_count)
+        total = hits + storage_count(self.miss_count)
         if total == 0:
             return 0.0
-        return self.hit_count / total
+        return hits / total
 
 
 # ==================== Storage Backend Interface ====================
@@ -165,6 +173,8 @@ class JSONFileBackend(HashChainStoreMixin, StorageBackend[StorageEntry]):
     _hash_chain_records_attr = "_entries"
 
     def __init__(self, storage_path: str = "data/storage/entries.json"):
+        if not isinstance(storage_path, (str, Path)):
+            raise ValueError("storage path must be text")
         self.storage_path = Path(storage_path)
         self.storage_path.parent.mkdir(parents=True, exist_ok=True)
         self._entries: Dict[str, StorageEntry] = {}
@@ -195,13 +205,26 @@ class JSONFileBackend(HashChainStoreMixin, StorageBackend[StorageEntry]):
             try:
                 with open(self.storage_path, 'r', encoding='utf-8') as f:
                     data = json.load(f)
-                self._entries = {
-                    k: StorageEntry.from_dict(v) for k, v in data.get("entries", {}).items()
-                }
-                self._hash_chain = data.get("hash_chain")
+                if not isinstance(data, dict):
+                    raise ValueError("storage envelope must be a mapping")
+                raw_entries = data.get("entries", {})
+                if not isinstance(raw_entries, dict):
+                    raw_entries = {}
+                # One bad row is skipped, never empties the whole store.
+                self._entries = {}
+                for k, v in raw_entries.items():
+                    if not isinstance(k, str) or not isinstance(v, dict):
+                        continue
+                    entry = StorageEntry.from_dict(v)
+                    entry.key = k  # envelope key wins over row garbage
+                    self._entries[k] = entry
+                chain = data.get("hash_chain")
+                self._hash_chain = chain if isinstance(chain, list) and all(
+                    isinstance(h, str) for h in chain) else None
                 # P0-8c: NO default fallback. An envelope that declares
                 # no algorithm is UNVERIFIED, never silently read as sha256.
-                self._hash_alg = data.get("hash_alg")
+                alg = data.get("hash_alg")
+                self._hash_alg = alg if isinstance(alg, str) and alg else None
                 if self._hash_alg and (
                     not self._hash_chain or len(self._hash_chain) != len(self._entries)
                 ):
@@ -235,6 +258,8 @@ class JSONFileBackend(HashChainStoreMixin, StorageBackend[StorageEntry]):
 
     def get(self, key: str) -> Optional[StorageEntry]:
         """Get an entry by key."""
+        if storage_key_or_none(key) is None:
+            return None
         entry = self._entries.get(key)
         if entry and entry.is_expired():
             # Remove expired entry
@@ -249,11 +274,15 @@ class JSONFileBackend(HashChainStoreMixin, StorageBackend[StorageEntry]):
         raw_ttl = ttl if ttl is not None else (
             value.ttl if isinstance(value, StorageEntry) else None)
         judged = ttl_or_raise(raw_ttl, "ttl") if raw_ttl is not None else None
+        key = storage_key_or_raise(key)
+        raw_value = value.value if isinstance(value, StorageEntry) else value
         entry = StorageEntry(
             key=key,
-            value=value.value if isinstance(value, StorageEntry) else value,
+            value=storage_json_value(raw_value),
             created_at=time.time(),
             updated_at=time.time(),
+            tags=storage_tags(value.tags) if isinstance(
+                value, StorageEntry) else {},
             ttl=judged,
         )
         # Update value storage
@@ -262,6 +291,8 @@ class JSONFileBackend(HashChainStoreMixin, StorageBackend[StorageEntry]):
 
     def delete(self, key: str) -> bool:
         """Delete an entry by key."""
+        if storage_key_or_none(key) is None:
+            return False
         if key in self._entries:
             del self._entries[key]
             self._save()
@@ -270,6 +301,8 @@ class JSONFileBackend(HashChainStoreMixin, StorageBackend[StorageEntry]):
 
     def contains(self, key: str) -> bool:
         """Check if key exists and is not expired."""
+        if storage_key_or_none(key) is None:
+            return False
         return key in self._entries and not self._entries[key].is_expired()
 
     def cleanup(self) -> int:
@@ -294,6 +327,16 @@ class JSONFileBackend(HashChainStoreMixin, StorageBackend[StorageEntry]):
             eviction_count=0,
             expired_count=expired,
         )
+
+
+class _TtlWrapper:
+    """Private TTL wrapper: user dicts can never spoof it."""
+
+    __slots__ = ("value", "expiry")
+
+    def __init__(self, value: Any, expiry: float):
+        self.value = value
+        self.expiry = expiry
 
 
 class StorageInMemoryBackend(StorageBackend[Any]):
@@ -328,11 +371,13 @@ class StorageInMemoryBackend(StorageBackend[Any]):
 
     def _is_expired(self, entry: Any) -> bool:
         """TTL wrapper expiry (ttl-check: get/stats enforce it too)."""
-        return isinstance(entry, dict) and "expiry" in entry \
-            and epoch_expired(entry["expiry"])
+        return isinstance(entry, _TtlWrapper) and epoch_expired(entry.expiry)
 
     def get(self, key: str) -> Optional[Any]:
         """Get a value by key (expired == absent, unwrapped)."""
+        if storage_key_or_none(key) is None:
+            self._miss_count += 1
+            return None
         if key in self._entries:
             entry = self._entries[key]
             if self._is_expired(entry):
@@ -340,25 +385,25 @@ class StorageInMemoryBackend(StorageBackend[Any]):
                 self._miss_count += 1
                 return None
             self._hit_count += 1
-            if isinstance(entry, dict) and entry.get("__ttl_wrapper__"):
-                return entry["value"]
+            if isinstance(entry, _TtlWrapper):
+                return entry.value
             return entry
         self._miss_count += 1
         return None
 
     def put(self, key: str, value: Any, ttl: Optional[float] = None) -> None:
         """Put a value."""
-        # Store TTL info if provided
+        key = storage_key_or_raise(key)
         if ttl is not None:
             checked = ttl_or_raise(ttl, "ttl")
-            expiry = time.time() + checked
-            self._entries[key] = {
-                "__ttl_wrapper__": True, "value": value, "expiry": expiry}
+            self._entries[key] = _TtlWrapper(value, time.time() + checked)
         else:
             self._entries[key] = value
 
     def delete(self, key: str) -> bool:
         """Delete a value by key."""
+        if storage_key_or_none(key) is None:
+            return False
         if key in self._entries:
             del self._entries[key]
             return True
@@ -366,21 +411,16 @@ class StorageInMemoryBackend(StorageBackend[Any]):
 
     def contains(self, key: str) -> bool:
         """Check if key exists and is not expired."""
+        if storage_key_or_none(key) is None:
+            return False
         if key in self._entries:
-            entry = self._entries[key]
-            # Check expiry if stored
-            if isinstance(entry, dict) and "expiry" in entry:
-                return not epoch_expired(entry["expiry"])
-            return True
+            return not self._is_expired(self._entries[key])
         return False
 
     def cleanup(self) -> int:
         """Remove expired entries."""
-        expired_keys = []
-        for key, entry in self._entries.items():
-            if isinstance(entry, dict) and "expiry" in entry:
-                if epoch_expired(entry["expiry"]):
-                    expired_keys.append(key)
+        expired_keys = [key for key, entry in self._entries.items()
+                        if self._is_expired(entry)]
 
         for key in expired_keys:
             del self._entries[key]
@@ -420,8 +460,9 @@ def create_backend(backend_type: str, **kwargs) -> StorageBackend:
         return JSONFileBackend(path)
     elif backend_type == "in_memory":
         return StorageInMemoryBackend()
-    else:
-        raise ValueError(f"Unknown backend type: {backend_type}")
+    # Garbage never echoes; sqlalchemy is advertised in the enum but
+    # unbuilt here, so it fails honestly instead of pretending.
+    raise ValueError("unknown storage backend type")
 
 
 # ==================== Repository Pattern ====================
@@ -458,15 +499,44 @@ class Repository(Generic[M]):
         return self.get(key)
 
     def list(self, filters: Optional[Dict[str, Any]] = None) -> List[M]:
-        """List entries with optional filters."""
-        # Basic implementation - get all entries and filter
+        """List entries with optional filters (filters really filter).
+
+        Supported: ``key`` exact text, ``tags`` text->text subset.
+        Unknown filters fail closed instead of returning every row.
+        """
+        if filters is None:
+            filters = {}
+        if not isinstance(filters, dict):
+            raise ValueError("storage filters must be a mapping")
+        unknown = set(filters) - {"key", "tags"}
+        if unknown:
+            raise ValueError("unknown storage filter")
+        want_key = filters.get("key")
+        want_tags = storage_tags(filters.get("tags")) if "tags" in filters else None
+        if "tags" in filters and want_tags != filters.get("tags"):
+            raise ValueError("storage tag filter must be text to text")
         entries = []
-        # We need a way to list all keys - this is backend-dependent
-        # For JSON backend, we can iterate
-        if hasattr(self.backend, '_entries'):
-            for key, entry in self.backend._entries.items():
-                if not entry.is_expired():
-                    entries.append(entry)
+        raw = getattr(self.backend, "_entries", None)
+        if isinstance(raw, dict):
+            for key, entry in raw.items():
+                value = entry.value if isinstance(entry, _TtlWrapper) else entry
+                if isinstance(value, StorageEntry):
+                    if value.is_expired():
+                        continue
+                    candidate = value
+                elif isinstance(self.backend, StorageInMemoryBackend):
+                    if self.backend._is_expired(entry):
+                        continue
+                    candidate = StorageEntry(
+                        key=key, value=value, created_at=0, updated_at=0)
+                else:
+                    continue
+                if want_key is not None and candidate.key != want_key:
+                    continue
+                if want_tags and any(candidate.tags.get(k) != v
+                                     for k, v in want_tags.items()):
+                    continue
+                entries.append(candidate)
         return entries
 
     def count(self, filters: Optional[Dict[str, Any]] = None) -> int:

@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Type, TypeVar, Generic
 from src._time import utc_now
 from src.common.grant_value import grant_id_or_none
 from src.common.query_text import like_contains_pattern
+from src.common.storage_value import storage_identity_or_none
 from sqlalchemy.orm import Session, selectinload
 from sqlalchemy import select, func, and_, or_, desc
 import logging
@@ -58,23 +59,16 @@ class OrmRepository(Generic[T]):
 
     @staticmethod
     def _clamp_limit(limit: Any, default: int = 100) -> int:
-        if isinstance(limit, bool):
+        # True int only: bool/float/string never truncate-accept.
+        if isinstance(limit, bool) or not isinstance(limit, int):
             return default
-        try:
-            value = int(limit)
-        except (TypeError, ValueError, OverflowError):
-            return default
-        return max(1, min(value, 1000))
+        return max(1, min(limit, 1000))
 
     @staticmethod
     def _clamp_offset(offset: Any) -> int:
-        if isinstance(offset, bool):
+        if isinstance(offset, bool) or not isinstance(offset, int):
             return 0
-        try:
-            value = int(offset)
-        except (TypeError, ValueError, OverflowError):
-            return 0
-        return max(0, min(value, 1_000_000))
+        return max(0, min(offset, 1_000_000))
 
     def get_all(self, limit: int = 100, offset: int = 0) -> List[T]:
         """Get all entities."""
@@ -87,7 +81,7 @@ class OrmRepository(Generic[T]):
         """Get non-deleted entities."""
         stmt = (
             select(self._model)
-            .where(not self._model.is_deleted)
+            .where(self._model.is_deleted.is_(False))
             .order_by(desc(self._model.created_at))
             .limit(self._clamp_limit(limit))
         )
@@ -127,6 +121,9 @@ class OrmRepository(Generic[T]):
 
     def create_batch(self, items: List[Dict[str, Any]]) -> List[T]:
         """Create multiple entities in batch."""
+        if not isinstance(items, (list, tuple)) or any(
+                not isinstance(item, dict) for item in items):
+            raise ValueError("batch items must be a list of mappings")
         entities = [self._model(**item) for item in items]
         self._session.add_all(entities)
         self._session.commit()
@@ -135,10 +132,12 @@ class OrmRepository(Generic[T]):
         return entities
 
     def update(self, entity: T, **kwargs) -> T:
-        """Update an entity."""
+        """Update an entity (real columns only, never dunder/attrs)."""
+        columns = self._model.__table__.columns
         for key, value in kwargs.items():
-            if hasattr(entity, key):
-                setattr(entity, key, value)
+            if key not in columns:
+                raise ValueError("unknown update column")
+            setattr(entity, key, value)
         self._session.commit()
         self._session.refresh(entity)
         return entity
@@ -211,9 +210,15 @@ class StorageManager:
 
     def increment_key_usage(self, key_id: str) -> None:
         """Increment usage counter for an API key."""
+        key_id = grant_id_or_none(key_id)
+        if key_id is None:
+            return
         key = self.api_keys.get(key_id)
         if key:
-            key.usage_count += 1
+            count = key.usage_count
+            key.usage_count = (count if isinstance(count, int)
+                               and not isinstance(count, bool)
+                               and count >= 0 else 0) + 1
             key.last_used_at = utc_now()
             self._session.commit()
 
@@ -225,6 +230,10 @@ class StorageManager:
 
     def get_model(self, provider: str, model_name: str) -> Optional[AIModel]:
         """Get a specific model by provider and name."""
+        provider = storage_identity_or_none(provider)
+        model_name = storage_identity_or_none(model_name)
+        if provider is None or model_name is None:
+            return None
         stmt = (
             select(AIModel)
             .where(
@@ -304,6 +313,9 @@ class StorageManager:
 
     def get_plugin_with_versions(self, plugin_name: str) -> Optional[OrmPlugin]:
         """Get plugin with all versions loaded."""
+        plugin_name = storage_identity_or_none(plugin_name)
+        if plugin_name is None:
+            return None
         stmt = (
             select(OrmPlugin)
             .options(selectinload(OrmPlugin.versions))
@@ -323,6 +335,9 @@ class StorageManager:
 
     def get_user_goals(self, user_id: str) -> List[OrmGoal]:
         """Get all goals for a user."""
+        user_id = grant_id_or_none(user_id)
+        if user_id is None:
+            return []
         stmt = select(OrmGoal).where(OrmGoal.user_id == user_id)
         return self._session.execute(stmt).scalars().all()
 
@@ -342,10 +357,12 @@ class StorageManager:
 
     def list_recent_spans(self, limit: int = 100) -> List[OrmSpan]:
         """Get recent spans ordered by start time."""
+        if self._session is None:
+            return []
         stmt = (
             select(OrmSpan)
             .order_by(desc(OrmSpan.start_time))
-            .limit(limit)
+            .limit(OrmRepository._clamp_limit(limit))
         )
         return self._session.execute(stmt).scalars().all()
 
@@ -357,6 +374,9 @@ class StorageManager:
 
     def get_memories_by_user(self, user_id: str) -> List[OrmMemoryItem]:
         """Get memories by user ID."""
+        user_id = grant_id_or_none(user_id)
+        if user_id is None:
+            return []
         stmt = select(OrmMemoryItem).where(OrmMemoryItem.user_id == user_id)
         return self._session.execute(stmt).scalars().all()
 
