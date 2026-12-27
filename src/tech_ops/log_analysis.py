@@ -23,6 +23,9 @@ import json
 import re
 from typing import Any, Dict, Iterable, Optional
 
+from src.common.log_value import (
+    judged_level_name, judged_log_lines, judged_space_id_or_none,
+    judged_ts_or_none)
 from src.common.redaction import redact_log_text
 
 # 公开上限名保留给既有调用方/测试；判定上限的唯一权威在 TS 核心，
@@ -62,11 +65,17 @@ def _parse(line: str) -> Optional[Dict[str, Any]]:
         except ValueError:
             obj = None
         if isinstance(obj, dict):
-            level = str(obj.get("level") or obj.get("severity") or "INFO").upper()
-            msg = str(obj.get("message") or obj.get("msg") or "")
-            return {"level": level, "message": msg,
-                    "space_id": obj.get("space_id"),
-                    "ts": obj.get("ts") or obj.get("timestamp")}
+            raw_level = obj.get("level") or obj.get("severity")
+            raw_msg = obj.get("message") or obj.get("msg")
+            raw_space = obj.get("space_id")
+            return {"level": judged_level_name(raw_level),
+                    "message": raw_msg if isinstance(raw_msg, str) else "",
+                    "space_id": (raw_space if raw_space is None
+                                 or judged_space_id_or_none(raw_space)
+                                 else object()),
+                    "ts": judged_ts_or_none(
+                        obj.get("ts") if obj.get("ts") is not None
+                        else obj.get("timestamp"))}
     ts_match = _TS_RE.match(text)
     ts = ts_match.group(0).strip() if ts_match else None
     rest = text[ts_match.end():] if ts_match else text
@@ -82,9 +91,11 @@ def analyze(space_id: str, lines: Iterable[str]) -> Dict[str, Any]:
     聚合判定在 TS 核心（log.cluster）；这里只提取 typed
     facts 并回填本地文本。核心不可用抛错 fail-closed。
     """
-    if not (space_id or "").strip():
+    if judged_space_id_or_none(space_id) is None:
         raise LogAnalysisError("space_id 必填（日志分析按 Space 隔离）")
-    raw = list(lines or [])
+    raw = judged_log_lines(lines)
+    if raw is None:
+        raise LogAnalysisError("lines 必须是日志行列表")
 
     from src.dual_engine import log_cluster as contract
 
@@ -96,7 +107,7 @@ def analyze(space_id: str, lines: Iterable[str]) -> Dict[str, Any]:
     signatures: list[dict[str, str]] = []
     signature_index: dict[str, int] = {}
     for line in raw[:take]:
-        rec = _parse(str(line))
+        rec = _parse(line) if isinstance(line, str) else None
         if rec is None:
             records.append({
                 "present": False, "cross_space": False,

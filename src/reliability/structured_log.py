@@ -25,6 +25,7 @@ from typing import Any, Dict, MutableMapping
 import structlog
 
 from ..common.journal_value import log_field_key_or_none, log_field_text
+from ..common.log_value import judged_jsonable, judged_message_or_none
 
 _DEFAULT_LOGGER = "jarvis.reliability"
 
@@ -41,7 +42,7 @@ def _legacy_fields(
     event = event_dict.pop("event", "")
     for reserved in ("msg", "ts", "level", "logger"):
         event_dict.pop(reserved, None)
-    event_dict["msg"] = log_field_text(event)
+    event_dict["msg"] = log_field_text(event) if isinstance(event, str) else ""
     event_dict["ts"] = time.time()
     event_dict["level"] = method_name.upper()
     event_dict["logger"] = logger.name
@@ -89,8 +90,10 @@ class StructuredLogger:
         )
 
     def _emit(self, method: str, msg: str, **fields: Any) -> None:
+        if judged_message_or_none(msg) is None:
+            raise ValueError("invalid structured log message")
         clean = {
-            k: (log_field_text(v) if isinstance(v, str) else v)
+            k: judged_jsonable(v, log_field_text)
             for k, v in fields.items()
             if v is not None and log_field_key_or_none(k) is not None
             and k not in ("msg", "ts", "level", "logger", "event")

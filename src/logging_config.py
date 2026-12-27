@@ -44,6 +44,10 @@ from .common.env_compat import app_data_dir, get_env
 from .common.redaction import REDACTION_VERSION, redact_log_text
 from .common.journal_value import (
     epoch_or_none, retention_bytes_or_none, retention_days_or_none)
+from .common.log_value import (
+    judged_component_or_none, judged_event_or_none, judged_jsonable,
+    judged_level_name, judged_level_no, judged_log_path,
+    judged_message_or_none)
 from .common.stdio import ensure_utf8_streams  # noqa: F401  (re-export，旧调用点不变)
 
 #: Repo-root ``config/logging.yaml``. The installed build copies it into the
@@ -82,14 +86,14 @@ def load_uvicorn_log_config(path: str | os.PathLike[str] | None) -> dict[str, An
     """
     if path is None:
         return None
-    config_path = Path(path)
+    config_path = judged_log_path(path)
     if not config_path.is_file():
         return None
     try:
         document = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     except Exception as exc:  # noqa: BLE001 - surface the real parse failure
         raise RuntimeError(
-            f"日志配置 {config_path} 无法按 UTF-8 解析：{type(exc).__name__}: {exc}"
+            f"日志配置无法按 UTF-8 解析：{type(exc).__name__}"
         ) from exc
     if not isinstance(document, dict):
         raise RuntimeError(
@@ -141,7 +145,7 @@ def resolve_log_file(filename: str) -> Path:
     返回，于是文件日志继续写进真实数据目录（soak 证据里就是这样污染的）。
     覆盖生效时只保留 basename/相对子路径，目录由覆盖根决定。
     """
-    path = Path(filename).expanduser()
+    path = judged_log_path(filename).expanduser()
     raw_log_dir = (get_env(LOG_DIR_ENV) or "").strip()
     data_override = (get_env(DATA_DIR_ENV) or "").strip()
 
@@ -226,9 +230,12 @@ class ConsoleVisibilityFilter(logging.Filter):
     console formatter 的 RedactingFormatter 承担（_normalize 套层）。"""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        if record.levelno >= logging.WARNING:
+        levelno = judged_level_no(getattr(record, "levelno", None))
+        if levelno is None:
+            return False
+        if levelno >= logging.WARNING:
             return True
-        if record.levelno < logging.INFO:
+        if levelno < logging.INFO:
             return False
         msg = record.msg if isinstance(record.msg, str) else ""
         return any(record.name == name and msg.startswith(prefix)
@@ -299,14 +306,20 @@ class StructuredJsonFormatter(logging.Formatter):
             message = record.getMessage()
         except Exception:  # noqa: BLE001 - 坏的 args 也不能丢这条日志
             message = "<unformattable log record>"
-        event = getattr(record, "event", None)
-        component = getattr(record, "component", None) or record.name
+        event = judged_event_or_none(getattr(record, "event", None))
+        component = (judged_component_or_none(getattr(record, "component", None))
+                     or judged_component_or_none(getattr(record, "name", None))
+                     or "unknown")
+        epoch = epoch_or_none(getattr(record, "created", None))
+        stamp = (datetime.fromtimestamp(epoch).astimezone()
+                 if epoch is not None else datetime.now().astimezone())
         payload: dict[str, Any] = {
-            "ts": datetime.fromtimestamp(record.created).astimezone().isoformat(timespec="seconds"),
-            "level": record.levelname,
-            "component": str(component),
-            "event": str(event) if event is not None else None,
-            "message": redact_log_text(str(message)),
+            "ts": stamp.isoformat(timespec="seconds"),
+            "level": judged_level_name(getattr(record, "levelname", None)),
+            "component": component,
+            "event": event,
+            "message": redact_log_text(
+                message if isinstance(message, str) else "<unformattable log record>"),
         }
         for key, value in vars(record).items():
             if key in _STANDARD_RECORD_ATTRS or key in ("event", "component"):
@@ -325,7 +338,7 @@ class StructuredJsonFormatter(logging.Formatter):
             return json.dumps(
                 {
                     "ts": payload["ts"],
-                    "level": record.levelname,
+                    "level": payload["level"],
                     "component": payload["component"],
                     "event": payload["event"],
                     "message": payload["message"],
@@ -335,18 +348,8 @@ class StructuredJsonFormatter(logging.Formatter):
 
 
 def _jsonable(value: Any) -> Any:
-    """把 extra 值转成 JSON 安全值（不可序列化时转 str，绝不抛错）。"""
-    if value is None or isinstance(value, (str, int, float, bool)):
-        return redact_log_text(value) if isinstance(value, str) else value
-    if isinstance(value, (list, tuple)):
-        return [_jsonable(item) for item in value]
-    if isinstance(value, dict):
-        return {str(key): _jsonable(item) for key, item in value.items()}
-    try:
-        json.dumps(value)
-        return value
-    except (TypeError, ValueError):
-        return redact_log_text(str(value))
+    """把 extra 值转成 JSON 安全值（判定归 log_value，绝不抛错）。"""
+    return judged_jsonable(value, redact_log_text)
 
 
 def log_event(
@@ -365,9 +368,18 @@ def log_event(
     类型或可 ``str()`` 化。``extra`` 的保留属性名（``message`` 等）会被
     拒绝——调用方不要用那些名字作字段名。
     """
-    extra: dict[str, Any] = {"event": event}
+    if not callable(getattr(logger, "log", None)):
+        raise ValueError("invalid log_event logger")
+    judged_event = judged_event_or_none(event)
+    if judged_event is None or judged_message_or_none(message) is None \
+            or judged_level_no(level) is None:
+        raise ValueError("invalid log_event arguments")
+    extra: dict[str, Any] = {"event": judged_event}
     if component is not None:
-        extra["component"] = component
+        judged_component = judged_component_or_none(component)
+        if judged_component is None:
+            raise ValueError("invalid log_event component")
+        extra["component"] = judged_component
     for key, value in fields.items():
         if key in _STANDARD_RECORD_ATTRS or key in ("event", "component"):
             raise ValueError(f"log_event field name {key!r} collides with LogRecord attribute")
