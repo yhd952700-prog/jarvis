@@ -34,7 +34,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
+
+from src.common.registry_value import (
+    egress_disclosed_in_or_none,
+    egress_host_or_none,
+    egress_is_loopback,
+    egress_personal_data_or_none,
+    egress_text_or_none,
+    flag_or_none,
+)
 
 
 @dataclass(frozen=True)
@@ -46,6 +55,50 @@ class EgressEntry:
     default_state: str
     disclosed_in: Tuple[str, ...] = field(default_factory=tuple)
     egress: bool = True
+
+    def __post_init__(self) -> None:
+        # registry-check-f: direct construction judged by the sole
+        # authority registry_value; garbage (container fields, bare-str
+        # disclosed_in, egress="false") never registers.
+        for name in ("feature", "trigger", "fields", "default_state"):
+            judged = egress_text_or_none(getattr(self, name))
+            if judged is None:
+                raise ValueError("invalid egress entry")
+            object.__setattr__(self, name, judged)
+        personal = egress_personal_data_or_none(self.personal_data)
+        disclosed = egress_disclosed_in_or_none(self.disclosed_in)
+        egress = flag_or_none(self.egress)
+        if personal is None or disclosed is None or egress is None:
+            raise ValueError("invalid egress entry")
+        object.__setattr__(self, "personal_data", personal)
+        object.__setattr__(self, "disclosed_in", disclosed)
+        object.__setattr__(self, "egress", egress)
+
+
+def _judged_entry(value: Any) -> Optional[EgressEntry]:
+    """Re-judge a (possibly tampered) registry row; garbage reads None."""
+    if type(value) is not EgressEntry:
+        return None
+    try:
+        return EgressEntry(
+            feature=value.feature, trigger=value.trigger,
+            fields=value.fields, personal_data=value.personal_data,
+            default_state=value.default_state,
+            disclosed_in=value.disclosed_in, egress=value.egress)
+    except (ValueError, AttributeError):
+        return None
+
+
+def _judged_registry() -> Dict[str, EgressEntry]:
+    out: Dict[str, EgressEntry] = {}
+    if type(EGRESS_REGISTRY) is not dict:
+        return out
+    for host, entry in list(EGRESS_REGISTRY.items())[:10000]:
+        judged_host = egress_host_or_none(host)
+        judged = _judged_entry(entry)
+        if judged_host is not None and judged is not None:
+            out[judged_host] = judged
+    return out
 
 
 # 披露面改指 ui2 作者源（console 十查·插件/事件，patch3 分片1）：
@@ -759,31 +812,43 @@ def grouped_egress() -> Dict[str, Any]:
     页面拿到的每条记录都来自 ``EGRESS_REGISTRY`` 本身，不在前端写第二份；
     只在 ``egress=True`` 的记录里分组，未归类的新主机自动落到「其他」。
     """
+    registry = _judged_registry()
     groups: List[Dict[str, Any]] = []
     covered: set[str] = set()
-    for name, hosts in EGRESS_GROUPS:
-        entries = [
-            _entry_payload(host, EGRESS_REGISTRY[host])
-            for host in hosts
-            if host in EGRESS_REGISTRY and EGRESS_REGISTRY[host].egress
-        ]
-        covered.update(item["host"] for item in entries)
+    group_rows = EGRESS_GROUPS if type(EGRESS_GROUPS) in (tuple, list) else ()
+    for row in list(group_rows)[:1000]:
+        if type(row) not in (tuple, list) or len(row) != 2:
+            continue
+        name, hosts = row
+        judged_name = egress_text_or_none(name)
+        if judged_name is None or type(hosts) not in (tuple, list):
+            continue
+        entries = []
+        for host in list(hosts)[:10000]:
+            judged_host = egress_host_or_none(host)
+            if judged_host is None or judged_host in covered:
+                continue
+            entry = registry.get(judged_host)
+            if entry is not None and entry.egress is True:
+                entries.append(_entry_payload(judged_host, entry))
+                covered.add(judged_host)
         if entries:
-            groups.append({"name": name, "entries": entries})
+            groups.append({"name": judged_name, "entries": entries})
 
     rest = [
         _entry_payload(host, entry)
-        for host, entry in EGRESS_REGISTRY.items()
-        if entry.egress and host not in covered
+        for host, entry in registry.items()
+        if entry.egress is True and host not in covered
     ]
     if rest:
         groups.append({"name": "其他真实出站", "entries": rest})
 
-    egress_count = sum(1 for entry in EGRESS_REGISTRY.values() if entry.egress)
+    egress_count = sum(
+        1 for entry in registry.values() if entry.egress is True)
     return {
-        "total": len(EGRESS_REGISTRY),
+        "total": len(registry),
         "egress_count": egress_count,
-        "placeholder_count": len(EGRESS_REGISTRY) - egress_count,
+        "placeholder_count": len(registry) - egress_count,
         "groups": groups,
     }
 
@@ -792,17 +857,18 @@ def grouped_egress() -> Dict[str, Any]:
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "0.0.0.0", "::1", "[::1]"})
 
 
-def is_loopback(host: str) -> bool:
-    name = str(host or "").strip().lower().strip("[]")
-    if not name:
-        return True
-    if name in {item.strip("[]") for item in LOOPBACK_HOSTS}:
-        return True
-    return name.startswith("127.") or name.endswith(".localhost")
+def is_loopback(host: Any) -> bool:
+    # registry-check-f: judged by registry_value, loopback itself by
+    # the sole authority common.loopback. Lookalikes such as
+    # 127.evil.com are public hosts, never loopback.
+    return egress_is_loopback(host)
 
 
-def lookup(host: str) -> EgressEntry | None:
-    return EGRESS_REGISTRY.get(str(host or "").strip().lower())
+def lookup(host: Any) -> EgressEntry | None:
+    judged = egress_host_or_none(host)
+    if judged is None:
+        return None
+    return _judged_registry().get(judged)
 
 
 #: 永不登记的主机（Hughes 底线）：出现在代码里也不进 ``EGRESS_REGISTRY``，
@@ -814,17 +880,35 @@ def lookup(host: str) -> EgressEntry | None:
 NEVER_REGISTER_HOSTS: frozenset = frozenset({"api.x.ai"})
 
 
-def missing_hosts(hosts: Iterable[str]) -> List[str]:
-    """返回未登记的出站主机（已排序、去重）；回环地址不算出站。"""
-    return sorted(
-        {
-            str(host).strip().lower()
-            for host in hosts
-            if str(host).strip() and not is_loopback(str(host))
-            and str(host).strip().lower() not in EGRESS_REGISTRY
-            and str(host).strip().lower() not in NEVER_REGISTER_HOSTS
-        }
-    )
+def missing_hosts(hosts: Any) -> List[str]:
+    """返回未登记的出站主机（已排序、去重）；回环地址不算出站。
+
+    Bare str is one host (never split per character); a mapping reads
+    its keys. Garbage entries fail closed as ``<invalid-host>`` with
+    no echo, so a malformed scan can never silently pass.
+    """
+    if type(hosts) is str:
+        rows: List[Any] = [hosts]
+    elif type(hosts) is dict:
+        rows = list(hosts.keys())[:10000]
+    elif type(hosts) in (list, tuple, set, frozenset):
+        rows = list(hosts)[:10000]
+    else:
+        return ["<invalid-host>"]
+    registry = _judged_registry()
+    missing: set[str] = set()
+    for host in rows:
+        judged = egress_host_or_none(host)
+        if judged is None:
+            if type(host) is str and not host.strip():
+                continue
+            missing.add("<invalid-host>")
+            continue
+        if egress_is_loopback(judged):
+            continue
+        if judged not in registry and judged not in NEVER_REGISTER_HOSTS:
+            missing.add(judged)
+    return sorted(missing)
 
 
 __all__ = [

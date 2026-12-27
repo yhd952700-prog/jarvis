@@ -65,3 +65,24 @@ passed（--noconftest 高载标注，终态 CI）；ruff F,E9 净。
 范围：dual_engine registry_fields 适配残留 envelope/build/unwrap/client/sidecar/judge；TS 判定核心、store 调用方、已判定注册表不重做。判定扩唯一权威 registry_value（委托 failure_value）。
 真缺陷：容器/十万字 space 进 IPC、unhashable method 崩、未知 method 回吐、裸串 params 崩、secret params 照进、非映射 response/error 崩、容器 error repr 骑行、transport/sidecar 异常原文回吐、垃圾信封触达 sidecar、非映射 outcome 崩、judge 裸 dict。现全判定 fail-closed，secret 键丢弃，垃圾零触达 sidecar，真 typed 事实保活。
 验证：守卫先红 4 后绿 4 passed；回归 dual registry_fields+旧 registry 守卫红为稀疏树缺 sidecar/既有环境（stash 对照同红，--noconftest 高载标注，终态 CI）；ruff F,E9 净。存量坏行不删（Hughes 已批删，备份+清单+CI 绿轮）。未验：CI 终态、全量 conftest、常驻旧树、真 sidecar、Windows 真机。
+
+## 续批 f（2026-12-27 registry-check）
+范围：出站主机登记表残留面（security/egress_registry 条目直构/
+is_loopback/lookup/missing_hosts/grouped_egress；version/migration/
+error-code/registry_fields 已判定不重做）。判定扩唯一权威
+registry_value（egress host/text/personal/disclosed），回环委托
+唯一权威 common.loopback，不另立副本。
+真缺陷：127.evil.com/127.0.0.1.evil.com 被 startswith("127.") 读成
+回环，未登记出站主机绕过扫描门；missing_hosts 裸串逐字拆、容器
+host repr（含 secret）骑行；lookup 容器 str() 化、尾点/端口形漏认；
+EgressEntry 容器字段/egress="false"/裸串 disclosed_in/personal_data
+垃圾照收；篡改行 grouped_egress 崩、容器 feature 骑行前端、
+egress="false" 计入真实出站。现全判定 fail-closed：形似回环的
+公网主机不读回环，垃圾读 <invalid-host> 零回吐，条目直构同判定，
+分组复判定跳过篡改行、计数只数判定行。
+验证：守卫先红 5 后绿 5 passed（tests/test_registry_check_f_guards.py）；
+回归 egress 扫描/全登记/分组覆盖 + registry 四批守卫绿，egress 全文件
+66 红为稀疏树缺 installer/ui2 披露文件既有环境（stash 对照同红，
+--noconftest 高载标注，终态 CI）；ruff F,E9 净。存量坏行不删
+（Hughes 已批删，备份+清单+CI 绿轮）。未验：CI 终态、全量
+conftest、常驻旧树、Windows 真机。

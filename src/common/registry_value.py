@@ -88,6 +88,9 @@ __all__ = [
     "registry_optional_text_or_none", "registry_text_or_none",
     "score_or_none", "timestamp_or_none", "version_or_none",
     "version_text_or_none",
+    "egress_disclosed_in_or_none", "egress_host_or_none",
+    "egress_is_loopback", "egress_personal_data_or_none",
+    "egress_text_or_none",
 ]
 
 
@@ -130,3 +133,92 @@ def registry_error_parts(error: Any) -> dict:
     if parts["message"] == "model failure core refused":
         parts["message"] = "registry field core refused"
     return parts
+
+
+# --- egress registry (registry-check-f) ---------------------------------
+# Host judgement for the outbound-host registry. Loopback itself is
+# judged by the sole authority common.loopback; this only adds the
+# egress-scan extras (unspecified address, *.localhost) after the host
+# shape itself is judged, so lookalikes such as 127.evil.com can never
+# read as loopback and slip past the unregistered-egress scan gate.
+
+import ipaddress as _ipaddress
+import re as _re
+
+_HOST_LABEL = _re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+_EGRESS_UNSPECIFIED = frozenset({"0.0.0.0", "::"})
+
+
+def egress_host_or_none(value: Any) -> Optional[str]:
+    """Exact bounded hostname/IP, normalised lower-case, else None.
+
+    A single trailing dot and a single ``:port`` suffix are stripped;
+    paths, userinfo, whitespace/control, containers and evil str
+    subclasses (hooks never run) read None.
+    """
+    if type(value) is not str:
+        return None
+    text = value.strip().lower()
+    if not text or len(text) > 259:
+        return None
+    if text.startswith("[") and text.endswith("]"):
+        text = text[1:-1]
+    elif text.count(":") == 1:
+        host, _, port = text.partition(":")
+        if not port.isdigit() or not (0 < int(port) <= 65535):
+            return None
+        text = host
+    if text.endswith("."):
+        text = text[:-1]
+    if not text or len(text) > 253:
+        return None
+    try:
+        return str(_ipaddress.ip_address(text))
+    except ValueError:
+        pass
+    labels = text.split(".")
+    if any(not _HOST_LABEL.match(label) for label in labels):
+        return None
+    return text
+
+
+def egress_is_loopback(value: Any) -> bool:
+    """Judged loopback for egress scanning; garbage is not loopback."""
+    host = egress_host_or_none(value)
+    if host is None:
+        return False
+    if host in _EGRESS_UNSPECIFIED or host.endswith(".localhost"):
+        return True
+    from src.common.loopback import is_loopback_host
+    return is_loopback_host(host)
+
+
+def egress_text_or_none(value: Any) -> Optional[str]:
+    """Bounded single-line exact text for egress entry fields."""
+    if type(value) is not str:
+        return None
+    text = value.strip()
+    if not text or len(text) > _TEXT_CAP or "\n" in text or "\r" in text:
+        return None
+    return text
+
+
+def egress_personal_data_or_none(value: Any) -> Optional[str]:
+    text = egress_text_or_none(value)
+    if text is None or not text.startswith(("否", "是", "视配置")):
+        return None
+    return text
+
+
+def egress_disclosed_in_or_none(value: Any) -> Optional[tuple]:
+    """Tuple/list of bounded repo-relative paths; bare str reads None."""
+    if type(value) not in (tuple, list) or len(value) > 32:
+        return None
+    out = []
+    for item in value:
+        text = egress_text_or_none(item)
+        if text is None or text.startswith(("/", "\\")) \
+                or ".." in text.replace("\\", "/").split("/"):
+            return None
+        out.append(text)
+    return tuple(out)
