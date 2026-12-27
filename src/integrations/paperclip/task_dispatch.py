@@ -82,6 +82,7 @@ import threading
 import uuid
 from typing import Any, Dict, List, Optional
 
+from src.common.transaction_value import rollback_quietly
 from src.common.dispatch_value import (
     judged_approval_state, judged_dispatch_flag)
 
@@ -353,7 +354,7 @@ class TaskDispatchStore:
                      _s(reason), key, _s(actor), ts, ts))
                 conn.execute("COMMIT")
             except BaseException:
-                conn.execute("ROLLBACK")
+                rollback_quietly(conn)
                 raise
             view = self._wake_view(conn.execute(
                 "SELECT * FROM wake_requests WHERE wake_id=?",
@@ -506,7 +507,7 @@ class TaskDispatchStore:
                     # predecessor check and the insert: the partial
                     # unique index is the authority, defer like
                     # upstream instead of double-running.
-                    conn.execute("ROLLBACK")
+                    rollback_quietly(conn)
                     return {"claimed": False,
                             "reason": "predecessor_still_executing",
                             "wake": None, "claim": None}
@@ -517,7 +518,7 @@ class TaskDispatchStore:
                         "wake_id=? AND status='queued'",
                         (run_id, ts, ts, wake["wake_id"]))
                     if int(cur.rowcount or 0) != 1:
-                        conn.execute("ROLLBACK")
+                        rollback_quietly(conn)
                         return {"claimed": False,
                                 "reason": "wake_not_queued",
                                 "wake": None, "claim": None}
@@ -525,13 +526,13 @@ class TaskDispatchStore:
                 # the transaction (upstream): closing mid-claim
                 # rolls everything back, no run starts during drain.
                 if is_process_run_admission_closed():
-                    conn.execute("ROLLBACK")
+                    rollback_quietly(conn)
                     return {"claimed": False, "reason": "admission_closed",
                             "wake": None, "claim": None}
                 conn.execute("COMMIT")
             except BaseException:
                 try:
-                    conn.execute("ROLLBACK")
+                    rollback_quietly(conn)
                 except sqlite3.Error:
                     pass
                 raise
@@ -604,7 +605,7 @@ class TaskDispatchStore:
                 conn.execute("COMMIT")
             except BaseException:
                 try:
-                    conn.execute("ROLLBACK")
+                    rollback_quietly(conn)
                 except sqlite3.Error:
                     pass
                 raise
@@ -663,7 +664,7 @@ class TaskDispatchStore:
                 conn.execute("COMMIT")
             except BaseException:
                 try:
-                    conn.execute("ROLLBACK")
+                    rollback_quietly(conn)
                 except sqlite3.Error:
                     pass
                 raise

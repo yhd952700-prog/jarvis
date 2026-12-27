@@ -115,6 +115,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Union
 
 from src._time import utc_now
 from src.common.sqlite_no_mmap import apply_no_mmap
+from src.common.transaction_value import rollback_quietly
 from src.common.dead_letter import DeadLetterHook, DeadLetterHooksMixin
 from src.common.duration_value import bounded_duration
 from src.common.lease_value import id_or_none as _lease_id_or_none
@@ -642,7 +643,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                     except ValueError:
                         held_until = None  # 损坏行按已过期处理，可接管
                     if held_until is not None and held_until > now:
-                        self._conn.execute("ROLLBACK")
+                        rollback_quietly(self._conn)
                         raise SchedulerHostLeaseBusy(
                             "本地排程器已有宿主在运行"
                             f"（owner={_lease_id_or_none(row[0]) or 'unknown'}，租约至 {_lease_id_or_none(row[2]) or 'unknown'}）；"
@@ -662,7 +663,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 raise
             except sqlite3.Error as exc:
                 with contextlib.suppress(sqlite3.Error):
-                    self._conn.execute("ROLLBACK")
+                    rollback_quietly(self._conn)
                 raise RuntimeError(
                     "本地排程器未启动：无法获取宿主租约"
                     f"（{exc}），为防双跑 fail-closed 不运行") from exc
@@ -1014,7 +1015,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 self._conn.execute("COMMIT")
                 return int(cur.lastrowid)
             except BaseException:
-                self._conn.execute("ROLLBACK")
+                rollback_quietly(self._conn)
                 raise
 
     async def enqueue_async(
@@ -1229,7 +1230,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                     "cancelled_ids": cancelled_ids,
                 }
             except BaseException:
-                self._conn.execute("ROLLBACK")
+                rollback_quietly(self._conn)
                 raise
 
     def cancel_jobs_by_prefix(
@@ -1319,7 +1320,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                     status = CANCELLED
                 self._conn.execute("COMMIT")
             except BaseException:
-                self._conn.execute("ROLLBACK")
+                rollback_quietly(self._conn)
                 raise
         signal_delivered = False
         if was_running or (
@@ -1407,7 +1408,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 new_id = int(cur.lastrowid)
                 self._conn.execute("COMMIT")
             except BaseException:
-                self._conn.execute("ROLLBACK")
+                rollback_quietly(self._conn)
                 raise
         self.audit_event(
             "local_scheduler.dead_letter_redriven",
@@ -1509,7 +1510,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                     )
                 self._conn.execute("COMMIT")
             except BaseException:
-                self._conn.execute("ROLLBACK")
+                rollback_quietly(self._conn)
                 raise
         return claimed
 
@@ -1818,7 +1819,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                         )
                 self._conn.execute("COMMIT")
             except BaseException:
-                self._conn.execute("ROLLBACK")
+                rollback_quietly(self._conn)
                 raise
         if rows:
             logger.warning(

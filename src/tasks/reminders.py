@@ -63,6 +63,7 @@ from src.tasks.reminder_time import (
 from src.common.pagination import clamp_limit
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.sqlite_store import SqliteCloseMixin
+from src.common.transaction_value import rollback_quietly
 
 REMINDER_FIRE_JOB = "jarvis.reminder.fire"
 # 错过提醒合并成一条摘要（关机几天后开机不轰炸）。
@@ -401,7 +402,7 @@ class ReminderStore(SqliteCloseMixin):
                     )
                 self._conn.execute("COMMIT")
             except BaseException:
-                self._conn.execute("ROLLBACK")
+                rollback_quietly(self._conn)
                 raise
         return self.get_settings()
 
@@ -702,7 +703,7 @@ class ReminderStore(SqliteCloseMixin):
                     return {"status": "interrupted", "attempts": attempts}
                 return {"status": "duplicate", "existing": status}
             except BaseException:
-                self._conn.execute("ROLLBACK")
+                rollback_quietly(self._conn)
                 raise
 
     def resolve_interrupted_dispatch(
@@ -772,7 +773,7 @@ class ReminderStore(SqliteCloseMixin):
                 self._conn.execute("COMMIT")
                 return {"status": "unknown"}
             except BaseException:
-                self._conn.execute("ROLLBACK")
+                rollback_quietly(self._conn)
                 raise
 
     def close_dispatch(
@@ -840,7 +841,7 @@ class ReminderStore(SqliteCloseMixin):
                         ),
                     )
                 except sqlite3.IntegrityError:
-                    self._conn.execute("ROLLBACK")
+                    rollback_quietly(self._conn)
                     return False
                 self._advance_reminder_locked(
                     reminder_id=reminder_id,
@@ -851,7 +852,7 @@ class ReminderStore(SqliteCloseMixin):
                 )
                 self._conn.execute("COMMIT")
             except BaseException:
-                self._conn.execute("ROLLBACK")
+                rollback_quietly(self._conn)
                 raise
         return True
 

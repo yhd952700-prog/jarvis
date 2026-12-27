@@ -19,6 +19,7 @@ from src.common.duration_value import clamped_duration
 from src.common.hash_chain import sha256_text as _sha256
 from src.common.principal_names import normalize_principal
 from src.common.sqlite_store import SqliteCloseMixin
+from src.common.transaction_value import rollback_quietly
 
 from .contracts import (
     MAX_CONFIRMATION_TTL_SECONDS,
@@ -218,8 +219,10 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
                     return TicketConsumeResult(ok=False, reason=reason)
 
                 self._conn.commit()
-            except Exception:
-                self._conn.rollback()
+            except BaseException:
+                # transaction-check: KeyboardInterrupt/SystemExit must
+                # not leave the long-lived connection in a transaction.
+                rollback_quietly(self._conn)
                 raise
 
         return TicketConsumeResult(
