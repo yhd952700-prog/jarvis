@@ -32,7 +32,9 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, R
 from pydantic import BaseModel, Field
 
 from ..common.filter_value import normalize_filter_text
-from ..common.vault_value import vault_id, vault_lock_locked, vault_owner_space
+from ..common.vault_value import (
+    vault_actor, vault_effective_space, vault_fields, vault_id,
+    vault_lock_locked, vault_owner_space, vault_purpose, vault_rows)
 from ..common.query_text import contains_folded, fold_query
 from .idempotency import idempotent_response
 
@@ -430,13 +432,14 @@ class GeneratePasswordRequest(BaseModel):
 class PasswordStrengthRequest(BaseModel):
     """E24: typed body (was untyped Dict payload)."""
 
-    password: str = ""
+    password: str = Field(default="", max_length=4096)
 
 
 def password_strength(pw: str) -> Dict[str, Any]:
     """E6 532 strength: length + character classes, 0-4 score."""
     if not isinstance(pw, str):
         pw = ""
+    pw = pw[:4096]
     classes = sum([any(c.islower() for c in pw), any(c.isupper() for c in pw),
                    any(c.isdigit() for c in pw), any(not c.isalnum() for c in pw)])
     score = 0
@@ -481,7 +484,9 @@ def _agent_space_id(agent_id: str) -> str:
         from src.workbench.store import get_workbench_store
 
         bot = get_workbench_store().get_bot_unscoped(agent_id)
-        return str((bot or {}).get("space_id") or "")
+        if type(bot) is not dict:
+            return ""
+        return vault_id(bot.get("space_id"))
     except Exception:  # noqa: BLE001
         return ""
 
@@ -537,14 +542,14 @@ def resolve_entry_fields_for_approved_use(
     if entry is None:
         raise _deny_bot_use(entry_id, agent_id, "vault_entry_not_found")
     effective_space = _agent_space_id(agent_id) if space_id is None \
-        else str(space_id or "")
-    if _entry_space_denied(entry, effective_space):
+        else vault_effective_space(space_id)
+    if effective_space is None or _entry_space_denied(entry, effective_space):
         raise _deny_bot_use(entry_id, agent_id,
                             "vault_entry_other_space", entry)
     consumed = _approval_service().consume_approved_request(
         agent_id, USE_CATEGORY, USE_ACTION, USE_OPERATION,
         resource=_resource_of(entry_id), space_id=effective_space)
-    if consumed is None:
+    if type(consumed) is not dict:
         raise _deny_bot_use(entry_id, agent_id,
                             "vault_use_not_approved", entry)
     _audit("vault.entry.bot_use", principal_id=agent_id,
@@ -572,12 +577,13 @@ def preflight_bot_use(entry_id: str, agent_id: str,
     entry = _load_entry(store, entry_id)
     if entry is None:
         return "vault_entry_not_found"
-    for field in fields or []:
-        if field not in entry["fields"]:
-            return "vault_field_not_found"
+    judged_fields = vault_fields(fields)
+    if judged_fields is None or any(
+            f not in entry["fields"] for f in judged_fields):
+        return "vault_field_not_found"
     effective_space = _agent_space_id(agent_id) if space_id is None \
-        else str(space_id or "")
-    if _entry_space_denied(entry, effective_space):
+        else vault_effective_space(space_id)
+    if effective_space is None or _entry_space_denied(entry, effective_space):
         return "vault_entry_other_space"
     resource = _resource_of(entry_id)
     svc = _approval_service()
@@ -592,10 +598,10 @@ def preflight_bot_use(entry_id: str, agent_id: str,
     except Exception:  # noqa: BLE001 - 查不到即未批准，fail-closed
         return "vault_use_not_approved"
     claimed = False
-    for req in approved:
+    for req in vault_rows(approved):
         if req.get("resource") != resource:
             continue
-        if str(req.get("space_id") or "") != effective_space:
+        if vault_owner_space(req.get("space_id")) != effective_space:
             continue
         if req.get("consumed_at"):
             # 已被在途调用 claim：重复提交复用同单，不建新单。
@@ -641,7 +647,9 @@ def active_use_claim(entry_id: str, agent_id: str,
                      ) -> Optional[Dict[str, Any]]:
     """本条目批准的在途 claim（重复提交复用同单号用）。"""
     effective_space = _agent_space_id(agent_id) if space_id is None \
-        else str(space_id or "")
+        else vault_effective_space(space_id)
+    if effective_space is None:
+        return None
     svc = _approval_service()
     try:
         svc.reconcile_expired_claims()
@@ -650,10 +658,10 @@ def active_use_claim(entry_id: str, agent_id: str,
     except Exception:  # noqa: BLE001
         return None
     resource = _resource_of(entry_id)
-    for req in approved:
+    for req in vault_rows(approved):
         if req.get("resource") != resource:
             continue
-        if str(req.get("space_id") or "") != effective_space:
+        if vault_owner_space(req.get("space_id")) != effective_space:
             continue
         if not req.get("consumed_at"):
             continue
@@ -661,10 +669,12 @@ def active_use_claim(entry_id: str, agent_id: str,
             claim = svc.active_claim_for_request(req["request_id"])
         except Exception:  # noqa: BLE001
             claim = None
-        if claim is not None:
+        if type(claim) is dict and vault_id(claim.get("claim_id")) \
+                and vault_id(req.get("request_id")):
             return {"request_id": req["request_id"],
                     "claim_id": claim["claim_id"],
-                    "state": claim["state"]}
+                    "state": claim.get("state")
+                    if isinstance(claim.get("state"), str) else ""}
     return None
 
 
@@ -689,7 +699,10 @@ def claim_entry_use(entry_id: str, agent_id: str,
     if entry is None:
         raise _deny_bot_use(entry_id, agent_id, "vault_entry_not_found")
     effective_space = _agent_space_id(agent_id) if space_id is None \
-        else str(space_id or "")
+        else vault_effective_space(space_id)
+    if effective_space is None:
+        raise _deny_bot_use(entry_id, agent_id,
+                            "vault_entry_other_space", entry)
     if verify_agent_space \
             and _agent_space_id(agent_id) != effective_space:
         raise _deny_bot_use(entry_id, agent_id, "vault_space_moved", entry)
@@ -707,6 +720,9 @@ def claim_entry_use(entry_id: str, agent_id: str,
                             space_id=effective_space) is not None:
             raise _deny_bot_use(entry_id, agent_id,
                                 "vault_use_claimed", entry)
+        raise _deny_bot_use(entry_id, agent_id,
+                            "vault_use_not_approved", entry)
+    if type(claimed) is not dict or not vault_id(claimed.get("claim_id")):
         raise _deny_bot_use(entry_id, agent_id,
                             "vault_use_not_approved", entry)
     claim_id = claimed["claim_id"]
@@ -755,7 +771,9 @@ def request_entry_use_internal(entry_id: str, agent_id: str,
     entry = _load_entry(store, entry_id)
     if entry is None:
         raise PermissionError("vault_entry_not_found")
-    agent_id = str(agent_id or "").strip()
+    agent_id = vault_id(agent_id)
+    if not agent_id:
+        raise PermissionError("vault_agent_invalid")
     space_id = _agent_space_id(agent_id)
     if _entry_space_denied(entry, space_id):
         raise PermissionError("vault_entry_other_space")
@@ -766,16 +784,16 @@ def request_entry_use_internal(entry_id: str, agent_id: str,
             agent_id=agent_id, status="pending")
     except Exception:  # noqa: BLE001 - 查不到待批就新建，不假装复用
         pending = []
-    for req in pending:
+    for req in vault_rows(pending):
         if req.get("resource") == resource and \
-                str(req.get("space_id") or "") == space_id:
+                vault_owner_space(req.get("space_id")) == space_id:
             return {"status": "pending_approval", "entry_id": entry_id,
                     "agent_id": agent_id,
                     "approval_request_id": req.get("request_id"),
                     "reserved_boundary": True, "reused": True}
-    purpose = (purpose or "").strip()
+    purpose = vault_purpose(purpose)
     # 审计真实操作者：调用方透传账号/Bot，未透传时记申请 Bot 本人。
-    actor = str(actor or "").strip() or f"bot:{agent_id}"
+    actor = vault_actor(actor, f"bot:{agent_id}")
     req = svc.create_approval_request(
         agent_id=agent_id,
         title=f"Bot 使用保险库条目「{entry['label']}」待审批",
@@ -785,6 +803,8 @@ def request_entry_use_internal(entry_id: str, agent_id: str,
                 f"用途：{purpose or '未填写'}；"
                 "批准后仅放行一次，明文不经浏览器回显。"),
         actor=actor, resource=resource, space_id=space_id)
+    if type(req) is not dict:
+        req = {}
     _audit("vault.entry.use_request", principal_id=actor,
            details={"entry_id": entry_id, "entry_type": entry["type"],
                     "label": entry["label"], "agent_id": agent_id,

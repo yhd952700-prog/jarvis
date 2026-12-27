@@ -23,6 +23,8 @@ __all__ = [
     "vault_transit_key_type", "vault_transit_text",
     "vault_transit_data", "vault_transit_version", "vault_code",
     "vault_claim_ids", "vault_needles", "vault_finalize_result",
+    "vault_fields", "vault_rows", "vault_purpose", "vault_actor",
+    "vault_effective_space",
 ]
 
 _SEG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]*$")
@@ -289,3 +291,59 @@ def vault_finalize_result(value: Any) -> dict:
     return {"ok": False,
             "outcome": outcome if outcome != "finalized" else "unavailable",
             "states": states}
+
+
+def vault_fields(value: Any) -> Any:
+    """取用字段集：裸串是一个字段绝不逐字拆，垃圾读 None。
+
+    None/空集读 []（不指定字段）；list/tuple 只收判定字段名
+    去重封顶，任一垃圾条目整集读 None（fail-closed）。
+    """
+    if value is None:
+        return []
+    if isinstance(value, str):
+        judged = vault_field_name(value)
+        return [judged] if judged else None
+    if not isinstance(value, (list, tuple)) or len(value) > 64:
+        return None
+    out = []
+    for item in value:
+        judged = vault_field_name(item)
+        if not judged:
+            return None
+        if judged not in out:
+            out.append(judged)
+    return out
+
+
+def vault_rows(value: Any) -> list:
+    """审批行集：只认 plain dict 行，垃圾行跳过封顶不崩整面。"""
+    if not isinstance(value, (list, tuple)):
+        return []
+    return [r for r in list(value)[:256] if type(r) is dict]
+
+
+def vault_purpose(value: Any) -> str:
+    """用途文本：只认有界文本（HTTP 口径 500），容器读空、超长截断。"""
+    if not isinstance(value, str):
+        return ""
+    return value.strip()[:500]
+
+
+def vault_actor(value: Any, fallback: str) -> str:
+    """审计操作者：只认无控制符有界文本，容器 repr 读 fallback。"""
+    if isinstance(value, str):
+        text = value.strip()
+        if text and len(text) <= 200 and all(ord(c) >= 32 for c in text):
+            return text
+    return fallback
+
+
+def vault_effective_space(value: Any) -> Any:
+    """调用方自报 Space：""=无 Space，干净 id=绑定，垃圾=None 拒绝。
+
+    容器/控制符绝不 str() 成 repr Space 进审批绑定与审计。
+    """
+    if value == "":
+        return ""
+    return vault_id(value) or None
