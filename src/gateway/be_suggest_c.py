@@ -21,6 +21,8 @@ from typing import Any, Callable, Dict, Optional
 
 from fastapi import APIRouter
 
+from src.common.attachment_value import (
+    email_attachment_facts, judged_email_verdict)
 from src.common.callback_value import (
     callback_id_or_empty,
     is_delivered_status,
@@ -510,70 +512,21 @@ def email_attachment_meta(message: dict[str, Any]) -> list[dict[str, Any]]:
     """邮件附件元数据入箱（只元数据不下载正文，下载走审批）。
 
     选取/截断/mime 优先序判定归 TS 核心；文件名/mime 原文
-    不进 IPC、本地回填。
+    不进 IPC、本地回填。形状判定唯一权威 attachment_value：
+    容器/evil 形状不 str() 化、名单封顶、verdict 只认与
+    staged facts 精确一致者，垃圾中性拒绝不回吐原文。
     """
-    errors: dict[str, Exception] = {}
-    attachments: Any = []
-    message_error = False
-    attachments_error = False
-    try:
-        attachments = message.get("attachments") or []
-    except Exception as exc:
-        message_error = True
-        errors["message_get"] = exc
-    items: list[dict[str, Any]] = []
-    refill: list[dict[str, Any]] = []
-    if not message_error:
-        try:
-            attachment_list = list(attachments)
-        except Exception as exc:
-            attachments_error = True
-            errors["attachments_iter"] = exc
-            attachment_list = []
-        for index, att in enumerate(attachment_list):
-            row: dict[str, Any] = {
-                "is_dict": isinstance(att, dict),
-                "filename_truthy": False, "error": None,
-                "filename_len": 0, "mime_truthy": False,
-                "mime_type_truthy": False, "size_truthy": False,
-                "size": "0",
-            }
-            fill: dict[str, Any] = {"filename": "", "mime": "",
-                                    "mime_type": ""}
-            if row["is_dict"]:
-                try:
-                    filename = att.get("filename")
-                    row["filename_truthy"] = bool(filename)
-                    if row["filename_truthy"]:
-                        fill["filename"] = str(filename)
-                        row["filename_len"] = len(fill["filename"])
-                        mime = att.get("mime")
-                        row["mime_truthy"] = bool(mime)
-                        if row["mime_truthy"]:
-                            fill["mime"] = str(mime)
-                        else:
-                            mime_type = att.get("mimeType")
-                            row["mime_type_truthy"] = bool(mime_type)
-                            if row["mime_type_truthy"]:
-                                fill["mime_type"] = str(mime_type)
-                        size = att.get("size")
-                        row["size_truthy"] = bool(size)
-                        row["size"] = str(int(size or 0))
-                except Exception as exc:
-                    row["error"] = "probe"
-                    errors[f"item:{index}:probe"] = exc
-            items.append(row)
-            refill.append(fill)
-    verdict = _judge("email_meta", {
-        "message_error": message_error,
-        "attachments_error": attachments_error,
-        "items": items,
-    })
-    if verdict.get("error_source"):
-        raise errors[verdict["error_source"]]
+    facts = email_attachment_facts(message)
+    verdict = judged_email_verdict(_judge("email_meta", {
+        "message_error": facts["message_error"],
+        "attachments_error": facts["attachments_error"],
+        "items": facts["items"],
+    }), facts)
+    if verdict["error_source"]:
+        raise ValueError("邮件附件元数据不合法")
     out: list[dict[str, Any]] = []
     for selected in verdict["selected"]:
-        fill = refill[selected["index"]]
+        fill = facts["refill"][selected["index"]]
         mime = {"mime": fill["mime"],
                 "mime_type": fill["mime_type"],
                 "empty": ""}[selected["mime_source"]]
@@ -583,7 +536,6 @@ def email_attachment_meta(message: dict[str, Any]) -> list[dict[str, Any]]:
             "size": int(selected["size"]),
         })
     return out
-
 
 def calendar_conflicts(events: list[Any], start: datetime,
                        end: Optional[datetime]) -> list[dict[str, Any]]:

@@ -23,7 +23,7 @@ from contextlib import contextmanager
 from typing import Any, Dict, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StrictInt, field_validator
 from sse_starlette.sse import EventSourceResponse
 
 from .knowledge_context import (
@@ -45,6 +45,9 @@ from .account_context import (
 from ..kernels.identity import _accounts
 from .account_usage import record_usage
 from ..ai.conversation_store import ConversationStoreError
+from ..common.attachment_value import (
+    attachment_display_name, attachment_name_or_none,
+    attachment_path_or_none, chat_attachment_paths)
 from ..common.limit_value import clamped_limit
 from ..common.query_value import query_offset
 from ..common.mood_value import mood_for_prompt
@@ -812,7 +815,25 @@ class ChatAttachment(BaseModel):
         description="已上传文件的逻辑路径（POST /v1/files/upload 返回的 path）",
     )
     name: Optional[str] = Field(None, max_length=255)
-    size: Optional[int] = Field(None, ge=0)
+    size: Optional[StrictInt] = Field(None, ge=0)
+
+    @field_validator("path")
+    @classmethod
+    def _check_path(cls, value: str) -> str:
+        judged = attachment_path_or_none(value)
+        if judged is None:
+            raise ValueError("附件路径不合法")
+        return judged
+
+    @field_validator("name")
+    @classmethod
+    def _check_name(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return value
+        judged = attachment_name_or_none(value)
+        if judged is None:
+            raise ValueError("附件名称不合法")
+        return judged
 
 
 class ChatRequest(BaseModel):
@@ -841,7 +862,7 @@ class ChatRequest(BaseModel):
     # （逻辑路径）；网关校验归属与存在性后随 user turn 一起持久化，
     # 刷新后经 /v1/files/read 重新打开。path 以外字段服务端按磁盘实测回填。
     attachments: List[ChatAttachment] = Field(
-        default_factory=list,
+        default_factory=list, max_length=10,
         description="随本条消息发送的附件（须先经 POST /v1/files/upload 上传）",
     )
 
@@ -1766,14 +1787,20 @@ def _validated_attachments(
       ``spaces/<sid>/accounts/<本人>/...`` 可挂（迁移前回退旧区）；
       跨 Space 猜 ID、同 Space 他人私有区一律 404。角色服务端推导。
     """
-    raw = list(getattr(req, "attachments", None) or [])
-    if not raw:
-        return []
-    if len(raw) > _MAX_CHAT_ATTACHMENTS:
+    try:
+        raw_attachments = getattr(req, "attachments", None)
+    except Exception:  # noqa: BLE001 - evil property hook
+        raw_attachments = None
+        paths = None
+    else:
+        paths = chat_attachment_paths(raw_attachments)
+    if paths is None:
         raise HTTPException(
             status_code=422,
-            detail=f"一次最多挂 {_MAX_CHAT_ATTACHMENTS} 个附件",
+            detail=f"附件不合法，一次最多挂 {_MAX_CHAT_ATTACHMENTS} 个",
         )
+    if not paths:
+        return []
     from .files import _workspace_root
 
     root = _workspace_root()
@@ -1785,8 +1812,8 @@ def _validated_attachments(
         subtree = {principal}
     is_root = _root_principal() is not None and principal == _root_principal()
     validated: List[Dict[str, Any]] = []
-    for item in raw:
-        logical = str(getattr(item, "path", "") or "").strip().replace("\\", "/")
+    for judged_path in paths:
+        logical = judged_path.strip().replace("\\", "/")
         logical = "/".join(part for part in logical.strip("/").split("/") if part)
         if not logical or ".." in logical.split("/"):
             raise HTTPException(status_code=400, detail="附件路径越界，拒绝访问")
@@ -1849,8 +1876,8 @@ def _validated_attachments(
         validated.append(
             {
                 "path": logical,
-                "name": str(getattr(item, "name", None) or parts[-1]),
-                "size": int(getattr(item, "size", None) or os.path.getsize(physical)),
+                "name": attachment_display_name(parts[-1]),
+                "size": os.path.getsize(physical),
             }
         )
     return validated
@@ -2224,7 +2251,7 @@ class ChatPresaveRequest(BaseModel):
         description="客户端请求 id（同一请求重发/重试时保持不变，用于幂等去重与流式认领）",
     )
     attachments: List[ChatAttachment] = Field(
-        default_factory=list,
+        default_factory=list, max_length=10,
         description="随本条消息发送的附件（须先经 POST /v1/files/upload 上传）",
     )
 
