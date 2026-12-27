@@ -145,13 +145,21 @@ def resolve_persistence_health(
     Negative inputs are clamped so a corrupt/rolled-back counter cannot crash
     a telemetry call.
     """
-    hwm = max(int(high_water_mark), 0)
-    dropped = max(int(dropped_count), 0)
-    held = max(int(buffered), 0)
+    from src.common.health_value import judged_health_counter
+    judged = [judged_health_counter(v) for v in (
+        high_water_mark, dropped_count, buffered,
+        high_water_mark_at_epoch_start)]
+    if any(v is None for v in judged):
+        # Garbage counter shape: unexplained, alerting -- never a
+        # crash, never coerced into a healthy verdict (health-check-b).
+        return PersistenceHealth.TRUNCATED
+    hwm = max(judged[0], 0)
+    dropped = max(judged[1], 0)
+    held = max(judged[2], 0)
     # A baseline above the current HWM means the counter was rolled back or the
     # HWM file was replaced. Clamp to 0 so epoch_written never goes negative and
     # a downgraded counter cannot fabricate (or erase) a TRUNCATED verdict.
-    baseline = min(max(int(high_water_mark_at_epoch_start), 0), hwm)
+    baseline = min(max(judged[3], 0), hwm)
 
     if held == 0:
         return PersistenceHealth.DESTROYED if hwm > 0 else PersistenceHealth.IDLE
@@ -174,9 +182,17 @@ def unaccounted_loss(
     Zero means the ledger balances. Reported alongside the verdict so operators
     can see the magnitude, not just the category. Never negative.
     """
-    hwm = max(int(high_water_mark), 0)
-    baseline = min(max(int(high_water_mark_at_epoch_start), 0), hwm)
-    return max((hwm - baseline) - int(dropped_count) - int(buffered), 0)
+    from src.common.health_value import judged_health_counter
+    judged = [judged_health_counter(v) for v in (
+        high_water_mark, dropped_count, buffered,
+        high_water_mark_at_epoch_start)]
+    if any(v is None for v in judged):
+        return 0
+    hwm = max(judged[0], 0)
+    baseline = min(max(judged[3], 0), hwm)
+    # Negative components clamp like the verdict (health-check-b):
+    # unclamped they inflated the reported loss past the identity.
+    return max((hwm - baseline) - max(judged[1], 0) - max(judged[2], 0), 0)
 
 
 class PersistenceHealthMixin:
@@ -200,10 +216,20 @@ class PersistenceHealthMixin:
 
         Telemetry only -- never a trust, policy or authorization input.
         """
-        with self._lock:
-            return resolve_persistence_health(
-                self._entries_ever_written,
-                self._dropped_count,
-                len(getattr(self, self._persistence_buffer_attr)),
-                high_water_mark_at_epoch_start=self._hwm_at_epoch_start,
-            )
+        try:
+            with self._lock:
+                buffer = getattr(self, self._persistence_buffer_attr, None)
+                # A str/dict/int buffer is tampered shape, not entries:
+                # len() on it faked a held count (health-check-b).
+                if isinstance(buffer, (str, bytes, dict)) \
+                        or not hasattr(buffer, "__len__"):
+                    return PersistenceHealth.TRUNCATED
+                held = len(buffer)
+                return resolve_persistence_health(
+                    self._entries_ever_written,
+                    self._dropped_count,
+                    held,
+                    high_water_mark_at_epoch_start=self._hwm_at_epoch_start,
+                )
+        except Exception:  # noqa: BLE001 - telemetry never crashes
+            return PersistenceHealth.TRUNCATED

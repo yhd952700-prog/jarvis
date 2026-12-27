@@ -92,12 +92,18 @@ def _cpu_memory() -> Tuple[float, float]:
     """CPU / 内存使用率：psutil 唯一权威，测不到则 (-1.0, -1.0)。"""
     from ..common.system_metrics import cpu_memory_percent
 
+    from ..common.health_value import judged_percent_or_unavailable
     try:
-        cpu, memory = cpu_memory_percent(interval=_CPU_SAMPLE_INTERVAL_S)
+        pair = cpu_memory_percent(interval=_CPU_SAMPLE_INTERVAL_S)
+        cpu, memory = pair
     except Exception as exc:  # noqa: BLE001 - 测不到如实报 -1.0，不编数
-        logger.warning("system health: cpu/memory sampling failed: %s", exc)
+        logger.warning("system health: cpu/memory sampling failed: %s",
+                       type(exc).__name__)
         return _UNAVAILABLE, _UNAVAILABLE
-    return round(cpu, 1), round(memory, 1)
+    # Tampered sampler shape (NaN/>100/str) reads unavailable per
+    # side, never illegal JSON or a fabricated percent (health-check-b).
+    return (judged_percent_or_unavailable(cpu),
+            judged_percent_or_unavailable(memory))
 
 
 # ─── 磁盘 / 端口 / 运行时长 ────────────────────────────────────
@@ -112,35 +118,31 @@ def _data_dir() -> Path:
 
 def _disk() -> Tuple[float, float]:
     """数据目录所在盘：``(已用占比 %, 剩余 GiB)``；测不到返回 (-1.0, -1.0)。"""
+    from ..common.health_value import judged_disk_usage
     try:
         usage = shutil.disk_usage(str(_data_dir()))
-    except OSError as exc:
-        logger.warning("system health: disk_usage failed: %s", exc)
+    except Exception as exc:  # noqa: BLE001 - 含 data_dir 解析失败
+        logger.warning("system health: disk_usage failed: %s",
+                       type(exc).__name__)
         return _UNAVAILABLE, _UNAVAILABLE
-    if not usage.total:
-        return _UNAVAILABLE, _UNAVAILABLE
-    used_percent = round(100.0 * usage.used / usage.total, 1)
-    free_gb = round(usage.free / (1024 ** 3), 2)
-    return used_percent, free_gb
+    return judged_disk_usage(usage)
 
 
 def _gateway_port() -> int:
     """实际监听端口：数据目录 ``gateway.port`` > ``$PORT`` > 8080。"""
+    from ..common.health_value import judged_gateway_port
     try:
-        raw = (_data_dir() / "gateway.port").read_text(encoding="utf-8").strip()
-        port = int(raw)
-        if 1 <= port <= 65535:
+        # Bounded read: a giant port file is garbage, not a port;
+        # ASCII digits only (int() accepts Unicode digits).
+        raw = (_data_dir() / "gateway.port").read_bytes()[:64] \
+            .decode("utf-8", "replace")
+        port = judged_gateway_port(raw)
+        if port is not None:
             return port
-    except (OSError, ValueError):
+    except Exception:  # noqa: BLE001 - 含 data_dir 解析失败，回落 env
         pass
-    raw_env = (os.environ.get("PORT") or "").strip()
-    try:
-        port = int(raw_env)
-        if 1 <= port <= 65535:
-            return port
-    except ValueError:
-        pass
-    return 8080
+    port = judged_gateway_port(os.environ.get("PORT"))
+    return port if port is not None else 8080
 
 
 # ─── 网关状态（复用 /v1/ready 就绪态）──────────────────────────
@@ -199,10 +201,13 @@ async def _readiness_overall(request: Optional[Request]) -> str:
     kwargs = _readiness_kwargs(request)
     key = _readiness_wiring_key(kwargs)
     now = time.monotonic()
+    from ..common.health_value import (
+        judged_cache_moment, judged_cache_status, judged_health_counter)
+    cached_at = judged_cache_moment(_readiness_cache.get("at"))
     if (_readiness_cache.get("key") == key
-            and now - float(_readiness_cache.get("at") or 0.0)
-            < _READINESS_CACHE_TTL_S):
-        return str(_readiness_cache.get("status") or "degraded")
+            and cached_at is not None
+            and now - cached_at < _READINESS_CACHE_TTL_S):
+        return judged_cache_status(_readiness_cache.get("status"))
     _readiness_seq += 1
     seq = _readiness_seq
     status = "degraded"
@@ -219,8 +224,9 @@ async def _readiness_overall(request: Optional[Request]) -> str:
         logger.warning("system health: readiness check failed: %s", exc)
         status = "degraded"
     # 只写同键且序号不旧于已存结果；at 取完成时刻，TTL 不被探针耗时吃掉。
+    cached_seq = judged_health_counter(_readiness_cache.get("seq"))
     if (_readiness_cache.get("key") != key
-            or seq >= int(_readiness_cache.get("seq") or 0)):
+            or cached_seq is None or seq >= cached_seq):
         _readiness_cache["at"] = time.monotonic()
         _readiness_cache["status"] = status
         _readiness_cache["key"] = key
@@ -285,6 +291,7 @@ async def system_health(request: Request) -> Dict[str, Any]:
         logger.warning("system health: cpu/memory probe failed: %s", exc)
         cpu_percent, memory_percent = _UNAVAILABLE, _UNAVAILABLE
     disk_used_percent, disk_free_gb = _disk()
+    from ..common.health_value import judged_uptime_seconds
 
     def _sidecar() -> Dict[str, Any]:
         from ..dual_engine.computer import default_sidecar_status
@@ -298,7 +305,8 @@ async def system_health(request: Request) -> Dict[str, Any]:
         "disk_free_gb": disk_free_gb,
         "gateway_status": await _readiness_overall(request),
         "gateway_port": _gateway_port(),
-        "uptime_seconds": round(time.time() - _PROCESS_START, 1),
+        "uptime_seconds": judged_uptime_seconds(
+            _PROCESS_START, time.time()),
         "sidecar": _safe_status("sidecar", _sidecar),
         "go_engine": _safe_status("go_engine", _go_engine_status),
         "backend_suggest_a": await _safe_status_offloop(
