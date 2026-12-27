@@ -219,7 +219,8 @@ def _load_enabled(path: Optional[Path] = None) -> Dict[str, bool]:
     enabled = payload.get("enabled")
     if not isinstance(enabled, dict):
         return {}
-    return {str(k): bool(v) for k, v in enabled.items()}
+    from src.common.chat_connect_value import clean_enabled_map
+    return clean_enabled_map(enabled)
 
 
 def _save_enabled(enabled: Dict[str, bool], path: Optional[Path] = None) -> Path:
@@ -1490,12 +1491,24 @@ def deliver_inbound(
         degraded = "dedupe_commit_failed"
         _audit("channel.persistence_degraded",
                details={**message.to_audit(), "stage": "commit"})
+    chat_reply = None
     if replier is not None and message.is_owner:
         try:
             replier("收到，已记进聊天。")
         except Exception:  # noqa: BLE001
             logger.warning("channel receipt failed", exc_info=True)
+    elif not message.is_owner:
+        # External chat: reply only by Hughes's rules; beyond the
+        # rules hold for Hughes and send nothing; pausable; logged.
+        try:
+            from src.ai.chat_reply import handle_external
+            chat_reply = handle_external(message, replier)
+        except Exception:  # noqa: BLE001 - never auto-reply on error
+            logger.warning("chat reply rules failed", exc_info=True)
+            chat_reply = {"chat_reply": "hold", "outbound": ""}
     result = {"handled": True, "kind": outcome}
+    if chat_reply is not None:
+        result.update(chat_reply)
     if degraded:
         result["degraded"] = degraded
     return result
