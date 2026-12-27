@@ -291,6 +291,18 @@ def judged_metadata(value: Any) -> dict:
     return value if type(value) is dict else {}
 
 
+def exact_text_or_none(value: Any, cap: int) -> Optional[str]:
+    """Exact bounded text only; garbage/subclasses read None.
+
+    A str subclass ``__str__``/``strip`` hook must never run on a
+    policy gate (it can crash the gate and leak its message), and
+    a container must never str()-repr into a channel/kind/sender
+    field.  Callers pass plain text by construction."""
+    if type(value) is not str or len(value) > cap:
+        return None
+    return value
+
+
 def judged_epoch(value: Any) -> Optional[int]:
     """Account epoch: a real non-negative int only.
 

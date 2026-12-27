@@ -426,12 +426,15 @@ def custom_endpoints_backup_view(owner: str) -> Dict[str, Any]:
 # --------------------------------------------------------------------------- #
 
 #: 群聊里一律不许出现的消息类型（写死在这里，前端/调用方不许绕过）。
-GROUP_BLOCKED_KINDS = {
-    "approval": "审批卡：审批只能在 1:1 里点，群里只告诉大家结果。",
-    "secret": "密钥/口令：Key、Token、密码、恢复码绝不能发进群。",
-    "draft": "草稿：没定稿的东西只在 1:1 里改，群里只发定稿的结果。",
-    "sensitive": "敏感内容：含个人隐私、账单、内部地址的信息不进群。",
-}
+#: 判定读不可变正本（policy-check-g）：公开 dict 被篡改（删 secret、
+#: 把 text 塞进黑名单）不得开闸或误拦，策略清单也不跟着撒谎。
+_GROUP_BLOCKED_CANONICAL = (
+    ("approval", "审批卡：审批只能在 1:1 里点，群里只告诉大家结果。"),
+    ("secret", "密钥/口令：Key、Token、密码、恢复码绝不能发进群。"),
+    ("draft", "草稿：没定稿的东西只在 1:1 里改，群里只发定稿的结果。"),
+    ("sensitive", "敏感内容：含个人隐私、账单、内部地址的信息不进群。"),
+)
+GROUP_BLOCKED_KINDS = dict(_GROUP_BLOCKED_CANONICAL)
 
 _SECRET_PATTERNS = (
     re.compile(r"sk-[A-Za-z0-9]{8,}", re.IGNORECASE),
@@ -448,9 +451,20 @@ def classify_group_message(kind: str, text: str) -> Tuple[bool, str]:
     ``kind`` 是调用方声明的类型；即使声明成普通文本，正文里扫到
     Key/口令/恢复码形态也一样拦住（不信任调用方的分类）。
     """
-    clean_kind = str(kind or "text").strip().lower()
-    if clean_kind in GROUP_BLOCKED_KINDS:
-        return False, GROUP_BLOCKED_KINDS[clean_kind]
+    from ..common.policy_value import exact_text_or_none, single_line_text
+
+    # policy-check-g: exact bounded shapes only.  A container kind
+    # used to str()-repr (secret fields included) into the reason,
+    # an evil str subclass crashed the gate leaking its message,
+    # and a container body was scanned as its repr and allowed.
+    judged_kind = exact_text_or_none(kind, 32)
+    clean_kind = (single_line_text(judged_kind, 32).lower()
+                  if judged_kind is not None else "")
+    if judged_kind is not None and clean_kind == "":
+        clean_kind = "text"  # documented: empty kind is plain text
+    blocked = dict(_GROUP_BLOCKED_CANONICAL)
+    if clean_kind in blocked:
+        return False, blocked[clean_kind]
     if clean_kind != "text":
         # enum-check: unknown kind (e.g. a typo of a blocked
         # kind, "secrets") used to fail open into the group.
@@ -458,10 +472,19 @@ def classify_group_message(kind: str, text: str) -> Tuple[bool, str]:
         return False, (
             f"不认识的消息类型“{clean_kind}”：只认 text / approval / "
             "secret / draft / sensitive，先别发进群。")
-    body = str(text or "")
-    for pattern in _SECRET_PATTERNS:
-        if pattern.search(body):
-            return False, "正文里扫到了密钥/口令形态的东西（Key、Token、密码或恢复码），不能发进群。"
+    body = exact_text_or_none(text, 200_000)
+    if body is None:
+        return False, "正文形状不对（不是文本或太长），扫不了就先别发进群。"
+    # Secret-shape judgement delegates to the leak authority
+    # (policy-check-g): the local patterns alone missed Bearer
+    # headers, zero-width/fullwidth evasion, sk_live_ and PEM
+    # blocks that contains_secret already judges.  Local patterns
+    # stay for the Chinese label shapes they cover.
+    from ..common.redaction import contains_secret
+
+    if contains_secret(body) or any(
+            pattern.search(body) for pattern in _SECRET_PATTERNS):
+        return False, "正文里扫到了密钥/口令形态的东西（Key、Token、密码或恢复码），不能发进群。"
     return True, "可以发进群。"
 
 
@@ -473,22 +496,36 @@ def check_group_message(channel: str, kind: str, text: str, *,
     一律放行（1:1 不受影响）。被拦时返回人话说明，不静默丢——调用方
     必须把这条说明告诉发消息的人（或记进日志），不能假装发出去了。
     """
-    chan = str(channel or "").strip().lower()
-    if chan in ("dm", "1:1", "direct", "private", ""):
+    from ..common.policy_value import exact_text_or_none, single_line_text
+
+    # policy-check-g: a garbage channel ([], 0, False, None) used
+    # to read "" -> dm and bypass the group gate entirely, secret
+    # kind included; a container channel repr-rode into the reply.
+    # Only exact bounded text judges; "" stays documented dm.
+    judged_chan = exact_text_or_none(channel, 32)
+    chan = (single_line_text(judged_chan, 32).lower()
+            if judged_chan is not None else "")
+    if judged_chan is not None and chan in (
+            "dm", "1:1", "direct", "private", ""):
         return {"allowed": True, "channel": chan or "dm",
                 "message": "1:1 消息不受群聊检查影响，直接发。"}
     if chan != "group":
         return {"allowed": False, "channel": chan,
                 "message": f"不认识的通道类型“{chan}”：只认 group（群聊）与 dm（1:1），先别发。"}
     allowed, reason = classify_group_message(kind, text)
+    judged_kind = exact_text_or_none(kind, 32)
+    clean_kind = (single_line_text(judged_kind, 32).lower() or "text"
+                  if judged_kind is not None else "")
+    judged_sender = exact_text_or_none(sender, 128)
     return {
         "allowed": allowed,
         "channel": "group",
-        "kind": str(kind or "text"),
-        "sender": str(sender or ""),
+        "kind": clean_kind,
+        "sender": (single_line_text(judged_sender, 128)
+                   if judged_sender is not None else ""),
         "message": reason if allowed else f"这条消息没发进群：{reason}",
         "reason": reason,
-        "blocked_kind": None if allowed else str(kind or "text"),
+        "blocked_kind": None if allowed else clean_kind,
     }
 
 
@@ -498,7 +535,7 @@ def group_guard_policy() -> Dict[str, Any]:
         "applies_to": "channel=group（群聊通道）；1:1（dm）不受影响",
         "blocked": [
             {"kind": kind, "reason": reason}
-            for kind, reason in GROUP_BLOCKED_KINDS.items()
+            for kind, reason in _GROUP_BLOCKED_CANONICAL
         ],
         "also_blocked": "正文里扫到 Key/Token/密码/恢复码形态的普通文本也拦",
         "when_blocked": (
