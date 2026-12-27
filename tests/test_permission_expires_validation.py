@@ -2,7 +2,7 @@
 from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 import pytest
-from src.permission_center.service import PermissionCenterService, ValidationError, empty_grants
+from src.permission_center.service import PermissionCenterService, PermissionValidationError, empty_grants
 from src.permission_center.store import PermissionCenterStore
 from src.workbench.agent_registry import WorkbenchAgentRegistry
 from src.workbench.store import WorkbenchStore
@@ -19,13 +19,13 @@ def _grants():
 
 @pytest.mark.parametrize("bad", ["9999", "not-a-date", "2999-13-99T99:99:99+00:00", "2999-01-01", "2999-01-01T00:00:00", ""])
 def test_malformed_expires_rejected(svc, bad):
-    with pytest.raises(ValidationError):
+    with pytest.raises(PermissionValidationError):
         svc.set_agent_permission("agent-1", "custom", grants=_grants(), expires_at=bad)
     assert svc.evaluate("agent-1", "filesystem", "read")["allowed"] is False
 
 def test_past_expires_rejected(svc):
     past = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
-    with pytest.raises(ValidationError):
+    with pytest.raises(PermissionValidationError):
         svc.grant_all("agent-1", confirm=True, expires_at=past)
 
 def test_offset_expires_normalized_to_utc(svc):

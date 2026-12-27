@@ -12,8 +12,8 @@ from __future__ import annotations
 import pytest
 
 from src.permission_center.service import (
-    ConflictError,
-    NotFoundError,
+    PermissionConflictError,
+    PermissionNotFoundError,
     PermissionCenterService,
     empty_grants,
 )
@@ -32,7 +32,7 @@ def test_delete_referenced_profile_conflicts(svc):
     profile = svc.create_profile("reader", grants=grants)
     svc.set_agent_permission(
         "agent-1", "template", profile_id=profile["profile_id"])
-    with pytest.raises(ConflictError):
+    with pytest.raises(PermissionConflictError):
         svc.delete_profile(profile["profile_id"])
     # 模板与绑定都还在，授权不静默消失
     assert svc.store.get_profile(profile["profile_id"]) is not None
@@ -40,21 +40,21 @@ def test_delete_referenced_profile_conflicts(svc):
     # 解绑后可删
     svc.set_agent_permission("agent-1", "inherit_global")
     assert svc.delete_profile(profile["profile_id"]) is True
-    with pytest.raises(NotFoundError):
+    with pytest.raises(PermissionNotFoundError):
         svc.delete_profile(profile["profile_id"])
 
 
 def test_delete_referenced_policy_conflicts(svc):
     policy = svc.create_policy("strict", mode="ask_all")
     svc.set_agent_approval("agent-1", policy_id=policy["policy_id"])
-    with pytest.raises(ConflictError):
+    with pytest.raises(PermissionConflictError):
         svc.delete_policy(policy["policy_id"])
     assert svc.store.get_policy(policy["policy_id"]) is not None
     view = svc.get_agent_approval("agent-1")
     assert view["mode"] == "ask_all" and view["source"] == "policy"
     svc.set_agent_approval("agent-1", mode="inherit_global")
     assert svc.delete_policy(policy["policy_id"]) is True
-    with pytest.raises(NotFoundError):
+    with pytest.raises(PermissionNotFoundError):
         svc.delete_policy(policy["policy_id"])
 
 

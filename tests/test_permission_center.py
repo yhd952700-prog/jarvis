@@ -13,7 +13,7 @@ import pytest
 from src.permission_center.service import (
     CATEGORIES,
     PermissionCenterService,
-    ValidationError,
+    PermissionValidationError,
     empty_grants,
 )
 from src.permission_center.store import PermissionCenterStore
@@ -130,10 +130,10 @@ def test_approval_auto_all_but_reserved_still_asks(svc):
 
 
 def test_reserved_rule_auto_rejected(svc):
-    with pytest.raises(ValidationError):
+    with pytest.raises(PermissionValidationError):
         svc.set_agent_approval("agent-1", mode="auto_all",
                                rules={"payment": "auto"})
-    with pytest.raises(ValidationError):
+    with pytest.raises(PermissionValidationError):
         svc.create_policy("坏策略", mode="auto_all", rules={"credential": "auto"})
 
 
@@ -184,7 +184,7 @@ def test_approval_request_card_flow(svc):
 def test_approval_decider_must_be_hughes(svc):
     req = svc.create_approval_request("agent-1", "测试审批",
                                       operation_type="payment")
-    with pytest.raises(ValidationError):
+    with pytest.raises(PermissionValidationError):
         svc.decide_approval_request(req["request_id"], True,
                                     decided_by="agent-1")
 
@@ -285,15 +285,15 @@ def test_approval_tier_semantics_distinct_b06(svc):
 
 
 def test_approval_tier_invalid_and_sensitive_auto_rejected(svc):
-    with pytest.raises(ValidationError):
+    with pytest.raises(PermissionValidationError):
         svc.set_global_default(approval_tier="yolo")
-    with pytest.raises(ValidationError):
+    with pytest.raises(PermissionValidationError):
         svc.set_global_default(approval_tier="never_ask",
                                approval_mode="ask_all")
-    with pytest.raises(ValidationError):
+    with pytest.raises(PermissionValidationError):
         svc.set_agent_approval("agent-1", mode="auto_all",
                                rules={"send_email": "auto"})
-    with pytest.raises(ValidationError):
+    with pytest.raises(PermissionValidationError):
         svc.create_policy("坏策略", mode="auto_all",
                           rules={"publish": "auto"})
 

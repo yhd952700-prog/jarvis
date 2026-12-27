@@ -6,7 +6,7 @@ from src.ai.local_model import LocalModelError, LocalModelHarness
 from src.model_gateway.model_router import ModelRouter, RouteResult
 from src.model_gateway.model_router import RoutingRule as GwRule
 from src.model_gateway.router import (
-    RoutingDecision, RoutingRule, RoutingStrategy, SmartRouter,
+    RoutingDecision, SmartRoutingRule, RoutingStrategy, SmartRouter,
 )
 from tests.test_model_gateway_deep import make_model, make_request
 
@@ -65,12 +65,12 @@ def test_smart_router_rule_judgement_and_false_flags():
         base = dict(name="r", condition=lambda req: True, action={})
         base.update(kw)
         with pytest.raises((TypeError, ValueError)):
-            RoutingRule(**base)
+            SmartRoutingRule(**base)
     # legacy mutated rule: enabled/condition "false" never opens the gate
     router = SmartRouter()
     router.add_model(make_model("m1"))
     router.add_model(make_model("pinned"))
-    rule = RoutingRule(name="x", condition=lambda req: "false",
+    rule = SmartRoutingRule(name="x", condition=lambda req: "false",
                        action={"pinned_model": "pinned"})
     router.add_rule(rule)
     assert router.route(make_request()).model.model_id == "m1"

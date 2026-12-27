@@ -139,15 +139,15 @@ class PermissionCenterError(Exception):
         return {"error": {"code": self.code, "message": str(self)}}
 
 
-class ValidationError(PermissionCenterError):
+class PermissionValidationError(PermissionCenterError):
     code = "validation_error"
 
 
-class NotFoundError(PermissionCenterError):
+class PermissionNotFoundError(PermissionCenterError):
     code = "not_found"
 
 
-class ConflictError(PermissionCenterError):
+class PermissionConflictError(PermissionCenterError):
     code = "conflict"
 
 
@@ -172,17 +172,17 @@ def validate_expires_at(expires_at: Optional[str]) -> Optional[str]:
         return None
     text = str(expires_at).strip()
     if not text:
-        raise ValidationError("expires_at 不能为空字符串（不设到期请传 null）")
+        raise PermissionValidationError("expires_at 不能为空字符串（不设到期请传 null）")
     try:
         parsed = datetime.fromisoformat(text.replace("Z", "+00:00")
                                         if text.endswith("Z") else text)
     except ValueError:
-        raise ValidationError(f"expires_at 不是合法 ISO8601 时间: {text!r}")
+        raise PermissionValidationError(f"expires_at 不是合法 ISO8601 时间: {text!r}")
     if parsed.tzinfo is None:
-        raise ValidationError("expires_at 须带时区（如 2026-12-27T00:00:00+00:00）")
+        raise PermissionValidationError("expires_at 须带时区（如 2026-12-27T00:00:00+00:00）")
     parsed = parsed.astimezone(timezone.utc)
     if parsed <= datetime.now(timezone.utc):
-        raise ValidationError("expires_at 必须在未来（临时授权不能设已过期）")
+        raise PermissionValidationError("expires_at 必须在未来（临时授权不能设已过期）")
     return parsed.isoformat()
 
 
@@ -213,18 +213,18 @@ def validate_grants(grants: Any) -> Dict[str, Dict[str, str]]:
     if grants is None:
         return empty_grants()
     if not isinstance(grants, dict):
-        raise ValidationError("grants 必须是对象")
+        raise PermissionValidationError("grants 必须是对象")
     out = empty_grants()
     for cat, acts in grants.items():
         if cat not in CATEGORIES:
-            raise ValidationError(f"未知权限类别: {cat}")
+            raise PermissionValidationError(f"未知权限类别: {cat}")
         if not isinstance(acts, dict):
-            raise ValidationError(f"类别 {cat} 的 grants 必须是对象")
+            raise PermissionValidationError(f"类别 {cat} 的 grants 必须是对象")
         for act, state in acts.items():
             if act not in CATEGORIES[cat]:
-                raise ValidationError(f"类别 {cat} 未知动作: {act}")
+                raise PermissionValidationError(f"类别 {cat} 未知动作: {act}")
             if state not in ("granted", "denied"):
-                raise ValidationError(f"权限状态只能 granted|denied: {state}")
+                raise PermissionValidationError(f"权限状态只能 granted|denied: {state}")
             out[cat][act] = state
     return out
 
@@ -233,20 +233,20 @@ def validate_rules(rules: Any) -> Dict[str, str]:
     if rules is None:
         return {}
     if not isinstance(rules, dict):
-        raise ValidationError("rules 必须是对象")
+        raise PermissionValidationError("rules 必须是对象")
     out: Dict[str, str] = {}
     for op, decision in rules.items():
         if decision not in ("auto", "ask", "deny"):
-            raise ValidationError(f"审批规则只能 auto|ask|deny: {decision}")
+            raise PermissionValidationError(f"审批规则只能 auto|ask|deny: {decision}")
         judged = operation_or_none(op)
         if judged is None:
-            raise ValidationError(f"审批规则操作名无效: {op!r}")
+            raise PermissionValidationError(f"审批规则操作名无效: {op!r}")
         nop = RESERVED_ALIASES.get(judged, judged)
         if nop in RESERVED_OPERATIONS and decision == "auto":
-            raise ValidationError(
+            raise PermissionValidationError(
                 f"保留边界 {nop} 不可设为免批（付款/购买/合同/支出/API Key 始终须 Hughes 审批）")
         if nop in SENSITIVE_OPERATIONS and decision == "auto":
-            raise ValidationError(
+            raise PermissionValidationError(
                 f"敏感类 {nop} 不可设为免批（对外发送/发布始终须先批准）")
         # Duplicate normalised keys keep the stricter decision:
         # {"delete": "deny", "DELETE": "auto"} must not downgrade.
@@ -270,7 +270,7 @@ def _clean_rules(rules: Any) -> Dict[str, str]:
 
 
 class PermissionCenterService(RequireAgentMixin):
-    _agent_not_found_error = NotFoundError
+    _agent_not_found_error = PermissionNotFoundError
 
     def __init__(self, store: Optional[PermissionCenterStore] = None,
                  availability: Optional[Dict[str, bool]] = None,
@@ -395,13 +395,13 @@ class PermissionCenterService(RequireAgentMixin):
                        actor: Optional[str] = None) -> Dict[str, Any]:
         judged_name = name_or_none(name)
         if judged_name is None:
-            raise ValidationError("name 必填（单行，≤128 字）")
+            raise PermissionValidationError("name 必填（单行，≤128 字）")
         judged_desc = description_or_none(description)
         if judged_desc is None:
-            raise ValidationError("description 无效（≤2000 字）")
+            raise PermissionValidationError("description 无效（≤2000 字）")
         judged_template = flag_or_none(is_template)
         if judged_template is None:
-            raise ValidationError("is_template 只能 true|false")
+            raise PermissionValidationError("is_template 只能 true|false")
         now = utc_now_iso()
         row = self.store.upsert_profile({
             "profile_id": _uuid(), "name": judged_name,
@@ -417,18 +417,18 @@ class PermissionCenterService(RequireAgentMixin):
                        actor: Optional[str] = None) -> Dict[str, Any]:
         row = self.store.get_profile(profile_id)
         if not row:
-            raise NotFoundError(f"permission profile 不存在: {profile_id}")
+            raise PermissionNotFoundError(f"permission profile 不存在: {profile_id}")
         if name is not None:
             judged_name = name_or_none(name)
             if judged_name is None:
-                raise ValidationError("name 必填（单行，≤128 字）")
+                raise PermissionValidationError("name 必填（单行，≤128 字）")
             row["name"] = judged_name
         if grants is not None:
             row["grants"] = validate_grants(grants)
         if description is not None:
             judged_desc = description_or_none(description)
             if judged_desc is None:
-                raise ValidationError("description 无效（≤2000 字）")
+                raise PermissionValidationError("description 无效（≤2000 字）")
             row["description"] = judged_desc
         row["updated_at"] = utc_now_iso()
         row = self.store.upsert_profile(row)
@@ -449,10 +449,10 @@ class PermissionCenterService(RequireAgentMixin):
         if not self.store.delete_profile(profile_id):
             if self.store.get_profile(profile_id):
                 refs = self.store.count_profile_references(profile_id)
-                raise ConflictError(
+                raise PermissionConflictError(
                     f"permission profile 仍被 {refs} 个员工引用，"
                     "先解绑或改绑再删除")
-            raise NotFoundError(f"permission profile 不存在: {profile_id}")
+            raise PermissionNotFoundError(f"permission profile 不存在: {profile_id}")
         self._audit(actor, None, "profile_deleted", {"profile_id": profile_id})
         return True
 
@@ -460,13 +460,13 @@ class PermissionCenterService(RequireAgentMixin):
                       rules: Any = None, description: str = "",
                       actor: Optional[str] = None) -> Dict[str, Any]:
         if mode not in APPROVAL_MODES:
-            raise ValidationError(f"approval mode 只能 {APPROVAL_MODES}")
+            raise PermissionValidationError(f"approval mode 只能 {APPROVAL_MODES}")
         judged_name = name_or_none(name)
         if judged_name is None:
-            raise ValidationError("name 必填（单行，≤128 字）")
+            raise PermissionValidationError("name 必填（单行，≤128 字）")
         judged_desc = description_or_none(description)
         if judged_desc is None:
-            raise ValidationError("description 无效（≤2000 字）")
+            raise PermissionValidationError("description 无效（≤2000 字）")
         now = utc_now_iso()
         row = self.store.upsert_policy({
             "policy_id": _uuid(), "name": judged_name,
@@ -483,22 +483,22 @@ class PermissionCenterService(RequireAgentMixin):
                       actor: Optional[str] = None) -> Dict[str, Any]:
         row = self.store.get_policy(policy_id)
         if not row:
-            raise NotFoundError(f"approval policy 不存在: {policy_id}")
+            raise PermissionNotFoundError(f"approval policy 不存在: {policy_id}")
         if mode is not None:
             if mode not in APPROVAL_MODES:
-                raise ValidationError(f"approval mode 只能 {APPROVAL_MODES}")
+                raise PermissionValidationError(f"approval mode 只能 {APPROVAL_MODES}")
             row["mode"] = mode
         if rules is not None:
             row["rules"] = validate_rules(rules)
         if name is not None:
             judged_name = name_or_none(name)
             if judged_name is None:
-                raise ValidationError("name 必填（单行，≤128 字）")
+                raise PermissionValidationError("name 必填（单行，≤128 字）")
             row["name"] = judged_name
         if description is not None:
             judged_desc = description_or_none(description)
             if judged_desc is None:
-                raise ValidationError("description 无效（≤2000 字）")
+                raise PermissionValidationError("description 无效（≤2000 字）")
             row["description"] = judged_desc
         row["updated_at"] = utc_now_iso()
         row = self.store.upsert_policy(row)
@@ -522,10 +522,10 @@ class PermissionCenterService(RequireAgentMixin):
         if not self.store.delete_policy(policy_id):
             if self.store.get_policy(policy_id):
                 refs = self.store.count_policy_references(policy_id)
-                raise ConflictError(
+                raise PermissionConflictError(
                     f"approval policy 仍被 {refs} 个员工引用，"
                     "先解绑或改绑再删除")
-            raise NotFoundError(f"approval policy 不存在: {policy_id}")
+            raise PermissionNotFoundError(f"approval policy 不存在: {policy_id}")
         self._audit(actor, None, "approval_policy_deleted", {"policy_id": policy_id})
         return True
 
@@ -568,13 +568,13 @@ class PermissionCenterService(RequireAgentMixin):
         if approval_tier is None and tier not in APPROVAL_TIERS:
             tier = None
         if tier is not None and tier not in APPROVAL_TIERS:
-            raise ValidationError(f"approval tier 只能 {APPROVAL_TIERS}")
+            raise PermissionValidationError(f"approval tier 只能 {APPROVAL_TIERS}")
         if approval_tier is not None:
             # 设档即定执行模式；同时显式给 mode 时须与档位一致，
             # 不许双源互相矛盾。
             mode = APPROVAL_TIER_MODES[approval_tier]
             if approval_mode is not None and approval_mode != mode:
-                raise ValidationError(
+                raise PermissionValidationError(
                     "approval_mode 与 approval_tier 不一致，以档位为准请勿双写")
         else:
             cur_mode = cur.get("approval_mode", "ask_risky")
@@ -586,7 +586,7 @@ class PermissionCenterService(RequireAgentMixin):
                 # 直接改 mode 使档位失效：清档，避免档位与执行脱节。
                 tier = None
         if mode not in APPROVAL_MODES:
-            raise ValidationError(f"approval mode 只能 {APPROVAL_MODES}")
+            raise PermissionValidationError(f"approval mode 只能 {APPROVAL_MODES}")
         rules = (validate_rules(approval_rules) if approval_rules is not None
                  else _clean_rules(cur.get("approval_rules")))
         self.store.set_global_default(new_grants, mode, rules,
@@ -664,14 +664,14 @@ class PermissionCenterService(RequireAgentMixin):
                              expires_at: Optional[str] = None,
                              actor: Optional[str] = None) -> Dict[str, Any]:
         if mode not in PERMISSION_MODES:
-            raise ValidationError(f"permission mode 只能 {PERMISSION_MODES}")
+            raise PermissionValidationError(f"permission mode 只能 {PERMISSION_MODES}")
         if profile_id is not None:
             profile_id = id_or_none(profile_id)
             if profile_id is None:
-                raise ValidationError("profile_id 无效")
+                raise PermissionValidationError("profile_id 无效")
         if mode == "template":
             if not profile_id or not self.store.get_profile(profile_id):
-                raise ValidationError("template 模式须提供存在的 profile_id")
+                raise PermissionValidationError("template 模式须提供存在的 profile_id")
         agent_id = self._require_agent(agent_id)
         cur = self.store.get_agent_permission(agent_id)
         row = {
@@ -743,7 +743,7 @@ class PermissionCenterService(RequireAgentMixin):
                    actor: Optional[str] = None) -> Dict[str, Any]:
         judged_paused = flag_or_none(paused)
         if judged_paused is None:
-            raise ValidationError("paused 只能 true|false")
+            raise PermissionValidationError("paused 只能 true|false")
         paused = judged_paused
         agent_id = self._require_agent(agent_id)
         cur = self.store.get_agent_permission(agent_id)
@@ -812,10 +812,10 @@ class PermissionCenterService(RequireAgentMixin):
         if policy_id is not None:
             policy_id = id_or_none(policy_id)
             if policy_id is None:
-                raise ValidationError("policy_id 无效")
+                raise PermissionValidationError("policy_id 无效")
         if policy_id:
             if not self.store.get_policy(policy_id):
-                raise ValidationError(f"approval policy 不存在: {policy_id}")
+                raise PermissionValidationError(f"approval policy 不存在: {policy_id}")
             row = {"agent_id": agent_id, "mode": "policy", "policy_id": policy_id,
                    "policy_mode": None, "rules": {},
                    "granted_by": self._resolve_actor(actor), "granted_at": utc_now_iso(),
@@ -827,7 +827,7 @@ class PermissionCenterService(RequireAgentMixin):
                    "updated_at": utc_now_iso()}
         else:
             if mode not in APPROVAL_MODES:
-                raise ValidationError(f"approval mode 只能 {APPROVAL_MODES}")
+                raise PermissionValidationError(f"approval mode 只能 {APPROVAL_MODES}")
             row = {"agent_id": agent_id, "mode": "custom", "policy_id": None,
                    "policy_mode": mode, "rules": validate_rules(rules),
                    "granted_by": self._resolve_actor(actor), "granted_at": utc_now_iso(),
@@ -850,21 +850,21 @@ class PermissionCenterService(RequireAgentMixin):
                  actor: Optional[str] = None) -> Dict[str, Any]:
         """执行前双轴评估。Runtime 在工具执行前调用，真实拦截/放行。"""
         if not isinstance(category, str) or category not in CATEGORIES:
-            raise ValidationError(f"未知权限类别: {category}")
+            raise PermissionValidationError(f"未知权限类别: {category}")
         if not isinstance(action, str) or action not in CATEGORIES[category]:
-            raise ValidationError(f"类别 {category} 未知动作: {action}")
+            raise PermissionValidationError(f"类别 {category} 未知动作: {action}")
         if operation_type is not None and operation_or_none(
                 operation_type) is None:
-            raise ValidationError(f"operation_type 无效: {operation_type!r}")
+            raise PermissionValidationError(f"operation_type 无效: {operation_type!r}")
         if resource is not None and id_or_none(resource) is None \
                 and not (isinstance(resource, str)
                          and len(resource) <= 512
                          and "\n" not in resource and "\x00" not in resource):
-            raise ValidationError("resource 无效")
+            raise PermissionValidationError("resource 无效")
         if session_id is not None and id_or_none(session_id) is None:
-            raise ValidationError("session_id 无效")
+            raise PermissionValidationError("session_id 无效")
         if title is not None and title_or_none(title) is None:
-            raise ValidationError("title 无效")
+            raise PermissionValidationError("title 无效")
         create_request = flag_or_none(create_request) is True
         op = union_operation(operation_type, action)
         reserved = op in RESERVED_OPERATIONS
@@ -1003,35 +1003,35 @@ class PermissionCenterService(RequireAgentMixin):
                                 ) -> Dict[str, Any]:
         judged_title = title_or_none(title)
         if judged_title is None:
-            raise ValidationError("title 必填（单行，≤1000 字）")
+            raise PermissionValidationError("title 必填（单行，≤1000 字）")
         title = judged_title
         judged_detail = detail_or_none(detail)
         if judged_detail is None:
-            raise ValidationError("detail 无效（≤5000 字）")
+            raise PermissionValidationError("detail 无效（≤5000 字）")
         detail = judged_detail
         # Category/action are matching keys here, not only the
         # eight permission categories (vault/use is a real
         # internal pair): judge token shape, not vocabulary.
         if category is not None and operation_or_none(category) is None:
-            raise ValidationError(f"category 无效: {category!r}")
+            raise PermissionValidationError(f"category 无效: {category!r}")
         if action is not None and operation_or_none(action) is None:
-            raise ValidationError(f"action 无效: {action!r}")
+            raise PermissionValidationError(f"action 无效: {action!r}")
         if operation_type is not None and operation_or_none(
                 operation_type) is None:
-            raise ValidationError(f"operation_type 无效: {operation_type!r}")
+            raise PermissionValidationError(f"operation_type 无效: {operation_type!r}")
         if session_id is not None:
             session_id = id_or_none(session_id)
             if session_id is None:
-                raise ValidationError("session_id 无效")
+                raise PermissionValidationError("session_id 无效")
         if resource is not None and not (
                 isinstance(resource, str) and resource.strip()
                 and len(resource) <= 512 and "\n" not in resource
                 and "\x00" not in resource):
-            raise ValidationError("resource 无效")
+            raise PermissionValidationError("resource 无效")
         if space_id is not None and space_id != "":
             space_id = id_or_none(space_id)
             if space_id is None:
-                raise ValidationError("space_id 无效")
+                raise PermissionValidationError("space_id 无效")
         agent_id = self._require_agent(agent_id)
         op = union_operation(operation_type, action)
         from src.common.duration_value import clamped_duration
@@ -1135,37 +1135,37 @@ class PermissionCenterService(RequireAgentMixin):
         # the Hughes-only decider check.
         judged_approve = flag_or_none(approve)
         if judged_approve is None:
-            raise ValidationError("approve 只能 true|false")
+            raise PermissionValidationError("approve 只能 true|false")
         approve = judged_approve
         approver_authorized = flag_or_none(approver_authorized) is True
         judged_by = actor_or_none(decided_by)
         if judged_by is None:
-            raise ValidationError("审批人只能是 Hughes")
+            raise PermissionValidationError("审批人只能是 Hughes")
         decided_by = judged_by
         row = self.store.get_request(request_id)
         if not row:
-            raise NotFoundError(f"approval request 不存在: {request_id}")
+            raise PermissionNotFoundError(f"approval request 不存在: {request_id}")
         if row["status"] != "pending":
-            raise ConflictError(f"审批已处置（{row['status']}），不可重复决定")
+            raise PermissionConflictError(f"审批已处置（{row['status']}），不可重复决定")
         if row.get("expires_at") and _binding_expired(row):
             self.store.decide_request(request_id, "expired", "system",
                                       "超时未批", utc_now_iso())
-            raise ConflictError("审批已过期")
+            raise PermissionConflictError("审批已过期")
         # 保留边界审批人只能是 Hughes 本人：decided_by 记真实
         # 操作者（网关透传账号 principal）；非 hughes 名义时须
         # 网关已做根账号门控并显式 approver_authorized，服务层
         # 直调冒名一律拒绝。
         if decided_by != "hughes" and not approver_authorized:
-            raise ValidationError("审批人只能是 Hughes")
+            raise PermissionValidationError("审批人只能是 Hughes")
         clean_note = note_or_none(note, MAX_DECISION_NOTE_CHARS)
         if clean_note is None:
-            raise ValidationError(
+            raise PermissionValidationError(
                 f"决定备注无效（上限 {MAX_DECISION_NOTE_CHARS} 字符）")
         decided = self.store.decide_request(
             request_id, "approved" if approve else "rejected",
             decided_by, clean_note, utc_now_iso())
         if decided is None:
-            raise ConflictError("审批已被处置")
+            raise PermissionConflictError("审批已被处置")
         self._audit(decided_by, row["agent_id"],
                     "approval_approved" if approve else "approval_rejected",
                     {"request_id": request_id,

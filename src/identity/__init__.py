@@ -73,7 +73,7 @@ def _naive_utc(value):
     return value
 
 
-class IdentityScope(str, Enum):
+class ArchivedIdentityScope(str, Enum):
     """Identity permission scope L0-L7."""
     L0 = "L0"
     L1 = "L1"
@@ -85,7 +85,7 @@ class IdentityScope(str, Enum):
     L7 = "L7"
 
 
-class IdentityStatus(str, Enum):
+class ArchivedIdentityStatus(str, Enum):
     """Identity lifecycle status."""
     ACTIVE = "active"
     SUSPENDED = "suspended"
@@ -94,7 +94,7 @@ class IdentityStatus(str, Enum):
 
 
 @dataclass
-class Principal:
+class ArchivedPrincipal:
     """Human or system principal that owns identities."""
     id: str
     name: str
@@ -102,21 +102,21 @@ class Principal:
     email: Optional[str] = None
     metadata: Dict[str, Any] = field(default_factory=dict)
     created_at: datetime = field(default_factory=utc_now)
-    status: IdentityStatus = IdentityStatus.ACTIVE
+    status: ArchivedIdentityStatus = ArchivedIdentityStatus.ACTIVE
 
 
 @dataclass
-class AgentIdentity:
+class ArchivedAgentIdentity:
     """Agent identity with permissions and trust."""
     id: str
     principal_id: str  # Owning principal
     name: str
     description: str = ""
-    scope: IdentityScope = IdentityScope.L1
+    scope: ArchivedIdentityScope = ArchivedIdentityScope.L1
     permissions: Set[str] = field(default_factory=set)  # Permission IDs
     capabilities: Set[str] = field(default_factory=set)  # Capability IDs
     trust_score: float = 0.5  # 0.0 - 1.0
-    status: IdentityStatus = IdentityStatus.ACTIVE
+    status: ArchivedIdentityStatus = ArchivedIdentityStatus.ACTIVE
     metadata: Dict[str, Any] = field(default_factory=dict)
     created_at: datetime = field(default_factory=utc_now)
     updated_at: datetime = field(default_factory=utc_now)
@@ -125,7 +125,7 @@ class AgentIdentity:
 
     @property
     def is_active(self) -> bool:
-        if self.status != IdentityStatus.ACTIVE:
+        if self.status != ArchivedIdentityStatus.ACTIVE:
             return False
         if self.expires_at and utc_now() > _naive_utc(self.expires_at):
             return False
@@ -138,7 +138,7 @@ class Permission:
     id: str
     name: str
     description: str
-    scope: IdentityScope
+    scope: ArchivedIdentityScope
     resource_type: str  # e.g., "capability", "resource", "data"
     resource_pattern: str = "*"  # Pattern for resource matching
     actions: List[str] = field(default_factory=list)  # read, write, execute, admin
@@ -164,8 +164,8 @@ class ArchivedIdentityManager:
     """Identity Authority — Single source of truth for identities."""
 
     def __init__(self):
-        self._principals: Dict[str, Principal] = {}
-        self._identities: Dict[str, AgentIdentity] = {}
+        self._principals: Dict[str, ArchivedPrincipal] = {}
+        self._identities: Dict[str, ArchivedAgentIdentity] = {}
         self._permissions: Dict[str, Permission] = {}
         self._principal_identities: Dict[str, Set[str]] = {}  # principal_id -> identity_ids
         self._audit_log: List[IdentityAuditEntry] = []
@@ -181,7 +181,7 @@ class ArchivedIdentityManager:
                 id="capability.invoke",
                 name="Invoke Capability",
                 description="Invoke registered capabilities",
-                scope=IdentityScope.L1,
+                scope=ArchivedIdentityScope.L1,
                 resource_type="capability",
                 actions=["invoke"],
             ),
@@ -189,7 +189,7 @@ class ArchivedIdentityManager:
                 id="resource.allocate",
                 name="Allocate Resources",
                 description="Request resource quotas",
-                scope=IdentityScope.L2,
+                scope=ArchivedIdentityScope.L2,
                 resource_type="resource",
                 actions=["allocate", "release"],
             ),
@@ -197,7 +197,7 @@ class ArchivedIdentityManager:
                 id="policy.evaluate",
                 name="Evaluate Policy",
                 description="Request policy decisions",
-                scope=IdentityScope.L2,
+                scope=ArchivedIdentityScope.L2,
                 resource_type="policy",
                 actions=["evaluate"],
             ),
@@ -205,7 +205,7 @@ class ArchivedIdentityManager:
                 id="event.publish",
                 name="Publish Events",
                 description="Publish to event bus",
-                scope=IdentityScope.L1,
+                scope=ArchivedIdentityScope.L1,
                 resource_type="event",
                 actions=["publish"],
             ),
@@ -213,7 +213,7 @@ class ArchivedIdentityManager:
                 id="event.subscribe",
                 name="Subscribe Events",
                 description="Subscribe to event bus",
-                scope=IdentityScope.L2,
+                scope=ArchivedIdentityScope.L2,
                 resource_type="event",
                 actions=["subscribe"],
             ),
@@ -221,7 +221,7 @@ class ArchivedIdentityManager:
                 id="network.send",
                 name="Send Network Messages",
                 description="Send messages via network bus",
-                scope=IdentityScope.L2,
+                scope=ArchivedIdentityScope.L2,
                 resource_type="network",
                 actions=["send"],
             ),
@@ -229,7 +229,7 @@ class ArchivedIdentityManager:
                 id="trust.manage",
                 name="Manage Trust",
                 description="Assign/update trust scores",
-                scope=IdentityScope.L3,
+                scope=ArchivedIdentityScope.L3,
                 resource_type="trust",
                 actions=["assign", "update", "revoke"],
             ),
@@ -237,7 +237,7 @@ class ArchivedIdentityManager:
                 id="evaluation.request",
                 name="Request Evaluation",
                 description="Request outcome evaluation",
-                scope=IdentityScope.L2,
+                scope=ArchivedIdentityScope.L2,
                 resource_type="evaluation",
                 actions=["evaluate"],
             ),
@@ -245,7 +245,7 @@ class ArchivedIdentityManager:
                 id="identity.manage",
                 name="Manage Identities",
                 description="Create/revoke agent identities",
-                scope=IdentityScope.L4,
+                scope=ArchivedIdentityScope.L4,
                 resource_type="identity",
                 actions=["create", "revoke", "grant", "audit"],
             ),
@@ -253,7 +253,7 @@ class ArchivedIdentityManager:
                 id="admin.full",
                 name="Full Admin Access",
                 description="Unrestricted administrative access",
-                scope=IdentityScope.L0,
+                scope=ArchivedIdentityScope.L0,
                 resource_type="*",
                 actions=["*"],
             ),
@@ -294,10 +294,10 @@ class ArchivedIdentityManager:
         type: str,
         email: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None
-    ) -> Principal:
+    ) -> ArchivedPrincipal:
         """Create a new principal (human or system)."""
         with self._lock:
-            principal = Principal(
+            principal = ArchivedPrincipal(
                 id=str(uuid.uuid4())[:8],
                 name=name,
                 type=type,
@@ -316,7 +316,7 @@ class ArchivedIdentityManager:
 
             return principal
 
-    def get_principal(self, principal_id: str) -> Optional[Principal]:
+    def get_principal(self, principal_id: str) -> Optional[ArchivedPrincipal]:
         """Get principal by ID."""
         with self._lock:
             return self._principals.get(principal_id)
@@ -326,26 +326,26 @@ class ArchivedIdentityManager:
         principal_id: str,
         name: str,
         description: str = "",
-        scope: IdentityScope = IdentityScope.L1,
+        scope: ArchivedIdentityScope = ArchivedIdentityScope.L1,
         permissions: Optional[List[str]] = None,
         capabilities: Optional[List[str]] = None,
         trust_score: float = 0.5,
         expires_in_days: Optional[int] = None,
         metadata: Optional[Dict[str, Any]] = None
-    ) -> AgentIdentity:
+    ) -> ArchivedAgentIdentity:
         """Create a new agent identity."""
         with self._lock:
             # Verify principal exists
             if principal_id not in self._principals:
-                raise ValueError(f"Principal {principal_id} not found")
+                raise ValueError(f"ArchivedPrincipal {principal_id} not found")
 
             principal = self._principals[principal_id]
-            if principal.status != IdentityStatus.ACTIVE:
-                raise ValueError(f"Principal {principal_id} is not active")
+            if principal.status != ArchivedIdentityStatus.ACTIVE:
+                raise ValueError(f"ArchivedPrincipal {principal_id} is not active")
 
             # Validate scope - agent cannot exceed principal's authority
             # (simplified: principals at L0 can create any scope)
-            if principal.type != "human" and scope == IdentityScope.L0:
+            if principal.type != "human" and scope == ArchivedIdentityScope.L0:
                 raise ValueError("Only human principals can create L0 identities")
 
             # Validate permissions exist
@@ -354,7 +354,7 @@ class ArchivedIdentityManager:
                 if perm_id not in self._permissions:
                     raise ValueError(f"Permission {perm_id} not found")
 
-            identity = AgentIdentity(
+            identity = ArchivedAgentIdentity(
                 id=str(uuid.uuid4())[:8],
                 principal_id=principal_id,
                 name=name,
@@ -387,12 +387,12 @@ class ArchivedIdentityManager:
 
             return identity
 
-    def get_identity(self, identity_id: str) -> Optional[AgentIdentity]:
+    def get_identity(self, identity_id: str) -> Optional[ArchivedAgentIdentity]:
         """Get agent identity by ID."""
         with self._lock:
             return self._identities.get(identity_id)
 
-    def get_identities_by_principal(self, principal_id: str) -> List[AgentIdentity]:
+    def get_identities_by_principal(self, principal_id: str) -> List[ArchivedAgentIdentity]:
         """Get all identities for a principal."""
         with self._lock:
             ids = self._principal_identities.get(principal_id, set())
@@ -485,10 +485,10 @@ class ArchivedIdentityManager:
 
             return True
 
-    def _can_grant(self, actor: AgentIdentity, permission_id: str) -> bool:
+    def _can_grant(self, actor: ArchivedAgentIdentity, permission_id: str) -> bool:
         """Check if actor can grant a permission."""
         # L0 can grant anything
-        if actor.scope == IdentityScope.L0:
+        if actor.scope == ArchivedIdentityScope.L0:
             return True
 
         # Check if actor has the permission themselves
@@ -500,7 +500,7 @@ class ArchivedIdentityManager:
         if not perm:
             return False
 
-        scope_order = {s: i for i, s in enumerate(IdentityScope)}
+        scope_order = {s: i for i, s in enumerate(ArchivedIdentityScope)}
         return scope_order[actor.scope] <= scope_order[perm.scope]
 
     def check_capability(
@@ -555,7 +555,7 @@ class ArchivedIdentityManager:
             if not identity:
                 return False
 
-            identity.status = IdentityStatus.REVOKED
+            identity.status = ArchivedIdentityStatus.REVOKED
             identity.updated_at = utc_now()
 
             self._log_audit(
@@ -596,7 +596,7 @@ class ArchivedIdentityManager:
         id: str,
         name: str,
         description: str,
-        scope: IdentityScope,
+        scope: ArchivedIdentityScope,
         resource_type: str,
         resource_pattern: str = "*",
         actions: Optional[List[str]] = None
@@ -623,7 +623,7 @@ class ArchivedIdentityManager:
         with self._lock:
             return self._permissions.get(permission_id)
 
-    def list_permissions(self, scope: Optional[IdentityScope] = None) -> List[Permission]:
+    def list_permissions(self, scope: Optional[ArchivedIdentityScope] = None) -> List[Permission]:
         """List permissions, optionally filtered by scope."""
         with self._lock:
             perms = list(self._permissions.values())
@@ -671,7 +671,7 @@ def create_principal(
     type: str,
     email: Optional[str] = None,
     metadata: Optional[Dict[str, Any]] = None
-) -> Principal:
+) -> ArchivedPrincipal:
     """Create a principal."""
     return get_archived_identity_manager().create_principal(name, type, email, metadata)
 
@@ -680,13 +680,13 @@ def create_identity(
     principal_id: str,
     name: str,
     description: str = "",
-    scope: IdentityScope = IdentityScope.L1,
+    scope: ArchivedIdentityScope = ArchivedIdentityScope.L1,
     permissions: Optional[List[str]] = None,
     capabilities: Optional[List[str]] = None,
     trust_score: float = 0.5,
     expires_in_days: Optional[int] = None,
     metadata: Optional[Dict[str, Any]] = None
-) -> AgentIdentity:
+) -> ArchivedAgentIdentity:
     """Create an agent identity."""
     return get_archived_identity_manager().create_identity(
         principal_id, name, description, scope, permissions, capabilities,

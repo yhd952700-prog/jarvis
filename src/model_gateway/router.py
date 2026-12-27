@@ -161,7 +161,7 @@ class RoutingDecision:
 
 
 @dataclass
-class RoutingRule:
+class SmartRoutingRule:
     """A configurable routing rule.
 
     Attributes:
@@ -323,7 +323,7 @@ class SmartRouter(ModelDictMixin):
         if not isinstance(default_strategy, RoutingStrategy):
             raise ValueError("default_strategy must be a RoutingStrategy")
         self._default_strategy = default_strategy
-        self._rules: List[RoutingRule] = []
+        self._rules: List[SmartRoutingRule] = []
         self._circuit_breakers: Dict[str, ModelCircuitBreaker] = {}
         self._round_robin_counters: Dict[str, int] = {}
         self._load_counters: Dict[str, int] = {}
@@ -372,14 +372,14 @@ class SmartRouter(ModelDictMixin):
     # Rules engine
     # ------------------------------------------------------------------
 
-    def add_rule(self, rule: RoutingRule) -> None:
+    def add_rule(self, rule: SmartRoutingRule) -> None:
         """Add a routing rule.
 
         Args:
             rule: Routing rule to add
         """
-        if not isinstance(rule, RoutingRule):
-            raise ValueError("rule must be a RoutingRule")
+        if not isinstance(rule, SmartRoutingRule):
+            raise ValueError("rule must be a SmartRoutingRule")
         if len(self._rules) >= _fv.MAX_RULES:
             raise ValueError("too many routing rules")
         self._rules.append(rule)

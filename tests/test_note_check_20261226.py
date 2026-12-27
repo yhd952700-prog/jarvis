@@ -12,7 +12,7 @@ from src.calendar_ledger.ledger import Expense, LedgerStore
 from src.common.note_value import note_or_none
 from src.gateway.meetings import WrapupStore
 from src.permission_center.service import (
-    PermissionCenterService, ValidationError)
+    PermissionCenterService, PermissionValidationError)
 from src.permission_center.store import PermissionCenterStore
 from src.workbench.agent_registry import WorkbenchAgentRegistry
 from src.workbench.store import WorkbenchStore
@@ -41,7 +41,7 @@ def test_decision_note_bounded_stays_pending(tmp_path):
         agent_id="agent-1", title="t", category="filesystem",
         action="delete", operation_type="delete", actor="bot:agent-1")
     for bad in ("x" * 1001, ["x"], None):
-        with pytest.raises(ValidationError):
+        with pytest.raises(PermissionValidationError):
             svc.decide_approval_request(req["request_id"], True, note=bad)
     decided = svc.decide_approval_request(
         req["request_id"], True, note="  fine  ")

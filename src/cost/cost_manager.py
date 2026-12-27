@@ -77,7 +77,7 @@ class UsageRecord:
 
 
 @dataclass
-class BudgetPolicy:
+class CostBudgetPolicy:
     """A per-provider cost ceiling (adapter over Paperclip engine)."""
 
     name: str
@@ -122,7 +122,7 @@ class BudgetPolicy:
 class CostManager:
     """Tracks provider usage cost and applies budget policies."""
 
-    budget_policies: Dict[str, BudgetPolicy] = field(default_factory=dict)
+    budget_policies: Dict[str, CostBudgetPolicy] = field(default_factory=dict)
     usage_history: list = field(default_factory=list)
     total_cost: float = 0.0
     total_input_tokens: int = 0
@@ -270,7 +270,7 @@ class CostManager:
             return {"name": policy_name, "status": "unknown",
                     "max_cost": None, "current_cost": total,
                     "remaining": None}
-        if not isinstance(policy, BudgetPolicy) or total is None:
+        if not isinstance(policy, CostBudgetPolicy) or total is None:
             return {"name": policy_name, "status": "invalid_policy",
                     "max_cost": None, "current_cost": total,
                     "remaining": None}

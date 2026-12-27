@@ -55,7 +55,7 @@ def test_inbox_legacy_hit_naive_utc_age():
 
 def test_storage_soft_delete_uses_naive_utc():
     from src._time import utc_now
-    from src.integrations.storage import Repository
+    from src.integrations.storage import OrmRepository
 
     class _Session:
         def commit(self):
@@ -67,7 +67,7 @@ def test_storage_soft_delete_uses_naive_utc():
 
     entity = _Entity()
     before = utc_now()
-    Repository(_Session(), _Entity).delete(entity)
+    OrmRepository(_Session(), _Entity).delete(entity)
     after = utc_now()
     assert entity.is_deleted is True
     assert before - timedelta(seconds=5) <= entity.deleted_at <= after

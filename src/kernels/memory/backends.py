@@ -7,10 +7,10 @@ Before Phase 4 the persistence seam was implicit: ``MemoryKernel`` hard-wired a
 ``MemoryStore`` (SQLite). This module makes the seam *explicit and swappable*
 without changing the kernel's public API:
 
-* ``MemoryBackend`` — a ``runtime_checkable`` Protocol whose method signatures are
+* ``KernelMemoryBackend`` — a ``runtime_checkable`` Protocol whose method signatures are
   byte-for-byte the ones ``MemoryStore`` already exposes, so the existing SQLite
   store conforms with **zero changes**.
-* ``InMemoryBackend`` — dict-backed, for tests / ephemeral runs (complements the
+* ``KernelInMemoryBackend`` — dict-backed, for tests / ephemeral runs (complements the
   existing ``":memory:"`` SQLite path with a dependency-free option).
 * ``SqliteBackend`` — thin adapter that wraps the existing ``MemoryStore``.
 * ``SqlAlchemyBackend`` (Phase 7c) — real SQLAlchemy-Core backend whose **target** is
@@ -44,11 +44,11 @@ from src.kernels.memory.store import MemoryStore
 
 
 @runtime_checkable
-class MemoryBackend(Protocol):
+class KernelMemoryBackend(Protocol):
     """Persistence contract for ``MemoryKernel``.
 
     Method signatures match ``MemoryStore`` exactly, so ``MemoryStore`` is a
-    valid ``MemoryBackend`` by structural typing (see the conformance test).
+    valid ``KernelMemoryBackend`` by structural typing (see the conformance test).
     """
 
     def persist(self, entry: Dict[str, Any]) -> None:  # pragma: no cover - protocol
@@ -70,7 +70,7 @@ class MemoryBackend(Protocol):
         ...
 
 
-class InMemoryBackend:
+class KernelInMemoryBackend:
     """Dict-backed backend: fast, dependency-free, non-persistent.
 
     Useful for test isolation and ephemeral runs where the SQLite ``:memory:``
@@ -107,7 +107,7 @@ class InMemoryBackend:
 
 
 class SqliteBackend:
-    """Adapter exposing the existing ``MemoryStore`` through ``MemoryBackend``.
+    """Adapter exposing the existing ``MemoryStore`` through ``KernelMemoryBackend``.
 
     A subclass-free wrapper (composition) so the battle-tested ``MemoryStore``
     stays untouched and remains independently importable.
@@ -514,7 +514,7 @@ def postgres_available(url: Optional[str] = None) -> Tuple[bool, str]:
 
 def get_memory_backend(
     spec: Optional[str] = None, db_path: Optional[str] = None
-) -> MemoryBackend:
+) -> KernelMemoryBackend:
     """Build a memory backend.
 
     ``spec`` precedence: explicit argument > ``MEMORY_BACKEND`` env > ``"sqlite"``.
@@ -526,7 +526,7 @@ def get_memory_backend(
     if resolved == "sqlite":
         return SqliteBackend(db_path=db_path)
     if resolved in ("memory", "in-memory", "inmemory", ":memory:"):
-        return InMemoryBackend()
+        return KernelInMemoryBackend()
     if resolved in ("postgres", "postgresql"):
         # Phase 7c：真后端。`db_path` 在此语义下是 DSN（与 sqlite 分支把它当路径一致）。
         url = (db_path or postgres_url_from_env() or "").strip()

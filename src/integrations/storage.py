@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
 
 
-class Repository(Generic[T]):
+class OrmRepository(Generic[T]):
     """Generic repository pattern for ORM models."""
 
     def __init__(self, session: Session, model_class: Type[T]):
@@ -173,23 +173,23 @@ class StorageManager:
 
     def __init__(self, session: Optional[Session] = None):
         self._session = session or get_session()
-        self._repos: Dict[str, Repository] = {}
+        self._repos: Dict[str, OrmRepository] = {}
 
     @property
     def session(self) -> Session:
         return self._session
 
-    def get_repository(self, model_class: Type[T]) -> Repository[T]:
+    def get_repository(self, model_class: Type[T]) -> OrmRepository[T]:
         """Get or create a repository for a model class."""
         name = model_class.__name__
         if name not in self._repos:
-            self._repos[name] = Repository(self._session, model_class)
+            self._repos[name] = OrmRepository(self._session, model_class)
         return self._repos[name]
 
     # --- API Key Management ---
 
     @property
-    def api_keys(self) -> Repository[APIKey]:
+    def api_keys(self) -> OrmRepository[APIKey]:
         return self.get_repository(APIKey)
 
     def list_active_keys(self) -> List[APIKey]:
@@ -220,7 +220,7 @@ class StorageManager:
     # --- AI Model Management ---
 
     @property
-    def models(self) -> Repository[AIModel]:
+    def models(self) -> OrmRepository[AIModel]:
         return self.get_repository(AIModel)
 
     def get_model(self, provider: str, model_name: str) -> Optional[AIModel]:
@@ -244,15 +244,15 @@ class StorageManager:
     # --- RBAC Management ---
 
     @property
-    def rbac_users(self) -> Repository[RBACUser]:
+    def rbac_users(self) -> OrmRepository[RBACUser]:
         return self.get_repository(RBACUser)
 
     @property
-    def rbac_roles(self) -> Repository[RBACRole]:
+    def rbac_roles(self) -> OrmRepository[RBACRole]:
         return self.get_repository(RBACRole)
 
     @property
-    def rbac_permissions(self) -> Repository[RBACPermission]:
+    def rbac_permissions(self) -> OrmRepository[RBACPermission]:
         return self.get_repository(RBACPermission)
 
     def get_user_roles(self, user_id: str) -> List[RBACRole]:
@@ -299,7 +299,7 @@ class StorageManager:
     # --- Plugin Management ---
 
     @property
-    def plugins(self) -> Repository[Plugin]:
+    def plugins(self) -> OrmRepository[Plugin]:
         return self.get_repository(Plugin)
 
     def get_plugin_with_versions(self, plugin_name: str) -> Optional[Plugin]:
@@ -314,11 +314,11 @@ class StorageManager:
     # --- Goal/Task Management ---
 
     @property
-    def goals(self) -> Repository[Goal]:
+    def goals(self) -> OrmRepository[Goal]:
         return self.get_repository(Goal)
 
     @property
-    def tasks(self) -> Repository[Task]:
+    def tasks(self) -> OrmRepository[Task]:
         return self.get_repository(Task)
 
     def get_user_goals(self, user_id: str) -> List[Goal]:
@@ -329,15 +329,15 @@ class StorageManager:
     # --- Observability ---
 
     @property
-    def spans(self) -> Repository[Span]:
+    def spans(self) -> OrmRepository[Span]:
         return self.get_repository(Span)
 
     @property
-    def metrics(self) -> Repository[Metric]:
+    def metrics(self) -> OrmRepository[Metric]:
         return self.get_repository(Metric)
 
     @property
-    def audit_logs(self) -> Repository[AuditLog]:
+    def audit_logs(self) -> OrmRepository[AuditLog]:
         return self.get_repository(AuditLog)
 
     def list_recent_spans(self, limit: int = 100) -> List[Span]:
@@ -352,7 +352,7 @@ class StorageManager:
     # --- Memory ---
 
     @property
-    def memory_items(self) -> Repository[MemoryItem]:
+    def memory_items(self) -> OrmRepository[MemoryItem]:
         return self.get_repository(MemoryItem)
 
     def get_memories_by_user(self, user_id: str) -> List[MemoryItem]:

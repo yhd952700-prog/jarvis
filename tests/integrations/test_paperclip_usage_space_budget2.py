@@ -157,10 +157,10 @@ def test_ai_budget_subcent_cost_and_evaluations(tmp_path, monkeypatch):
 
 
 def test_cost_manager_and_tracker_use_engine():
-    from src.cost.cost_manager import BudgetPolicy, CostManager, Provider, UsageRecord
+    from src.cost.cost_manager import CostBudgetPolicy, CostManager, Provider, UsageRecord
     from src.cost.cost_tracker import AggregationPeriod, Budget, CostCategory, CostTracker
 
-    policy = BudgetPolicy(name="p", max_cost=1.0, space_id="space-a")
+    policy = CostBudgetPolicy(name="p", max_cost=1.0, space_id="space-a")
     assert policy.check_budget(1.0) is True   # at limit: within (legacy <=)
     assert policy.check_budget(1.000001) is False
     mgr = CostManager(budget_policies={"p": policy})

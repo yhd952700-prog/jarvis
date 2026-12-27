@@ -1,9 +1,9 @@
 """Phase 4 — Memory backend abstraction + typed memory 测试。
 
 覆盖（离线、无外部依赖）：
-- MemoryBackend Protocol 结构化一致（既有 MemoryStore 天然符合）
+- KernelMemoryBackend Protocol 结构化一致（既有 MemoryStore 天然符合）
 - get_memory_backend 工厂：默认 sqlite / memory；postgres fail-closed；未知报错
-- InMemoryBackend 全接口 roundtrip
+- KernelInMemoryBackend 全接口 roundtrip
 - MemoryKernel 默认行为不变（不传 backend，行为与历史逐字节一致）
 - MemoryKernel 注入后端可用
 - 5 类记忆（MemoryType）约定层 roundtrip + 类型隔离
@@ -19,8 +19,8 @@ from src.kernels.memory import (
 )
 from src.kernels.memory.backends import (
     BackendUnavailableError,
-    InMemoryBackend,
-    MemoryBackend,
+    KernelInMemoryBackend,
+    KernelMemoryBackend,
     SqliteBackend,
     get_memory_backend,
 )
@@ -28,16 +28,16 @@ from src.kernels.memory.store import MemoryStore
 
 
 def test_protocol_conformance():
-    """既有 MemoryStore 必须结构性地满足 MemoryBackend（零改动）。"""
+    """既有 MemoryStore 必须结构性地满足 KernelMemoryBackend（零改动）。"""
     store = MemoryStore(":memory:")
-    assert isinstance(store, MemoryBackend)
+    assert isinstance(store, KernelMemoryBackend)
     store.close()
 
 
 def test_factory_defaults():
     assert isinstance(get_memory_backend(None, db_path=":memory:"), SqliteBackend)
     assert isinstance(get_memory_backend("sqlite", db_path=":memory:"), SqliteBackend)
-    assert isinstance(get_memory_backend("memory"), InMemoryBackend)
+    assert isinstance(get_memory_backend("memory"), KernelInMemoryBackend)
 
 
 def test_factory_fail_closed(monkeypatch):
@@ -65,7 +65,7 @@ def test_factory_fail_closed(monkeypatch):
 
 
 def test_inmemory_backend_roundtrip():
-    be = InMemoryBackend()
+    be = KernelInMemoryBackend()
     assert be.count() == 0
     be.persist({"key_hash": "mid_term:k1", "key": "k1", "value": "v1"})
     be.persist({"key_hash": "mid_term:k2", "key": "k2", "value": "v2"})
@@ -91,7 +91,7 @@ def test_kernel_default_unchanged():
 
 
 def test_kernel_with_injected_backend():
-    be = InMemoryBackend()
+    be = KernelInMemoryBackend()
     mk = MemoryKernel(backend=be)
     mk.store("k", {"v": 2}, scope=MemoryScope.L1)
     # 写入直接落到注入的后端
@@ -100,7 +100,7 @@ def test_kernel_with_injected_backend():
 
 
 def test_typed_memory_roundtrip():
-    mk = MemoryKernel(backend=InMemoryBackend())
+    mk = MemoryKernel(backend=KernelInMemoryBackend())
     e = mk.remember(
         MemoryType.EPISODIC, "run:1", {"goal": "g1"}, scope=MemoryScope.L1
     )

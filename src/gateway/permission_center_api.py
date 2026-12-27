@@ -68,9 +68,9 @@ def _actor(context: AccountContext) -> str:
 
 def _err(exc: PermissionCenterError) -> HTTPException:
     status = 400
-    if exc.__class__.__name__ == "NotFoundError":
+    if exc.__class__.__name__ == "PermissionNotFoundError":
         status = 404
-    elif exc.__class__.__name__ == "ConflictError":
+    elif exc.__class__.__name__ == "PermissionConflictError":
         status = 409
     return HTTPException(status_code=status, detail=exc.to_envelope())
 

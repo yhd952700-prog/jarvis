@@ -376,25 +376,25 @@ class TestDefaultsUnchanged:
             backend.close()
 
     def test_memory_spec_variants_still_work(self):
-        from src.kernels.memory.backends import InMemoryBackend
+        from src.kernels.memory.backends import KernelInMemoryBackend
 
         for spec in ("memory", "in-memory", "inmemory", ":memory:"):
-            assert isinstance(get_memory_backend(spec), InMemoryBackend), spec
+            assert isinstance(get_memory_backend(spec), KernelInMemoryBackend), spec
 
     def test_unknown_spec_still_raises_value_error(self):
         with pytest.raises(ValueError):
             get_memory_backend("kafka")
 
     def test_sqlite_store_conforms_to_the_backend_protocol(self):
-        from src.kernels.memory.backends import MemoryBackend
+        from src.kernels.memory.backends import KernelMemoryBackend
         from src.kernels.memory.store import MemoryStore
 
-        assert isinstance(MemoryStore(db_path=":memory:"), MemoryBackend)
+        assert isinstance(MemoryStore(db_path=":memory:"), KernelMemoryBackend)
 
     def test_sqlalchemy_backend_conforms_to_the_protocol(self, backend):
-        from src.kernels.memory.backends import MemoryBackend
+        from src.kernels.memory.backends import KernelMemoryBackend
 
-        assert isinstance(backend, MemoryBackend)
+        assert isinstance(backend, KernelMemoryBackend)
 
 
 # ============================================================

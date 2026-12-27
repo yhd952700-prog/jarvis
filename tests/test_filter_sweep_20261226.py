@@ -4,7 +4,7 @@ Defects: bool("false") is True (shell gate / use_shell); enum
 filters reject ""/case/whitespace instead of normalizing to
 no-filter/canonical; unescaped LIKE in tag-delete and employee
 quality matching (%/_ in an id/name matches other rows);
-Repository.filter_by silently ignores an unknown column and
+OrmRepository.filter_by silently ignores an unknown column and
 returns every row (fail-open filter).
 """
 import sqlite3
@@ -114,11 +114,11 @@ def test_repository_filter_fail_closed():
     from unittest.mock import MagicMock
 
     from src.integrations.orm_models import AIModel
-    from src.integrations.storage import Repository
+    from src.integrations.storage import OrmRepository
 
     session = MagicMock()
     session.execute.return_value.scalars.return_value.all.return_value = []
-    repo = Repository(session, AIModel)
+    repo = OrmRepository(session, AIModel)
     with pytest.raises(ValueError):
         repo.filter_by(no_such_column="x")
     with pytest.raises(ValueError):

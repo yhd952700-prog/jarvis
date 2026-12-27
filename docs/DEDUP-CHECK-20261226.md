@@ -96,3 +96,27 @@ DTO/枚举/ORM 行/私有类，职责域内自洽）。本批处置权威类六�
 守卫 `tests/test_dedup_check_f_guards.py`（先红 2 后绿）。
 剩余如实：同名 119 组其余多为域内 DTO/枚举/ORM/私有，
 后续逐组复审；A57/B1/C44 不清零，B15 真门不变。
+
+## dedup-check-g 同名组续批（2026-12-26）
+复扫 src 顶层类 3956 个、唯一名 3696、同名 106 组（f 批处置
+13 组后）。本批处置权威类六组，规范名各恰一份，生产调用方全迁：
+- RoutingRule 唯一 `src/model_gateway/model_router`（包导出）；
+  SmartRouter 的 →`SmartRoutingRule`。
+- MemoryBackend/InMemoryBackend 唯一 `src/knowledge/memory`
+  （MemoryManager 权威）；内核协议 →`KernelMemoryBackend/
+  KernelInMemoryBackend`，存储后端 →`StorageInMemoryBackend`。
+- Repository 唯一 `src/storage/backends`；ORM 仓储
+  `src/integrations/storage`→`OrmRepository`。
+- BudgetPolicy 唯一 Paperclip 裁决面
+  `src/integrations/paperclip/budget_policy`；成本管理器策略
+  →`CostBudgetPolicy`。
+- ConflictError/NotFoundError/ValidationError 唯一
+  `src/model_hub/service`（包导出）；权限中心三错误
+  →`PermissionConflictError/PermissionNotFoundError/
+  PermissionValidationError`，网关按类名映射同步。
+- 归档 identity 副本余下同名 AgentIdentity/IdentityScope/
+  IdentityStatus/Principal →`Archived*`（零导入，档案保留不删；
+  规范名归 kernels/identity 与 ai/runtime_scope）。
+守卫 `tests/test_dedup_check_g_guards.py`（先红 2 后绿）。
+剩余如实：同名 106 组其余多为域内 DTO/枚举/ORM/私有，
+后续逐组复审；A57/B1/C44 不清零，B15 真门不变。

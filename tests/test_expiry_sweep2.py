@@ -97,7 +97,7 @@ def test_cache_ttl_finite_and_disk_malformed(tmp_path):
 
 
 def test_storage_entry_and_memory_backend_nan():
-    from src.storage.backends import InMemoryBackend, StorageEntry
+    from src.storage.backends import StorageInMemoryBackend, StorageEntry
 
     entry = StorageEntry(key="k", value=1, created_at=time.time(),
                          updated_at=time.time(), ttl=math.nan)
@@ -107,7 +107,7 @@ def test_storage_entry_and_memory_backend_nan():
     entry.ttl = None
     assert entry.is_expired() is False
 
-    backend = InMemoryBackend()
+    backend = StorageInMemoryBackend()
     with pytest.raises(ValueError):
         backend.put("k", 1, ttl=math.nan)
     backend.put("k", 1, ttl=3600)

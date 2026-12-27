@@ -300,7 +300,7 @@ class JSONFileBackend(HashChainStoreMixin, StorageBackend[StorageEntry]):
         )
 
 
-class InMemoryBackend(StorageBackend[Any]):
+class StorageInMemoryBackend(StorageBackend[Any]):
     """
     In-memory storage backend.
 
@@ -418,7 +418,7 @@ def create_backend(backend_type: str, **kwargs) -> StorageBackend:
         path = kwargs.get("path", "data/storage/entries.json")
         return JSONFileBackend(path)
     elif backend_type == "in_memory":
-        return InMemoryBackend()
+        return StorageInMemoryBackend()
     else:
         raise ValueError(f"Unknown backend type: {backend_type}")
 

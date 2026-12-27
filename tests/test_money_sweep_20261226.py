@@ -149,7 +149,7 @@ def test_resource_kernel_money_nonfinite(monkeypatch):
 
 
 def test_cost_tracker_and_manager_nonfinite():
-    from src.cost.cost_manager import BudgetPolicy, CostManager, Provider, UsageRecord
+    from src.cost.cost_manager import CostBudgetPolicy, CostManager, Provider, UsageRecord
     from src.cost.cost_tracker import Budget, CostCategory, CostRecord
     for bad in (NAN, INF, -1.0, True):
         with pytest.raises(ValueError):
@@ -157,7 +157,7 @@ def test_cost_tracker_and_manager_nonfinite():
     with pytest.raises(ValueError):
         Budget(name="b", limit=NAN)
     with pytest.raises(ValueError):
-        BudgetPolicy(name="b", max_cost=INF)
+        CostBudgetPolicy(name="b", max_cost=INF)
     mgr = CostManager()
     # 负 token 不再钳制入账：cost_value 权威 fail-closed 拒绝，
     # 免得负用量冲减真实成本（比旧 total>=0 钳制更严）。

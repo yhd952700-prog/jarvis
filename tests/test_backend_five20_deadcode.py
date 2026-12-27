@@ -211,7 +211,7 @@ def test_require_agent_mixin_single_authority():
     from src.common.require_agent import RequireAgentMixin
     from src.model_hub.service import ModelHubService
     from src.model_hub.service import NotFoundError as HubNotFound
-    from src.permission_center.service import NotFoundError as PcNotFound
+    from src.permission_center.service import PermissionNotFoundError as PcNotFound
     from src.permission_center.service import PermissionCenterService
 
     for cls, err in ((ModelHubService, HubNotFound),

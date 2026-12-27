@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src', 'sre'))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src', 'cost'))
 
 from sre.scaling.scaling import ScalingPolicy, ScalingDecision, ResourceSample, ResourceType
-from cost.cost_manager import CostManager, UsageRecord, BudgetPolicy, Provider
+from cost.cost_manager import CostManager, UsageRecord, CostBudgetPolicy, Provider
 
 
 def test_scaling_policy_decide():
@@ -64,7 +64,7 @@ def test_cost_manager_track():
 def test_cost_manager_budget_status():
     """Test CostManager budget_status method."""
     manager = CostManager()
-    manager.budget_policies["test"] = BudgetPolicy(
+    manager.budget_policies["test"] = CostBudgetPolicy(
         name="test",
         max_cost=100.0,
         provider=Provider.OPENAI,
@@ -76,7 +76,7 @@ def test_cost_manager_budget_status():
 def test_cost_manager_apply_budget_policy():
     """Test CostManager apply_budget_policy method."""
     manager = CostManager()
-    manager.budget_policies["test"] = BudgetPolicy(
+    manager.budget_policies["test"] = CostBudgetPolicy(
         name="test",
         max_cost=100.0,
         provider=Provider.OPENAI,
@@ -86,8 +86,8 @@ def test_cost_manager_apply_budget_policy():
 
 
 def test_budget_policy_creation():
-    """Test BudgetPolicy creation."""
-    policy = BudgetPolicy(
+    """Test CostBudgetPolicy creation."""
+    policy = CostBudgetPolicy(
         name="test",
         max_cost=50.0,
         provider=Provider.OPENAI,

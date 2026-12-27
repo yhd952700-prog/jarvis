@@ -22,7 +22,7 @@ from src.integrations.orm_models import (
     AIModel, CostTracking, DeviceAdapter, ConfigSnapshot,
     Deployment, Budget,
 )
-from src.integrations.storage import get_storage, StorageManager, Repository, reset_storage
+from src.integrations.storage import get_storage, StorageManager, OrmRepository, reset_storage
 
 
 @pytest.fixture(autouse=True)
@@ -145,7 +145,7 @@ class TestRepositoryPattern:
         return get_storage()
 
     def test_repository_create(self, storage):
-        """Repository can create entities."""
+        """OrmRepository can create entities."""
         key = storage.api_keys.create(
             name="RepoTestKey",
             key_hash="testhash",
@@ -158,7 +158,7 @@ class TestRepositoryPattern:
         assert key.status == "active"
 
     def test_repository_get(self, storage):
-        """Repository can retrieve entities by ID."""
+        """OrmRepository can retrieve entities by ID."""
         key = storage.api_keys.create(
             name="GetTestKey",
             key_hash="gethash",
@@ -170,7 +170,7 @@ class TestRepositoryPattern:
         assert retrieved.name == "GetTestKey"
 
     def test_repository_update(self, storage):
-        """Repository can update entities."""
+        """OrmRepository can update entities."""
         key = storage.api_keys.create(
             name="UpdateTestKey",
             key_hash="updatehash",
@@ -183,7 +183,7 @@ class TestRepositoryPattern:
         assert key.usage_count == 5
 
     def test_repository_delete(self, storage):
-        """Repository can soft delete entities."""
+        """OrmRepository can soft delete entities."""
         key = storage.api_keys.create(
             name="DeleteTestKey",
             key_hash="deletehash",
@@ -194,7 +194,7 @@ class TestRepositoryPattern:
         assert key.is_deleted is True
 
     def test_repository_count(self, storage):
-        """Repository can count entities."""
+        """OrmRepository can count entities."""
         storage.api_keys.create(
             name="CountTest1", key_hash="h1", encrypted_key="e1", scopes="[]"
         )
@@ -205,7 +205,7 @@ class TestRepositoryPattern:
         assert count >= 2
 
     def test_repository_filter_by(self, storage):
-        """Repository can filter entities."""
+        """OrmRepository can filter entities."""
         storage.api_keys.create(
             name="FilterActive", key_hash="h1", encrypted_key="e1", scopes="[]", status="active"
         )
