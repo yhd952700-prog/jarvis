@@ -30,6 +30,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from packaging.version import Version
 
 from src.common.atomic_write import atomic_write_bytes, atomic_write_text
+from src.common.backup_value import judged_backup_id
 from src.common.env_compat import get_env, platform_data_dir
 from src.common.instance_lock import (
     InstanceGuardUnavailable,
@@ -37,6 +38,9 @@ from src.common.instance_lock import (
     InstanceLockBusy,
 )
 from src.common.redaction import redact_log_text
+from src.common.snapshot_value import (
+    clean_backup_list_row, judged_list_limit,
+)
 
 from .archive import (
     extract_zip_members,
@@ -962,26 +966,19 @@ class UpgradeManager:
                 meta = json.loads(meta_path.read_text(encoding="utf-8"))
             except (OSError, UnicodeDecodeError, json.JSONDecodeError):
                 continue
-            if meta.get("schema") != _BACKUP_SCHEMA:
+            if not isinstance(meta, dict) or \
+                    meta.get("schema") != _BACKUP_SCHEMA:
                 continue
             backup_dir = meta_path.parent
-            items.append(
-                {
-                    "backup_id": meta.get("backup_id") or backup_dir.name,
-                    "created_at": meta.get("created_at", ""),
-                    "from_version": meta.get("from_version", ""),
-                    "to_version": meta.get("to_version", ""),
-                    "code_file_count": int(meta.get("code_file_count") or 0),
-                    "data_file_count": int(meta.get("data_file_count") or 0),
-                    "data_sqlite_count": int(meta.get("data_sqlite_count") or 0),
-                    "data_total_bytes": int(meta.get("data_total_bytes") or 0),
-                    "key_tables": meta.get("key_tables") or {},
-                    "has_data_snapshot": (backup_dir / "data-backup.json").is_file(),
-                    "path": str(backup_dir),
-                }
-            )
-        items.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
-        return items[: max(1, int(limit))]
+            items.append(clean_backup_list_row(
+                meta,
+                fallback_id=backup_dir.name,
+                has_data_snapshot=(
+                    backup_dir / "data-backup.json").is_file(),
+                path=str(backup_dir),
+            ))
+        items.sort(key=lambda item: item["created_at"], reverse=True)
+        return items[: judged_list_limit(limit)]
 
     def export_snapshot(
         self,
@@ -995,7 +992,7 @@ class UpgradeManager:
         meta = self._read_backup(resolved)
         exported = export_data_snapshot(
             self.config.backup_root / resolved,
-            Path(dest_dir),
+            dest_dir,  # type: ignore[arg-type]  # 形状由导出层判定
             backup_meta=meta,
         )
         return {
@@ -1011,16 +1008,23 @@ class UpgradeManager:
         self, backup_id: Optional[str], record_id: Optional[str] = None
     ) -> str:
         if record_id:
+            if not isinstance(record_id, str):
+                raise RollbackError("升级记录不存在")
             record = self.ledger.get(record_id)
-            if not record:
+            if not isinstance(record, dict) or not record:
                 raise RollbackError(f"升级记录不存在：{record_id}")
             backup_id = record.get("backup_id")
-        if not backup_id:
+        if backup_id is None or backup_id == "":
             latest = self.ledger.latest_successful_apply()
-            if not latest or not latest.get("backup_id"):
+            if not isinstance(latest, dict) or not latest.get("backup_id"):
                 raise RollbackError("没有可回滚的升级记录")
-            backup_id = str(latest["backup_id"])
-        return str(backup_id)
+            backup_id = latest["backup_id"]
+        # backup_id 进 backup_root 下的路径：穿越/容器一律拒绝，
+        # 绝不 str() repr 成目录名读到备份仓外。
+        judged = judged_backup_id(backup_id)
+        if judged is None:
+            raise RollbackError("升级备份标识非法，拒绝使用")
+        return judged
 
     def _set_status(
         self,
@@ -2313,17 +2317,24 @@ class UpgradeManager:
         return backup_id
 
     def _read_backup(self, backup_id: str) -> Dict[str, Any]:
-        path = self.config.backup_root / backup_id / "backup.json"
+        judged = judged_backup_id(backup_id)
+        if judged is None:
+            raise RollbackError("升级备份标识非法，拒绝使用")
+        path = self.config.backup_root / judged / "backup.json"
         try:
             meta = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise RollbackError(f"升级备份元数据无法读取：{exc}") from exc
-        if meta.get("schema") != _BACKUP_SCHEMA:
+        if not isinstance(meta, dict) or \
+                meta.get("schema") != _BACKUP_SCHEMA:
             raise RollbackError("升级备份元数据 schema 不匹配")
         return meta
 
     def _restore_backup(self, backup_id: str) -> None:
-        backup_dir = self.config.backup_root / backup_id
+        judged = judged_backup_id(backup_id)
+        if judged is None:
+            raise RollbackError("升级备份标识非法，拒绝使用")
+        backup_dir = self.config.backup_root / judged
         meta = self._read_backup(backup_id)
         # Verify every backup artefact *before* moving any real file: a
         # corrupted backup must be refused, not "restored" halfway.

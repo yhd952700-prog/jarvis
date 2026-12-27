@@ -27,11 +27,20 @@ from pathlib import Path
 from typing import List, Sequence
 
 from src.common.atomic_write import atomic_write_bytes
+from src.common.backup_value import judged_backup_path
+from src.common.snapshot_value import (
+    clean_export_meta, judged_entry_kind, judged_relpath_text,
+    judged_sha256,
+)
+from src.common.upgrade_value import judged_flag
 from src.kernels.audit.durability import vacuum_into
 
 from .archive import _atomic_stream_copy, atomic_copy_file, safe_relpath, validate_release_zip
 from .dataguard import check_sqlite, is_sqlite_file, iter_files
-from .errors import BackupCorrupt, BackupNotFound, RollbackError, SnapshotError
+from .errors import (
+    BackupCorrupt, BackupNotFound, PackageValidationError, RollbackError,
+    SnapshotError,
+)
 
 _DATA_BACKUP_SCHEMA = "jarvis.data-backup/1"
 _CODE_BACKUP_SCHEMA = "jarvis.code-backup/1"
@@ -481,17 +490,32 @@ def export_data_snapshot(
     touches the live database; the destination must not exist so an accidental
     second export cannot overwrite the first.
     """
-    backup_dir = Path(backup_dir)
-    dest = Path(dest_dir)
+    judged_backup = judged_backup_path(backup_dir)
+    judged_dest = judged_backup_path(dest_dir)
+    if judged_backup is None or judged_dest is None:
+        raise SnapshotError("数据快照路径非法，拒绝导出")
+    backup_dir = judged_backup
+    dest = judged_dest
     manifest_path = backup_dir / "data-backup.json"
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise SnapshotError(f"数据快照清单无法读取：{exc}") from exc
-    if manifest.get("schema") not in _ACCEPTED_DATA_BACKUP_SCHEMAS:
+    if not isinstance(manifest, dict) or \
+            manifest.get("schema") not in _ACCEPTED_DATA_BACKUP_SCHEMAS:
         raise SnapshotError("数据快照清单 schema 不匹配")
-    if dest.exists():
+    entries = manifest.get("entries", [])
+    if not isinstance(entries, (list, tuple)):
+        raise SnapshotError("数据快照清单条目非法，拒绝导出")
+    if dest.exists() or dest.is_symlink():
         raise SnapshotError(f"目标目录已存在，拒绝覆盖：{dest}")
+    # 目标嵌进备份目录会污染备份本身（下次导出/恢复把导出包当数据）。
+    try:
+        dest.resolve().relative_to(backup_dir.resolve())
+    except ValueError:
+        pass
+    else:
+        raise SnapshotError("目标目录在备份目录内，拒绝导出")
 
     dest.mkdir(parents=True, exist_ok=False)
     entries_out: List[dict] = []
@@ -499,22 +523,44 @@ def export_data_snapshot(
     sqlite_count = 0
     excluded_protected = 0
     try:
-        for entry in manifest.get("entries", []):
-            kind = str(entry.get("kind") or "")
-            if kind not in ("data", "extra"):
-                raise SnapshotError(f"数据快照条目类型非法：{kind!r}")
-            rel = safe_relpath(str(entry.get("relpath") or ""))
+        seen: set = set()
+        for entry in entries:
+            if not isinstance(entry, dict):
+                raise SnapshotError("数据快照条目非法，拒绝导出")
+            kind = judged_entry_kind(entry.get("kind"))
+            if kind is None:
+                raise SnapshotError("数据快照条目类型非法，拒绝导出")
+            rel_text = judged_relpath_text(entry.get("relpath"))
+            if rel_text is None:
+                raise SnapshotError("数据快照条目路径非法，拒绝导出")
+            try:
+                rel = safe_relpath(rel_text)
+            except PackageValidationError:
+                raise SnapshotError(
+                    "数据快照条目路径非法，拒绝导出") from None
+            if (kind, rel) in seen:
+                raise SnapshotError(f"数据快照条目重复：{rel}")
+            seen.add((kind, rel))
             if is_protected_state_file(rel):
                 # 旧备份的清单里可能还列着恢复码/凭据：导出层必须过滤，
                 # 不能“清单里有就原样复制”。
                 excluded_protected += 1
                 continue
             source = backup_dir / kind / rel
-            if not source.is_file():
-                raise SnapshotError(f"数据快照文件缺失：{source}")
-            expected = str(entry.get("sha256") or "").lower()
+            if source.is_symlink() or not source.is_file():
+                raise SnapshotError(f"数据快照文件缺失：{rel}")
+            # 符号链接父目录同样逃逸：解析后须仍在备份 kind 目录内。
+            try:
+                source.resolve().relative_to(
+                    (backup_dir / kind).resolve())
+            except ValueError:
+                raise SnapshotError(
+                    f"数据快照文件不在备份目录内：{rel}") from None
+            expected = judged_sha256(entry.get("sha256"))
+            if expected is None:
+                raise SnapshotError(f"数据快照文件未核验，拒绝导出：{rel}")
             actual = _sha256(source)
-            if expected and actual != expected:
+            if actual != expected:
                 raise SnapshotError(f"数据快照文件哈希不符：{rel}")
             target = dest / kind / rel
             atomic_copy_file(source, target)
@@ -522,7 +568,7 @@ def export_data_snapshot(
             if copied != actual:
                 raise SnapshotError(f"导出后文件哈希不符：{rel}")
             size = target.stat().st_size
-            sqlite = bool(entry.get("sqlite"))
+            sqlite = judged_flag(entry.get("sqlite"))
             sqlite_count += int(sqlite)
             total += size
             entries_out.append(
@@ -541,13 +587,13 @@ def export_data_snapshot(
         if leaked:
             raise SnapshotError("导出包内仍含受保护文件：" + ", ".join(leaked))
 
-        meta = backup_meta or {}
+        meta = clean_export_meta(backup_meta, backup_dir.name)
         snapshot = {
             "schema": _SNAPSHOT_EXPORT_SCHEMA,
             "created_at": datetime.now(timezone.utc).isoformat(),
-            "backup_id": meta.get("backup_id") or backup_dir.name,
-            "from_version": meta.get("from_version", ""),
-            "to_version": meta.get("to_version", ""),
+            "backup_id": meta["backup_id"],
+            "from_version": meta["from_version"],
+            "to_version": meta["to_version"],
             "source_backup_dir": str(backup_dir),
             "file_count": len(entries_out),
             "sqlite_count": sqlite_count,
@@ -567,7 +613,7 @@ def export_data_snapshot(
     return SnapshotExport(
         destination=dest,
         manifest_path=dest / "snapshot.json",
-        backup_id=str(snapshot["backup_id"]),
+        backup_id=snapshot["backup_id"],
         file_count=len(entries_out),
         sqlite_count=sqlite_count,
         total_bytes=total,

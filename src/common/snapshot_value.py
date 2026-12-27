@@ -19,7 +19,9 @@ from src.common.upgrade_value import judged_flag, judged_required_text
 __all__ = [
     "clean_public_meta", "judged_retention", "judged_snapshot_id",
     "judged_upload_enabled", "meta_matches", "meta_sort_key",
-    "meta_visible",
+    "meta_visible", "judged_sha256", "judged_entry_kind",
+    "judged_relpath_text", "clean_export_meta", "clean_key_tables",
+    "clean_backup_list_row", "judged_list_limit",
 ]
 
 _SNAPSHOT_ID_RE = re.compile(r"^snap-\d{8}T\d{6}Z-[0-9a-f]{6}$")
@@ -96,3 +98,88 @@ def meta_matches(meta: Any, snapshot_id: Any) -> bool:
         return False
     digest = judged_required_text(row.get("bundle_sha256"))
     return bool(digest and _SHA256_RE.match(digest.strip()))
+
+
+# --- snapshot-check-b: upgrade snapshot export/list/resolve ---
+
+def judged_sha256(value: Any) -> Optional[str]:
+    """真 sha256 十六进制（归一小写）；空/垃圾/容器 None，
+    未核验文件绝不导出。"""
+    text = judged_required_text(value)
+    if text is None:
+        return None
+    text = text.strip().lower()
+    return text if _SHA256_RE.match(text) else None
+
+
+def judged_entry_kind(value: Any) -> Optional[str]:
+    text = judged_required_text(value)
+    if text is None:
+        return None
+    text = text.strip()
+    return text if text in ("data", "extra") else None
+
+
+def judged_relpath_text(value: Any) -> Optional[str]:
+    """条目相对路径只认真文本，容器绝不 str() repr 成路径。"""
+    text = judged_required_text(value)
+    if text is None:
+        return None
+    text = text.strip()
+    return text or None
+
+
+def clean_export_meta(meta: Any, fallback_id: Any) -> dict:
+    """导出 snapshot.json 的 meta 面：非 dict 读 {}，容器字段
+    不骑行，backup_id 只认单层名否则回目录名。"""
+    from src.common.backup_value import judged_backup_id
+
+    row = meta if isinstance(meta, dict) else {}
+    return {
+        "backup_id": judged_backup_id(row.get("backup_id"))
+        or judged_backup_id(fallback_id) or "",
+        "from_version": _text(row.get("from_version"), 64),
+        "to_version": _text(row.get("to_version"), 64),
+    }
+
+
+def clean_key_tables(value: Any) -> dict:
+    """key_tables 是 dict[str, list[str]]；垃圾条目丢弃不骑行。"""
+    if not isinstance(value, dict):
+        return {}
+    out = {}
+    for key, tables in value.items():
+        name = judged_required_text(key)
+        if name is None or not isinstance(tables, (list, tuple)):
+            continue
+        cleaned = [t.strip()[:200] for t in tables
+                   if judged_required_text(t)]
+        out[name.strip()[:200]] = cleaned
+    return out
+
+
+def clean_backup_list_row(meta: Any, *, fallback_id: str,
+                          has_data_snapshot: bool, path: str) -> dict:
+    """升级快照清单一行：计数只认真 int，文本/容器清洗。"""
+    from src.common.backup_value import judged_backup_id
+
+    row = meta if isinstance(meta, dict) else {}
+    return {
+        "backup_id": judged_backup_id(row.get("backup_id"))
+        or judged_backup_id(fallback_id) or "",
+        "created_at": _text(row.get("created_at"), 64),
+        "from_version": _text(row.get("from_version"), 64),
+        "to_version": _text(row.get("to_version"), 64),
+        "code_file_count": _count(row.get("code_file_count")),
+        "data_file_count": _count(row.get("data_file_count")),
+        "data_sqlite_count": _count(row.get("data_sqlite_count")),
+        "data_total_bytes": _count(row.get("data_total_bytes")),
+        "key_tables": clean_key_tables(row.get("key_tables")),
+        "has_data_snapshot": judged_flag(has_data_snapshot),
+        "path": path,
+    }
+
+
+def judged_list_limit(value: Any, *, default: int = 50) -> int:
+    """清单 limit 只认真 int 钳 [1, 10000]；垃圾回默认不崩。"""
+    return judged_retention(value, default=default, low=1, high=10000)

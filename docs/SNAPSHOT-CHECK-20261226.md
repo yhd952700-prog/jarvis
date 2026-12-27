@@ -31,3 +31,26 @@ upgrade_value/backup_value。
 
 存量坏 meta 不回写（删数据待 Hughes 批）；CI 终态、全量
 conftest、常驻旧树、真账号快照恢复、Windows 真机未验。
+
+## 续批 b（升级快照导出/清单/解析）
+
+1. **导出清单垃圾崩**：非 dict 清单、裸串 entries、非 dict 条目
+   原 AttributeError。现 SnapshotError 拒绝、不留目标目录。
+2. **未核验文件导出**：条目 sha256 为空时跳过对账照样导出；
+   `sqlite="false"` 真值计数。现须真 sha256 且对账，旗标只认真 True。
+3. **容器骑行**：kind/relpath 容器 repr 进错误文案，backup_meta
+   容器骑行进 snapshot.json、非 dict 崩。现判定清洗不回吐。
+4. **重复/逃逸/嵌套**：重复条目双计覆盖、符号链接源指向备份外
+   照样导出、目标嵌进备份目录污染备份。现全拒绝（解析后须在
+   备份 kind 目录内）。
+5. **清单/解析垃圾**：list_backups 非 dict meta、容器/NaN/负数/
+   bool 计数、容器 limit 原崩或骑行；backup_id `../outside`/容器
+   repr 穿越 backup_root。现清洗读面 + id 单层名判定拒绝。
+
+判定扩唯一权威 `src/common/snapshot_value.py`
+（judged_sha256/entry_kind/relpath_text、clean_export_meta、
+clean_backup_list_row、judged_list_limit），通用判定委托
+backup_value/upgrade_value。守卫
+`tests/test_snapshot_check_b_20261226.py` 先红 6 后绿；
+`--noconftest` 高载标注，终态以 CI 为准。存量坏清单不回写
+（删数据待 Hughes 批）。
