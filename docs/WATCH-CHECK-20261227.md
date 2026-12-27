@@ -41,3 +41,43 @@ missing error_types env). Ruff F,E9 clean. CI terminal final word.
 Residual: stored bad rows read-cleaned not rewritten (deletion
 needs Hughes); CI terminal / full conftest / resident old tree /
 Windows real machine unverified.
+
+## 续批 b (20261227): dual watch/monitor contracts
+
+Scope: dual-engine competitor-watch + opinion-monitor judgement
+contracts (envelope/build/unwrap/client/sidecar/judge). Watch
+first batch, monitor/opinion/mlops, watchdog judged surfaces not
+redone; TS judgement untouched. Probe first. Judgement extends
+sole authority src/common/watch_value.py (judged_watch_space/
+method/params, watch_error_parts, delegating failure_value).
+
+## True defects fixed
+
+1. Envelope: container space repr (secret included) rode into
+   IPC, astronomical space accepted. Bounded single token only,
+   garbage reads global_legacy.
+2. Build: unhashable method crashed, unknown method echoed,
+   bare-string params crashed, secret-named params rode into
+   IPC, garbage/huge space rode. All judged fail-closed neutral;
+   boolean fact flags (has_password/refuse_credentials) survive
+   cleaning (facts, not secrets).
+3. Unwrap: non-mapping response crashed, container error
+   name/message repr echoed, refusal params secret rode.
+   Neutral judged parts; true TS refusal still typed.
+4. Client/sidecar: transport and sidecar exception text echoed
+   (secret included), garbage sidecar envelope crashed/rode,
+   non-mapping outcome crashed. Type-name only, garbage envelope
+   zero-touch sidecar, malformed outcome fail-closed.
+
+## Verification
+
+Guard tests/test_watch_check_b_20261227.py red 10 -> green 10.
+Regression guard + watch first batch 18 passed (--noconftest
+under load; dual resident tests need conftest injection, sparse
+tree collection red is pre-existing env, stash-proven same red).
+Ruff F,E9 clean. CI terminal final word.
+
+Residual: stored bad rows read-cleaned not rewritten/deleted
+(Hughes approved deletion, needs backup+list+CI-green round,
+not deleted here); CI terminal / full conftest / resident old
+tree / Windows real machine / real sidecar unverified.

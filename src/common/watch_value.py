@@ -32,6 +32,10 @@ __all__ = [
     "judged_threshold",
     "judged_ts_or_none",
     "judged_watch_dir",
+    "judged_watch_space",
+    "judged_watch_method",
+    "judged_watch_params",
+    "watch_error_parts",
 ]
 _ACTIONS = {
     "ok",
@@ -126,3 +130,54 @@ def judged_parent_pid(value: Any) -> Optional[int]:
     if isinstance(value, bool) or not isinstance(value, int):
         return None
     return value if 1 <= value <= 2147483647 else None
+
+
+# ── watch-check-b 20261227: dual watch/monitor contracts ──
+# Competitor-watch + opinion-monitor judgement contracts took
+# tampered shapes straight through: container space repr (secret
+# included) into the IPC envelope, astronomical space accepted,
+# unhashable method crashed build, unknown method echoed, bare
+# params crashed, secret-named params rode into IPC, non-mapping
+# response crashed unwrap, container error repr echoed, refusal
+# params secret rode, transport/sidecar exception text echoed,
+# garbage sidecar envelope crashed/rode, non-mapping outcome
+# crashed. Judgement delegates failure_value (no second copy);
+# boolean fact flags (has_password / refuse_credentials) are
+# facts, not secrets, and survive params cleaning.
+
+def judged_watch_space(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_watch_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_watch_params(value: Any) -> Optional[dict]:
+    from collections.abc import Mapping
+
+    from src.common.failure_value import failure_params_or_none
+    cleaned = failure_params_or_none(value)
+    if cleaned is None:
+        return None
+    if isinstance(value, Mapping):
+        for key, item in value.items():
+            if isinstance(key, str) and isinstance(item, bool) \
+                    and key not in cleaned:
+                cleaned[key] = item
+    return cleaned
+
+
+def watch_error_parts(error: Any, fallback: str) -> dict:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = fallback
+    # refusal params get the same boolean-fact preservation
+    if isinstance(error, dict):
+        judged = judged_watch_params(error.get("params"))
+        if judged is not None:
+            parts["params"] = judged
+    return parts

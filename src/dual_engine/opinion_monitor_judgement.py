@@ -77,9 +77,9 @@ METHODS = frozenset({"opinion_monitor"})
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space: explicit space, else the global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space for a call: explicit space, else global bucket."""
+    from src.common.watch_value import judged_watch_space
+    return judged_watch_space(space_id) or GLOBAL_SPACE
 
 
 CORE_PATH = (
@@ -110,27 +110,39 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    from src.common.watch_value import (
+        judged_watch_method, judged_watch_params,
+        judged_watch_space)
+    judged_method = judged_watch_method(method, METHODS)
+    if judged_method is None:
         raise OpinionMonitorContractError(
-            f"unknown opinion monitor method: {method}")
+            "unknown opinion monitor method")
+    judged_params = judged_watch_params(params)
+    if judged_params is None:
+        raise OpinionMonitorContractError(
+            "opinion monitor params must be a mapping")
+    judged_space = judged_watch_space(space_id)
+    if judged_space is None:
+        raise OpinionMonitorContractError(
+            "opinion monitor space must be a bounded token")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": require_space_id(judged_space),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
+    from src.common.watch_value import watch_error_parts
+    if isinstance(response, Mapping) and response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "opinion monitor core refused")
-    reason = error.get("reason")
-    if name == "OpinionMonitorCoreError" \
-            and isinstance(reason, str) and reason:
-        raise OpinionMonitorRefusalError(reason, message, error.get("params"))
-    raise OpinionMonitorContractError(f"{name}: {message}")
+    error = response.get("error") if isinstance(response, Mapping) else None
+    parts = watch_error_parts(error, "opinion monitor core refused")
+    if parts["name"] == "OpinionMonitorCoreError" and parts["reason"]:
+        raise OpinionMonitorRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise OpinionMonitorContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class OpinionMonitorClient:
@@ -151,8 +163,8 @@ class OpinionMonitorClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"opinion monitor sidecar unavailable: {exc}"
-            ) from exc
+                "opinion monitor sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -164,8 +176,17 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        from src.common.watch_value import (
+            judged_watch_method, judged_watch_params,
+            judged_watch_space, watch_error_parts)
+        judged_space = judged_watch_space(
+            request.get("space_id")) if isinstance(request, Mapping) else None
+        judged_method = judged_watch_method(
+            request.get("method"), METHODS) if isinstance(request, Mapping) else None
+        judged_params = judged_watch_params(
+            request.get("params")) if isinstance(request, Mapping) else None
+        space_id = judged_space or ""
+        if not space_id or judged_method is None or judged_params is None:
             raise SidecarUnavailableError(
                 "opinion monitor op has no IPC envelope "
                 "without a Space"
@@ -175,8 +196,8 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "opinion.monitor",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": judged_method,
+                    "payload": judged_params,
                 },
                 space_id=space_id,
             )
@@ -186,13 +207,16 @@ def sidecar_transport(sidecar: Any) -> Transport:
                              message, re.S)
             if match and match.group(1) == \
                     "OpinionMonitorCoreError":
-                return {"ok": False, "error": {
+                return {"ok": False, "error": watch_error_parts({
                     "name": "OpinionMonitorCoreError",
                     "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "message": match.group(3)}, "opinion monitor core refused")}
             raise SidecarUnavailableError(
                 "opinion monitor sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "opinion monitor sidecar unavailable: malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -305,5 +329,4 @@ def judge(
     """One judgement call to the TS core under the
     given envelope Space. Fail closed; no verdict
     is fabricated locally."""
-    return default_client().call(
-        method, space_id, dict(params or {}))
+    return default_client().call(method, space_id, params)
