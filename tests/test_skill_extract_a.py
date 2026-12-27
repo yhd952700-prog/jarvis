@@ -434,6 +434,17 @@ EXTRACTED = {
     "stay-within-limits": "MIT",
     "read-the-damn-docs": "MIT",
     "stitch-taste-design": "Apache-2.0",
+    # 2026-12-26 skills-connect-ae: cloudflare/impeccable/demolab/datadog suitable batch.
+    "cloudflare-security-audit": "MIT",
+    "impeccable": "Apache-2.0",
+    "research-visuals": "Apache-2.0",
+    "triage-flaky-test": "MIT",
+    "dd-audit-cost-spike-investigation": "MIT",
+    "dd-audit-security-investigation": "MIT",
+    "dd-audit-key-compromise": "MIT",
+    "dd-audit-compliance-report": "MIT",
+    "dd-audit-ai-activity": "MIT",
+    "troubleshoot-otel": "MIT",
 }
 
 SUPERPOWERS = {
