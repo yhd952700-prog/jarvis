@@ -30,7 +30,8 @@ from src.common.path_quote import quote_segment
 from src.common.clickup_value import (
     clickup_attachment_or_raise, clickup_bool_value,
     clickup_dict_value, clickup_epoch_or_raise, clickup_epoch_value,
-    clickup_extra_clean, clickup_id_list_or_raise,
+    clickup_extra_clean, clickup_features_or_raise,
+    clickup_id_list_or_raise,
     clickup_id_or_raise, clickup_id_value, clickup_int_or_raise,
     clickup_int_value, clickup_kwargs_or_raise,
     clickup_order_by_or_raise, clickup_page_or_raise,
@@ -242,6 +243,22 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         self._cached_tasks: Dict[str, ClickUpTask] = BoundedTtlDict()
         self._cached_lists: Dict[str, ClickUpList] = BoundedTtlDict()
 
+    @staticmethod
+    def _cache_put(cache: Any, key: str, value: Any) -> None:
+        """缓存篡改非 dict 时跳过，绝不写成功后崩致重试重复。"""
+        if key and isinstance(cache, dict):
+            try:
+                cache[key] = value
+            except Exception:
+                pass
+
+    def _require_id(self, entity: Any, what: str) -> Any:
+        """空 id 应答绝不假成功（connect 同口径）。"""
+        if not getattr(entity, "id", ""):
+            raise self._handle_error(
+                f"Invalid ClickUp {what} response: missing id")
+        return entity
+
     # ------------------------------------------------------------------
     # Base interface implementation
     # ------------------------------------------------------------------
@@ -284,9 +301,9 @@ class ClickUpAdapter(BaseIntegrationAdapter):
 
     def get_status(self) -> IntegrationStatus:
         return self._build_status({
-            "username": self._username,
-            "user_id": self._user_id,
-            "workspace_id": self._workspace_id,
+            "username": clickup_text_value(self._username, 255),
+            "user_id": max(0, clickup_int_value(self._user_id)),
+            "workspace_id": clickup_id_value(self._workspace_id),
             "cached_tasks": len(self._cached_tasks)
             if isinstance(self._cached_tasks, dict) else 0,
             "cached_lists": len(self._cached_lists)
@@ -313,7 +330,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         list_id = clickup_id_or_raise(list_id, "list_id")
         payload: Dict[str, Any] = {
             "name": clickup_text_or_raise(name, "name")}
-        if description:
+        if description is not None and description != "":
             payload["description"] = clickup_text_or_raise(
                 description, "description", 100000, multiline=True)
         if priority is not None:
@@ -331,15 +348,14 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         if start_date is not None:
             payload["start_date"] = clickup_epoch_or_raise(
                 start_date, "start_date")
-        if status:
+        if status is not None and status != "":
             payload["status"] = clickup_text_or_raise(status, "status")
         payload.update(clickup_kwargs_or_raise(payload, kwargs))
         result = self._api_call(
             f"list/{quote_segment(list_id)}/task", data=payload,
             http_method="POST")
-        task = self._parse_task(result)
-        if task.id:
-            self._cached_tasks[task.id] = task
+        task = self._require_id(self._parse_task(result), "task")
+        self._cache_put(self._cached_tasks, task.id, task)
         return task
 
     def get_task(self, task_id: str,
@@ -356,9 +372,8 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         }
         result = self._api_call(
             f"task/{quote_segment(task_id)}", params=params)
-        task = self._parse_task(result)
-        if task.id:
-            self._cached_tasks[task.id] = task
+        task = self._require_id(self._parse_task(result), "task")
+        self._cache_put(self._cached_tasks, task.id, task)
         return task
 
     def update_task(self, task_id: str,
@@ -374,7 +389,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         if description is not None:
             payload["description"] = clickup_text_or_raise(
                 description, "description", 100000, multiline=True) \
-                if description else ""
+                if description != "" else ""
         if status is not None:
             payload["status"] = clickup_text_or_raise(status, "status")
         if priority is not None:
@@ -383,9 +398,8 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         result = self._api_call(
             f"task/{quote_segment(task_id)}", data=payload,
             http_method="PUT")
-        task = self._parse_task(result)
-        if task.id:
-            self._cached_tasks[task.id] = task
+        task = self._require_id(self._parse_task(result), "task")
+        self._cache_put(self._cached_tasks, task.id, task)
         return task
 
     def delete_task(self, task_id: str) -> bool:
@@ -426,8 +440,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         tasks = [self._parse_task(t)
                  for t in clickup_rows(result, "tasks")]
         for task in tasks:
-            if task.id:
-                self._cached_tasks[task.id] = task
+            self._cache_put(self._cached_tasks, task.id, task)
         return {
             "tasks": tasks,
             "last_page": clickup_bool_value(
@@ -502,24 +515,22 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         folder_id = clickup_id_or_raise(folder_id, "folder_id")
         payload: Dict[str, Any] = {
             "name": clickup_text_or_raise(name, "name")}
-        if content:
+        if content is not None and content != "":
             payload["content"] = clickup_text_or_raise(
                 content, "content", 100000, multiline=True)
         payload.update(clickup_kwargs_or_raise(payload, kwargs))
         result = self._api_call(
             f"folder/{quote_segment(folder_id)}/list", data=payload,
             http_method="POST")
-        lst = self._parse_list(result)
-        if lst.id:
-            self._cached_lists[lst.id] = lst
+        lst = self._require_id(self._parse_list(result), "list")
+        self._cache_put(self._cached_lists, lst.id, lst)
         return lst
 
     def get_list(self, list_id: str) -> ClickUpList:
         list_id = clickup_id_or_raise(list_id, "list_id")
         result = self._api_call(f"list/{quote_segment(list_id)}")
-        lst = self._parse_list(result)
-        if lst.id:
-            self._cached_lists[lst.id] = lst
+        lst = self._require_id(self._parse_list(result), "list")
+        self._cache_put(self._cached_lists, lst.id, lst)
         return lst
 
     def update_list(self, list_id: str,
@@ -533,9 +544,8 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         result = self._api_call(
             f"list/{quote_segment(list_id)}", data=payload,
             http_method="PUT")
-        lst = self._parse_list(result)
-        if lst.id:
-            self._cached_lists[lst.id] = lst
+        lst = self._require_id(self._parse_list(result), "list")
+        self._cache_put(self._cached_lists, lst.id, lst)
         return lst
 
     def delete_list(self, list_id: str) -> bool:
@@ -575,12 +585,12 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         result = self._api_call(
             f"space/{quote_segment(space_id)}/folder", data=payload,
             http_method="POST")
-        return self._parse_folder(result)
+        return self._require_id(self._parse_folder(result), "folder")
 
     def get_folder(self, folder_id: str) -> ClickUpFolder:
         folder_id = clickup_id_or_raise(folder_id, "folder_id")
         result = self._api_call(f"folder/{quote_segment(folder_id)}")
-        return self._parse_folder(result)
+        return self._require_id(self._parse_folder(result), "folder")
 
     def update_folder(self, folder_id: str,
                       name: Optional[str] = None,
@@ -593,7 +603,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         result = self._api_call(
             f"folder/{quote_segment(folder_id)}", data=payload,
             http_method="PUT")
-        return self._parse_folder(result)
+        return self._require_id(self._parse_folder(result), "folder")
 
     def delete_folder(self, folder_id: str) -> bool:
         folder_id = clickup_id_or_raise(folder_id, "folder_id")
@@ -646,19 +656,18 @@ class ClickUpAdapter(BaseIntegrationAdapter):
             "multiple_assignees": crm_bool_or_raise(
                 multiple_assignees, "multiple_assignees"),
         }
-        if features:
-            payload["features"] = clickup_value_or_raise(
-                features, "features")
+        if features is not None and features != {}:
+            payload["features"] = clickup_features_or_raise(features)
         payload.update(clickup_kwargs_or_raise(payload, kwargs))
         result = self._api_call(
             f"team/{quote_segment(workspace_id)}/space", data=payload,
             http_method="POST")
-        return self._parse_space(result)
+        return self._require_id(self._parse_space(result), "space")
 
     def get_space(self, space_id: str) -> ClickUpSpace:
         space_id = clickup_id_or_raise(space_id, "space_id")
         result = self._api_call(f"space/{quote_segment(space_id)}")
-        return self._parse_space(result)
+        return self._require_id(self._parse_space(result), "space")
 
     def update_space(self, space_id: str,
                      name: Optional[str] = None,
@@ -671,7 +680,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         result = self._api_call(
             f"space/{quote_segment(space_id)}", data=payload,
             http_method="PUT")
-        return self._parse_space(result)
+        return self._require_id(self._parse_space(result), "space")
 
     def delete_space(self, space_id: str) -> bool:
         space_id = clickup_id_or_raise(space_id, "space_id")
@@ -749,14 +758,14 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         if not isinstance(result, dict):
             result = {}
         user = clickup_dict_value(result, "user")
-        return ClickUpComment(
+        return self._require_id(ClickUpComment(
             id=clickup_id_value(result.get("id")),
             comment_text=text,
             task_id=task_id,
             user_id=max(0, clickup_int_value(user.get("id"))),
             date=clickup_epoch_value(result.get("date")),
             extra=clickup_extra_clean(result),
-        )
+        ), "comment")
 
     def list_comments(self, task_id: str,
                       start: Optional[int] = None,
@@ -765,7 +774,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         params: Dict[str, Any] = {}
         if start is not None:
             params["start"] = clickup_epoch_or_raise(start, "start")
-        if start_id:
+        if start_id is not None and start_id != "":
             params["start_id"] = clickup_id_or_raise(
                 start_id, "start_id")
         result = self._api_call(
@@ -871,7 +880,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
             "duration": end_time - start_time,
             "description": clickup_text_or_raise(
                 description, "description", 10000, multiline=True)
-            if description else "",
+            if description != "" else "",
             "billable": crm_bool_or_raise(billable, "billable"),
             "tid": task_id,
         }
@@ -879,8 +888,8 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         result = self._api_call(
             f"team/{quote_segment(workspace_id)}/time_entries",
             data=payload, http_method="POST")
-        return self._parse_time_entry(
-            clickup_dict_value(result, "data"), task_id)
+        return self._require_id(self._parse_time_entry(
+            clickup_dict_value(result, "data"), task_id), "time entry")
 
     def _parse_time_entry(self, data: Dict[str, Any],
                           task_id: str = "") -> ClickUpTimeEntry:
@@ -918,7 +927,7 @@ class ClickUpAdapter(BaseIntegrationAdapter):
         workspace_id = clickup_id_or_raise(
             workspace_id, "workspace_id")
         params: Dict[str, Any] = {}
-        if task_id:
+        if task_id is not None and task_id != "":
             params["task_id"] = clickup_id_or_raise(
                 task_id, "task_id")
         if start_date is not None:
@@ -967,7 +976,8 @@ class ClickUpAdapter(BaseIntegrationAdapter):
             f"task/{quote_segment(task_id)}/checklist", data=payload,
             http_method="POST")
         data = clickup_dict_value(result, "checklist") or result
-        return self._parse_checklist(data, task_id)
+        return self._require_id(
+            self._parse_checklist(data, task_id), "checklist")
 
     def list_checklists(self, task_id: str) -> List[ClickUpChecklist]:
         task_id = clickup_id_or_raise(task_id, "task_id")
@@ -996,14 +1006,18 @@ class ClickUpAdapter(BaseIntegrationAdapter):
             checklist_id, "checklist_id")
         payload: Dict[str, Any] = {
             "name": clickup_text_or_raise(name, "name")}
-        if parent:
+        if parent is not None and parent != "":
             payload["parent"] = clickup_id_or_raise(parent, "parent")
         payload.update(clickup_kwargs_or_raise(payload, kwargs))
         result = self._api_call(
             f"task/{quote_segment(task_id)}/checklist/"
             f"{quote_segment(checklist_id)}/checklist_item",
             data=payload, http_method="POST")
-        return clickup_extra_clean(result)
+        cleaned = clickup_extra_clean(result)
+        if not clickup_id_value(cleaned.get("id")):
+            raise self._handle_error(
+                "Invalid ClickUp checklist item response: missing id")
+        return cleaned
 
     # ------------------------------------------------------------------
     # Custom fields

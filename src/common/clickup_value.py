@@ -24,7 +24,7 @@ from src.common.token_value import judged_token_params
 
 __all__ = [
     "crm_bool_or_raise", "crm_retry_after",
-    "clickup_attachment_or_raise",
+    "clickup_attachment_or_raise", "clickup_features_or_raise",
     "clickup_bool_value", "clickup_dict_value",
     "clickup_epoch_or_raise", "clickup_epoch_value",
     "clickup_extra_clean", "clickup_id_list_or_raise",
@@ -215,10 +215,20 @@ def clickup_value_or_raise(value: Any, what: str = "value") -> Any:
     if len(encoded) > 1_000_000 or (
             isinstance(value, float) and not math.isfinite(value)):
         raise ValueError(f"invalid clickup {what}")
-    if isinstance(value, dict):
-        cleaned = judged_token_params(value)
-        return cleaned if isinstance(cleaned, dict) else {}
+    if isinstance(value, (dict, list)):
+        cleaned = judged_token_params({"value": value})
+        if isinstance(cleaned, dict) and "value" in cleaned:
+            return cleaned["value"]
+        return {} if isinstance(value, dict) else []
     return value
+
+
+def clickup_features_or_raise(value: Any) -> dict:
+    """空间 features：须 dict 对象，文字/数字/列表照发拒绝。"""
+    if not isinstance(value, dict):
+        raise ValueError("invalid clickup features")
+    cleaned = clickup_value_or_raise(value, "features")
+    return cleaned if isinstance(cleaned, dict) else {}
 
 
 def clickup_order_by_or_raise(value: Any) -> str:
