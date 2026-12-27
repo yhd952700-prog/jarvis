@@ -47,8 +47,18 @@ OSASCRIPT_OPAQUE_DESCRIPTION = (
 )
 
 # Verbs whose effect can discard unsaved work, mutate files, synthesize input or escape to a shell.
+# JARVIS apple-check (2026-12-26): file/document mutation, outbound
+# (Mail/Messages send), clipboard overwrite and system-state verbs
+# were unflagged (duplicate/make/set name/send/...); word-based scan
+# philosophy unchanged -- a dialog merely asking prompts, missing a
+# real mutation/send costs the operator. ``activate`` stays read-only.
 _RISKY_RE = re.compile(
-    r"\b(?:close|quit|delete|erase|trash|move|write|save|revert|empty|keystroke|click|restart|eject|kill)\b"
+    r"\b(?:close|quit|delete|erase|trash|move|write|save|revert|empty|keystroke|click|restart|eject|kill"
+    r"|duplicate|make|copy|create|rename|replace|insert|remove|clear|paste|cut|undo|redo"
+    r"|send|reply|forward|print|export|import|upload|download|install|uninstall|synchronize"
+    r"|mount|unmount|disconnect|sleep|launch)\b"
+    r"|\bset\s+(?:the\s+)?(?:name|clipboard)\b"
+    r"|\bopen\s+(?:location|file|folder|application|document|url)\b"
     r"|\bset\s+(?:the\s+)?(?:(?:every|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth"
     r"|last|front|back|middle|some|-?\d+(?:st|nd|rd|th))\s+)?"
     r"(?:contents|text|value|data|paragraphs?|words?|characters?|attribute\s+runs?)\b"
@@ -89,6 +99,10 @@ def classify_osascript(text: str) -> set[str]:
     osascript) and each one backslash-newline-joined are read and the findings united: joining is
     how the shell reads ``osa\\<newline>script``, but a quoted heredoc body keeps its bytes, so
     joining there could forge a terminator. A variant only adds findings."""
+    if not isinstance(text, str):
+        # Approval gate fails closed on garbage shape, never crashes
+        # open (apple-check): a non-text command cannot be reviewed.
+        return {OSASCRIPT_OPAQUE_DESCRIPTION}
     readings = {text, expand_ansi_c_quotes(text)}
     return set().union(*(_classify(r) for r in readings | {re.sub(r"\\\r?\n", "", r) for r in readings}))
 
