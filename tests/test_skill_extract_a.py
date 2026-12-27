@@ -368,6 +368,17 @@ EXTRACTED = {
     "feature-forge": "MIT",
     "vitest": "MIT",
     "pnpm": "MIT",
+    # 2026-12-26 skills-connect-y: prisma/redis/elastic/langchain/daymade suitable batch.
+    "prisma-cli": "MIT",
+    "prisma-client-api": "MIT",
+    "redis-core": "MIT",
+    "redis-security": "MIT",
+    "redis-observability": "MIT",
+    "elasticsearch-index-design": "Apache-2.0",
+    "elasticsearch-search-relevance": "Apache-2.0",
+    "elasticsearch-query-optimization": "Apache-2.0",
+    "langchain-eval-engineering": "MIT",
+    "data-analysis-discipline": "MIT",
 }
 
 SUPERPOWERS = {
