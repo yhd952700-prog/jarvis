@@ -458,29 +458,40 @@ def assert_delegate_allowed(owner: str, from_bot_id: str, to_bot_id: str) -> Non
     之外的原因分开报 code，方便前端提示）。
     """
     from ..workbench.advanced_config import collaboration_allowed
+    from src.common.delegate_value import judged_principal, judged_space_id
 
+    owner = judged_principal(owner)
+    from_bot_id = judged_principal(from_bot_id)
+    to_bot_id = judged_principal(to_bot_id)
+    if not owner or not from_bot_id or not to_bot_id:
+        raise DelegateNotAllowed(
+            "delegate_bot_not_found", "派活双方须是本账号下的员工。")
     sender = _bot_of(owner, from_bot_id)
     receiver = _bot_of(owner, to_bot_id)
+    if not isinstance(sender, dict):
+        sender = None
+    if not isinstance(receiver, dict):
+        receiver = None
     if sender is None or receiver is None:
         raise DelegateNotAllowed(
             "delegate_bot_not_found", "派活双方须是本账号下的员工。")
     # 无归属（space_id 空）不是一个 Space：双方都无归属不算
     # 同 Space，fail-closed 不可协作（正式包门2；无归属员工
     # 处置口径待裁定前不放宽）。
-    _s_space = str(sender.get("space_id") or "").strip()
-    same_space = bool(_s_space) and _s_space == str(
-        receiver.get("space_id") or "").strip()
+    _s_space = judged_space_id(sender.get("space_id"))
+    same_space = bool(_s_space) and _s_space == judged_space_id(
+        receiver.get("space_id"))
     if not same_space:
         raise DelegateNotAllowed(
             "delegate_cross_space",
             "协作对象须为同公司 Space 员工，禁止跨公司派活。")
     if not collaboration_allowed(
-            sender.get("advanced_config"), str(to_bot_id), same_space=True):
+            sender.get("advanced_config"), to_bot_id, same_space=True):
         raise DelegateNotAllowed(
             "delegate_not_in_collaboration_list",
             "接活员工不在派活员工的协作名单内（撤销后即时失效）。")
     if not collaboration_allowed(
-            receiver.get("advanced_config"), str(from_bot_id), same_space=True):
+            receiver.get("advanced_config"), from_bot_id, same_space=True):
         raise DelegateNotAllowed(
             "delegate_not_in_collaboration_list",
             "派活员工不在接活员工的协作名单内（撤销后即时失效）。")

@@ -34,7 +34,10 @@ if TYPE_CHECKING:  # pragma: no cover - import-time only, avoids any gateway<->a
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import (
+    BaseModel, Field, FiniteFloat, StrictBool, StrictInt,
+    field_validator,
+)
 
 from ..ai.usage_meter import PLANNING_LABEL, meter_scope, snapshot
 from ..ai.skill_prompt import skill_prompt_scope
@@ -6283,9 +6286,9 @@ class TeamDelegateRequest(BaseModel):
     role: str = ""
     task: str = ""
     plan_id: str = ""
-    step_total: int = 1
-    timeout: float = 120.0
-    approval_required: bool = False
+    step_total: StrictInt = 1
+    timeout: FiniteFloat = 120.0
+    approval_required: StrictBool = False
     danger_kind: str = ""
 
 

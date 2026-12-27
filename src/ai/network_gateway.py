@@ -61,6 +61,10 @@ from ..kernels.policy import (
 from .observability import observe
 from src._time import utc_now
 from src.common.bool_value import parse_bool
+from src.common.delegate_value import (
+    judged_action, judged_capabilities, judged_params,
+    judged_principal, judged_trust,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -306,16 +310,25 @@ class AgentNetworkGateway:
         Enforces the mandatory 5-step chain; any failure short-circuits and
         is recorded in the audit trail.
         """
-        params = params or {}
-        required_capability = required_capability or action
         audit: List[_AuditStep] = []
+        requesting_principal = judged_principal(requesting_principal)
+        target_principal = judged_principal(target_principal)
+        action = judged_action(action)
+        required_capability = judged_action(required_capability) or action
+        judged = judged_params(params)
+        if not requesting_principal or not target_principal or not action \
+                or judged is None:
+            audit.append(_AuditStep(step="authenticate", outcome="denied",
+                                    detail="invalid delegate request"))
+            return self._finalize("denied", audit, denied_step="authenticate")
+        params = judged
 
         def record(step: str, outcome: str, detail: str) -> None:
             audit.append(_AuditStep(step=step, outcome=outcome, detail=detail))
 
         # ---- Step 1: Authenticate (Identity + Trust) ---------------------
         target = self.registry.get(target_principal)
-        if target is None or not target.registered:
+        if target is None or getattr(target, "registered", None) is not True:
             record("authenticate", "denied", f"target {target_principal} not registered")
             return self._finalize("denied", audit, denied_step="authenticate")
 
@@ -332,9 +345,13 @@ class AgentNetworkGateway:
             return self._finalize("denied", audit, denied_step="authenticate")
 
         score = self._trust.get_score(target.identity_id, TrustScope.L0)
-        trust_score = score.score if score else 0.0
+        trust_score = judged_trust(getattr(score, "score", None)) if score else 0.0
+        floor = judged_trust(self.min_trust_score)
+        if trust_score is None or floor is None:
+            record("authenticate", "denied", "trust score invalid")
+            return self._finalize("denied", audit, denied_step="authenticate")
         target.trust_score = trust_score
-        if trust_score < self.min_trust_score:
+        if trust_score < floor:
             record("authenticate", "denied", f"trust too low: {trust_score} < {self.min_trust_score}")
             return self._finalize("denied", audit, denied_step="authenticate")
 
@@ -346,7 +363,7 @@ class AgentNetworkGateway:
             "id": identity.id,
             "principal": target_principal,
             "scope": identity.scope.value,
-            "capabilities": list(target.capabilities),
+            "capabilities": list(judged_capabilities(target.capabilities)),
         }
         action_dict = {
             "name": action,
@@ -356,7 +373,7 @@ class AgentNetworkGateway:
         decision = self._policy.evaluate_simple(
             actor=actor, action=action_dict, resource=params, scope=scope
         )
-        if not decision.is_allowed:
+        if getattr(decision, "is_allowed", None) is not True:
             record(
                 "authorize",
                 "denied",
@@ -366,7 +383,7 @@ class AgentNetworkGateway:
         record("authorize", "allowed", f"policy allowed trace={decision.traceability}")
 
         # ---- Step 3: Capability check -----------------------------------
-        if required_capability not in target.capabilities:
+        if required_capability not in judged_capabilities(target.capabilities):
             record(
                 "capability",
                 "denied",

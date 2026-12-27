@@ -23,7 +23,9 @@ __all__ = [
     "judged_chain", "judged_danger_kind", "judged_delegate_id",
     "judged_delegate_text", "judged_role", "judged_status",
     "judged_step_total", "judged_timeout", "judged_timestamp",
-    "judged_title",
+    "judged_title", "judged_principal", "judged_action",
+    "judged_capabilities", "judged_trust", "judged_params",
+    "judged_space_id",
 ]
 
 DELEGATE_STATUSES = ("active", "completed", "failed", "cancelled")
@@ -106,3 +108,48 @@ def judged_timestamp(value: Any) -> Optional[float]:
     if not math.isfinite(out) or out < 0:
         return None
     return out
+
+
+def judged_principal(value: Any) -> str:
+    """委派主体须为有界单 token 文本，容器/空白读空（fail-closed）。"""
+    text = judged_text(value, 200).strip()
+    if not text or any(ch.isspace() for ch in text):
+        return ""
+    return text
+
+
+def judged_action(value: Any) -> str:
+    return judged_principal(value)
+
+
+def judged_capabilities(value: Any) -> Tuple[str, ...]:
+    """能力名单判定：裸串是一个能力（绝不子串命中），容器逐项判定。"""
+    if isinstance(value, str):
+        one = judged_principal(value)
+        return (one,) if one else ()
+    if isinstance(value, (list, tuple, set, frozenset)):
+        out = []
+        for item in value:
+            one = judged_principal(item)
+            if one and one not in out:
+                out.append(one)
+        return tuple(out)
+    return ()
+
+
+def judged_trust(value: Any) -> Optional[float]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    out = float(value)
+    return out if math.isfinite(out) else None
+
+
+def judged_params(value: Any) -> Optional[dict]:
+    if value is None:
+        return {}
+    return dict(value) if isinstance(value, dict) else None
+
+
+def judged_space_id(value: Any) -> str:
+    """Space 归属判定：容器绝不 str() 化冒充同 Space，垃圾读空。"""
+    return judged_principal(value)
