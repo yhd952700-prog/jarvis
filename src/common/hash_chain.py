@@ -33,6 +33,11 @@ import hashlib
 import json
 from typing import Callable, Dict, List, Optional, Tuple
 
+from src.common.chain_value import (
+    judged_alg, judged_bytes, judged_digest, judged_version,
+    record_canonical,
+)
+
 # Registry: algorithm identifier -> function returning the hex digest of bytes.
 # Add new algorithms here; never remove one that may exist in persisted data
 # without a migration plan.
@@ -81,10 +86,11 @@ def compute_hash(alg: str, data: bytes) -> str:
     Raises ``ValueError`` if the algorithm is not registered. Use this at *write*
     time, where the algorithm is always a known constant.
     """
-    fn = HASH_ALGORITHMS.get(alg)
-    if fn is None:
-        raise ValueError(f"unknown hash algorithm: {alg!r}")
-    return fn(data)
+    judged = judged_alg(alg, HASH_ALGORITHMS)
+    data_bytes = judged_bytes(data)
+    if judged is None or data_bytes is None:
+        raise ValueError(f"unknown hash algorithm or non-bytes data: {alg!r}")
+    return HASH_ALGORITHMS[judged](data_bytes)
 
 
 def verify_declared_hash(
@@ -96,11 +102,15 @@ def verify_declared_hash(
     is NEVER silently recomputed with a default algorithm. A hash that does not
     match returns ``(False, "mismatch")``.
     """
-    fn = HASH_ALGORITHMS.get(declared_alg)
-    if fn is None:
+    judged = judged_alg(declared_alg, HASH_ALGORITHMS)
+    if judged is None:
         return (False, "unknown")
-    actual = fn(canonical)
-    if actual != expected:
+    data_bytes = judged_bytes(canonical)
+    expected_digest = judged_digest(expected)
+    if data_bytes is None or expected_digest is None:
+        return (False, "mismatch")
+    actual = HASH_ALGORITHMS[judged](data_bytes)
+    if actual != expected_digest:
         return (False, "mismatch")
     return (True, "ok")
 
@@ -123,7 +133,7 @@ def verify_by_canon_version(
     ``verify_declared_hash`` (fail-closed: an unknown *alg* returns
     ``(False, "unknown")`` -- there is NO default fallback to sha256).
     """
-    if declared_version not in KNOWN_CANON_VERSIONS:
+    if judged_version(declared_version, KNOWN_CANON_VERSIONS) is None:
         return (False, "unknown_version")
     return verify_declared_hash(alg, canonical_bytes, expected_hash)
 
@@ -153,20 +163,25 @@ class HashChainStoreMixin:
         # P0-8c: refuse to (re)build a chain without a declared algorithm.
         # Defaulting to sha256 is exactly what the containment forbids;
         # the operator must stamp legacy data via the migration script.
-        if not self._hash_alg:
+        alg = judged_alg(self._hash_alg, HASH_ALGORITHMS)
+        if alg is None:
             raise ValueError(
                 "cannot build a hash chain without a declared hash_alg; "
                 "run scripts/migrate_p08_hash_alg.py to stamp legacy data"
             )
         records = self._chain_records()
+        if not isinstance(records, dict):
+            raise ValueError("hash chain records must be a dict")
         chain: List[str] = []
         prev_hash = "genesis"
-        for record_id in sorted(records.keys()):
-            record_dict = records[record_id].to_dict()
-            record_dict["prev_hash"] = prev_hash
-            record_data = json.dumps(
-                record_dict, sort_keys=True, separators=(",", ":"))
-            record_hash = compute_hash(self._hash_alg, record_data.encode())
+        for record_id in sorted(records.keys(), key=str):
+            record = records[record_id]
+            to_dict = getattr(record, "to_dict", None)
+            record_data = record_canonical(
+                to_dict() if callable(to_dict) else None, prev_hash)
+            if record_data is None:
+                raise ValueError("hash chain record shape invalid")
+            record_hash = compute_hash(alg, record_data)
             chain.append(record_hash)
             prev_hash = record_hash
         self._hash_chain = chain
@@ -176,21 +191,25 @@ class HashChainStoreMixin:
     def verify_integrity(self) -> bool:
         """Verify the hash chain integrity (fail-closed, P0-8c)."""
         records = self._chain_records()
+        if not isinstance(records, dict):
+            return False
         if not records:
             return True  # Empty or not loaded yet is considered valid
-        if not self._hash_alg or not self._hash_chain:
-            return False
+        alg = judged_alg(self._hash_alg, HASH_ALGORITHMS)
         chain = self._hash_chain
+        if alg is None or not isinstance(chain, (list, tuple)):
+            return False
         if len(chain) != len(records):
             return False
         prev_hash = "genesis"
-        for i, record_id in enumerate(sorted(records.keys())):
-            record_dict = records[record_id].to_dict()
-            record_dict["prev_hash"] = prev_hash
-            record_data = json.dumps(
-                record_dict, sort_keys=True, separators=(",", ":"))
-            ok, _reason = verify_declared_hash(
-                self._hash_alg, record_data.encode(), chain[i])
+        for i, record_id in enumerate(sorted(records.keys(), key=str)):
+            record = records[record_id]
+            to_dict = getattr(record, "to_dict", None)
+            record_data = record_canonical(
+                to_dict() if callable(to_dict) else None, prev_hash)
+            if record_data is None:
+                return False
+            ok, _reason = verify_declared_hash(alg, record_data, chain[i])
             if not ok:
                 return False
             prev_hash = chain[i]

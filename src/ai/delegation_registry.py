@@ -36,6 +36,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from src.common.chain_value import judged_chain_ids, judged_id, judged_paused, judged_text
 from src.common.limit_value import clamped_limit
 
 #: 委派链深度帽（Hermes MAX_ANCESTOR_HOPS 同值）。
@@ -154,7 +155,7 @@ class DelegationRegistry:
     # -- spawn 暂停（Hermes set_spawn_paused 模型：只拦新派，活的不动） ------
     def set_spawn_paused(self, paused: bool) -> bool:
         with self._lock:
-            self._spawn_paused = bool(paused)
+            self._spawn_paused = judged_paused(paused)
             return self._spawn_paused
 
     def is_spawn_paused(self) -> bool:
@@ -174,12 +175,12 @@ class DelegationRegistry:
         task_id: str = "",
         chain: Optional[Sequence[str]] = None,
     ) -> DelegationRecord:
-        parent = str(parent_agent_id or "").strip()
-        child = str(child_agent_id or "").strip()
-        space = str(space_id or "").strip()
-        parent_space = str(parent_space_id or "").strip()
-        child_space = str(child_space_id or "").strip()
-        base_chain = tuple(chain) if chain is not None else current_chain()
+        parent = judged_id(parent_agent_id)
+        child = judged_id(child_agent_id)
+        space = judged_id(space_id)
+        parent_space = judged_id(parent_space_id)
+        child_space = judged_id(child_space_id)
+        base_chain = judged_chain_ids(chain) if chain is not None else current_chain()
         # 准入判定唯一权威在 TS 核；锁内判定+入表保暂停原子性。
         with self._lock:
             verdict = _register_verdict({
@@ -217,8 +218,8 @@ class DelegationRegistry:
                 parent_agent_id=parent,
                 child_agent_id=child,
                 space_id=resolved_space,
-                goal=str(goal or "")[:500],
-                task_id=str(task_id or ""),
+                goal=judged_text(goal, 500),
+                task_id=judged_id(task_id),
                 chain=base_chain + (parent, child),
             )
             self._active[record.delegation_id] = record
@@ -227,11 +228,12 @@ class DelegationRegistry:
     def finish(self, delegation_id: str, *, status: str = "completed",
                error: str = "") -> Optional[DelegationRecord]:
         with self._lock:
-            record = self._active.pop(delegation_id, None)
+            record = self._active.pop(judged_id(delegation_id), None)
             if record is None:
-                return self._recent.get(delegation_id)
-            record.status = status
-            record.error = str(error or "")[:500]
+                return self._recent.get(judged_id(delegation_id))
+            record.status = status if status in (
+                "completed", "failed", "cancelled") else "failed"
+            record.error = judged_text(error, 500)
             record.finished_at = time.time()
             self._recent[delegation_id] = record
             while len(self._recent) > self._recent_cap:
@@ -255,7 +257,7 @@ class DelegationRegistry:
 
     def attribution(self, delegation_id: str) -> Optional[Dict[str, Any]]:
         with self._lock:
-            record = self._active.get(delegation_id) or self._recent.get(delegation_id)
+            record = self._active.get(judged_id(delegation_id)) or self._recent.get(judged_id(delegation_id))
         if record is None:
             return None
         return {
@@ -276,7 +278,7 @@ REGISTRY = DelegationRegistry()
 
 def run_with_chain(chain: Sequence[str], fn, *args, **kwargs):
     """在委派链上下文中执行 fn（嵌套派活据此做环/深度检测）。"""
-    token = _chain_var.set(tuple(chain))
+    token = _chain_var.set(judged_chain_ids(chain))
     try:
         return fn(*args, **kwargs)
     finally:
