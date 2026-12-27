@@ -68,12 +68,24 @@ def resolved_tier(record: Dict[str, Any]) -> str:
 
 
 def _judge(params: Dict[str, Any]) -> Dict[str, Any]:
+    from src.common.skill_value import library_verdict_or_none
     from src.dual_engine.skill_library_judgement import (
         GLOBAL_SPACE,
+        SkillLibraryContractError,
         judge,
     )
 
-    return judge("skill_library", GLOBAL_SPACE, params)
+    # skill-check-b: verdict backfill was unjudged
+    # (include=["false"] included, category count 999 and
+    # cmp=999 faked, garbage slot read general). Only the
+    # exact TS shape consistent with the staged facts
+    # passes; garbage fails closed.
+    verdict = library_verdict_or_none(
+        judge("skill_library", GLOBAL_SPACE, params), params)
+    if verdict is None:
+        raise SkillLibraryContractError(
+            "skill library core refused: malformed verdict")
+    return verdict
 
 
 def _display_probe(record: Dict[str, Any]) -> Dict[str, Any]:

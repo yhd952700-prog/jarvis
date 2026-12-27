@@ -67,9 +67,24 @@ def _clean_name(value: Any, label: str, limit: int) -> str:
 
 
 def _judge(params: dict[str, Any]) -> dict[str, Any]:
-    from src.dual_engine.skill_binding_judgement import GLOBAL_SPACE, judge
+    from src.common.skill_value import binding_verdict_or_none
+    from src.dual_engine.skill_binding_judgement import (
+        GLOBAL_SPACE,
+        SkillBindingContractError,
+        judge,
+    )
 
-    return judge("skill_binding", GLOBAL_SPACE, params)
+    # skill-check-b: verdict backfill was unjudged (indices
+    # [-1] renamed the wrong employee, removed=999 faked,
+    # empty="false" read empty). Only the exact TS shape
+    # consistent with the staged facts passes; garbage fails
+    # closed before any row is touched.
+    verdict = binding_verdict_or_none(
+        judge("skill_binding", GLOBAL_SPACE, params), params)
+    if verdict is None:
+        raise SkillBindingContractError(
+            "skill binding core refused: malformed verdict")
+    return verdict
 
 
 def _codes(values: list[str]) -> list[int]:

@@ -29,8 +29,12 @@ from src.common.draft_value import draft_label_or_none
 from src.common.metadata_value import metadata_or_empty
 
 __all__ = [
-    "clean_skill_record", "skill_body_or_none", "skill_flag_or_none",
-    "skill_id_or_none", "skill_label_or_none",
+    "binding_verdict_or_none", "clean_skill_record",
+    "judged_skill_method", "judged_skill_params",
+    "judged_skill_space", "library_verdict_or_none",
+    "skill_body_or_none", "skill_error_parts",
+    "skill_flag_or_none", "skill_id_or_none",
+    "skill_label_or_none",
     "MAX_SKILL_CONTENT", "MAX_SKILL_FIELD",
 ]
 
@@ -189,3 +193,477 @@ def clean_skill_record(record: Any) -> Optional[dict[str, Any]]:
             record.get("source_tier"), MAX_SKILL_FIELD),
         "category": clean_draft_label(record.get("category"), 40),
     }
+
+
+# --- skill binding/library adapter + verdict judgement ---
+# (skill-check-b 20261227)
+# Both dual adapters stringified a container space into IPC,
+# a huge space rode, unhashable method crashed, unknown
+# method echoed, bare params crashed, secret params rode,
+# non-mapping response/error crashed unwrap while container
+# error reprs rode, transport/sidecar exceptions echoed raw,
+# a garbage envelope touched the sidecar, and judge bare
+# dict(params) crashed. Caller verdict backfill was unjudged:
+# indices=[-1] wrapped (rename renamed the wrong employee),
+# removed=999 faked, empty="false" read empty,
+# include=["false"] included, category count 999 and cmp=999
+# faked. Envelope judgement delegates failure_value; verdict
+# judgement only accepts the exact TS-core shape consistent
+# with the staged facts, garbage reads None and the caller
+# fails closed -- this never becomes a second decision path.
+
+def judged_skill_space(value):
+    """Bounded single-token envelope Space; garbage reads None."""
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_skill_method(value, methods):
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_skill_params(value):
+    """Real mapping params, secret keys dropped; else None.
+
+    Wider bounds than the log default (binding/library fact
+    lists scale with the table), but anything the cleaner
+    would truncate, cycle, or over-nest fails closed instead
+    of judging a partial fact list.
+    """
+    from src.common.failure_value import failure_params_or_none
+    if value is None:
+        return {}
+    if type(value) is not dict:
+        # Mapping subclasses: failure cleaner reads them via
+        # unbound access; exact dicts take the bound scan.
+        cleaned = failure_params_or_none(
+            value, max_depth=8, max_items=100000)
+        return cleaned
+    stack = [(value, 0)]
+    seen = set()
+    nodes = 0
+    while stack:
+        item, depth = stack.pop()
+        nodes += 1
+        if nodes > 2000000 or depth > 8:
+            return None
+        if type(item) is dict:
+            if id(item) in seen or len(item) > 100000:
+                return None
+            seen.add(id(item))
+            stack.extend((v, depth + 1) for v in dict.values(item))
+        elif type(item) in (list, tuple):
+            if id(item) in seen or len(item) > 100000:
+                return None
+            seen.add(id(item))
+            stack.extend((v, depth + 1) for v in item)
+        elif type(item) is str and len(item) > 20000:
+            return None
+    return failure_params_or_none(
+        value, max_depth=8, max_items=100000)
+
+
+def skill_error_parts(error, label):
+    """Judged error parts; neutral message carries the label."""
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = f"{label} core refused"
+    return parts
+
+
+def _exact_shape(value, expected):
+    """Exact type-and-value match (True never equals 1)."""
+    if type(value) is not type(expected):
+        return False
+    if type(expected) is dict:
+        return set(value) == set(expected) and all(
+            _exact_shape(value[key], expected[key])
+            for key in expected)
+    if type(expected) is list:
+        return len(value) == len(expected) and all(
+            _exact_shape(item, want)
+            for item, want in zip(value, expected))
+    return value == expected
+
+
+def _fact_bool(fact, key):
+    value = fact.get(key) if type(fact) is dict else None
+    return value if type(value) is bool else None
+
+
+def _fact_nullable_bool(fact, key):
+    if type(fact) is not dict:
+        return "bad"
+    value = fact.get(key)
+    if value is None:
+        return None
+    return value if type(value) is bool else "bad"
+
+
+def _fact_int(fact, key, minimum=0):
+    value = fact.get(key) if type(fact) is dict else None
+    if type(value) is not int or value < minimum:
+        return None
+    return value
+
+
+def _bool_list(params, key):
+    value = params.get(key)
+    if type(value) is not list or any(
+            type(item) is not bool for item in value):
+        return None
+    return value
+
+
+def _int_list(params, key, minimum=0):
+    value = params.get(key)
+    if type(value) is not list or any(
+            type(item) is not int or item < minimum
+            for item in value):
+        return None
+    return value
+
+
+def _same_len(*lists):
+    return all(lst is not None for lst in lists) and len(
+        {len(lst) for lst in lists}) <= 1
+
+
+def _binding_matches(params):
+    target_id = _fact_bool(params, "target_id_nonempty")
+    target_name = _fact_bool(params, "target_name_nonempty")
+    has_id = _bool_list(params, "row_id_nonempty")
+    id_eq = _bool_list(params, "id_eq")
+    name_eq = _bool_list(params, "name_eq")
+    id_eq_name = _bool_list(params, "row_id_eq_name")
+    if target_id is None or target_name is None or not _same_len(
+            has_id, id_eq, name_eq, id_eq_name):
+        return None
+    out = []
+    for index, row_has_id in enumerate(has_id):
+        if target_id and row_has_id:
+            out.append(id_eq[index])
+        elif target_name and name_eq[index]:
+            out.append(True)
+        else:
+            out.append(bool(target_name and id_eq_name[index]))
+    return out
+
+
+def _binding_expected(params):
+    phase = params.get("phase")
+    if phase == "target_gate":
+        name = _fact_bool(params, "target_name_nonempty")
+        ident = _fact_bool(params, "target_id_nonempty")
+        if name is None or ident is None:
+            return None
+        return {"action": "ok", "empty": not name and not ident}
+    if phase == "rename_gate":
+        old = _fact_bool(params, "old_nonempty")
+        new = _fact_bool(params, "new_nonempty")
+        eq = _fact_bool(params, "old_eq_new")
+        if old is None or new is None or eq is None:
+            return None
+        return {"action": "ok", "proceed": old and new and not eq}
+    if phase == "list_all":
+        is_dict = _bool_list(params, "is_dict")
+        ranks = _int_list(params, "created_rank")
+        if not _same_len(is_dict, ranks):
+            return None
+        indices = sorted(
+            (i for i, ok in enumerate(is_dict) if ok),
+            key=lambda i: (ranks[i], i))
+        return {"action": "ok", "indices": indices}
+    if phase == "employees_for_skill":
+        skill_eq = _bool_list(params, "skill_eq")
+        nonempty = _bool_list(params, "name_nonempty")
+        codes = _int_list(params, "name_code")
+        ranks = _int_list(params, "name_rank")
+        if not _same_len(skill_eq, nonempty, codes, ranks):
+            return None
+        seen, picked = set(), []
+        for i, eq in enumerate(skill_eq):
+            if eq and nonempty[i] and codes[i] not in seen:
+                seen.add(codes[i])
+                picked.append(i)
+        picked.sort(key=lambda i: (ranks[i], i))
+        return {"action": "ok", "indices": picked}
+    if phase == "skills_for_employee":
+        name = _fact_bool(params, "target_name_nonempty")
+        ident = _fact_bool(params, "target_id_nonempty")
+        if name is None or ident is None:
+            return None
+        if not name and not ident:
+            return {"action": "ok", "indices": []}
+        matches = _binding_matches(params)
+        nonempty = _bool_list(params, "skill_nonempty")
+        codes = _int_list(params, "skill_code")
+        if not _same_len(matches, nonempty, codes):
+            return None
+        seen, indices = set(), []
+        for i, hit in enumerate(matches):
+            if hit and nonempty[i] and codes[i] not in seen:
+                seen.add(codes[i])
+                indices.append(i)
+        return {"action": "ok", "indices": indices}
+    if phase == "binding":
+        skill_eq = _bool_list(params, "skill_eq")
+        matches = _binding_matches(params)
+        if not _same_len(skill_eq, matches):
+            return None
+        index = next(
+            (i for i, eq in enumerate(skill_eq)
+             if eq and matches[i]), -1)
+        return {"action": "ok", "index": index}
+    if phase == "bind_gate":
+        id_len = _fact_int(params, "employee_id_length")
+        actor_len = _fact_int(params, "actor_length")
+        if id_len is None or actor_len is None:
+            return None
+        return {"action": "ok",
+                "employee_id_keep": min(id_len, 128),
+                "actor_keep": min(actor_len, 120),
+                "actor_unknown": actor_len == 0}
+    if phase == "bind_match":
+        is_dict = _bool_list(params, "is_dict")
+        skill_eq = _bool_list(params, "skill_eq")
+        matches = _binding_matches(params)
+        row_empty = _bool_list(params, "row_id_empty")
+        clean = _fact_bool(params, "clean_id_nonempty")
+        if clean is None or not _same_len(
+                is_dict, skill_eq, matches, row_empty):
+            return None
+        index = next(
+            (i for i, ok in enumerate(is_dict)
+             if ok and skill_eq[i] and matches[i]), -1)
+        return {"action": "ok", "index": index,
+                "backfill_id": bool(
+                    index >= 0 and clean and row_empty[index])}
+    if phase == "unbind":
+        name = _fact_bool(params, "target_name_nonempty")
+        ident = _fact_bool(params, "target_id_nonempty")
+        if name is None or ident is None:
+            return None
+        if not name and not ident:
+            return {"action": "empty"}
+        is_dict = _bool_list(params, "is_dict")
+        skill_eq = _bool_list(params, "skill_eq")
+        matches = _binding_matches(params)
+        if not _same_len(is_dict, skill_eq, matches):
+            return None
+        keep, removed = [], -1
+        for i, ok in enumerate(is_dict):
+            if not ok:
+                continue
+            if skill_eq[i] and matches[i]:
+                removed = i
+            else:
+                keep.append(i)
+        return {"action": "ok", "keep": keep, "removed": removed}
+    if phase == "remove_skill":
+        is_dict = _bool_list(params, "is_dict")
+        skill_eq = _bool_list(params, "skill_eq")
+        if not _same_len(is_dict, skill_eq):
+            return None
+        keep = [i for i, ok in enumerate(is_dict)
+                if ok and not skill_eq[i]]
+        return {"action": "ok", "keep": keep,
+                "removed": len(is_dict) - len(keep)}
+    if phase == "rename":
+        old = _fact_bool(params, "old_nonempty")
+        new = _fact_bool(params, "new_nonempty")
+        eq = _fact_bool(params, "old_eq_new")
+        if old is None or new is None or eq is None:
+            return None
+        if not old or not new or eq:
+            return {"action": "ok", "indices": []}
+        is_dict = _bool_list(params, "is_dict")
+        name_eq = _bool_list(params, "name_eq")
+        if not _same_len(is_dict, name_eq):
+            return None
+        return {"action": "ok", "indices": [
+            i for i, ok in enumerate(is_dict)
+            if ok and name_eq[i]]}
+    return None
+
+
+def binding_verdict_or_none(verdict, params):
+    """Exact TS binding verdict consistent with staged facts."""
+    if type(verdict) is not dict or type(params) is not dict:
+        return None
+    source = params.get("error_source")
+    if source is not None:
+        if type(source) is not str or not source:
+            return None
+        expected = {"action": "raise", "source": source}
+    else:
+        expected = _binding_expected(params)
+    if expected is None or not _exact_shape(verdict, expected):
+        return None
+    return verdict
+
+
+def _display_slot(fact):
+    category = _fact_bool(fact, "category_nonempty")
+    caps = _fact_nullable_bool(fact, "caps_present")
+    if category is None or caps == "bad":
+        return None
+    if category:
+        return "category"
+    if caps is None:
+        return None
+    return "capability" if caps else "general"
+
+
+def _segments(value):
+    if value is None:
+        return None
+    if type(value) is not list or any(
+            type(item) is not str or not item.isdigit()
+            or not item.isascii() for item in value):
+        return "bad"
+    return value
+
+
+def _compare_segments(left, right):
+    if left is None or right is None:
+        return None
+    for i in range(max(len(left), len(right))):
+        a = (left[i] if i < len(left) else "0").lstrip("0")
+        b = (right[i] if i < len(right) else "0").lstrip("0")
+        if len(a) != len(b):
+            return -1 if len(a) < len(b) else 1
+        if a != b:
+            return -1 if a < b else 1
+    return 0
+
+
+def _library_expected(params):
+    phase = params.get("phase")
+    if phase == "display_category":
+        slot = _display_slot(params)
+        if slot is None:
+            return None
+        return {"action": "display_category", "slot": slot}
+    if phase == "filter":
+        want_tier = _fact_bool(params, "want_tier")
+        want_cat = _fact_bool(params, "want_cat")
+        needle = _fact_bool(params, "needle")
+        rows = params.get("rows")
+        if want_tier is None or want_cat is None \
+                or needle is None or type(rows) is not list:
+            return None
+        include = []
+        for row in rows:
+            if type(row) is not dict:
+                return None
+            keep = True
+            if want_tier:
+                tier = _fact_nullable_bool(row, "tier_match")
+                if tier is None or tier == "bad":
+                    return None
+                keep = tier
+            if keep and want_cat:
+                slot = _display_slot(row)
+                if slot is None:
+                    return None
+                key = {"category": "category_eq",
+                       "capability": "cap_eq",
+                       "general": "general_eq"}[slot]
+                eq = _fact_nullable_bool(row, key)
+                if eq is None or eq == "bad":
+                    return None
+                keep = eq
+            if keep and needle:
+                hit = _fact_nullable_bool(row, "needle_match")
+                if hit is None or hit == "bad":
+                    return None
+                keep = hit
+            include.append(keep)
+        return {"action": "filter", "include": include}
+    if phase == "categories":
+        rows = params.get("rows")
+        ranks = params.get("ranks")
+        if type(rows) is not list or type(ranks) is not list \
+                or any(type(r) is not int for r in ranks):
+            return None
+        counts = {}
+        for row in rows:
+            if type(row) is not dict:
+                return None
+            ids = []
+            for side in ("first", "second"):
+                fact = row.get(side)
+                slot = _display_slot(fact) \
+                    if type(fact) is dict else None
+                if slot is None:
+                    return None
+                key = {"category": "category_id",
+                       "capability": "cap_id",
+                       "general": "general_id"}[slot]
+                ident = _fact_int(fact, key)
+                if ident is None:
+                    return None
+                ids.append(ident)
+            get_id, key_id = ids
+            counts[key_id] = counts.get(get_id, 0) + 1
+        if any(ident >= len(ranks) for ident in counts):
+            return None
+        categories = [
+            {"id": ident, "count": count}
+            for ident, count in sorted(
+                counts.items(), key=lambda kv: ranks[kv[0]])]
+        return {"action": "categories", "categories": categories}
+    if phase == "compare_versions":
+        left = _segments(params.get("left"))
+        right = _segments(params.get("right"))
+        if left == "bad" or right == "bad":
+            return None
+        return {"action": "compare_versions",
+                "cmp": _compare_segments(left, right)}
+    if phase == "catalog":
+        record_ids = params.get("record_name_ids")
+        rows = params.get("rows")
+        if type(record_ids) is not list or type(rows) is not list \
+                or any(type(i) is not int for i in record_ids):
+            return None
+        by_name = {}
+        for index, name_id in enumerate(record_ids):
+            by_name[name_id] = index
+        out = []
+        for row in rows:
+            if type(row) is not dict:
+                return None
+            name_id = _fact_int(row, "name_id", minimum=-10**18)
+            if name_id is None:
+                return None
+            record_index = by_name.get(name_id)
+            if record_index is None:
+                out.append({"record_index": -1,
+                            "update_status": "not_installed"})
+                continue
+            left = _segments(row.get("left"))
+            right = _segments(row.get("right"))
+            if left == "bad" or right == "bad":
+                return None
+            cmp_value = _compare_segments(left, right)
+            out.append({
+                "record_index": record_index,
+                "update_status": (
+                    "unknown" if cmp_value is None
+                    else "update_available" if cmp_value < 0
+                    else "current")})
+        return {"action": "catalog", "rows": out}
+    return None
+
+
+def library_verdict_or_none(verdict, params):
+    """Exact TS library verdict consistent with staged facts."""
+    if type(verdict) is not dict or type(params) is not dict:
+        return None
+    expected = _library_expected(params)
+    if expected is None or not _exact_shape(verdict, expected):
+        return None
+    return verdict
