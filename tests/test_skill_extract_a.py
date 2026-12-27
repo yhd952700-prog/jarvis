@@ -357,6 +357,17 @@ EXTRACTED = {
     "incident-runbook-templates": "MIT",
     "secrets-management": "MIT",
     "shellcheck-configuration": "MIT",
+    # 2026-12-26 skills-connect-x: Jeffallan + antfu suitable batch.
+    "spec-miner": "MIT",
+    "legacy-modernizer": "MIT",
+    "websocket-engineer": "MIT",
+    "chaos-engineer": "MIT",
+    "rag-architect": "MIT",
+    "microservices-architect": "MIT",
+    "the-fool": "MIT",
+    "feature-forge": "MIT",
+    "vitest": "MIT",
+    "pnpm": "MIT",
 }
 
 SUPERPOWERS = {
