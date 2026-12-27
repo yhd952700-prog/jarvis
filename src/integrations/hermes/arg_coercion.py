@@ -38,6 +38,7 @@ Jarvis adaptations (modification record, core fusion 2026-12-19):
 
 from __future__ import annotations
 
+import copy
 import json
 import math
 import re
@@ -50,19 +51,33 @@ _TRUE_WORDS = {"true", "yes", "on", "1"}
 _FALSE_WORDS = {"false", "no", "off", "0"}
 
 
-def _schema_types(spec: Mapping[str, Any]) -> list:
+_TYPE_NAMES = {"string", "integer", "number", "boolean", "array",
+               "object", "null"}
+
+
+def _schema_types(spec: Mapping[str, Any], _seen=None, _depth=0) -> list:
+    # Cyclic / deeply nested schemas are shape garbage: no types,
+    # so the value is never reinterpreted (schema-check).
+    if _depth > 16:
+        return []
+    seen = _seen if _seen is not None else set()
+    if id(spec) in seen:
+        return []
+    seen = seen | {id(spec)}
     declared = spec.get("type")
     if isinstance(declared, str):
-        return [declared]
+        name = declared.strip().lower()
+        return [name] if name in _TYPE_NAMES else []
     if isinstance(declared, (list, tuple)):
-        return [str(t) for t in declared]
+        return [t.strip().lower() for t in declared
+                if isinstance(t, str) and t.strip().lower() in _TYPE_NAMES]
     types: list = []
     for key in ("anyOf", "oneOf"):
         branches = spec.get(key)
         if isinstance(branches, (list, tuple)):
-            for branch in branches:
+            for branch in branches[:64]:
                 if isinstance(branch, Mapping):
-                    types.extend(_schema_types(branch))
+                    types.extend(_schema_types(branch, seen, _depth + 1))
     if spec.get("nullable") is True and "null" not in types:
         types.append("null")
     return types
@@ -79,6 +94,8 @@ def _coerce_scalar(value: str, expected: str) -> Any:
                 return value
         return value
     if expected == "number":
+        if "_" in text:  # float() accepts 1_000; a model string is not
+            return value
         try:
             number = float(text)
         except ValueError:
@@ -102,8 +119,11 @@ def _coerce_json_string(value: str, expected: str) -> Any:
     text = value.strip()
     if not text.startswith(("[", "{")):
         return value
+    def _reject_constant(name):
+        raise ValueError(name)
     try:
-        parsed = json.loads(text)
+        # NaN/Infinity are not JSON; never repair into a non-finite.
+        parsed = json.loads(text, parse_constant=_reject_constant)
     except (ValueError, RecursionError):
         return value
     if expected == "array" and isinstance(parsed, list):
@@ -113,7 +133,9 @@ def _coerce_json_string(value: str, expected: str) -> Any:
     return value
 
 
-def _coerce_value(value: Any, spec: Mapping[str, Any]) -> Any:
+def _coerce_value(value: Any, spec: Mapping[str, Any], _depth=0) -> Any:
+    if _depth > 32:
+        return value
     types = _schema_types(spec)
     if not types or "string" in types:
         return value  # already valid as a string; never reinterpret
@@ -124,38 +146,38 @@ def _coerce_value(value: Any, spec: Mapping[str, Any]) -> Any:
             if expected in ("array", "object"):
                 coerced = _coerce_json_string(value, expected)
                 if coerced is not value:
-                    return _coerce_container(coerced, spec, expected)
+                    return _coerce_container(coerced, spec, expected, _depth)
             else:
                 coerced = _coerce_scalar(value, expected)
                 if coerced is not value:
                     return coerced
         if "array" in types:
             # Bare scalar where an array is expected: wrap (upstream rule).
-            return [_coerce_items(value, spec)]
+            return [_coerce_items(value, spec, _depth)]
         return value
     if isinstance(value, (list, tuple)) and "array" in types:
-        return _coerce_container(list(value), spec, "array")
+        return _coerce_container(list(value), spec, "array", _depth)
     if isinstance(value, Mapping) and "object" in types:
-        return _coerce_container(dict(value), spec, "object")
+        return _coerce_container(dict(value), spec, "object", _depth)
     return value
 
 
-def _coerce_items(value: Any, spec: Mapping[str, Any]) -> Any:
+def _coerce_items(value: Any, spec: Mapping[str, Any], _depth=0) -> Any:
     items = spec.get("items")
     if isinstance(items, Mapping):
-        return _coerce_value(value, items)
+        return _coerce_value(value, items, _depth + 1)
     return value
 
 
-def _coerce_container(value: Any, spec: Mapping[str, Any], expected: str) -> Any:
+def _coerce_container(value: Any, spec: Mapping[str, Any], expected: str, _depth=0) -> Any:
     if expected == "array" and isinstance(value, list):
-        return [_coerce_items(item, spec) for item in value]
+        return [_coerce_items(item, spec, _depth) for item in value]
     if expected == "object" and isinstance(value, dict):
         properties = spec.get("properties")
         if isinstance(properties, Mapping):
             return {
                 key: (
-                    _coerce_value(item, properties[key])
+                    _coerce_value(item, properties[key], _depth + 1)
                     if isinstance(properties.get(key), Mapping)
                     else item
                 )
@@ -173,7 +195,11 @@ def coerce_tool_args(
     """
     if not isinstance(args, Mapping):
         return {}
-    result = dict(args)
+    # Deep copy: nested undeclared values must not alias the input.
+    try:
+        result = copy.deepcopy(dict(args))
+    except Exception:
+        result = dict(args)
     if not isinstance(schema, Mapping):
         return result
     properties = schema.get("properties")

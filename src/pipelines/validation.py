@@ -16,10 +16,14 @@ Validators:
 from __future__ import annotations
 
 import logging
-import re
 from dataclasses import dataclass, field as dataclass_field
 from typing import Any, Dict, List, Optional, Pattern, Tuple, Union
 
+from ..common.schema_value import (
+    TYPE_MAP as _SCHEMA_TYPE_MAP, enum_contains, field_entries_or_none,
+    finite_or_none, flag_or_none, pattern_or_none, range_pair_or_none,
+    schema_fields_or_none, type_spec_or_none, unique_key,
+    value_matches_type)
 from .base import PipelineContext, PipelineError, PipelineStage
 
 logger = logging.getLogger(__name__)
@@ -150,8 +154,13 @@ class ValidationReport:
         Args:
             other: Another validation report to merge.
         """
-        self.errors.extend(other.errors)
-        self.warnings.extend(other.warnings)
+        if not isinstance(other, ValidationReport):
+            raise ValueError("can only merge a ValidationReport")
+        # Copy issues: merged report must not alias the source lists.
+        self.errors.extend(
+            ValidationIssue(**vars(issue)) for issue in other.errors)
+        self.warnings.extend(
+            ValidationIssue(**vars(issue)) for issue in other.warnings)
         self.total_records = max(self.total_records, other.total_records)
 
     def summary(self) -> Dict[str, Any]:
@@ -180,7 +189,10 @@ class BaseValidator(PipelineStage[Records, Records]):
         fail_on_error: bool = False,
     ) -> None:
         super().__init__(name=name, description=description)
-        self.fail_on_error = fail_on_error
+        judged = flag_or_none(fail_on_error, False)
+        if judged is None:
+            raise ValueError("fail_on_error must be a boolean")
+        self.fail_on_error = judged
         self._report = ValidationReport()
 
     @property
@@ -201,8 +213,10 @@ class BaseValidator(PipelineStage[Records, Records]):
         Raises:
             PipelineError: If fail_on_error is True and errors are found.
         """
+        if not isinstance(data, (list, tuple)):
+            raise ValueError("records must be a list of mappings")
         self._report = ValidationReport()
-        records = data or []
+        records = list(data)
         self._report.total_records = len(records)
 
         self.validate(records, self._report)
@@ -267,12 +281,20 @@ class RequiredFieldsValidator(BaseValidator):
             description=description,
             fail_on_error=fail_on_error,
         )
-        self.required_fields = required_fields
-        self.allow_empty_string = allow_empty_string
+        judged_fields = field_entries_or_none(required_fields)
+        judged_allow = flag_or_none(allow_empty_string, False)
+        if judged_fields is None or judged_allow is None:
+            raise ValueError("required_fields/allow_empty_string shape")
+        self.required_fields = judged_fields
+        self.allow_empty_string = judged_allow
 
     def validate(self, records: Records, report: ValidationReport) -> None:
         """Check that all required fields exist in each record."""
         for idx, record in enumerate(records):
+            if not isinstance(record, dict):
+                report.add_error(field="", message="Record is not a mapping",
+                                 record_index=idx, validator=self.name)
+                continue
             for field in self.required_fields:
                 if field not in record:
                     report.add_error(
@@ -321,8 +343,20 @@ class TypeValidator(BaseValidator):
             description=description,
             fail_on_error=fail_on_error,
         )
-        self.type_map = type_map
-        self.allow_null = allow_null
+        if not isinstance(type_map, dict) or not type_map:
+            raise ValueError("type_map must be a non-empty mapping")
+        judged_map = {}
+        for field, spec in type_map.items():
+            entries = field_entries_or_none(field)
+            judged_spec = type_spec_or_none(spec)
+            if entries is None or judged_spec is None:
+                raise ValueError("type_map entry shape")
+            judged_map[entries[0]] = judged_spec
+        judged_null = flag_or_none(allow_null, True)
+        if judged_null is None:
+            raise ValueError("allow_null must be a boolean")
+        self.type_map = judged_map
+        self.allow_null = judged_null
 
     def _type_name(self, t: Union[type, Tuple[type, ...]]) -> str:
         """Get a human-readable type name."""
@@ -350,7 +384,7 @@ class TypeValidator(BaseValidator):
                         )
                     continue
 
-                if not isinstance(value, expected_type):
+                if not value_matches_type(value, expected_type):
                     report.add_error(
                         field=field,
                         message=(
@@ -386,9 +420,22 @@ class RangeValidator(BaseValidator):
             description=description,
             fail_on_error=fail_on_error,
         )
-        self.ranges = ranges
-        self.inclusive_min = inclusive_min
-        self.inclusive_max = inclusive_max
+        if not isinstance(ranges, dict) or not ranges:
+            raise ValueError("ranges must be a non-empty mapping")
+        judged_ranges = {}
+        for field, pair in ranges.items():
+            entries = field_entries_or_none(field)
+            judged_pair = range_pair_or_none(pair)
+            if entries is None or judged_pair is None:
+                raise ValueError("ranges entry shape")
+            judged_ranges[entries[0]] = judged_pair
+        judged_min = flag_or_none(inclusive_min, True)
+        judged_max = flag_or_none(inclusive_max, True)
+        if judged_min is None or judged_max is None:
+            raise ValueError("inclusive flags must be booleans")
+        self.ranges = judged_ranges
+        self.inclusive_min = judged_min
+        self.inclusive_max = judged_max
 
     def validate(self, records: Records, report: ValidationReport) -> None:
         """Check numeric ranges for each record."""
@@ -398,12 +445,11 @@ class RangeValidator(BaseValidator):
                     continue
 
                 value = record[field]
-                try:
-                    num_value = float(value)
-                except (ValueError, TypeError):
-                    report.add_warning(
+                num_value = finite_or_none(value)
+                if num_value is None:
+                    report.add_error(
                         field=field,
-                        message=f"Field '{field}' is not numeric: {value}",
+                        message=f"Field '{field}' is not a finite number",
                         record_index=idx,
                         value=value,
                         validator=self.name,
@@ -472,10 +518,16 @@ class RegexValidator(BaseValidator):
             description=description,
             fail_on_error=fail_on_error,
         )
-        self.patterns = {
-            field: re.compile(pat) if isinstance(pat, str) else pat
-            for field, pat in patterns.items()
-        }
+        if not isinstance(patterns, dict) or not patterns:
+            raise ValueError("patterns must be a non-empty mapping")
+        judged_patterns = {}
+        for field, pat in patterns.items():
+            entries = field_entries_or_none(field)
+            judged_pat = pattern_or_none(pat)
+            if entries is None or judged_pat is None:
+                raise ValueError("patterns entry shape")
+            judged_patterns[entries[0]] = judged_pat
+        self.patterns = judged_patterns
         self.match_type = match_type
 
         if match_type not in ("fullmatch", "search", "match"):
@@ -537,14 +589,20 @@ class UniqueValidator(BaseValidator):
             description=description,
             fail_on_error=fail_on_error,
         )
-        self.fields = fields if isinstance(fields, list) else [fields]
+        judged_fields = field_entries_or_none(fields)
+        if judged_fields is None:
+            raise ValueError("fields shape")
+        self.fields = judged_fields
 
     def validate(self, records: Records, report: ValidationReport) -> None:
         """Check for duplicate values across all records."""
         seen: Dict[Tuple[Any, ...], int] = {}
 
         for idx, record in enumerate(records):
-            key = tuple(record.get(f) for f in self.fields)
+            if not isinstance(record, dict) or any(
+                    f not in record for f in self.fields):
+                continue  # missing is RequiredFields' error, not a dup
+            key = tuple(unique_key(record.get(f)) for f in self.fields)
 
             if key in seen:
                 first_idx = seen[key]
@@ -552,7 +610,7 @@ class UniqueValidator(BaseValidator):
                 report.add_error(
                     field=field_str,
                     message=(
-                        f"Duplicate value for [{field_str}]: {key} "
+                        f"Duplicate value for [{field_str}] "
                         f"(first seen at index {first_idx})"
                     ),
                     record_index=idx,
@@ -596,19 +654,7 @@ class SchemaValidator(BaseValidator):
         schema: Schema definition dict.
     """
 
-    TYPE_MAP = {
-        "str": str,
-        "string": str,
-        "int": int,
-        "integer": int,
-        "float": float,
-        "number": (int, float),
-        "bool": bool,
-        "boolean": bool,
-        "list": list,
-        "dict": dict,
-        "object": dict,
-    }
+    TYPE_MAP = _SCHEMA_TYPE_MAP
 
     def __init__(
         self,
@@ -622,8 +668,17 @@ class SchemaValidator(BaseValidator):
             description=description,
             fail_on_error=fail_on_error,
         )
-        self.schema = schema
-        self._fields_schema: Dict[str, Dict[str, Any]] = schema.get("fields", {})
+        judged = schema_fields_or_none(schema)
+        if judged is None:
+            raise ValueError("schema shape")
+        # Judged copy: later mutation of the caller's dict cannot
+        # rewrite the rules this validator enforces.
+        self._fields_schema = judged
+        self.schema = {"fields": {
+            field: {k: (v.pattern if k == "pattern" else
+                        list(v) if k == "enum" else v)
+                    for k, v in rules.items()}
+            for field, rules in judged.items()}}
 
     def validate(self, records: Records, report: ValidationReport) -> None:
         """Validate all records against the schema."""
@@ -634,6 +689,10 @@ class SchemaValidator(BaseValidator):
         self, record: Record, idx: int, report: ValidationReport
     ) -> None:
         """Validate a single record."""
+        if not isinstance(record, dict):
+            report.add_error(field="", message="Record is not a mapping",
+                             record_index=idx, validator=self.name)
+            return
         for field, rules in self._fields_schema.items():
             value = record.get(field)
             is_present = field in record
@@ -656,8 +715,8 @@ class SchemaValidator(BaseValidator):
             # Type check
             type_name = rules.get("type")
             if type_name:
-                expected_type = self.TYPE_MAP.get(type_name.lower())
-                if expected_type and not isinstance(value, expected_type):
+                expected_type = self.TYPE_MAP[type_name]
+                if not value_matches_type(value, expected_type):
                     report.add_error(
                         field=field,
                         message=(
@@ -695,30 +754,25 @@ class SchemaValidator(BaseValidator):
                         validator=self.name,
                     )
 
-                # Pattern check
-                pattern_str = rules.get("pattern")
-                if pattern_str:
-                    try:
-                        pattern = re.compile(pattern_str)
-                        if not pattern.fullmatch(value):
-                            report.add_error(
-                                field=field,
-                                message=(
-                                    f"Field '{field}' does not match pattern '{pattern_str}'"
-                                ),
-                                record_index=idx,
-                                value=value,
-                                validator=self.name,
-                            )
-                    except re.error as e:
-                        report.add_warning(
-                            field=field,
-                            message=f"Invalid pattern for field '{field}': {e}",
-                            validator=self.name,
-                        )
+                # Pattern check (judged/compiled at construction)
+                pattern = rules.get("pattern")
+                if pattern is not None and not pattern.fullmatch(value):
+                    report.add_error(
+                        field=field,
+                        message=f"Field '{field}' does not match pattern",
+                        record_index=idx,
+                        value=value,
+                        validator=self.name,
+                    )
 
-            # Numeric checks
-            if isinstance(value, (int, float)) and not isinstance(value, bool):
+            # Numeric checks: NaN/Inf/huge never slip past min/max.
+            if isinstance(value, (int, float)) and not isinstance(value, bool) \
+                    and finite_or_none(value) is None:
+                report.add_error(
+                    field=field,
+                    message=f"Field '{field}' is not a finite number",
+                    record_index=idx, value=value, validator=self.name)
+            elif isinstance(value, (int, float)) and not isinstance(value, bool):
                 min_val = rules.get("min")
                 max_val = rules.get("max")
                 if min_val is not None and value < min_val:
@@ -740,12 +794,10 @@ class SchemaValidator(BaseValidator):
 
             # Enum check
             enum_values = rules.get("enum")
-            if enum_values and value not in enum_values:
+            if enum_values and not enum_contains(enum_values, value):
                 report.add_error(
                     field=field,
-                    message=(
-                        f"Field '{field}' = {value!r} is not in allowed values: {enum_values}"
-                    ),
+                    message=f"Field '{field}' is not in allowed values",
                     record_index=idx,
                     value=value,
                     validator=self.name,
