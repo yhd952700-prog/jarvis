@@ -1,0 +1,179 @@
+"""Executor shape judgement sole authority (executor-check 20261226).
+
+The kernel ActionExecutor is the last gate before a capability really
+runs.  A wrong shape reading there is fail-open in the worst places:
+an executor returning ``{"success": "false"}`` bool()-read as a
+successful action, a garbage scope raising out of ``execute()``
+instead of an honest failed result, non-mapping inputs handed to the
+capability anyway, ``agent_claimed="false"`` truthy-flagging
+attribution, and timeout garbage crashing or reading as 1 second.
+This module only judges shapes, fail-closed, delegating label/bool
+judgement to ``catalog_value``/``policy_value``: containers are never
+str()-ified into repr identities and only the true boolean ``True``
+reports success.  Scope/ledger/attribution policy stays with the
+execution kernel.
+"""
+from __future__ import annotations
+
+import copy
+from typing import Any, Dict, Optional
+
+from .catalog_value import label_or_empty, label_or_none
+from .policy_value import strict_bool, strict_int, true_bool
+
+MAX_LABEL = 200
+MAX_ERROR = 2000
+SCOPES = ("L0", "L1", "L2", "L3", "L4", "L5", "L6", "L7")
+DEFAULT_TIMEOUT = 300
+MAX_TIMEOUT = 86400
+MAX_ATTEMPT = 10000
+
+
+def executor_label_or_none(value: Any) -> Optional[str]:
+    """Action/task/capability/agent id shape or None (never repr)."""
+    return label_or_none(value, MAX_LABEL)
+
+
+def executor_label_or_empty(value: Any) -> str:
+    """Read-surface label: garbage reads empty, never repr."""
+    return label_or_empty(value, MAX_LABEL)
+
+
+def optional_label_or_none(value: Any) -> Optional[str]:
+    """Absent (None/empty) reads None; garbage label is the sentinel
+    ``False`` so callers can refuse instead of silently dropping it."""
+    if value is None:
+        return None
+    if isinstance(value, str) and not value.strip():
+        return None
+    label = executor_label_or_none(value)
+    return label if label is not None else False  # type: ignore[return-value]
+
+
+def scope_or_none(value: Any) -> Optional[str]:
+    """Capability scope L0-L7 (enum value or exact string) or None."""
+    text = getattr(value, "value", value)
+    if isinstance(text, str) and text.strip() in SCOPES:
+        return text.strip()
+    return None
+
+
+def timeout_or_none(value: Any) -> Optional[int]:
+    """Action timeout seconds.
+
+    Absent/0 keeps the historical default; a true int in
+    [1, MAX_TIMEOUT] passes; bool/str/float/negative/huge is garbage
+    (None), never int()-truncated or read as 1 second.
+    """
+    if value is None or value == 0 and not isinstance(value, bool):
+        return DEFAULT_TIMEOUT
+    number = strict_int(value)
+    if number is None or not 1 <= number <= MAX_TIMEOUT:
+        return None
+    return number
+
+
+def inputs_or_none(value: Any) -> Optional[Dict[str, Any]]:
+    """Capability inputs: a str-keyed mapping, deep-copied.
+
+    The copy breaks the live alias so an executor mutating its inputs
+    cannot rewrite the caller's action (and vice versa mid-flight).
+    Content size is not capped here: file-write payloads are legitimately
+    large; shape, not size, is this gate.
+    """
+    if not isinstance(value, dict):
+        return None
+    if any(not isinstance(k, str) for k in value):
+        return None
+    try:
+        return copy.deepcopy(value)
+    except Exception:
+        return None
+
+
+def action_shape_or_none(action: Any) -> Optional[Dict[str, Any]]:
+    """Judged Action fields or None when any shape is garbage.
+
+    Refusing here means the capability never runs on a shape nobody
+    can attribute, scope-check or time out honestly.
+    """
+    if action is None:
+        return None
+    fields: Dict[str, Any] = {}
+    for name in ("id", "task_id", "capability_id",
+                 "capability_namespace", "correlation_id"):
+        label = executor_label_or_none(getattr(action, name, None))
+        if label is None:
+            return None
+        fields[name] = label
+    scope = scope_or_none(getattr(action, "scope", None))
+    if scope is None:
+        return None
+    fields["scope"] = scope
+    inputs = inputs_or_none(getattr(action, "inputs", None))
+    if inputs is None:
+        return None
+    fields["inputs"] = inputs
+    timeout = timeout_or_none(getattr(action, "timeout_seconds", None))
+    if timeout is None:
+        return None
+    fields["timeout_seconds"] = timeout
+    claimed = strict_bool(getattr(action, "agent_claimed", False), False)
+    if claimed is None:
+        return None
+    fields["agent_claimed"] = claimed
+    for name in ("assigned_agent", "execution_id", "avatar_agent_id"):
+        label = optional_label_or_none(getattr(action, name, None))
+        if label is False:
+            return None
+        fields[name] = label
+    return fields
+
+
+def success_verdict(value: Any) -> Optional[bool]:
+    """Executor success verdict: only true True/False judge; anything
+    else (``"false"``, 1, a list) is unconfirmed, never bool()-read."""
+    if isinstance(value, bool):
+        return value
+    return None
+
+
+def error_text_or_none(value: Any) -> Optional[str]:
+    """Bounded error text; containers read None, never repr."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    return text[:MAX_ERROR]
+
+
+def error_code_or_none(value: Any) -> Optional[str]:
+    """Structured error code label or None (never repr)."""
+    return executor_label_or_none(value)
+
+
+def attempt_or_zero(value: Any) -> int:
+    """Idempotency attempt counter: true int in range, else 0."""
+    number = strict_int(value)
+    if number is None or not 0 <= number <= MAX_ATTEMPT:
+        return 0
+    return number
+
+
+def non_negative_int_or_zero(value: Any) -> int:
+    """Duration/retry read surface: true non-negative int or 0."""
+    number = strict_int(value)
+    if number is None or number < 0:
+        return 0
+    return number
+
+
+def retryable_or_none(value: Any) -> Optional[bool]:
+    """Retryable flag: true bool passes, absent/garbage reads None."""
+    return value if isinstance(value, bool) else None
+
+
+def flag_or_false(value: Any) -> bool:
+    """Only the true boolean True is on."""
+    return true_bool(value)

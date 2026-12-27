@@ -20,6 +20,18 @@ from datetime import datetime
 from src._time import utc_now
 from src.common.json_codec import json_safe_inputs as _json_safe_inputs
 from src.common.pool_bounds import bounded_workers
+from src.common.executor_value import (
+    action_shape_or_none as _action_shape_or_none,
+    attempt_or_zero as _attempt_or_zero,
+    error_code_or_none as _error_code_or_none,
+    error_text_or_none as _error_text_or_none,
+    executor_label_or_empty as _executor_label_or_empty,
+    executor_label_or_none as _executor_label_or_none,
+    flag_or_false as _flag_or_false,
+    non_negative_int_or_zero as _non_negative_int_or_zero,
+    retryable_or_none as _retryable_or_none,
+    success_verdict as _success_verdict,
+)
 from enum import Enum
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 import json
@@ -228,12 +240,14 @@ NON_REENTRANT_CAPABILITIES = HARD_SIDE_EFFECT_CAPABILITIES
 
 def capability_is_reentrant(capability_id: str) -> bool:
     """能力是否「天然幂等」——只有显式列入白名单的才算。"""
-    return (capability_id or "").strip() in REENTRANT_CAPABILITIES
+    label = _executor_label_or_none(capability_id)
+    return label is not None and label in REENTRANT_CAPABILITIES
 
 
 def capability_has_hard_side_effects(capability_id: str) -> bool:
     """能力是否在**显式**硬副作用清单里（不在清单内 → 按可安全重入处理）。"""
-    return (capability_id or "").strip() in HARD_SIDE_EFFECT_CAPABILITIES
+    label = _executor_label_or_none(capability_id)
+    return label is not None and label in HARD_SIDE_EFFECT_CAPABILITIES
 
 
 def make_action_id(goal_id: str, task_name: str, attempt: int = 0) -> str:
@@ -243,10 +257,12 @@ def make_action_id(goal_id: str, task_name: str, attempt: int = 0) -> str:
     由拆解器/重试快照稳定保留。同一次执行的所有重试复用同一个 action id，
     这正是幂等账本能识别「重复投递」的前提。
     """
+    goal_label = _executor_label_or_empty(goal_id)
+    task_label = _executor_label_or_empty(task_name)
     digest = hashlib.sha1(
-        f"{goal_id}:{task_name}".encode("utf-8"), usedforsecurity=False
+        f"{goal_label}:{task_label}".encode("utf-8"), usedforsecurity=False
     ).hexdigest()[:12]
-    return f"act-{digest}-{attempt}"
+    return f"act-{digest}-{_attempt_or_zero(attempt)}"
 
 
 def executor_accepts_action_id(executor: Callable[..., Any]) -> bool:
@@ -748,6 +764,20 @@ class ActionResult:
     #: same ``action_id`` already succeeded — the capability was NOT invoked
     #: again. ``output["replayed_from"]`` carries the original action id.
     replayed: bool = False
+
+    def __post_init__(self) -> None:
+        # Direct construction is a read surface too: a stored
+        # ``success="false"`` must never bool()-read as success, and
+        # container error/code shapes never repr-ride into results.
+        self.action_id = _executor_label_or_empty(self.action_id)
+        self.success = _flag_or_false(self.success)
+        self.error = _error_text_or_none(self.error)
+        self.error_code = _error_code_or_none(self.error_code)
+        self.retryable = _retryable_or_none(self.retryable)
+        self.timed_out = _flag_or_false(self.timed_out)
+        self.replayed = _flag_or_false(self.replayed)
+        self.duration_ms = _non_negative_int_or_zero(self.duration_ms)
+        self.retry_count = _non_negative_int_or_zero(self.retry_count)
 
 
 @dataclass
@@ -1304,7 +1334,8 @@ class ActionExecutor:
         if self._agent_resolver is None or not agent_id:
             return None
         try:
-            return self._agent_resolver(agent_id)
+            resolved = self._agent_resolver(agent_id)
+            return resolved if callable(resolved) else None
         except Exception:
             # A resolver that blows up must not be read as "agent exists".
             return None
@@ -1318,6 +1349,21 @@ class ActionExecutor:
     def execute(self, action: Action) -> ActionResult:
         """Execute a single action."""
         start_time = utc_now()
+
+        # Shape gate first: garbage scope/inputs/timeout/attribution
+        # refuses honestly with a failed result -- it never raises out
+        # of execute() and the capability never runs on it.
+        shape = _action_shape_or_none(action)
+        if shape is None:
+            return ActionResult(
+                action_id=_executor_label_or_empty(
+                    getattr(action, "id", None)),
+                success=False,
+                error="动作形状不合法，已拒绝执行（未产生副作用）",
+                duration_ms=int(
+                    (utc_now() - start_time).total_seconds() * 1000),
+            )
+        action = Action(**shape)
 
         # Check capability scope
         scope_check = check_capability_scope(
@@ -1420,7 +1466,7 @@ class ActionExecutor:
                 # retries multiplied the wait. The worker cannot be killed in
                 # Python, but the caller gets a verdict at the deadline and this
                 # attempt is never retried (see ``ActionResult.timed_out``).
-                timeout_seconds = max(1, int(action.timeout_seconds or 300))
+                timeout_seconds = action.timeout_seconds
                 pool = ThreadPoolExecutor(
                     max_workers=1, thread_name_prefix="action-timeout"
                 )
@@ -1462,7 +1508,7 @@ class ActionExecutor:
                     if agent_unattributed:
                         output["agent_attribution"] = "unattributed"
                         output["unattributed_agent"] = action.assigned_agent
-                    explicit = raw.get("success", None)
+                    explicit = _success_verdict(raw.get("success", None))
                     if explicit is None:
                         # FAIL CLOSED: 没有 success 就无法证明成功，不得默认成功。
                         output["status"] = "unconfirmed"
@@ -1473,19 +1519,20 @@ class ActionExecutor:
                             "（按失败处理）"
                         )
                     else:
-                        ok = bool(explicit)
+                        ok = explicit
                         output.setdefault("status", "executed" if ok else "failed")
-                        error = None if ok else str(
-                            raw.get("error") or "capability reported failure"
+                        error = None if ok else (
+                            _error_text_or_none(raw.get("error"))
+                            or "capability reported failure"
                         )
                         if not ok:
                             # 结构化失败原样带出（未连模型停重试的依据）。
-                            error_code = str(
-                                raw.get("code") or raw.get("error_code")
-                                or "") or None
-                            retryable = raw.get("retryable") \
-                                if isinstance(raw.get("retryable"), bool) \
-                                else None
+                            error_code = (
+                                _error_code_or_none(raw.get("code"))
+                                or _error_code_or_none(
+                                    raw.get("error_code")))
+                            retryable = _retryable_or_none(
+                                raw.get("retryable"))
                 else:
                     output = {
                         "capability": action.capability_id,
@@ -1600,10 +1647,8 @@ class ActionExecutor:
                 success=False,
                 error=human_error,
                 duration_ms=duration_ms,
-                error_code=str(getattr(e, "code", "") or "") or None,
-                retryable=getattr(e, "retryable", None)
-                if isinstance(getattr(e, "retryable", None), bool)
-                else None,
+                error_code=_error_code_or_none(getattr(e, "code", None)),
+                retryable=_retryable_or_none(getattr(e, "retryable", None)),
             )
 
     def _action_idempotency_key(self, action: Action) -> Optional[str]:
