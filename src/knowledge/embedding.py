@@ -54,6 +54,10 @@ from error_types import ProviderError
 
 from src.common.json_codec import deep_merge as _merge
 from src.common.redirect_guard import credential_safe_urlopen
+from src.common.embedding_value import (
+    api_key_or_raise, base_url_or_raise, chunk_params_or_raise,
+    name_or_raise, text_or_raise, timeout_value,
+)
 from src.common.vector_value import (
     dimension_or_raise, texts_or_raise, timeout_or_default,
     validated_vectors,
@@ -139,9 +143,13 @@ def _installed_ollama_models(base_url: str) -> Optional[List[str]]:
 
 def _model_available(installed: Sequence[str], requested: str) -> bool:
     """Match ``nomic-embed-text`` against ``nomic-embed-text:latest`` (and back)."""
+    if not isinstance(requested, str):
+        return False
     want = requested.strip().lower()
     want_base = want.split(":", 1)[0]
-    for name in installed:
+    for name in installed or []:
+        if not isinstance(name, str):
+            continue
         candidate = name.strip().lower()
         if candidate == want:
             return True
@@ -176,10 +184,10 @@ class EmbeddingPipeline:
         chunk_overlap: int = 50,
         separator: str = "\n",
     ) -> None:
-        self.provider_key = provider_key
-        self.chunk_size = chunk_size
-        self.chunk_overlap = chunk_overlap
-        self.separator = separator
+        self.provider_key = name_or_raise(provider_key, "provider_key")
+        (self.chunk_size, self.chunk_overlap,
+         self.separator) = chunk_params_or_raise(
+            chunk_size, chunk_overlap, separator)
         self._provider = None  # lazy init
 
     @property
@@ -220,7 +228,7 @@ class EmbeddingPipeline:
         # The provider call is intentionally NOT wrapped in try/except: a
         # provider error (not configured, transport, auth) is a real fault the
         # caller must see, not something to hide behind a fake vector.
-        emb = self.provider.embeddings([text])
+        emb = self.provider.embeddings([text_or_raise(text)])
 
         # A usable payload carries at least one ``embedding`` entry. A payload
         # that does not is a provider fault too -- surface it rather than
@@ -277,7 +285,7 @@ class EmbeddingService:
     """
 
     def __init__(self, provider_name: str = "mock") -> None:
-        self.provider_name = provider_name
+        self.provider_name = name_or_raise(provider_name, "provider_name")
         self._pipeline: Optional[EmbeddingPipeline] = None
 
     @property
@@ -368,10 +376,10 @@ class OpenAICompatibleEmbedder:
     def __init__(
         self, *, model: str, base_url: str, api_key: str, timeout: Optional[float] = None
     ) -> None:
-        self.model = model
-        self.base_url = base_url.rstrip("/")
-        self.api_key = api_key
-        self.timeout = timeout or _timeout()
+        self.model = name_or_raise(model, "model")
+        self.base_url = base_url_or_raise(base_url)
+        self.api_key = api_key_or_raise(api_key)
+        self.timeout = timeout_value(timeout, _timeout())
 
     @property
     def name(self) -> str:
@@ -424,8 +432,8 @@ class OllamaEmbedder:
     def __init__(
         self, *, model: str, base_url: str = "http://127.0.0.1:11434"
     ) -> None:
-        self.model = model
-        self.base_url = base_url.rstrip("/")
+        self.model = name_or_raise(model, "model")
+        self.base_url = base_url_or_raise(base_url)
 
     @property
     def name(self) -> str:

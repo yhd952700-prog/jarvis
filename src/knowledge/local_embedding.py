@@ -39,6 +39,9 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ..common.chunking import chunked_batches
 from ..common.engines import data_dir
+from ..common.embedding_value import (
+    model_dir_or_none, model_dir_or_raise, pooled_vectors_or_raise,
+)
 from ..common.vector_value import texts_or_raise, validated_vectors
 from .embedding import EmbeddingUnavailableError
 
@@ -103,7 +106,9 @@ def local_engine_available() -> bool:
 
 def local_model_present(model_dir: Optional[Path] = None) -> bool:
     """全部模型文件都在且大小对得上（便宜检查；SHA 在下载时逐个验）。"""
-    root = Path(model_dir) if model_dir is not None else local_embedding_model_dir()
+    root = model_dir_or_none(model_dir) if model_dir is not None else local_embedding_model_dir()
+    if root is None:
+        return False
     for name, size, _sha in MODEL_FILES:
         candidate = root / name
         try:
@@ -295,11 +300,22 @@ def _cls_pool_normalize(hidden: Any, batch: int) -> List[List[float]]:
     """BGE 官方口径：取 [CLS] 向量 + L2 归一化（纯 numpy 运算）。"""
     import numpy as np
 
-    cls = np.asarray(hidden, dtype=np.float64)[:, 0, :]
+    try:
+        cls = np.asarray(hidden, dtype=np.float64)[:, 0, :]
+    except (ValueError, TypeError, IndexError) as exc:
+        raise EmbeddingUnavailableError(
+            f"local embedding model returned invalid hidden states: {exc}"
+        ) from exc
     norms = np.linalg.norm(cls, axis=1, keepdims=True)
     norms[norms == 0.0] = 1.0
     vectors = cls / norms
-    return [[float(value) for value in row] for row in vectors[:batch]]
+    rows = [[float(value) for value in row] for row in vectors]
+    try:
+        return pooled_vectors_or_raise(rows, batch)
+    except ValueError as exc:
+        raise EmbeddingUnavailableError(
+            f"local embedding model returned invalid vectors: {exc}"
+        ) from exc
 
 
 class LocalOnnxEmbedder:
@@ -316,7 +332,8 @@ class LocalOnnxEmbedder:
 
     def __init__(self, model_dir: Optional[Path] = None) -> None:
         self._model_dir = (
-            Path(model_dir) if model_dir is not None else local_embedding_model_dir()
+            model_dir_or_raise(model_dir)
+            if model_dir is not None else local_embedding_model_dir()
         )
         self._session = None
         self._tokenizer = None
