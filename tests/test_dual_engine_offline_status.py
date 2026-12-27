@@ -66,7 +66,7 @@ def test_degraded_status_through_ts_core(monkeypatch):
 
 def test_online_and_no_real_backend(monkeypatch):
     body = _payload(
-        monkeypatch, {"online": 1},
+        monkeypatch, {"online": True},
         [{"backend": "stub", "available": True, "detail": "double"}],
     )
     assert body["mode"] == "online"

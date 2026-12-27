@@ -24,9 +24,15 @@ def test_mock_adapter_contract_still_works():
     result = asyncio.run(
         adapter.completion([{"role": "user", "content": "hello"}])
     )
-    assert result["content"] == "Mock response to: hello"
+    from src.common.mock_value import MOCK_NOT_CONFIGURED_CONTENT
+
+    # Mock never echoes the prompt as a fake answer: it returns
+    # the labelled not-configured notice (mock_value authority).
+    assert result["content"] == MOCK_NOT_CONFIGURED_CONTENT
+    assert result["simulated"] is True
     assert result["model"] == "mock-model"
-    assert adapter.validate_request({"messages": [{"role": "user"}]}) == (True, "")
+    assert adapter.validate_request(
+        {"messages": [{"role": "user", "content": "hello"}]}) == (True, "")
     assert adapter.validate_request({})[0] is False
     assert adapter.capabilities().supports_streaming is True
     assert adapter.health() is True

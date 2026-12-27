@@ -160,6 +160,10 @@ class StubTransport:
             p["data"] = {"viewer": _universal(), "me": _universal(),
                          "teams": {"nodes": []}, "boards": [],
                          "organizations": [], "users": {"nodes": []}}
+        if "wp-json" in url:
+            # WordPress users/me: numeric id, plain-string name.
+            p["id"] = 1
+            p["name"] = "Stub User"
         if "slack.com" in url:
             p.update({"user_id": "U1", "team_id": "T1", "user": "stubbot", "team": "StubTeam"})
         if path.endswith(("repos", "guilds", "boards", "posts")) or "gitlab.com/api/v4/projects" in url:

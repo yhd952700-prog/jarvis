@@ -62,7 +62,8 @@ def ocr_tesseract(image_path: str = "", lang: str = "eng",
     try:
         proc = subprocess.run(
             [exe, str(src), "stdout", "-l", lang],
-            capture_output=True, text=True, timeout=_TIMEOUT)
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=_TIMEOUT)
     except subprocess.TimeoutExpired:
         return _fail("failed", "Tesseract 识别超时。")
     if proc.returncode != 0:
@@ -105,7 +106,8 @@ def media_convert_ffmpeg(input_path: str = "", out_format: str = "mp3",
     try:
         proc = subprocess.run(
             [exe, "-nostdin", "-y", "-i", str(src), str(target)],
-            capture_output=True, text=True, timeout=_TIMEOUT)
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=_TIMEOUT)
     except subprocess.TimeoutExpired:
         return _fail("failed", "FFmpeg 转换超时。")
     if proc.returncode != 0 or not target.is_file():
@@ -158,8 +160,9 @@ def media_download_ytdlp(url: str = "", kind: str = "video",
         args += ["-x", "--audio-format", "mp3"]
     args += ["--", url]
     try:
-        proc = subprocess.run(args, capture_output=True, text=True,
-                              timeout=_DOWNLOAD_TIMEOUT)
+        proc = subprocess.run(
+            args, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=_DOWNLOAD_TIMEOUT)
     except subprocess.TimeoutExpired:
         _download_record(url, kind, "timeout")
         return _fail("failed", "下载超时。")
@@ -265,7 +268,8 @@ def tts_piper(text: str = "", model: str = "",
     try:
         proc = subprocess.run(
             [exe, "--model", str(model_path), "--output_file", str(target)],
-            input=text, capture_output=True, text=True, timeout=_TIMEOUT)
+            input=text, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=_TIMEOUT)
     except subprocess.TimeoutExpired:
         return _fail("failed", "Piper 合成超时。")
     if proc.returncode != 0 or not target.is_file():

@@ -6,7 +6,6 @@ crm_value，不重判。垃圾形状抛 ValueError（零调用），
 """
 from __future__ import annotations
 
-import base64
 import binascii
 import ipaddress
 import json
@@ -16,6 +15,7 @@ from datetime import date, datetime
 from typing import Any, Optional
 from urllib.parse import urlsplit
 
+from src.common.base64_codec import b64_decode
 from src.common.crm_value import (
     crm_bool_or_raise, crm_email_or_raise, crm_int_value,
     crm_limit_or_raise, crm_offset_or_raise, crm_text_value,
@@ -341,7 +341,7 @@ def mail_attachments_or_raise(value: Any) -> list:
                     or len(content) > 20_000_000:
                 raise ValueError("invalid mail attachment")
             try:
-                base64.b64decode(content, validate=True)
+                b64_decode(content)
             except (binascii.Error, ValueError) as exc:
                 raise ValueError("invalid mail attachment") from exc
             out.append({"content": content, "name": name})

@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.common.path_quote import quote_segment
 from src.common.multipart_form import (
     MultipartField,
     content_disposition_header,
@@ -491,7 +492,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
                  context: str = "view") -> WPPost:
         """Get a post by ID."""
         data = self._api_call(
-            "GET", f"wp/v2/posts/{wp_id_or_raise(post_id)}",
+            "GET", f"wp/v2/posts/{quote_segment(wp_id_or_raise(post_id))}",
             params={"context": wp_enum_or_raise(
                 context, "context", _CONTEXT)},
         )
@@ -556,7 +557,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
     def update_post(self, post_id: int, **kwargs: Any) -> WPPost:
         """Update a post."""
         data = self._api_call(
-            "POST", f"wp/v2/posts/{wp_id_or_raise(post_id)}", json_body=_update_payload(kwargs, _POST_STATUS),
+            "POST", f"wp/v2/posts/{quote_segment(wp_id_or_raise(post_id))}", json_body=_update_payload(kwargs, _POST_STATUS),
         )
         return self._parse_post(data)
 
@@ -572,7 +573,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
             True on success.
         """
         return self._call_bool(
-            "DELETE", f"wp/v2/posts/{wp_id_or_raise(post_id)}",
+            "DELETE", f"wp/v2/posts/{quote_segment(wp_id_or_raise(post_id))}",
             params=({"force": "true"} if crm_bool_or_raise(
                 force, "force") else None),
         )
@@ -618,7 +619,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
                  context: str = "view") -> WPPage:
         """Get a page by ID."""
         data = self._api_call(
-            "GET", f"wp/v2/pages/{wp_id_or_raise(page_id)}",
+            "GET", f"wp/v2/pages/{quote_segment(wp_id_or_raise(page_id))}",
             params={"context": wp_enum_or_raise(
                 context, "context", _CONTEXT)},
         )
@@ -668,14 +669,14 @@ class WordPressAdapter(BaseIntegrationAdapter):
     def update_page(self, page_id: int, **kwargs: Any) -> WPPage:
         """Update a page."""
         data = self._api_call(
-            "POST", f"wp/v2/pages/{wp_id_or_raise(page_id)}", json_body=_update_payload(kwargs, _POST_STATUS),
+            "POST", f"wp/v2/pages/{quote_segment(wp_id_or_raise(page_id))}", json_body=_update_payload(kwargs, _POST_STATUS),
         )
         return self._parse_page(data)
 
     def delete_page(self, page_id: int, force: bool = False) -> bool:
         """Delete a page. Returns True on success."""
         return self._call_bool(
-            "DELETE", f"wp/v2/pages/{wp_id_or_raise(page_id)}",
+            "DELETE", f"wp/v2/pages/{quote_segment(wp_id_or_raise(page_id))}",
             params=({"force": "true"} if crm_bool_or_raise(
                 force, "force") else None),
         )
@@ -721,7 +722,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
                   context: str = "view") -> WPMedia:
         """Get a media item by ID."""
         data = self._api_call(
-            "GET", f"wp/v2/media/{wp_id_or_raise(media_id)}",
+            "GET", f"wp/v2/media/{quote_segment(wp_id_or_raise(media_id))}",
             params={"context": wp_enum_or_raise(
                 context, "context", _CONTEXT)},
         )
@@ -810,14 +811,14 @@ class WordPressAdapter(BaseIntegrationAdapter):
     def update_media(self, media_id: int, **kwargs: Any) -> WPMedia:
         """Update media metadata."""
         data = self._api_call(
-            "POST", f"wp/v2/media/{wp_id_or_raise(media_id)}", json_body=_update_payload(kwargs),
+            "POST", f"wp/v2/media/{quote_segment(wp_id_or_raise(media_id))}", json_body=_update_payload(kwargs),
         )
         return self._parse_media(data)
 
     def delete_media(self, media_id: int, force: bool = True) -> bool:
         """Delete a media item. Returns True on success."""
         return self._call_bool(
-            "DELETE", f"wp/v2/media/{wp_id_or_raise(media_id)}",
+            "DELETE", f"wp/v2/media/{quote_segment(wp_id_or_raise(media_id))}",
             params=({"force": "true"} if crm_bool_or_raise(
                 force, "force") else None),
         )
@@ -857,7 +858,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
 
     def get_category(self, category_id: int) -> WPCategory:
         """Get a category by ID."""
-        data = self._api_call("GET", f"wp/v2/categories/{wp_id_or_raise(category_id)}")
+        data = self._api_call("GET", f"wp/v2/categories/{quote_segment(wp_id_or_raise(category_id))}")
         return self._parse_category(data)
 
     def create_category(self, name: str,
@@ -880,14 +881,14 @@ class WordPressAdapter(BaseIntegrationAdapter):
     def update_category(self, category_id: int, **kwargs: Any) -> WPCategory:
         """Update a category."""
         data = self._api_call(
-            "POST", f"wp/v2/categories/{wp_id_or_raise(category_id)}", json_body=_update_payload(kwargs),
+            "POST", f"wp/v2/categories/{quote_segment(wp_id_or_raise(category_id))}", json_body=_update_payload(kwargs),
         )
         return self._parse_category(data)
 
     def delete_category(self, category_id: int, force: bool = True) -> bool:
         """Delete a category. Returns True on success."""
         return self._call_bool(
-            "DELETE", f"wp/v2/categories/{wp_id_or_raise(category_id)}",
+            "DELETE", f"wp/v2/categories/{quote_segment(wp_id_or_raise(category_id))}",
             params=({"force": "true"} if crm_bool_or_raise(
                 force, "force") else None),
         )
@@ -923,7 +924,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
 
     def get_tag(self, tag_id: int) -> WPTag:
         """Get a tag by ID."""
-        data = self._api_call("GET", f"wp/v2/tags/{wp_id_or_raise(tag_id)}")
+        data = self._api_call("GET", f"wp/v2/tags/{quote_segment(wp_id_or_raise(tag_id))}")
         return self._parse_tag(data)
 
     def create_tag(self, name: str,
@@ -944,14 +945,14 @@ class WordPressAdapter(BaseIntegrationAdapter):
     def update_tag(self, tag_id: int, **kwargs: Any) -> WPTag:
         """Update a tag."""
         data = self._api_call(
-            "POST", f"wp/v2/tags/{wp_id_or_raise(tag_id)}", json_body=_update_payload(kwargs),
+            "POST", f"wp/v2/tags/{quote_segment(wp_id_or_raise(tag_id))}", json_body=_update_payload(kwargs),
         )
         return self._parse_tag(data)
 
     def delete_tag(self, tag_id: int, force: bool = True) -> bool:
         """Delete a tag. Returns True on success."""
         return self._call_bool(
-            "DELETE", f"wp/v2/tags/{wp_id_or_raise(tag_id)}",
+            "DELETE", f"wp/v2/tags/{quote_segment(wp_id_or_raise(tag_id))}",
             params=({"force": "true"} if crm_bool_or_raise(
                 force, "force") else None),
         )
@@ -1000,7 +1001,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
 
     def get_comment(self, comment_id: int) -> WPComment:
         """Get a comment by ID."""
-        data = self._api_call("GET", f"wp/v2/comments/{wp_id_or_raise(comment_id)}")
+        data = self._api_call("GET", f"wp/v2/comments/{quote_segment(wp_id_or_raise(comment_id))}")
         return self._parse_comment(data)
 
     def create_comment(self, content: str,
@@ -1034,14 +1035,14 @@ class WordPressAdapter(BaseIntegrationAdapter):
     def update_comment(self, comment_id: int, **kwargs: Any) -> WPComment:
         """Update a comment."""
         data = self._api_call(
-            "POST", f"wp/v2/comments/{wp_id_or_raise(comment_id)}", json_body=_update_payload(kwargs, _COMMENT_STATUS),
+            "POST", f"wp/v2/comments/{quote_segment(wp_id_or_raise(comment_id))}", json_body=_update_payload(kwargs, _COMMENT_STATUS),
         )
         return self._parse_comment(data)
 
     def delete_comment(self, comment_id: int, force: bool = False) -> bool:
         """Delete a comment. Returns True on success."""
         return self._call_bool(
-            "DELETE", f"wp/v2/comments/{wp_id_or_raise(comment_id)}",
+            "DELETE", f"wp/v2/comments/{quote_segment(wp_id_or_raise(comment_id))}",
             params=({"force": "true"} if crm_bool_or_raise(
                 force, "force") else None),
         )
@@ -1079,7 +1080,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
                  context: str = "view") -> WPUser:
         """Get a user by ID."""
         data = self._api_call(
-            "GET", f"wp/v2/users/{wp_id_or_raise(user_id)}",
+            "GET", f"wp/v2/users/{quote_segment(wp_id_or_raise(user_id))}",
             params={"context": wp_enum_or_raise(
                 context, "context", _CONTEXT)},
         )
@@ -1121,7 +1122,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
     def update_user(self, user_id: int, **kwargs: Any) -> WPUser:
         """Update a user."""
         data = self._api_call(
-            "POST", f"wp/v2/users/{wp_id_or_raise(user_id)}", json_body=_update_payload(kwargs),
+            "POST", f"wp/v2/users/{quote_segment(wp_id_or_raise(user_id))}", json_body=_update_payload(kwargs),
         )
         return self._parse_user(data)
 
@@ -1135,7 +1136,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
         if target:
             params["reassign"] = target
         return self._call_bool(
-            "DELETE", f"wp/v2/users/{wp_id_or_raise(user_id)}",
+            "DELETE", f"wp/v2/users/{quote_segment(wp_id_or_raise(user_id))}",
             params=params)
 
     # ------------------------------------------------------------------

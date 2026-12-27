@@ -167,15 +167,17 @@ def test_account_handle_none_for_unsafe_ids(tmp_path, monkeypatch, bad_id):
         from src.model_hub.store import utc_now_iso
 
         now = utc_now_iso()
-        svc.store.insert_account({
-            "account_id": bad_id,
-            "provider_id": provider["provider_id"],
-            "label": "legacy",
-            "credential_ref": "model_hub:account:legacy",
-            "credential_present": False,
-            "created_at": now,
-            "updated_at": now,
-        })
+        # Legacy row: predates the store write judge (which now
+        # refuses e.g. an empty account_id), so seed it raw --
+        # the read face must still handle unsafe legacy ids.
+        svc.store._execute(
+            "INSERT INTO provider_accounts (account_id, provider_id,"
+            " label, credential_ref, credential_present, space_id,"
+            " company_id, agent_id, created_at, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (bad_id, provider["provider_id"], "legacy",
+             "model_hub:account:legacy", 0, None, None, None, now, now),
+        )
         by_id = {a["account_id"]: a
                  for a in svc.list_accounts(provider["provider_id"])}
         assert by_id[bad_id]["account_handle"] is None

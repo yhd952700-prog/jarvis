@@ -34,19 +34,41 @@ from ..common.usage_value import (
 )
 
 
+def _token_expr(column: str) -> str:
+    """Per-row stored-token cleaning, SQL twin of
+    ``usage_value.stored_tokens``: only true numbers in
+    [0, 1e12] count, truncated toward zero, garbage reads 0."""
+    return (
+        "(CASE WHEN typeof(" + column + ") IN "
+        "('integer','real') AND " + column + " > 0 THEN "
+        "CAST(MIN(" + column + ", 1000000000000) AS INTEGER) "
+        "ELSE 0 END)")
+
+
 def _token_sum(column: str) -> str:
     """SQL SUM over stored tokens, garbage rows contribute 0.
 
     Bare SUM crashed on integer overflow (huge stored rows)
-    and text/blob rows poisoned totals; only true numbers in
-    [0, 1e12] count, truncated toward zero -- the SQL twin of
-    ``usage_value.stored_tokens``.
+    and text/blob rows poisoned totals; per-row cleaning is
+    ``_token_expr``.
     """
-    return (
-        "COALESCE(SUM(CASE WHEN typeof(" + column + ") IN "
-        "('integer','real') AND " + column + " > 0 THEN "
-        "CAST(MIN(" + column + ", 1000000000000) AS INTEGER) "
-        "ELSE 0 END), 0)")
+    return "COALESCE(SUM(" + _token_expr(column) + "), 0)"
+
+
+def _clamped_cache_sums() -> "tuple[str, str]":
+    """SQL SUMs of per-row clamped cache legs.
+
+    Twin of ``usage_value.cache_within_input`` applied per row
+    (read clamped to input, then write to the remainder) so a
+    (route, model) aggregate prices exactly like the per-row
+    replay without one TS judge call per ledger row.
+    """
+    tokens_in = _token_expr("tokens_in")
+    read = "MIN(" + _token_expr("tokens_cache_read") + ", " + tokens_in + ")"
+    write = ("MIN(" + _token_expr("tokens_cache_write") + ", "
+             + tokens_in + " - " + read + ")")
+    return ("COALESCE(SUM(" + read + "), 0)",
+            "COALESCE(SUM(" + write + "), 0)")
 
 
 def _scope_owners(owners):
@@ -578,14 +600,35 @@ def usage_summary(
         route_buckets = _grouped(connection, "route_grade")
         by_reasoning = _grouped(connection, "reasoning")
         by_actor = _grouped(connection, "actor") if include_callers else None
-        # 计费只需窄列（route_grade + model + 四个 token 列）：单遍取回后
-        # 在内存按分级切分，喂给无副作用的 _billing_report 逐行算价。
+        # 计费按 (route_grade, model) 在 SQL 聚合：定价对四个 token
+        # 腿线性，缓存腿逐行钳制后求和与逐行重放等价。逐行取回会
+        # 让每行走 5 次 TS 判定 IPC（stored_tokens x4 + cache 钳制）
+        # 且 ledger IPC 请求体随行数涨破 1MB 上限（3001 行实测）。
+        cache_read_sum, cache_write_sum = _clamped_cache_sums()
         billing_rows = connection.execute(
-            "SELECT route_grade, model, tokens_in, tokens_out, "
-            "tokens_cache_read, tokens_cache_write "
-            f"FROM account_usage_events{where}",
+            "SELECT route_grade, model, "
+            + _token_sum("tokens_in") + " AS tokens_in, "
+            + _token_sum("tokens_out") + " AS tokens_out, "
+            + cache_read_sum + " AS tokens_cache_read, "
+            + cache_write_sum + " AS tokens_cache_write "
+            f"FROM account_usage_events{where} "
+            "GROUP BY route_grade, model",
             params_t,
         ).fetchall()
+    # Raw bucket keys that clean to the same label merge, as in
+    # _grouped; sums are exact integers.
+    billing: Dict["tuple[str, str]", List[int]] = {}
+    for row in billing_rows:
+        key = (stored_usage_text(row["route_grade"]),
+               stored_usage_text(row["model"]) or "unknown")
+        legs = billing.setdefault(key, [0, 0, 0, 0])
+        for index, col in enumerate((
+                "tokens_in", "tokens_out",
+                "tokens_cache_read", "tokens_cache_write")):
+            legs[index] += int(row[col] or 0)
+    billing_tuples = [
+        (grade, model, *legs)
+        for (grade, model), legs in sorted(billing.items())]
 
     summary: Dict[str, Any] = {
         "principal": pid,
@@ -607,14 +650,13 @@ def usage_summary(
     # 与总量同一口径的成本字段；未定价模型 cost=None 如实透传。
     by_route: List[Dict[str, Any]] = []
     for bucket in route_buckets:
-        grade_rows = [r for r in billing_rows
-                      if stored_usage_text(r["route_grade"])
-                      == bucket["route_grade"]]
+        grade_rows = [r for r in billing_tuples
+                      if r[0] == bucket["route_grade"]]
         bucket.update(
             _cost_fields(
                 _billing_report(
-                    (stored_usage_text(r["model"]) for r in grade_rows),
-                    (_usage_tuple(r) for r in grade_rows),
+                    (r[1] for r in grade_rows),
+                    (r[1:] for r in grade_rows),
                 )
             )
         )
@@ -627,11 +669,18 @@ def usage_summary(
         # 调用者身份只对根账号可见；成员响应里连这个键都不出现。
         summary["by_actor"] = by_actor
     # 成本：与预算护栏同一口径；未定价模型 ``cost=None`` 且明确提示，绝不按 0 元。
+    # Total report aggregates the same tuples across grades by
+    # model first, so one ledger call prices each model once.
+    total_legs: Dict[str, List[int]] = {}
+    for _grade, model, *legs in billing_tuples:
+        merged = total_legs.setdefault(model, [0, 0, 0, 0])
+        for index, leg in enumerate(legs):
+            merged[index] += leg
     summary.update(
         _cost_fields(
             _billing_report(
-                (stored_usage_text(row["model"]) for row in billing_rows),
-                (_usage_tuple(row) for row in billing_rows),
+                total_legs.keys(),
+                ((model, *legs) for model, legs in total_legs.items()),
             )
         )
     )

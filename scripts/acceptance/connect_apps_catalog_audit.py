@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""连接应用目录审计：96 应用 / 8 Skills / 6 Tools 数据真实性 + Playwright 逐个点击。
+"""连接应用目录审计：106 应用 / 8 Skills / 6 Tools 数据真实性 + Playwright 逐个点击。
 
 用法: ~/workspace/tools-venv/bin/python scripts/acceptance/connect_apps_catalog_audit.py [--no-browser] [--json OUT]
 真值来源（不抄前端自述）:

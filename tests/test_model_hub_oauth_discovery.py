@@ -154,7 +154,8 @@ def test_build_authorization_url_custom_and_gemini():
 
     gemini = build_authorization_url(
         preset_id="gemini", client_id="g-client",
-        redirect_uri="http://127.0.0.1:8765/cb", state="s", code_challenge="c",
+        redirect_uri="http://127.0.0.1:8765/cb", state="s",
+        code_challenge=code_challenge_s256(verifier),
     )
     gqs = parse_qs(urlparse(gemini).query)
     assert urlparse(gemini).netloc == "accounts.google.com"

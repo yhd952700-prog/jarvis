@@ -1,4 +1,4 @@
-"""96 应用目录审计守卫（2026-12-17）：前端接线标注须与后端真值一致，
+"""106 应用目录审计守卫（2026-12-17）：前端接线标注须与后端真值一致，
 分类动态生成，未接入如实标注；x OAuth 配置不完整须干净拒绝不漏 500。"""
 import importlib.util
 from pathlib import Path
@@ -16,11 +16,11 @@ spec.loader.exec_module(audit)
 def test_catalog_matches_backend_truth():
     apps, skills, tiers, stats, errors = audit.static_audit()
     assert errors == []
-    assert stats["apps"] == 96 and stats["icons"] == 96
+    assert stats["apps"] == 106 and stats["icons"] == 106
     assert stats["skills"] == 8 and stats["tools"] == 6
-    assert stats["tiers"] == {"center": 6, "status": 4, "adapter": 15, "none": 71}
-    assert sum(stats["categories"].values()) == 96
-    assert len(stats["categories"]) == 12
+    assert stats["tiers"] == {"center": 6, "status": 4, "adapter": 15, "none": 81}
+    assert sum(stats["categories"].values()) == 106
+    assert len(stats["categories"]) == 13
 
 
 def test_categories_dynamic_and_honest_labels():
