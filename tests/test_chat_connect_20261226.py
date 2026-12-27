@@ -59,3 +59,20 @@ def test_social_order_and_publish_gates(monkeypatch):
     assert publish("facebook", ["hi"], "ap-1")["reason"] == "bad_text"
     assert all(p["connected"] is False for p in list_platforms()
                if p["id"] == "xiaohongshu")
+
+
+def test_all_chat_platforms_registered_unofficial_off():
+    from src.integrations.chat_adapters import list_chat_platforms, send
+    rows = {p["id"]: p for p in list_chat_platforms()}
+    for pid in ("telegram", "whatsapp_business", "line", "messenger",
+                "instagram_dm", "slack", "discord", "teams", "google_chat",
+                "dingtalk", "feishu", "wecom", "viber", "kakao", "zalo",
+                "qq", "matrix", "mattermost", "rocketchat", "zulip"):
+        assert rows[pid]["official"] is True, pid
+    for pid in ("wechat_personal", "whatsapp_personal", "signal", "imessage"):
+        assert rows[pid]["official"] is False
+        assert rows[pid]["default_enabled"] is False
+        assert rows[pid]["risk"]
+        assert send(pid, "hi", "ap-1")["reason"] == "unofficial_bridge_default_off"
+    assert send("telegram", "hi")["reason"] == "approval_required"
+    assert send("telegram", "hi", "ap-1")["reason"].startswith("not_connected")

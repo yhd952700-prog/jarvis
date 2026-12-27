@@ -31,3 +31,14 @@ YouTube -> LinkedIn/Pinterest/Reddit -> Bluesky/Mastodon -> X (code
 ready, no top-up without Hughes spend approval) -> Xiaohongshu last
 (browser route). Registry: src/integrations/social_adapters.py;
 publish refuses without approval/token, never fakes a post.
+
+All chat tools approved 17:41 PST: official WhatsApp Business/LINE/
+Messenger/Instagram DM/Telegram/Slack/Discord/Teams/Google Chat/
+DingTalk/Feishu/WeCom/Viber/Kakao/Zalo/QQ code-ready in
+src/integrations/chat_adapters.py; self-hosted Matrix/Mattermost/
+Rocket.Chat/Zulip registered; unofficial WeChat-personal/
+WhatsApp-personal/Signal/iMessage frame-only, default OFF,
+risk-labelled, never enabled on a real account by default. Social
+registry in social_adapters.py. Unified surface: chat-tools page /
+connect-apps social category (UI owner batch). Hughes authorizes
+each account himself; nothing claimed connected.
