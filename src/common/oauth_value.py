@@ -132,7 +132,7 @@ def extra_params_judged(value: Any) -> Optional[dict]:
     out: dict = {}
     for key, item in value.items():
         judged_key = label_or_none(key, MAX_EXTRA_KEY)
-        if judged_key is None or judged_key in RESERVED_AUTHORIZE_PARAMS:
+        if judged_key is None or judged_key.lower() in RESERVED_AUTHORIZE_PARAMS:
             return None
         if not isinstance(item, str) or len(item) > MAX_EXTRA_VALUE \
                 or _has_control(item):

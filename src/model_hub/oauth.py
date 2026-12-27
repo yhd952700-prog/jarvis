@@ -34,7 +34,7 @@ from src.common.hub_value import (
     hub_label_or_none, scopes_or_none, token_or_none,
 )
 from src.common.oauth_value import (
-    MAX_CHALLENGE, MAX_CODE, MAX_NAME, MAX_STATE,
+    MAX_CODE, MAX_NAME, MAX_STATE,
     client_id_or_none, declared_list_or_none,
     discovery_scopes_cleaned, error_code_or_default,
     error_message_or_default, extra_params_judged,
@@ -43,6 +43,7 @@ from src.common.oauth_value import (
     timeout_or_none, token_payload_judged,
 )
 from src.common.pkce import code_challenge_s256, generate_code_verifier  # noqa: F401
+from src.common.pkce_value import challenge_or_none, verifier_or_none
 from src.common.preset_value import (
     preset_id_for_message,
     preset_id_or_none,
@@ -771,9 +772,13 @@ def build_authorization_url(
     # repr-rides into the authorization URL.
     if opaque_or_none(state, MAX_STATE) is None:
         raise OAuthError("invalid_config", "授权请求必须带合法 state。")
-    if opaque_or_none(code_challenge, MAX_CHALLENGE) is None:
+    # pkce-check: only a real S256 digest shape may ride the URL;
+    # garbage or the plain verifier itself voids PKCE.
+    judged_challenge = challenge_or_none(code_challenge)
+    if judged_challenge is None:
         raise OAuthError(
             "invalid_config", "授权请求必须带合法 PKCE code_challenge。")
+    code_challenge = judged_challenge
     # 附加参数先放、核心参数后放：即便校验被绕过，state/PKCE 等
     # 保留参数也绝不被覆盖。
     params = dict(config.extra_authorize_params or {})
@@ -930,11 +935,12 @@ def exchange_code(
     config = resolve_oauth_config(
         preset_id=preset_id, custom=custom, client_id=client_id, redirect_uri=redirect_uri
     )
-    if opaque_or_none(code, MAX_CODE) is None or not isinstance(
-            code_verifier, str):
+    if opaque_or_none(code, MAX_CODE) is None:
         raise OAuthError("invalid_config", "缺少合法授权码或 code_verifier。")
-    if not re.fullmatch(r"[A-Za-z0-9\-._~]{43,128}", code_verifier):
+    judged_verifier = verifier_or_none(code_verifier)
+    if judged_verifier is None:
         raise OAuthError("invalid_config", "code_verifier 形状不合法（RFC 7636）。")
+    code_verifier = judged_verifier
     return _token_request(
         config,
         {

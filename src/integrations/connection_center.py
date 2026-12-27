@@ -22,6 +22,8 @@ space_id=None 为 Owner 不限域旧路径。重连/refresh 默认保留归属�
 """
 from __future__ import annotations
 
+from src.common.pkce import code_challenge_s256, generate_code_verifier
+from src.common.pkce_value import verifier_or_none
 from src.common.redirect_guard import credential_safe_urlopen
 
 import base64
@@ -773,8 +775,11 @@ class ConnectionCenter:
         ownership = _ownership_from_kwargs(space_id, company_id, agent_id, owners=owners)
         state = secrets.token_urlsafe(24)
         use_scopes = scopes or meta["default_scopes"]
-        self._states[state] = {"service_id": service_id, "redirect_uri": redirect_uri, "scopes": list(use_scopes), "expires": time.time() + state_ttl, "ownership": ownership}
-        params = {"client_id": cid, "redirect_uri": redirect_uri, "state": state, "scope": " ".join(use_scopes), "response_type": "code", "access_type": "offline"}
+        # pkce-check: PKCE S256 on every authorization-code flow;
+        # verifier stays in memory pending, never returned/logged.
+        verifier = generate_code_verifier()
+        self._states[state] = {"service_id": service_id, "redirect_uri": redirect_uri, "scopes": list(use_scopes), "expires": time.time() + state_ttl, "ownership": ownership, "code_verifier": verifier}
+        params = {"client_id": cid, "redirect_uri": redirect_uri, "state": state, "scope": " ".join(use_scopes), "response_type": "code", "access_type": "offline", "code_challenge": code_challenge_s256(verifier), "code_challenge_method": "S256"}
         # Google 只在首次授权或强制 re-consent 时才返 refresh_token：
         # accounts.google.com 一路强制 prompt=consent，否则用户此前授过权
         # 就拿不到 refresh_token，长期续期无从谈起。只改 Google 一路
@@ -812,7 +817,10 @@ class ConnectionCenter:
                         "发起授权时绑定的归属已不一致，连接未保存，请重新发起。") from None
                 raise
         meta = PROVIDERS[service_id]
-        payload = {"code": code, "redirect_uri": pending["redirect_uri"], "grant_type": "authorization_code", "client_id": os.environ.get(meta["client_id_env"], ""), "client_secret": os.environ.get(meta["client_secret_env"], "")}
+        verifier = verifier_or_none(pending.get("code_verifier"))
+        if verifier is None:
+            raise OAuthStateError("授权缺少 PKCE verifier，已拒绝降级兑换，请重新发起。")
+        payload = {"code": code, "redirect_uri": pending["redirect_uri"], "grant_type": "authorization_code", "client_id": os.environ.get(meta["client_id_env"], ""), "client_secret": os.environ.get(meta["client_secret_env"], ""), "code_verifier": verifier}
         token = token_exchange(payload) if token_exchange else self._default_token_exchange(meta["token_url"], payload)
         if not token.get("access_token"):
             raise OAuthStateError("换 token 失败：响应无 access_token")

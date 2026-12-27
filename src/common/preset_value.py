@@ -173,7 +173,7 @@ def subscription_fields_or_none(*, pid, display_name, status,
     for key, val in extra_authorize_params.items():
         k = label_or_none(key, 64)
         v = _text_or_none(val, 512, empty_ok=True)
-        if k is None or v is None or k in RESERVED_AUTHORIZE_PARAMS:
+        if k is None or v is None or k.lower() in RESERVED_AUTHORIZE_PARAMS:
             return None
         extra[k] = v
     judged_note = _text_or_none(note, 512, empty_ok=True)

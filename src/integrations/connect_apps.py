@@ -36,6 +36,8 @@
 """
 from __future__ import annotations
 
+from src.common.pkce import code_challenge_s256, generate_code_verifier
+from src.common.pkce_value import verifier_or_none
 from src.common.redirect_guard import credential_safe_urlopen
 
 import hashlib
@@ -157,6 +159,11 @@ CREATE TABLE IF NOT EXISTS connection_oauth_pending (
   expires_at REAL NOT NULL, created_at REAL NOT NULL
 );
 """
+
+
+def _pkce_vault_key(state_hash: str) -> str:
+    """Pending PKCE verifier lives in the vault, never DB plaintext."""
+    return f"connctr/oauth-pkce/{state_hash}"
 
 
 class ConnectAppsError(Exception):
@@ -927,20 +934,31 @@ class ConnectAppsService(SqlitePathConnectMixin):
                 "（外部凭证阻塞：需 Hughes 提供 Client ID/Secret）")
         state = secrets.token_urlsafe(24)
         use_scopes = list(scopes or meta["default_scopes"])
-        with self._conn() as c:
-            c.execute(
-                "INSERT INTO connection_oauth_pending(state_hash,"
-                "account_id,service_id,redirect_uri,scopes,expires_at,"
-                "created_at) VALUES(?,?,?,?,?,?,?)",
-                (hashlib.sha256(state.encode()).hexdigest(), account_id,
-                 account["service_id"], redirect_uri,
-                 json.dumps(use_scopes), time.time() + state_ttl,
-                 time.time()))
-            self._set_status(c, account_id, "pending_authorization")
-            self._audit(c, account_id, "oauth_started", actor, "")
+        # pkce-check: PKCE S256; verifier in vault keyed by the
+        # state hash, DB keeps only the hash (never plaintext).
+        verifier = generate_code_verifier()
+        state_hash = hashlib.sha256(state.encode()).hexdigest()
+        self.vault.set(_pkce_vault_key(state_hash), verifier)
+        try:
+            with self._conn() as c:
+                c.execute(
+                    "INSERT INTO connection_oauth_pending(state_hash,"
+                    "account_id,service_id,redirect_uri,scopes,expires_at,"
+                    "created_at) VALUES(?,?,?,?,?,?,?)",
+                    (state_hash, account_id,
+                     account["service_id"], redirect_uri,
+                     json.dumps(use_scopes), time.time() + state_ttl,
+                     time.time()))
+                self._set_status(c, account_id, "pending_authorization")
+                self._audit(c, account_id, "oauth_started", actor, "")
+        except Exception:
+            self.vault.delete(_pkce_vault_key(state_hash))
+            raise
         params = {"client_id": cid, "redirect_uri": redirect_uri,
                   "state": state, "scope": " ".join(use_scopes),
-                  "response_type": "code", "access_type": "offline"}
+                  "response_type": "code", "access_type": "offline",
+                  "code_challenge": code_challenge_s256(verifier),
+                  "code_challenge_method": "S256"}
         if urllib.parse.urlparse(
                 meta["authorize_url"]).hostname == "accounts.google.com":
             params["prompt"] = "consent"
@@ -969,11 +987,21 @@ class ConnectAppsService(SqlitePathConnectMixin):
             raise OAuthStateError("state 校验失败或已过期（fail-closed）")
         account = self._require(pending["account_id"])
         meta = PROVIDERS[service_id]
+        # One-time verifier: consumed before exchange; a pending
+        # row minted before PKCE (no verifier) is refused, never
+        # downgraded to a verifier-less exchange.
+        verifier = verifier_or_none(
+            self.vault.get(_pkce_vault_key(state_hash)))
+        self.vault.delete(_pkce_vault_key(state_hash))
+        if verifier is None:
+            raise OAuthStateError(
+                "授权缺少 PKCE verifier，已拒绝降级兑换，请重新发起。")
         payload = {"code": code, "redirect_uri": pending["redirect_uri"],
                    "grant_type": "authorization_code",
                    "client_id": os.environ.get(meta["client_id_env"], ""),
                    "client_secret": os.environ.get(
-                       meta["client_secret_env"], "")}
+                       meta["client_secret_env"], ""),
+                   "code_verifier": verifier}
         try:
             token = (token_exchange(payload) if token_exchange
                      else ConnectionCenter._default_token_exchange(
@@ -1025,6 +1053,10 @@ class ConnectAppsService(SqlitePathConnectMixin):
                     " VALUES(?,?,?,?,?)",
                     (fingerprint, account["service_id"], account_id,
                      time.time(), actor))
+            for row in c.execute(
+                    "SELECT state_hash FROM connection_oauth_pending"
+                    " WHERE account_id=?", (account_id,)).fetchall():
+                self.vault.delete(_pkce_vault_key(row[0]))
             c.execute("DELETE FROM connection_oauth_pending"
                       " WHERE account_id=?", (account_id,))
             self._set_status(
