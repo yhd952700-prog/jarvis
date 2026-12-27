@@ -37,6 +37,12 @@ MAX_TRANSLATE_BATCH_ITEMS = 100
 #: Cache entry bound for the dictionary plugin.
 MAX_TRANSLATE_CACHE_SIZE = 10000
 DEFAULT_TRANSLATE_CACHE_SIZE = 1000
+#: Provider reply bound; a container reply was str()-repr'd into
+#: the translation (token fields riding), unbounded replies
+#: rode straight to the caller.
+MAX_TRANSLATED_TEXT_CHARS = 50000
+#: Segment batch bound; each segment is one provider call.
+MAX_TRANSLATE_SEGMENTS = 1000
 
 # Chinese region subtags that denote Traditional Chinese;
 # bare/other-region zh denotes Simplified (the shipped
@@ -106,3 +112,39 @@ def translate_cache_size_or_default(
     if 1 <= value <= MAX_TRANSLATE_CACHE_SIZE:
         return value
     return default
+
+
+def translate_text_or_none(value: Any) -> Optional[str]:
+    """Source text: true str within cap, no surrogates, else None.
+
+    Containers/numbers/bools were str()-repr'd into the model
+    prompt (``"['SECRET']"`` translated as text); surrogate
+    text cannot be encoded to any provider.
+    """
+    if not isinstance(value, str):
+        return None
+    if len(value) > MAX_TRANSLATE_TEXT_CHARS:
+        return None
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return value
+
+
+def translated_text_or_none(value: Any) -> Optional[str]:
+    """Provider reply: true non-empty str within bound, else None.
+
+    A dict/list reply was str()-repr'd and returned as the
+    translation; junk reads as no translation, never repr.
+    """
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text or len(text) > MAX_TRANSLATED_TEXT_CHARS:
+        return None
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return text

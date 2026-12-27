@@ -79,13 +79,36 @@ def translate_dictionary(
     confidence. Spaced text segments by words (phrases first);
     unspaced text segments by longest key substring (zh).
     """
-    if not table or not isinstance(text, str):
+    # Table shape judged (translate-check 2026-12-26): a list
+    # table crashed on .items, container/number values crashed
+    # on suffix concat (token fields riding). Junk entries are
+    # skipped, never dressed as translations.
+    if not isinstance(table, Mapping) or not isinstance(text, str):
         return None
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    if not isinstance(joiner, str):
+        joiner = " "
     core, suffix = _core_and_suffix(text)
     if not core:
         return None
-    keys = {normalize_dictionary_key(k): v for k, v in table.items()}
-    keys.pop("", None)
+    try:
+        items = list(table.items())
+    except Exception:
+        return None
+    keys = {}
+    for k, v in items:
+        if not isinstance(v, str) or not v:
+            continue
+        try:
+            v.encode("utf-8")
+        except UnicodeEncodeError:
+            continue
+        key = normalize_dictionary_key(k)
+        if key:
+            keys[key] = v
     if not keys:
         return None
     exact = keys.get(normalize_dictionary_key(core))

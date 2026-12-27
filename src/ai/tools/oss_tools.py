@@ -203,7 +203,6 @@ import math as _math
 import urllib.parse as _urlparse
 import urllib.request as _urlrequest
 
-_LANG_CODE_RE = re.compile(r"^[a-z]{2,3}(-[a-zA-Z]{2,4})?$")
 _CHART_TYPES = {"bar", "line", "pie"}
 
 
@@ -366,11 +365,27 @@ def translate_argos(text: str = "", from_code: str = "zh",
     模型网关翻译（voice/translate 唯一权威）不变；Argos 是离线
     可选档，未装库/未装语言包如实 unavailable，不编译文。
     """
-    if not isinstance(text, str) or not text.strip() or len(text) > 5000:
+    # Codes judged by translate_value (translate-check
+    # 2026-12-26): the old regex refused "ZH"/"zh_cn" that every
+    # other surface normalizes, passed "zh-CN"/"en-US" then
+    # exact-matched installed "zh"/"en" and falsely reported the
+    # pack uninstalled, and same-language identity could read
+    # as a translation. Surrogate text cannot be encoded.
+    from src.common.translate_value import (
+        supported_translate_language_or_none,
+        translated_text_or_none,
+        translate_target_or_none,
+        translate_text_or_none,
+    )
+
+    if translate_text_or_none(text) is None or not text.strip():
         return _fail("failed", "给一段文字（5000 字内）才能翻译。")
-    for code in (from_code, to_code):
-        if not isinstance(code, str) or not _LANG_CODE_RE.match(code):
-            return _fail("failed", "语言代码不合法（如 zh、en）。")
+    from_tag = translate_target_or_none(from_code)
+    to_tag = translate_target_or_none(to_code)
+    if from_tag is None or to_tag is None:
+        return _fail("failed", "语言代码不合法（如 zh、en）。")
+    if from_tag.split("-", 1)[0] == to_tag.split("-", 1)[0]:
+        return _fail("failed", "源语言和目标语言相同，不用翻译。")
     try:
         import argostranslate.translate as _argos
     except Exception:
@@ -378,15 +393,28 @@ def translate_argos(text: str = "", from_code: str = "zh",
                      "本机未装 Argos Translate，装好后可离线翻译。")
     try:
         installed = _argos.get_installed_languages()
-        src = next((x for x in installed if x.code == from_code), None)
-        dst = next((x for x in installed if x.code == to_code), None)
-        if src is None or dst is None:
+        by_code = {}
+        for lang in installed or []:
+            code = getattr(lang, "code", None)
+            if isinstance(code, str) and code:
+                by_code[code] = lang
+        from_resolved = supported_translate_language_or_none(
+            from_tag, by_code)
+        to_resolved = supported_translate_language_or_none(
+            to_tag, by_code)
+        if from_resolved is None or to_resolved is None:
             return _fail("unavailable",
                          "该语言包未装，装好后可离线翻译（不自动下载）。")
-        out = src.get_translation(dst).translate(text)
+        src, dst = by_code[from_resolved], by_code[to_resolved]
+        translation = src.get_translation(dst)
+        if translation is None:
+            return _fail("unavailable",
+                         "该语言包未装，装好后可离线翻译（不自动下载）。")
+        out = translated_text_or_none(translation.translate(text))
     except Exception:
         return _fail("failed", "Argos 翻译失败。")
-    if not isinstance(out, str) or not out.strip():
+    if out is None:
         return _fail("failed", "Argos 翻译失败。")
     return _ok({"status": "ok", "engine": "argos-translate",
-                "from_code": from_code, "to_code": to_code, "text": out})
+                "from_code": from_resolved, "to_code": to_resolved,
+                "text": out})

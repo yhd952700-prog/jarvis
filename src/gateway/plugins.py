@@ -50,10 +50,15 @@ router = APIRouter(prefix="/v1/plugins", tags=["plugins"])
 class TranslateRequest(BaseModel):
     """翻译请求体（R5-16 / R3 翻译 UI 入口）。"""
 
-    text: str = Field(..., min_length=1, description="待翻译文本")
-    target_language: str = Field(..., description="目标语种，如 zh-CN / en / ja")
+    # Bounded like the voice surface (translate-check
+    # 2026-12-26): unbounded text/tags rode into the plugin.
+    text: str = Field(..., min_length=1, max_length=5000,
+                      description="待翻译文本")
+    target_language: str = Field(..., max_length=50,
+                                 description="目标语种，如 zh-CN / en / ja")
     source_language: Optional[str] = Field(
-        default=None, description="源语种；不填则自动检测"
+        default=None, max_length=50,
+        description="源语种；不填则自动检测"
     )
 
 

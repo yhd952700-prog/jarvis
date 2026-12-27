@@ -52,6 +52,32 @@ class TranslateResult:
     tier: str  # 恒 "model-gateway"；未配置时抛错，不产出结果
     model: str
 
+    def __post_init__(self) -> None:
+        # Direct construction judged (translate-check 2026-12-26):
+        # container text/languages/model rode out as facts.
+        from src.common.translate_value import (
+            translated_text_or_none,
+            translate_source_or_none,
+            translate_target_or_none,
+        )
+
+        if translated_text_or_none(self.text) != self.text:
+            raise ValueError("译文须是真文字。")
+        source = translate_source_or_none(self.source_language)
+        target = translate_target_or_none(self.target_language)
+        if source is None or target is None:
+            raise ValueError("语种须是语言代码。")
+        object.__setattr__(self, "source_language", source)
+        object.__setattr__(self, "target_language", target)
+        if self.tier != "model-gateway":
+            raise ValueError("翻译档位不合法。")
+        if not isinstance(self.model, str) or len(self.model) > 200:
+            raise ValueError("模型名须是真文字。")
+        try:
+            self.model.encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValueError("模型名须是真文字。") from None
+
 
 def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
     from src.dual_engine import voice_translate_judgement as _core
@@ -72,7 +98,8 @@ def _resolve_probe(agent_id: Any) -> tuple[Any, Any]:
     try:
         from src.model_hub.runtime import provider_for_agent
 
-        return provider_for_agent(str(agent_id or "")), None
+        return provider_for_agent(
+            agent_id if isinstance(agent_id, str) else ""), None
     except BaseException as exc:  # noqa: BLE001 - TS selects source
         return None, exc
 
@@ -85,6 +112,15 @@ def translate_text(
     provider=None,
 ) -> TranslateResult:
     """文本 -> 译文（模型网关档）。``provider`` 仅供测试注入。"""
+    # Shape first (translate-check 2026-12-26): container/number
+    # text was str()-repr'd into the prompt; only true text is
+    # translated. Empty/overlong true text keeps the TS gates.
+    from src.common.translate_value import translate_text_or_none
+
+    if not isinstance(text, str) or (
+            len(text) <= MAX_TRANSLATE_CHARS
+            and translate_text_or_none(text) is None):
+        raise ValueError("要翻译的文字须是真文字。")
     errors: dict[str, Any] = {}
     cleaned, exc = _clean_probe(text)
     errors["text"] = exc
@@ -106,7 +142,8 @@ def translate_text(
         raise ValueError(
             f"要翻译的文字太长（上限 {verdict['max_chars']} 字）。")
 
-    target, exc = _clean_probe(target_language)
+    target, exc = _clean_probe(
+        target_language if isinstance(target_language, str) else "")
     errors["target"] = exc
     target_params: dict[str, Any] = {
         "phase": "target", "error": exc is not None}
@@ -122,7 +159,9 @@ def translate_text(
     if verdict.get("action") == "raise_empty_target":
         raise ValueError("请指定目标语言。")
 
-    source, exc = _clean_probe(source_language, "auto")
+    source, exc = _clean_probe(
+        source_language if isinstance(source_language, str)
+        else "\x00invalid", "auto")
     errors["source"] = exc
     source_params: dict[str, Any] = {
         "phase": "source",
@@ -198,8 +237,10 @@ def translate_text(
     ]
     chat_params: dict[str, Any] = {"phase": "chat"}
     try:
-        translated = str(provider.chat(messages) or "").strip()
-        chat_params["translated_empty"] = not translated
+        from src.common.translate_value import translated_text_or_none
+
+        translated = translated_text_or_none(provider.chat(messages))
+        chat_params["translated_empty"] = translated is None
     except BaseException as probe_exc:  # noqa: BLE001
         translated = None
         chat_params["error"] = True
@@ -214,7 +255,13 @@ def translate_text(
 
     model_params: dict[str, Any] = {"phase": "model"}
     try:
-        model = str(getattr(provider, "model", "") or "")
+        raw_model = getattr(provider, "model", "")
+        model = raw_model if isinstance(raw_model, str) \
+            and len(raw_model) <= 200 else ""
+        try:
+            model.encode("utf-8")
+        except UnicodeEncodeError:
+            model = ""
         model_params["model_empty"] = not model
     except BaseException as probe_exc:  # noqa: BLE001
         model = None
@@ -251,16 +298,52 @@ def translate_segments(
         })
         if verdict.get("action") == "raise":
             raise exc
+    # Shape judged before any provider call (translate-check
+    # 2026-12-26): a bare string iterated per character and
+    # crashed, garbage timing/speaker/text rode into the result,
+    # and the batch was unbounded provider calls.
+    import math
+
+    from src.common.translate_value import (
+        MAX_TRANSLATE_SEGMENTS,
+        translate_text_or_none,
+    )
+
+    if segments is None:
+        segments = []
+    if not isinstance(segments, (list, tuple)) \
+            or len(segments) > MAX_TRANSLATE_SEGMENTS:
+        raise ValueError("字幕段须是列表且不超上限。")
+    judged = []
+    for seg in segments:
+        try:
+            start, end = seg.start, seg.end
+            seg_text = seg.text
+            speaker = getattr(seg, "speaker", None)
+        except Exception:
+            raise ValueError("字幕段形状不合法。") from None
+        if isinstance(start, bool) or isinstance(end, bool) \
+                or not isinstance(start, (int, float)) \
+                or not isinstance(end, (int, float)) \
+                or not math.isfinite(start) or not math.isfinite(end) \
+                or not 0 <= start <= end \
+                or translate_text_or_none(seg_text) is None \
+                or not seg_text.strip():
+            raise ValueError("字幕段形状不合法。")
+        if isinstance(speaker, bool) or not isinstance(speaker, int) \
+                or speaker < 0:
+            speaker = None
+        judged.append((float(start), float(end), seg_text, speaker))
     translated_segments = []
-    for seg in segments or []:
+    for start, end, seg_text, speaker in judged:
         result = translate_text(
-            seg.text, target_language, source_language,
+            seg_text, target_language, source_language,
             agent_id=agent_id, provider=provider,
         )
         translated_segments.append(
             TranscriptSegment(
-                start=seg.start, end=seg.end, text=result.text,
-                speaker=getattr(seg, "speaker", None),
+                start=start, end=end, text=result.text,
+                speaker=speaker,
             )
         )
     return tuple(translated_segments)
