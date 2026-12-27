@@ -71,13 +71,26 @@ def auth_scopes_or_none(value: Any) -> Optional[List[str]]:
     return out
 
 
+def _drop_secret_keys(value: Any) -> Any:
+    # Nested secret-named keys rode verbatim when only the top
+    # level was filtered (session-check-f).
+    if type(value) is dict:
+        return {k: _drop_secret_keys(v) for k, v in value.items()
+                if not _SECRET_KEY_RE.search(k)}
+    if type(value) is list:
+        return [_drop_secret_keys(v) for v in value]
+    if type(value) is tuple:
+        return tuple(_drop_secret_keys(v) for v in value)
+    return value
+
+
 def auth_metadata_or_none(value: Any) -> Optional[Dict[str, Any]]:
-    """Bounded JSON-native metadata, secret-named keys dropped."""
+    """Bounded JSON-native metadata, secret-named keys dropped
+    at any depth."""
     params = session_params_or_none(value)
     if params is None:
         return None
-    return {k: v for k, v in params.items()
-            if not _SECRET_KEY_RE.search(k)}
+    return _drop_secret_keys(params)
 
 
 def auth_claims_or_none(value: Any) -> Optional[Dict[str, Any]]:

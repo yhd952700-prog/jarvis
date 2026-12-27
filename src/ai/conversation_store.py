@@ -314,6 +314,15 @@ _CHAT_SESSION_COLS = (
 )
 
 
+def _judged_lifecycle(value: Any) -> str:
+    # Stored variants ("ENDED", "ended ") previously read as
+    # not-ended, resurrecting terminal sessions on touch;
+    # garbage reads active, never a fabricated ended state.
+    if type(value) is str and value.strip().lower() == "ended":
+        return "ended"
+    return "active"
+
+
 def _chat_session_dict(row: Sequence[Any]) -> Dict[str, Any]:
     # Stored-row cleaning (chat check 2026-12-27): container/blob
     # fields never repr-ride, garbage epochs read 0, archived
@@ -330,23 +339,24 @@ def _chat_session_dict(row: Sequence[Any]) -> Dict[str, Any]:
         "bare_session_id": _bare_session_from_key(
             clean_session, clean_owner
         ),
-        "agent_id": stored_label(agent_id, 256) or "jarvis",
+        "agent_id": session_id_or_none(agent_id) or "jarvis",
         "owner_principal": clean_owner,
         "title": stored_label(title, 4096),
         "archived": stored_flag(archived),
-        "space_id": stored_label(space_id, 512) or None,
+        "space_id": session_id_or_none(space_id),
         "created_at": stored_epoch(created),
         "updated_at": stored_epoch(updated),
         # Hermes lifecycle model (core fusion batch3 D): title provenance,
         # terminal ended state, bounded activity label, lineage parent.
-        "title_source": stored_label(title_source, 128) or None,
-        "lifecycle_status": stored_label(lifecycle, 64) or "active",
+        "title_source": session_id_or_none(title_source, 64),
+        "lifecycle_status": _judged_lifecycle(lifecycle),
         "end_reason": stored_label(end_reason, 512),
         "ended_at": stored_epoch(ended_at),
         "activity_label": stored_label(activity_label, 512),
         "activity_at": stored_epoch(activity_at),
-        "parent_session_id": stored_label(parent_session_id, 512),
-        "source": stored_label(source, 128),
+        "parent_session_id": chat_session_id_or_none(
+            parent_session_id) or "",
+        "source": session_id_or_none(source, 64) or "",
     }
 
 
@@ -867,7 +877,7 @@ class ConversationStore:
     ) -> Dict[str, str]:
         # A bare string is not a list of ids (it previously
         # split into characters); garbage items clean away.
-        if not isinstance(session_ids, (list, tuple)):
+        if type(session_ids) not in (list, tuple):
             return {}
         ids = [token for token in (
             chat_session_id_or_none(item)
@@ -881,7 +891,8 @@ class ConversationStore:
                 f" WHERE session_id IN ({marks})",
                 ids,
             ).fetchall()
-        return {str(r[0]): str(r[1] or "active") for r in rows}
+        return {r[0]: _judged_lifecycle(r[1]) for r in rows
+                if type(r[0]) is str}
 
     def get_next_title_in_lineage(self, base_title: str) -> str:
         with self._lock:
@@ -1016,8 +1027,11 @@ class ConversationStore:
         成员擦除不连带销毁甲 Space 会话实体；None 不限域
         （root/legacy/内部调用口径不变）。
         """
+        owner = principal_or_none(owner_principal)
+        if owner is None:
+            return 0
         clause = "owner_principal = ?"
-        params = [normalize_principal(owner_principal)]
+        params = [owner]
         if visible_space_ids is not None:
             visible = sorted(session_token_set_clean(
                 visible_space_ids))
@@ -2121,6 +2135,8 @@ class ConversationStore:
 
     def has_rows(self, principal_id: str) -> bool:
         """该主体是否有任何已落盘的对话消息（用于新旧键择优）。"""
+        if chat_session_id_or_none(principal_id) is None:
+            return False
         with self._lock:
             row = self._conn.execute(
                 "SELECT 1 FROM conversation_turns WHERE principal_id = ? LIMIT 1",
@@ -2151,19 +2167,36 @@ class ConversationStore:
                 "SELECT DISTINCT principal_id FROM conversation_turns"
             ).fetchall()
         ids: set[str] = set()
-        canonical = normalize_principal(principal) if principal else None
-        known = {normalize_principal(item) for item in known_principals
-                 if normalize_principal(item)}
+        if principal is None:
+            canonical = None
+        else:
+            canonical = principal_or_none(principal)
+            if canonical is None:
+                return []
+        if type(known_principals) is str:
+            known_items: List[Any] = [known_principals]
+        elif type(known_principals) in (list, tuple):
+            known_items = list(known_principals)[:1000]
+        else:
+            # Garbage known set cannot prove legacy rows are not
+            # another member's: legacy stays closed.
+            known_items = []
+            allow_legacy = False
+        known = {item for item in (
+            principal_or_none(entry) for entry in known_items)
+            if item}
         others = [
             f"{spelling}-" for item in known if item != canonical
             for spelling in (item, f"{HUMAN_ID_PREFIX}{item}")
         ]
         for (raw,) in rows:
-            principal_id = str(raw or "")
+            if type(raw) is not str:
+                continue
+            principal_id = raw
             if not principal_id.startswith("jarvis-"):
                 continue
             rest = principal_id[len("jarvis-"):]
-            if not rest:
+            if chat_session_id_or_none(rest) is None:
                 continue
             if principal is None:
                 ids.add(rest)
@@ -2180,7 +2213,7 @@ class ConversationStore:
                     break
             if matched:
                 continue
-            if not allow_legacy:
+            if allow_legacy is not True:
                 continue
             if any(rest.startswith(prefix) for prefix in others):
                 continue
@@ -2218,9 +2251,10 @@ class ConversationStore:
         conversation_session_titles 表只作 legacy 导入源（init 回填），
         不再双写。没改过名的会话读到空串，调用方派生默认标题。
         """
-        title = str(title or "").strip()
-        if not title:
+        judged_title = session_label_or_none(title, 500)
+        if not judged_title:
             raise ConversationStoreError("会话标题不能为空")
+        title = judged_title
         with self._lock:
             try:
                 self._upsert_chat_session_conn(
@@ -2238,9 +2272,10 @@ class ConversationStore:
         """Hermes set_auto_title: derived/llm only, never overwrites a
         user title. Returns the effective title."""
         validate_auto_title_source(source)
-        title = str(title or "").strip()
-        if not title:
+        judged_title = session_label_or_none(title, 500)
+        if not judged_title:
             raise ConversationStoreError("会话标题不能为空")
+        title = judged_title
         row = self.get_chat_session(principal_id)
         current = row["title"] if row else ""
         current_source = row["title_source"] if row else None
@@ -2280,6 +2315,8 @@ class ConversationStore:
 
     def clear_session_title(self, principal_id: str) -> None:
         """删掉标题（会话删除时调用，标题不残留；legacy 行一并清）。"""
+        if chat_session_id_or_none(principal_id) is None:
+            return
         with self._lock:
             try:
                 self._conn.execute(

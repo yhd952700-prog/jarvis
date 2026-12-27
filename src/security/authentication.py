@@ -138,7 +138,7 @@ class Session:
     def __post_init__(self) -> None:
         from src.common.session_value import (
             session_epoch_or_none, session_lookup_key_or_none,
-            session_params_or_none, session_principal_or_none,
+            session_principal_or_none,
             session_text_clean)
 
         if session_lookup_key_or_none(self.session_id) is None:
@@ -160,7 +160,8 @@ class Session:
             if not text:
                 raise ValueError(f"invalid {name}")
             setattr(self, name, text)
-        metadata = session_params_or_none(self.metadata)
+        from src.common.auth_value import auth_metadata_or_none
+        metadata = auth_metadata_or_none(self.metadata)
         if metadata is None:
             raise ValueError("invalid metadata")
         self.metadata = metadata

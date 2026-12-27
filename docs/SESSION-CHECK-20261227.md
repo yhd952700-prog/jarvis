@@ -130,3 +130,40 @@ raise）；双引擎信封（续批 c）、TS 判定核心不动，探针假 jud
 以 CI 为准）；ruff F,E9 净。存量坏行不回写不删（Hughes 已
 批删，须备份+清单+CI 绿轮）。CI 终态、全量 conftest、常驻
 旧树、真 sidecar、Windows 真机未验。
+
+## 续批 f（exact 形状/params/auth metadata/chat 存量行）
+
+范围：`session_value` 本体 exact 形状与 params、auth metadata
+嵌套 secret、chat 会话存量行/列表/标题/删除面；前批 a–e 已判定
+面不重做，探针只临时目录先实证。
+
+真缺陷与修复（判定仍唯一权威 `src/common/session_value.py`）：
+
+1. evil str/dict/list/int 子类钩子崩 session_value 多面且 secret
+   外抛（id/kind/label/preview/text/lookup/timeout/epoch/
+   secret_names/token_set/command/stored_config）；max_chars
+   垃圾崩、天文 cap 放宽 id 界；timeout default/low/high 垃圾
+   照用。现 exact 类型 + 有界 cap + 有限界判定，钩子不跑。
+2. params 浅拷贝别名（改返回值毒化调用方嵌套）、evil 嵌套
+   容器崩、单值十万字×1000 总量一亿字照收。现 exact JSON
+   深拷贝 + 总节点/总字数预算 + 环拒绝。
+3. auth metadata 只删顶层 secret 键，嵌套 api_key/token 照进
+   会话 metadata。现任意深度删 secret 键，登录 Session
+   metadata 走 auth 权威同判。
+4. chat 存量行：lifecycle `ENDED`/`ended ` 读非 ended 复活终态
+   会话、容器 agent/space/title_source/source/parent 骑行。
+   现 lifecycle 归一（ended 变体读 ended、垃圾读 active），
+   身份字段同写面判定，statuses 面同判。
+5. `list_session_ids`：`allow_legacy="false"` 真值向成员暴露
+   legacy 会话名、known 裸串逐字拆、垃圾 principal/known、
+   存量垃圾行名照列。现只有真 True 开 legacy，known 裸串为
+   一主体、垃圾 known 时 legacy 关闭，行名判定后才列。
+6. 标题容器 `str()` repr 落盘；垃圾 owner 删除命中空 owner 行。
+   现标题 exact 标签判定拒绝，垃圾 owner 删除零行。
+
+验证：守卫 `tests/test_session_check_f_20261227.py` 先红 6 后
+绿 6；回归会话 a–f + auth 两批 41 passed / 4 红为稀疏树缺
+sidecar 既有环境（stash 对照同红，`--noconftest` 高载标注，
+终态以 CI 为准）；ruff F,E9 净。存量坏行读面清洗不回写不删
+（Hughes 已批删，须备份+清单+CI 绿轮）。CI 终态、全量
+conftest、常驻旧树、Windows 真机未验。

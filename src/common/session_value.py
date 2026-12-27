@@ -46,12 +46,22 @@ _TOKEN_RE = re.compile(r"^[^\W_][\w.\-:]*$")
 _SECRET_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
+def _judged_max_chars(max_chars: Any) -> Optional[int]:
+    # Exact bounded cap: garbage caps crashed comparisons and an
+    # astronomical cap silently widened the id bound (f).
+    if type(max_chars) is not int or not 1 <= max_chars <= 4096:
+        return None
+    return max_chars
+
+
 def session_id_or_none(value: Any,
                        max_chars: int = SESSION_ID_MAX_CHARS
                        ) -> Optional[str]:
     """Bounded single-token session/bot/space id, or None."""
-    if not isinstance(value, str):
+    cap = _judged_max_chars(max_chars)
+    if cap is None or type(value) is not str:
         return None
+    max_chars = cap
     token = value.strip()
     if not token or len(token) > max_chars:
         return None
@@ -65,7 +75,7 @@ def session_principal_or_none(value: Any) -> Optional[str]:
 
 def principal_kind_or_unknown(value: Any) -> str:
     """Principal kind token; garbage reads ``unknown`` (closed)."""
-    if not isinstance(value, str):
+    if type(value) is not str:
         return "unknown"
     kind = value.strip().lower()
     if not kind or len(kind) > 64 or not _TOKEN_RE.match(kind):
@@ -75,6 +85,10 @@ def principal_kind_or_unknown(value: Any) -> str:
 
 def session_label_or_none(value: Any, max_chars: int) -> Optional[str]:
     """Bounded single-line label; blank/None reads ``""``."""
+    cap = _judged_max_chars(max_chars)
+    if cap is None or (value is not None and type(value) is not str):
+        return None
+    max_chars = cap
     label = draft_label_or_none(value)
     if label is None or len(label) > max_chars:
         return None
@@ -93,31 +107,71 @@ def session_reason_clean(value: Any) -> str:
 
 
 def session_preview_or_none(value: Any) -> Optional[str]:
-    if not isinstance(value, str) or len(value) > PREVIEW_MAX_CHARS:
+    if type(value) is not str or len(value) > PREVIEW_MAX_CHARS:
         return None
     body = draft_body_or_none(value)
     return body if body else None
 
 
-def _json_native(value: Any, depth: int = 0) -> bool:
-    if depth > 8:
-        return False
-    if value is None or isinstance(value, (bool, str)):
-        return not isinstance(value, str) or len(value) <= 100_000
-    if isinstance(value, int):
-        return abs(value) <= 10 ** 18
-    if isinstance(value, float):
-        return math.isfinite(value)
-    if isinstance(value, (list, tuple)):
-        return len(value) <= 1000 and all(
-            _json_native(item, depth + 1) for item in value)
-    if isinstance(value, dict):
-        return len(value) <= PARAMS_MAX_KEYS and all(
-            isinstance(key, str)
-            and session_label_or_none(key, PARAM_KEY_MAX_CHARS)
-            and _json_native(item, depth + 1)
-            for key, item in value.items())
-    return False
+PARAMS_MAX_NODES = 4096
+PARAMS_MAX_TOTAL_CHARS = 262144
+
+
+def _judged_json_copy(value: Any, depth: int, budget: list) -> Any:
+    """Exact JSON-native deep copy, or the _INVALID sentinel.
+
+    Exact types only (evil subclass hooks never run), total
+    node/char budget (1000 x 100k-char strings previously rode
+    as 100M chars), cycles refused, caller alias never kept.
+    """
+    budget[0] -= 1
+    if budget[0] < 0 or depth > 8:
+        return _INVALID
+    if value is None or type(value) is bool:
+        return value
+    if type(value) is str:
+        budget[1] -= len(value)
+        if len(value) > 100_000 or budget[1] < 0:
+            return _INVALID
+        return value
+    if type(value) is int:
+        return value if abs(value) <= 10 ** 18 else _INVALID
+    if type(value) is float:
+        return value if math.isfinite(value) else _INVALID
+    if type(value) in (list, tuple):
+        if len(value) > 1000:
+            return _INVALID
+        out = []
+        for item in value:
+            copied = _judged_json_copy(item, depth + 1, budget)
+            if copied is _INVALID:
+                return _INVALID
+            out.append(copied)
+        return out if type(value) is list else tuple(out)
+    if type(value) is dict:
+        if len(value) > PARAMS_MAX_KEYS:
+            return _INVALID
+        out = {}
+        for key, item in value.items():
+            if type(key) is not str or not session_label_or_none(
+                    key, PARAM_KEY_MAX_CHARS):
+                return _INVALID
+            budget[1] -= len(key)
+            if budget[1] < 0:
+                return _INVALID
+            copied = _judged_json_copy(item, depth + 1, budget)
+            if copied is _INVALID:
+                return _INVALID
+            out[key] = copied
+        return out
+    return _INVALID
+
+
+class _Invalid:
+    pass
+
+
+_INVALID = _Invalid()
 
 
 def session_params_or_none(value: Any) -> Optional[Dict[str, Any]]:
@@ -125,15 +179,17 @@ def session_params_or_none(value: Any) -> Optional[Dict[str, Any]]:
 
     ``None`` reads the empty mapping (unset).  A list of pairs,
     non-string keys, arbitrary objects (whose repr would enter
-    the fingerprint/audit) and NaN/inf are refused.
+    the fingerprint/audit) and NaN/inf are refused.  The result
+    is a judged deep copy: mutating it never poisons the
+    caller's nested structures (session-check-f).
     """
     if value is None:
         return {}
-    if not isinstance(value, dict) or len(value) > PARAMS_MAX_KEYS:
+    if type(value) is not dict or len(value) > PARAMS_MAX_KEYS:
         return None
-    if not _json_native(value):
-        return None
-    return dict(value)
+    copied = _judged_json_copy(
+        value, 0, [PARAMS_MAX_NODES, PARAMS_MAX_TOTAL_CHARS])
+    return copied if copied is not _INVALID else None
 
 
 def session_timeout_or_none(value: Any, *, default: float,
@@ -144,14 +200,23 @@ def session_timeout_or_none(value: Any, *, default: float,
     NaN previously survived min/max clamping into the approval
     hash and the runner.
     """
+    bounds = []
+    for bound in (default, low, high):
+        if type(bound) not in (int, float) \
+                or not math.isfinite(float(bound)):
+            return None
+        bounds.append(float(bound))
+    default, low, high = bounds
+    if low > high:
+        return None
     if value is None:
-        return float(default)
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return min(max(default, low), high)
+    if type(value) not in (int, float):
         return None
     number = float(value)
     if not math.isfinite(number):
         return None
-    return min(max(number, float(low)), float(high))
+    return min(max(number, low), high)
 
 
 def secret_names_or_none(value: Any) -> Optional[List[str]]:
@@ -162,9 +227,9 @@ def secret_names_or_none(value: Any) -> Optional[List[str]]:
     """
     if value is None:
         return []
-    if isinstance(value, str):
+    if type(value) is str:
         items: List[Any] = [value]
-    elif isinstance(value, (list, tuple)):
+    elif type(value) in (list, tuple):
         items = list(value)
     else:
         return None
@@ -172,7 +237,7 @@ def secret_names_or_none(value: Any) -> Optional[List[str]]:
         return None
     names: List[str] = []
     for item in items:
-        if not isinstance(item, str):
+        if type(item) is not str:
             return None
         name = item.strip()
         if not name or len(name) > SECRET_NAME_MAX_CHARS \
@@ -197,7 +262,7 @@ def stored_config_principal(settings: Any) -> Optional[str]:
     reads None so the caller falls back to the root account
     instead of crashing or issuing for a repr principal.
     """
-    if not isinstance(settings, dict):
+    if type(settings) is not dict:
         return None
     return principal_or_none(settings.get("principal"))
 
@@ -230,13 +295,16 @@ def session_token_set_or_none(
     """
     if value is None:
         return frozenset()
-    if isinstance(value, str):
+    if type(value) is str:
         items: List[Any] = [value]
-    elif isinstance(value, (list, tuple, set, frozenset)):
+    elif type(value) in (list, tuple, set, frozenset):
         items = list(value)
     else:
         return None
     if len(items) > TOKEN_SET_MAX_ITEMS:
+        return None
+    if allowed is not None and type(allowed) not in (
+            list, tuple, set, frozenset):
         return None
     tokens = set()
     for item in items:
@@ -252,9 +320,9 @@ def session_token_set_or_none(
 
 def session_token_set_clean(value: Any) -> frozenset:
     """Read-face token set: garbage items clean away, no crash."""
-    if isinstance(value, str):
+    if type(value) is str:
         items: List[Any] = [value]
-    elif isinstance(value, (list, tuple, set, frozenset)):
+    elif type(value) in (list, tuple, set, frozenset):
         items = list(value)[:TOKEN_SET_MAX_ITEMS]
     else:
         return frozenset()
@@ -272,12 +340,12 @@ def session_command_or_none(value: Any) -> Optional[tuple]:
     A bare string is a shell string, never argv: ``"rm -rf"``
     previously registered as a driver command verbatim.
     """
-    if not isinstance(value, (list, tuple)) or not value \
+    if type(value) not in (list, tuple) or not value \
             or len(value) > COMMAND_MAX_ITEMS:
         return None
     argv = []
     for item in value:
-        if not isinstance(item, str) or not item.strip() \
+        if type(item) is not str or not item.strip() \
                 or len(item) > COMMAND_ITEM_MAX_CHARS \
                 or any(unicodedata.category(ch) in ("Cc", "Cs")
                        for ch in item):
@@ -288,7 +356,7 @@ def session_command_or_none(value: Any) -> Optional[tuple]:
 
 def session_epoch_or_none(value: Any) -> Optional[float]:
     """Finite epoch/activity timestamp, or None (bool refused)."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
     number = float(value)
     return number if math.isfinite(number) and number >= 0 else None
@@ -296,9 +364,10 @@ def session_epoch_or_none(value: Any) -> Optional[float]:
 
 def session_text_clean(value: Any, max_chars: int) -> str:
     """Read-face cleaning for header/audit text: garbage reads ""."""
-    if not isinstance(value, str):
+    cap = _judged_max_chars(max_chars)
+    if cap is None or type(value) is not str:
         return ""
-    text = value.strip()[:max_chars]
+    text = value.strip()[:cap]
     if any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Zl", "Zp")
            and ch not in ("\u200c", "\u200d") for ch in text):
         return ""
@@ -317,8 +386,9 @@ def session_lookup_key_or_none(value: Any,
     lookup; but a container must never reach ``dict.get`` (it
     crashed unhashable) or be str()-ified into a repr key/error.
     """
-    if not isinstance(value, str) or not value \
-            or len(value) > max_chars or not _LOOKUP_RE.match(value):
+    cap = _judged_max_chars(max_chars)
+    if cap is None or type(value) is not str or not value \
+            or len(value) > cap or not _LOOKUP_RE.match(value):
         return None
     return value
 
