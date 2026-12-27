@@ -34,6 +34,7 @@ import subprocess
 from pathlib import Path
 from typing import Any, Callable, Dict, Mapping, Optional, Sequence
 
+from src.common.exit_value import judged_exit_code
 from src.common.protocol_value import parse_ndjson_event_lines
 
 #: 钉版与按需下载校验（linux-x86_64 tar.gz，POC SHA256SUMS 实测）。
@@ -276,7 +277,7 @@ class JcodeCodingTool:
         success, error = judge_outcome(
             rc, stdout or "", stderr or "", events)
         result: Dict[str, Any] = {
-            "success": success, "exit_code": rc, "error": error,
+            "success": success, "exit_code": judged_exit_code(rc), "error": error,
             "stdout": stdout or "", "stderr": stderr or "",
             "tools": list(ALLOWED_TOOLS), "telemetry": "off",
             "residue_clean": not residue_remaining,

@@ -38,6 +38,9 @@ import re
 from pathlib import Path
 from typing import Any
 
+from ..common.exit_value import (
+    exit_path_or_none, exit_text_or_empty, judged_exit_code,
+    summary_text)
 from ..common.redaction import redact_log_text
 from ..integrations.hermes.text_sanitize import (
     sanitize_display_text,
@@ -83,15 +86,18 @@ _MODULE_RE = re.compile(r"No module named '([^']+)'")
 
 def read_gateway_log_tail(path: Path | str | None, max_lines: int = MAX_TAIL_LINES) -> str:
     """读抓取日志的最后 ``max_lines`` 行；文件不存在/读不出时返回空串。"""
-    if path is None:
+    judged_path = exit_path_or_none(path)
+    if judged_path is None:
         return ""
+    if isinstance(max_lines, bool) or not isinstance(max_lines, int):
+        max_lines = MAX_TAIL_LINES
     try:
-        raw = Path(path).read_bytes()
+        raw = Path(judged_path).read_bytes()
     except OSError:
         return ""
     text = raw.decode("utf-8", errors="replace")
     lines = text.splitlines()
-    return "\n".join(lines[-max(1, max_lines):])
+    return "\n".join(lines[-max(1, min(max_lines, 10000)):])
 
 
 def _clean_line(line: str) -> str:
@@ -161,11 +167,21 @@ def classify_gateway_failure(
     * 上下文未知 → 仍是 ``missing_module``，但原因里写清两种可能，不再
       只写“缺少组件 src，重装”。
     """
-    text = "\n".join((log_text or "").splitlines()[-MAX_TAIL_LINES:])
+    # exit-check: garbage exit code/text/root never crashes, fakes
+    # a category, or echoes container reprs into the error page.
+    garbage_exit = exit_code is not None \
+        and judged_exit_code(exit_code) is None
+    exit_code = judged_exit_code(exit_code)
+    text = "\n".join(
+        exit_text_or_empty(log_text).splitlines()[-MAX_TAIL_LINES:])
     lowered = text.lower()
     evidence = _pick_evidence(text.splitlines())
     module = _missing_module(text)
-    root_str = str(root) if root is not None else None
+    root_str = exit_path_or_none(root)
+    missing_file = exit_path_or_none(missing_file)
+    if runner_files_present is not True \
+            and runner_files_present is not False:
+        runner_files_present = None
 
     if any(
         token in lowered
@@ -322,6 +338,10 @@ def classify_gateway_failure(
         category, title = "interpreter", "启动器/解释器失败"
         reason = "网关还没跑起来就退出了：启动器或 Python 解释器本身出了问题（安装损坏、文件被隔离，或被安全软件拦住）。"
         action = "先重启电脑再试；仍失败就用同一个安装包重新安装；若杀毒软件报过毒，先从隔离区恢复。"
+    elif garbage_exit:
+        category, title = "unknown", "原因不明"
+        reason = "网关进程提前退出了，但日志里没有留下能定位原因的错误。"
+        action = "请点「生成诊断包」发给技术支持；也可以先看 logs/desktop-gateway.log 的最后几行。"
     elif exit_code is None:
         category, title = "timeout", "启动超时"
         reason = "网关进程还在，但限时内一直没通过健康检查（可能正在加载，也可能卡住了）。"
@@ -346,16 +366,29 @@ def format_failure_detail(
     summary: dict[str, Any], *, exit_code: int | None
 ) -> str:
     """拼成报错页上的一段话：退出码 + 原因 + 下一步 + 程序根/缺文件 + 关键日志行。"""
+    if not isinstance(summary, dict):
+        summary = {}
+    reason = summary_text(summary.get("reason"), "原因不明。")
+    action = summary_text(summary.get("action"), "请生成诊断包发给技术支持。")
+    judged = judged_exit_code(exit_code)
     if exit_code is None:
-        head = f"网关启动超时。{summary['reason']}"
+        head = f"网关启动超时。{reason}"
+    elif judged is None:
+        head = f"网关进程提前退出。{reason}"
     else:
-        head = f"网关进程提前退出（code={exit_code}）。{summary['reason']}"
-    parts = [head, f"下一步：{summary['action']}"]
-    if summary.get("root"):
-        parts.append(f"程序根：{summary['root']}")
-    if summary.get("missing_file"):
-        parts.append(f"缺文件：{summary['missing_file']}")
-    evidence = [line for line in (summary.get("evidence") or []) if line]
+        head = f"网关进程提前退出（code={judged}）。{reason}"
+    parts = [head, f"下一步：{action}"]
+    root = exit_path_or_none(summary.get("root"))
+    if root:
+        parts.append(f"程序根：{root}")
+    missing = exit_path_or_none(summary.get("missing_file"))
+    if missing:
+        parts.append(f"缺文件：{missing}")
+    raw_evidence = summary.get("evidence")
+    evidence = [exit_text_or_empty(line, limit=MAX_EVIDENCE_CHARS)
+                for line in raw_evidence] \
+        if isinstance(raw_evidence, (list, tuple)) else []
+    evidence = [line for line in evidence if line][:MAX_EVIDENCE_LINES]
     if evidence:
         parts.append("日志关键行：\n" + "\n".join(f"- {line}" for line in evidence))
     detail = "\n".join(parts)
@@ -384,7 +417,7 @@ def summarize_gateway_failure(
         runner_files_present=runner_files_present,
         missing_file=missing_file,
     )
-    summary["exit_code"] = exit_code
+    summary["exit_code"] = judged_exit_code(exit_code)
     summary["detail"] = format_failure_detail(summary, exit_code=exit_code)
     return summary
 

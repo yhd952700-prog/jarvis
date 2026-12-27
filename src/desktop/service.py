@@ -50,6 +50,7 @@ from pathlib import Path
 from typing import Any
 
 from ._platform import no_window_flags as _no_window_flags
+from ..common.exit_value import judged_exit_code
 from ..common.instance_lock import (
     INSTANCE_DIR_ENV,
     InstanceLock,
@@ -488,15 +489,24 @@ def stop_process(
         if drain is not None:
             drain()
         return result
-    if proc.poll() is not None:
+    # exit-check: tampered poll/returncode never proves stopped.
+    poll = getattr(proc, "poll", None)
+    polled = None
+    if callable(poll):
+        try:
+            polled = judged_exit_code(poll())
+        except Exception:  # noqa: BLE001 - garbage handle, not stopped
+            polled = None
+    if polled is not None:
         if drain is not None:
             drain()
-        result.update(stopped=True, exit_code=proc.returncode)
+        result.update(stopped=True, exit_code=polled)
         return result
 
     started = time.monotonic()
     stdin = getattr(proc, "stdin", None)
-    if stdin is None or getattr(stdin, "closed", False):
+    if stdin is None or getattr(stdin, "closed", False) is True \
+            or not callable(getattr(stdin, "write", None)):
         result["error"] = "子进程没有可用的 stdin，无法发送优雅停止指令"
     else:
         try:
@@ -505,18 +515,27 @@ def stop_process(
         except (OSError, ValueError) as exc:
             result["error"] = f"{type(exc).__name__}: {exc}"
 
+    wait = getattr(proc, "wait", None)
     try:
-        proc.wait(timeout=timeout_seconds_or_default(timeout, GRACEFUL_TIMEOUT, high=300.0))
+        if callable(wait):
+            wait(timeout=timeout_seconds_or_default(
+                timeout, GRACEFUL_TIMEOUT, high=300.0))
     except subprocess.TimeoutExpired:
         result["forced"] = True
-        with contextlib.suppress(Exception):
-            proc.kill()
-        with contextlib.suppress(Exception):
-            proc.wait(timeout=2.0)
+        kill = getattr(proc, "kill", None)
+        if callable(kill):
+            with contextlib.suppress(Exception):
+                kill()
+        if callable(wait):
+            with contextlib.suppress(Exception):
+                wait(timeout=2.0)
+    except Exception:  # noqa: BLE001 - garbage handle, not stopped
+        pass
 
     result["elapsed"] = round(time.monotonic() - started, 2)
-    result["exit_code"] = proc.returncode
-    result["stopped"] = proc.returncode is not None
+    result["exit_code"] = judged_exit_code(
+        getattr(proc, "returncode", None))
+    result["stopped"] = result["exit_code"] is not None
     # 先把抓取线程里剩下的行写完，再读 offset 之后的内容；否则最后几行
     # （包含 shutdown 标记）可能还在管道里。
     if drain is not None:

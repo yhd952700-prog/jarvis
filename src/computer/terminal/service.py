@@ -24,6 +24,7 @@ import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional
 
+from src.common.exit_value import terminal_result_or_invalid
 from src.common.session_value import (
     secret_names_or_none,
     session_id_or_none,
@@ -353,12 +354,8 @@ class BotTerminalService(WorkflowStoreLazyMixin):
         finally:
             if lease is not None:
                 lease.close()
-        if not isinstance(result, dict):
-            result = {"exit_code": None, "timed_out": False,
-                      "stdout": {"text": "", "truncated": False, "bytes": 0},
-                      "stderr": {"text": "runner result invalid",
-                                 "truncated": False, "bytes": 0},
-                      "duration_ms": 0}
+        # exit-check: runner garbage never rides into history.
+        result = terminal_result_or_invalid(result)
         # Fixed identity fields last: a runner result must never
         # spoof command/space/risk in history.
         entry = {**result, "command": command, "argv": argv,
