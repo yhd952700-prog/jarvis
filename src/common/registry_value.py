@@ -82,6 +82,8 @@ def flag_or_none(value: Any) -> Optional[bool]:
 
 __all__ = [
     "error_code_or_none", "flag_or_none", "http_status_or_none",
+    "judged_registry_method", "judged_registry_params",
+    "judged_registry_space", "registry_error_parts",
     "judged_flag", "registry_name_or_none",
     "registry_optional_text_or_none", "registry_text_or_none",
     "score_or_none", "timestamp_or_none", "version_or_none",
@@ -102,3 +104,29 @@ def http_status_or_none(value: Any) -> Optional[int]:
     if isinstance(value, bool) or not isinstance(value, int):
         return None
     return value if 100 <= value <= 599 else None
+
+
+def judged_registry_space(value: Any) -> Optional[str]:
+    """registry-check-e: bounded single-token envelope Space."""
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_registry_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_registry_params(value: Any) -> Optional[dict]:
+    """Real mapping params, secret-named keys dropped; else None."""
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def registry_error_parts(error: Any) -> dict:
+    """Judged error parts; neutral registry label, no echo."""
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = "registry field core refused"
+    return parts

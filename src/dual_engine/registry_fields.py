@@ -55,12 +55,19 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.registry_value import (
+    judged_registry_method,
+    judged_registry_params,
+    judged_registry_space,
+    registry_error_parts,
+)
+
 from .computer import (
     ComputerContractError,
+    MissingSpaceError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -94,9 +101,11 @@ class RegistryFieldsRefusalError(RegistryFieldsContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: judged explicit space, else global bucket.
+
+    registry-check-e: container/huge space rode IPC; garbage
+    now reads the global bucket."""
+    return judged_registry_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -104,28 +113,41 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    """Structural contract validation only; semantics are the TS core's.
+
+    registry-check-e: unhashable/unknown method, bare-string
+    params, secret params, container/huge space all judged
+    fail-closed, nothing echoes; typed facts survive."""
+    judged_method = judged_registry_method(method, METHODS)
+    if judged_method is None:
         raise RegistryFieldsContractError(
-            f"unknown registry field method: {method}")
+            "unknown registry field method")
+    judged_space = judged_registry_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_registry_params(params)
+    if judged_params is None:
+        raise RegistryFieldsContractError(
+            "registry field params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": judged_space,
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise RegistryFieldsContractError(
+            "registry field core refused: malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "registry field core refused")
-    reason = error.get("reason")
-    if name == "RegistryFieldsCoreError" \
-            and isinstance(reason, str) and reason:
-        raise RegistryFieldsRefusalError(reason, message, error.get("params"))
-    raise RegistryFieldsContractError(f"{name}: {message}")
+    parts = registry_error_parts(response.get("error"))
+    if parts["name"] == "RegistryFieldsCoreError" and parts["reason"]:
+        raise RegistryFieldsRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise RegistryFieldsContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class RegistryFieldsClient:
@@ -146,7 +168,8 @@ class RegistryFieldsClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"registry field sidecar unavailable: {exc}"
+                "registry field sidecar unavailable: "
+                f"{type(exc).__name__}"
             ) from exc
         return unwrap_response(response)
 
@@ -159,20 +182,26 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # registry-check-e: garbage envelope rode IPC, non-mapping
+        # outcome crashed, exceptions echoed raw. Garbage raises
+        # before the call (zero sidecar touch); typed TS refusal
+        # maps to envelope, other exceptions keep type name only.
+        if not isinstance(request, Mapping):
             raise SidecarUnavailableError(
                 "registry field op has no IPC envelope "
-                "without a Space"
-            )
+                "without a Space")
+        space_id = judged_registry_space(request.get("space_id"))
+        method = judged_registry_method(request.get("method"), METHODS)
+        params = judged_registry_params(request.get("params"))
+        if space_id is None or method is None or params is None:
+            raise SidecarUnavailableError(
+                "registry field op has no IPC envelope "
+                "without a Space")
         try:
             outcome = sidecar.call(
                 "registry.fields",
-                {
-                    "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
-                },
+                {"space_id": space_id, "op": method,
+                 "payload": params},
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
@@ -187,7 +216,11 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 "registry field sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "registry field sidecar unavailable: "
+                "malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -299,5 +332,13 @@ def judge(
 ) -> dict[str, Any]:
     """One judgement call to the TS core. Fail closed;
     no verdict is fabricated locally."""
-    return default_client().call(
-        method, envelope_space_id(space_id), dict(params or {}))
+    judged_params = judged_registry_params(params)
+    if judged_params is None:
+        raise RegistryFieldsContractError(
+            "registry field params must be a mapping")
+    verdict = default_client().call(
+        method, envelope_space_id(space_id), judged_params)
+    if not isinstance(verdict, Mapping):
+        raise RegistryFieldsContractError(
+            "registry field core refused: malformed verdict")
+    return dict(verdict)

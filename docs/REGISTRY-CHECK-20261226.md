@@ -60,3 +60,8 @@ register_many 原子，读面垃圾读 None/False/[]，篡改行跳过。
 验证：守卫先红 4 后绿 4 passed；回归 error-codes+registry 守卫 45
 passed（--noconftest 高载标注，终态 CI）；ruff F,E9 净。
 未验：CI 终态、全量 conftest、常驻旧树、Windows 真机。存量坏行不回写。
+
+## 续批 e（2026-12-27 registry-check）
+范围：dual_engine registry_fields 适配残留 envelope/build/unwrap/client/sidecar/judge；TS 判定核心、store 调用方、已判定注册表不重做。判定扩唯一权威 registry_value（委托 failure_value）。
+真缺陷：容器/十万字 space 进 IPC、unhashable method 崩、未知 method 回吐、裸串 params 崩、secret params 照进、非映射 response/error 崩、容器 error repr 骑行、transport/sidecar 异常原文回吐、垃圾信封触达 sidecar、非映射 outcome 崩、judge 裸 dict。现全判定 fail-closed，secret 键丢弃，垃圾零触达 sidecar，真 typed 事实保活。
+验证：守卫先红 4 后绿 4 passed；回归 dual registry_fields+旧 registry 守卫红为稀疏树缺 sidecar/既有环境（stash 对照同红，--noconftest 高载标注，终态 CI）；ruff F,E9 净。存量坏行不删（Hughes 已批删，备份+清单+CI 绿轮）。未验：CI 终态、全量 conftest、常驻旧树、真 sidecar、Windows 真机。
