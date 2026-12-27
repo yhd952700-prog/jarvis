@@ -197,25 +197,27 @@ def parse_reminder(
         raise ReminderTimeUnavailable(
             f"提醒时间核心不可用，无法解析提醒时间（fail-closed）：{exc}"
         ) from exc
-    if not isinstance(outcome, dict):
+    from src.common.reminder_value import judged_reminder_outcome
+    judged = judged_reminder_outcome(outcome)
+    if judged is None:
         raise ReminderTimeUnavailable(
             "提醒时间核心返回了无效结果（fail-closed）"
         )
     try:
         run_at = epoch + timedelta(
-            microseconds=int(outcome["run_at_epoch_us"]))
+            microseconds=judged["run_at_epoch_us"])
         return ReminderSpec(
-            title=str(outcome["title"]),
+            title=judged["title"],
             run_at=run_at,
-            repeat_kind=str(outcome["repeat_kind"]),
-            weekday=outcome["weekday"],
-            hour=outcome["hour"],
-            minute=outcome["minute"],
-            time_text=str(outcome["time_text"]),
-            source_text=str(outcome["source_text"]),
-            lead_minutes=int(outcome["lead_minutes"]),
+            repeat_kind=judged["repeat_kind"],
+            weekday=judged["weekday"],
+            hour=judged["hour"],
+            minute=judged["minute"],
+            time_text=judged["time_text"],
+            source_text=judged["source_text"],
+            lead_minutes=judged["lead_minutes"],
         )
-    except (KeyError, TypeError, ValueError) as exc:
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
         raise ReminderTimeUnavailable(
             "提醒时间核心返回了无效结果（fail-closed）"
         ) from exc

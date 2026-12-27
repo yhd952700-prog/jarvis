@@ -42,31 +42,38 @@ transport only."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from .computer import Transport
+from src.common.reminder_value import (
+    judged_reminder_contract_space,
+    judged_reminder_method,
+    judged_reminder_params,
+    reminder_error_parts,
+)
+
+from .computer import (
+    ComputerContractError,
+    MissingSpaceError,
+    SidecarUnavailableError,
+    Transport,
+    node_oneshot_transport,
+)
 from .contract import (
-    CoreClient,
     CoreContract,
     CoreContractError,
     CoreRefusalError,
     GLOBAL_SPACE,
-    envelope_space_id,
-    build_request as _build_request,
     default_ts_core_path as _default_ts_core_path,
     make_default_client,
-    oneshot_client as _oneshot_client,
     sidecar_core_path,
-    sidecar_transport as _sidecar_transport,
-    supervisor_transport,
-    unwrap_response as _unwrap_response,
 )
 
 # 公开再导出面：调用方/测试经本模块导入这两个名字（见 src/ai、
 # src/intel、tests/test_dual_engine_*）；显式登记防误删。
-_PUBLIC_RE_EXPORTS = (GLOBAL_SPACE, envelope_space_id)
+_PUBLIC_RE_EXPORTS = (GLOBAL_SPACE,)
 
 METHODS = frozenset({
     "parse_reminder",
@@ -95,33 +102,121 @@ _SPEC = CoreContract(
 )
 
 
+def envelope_space_id(space_id: Any) -> str:
+    """Envelope Space: explicit judged space, else global bucket.
+
+    reminder-check-b: a container space stringified (secret
+    included) into the IPC envelope; garbage reads the bucket.
+    """
+    return judged_reminder_contract_space(space_id) or GLOBAL_SPACE
+
+
 def build_request(
     method: str,
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    return _build_request(_SPEC, method, space_id, params)
+    """Structural contract validation only; semantics are the TS core's.
+
+    reminder-check-b: unhashable method crashed, unknown method
+    echoed, bare-string params crashed, secret params rode, huge
+    space rode. All judged fail-closed, nothing echoes.
+    """
+    judged_method = judged_reminder_method(method, METHODS)
+    if judged_method is None:
+        raise ReminderTimeContractError("unknown reminder time method")
+    judged_space = judged_reminder_contract_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_reminder_params(params)
+    if judged_params is None:
+        raise ReminderTimeContractError(
+            "reminder time params must be a mapping")
+    return {"method": judged_method, "space_id": judged_space,
+            "params": judged_params}
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    return _unwrap_response(_SPEC, response)
+    if not isinstance(response, Mapping):
+        raise ReminderTimeContractError(
+            "reminder time core refused: malformed response")
+    if response.get("ok") is True:
+        return response.get("result")
+    parts = reminder_error_parts(response.get("error"))
+    if parts["name"] == "ReminderTimeError" and parts["reason"]:
+        raise ReminderTimeRefusalError(parts["reason"], parts["message"])
+    raise ReminderTimeContractError(f"{parts['name']}: {parts['message']}")
 
 
-class ReminderTimeClient(CoreClient):
+class ReminderTimeClient:
     """Typed-ish facade over the contract; every call is one dispatch."""
 
     SPEC = _SPEC
 
+    def __init__(self, transport: Transport, *, supervisor: Any = None):
+        self._transport = transport
+        self.supervisor = supervisor
+
+    def call(self, method: str, space_id: str,
+             params: Mapping[str, Any] | None = None) -> Any:
+        request = build_request(method, space_id, params)
+        try:
+            response = self._transport(request)
+        except ComputerContractError:
+            raise
+        except Exception as exc:  # fail closed, type name only
+            raise SidecarUnavailableError(
+                "reminder time sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        return unwrap_response(response)
+
 
 def sidecar_transport(sidecar: Any) -> Transport:
     """Adapt the single sidecar supervisor/client to the envelope
-    (IPC ``reminders.parse``); see contract.sidecar_transport."""
-    return _sidecar_transport(_SPEC, sidecar)
+    (IPC ``reminders.parse``). Garbage envelope raises before the
+    call (zero sidecar touch); exceptions keep only the type
+    name, except a typed TS refusal mapped back."""
+
+    def transport(request: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(request, Mapping):
+            raise SidecarUnavailableError(
+                "reminder time op has no IPC envelope without a Space")
+        space_id = judged_reminder_contract_space(request.get("space_id"))
+        method = judged_reminder_method(request.get("method"), METHODS)
+        params = judged_reminder_params(request.get("params"))
+        if space_id is None or method is None or params is None:
+            raise SidecarUnavailableError(
+                "reminder time op has no IPC envelope without a Space")
+        try:
+            outcome = sidecar.call(
+                "reminders.parse",
+                {"space_id": space_id, "op": method, "payload": params},
+                space_id=space_id,
+            )
+        except Exception as exc:
+            message = str(getattr(exc, "message", exc))
+            match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$",
+                             message, re.S)
+            if match and match.group(1) == "ReminderTimeError":
+                return {"ok": False, "error": {
+                    "name": "ReminderTimeError",
+                    "reason": match.group(2),
+                    "message": match.group(3)}}
+            raise SidecarUnavailableError(
+                "reminder time sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "reminder time sidecar unavailable: malformed outcome")
+        return {"ok": True, "result": outcome["outcome"]}
+
+    return transport
 
 
 def _supervisor_transport(request: dict[str, Any]) -> dict[str, Any]:
-    return supervisor_transport(_SPEC, request)
+    from src.dual_engine.computer import ensure_default_supervisor
+
+    return sidecar_transport(ensure_default_supervisor())(request)
 
 
 _default_client: ReminderTimeClient | None = None
@@ -142,4 +237,5 @@ def default_ts_core_path() -> Path:
 
 def oneshot_client() -> ReminderTimeClient:
     """Explicit one-shot test transport against the in-repo TS core."""
-    return _oneshot_client(_SPEC, ReminderTimeClient)
+    return ReminderTimeClient(
+        node_oneshot_transport(default_ts_core_path()))

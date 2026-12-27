@@ -182,3 +182,71 @@ def clean_reminder_record(record: Any) -> Optional[Dict[str, Any]]:
     cleaned["last_error"] = (
         judged_reminder_text(record.get("last_error"), 1000) or None)
     return cleaned
+
+
+def judged_reminder_contract_space(value: Any) -> Optional[str]:
+    """Bounded single-token envelope Space; garbage reads None."""
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_reminder_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_reminder_params(value: Any) -> Optional[Dict[str, Any]]:
+    """Real mapping params, secret-named keys dropped; else None."""
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def reminder_error_parts(error: Any) -> Dict[str, Any]:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = "reminder time core refused"
+    return parts
+
+
+def judged_reminder_outcome(outcome: Any) -> Optional[Dict[str, Any]]:
+    """TS parse outcome judged fail-closed; garbage reads None.
+
+    Container title/text never str() repr into a ReminderSpec,
+    bool never poses as epoch/lead, repeat/clock fields only
+    canonical values.
+    """
+    if not isinstance(outcome, dict):
+        return None
+    epoch_us = outcome.get("run_at_epoch_us")
+    if isinstance(epoch_us, bool) or not isinstance(epoch_us, int):
+        return None
+    if not 0 <= epoch_us <= 253402300799_000000:
+        return None
+    title = judged_reminder_title(outcome.get("title"))
+    repeat = outcome.get("repeat_kind")
+    if not title or repeat not in _REPEAT_KINDS:
+        return None
+    weekday = outcome.get("weekday")
+    if weekday is not None and _judged_clock(weekday, 6) is None:
+        return None
+    hour = outcome.get("hour")
+    minute = outcome.get("minute")
+    if hour is not None and _judged_clock(hour, 23) is None:
+        return None
+    if minute is not None and _judged_clock(minute, 59) is None:
+        return None
+    lead_raw = outcome.get("lead_minutes")
+    if isinstance(lead_raw, bool) or not isinstance(lead_raw, int) \
+            or not 0 <= lead_raw <= MAX_LEAD_MINUTES:
+        return None
+    lead = lead_raw
+    return {
+        "run_at_epoch_us": epoch_us, "title": title,
+        "repeat_kind": repeat, "weekday": weekday,
+        "hour": hour, "minute": minute,
+        "time_text": judged_reminder_text(outcome.get("time_text"), 200),
+        "source_text": judged_reminder_text(
+            outcome.get("source_text"), 2000),
+        "lead_minutes": lead,
+    }
