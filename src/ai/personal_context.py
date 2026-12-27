@@ -485,7 +485,18 @@ class PersonalContextManager:
         *, requested_by: Optional[str] = None,
     ) -> bool:
         """delete_fact/preference 唯一判定（backend-five22）：表名/kind
-        只来自内部常量绑定；两侧一致策略见 delete_fact docstring。"""
+        只来自内部常量绑定；两侧一致策略见 delete_fact docstring。
+
+        profile-check 2026-12-27: garbage principal/key reads False
+        (container key used to crash sqlite binding)."""
+        if table not in ("profile_facts", "profile_preferences") or \
+                kind not in ("fact", "preference"):
+            return False
+        principal_id = judged_text_or_none(principal_id, MAX_PRINCIPAL_CHARS)
+        key = judged_text_or_none(key, MAX_KEY_CHARS)
+        if not principal_id or not key:
+            return False
+        requested_by = judged_text_or_none(requested_by, MAX_PRINCIPAL_CHARS)
         with self._lock:
             cursor = self._conn.execute(
                 f"DELETE FROM {table} WHERE principal_id = ? AND key = ?",
@@ -589,6 +600,10 @@ class PersonalContextManager:
     def list_pending_facts(
         self, principal_id: str, status: str = "pending"
     ) -> List[Dict[str, Any]]:
+        principal_id = judged_text_or_none(principal_id, MAX_PRINCIPAL_CHARS)
+        status = judged_text_or_none(status, 32)
+        if not principal_id or not status:
+            return []
         with self._lock:
             rows = self._conn.execute(
                 "SELECT id, key, value_json, source, created_at, status "
@@ -613,6 +628,14 @@ class PersonalContextManager:
         return out
 
     def _resolve_pending(self, principal_id: str, pending_id: str, status: str) -> Optional[Dict[str, Any]]:
+        # profile-check 2026-12-27: validate the row before consuming
+        # it -- a bad-JSON/key row used to be marked approved/rejected
+        # first, then read as "not found" with the fact never recorded.
+        principal_id = judged_text_or_none(principal_id, MAX_PRINCIPAL_CHARS)
+        pending_id = judged_text_or_none(pending_id, 128)
+        if not principal_id or not pending_id or \
+                status not in ("approved", "rejected"):
+            return None
         with self._lock:
             row = self._conn.execute(
                 "SELECT id, key, value_json, status FROM profile_pending_facts "
@@ -621,15 +644,17 @@ class PersonalContextManager:
             ).fetchone()
             if row is None or row[3] != "pending":
                 return None
+            item_id = judged_text_or_none(row[0], 128)
+            key = judged_text_or_none(row[1], MAX_KEY_CHARS)
+            value, ok = loads_or_none(row[2])
+            if not item_id or not key or not ok:
+                return None
             self._conn.execute(
                 "UPDATE profile_pending_facts SET status = ? WHERE id = ?",
                 (status, pending_id),
             )
             self._conn.commit()
-        value, ok = loads_or_none(row[2])
-        if not ok:
-            return None
-        return {"id": row[0], "key": row[1],
+        return {"id": item_id, "key": key,
                 "value": judged_profile_value(value)}
 
     def approve_pending_fact(self, principal_id: str, pending_id: str) -> Optional[Dict[str, Any]]:
@@ -860,6 +885,9 @@ class PersonalContextManager:
         检索到（用户以为删了、其实没删）。这里先做内核删穿，再提交 SQLite；
         任一失败都回滚 SQLite 并抛错，绝不“假成功”。
         """
+        principal_id = require_text(principal_id, MAX_PRINCIPAL_CHARS,
+                                    "principal")
+        requested_by = judged_text_or_none(requested_by, MAX_PRINCIPAL_CHARS)
         kernel_deleted = 0
         with self._lock:
             try:
@@ -893,6 +921,12 @@ class PersonalContextManager:
 
     def stats(self, principal_id: Optional[str] = None) -> Dict[str, Any]:
         """返回画像存储统计（给定 principal 时只看该主体）。"""
+        if principal_id is not None:
+            principal_id = judged_text_or_none(
+                principal_id, MAX_PRINCIPAL_CHARS)
+            if not principal_id:
+                return {"preferences": 0, "facts": 0,
+                        "list_items": 0, "relationships": 0}
         with self._lock:
             if principal_id is not None:
                 n_prefs = self._conn.execute(

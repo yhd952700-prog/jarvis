@@ -19,6 +19,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from ..ai.personal_context import get_personal_context
+from ..common.context_value import (
+    MAX_ITEM_CHARS, MAX_KEY_CHARS, judged_text_or_none,
+)
+from ..common.ratio_value import unit_ratio
 from .policy import require_human_principal
 
 router = APIRouter(prefix="/v1", tags=["profile"])
@@ -27,6 +31,26 @@ router = APIRouter(prefix="/v1", tags=["profile"])
 def _resolve(principal: str) -> str:
     """把令牌主体解析为画像主体（``user-{sub}``，与 chat 链路的绑定保持一致）。"""
     return f"user-{principal}"
+
+
+def _invalid() -> HTTPException:
+    # profile-check 2026-12-27: neutral 422, never echo garbage input
+    # (container keys used to str()-ify into stored reprs with secrets).
+    return HTTPException(status_code=422, detail="invalid profile field")
+
+
+def _judged(value: Any, limit: int) -> str:
+    judged = judged_text_or_none(value, limit)
+    if judged is None:
+        raise _invalid()
+    return judged
+
+
+def _judged_item(value: Any) -> str:
+    """List item at the store cap (store truncates, label matches)."""
+    if not isinstance(value, str):
+        raise _invalid()
+    return _judged(value.strip()[:MAX_ITEM_CHARS], MAX_ITEM_CHARS)
 
 
 class ProfileUpdate(BaseModel):
@@ -82,58 +106,78 @@ def get_profile_summary(
 def update_profile(
     req: ProfileUpdate, principal: str = Depends(require_human_principal)
 ) -> Dict[str, Any]:
-    """写入**当前主体**的画像项（真实落盘 + 写穿 Memory Kernel）。"""
+    """写入**当前主体**的画像项（真实落盘 + 写穿 Memory Kernel）。
+
+    profile-check 2026-12-27: every present field is judged before any
+    write (container keys used to str()-ify into stored reprs, secret
+    included; empty/keyless entries silently "succeeded"; store
+    ValueErrors escaped as 500s; written labels echoed unbounded
+    input).  Invalid present field -> neutral 422, zero writes.
+    """
     pid = _resolve(principal)
     pcm = get_personal_context()
+
+    display_name = (_judged(req.display_name, MAX_ITEM_CHARS)
+                    if req.display_name is not None and req.display_name != ""
+                    else None)
+    preference = None
+    if req.preference is not None:
+        if not isinstance(req.preference, dict) or not req.preference:
+            raise _invalid()
+        confidence = req.preference.get("confidence", 0.8)
+        if unit_ratio(confidence) is None:
+            raise _invalid()
+        preference = (_judged(req.preference.get("key"), MAX_KEY_CHARS),
+                      req.preference.get("value"), confidence)
+    fact = None
+    if req.fact is not None:
+        if not isinstance(req.fact, dict) or not req.fact:
+            raise _invalid()
+        fact = (_judged(req.fact.get("key"), MAX_KEY_CHARS),
+                req.fact.get("value"))
+    interest = _judged_item(req.interest) if req.interest else None
+    expertise = _judged_item(req.expertise) if req.expertise else None
+    relationship = None
+    if req.relationship is not None:
+        if not isinstance(req.relationship, dict) or not req.relationship:
+            raise _invalid()
+        relationship = (_judged(req.relationship.get("who"), MAX_ITEM_CHARS),
+                        _judged(req.relationship.get("relation"),
+                                MAX_ITEM_CHARS))
+    behavior = (_judged_item(req.behavior_pattern)
+                if req.behavior_pattern else None)
+
     written: List[str] = []
-
-    if req.display_name:
-        pcm.set_display_name(pid, req.display_name)
-        written.append("display_name")
-
-    # 写穿 Memory Kernel 的结果：任一失败时回执标 kernel_synced=false
-    # （画像本身已落盘，只记 warning；见 personal_context._sync_to_memory）。
     kernel_synced = True
-
-    if req.preference:
-        key = str(req.preference.get("key", "")).strip()
-        if key:
-            try:
-                pref = pcm.set_preference(
-                    pid,
-                    key,
-                    req.preference.get("value"),
-                    confidence=req.preference.get("confidence", 0.8),
-                )
-            except ValueError as exc:
-                raise HTTPException(status_code=422, detail=str(exc)) from exc
+    try:
+        if display_name:
+            pcm.set_display_name(pid, display_name)
+            written.append("display_name")
+        if preference:
+            key, value, confidence = preference
+            pref = pcm.set_preference(pid, key, value, confidence=confidence)
             kernel_synced = kernel_synced and bool(pref.kernel_synced)
             written.append(f"preference:{key}")
-
-    if req.fact:
-        key = str(req.fact.get("key", "")).strip()
-        if key:
-            synced = pcm.record_fact(pid, key, req.fact.get("value"))
+        if fact:
+            key, value = fact
+            synced = pcm.record_fact(pid, key, value)
             kernel_synced = kernel_synced and bool(synced)
             written.append(f"fact:{key}")
-
-    if req.interest:
-        pcm.add_interest(pid, req.interest)
-        written.append(f"interest:{req.interest}")
-
-    if req.expertise:
-        pcm.add_expertise(pid, req.expertise)
-        written.append(f"expertise:{req.expertise}")
-
-    if req.relationship:
-        who = str(req.relationship.get("who", "")).strip()
-        if who:
-            pcm.add_relationship(pid, who, req.relationship.get("relation", ""))
+        if interest:
+            pcm.add_interest(pid, interest)
+            written.append(f"interest:{interest}")
+        if expertise:
+            pcm.add_expertise(pid, expertise)
+            written.append(f"expertise:{expertise}")
+        if relationship:
+            who, relation = relationship
+            pcm.add_relationship(pid, who, relation)
             written.append(f"relationship:{who}")
-
-    if req.behavior_pattern:
-        pcm.add_behavior_pattern(pid, req.behavior_pattern)
-        written.append(f"behavior_pattern:{req.behavior_pattern}")
+        if behavior:
+            pcm.add_behavior_pattern(pid, behavior)
+            written.append(f"behavior_pattern:{behavior}")
+    except ValueError as exc:
+        raise _invalid() from exc
 
     profile = pcm.get_profile(pid)
     return {
@@ -171,6 +215,7 @@ def delete_profile_fact(
 ) -> Dict[str, Any]:
     """删除单条事实（纠正错误记忆），同时删穿内核副本。"""
     pid = _resolve(principal)
+    key = _judged(key, MAX_KEY_CHARS)
     pcm = get_personal_context()
     deleted = pcm.delete_fact(pid, key, requested_by=principal)
     return {"principal": pid, "key": key, "deleted": deleted}
@@ -182,6 +227,7 @@ def delete_profile_preference(
 ) -> Dict[str, Any]:
     """删除单条偏好（纠正错误记忆），同时删穿内核副本。"""
     pid = _resolve(principal)
+    key = _judged(key, MAX_KEY_CHARS)
     pcm = get_personal_context()
     deleted = pcm.delete_preference(pid, key, requested_by=principal)
     return {"principal": pid, "key": key, "deleted": deleted}
@@ -205,7 +251,9 @@ def approve_pending_fact(
 ) -> Dict[str, Any]:
     """用户确认后才真正写入长期事实。"""
     pid = _resolve(principal)
-    item = get_personal_context().approve_pending_fact(pid, pending_id)
+    pending_id = judged_text_or_none(pending_id, 128) or ""
+    item = (get_personal_context().approve_pending_fact(pid, pending_id)
+            if pending_id else None)
     if item is None:
         return {"principal": pid, "approved": False, "reason": "不存在或已处理"}
     return {"principal": pid, "approved": True, "item": item}
@@ -216,7 +264,9 @@ def reject_pending_fact(
     pending_id: str, principal: str = Depends(require_human_principal)
 ) -> Dict[str, Any]:
     pid = _resolve(principal)
-    item = get_personal_context().reject_pending_fact(pid, pending_id)
+    pending_id = judged_text_or_none(pending_id, 128) or ""
+    item = (get_personal_context().reject_pending_fact(pid, pending_id)
+            if pending_id else None)
     if item is None:
         return {"principal": pid, "rejected": False, "reason": "不存在或已处理"}
     return {"principal": pid, "rejected": True, "item": item}
