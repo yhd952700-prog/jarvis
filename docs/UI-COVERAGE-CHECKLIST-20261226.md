@@ -220,3 +220,11 @@ NO-VISUAL-CHANGE: beauty6-b33 mobile nav dark english symmetry CSS fixes only, s
 - 量到不对称三：3D 顶栏标题 fs-13、状态 chip 高 32px/fs-12、关闭/创建键 fs-13 与 ctl fs-14 不齐，3D 入口键与空态正文继承 fs-16；修标题 fs-15、chip ctl/fs-13、键与正文 fs-14。
 - 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：有员工态舞台真渲染与点员工进聊天、3D 有空间真渲染/员工面板/楼层昼夜、开机真加载状态与 Hughes 视觉验收、CI 终态。
 NO-VISUAL-CHANGE: beauty6-b34 boot mascot-space 3d symmetry CSS fixes only, shape unchanged, baseline docs/visual-baseline-beauty6-b34-20261226.md.
+
+### 逐页审第十批（b35：安装升级备份恢复 / 关于帮助，设计规范横比）
+- 横比量测：双端真点菜单→设置，展开安装与离线/系统/能力与记忆/日常操作/系统类折叠，点关于与隐私查看、权限页签备份升级折叠；设置 h2 fs-24、行宽桌面 720/手机 316、键全 44px、set-line 标题 fs-15/说明 fs-13、set-row 标题 fs-15/副题 fs-12 对齐，overflow0 pageerror0。无后端诚实 501/未连接标注在位。
+- 量到不对称一：手机 chip 动作键（安装、备份与恢复、反馈与支持）fs-13（#phone .chip 盖过 set-ctl chip fs-14），与 set-btn 键 fs-14 不齐；修手机 set-ctl chip fs-14。
+- 量到不对称二：set-line 容器继承 fs-16 与 set-row fs-15 不齐；修 set-line fs-15。
+- 量到不对称三：带副题折叠头高 57px、无副题 52px ctl-lg 不齐；修 fold-tx 行高 lh-tight，折叠头统一 ctl-lg。
+- 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：真安装入口、真检查更新/升级回滚、真备份恢复演练、关于真版本许可证、反馈工单真提交、CI 终态。
+NO-VISUAL-CHANGE: beauty6-b35 install upgrade backup about symmetry CSS fixes only, shape unchanged, baseline docs/visual-baseline-beauty6-b35-20261226.md.
