@@ -205,3 +205,10 @@ NO-VISUAL-CHANGE: beauty6-b31 two symmetry CSS fixes only, shape unchanged, base
 - 量到不对称二：技能 chip 与 @提及键继承 fs-16，与 chip fs-13/菜单 fs-14 档不齐；修技能 chip fs-13、提及键 fs-14。
 - 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：有员工态气泡真渲染与反应真生效、输入框真发送与派任务、弹窗真创建保存、通知真到达、CI 终态。
 NO-VISUAL-CHANGE: beauty6-b32 two symmetry CSS fixes only, shape unchanged, baseline docs/visual-baseline-beauty6-b32-20261226.md.
+
+### 逐页审第八批（b33：手机导航 / 深色 / 英文，设计规范横比）
+- 横比量测：手机底栏菜单/通知/应用真点三键 44x52 ctl-lg 对齐；深色 body 背景/文字正确翻转（rgb23,20,16 / rgb240,233,218），桌面深色+英文 overflow0 pageerror0；英文底栏 Menu/Apps 标签对齐。
+- 量到不对称一：手机顶栏全部空间/搜索/创建键高 40px，低于全站 ctl 44 档；修三键 min-height ctl。
+- 量到不对称二：英文手机欢迎文案 ::before 仍中文（桌面欢迎已译 Welcome to Jarvis）；英文 Notifications 底栏标签宽于 44px 键溢出。修英文欢迎文案、通知键 min-width 76px。
+- 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：手机真导航全页（有员工态）、深色全页逐页、通知真到达、CI 终态。
+NO-VISUAL-CHANGE: beauty6-b33 mobile nav dark english symmetry CSS fixes only, shape unchanged, baseline docs/visual-baseline-beauty6-b33-20261226.md.
