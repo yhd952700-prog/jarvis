@@ -212,3 +212,11 @@ NO-VISUAL-CHANGE: beauty6-b32 two symmetry CSS fixes only, shape unchanged, base
 - 量到不对称二：英文手机欢迎文案 ::before 仍中文（桌面欢迎已译 Welcome to Jarvis）；英文 Notifications 底栏标签宽于 44px 键溢出。修英文欢迎文案、通知键 min-width 76px。
 - 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：手机真导航全页（有员工态）、深色全页逐页、通知真到达、CI 终态。
 NO-VISUAL-CHANGE: beauty6-b33 mobile nav dark english symmetry CSS fixes only, shape unchanged, baseline docs/visual-baseline-beauty6-b33-20261226.md.
+
+### 逐页审第九批（b34：开机动画 / 吉祥物空间 / 3D，设计规范横比）
+- 横比量测：双端真点跳过开机（跳过键 44px/fs-14 对齐、14 吉祥物全出场、问候/状态/副题在位）、菜单→组织架构、3D 办公室总览打开/关闭；舞台演员桌面 98px/手机 82px、吉祥物身 64/54px 档对齐，overflow0 pageerror0。无员工态舞台用真实 class fixture 量档，如实标注。
+- 量到不对称一：手机开机场景/角色字 fs-10、工作字 fs-9（桌面 11.7），低于全站 fs-12 地板；状态字 fs-12 与 chip fs-13 不齐。修三处 fs-12 地板、状态 fs-13。
+- 量到不对称二：吉祥物舞台标题 fs-13 与卡片 h3 fs-15 不齐，部门/气泡/状态 fs-12 与 chip fs-13 不齐；修标题 fs-15（说明 fs-13）、三处 fs-13。
+- 量到不对称三：3D 顶栏标题 fs-13、状态 chip 高 32px/fs-12、关闭/创建键 fs-13 与 ctl fs-14 不齐，3D 入口键与空态正文继承 fs-16；修标题 fs-15、chip ctl/fs-13、键与正文 fs-14。
+- 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：有员工态舞台真渲染与点员工进聊天、3D 有空间真渲染/员工面板/楼层昼夜、开机真加载状态与 Hughes 视觉验收、CI 终态。
+NO-VISUAL-CHANGE: beauty6-b34 boot mascot-space 3d symmetry CSS fixes only, shape unchanged, baseline docs/visual-baseline-beauty6-b34-20261226.md.
