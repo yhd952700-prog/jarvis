@@ -27,6 +27,16 @@ from .base_adapter import (
     RateLimitError,
 )
 from src.common.path_quote import quote_segment
+from src.common.slack_value import (
+    crm_cursor_or_none, crm_email_or_raise,
+    crm_limit_or_raise, crm_retry_after,
+    slk_channel_or_raise, slk_dict_value,
+    slk_enum_or_raise, slk_extra_or_raise,
+    slk_id_or_raise, slk_id_value, slk_items_or_raise,
+    slk_list_or_raise, slk_page, slk_text_or_raise,
+    slk_text_value, slk_ts_or_raise, slk_ts_value,
+    slk_url_or_raise, slk_url_value, slk_user_row,
+)
 
 
 class SlackMessageType(str, Enum):
@@ -58,6 +68,30 @@ class SlackMessage:
     message_type: SlackMessageType = SlackMessageType.TEXT
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self):
+        # 直构同判定（此前容器 channel/text、extra 覆盖
+        # 具名字段原样进载荷）。
+        self.channel = slk_channel_or_raise(self.channel)
+        self.text = slk_text_or_raise(
+            self.text, "text", allow_empty=True)
+        if self.blocks is not None:
+            self.blocks = slk_list_or_raise(
+                self.blocks, "blocks")
+        if self.attachments is not None:
+            self.attachments = slk_list_or_raise(
+                self.attachments, "attachments")
+        if self.thread_ts is not None:
+            self.thread_ts = slk_ts_or_raise(
+                self.thread_ts, "thread_ts")
+        if self.user is not None:
+            self.user = slk_id_or_raise(self.user, "user")
+        if self.ts is not None:
+            self.ts = slk_ts_or_raise(self.ts)
+        self.message_type = slk_enum_or_raise(
+            self.message_type, SlackMessageType,
+            "message_type")
+        self.extra = slk_extra_or_raise(self.extra)
+
 
 @dataclass
 class SlackUser:
@@ -71,6 +105,20 @@ class SlackUser:
     avatar_url: str = ""
     team_id: str = ""
     extra: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self):
+        # 直构同判定（此前容器 id/name、is_bot="false"、
+        # javascript: avatar 原样骑行）。
+        self.id = slk_id_or_raise(self.id, "user id")
+        self.name = slk_text_value(self.name, 256)
+        self.real_name = slk_text_value(self.real_name, 256)
+        self.email = self.email if isinstance(
+            self.email, str) and "@" in self.email else ""
+        self.is_bot = self.is_bot is True
+        self.is_admin = self.is_admin is True
+        self.avatar_url = slk_url_value(self.avatar_url)
+        self.team_id = slk_id_value(self.team_id)
+        self.extra = slk_dict_value(self.extra)
 
 
 @dataclass
@@ -87,6 +135,21 @@ class SlackInteractiveComponent:
     trigger_id: str = ""
     response_url: str = ""
     raw: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self):
+        self.action_id = slk_text_value(self.action_id, 256)
+        self.block_id = slk_text_value(self.block_id, 256)
+        self.action_type = slk_text_value(
+            self.action_type, 128)
+        self.value = slk_text_value(self.value, 4000)
+        self.user_id = slk_id_value(self.user_id)
+        self.channel_id = slk_id_value(self.channel_id)
+        self.message_ts = slk_ts_value(self.message_ts)
+        self.team_id = slk_id_value(self.team_id)
+        self.trigger_id = slk_text_value(
+            self.trigger_id, 512)
+        self.response_url = slk_url_value(self.response_url)
+        self.raw = slk_dict_value(self.raw)
 
 
 class SlackAdapter(BaseIntegrationAdapter):
@@ -139,18 +202,23 @@ class SlackAdapter(BaseIntegrationAdapter):
         try:
             # Use auth.test to validate token
             result = self._api_call("auth.test")
-            if result.get("ok"):
-                self._bot_user_id = result.get("user_id")
-                self._team_id = result.get("team_id")
+            if result.get("ok") is True and slk_id_value(
+                    result.get("user_id")):
+                self._bot_user_id = slk_id_value(
+                    result.get("user_id"))
+                self._team_id = slk_id_value(
+                    result.get("team_id")) or None
                 self._status = ConnectionStatus.CONNECTED
                 self._connected_at = time.time()
                 self._logger.info(
                     "Connected to Slack as %s (team: %s)",
-                    result.get("user"), result.get("team"),
+                    slk_text_value(result.get("user"), 256),
+                    slk_text_value(result.get("team"), 256),
                 )
                 return True
             else:
-                error_msg = result.get("error", "Unknown error")
+                error_msg = slk_text_value(
+                    result.get("error"), 256) or "Unknown error"
                 self._status = ConnectionStatus.ERROR
                 raise self._handle_error(
                     f"Slack auth failed: {error_msg}", status_code=401
@@ -211,7 +279,10 @@ class SlackAdapter(BaseIntegrationAdapter):
         if message.extra:
             payload.update(message.extra)
 
-        if message.message_type == SlackMessageType.EPHEMERAL and message.user:
+        if message.message_type == SlackMessageType.EPHEMERAL:
+            if not message.user:
+                raise ValueError(
+                    "slack ephemeral requires user")
             payload["user"] = message.user
             return self._api_call("chat.postEphemeral", payload)
 
@@ -279,12 +350,14 @@ class SlackAdapter(BaseIntegrationAdapter):
             API response.
         """
         payload: Dict[str, Any] = {
-            "channel": channel,
-            "ts": ts,
-            "text": text,
+            "channel": slk_channel_or_raise(channel),
+            "ts": slk_ts_or_raise(ts),
+            "text": slk_text_or_raise(
+                text, "text", allow_empty=True),
         }
-        if blocks:
-            payload["blocks"] = blocks
+        if blocks is not None:
+            payload["blocks"] = slk_list_or_raise(
+                blocks, "blocks")
         return self._api_call("chat.update", payload)
 
     def delete_message(self, channel: str, ts: str) -> Dict[str, Any]:
@@ -298,7 +371,9 @@ class SlackAdapter(BaseIntegrationAdapter):
         Returns:
             API response.
         """
-        return self._api_call("chat.delete", {"channel": channel, "ts": ts})
+        return self._api_call("chat.delete", {
+            "channel": slk_channel_or_raise(channel),
+            "ts": slk_ts_or_raise(ts)})
 
     # ------------------------------------------------------------------
     # Message receiving / webhook handling
@@ -323,6 +398,9 @@ class SlackAdapter(BaseIntegrationAdapter):
             return False
 
         # Prevent replay attacks - reject if older than 5 minutes
+        if not isinstance(timestamp, str) \
+                or not timestamp.isdigit():
+            return False
         try:
             ts_int = int(timestamp)
             if abs(time.time() - ts_int) > 60 * 5:
@@ -355,20 +433,27 @@ class SlackAdapter(BaseIntegrationAdapter):
         Returns:
             SlackMessage if payload contains a message, else None.
         """
-        event = payload.get("event", {})
-        event_type = event.get("type", "")
-
-        if event_type == "message":
-            return SlackMessage(
-                channel=event.get("channel", ""),
-                text=event.get("text", ""),
-                user=event.get("user", ""),
-                ts=event.get("ts", ""),
-                thread_ts=event.get("thread_ts"),
-                message_type=SlackMessageType.TEXT,
-                extra={"event": event},
-            )
-        return None
+        if not isinstance(payload, dict):
+            return None
+        event = payload.get("event")
+        if not isinstance(event, dict) \
+                or event.get("type") != "message":
+            return None
+        try:
+            channel = slk_channel_or_raise(
+                event.get("channel"))
+        except ValueError:
+            return None
+        return SlackMessage(
+            channel=channel,
+            text=slk_text_value(event.get("text")),
+            user=slk_id_value(event.get("user")) or None,
+            ts=slk_ts_value(event.get("ts")) or None,
+            thread_ts=slk_ts_value(
+                event.get("thread_ts")) or None,
+            message_type=SlackMessageType.TEXT,
+            extra={"event": slk_dict_value(event)},
+        )
 
     def parse_interactive_payload(self, payload: Dict[str, Any]
                                   ) -> List[SlackInteractiveComponent]:
@@ -381,24 +466,35 @@ class SlackAdapter(BaseIntegrationAdapter):
         Returns:
             List of SlackInteractiveComponent actions.
         """
-        actions = payload.get("actions", [])
-        components: List[SlackInteractiveComponent] = []
+        if not isinstance(payload, dict):
+            return []
+        actions = payload.get("actions")
+        if not isinstance(actions, list):
+            return []
 
-        for action in actions:
-            components.append(SlackInteractiveComponent(
+        def _sub(key):
+            value = payload.get(key)
+            return value if isinstance(value, dict) else {}
+
+        components: List[SlackInteractiveComponent] = []
+        for action in actions[:100]:
+            if not isinstance(action, dict):
+                continue
+            comp = SlackInteractiveComponent(
                 action_id=action.get("action_id", ""),
                 block_id=action.get("block_id", ""),
                 action_type=action.get("type", ""),
                 value=action.get("value", ""),
-                user_id=payload.get("user", {}).get("id", ""),
-                channel_id=payload.get("channel", {}).get("id", ""),
-                message_ts=payload.get("message", {}).get("ts", ""),
-                team_id=payload.get("team", {}).get("id", ""),
+                user_id=_sub("user").get("id", ""),
+                channel_id=_sub("channel").get("id", ""),
+                message_ts=_sub("message").get("ts", ""),
+                team_id=_sub("team").get("id", ""),
                 trigger_id=payload.get("trigger_id", ""),
                 response_url=payload.get("response_url", ""),
                 raw=payload,
-            ))
-
+            )
+            if comp.action_id:
+                components.append(comp)
         return components
 
     # ------------------------------------------------------------------
@@ -425,19 +521,29 @@ class SlackAdapter(BaseIntegrationAdapter):
         Returns:
             API response with file info.
         """
+        if not isinstance(file_content, (bytes, bytearray)) \
+                or not file_content:
+            raise ValueError("invalid slack file_content")
         payload: Dict[str, Any] = {
-            "channels": ",".join(channels),
-            "filename": filename,
-            "title": title,
-            "initial_comment": initial_comment,
-            "filetype": filetype,
+            "channels": ",".join(
+                slk_items_or_raise(channels, "channels")),
+            "filename": slk_text_or_raise(
+                filename, "filename", 512, multiline=False),
+            "title": slk_text_or_raise(
+                title, "title", 512, allow_empty=True),
+            "initial_comment": slk_text_or_raise(
+                initial_comment, "initial_comment",
+                allow_empty=True),
+            "filetype": slk_id_or_raise(filetype, "filetype"),
         }
         # In a real implementation, this would use multipart/form-data
-        return self._api_call("files.upload", payload, method="POST")
+        return self._api_call(
+            "files.upload", payload, http_method="POST")
 
     def get_file_info(self, file_id: str) -> Dict[str, Any]:
         """Get information about an uploaded file."""
-        return self._api_call("files.info", {"file": file_id})
+        return self._api_call("files.info", {
+            "file": slk_id_or_raise(file_id, "file id")})
 
     # ------------------------------------------------------------------
     # User lookup
@@ -456,23 +562,12 @@ class SlackAdapter(BaseIntegrationAdapter):
         Raises:
             IntegrationError: If user not found.
         """
-        result = self._api_call("users.info", {"user": user_id})
-        user_data = result.get("user", {})
-        if not user_data:
-            raise self._handle_error(f"User not found: {user_id}")
-
-        profile = user_data.get("profile", {})
-        return SlackUser(
-            id=user_data.get("id", user_id),
-            name=user_data.get("name", ""),
-            real_name=profile.get("real_name", ""),
-            email=profile.get("email", ""),
-            is_bot=user_data.get("is_bot", False),
-            is_admin=user_data.get("is_admin", False),
-            avatar_url=profile.get("image_512", ""),
-            team_id=user_data.get("team_id", ""),
-            extra=user_data,
-        )
+        uid = slk_id_or_raise(user_id, "user id")
+        result = self._api_call("users.info", {"user": uid})
+        row = slk_user_row(result.get("user"))
+        if row is None:
+            raise self._handle_error(f"User not found: {uid}")
+        return SlackUser(**row)
 
     def lookup_user_by_email(self, email: str) -> Optional[SlackUser]:
         """
@@ -484,22 +579,13 @@ class SlackAdapter(BaseIntegrationAdapter):
         Returns:
             SlackUser if found, None otherwise.
         """
+        addr = crm_email_or_raise(email)
         try:
-            result = self._api_call("users.lookupByEmail", {"email": email})
-            user_data = result.get("user", {})
-            if user_data:
-                profile = user_data.get("profile", {})
-                return SlackUser(
-                    id=user_data.get("id", ""),
-                    name=user_data.get("name", ""),
-                    real_name=profile.get("real_name", ""),
-                    email=profile.get("email", email),
-                    is_bot=user_data.get("is_bot", False),
-                    is_admin=user_data.get("is_admin", False),
-                    avatar_url=profile.get("image_512", ""),
-                    team_id=user_data.get("team_id", ""),
-                    extra=user_data,
-                )
+            result = self._api_call(
+                "users.lookupByEmail", {"email": addr})
+            row = slk_user_row(result.get("user"))
+            if row is not None:
+                return SlackUser(**row)
         except IntegrationError as e:
             if "users_not_found" in str(e):
                 return None
@@ -518,29 +604,18 @@ class SlackAdapter(BaseIntegrationAdapter):
         Returns:
             Tuple of (list of SlackUser, next_cursor or None).
         """
-        params: Dict[str, Any] = {"limit": limit}
-        if cursor:
-            params["cursor"] = cursor
-
+        params: Dict[str, Any] = {
+            "limit": crm_limit_or_raise(limit, 1000)}
+        cur = crm_cursor_or_none(cursor)
+        if cur:
+            params["cursor"] = cur
         result = self._api_call("users.list", params)
-        members = result.get("members", [])
-        users: List[SlackUser] = []
-
+        members, next_cursor = slk_page(result, "members")
+        users = []
         for member in members:
-            profile = member.get("profile", {})
-            users.append(SlackUser(
-                id=member.get("id", ""),
-                name=member.get("name", ""),
-                real_name=profile.get("real_name", ""),
-                email=profile.get("email", ""),
-                is_bot=member.get("is_bot", False),
-                is_admin=member.get("is_admin", False),
-                avatar_url=profile.get("image_512", ""),
-                team_id=member.get("team_id", ""),
-                extra=member,
-            ))
-
-        next_cursor = result.get("response_metadata", {}).get("next_cursor") or None
+            row = slk_user_row(member)
+            if row is not None:
+                users.append(SlackUser(**row))
         return users, next_cursor
 
     # ------------------------------------------------------------------
@@ -562,17 +637,17 @@ class SlackAdapter(BaseIntegrationAdapter):
         Returns:
             Tuple of (channels list, next_cursor).
         """
+        ctype = slk_enum_or_raise(
+            channel_type, SlackChannelType, "channel_type")
         params: Dict[str, Any] = {
-            "limit": limit,
-            "types": channel_type.value,
+            "limit": crm_limit_or_raise(limit, 1000),
+            "types": ctype.value,
         }
-        if cursor:
-            params["cursor"] = cursor
-
+        cur = crm_cursor_or_none(cursor)
+        if cur:
+            params["cursor"] = cur
         result = self._api_call("conversations.list", params)
-        channels = result.get("channels", [])
-        next_cursor = result.get("response_metadata", {}).get("next_cursor") or None
-        return channels, next_cursor
+        return slk_page(result, "channels")
 
     def get_channel_history(self, channel: str, limit: int = 100,
                             oldest: Optional[str] = None,
@@ -590,16 +665,18 @@ class SlackAdapter(BaseIntegrationAdapter):
         Returns:
             Tuple of (messages list, next_cursor).
         """
-        params: Dict[str, Any] = {"channel": channel, "limit": limit}
-        if oldest:
-            params["oldest"] = oldest
-        if latest:
-            params["latest"] = latest
-
-        result = self._api_call("conversations.history", params)
-        messages = result.get("messages", [])
-        next_cursor = result.get("response_metadata", {}).get("next_cursor") or None
-        return messages, next_cursor
+        params: Dict[str, Any] = {
+            "channel": slk_channel_or_raise(channel),
+            "limit": crm_limit_or_raise(limit, 1000)}
+        if oldest is not None:
+            params["oldest"] = slk_ts_or_raise(
+                oldest, "oldest")
+        if latest is not None:
+            params["latest"] = slk_ts_or_raise(
+                latest, "latest")
+        result = self._api_call(
+            "conversations.history", params)
+        return slk_page(result, "messages")
 
     # ------------------------------------------------------------------
     # Webhook support (incoming webhooks)
@@ -607,7 +684,11 @@ class SlackAdapter(BaseIntegrationAdapter):
 
     def register_webhook(self, name: str, url: str) -> None:
         """Register a named incoming webhook URL."""
-        self._webhook_urls[name] = url
+        hook = slk_url_or_raise(url, "webhook url")
+        if not hook.startswith("https://"):
+            raise ValueError("slack webhook url must be https")
+        self._webhook_urls[
+            slk_id_or_raise(name, "webhook name")] = hook
 
     def send_via_webhook(self, webhook_name: str,
                          text: str = "",
@@ -626,6 +707,8 @@ class SlackAdapter(BaseIntegrationAdapter):
         Returns:
             True if send succeeded.
         """
+        webhook_name = slk_id_or_raise(
+            webhook_name, "webhook name")
         if webhook_name not in self._webhook_urls:
             raise self._handle_error(
                 f"Unknown webhook: {webhook_name}. "
@@ -633,11 +716,14 @@ class SlackAdapter(BaseIntegrationAdapter):
             )
 
         url = self._webhook_urls[webhook_name]
-        payload: Dict[str, Any] = {"text": text}
-        if blocks:
-            payload["blocks"] = blocks
-        if attachments:
-            payload["attachments"] = attachments
+        payload: Dict[str, Any] = {"text": slk_text_or_raise(
+            text, "text", allow_empty=True)}
+        if blocks is not None:
+            payload["blocks"] = slk_list_or_raise(
+                blocks, "blocks")
+        if attachments is not None:
+            payload["attachments"] = slk_list_or_raise(
+                attachments, "attachments")
 
         try:
             import urllib.request
@@ -707,11 +793,17 @@ class SlackAdapter(BaseIntegrationAdapter):
                 resp_body = resp.read().decode("utf-8")
                 self._log_response(http_method, url, resp.status, resp_body)
                 result = json.loads(resp_body)
-
-                if not result.get("ok", False):
-                    error = result.get("error", "unknown_error")
+                if not isinstance(result, dict):
+                    raise self._handle_error(
+                        "Slack API returned non-object",
+                        status_code=resp.status)
+                if result.get("ok") is not True:
+                    error = slk_text_value(
+                        result.get("error"), 256) \
+                        or "unknown_error"
                     if error == "ratelimited":
-                        retry_after = float(resp.headers.get("Retry-After", 1))
+                        retry_after = crm_retry_after(
+                            resp.headers.get("Retry-After", 1))
                         retry_after = self._set_rate_limit_cooldown(retry_after)
                         raise RateLimitError(
                             f"Slack rate limited: retry after {retry_after}s",
@@ -733,7 +825,8 @@ class SlackAdapter(BaseIntegrationAdapter):
         except urllib.error.HTTPError as e:
             resp_body = e.read().decode("utf-8", errors="replace")
             if e.code == 429:
-                retry_after = float(e.headers.get("Retry-After", 1))
+                retry_after = crm_retry_after(
+                    e.headers.get("Retry-After", 1))
                 retry_after = self._set_rate_limit_cooldown(retry_after)
                 raise RateLimitError(
                     f"Rate limited (HTTP 429): retry after {retry_after}s",
