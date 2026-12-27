@@ -12,6 +12,13 @@ writes with ProgrammingError, secret-dict and 100k-char values rode
 sliced backwards, an empty suggest query matched everything, and one
 bad-JSON stock row crashed the whole profile. Nested-value cleaning
 delegates to ``log_value.judged_jsonable``.
+
+Profile-check-b 2026-12-27: string values kept newlines/bidi
+verbatim into ``summarize`` (the system-prompt text, so a fact
+value could forge a fake system line), lone surrogates crashed
+sqlite encoding, and judged text accepted bidi/surrogates.
+Single-line judgement delegates to ``profile_value`` (sole
+authority); profile values are prompt-safe single lines.
 """
 from __future__ import annotations
 
@@ -21,6 +28,7 @@ import math
 from typing import Any, Optional
 
 from .log_value import judged_jsonable
+from .profile_value import judge_single_line, single_line_for_prompt
 
 MAX_PRINCIPAL_CHARS = 256
 MAX_KEY_CHARS = 256
@@ -31,15 +39,14 @@ _CHANNELS = frozenset({"local", "lan"})
 
 
 def judged_text_or_none(value: Any, limit: int) -> Optional[str]:
-    """Bounded single-line true text; garbage/empty reads None."""
-    if not isinstance(value, str):
-        return None
-    text = value.strip()
-    if not text or len(text) > limit:
-        return None
-    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in text):
-        return None
-    return text
+    """Bounded single-line true text; garbage/empty reads None.
+
+    Delegates to ``profile_value.judge_single_line`` so control,
+    bidi-format and lone-surrogate text is refused everywhere
+    (surrogates crashed sqlite encoding; bidi reorders labels).
+    """
+    judged = judge_single_line(value, limit)
+    return judged or None
 
 
 def require_text(value: Any, limit: int, what: str) -> str:
@@ -78,10 +85,18 @@ def judged_limit(value: Any, default: int, cap: int = 100) -> int:
 
 def judged_profile_value(value: Any) -> Any:
     """Bounded JSON-safe profile value: secret keys drop, strings and
-    containers bounded, NaN/Inf/cycles/non-JSON read None."""
+    containers bounded, NaN/Inf/cycles/non-JSON read None.
+
+    Strings are prompt-safe single lines (profile values are
+    injected into the system prompt by ``summarize``): newline /
+    control / bidi / surrogate chars cannot forge prompt lines
+    or crash sqlite encoding, stock rows included.
+    """
     if isinstance(value, str):
-        return value[:MAX_VALUE_CHARS]
-    return judged_jsonable(value)
+        return single_line_for_prompt(value, MAX_VALUE_CHARS)
+    return judged_jsonable(
+        value,
+        redact=lambda s: single_line_for_prompt(s, MAX_VALUE_CHARS))
 
 
 def render_profile_value(value: Any) -> str:

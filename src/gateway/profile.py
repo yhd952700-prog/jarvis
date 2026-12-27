@@ -117,9 +117,14 @@ def update_profile(
     pid = _resolve(principal)
     pcm = get_personal_context()
 
+    # profile-check-b: present-but-empty is invalid, and an update
+    # with no fields at all must not fake-succeed with written=[].
+    if all(v is None for v in (
+            req.display_name, req.preference, req.fact, req.interest,
+            req.expertise, req.relationship, req.behavior_pattern)):
+        raise _invalid()
     display_name = (_judged(req.display_name, MAX_ITEM_CHARS)
-                    if req.display_name is not None and req.display_name != ""
-                    else None)
+                    if req.display_name is not None else None)
     preference = None
     if req.preference is not None:
         if not isinstance(req.preference, dict) or not req.preference:
@@ -135,8 +140,10 @@ def update_profile(
             raise _invalid()
         fact = (_judged(req.fact.get("key"), MAX_KEY_CHARS),
                 req.fact.get("value"))
-    interest = _judged_item(req.interest) if req.interest else None
-    expertise = _judged_item(req.expertise) if req.expertise else None
+    interest = (_judged_item(req.interest)
+                if req.interest is not None else None)
+    expertise = (_judged_item(req.expertise)
+                 if req.expertise is not None else None)
     relationship = None
     if req.relationship is not None:
         if not isinstance(req.relationship, dict) or not req.relationship:
@@ -145,7 +152,7 @@ def update_profile(
                         _judged(req.relationship.get("relation"),
                                 MAX_ITEM_CHARS))
     behavior = (_judged_item(req.behavior_pattern)
-                if req.behavior_pattern else None)
+                if req.behavior_pattern is not None else None)
 
     written: List[str] = []
     kernel_synced = True

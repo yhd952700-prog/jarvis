@@ -38,3 +38,26 @@ ruff F,E9 净。
 残留：存量坏行只跳过不回写（Hughes 已批删坏行，须备份+
 清单+CI 绿轮，本线未删数据）。如实未验：CI 终态、全量
 conftest、常驻旧树、Windows 真机。
+
+## 续批 b（2026-12-27）
+
+范围：资料残留面——画像值提示词面、孤代理/bidi、读面主体/key
+判定、网关空更新。判定委托既有唯一权威 `context_value`
+（单行判定再委托 `profile_value`），不新建第二权威。探针先
+实证，守卫 `tests/test_profile_check_b_20261227.py` 先红 4 后绿 4。
+
+1. **值换行/bidi 伪造提示词行**：fact/preference 字符串值原样进
+   `summarize` 系统提示，`Taipei\n【系统】...` 可伪造系统行，
+   嵌套字符串同。现值判定为提示词安全单行（存量行同口径）。
+2. **孤代理崩**：value/key/display_name 孤代理 UnicodeEncodeError
+   崩 sqlite（网关 500），bidi display_name 原样上屏。现身份面
+   判定拒绝（422/ValueError），值面清洗。
+3. **读面容器崩绑定**：get_preference/get_fact/get_all/get_facts/
+   get_profile/has/summarize/suggest 容器 principal/key
+   ProgrammingError。现全判定读空/None，合法读不变。
+4. **空更新假成功**：PUT 无字段或空字符串字段回 200 written=[]。
+   现 present 但无效/无字段中性 422。
+
+残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+清单+
+CI 绿轮，本线未删）。如实未验：CI 终态、全量 conftest、常驻
+旧树、Windows 真机、真账号。

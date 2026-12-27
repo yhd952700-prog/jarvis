@@ -353,7 +353,14 @@ class PersonalContextManager:
         return pref
 
     def get_preference(self, principal_id: str, key: str) -> Optional[Preference]:
-        """读取一条偏好（不存在返回 None）。"""
+        """读取一条偏好（不存在返回 None）。
+
+        profile-check-b: garbage principal/key reads None (container
+        used to crash sqlite binding on the read face)."""
+        principal_id = judged_text_or_none(principal_id, MAX_PRINCIPAL_CHARS)
+        key = judged_text_or_none(key, MAX_KEY_CHARS)
+        if not principal_id or not key:
+            return None
         with self._lock:
             row = self._conn.execute(
                 "SELECT key, value_json, confidence, source, updated_at "
@@ -374,7 +381,10 @@ class PersonalContextManager:
         )
 
     def get_all_preferences(self, principal_id: str) -> Dict[str, Preference]:
-        """返回该主体全部偏好（按 key 排序）。"""
+        """返回该主体全部偏好（按 key 排序）。垃圾主体读空。"""
+        principal_id = judged_text_or_none(principal_id, MAX_PRINCIPAL_CHARS)
+        if not principal_id:
+            return {}
         with self._lock:
             rows = self._conn.execute(
                 "SELECT key, value_json, confidence, source, updated_at "
@@ -422,7 +432,10 @@ class PersonalContextManager:
         return self._sync_to_memory(principal_id, f"fact:{key}", value)
 
     def get_facts(self, principal_id: str) -> Dict[str, Any]:
-        """返回该主体全部事实。"""
+        """返回该主体全部事实。垃圾主体读空。"""
+        principal_id = judged_text_or_none(principal_id, MAX_PRINCIPAL_CHARS)
+        if not principal_id:
+            return {}
         with self._lock:
             rows = self._conn.execute(
                 "SELECT key, value_json FROM profile_facts "
@@ -438,7 +451,11 @@ class PersonalContextManager:
         return out
 
     def get_fact(self, principal_id: str, key: str) -> Optional[Any]:
-        """读取单条事实。"""
+        """读取单条事实。垃圾主体/key 读 None。"""
+        principal_id = judged_text_or_none(principal_id, MAX_PRINCIPAL_CHARS)
+        key = judged_text_or_none(key, MAX_KEY_CHARS)
+        if not principal_id or not key:
+            return None
         with self._lock:
             row = self._conn.execute(
                 "SELECT value_json FROM profile_facts WHERE principal_id = ? AND key = ?",
@@ -697,6 +714,10 @@ class PersonalContextManager:
             self._conn.commit()
 
     def _list_items(self, principal_id: str, kind: str) -> List[str]:
+        principal_id = judged_text_or_none(principal_id, MAX_PRINCIPAL_CHARS)
+        kind = judged_text_or_none(kind, 32)
+        if not principal_id or not kind:
+            return []
         with self._lock:
             rows = self._conn.execute(
                 "SELECT item FROM profile_lists WHERE principal_id = ? AND kind = ? "
@@ -724,6 +745,9 @@ class PersonalContextManager:
             self._conn.commit()
 
     def _relationships(self, principal_id: str) -> Dict[str, str]:
+        principal_id = judged_text_or_none(principal_id, MAX_PRINCIPAL_CHARS)
+        if not principal_id:
+            return {}
         with self._lock:
             rows = self._conn.execute(
                 "SELECT who, relation FROM profile_relationships "
@@ -750,6 +774,9 @@ class PersonalContextManager:
             self._conn.commit()
 
     def _display_name(self, principal_id: str) -> Optional[str]:
+        principal_id = judged_text_or_none(principal_id, MAX_PRINCIPAL_CHARS)
+        if not principal_id:
+            return None
         with self._lock:
             row = self._conn.execute(
                 "SELECT value_json FROM profile_meta WHERE principal_id = ? AND key = 'display_name'",
@@ -765,7 +792,9 @@ class PersonalContextManager:
     # ------------------------------------------------------------------ #
     @observe("personal.get_profile")
     def get_profile(self, principal_id: str) -> UserProfile:
-        """返回该主体的完整画像快照。"""
+        """返回该主体的完整画像快照。垃圾主体读空画像。"""
+        principal_id = judged_text_or_none(
+            principal_id, MAX_PRINCIPAL_CHARS) or ""
         return UserProfile(
             principal_id=principal_id,
             display_name=self._display_name(principal_id),
