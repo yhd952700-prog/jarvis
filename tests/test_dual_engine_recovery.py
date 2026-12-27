@@ -57566,3 +57566,200 @@ def test_tick_confirm_known_check_spawning_held(monkeypatch):
         for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+def test_restart_looptop_confirm_known_check_spawning_held(
+        monkeypatch):
+    # 345B: restart owner tick / monitor loop-top
+    # retire confirm verdicts judged only the confirm
+    # read; a live ownerless _spawning_child
+    # registering during that confirm verdict was
+    # never judged -- the tick finished / the monitor
+    # retired over it (344B tick twins). Late outside
+    # the held-plus-confirm known set judged on the
+    # same terms; dead late doubts nothing.
+    import contextlib
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    procs: list = []
+    sups: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        SidecarSupervisor._pin_root_identity(proc)
+        return proc
+
+    def dead_child():
+        proc = spawn()
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return _Child(proc=proc, token="")
+
+    def live_child():
+        return _Child(proc=spawn(), token="")
+
+    class SnapshotLock:
+        def __init__(self):
+            self._real = threading.RLock()
+            self._releases = 0
+            self.script = None
+
+        def __enter__(self):
+            self._real.acquire()
+            return self
+
+        def __exit__(self, *exc):
+            self._real.release()
+            self._releases += 1
+            if self._releases == 2 and self.script:
+                script, self.script = self.script, None
+                script()
+            return False
+
+    def arm(sup, confirm_dead, late):
+        # confirm_dead lands after the gate snapshot
+        # so confirm judges it; registering the late
+        # spawning during that confirm judgement is
+        # after the confirm read.
+        def land():
+            with sup._lock:
+                sup._survivors.append(confirm_dead)
+
+        sup._lock.script = land
+        real = sup._survivor_standing
+        fired = {"done": False}
+
+        def hooked(candidate):
+            if (candidate is confirm_dead
+                    and not fired["done"]):
+                fired["done"] = True
+                with sup._lock:
+                    sup._spawning_child = late
+                    sup._spawning_owner = None
+            return real(candidate)
+
+        monkeypatch.setattr(
+            sup, "_survivor_standing", hooked)
+        return fired
+
+    def make_restart_sup():
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=0.01, shutdown_grace_s=0.01,
+            request_timeout_s=5.0, max_restarts=5,
+            restart_window_s=30.0, backoff_base_s=0.1,
+            backoff_max_s=1.0,
+            health_probe_interval_s=5.0,
+            health_probe_timeout_s=2.0))
+        sups.append(sup)
+        pump = threading.Thread(
+            target=time.sleep, args=(0.4,), daemon=True)
+        pump.start()
+        dead = _Child(
+            proc=dead_child().proc, token="",
+            pump_threads=(pump,))
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.RESTARTING
+            sup._child = dead
+            sup._survivors = []
+            sup._spawning_child = None
+            sup._spawning_owner = None
+            sup._monitor = None
+            sup._recovery_blocked_by_survivor = False
+            generation = sup._generation
+        sup._stop_event.set()
+        sup._capture_supervised_trees = lambda: None
+        sup._lock = SnapshotLock()
+        return sup, dead, generation
+
+    def make_looptop_sup():
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=0.01, shutdown_grace_s=0.01,
+            request_timeout_s=5.0, max_restarts=5,
+            restart_window_s=30.0, backoff_base_s=0.1,
+            backoff_max_s=1.0,
+            health_probe_interval_s=0.5,
+            health_probe_timeout_s=0.01))
+        sups.append(sup)
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.FAILED
+            sup._child = None
+            sup._spawning_child = None
+            sup._spawning_owner = None
+            sup._survivors = []
+            sup._cleanup_survivor_only = True
+            sup._cleanup_preserve_failed = False
+            generation = sup._generation
+        sup._capture_supervised_trees = lambda: None
+        sup._lock = SnapshotLock()
+        return sup, generation
+
+    try:
+        # Restart tick, live late: reaped same tick.
+        sup, dead, generation = make_restart_sup()
+        late = live_child()
+        arm(sup, dead_child(), late)
+        assert sup._restart(dead, generation) is False
+        assert wait_until(
+            lambda: late.proc.poll() is not None,
+            timeout_s=5.0), (
+            "restart owner tick left late spawning "
+            "unreaped")
+        # Restart tick, dead late: doubts nothing.
+        sup, dead, generation = make_restart_sup()
+        arm(sup, dead_child(), dead_child())
+        assert sup._restart(dead, generation) is False
+        # Loop-top retire, live late: monitor does not
+        # retire over it; late reaped, then settles.
+        sup, generation = make_looptop_sup()
+        late = live_child()
+        arm(sup, dead_child(), late)
+        thread = threading.Thread(
+            target=sup._monitor_loop,
+            args=(generation,), daemon=True)
+        thread.start()
+        assert wait_until(
+            lambda: late.proc.poll() is not None,
+            timeout_s=10.0), (
+            "monitor loop-top retire left late "
+            "spawning ownerless")
+        thread.join(timeout=10.0)
+        assert not thread.is_alive(), (
+            "monitor did not settle after reaping "
+            "the late spawning")
+        # Loop-top retire, dead late: retires clean.
+        sup, generation = make_looptop_sup()
+        arm(sup, dead_child(), dead_child())
+        thread = threading.Thread(
+            target=sup._monitor_loop,
+            args=(generation,), daemon=True)
+        thread.start()
+        thread.join(timeout=10.0)
+        assert not thread.is_alive(), (
+            "monitor wedged over a dead late "
+            "candidate")
+    finally:
+        monkeypatch.undo()
+        for proc in procs:
+            with contextlib.suppress(Exception):
+                proc.kill()
+        for sup in sups:
+            with contextlib.suppress(Exception), sup._lock:
+                sup._child = None
+                sup._survivors = []
+                sup._spawning_child = None
+                sup._monitor = None
+                sup._state = SupervisorState.STOPPED
+            with contextlib.suppress(Exception):
+                sup.stop()

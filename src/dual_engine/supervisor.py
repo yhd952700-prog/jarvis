@@ -15746,9 +15746,42 @@ class SidecarSupervisor:
                             self._child,
                             self._spawning_child,
                             *self._survivors]
-                    if self._any_survivor_standing(
+                    confirm_standing = (
+                        self._any_survivor_standing(
                             c for c in confirm
-                            if c is not None):
+                            if c is not None))
+                    if not confirm_standing:
+                        # Spawning held (345B): confirm
+                        # verdict judged only the
+                        # confirm read; a live ownerless
+                        # spawning registering during it
+                        # was never judged and this
+                        # monitor retired over it (344B
+                        # tick twins). Late outside the
+                        # confirm known set judged here
+                        # on the same terms (generation
+                        # fence re-checked); dead late
+                        # doubts nothing.
+                        known = {
+                            id(c) for c in confirm
+                            if c is not None}
+                        with self._lock:
+                            if generation != (
+                                    self._generation):
+                                return
+                            late = [
+                                candidate
+                                for candidate in (
+                                    self._child,
+                                    self._spawning_child,
+                                    *self._survivors)
+                                if candidate is not None
+                                and id(candidate)
+                                not in known]
+                        confirm_standing = (
+                            self._any_survivor_standing(
+                                late))
+                    if confirm_standing:
                         # Ownerless spawning alone
                         # (327B): a standing verdict
                         # only continued this loop,
@@ -17532,6 +17565,34 @@ class SidecarSupervisor:
                     and candidate is not self._child
                     and candidate is not exclude]
             if self._any_survivor_standing(confirm):
+                self._reap_orphans(generation)
+                return
+            # Spawning held (345B): confirm verdict
+            # judged only the confirm read; a live
+            # ownerless spawning registering during it
+            # was never judged and the tick finished
+            # (344B tick twins). Late outside held-plus-
+            # confirm known set judged here on the same
+            # terms (fence re-checked, serving and
+            # reap-excluded excluded); dead late doubts
+            # nothing.
+            known = {id(c) for c in held if c} | {
+                id(c) for c in confirm if c}
+            with self._lock:
+                if (generation != self._generation
+                        or self._state
+                        is SupervisorState.STOPPING):
+                    return
+                late = [
+                    candidate
+                    for candidate in (
+                        self._spawning_child,
+                        *self._survivors)
+                    if candidate is not None
+                    and id(candidate) not in known
+                    and candidate is not self._child
+                    and candidate is not exclude]
+            if self._any_survivor_standing(late):
                 self._reap_orphans(generation)
 
         def fence_kill(child: _Child) -> tuple[bool, bool]:
