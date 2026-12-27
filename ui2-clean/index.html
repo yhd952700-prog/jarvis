@@ -9638,7 +9638,7 @@ function profileSnapshot(e){
   birthday:e.birthday?(window.jcFmtDateTime?jcFmtDateTime(e.birthday):e.birthday):"",
   personality:Array.isArray(e.personality)?e.personality:[],
   personalityDesc:e.personalityDesc||"",
-  statusLabel:e.paused?"已暂停":(STATES[e.status]?STATES[e.status].n:(e.status||"待命")),
+  status:statusOf(e),statusLabel:STATES[statusOf(e)].n,
   spaceLabel:e.companyId?(window.companyName?companyName(e.companyId):"已归属空间"):"未归属空间",
   bossLabel:bossName(e),
   model:modelDisplay(e.model),backupModel:modelDisplay(e.backupModel),
@@ -11011,7 +11011,7 @@ function companySnapshot(c){
   groups:Object.keys(groups).map(function(d){return{dept:d,
    members:groups[d].map(function(id){var b=badgeOf(id),av=memberAvatar(id);
     return{id:id,name:memberName(id),avatarSrc:av.src,avatarAlt:av.alt,
-     badgeLabel:b.n,badgeColor:b.c}})}}),
+     status:statusOf(emp(id)),badgeLabel:b.n,badgeColor:b.c}})}}),
   tasks:c.tasks.map(function(t){return{text:t.text,done:!!t.done,
    ownerName:t.owner?memberName(t.owner):""}}),
   acts:c.acts.slice().reverse().map(function(a){return{t:a.t,text:a.text}}),
@@ -11569,7 +11569,7 @@ function popup(e,amount,threshold){
  var av=null;try{av=(typeof avatarAsset==="function"&&e)?avatarAsset(e):null}catch(err){}
  return jcNotifyToast({title:"预算提醒"+(e?" · "+String(e.name||""):""),
   body:"本月已用 "+fmt(amount)+"，超过提醒阈值 "+fmt(threshold)+"。已继续干活，不会中断。",
-  avatarSrc:av?av.src:"",avatarAlt:av?av.alt:"",actionLabel:"查看用量",
+  avatarSrc:av?av.src:"",avatarAlt:av?av.alt:"",status:statusOf(e),actionLabel:"查看用量",
   secondaryLabel:"知道了",alert:true,ttl:20000,
   onAction:function(){if(document.body.classList.contains("mobile")&&typeof phShow==="function")phShow("settings");
    else if(typeof show==="function")show("settings");if(window.setGroup)setGroup("usage")}});
@@ -15937,14 +15937,14 @@ function takeToast(id){var i=toasts.findIndex(function(t){return t.id===id});
  if(i<0)return null;var t=toasts.splice(i,1)[0];renderToasts();return t}
 function renderToasts(){var isl=notifyBoot();if(!isl)return;
  isl.renderToasts("notifyStack",toasts.map(function(t){return {id:t.id,title:t.title+(t.count>1?"（×"+t.count+"）":""),
-  body:t.body,avatarSrc:t.avatarSrc,avatarAlt:t.avatarAlt,
+  body:t.body,avatarSrc:t.avatarSrc,avatarAlt:t.avatarAlt,status:t.status,
   actionLabel:t.actionLabel,secondaryLabel:t.secondaryLabel,alert:!!t.alert}}))}
 /* 通知 toast 单通道：员工事件/预算/后端通知都走这里，notify island 渲染。 */
 window.jcNotifyToast=function(o){var level=o.level||(o.alert?"error":"info");
  var dup=toasts.filter(function(x){return x.title===(o.title||"通知")&&x.body===(o.body||"")})[0];
  if(dup){dup.count=(dup.count||1)+1;renderToasts();return true}
  var t={id:"nt"+(++toastSeq),title:o.title||"通知",
-  body:o.body||"",avatarSrc:o.avatarSrc||"",avatarAlt:o.avatarAlt||"",
+  body:o.body||"",avatarSrc:o.avatarSrc||"",avatarAlt:o.avatarAlt||"",status:o.status||"idle",
   actionLabel:o.actionLabel||"",secondaryLabel:o.secondaryLabel||"",
   alert:!!o.alert||level==="error",level:level,count:1,onAction:o.onAction||null};
  toasts.push(t);
