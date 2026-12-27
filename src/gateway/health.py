@@ -24,6 +24,14 @@ from concurrent.futures import ThreadPoolExecutor
 
 from ..security import get_api_key_manager, get_jwt_handler, get_encryption_manager
 from ..common.redaction import redact_log_text
+from ..common.refresh_value import (
+    backoff_active,
+    clean_dependency_check,
+    in_flight,
+    refresh_timeout,
+    snapshot_age,
+    snapshot_dict,
+)
 from ..observability.boot_report import display_path
 from ..gateway.rate_limiter import get_rate_limiter
 from ..gateway.contract import API_CONTRACT_VERSION
@@ -74,6 +82,7 @@ async def _run_in_pool(pool, fn, timeout: float):
     超时的那次结果被丢弃，调用方快速失败；池隔离保证长占只堵
     自己那一类，不饿死探针。
     """
+    timeout = refresh_timeout(timeout, _PROBE_TIMEOUT_SECONDS)
     loop = asyncio.get_running_loop()
     future = loop.run_in_executor(pool, fn)
     try:
@@ -113,6 +122,7 @@ async def _run_control(key: str, fn, timeout: float):
                         del _control_inflight[_key]
 
             future.add_done_callback(_clear)
+    timeout = refresh_timeout(timeout, _PROBE_TIMEOUT_SECONDS)
     loop = asyncio.get_running_loop()
     wrapped = asyncio.wrap_future(future, loop=loop)
     try:
@@ -243,21 +253,25 @@ def _provider_snapshot_for_probe() -> Dict[str, Any]:
     global _provider_snapshot, _provider_snapshot_at
     global _provider_refresh_in_flight
     with _provider_snapshot_lock:
-        age = time.time() - _provider_snapshot_at
-        if _provider_snapshot and age <= _PROVIDER_SNAPSHOT_TTL:
-            return dict(_provider_snapshot)
-        if _provider_refresh_in_flight:
-            return dict(_provider_snapshot) if _provider_snapshot else {
+        current = snapshot_dict(_provider_snapshot)
+        age = snapshot_age(_provider_snapshot_at, time.time())
+        if current and age is not None and age <= _PROVIDER_SNAPSHOT_TTL:
+            return current
+        if in_flight(_provider_refresh_in_flight):
+            return current or {
                 "type": "unknown", "mode": "unknown", "simulated": False}
         _provider_refresh_in_flight = True
     try:
         from ..ai.providers import ai_provider_status
 
-        snapshot = ai_provider_status()
+        snapshot = snapshot_dict(ai_provider_status())
+        if not snapshot:
+            snapshot = {"type": "unknown", "mode": "unknown",
+                        "simulated": False}
     except Exception:  # pragma: no cover - 配置读失败不该让探针失败
         snapshot = {"type": "unknown", "mode": "unknown", "simulated": False}
     with _provider_snapshot_lock:
-        _provider_snapshot = dict(snapshot)
+        _provider_snapshot = snapshot
         _provider_snapshot_at = time.time()
         _provider_refresh_in_flight = False
         return dict(_provider_snapshot)
@@ -289,11 +303,7 @@ _dependency_snapshot_lock = threading.Lock()
 def _copy_dependency_check(
     check: Optional[Dict[str, Any]],
 ) -> Optional[Dict[str, Any]]:
-    if check is None:
-        return None
-    copied = dict(check)
-    copied["missing"] = [dict(item) for item in check.get("missing") or []]
-    return copied
+    return clean_dependency_check(check)
 
 
 def _dependency_snapshot_for_probe() -> tuple:
@@ -307,18 +317,14 @@ def _dependency_snapshot_for_probe() -> tuple:
     global _dependency_refresh_in_flight, _dependency_refresh_failed_at
     with _dependency_snapshot_lock:
         now = time.time()
-        age = (
-            round(now - _dependency_snapshot_at, 1)
-            if _dependency_snapshot_at else None
-        )
-        if _dependency_snapshot is not None and age is not None \
-                and age <= _DEPENDENCY_SNAPSHOT_TTL:
+        judged_age = snapshot_age(_dependency_snapshot_at, now)
+        age = round(judged_age, 1) if judged_age is not None else None
+        if _copy_dependency_check(_dependency_snapshot) is not None \
+                and age is not None and age <= _DEPENDENCY_SNAPSHOT_TTL:
             return _copy_dependency_check(_dependency_snapshot), False, age
-        if _dependency_refresh_in_flight or (
-            _dependency_refresh_failed_at
-            and now - _dependency_refresh_failed_at
-            <= _DEPENDENCY_SNAPSHOT_TTL
-        ):
+        if in_flight(_dependency_refresh_in_flight) or backoff_active(
+                _dependency_refresh_failed_at, now,
+                _DEPENDENCY_SNAPSHOT_TTL):
             return _copy_dependency_check(_dependency_snapshot), True, age
         _dependency_refresh_in_flight = True
     try:
@@ -333,15 +339,25 @@ def _dependency_snapshot_for_probe() -> tuple:
         with _dependency_snapshot_lock:
             _dependency_refresh_in_flight = False
             _dependency_refresh_failed_at = time.time()
-            age = (
-                round(time.time() - _dependency_snapshot_at, 1)
-                if _dependency_snapshot_at else None
-            )
+            judged_age = snapshot_age(
+                _dependency_snapshot_at, time.time())
+            age = (round(judged_age, 1)
+                   if judged_age is not None else None)
             return _copy_dependency_check(_dependency_snapshot), True, age
+    cleaned = _copy_dependency_check(check)
     with _dependency_snapshot_lock:
-        _dependency_snapshot = _copy_dependency_check(check)
-        _dependency_snapshot_at = time.time()
         _dependency_refresh_in_flight = False
+        if cleaned is None:
+            # Non-dict check: unknown, back off; never fake healthy
+            # and never leave single-flight stuck.
+            _dependency_refresh_failed_at = time.time()
+            judged_age = snapshot_age(
+                _dependency_snapshot_at, time.time())
+            age = (round(judged_age, 1)
+                   if judged_age is not None else None)
+            return _copy_dependency_check(_dependency_snapshot), True, age
+        _dependency_snapshot = cleaned
+        _dependency_snapshot_at = time.time()
         _dependency_refresh_failed_at = 0.0
         return _copy_dependency_check(_dependency_snapshot), False, 0.0
 
@@ -349,10 +365,8 @@ def _dependency_snapshot_for_probe() -> tuple:
 def _dependency_snapshot_memory() -> tuple:
     """纯内存读依赖快照（刷新超时兜底）：不触发任何 I/O/IPC。"""
     with _dependency_snapshot_lock:
-        age = (
-            round(time.time() - _dependency_snapshot_at, 1)
-            if _dependency_snapshot_at else None
-        )
+        judged_age = snapshot_age(_dependency_snapshot_at, time.time())
+        age = round(judged_age, 1) if judged_age is not None else None
         return _copy_dependency_check(_dependency_snapshot), True, age
 
 
@@ -370,13 +384,12 @@ def _build_info_snapshot_for_probe() -> Dict[str, Any]:
     global _build_info_snapshot, _build_info_refresh_in_flight
     global _build_info_refresh_failed_at
     with _build_info_snapshot_lock:
-        if _build_info_snapshot is not None:
-            return dict(_build_info_snapshot)
-        if _build_info_refresh_in_flight or (
-            _build_info_refresh_failed_at
-            and time.time() - _build_info_refresh_failed_at
-            <= _BUILD_INFO_RETRY_SECONDS
-        ):
+        current = snapshot_dict(_build_info_snapshot)
+        if current:
+            return current
+        if in_flight(_build_info_refresh_in_flight) or backoff_active(
+                _build_info_refresh_failed_at, time.time(),
+                _BUILD_INFO_RETRY_SECONDS):
             return {}
         _build_info_refresh_in_flight = True
     try:
@@ -390,9 +403,13 @@ def _build_info_snapshot_for_probe() -> Dict[str, Any]:
             _build_info_refresh_in_flight = False
             _build_info_refresh_failed_at = time.time()
         return {}
+    cleaned = snapshot_dict(info)
     with _build_info_snapshot_lock:
-        _build_info_snapshot = dict(info)
         _build_info_refresh_in_flight = False
+        if not cleaned:
+            _build_info_refresh_failed_at = time.time()
+            return {}
+        _build_info_snapshot = cleaned
         _build_info_refresh_failed_at = 0.0
         return dict(_build_info_snapshot)
 
@@ -400,7 +417,7 @@ def _build_info_snapshot_for_probe() -> Dict[str, Any]:
 def _build_info_snapshot_memory() -> Dict[str, Any]:
     """纯内存读构建信息快照（刷新超时兜底）。"""
     with _build_info_snapshot_lock:
-        return dict(_build_info_snapshot) if _build_info_snapshot else {}
+        return snapshot_dict(_build_info_snapshot)
 
 
 def _dependency_snapshot_peek() -> tuple:
@@ -413,18 +430,15 @@ def _dependency_snapshot_peek() -> tuple:
     """
     with _dependency_snapshot_lock:
         now = time.time()
-        age = (
-            round(now - _dependency_snapshot_at, 1)
-            if _dependency_snapshot_at else None
-        )
+        judged_age = snapshot_age(_dependency_snapshot_at, now)
+        age = round(judged_age, 1) if judged_age is not None else None
         check = _copy_dependency_check(_dependency_snapshot)
         stale = check is None or age is None \
             or age > _DEPENDENCY_SNAPSHOT_TTL
-        needs_refresh = stale and not _dependency_refresh_in_flight \
-            and not (
-                _dependency_refresh_failed_at
-                and now - _dependency_refresh_failed_at
-                <= _DEPENDENCY_SNAPSHOT_TTL)
+        needs_refresh = stale and not in_flight(
+            _dependency_refresh_in_flight) and not backoff_active(
+                _dependency_refresh_failed_at, now,
+                _DEPENDENCY_SNAPSHOT_TTL)
     if needs_refresh:
         try:
             _REFRESH_POOL.submit(_dependency_snapshot_for_probe)
@@ -440,12 +454,13 @@ def _build_info_snapshot_peek() -> Dict[str, Any]:
     如实回空（commit/build_time 为 None），刷新落地后下一轮可见。
     """
     with _build_info_snapshot_lock:
-        if _build_info_snapshot is not None:
-            return dict(_build_info_snapshot)
-        needs_refresh = not _build_info_refresh_in_flight and not (
-            _build_info_refresh_failed_at
-            and time.time() - _build_info_refresh_failed_at
-            <= _BUILD_INFO_RETRY_SECONDS)
+        current = snapshot_dict(_build_info_snapshot)
+        if current:
+            return current
+        needs_refresh = not in_flight(
+            _build_info_refresh_in_flight) and not backoff_active(
+                _build_info_refresh_failed_at, time.time(),
+                _BUILD_INFO_RETRY_SECONDS)
     if needs_refresh:
         try:
             _REFRESH_POOL.submit(_build_info_snapshot_for_probe)

@@ -56,6 +56,7 @@ from urllib.parse import urlparse
 
 from src.common.idna_host import to_ascii_hostname
 from src.common.iso_time import parse_iso_datetime
+from src.common.refresh_value import allowlist_cache_or_none
 
 _logger = logging.getLogger(__name__)
 
@@ -456,7 +457,13 @@ def load_owner_allowlist() -> Tuple[Set[str], List[Dict[str, Optional[str]]]]:
             and _ALLOWLIST_CACHE.get("mtime") == mtime
             and _ALLOWLIST_CACHE.get("size") == size
         ):
-            return set(_ALLOWLIST_CACHE["hosts"]), list(_ALLOWLIST_CACHE["entries"])  # type: ignore[arg-type]
+            cached = allowlist_cache_or_none(
+                _ALLOWLIST_CACHE.get("hosts"),
+                _ALLOWLIST_CACHE.get("entries"))
+            if cached is not None:
+                return cached
+            # Garbage cache shape: reload from file (fail-closed),
+            # never split a bare-string hosts into characters.
         hosts, entries = _load_owner_allowlist_uncached(path)
         _ALLOWLIST_CACHE.update(
             {"path": path, "mtime": mtime, "size": size, "hosts": frozenset(hosts), "entries": entries}

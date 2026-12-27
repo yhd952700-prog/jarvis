@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from src.common.poll_value import poll_now_or_raise
+from src.common.refresh_value import decimal_or_none, quantity_or_none
 
 logger = logging.getLogger("jarvis.external_requests")
 
@@ -584,82 +585,153 @@ def _refresh_flags(profile: Dict[str, Any],
 
     旧实现只看登记时算好的 below_floor：登记后抬高底线、改目录
     成本，旧草稿照样建审批。审批/同步前必须先过这里。
+    形状判定（refresh-check）：篡改账本的容器 floor/qty/margin/
+    catalog 行曾崩整面、容器币种 repr 骑行进 flags；现判定后
+    无法复核一律标红 fail-closed，不崩不回吐。
     """
-    floor = Decimal(profile["floor_margin"])
-    catalog = {i["sku"]: i for i in profile["catalog"]}
+    if not isinstance(req, dict):
+        return
     flags: List[str] = []
     below = False
-    for ln in req["lines"]:
-        item = catalog.get(ln["sku"])
+
+    def _block(message: str) -> None:
+        nonlocal below
+        below = True
+        flags.append(message)
+
+    if not isinstance(profile, dict):
+        req["flags"] = ["目录配置形状非法，草稿价无法复核，"
+                        "标红交负责人，审批拦截。"]
+        req["below_floor"] = True
+        return
+    floor = decimal_or_none(profile.get("floor_margin"))
+    if floor is None or not (Decimal("0") <= floor < Decimal("1")):
+        req["flags"] = ["毛利底线配置非法，草稿价无法复核，"
+                        "标红交负责人，审批拦截。"]
+        req["below_floor"] = True
+        return
+    catalog: Dict[str, Dict[str, Any]] = {}
+    raw_catalog = profile.get("catalog")
+    if not isinstance(raw_catalog, list):
+        _block("目录形状非法，草稿价无法按当前目录复核，"
+               "标红交负责人，审批拦截。")
+    else:
+        for row in raw_catalog:
+            sku = row.get("sku") if isinstance(row, dict) else None
+            if not isinstance(sku, str) or not sku.strip():
+                _block("目录含非法条目，草稿价无法完整复核，"
+                       "标红交负责人，审批拦截。")
+                continue
+            catalog[sku] = row
+    raw_lines = req.get("lines")
+    if not isinstance(raw_lines, list):
+        _block("草稿行形状非法，无法复核，标红交负责人，审批拦截。")
+        req["flags"] = flags
+        req["below_floor"] = True
+        return
+    for ln in raw_lines:
+        if not isinstance(ln, dict):
+            _block("草稿含非法行，无法复核，标红交负责人，审批拦截。")
+            continue
+        raw_name = ln.get("name")
+        name = (raw_name.strip()[:128]
+                if isinstance(raw_name, str) and raw_name.strip()
+                else "未命名行")
+        sku = ln.get("sku")
+        item = catalog.get(sku) if isinstance(sku, str) else None
+        qty = quantity_or_none(ln.get("qty"))
         if item is None:
             # Catalog line removed since drafting: price/margin/
             # MOQ can no longer be rechecked against the current
             # profile, so the stale snapshot must not carry the
             # draft into approval / ready_to_send (fail-closed).
-            below = True
-            flags.append(
-                f"{ln['name']}：目录行已不存在，草稿价无法按当前"
-                "目录复核，标红交负责人，审批拦截。")
-        if item is not None:
-            ln["moq"] = item["moq"]
-            ln["moq_ok"] = ln["qty"] >= item["moq"]
+            _block(f"{name}：目录行已不存在，草稿价无法按当前"
+                   "目录复核，标红交负责人，审批拦截。")
+        else:
+            moq = quantity_or_none(item.get("moq"))
+            if qty is None or moq is None:
+                ln["moq_ok"] = False
+                _block(f"{name}：数量或起订量形状非法，无法复核，"
+                       "标红交负责人，审批拦截。")
+            else:
+                ln["moq"] = item["moq"]
+                ln["moq_ok"] = qty >= moq
             if ln.get("unit_price") is not None:
-                margin = _recompute_margin(
-                    profile, item, ln["qty"], ln["unit_price"])
+                price = decimal_or_none(ln.get("unit_price"))
+                margin = None
+                if price is not None and qty is not None:
+                    try:
+                        margin = decimal_or_none(_recompute_margin(
+                            profile, item, ln["qty"],
+                            ln["unit_price"]))
+                    except Exception:  # noqa: BLE001 - 复核失败标红
+                        margin = None
                 if margin is not None:
-                    ln["margin"] = margin
+                    ln["margin"] = str(margin)
                 else:
-                    # Priced line whose margin cannot be
-                    # recomputed now (no cost / adapter without
-                    # margin_at): the floor gate is unverifiable,
-                    # never trust the drafting-time snapshot.
-                    below = True
-                    flags.append(
-                        f"{ln['name']}：草稿价毛利无法按当前目录"
-                        "复核（成本/适配器缺失），标红交负责人，"
-                        "审批拦截。")
-            if ln.get("target_price") and ln.get(
-                    "target_currency", "USD") == "USD":
-                tm = _recompute_margin(
-                    profile, item, ln["qty"], ln["target_price"])
+                    _block(f"{name}：草稿价毛利无法按当前目录"
+                           "复核（成本/适配器缺失），标红交负责人，"
+                           "审批拦截。")
+            target_price = decimal_or_none(ln.get("target_price"))
+            if target_price is not None and ln.get(
+                    "target_currency", "USD") == "USD" \
+                    and qty is not None:
+                try:
+                    tm = decimal_or_none(_recompute_margin(
+                        profile, item, ln["qty"],
+                        ln["target_price"]))
+                except Exception:  # noqa: BLE001 - 复核失败标红
+                    tm = None
                 if tm is not None:
-                    ln["target_margin"] = tm
-                    ln["target_below_floor"] = \
-                        Decimal(tm) < floor
-        if ln.get("target_currency") not in (None, "USD"):
+                    ln["target_margin"] = str(tm)
+                    ln["target_below_floor"] = tm < floor
+        currency = ln.get("target_currency")
+        if currency not in (None, "USD"):
+            shown = (currency.strip()[:16]
+                     if isinstance(currency, str) and currency.strip()
+                     else "非法币种")
+            _block(f"{name}：客户目标价币种 {shown} 非 USD，"
+                   "未换算，标红交负责人，审批拦截。")
+        excluded = ln.get("excluded_reason")
+        if isinstance(excluded, str) and excluded.strip():
+            flags.append(f"{name}：{excluded.strip()[:256]}")
+        if ln.get("raised_to_floor") is True:
+            price = decimal_or_none(ln.get("unit_price"))
+            flags.append(
+                f"{name}：阶梯价净利率低于 {floor * 100:.0f}% "
+                f"底线，已抬至底线价 USD "
+                f"{price if price is not None else '未知'}，请确认。")
+        if ln.get("target_below_floor") is True:
             below = True
+            target_price = decimal_or_none(ln.get("target_price"))
+            target_margin = decimal_or_none(ln.get("target_margin"))
             flags.append(
-                f"{ln['name']}：客户目标价币种 "
-                f"{ln['target_currency']} 非 USD，未换算，标红交"
-                "负责人，审批拦截。")
-        if ln.get("excluded_reason"):
-            flags.append(f"{ln['name']}：{ln['excluded_reason']}")
-        if ln.get("raised_to_floor"):
-            flags.append(
-                f"{ln['name']}：阶梯价净利率低于 "
-                f"{floor * 100:.0f}% 底线，已抬至底线价 "
-                f"USD {ln['unit_price']}，请确认。")
-        if ln.get("target_below_floor"):
-            below = True
-            flags.append(
-                f"{ln['name']}：客户目标价 USD {ln['target_price']} "
-                f"净利率 {ln['target_margin']}，破 "
-                f"{floor * 100:.0f}% 毛利底线，标红交负责人，"
+                f"{name}：客户目标价 USD "
+                f"{target_price if target_price is not None else '未知'} "
+                f"净利率 "
+                f"{target_margin if target_margin is not None else '未知'}，"
+                f"破 {floor * 100:.0f}% 毛利底线，标红交负责人，"
                 "不得按目标价回复。")
-        if ln.get("margin") is not None and \
-                Decimal(str(ln["margin"])) < floor:
+        margin = decimal_or_none(ln.get("margin"))
+        if ln.get("margin") is not None and margin is None:
+            _block(f"{name}：草稿价净利率形状非法，无法复核，"
+                   "标红交负责人，审批拦截。")
+        elif margin is not None and margin < floor:
             below = True
+            price = decimal_or_none(ln.get("unit_price"))
             flags.append(
-                f"{ln['name']}：草稿价 USD {ln['unit_price']} "
-                f"净利率 {ln['margin']} 破 {floor * 100:.0f}% "
+                f"{name}：草稿价 USD "
+                f"{price if price is not None else '未知'} "
+                f"净利率 {margin} 破 {floor * 100:.0f}% "
                 "毛利底线，标红交负责人，审批拦截。")
-        if not ln.get("moq_ok", True):
+        if ln.get("moq_ok") is False and qty is not None:
+            moq = quantity_or_none(ln.get("moq"))
+            if moq is not None:
+                flags.append(
+                    f"{name}：数量 {qty} 低于起订量 {moq}。")
+        if ln.get("qty_assumed") is True and qty is not None:
             flags.append(
-                f"{ln['name']}：数量 {ln['qty']} 低于起订量 "
-                f"{ln['moq']}。")
-        if ln.get("qty_assumed"):
-            flags.append(
-                f"{ln['name']}：询盘未写数量，按起订量 {ln['qty']} "
+                f"{name}：询盘未写数量，按起订量 {qty} "
                 "估算报价，回复前请确认。")
     req["flags"] = flags
     req["below_floor"] = below
