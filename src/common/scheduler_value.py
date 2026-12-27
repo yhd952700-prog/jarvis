@@ -216,3 +216,31 @@ def payload_text_or_empty(value: Any) -> str:
 
     return json.dumps(_json_obj_or_empty(value),
                       ensure_ascii=False, sort_keys=True)
+
+
+# --- schedule-check-b: dual-engine schedule contract shapes ---
+# Envelope/build/unwrap judgement delegates to failure_value
+# (existing sole authority); no second copy here. Garbage
+# fails closed neutral, container repr never rides IPC.
+
+def judged_schedule_space(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_schedule_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_schedule_params(value: Any) -> Optional[dict]:
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def schedule_error_parts(error: Any, fallback: str) -> dict:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = fallback
+    return parts

@@ -44,30 +44,30 @@ transport only."""
 from __future__ import annotations
 
 from collections.abc import Mapping
+import re
 from pathlib import Path
 from typing import Any
 
-from .computer import Transport
+from .computer import (
+    SidecarUnavailableError,
+    Transport,
+    require_space_id,
+)
 from .contract import (
+    GLOBAL_SPACE,
     CoreClient,
     CoreContract,
     CoreContractError,
     CoreRefusalError,
-    GLOBAL_SPACE,
-    envelope_space_id,
-    build_request as _build_request,
     default_ts_core_path as _default_ts_core_path,
     make_default_client,
     oneshot_client as _oneshot_client,
     sidecar_core_path,
-    sidecar_transport as _sidecar_transport,
-    supervisor_transport,
-    unwrap_response as _unwrap_response,
 )
 
 # 公开再导出面：调用方/测试经本模块导入这两个名字（见 src/ai、
 # src/intel、tests/test_dual_engine_*）；显式登记防误删。
-_PUBLIC_RE_EXPORTS = (GLOBAL_SPACE, envelope_space_id)
+_PUBLIC_RE_EXPORTS = (GLOBAL_SPACE,)
 
 METHODS = frozenset({
     "parse_natural_schedule",
@@ -96,17 +96,51 @@ _SPEC = CoreContract(
 )
 
 
+def envelope_space_id(space_id: Any) -> str:
+    """Envelope Space: judged explicit space, else global bucket."""
+    from src.common.scheduler_value import judged_schedule_space
+    return judged_schedule_space(space_id) or GLOBAL_SPACE
+
+
 def build_request(
     method: str,
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    return _build_request(_SPEC, method, space_id, params)
+    from src.common.scheduler_value import (
+        judged_schedule_method, judged_schedule_params,
+        judged_schedule_space)
+    judged_method = judged_schedule_method(method, METHODS)
+    if judged_method is None:
+        raise NaturalScheduleContractError(
+            "unknown natural schedule method")
+    judged_params = judged_schedule_params(params)
+    if judged_params is None:
+        raise NaturalScheduleContractError(
+            "natural schedule params must be a mapping")
+    judged_space = judged_schedule_space(space_id)
+    if judged_space is None:
+        raise NaturalScheduleContractError(
+            "natural schedule space_id is required")
+    return {
+        "method": judged_method,
+        "space_id": require_space_id(judged_space),
+        "params": judged_params,
+    }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    return _unwrap_response(_SPEC, response)
+    from src.common.scheduler_value import schedule_error_parts
+    if isinstance(response, Mapping) and response.get("ok") is True:
+        return response.get("result")
+    error = response.get("error") \
+        if isinstance(response, Mapping) else None
+    parts = schedule_error_parts(error, "natural schedule core refused")
+    if parts["name"] == "NaturalScheduleError" and parts["reason"]:
+        raise NaturalScheduleRefusalError(parts["reason"], parts["message"])
+    raise NaturalScheduleContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class NaturalScheduleClient(CoreClient):
@@ -114,15 +148,67 @@ class NaturalScheduleClient(CoreClient):
 
     SPEC = _SPEC
 
+    def call(self, method: str, space_id: str,
+             params: Mapping[str, Any] | None = None) -> Any:
+        request = build_request(method, space_id, params)
+        try:
+            response = self._transport(request)
+        except Exception as exc:
+            from .computer import ComputerContractError
+            if isinstance(exc, ComputerContractError):
+                raise
+            raise SidecarUnavailableError(
+                "natural schedule sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        return unwrap_response(response)
+
 
 def sidecar_transport(sidecar: Any) -> Transport:
     """Adapt the single sidecar supervisor/client to the envelope
-    (IPC ``routines.natural``); see contract.sidecar_transport."""
-    return _sidecar_transport(_SPEC, sidecar)
+    (IPC ``routines.natural``); garbage never reaches the sidecar."""
+
+    def transport(request: dict[str, Any]) -> dict[str, Any]:
+        from src.common.scheduler_value import (
+            judged_schedule_method, judged_schedule_params,
+            judged_schedule_space, schedule_error_parts)
+        space_id = judged_schedule_space(request.get("space_id")) \
+            if isinstance(request, Mapping) else None
+        if not space_id:
+            raise SidecarUnavailableError(
+                "natural schedule op has no IPC envelope without a Space")
+        try:
+            outcome = sidecar.call(
+                "routines.natural",
+                {"space_id": space_id,
+                 "op": judged_schedule_method(
+                     request.get("method"), METHODS) or "",
+                 "payload": judged_schedule_params(
+                     request.get("params")) or {}},
+                space_id=space_id)
+        except Exception as exc:
+            message = str(getattr(exc, "message", exc))
+            match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$",
+                             message, re.S)
+            if match and match.group(1) == "NaturalScheduleError":
+                return {"ok": False, "error": schedule_error_parts({
+                    "name": "NaturalScheduleError",
+                    "reason": match.group(2),
+                    "message": match.group(3)},
+                    "natural schedule core refused")}
+            raise SidecarUnavailableError(
+                "natural schedule sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "natural schedule sidecar unavailable: malformed outcome")
+        return {"ok": True, "result": outcome["outcome"]}
+
+    return transport
 
 
 def _supervisor_transport(request: dict[str, Any]) -> dict[str, Any]:
-    return supervisor_transport(_SPEC, request)
+    from .computer import ensure_default_supervisor
+    return sidecar_transport(ensure_default_supervisor())(request)
 
 
 _default_client: NaturalScheduleClient | None = None

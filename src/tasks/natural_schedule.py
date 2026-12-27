@@ -84,7 +84,10 @@ def parse_natural_schedule(
     if (
         not isinstance(outcome, dict)
         or not isinstance(outcome.get("cron"), str)
+        or not outcome["cron"]
+        or len(outcome["cron"]) > 100
         or not isinstance(outcome.get("description"), str)
+        or len(outcome["description"]) > 500
     ):
         raise NaturalScheduleUnavailable(
             "例程时间核心返回了无效结果（fail-closed）"

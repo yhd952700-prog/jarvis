@@ -233,7 +233,9 @@ def scheduler_now(scheduler: Any) -> datetime:
 def _allow_network(explicit: bool | None) -> bool:
     if explicit is not None:
         _weekly_judge("allow_network", {"explicit_present": True})
-        return explicit
+        # Only a real True opens the network; "false"/1/container
+        # payload values must never read as permission.
+        return explicit is True
     normalized = os.environ.get(
         "JARVIS_INTEL_ALLOW_NETWORK", "").strip().lower()
     verdict = _weekly_judge("allow_network", {
