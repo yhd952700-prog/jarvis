@@ -122,15 +122,21 @@ def _events_for_approval(audit_store, approval_id: str, run_id: str, action: str
 
 
 def _event_fact(event: Dict[str, Any]) -> Dict[str, Any]:
-    """The event facts the TS core judges on (ref fields + decision)."""
+    """The event facts the TS core judges on (ref fields + decision).
+
+    Audit-check 20261227: every fact judged by audit_value;
+    garbage reads None, never rides (secret containers included).
+    """
+    from src.common.audit_value import (
+        decision_or_none, judged_epoch, judged_seq, token_or_none)
     details = event.get("details")
     return {
-        "event_id": event.get("event_id"),
-        "seq": event.get("seq"),
-        "event_hash": event.get("event_hash"),
-        "timestamp": event.get("timestamp"),
-        "correlation_id": event.get("correlation_id"),
-        "decision": details.get("decision")
+        "event_id": token_or_none(event.get("event_id")),
+        "seq": judged_seq(event.get("seq")),
+        "event_hash": token_or_none(event.get("event_hash")),
+        "timestamp": judged_epoch(event.get("timestamp")),
+        "correlation_id": token_or_none(event.get("correlation_id")),
+        "decision": decision_or_none(details.get("decision"))
         if isinstance(details, dict) else None,
     }
 
@@ -182,14 +188,15 @@ def _approval_fact(audit_store, approval: Dict[str, Any]) -> Dict[str, Any]:
     approval_id = approval_id if isinstance(approval_id, str) else ""
     run_id = approval.get("run_id")
     run_id = run_id if isinstance(run_id, str) else ""
+    from src.common.audit_value import (
+        approval_status_or_none, judged_epoch, token_or_none)
     return {
-        "approval_id": approval.get("approval_id"),
-        "run_id": approval.get("run_id"),
-        "status": approval.get("status"),
-        "decided_by": approval.get("decided_by"),
-        "decided_at": approval.get("decided_at"),
-        "kind": approval.get("kind")
-        if isinstance(approval.get("kind"), str) else "",
+        "approval_id": token_or_none(approval.get("approval_id")),
+        "run_id": token_or_none(approval.get("run_id")),
+        "status": approval_status_or_none(approval.get("status")),
+        "decided_by": token_or_none(approval.get("decided_by")),
+        "decided_at": judged_epoch(approval.get("decided_at")),
+        "kind": token_or_none(approval.get("kind")) or "",
         "events": {
             group: [
                 _event_fact(event)
@@ -268,18 +275,14 @@ def reconcile_approval_audit(
             "error": type(exc).__name__,
         }
     try:
-        coverage = audit_store.verification_coverage()
-        if not isinstance(coverage, dict):
+        from src.common.audit_value import judged_coverage
+        chain_coverage = judged_coverage(
+            audit_store.verification_coverage())
+        if chain_coverage is None:
             raise ValueError("garbage verification coverage")
-        chain_coverage: Dict[str, Any] = {
-            "tail_seq": coverage.get("tail_seq"),
-            "covered_through": coverage.get("covered_through"),
-            "uncovered_events": coverage.get("uncovered_events"),
-            "coverage_ratio": coverage.get("coverage_ratio"),
-            "checkpoint_count": coverage.get("checkpoint_count"),
-        }
     except Exception as exc:  # noqa: BLE001 - coverage failure must not kill the run
-        chain_coverage = {"error": f"{type(exc).__name__}: {exc}"}
+        # Type name only: exception text can carry secrets.
+        chain_coverage = {"error": type(exc).__name__}
 
     verdict = client.call(
         "reconcile",
@@ -290,8 +293,8 @@ def reconcile_approval_audit(
             "chain_coverage": chain_coverage,
         },
     )
-    if not isinstance(verdict, dict) or not all(
-            key in verdict for key in ("totals", "gaps", "counts", "chain")):
+    from src.common.audit_value import verdict_ok
+    if not verdict_ok(verdict):
         raise ValueError("garbage reconciliation verdict")
     return {
         "generated_at": generated_at,
@@ -311,6 +314,9 @@ def default_report_path(data_dir: Optional[str] = None) -> str:
         data_dir = os.environ.get("JARVIS_DATA_DIR") or os.path.join(
             os.path.expanduser("~"), ".jarvis", "data"
         )
+    from src.common.audit_value import report_dir_or_none
+    if report_dir_or_none(data_dir) is None:
+        raise ValueError("garbage report data_dir")
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     return os.path.join(data_dir, f"audit-reconciliation-{stamp}.json")
 

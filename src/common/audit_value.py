@@ -342,3 +342,81 @@ def db_path_or_none(value: Any) -> Optional[str]:
     if not isinstance(value, str) or not value.strip() or "\x00" in value:
         return None
     return value
+
+
+# --- audit-check 20261227: reconciliation fact shapes ---
+_APPROVAL_STATUSES = ("approved", "rejected", "pending", "expired")
+_DECISIONS = ("approved", "rejected")
+
+
+def judged_seq(value: Any) -> Optional[int]:
+    """Chain seq: real non-negative int only, garbage reads None."""
+    num = strict_int(value)
+    return num if num is not None and num >= 0 else None
+
+
+def judged_epoch(value: Any) -> Optional[float]:
+    """Finite epoch seconds only; NaN/inf/containers read None."""
+    return epoch_or_none(value)
+
+
+def approval_status_or_none(value: Any) -> Optional[str]:
+    return vocab_or_none(value, _APPROVAL_STATUSES)
+
+
+def decision_or_none(value: Any) -> Optional[str]:
+    return vocab_or_none(value, _DECISIONS)
+
+
+def judged_coverage(value: Any) -> Optional[dict]:
+    """Verification coverage facts judged; garbage reads None."""
+    if not isinstance(value, dict):
+        return None
+    ratio = value.get("coverage_ratio")
+    if ratio is not None:
+        if isinstance(ratio, bool) or not isinstance(ratio, (int, float)):
+            return None
+        ratio = float(ratio)
+        if ratio != ratio or ratio in (float("inf"), float("-inf")) \
+                or not 0.0 <= ratio <= 1.0:
+            return None
+    out = {}
+    for key in ("tail_seq", "covered_through", "uncovered_events",
+                "checkpoint_count"):
+        raw = value.get(key)
+        out[key] = None if raw is None else judged_seq(raw)
+        if raw is not None and out[key] is None:
+            return None
+    out["coverage_ratio"] = ratio
+    return out
+
+
+def verdict_ok(value: Any) -> bool:
+    """TS reconcile verdict shape: dict totals/counts/chain, list gaps,
+    real non-negative int counts; garbage never reads as a report."""
+    if not isinstance(value, dict):
+        return False
+    if not all(isinstance(value.get(k), dict)
+               for k in ("totals", "counts", "chain")):
+        return False
+    if not isinstance(value.get("gaps"), list):
+        return False
+    for key in ("critical", "warning", "total"):
+        num = strict_int(value["counts"].get(key))
+        if num is None or num < 0:
+            return False
+    for val in value["totals"].values():
+        num = strict_int(val)
+        if num is None or num < 0:
+            return False
+    return all(isinstance(g, dict) for g in value["gaps"])
+
+
+def report_dir_or_none(value: Any) -> Optional[str]:
+    """Report directory: bounded non-empty text, no NUL/control."""
+    if not isinstance(value, str) or not value.strip() \
+            or len(value) > 4096 or "\x00" in value:
+        return None
+    if any(_unsafe(c) for c in value):
+        return None
+    return value
