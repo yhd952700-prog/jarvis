@@ -28,6 +28,12 @@ from typing import Any, Dict, List, Optional, TextIO
 from src.common.chunking import chunked_batches
 from src.common.http_client import http_request
 
+from src.common.pipeline_value import (
+    pipeline_batch_size_or_none, pipeline_enum_or_none, pipeline_flag_or_none,
+    pipeline_mapping_or_none, pipeline_path_or_none,
+    pipeline_records_or_none, pipeline_status_ok,
+    pipeline_text_or_none, pipeline_timeout_or_none)
+
 from .base import (PipelineContext, PipelineError, PipelineStage,
                    validate_text_encoding)
 
@@ -42,10 +48,9 @@ def _assert_sql_identifier(value: Any, kind: str) -> str:
     text = str(value or "")
     if not _SQL_IDENTIFIER.fullmatch(text):
         raise PipelineError(
-            f"unsafe SQL {kind} identifier: {text!r} "
+            f"unsafe SQL {kind} identifier "
             "(only [A-Za-z_][A-Za-z0-9_]* is allowed)",
-            stage_name="DatabaseSink",
-        )
+            stage_name="DatabaseSink")
     return text
 
 
@@ -101,7 +106,11 @@ class BaseSink(PipelineStage[Records, Records]):
             The same records (pass-through).
         """
         self._stats = SinkStats()
-        records = data or []
+        records = pipeline_records_or_none(data)
+        if records is None:
+            raise PipelineError(
+                "Sink input must be a list of records",
+                stage_name=self.name)
 
         try:
             self.open(context)
@@ -176,10 +185,28 @@ class FileSink(BaseSink):
         name: Optional[str] = None,
         description: Optional[str] = None,
     ) -> None:
-        super().__init__(name=name or f"FileSink({os.path.basename(file_path)})",
+        judged_path = pipeline_path_or_none(file_path)
+        if judged_path is None:
+            raise PipelineError("file_path must be a path",
+                                stage_name="FileSink")
+        judged_format = pipeline_enum_or_none(
+            file_format, FileSink.SUPPORTED_FORMATS)
+        if judged_format is None:
+            raise PipelineError("Unsupported file format",
+                                stage_name="FileSink")
+        if mode not in ("w", "a"):
+            raise PipelineError("mode must be 'w' or 'a'",
+                                stage_name="FileSink")
+        if indent is not None and (
+                isinstance(indent, bool)
+                or not isinstance(indent, int)
+                or not 0 <= indent <= 16):
+            raise PipelineError("indent must be a small integer",
+                                stage_name="FileSink")
+        super().__init__(name=name or "FileSink",
                          description=description)
-        self.file_path = file_path
-        self.file_format = file_format.lower()
+        self.file_path = judged_path
+        self.file_format = judged_format
         self.encoding = validate_text_encoding(encoding, self.name)
         self.mode = mode
         from src.common.csv_value import csv_delimiter_or_none
@@ -199,9 +226,7 @@ class FileSink(BaseSink):
         if self.file_format != "auto":
             if self.file_format not in self.SUPPORTED_FORMATS:
                 raise PipelineError(
-                    f"Unsupported file format: {self.file_format}",
-                    stage_name=self.name,
-                )
+                    "Unsupported file format", stage_name=self.name)
             return self.file_format
 
         ext = os.path.splitext(self.file_path)[1].lower().lstrip(".")
@@ -215,9 +240,8 @@ class FileSink(BaseSink):
         detected = fmt_map.get(ext)
         if detected is None:
             raise PipelineError(
-                f"Cannot detect format from extension '{ext}'",
-                stage_name=self.name,
-            )
+                "Cannot detect format from extension",
+                stage_name=self.name)
         return detected
 
     def open(self, context: Optional[PipelineContext] = None) -> None:
@@ -258,10 +282,8 @@ class FileSink(BaseSink):
         except Exception as e:
             self._stats.records_failed += len(records)
             raise PipelineError(
-                f"Failed to write to file: {e}",
-                stage_name=self.name,
-                original_error=e,
-            ) from e
+                f"Failed to write to file: {type(e).__name__}",
+                stage_name=self.name, original_error=e) from e
 
     def _write_txt(self, records: Records) -> int:
         """Write records as text lines."""
@@ -365,12 +387,26 @@ class DatabaseSink(BaseSink):
         name: Optional[str] = None,
         description: Optional[str] = None,
     ) -> None:
-        super().__init__(name=name or f"DatabaseSink({table_name})",
+        super().__init__(name=name or "DatabaseSink",
                          description=description)
+        if connection_factory is not None and not callable(
+                connection_factory):
+            raise PipelineError(
+                "connection_factory must be callable",
+                stage_name=self.name)
+        if connection_string is not None and pipeline_text_or_none(
+                connection_string, 4096) is None:
+            raise PipelineError(
+                "connection_string must be text", stage_name=self.name)
+        judged_batch = pipeline_batch_size_or_none(batch_size)
+        if judged_batch is None:
+            raise PipelineError(
+                "batch_size must be a positive integer",
+                stage_name=self.name)
         self.table_name = table_name
         self.connection_factory = connection_factory
         self.connection_string = connection_string
-        self.batch_size = batch_size
+        self.batch_size = judged_batch
         self._connection = None
         self._cursor = None
 
@@ -415,13 +451,14 @@ class DatabaseSink(BaseSink):
                 written = self._insert_batch(batch)
                 total_written += written
                 self._stats.batches += 1
+            except PipelineError:
+                self._stats.records_failed += len(batch)
+                raise
             except Exception as e:
                 self._stats.records_failed += len(batch)
                 raise PipelineError(
-                    f"Database insert failed: {e}",
-                    stage_name=self.name,
-                    original_error=e,
-                ) from e
+                    f"Database insert failed: {type(e).__name__}",
+                    stage_name=self.name, original_error=e) from e
 
         self._stats.records_written += total_written
         return total_written
@@ -432,7 +469,18 @@ class DatabaseSink(BaseSink):
         if not records:
             return 0
 
+        judged = pipeline_records_or_none(records)
+        if judged is None or not judged:
+            raise PipelineError(
+                "records must be a list of records",
+                stage_name=self.name)
+        records = judged
         columns = list(records[0].keys())
+        column_set = set(columns)
+        if any(set(r.keys()) != column_set for r in records):
+            raise PipelineError(
+                "records must share the same columns",
+                stage_name=self.name)
         table = _assert_sql_identifier(self.table_name, "table")
         for column in columns:
             _assert_sql_identifier(column, "column")
@@ -491,12 +539,30 @@ class APISink(BaseSink):
         name: Optional[str] = None,
         description: Optional[str] = None,
     ) -> None:
-        super().__init__(name=name or f"APISink({url[:50]})", description=description)
+        super().__init__(name=name or "APISink", description=description)
+        if pipeline_text_or_none(url, 4096) is None:
+            raise PipelineError("url must be text", stage_name=self.name)
+        judged_method = pipeline_enum_or_none(
+            method, {"post", "put", "patch", "delete", "get"})
+        if judged_method is None:
+            raise PipelineError("method is not supported",
+                                stage_name=self.name)
+        judged_headers = pipeline_mapping_or_none(headers)
+        if judged_headers is None:
+            raise PipelineError("headers must be a mapping",
+                                stage_name=self.name)
+        if pipeline_flag_or_none(batch_mode) is None:
+            raise PipelineError("batch_mode must be a boolean",
+                                stage_name=self.name)
+        judged_timeout = pipeline_timeout_or_none(timeout)
+        if judged_timeout is None:
+            raise PipelineError("timeout is invalid",
+                                stage_name=self.name)
         self.url = url
-        self.method = method.upper()
-        self.headers = headers or {}
+        self.method = judged_method.upper()
+        self.headers = judged_headers
         self.batch_mode = batch_mode
-        self.timeout = timeout
+        self.timeout = judged_timeout
 
     def open(self, context: Optional[PipelineContext] = None) -> None:
         """Initialize the API sink."""
@@ -532,7 +598,9 @@ class APISink(BaseSink):
                         json=record,
                         timeout=self.timeout,
                     )
-                    if response.status_code < 400:
+                    ok = pipeline_status_ok(
+                        getattr(response, "status_code", None))
+                    if ok is True:
                         written += 1
                     else:
                         self._stats.records_failed += 1
@@ -544,10 +612,8 @@ class APISink(BaseSink):
         except Exception as e:
             self._stats.records_failed += len(records) if self.batch_mode else 1
             raise PipelineError(
-                f"API request failed: {e}",
-                stage_name=self.name,
-                original_error=e,
-            ) from e
+                f"API request failed: {type(e).__name__}",
+                stage_name=self.name, original_error=e) from e
 
     def flush(self) -> None:
         """No-op for API sink (data is sent immediately)."""
@@ -574,6 +640,9 @@ class MemorySink(BaseSink):
         description: Optional[str] = None,
     ) -> None:
         super().__init__(name=name or "MemorySink", description=description)
+        if store is not None and not isinstance(store, list):
+            raise PipelineError("store must be a list",
+                                stage_name=self.name)
         self._external_store = store
         self._internal_store: Records = []
 
@@ -596,6 +665,12 @@ class MemorySink(BaseSink):
         if not self._is_open:
             raise PipelineError("MemorySink is not open", stage_name=self.name)
 
+        judged = pipeline_records_or_none(records)
+        if judged is None:
+            raise PipelineError(
+                "records must be a list of records",
+                stage_name=self.name)
+        records = judged
         store = self._external_store if self._external_store is not None else self._internal_store
         store.extend(records)
         self._stats.records_written += len(records)
@@ -635,9 +710,22 @@ class ConsoleSink(BaseSink):
         description: Optional[str] = None,
     ) -> None:
         super().__init__(name=name or "ConsoleSink", description=description)
-        self.output_format = output_format
+        judged_format = pipeline_enum_or_none(
+            output_format, {"json", "table", "line"})
+        if judged_format is None:
+            raise PipelineError("output_format is not supported",
+                                stage_name=self.name)
+        if pipeline_flag_or_none(pretty_print) is None:
+            raise PipelineError("pretty_print must be a boolean",
+                                stage_name=self.name)
+        judged_stream = pipeline_enum_or_none(
+            stream, {"stdout", "stderr"})
+        if judged_stream is None:
+            raise PipelineError("stream must be stdout or stderr",
+                                stage_name=self.name)
+        self.output_format = judged_format
         self.pretty_print = pretty_print
-        self._stream_name = stream
+        self._stream_name = judged_stream
         self._stream: Optional[TextIO] = None
 
     def open(self, context: Optional[PipelineContext] = None) -> None:
@@ -707,26 +795,39 @@ class MultiSink(BaseSink):
         description: Optional[str] = None,
     ) -> None:
         super().__init__(name=name or "MultiSink", description=description)
-        self.sinks = sinks
+        if not isinstance(sinks, (list, tuple)) or any(
+                not isinstance(sink, BaseSink) for sink in sinks):
+            raise PipelineError("sinks must be a list of sinks",
+                                stage_name=self.name)
+        if pipeline_flag_or_none(fail_fast) is None:
+            raise PipelineError("fail_fast must be a boolean",
+                                stage_name=self.name)
+        self.sinks = list(sinks)
         self.fail_fast = fail_fast
 
     def open(self, context: Optional[PipelineContext] = None) -> None:
         """Open all child sinks."""
         self._stats = SinkStats()
         errors = []
+        opened = []
         for sink in self.sinks:
             try:
                 sink.open(context)
+                opened.append(sink)
             except Exception as e:
-                errors.append(str(e))
+                errors.append(type(e).__name__)
                 if self.fail_fast:
+                    for done in opened:
+                        try:
+                            done.close()
+                        except Exception:
+                            pass
                     raise PipelineError(
-                        f"Failed to open sink '{sink.name}': {e}",
-                        stage_name=self.name,
-                        original_error=e,
-                    ) from e
+                        f"Failed to open sink: {type(e).__name__}",
+                        stage_name=self.name, original_error=e) from e
         if errors:
-            logger.warning(f"MultiSink: some sinks failed to open: {errors}")
+            logger.warning(
+                "MultiSink: some sinks failed to open: %s", errors)
         self._is_open = True
 
     def write_batch(
@@ -740,16 +841,20 @@ class MultiSink(BaseSink):
         for sink in self.sinks:
             try:
                 written = sink.write_batch(records, context)
+                if isinstance(written, bool) or not isinstance(
+                        written, int) or written < 0:
+                    raise PipelineError(
+                        "sink returned an invalid count",
+                        stage_name=self.name)
                 total_written = max(total_written, written)
             except Exception as e:
                 self._stats.records_failed += len(records)
                 if self.fail_fast:
                     raise PipelineError(
-                        f"Sink '{sink.name}' failed: {e}",
-                        stage_name=self.name,
-                        original_error=e,
-                    ) from e
-                logger.error(f"MultiSink: sink '{sink.name}' failed: {e}")
+                        f"Sink failed: {type(e).__name__}",
+                        stage_name=self.name, original_error=e) from e
+                logger.error(
+                    "MultiSink: sink failed: %s", type(e).__name__)
 
         self._stats.records_written += total_written
         self._stats.batches += 1
@@ -761,7 +866,8 @@ class MultiSink(BaseSink):
             try:
                 sink.flush()
             except Exception as e:
-                logger.error(f"MultiSink: flush failed for '{sink.name}': {e}")
+                logger.error(
+                    "MultiSink: flush failed: %s", type(e).__name__)
 
     def close(self) -> None:
         """Close all child sinks."""
@@ -769,5 +875,6 @@ class MultiSink(BaseSink):
             try:
                 sink.close()
             except Exception as e:
-                logger.error(f"MultiSink: close failed for '{sink.name}': {e}")
+                logger.error(
+                    "MultiSink: close failed: %s", type(e).__name__)
         self._is_open = False

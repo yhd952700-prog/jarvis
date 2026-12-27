@@ -28,6 +28,11 @@ from src.common.dot_path import MISSING, resolve_dot_path
 from src.common.http_client import http_request
 from src.common.xml_parse import XmlParseError, parse_xml
 
+from src.common.pipeline_value import (
+    pipeline_batch_size_or_none, pipeline_enum_or_none,
+    pipeline_mapping_or_none, pipeline_path_or_none,
+    pipeline_record_or_value, pipeline_text_or_none, pipeline_timeout_or_none)
+
 from .base import (PipelineContext, PipelineError, PipelineStage,
                    validate_text_encoding)
 
@@ -68,7 +73,12 @@ class BaseSource(PipelineStage[None, List[Dict[str, Any]]]):
         description: Optional[str] = None,
     ) -> None:
         super().__init__(name=name, description=description)
-        self.batch_size = batch_size
+        judged_batch = pipeline_batch_size_or_none(batch_size)
+        if judged_batch is None:
+            raise PipelineError(
+                "batch_size must be a positive integer",
+                stage_name=self.name)
+        self.batch_size = judged_batch
         self._stats = SourceStats()
         self._closed = True  # Start closed; open() sets to False
         self._opened = False  # Whether open() has been called at least once
@@ -192,10 +202,19 @@ class FileSource(BaseSource):
         batch_size: int = 100,
         description: Optional[str] = None,
     ) -> None:
-        super().__init__(name=name or f"FileSource({os.path.basename(file_path)})",
+        judged_path = pipeline_path_or_none(file_path)
+        if judged_path is None:
+            raise PipelineError("file_path must be a path",
+                                stage_name="FileSource")
+        judged_format = pipeline_enum_or_none(
+            file_format, FileSource.SUPPORTED_FORMATS)
+        if judged_format is None:
+            raise PipelineError("Unsupported file format",
+                                stage_name="FileSource")
+        super().__init__(name=name or "FileSource",
                          batch_size=batch_size, description=description)
-        self.file_path = file_path
-        self.file_format = file_format.lower()
+        self.file_path = judged_path
+        self.file_format = judged_format
         self.encoding = validate_text_encoding(encoding, self.name)
         from src.common.csv_value import csv_delimiter_or_none
         delimiter = csv_delimiter_or_none(csv_delimiter)
@@ -208,6 +227,10 @@ class FileSource(BaseSource):
             raise PipelineError(
                 "csv_has_header 须为布尔值", stage_name=self.name)
         self.csv_has_header = csv_has_header
+        if json_path is not None and pipeline_text_or_none(
+                json_path, 512) is None:
+            raise PipelineError("json_path must be text",
+                                stage_name=self.name)
         self.json_path = json_path
         self._file: Optional[io.TextIOBase] = None
         self._reader: Optional[Iterator[Dict[str, Any]]] = None
@@ -218,10 +241,7 @@ class FileSource(BaseSource):
         if self.file_format != "auto":
             if self.file_format not in self.SUPPORTED_FORMATS:
                 raise PipelineError(
-                    f"Unsupported file format: {self.file_format}. "
-                    f"Supported: {self.SUPPORTED_FORMATS}",
-                    stage_name=self.name,
-                )
+                    "Unsupported file format", stage_name=self.name)
             return self.file_format
 
         ext = os.path.splitext(self.file_path)[1].lower().lstrip(".")
@@ -236,10 +256,9 @@ class FileSource(BaseSource):
         detected = fmt_map.get(ext)
         if detected is None:
             raise PipelineError(
-                f"Cannot detect format from extension '{ext}'. "
-                f"Please specify file_format explicitly.",
-                stage_name=self.name,
-            )
+                "Cannot detect format from extension; "
+                "specify file_format explicitly",
+                stage_name=self.name)
         return detected
 
     def open(self, context: Optional[PipelineContext] = None) -> None:
@@ -250,10 +269,7 @@ class FileSource(BaseSource):
         self._stats = SourceStats()
 
         if not os.path.exists(self.file_path):
-            raise PipelineError(
-                f"File not found: {self.file_path}",
-                stage_name=self.name,
-            )
+            raise PipelineError("File not found", stage_name=self.name)
 
         # utf-8-sig on read: a BOM must not pollute the first CSV
         # header / JSON token; identical to utf-8 when absent.
@@ -315,15 +331,13 @@ class FileSource(BaseSource):
             data = json.loads(content)
         except json.JSONDecodeError as e:
             raise PipelineError(
-                f"Invalid JSON in {self.file_path}: {e}",
-                stage_name=self.name,
-                original_error=e,
-            ) from e
+                "Invalid JSON", stage_name=self.name,
+                original_error=e) from e
 
         records = self._extract_json_data(data)
         for record in records:
             self._stats.records_read += 1
-            yield record if isinstance(record, dict) else {"value": record}
+            yield pipeline_record_or_value(record)
 
     def _extract_json_data(self, data: Any) -> List[Any]:
         """Extract records from JSON data based on json_path."""
@@ -350,10 +364,12 @@ class FileSource(BaseSource):
             try:
                 record = json.loads(line)
                 self._stats.records_read += 1
-                yield record if isinstance(record, dict) else {"value": record}
+                yield pipeline_record_or_value(record)
             except json.JSONDecodeError as e:
                 self._stats.errors += 1
-                logger.warning(f"Invalid JSON on line {self._line_num}: {e}")
+                logger.warning(
+                    "Invalid JSON on line %s: %s",
+                    self._line_num, type(e).__name__)
 
     def _read_xml(self) -> Iterator[Dict[str, Any]]:
         """Read XML file, converting child elements to dict records."""
@@ -365,10 +381,8 @@ class FileSource(BaseSource):
             root = parse_xml(content)
         except XmlParseError as e:
             raise PipelineError(
-                f"Invalid XML in {self.file_path}: {e}",
-                stage_name=self.name,
-                original_error=e,
-            ) from e
+                "Invalid XML", stage_name=self.name,
+                original_error=e) from e
 
         # Treat each direct child of root as a record
         for child in root:
@@ -475,10 +489,25 @@ class DatabaseSource(BaseSource):
     ) -> None:
         super().__init__(name=name or "DatabaseSource",
                          batch_size=batch_size, description=description)
+        if pipeline_text_or_none(query, 65536) is None:
+            raise PipelineError("query must be text", stage_name=self.name)
+        if connection_factory is not None and not callable(
+                connection_factory):
+            raise PipelineError(
+                "connection_factory must be callable",
+                stage_name=self.name)
+        if connection_string is not None and pipeline_text_or_none(
+                connection_string, 4096) is None:
+            raise PipelineError(
+                "connection_string must be text", stage_name=self.name)
+        judged_params = pipeline_mapping_or_none(params)
+        if judged_params is None:
+            raise PipelineError("params must be a mapping",
+                                stage_name=self.name)
         self.query = query
         self.connection_factory = connection_factory
         self.connection_string = connection_string
-        self.params = params or {}
+        self.params = judged_params
         self._connection = None
         self._cursor = None
         self._result_iter: Optional[Iterator[Dict[str, Any]]] = None
@@ -514,10 +543,8 @@ class DatabaseSource(BaseSource):
             self._result_iter = self._fetch_results()
         except Exception as e:
             raise PipelineError(
-                f"Database query failed: {e}",
-                stage_name=self.name,
-                original_error=e,
-            ) from e
+                f"Database query failed: {type(e).__name__}",
+                stage_name=self.name, original_error=e) from e
 
     def _fetch_results(self) -> Iterator[Dict[str, Any]]:
         """Fetch results as an iterator of dicts."""
@@ -620,14 +647,54 @@ class APISource(BaseSource):
         batch_size: int = 100,
         description: Optional[str] = None,
     ) -> None:
-        super().__init__(name=name or f"APISource({url[:50]})",
+        super().__init__(name=name or "APISource",
                          batch_size=batch_size, description=description)
+        if pipeline_text_or_none(url, 4096) is None:
+            raise PipelineError("url must be text", stage_name=self.name)
+        judged_method = pipeline_enum_or_none(
+            method, {"get", "post", "put", "patch", "delete"})
+        if judged_method is None:
+            raise PipelineError("method is not supported",
+                                stage_name=self.name)
+        judged_headers = pipeline_mapping_or_none(headers)
+        judged_params = pipeline_mapping_or_none(params)
+        judged_pagination = pipeline_mapping_or_none(pagination)
+        if judged_headers is None or judged_params is None \
+                or judged_pagination is None:
+            raise PipelineError(
+                "headers/params/pagination must be mappings",
+                stage_name=self.name)
+        if json_body is not None and not isinstance(json_body, dict):
+            raise PipelineError("json_body must be a mapping",
+                                stage_name=self.name)
+        if data_key is not None and pipeline_text_or_none(
+                data_key, 512) is None:
+            raise PipelineError("data_key must be text",
+                                stage_name=self.name)
+        for key in ("max_pages", "per_page"):
+            if key in judged_pagination and \
+                    pipeline_batch_size_or_none(
+                        judged_pagination[key]) is None:
+                raise PipelineError(
+                    "pagination counts must be positive integers",
+                    stage_name=self.name)
+        if "timeout" in judged_pagination and \
+                pipeline_timeout_or_none(
+                    judged_pagination["timeout"]) is None:
+            raise PipelineError("pagination timeout is invalid",
+                                stage_name=self.name)
+        for key in ("page_param", "per_page_param"):
+            if key in judged_pagination and pipeline_text_or_none(
+                    judged_pagination[key], 128) is None:
+                raise PipelineError(
+                    "pagination param names must be text",
+                    stage_name=self.name)
         self.url = url
-        self.method = method.upper()
-        self.headers = headers or {}
-        self.params = params or {}
+        self.method = judged_method.upper()
+        self.headers = judged_headers
+        self.params = judged_params
         self.json_body = json_body
-        self.pagination = pagination or {}
+        self.pagination = judged_pagination
         self.data_key = data_key
         self._results: List[Dict[str, Any]] = []
         self._current_index = 0
@@ -669,10 +736,8 @@ class APISource(BaseSource):
             data = response.json()
         except Exception as e:
             raise PipelineError(
-                f"API request failed: {e}",
-                stage_name=self.name,
-                original_error=e,
-            ) from e
+                f"API request failed: {type(e).__name__}",
+                stage_name=self.name, original_error=e) from e
 
         records = self._extract_records(data)
         self._stats.bytes_read += len(response.content)
@@ -689,7 +754,7 @@ class APISource(BaseSource):
             data = current
 
         if isinstance(data, list):
-            return [r if isinstance(r, dict) else {"value": r} for r in data]
+            return [pipeline_record_or_value(r) for r in data]
         if isinstance(data, dict):
             return [data]
         return []
@@ -766,6 +831,10 @@ class StreamSource(BaseSource):
     ) -> None:
         super().__init__(name=name or "StreamSource",
                          batch_size=batch_size, description=description)
+        if isinstance(iterator, (str, bytes, dict)) or \
+                not hasattr(iterator, "__next__"):
+            raise PipelineError(
+                "iterator must be an iterator", stage_name=self.name)
         self._iterator = iterator
         self._has_more_data = True
 
@@ -782,7 +851,7 @@ class StreamSource(BaseSource):
         result: List[Dict[str, Any]] = []
         for record in self._iterator:
             self._stats.records_read += 1
-            result.append(record)
+            result.append(pipeline_record_or_value(record))
         self._has_more_data = False
         return result
 
@@ -798,7 +867,7 @@ class StreamSource(BaseSource):
             for _ in range(size):
                 record = next(self._iterator)
                 self._stats.records_read += 1
-                batch.append(record)
+                batch.append(pipeline_record_or_value(record))
         except StopIteration:
             self._has_more_data = False
         return batch
@@ -848,16 +917,10 @@ class MemorySource(BaseSource):
         """Normalize input data to a list of dicts."""
         if data is None:
             return []
-        if isinstance(data, list):
-            result = []
-            for item in data:
-                if isinstance(item, dict):
-                    result.append(item)
-                else:
-                    result.append({"value": item})
-            return result
+        if isinstance(data, (list, tuple)):
+            return [pipeline_record_or_value(item) for item in data]
         if isinstance(data, dict):
-            return [data]
+            return [dict(data)]
         return [{"value": data}]
 
     def read(self, context: Optional[PipelineContext] = None) -> List[Dict[str, Any]]:
@@ -865,7 +928,7 @@ class MemorySource(BaseSource):
         if self._closed:
             self.open(context)
         self._position = len(self._records)
-        return list(self._records)
+        return [dict(r) for r in self._records]
 
     def read_batch(
         self, size: int, context: Optional[PipelineContext] = None

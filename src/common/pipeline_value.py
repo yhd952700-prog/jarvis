@@ -37,6 +37,17 @@ __all__ = [
     "pipeline_started_at_or_none",
     "pipeline_items_or_none",
     "pipeline_config_or_none",
+    "pipeline_batch_size_or_none",
+    "pipeline_path_or_none",
+    "pipeline_enum_or_none",
+    "pipeline_flag_or_none",
+    "pipeline_mapping_or_none",
+    "pipeline_text_or_none",
+    "pipeline_timeout_or_none",
+    "pipeline_records_or_none",
+    "pipeline_record_or_value",
+    "pipeline_copy_records",
+    "pipeline_status_ok",
 ]
 
 _MAX_NAME_CHARS = 128
@@ -148,3 +159,108 @@ def pipeline_config_or_none(value: Any):
         judged.append((stage_type, params))
     return name, judged
 
+
+
+_MAX_BATCH = 100000
+_MAX_RECORDS = 1000000
+
+
+def pipeline_batch_size_or_none(value: Any) -> Optional[int]:
+    """Real positive bounded batch size; 0/garbage reads None.
+
+    A zero/negative batch made ``process`` loop forever
+    (has_more true, empty batch); a string crashed arithmetic.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 1 <= value <= _MAX_BATCH else None
+
+
+def pipeline_path_or_none(value: Any) -> Optional[str]:
+    """Bounded real path text only; containers read None."""
+    if not isinstance(value, str) or not value or len(value) > 4096:
+        return None
+    if any(ord(ch) < 32 for ch in value):
+        return None
+    return value
+
+
+def pipeline_enum_or_none(value: Any, allowed: Any) -> Optional[str]:
+    """Case-insensitive enum member only; garbage reads None."""
+    text = failure_text_or_empty(value, 64)
+    if not text:
+        return None
+    lowered = text.lower()
+    return lowered if lowered in allowed else None
+
+
+def pipeline_flag_or_none(value: Any) -> Optional[bool]:
+    """Real bool only; ``"false"`` never reads truthy."""
+    return value if isinstance(value, bool) else None
+
+
+def pipeline_mapping_or_none(value: Any) -> Optional[dict]:
+    """Real bounded mapping with text keys; bare strings read None."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict) or len(value) > 256:
+        return None
+    judged = {}
+    for key, item in value.items():
+        judged_key = failure_text_or_empty(key, 128)
+        if not judged_key:
+            return None
+        judged[judged_key] = item
+    return judged
+
+
+def pipeline_text_or_none(value: Any, limit: int = 8192) -> Optional[str]:
+    """Bounded real text (query/url); containers read None."""
+    if not isinstance(value, str) or not value or len(value) > limit:
+        return None
+    return value
+
+
+def pipeline_timeout_or_none(value: Any) -> Optional[float]:
+    """Finite positive bounded timeout; garbage reads None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) and 0 < number <= 3600 else None
+
+
+def pipeline_records_or_none(value: Any) -> Optional[list]:
+    """Real list/tuple of dict records (copies); else None.
+
+    A bare string/dict is garbage, never char/key-split; copies
+    stop caller mutation poisoning stored rows.
+    """
+    if value is None:
+        return []
+    if not isinstance(value, (list, tuple)) or len(value) > _MAX_RECORDS:
+        return None
+    records = []
+    for row in value:
+        if not isinstance(row, dict):
+            return None
+        records.append(dict(row))
+    return records
+
+
+def pipeline_record_or_value(value: Any) -> dict:
+    """Dict rows copied; scalars wrapped (existing contract)."""
+    return dict(value) if isinstance(value, dict) else {"value": value}
+
+
+def pipeline_copy_records(records: Any) -> list:
+    return [dict(row) if isinstance(row, dict) else row
+            for row in records]
+
+
+def pipeline_status_ok(value: Any) -> Optional[bool]:
+    """Real HTTP status judgement; garbage reads None."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    if not 100 <= value <= 599:
+        return None
+    return value < 400
