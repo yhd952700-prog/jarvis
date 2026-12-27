@@ -47,3 +47,51 @@ ruff F,E9 净。回归 workflow/cron/host/next-slice 在稀疏树
 
 存量坏行只跳过不回写（删数据待 Hughes 批）。未验：CI 终态、
 全量 conftest、常驻旧树、真账号/真流程触发。
+
+## 续批 b（2026-12-27）
+
+范围：排程残留面——LocalScheduler 存量 job 行读面/list 入参/
+stats 呈现/redrive 复制、网关调度查询面 scope 与呈现、
+预热排程（warmup_schedule）步表/关停/空闲窗形状。首批
+workflow scheduler/host、cron/routine/office/intel 双引擎
+判定面未重做，探针先实证。判定扩唯一权威
+`src/common/scheduler_value.py`（job_fields/count/limit/
+status/stats/name/payload，secret 清洗委托 log_value）。
+
+真缺陷与修复：
+
+1. **一坏行毒化整表**：payload/result 坏 JSON、attempts/id
+   文本、短行让 list/get 全崩；payload secret 键原样上屏；
+   reentrant="false" 读真、timeout inf/负照收、attempts
+   负/天文照收、blob/容器字段骑行。现行判定：坏 id/短行
+   跳过、坏 JSON 读空、secret 键丢弃、全字段有界判定。
+2. **list 入参**：limit=-1 成 sqlite LIMIT -1 全表、垃圾
+   limit/status 崩。现 limit 判定封顶 500、垃圾 status
+   空结果；get/redrive id 只认真正 int（bool/容器拒）。
+3. **stats 呈现**：status blob str() repr、count 文本崩、
+   max_queue 容器骑行、shedding="false" 读 1。现全判定。
+4. **redrive 复制**：容器 id 崩、错误文案回吐存量 status
+   repr、存量数值字段 float()/int() 崩事务、payload 原样
+   复制 secret。现 id/字段判定、payload 清洗重序列化、
+   错误中性不回吐（网关 409/429 同口径）。
+5. **网关 scope 假旗标绕过**：viewer is_root/standalone
+   ="false" 真值读 root 全通 UNSCOPED；space_id 容器崩、
+   天文长度照收；running="false" 读 True、db_path 容器
+   repr（含 secret）上屏、timing/queue/shed/registered
+   原样骑行、未知 status 文案回吐天文输入。现旗标只认
+   真 True/1、space 判定 422、呈现全判定清洗。
+6. **预热排程形状**：steps 裸串/None/dict 崩、坏步项崩、
+   容器步名骑行、run_step/before_step 非 callable 崩、
+   before_step 返回 "false" 真值照跑、stop_event/activity/
+   thread 垃圾崩。现步表判定跳坏步封顶、门只认真 True、
+   垃圾关停读 stopped/0 不崩。
+
+验证：守卫 `tests/test_scheduler_check_b_20261227.py`
+先红 5 后绿 5；回归 warmup+space-guard+首批守卫 26
+passed、local_scheduler list/get/redrive/stats 子集 14
+passed（`--noconftest` 高载标注，终态以 CI 为准）；
+ruff F,E9 与 premerge-gate 见 journal。
+
+残留：存量坏行只跳过/清洗不回写不删（Hughes 已批删，
+须备份+清单+CI 绿轮）。未验：CI 终态、全量 conftest、
+常驻旧树、Windows 真机、真账号调度查询。

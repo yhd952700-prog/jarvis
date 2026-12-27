@@ -133,6 +133,17 @@ from src.common.input_guard import (
     normalize_optional_space_id as _validate_space_id,
 )
 from src.common.sqlite_store import SqliteCloseMixin
+from src.common.scheduler_value import (
+    count_or_zero as _sched_count,
+    enabled_flag as _sched_enabled,
+    job_fields_or_none as _job_fields,
+    job_limit as _job_limit,
+    job_status_or_none as _job_status,
+    label_or_empty as _sched_label,
+    name_list as _sched_names,
+    payload_text_or_empty as _sched_payload_text,
+    stats_dict as _sched_stats,
+)
 from src.common.task_priority import (
     AGING_PROMOTION_SECONDS,
     DEFAULT_PRIORITY,
@@ -765,7 +776,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         self._reentrant[name] = bool(reentrant)
 
     def registered_jobs(self) -> List[str]:
-        return sorted(self._handlers)
+        return sorted(_sched_names(list(self._handlers)))
 
     def set_load_shed_fn(self, fn: Optional[Callable[[], bool]]) -> None:
         """注入/清除 shedding 信号函数（托管者调用；None = 不 shed）。"""
@@ -1373,6 +1384,10 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         新 job 复制原 job 的 name/payload/归属/重试与并发参数，
         ``job_key`` 加唯一后缀，不与原 key 的幂等语义纠缠。
         """
+        judged_id = _cancel_job_id_or_none(job_id)
+        if judged_id is None:
+            return None
+        job_id = judged_id
         scope_sql, scope_params = _scope_clause(space_id)
         now_dt = self._now()
         now = now_dt.isoformat()
@@ -1391,15 +1406,14 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                     " concurrency_key, timeout_seconds, reentrant, space_id,"
                     " priority"
                     " FROM local_jobs WHERE id = ?" + scope_sql,
-                    (int(job_id), *scope_params),
+                    (job_id, *scope_params),
                 ).fetchone()
                 if row is None:
                     self._conn.execute("COMMIT")
                     return None
                 if str(row[3]) != DEAD:
                     raise ValueError(
-                        f"job {job_id} is {row[3]}, only dead letters can be redriven"
-                    )
+                        "only dead letters can be redriven")
                 priority = normalize_priority(row[12]) or DEFAULT_PRIORITY
                 self._check_admission(priority)
                 cur = self._conn.execute(
@@ -1410,19 +1424,24 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                     "  reentrant, space_id, priority, created_at, updated_at)"
                     " VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
-                        f"{row[0]}:redrive:{uuid.uuid4().hex[:12]}",
-                        row[1],
-                        row[2],
+                        f"{_sched_label(row[0])}:redrive:"
+                        f"{uuid.uuid4().hex[:12]}",
+                        _sched_label(row[1]),
+                        _sched_payload_text(row[2]),
                         PENDING,
                         run_at,
-                        int(row[4]),
-                        float(row[5]),
-                        float(row[6]),
-                        float(row[7]),
-                        row[8],
-                        row[9],
-                        int(row[10]),
-                        row[11],
+                        _sched_count(row[4]) or DEFAULT_MAX_ATTEMPTS,
+                        bounded_duration(row[5], low=0.0)
+                        or DEFAULT_BACKOFF_SECONDS,
+                        bounded_duration(row[6], low=0.0)
+                        or DEFAULT_BACKOFF_MULTIPLIER,
+                        bounded_duration(row[7], low=0.0)
+                        or DEFAULT_MAX_BACKOFF_SECONDS,
+                        _sched_label(row[8]) or None,
+                        bounded_duration(row[9], low=0.0),
+                        1 if _sched_enabled(row[10]) else 0,
+                        row[11] if isinstance(row[11], str)
+                        and row[11].strip() else None,
                         priority,
                         now,
                         now,
@@ -1436,7 +1455,8 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         self.audit_event(
             "local_scheduler.dead_letter_redriven",
             "success",
-            {"job_id": int(job_id), "new_job_id": new_id, "space_id": row[11]},
+            {"job_id": job_id, "new_job_id": new_id,
+             "space_id": row[11] if isinstance(row[11], str) else None},
         )
         return new_id
 
@@ -2299,12 +2319,19 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         *,
         now_epoch: float,
         priority_cache: Optional[Dict[Any, Any]] = None,
-    ) -> Dict[str, Any]:
+    ) -> Optional[Dict[str, Any]]:
+        # scheduler-check-b: stored row judged first; a bad row
+        # reads None (list skips it) instead of poisoning the
+        # whole table, secret payload keys never ride out.
+        fields = _job_fields(row)
+        if fields is None:
+            return None
         # priority/effective_priority 每行都要走 TS 判定核（多次 IPC）；
         # 同一次 list 里 (priority, created_at, now) 完全相同的行判定
         # 输入逐字相同、结论必然相同，按精确输入去重不改变语义，
         # 避免列 500 行时上千次判定 IPC 把调用方（轮询/界面）堵死。
-        cache_key = (row[17], row[10], now_epoch)
+        cache_key = (repr(row[17])[:64], fields["created_at"],
+                     now_epoch)
         cached = priority_cache.get(cache_key) if priority_cache else None
         if cached is None:
             cached = (
@@ -2315,37 +2342,22 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             )
             if priority_cache is not None:
                 priority_cache[cache_key] = cached
-        return {
-            "id": int(row[0]),
-            "job_key": row[1],
-            "job_name": row[2],
-            "payload": json.loads(row[3]),
-            "status": row[4],
-            "run_at": row[5],
-            "attempts": int(row[6]),
-            "max_attempts": int(row[7]),
-            "last_error": row[8],
-            "result": json.loads(row[9]) if row[9] else None,
-            "created_at": row[10],
-            "completed_at": row[11],
-            "dead_lettered_at": row[12],
-            "concurrency_key": row[13],
-            "timeout_seconds": float(row[14]) if row[14] is not None else None,
-            "reentrant": bool(row[15]),
-            "space_id": row[16],
-            "priority": cached[0],
-            "effective_priority": cached[1],
-        }
+        fields["priority"] = cached[0]
+        fields["effective_priority"] = cached[1]
+        return fields
 
     def get_job(
         self, job_id: int, *, space_id: Any = UNSCOPED
     ) -> Optional[Dict[str, Any]]:
+        judged_id = _cancel_job_id_or_none(job_id)
+        if judged_id is None:
+            return None
         scope_sql, scope_params = _scope_clause(space_id)
         with self._lock:
             row = self._conn.execute(
                 f"SELECT {self._JOB_COLUMNS}"
                 " FROM local_jobs WHERE id = ?" + scope_sql,
-                (job_id, *scope_params),
+                (judged_id, *scope_params),
             ).fetchone()
         if row is None:
             return None
@@ -2367,6 +2379,10 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         排程器锁一起堵死，到期作业反而领不走）。形状/顺序/limit
         与旧实现一致，状态取同一快照只会更一致。
         """
+        if status is not None:
+            status = _job_status(status, JOB_STATUSES)
+            if status is None:
+                return []
         scope_sql, scope_params = _scope_clause(space_id)
         where = " WHERE 1=1" + scope_sql
         params: List[Any] = list(scope_params)
@@ -2377,16 +2393,18 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
             rows = self._conn.execute(
                 f"SELECT {self._JOB_COLUMNS} FROM local_jobs" + where
                 + " ORDER BY id DESC LIMIT ?",
-                (*params, int(limit)),
+                (*params, _job_limit(limit)),
             ).fetchall()
         now_epoch = _epoch_of_dt(self._now())
         priority_cache: Dict[Any, Any] = {}
-        return [
-            self._job_from_row(
-                row, now_epoch=now_epoch, priority_cache=priority_cache
-            )
-            for row in rows
-        ]
+        out = []
+        for row in rows:
+            job = self._job_from_row(
+                row, now_epoch=now_epoch,
+                priority_cache=priority_cache)
+            if job is not None:
+                out.append(job)
+        return out
 
     def due_counts(
         self,
@@ -2411,7 +2429,8 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 " FROM local_jobs WHERE 1=1" + scope_sql,
                 (now, *scope_params),
             ).fetchone()
-        return {"due": int(row[0]), "running": int(row[1])}
+        return {"due": _sched_count(row[0], cap=10 ** 9),
+                "running": _sched_count(row[1], cap=10 ** 9)}
 
     def list_dead_letters(
         self, limit: int = 100, *, space_id: Any = UNSCOPED
@@ -2426,7 +2445,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 + scope_sql,
                 scope_params,
             ).fetchone()
-        return int(row[0])
+        return _sched_count(row[0], cap=10 ** 9) if row else 0
 
     def stats(self, *, space_id: Any = UNSCOPED) -> Dict[str, int]:
         scope_sql, scope_params = _scope_clause(space_id)
@@ -2437,7 +2456,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
                 + " GROUP BY status",
                 scope_params,
             ).fetchall()
-        return {str(status): int(count) for status, count in rows}
+        return _sched_stats(dict(rows))
 
     def queue_status(self, *, space_id: Any = UNSCOPED) -> Dict[str, Any]:
         """CAP-18 队列面：活动量/容量/保留容量/优先级分布（Space 收敛）。
@@ -2458,11 +2477,12 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         by_priority = {name: 0 for name in PRIORITIES}
         for priority, count in rows:
             key = normalize_priority(priority) or DEFAULT_PRIORITY
-            by_priority[key] += int(count)
+            by_priority[key] += _sched_count(count, cap=10 ** 9)
         return {
             "active": sum(by_priority.values()),
-            "max_queue": self.max_queue,
-            "critical_reserve": self.critical_reserve,
+            "max_queue": _sched_count(self.max_queue, cap=10 ** 9),
+            "critical_reserve": _sched_count(
+                self.critical_reserve, cap=10 ** 9),
             "by_priority": by_priority,
         }
 
@@ -2490,6 +2510,7 @@ class LocalScheduler(SqliteCloseMixin, DeadLetterHooksMixin):
         与断言整 dict 的测试）对 stats 的形状有约定，不加键。
         """
         return {
-            "shed_deferred": int(self._shed_deferred),
-            "shedding": 1 if self._shedding else 0,
+            "shed_deferred": _sched_count(
+                self._shed_deferred, cap=10 ** 9),
+            "shedding": 1 if _sched_enabled(self._shedding) else 0,
         }

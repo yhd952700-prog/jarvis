@@ -32,6 +32,7 @@ from typing import Callable, Iterable, Optional, Tuple
 
 from src.common.clock_value import monotonic_or_none, monotonic_reading
 from src.common.duration_value import clamped_duration
+from src.common.scheduler_value import enabled_flag, label_or_empty
 
 Step = Tuple[str, Callable[[], None]]
 
@@ -118,9 +119,14 @@ def wait_for_idle_window(
     封顶优先于最短推迟（max < min 时到 max 即放行）。关停立刻
     放行返回 ``"stopped"``，调用方据此放弃预热。
     """
+    if not callable(getattr(stop_event, "is_set", None)) or \
+            not callable(getattr(activity, "quiet_seconds", None)):
+        return "stopped"
     if sleep is None or not callable(sleep):
         # 默认睡在关停事件上：关停即醒，不拖 lifespan 收尾。
-        sleep = stop_event.wait
+        sleep = getattr(stop_event, "wait", None)
+        if not callable(sleep):
+            return "stopped"
     # Garbage durations/clock must never loop forever: judged
     # defaults, garbage clock falls back to real monotonic.
     min_delay_seconds = clamped_duration(
@@ -176,7 +182,25 @@ def run_steps_with_yield(
         yield_seconds, default=0.0, low=0.0, high=60.0)
     if not callable(sleep):
         sleep = time.sleep
-    step_list = list(steps)
+    if not callable(run_step) or \
+            not callable(getattr(stop_event, "is_set", None)):
+        return 0
+    if before_step is not None and not callable(before_step):
+        return 0
+    if isinstance(steps, (str, bytes, dict)) or steps is None:
+        return 0
+    try:
+        raw_steps = list(steps)[:1000]
+    except TypeError:
+        return 0
+    step_list = []
+    for item in raw_steps:
+        if not isinstance(item, (list, tuple)) or len(item) != 2:
+            continue
+        name = label_or_empty(item[0])
+        if not name or not callable(item[1]):
+            continue
+        step_list.append((name, item[1]))
     completed = 0
     for index, (name, action) in enumerate(step_list):
         if stop_event.is_set():
@@ -185,7 +209,8 @@ def run_steps_with_yield(
             sleep(yield_seconds)
             if stop_event.is_set():
                 return completed
-        if before_step is not None and not before_step(name):
+        if before_step is not None and \
+                not enabled_flag(before_step(name)):
             return completed
         run_step(name, action)
         completed += 1
@@ -206,6 +231,11 @@ def wait_for_thread(
     """
     if thread is None or thread is threading.current_thread():
         return True
+    if not callable(getattr(thread, "is_alive", None)) or \
+            not callable(getattr(thread, "join", None)):
+        return True
+    if not callable(getattr(stop_event, "is_set", None)):
+        return False
     timeout_seconds = clamped_duration(
         timeout_seconds, default=0.0, low=0.0, high=86400.0)
     poll_seconds = clamped_duration(

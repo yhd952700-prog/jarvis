@@ -16,6 +16,7 @@ from src.common.supervisor_value import clean_path, clean_seconds
 from src.common.workflow_value import (
     workflow_bool_or_none,
     workflow_label_or_none,
+    workflow_text_or_none,
 )
 
 MAX_TICK_INTERVAL = 3600.0
@@ -80,3 +81,138 @@ def filter_matches(config: Any, payload: Any) -> bool:
         if str(actual) != str(expected):
             return False
     return True
+
+
+# --- scheduler-check-b: job row / list / gateway presentation ---
+
+MAX_JOB_ATTEMPTS = 1_000_000
+MAX_JOB_LIMIT = 500
+MAX_JOB_TIMEOUT = 366 * 86400.0
+
+
+def count_or_zero(value: Any, cap: int = MAX_JOB_ATTEMPTS) -> int:
+    """True bounded count; bool/text/container/negative read 0."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 0
+    return min(cap, value) if value > 0 else 0
+
+
+def job_limit(value: Any, default: int = 100) -> int:
+    """List limit: garbage/negative read default (never sqlite
+    LIMIT -1 = all rows), huge capped."""
+    if isinstance(value, bool) or not isinstance(value, int) \
+            or value <= 0:
+        return default
+    return min(MAX_JOB_LIMIT, value)
+
+
+def job_status_or_none(value: Any, statuses: Any) -> Optional[str]:
+    if value is None:
+        return None
+    if isinstance(value, str) and value in tuple(statuses or ()):
+        return value
+    return None
+
+
+def _json_obj_or_empty(value: Any) -> dict:
+    import json
+
+    from src.common.log_value import judged_jsonable
+
+    parsed = value
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except (TypeError, ValueError):
+            return {}
+    if not isinstance(parsed, dict):
+        return {}
+    judged = judged_jsonable(parsed)
+    return judged if isinstance(judged, dict) else {}
+
+
+def _json_value_or_none(value: Any) -> Any:
+    import json
+
+    from src.common.log_value import judged_jsonable
+
+    if value is None or value == "":
+        return None
+    parsed = value
+    if isinstance(value, str):
+        try:
+            parsed = json.loads(value)
+        except (TypeError, ValueError):
+            return None
+    return judged_jsonable(parsed)
+
+
+def _text_or_none(value: Any) -> Optional[str]:
+    judged = label_or_empty(value)
+    return judged or None
+
+
+def job_fields_or_none(row: Any) -> Optional[dict]:
+    """Stored local_jobs row -> judged presentation dict (no
+    priority keys; caller adds them). Bad id/short row reads
+    None so list skips it instead of one bad row poisoning
+    the whole table; payload/result bad JSON read empty/None,
+    secret-named keys never ride to the gateway."""
+    from src.common.cancel_value import job_id_or_none
+
+    if not isinstance(row, (list, tuple)) or len(row) < 18:
+        return None
+    job_id = job_id_or_none(row[0])
+    if job_id is None:
+        return None
+    timeout = clean_seconds(
+        row[14], minimum=0.0, exclusive_minimum=True,
+        maximum=MAX_JOB_TIMEOUT) if row[14] is not None else None
+    return {
+        "id": job_id,
+        "job_key": label_or_empty(row[1]),
+        "job_name": label_or_empty(row[2]),
+        "payload": _json_obj_or_empty(row[3]),
+        "status": label_or_empty(row[4]),
+        "run_at": label_or_empty(row[5]),
+        "attempts": count_or_zero(row[6]),
+        "max_attempts": count_or_zero(row[7]),
+        "last_error": workflow_text_or_none(row[8]) or None,
+        "result": _json_value_or_none(row[9]),
+        "created_at": label_or_empty(row[10]),
+        "completed_at": _text_or_none(row[11]),
+        "dead_lettered_at": _text_or_none(row[12]),
+        "concurrency_key": _text_or_none(row[13]),
+        "timeout_seconds": timeout,
+        "reentrant": enabled_flag(row[15]),
+        "space_id": _text_or_none(row[16]),
+    }
+
+
+def stats_dict(value: Any) -> dict:
+    """by_status presentation: label keys, bounded counts."""
+    if not isinstance(value, dict):
+        return {}
+    out = {}
+    for key, count in list(value.items())[:64]:
+        label = label_or_empty(key)
+        if label:
+            out[label] = count_or_zero(count, cap=10 ** 9)
+    return out
+
+
+def name_list(value: Any) -> list:
+    if not isinstance(value, (list, tuple)):
+        return []
+    return [label for label in
+            (label_or_empty(item) for item in list(value)[:1000])
+            if label]
+
+
+def payload_text_or_empty(value: Any) -> str:
+    """Stored payload text for redrive copy: judged dict,
+    secret keys dropped, re-serialized; garbage reads {}."""
+    import json
+
+    return json.dumps(_json_obj_or_empty(value),
+                      ensure_ascii=False, sort_keys=True)

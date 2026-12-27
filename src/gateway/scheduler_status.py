@@ -21,11 +21,16 @@ Space 口径（与 ``space_guard`` 同源）：
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from ..common.filter_value import enum_filter
+from ..common.log_value import judged_jsonable
+from ..common.scheduler_value import (
+    count_or_zero, enabled_flag, label_or_empty, name_list,
+    stats_dict)
 from ..company_space.roles import SPACE_ADMIN_ROLES
 from .approvals import _no_viewer
 
@@ -65,11 +70,19 @@ def build_router(
         from .ai_management import _as_viewer
 
         real = _as_viewer(viewer)
-        cleaned = (space_id or "").strip() or None
-        if real is None or real.is_root or getattr(real, "standalone", False):
+        cleaned = label_or_empty(space_id).strip() or None
+        if space_id is not None and cleaned is None:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "invalid_space_id",
+                        "message": "space_id 形状无效。"})
+        is_root = real is not None and enabled_flag(real.is_root)
+        standalone = real is not None and enabled_flag(
+            getattr(real, "standalone", False))
+        if real is None or is_root or standalone:
             if cleaned is None:
                 return UNSCOPED
-            if real is not None and not getattr(real, "standalone", False):
+            if real is not None and not standalone:
                 from .space_guard import require_space_context
 
                 require_space_context(real, cleaned)  # type: ignore[arg-type]
@@ -96,15 +109,23 @@ def build_router(
     ) -> dict:
         scheduler = _scheduler(request)
         scope = _scope(viewer, space_id)
+        timing = judged_jsonable(scheduler.timing_status())
+        queue = judged_jsonable(scheduler.queue_status(space_id=scope))
+        shed = judged_jsonable(scheduler.shed_status())
         return {
-            "running": bool(scheduler.running),
-            "timing_trigger": scheduler.timing_status(),
-            "registered_jobs": scheduler.registered_jobs(),
-            "by_status": scheduler.stats(space_id=scope),
-            "queue": scheduler.queue_status(space_id=scope),
-            "dead_letters": scheduler.dead_letter_count(space_id=scope),
-            "load_shed": scheduler.shed_status(),
-            "db_path": str(getattr(scheduler, "db_path", "")),
+            "running": enabled_flag(scheduler.running),
+            "timing_trigger": timing if isinstance(timing, dict) else {},
+            "registered_jobs": name_list(scheduler.registered_jobs()),
+            "by_status": stats_dict(scheduler.stats(space_id=scope)),
+            "queue": queue if isinstance(queue, dict) else {},
+            "dead_letters": count_or_zero(
+                scheduler.dead_letter_count(space_id=scope),
+                cap=10 ** 9),
+            "load_shed": shed if isinstance(shed, dict) else {},
+            "db_path": label_or_empty(
+                str(getattr(scheduler, "db_path", ""))
+                if isinstance(getattr(scheduler, "db_path", ""),
+                              (str, os.PathLike)) else ""),
         }
 
     @router.get("/jobs")
@@ -126,10 +147,13 @@ def build_router(
                 status_code=422,
                 detail={
                     "code": "invalid_job_status",
-                    "message": f"未知调度作业状态：{status}（可选 {'/'.join(JOB_STATUSES)}）",
+                    "message": f"未知调度作业状态（可选 {'/'.join(JOB_STATUSES)}）",
                 },
             )
-        return {"jobs": scheduler.list_jobs(status=status, limit=limit, space_id=scope)}
+        jobs = scheduler.list_jobs(
+            status=status, limit=limit, space_id=scope)
+        judged = judged_jsonable(jobs)
+        return {"jobs": judged if isinstance(judged, list) else []}
 
     @router.get("/jobs/{job_id}")
     def get_scheduler_job(
@@ -146,7 +170,8 @@ def build_router(
                 status_code=404,
                 detail={"code": "job_not_found", "message": f"调度作业不存在：{job_id}"},
             )
-        return {"job": job}
+        judged = judged_jsonable(job)
+        return {"job": judged if isinstance(judged, dict) else {}}
 
     @router.post("/jobs/{job_id}/cancel")
     def cancel_scheduler_job(
@@ -163,7 +188,8 @@ def build_router(
                 status_code=404,
                 detail={"code": "job_not_found", "message": f"调度作业不存在：{job_id}"},
             )
-        return {"job": job}
+        judged = judged_jsonable(job)
+        return {"job": judged if isinstance(judged, dict) else {}}
 
     @router.get("/dead-letters")
     def list_dead_letters(
@@ -174,7 +200,10 @@ def build_router(
     ) -> dict:
         scheduler = _scheduler(request)
         scope = _scope(viewer, space_id)
-        return {"dead_letters": scheduler.list_dead_letters(limit=limit, space_id=scope)}
+        letters = scheduler.list_dead_letters(
+            limit=limit, space_id=scope)
+        judged = judged_jsonable(letters)
+        return {"dead_letters": judged if isinstance(judged, list) else []}
 
     @router.post("/dead-letters/{job_id}/redrive")
     def redrive_dead_letter(
@@ -192,21 +221,25 @@ def build_router(
         except ValueError as exc:
             raise HTTPException(
                 status_code=409,
-                detail={"code": "job_not_dead", "message": str(exc)},
+                detail={"code": "job_not_dead",
+                        "message": "只有死信作业可以重投。"},
             ) from exc
         except QueueFull as exc:
             raise HTTPException(
                 status_code=429,
-                detail={"code": "queue_full", "message": str(exc)},
+                detail={"code": "queue_full",
+                        "message": "调度队列已满，请稍后再试。"},
             ) from exc
         if new_id is None:
             raise HTTPException(
                 status_code=404,
                 detail={"code": "job_not_found", "message": f"调度作业不存在：{job_id}"},
             )
+        judged = judged_jsonable(
+            scheduler.get_job(new_id, space_id=scope))
         return {
-            "job": scheduler.get_job(new_id, space_id=scope),
-            "redriven_from": int(job_id),
+            "job": judged if isinstance(judged, dict) else {},
+            "redriven_from": count_or_zero(job_id, cap=10 ** 9),
         }
 
     return router
