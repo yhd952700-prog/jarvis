@@ -81,8 +81,24 @@ def flag_or_none(value: Any) -> Optional[bool]:
 
 
 __all__ = [
-    "flag_or_none", "judged_flag", "registry_name_or_none",
+    "error_code_or_none", "flag_or_none", "http_status_or_none",
+    "judged_flag", "registry_name_or_none",
     "registry_optional_text_or_none", "registry_text_or_none",
     "score_or_none", "timestamp_or_none", "version_or_none",
     "version_text_or_none",
 ]
+
+
+def error_code_or_none(value: Any) -> Optional[str]:
+    """错误码只认有界单 token 文本（无空白/控制字符）。"""
+    text = registry_name_or_none(value)
+    if text is None or any(c.isspace() for c in text):
+        return None
+    return text
+
+
+def http_status_or_none(value: Any) -> Optional[int]:
+    """HTTP 状态只认真 int 100..599，bool/串/容器读 None。"""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 100 <= value <= 599 else None

@@ -24,6 +24,10 @@ from enum import Enum
 from typing import Optional, Dict, Any
 import threading
 
+from src.common.registry_value import (
+    error_code_or_none, flag_or_none, http_status_or_none,
+    registry_optional_text_or_none, registry_text_or_none)
+
 
 class ErrorCategory(Enum):
     """Error category enumeration.
@@ -192,6 +196,27 @@ class JarvisErrorCodeError(Exception):
         )
 
 
+def _judged_definition(definition: Any) -> Optional["ErrorDefinition"]:
+    """registry-check-c: 定义全判定，垃圾读 None 不骑行 repr。"""
+    if not isinstance(definition, ErrorDefinition):
+        return None
+    if error_code_or_none(definition.code) is None:
+        return None
+    if not isinstance(definition.category, ErrorCategory):
+        return None
+    if not isinstance(definition.severity, ErrorSeverity):
+        return None
+    if registry_text_or_none(definition.message_template) is None:
+        return None
+    if http_status_or_none(definition.http_status) is None:
+        return None
+    if flag_or_none(definition.retryable) is None:
+        return None
+    if registry_optional_text_or_none(definition.description) is None:
+        return None
+    return definition
+
+
 class ErrorCodeRegistry:
     """Registry for error code definitions.
 
@@ -227,6 +252,8 @@ class ErrorCodeRegistry:
         Raises:
             ValueError: If the error code is already registered.
         """
+        if _judged_definition(definition) is None:
+            raise ValueError("invalid error definition")
         with self._lock:
             if definition.code in self._definitions:
                 raise ValueError(
@@ -240,6 +267,12 @@ class ErrorCodeRegistry:
         Args:
             definitions: List of ErrorDefinition instances.
         """
+        if not isinstance(definitions, (list, tuple)):
+            raise ValueError("invalid error definitions")
+        # Atomic: judge all first, no partial registration.
+        for definition in definitions:
+            if _judged_definition(definition) is None:
+                raise ValueError("invalid error definition")
         for definition in definitions:
             self.register(definition)
 
@@ -252,6 +285,8 @@ class ErrorCodeRegistry:
         Returns:
             True if the code was found and removed.
         """
+        if error_code_or_none(code) is None:
+            return False
         with self._lock:
             if code in self._definitions:
                 del self._definitions[code]
@@ -267,8 +302,10 @@ class ErrorCodeRegistry:
         Returns:
             ErrorDefinition if found, None otherwise.
         """
+        if error_code_or_none(code) is None:
+            return None
         with self._lock:
-            return self._definitions.get(code)
+            return _judged_definition(self._definitions.get(code))
 
     def has(self, code: str) -> bool:
         """Check if an error code is registered.
@@ -279,8 +316,11 @@ class ErrorCodeRegistry:
         Returns:
             True if the code is registered.
         """
+        if error_code_or_none(code) is None:
+            return False
         with self._lock:
-            return code in self._definitions
+            return _judged_definition(
+                self._definitions.get(code)) is not None
 
     def list_codes(self, category: Optional[ErrorCategory] = None) -> list:
         """List all registered error codes.
@@ -291,13 +331,15 @@ class ErrorCodeRegistry:
         Returns:
             List of error code strings.
         """
+        if category is not None and not isinstance(
+                category, ErrorCategory):
+            return []
         with self._lock:
-            if category is None:
-                return sorted(self._definitions.keys())
             return sorted(
                 code for code, defn in self._definitions.items()
-                if defn.category == category
-            )
+                if error_code_or_none(code) is not None
+                and _judged_definition(defn) is not None
+                and (category is None or defn.category == category))
 
     def create_error(
         self,
@@ -322,7 +364,7 @@ class ErrorCodeRegistry:
         """
         definition = self.get(code)
         if definition is None:
-            raise KeyError(f"Error code '{code}' is not registered")
+            raise KeyError("error code is not registered")
 
         message = custom_message or definition.format_message(
             **(message_params or {})
@@ -355,6 +397,8 @@ class ErrorCodeRegistry:
                     "description": defn.description,
                 }
                 for code, defn in self._definitions.items()
+                if error_code_or_none(code) is not None
+                and _judged_definition(defn) is not None
             }
 
     @property

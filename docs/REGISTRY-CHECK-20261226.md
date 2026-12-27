@@ -47,3 +47,16 @@ money_amount，不另立副本）。
 
 如实未验：CI 终态、全量 conftest、常驻旧树。存量坏行不回写
 （删数据待 Hughes 批）。
+
+## 续批 c（2026-12-27 registry-check）
+范围：ErrorCodeRegistry/ErrorDefinition 残留面（前批 version/migration/
+providers/process、flag/l10k/acp/integration/legal/compliance 已判定不重做）。
+判定扩唯一权威 registry_value（error_code 单 token、http_status 真 int
+100..599）。真缺陷：容器 code get/has/unregister unhashable 崩、垃圾
+definition（容器 code/串 category/串 http/"false" retryable）照收或崩、
+register_many 裸串逐字、部分登记、垃圾 category 静默、篡改行 to_dict/
+list 崩或骑行、create_error 错误文案骑行容器 repr。现全判定 fail-closed，
+register_many 原子，读面垃圾读 None/False/[]，篡改行跳过。
+验证：守卫先红 4 后绿 4 passed；回归 error-codes+registry 守卫 45
+passed（--noconftest 高载标注，终态 CI）；ruff F,E9 净。
+未验：CI 终态、全量 conftest、常驻旧树、Windows 真机。存量坏行不回写。
