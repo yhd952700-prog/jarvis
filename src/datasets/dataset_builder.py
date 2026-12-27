@@ -13,10 +13,26 @@ class DatasetBuilder:
     """Builder for creating datasets from feedback records."""
 
     def __init__(self, dataset_service: Optional[DatasetService] = None):
-        if dataset_service is not None and not callable(
-                getattr(dataset_service, "add_sample", None)):
+        if dataset_service is not None and self._add_fn(
+                dataset_service) is None:
             raise ValueError("invalid dataset service")
         self._dataset_service = dataset_service or DatasetService()
+
+    @staticmethod
+    def _add_fn(service):
+        """Callable add_many/add_sample off a service, else None.
+
+        Re-judged at build time: a service tampered after
+        construction refuses neutrally instead of crashing.
+        """
+        for name in ("add_many", "add_sample"):
+            try:
+                fn = getattr(service, name, None)
+            except Exception:  # noqa: BLE001 - fail-closed
+                return None
+            if callable(fn):
+                return name, fn
+        return None
 
     def build_from_feedback(self, feedback_samples: List[...]) -> List[DatasetSample]:
         """Build dataset samples from a list of feedback records.
@@ -34,13 +50,31 @@ class DatasetBuilder:
             if fields is None:
                 raise ValueError("invalid feedback record")
             samples.append(DatasetSample(**fields))
-        for sample in samples:
-            self._dataset_service.add_sample(sample)
+        service = self._dataset_service
+        found = self._add_fn(service)
+        if found is None:
+            raise ValueError("invalid dataset service")
+        name, add = found
+        try:
+            if name == "add_many":
+                add(samples)
+            else:
+                for sample in samples:
+                    add(sample)
+        except ValueError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - neutral, no echo
+            raise ValueError(
+                "dataset service unavailable: "
+                f"{type(exc).__name__}") from exc
         return samples
 
     def build_all_from_repository(self, repository) -> List[DatasetSample]:
         """Build dataset samples from all feedback in a repository."""
-        fetch = getattr(repository, "all", None)
+        try:
+            fetch = getattr(repository, "all", None)
+        except Exception:  # noqa: BLE001 - fail-closed, no echo
+            fetch = None
         if not callable(fetch):
             raise ValueError("invalid feedback repository")
         try:

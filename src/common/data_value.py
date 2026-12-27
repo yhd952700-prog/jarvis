@@ -1,4 +1,4 @@
-"""Dataset shape judgement sole authority (data-check 20261227).
+"""Dataset shape judgement sole authority (data-check/dataset-check 20261227).
 
 DatasetSample / DatasetService / DatasetBuilder previously
 stored container fields verbatim (secret dicts included),
@@ -13,6 +13,7 @@ never rewritten or deleted here.
 from __future__ import annotations
 
 import math
+from datetime import date, datetime
 from collections.abc import Mapping
 from typing import Any, Optional
 from uuid import UUID
@@ -21,6 +22,7 @@ __all__ = [
     "MAX_DATASET_BATCH", "MAX_DATASET_TEXT",
     "dataset_batch_or_none", "dataset_fields_or_none",
     "dataset_id_or_none", "feedback_fields_or_none",
+    "sample_fields_or_none",
 ]
 
 MAX_DATASET_TEXT = 20000
@@ -34,13 +36,14 @@ _MISSING = object()
 def dataset_id_or_none(value: Any) -> Optional[str]:
     """Sample id: UUID instance or canonical UUID text, else None."""
     if isinstance(value, UUID):
-        return str(value)
+        return None if value.int == 0 else str(value)
     if not isinstance(value, str) or len(value) > 64:
         return None
     try:
-        return str(UUID(value.strip()))
+        parsed = UUID(value.strip())
     except (ValueError, AttributeError, TypeError):
         return None
+    return None if parsed.int == 0 else str(parsed)
 
 
 def _text_or_none(value: Any, limit: int,
@@ -50,11 +53,34 @@ def _text_or_none(value: Any, limit: int,
     if not isinstance(value, str) or len(value) > limit:
         return _MISSING
     for ch in value:
-        if ord(ch) < 32 and ch not in ("\n", "\t"):
+        code = ord(ch)
+        if 0xD800 <= code <= 0xDFFF or 0x7F <= code <= 0x9F:
+            return _MISSING
+        if code < 32 and ch not in ("\n", "\t"):
             return _MISSING
         if single_line and ch in ("\n", "\t"):
             return _MISSING
     return value
+
+
+def _stamp_or_none(value: Any) -> Any:
+    """created_at: None or a real ISO date/datetime, else missing."""
+    text = _text_or_none(value, MAX_DATASET_STAMP, True)
+    if text is None or text is _MISSING:
+        return text
+    candidate = text.strip()
+    if not candidate:
+        return _MISSING
+    try:
+        if "T" in candidate or " " in candidate:
+            datetime.fromisoformat(
+                candidate[:-1] + "+00:00"
+                if candidate.endswith(("Z", "z")) else candidate)
+        else:
+            date.fromisoformat(candidate)
+    except ValueError:
+        return _MISSING
+    return candidate
 
 
 def _quality_or_none(value: Any) -> Any:
@@ -84,8 +110,7 @@ def dataset_fields_or_none(sample_id: Any, input_: Any,
         "output": _text_or_none(output, MAX_DATASET_TEXT),
         "label": _text_or_none(label, MAX_DATASET_LABEL, True),
         "quality_score": _quality_or_none(quality),
-        "created_at": _text_or_none(
-            created_at, MAX_DATASET_STAMP, True),
+        "created_at": _stamp_or_none(created_at),
     }
     if any(v is _MISSING for v in fields.values()):
         return None
@@ -93,9 +118,46 @@ def dataset_fields_or_none(sample_id: Any, input_: Any,
 
 
 def _feedback_attr(feedback: Any, name: str) -> Any:
-    if isinstance(feedback, Mapping):
-        return feedback.get(name, _MISSING)
-    return getattr(feedback, name, _MISSING)
+    # Evil property / mapping get must fail closed, never echo.
+    try:
+        if isinstance(feedback, Mapping):
+            return feedback.get(name, _MISSING)
+        return getattr(feedback, name, _MISSING)
+    except Exception:  # noqa: BLE001 - judgement is fail-closed
+        return _MISSING
+
+
+def sample_fields_or_none(sample: Any) -> Optional[dict]:
+    """Judged fields off a sample object; missing/evil attrs refuse.
+
+    A deleted field is tampering, not None: the sentinel keeps
+    missing distinct from an explicit None value.
+    """
+    try:
+        stored = vars(sample)
+    except Exception:  # noqa: BLE001 - fail-closed
+        return None
+    if not isinstance(stored, dict):
+        return None
+    values = {}
+    for name in ("sample_id", "input", "context", "output",
+                 "label", "quality_score", "created_at"):
+        # Dataclass defaults live on the class: a deleted field
+        # would silently read the default, so require the field
+        # in the instance dict itself.
+        if name not in stored:
+            return None
+        try:
+            value = getattr(sample, name, _MISSING)
+        except Exception:  # noqa: BLE001 - fail-closed
+            return None
+        if value is _MISSING:
+            return None
+        values[name] = value
+    return dataset_fields_or_none(
+        values["sample_id"], values["input"], values["context"],
+        values["output"], values["label"], values["quality_score"],
+        values["created_at"])
 
 
 def feedback_fields_or_none(feedback: Any) -> Optional[dict]:

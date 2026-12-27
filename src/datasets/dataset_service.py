@@ -4,7 +4,7 @@ from typing import List
 from uuid import UUID
 
 from src.common.data_value import (
-    dataset_fields_or_none, feedback_fields_or_none)
+    feedback_fields_or_none, sample_fields_or_none)
 
 from .dataset_model import DatasetSample
 
@@ -17,29 +17,42 @@ class DatasetService:
 
     def _table(self) -> dict:
         # Tampered table reads empty, never crashes the read.
-        if not isinstance(self._samples, dict):
-            self._samples = {}
+        # A dict subclass with evil items()/get is normalised to
+        # a plain dict copy (stock rows kept, behaviour dropped).
+        if type(self._samples) is not dict:
+            try:
+                self._samples = dict(self._samples)
+            except Exception:  # noqa: BLE001 - fail-closed
+                self._samples = {}
         return self._samples
 
     def add_sample(self, sample: DatasetSample) -> None:
         """Add a dataset sample; duplicate ids refuse, no overwrite."""
-        fields = dataset_fields_or_none(
-            getattr(sample, "sample_id", None),
-            getattr(sample, "input", None),
-            getattr(sample, "context", None),
-            getattr(sample, "output", None),
-            getattr(sample, "label", None),
-            getattr(sample, "quality_score", None),
-            getattr(sample, "created_at", None))
-        if fields is None or not isinstance(sample, DatasetSample):
+        self.add_many([sample])
+
+    def add_many(self, samples) -> None:
+        """Add a batch atomically: judge all, check duplicates
+        within the batch and against the table, then insert all.
+        A bad or duplicate row adds nothing (dataset-check)."""
+        if not isinstance(samples, (list, tuple)):
             raise ValueError("invalid dataset sample")
-        for name, value in fields.items():
-            object.__setattr__(sample, name, value)
-        key = UUID(fields["sample_id"])
+        judged = []
+        seen = set()
         table = self._table()
-        if key in table:
-            raise ValueError("duplicate dataset sample")
-        table[key] = sample
+        for sample in samples:
+            fields = (sample_fields_or_none(sample)
+                      if isinstance(sample, DatasetSample) else None)
+            if fields is None:
+                raise ValueError("invalid dataset sample")
+            key = UUID(fields["sample_id"])
+            if key in seen or key in table:
+                raise ValueError("duplicate dataset sample")
+            seen.add(key)
+            judged.append((key, sample, fields))
+        for key, sample, fields in judged:
+            for name, value in fields.items():
+                object.__setattr__(sample, name, value)
+            table[key] = sample
 
     def from_feedback(self, feedback: ...) -> DatasetSample:
         """Convert a feedback object into a training sample."""
@@ -56,11 +69,12 @@ class DatasetService:
         for key, sample in list(self._table().items()):
             if not isinstance(sample, DatasetSample):
                 continue
-            fields = dataset_fields_or_none(
-                sample.sample_id, sample.input, sample.context,
-                sample.output, sample.label,
-                sample.quality_score, sample.created_at)
+            fields = sample_fields_or_none(sample)
             if fields is None or str(key) != fields["sample_id"]:
                 continue
+            # Normalise tampered-but-judged fields (upper-case id,
+            # int quality) so readers never see non-canonical rows.
+            for name, value in fields.items():
+                object.__setattr__(sample, name, value)
             out.append(sample)
         return out
