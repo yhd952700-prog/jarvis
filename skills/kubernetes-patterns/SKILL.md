@@ -39,10 +39,6 @@ Long manifests and command lists live in `references/overflow.md (`, so this fil
 - Configuring HPA (Horizontal Pod Autoscaler) or PodDisruptionBudgets
 - Reviewing K8s YAML for security or correctness
 
-## When to Use
-
-> Same as **When to Activate** above. This alias satisfies repo skill-format conventions. Use this skill any time you are writing, reviewing, or debugging Kubernetes YAML and workloads.
-
 ## How It Works
 
 This skill provides **copy-pasteable, production-grade YAML patterns** and **kubectl debugging commands** organized by task:

@@ -93,10 +93,7 @@ class EmailValidatorTest : StringSpec({
     }
 })
 
-// Step 3: Run tests - verify FAIL
-// $ ./gradlew test
-// EmailValidatorTest > valid email returns success FAILED
-//   kotlin.NotImplementedError: An operation is not implemented
+// Step 3: Run ./gradlew test - verify FAIL (NotImplementedError)
 
 // Step 4: Implement minimal code (GREEN)
 fun validateEmail(email: String): Result<String> {
@@ -107,11 +104,7 @@ fun validateEmail(email: String): Result<String> {
     return Result.success(email)
 }
 
-// Step 5: Run tests - verify PASS
-// $ ./gradlew test
-// EmailValidatorTest > valid email returns success PASSED
-// EmailValidatorTest > empty email returns failure PASSED
-// EmailValidatorTest > email without @ returns failure PASSED
+// Step 5: Run ./gradlew test - verify all PASS
 
 // Step 6: Refactor if needed, verify tests still pass
 ```

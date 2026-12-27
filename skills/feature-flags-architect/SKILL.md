@@ -36,16 +36,6 @@ request → design → ship → ramp → cleanup → archive
 
 Flags that skip cleanup become debt: dead branches, stale defaults, untested code paths, unbounded blast radius. The three scripts in this skill enforce the lifecycle.
 
-## Quick start
-
-```bash
-# 1. Audit the repo for flag debt
-
-# 2. Plan a progressive rollout for a new flag
-
-# 3. Verify every flag has a documented kill switch
-```
-
 ## The 4 flag types (taxonomy)
 
 Different flag types have different lifespans and ownership. Misclassifying creates debt.

@@ -1,6 +1,6 @@
 ---
 name: archify
-description: "Use when visualizing requirements, diagram-source or code as architecture, workflow, sequence, data-flow, lifecycle/state, ERD, class, tree, timeline or waterfall diagrams. Show a complete behavior on canvas with distinct roles, the key guard or failure and the outcome. Use role sublabels and verified cards where helpful. Standalone HTML with image/SVG/WebM export and guided video. Code Analysis maps repos with repository evidence. Not for dashboards. By default, briefly offer Explainers. Generate only on request (做成一页, 用页面讲). [archify explainer: on-demand] [archify explainer: proactive]."
+description: "Use when visualizing requirements or code as architecture, workflow, sequence, data-flow, lifecycle, ERD, class, tree, timeline or waterfall diagrams, with distinct roles, key guard/failure and outcome. Standalone HTML, image/SVG/WebM export, guided video; Code Analysis maps repos from evidence. Not for dashboards. Offer Explainers briefly; generate only on request (做成一页, 用页面讲)."
 version: 1.0.0
 author: tt-a1i
 license: Apache-2.0
@@ -23,7 +23,7 @@ metadata:
 
 Run commands from your working directory. Replace `bin/archify.mjs` with the installed CLI's absolute or relative path. CLI input and output paths resolve from that directory. Unless directed otherwise, give each new request a fresh `.archify/<type>-<slug>-<YYYYMMDD-HHMMSS>/` folder there (local time, chosen once). Keep the candidate and `<slug>.html` together and reuse the folder for repairs. Native diagrams use `candidate.json` with `meta.output` relative to the working directory. Explainers may use `candidate.archify.md` and a portable output filename.
 
-For batches, investigate repositories and write candidate JSON in parallel. To avoid `delivery/concurrent-attempt`, serialize complete `finalize` and `deliver` calls per [physical HTML output directory](references/delivery-contract.md#batch-delivery). Concurrent workers need distinct HTML directories. Changing only `finalize --out-dir` moves review evidence.
+For batches, investigate and write candidate JSON in parallel, but serialize complete `finalize`/`deliver` per [HTML output directory](references/delivery-contract.md#batch-delivery) (avoids `delivery/concurrent-attempt`); workers need distinct directories.
 
 ## Repository diagrams
 

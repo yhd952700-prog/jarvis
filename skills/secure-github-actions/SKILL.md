@@ -17,8 +17,7 @@ metadata:
 
 # Secure GitHub Actions
 
-Enforces supply chain hardening rules for GitHub Actions workflows. Every rule below
-addresses a real vulnerability class found in security audits of production workflows.
+Supply-chain hardening rules for GitHub Actions; each addresses a real vulnerability class.
 
 ## When to Use
 
@@ -30,10 +29,9 @@ addresses a real vulnerability class found in security audits of production work
 
 ## When NOT to Use This Skill
 
-This skill is specifically for **GitHub Actions workflow YAML files**. If you reach it
-but the actual task is one of the below, **step aside**: say in a single line that the
-rules here only apply to `.github/workflows/*.yml` edits and continue with the real task.
-Do not run the audit grep commands or the pre-PR checklist on unrelated code.
+Only for **GitHub Actions workflow YAML**. For the tasks below, **step aside** in one
+line (rules apply only to `.github/workflows/*.yml`) and continue the real task; do not
+run the audit greps or pre-PR checklist on unrelated code.
 
 - **Other CI providers** — any non-GitHub-Actions CI config (a Buildkite pipeline, a
   CircleCI/GitLab/Jenkins config, etc.) — use that provider's own tooling

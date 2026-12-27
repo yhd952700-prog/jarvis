@@ -49,9 +49,13 @@ def test_central_empty_state_structured_with_real_entries():
     assert 'JarvisWork.openTab("files")' in HOST
     # 既有空态三步引导保留，不重复冲突
     assert "empty-steps" in ISLANDS and "创建第一位员工" in ISLANDS
-    panel = rule(".work-empty")
-    assert "text-align:center" in panel
-    assert "var(--rd-24)" in panel
+    # ci17: 基础规则居中+rd-24 exact; rule()首匹配会命中更早的
+    # .stream .work-empty margin override, 故锚定行首基础规则并双钉override
+    base = re.search(r"(?m)^\.work-empty\{([^}]*)\}", CSS)
+    assert base, ".work-empty base rule"
+    assert "text-align:center" in base.group(1)
+    assert "var(--rd-24)" in base.group(1)
+    assert ".stream .work-empty{margin-top:clamp(var(--sp-4),16vh,160px)}" in CSS
 
 
 def test_session_tools_are_pill_buttons():

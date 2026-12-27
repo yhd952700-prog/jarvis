@@ -30,9 +30,7 @@ pup auth login   # OAuth2 (recommended)
 # or set DD_API_KEY + DD_APP_KEY with audit_logs_read scope
 ```
 
-## Read First
-
-See `references/control-mapping.md` for the full control → query mapping table and retention requirements by framework.
+Read `references/control-mapping.md` first for the control → query mapping and retention by framework.
 
 ## Retention Check (Run First)
 
@@ -230,7 +228,7 @@ Events found: [N]
 
 ## Scope Caveat
 
-Datadog Audit Trail covers the **Datadog platform** as the system being audited. For PCI purposes, this is evidence that the monitoring platform's access controls are functioning — not direct evidence about the cardholder data environment (CDE) itself. Auditors should understand this scope boundary.
+Audit Trail covers the **Datadog platform** itself — for PCI, evidence its access controls function, not direct evidence about the cardholder data environment (CDE).
 
 ## References
 

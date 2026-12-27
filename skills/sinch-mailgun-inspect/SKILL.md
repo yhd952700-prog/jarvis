@@ -72,18 +72,14 @@ Refer to the API references linked in Links for request/response schemas.
 
 This skill has two kinds of content with UNEQUAL reliability. Follow this precedence:
 
-1. **Canonical docs at `documentation.mailgun.com` (AUTHORITATIVE).** The `.md` doc links in
-   this skill are the single source of truth for exact request/response schemas, field
-   names and nesting, enum values, signature/auth schemes, and limits. Before writing
-   code that constructs a payload, verifies a signature, or parses a callback/response,
-   fetch the specific linked doc and confirm the exact shape there. Fetching first-party
-   `documentation.mailgun.com` URLs is permitted by the Security/URL policy. Never invent, guess, or pattern-extrapolate a documentation URL — only fetch doc URLs written verbatim in this skill or reached by following a link on a page you already fetched; a trusted domain does not make a guessed path real.
-2. **Bundled `references/*.md` (NAVIGATIONAL SUMMARIES — not authoritative).** They orient
-   you and point at the right canonical doc; they may lag, omit fields, or simplify
-   nesting. Use them to decide what to build and which doc to open. Do NOT transcribe a
-   field name, nesting, encoding, or enum from a reference or from the SKILL.md overview
-   into shipped code without confirming it in the tier-1 doc. If a detail appears only in
-   a summary, treat it as unverified and say so.
+1. **Canonical docs at `documentation.mailgun.com` (AUTHORITATIVE)** — sole source for
+   schemas, field names/nesting, enums, auth and limits. Before writing payload/signature/
+   callback code, fetch the specific linked doc and confirm the exact shape. Never invent
+   or pattern-guess a doc URL; fetch only URLs verbatim in this skill or linked from a
+   fetched page.
+2. **Bundled `references/*.md` (summaries, not authoritative)** — orientation only; may lag
+   or omit fields. Never transcribe a field/enum from a summary into shipped code without
+   tier-1 confirmation; summary-only details are unverified.
 
 Quick rule: **writing code → load the doc.** Never cite an exact field, header, enum, or
 encoding you only saw in a summary.

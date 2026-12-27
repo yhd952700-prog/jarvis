@@ -62,7 +62,12 @@ def test_notify_empty_centered_and_panel_wider():
     assert "align-items:center" in empty
     assert "justify-content:center" in empty
     assert "text-align:center" in empty
-    assert "width:min(224px,calc(100vw - 28px))" in rule(".jc-npanel")  # beauty5批23三弹层统一224: 通知面板360->224
+    # ci17: 基础规则224(三弹层统一) + 桌面/手机override320 exact双钉;
+    # rule()首匹配会命中更早的body:not(.mobile) override, 故锚定行首基础规则
+    base = re.search(r"(?m)^\.jc-npanel\{([^}]*)\}", CSS)
+    assert base and "width:min(224px,calc(100vw - 28px))" in base.group(1)
+    assert "body:not(.mobile) .jc-npanel{width:min(320px,calc(100vw - 28px))}" in CSS
+    assert "body.mobile .jc-npanel{width:min(320px,calc(100vw - 28px))}" in CSS
 
 
 def test_space_menu_visible_feedback():
