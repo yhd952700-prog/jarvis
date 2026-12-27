@@ -12,7 +12,10 @@ from src.common.upgrade_value import judged_flag
 
 __all__ = [
     "clean_context",
+    "judged_access_count",
     "judged_bytes",
+    "judged_embedding",
+    "judged_metadata",
     "judged_char_limit",
     "judged_count",
     "judged_duration_ms",
@@ -196,3 +199,31 @@ def clean_context(value: Any) -> dict:
     if not isinstance(value, dict):
         raise ValueError("invalid memory context")
     return _clean(value)
+
+
+def judged_metadata(value: Any) -> dict:
+    """Memory metadata: mapping only, sensitive keys never ride along."""
+    return clean_context(value)
+
+
+def judged_access_count(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return 0
+    return min(value, 10**9)
+
+
+def judged_embedding(value: Any) -> Optional[list]:
+    """Embedding vector: finite numbers only, bounded; garbage -> None."""
+    if value is None:
+        return None
+    if not isinstance(value, (list, tuple)) or len(value) > 8192:
+        return None
+    out = []
+    for item in value:
+        if isinstance(item, bool) or not isinstance(item, (int, float)):
+            return None
+        number = float(item)
+        if not math.isfinite(number):
+            return None
+        out.append(number)
+    return out

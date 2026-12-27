@@ -16,6 +16,10 @@ from dataclasses import dataclass, field
 from enum import Enum
 from abc import ABC, abstractmethod
 
+from ..common.memory_value import (
+    judged_access_count, judged_embedding, judged_enum, judged_flag,
+    judged_identity, judged_metadata, judged_score, judged_str_list,
+    judged_text_or_none)
 from ..common.search_value import (
     search_identity_or_none, search_limit, search_query_or_none)
 from ..common.telemetry_value import telemetry_module_enabled
@@ -123,23 +127,70 @@ class MemoryItem:
     #: 非空 = 只属于该 Space，检索带 space_id 时跨 Space 不可见。
     space_id: Optional[str] = None
 
+    def __post_init__(self):
+        # memory-check 20261227: write face judged at construction;
+        # container content/id/identity never stored, secret metadata
+        # keys dropped, bare-string tags one entry, NaN importance
+        # reads the neutral default. Garbage space/session/agent
+        # raises instead of widening to global_legacy.
+        judged_id = judged_identity(self.id)
+        if judged_id is None:
+            raise ValueError("invalid memory id")
+        self.id = judged_id
+        if not isinstance(self.content, str) or \
+                judged_text_or_none(self.content) is None and self.content:
+            raise ValueError("invalid memory content")
+        self.tier = judged_enum(self.tier, KnowledgeMemoryTier, "tier")
+        self.metadata = judged_metadata(self.metadata)
+        self.embedding = judged_embedding(self.embedding)
+        for name in ("created_at", "updated_at"):
+            if not isinstance(getattr(self, name), datetime):
+                raise ValueError(f"invalid memory {name}")
+        self.access_count = judged_access_count(self.access_count)
+        self.importance = judged_score(self.importance)
+        self.tags = judged_str_list(self.tags)
+        user = judged_identity(self.user_id)
+        if user is None:
+            raise ValueError("invalid memory user_id")
+        self.user_id = user
+        for name in ("session_id", "agent_id", "space_id"):
+            value = getattr(self, name)
+            if value is None or value == "":
+                setattr(self, name, None)
+            elif judged_identity(value) is None:
+                raise ValueError(f"invalid memory {name}")
+            else:
+                setattr(self, name, judged_identity(value))
+
+    def judged_copy(self) -> "MemoryItem":
+        """Re-judged copy; tampered fields raise, never ride along."""
+        return MemoryItem(
+            id=self.id, content=self.content, tier=self.tier,
+            metadata=self.metadata, embedding=self.embedding,
+            created_at=self.created_at, updated_at=self.updated_at,
+            access_count=self.access_count, importance=self.importance,
+            tags=self.tags, user_id=self.user_id,
+            session_id=self.session_id, agent_id=self.agent_id,
+            space_id=self.space_id)
+
     def to_mem0_format(self) -> Dict[str, Any]:
-        """Convert to Mem0-compatible format"""
+        """Convert to Mem0-compatible format (re-judged first)"""
+        item = self.judged_copy()
         return {
-            "id": self.id,
-            "memory": self.content,
+            "id": item.id,
+            "memory": item.content,
             "metadata": {
-                **self.metadata,
-                "tier": self.tier.value,
-                "importance": self.importance,
-                "tags": self.tags,
-                "user_id": self.user_id,
-                "session_id": self.session_id,
-                "agent_id": self.agent_id,
-                "space_id": self.space_id or "",
-                "created_at": self.created_at.isoformat(),
-                "updated_at": self.updated_at.isoformat(),
-                "access_count": self.access_count,
+                **item.metadata,
+                "tier": item.tier.value,
+                "importance": item.importance,
+                "tags": item.tags,
+                "user_id": item.user_id,
+                "session_id": item.session_id,
+                "agent_id": item.agent_id,
+                "space_id": item.space_id or "",
+                "created_at": item.created_at.isoformat(),
+                "updated_at": item.updated_at.isoformat(),
+                "access_count": item.access_count,
             }
         }
 
@@ -302,12 +353,17 @@ class Mem0Backend(MemoryBackend):
         config: Optional[Dict[str, Any]] = None,
         user_id: str = "default"
     ):
+        judged_user = judged_identity(user_id)
+        if judged_user is None:
+            raise ValueError("invalid memory user_id")
+        if config is not None and not isinstance(config, dict):
+            raise ValueError("invalid memory config")
         _disable_mem0_telemetry()
         mem0_class = _mem0()
         if mem0_class is None:
             raise RuntimeError("mem0 not installed. Run: pip install mem0ai==2.2.1")
 
-        self.user_id = user_id
+        self.user_id = judged_user
         self.config = config if config else self._config_from_env()
         _disable_mem0_telemetry()
         self._memory = mem0_class.from_config(self.config)
@@ -400,6 +456,9 @@ class Mem0Backend(MemoryBackend):
 
     def add(self, item: MemoryItem) -> str:
         """Add memory item to Mem0"""
+        if not isinstance(item, MemoryItem):
+            raise ValueError("invalid memory item")
+        item = item.judged_copy()
         mem0_format = item.to_mem0_format()
         # Mem0 expects messages format
         messages = [
@@ -413,8 +472,10 @@ class Mem0Backend(MemoryBackend):
         # mem0 2.2.1 返回 {"results": [{"id": ..., "event": "ADD"}]}；
         # 旧 list 形态兼容保留。抽取为空时回落本地 id（调用方语义不变）。
         created = result.get("results") if isinstance(result, dict) else result
-        if created and isinstance(created, list) and len(created) > 0:
-            return created[0].get("id", item.id)
+        if isinstance(created, list):
+            for row in created:
+                if isinstance(row, dict):
+                    return judged_identity(row.get("id")) or item.id
         return item.id
 
     def search(
@@ -493,9 +554,16 @@ class Mem0Backend(MemoryBackend):
 
     def update(self, item: MemoryItem) -> bool:
         """Update existing memory (Mem0 uses add with same ID for upsert)"""
-        item.updated_at = datetime.now()
+        if not isinstance(item, MemoryItem):
+            return False
         try:
-            self.add(item)
+            judged = item.judged_copy()
+            # ownership first: never upsert over another user's item
+            if self.get(judged.id, judged.user_id,
+                        space_id=judged.space_id) is None:
+                return False
+            judged.updated_at = datetime.now()
+            self.add(judged)
             return True
         except Exception:
             return False
@@ -557,13 +625,19 @@ class InMemoryBackend(MemoryBackend):
 
     def __init__(self, user_id: str = "default"):
         self._store: Dict[str, MemoryItem] = {}
-        self.user_id = user_id
+        judged_user = judged_identity(user_id)
+        if judged_user is None:
+            raise ValueError("invalid memory user_id")
+        self.user_id = judged_user
         self._load_from_file()
 
     def add(self, item: MemoryItem) -> str:
-        self._store[item.id] = item
+        if not isinstance(item, MemoryItem):
+            raise ValueError("invalid memory item")
+        judged = item.judged_copy()
+        self._store[judged.id] = judged
         self._save_to_file()
-        return item.id
+        return judged.id
 
     def search(
         self,
@@ -598,25 +672,39 @@ class InMemoryBackend(MemoryBackend):
 
     def get(self, memory_id: str, user_id: str = "default",
             space_id: Optional[str] = None) -> Optional[MemoryItem]:
-        item = self._store.get(memory_id)
+        judged_id = judged_identity(memory_id)
+        if judged_id is None:
+            return None
+        item = self._store.get(judged_id)
         if item and item.user_id == user_id and _space_matches(item, space_id):
-            item.access_count += 1
+            _bump_access(item)
             return item
         return None
 
     def update(self, item: MemoryItem) -> bool:
-        if item.id in self._store:
-            item.updated_at = datetime.now()
-            self._store[item.id] = item
-            self._save_to_file()
-            return True
-        return False
+        if not isinstance(item, MemoryItem):
+            return False
+        try:
+            judged = item.judged_copy()
+        except ValueError:
+            return False
+        existing = self._store.get(judged.id)
+        # ownership: an update never hijacks another user's item
+        if existing is None or existing.user_id != judged.user_id:
+            return False
+        judged.updated_at = datetime.now()
+        self._store[judged.id] = judged
+        self._save_to_file()
+        return True
 
     def delete(self, memory_id: str, user_id: str = "default",
                space_id: Optional[str] = None) -> bool:
-        item = self._store.get(memory_id)
+        judged_id = judged_identity(memory_id)
+        if judged_id is None:
+            return False
+        item = self._store.get(judged_id)
         if item and item.user_id == user_id and _space_matches(item, space_id):
-            del self._store[memory_id]
+            del self._store[judged_id]
             self._save_to_file()
             return True
         return False
@@ -643,17 +731,23 @@ class InMemoryBackend(MemoryBackend):
         persist_dir, persist_file, _legacy = self._persist_paths()
         os.makedirs(persist_dir, exist_ok=True)
 
-        # 收集所有内存项并保存
+        # 收集所有内存项并保存（篡改行跳过，密钥 metadata 不落盘）
         data = []
-        for item_id, item in self._store.items():
+        for item in list(self._store.values()):
+            if not isinstance(item, MemoryItem):
+                continue
+            try:
+                item = item.judged_copy()
+            except ValueError:
+                continue
             data.append({
                 'id': item.id,
                 'content': item.content,
                 'tier': item.tier.value,
                 'metadata': item.metadata,
                 'embedding': item.embedding,
-                'created_at': item.created_at.isoformat() if item.created_at else None,
-                'updated_at': item.updated_at.isoformat() if item.updated_at else None,
+                'created_at': item.created_at.isoformat(),
+                'updated_at': item.updated_at.isoformat(),
                 'access_count': item.access_count,
                 'importance': item.importance,
                 'tags': item.tags,
@@ -680,23 +774,32 @@ class InMemoryBackend(MemoryBackend):
                 with open(persist_file, 'r', encoding='utf-8') as f:
                     data = json.load(f)
 
+                if not isinstance(data, list):
+                    data = []
                 for item_data in data:
-                    item = MemoryItem(
-                        id=item_data.get('id', str(uuid.uuid4())),
-                        content=item_data.get('content', ''),
-                        tier=KnowledgeMemoryTier(item_data.get('tier', 'semantic')),
-                        metadata=item_data.get('metadata', {}),
-                        embedding=item_data.get('embedding'),
-                        created_at=datetime.fromisoformat(item_data.get('created_at', datetime.now().isoformat())) if item_data.get('created_at') else datetime.now(),
-                        updated_at=datetime.fromisoformat(item_data.get('updated_at', datetime.now().isoformat())) if item_data.get('updated_at') else datetime.now(),
-                        access_count=item_data.get('access_count', 0),
-                        importance=item_data.get('importance', 0.5),
-                        tags=item_data.get('tags', []),
-                        user_id=item_data.get('user_id', 'default'),
-                        session_id=item_data.get('session_id'),
-                        agent_id=item_data.get('agent_id'),
-                        space_id=item_data.get('space_id'),
-                    )
+                    # one bad stock row never kills the whole load;
+                    # bad rows are skipped, never rewritten
+                    if not isinstance(item_data, dict):
+                        continue
+                    try:
+                        item = MemoryItem(
+                            id=item_data.get('id', str(uuid.uuid4())),
+                            content=item_data.get('content', ''),
+                            tier=item_data.get('tier', 'semantic'),
+                            metadata=item_data.get('metadata', {}),
+                            embedding=item_data.get('embedding'),
+                            created_at=datetime.fromisoformat(item_data['created_at']) if isinstance(item_data.get('created_at'), str) else datetime.now(),
+                            updated_at=datetime.fromisoformat(item_data['updated_at']) if isinstance(item_data.get('updated_at'), str) else datetime.now(),
+                            access_count=item_data.get('access_count', 0),
+                            importance=item_data.get('importance', 0.5),
+                            tags=item_data.get('tags', []),
+                            user_id=item_data.get('user_id', 'default'),
+                            session_id=item_data.get('session_id'),
+                            agent_id=item_data.get('agent_id'),
+                            space_id=item_data.get('space_id'),
+                        )
+                    except (ValueError, TypeError):
+                        continue
                     self._store[item.id] = item
                 if from_legacy:
                     # 迁移落盘到哈希文件名；旧文件保留作备份不删。
@@ -744,18 +847,30 @@ class MemoryManager:
         use_mem0: bool = False,
         space_id: Optional[str] = None
     ):
-        self.user_id = user_id
+        judged_user = judged_identity(user_id)
+        if judged_user is None:
+            raise ValueError("invalid memory user_id")
+        self.user_id = judged_user
         #: 本 Manager 的 Space 上下文：写入默认带、检索默认按此过滤；
-        #: None = 旧账号级口径（global_legacy）。
-        self.space_id = space_id
+        #: None = 旧账号级口径（global_legacy）。垃圾 space 拒绝，
+        #: 绝不清洗成 None 扩宽作用域。
+        if space_id is not None and judged_identity(space_id) is None:
+            raise ValueError("invalid memory space_id")
+        self.space_id = judged_identity(space_id)
+        if config is not None and not isinstance(config, dict):
+            raise ValueError("invalid memory config")
         self.config = config or {}
 
-        # mem0 默认关（影子试点另行开启）：不显式 use_mem0=True 就走
-        # InMemoryBackend，连 mem0 都不导入。显式开启却装不上/没配置时
+        # mem0 默认关（影子试点另行开启）：只有真 True 才开启，
+        # use_mem0="false" 绝不真值开启。显式开启却装不上/没配置时
         # 直接抛错，不静默降级掩盖问题（fail-closed）。
-        if backend:
+        if backend is not None:
+            if not all(callable(getattr(backend, name, None)) for name in
+                       ("add", "search", "get", "update", "delete",
+                        "get_all")):
+                raise ValueError("invalid memory backend")
             self.backend = backend
-        elif use_mem0:
+        elif judged_flag(use_mem0):
             self.backend = Mem0Backend(
                 config=self.config or None, user_id=user_id
             )
@@ -788,11 +903,7 @@ class MemoryManager:
         agent_id: Optional[str] = None,
         space_id: Optional[str] = None
     ) -> str:
-        """Store a memory item"""
-        # Convert string tier to KnowledgeMemoryTier enum if needed
-        if isinstance(tier, str):
-            tier = KnowledgeMemoryTier(tier)
-
+        """Store a memory item (all shapes judged in MemoryItem)"""
         item = MemoryItem(
             content=content,
             tier=tier,
@@ -858,9 +969,17 @@ class MemoryManager:
     def export_memories(self, tier: Optional[KnowledgeMemoryTier] = None) -> List[Dict[str, Any]]:
         """Export memories for backup/migration"""
         items = []
+        if tier is not None:
+            tier = judged_enum(tier, KnowledgeMemoryTier, "tier")
         tiers = [tier] if tier else list(KnowledgeMemoryTier)
         for t in tiers:
-            for item in self.get_tier_memories(t):
+            for raw in self.get_tier_memories(t):
+                if not isinstance(raw, MemoryItem):
+                    continue
+                try:
+                    item = raw.judged_copy()
+                except ValueError:
+                    continue
                 items.append({
                     "id": item.id,
                     "content": item.content,
@@ -891,7 +1010,7 @@ def create_memory_manager(
     ``use_mem0`` 默认 False（与全部真实调用方一致；影子试点显式传 True）。
     显式 True 时 mem0 未装/未配置模型直接抛错，不静默降级。
     """
-    if use_mem0:
+    if judged_flag(use_mem0):
         backend: MemoryBackend = Mem0Backend(config=config, user_id=user_id)
     else:
         backend = InMemoryBackend(user_id=user_id)
