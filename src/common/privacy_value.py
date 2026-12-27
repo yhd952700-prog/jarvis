@@ -31,19 +31,38 @@ _MAX_TTL_DAYS = 36500.0
 _MAX_RECORD_CHARS = 1_000_000
 _HEX64 = re.compile(r"[0-9a-fA-F]{64}\Z")
 
-#: 轮换元数据里出现即拒绝的明文字段（小写比对，含常见别名）。
+#: 轮换元数据里出现即拒绝的明文字段（归一化比对：小写去分隔符，
+#: Api-Key/accessToken/client_secret 等变体同判，含常见别名）。
 PLAINTEXT_KEY_FIELDS = frozenset({
-    "value", "secret", "plaintext", "api_key", "apikey", "password",
-    "token", "access_token", "refresh_token", "private_key",
-    "credential", "credentials",
+    "value", "secret", "plaintext", "apikey", "password", "passwd",
+    "pwd", "token", "accesstoken", "refreshtoken", "authtoken",
+    "privatekey", "credential", "credentials", "clientsecret",
+    "secretkey", "sessionkey", "encryptionkey", "keymaterial",
+    "seedphrase", "mnemonic", "bearer",
 })
+_PLAINTEXT_SUFFIXES = (
+    "secret", "password", "passwd", "apikey", "accesstoken",
+    "refreshtoken", "authtoken", "privatekey", "clientsecret",
+)
+
+
+def _is_plaintext_field(key: Any) -> bool:
+    if type(key) is not str:
+        return False
+    normalized = re.sub(r"[^a-z0-9]", "", key.lower())
+    return normalized in PLAINTEXT_KEY_FIELDS or normalized.endswith(
+        _PLAINTEXT_SUFFIXES)
 
 
 def judged_space_id(value: Any) -> Optional[str]:
+    if type(value) is not str:
+        return None
     return single_line_or_none(value, 200)
 
 
 def judged_key_id(value: Any) -> Optional[str]:
+    if type(value) is not str:
+        return None
     return single_line_or_none(value, 200)
 
 
@@ -62,14 +81,14 @@ def judged_spent(value: Any) -> Optional[float]:
 
 
 def judged_count(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 0 <= value <= _MAX_COUNT else None
 
 
 def judged_min_cell(value: Any) -> Optional[int]:
     """小格抑制阈值须真 int>=1；0/负数/垃圾是绕过抑制，拒绝。"""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= _MAX_COUNT else None
 
@@ -78,8 +97,7 @@ def judged_seed(value: Any) -> tuple:
     """(ok, seed)：None 合法（真随机）；垃圾种子 ok=False。"""
     if value is None:
         return True, None
-    if isinstance(value, bool) or not isinstance(value, int) \
-            or abs(value) >= 2**63:
+    if type(value) is not int or abs(value) >= 2**63:
         return False, None
     return True, value
 
@@ -100,23 +118,29 @@ def judged_ttl_days(value: Any) -> Optional[float]:
 
 def judged_hex64(value: Any) -> Optional[str]:
     """64 位十六进制摘要/签名（小写归一）；非 ASCII/垃圾读 None。"""
-    if not isinstance(value, str) or not _HEX64.match(value):
+    if type(value) is not str or not _HEX64.match(value):
         return None
     return value.lower()
 
 
 def has_plaintext_key_field(row: Any, _depth: int = 0) -> bool:
-    """明文字段判定含嵌套 dict/list（有界深度），藏一层也拒。"""
+    """明文字段判定含嵌套 dict/list（有界深度），藏一层也拒。
+
+    只认 exact 容器：evil 子类钩子不跑，异形容器读有（fail-closed，
+    绝不因读不了就放行明文）。
+    """
     if _depth > 8:
         return True
-    if isinstance(row, dict):
+    if type(row) is dict:
         return any(
-            (isinstance(k, str) and k.lower() in PLAINTEXT_KEY_FIELDS)
+            _is_plaintext_field(k)
             or (k not in ("key_id", "space_id")
                 and has_plaintext_key_field(v, _depth + 1))
             for k, v in row.items())
-    if isinstance(row, (list, tuple)):
+    if type(row) in (list, tuple):
         return any(has_plaintext_key_field(v, _depth + 1) for v in row)
+    if isinstance(row, (dict, list, tuple)):
+        return True
     return False
 
 
@@ -145,18 +169,37 @@ def judged_hmac_key(value: Any) -> Optional[bytes]:
     return bytes(value)
 
 
+def _exact_json_shape(value: Any, _depth: int = 0) -> bool:
+    """记录值只认 exact JSON 形状，evil 子类钩子不跑。"""
+    if _depth > 32:
+        return False
+    if value is None or type(value) in (bool, int):
+        return True
+    if type(value) is float:
+        return value == value and abs(value) != float("inf")
+    if type(value) is str:
+        return True
+    if type(value) is list:
+        return len(value) <= 10000 and all(
+            _exact_json_shape(v, _depth + 1) for v in value)
+    if type(value) is dict:
+        return len(value) <= 10000 and all(
+            type(k) is str and _exact_json_shape(v, _depth + 1)
+            for k, v in value.items())
+    return False
+
+
 def judged_record(value: Any) -> Optional[dict]:
     """审计记录须 dict + 合法 space_id + 严格 JSON 有界可序列化。
 
     NaN/inf、集合、非文本键、代理字符一律拒绝——哈希链的规范
-    形式必须是真 JSON，篡改校验才有意义。
+    形式必须是真 JSON，篡改校验才有意义。返回 JSON 往返深拷贝，
+    调用方事后改嵌套值毒化不了已入链记录。
     """
-    if not isinstance(value, dict):
+    if type(value) is not dict or not _exact_json_shape(value):
         return None
     space = judged_space_id(value.get("space_id"))
     if space is None:
-        return None
-    if any(not isinstance(k, str) for k in value):
         return None
     if has_plaintext_key_field(value):
         return None
@@ -164,10 +207,10 @@ def judged_record(value: Any) -> Optional[dict]:
         canonical = json.dumps(value, sort_keys=True, ensure_ascii=False,
                                separators=(",", ":"), allow_nan=False)
         canonical.encode("utf-8")
+        record = json.loads(canonical)
     except (TypeError, ValueError, UnicodeEncodeError, RecursionError):
         return None
     if len(canonical) > _MAX_RECORD_CHARS:
         return None
-    record = dict(value)
     record["space_id"] = space
     return record

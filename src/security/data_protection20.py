@@ -28,9 +28,12 @@ class PrivacyBudget:
             raise ValueError("total_epsilon must be positive")
         self._total = total
         self._spent: dict[str, float] = {}
+        self._exhausted = False
 
     def _state(self) -> Optional[tuple]:
         """读面重判定：篡改 _total/_spent 一律 fail-closed。"""
+        if getattr(self, "_exhausted", False) is True:
+            return None
         total = _pv.judged_epsilon(getattr(self, "_total", None))
         if total is None:
             return None
@@ -58,6 +61,7 @@ class PrivacyBudget:
             return False
         spent[space] = spent.get(space, 0.0) + amount
         self._total, self._spent = total, spent
+        self._exhausted = False
         return True
 
     def status(self, space_id: str) -> dict[str, Any]:
@@ -77,22 +81,33 @@ class PrivacyBudget:
     def snapshot(self) -> dict[str, Any]:
         state = self._state()
         if state is None:
-            return {"total_epsilon": 0.0, "spent": {}}
+            # 篡改/耗尽状态快照带 exhausted，恢复绝不退回新预算。
+            return {"total_epsilon": 0.0, "spent": {}, "exhausted": True}
         total, spent = state
         return {"total_epsilon": total, "spent": dict(spent)}
 
     @classmethod
     def restore(cls, snap: Any) -> "PrivacyBudget":
+        """恢复快照：形状垃圾读耗尽，绝不把预算退回去（fail-closed）。
+
+        只有真 dict + exact spent 账本才恢复记账；total 垃圾但账本
+        真形状时按默认 total 恢复账本行（存量口径）。spent 缺失/
+        异形/evil、exhausted 非真 bool、快照本体异形一律耗尽。
+        """
         if type(snap) is not dict:
-            return cls()
+            budget = cls()
+            budget._exhausted = True
+            return budget
         total = _pv.judged_epsilon(snap.get("total_epsilon"))
         budget = cls(total_epsilon=total if total is not None else 1.0)
+        exhausted = snap.get("exhausted", False)
         spent = _pv.judged_spent_map(snap.get("spent"), budget._total)
-        if spent is not None:
-            # 篡改的 spent 读全额已花，绝不把预算退回去。
-            budget._spent = spent
+        if exhausted is True or type(exhausted) is not bool \
+                or spent is None or (total is None and not spent):
+            budget._exhausted = True
+            return budget
+        budget._spent = spent
         return budget
-
 
 def dp_count(count: Any, *, epsilon: float, budget: PrivacyBudget,
              space_id: str, seed: Optional[int] = None,
@@ -131,11 +146,14 @@ def key_rotation_plan(keys: Any, *, space_id: str, now: float) -> dict[str, Any]
     """S7：只读元数据轮换计划；出现明文字段直接拒绝（绝不读值）。"""
     space = _pv.judged_space_id(space_id)
     moment = _pv.judged_epoch(now)
-    if not isinstance(keys, list) or space is None or moment is None:
+    if type(keys) is not list or len(keys) > 10000 \
+            or space is None or moment is None:
         raise ValueError("keys list and space_id required")
     due: list[dict[str, Any]] = []
     for k in keys:
-        if not isinstance(k, dict):
+        if type(k) is not dict:
+            if isinstance(k, dict):
+                raise ValueError("key metadata shape required")
             continue
         if _pv.has_plaintext_key_field(k):
             raise ValueError("plaintext key material forbidden")
@@ -169,12 +187,12 @@ def audit_chain_append(chain: list[dict[str, Any]],
                        record: dict[str, Any]) -> list[dict[str, Any]]:
     """S16：追加一条哈希链记录（前条哈希入链），返回新链不改原链。"""
     judged = _pv.judged_record(record)
-    if not isinstance(chain, list) or judged is None:
+    if type(chain) is not list or len(chain) > 100000 or judged is None:
         raise ValueError("chain and record with space_id required")
     if chain:
         tail = chain[-1]
         prev = _pv.judged_hex64(tail.get("hash")) \
-            if isinstance(tail, dict) else None
+            if type(tail) is dict else None
         if prev is None:
             raise ValueError("chain tail hash required")
     else:
@@ -187,11 +205,11 @@ def audit_chain_append(chain: list[dict[str, Any]],
 
 def audit_chain_verify(chain: Any) -> dict[str, Any]:
     """校验整链：篡改/缺条/断链一律fail。"""
-    if not isinstance(chain, list):
+    if type(chain) is not list or len(chain) > 100000:
         return {"ok": False, "reason": "bad_chain"}
     prev = _GENESIS
     for i, entry in enumerate(chain):
-        if not isinstance(entry, dict) \
+        if type(entry) is not dict \
                 or _pv.judged_hex64(entry.get("prev_hash")) != prev:
             return {"ok": False, "reason": "chain_break", "index": i}
         judged = _pv.judged_record(
@@ -209,7 +227,7 @@ def audit_chain_verify(chain: Any) -> dict[str, Any]:
 def verify_digest(data: Any, expected_sha256: Any) -> bool:
     """S14：摘要校验fail-closed，常量时间比较。"""
     expected = _pv.judged_hex64(expected_sha256)
-    if not isinstance(data, (bytes, bytearray)) or expected is None:
+    if not type(data) in (bytes, bytearray) or expected is None:
         return False
     actual = hashlib.sha256(bytes(data)).hexdigest()
     return hmac_mod.compare_digest(actual, expected)
@@ -218,7 +236,7 @@ def verify_digest(data: Any, expected_sha256: Any) -> bool:
 def sign_hmac(data: Any, key: Any) -> Optional[str]:
     """HMAC-SHA256 签名（对称，非硬件/非对称真签名）；密钥不存不回。"""
     judged_key = _pv.judged_hmac_key(key)
-    if not isinstance(data, (bytes, bytearray)) or judged_key is None:
+    if not type(data) in (bytes, bytearray) or judged_key is None:
         return None
     return hmac_mod.new(judged_key, bytes(data), hashlib.sha256).hexdigest()
 
@@ -227,7 +245,7 @@ def verify_hmac_signature(data: Any, signature_hex: Any, key: Any) -> bool:
     """HMAC-SHA256验签；密钥由调用方从保险库权威取得，本层不存不读。"""
     signature = _pv.judged_hex64(signature_hex)
     judged_key = _pv.judged_hmac_key(key)
-    if not isinstance(data, (bytes, bytearray)) or signature is None \
+    if not type(data) in (bytes, bytearray) or signature is None \
             or judged_key is None:
         return False
     expected = hmac_mod.new(judged_key, bytes(data),

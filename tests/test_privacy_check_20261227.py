@@ -60,11 +60,12 @@ def test_restore_evil_shapes_never_crash():
         def items(self):
             raise RuntimeError("boom SECRET")
 
+    # 垃圾 spent/快照读耗尽，绝不退款成新预算（privacy-check-b）。
     restored = PrivacyBudget.restore(
         {"total_epsilon": 1.0, "spent": Evil()})
-    assert restored.remaining("s") == 1.0
+    assert restored.remaining("s") == 0.0
     restored = PrivacyBudget.restore(Evil())
-    assert restored.remaining("s") == 1.0
+    assert restored.remaining("s") == 0.0
 
 
 def test_weak_hmac_key_rejected():
