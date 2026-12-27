@@ -1831,7 +1831,7 @@ body.mobile .roster-empty-note p{display:none}
 /*beauty6-b78 Hughes: no header box/big title, one-line crumb row*/
 .jc-crumb{margin:0;padding:var(--sp-2) var(--sp-6) 0;min-height:32px;box-sizing:border-box;max-width:1180px;width:100%;margin-left:auto;margin-right:auto}
 .jc-crumb-path b{color:var(--ink);font-weight:600}
-.jc-crumb-act{margin-left:auto;flex:none}
+.jc-crumb-act{margin-left:auto;flex:none}.jc-crumb-act .chip{min-height:32px}
 .jc-crumb-act:empty{display:none}
 .page{padding-top:var(--sp-2)}
 .page .sub{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
@@ -18629,6 +18629,7 @@ function visibleView(){
  var c=document.querySelector(".view.on,.ph-view.on");
  if(!c)return cur;
  var id=(c.id||"").replace(/^view-/,"").replace(/^ph-/,"");
+ if(id==="work"&&c.querySelector(".work-tabs-cal"))return "calendar";
  return id==="detail"?"chat":id}
 var ACTIONS={work:["\uff0b \u521b\u5efa\u5458\u5de5",null],org:["\uff0b \u521b\u5efa\u5458\u5de5",null]};
 function paint(){
