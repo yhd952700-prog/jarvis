@@ -46,6 +46,8 @@ WORKFLOW_TRIGGERS_MAX = 200
 WORKFLOW_INTERVAL_MAX_SECONDS = 7 * 24 * 3600
 WORKFLOW_PAYLOAD_MAX_CHARS = 2000000
 WORKFLOW_SEGMENT_MAX = 1000000
+WORKFLOW_MAX_STEPS_MAX = 100000
+WORKFLOW_TIMEOUT_MAX_SECONDS = 86400
 
 TRIGGER_TYPES = ("manual", "interval", "daily", "event")
 DURABLE_STATES = ("", "active", "no_space", "invalid_space")
@@ -85,6 +87,30 @@ def workflow_bool_or_none(value: Any) -> Optional[bool]:
 
 def workflow_version_or_none(value: Any) -> Optional[int]:
     return step_int_or_none(value, 1, WORKFLOW_VERSION_MAX)
+
+
+def workflow_max_steps_or_none(value: Any) -> Optional[int]:
+    """True bounded step cap; NaN/str/huge never disable the loop guard."""
+    return step_int_or_none(value, 1, WORKFLOW_MAX_STEPS_MAX)
+
+
+def workflow_now_or_none(value: Any) -> Optional[float]:
+    """Finite non-negative epoch; garbage never reads as never-expire."""
+    return step_epoch_or_none(value)
+
+
+def workflow_timeout_or_none(
+        value: Any, *, default: int, low: int = 1) -> int:
+    """Node timeout seconds: garbage reads default, range clamped."""
+    judged = step_int_or_none(value, -10 ** 9, 10 ** 12)
+    if judged is None:
+        return default
+    return max(low, min(WORKFLOW_TIMEOUT_MAX_SECONDS, judged))
+
+
+def workflow_segment_or_none(value: Any) -> int:
+    judged = step_int_or_none(value, 0, WORKFLOW_SEGMENT_MAX)
+    return judged if judged is not None else 0
 
 
 def workflow_payload_or_none(

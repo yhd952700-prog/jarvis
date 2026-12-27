@@ -148,25 +148,39 @@ def normalise_definition(
 # ── 图查询辅助 ───────────────────────────────────────────────
 
 
+def _graph_rows(definition: Any, key: str) -> List[Dict[str, Any]]:
+    # Stored/direct definitions may carry garbage shapes; graph
+    # helpers read empty instead of crashing the run thread.
+    if not isinstance(definition, dict):
+        return []
+    rows = definition.get(key)
+    if not isinstance(rows, list):
+        return []
+    return [row for row in rows if isinstance(row, dict)]
+
+
 def node_by_id(definition: Dict[str, Any], node_id: str) -> Optional[Dict[str, Any]]:
-    for node in definition.get("nodes", []):
+    for node in _graph_rows(definition, "nodes"):
         if node.get("id") == node_id:
             return node
     return None
 
 
 def outgoing_edges(definition: Dict[str, Any], node_id: str) -> List[Dict[str, Any]]:
-    return [edge for edge in definition.get("edges", []) if edge.get("from") == node_id]
+    return [edge for edge in _graph_rows(definition, "edges")
+            if edge.get("from") == node_id]
 
 
 def incoming_edges(definition: Dict[str, Any], node_id: str) -> List[Dict[str, Any]]:
-    return [edge for edge in definition.get("edges", []) if edge.get("to") == node_id]
+    return [edge for edge in _graph_rows(definition, "edges")
+            if edge.get("to") == node_id]
 
 
 def start_node_id(definition: Dict[str, Any]) -> str:
-    for node in definition.get("nodes", []):
-        if node.get("type") == "start":
-            return str(node["id"])
+    for node in _graph_rows(definition, "nodes"):
+        if node.get("type") == "start" and isinstance(node.get("id"), str) \
+                and node["id"]:
+            return node["id"]
     raise DefinitionError("invalid_definition", "流程缺少 start 节点")
 
 
@@ -185,22 +199,31 @@ def resolve_field(context: Dict[str, Any], field: str) -> Any:
 
 def evaluate_condition(condition: Optional[Dict[str, Any]], context: Dict[str, Any]) -> bool:
     """判定一条连线条件；无条件 / 判定不了都按"不选"处理（由调用方兜底）。"""
-    if not condition:
+    if not isinstance(condition, dict) or not condition \
+            or not isinstance(context, dict):
         return False
-    actual = resolve_field(context, str(condition.get("field") or ""))
+    field = condition.get("field")
+    actual = resolve_field(context, field if isinstance(field, str) else "")
     expected = condition.get("value")
-    op = str(condition.get("op") or "eq")
+    raw_op = condition.get("op")
+    op = raw_op if isinstance(raw_op, str) and raw_op else "eq"
     if op == "eq":
         return actual == expected
     if op == "ne":
         return actual != expected
     if op == "in":
         if isinstance(expected, (list, tuple, set)):
-            return actual in expected
+            try:
+                return actual in expected
+            except TypeError:
+                return False
         return False
     if op == "contains":
         if isinstance(actual, (list, tuple, set, str)):
-            return expected in actual
+            try:
+                return expected in actual
+            except TypeError:
+                return False
         return False
     if op == "truthy":
         return bool(actual)

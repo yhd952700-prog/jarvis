@@ -49,6 +49,18 @@ from .durable import (
     recovery_status as durable_recovery_status,
     run_durable_segment,
 )
+from src.common.workflow_value import (
+    workflow_bool_or_none,
+    workflow_id_or_none,
+    workflow_label_or_none,
+    workflow_max_steps_or_none,
+    workflow_now_or_none,
+    workflow_segment_or_none,
+    workflow_text_or_none,
+    workflow_timeout_or_none,
+    workflow_version_or_none,
+)
+
 from .store import (
     StoreError,
     TERMINAL_RUN_STATUSES,
@@ -84,6 +96,24 @@ def _retry_policy(retry: Any) -> Tuple[int, int]:
 
     return (_bounded(retry.get("max_attempts"), 1, 1, 5),
             _bounded(retry.get("backoff_seconds"), 0, 0, 120))
+
+
+def _node_config(node: Dict[str, Any]) -> Dict[str, Any]:
+    config = node.get("config") if isinstance(node, dict) else None
+    return config if isinstance(config, dict) else {}
+
+
+def _config_text(config: Dict[str, Any], key: str) -> str:
+    value = config.get(key)
+    return value if isinstance(value, str) else ""
+
+
+def _bridge_result(result: Any) -> Dict[str, Any]:
+    if not isinstance(result, dict):
+        raise NodeFailure(
+            "执行层返回了无效结果", code="bridge_invalid_result",
+            retryable=False)
+    return result
 
 
 TERMINAL_GOAL_STATES = frozenset(
@@ -588,11 +618,25 @@ class WorkflowRuntime:
         max_steps: int = 500,
         durable_db_dir: Optional[str] = None,
     ) -> None:
+        if store is not None and not hasattr(store, "create_run"):
+            raise TypeError("workflow store shape invalid")
+        if bridge is not None and not hasattr(bridge, "run_agent"):
+            raise TypeError("workflow bridge shape invalid")
+        if not callable(sleep):
+            raise TypeError("workflow sleep shape invalid")
+        judged_steps = workflow_max_steps_or_none(max_steps)
+        if judged_steps is None:
+            raise ValueError("workflow max_steps shape invalid")
+        if durable_db_dir is not None and (
+                not isinstance(durable_db_dir, (str, os.PathLike))
+                or not str(durable_db_dir).strip()):
+            raise ValueError("workflow durable_db_dir shape invalid")
         self.store = store or get_workflow_store()
         self.bridge = bridge or GatewayExecutionBridge()
-        self._durable_db_dir = durable_db_dir
+        self._durable_db_dir = (
+            str(durable_db_dir) if durable_db_dir is not None else None)
         self._sleep = sleep
-        self._max_steps = max_steps
+        self._max_steps = judged_steps
         self._locks: Dict[str, threading.RLock] = {}
         self._locks_guard = threading.Lock()
         # Fail-closed decisions (Phase 1 item 2): the audit-first write +
@@ -621,7 +665,24 @@ class WorkflowRuntime:
         # 登记在建 run 时定版：启用+合法 Space 才 active；启用但
         # 无/非法 Space 如实登记 no_space/invalid_space 走非
         # durable，绝不伪造 Space；未启用登记为空、行为不变。
-        space_id = str(space_id or "").strip()
+        if not isinstance(definition_record, dict):
+            raise StoreError(400, "invalid_definition_record",
+                             "流程定义记录形状不合法")
+        if workflow_bool_or_none(
+                definition_record.get("enabled", True)) is not True:
+            raise StoreError(409, "workflow_disabled", "流程已停用，不能运行")
+        def_id = workflow_id_or_none(definition_record.get("def_id"))
+        definition = definition_record.get("definition")
+        def_version = workflow_version_or_none(
+            definition_record.get("version", 1))
+        judged_background = workflow_bool_or_none(background)
+        judged_space = workflow_label_or_none(space_id)
+        if def_id is None or not isinstance(definition, dict) \
+                or def_version is None or judged_background is None \
+                or judged_space is None:
+            raise StoreError(400, "invalid_definition_record",
+                             "流程定义记录形状不合法")
+        space_id = judged_space.strip()
         durable_state = ""
         if durable_is_enabled():
             if not space_id:
@@ -630,13 +691,10 @@ class WorkflowRuntime:
                 durable_state = "invalid_space"
             else:
                 durable_state = "active"
-        definition = definition_record.get("definition") or {}
-        if not definition_record.get("enabled", True):
-            raise StoreError(409, "workflow_disabled", "流程已停用，不能运行")
         run = self.store.create_run(
             definition,
-            def_id=str(definition_record["def_id"]),
-            def_version=int(definition_record.get("version") or 1),
+            def_id=def_id,
+            def_version=def_version,
             trigger_type=trigger_type,
             trigger_payload=trigger_payload or {},
             inputs=inputs or {},
@@ -659,7 +717,7 @@ class WorkflowRuntime:
                 },
                 correlation_id=run["run_id"],
             )
-        if background:
+        if judged_background:
             thread = threading.Thread(
                 target=self._advance_thread,
                 args=(run["run_id"], start_node_id(definition)),
@@ -1126,7 +1184,7 @@ class WorkflowRuntime:
             self.store.finish_run(run_id, status="completed", outcome="completed")
             self._feed_workflow_retrospective(run_id)
             return True
-        segment = int(run.get("durable_segment") or 0) + 1
+        segment = workflow_segment_or_none(run.get("durable_segment")) + 1
         self.store.set_run_durable_segment(
             run_id, segment=segment, segment_start=next_id
         )
@@ -1143,12 +1201,13 @@ class WorkflowRuntime:
     def _assert_run_space(
         self, run: Dict[str, Any], claimed_space_id: str
     ) -> None:
-        claimed = str(claimed_space_id or "").strip()
+        judged = workflow_label_or_none(claimed_space_id)
+        if judged is None:
+            raise DurableSpaceError("Space 身份形状不合法，拒绝读取/续跑")
+        claimed = judged.strip()
         if claimed and claimed != str(run.get("space_id") or ""):
             raise DurableSpaceError(
-                f"run {run['run_id']} 不属于 Space {claimed!r}，"
-                "拒绝跨 Space 读取/续跑"
-            )
+                "运行实例不属于声明的 Space，拒绝跨 Space 读取/续跑")
 
     def recovery_status(
         self, run_id: str, *, space_id: str = ""
@@ -1159,9 +1218,11 @@ class WorkflowRuntime:
         直接拒绝。无 Space 身份的 run 如实报 no_space（未用
         durable），不编 checkpoint 状态。
         """
+        if workflow_id_or_none(run_id) is None:
+            raise StoreError(400, "invalid_run_id", "运行实例标识形状不合法")
         run = self.store.get_run(run_id)
         if run is None:
-            raise StoreError(404, "run_not_found", f"运行实例不存在：{run_id}")
+            raise StoreError(404, "run_not_found", "运行实例不存在")
         self._assert_run_space(run, space_id)
         run_space = str(run.get("space_id") or "")
         base: Dict[str, Any] = {
@@ -1170,7 +1231,7 @@ class WorkflowRuntime:
             "run_status": run.get("status", ""),
             "durable_state": str(run.get("durable_state") or ""),
             "durable_enabled": durable_is_enabled(),
-            "segment": int(run.get("durable_segment") or 0),
+            "segment": workflow_segment_or_none(run.get("durable_segment")),
             "workflow_id": None,
         }
         if not self._is_durable_run(run):
@@ -1209,9 +1270,11 @@ class WorkflowRuntime:
         其余如实 409，不假装续跑。重驱幂等：已完成 attempt
         凭 checkpoint 跳过。
         """
+        if workflow_id_or_none(run_id) is None:
+            raise StoreError(400, "invalid_run_id", "运行实例标识形状不合法")
         run = self.store.get_run(run_id)
         if run is None:
-            raise StoreError(404, "run_not_found", f"运行实例不存在：{run_id}")
+            raise StoreError(404, "run_not_found", "运行实例不存在")
         self._assert_run_space(run, space_id)
         if not self._is_durable_run(run):
             raise StoreError(
@@ -1439,53 +1502,53 @@ class WorkflowRuntime:
         }
 
     def _step_inputs(self, ctx: _RunContext, node: Dict[str, Any]) -> Dict[str, Any]:
-        config = node.get("config") or {}
+        config = _node_config(node)
         inputs: Dict[str, Any] = {
             "node_id": node["id"],
             "node_type": node["type"],
             "node_name": node.get("name", ""),
         }
         if node["type"] in ("task", "agent"):
-            inputs["instruction"] = _render(str(config.get("instruction") or ""), ctx.variables)
-            inputs["employee_name"] = config.get("employee_name", "")
-            inputs["scope"] = config.get("scope", "L1")
-            inputs["project_id"] = config.get("project_id", "")
+            inputs["instruction"] = _render(_config_text(config, "instruction"), ctx.variables)
+            inputs["employee_name"] = _config_text(config, "employee_name")
+            inputs["scope"] = _config_text(config, "scope") or "L1"
+            inputs["project_id"] = _config_text(config, "project_id")
         elif node["type"] in APPROVAL_NODE_TYPES:
-            inputs["operation"] = _render(str(config.get("operation") or ""), ctx.variables)
+            inputs["operation"] = _render(_config_text(config, "operation"), ctx.variables)
             inputs["approvers"] = config.get("approvers", [])
             inputs["timeout_seconds"] = config.get("timeout_seconds")
         elif node["type"] == "notify":
-            inputs["message"] = _render(str(config.get("message") or ""), ctx.variables)
+            inputs["message"] = _render(_config_text(config, "message"), ctx.variables)
         return inputs
 
     def _execute_node(
         self, ctx: _RunContext, node: Dict[str, Any], step: Dict[str, Any]
     ) -> Dict[str, Any]:
         node_type = node["type"]
-        config = node.get("config") or {}
+        config = _node_config(node)
         if node_type == "start":
             return {"started": True, "at": time.time()}
         if node_type == "archive":
             return {
                 "archived": True,
-                "note": str(config.get("note") or "")[:500],
+                "note": _config_text(config, "note")[:500],
                 "inputs": ctx.run.get("inputs") or {},
                 "at": time.time(),
             }
         if node_type == "notify":
-            message = _render(str(config.get("message") or ""), ctx.variables).strip()
+            message = _render(_config_text(config, "message"), ctx.variables).strip()
             if not message:
                 raise NodeFailure("通知内容为空", code="notify_empty", retryable=False)
             result = self.bridge.notify(
                 message=message,
-                level=str(config.get("level") or "info"),
+                level=_config_text(config, "level") or "info",
                 run_id=ctx.run_id,
                 definition_name=str(ctx.definition.get("name") or ""),
                 node_name=str(node.get("name") or ""),
             )
-            return {"message": message, **result}
+            return {"message": message, **_bridge_result(result)}
         if node_type == "task":
-            instruction = _render(str(config.get("instruction") or ""), ctx.variables).strip()
+            instruction = _render(_config_text(config, "instruction"), ctx.variables).strip()
             if not instruction:
                 raise NodeFailure(
                     "任务指令为空；请检查节点配置或上游变量",
@@ -1494,31 +1557,32 @@ class WorkflowRuntime:
                 )
             result = self.bridge.submit_task(
                 instruction=instruction,
-                scope=str(config.get("scope") or "L1"),
-                project_id=str(config.get("project_id") or ""),
+                scope=_config_text(config, "scope") or "L1",
+                project_id=_config_text(config, "project_id"),
                 owner_account_id=str(ctx.run.get("owner_account_id") or ""),
-                employee_name=str(config.get("employee_name") or ""),
+                employee_name=_config_text(config, "employee_name"),
             )
-            return {"instruction": instruction, **result}
+            return {"instruction": instruction, **_bridge_result(result)}
         if node_type == "agent":
-            instruction = _render(str(config.get("instruction") or ""), ctx.variables).strip()
+            instruction = _render(_config_text(config, "instruction"), ctx.variables).strip()
             if not instruction:
                 raise NodeFailure(
                     "Agent 指令为空；请检查节点配置或上游变量",
                     code="instruction_empty",
                     retryable=False,
                 )
-            timeout_seconds = int(config.get("timeout_seconds") or 600)
+            timeout_seconds = workflow_timeout_or_none(
+                config.get("timeout_seconds"), default=600)
             result = self.bridge.run_agent(
                 instruction=instruction,
-                scope=str(config.get("scope") or "L1"),
-                project_id=str(config.get("project_id") or ""),
+                scope=_config_text(config, "scope") or "L1",
+                project_id=_config_text(config, "project_id"),
                 owner_account_id=str(ctx.run.get("owner_account_id") or ""),
-                employee_name=str(config.get("employee_name") or ""),
+                employee_name=_config_text(config, "employee_name"),
                 timeout_seconds=timeout_seconds,
                 should_stop=lambda: ctx.run_id in self._cancelled,
             )
-            return {"instruction": instruction, **result}
+            return {"instruction": instruction, **_bridge_result(result)}
         if node_type in APPROVAL_NODE_TYPES:
             return self._request_approval(ctx, node, step)
         raise NodeFailure(
@@ -1528,18 +1592,23 @@ class WorkflowRuntime:
     def _request_approval(
         self, ctx: _RunContext, node: Dict[str, Any], step: Dict[str, Any]
     ) -> Dict[str, Any]:
-        config = node.get("config") or {}
+        config = _node_config(node)
         # 先把步骤置为 waiting_approval，再创建待办：这样待办一出现，
         # 步骤状态就已经是终态前的稳定值，不会被并发处理覆盖。
         self.store.mark_step_waiting(step["step_id"])
-        approvers = config.get("approvers")
-        if not isinstance(approvers, list) or not approvers:
+        raw_approvers = config.get("approvers")
+        approvers = [
+            label for label in (
+                workflow_label_or_none(item)
+                for item in raw_approvers)
+            if label] if isinstance(raw_approvers, list) else []
+        if not approvers:
             approvers = [str(ctx.run.get("owner_account_id") or "")]
-        title = str(config.get("title") or "").strip() or str(node.get("name") or "人工审批")
-        operation = _render(str(config.get("operation") or ""), ctx.variables).strip()
+        title = _config_text(config, "title").strip() or str(node.get("name") or "人工审批")
+        operation = _render(_config_text(config, "operation"), ctx.variables).strip()
         if not operation:
             operation = f"运行流程「{ctx.definition.get('name', '')}」到节点「{node.get('name', '')}」"
-        reason = str(config.get("reason") or "").strip() or "流程在此节点需要人工确认，未通过则终止。"
+        reason = _config_text(config, "reason").strip() or "流程在此节点需要人工确认，未通过则终止。"
         # 同 run+node 已有 pending 待办则复用，绝不重复创建：
         # durable checkpoint 提交窗崩溃重放、非 durable 重入都走此闸。
         pending = [
@@ -1563,7 +1632,8 @@ class WorkflowRuntime:
             approvers=[item for item in approvers if item],
             submitted_by=str(ctx.run.get("submitted_by") or ""),
             owner_account_id=str(ctx.run.get("owner_account_id") or ""),
-            timeout_seconds=int(config.get("timeout_seconds") or 0),
+            timeout_seconds=workflow_timeout_or_none(
+                config.get("timeout_seconds"), default=0, low=0),
             space_id=ctx.space_id,
         )
         self.store.set_run_waiting_approval(ctx.run_id, node["id"])
@@ -1815,10 +1885,15 @@ class WorkflowRuntime:
         """
         if decision not in ("approved", "rejected"):
             raise StoreError(400, "invalid_decision", "审批结论只能是 approved 或 rejected")
+        if workflow_id_or_none(approval_id) is None \
+                or not workflow_label_or_none(decided_by) \
+                or workflow_text_or_none(comment) is None:
+            raise StoreError(400, "invalid_decision_shape",
+                             "审批决定形状不合法")
         with self._decide_lock:
             current = self.store.get_approval(approval_id)
             if current is None:
-                raise StoreError(404, "approval_not_found", f"审批不存在：{approval_id}")
+                raise StoreError(404, "approval_not_found", "审批不存在")
             if current["status"] != "pending":
                 raise StoreError(
                     409,
@@ -2083,7 +2158,10 @@ class WorkflowRuntime:
     # ── 超时 / 取消 ─────────────────────────────────────────
 
     def expire_overdue(self, *, now: Optional[float] = None) -> List[str]:
-        expired = self.store.expire_overdue_approvals(now=now)
+        judged_now = None if now is None else workflow_now_or_none(now)
+        if now is not None and judged_now is None:
+            raise StoreError(400, "invalid_now", "过期扫描时刻形状不合法")
+        expired = self.store.expire_overdue_approvals(now=judged_now)
         affected: List[str] = []
         for approval in expired:
             if not approval:
@@ -2151,9 +2229,13 @@ class WorkflowRuntime:
         return affected
 
     def cancel_run(self, run_id: str, *, cancelled_by: str, reason: str = "") -> Dict[str, Any]:
+        if workflow_id_or_none(run_id) is None \
+                or not workflow_label_or_none(cancelled_by) \
+                or workflow_text_or_none(reason) is None:
+            raise StoreError(400, "invalid_cancel_shape", "取消形状不合法")
         run = self.store.get_run(run_id)
         if run is None:
-            raise StoreError(404, "run_not_found", f"运行实例不存在：{run_id}")
+            raise StoreError(404, "run_not_found", "运行实例不存在")
         if run["status"] in TERMINAL_RUN_STATUSES:
             raise StoreError(409, "run_finished", f"运行已结束（{run['status']}），不能取消")
         self._cancelled.add(run_id)
@@ -2185,7 +2267,7 @@ class WorkflowRuntime:
             cancel_durable_segment(
                 space_id=str(run.get("space_id") or ""),
                 run_id=run_id,
-                segment=int(run.get("durable_segment") or 0),
+                segment=workflow_segment_or_none(run.get("durable_segment")),
                 db_dir=self._durable_db_dir_resolved(),
             )
         return self.store.get_run(run_id) or run
