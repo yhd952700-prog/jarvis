@@ -49,7 +49,6 @@ import base64
 import hmac
 import logging
 import os
-import re
 import secrets
 import threading
 import time
@@ -212,17 +211,32 @@ def qr_svg_data_uri(otpauth_uri: str) -> Tuple[Optional[str], Optional[str]]:
 
 
 def generate_backup_codes(count: int = BACKUP_CODE_COUNT) -> List[str]:
-    """生成备用码：每张 16 位，分 4 组显示（``XXXX-XXXX-XXXX-XXXX``）。"""
+    """生成备用码：每张 16 位，分 4 组显示（``XXXX-XXXX-XXXX-XXXX``）。
+
+    张数经 totp_value 判定（1..32、bool 不收）：垃圾张数此前
+    崩溃、负数铸零张、巨大张数是铸造 DoS，现一律 ValueError。
+    """
+    from src.common.totp_value import backup_count_or_none
+
+    judged = backup_count_or_none(count)
+    if judged is None:
+        raise ValueError("invalid backup code count")
     codes = []
-    for _ in range(count):
+    for _ in range(judged):
         raw = "".join(secrets.choice(_BACKUP_ALPHABET) for _ in range(16))
         codes.append("-".join(raw[i: i + 4] for i in range(0, 16, 4)))
     return codes
 
 
 def _canonical_backup_code(code: str) -> str:
-    """备用码的比对形态：去横线/空格、全大写——抄的时候少打横线也能用。"""
-    return re.sub(r"[^A-Z0-9]", "", str(code or "").upper())
+    """备用码的比对形态：去横线/空格、全大写——抄的时候少打横线也能用。
+
+    判定委托 totp_value：横线/空格以外的字符不再被剥掉蒙混
+    （``!!CODE!!`` 此前照样匹配），形状不对回空串永不匹配。
+    """
+    from src.common.totp_value import backup_code_canonical_or_none
+
+    return backup_code_canonical_or_none(code) or ""
 
 
 def _hash_backup_code(code: str) -> str:
@@ -230,9 +244,13 @@ def _hash_backup_code(code: str) -> str:
 
 
 def _backup_code_index(hashes: List[str], code: str) -> Optional[int]:
+    if not _canonical_backup_code(code):
+        return None
     target = _hash_backup_code(code)
     for index, stored in enumerate(hashes):
-        if hmac.compare_digest(str(stored).encode("utf-8"), target.encode("utf-8")):
+        if not isinstance(stored, str):
+            continue
+        if hmac.compare_digest(stored.encode("utf-8"), target.encode("utf-8")):
             return index
     return None
 
@@ -455,19 +473,37 @@ def _audit_totp(
 # --------------------------------------------------------------------------- #
 
 
+def _judged_enabled(record: Dict[str, Any]) -> bool:
+    """记录 enabled 判定：恰好 True/False，畸形抛 TotpStoreError。
+
+    ``"false"``/``1`` 此前按真值读成已开启；畸形记录与
+    last_used_step 同口径 fail-closed，登录面转 503。
+    """
+    from src.common.totp_value import record_enabled_or_none
+
+    enabled = record_enabled_or_none(record)
+    if enabled is None:
+        raise TotpStoreError("TOTP 记录损坏（enabled 类型不对）")
+    return enabled
+
+
 def is_totp_enabled(principal: str) -> bool:
     """该账号是否开启了双重验证。存储损坏时抛错（fail-closed，不当作未开启）。"""
     with _store_lock:
-        return bool(_get_record(principal).get("enabled"))
+        return _judged_enabled(_get_record(principal))
 
 
 def backup_codes_remaining(principal: str) -> int:
     with _store_lock:
         record = _get_record(principal)
-    if not record.get("enabled"):
+    from src.common.totp_value import record_enabled_or_none
+
+    if record_enabled_or_none(record) is not True:
         return 0
     hashes = record.get("backup_hashes")
-    return len(hashes) if isinstance(hashes, list) else 0
+    if not isinstance(hashes, list):
+        return 0
+    return sum(1 for item in hashes if isinstance(item, str))
 
 
 def verify_login_second_factor(
@@ -499,7 +535,7 @@ def _verify_reserved(
 ) -> Tuple[str, Optional[int]]:
     with _store_lock:
         record = _get_record(principal)
-        if not record.get("enabled"):
+        if not _judged_enabled(record):
             raise TotpError("not_enabled")
         secret = _decrypt_secret(principal, str(record.get("secret_enc") or ""))
         if secret is None:
@@ -561,9 +597,10 @@ def disable_totp_after_recovery(principal: str) -> Dict[str, Any]:
     """
     with _store_lock:
         record = _get_record(principal)
-        if not record.get("enabled"):
+        if not _judged_enabled(record):
             return {"was_enabled": False, "disabled": False, "audit_written": True}
-        had_backup_codes = len(record.get("backup_hashes") or []) > 0
+        hashes = record.get("backup_hashes")
+        had_backup_codes = isinstance(hashes, list) and len(hashes) > 0
         _delete_record(principal)
     _clear_failures(principal)
     written = _audit_totp(

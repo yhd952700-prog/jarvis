@@ -125,12 +125,18 @@ def provisioning_uri(
 ) -> str:
     """otpauth 地址：label 全转义（含 ``/``），参数显式写全保旧契约。"""
     normalized = _normalize_secret(secret)
-    if normalized is None or not valid_params(digits, period):
+    from src.common.totp_value import label_or_none
+
+    clean_principal = label_or_none(principal)
+    clean_issuer = label_or_none(issuer)
+    if (normalized is None or not valid_params(digits, period)
+            or clean_principal is None or clean_issuer is None):
         raise ValueError("invalid TOTP secret or parameters")
-    label = f"{quote(str(issuer), safe='')}:{quote(str(principal), safe='')}"
+    label = (f"{quote(clean_issuer, safe='')}"
+             f":{quote(clean_principal, safe='')}")
     return (
         f"otpauth://totp/{label}?secret={normalized}"
-        f"&issuer={quote(str(issuer), safe='')}"
+        f"&issuer={quote(clean_issuer, safe='')}"
         f"&algorithm=SHA1&digits={digits}&period={period}"
     )
 
@@ -184,7 +190,15 @@ def verify_code_at(
     })
     if not _judge("verify_gate", facts):
         return None
-    moment = time.time() if now is None else float(now)
+    if now is None:
+        moment = time.time()
+    else:
+        from src.common.totp_value import moment_or_none
+
+        judged = moment_or_none(now)
+        if judged is None:
+            return None
+        moment = judged
     step = int(moment // period)
     for offset in range(-window, window + 1):
         expected = code_at_counter(

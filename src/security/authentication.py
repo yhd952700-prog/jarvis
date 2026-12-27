@@ -629,6 +629,14 @@ class TotpMfaProvider(MfaProvider):
             secret, code, window=1, digits=self._digits, period=self._period
         ) is not None
 
+    def verify_code_step(self, secret: str, code: str):
+        """Matched time step or None (replay bookkeeping for callers)."""
+        from src.common.totp_core import verify_code_at
+
+        return verify_code_at(
+            secret, code, window=1, digits=self._digits, period=self._period
+        )
+
     def get_provisioning_uri(self, secret: str, user_id: str, issuer: str) -> str:
         """Get an otpauth:// URI for QR code generation."""
         from src.common.totp_core import provisioning_uri
@@ -639,7 +647,21 @@ class TotpMfaProvider(MfaProvider):
 
 
 class MfaManager:
-    """Manages multi-factor authentication for users."""
+    """Manages multi-factor authentication for users.
+
+    Residual judgement (totp-check 20261226): user ids and
+    methods are judged via ``src.common.totp_value`` (unhashable
+    ids no longer crash lookups, empty ids never enable), a
+    matched TOTP step is single-use (replay refused), guessing
+    is rate limited (5 failures / 5 minutes, gateway口径), and
+    backup codes are 16 hex chars compared in canonical form
+    (garbage-wrapped codes refuse instead of stripping to a
+    match). Backup codes live in memory only; the gateway
+    surface stores hashes and remains the production path.
+    """
+
+    _ATTEMPT_LIMIT = 5
+    _ATTEMPT_WINDOW = 300.0
 
     def __init__(self, default_method: MfaMethod = MfaMethod.TOTP) -> None:
         self._default_method = default_method
@@ -649,6 +671,24 @@ class MfaManager:
         self._user_secrets: dict[str, dict[MfaMethod, str]] = {}
         self._backup_codes: dict[str, list[str]] = {}
         self._enabled_users: set[str] = set()
+        self._last_used_step: dict[str, int] = {}
+        self._failures: dict[str, list[float]] = {}
+
+    @staticmethod
+    def _judged_user(user_id: object):
+        from src.common.totp_value import user_id_or_none
+
+        return user_id_or_none(user_id)
+
+    @staticmethod
+    def _judged_method(method: object):
+        if method is MfaMethod.TOTP or method == MfaMethod.TOTP.value:
+            return MfaMethod.TOTP
+        return None
+
+    @staticmethod
+    def _mint_backup_codes() -> list[str]:
+        return [secrets.token_hex(8).upper() for _ in range(10)]
 
     def enable_mfa(
         self,
@@ -660,82 +700,117 @@ class MfaManager:
         Returns:
             Tuple of (secret, provisioning_uri).
         """
-        provider = self._providers.get(method)
+        judged_user = self._judged_user(user_id)
+        if judged_user is None:
+            raise ValueError("invalid user_id")
+        judged_method = self._judged_method(method)
+        provider = (self._providers.get(judged_method)
+                    if judged_method is not None else None)
         if provider is None:
-            raise ValueError(f"Unsupported MFA method: {method}")
+            raise ValueError(f"Unsupported MFA method: {method!r}")
 
         secret = provider.generate_secret()
-        if user_id not in self._user_secrets:
-            self._user_secrets[user_id] = {}
-        self._user_secrets[user_id][method] = secret
-        self._enabled_users.add(user_id)
-
-        # Generate backup codes
-        self._backup_codes[user_id] = [
-            secrets.token_hex(4).upper() for _ in range(10)
-        ]
-
-        uri = provider.get_provisioning_uri(secret, user_id, "Jarvis AI OS")
+        uri = provider.get_provisioning_uri(
+            secret, judged_user, "Jarvis AI OS")
+        self._user_secrets.setdefault(judged_user, {})[judged_method] = secret
+        self._enabled_users.add(judged_user)
+        self._backup_codes[judged_user] = self._mint_backup_codes()
+        self._last_used_step.pop(judged_user, None)
+        self._failures.pop(judged_user, None)
         return secret, uri
 
     def verify(self, user_id: str, code: str, method: MfaMethod = MfaMethod.TOTP) -> bool:
         """Verify an MFA code for a user.
 
-        Also checks backup codes.
+        Also checks backup codes. A matched TOTP step is
+        single-use and failures are rate limited.
         """
-        if not isinstance(code, str) or not code:
+        judged_user = self._judged_user(user_id)
+        if judged_user is None or not isinstance(code, str) or not code:
             return False
-        if user_id not in self._enabled_users:
+        if judged_user not in self._enabled_users:
+            return False
+        now = time.time()
+        failures = [t for t in self._failures.get(judged_user, [])
+                    if now - t < self._ATTEMPT_WINDOW]
+        self._failures[judged_user] = failures
+        if len(failures) >= self._ATTEMPT_LIMIT:
             return False
 
-        # Check backup codes first
-        if user_id in self._backup_codes:
-            for i, bc in enumerate(self._backup_codes[user_id]):
-                if isinstance(bc, str) and hmac.compare_digest(
-                        bc.encode("utf-8"), code.upper().encode("utf-8")):
-                    # Consume the backup code
-                    self._backup_codes[user_id].pop(i)
+        def fail() -> bool:
+            failures.append(now)
+            return False
+
+        # Backup codes first, canonical compare, one-time consume.
+        from src.common.totp_value import backup_code_canonical_or_none
+
+        canonical = backup_code_canonical_or_none(code)
+        if canonical is not None:
+            for i, bc in enumerate(self._backup_codes.get(judged_user, [])):
+                stored = backup_code_canonical_or_none(bc)
+                if stored is not None and hmac.compare_digest(
+                        stored.encode("utf-8"), canonical.encode("utf-8")):
+                    self._backup_codes[judged_user].pop(i)
+                    self._failures.pop(judged_user, None)
                     return True
 
-        provider = self._providers.get(method)
+        judged_method = self._judged_method(method)
+        provider = (self._providers.get(judged_method)
+                    if judged_method is not None else None)
         if provider is None:
-            return False
-
-        user_method_secrets = self._user_secrets.get(user_id, {})
-        secret = user_method_secrets.get(method)
+            return fail()
+        secret = self._user_secrets.get(judged_user, {}).get(judged_method)
         if not secret:
-            return False
-
-        return provider.verify_code(secret, code)
+            return fail()
+        step_fn = getattr(provider, "verify_code_step", None)
+        if callable(step_fn):
+            step = step_fn(secret, code)
+            if step is None:
+                return fail()
+            if step <= self._last_used_step.get(judged_user, -1):
+                return fail()  # replay of a spent step
+            self._last_used_step[judged_user] = step
+            self._failures.pop(judged_user, None)
+            return True
+        if provider.verify_code(secret, code):
+            self._failures.pop(judged_user, None)
+            return True
+        return fail()
 
     def is_enabled(self, user_id: str) -> bool:
         """Check if MFA is enabled for a user."""
-        return user_id in self._enabled_users
+        judged_user = self._judged_user(user_id)
+        return judged_user is not None and judged_user in self._enabled_users
 
     def disable_mfa(self, user_id: str) -> bool:
         """Disable MFA for a user.
 
         Returns True if MFA was previously enabled.
         """
-        if user_id in self._enabled_users:
-            self._enabled_users.discard(user_id)
-            self._user_secrets.pop(user_id, None)
-            self._backup_codes.pop(user_id, None)
+        judged_user = self._judged_user(user_id)
+        if judged_user is not None and judged_user in self._enabled_users:
+            self._enabled_users.discard(judged_user)
+            self._user_secrets.pop(judged_user, None)
+            self._backup_codes.pop(judged_user, None)
+            self._last_used_step.pop(judged_user, None)
+            self._failures.pop(judged_user, None)
             return True
         return False
 
     def get_backup_codes(self, user_id: str) -> list[str]:
         """Get remaining backup codes for a user."""
-        return list(self._backup_codes.get(user_id, []))
+        judged_user = self._judged_user(user_id)
+        if judged_user is None:
+            return []
+        return list(self._backup_codes.get(judged_user, []))
 
     def regenerate_backup_codes(self, user_id: str) -> list[str]:
         """Regenerate backup codes for a user."""
-        if user_id not in self._enabled_users:
+        judged_user = self._judged_user(user_id)
+        if judged_user is None or judged_user not in self._enabled_users:
             raise ValueError("MFA not enabled for user")
-        self._backup_codes[user_id] = [
-            secrets.token_hex(4).upper() for _ in range(10)
-        ]
-        return list(self._backup_codes[user_id])
+        self._backup_codes[judged_user] = self._mint_backup_codes()
+        return list(self._backup_codes[judged_user])
 
 
 # ---------------------------------------------------------------------------
