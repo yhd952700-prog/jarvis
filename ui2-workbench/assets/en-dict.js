@@ -682,6 +682,8 @@ const e = {
   "上一条审批决定还在处理，请稍候，不要重复点。": "The previous approval decision is still running. Please wait and do not click again.",
   "上一条会话操作还在处理，请稍候，不要重复点。": "The previous session action is still running. Please wait and do not click again.",
   "上一条共享话题操作还在处理，请稍候，不要重复点。": "The previous shared-topic action is still running. Please wait and do not click again.",
+  "上一条模型操作还在处理，请稍候，不要重复点。": "The previous model action is still running. Please wait and do not click again.",
+  "删除这个供应商？它下面的模型和绑定它的员工都会受影响。": "Delete this provider? Its models and the employees bound to it will be affected.",
   上下文数据接口: "Context data API",
   "上传中…": "Uploading…",
   上传企业文档: "Upload enterprise document",

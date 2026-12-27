@@ -379,3 +379,8 @@ NO-VISUAL-CHANGE: beauty6-b63 cluster act in-flight guards only, shape unchanged
 - [x] 真缺陷修（30类 审批/聊天，b59-b63 残留同类）：permDecideApproval 全无在途状态，双击批准或先批后拒竞态发两次决定；会话五键（改名/删除/压缩/撤回/结束）与共享话题三键（创建/发言/交接）只设 busy 从不检查，岛重渲禁用前第二点重复变更（重复话题/发言、双撤回）。修宿主唯一权威在途重入丢弃+人话提示、settle 双路释放；新文案 en.json/en-dict 配套；守卫 test_beauty6_b64_decide_busy 先红3后绿，b5x+b6x 守卫共70 passed --noconftest（高载标注，终态 CI）；sync 双入口 md5 一致+build:sw+build:en-dict（借 fix-b2 node_modules symlink 已撤）；形状不动。
 - [ ] 未验如实：真浏览器双击实测/截图（本地无浏览器二进制/Chromium 策略拦，待 CI artifact/软件渲染，不假装）；真后端/真账号；Windows/GPU；Hughes 视觉验收。
 NO-VISUAL-CHANGE: beauty6-b64 approval/session/room mutating-act in-flight guards only, shape unchanged.
+
+## 第三十七批 beauty6-b65 连接模型防双击重复提交+供应商删除确认（2026-12-27）
+- [x] 真缺陷修（30类 连接模型，b59-b64 残留同类）：供应商卡片十余键（编辑/添加模型/启停模型/删除模型/测试连接/发现模型/启停供应商/删除供应商/设默认/设备用/保存归属/刷新订阅授权）岛无禁用、宿主无在途检查，双击重复变更（重复模型、双删除、启停与默认竞态）；删除供应商无确认（删除模型有）。修宿主唯一权威 mhOnce 按动作+目标重入丢弃+人话提示、settle 双路释放，删除/归属先查 busy 再确认，供应商删除补确认；新文案 en.json/en-dict 配套；守卫 test_beauty6_b65_model_busy 先红4后绿，b5x+b6x 守卫共75 passed --noconftest（高载标注，终态 CI）；内联脚本 node --check 38 段全过；sync 双入口 md5 6ad3468c 一致+build:sw+build:en-dict（借 fix-b2 node_modules symlink 已撤）；形状不动。
+- [ ] 未验如实：真浏览器双击实测/截图（本地无浏览器二进制/Chromium 策略拦，待 CI artifact/软件渲染，不假装）；真后端/真账号；Windows/GPU；Hughes 视觉验收。
+NO-VISUAL-CHANGE: beauty6-b65 connect-model mutating-act in-flight guards + provider-delete confirm only, shape unchanged.

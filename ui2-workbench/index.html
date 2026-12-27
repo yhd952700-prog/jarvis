@@ -9197,6 +9197,16 @@ function mhSnapshot(){
     ownershipScope:own.scope,spaceId:own.spaceId||""};
   })};
 }
+/* beauty6-b65: provider-card acts had no in-flight guard island or host;
+   double-click re-fired mutations (duplicate models, double delete,
+   toggle/default races). Host sole authority: drop re-entry per
+   act+target, release on settle. */
+var mhInFlight={};
+function mhBusy(key){if(mhInFlight[key]){toast("上一条模型操作还在处理，请稍候，不要重复点。");return true}return false}
+function mhOnce(key,fn){if(mhInFlight[key]){toast("上一条模型操作还在处理，请稍候，不要重复点。");return null}
+ mhInFlight[key]=1;var r;try{r=fn()}catch(e){delete mhInFlight[key];throw e}
+ return Promise.resolve(r).then(function(v){delete mhInFlight[key];return v},
+  function(e){delete mhInFlight[key];throw e})}
 function mhBridge(){
  return {
   onFAction:(a,p)=>jcFActionDispatch(a,p),
@@ -9271,27 +9281,28 @@ function mhBridge(){
    const patch={display_name:form.name.trim(),base_url:form.baseUrl.trim()||null,
     protocol:form.protocol};
    if(form.apiKey&&form.apiKey.trim())patch.api_key=form.apiKey.trim();
-   JarvisAdapter.patchProvider(id,patch).then(()=>mhSyncLive())
+   /* beauty6-b65 */mhOnce("edit:"+id,()=>JarvisAdapter.patchProvider(id,patch).then(()=>mhSyncLive())
    .then(()=>toast("供应商已修改（后端已记录），改过地址/协议/Key 请重新测试连接"))
-   .catch(e=>toast("修改失败："+JarvisAdapter.errorText(e)))},
+   .catch(e=>toast("修改失败："+JarvisAdapter.errorText(e))))},
   onAddModel(id,modelId){
    if(!(typeof LIVE!=="undefined"&&LIVE)){toast("还没连接后端，模型没添加");return}
-   JarvisAdapter.createModel(id,modelId).then(()=>mhSyncLive())
+   /* beauty6-b65 */mhOnce("addmodel:"+id+":"+modelId,()=>JarvisAdapter.createModel(id,modelId).then(()=>mhSyncLive())
    .then(()=>toast("模型已添加（后端已记录，未验证）"))
-   .catch(e=>toast("添加模型失败："+JarvisAdapter.errorText(e)))},
+   .catch(e=>toast("添加模型失败："+JarvisAdapter.errorText(e))))},
   onToggleModel(id,pk,enabled){
    if(!(typeof LIVE!=="undefined"&&LIVE))return;
    const sp=typeof curSpaceId==="function"?curSpaceId():undefined;
-   JarvisAdapter.patchModel(pk,{enabled:!!enabled},sp).then(()=>mhSyncLive())
+   /* beauty6-b65 */mhOnce("togglemodel:"+pk,()=>JarvisAdapter.patchModel(pk,{enabled:!!enabled},sp).then(()=>mhSyncLive())
    .then(()=>toast(enabled?"模型已启用（后端已记录）":"模型已停用（后端已记录）"))
-   .catch(e=>toast("操作失败："+JarvisAdapter.errorText(e)))},
-  onRemoveModel(id,pk){
+   .catch(e=>toast("操作失败："+JarvisAdapter.errorText(e))))},
+  onRemoveModel(id,pk){/* beauty6-b65 */
    if(!(typeof LIVE!=="undefined"&&LIVE))return;
+   if(mhBusy("removemodel:"+pk))return;
    if(!confirm("删除这个模型？绑定它的员工将无法用它。"))return;
    const sp=typeof curSpaceId==="function"?curSpaceId():undefined;
-   JarvisAdapter.deleteModel(pk,sp).then(()=>mhSyncLive())
+   mhOnce("removemodel:"+pk,()=>JarvisAdapter.deleteModel(pk,sp).then(()=>mhSyncLive())
    .then(()=>toast("模型已删除（后端已记录）"))
-   .catch(e=>toast("删除模型失败："+JarvisAdapter.errorText(e)))},
+   .catch(e=>toast("删除模型失败："+JarvisAdapter.errorText(e))))},
    async onModelExtra(action,form){
     if(!(typeof LIVE!=="undefined"&&LIVE))
      return "未连接后端：目录/绑定操作连接后可用，未显示任何假结果。";
@@ -9398,12 +9409,12 @@ function renderModels(){const mobile=document.body.classList.contains("mobile");
  if(el&&window.JarvisIslandsBoot)window.JarvisIslandsBoot.mountConnectIsland(el,mhSnapshot(),mhBridge());
  JarvisClean.runRenderHooks("renderModels")}
 function testProvider(id){const p=providers.find(x=>x.provider_id===id);if(!p)return;
- if(typeof LIVE!=="undefined"&&LIVE){p.connection_state="testing";renderModels();
-  JarvisAdapter.testConnection(id,typeof curSpaceId==="function"?curSpaceId():undefined).then(r=>mhSyncLive().then(()=>{
+ if(typeof LIVE!=="undefined"&&LIVE){/* beauty6-b65 */if(mhBusy("test:"+id))return;p.connection_state="testing";renderModels();
+  mhOnce("test:"+id,()=>JarvisAdapter.testConnection(id,typeof curSpaceId==="function"?curSpaceId():undefined).then(r=>mhSyncLive().then(()=>{
    if(r&&r.isMock)toast("Mock 供应商：不代表真实连接");
    else if(r&&r.ok)toast("连接测试成功，已验证");
    else toast("连接测试失败："+((r&&r.error&&JarvisAdapter.errorText(r.error))||"未知原因"));
-  })).catch(e=>mhSyncLive().then(()=>toast("测试失败："+JarvisAdapter.errorText(e))));return}
+  })).catch(e=>mhSyncLive().then(()=>toast("测试失败："+JarvisAdapter.errorText(e)))));return}
  p.connection_state="testing";p.error=null;saveProviders();renderModels();
  setTimeout(()=>{const q=providers.find(x=>x.provider_id===id);if(!q)return;
   if(!q.model_id){q.connection_state="failed";q.error={code:"missing_model_id",message:"未填写 模型编号，无法测试"}}
@@ -9412,13 +9423,16 @@ function testProvider(id){const p=providers.find(x=>x.provider_id===id);if(!p)re
   saveProviders();renderModels()},600)}
 function toggleProvider(id){const p=providers.find(x=>x.provider_id===id);if(!p)return;
  if(typeof LIVE!=="undefined"&&LIVE){const dis=p.connection_state!=="disabled";
-  JarvisAdapter.patchProvider(id,{status:dis?"disabled":"not_connected"}).then(()=>mhSyncLive())
+  /* beauty6-b65 */mhOnce("toggle:"+id,()=>JarvisAdapter.patchProvider(id,{status:dis?"disabled":"not_connected"}).then(()=>mhSyncLive())
   .then(()=>toast(dis?"已停用（后端已记录）":"已启用，未验证（后端已记录）"))
-  .catch(e=>toast("操作失败："+JarvisAdapter.errorText(e)));return}
+  .catch(e=>toast("操作失败："+JarvisAdapter.errorText(e))));return}
  p.connection_state=p.connection_state==="disabled"?"not_connected":"disabled";p.error=null;saveProviders();renderModels()}
-function removeProvider(id){if(typeof LIVE!=="undefined"&&LIVE){
-  JarvisAdapter.deleteProvider(id).then(()=>mhSyncLive()).then(()=>toast("供应商已删除（后端已记录）"))
-  .catch(e=>toast("删除失败："+JarvisAdapter.errorText(e)));return}
+function removeProvider(id){/* beauty6-b65: confirm first, like model delete; drop re-entry while deleting */
+ if(mhBusy("remove:"+id))return;
+ if(!confirm("删除这个供应商？它下面的模型和绑定它的员工都会受影响。"))return;
+ if(typeof LIVE!=="undefined"&&LIVE){
+  mhOnce("remove:"+id,()=>JarvisAdapter.deleteProvider(id).then(()=>mhSyncLive()).then(()=>toast("供应商已删除（后端已记录）"))
+  .catch(e=>toast("删除失败："+JarvisAdapter.errorText(e))));return}
  providers=providers.filter(x=>x.provider_id!==id);saveProviders();renderModels();toast("供应商已删除（本地数据）")}
 var __toastQ=[],__toastBusy=false;function toast(t){t=String(t);if(t.indexOf("还没连上")>=0&&(document.getElementById("liveBanner")||{}).textContent&&document.getElementById("liveBanner").textContent.indexOf("未连接真实后端")>=0)return;var dup=__toastQ.filter(function(q){return q.text===t})[0];if(dup){dup.count++;__toastNext();return}__toastQ.push({text:t,count:1});if(__toastQ.length>5){var over=__toastQ.splice(0,__toastQ.length-5);if(window.jcNotifyToast)over.forEach(function(q){jcNotifyToast({title:q.text,level:"info"})})}__toastNext()}function __toastNext(){if(__toastBusy||!__toastQ.length)return;__toastBusy=true;const el=$("#toast");const q=__toastQ.shift();const t=q.text+(q.count>1?"（×"+q.count+"）":"");const bad=/失败|错误|未连接|拒绝/.test(t);el.setAttribute("role",bad?"alert":"status");el.setAttribute("aria-live",bad?"assertive":"polite");el.textContent=t;el.classList.add("on");clearTimeout(el._t);el._t=setTimeout(()=>{el.classList.remove("on");__toastBusy=false;setTimeout(__toastNext,180)},bad?12000:2600)}
 function setMobile(m){if(document.body.classList.contains("mobile")===!!m&&window.__jcMobileInit){JarvisClean.runEnhancers();return;}window.__jcMobileInit=true;document.body.classList.toggle("mobile",!!m);const _mw=$(m?"#models":"#phModels");if(_mw&&_mw.firstChild)_mw.replaceChildren();renderAll();if((typeof view!=="undefined"&&view==="models")||(typeof phView!=="undefined"&&phView==="models"))renderModels();if((typeof view!=="undefined"&&view==="apps")||(typeof phView!=="undefined"&&phView==="apps")){if(window.JarvisApps)JarvisApps.open()}if((typeof view!=="undefined"&&view==="skills")||(typeof phView!=="undefined"&&phView==="skills")){if(window.JarvisSkills)JarvisSkills.open()}if((typeof view!=="undefined"&&view==="settings")||(typeof phView!=="undefined"&&phView==="settings")){if(window.renderSettings)renderSettings()}JarvisClean.runEnhancers()}
@@ -10354,13 +10368,13 @@ function mhDiscoverSaved(id){
  if(!mhLive())return;
  var p=providers.find(function(x){return x.provider_id===id});
  var spaceId=(p&&typeof ownNorm==="function")?ownNorm(p.ownership).spaceId:"";
- JarvisAdapter.discoverModels(id,spaceId).then(function(r){
+ /* beauty6-b65 */mhOnce("discover:"+id,function(){return JarvisAdapter.discoverModels(id,spaceId).then(function(r){
   return mhSyncLive().then(function(){
    if(r&&r.error)toast("发现模型失败："+(r.error.code||"")+"："+(r.error.message||""));
    else if(r&&r.discoverySupported===false)toast("该供应商不支持自动发现，请手动填模型编号");
    else toast("已发现 "+(((r&&r.discovered)||[]).length)+" 个模型（真实后端）");
   });
- }).catch(function(e){toast("发现模型失败："+JarvisAdapter.errorText(e))});
+ }).catch(function(e){toast("发现模型失败："+JarvisAdapter.errorText(e))})});
 }
 function mhSetGlobal(id,pk){
  if(!mhLive())return;
@@ -10368,17 +10382,17 @@ function mhSetGlobal(id,pk){
  var modelPk=pk||(p&&p.model_pk);
  if(!modelPk){toast("该供应商还没有可用模型，先发现或手动添加");return}
  if(modelPk===window.__mhFallbackPk){toast("该模型是当前全局备用，先把备用改成别的模型再设默认");return}
- JarvisAdapter.setGlobalDefault(modelPk).then(function(){return mhSyncLive()})
+ /* beauty6-b65 */mhOnce("mhdefault",function(){return JarvisAdapter.setGlobalDefault(modelPk).then(function(){return mhSyncLive()})
  .then(function(){toast("已设为全局默认模型（真实后端）")})
- .catch(function(e){toast("设置失败："+JarvisAdapter.errorText(e))});
+ .catch(function(e){toast("设置失败："+JarvisAdapter.errorText(e))})});
 }
 function mhSetFallback(id,pk){
  if(!mhLive())return;
  if(pk&&pk===window.__mhGlobalPk){toast("全局备用不能与全局默认是同一模型");return}
- JarvisAdapter.setGlobalDefault(window.__mhGlobalPk||null,pk||null)
+ /* beauty6-b65 */mhOnce("mhdefault",function(){return JarvisAdapter.setGlobalDefault(window.__mhGlobalPk||null,pk||null)
  .then(function(){return mhSyncLive()})
  .then(function(){toast(pk?"已设为全局备用模型（真实后端）":"已清除全局备用模型（真实后端）")})
- .catch(function(e){toast("设置失败："+JarvisAdapter.errorText(e))});
+ .catch(function(e){toast("设置失败："+JarvisAdapter.errorText(e))})});
 }
 if(window.JarvisClean&&JarvisClean.register){
  JarvisClean.register("models",{
@@ -17075,12 +17089,13 @@ async function setAppOwnership(serviceId,spaceId){
   if(window.JarvisApps)JarvisApps.open();
  }catch(e){toast("改归属失败："+_b2Err(e))}}
 function liveProviderSpace(pid){const p=((typeof providers!=="undefined")?providers:[]).find(x=>x.provider_id===pid);return p?ownNorm(p.ownership).spaceId:""}
-async function liveSetProviderOwnership(pid,spaceId){
+async function liveSetProviderOwnership(pid,spaceId){/* beauty6-b65 */
+ if(mhBusy("own:"+pid))return;
  const c=((typeof state!=="undefined"&&state.companies)||[]).find(x=>x.spaceId===spaceId);
  const own=spaceId?{spaceId:spaceId,companyId:c?(c.companyId||c.id||""):""}:{spaceId:"",companyId:""};
  if(!confirm("把供应商归属改为："+ownLabel(own.spaceId?own:null)+"？只改归属标签，不触碰 API Key / 订阅凭证值。"))return;
- try{await JarvisAdapter.setProviderOwnership(pid,own);toast("供应商归属已更新（后端已确认）："+ownLabel(own.spaceId?own:null));await liveLoadModelHub(true)}
- catch(e){toast("改归属失败："+_b2Err(e))}}
+ return mhOnce("own:"+pid,async()=>{try{await JarvisAdapter.setProviderOwnership(pid,own);toast("供应商归属已更新（后端已确认）："+ownLabel(own.spaceId?own:null));await liveLoadModelHub(true)}
+ catch(e){toast("改归属失败："+_b2Err(e))}})}
 async function liveLoadModelHub(force){
  /* 单通道：与连接模型页共用 mhSyncLive（loadModelHub 当前 Space），
     不再第二份读 providers/默认，避免双写竞态。 */
@@ -17113,8 +17128,8 @@ function liveCustomSub(form){
  if(!custom.scopes.length)custom.scopes=["openid"];
  const c=((typeof state!=="undefined"&&state.companies)||[]).find(x=>x.spaceId===form.spaceId);
  liveStartOAuth({custom,clientId:custom.client_id,redirectUri:custom.redirect_uri,displayName:custom.name,baseUrl:form.baseUrl.trim(),protocol:form.protocol,spaceId:form.spaceId||"",companyId:c?(c.companyId||c.id||""):""})}
-async function liveRefreshOAuth(providerId){try{await JarvisAdapter.refreshOAuth(providerId,liveProviderSpace(providerId));toast("订阅授权已刷新");await liveLoadModelHub(true)}
- catch(e){toast("刷新订阅授权失败："+_b2Err(e));await liveLoadModelHub(true)}}
+async function liveRefreshOAuth(providerId){/* beauty6-b65 */return mhOnce("oauth-refresh:"+providerId,async()=>{try{await JarvisAdapter.refreshOAuth(providerId,liveProviderSpace(providerId));toast("订阅授权已刷新");await liveLoadModelHub(true)}
+ catch(e){toast("刷新订阅授权失败："+_b2Err(e));await liveLoadModelHub(true)}})}
 function liveOAuthCapture(){if(liveOAuthCaptured||liveOAuthProcessing)return;
  const q=new URLSearchParams(location.search);
  const code=q.get("code"),state=q.get("state"),err=q.get("error");
