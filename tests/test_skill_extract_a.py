@@ -182,6 +182,17 @@ EXTRACTED = {
     "nestjs-patterns": "MIT",
     "pytorch-patterns": "MIT",
     "react-native-patterns": "MIT",
+    # 2026-12-26 skills-connect-g: ECC remaining suitable batch.
+    "bun-runtime": "MIT",
+    "cpp-coding-standards": "MIT",
+    "csharp-testing": "MIT",
+    "dart-flutter-patterns": "MIT",
+    "django-tdd": "MIT",
+    "dotnet-patterns": "MIT",
+    "java-coding-standards": "MIT",
+    "kotlin-patterns": "MIT",
+    "laravel-patterns": "MIT",
+    "springboot-patterns": "MIT",
 }
 
 SUPERPOWERS = {
