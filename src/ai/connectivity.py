@@ -98,21 +98,52 @@ def _conn_target_facts(host_raw: Any, port_raw: Any) -> dict[str, Any]:
 
 
 def _conn_raise(verdict: dict[str, Any]) -> None:
+    # connect-check: verdict is judged before this runs, so
+    # error is None or a known conversion-error name only; a
+    # container error crashed unhashable and unknown names
+    # echoed.
     error = verdict.get("error")
     if error:
         raise {"ValueError": ValueError, "TypeError": TypeError,
-               "OverflowError": OverflowError}.get(
-                   error, ValueError)(
-                       f"connectivity conversion failed: {error}")
+               "OverflowError": OverflowError}[error](
+                   f"connectivity conversion failed: {error}")
 
 
 def _conn_call(method: str, facts: dict[str, Any]) -> dict[str, Any]:
+    from src.common.connection_value import (
+        connectivity_cache_verdict_or_none,
+        connectivity_probe_verdict_or_none,
+        connectivity_target_verdict_or_none,
+    )
     from src.dual_engine.connectivity_status import (
         GLOBAL_SPACE,
+        ConnectivityStatusContractError,
         default_client,
     )
 
-    return default_client().call(method, GLOBAL_SPACE, facts)
+    verdict = default_client().call(method, GLOBAL_SPACE, facts)
+    # connect-check: tampered verdict backfill rode unchecked
+    # (online="false" truthy, container method/latency secret
+    # into the response, use_cache="false" cache-fresh,
+    # garbage port crashing int() with echo). Only the TS
+    # core's exact shape, consistent with the facts sent.
+    if method == "probe":
+        outcome = facts.get("outcome") or {}
+        judged = connectivity_probe_verdict_or_none(
+            verdict, facts.get("has_probe"),
+            outcome.get("kind") == "error", outcome.get("truthy"))
+    elif method == "cache":
+        judged = connectivity_cache_verdict_or_none(
+            verdict, facts.get("force"), facts.get("has_last"))
+    elif method == "target":
+        judged = connectivity_target_verdict_or_none(
+            verdict, facts.get("host_truthy"))
+    else:
+        judged = None
+    if judged is None:
+        raise ConnectivityStatusContractError(
+            "connectivity status core refused: malformed verdict")
+    return judged
 
 
 def _default_probe(timeout: float = DEFAULT_TIMEOUT_SECONDS) -> bool:
