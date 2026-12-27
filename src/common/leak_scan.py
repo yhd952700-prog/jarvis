@@ -117,7 +117,7 @@ RULES: tuple[Rule, ...] = (
     # 裸 Bearer（错误体回显、SDK 异常原文最常见）。
     Rule(
         "Bearer 明文",
-        re.compile(r"(?i)\bbearer\s+(?!\*\*\*REDACTED\*\*\*)\*{0,3}[A-Za-z0-9._~+/=-]{8,}"),
+        re.compile(r"(?i)\bbearer[\s:]+(?!\*\*\*REDACTED\*\*\*)\*{0,3}[A-Za-z0-9._~+/=-]{8,}"),
     ),
     # 带 Authorization 头的完整凭据。
     Rule(
@@ -180,14 +180,17 @@ RULES: tuple[Rule, ...] = (
     # URL 里内嵌的用户名:口令。
     Rule(
         "URL userinfo",
-        re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^:/\s@]+:(?!\*\*\*REDACTED\*\*\*)[^@/\s]+@"),
+        re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^:/\s@]*:(?!\*\*\*REDACTED\*\*\*)[^@/\s]+@"),
     ),
     # 常见托管平台的令牌前缀。
     Rule(
         "厂商前缀令牌",
         re.compile(
             r"\b(?:(?:sk|rk)_(?:live|test)_|hf_|glpat-|gh[pousr]_|xox[baprs]-|"
-            r"AIza|npm_|pypi-|github_pat_|ATATT|whsec_)[A-Za-z0-9._-]{8,}"
+            r"AIza|npm_|pypi-|github_pat_|ATATT|whsec_|shp(?:at|ss|ca|pa)_|"
+            r"sq0(?:atp|csp)-|EAACEdEose0cBA)[A-Za-z0-9._-]{8,}"
+            r"|\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}"
+            r"|\b1//0[A-Za-z0-9_-]{20,}|\bSK[0-9a-f]{32}\b"
         ),
     ),
     Rule("AWS 访问键", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{12,}")),
@@ -202,7 +205,7 @@ RULES: tuple[Rule, ...] = (
             r"(?i)\b(?:set-)?cookie\s*:\s*(?!\s*\*)[^\r\n=]+=[^;\r\n]+;\s*[^=\r\n]+="
         ),
     ),
-    Rule("私钥块", re.compile(r"(?i)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
+    Rule("私钥块", re.compile(r"(?i)-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")),
 )
 
 

@@ -55,7 +55,11 @@ from typing import Any, Dict, List, Tuple
 #: （标签/值分行、卡号/身份证/IBAN 分行、地址折行、邮箱 @ 分行）；
 #: 身份证/银行卡/标注 IBAN/护照分隔符扩到换行，标注地址认折行续行，
 #: 邮箱认 @ 与域名点两侧空白；升版触发旧日志按新规则重扫一轮。
-REDACTION_VERSION = "12"
+#: v13（2026-12-27 leak-check-b）：SendGrid/Shopify/Square/Facebook/
+#: Google refresh/Twilio 厂商令牌、PGP 私钥块、空用户 URL 口令、
+#: Bearer 无空格与 Authorization ApiKey 方案此前三面全漏；
+#: 升版触发旧日志按新规则重扫一轮。
+REDACTION_VERSION = "13"
 
 REDACTED = "***REDACTED***"
 USER_PLACEHOLDER = "<用户>"
@@ -215,8 +219,8 @@ _HIERARCHY_WORD = re.compile(
 # 无 END 的截断私钥块（日志轮转/截断常见）与小写标记同样是私钥：
 # END 缺席时吃到文末，宁可多遮不可让密钥体残留。
 _PRIVATE_KEY_BLOCK = re.compile(
-    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?"
-    r"(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)",
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?"
+    r"(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\Z)",
     re.I | re.S,
 )
 
@@ -309,16 +313,23 @@ _SECRET_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\b(glpat-[A-Za-z0-9._-]{16,})"), "glpat-***REDACTED***"),
     (re.compile(r"\b(ATATT[A-Za-z0-9._-]{10,})"), "ATATT***REDACTED***"),
     (re.compile(r"\b(whsec_[A-Za-z0-9]{16,})"), "whsec_***REDACTED***"),
+    # SendGrid/Shopify/Square/Facebook/Google refresh/Twilio 厂商令牌。
+    (re.compile(r"\b(SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,})"), "SG.***REDACTED***"),
+    (re.compile(r"\b(shp(?:at|ss|ca|pa)_[A-Za-z0-9]{16,})"), "shp***REDACTED***"),
+    (re.compile(r"\b(sq0(?:atp|csp)-[A-Za-z0-9_-]{16,})"), "sq0***REDACTED***"),
+    (re.compile(r"\b(EAACEdEose0cBA[A-Za-z0-9]{10,})"), "EAAC***REDACTED***"),
+    (re.compile(r"\b(1//0[A-Za-z0-9_-]{20,})"), REDACTED),
+    (re.compile(r"\b(SK[0-9a-f]{32})\b"), "SK***REDACTED***"),
     (re.compile(r"\b(AIza[0-9A-Za-z_\-]{20,})"), "AIza***REDACTED***"),
     (re.compile(r"\b(gsk_[A-Za-z0-9]{16,})"), "gsk_***REDACTED***"),
     (re.compile(r"\b(gh[pousr]_[A-Za-z0-9]{16,})"), "gh***REDACTED***"),
     (re.compile(r"\b(xox[baprs]-[A-Za-z0-9-]{8,})"), "xox-***REDACTED***"),
     (re.compile(r"\b((?:AKIA|ASIA)[0-9A-Z]{12,})"), REDACTED),
-    (re.compile(r"(?i)\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}"), rf"\1{REDACTED}"),
+    (re.compile(r"(?i)\b(Bearer[\s:]+)[A-Za-z0-9._~+/=-]{8,}"), rf"\1{REDACTED}"),
     (
         re.compile(
             r"(?i)\b((?:authorization|proxy-authorization)\s*:\s*)"
-            r"(?:basic|bearer|digest|token)?\s*[A-Za-z0-9._~+/=:-]{6,}"
+            r"(?:basic|bearer|digest|token|api[-_ ]?key)?[\s:]*[A-Za-z0-9._~+/=:-]{6,}"
         ),
         rf"\1{REDACTED}",
     ),
@@ -326,7 +337,7 @@ _SECRET_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
         re.compile(r"\b(eyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{4,})"),
         "***JWT-REDACTED***",
     ),
-    (re.compile(r"(\b[a-z][a-z0-9+.-]*://[^:/\s@]+:)([^@/\s]+)(@)", re.I), rf"\1{REDACTED}\3"),
+    (re.compile(r"(\b[a-z][a-z0-9+.-]*://[^:/\s@]*:)([^@/\s]+)(@)", re.I), rf"\1{REDACTED}\3"),
     (_WEBHOOK_URL, lambda m: (m.group(1) or m.group(2)) + REDACTED),
     (_TELEGRAM_TOKEN, REDACTED),
     (_HEADER_SPACE_CRED, rf"\1{REDACTED}"),
@@ -446,7 +457,7 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
         re.compile(r"(?i)\b(parent[_-]?id|root[_-]?id|depth|ancestors?|ancestor[_-]?ids?)\b"),
     ),
     # 密钥与令牌（各家独立模式，避免与脱敏共用同一条正则）
-    ("密钥或令牌", re.compile(r"(?i)-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
+    ("密钥或令牌", re.compile(r"(?i)-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")),
     ("密钥或令牌", re.compile(r"(?i)\bsk-[A-Za-z0-9_-]{8,}")),
     ("密钥或令牌", re.compile(r"\bsk-ant-[A-Za-z0-9_-]{8,}")),
     ("密钥或令牌", re.compile(r"\bxai-[A-Za-z0-9]{16,}")),
@@ -464,6 +475,12 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ("密钥或令牌", re.compile(r"\bglpat-[A-Za-z0-9._-]{16,}")),
     ("密钥或令牌", re.compile(r"\bATATT[A-Za-z0-9._-]{10,}")),
     ("密钥或令牌", re.compile(r"\bwhsec_[A-Za-z0-9]{16,}")),
+    ("密钥或令牌", re.compile(r"\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}")),
+    ("密钥或令牌", re.compile(r"\bshp(?:at|ss|ca|pa)_[A-Za-z0-9]{16,}")),
+    ("密钥或令牌", re.compile(r"\bsq0(?:atp|csp)-[A-Za-z0-9_-]{16,}")),
+    ("密钥或令牌", re.compile(r"\bEAACEdEose0cBA[A-Za-z0-9]{10,}")),
+    ("密钥或令牌", re.compile(r"\b1//0[A-Za-z0-9_-]{20,}")),
+    ("密钥或令牌", re.compile(r"\bSK[0-9a-f]{32}\b")),
     ("密钥或令牌", re.compile(r"\bAIza[0-9A-Za-z_\-]{20,}")),
     ("密钥或令牌", re.compile(r"\bgsk_[A-Za-z0-9]{16,}")),
     ("密钥或令牌", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{16,}")),
@@ -472,7 +489,7 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ("密钥或令牌", re.compile(r"\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{4,}")),
     (
         "密钥或令牌",
-        re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=:-]{8,}"),
+        re.compile(r"(?i)\bBearer[\s:]+[A-Za-z0-9._~+/=:-]{8,}"),
     ),
     (
         "密钥或令牌",
@@ -517,6 +534,7 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
             r"\s*=\s*" + _BENIGN_VALUE + r"[^\s&#]{3,}"
         ),
     ),
+    ("密钥或令牌", re.compile(r"(?i)\b(?:authorization|proxy-authorization)\s*:\s*(?:api[-_ ]?key|token)\s+" + _BENIGN_VALUE + r"[A-Za-z0-9._~+/=:-]{6,}")),
     # Cookie / Set-Cookie 整行多段。
     (
         "密钥或令牌",
@@ -524,7 +542,7 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ),
     (
         "密钥或令牌",
-        re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^:/\s@]+:" + _BENIGN_VALUE + r"[^@/\s]+@"),
+        re.compile(r"(?i)\b[a-z][a-z0-9+.-]*://[^:/\s@]*:" + _BENIGN_VALUE + r"[^@/\s]+@"),
     ),
     (
         "密钥或令牌",
