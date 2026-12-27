@@ -412,6 +412,17 @@ EXTRACTED = {
     "planetscale-readonly-inventory": "MIT",
     "planetscale-postgres-safety-review": "MIT",
     "planetscale-change-gates-and-approval-contract": "MIT",
+    # 2026-12-26 skills-connect-ac: convex/hono suitable batch.
+    "convex-authz": "Apache-2.0",
+    "convex-backup": "Apache-2.0",
+    "convex-bundle-size": "Apache-2.0",
+    "convex-deploy-guard": "Apache-2.0",
+    "convex-explain-app": "Apache-2.0",
+    "convex-migrate-rehearse": "Apache-2.0",
+    "convex-verify": "Apache-2.0",
+    "convex-advisor": "Apache-2.0",
+    "hono": "MIT",
+    "hono-jsx": "MIT",
 }
 
 SUPERPOWERS = {
