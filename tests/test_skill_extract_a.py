@@ -390,6 +390,17 @@ EXTRACTED = {
     "design-handoff": "Apache-2.0",
     "ux-copy": "Apache-2.0",
     "tech-debt": "Apache-2.0",
+    # 2026-12-26 skills-connect-aa: vercel/algolia/twilio suitable batch.
+    "vercel-composition-patterns": "MIT",
+    "vercel-react-view-transitions": "MIT",
+    "web-design-guidelines": "MIT",
+    "algolia-data-modeling": "MIT",
+    "algolia-discovery-planning": "MIT",
+    "algolia-audit": "MIT",
+    "algolia-migration": "MIT",
+    "twilio-debugging-observability": "MIT",
+    "twilio-messaging-channel-advisor": "MIT",
+    "twilio-reliability-patterns": "MIT",
 }
 
 SUPERPOWERS = {
