@@ -184,3 +184,10 @@ NO-VISUAL-CHANGE: beauty6-b28 two symmetry CSS fixes only, shape unchanged, base
 - 量到不对称二：更多工具（高级）折叠 summary 实测 44px/fs-13，同页管理折叠（details.jc-adv）与设置 adv-fold 均为 ctl-lg 52px/fs-14（details.adv 无 ctl-lg 规则）；修更多工具折叠统一 ctl-lg/fs-14 双端。
 - 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：模板真执行、知识真入库检索、文件真上传下载预览、通知真到达、CI 终态。
 NO-VISUAL-CHANGE: beauty6-b29 two symmetry CSS fixes only, shape unchanged, baseline docs/visual-baseline-beauty6-b29-20261226.md.
+
+### Hughes截图缺陷第一位（b30：欢迎页 / 第一个Bot聊天框 / 右侧工作空间）
+- 欢迎页：吉祥物 84→96px 出场，内容垂直居中（实测中心对齐），三步胶囊 124/118/250 不等宽→三列等宽 grid、等高 ctl-lg，手机单列；创建键与三步同宽轴对齐。
+- 第一个Bot聊天框：卡片上偏（margin sp-8）→16vh 居中距，顶部工具键 sp-10→ctl 44 统一，建议胶囊内容宽不等→三列等宽等高 ctl-lg，手机单列；两入口卡本已等宽 grid 保留。
+- 右侧工作空间：卡片间距统一 sp-3，六键（暂停/停止/接管/成果/日志/刷新）grid 三列等宽加 min-width:0 防 nowrap 挤压不等。
+- 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：真创建第一个Bot后聊天真收发、建议真发、右侧真画面与六键真生效、通知真到达、CI 终态。
+NO-VISUAL-CHANGE: beauty6-b30 Hughes screenshot symmetry fixes only, shape unchanged, baseline docs/visual-baseline-beauty6-b30-20261226.md.

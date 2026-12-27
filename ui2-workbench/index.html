@@ -150,6 +150,19 @@ p[data-jc-state="offline"]{border-color:var(--border-strong)}
 #view-work .empty-state,#phone .empty-state,#view-space .empty-state{border:1px dashed var(--border-strong);border-radius:var(--rd-16);background:var(--panel)}
 #view-work .empty-state h2,#view-work .empty-state h3,#phone .empty-state h2,#phone .empty-state h3,#view-space .empty-state h2,#view-space .empty-state h3{font-size:var(--fs-15);font-weight:var(--fw-med)}
 #view-work details.adv>summary,#phone details.adv>summary{min-height:var(--ctl-lg);box-sizing:border-box;padding:var(--sp-2) var(--sp-4);font-size:var(--fs-14)}
+/* beauty6-b30 Hughes截图缺陷第一位: 欢迎页/第一个Bot聊天框/右侧, 形状不动 */
+.empty-create .empty-brand{width:96px;height:96px}
+body.no-emp .empty-create{width:min(680px,100%)}
+.empty-create .empty-steps{display:grid;grid-template-columns:repeat(3,1fr);width:min(640px,100%);margin-inline:auto}
+.empty-create .empty-steps li{justify-content:center;text-align:center;min-height:var(--ctl-lg);box-sizing:border-box}
+.empty-create .empty-steps .empty-step-link{width:100%;justify-content:center;min-height:var(--ctl-lg);box-sizing:border-box}
+.stream .work-empty{margin-top:clamp(var(--sp-4),16vh,160px)}
+.stream .work-empty-suggest{display:grid;grid-template-columns:repeat(3,1fr);width:100%}
+.stream .work-empty-suggest .suggest-chip{width:100%;min-width:0;min-height:var(--ctl-lg);box-sizing:border-box}
+.jc-chat-tools .jc-tool-pill{min-height:var(--ctl)}
+.comp .bc-acts button{width:100%;min-width:0;box-sizing:border-box}
+.comp .bc-sec{margin-top:var(--sp-3)}
+@media(max-width:640px){.empty-create .empty-steps{grid-template-columns:1fr}.stream .work-empty-suggest{grid-template-columns:1fr}}
 .sp-member{min-height:var(--ctl);box-sizing:border-box}
 .sp-chip{min-height:var(--ctl);display:inline-flex;align-items:center;box-sizing:border-box}
 #view-models input{min-height:var(--ctl);box-sizing:border-box}
