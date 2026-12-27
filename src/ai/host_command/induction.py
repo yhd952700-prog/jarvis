@@ -47,8 +47,11 @@ def mark_external_content(text: str, source: str) -> str:
     """
     if not isinstance(text, str):
         raise ValueError("external content must be text")
-    src = source if isinstance(source, str) and source in SOURCE_KINDS else "other"
-    return f"{_MARK_START}（来源：{src}）>>>\n{_neutralize(text)}\n{_MARK_END}"
+    # Exact source only (host-check-d): a str subclass whose
+    # __eq__ always answers True previously impersonated
+    # owner_direct and skipped induction judgement entirely.
+    src = source if type(source) is str and source in SOURCE_KINDS else "other"
+    return f"{_MARK_START}（来源：{src}）>>>\n{_neutralize(str.__str__(text))}\n{_MARK_END}"
 
 
 #: §4.2 诱导特征：特征编号 → （审计规则码，匹配用正则）。
@@ -160,7 +163,7 @@ def detect_induction(text: str, source: str) -> InductionReport:
     * 其余来源：命中任一 §4.2 特征即拦；即使无特征，外来内容里出现
       可执行命令（删/格/关机/装软件类）也按“藏指令”拦。
     """
-    src = source if isinstance(source, str) and source in SOURCE_KINDS else "other"
+    src = source if type(source) is str and source in SOURCE_KINDS else "other"
     if src == "owner_direct":
         return InductionReport(blocked=False, source=src)
     if text is not None and not isinstance(text, str):
@@ -171,7 +174,7 @@ def detect_induction(text: str, source: str) -> InductionReport:
             features=("hidden-instruction",),
             rule_codes=("block:induction:hidden-instruction",),
             reason="外来内容形状不合法，按“数据不是指令”拦下，不建审批单")
-    body = text or ""
+    body = str.__str__(text) if text else ""
     features: list[str] = []
     codes: list[str] = []
     for name, code, pattern in _FEATURE_PATTERNS:

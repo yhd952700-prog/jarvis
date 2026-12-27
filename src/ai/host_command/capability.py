@@ -34,13 +34,14 @@ Matching rules (all must hold):
 from __future__ import annotations
 
 import fnmatch
-import shlex
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Dict, List, Optional
 
 from src.common.shell_value import (
-    cwd_roots_or_none, id_or_none, is_optional_flag, max_seconds_or_none,
-    program_or_none, shell_flag, string_list_or_none, token_or_none)
+    command_argv_or_none, cwd_roots_or_none, cwd_under_roots,
+    description_or_none, forbidden_arg_hit, id_or_none, is_optional_flag,
+    max_seconds_or_none, program_or_none, shell_flag, string_list_or_none,
+    token_or_none)
 
 from .models import HostCommandRequest, SandboxSpec
 
@@ -49,7 +50,7 @@ _PROGRAM_SUFFIXES = (".exe", ".com", ".bat", ".cmd")
 
 
 def _normalize_program(name: str) -> str:
-    if not isinstance(name, str):
+    if type(name) is not str:
         return ""
     text = name.strip().lower()
     for suffix in _PROGRAM_SUFFIXES:
@@ -60,19 +61,15 @@ def _normalize_program(name: str) -> str:
 
 
 def _tokenize(command: str) -> Optional[List[str]]:
-    """Split a command into argv tokens; ``None`` when it cannot be split."""
-    if not isinstance(command, str):
-        return None
-    try:
-        return shlex.split(command, posix=False)
-    except ValueError:
-        return None
+    """Split a command into argv tokens; ``None`` when it cannot be split.
+
+    Delegates to the single argv authority (host-check-d): the
+    tokens judged here are exactly the tokens the executor runs,
+    quotes removed and Windows backslashes intact.
+    """
+    return command_argv_or_none(command)
 
 
-def _normalize_cwd(path: str) -> str:
-    if not isinstance(path, str):
-        return ""
-    return path.replace("/", "\\").rstrip("\\").lower()
 
 
 @dataclass(frozen=True)
@@ -108,7 +105,9 @@ class CapabilityCatalog:
 
     def __init__(self, *, allow_legacy_glob: bool = False) -> None:
         self._caps: Dict[str, HostCommandCapability] = {}
-        self._allow_legacy_glob = allow_legacy_glob
+        # Only a real True opens the legacy glob hatch:
+        # allow_legacy_glob="false" previously opened it.
+        self._allow_legacy_glob = allow_legacy_glob is True
         #: True when this catalog mirrors the persisted allowlist file
         #: (``data/host_command_allowlist.json``). The broker auto-reloads
         #: such a catalog when the file changes, so an Owner edit takes
@@ -162,6 +161,11 @@ class CapabilityCatalog:
         if cap.max_seconds is not None and max_seconds_or_none(
                 cap.max_seconds) is None:
             raise ValueError("max_seconds must be finite and bounded")
+        if description_or_none(cap.description) is None:
+            raise ValueError("description must be bounded text")
+        if cap.sandbox is not None and not isinstance(
+                cap.sandbox, SandboxSpec):
+            raise ValueError("sandbox must be a SandboxSpec")
         if cap.command_glob is not None and not self._allow_legacy_glob:
             raise ValueError(
                 "command_glob is retired (anti-induction §1): whole-string "
@@ -169,7 +173,26 @@ class CapabilityCatalog:
                 "arguments. Rewrite the grant structurally (program + "
                 "subcommands + arg_patterns)."
             )
-        self._caps[cap.capability_id.strip()] = cap
+        # Store a judged copy (host-check-d): mutating the
+        # caller's frozen grant afterwards (object.__setattr__)
+        # must not rewrite the registered grant.
+        # Judged list shapes stored (a bare string is ONE item,
+        # never its characters -- list("-f") would split the ban).
+        stored = replace(
+            cap,
+            capability_id=cap.capability_id.strip(),
+            subcommands=(string_list_or_none(cap.subcommands, max_items=64)
+                         if cap.subcommands is not None else None),
+            arg_patterns=(string_list_or_none(
+                cap.arg_patterns, max_items=64, dedupe=False)
+                if cap.arg_patterns is not None else None),
+            forbidden_args=(string_list_or_none(
+                cap.forbidden_args, max_items=128)
+                if cap.forbidden_args is not None else None),
+            allowed_cwds=(cwd_roots_or_none(cap.allowed_cwds)
+                          if cap.allowed_cwds is not None else None),
+        )
+        self._caps[stored.capability_id] = stored
 
     def revoke(self, capability_id: str) -> bool:
         judged = id_or_none(capability_id)
@@ -178,11 +201,12 @@ class CapabilityCatalog:
         return self._caps.pop(judged, None) is not None
 
     def all(self) -> List[HostCommandCapability]:
-        return list(self._caps.values())
+        return [replace(c) for c in self._caps.values()]
 
     def match(self, req: HostCommandRequest) -> List[HostCommandCapability]:
         """Return capabilities whose rules all match ``req`` (order-independent)."""
-        return [c for c in self._caps.values() if self._matches(c, req)]
+        return [replace(c) for c in self._caps.values()
+                if self._matches(c, req)]
 
     def _matches(self, cap: HostCommandCapability, req: HostCommandRequest) -> bool:
         if not isinstance(req.command, str) \
@@ -232,22 +256,10 @@ class CapabilityCatalog:
             for token, pattern in zip(rest, patterns):
                 if not fnmatch.fnmatch(token.lower(), pattern.lower()):
                     return False
-        if cap.forbidden_args:
-            forbidden = string_list_or_none(
-                cap.forbidden_args, max_items=128)
-            if forbidden is None:
-                return False
-            banned = {a.lower() for a in forbidden}
-            if any(tok.lower() in banned for tok in argv):
-                return False
-        if cap.allowed_cwds:
-            judged_roots = cwd_roots_or_none(cap.allowed_cwds)
-            if judged_roots is None:
-                return False
-            cwd = _normalize_cwd(req.cwd or "")
-            roots = [_normalize_cwd(r) for r in judged_roots]
-            if not cwd or not any(
-                    cwd == root or cwd.startswith(root + "\\")
-                    for root in roots):
-                return False
+        if cap.forbidden_args and forbidden_arg_hit(
+                argv, cap.forbidden_args):
+            return False
+        if cap.allowed_cwds and not cwd_under_roots(
+                req.cwd, cap.allowed_cwds):
+            return False
         return True

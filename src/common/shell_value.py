@@ -404,3 +404,164 @@ def optional_token_or_none(value: Any, max_chars: int = 128) -> Optional[str]:
     if value is None or value == "":
         return None
     return token_or_none(value, max_chars)
+
+
+def command_argv_or_none(value: Any) -> Optional[List[str]]:
+    """One argv judgement for grant matching, validation, execution.
+
+    host-check-d: capability matching split with ``posix=False``
+    (quotes kept, so ``"--force"`` never equalled the banned
+    ``--force``) while the executor split POSIX-style (quotes
+    stripped, ``--force`` executed) -- a quoted forbidden argument
+    matched the grant and ran.  The executor's POSIX split also
+    mangled unquoted Windows paths (``C:\\work`` -> ``C:work``),
+    so classification missed ``C:\\...\\del.exe``.  This tokenizer
+    is the single authority all three faces delegate to: quote
+    delimiters are removed (concatenation joins, as executed),
+    backslashes stay literal (Windows paths intact), an unclosed
+    quote is garbage (None, fail closed).
+    """
+    if type(value) is not str or len(value) > MAX_COMMAND_CHARS:
+        return None
+    argv: List[str] = []
+    token: List[str] = []
+    started = False
+    quote: Optional[str] = None
+    for ch in value:
+        if quote is not None:
+            if ch == quote:
+                quote = None
+            else:
+                token.append(ch)
+            continue
+        if ch in ("'", '"'):
+            quote = ch
+            started = True
+        elif ch.isspace():
+            if started:
+                argv.append("".join(token))
+                token, started = [], False
+        else:
+            token.append(ch)
+            started = True
+    if quote is not None:
+        return None
+    if started:
+        argv.append("".join(token))
+    return argv
+
+
+_SHORT_CLUSTER = re.compile(r"^-([A-Za-z]+)$")
+
+
+def forbidden_arg_hit(argv: Any, forbidden: Any) -> bool:
+    """Banned argument judgement incl. equivalent spellings.
+
+    host-check-d: exact-token comparison let ``-fr`` and
+    ``-r -f`` past a ``-rf`` ban and ``--force=true`` past a
+    ``--force`` ban.  A banned long flag matches its ``=value``
+    form; a banned short cluster matches any cluster (or union
+    of clusters) carrying all its letters; a banned single short
+    flag matches any cluster carrying it.  ``--force-with-lease``
+    is a different flag and never matches ``--force``.
+    """
+    tokens = [t.lower() for t in argv if type(t) is str] \
+        if isinstance(argv, (list, tuple)) else []
+    banned = string_list_or_none(forbidden, max_items=128)
+    if banned is None:
+        return True  # garbage ban list: fail closed
+    clusters = [m.group(1) for t in tokens
+                if (m := _SHORT_CLUSTER.match(t))]
+    cluster_union = set("".join(clusters))
+    for raw in banned:
+        ban = raw.lower()
+        if ban in tokens:
+            return True
+        if ban.startswith("--") and any(
+                t.startswith(ban + "=") for t in tokens):
+            return True
+        match = _SHORT_CLUSTER.match(ban)
+        if match and set(match.group(1)) <= cluster_union:
+            return True
+    return False
+
+
+def _cwd_segments(value: Any) -> Optional[tuple]:
+    """(kind, segments) lexical path judgement, ``..`` folded.
+
+    Kind distinguishes drive-absolute / drive-relative / rooted /
+    relative so a relative root never blesses an absolute cwd.
+    Exact text only: subclass hooks never run.
+    """
+    if type(value) is not str or not value.strip() \
+            or len(value) > 4096 or "\x00" in value:
+        return None
+    text = value.strip().replace("/", "\\").lower()
+    kind = "relative"
+    if re.match(r"^[a-z]:", text):
+        kind = "drive-absolute" if text[2:3] == "\\" else "drive-relative"
+    elif text.startswith("\\"):
+        kind = "rooted"
+    parts: List[str] = []
+    for part in text.split("\\"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            # Never pop the drive/root anchor segment.
+            if parts and not re.fullmatch(r"[a-z]:", parts[-1]) \
+                    and parts[-1] != "..":
+                parts.pop()
+            elif kind == "relative":
+                parts.append("..")
+            continue
+        parts.append(part)
+    return kind, tuple(parts)
+
+
+def cwd_under_roots(value: Any, roots: Any) -> bool:
+    """True only when the folded cwd sits under a folded root.
+
+    host-check-d: prefix comparison let ``C:\\work\\..\\evil``
+    and ``/home/u/work/../../etc`` under their roots.
+    """
+    judged = _cwd_segments(value)
+    if judged is None:
+        return False
+    kind, parts = judged
+    judged_roots = cwd_roots_or_none(roots)
+    if judged_roots is None:
+        return False
+    for root in judged_roots:
+        root_judged = _cwd_segments(root)
+        if root_judged is None:
+            continue
+        root_kind, root_parts = root_judged
+        if root_kind != kind or not root_parts:
+            continue
+        if parts[:len(root_parts)] == root_parts:
+            return True
+    return False
+
+
+_ENABLE_TRUE = frozenset({"true", "1", "yes", "on"})
+_ENABLE_KNOWN = _ENABLE_TRUE | {"false", "0", "no", "off", "disabled",
+                                "enabled"}
+
+
+def enablement_flag(value: Any) -> bool:
+    """Host-command arming switch: exact bounded opt-in text only.
+
+    host-check-d: a str subclass crashed ``parse_enablement``
+    through strip/lower hooks (secret riding the exception).
+    """
+    if type(value) is not str or len(value) > 64:
+        return False
+    return value.strip().lower() in _ENABLE_TRUE
+
+
+def enablement_echo(value: Any) -> str:
+    """Echo only known switch spellings, never raw env text."""
+    if type(value) is not str or len(value) > 64:
+        return ""
+    word = value.strip().lower()
+    return word if word in _ENABLE_KNOWN else ""

@@ -25,13 +25,12 @@ argv-only、子进程环境剥密钥、超时杀进程组、输出 capped+saniti
 from __future__ import annotations
 
 import os
-import shlex
 from pathlib import Path
 from typing import Any, Dict, List
 
 from src.common.shell_value import (
-    command_or_none, max_seconds_or_none, optional_id_or_none,
-    secret_names_judged, shell_flag)
+    command_argv_or_none, command_or_none, max_seconds_or_none,
+    optional_id_or_none, secret_names_judged, shell_flag)
 
 from .models import HostCommandRequest
 
@@ -50,7 +49,9 @@ def _argv_for(req: HostCommandRequest) -> List[str]:
         if os.name == "nt":
             return ["cmd", "/c", command]
         return ["/bin/sh", "-c", command]
-    argv = shlex.split(command)
+    # Same argv authority as grant matching (host-check-d):
+    # judged tokens are executed tokens, Windows paths intact.
+    argv = command_argv_or_none(command)
     if not argv:
         raise ValueError("host command requires a non-empty command")
     return argv

@@ -32,3 +32,13 @@
 3. **版本清单元数据无界骑行**：篡改版本文件十万字 updated_at/updated_by、天文 count 原样进设置页，版本目录塞多少列多少。现展示封顶 50、元数据有界单行、超条目上限 count 读 -1、文件超 1MiB 不读。
 4. **回滚报错回吐/裸崩**：超长 secret 形 version 原样进异常、超长文件名 OSError 裸崩。现名长封顶、报错中性不回吐；白名单主文件超 1MiB 按损坏 fail-closed 不整读。
 残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，本线未删）；编码/拼接命令仍是字符串层判定固有限制（模块头已如实登记）；CI 终态/全量 conftest/常驻旧树/Windows 真机未验。
+
+## 续批 d（host-check-d，2026-12-27）
+范围：主机残留面——capability 匹配分词/forbidden 变体/allowed_cwds、validate 路径根、local_executor argv、induction 来源、enablement 开关。前批 HostGuard、命令模型、danger+allowlist 未重做，探针只临时目录先实证。判定扩唯一权威 `src/common/shell_value.py`（command_argv/forbidden_arg_hit/cwd_under_roots/enablement），三面委托不另立副本。
+1. **引号禁用参数绕过授权**：匹配分词 posix=False 保引号（`"--force"` 永不等于禁用 `--force`，grant 命中），执行器 POSIX 分词去引号（`--force` 真执行）；执行器同时把未引号 Windows 路径打碎（`C:\work`→`C:work`），四件大事分类漏 `C:\...\del.exe`。现单一 argv 权威：引号定界去除并拼接、反斜杠字面保留、未闭合引号 fail-closed，匹配/校验/执行同 token。
+2. **cwd `..` 穿越 allowed_cwds**：前缀比对放行 `C:\work\..\evil`、`/home/u/work/../../etc`。现词法折叠 `..`/`.`、区分盘符绝对/相对/根/相对，validate 路径根同委托。
+3. **禁用参数组合形**：`-fr`、`-r -f` 绕 `-rf` 禁令，`--force=true` 绕 `--force`。现长旗标认 `=值` 形、短簇认字母并集；`--force-with-lease` 是另一旗标不误杀。
+4. **注册后篡改授权**：frozen grant 经 object.__setattr__ 改 program 照匹配；`allow_legacy_glob="false"` 真值开 legacy glob；description/sandbox 垃圾照注册。现存判定拷贝（裸串一个条目）、match/all 返回拷贝、legacy 只认真 True、description/sandbox 判定。
+5. **诱导来源冒充**：str 子类 `__eq__` 恒真冒充 `owner_direct` 跳过诱导判定。现来源 exact 类型、文本 exact 拷贝，垃圾读 other。
+6. **enablement 形状**：evil str 子类 strip/lower 钩子崩且 secret 外抛，describe 原样回吐十万字 env。现 exact 有界判定、只回吐已知开关拼写。
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，本线未删）；符号链接/8.3 短名 cwd 词法判定不解析（执行器 is_dir 跟随，登记待真机面）；CI 终态/全量 conftest/常驻旧树/Windows 真机未验。

@@ -16,6 +16,7 @@ from __future__ import annotations
 import os
 from typing import Optional
 
+from src.common.shell_value import enablement_echo, enablement_flag
 from src.common.singleton import ReloadableCache
 
 #: Environment variable controlling whether host-command execution is armed.
@@ -24,14 +25,13 @@ ENV_VAR = "JARVIS_HOST_COMMAND_ENABLED"
 _cache: ReloadableCache[bool] = ReloadableCache()
 reload = _cache.reload
 
-_TRUE_VALUES = {"true", "1", "yes", "on"}
-
-
 def parse_enablement(spec: Optional[str]) -> bool:
-    """True only for an explicit opt-in value; everything else (incl. unset) is OFF."""
-    if not isinstance(spec, str):
-        return False
-    return spec.strip().lower() in _TRUE_VALUES
+    """True only for an explicit opt-in value; everything else (incl. unset) is OFF.
+
+    Delegates to the shell_value authority (host-check-d):
+    exact bounded text only, subclass hooks never run.
+    """
+    return enablement_flag(spec)
 
 
 def full_authority() -> bool:
@@ -67,7 +67,9 @@ def describe() -> dict:
     """Operational snapshot of the enablement configuration (audit/dashboard)."""
     return {
         "env_var": ENV_VAR,
-        "spec": os.environ.get(ENV_VAR, ""),
+        # Known spellings only (host-check-d): raw env text
+        # (unbounded, possibly secret-shaped) never echoes.
+        "spec": enablement_echo(os.environ.get(ENV_VAR, "")),
         "enabled": is_enabled(),
         "authority_mode_full": full_authority(),
     }

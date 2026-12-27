@@ -45,7 +45,7 @@ import re
 from dataclasses import dataclass, field
 from typing import List, Optional
 
-from src.common.shell_value import cwd_roots_or_none, shell_flag
+from src.common.shell_value import cwd_roots_or_none, cwd_under_roots, shell_flag
 from src.common.validation_value import (
     dangerous_flag,
     program_basename,
@@ -164,12 +164,9 @@ def _is_flag_token(token: str) -> bool:
 
 
 def _under_roots(path: str, roots: List[str]) -> bool:
-    lowered = path.lower()
-    for root in roots:
-        root_norm = root.replace("/", "\\").rstrip("\\").lower()
-        if lowered == root_norm or lowered.startswith(root_norm + "\\"):
-            return True
-    return False
+    # Single cwd-root authority (host-check-d): ``..`` folds on
+    # both sides, prefix text alone never blesses a path.
+    return cwd_under_roots(path, roots)
 
 
 def validate_command(
