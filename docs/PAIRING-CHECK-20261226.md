@@ -37,3 +37,32 @@
 ## 残留
 存量坏行读面清洗不回写（删数据待 Hughes 批）；配对码
 猜错计入全部未过期码尝试（既有防枚举口径，未动）。
+
+## 续批 b（2026-12-27）
+首批面未重做；查 attempts 上限、claim/verify 模型、sync
+旧明文令牌/状态保存、工具 device_sync、网关 sync 握手、
+sync_status 存量行。探针先实证，守卫先红 7 后绿。
+
+1. **attempts 耗尽码仍活**：`attempts>=5`/垃圾时正确码
+   照 claim。现 `code_alive` 判定 attempts，达上限/垃圾
+   即死。
+2. **模型形状**：配对码 Unicode 数字（阿拉伯/上标/全角）
+   照收，device_secret 带空白/控制符照收。现码只认 ASCII
+   数字，secret 无空白控制符；claim 存量 code_hash 容器
+   不再 str() 比较。
+3. **旧明文对端令牌**：带空白/五千字 token 原样当凭据。
+   现同登记口径判定，垃圾读空；包装解出非 UTF-8 人话
+   ValueError。
+4. **sync 状态保存**：非 dict/不可 JSON 形状照写或崩，
+   owner 垃圾照存。现保存判定（dict/JSON/owner/enabled/
+   peers/哈希清洗），load owner 同判定。
+5. **工具 device_sync**：容器 action/name/token 经 str()
+   成 repr 登记对端。现只认文字，容器拒绝，未知动作不
+   回吐原文。
+6. **网关 sync 握手**：篡改 created_at 崩剪枝、握手表
+   无界。现篡改行剪掉、封顶 64、body pub/handshake_id
+   只认文字。
+7. **sync_status 存量行**：容器 name/base_url/owner 原样
+   回吐。现标签/主体判定清洗；对端地址容器不再 str()。
+
+残留：存量坏行读面清洗不回写（删数据待 Hughes 批）。

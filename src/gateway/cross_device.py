@@ -246,7 +246,8 @@ class PairClaim(BaseModel):
     @classmethod
     def _code_shape(cls, value: str) -> str:
         text = value.strip()
-        if not text.isdigit() or not 4 <= len(text) <= 32:
+        if not text.isascii() or not text.isdigit() \
+                or not 4 <= len(text) <= 32:
             raise ValueError("配对码是数字")
         return text
 
@@ -267,6 +268,13 @@ class DeviceVerify(BaseModel):
         if judged is None:
             raise ValueError("device_id 形状不对")
         return judged
+
+    @field_validator("device_secret")
+    @classmethod
+    def _secret_shape(cls, value: str) -> str:
+        if any(ch.isspace() or ord(ch) < 32 for ch in value):
+            raise ValueError("device_secret 形状不对")
+        return value
 
 
 class RelayDeviceRegister(BaseModel):
@@ -352,8 +360,9 @@ def claim_pairing_code(body: PairClaim, request: Request) -> Dict[str, Any]:
         entry = next(
             (c for c in data["pairing_codes"]
              if isinstance(c, dict)
+             and secret_hash_or_none(c.get("code_hash"))
              and secrets.compare_digest(
-                 str(c.get("code_hash") or "").encode("utf-8"),
+                 secret_hash_or_none(c.get("code_hash")).encode("utf-8"),
                  code_hash.encode("utf-8"))),
             None,
         )

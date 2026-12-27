@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, Optional
 
-from .token_value import optional_label_or_none, subject_or_none
+from .token_value import attempts_or_max, optional_label_or_none, subject_or_none
 
 MAX_DEVICE_ID_CHARS = 64
 MAX_DEVICE_NAME_CHARS = 64
@@ -50,14 +50,22 @@ def epoch_or_none(value: Any) -> Optional[float]:
     return judged_epoch(value, minimum=0.0, maximum=None)
 
 
-def code_alive(entry: Any, *, now: float) -> bool:
+MAX_PAIR_CODE_ATTEMPTS = 5
+
+
+def code_alive(entry: Any, *, now: float,
+               max_attempts: int = MAX_PAIR_CODE_ATTEMPTS) -> bool:
     """One-time pairing code liveness, fail-closed on shape.
 
     Missing/garbage ``expires_at`` is dead (never permanent);
     any truthy ``used_at`` (incl. the string ``"false"``)
-    means burned.
+    means burned; attempts at/over the cap (or garbage,
+    which reads exhausted) is dead even for the right code.
     """
     if not isinstance(entry, dict) or entry.get("used_at"):
+        return False
+    if attempts_or_max(entry.get("attempts", 0),
+                       max_attempts) >= max_attempts:
         return False
     expires = epoch_or_none(entry.get("expires_at"))
     return expires is not None and expires > now

@@ -61,7 +61,7 @@ def test_bind_register_and_hash_shapes():
     ]}
     device, error = dr.bind_pairing_claim(
         data, relay_device_id="relay-1", principal="alice",
-        name="n\nx\u202e", secret_hash="h")
+        name="n\nx\u202e", secret_hash="a"*64)
     assert error is None and device["device_id"] == "dev-2"
     fresh = {"devices": []}
     made = dr.register_relay_device(

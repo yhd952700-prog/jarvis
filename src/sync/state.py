@@ -99,13 +99,17 @@ def peer_token(peer: Dict[str, Any]) -> str:
         try:
             plain, _mode = unwrap_machine_bound(
                 wrapped, purpose=PEER_TOKEN_PURPOSE)
-        except (MachineBoundKeyError, ValueError) as exc:
+            return plain.decode("utf-8")
+        except (MachineBoundKeyError, ValueError, UnicodeDecodeError) as exc:
             raise ValueError(
                 "对端令牌在本机解不开（可能换了机器或用户），"
                 "请重新登记该对端") from exc
-        return plain.decode("utf-8")
-    plain = peer.get("token")
-    return plain if isinstance(plain, str) else ""
+    # 旧明文形态同登记口径判定：带空白/超长/容器读空，
+    # 不把垃圾当凭据用（下一次保存即迁移删除）。
+    try:
+        return peer_token_or_raise(peer.get("token"))
+    except ValueError:
+        return ""
 
 
 def _peer_rows(state: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -153,8 +157,8 @@ def load_state() -> Dict[str, Any]:
                         state.get("crdt_docs"))
                     if label_or_none(state.get("node_id")) is None:
                         state["node_id"] = _default_state()["node_id"]
-                    if not isinstance(state.get("owner"), str):
-                        state["owner"] = ""
+                    state["owner"] = subject_or_none(
+                        state.get("owner")) or ""
                     return state
             except (OSError, ValueError):
                 pass
@@ -162,6 +166,20 @@ def load_state() -> Dict[str, Any]:
 
 
 def save_state(state: Dict[str, Any]) -> None:
+    if not isinstance(state, dict):
+        raise ValueError("sync state must be a mapping")
+    state = dict(state)
+    state["owner"] = subject_or_none(state.get("owner")) or ""
+    state["enabled"] = state.get("enabled") is True
+    state["peers"] = _peer_rows(state)
+    hashes = state.get("pairing_token_hashes")
+    state["pairing_token_hashes"] = (
+        [h for h in (hash_hex_or_none(e) for e in hashes) if h]
+        if isinstance(hashes, list) else [])
+    try:
+        json.dumps(state, ensure_ascii=False)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("sync state must be JSON-shaped") from exc
     _migrate_peer_tokens(state)
     with _LOCK:
         path = _state_path()

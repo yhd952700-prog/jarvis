@@ -24,6 +24,8 @@ from . import state as sync_state
 from .adapters import KINDS, SyncAdapter
 from .engine import build_bundle, bundle_sha, merge_bundle
 from src.common.bool_value import parse_bool
+from src.common.sync_value import label_or_none
+from src.common.token_value import subject_or_none
 
 _TIMEOUT_SECONDS = 30
 
@@ -47,12 +49,13 @@ def sync_status(owner: str) -> Dict[str, Any]:
     return {
         "enabled": parse_bool(state.get("enabled")),
         "node_id": state.get("node_id"),
-        "owner": owner,
+        "owner": subject_or_none(owner) or "",
         "peers": [
             {
-                "name": p.get("name"),
-                "base_url": p.get("base_url"),
-                "last_sync_at": p.get("last_sync_at") or "",
+                "name": label_or_none(p.get("name"), 64) or "",
+                "base_url": label_or_none(p.get("base_url"), 2048) or "",
+                "last_sync_at": label_or_none(
+                    p.get("last_sync_at"), 128) or "",
                 "has_token": bool(p.get("token") or p.get("token_wrapped")),
                 "token_storage": (
                     "wrapped" if p.get("token_wrapped")
@@ -120,16 +123,18 @@ def _validate_base_url(base: str) -> str:
     """
     from src.common.url_parse import UrlParseError, parse_absolute_url
 
+    if not isinstance(base, str):
+        raise RuntimeError("对端地址必须是 http/https 链接")
     try:
         parsed = parse_absolute_url(
-            str(base or "").strip(), allowed_schemes=("http", "https"))
+            base.strip(), allowed_schemes=("http", "https"))
     except UrlParseError:
         raise RuntimeError("对端地址必须是 http/https 链接") from None
     if parsed.has_userinfo:
         raise RuntimeError("对端地址里不能带用户名或密码")
     if parsed.has_fragment:
         raise RuntimeError("对端地址不能带 # 片段")
-    return str(base).strip().rstrip("/")
+    return base.strip().rstrip("/")
 
 
 def _http_raw(method: str, url: str, headers: Dict[str, str],
@@ -188,8 +193,8 @@ def sync_with_peer(peer_name: str, owner: str, *, adapter: Optional[SyncAdapter]
         raise RuntimeError("多端同步还没开启（默认关），请先开启再同步")
     peer = sync_state.get_peer(peer_name)
     if peer is None:
-        raise RuntimeError(f"没有名为「{peer_name}」的已配对设备")
-    base = _validate_base_url(str(peer.get("base_url") or ""))
+        raise RuntimeError("没有这个名字的已配对设备")
+    base = _validate_base_url(peer.get("base_url") or "")
     try:
         token = sync_state.peer_token(peer)
     except ValueError as exc:

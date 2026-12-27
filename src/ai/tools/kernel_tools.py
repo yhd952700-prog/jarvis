@@ -1481,7 +1481,10 @@ def make_tools(
         try:
             from src.tasks import webpush
 
-            verb = str(action or "status").strip().lower()
+            if not isinstance(action, str):
+                return _serialize({"status": "failed",
+                                   "error": "动作必须是文字"})
+            verb = (action or "status").strip().lower()
             if verb == "status":
                 return _serialize({"status": "ok", **webpush.push_status(_account())})
             if verb in ("enable", "disable"):
@@ -1655,7 +1658,10 @@ def make_tools(
             from src.sync import service as sync_service
             from src.sync import state as sync_state
 
-            verb = str(action or "status").strip().lower()
+            if not isinstance(action, str):
+                return _serialize({"status": "failed",
+                                   "error": "动作必须是文字"})
+            verb = (action or "status").strip().lower()
             if verb == "status":
                 return _serialize({"status": "ok", **sync_service.sync_status(_account())})
             if verb in ("enable", "disable"):
@@ -1669,22 +1675,31 @@ def make_tools(
                     "note": "只显示这一次：把令牌填到另一台设备的「登记对端」里；本机只存哈希。",
                 })
             if verb == "add_peer":
-                name = str(kwargs.get("name") or peer or "")
-                base_url = str(kwargs.get("base_url") or "")
-                token = str(kwargs.get("token") or "")
+                raw = (kwargs.get("name") or peer or "",
+                       kwargs.get("base_url") or "",
+                       kwargs.get("token") or "")
+                if not all(isinstance(v, str) for v in raw):
+                    return _serialize({"status": "failed",
+                                       "error": "登记对端需要 name、base_url、token 三样文字"})
+                name, base_url = raw[0], raw[1]
+                token = raw[2]
                 if not name or not base_url or not token:
                     return _serialize({"status": "failed", "error": "登记对端需要 name、base_url、token 三样"})
                 sync_state.add_peer(name, base_url, token)
                 return _serialize({"status": "ok", **sync_service.sync_status(_account())})
             if verb == "run":
-                name = str(peer or kwargs.get("name") or "")
+                raw_name = peer or kwargs.get("name") or ""
+                if not isinstance(raw_name, str):
+                    return _serialize({"status": "failed",
+                                       "error": "要说清和哪台设备同步（peer=设备名）"})
+                name = raw_name
                 if not name:
                     return _serialize({"status": "failed", "error": "要说清和哪台设备同步（peer=设备名）"})
                 result = sync_service.sync_with_peer(name, _account())
                 return _serialize({"status": "ok", **result})
             return _serialize({
                 "status": "failed",
-                "error": f"未知动作：{action}（只支持 status / enable / disable / pair / add_peer / run）",
+                "error": "未知动作（只支持 status / enable / disable / pair / add_peer / run）",
             })
         except Exception as exc:  # noqa: BLE001
             return _serialize({"status": "failed", "error": str(exc)})
@@ -1828,7 +1843,10 @@ def make_tools(
             from src.gateway.a2a import get_account_settings, set_account_settings
 
             account = _account()
-            verb = str(action or "status").strip().lower()
+            if not isinstance(action, str):
+                return _serialize({"status": "failed",
+                                   "error": "动作必须是文字"})
+            verb = (action or "status").strip().lower()
             if verb in ("enable", "disable"):
                 enabled = verb == "enable"
                 set_account_settings(account, cost_routing_enabled=enabled)

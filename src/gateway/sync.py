@@ -134,9 +134,14 @@ def peer_handshake(
         "GET", "/v1/sync/peer/handshake", x_jarvis_sync_pub,
         x_jarvis_sync_ts, x_jarvis_sync_nonce, x_jarvis_sync_proof)
     now = _time.time()
-    for hid in [h for h, hs in _HANDSHAKES.items()
-                if now - hs.created_at > _HANDSHAKE_TTL_SECONDS]:
-        _HANDSHAKES.pop(hid, None)
+    for hid in list(_HANDSHAKES):
+        created = getattr(_HANDSHAKES[hid], "created_at", None)
+        if not isinstance(created, (int, float)) \
+                or isinstance(created, bool) \
+                or now - created > _HANDSHAKE_TTL_SECONDS:
+            _HANDSHAKES.pop(hid, None)
+    while len(_HANDSHAKES) >= 64:
+        _HANDSHAKES.pop(next(iter(_HANDSHAKES)), None)
     handshake = ServerHandshake()
     handshake_id = _secrets.token_hex(16)
     _HANDSHAKES[handshake_id] = handshake
@@ -173,15 +178,18 @@ def peer_apply(
     client_pub = _require_peer_proof(
         "POST", "/v1/sync/peer/bundle", x_jarvis_sync_pub,
         x_jarvis_sync_ts, x_jarvis_sync_nonce, x_jarvis_sync_proof)
-    if str(body.get("pub") or "") != client_pub:
+    if not isinstance(body.get("pub"), str) or body["pub"] != client_pub:
         raise HTTPException(status_code=400, detail="同步信封公钥与证明不一致")
-    handshake = _HANDSHAKES.pop(str(body.get("handshake_id") or ""), None)
+    hid = body.get("handshake_id")
+    handshake = _HANDSHAKES.pop(hid, None) if isinstance(hid, str) else None
     if handshake is None:
         raise HTTPException(
             status_code=400, detail="同步握手不存在或已用过，请重新同步")
     import time as _time
 
-    if _time.time() - handshake.created_at > _HANDSHAKE_TTL_SECONDS:
+    created = getattr(handshake, "created_at", None)
+    if not isinstance(created, (int, float)) or isinstance(created, bool) \
+            or _time.time() - created > _HANDSHAKE_TTL_SECONDS:
         raise HTTPException(status_code=400, detail="同步握手已过期，请重新同步")
     try:
         payload = handshake.open_request("POST", "/v1/sync/peer/bundle", body)
