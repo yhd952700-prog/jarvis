@@ -37,9 +37,15 @@ from src.common.data_paths import (
 )
 from src.common.bool_value import parse_bool, parse_bool_or_none
 from src.common.budget_value import (
+    MAX_BUDGET_STORE_BYTES,
     MAX_RELEASE_HOURS,
+    MAX_RELEASE_ROWS,
+    MAX_USAGE_BUCKETS,
     cost_limit_or_none,
     id_or_none,
+    judged_release_row,
+    snapshot_count,
+    stored_count_or_none,
     text_or_empty,
     limit_int_or_none,
     period_or_none,
@@ -165,7 +171,7 @@ def _optional_int(value: Any, label: str, *, maximum: int) -> Optional[int]:
     try:
         return limit_int_or_none(value, maximum)
     except ValueError as exc:
-        raise BudgetError(f"{label}必须是 0 到 {maximum} 的整数，收到：{value!r}") from exc
+        raise BudgetError(f"{label}必须是 0 到 {maximum} 的整数。") from exc
 
 
 def _optional_cost(value: Any) -> Optional[float]:
@@ -173,7 +179,7 @@ def _optional_cost(value: Any) -> Optional[float]:
         return cost_limit_or_none(value)
     except ValueError as exc:
         raise BudgetError(
-            f"费用上限必须是 0 到 1e9 的有限数字，不限请传 null，收到：{value!r}"
+            "费用上限必须是 0 到 1e9 的有限数字，不限请传 null。"
         ) from exc
 
 
@@ -221,7 +227,7 @@ def _safe_policy(raw: Any, *, task: bool = False) -> Optional[Dict[str, Any]]:
     try:
         return _normalise_policy({k: raw[k] for k in known if k in raw}, task=task)
     except (BudgetError, TypeError, ValueError, OverflowError):
-        logger.warning("employee budget: invalid stored policy ignored: %r", raw)
+        logger.warning("employee budget: invalid stored policy ignored")
         return _empty_policy(task=task)
 
 
@@ -288,17 +294,8 @@ _POISONED_COST = 1e12
 
 
 def _stored_count(value: Any) -> int:
-    if value is None or value == "":
-        return 0
-    if isinstance(value, bool):
-        return _POISONED_COUNT
-    try:
-        number = float(value)
-    except (TypeError, ValueError, OverflowError):
-        return _POISONED_COUNT
-    if not math.isfinite(number):
-        return _POISONED_COUNT
-    return max(0, int(number))
+    judged = stored_count_or_none(value)
+    return _POISONED_COUNT if judged is None else judged
 
 
 def _normalise_usage(raw: Any) -> Dict[str, Any]:
@@ -346,30 +343,74 @@ class _Store:
         read_path = effective_store_read_path(self.path, self._legacy_path)
         if not os.path.exists(read_path):
             return _empty_document()
+
+        def _no_duplicates(pairs):
+            out = {}
+            for key, value in pairs:
+                if key in out:
+                    raise ValueError("duplicate key")
+                out[key] = value
+            return out
+
+        def _no_nonfinite(token):
+            # Stored NaN/Infinity is poisoned evidence, not
+            # a number: judged faces cap/skip the sentinel
+            # instead of the whole store crashing the gate.
+            return "__nonfinite__"
+
         try:
-            with open(read_path, "r", encoding="utf-8") as handle:
-                raw = json.load(handle)
-        except (OSError, json.JSONDecodeError) as exc:
+            with open(read_path, "rb") as handle:
+                payload = handle.read(MAX_BUDGET_STORE_BYTES + 1)
+            if len(payload) > MAX_BUDGET_STORE_BYTES:
+                raise ValueError("store too large")
+            raw = json.loads(
+                payload.decode("utf-8"),
+                object_pairs_hook=_no_duplicates,
+                parse_constant=_no_nonfinite)
+        except (OSError, ValueError, RecursionError) as exc:
             raise BudgetStoreError(
-                f"员工预算表读取失败：{read_path}（{exc}）。"
+                "员工预算表读取失败。"
                 "为避免在无法确认额度的情况下继续派活，本次派活会被拦下。"
             ) from exc
-        if not isinstance(raw, dict):
-            raise BudgetStoreError(f"员工预算表格式不可识别：{read_path}。")
+        if type(raw) is not dict:
+            raise BudgetStoreError("员工预算表格式不可识别。")
         employees = raw.get("employees")
         if employees is None:
-            raw["employees"] = {}
-        elif not isinstance(employees, dict):
-            raise BudgetStoreError(f"员工预算表格式不可识别：{read_path}（employees 不是对象）。")
-        raw["version"] = _VERSION
-        return raw
+            employees = {}
+        elif type(employees) is not dict:
+            raise BudgetStoreError(
+                "员工预算表格式不可识别（employees 不是对象）。")
+        tasks = raw.get("tasks")
+        if tasks is not None and type(tasks) is not dict:
+            raise BudgetStoreError(
+                "员工预算表格式不可识别（tasks 不是对象）。")
+        # Only known top-level keys survive a load: extra
+        # keys (secret-named included) used to ride through
+        # every write verbatim (budget-check-e).
+        document = {"version": _VERSION, "employees": employees}
+        if tasks is not None:
+            document["tasks"] = tasks
+        return document
 
     def _write(self, document: Dict[str, Any]) -> None:
+        if type(document) is not dict or \
+                type(document.get("employees")) is not dict or \
+                (document.get("tasks") is not None
+                 and type(document.get("tasks")) is not dict):
+            raise BudgetStoreError("员工预算表格式不可识别，本次修改没有落盘。")
         directory = os.path.dirname(os.path.abspath(self.path))
         os.makedirs(directory, exist_ok=True)
-        document["version"] = _VERSION
-        document["updated_at"] = _iso(datetime.now())
-        payload = json.dumps(document, ensure_ascii=False, indent=2)
+        clean = {"version": _VERSION,
+                 "employees": document["employees"],
+                 "updated_at": _iso(datetime.now())}
+        if document.get("tasks") is not None:
+            clean["tasks"] = document["tasks"]
+        try:
+            payload = json.dumps(clean, ensure_ascii=False,
+                                 indent=2, allow_nan=False)
+        except (TypeError, ValueError, RecursionError) as exc:
+            raise BudgetStoreError(
+                "员工预算表写入失败，本次修改没有落盘。") from exc
         handle = None
         tmp_path = ""
         try:
@@ -386,7 +427,7 @@ class _Store:
             tmp_path = ""
         except OSError as exc:
             raise BudgetStoreError(
-                f"员工预算表写入失败：{self.path}（{exc}）。本次修改没有落盘。"
+                "员工预算表写入失败，本次修改没有落盘。"
             ) from exc
         finally:
             if handle is not None:
@@ -449,7 +490,7 @@ class _Store:
 
     def write_entry(self, name: str, record: Dict[str, Any],
                     agent_id: str = "") -> None:
-        if not isinstance(record, dict):
+        if type(record) is not dict:
             raise BudgetStoreError("预算条目格式不可识别。")
         agent_id = id_or_none(agent_id) or id_or_none(
             record.get("agent_id")) or ""
@@ -493,25 +534,20 @@ class _Store:
 
 
 def _snapshot_count(value: Any) -> int:
-    """Provider snapshot count: negative/non-finite/malformed
-    counts as 0 here (billing clamps too); stored usage
-    poisoning is _stored_count's fail-closed sentinel."""
-    if isinstance(value, bool) or value is None:
-        return 0
-    try:
-        number = float(value)
-    except (TypeError, ValueError, OverflowError):
-        return 0
-    if not math.isfinite(number) or number <= 0:
-        return 0
-    return int(number)
+    """Provider snapshot count, judged in budget_value.
+
+    Stored usage poisoning is _stored_count's sentinel."""
+    return snapshot_count(value)
 
 
 def _price_table(models: Iterable[str]) -> Dict[str, float]:
     """按模型注册表取每 1K token 价格；没有价格的不进表（→ 成本未知）。"""
     if isinstance(models, str):
         models = [models]
-    wanted = [text_or_empty(model, 256) for model in models or []]
+    if not isinstance(models, (list, tuple)):
+        return {}
+    wanted = [text_or_empty(model, 256)
+              for model in list(models)[:MAX_USAGE_BUCKETS]]
     wanted = [model for model in wanted if model]
     table: Dict[str, float] = {}
     if not wanted:
@@ -524,11 +560,16 @@ def _price_table(models: Iterable[str]) -> Dict[str, float]:
         logger.warning("employee budget: model registry unavailable", exc_info=True)
         return table
     for model in dict.fromkeys(wanted):
-        metadata = registry.get_model(model)
+        try:
+            metadata = registry.get_model(model)
+            raw_price = metadata.estimated_cost_per_1k \
+                if metadata is not None else None
+        except Exception:  # noqa: BLE001 - evil registry row: unpriced
+            continue
         if metadata is None:
             continue
         from src.common.money_amount import finite_nonnegative
-        price = finite_nonnegative(metadata.estimated_cost_per_1k)
+        price = finite_nonnegative(raw_price)
         if price is None:
             continue
         table[model] = price
@@ -539,13 +580,13 @@ def _cost_for_usage(usage: Dict[str, Any]) -> Tuple[float, bool, int]:
     """从真实 usage 快照算费用：返回 (费用, 是否完整, 未定价调用数)。"""
     from .economy import BillingEngine
 
-    if not isinstance(usage, dict):
+    if type(usage) is not dict:
         return 0.0, True, 0
     buckets = usage.get("by_label")
     rows: List[Tuple[str, int, int, int]] = []
-    if isinstance(buckets, dict) and buckets:
-        for bucket in buckets.values():
-            if not isinstance(bucket, dict):
+    if type(buckets) is dict and buckets:
+        for bucket in list(buckets.values())[:MAX_USAGE_BUCKETS]:
+            if type(bucket) is not dict:
                 continue
             rows.append(
                 (
@@ -567,14 +608,24 @@ def _cost_for_usage(usage: Dict[str, Any]) -> Tuple[float, bool, int]:
         )
     if not rows:
         return 0.0, True, 0
-    billing = BillingEngine(_price_table(model for model, _, _, _ in rows))
+    billing = BillingEngine(
+        _price_table([model for model, _, _, _ in rows]))
     unknown_calls = 0
-    for model, tokens_in, tokens_out, calls in rows:
-        billing.record_usage(model, tokens_in, tokens_out)
-        if not billing.has_price(model):
-            unknown_calls += calls
-    report = billing.usage_report()
-    return float(report["total_cost"]), bool(report["total_cost_complete"]), unknown_calls
+    try:
+        for model, tokens_in, tokens_out, calls in rows:
+            billing.record_usage(model, tokens_in, tokens_out)
+            if not billing.has_price(model):
+                unknown_calls += calls
+        report = billing.usage_report()
+    except Exception:  # noqa: BLE001 - costing must not crash settle
+        return 0.0, False, max(1, unknown_calls)
+    if type(report) is not dict:
+        return 0.0, False, max(1, unknown_calls)
+    from src.common.money_amount import finite_nonnegative
+    total = finite_nonnegative(report.get("total_cost"))
+    if total is None:
+        return 0.0, False, max(1, unknown_calls)
+    return total, report.get("total_cost_complete") is True, unknown_calls
 
 
 # ─── 判定 ──────────────────────────────────────────────────────
@@ -699,7 +750,7 @@ def _evaluate(employee: str, policy: Dict[str, Any], usage: Dict[str, Any], agen
         policy.get(key) is not None
         for key in ("calls_limit", "tokens_limit", "cost_limit"))
     exceeds = enabled and bool(violations)
-    period = str(policy.get("period") or "day")
+    period = period_or_none(policy.get("period")) or "day"
     now = datetime.now()
     start, end = _period_bounds(period, now)
     return {
@@ -800,7 +851,7 @@ def set_employee_budget(name: str, patch: Dict[str, Any], agent_id: str = "", sp
     employee = _clean_name(name)
     agent_id = _clean_id(agent_id, "agent_id")
     space_id = _clean_id(space_id, "space_id")
-    if not isinstance(patch, dict):
+    if type(patch) is not dict:
         raise BudgetError("预算参数必须是一个对象。")
     if "space_id" in patch:
         _clean_id(patch.get("space_id"), "space_id")
@@ -821,8 +872,7 @@ def set_employee_budget(name: str, patch: Dict[str, Any], agent_id: str = "", sp
         "policy": policy,
         "window": current,
         "usage": usage,
-        "releases": record.get("releases")
-        if isinstance(record.get("releases"), list) else [],
+        "releases": _clean_releases(record.get("releases")),
         "space_id": _resolve_space(
             agent_id, space_id or id_or_none(patch.get("space_id"))
             or id_or_none(record.get("space_id")) or ""),
@@ -910,7 +960,7 @@ def record_goal_usage(name: str, usage: Optional[Dict[str, Any]], agent_id: str 
     if str(record.get("window") or "") != current:
         usage_state = _empty_usage()
 
-    snapshot = usage if isinstance(usage, dict) else {}
+    snapshot = usage if type(usage) is dict else {}
     raw_calls = _snapshot_count(snapshot.get("calls"))
     tokens = _snapshot_count(snapshot.get("total_tokens"))
     cost, complete, unknown_calls = _cost_for_usage(snapshot)
@@ -937,8 +987,7 @@ def record_goal_usage(name: str, usage: Optional[Dict[str, Any]], agent_id: str 
         "policy": policy,
         "window": current,
         "usage": scored,
-        "releases": record.get("releases")
-        if isinstance(record.get("releases"), list) else [],
+        "releases": _clean_releases(record.get("releases")),
         "space_id": _resolve_space(
             agent_id, space_id
             or id_or_none(record.get("space_id")) or ""),
@@ -1049,14 +1098,29 @@ def rollback_budget_agent_backfill(backup_path: str,
 
 # ─── 花费硬闸：放行 / 单任务封顶 / 总览（同一预算表，不造第二账本） ───
 
+def _clean_releases(releases: Any) -> List[Dict[str, Any]]:
+    """Stored release rows cleaned before re-persisting."""
+    if not isinstance(releases, (list, tuple)):
+        return []
+    out = []
+    for raw in list(releases)[:MAX_RELEASE_ROWS]:
+        row = judged_release_row(raw)
+        if row is not None:
+            out.append(row)
+    return out
+
+
 def _active_releases(releases: Any) -> List[Dict[str, Any]]:
     now = datetime.now()
     out = []
-    for r in releases or []:
-        if not isinstance(r, dict):
+    if not isinstance(releases, (list, tuple)):
+        return out
+    for raw in list(releases)[:MAX_RELEASE_ROWS]:
+        r = judged_release_row(raw)
+        if r is None:
             continue
         try:
-            expires = datetime.fromisoformat(str(r.get("expires_at") or ""))
+            expires = datetime.fromisoformat(r["expires_at"])
         except ValueError:
             continue
         if expires.tzinfo is not None:
@@ -1136,7 +1200,7 @@ def set_task_budget(task_id: str, patch: Dict[str, Any], *,
         employee = _clean_name(employee)
     agent_id = _clean_id(agent_id, "agent_id")
     space_id = _clean_id(space_id, "space_id")
-    if patch is not None and not isinstance(patch, dict):
+    if patch is not None and type(patch) is not dict:
         raise BudgetError("预算参数必须是一个对象。")
     store = _Store()
     base: Dict[str, Any] = {}
@@ -1164,8 +1228,7 @@ def set_task_budget(task_id: str, patch: Dict[str, Any], *,
     entry = {"task_id": tid, "employee": employee, "agent_id": agent_id,
              "space_id": space_id, "policy": policy,
              "usage": _normalise_usage(rec.get("usage")),
-             "releases": rec.get("releases")
-             if isinstance(rec.get("releases"), list) else [],
+             "releases": _clean_releases(rec.get("releases")),
              "updated_at": _iso(datetime.now())}
     _write_task(store, tid, entry)
     return get_task_budget(tid)
@@ -1207,7 +1270,7 @@ def record_task_usage(task_id: str, usage: Optional[Dict[str, Any]]) -> Optional
         rec = {"task_id": tid, "employee": "", "agent_id": "",
                "space_id": "", "policy": _empty_policy(task=True),
                "usage": _empty_usage(), "releases": []}
-    snapshot = usage if isinstance(usage, dict) else {}
+    snapshot = usage if type(usage) is dict else {}
     cost, complete, unknown = _cost_for_usage(snapshot)
     state = _normalise_usage(rec.get("usage"))
     calls = _snapshot_count(snapshot.get("calls")) or 1

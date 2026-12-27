@@ -366,3 +366,75 @@ def budget_verdict_or_none(value: Any):
     if not isinstance(value, dict):
         return None
     return dict(value)
+
+
+MAX_BUDGET_STORE_BYTES = 16 * 1024 * 1024
+MAX_SNAPSHOT_COUNT = 1_000_000_000_000
+MAX_RELEASE_ROWS = 1000
+MAX_USAGE_BUCKETS = 1000
+
+
+def snapshot_count(value: Any) -> int:
+    """Provider snapshot count: true int / integral float.
+
+    "5" counted as 5, 1.9 truncated to 1 and 1e30 rode
+    into stored usage (budget-check-e probes); garbage
+    reads 0 here (dispatch fallback still counts 1 call).
+    """
+    if isinstance(value, bool):
+        return 0
+    if isinstance(value, int):
+        return value if 0 <= value <= MAX_SNAPSHOT_COUNT else 0
+    if isinstance(value, float) and value.is_integer():
+        return int(value) if 0 <= value <= MAX_SNAPSHOT_COUNT else 0
+    return 0
+
+
+def stored_count_or_none(value: Any) -> Optional[int]:
+    """Stored usage count, else None (caller poisons).
+
+    A stored "5" or 10**40 used to count at face value;
+    only true int / integral float within the snapshot
+    cap is a count we could have written.
+    """
+    if value is None or value == "":
+        return 0
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if 0 <= value <= MAX_SNAPSHOT_COUNT else None
+    if isinstance(value, float) and value.is_integer():
+        return int(value) if 0 <= value <= MAX_SNAPSHOT_COUNT else None
+    return None
+
+
+def judged_release_row(row: Any) -> Optional[Dict[str, Any]]:
+    """Cleaned stored release row for views, else None.
+
+    Raw rows echoed into the budget view carried extra
+    keys (api_key included) verbatim (budget-check-e).
+    """
+    if type(row) is not dict:
+        return None
+    expires = text_or_empty(row.get("expires_at"), 64)
+    if not expires:
+        return None
+
+    def _extra(key: str, cap: float) -> float:
+        value = row.get(key)
+        if isinstance(value, bool) or not isinstance(
+                value, (int, float)):
+            return 0.0
+        number = float(value)
+        if number != number or number in (float("inf"), float("-inf")):
+            return 0.0
+        return min(max(number, 0.0), cap)
+
+    return {
+        "extra_cost": _extra("extra_cost", MAX_BUDGET_COST),
+        "extra_calls": int(_extra("extra_calls", MAX_BUDGET_CALLS)),
+        "extra_tokens": int(_extra("extra_tokens", MAX_BUDGET_TOKENS)),
+        "reason": text_or_empty(row.get("reason"), MAX_RELEASE_REASON_CHARS),
+        "granted_at": text_or_empty(row.get("granted_at"), 64),
+        "expires_at": expires,
+    }
