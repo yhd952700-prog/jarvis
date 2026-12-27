@@ -38,6 +38,10 @@ from typing import Optional, Union
 
 from src._time import utc_now
 from src.common.env_parse import env_clamped_float, env_int
+from src.common.scheduler_value import (
+    label_or_empty, root_path)
+from src.common.scheduler_value import stop_timeout as _judged_stop_timeout
+from src.common.worker_value import clean_flag
 from src.common.instance_lock import (
     InstanceGuardUnavailable,
     InstanceLock,
@@ -79,16 +83,16 @@ START_HANDSHAKE_ATTEMPTS = 3
 
 def _handshake_total_seconds() -> float:
     """单次握手提交的总预算（秒），环境变量可覆盖（非法值回默认并告警）。"""
-    return env_clamped_float(
+    return min(env_clamped_float(
         "JARVIS_SCHEDULER_HANDSHAKE_TOTAL_S",
-        START_HANDSHAKE_TOTAL_SECONDS, 1.0, logger=logger)
+        START_HANDSHAKE_TOTAL_SECONDS, 1.0, logger=logger), 3600.0)
 
 
 def _handshake_attempts() -> int:
     """握手提交的最大次数，环境变量可覆盖（非法值回默认并告警）。"""
     return env_int(
         "JARVIS_SCHEDULER_HANDSHAKE_ATTEMPTS", START_HANDSHAKE_ATTEMPTS,
-        minimum=1, warn_logger=logger,
+        minimum=1, maximum=10, warn_logger=logger,
         warn_message="%s=%r 不是数字，按默认 %d 次")
 
 #: R6 Fix-S：握手耗尽异常 -- ``_schedule_run`` 在全部提交（默认 3 次 ×
@@ -144,7 +148,10 @@ def claim_local_scheduler_owner(
     force=True)`` 会把对方在途任务抢回来重发 —— 同一件事弹两次。用它把
     "同时只有一个运行者"变成硬约束。
     """
-    base = Path(root) if root is not None else instance_root(Path.cwd())
+    judged_root = root_path(root)
+    if root is not None and judged_root is None:
+        raise ValueError("invalid scheduler root")
+    base = judged_root if judged_root is not None else instance_root(Path.cwd())
     guard = InstanceLock(base, subdir="run", name=LOCK_NAME)
     try:
         guard.acquire()
@@ -167,13 +174,16 @@ def host_lease_busy_reason(scheduler: LocalScheduler) -> Optional[str]:
         status = scheduler.host_lease_status()
     except Exception:  # noqa: BLE001 - 见 docstring，run() 兜底
         return None
-    if not status or status.get("held_by_self"):
+    if not isinstance(status, dict) or clean_flag(status.get("held_by_self")):
         return None
     try:
         from datetime import datetime
 
-        expires = datetime.fromisoformat(str(status["expires_at"]))
-    except (KeyError, ValueError):
+        raw_expires = status.get("expires_at")
+        if not isinstance(raw_expires, str):
+            return None
+        expires = datetime.fromisoformat(raw_expires)
+    except ValueError:
         return None
     if expires.tzinfo is not None:
         from datetime import timezone
@@ -181,8 +191,8 @@ def host_lease_busy_reason(scheduler: LocalScheduler) -> Optional[str]:
         expires = expires.astimezone(timezone.utc).replace(tzinfo=None)
     if expires > utc_now():
         return (f"另一个宿主已在运行本地排程器"
-                f"（owner={status.get('owner')}，DB 租约至 "
-                f"{status.get('expires_at')}）")
+                f"（owner={label_or_empty(status.get('owner')) or 'unknown'}，"
+                f"DB 租约至 {label_or_empty(status.get('expires_at'))}）")
     return None
 
 
@@ -196,9 +206,12 @@ class HostedLocalScheduler:
         scheduler: Optional[LocalScheduler] = None,
         stop_timeout: float = 5.0,
     ) -> None:
-        self._root = Path(root) if root is not None else instance_root(Path.cwd())
+        judged_root = root_path(root)
+        if root is not None and judged_root is None:
+            raise ValueError("invalid scheduler root")
+        self._root = judged_root if judged_root is not None else instance_root(Path.cwd())
         self._scheduler = scheduler
-        self._stop_timeout = stop_timeout
+        self._stop_timeout = _judged_stop_timeout(stop_timeout)
         self._guard: Optional[InstanceLock] = None
         self._task: Optional[RunHandle] = None
         #: 给人看的一句"现在是什么状态"（运行中 / 让位原因 / 失败原因）。
@@ -255,6 +268,12 @@ class HostedLocalScheduler:
             logger.error("本地排程器未启动：%s", self.start_error)
             return False
 
+        if loop is not None and not isinstance(
+                loop, asyncio.AbstractEventLoop):
+            self.reason = "启动位置错误：loop 不是事件循环"
+            self.start_error = "本地排程器启动失败：传入的 loop 不是事件循环"
+            logger.error("本地排程器启动失败：%s", self.start_error)
+            return False
         target_loop = loop
         if target_loop is None:
             try:

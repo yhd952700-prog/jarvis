@@ -18,6 +18,10 @@ from typing import Any, Dict, List, Optional
 from .engine import WorkflowRuntime, get_workflow_runtime
 from .store import WorkflowStore, get_workflow_store
 from src.common.env_parse import env_flag
+from src.common.scheduler_value import (
+    MAX_SUBSCRIPTIONS, enabled_flag, filter_matches, label_or_empty,
+    tick_interval)
+from src.common.worker_value import clean_flag
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +34,7 @@ def _trigger_space_id(config: Any) -> str:
     """
     if not isinstance(config, dict):
         return ""
-    raw = str(config.get("bot_id") or "").strip()
+    raw = label_or_empty(config.get("bot_id"))
     if not raw:
         return ""
     try:
@@ -49,7 +53,7 @@ def _trigger_avatar_inputs(config: Any) -> dict[str, Any]:
     """
     if not isinstance(config, dict):
         return {}
-    raw = str(config.get("bot_id") or "").strip()
+    raw = label_or_empty(config.get("bot_id"))
     if not raw:
         return {}
     try:
@@ -76,13 +80,14 @@ class WorkflowScheduler:
     ) -> None:
         self.store = store or get_workflow_store()
         self.runtime = runtime or get_workflow_runtime()
-        self.interval_seconds = max(1.0, float(interval_seconds))
+        self.interval_seconds = tick_interval(
+            interval_seconds, DEFAULT_INTERVAL_SECONDS)
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._subscribed: set[str] = set()
         self._subscribe_lock = threading.Lock()
         self._tick_lock = threading.Lock()
-        if autostart and env_flag(SCHEDULER_ENV_VAR, True):
+        if clean_flag(autostart) and env_flag(SCHEDULER_ENV_VAR, True):
             self.start()
 
     # ── 生命周期 ────────────────────────────────────────────
@@ -121,31 +126,46 @@ class WorkflowScheduler:
         with self._tick_lock:
             expired_runs = self.runtime.expire_overdue()
             fired: List[Dict[str, str]] = []
-            for trigger in self.store.due_triggers():
-                record = self.store.get_definition(str(trigger["def_id"]))
-                if record is None or not record.get("enabled"):
-                    self.store.mark_trigger_fired(str(trigger["trigger_key"]), retire=True)
+            triggers = self.store.due_triggers()
+            for trigger in triggers if isinstance(triggers, list) else []:
+                if not isinstance(trigger, dict):
                     continue
+                trigger_key = label_or_empty(trigger.get("trigger_key"))
+                def_id = label_or_empty(trigger.get("def_id"))
+                if not trigger_key or not def_id:
+                    continue
+                record = self.store.get_definition(def_id)
+                if not isinstance(record, dict) or not enabled_flag(
+                        record.get("enabled")):
+                    self.store.mark_trigger_fired(trigger_key, retire=True)
+                    continue
+                config = trigger.get("config")
+                config = config if isinstance(config, dict) else {}
                 try:
                     run = self.runtime.start_run(
                         record,
-                        trigger_type=str(trigger["trigger_type"]),
+                        trigger_type=label_or_empty(
+                            trigger.get("trigger_type")) or "interval",
                         trigger_payload={
-                            "trigger_key": trigger["trigger_key"],
-                            "config": trigger.get("config") or {},
+                            "trigger_key": trigger_key,
+                            "config": config,
                         },
-                        inputs=_trigger_avatar_inputs(trigger.get("config")),
+                        inputs=_trigger_avatar_inputs(config),
                         submitted_by="system",
-                        owner_account_id=str(record.get("owner_account_id") or ""),
-                        space_id=_trigger_space_id(trigger.get("config")),
+                        owner_account_id=label_or_empty(
+                            record.get("owner_account_id")),
+                        space_id=_trigger_space_id(config),
                     )
-                    fired.append({"def_id": record["def_id"], "run_id": run["run_id"]})
+                    run_id = label_or_empty(
+                        run.get("run_id")) if isinstance(run, dict) else ""
+                    if run_id:
+                        fired.append({"def_id": def_id, "run_id": run_id})
                 except Exception as exc:  # noqa: BLE001 - 单条触发失败不影响其它
                     logger.warning(
-                        "workflow trigger failed: %s (%s)", trigger["trigger_key"], exc
-                    )
+                        "workflow trigger failed: %s (%s)", trigger_key,
+                        type(exc).__name__)
                 finally:
-                    self.store.mark_trigger_fired(str(trigger["trigger_key"]))
+                    self.store.mark_trigger_fired(trigger_key)
             self._ensure_event_subscriptions()
             return {"expired_runs": expired_runs, "fired": fired}
 
@@ -153,39 +173,52 @@ class WorkflowScheduler:
 
     def fire_event(self, event_name: str, payload: Optional[Dict[str, Any]] = None) -> List[Dict[str, str]]:
         """按事件名启动所有匹配的流程；返回实际启动的运行。"""
+        judged_event = label_or_empty(event_name)
+        if not judged_event:
+            return []
+        judged_payload = payload if isinstance(payload, dict) else {}
         started: List[Dict[str, str]] = []
-        for trigger in self.store.event_triggers(event_name):
-            if not self._matches(trigger.get("config") or {}, payload or {}):
+        triggers = self.store.event_triggers(judged_event)
+        for trigger in triggers if isinstance(triggers, list) else []:
+            if not isinstance(trigger, dict):
                 continue
-            record = self.store.get_definition(str(trigger["def_id"]))
-            if record is None or not record.get("enabled"):
+            config = trigger.get("config")
+            if not isinstance(config, dict):
+                continue
+            if not self._matches(config, judged_payload):
+                continue
+            def_id = label_or_empty(trigger.get("def_id"))
+            if not def_id:
+                continue
+            record = self.store.get_definition(def_id)
+            if not isinstance(record, dict) or not enabled_flag(
+                    record.get("enabled")):
                 continue
             try:
                 run = self.runtime.start_run(
                     record,
                     trigger_type="event",
-                    trigger_payload={"event": event_name, "payload": payload or {}},
-                    inputs={"event": payload or {}},
+                    trigger_payload={"event": judged_event,
+                                     "payload": judged_payload},
+                    inputs={"event": judged_payload},
                     submitted_by="system",
-                    owner_account_id=str(record.get("owner_account_id") or ""),
+                    owner_account_id=label_or_empty(
+                        record.get("owner_account_id")),
+                    space_id=_trigger_space_id(config),
                 )
-                started.append({"def_id": record["def_id"], "run_id": run["run_id"]})
+                run_id = label_or_empty(
+                    run.get("run_id")) if isinstance(run, dict) else ""
+                if run_id:
+                    started.append({"def_id": def_id, "run_id": run_id})
             except Exception:  # noqa: BLE001
-                logger.exception("workflow event trigger failed: %s", trigger["trigger_key"])
+                logger.exception(
+                    "workflow event trigger failed: %s",
+                    label_or_empty(trigger.get("trigger_key")))
         return started
 
     @staticmethod
     def _matches(config: Dict[str, Any], payload: Dict[str, Any]) -> bool:
-        filters = config.get("filters")
-        if not isinstance(filters, dict) or not filters:
-            return True
-        for key, expected in filters.items():
-            actual = payload.get(key)
-            if actual is None:
-                return False
-            if str(actual) != str(expected):
-                return False
-        return True
+        return filter_matches(config, payload)
 
     def _ensure_event_subscriptions(self) -> None:
         """为出现过的每个事件名注册一次总线订阅（重复触发由查询结果兜底）。"""
@@ -194,8 +227,15 @@ class WorkflowScheduler:
         except Exception:  # noqa: BLE001 - 事件内核不可用时事件触发退化
             return
         with self._subscribe_lock:
-            for trigger in self.store.list_triggers(kind="event"):
-                event_name = str((trigger.get("config") or {}).get("event") or "")
+            triggers = self.store.list_triggers(kind="event")
+            for trigger in triggers if isinstance(triggers, list) else []:
+                if len(self._subscribed) >= MAX_SUBSCRIPTIONS:
+                    break
+                if not isinstance(trigger, dict):
+                    continue
+                config = trigger.get("config")
+                event_name = label_or_empty(
+                    config.get("event")) if isinstance(config, dict) else ""
                 if not event_name or event_name in self._subscribed:
                     continue
                 try:
@@ -209,7 +249,12 @@ class WorkflowScheduler:
 
     def _on_bus_event(self, event_name: str, event: Any) -> None:
         data = getattr(event, "data", None)
-        payload = data if isinstance(data, dict) else {"value": data}
+        if isinstance(data, dict):
+            payload = data
+        elif isinstance(data, (str, int, float, bool)) or data is None:
+            payload = {"value": data}
+        else:
+            payload = {}
         try:
             self.fire_event(event_name, payload)
         except Exception:  # noqa: BLE001
