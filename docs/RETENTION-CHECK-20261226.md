@@ -147,3 +147,53 @@ legal-hold durability residual unchanged; CI terminal / full
 conftest / resident old tree / Windows unverified (`--noconftest`,
 host load; one TS-core regression test timed out on the disk-full
 sidecar deadline under load and passed on rerun).
+
+## Retention-check-d residual faces
+
+First batch covered kernels/retention + data_retention prune, b the
+anchor witness / claim sweeper / dated archive, c the planning /
+backup-retention contracts, settings-check-d log retention
+settings/report. This batch covers the data-retention adapter
+residual faces: prune_all/settings/briefs verdict backfill and
+settings input shapes. Probes first (temp dirs only); guard
+`tests/test_retention_check_d_20261227.py` red 8 -> green 9.
+Shape judgement extends the sole authority
+`src/common/retention_value.py`; TS judgement unchanged.
+
+True defects fixed:
+
+1. **Disabled retention still deleted**: only the daily caller
+   checked `enabled`; `prune_all(enabled=False)` deleted anyway.
+   Disabled now deletes nothing and does not need the core.
+2. **Tampered plan verdict widened deletion**: future cutoff,
+   inflated cap, flipped enabled and extra secret keys all passed
+   bounds-only judgement and deleted current rows. The plan
+   verdict is now reconciled exactly with the judged settings +
+   moment facts; anything else deletes nothing.
+3. **Settings input shapes**: `enabled="false"` read truthy in
+   the core, secret/unknown keys rode into core params, string/
+   float/bool day and cap values coerced. Only exact known keys
+   with exact bool/int shapes cross; the judged copy is sent.
+4. **Briefs verdict pointed at the future**: index bounds alone
+   let a tampered verdict delete future briefs and future run
+   rows. The verdict is reconciled exactly with expiry facts.
+5. **runs.jsonl**: a symlinked file was read through then
+   replaced by the atomic rewrite (link destroyed, target
+   diverged), a duplicate `date` key last-won into expiry,
+   invalid UTF-8 crashed the prune, and the file was read
+   unbounded. Symlink/oversize/undecodable runs are kept whole
+   (dates still extracted for verdict reconciliation, never
+   rewritten), duplicate-key rows are kept, reads are bounded.
+6. **Settings verdict strings**: `int()` accepted `1_0`/`+10`/
+   surrounding space/unicode digits and extra secret keys rode
+   unchecked. Only exact keys with canonical decimal strings.
+7. **Refusal echo / evil shapes**: refusal text echoed verbatim;
+   evil datetime subclass hooks crashed with secret text; garbage
+   path shapes reached deletion. Known reasons map to fixed
+   neutral text, exact datetime/path shapes judged first.
+
+Residuals: stored bad rows not rewritten/deleted (Hughes approved
+deletion; backup + list + CI-green round, not done here);
+legal-hold durability residual unchanged; CI terminal / full
+conftest / resident old tree / Windows unverified (`--noconftest`,
+host load).

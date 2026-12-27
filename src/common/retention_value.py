@@ -346,3 +346,171 @@ def retention_error_parts(error: Any, fallback: str) -> dict:
     if parts["message"] == "model failure core refused":
         parts["message"] = fallback
     return parts
+
+
+# --- retention-check-d: data-retention adapter verdict backfill ---
+# Probes: a disabled settings dict still deleted, a tampered plan
+# verdict (future cutoff / inflated cap / extra secret key) deleted
+# current rows, a briefs verdict pointing at future files/runs
+# deleted them, settings secret keys rode into the core params,
+# enabled="false" read truthy in the core, and settings verdict
+# values crossed back as "1_0"/"+10"/unicode digits via int().
+
+_SETTINGS_KEYS = frozenset({
+    "enabled", "conversation_days", "knowledge_days",
+    "workflow_days", "brief_days", "max_delete"})
+_DAY_KEYS = ("conversation_days", "knowledge_days",
+             "workflow_days", "brief_days")
+_PLAN_KEYS = frozenset({
+    "enabled", "max_delete", "conversation_epoch_cutoff",
+    "workflow_epoch_cutoff", "knowledge_text_cutoff",
+    "brief_date_cutoff"})
+_CANONICAL_INT_RE = re.compile(r"^(0|[1-9]\d{0,9})$")
+_BRIEF_DATE_RE = re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})$")
+
+
+def judged_retention_settings_input(value: Any) -> Optional[dict]:
+    """Direct settings dict: exact known keys/shapes, else None.
+
+    Only the judged copy crosses to the core, so a secret-named or
+    unknown key never rides in params and ``enabled="false"`` can
+    never read truthy.  Missing keys stay missing (core defaults).
+    """
+    if type(value) is not dict or set(value) - _SETTINGS_KEYS:
+        return None
+    out: dict = {}
+    if "enabled" in value:
+        if type(value["enabled"]) is not bool:
+            return None
+        out["enabled"] = value["enabled"]
+    for key in _DAY_KEYS:
+        if key in value:
+            num = strict_int(value[key])
+            if num is None or not 1 <= num <= MAX_RETENTION_DAYS:
+                return None
+            out[key] = num
+    if "max_delete" in value:
+        num = max_delete_or_none(value["max_delete"])
+        if num is None:
+            return None
+        out["max_delete"] = num
+    return out
+
+
+def judged_retention_settings_verdict(value: Any) -> Optional[dict]:
+    """Settings verdict: exact keys, canonical decimal strings.
+
+    Day/cap values cross back as decimal strings by contract;
+    ``int()`` also accepted ``1_0``/``+10``/surrounding space/
+    unicode digits, and extra secret keys rode along unchecked.
+    """
+    if type(value) is not dict or set(value) != _SETTINGS_KEYS:
+        return None
+    if type(value["enabled"]) is not bool:
+        return None
+    out: dict = {"enabled": value["enabled"]}
+    for key in _DAY_KEYS:
+        raw = value[key]
+        if type(raw) is not str or not _CANONICAL_INT_RE.match(raw):
+            return None
+        num = int(raw)
+        if not 1 <= num <= MAX_RETENTION_DAYS:
+            return None
+        out[key] = num
+    raw = value["max_delete"]
+    if type(raw) is not str or not _CANONICAL_INT_RE.match(raw):
+        return None
+    cap = max_delete_or_none(int(raw))
+    if cap is None:
+        return None
+    out["max_delete"] = cap
+    return out
+
+
+def judged_retention_plan_verdict(
+        value: Any, settings: dict, now_epoch: float,
+        wall: tuple) -> Optional[dict]:
+    """Plan verdict reconciled exactly with staged facts.
+
+    A tampered verdict previously widened the cutoff to the future
+    (deleting current rows), inflated the cap, flipped enabled, or
+    rode extra secret keys; bounds-only judgement accepted all of
+    it.  Only the exact plan for the judged settings + moment is
+    accepted; anything else deletes nothing.
+    """
+    if type(value) is not dict or set(value) != _PLAN_KEYS:
+        return None
+    enabled = settings.get("enabled", True)
+    days = {key: settings.get(key, 365) for key in _DAY_KEYS}
+    cap = settings.get("max_delete", 10_000)
+    year, month, day, hour, minute, second = wall
+    try:
+        base = datetime.date(year, month, day)
+        knowledge = base - datetime.timedelta(
+            days=days["knowledge_days"])
+        brief = base - datetime.timedelta(days=days["brief_days"])
+    except (ValueError, OverflowError):
+        return None
+    expected = {
+        "enabled": enabled,
+        "max_delete": cap,
+        "conversation_epoch_cutoff":
+            now_epoch - days["conversation_days"] * 86400,
+        "workflow_epoch_cutoff":
+            now_epoch - days["workflow_days"] * 86400,
+        "knowledge_text_cutoff":
+            f"{knowledge.year:04d}-{knowledge.month:02d}-"
+            f"{knowledge.day:02d} {hour:02d}:{minute:02d}:{second:02d}",
+        "brief_date_cutoff":
+            f"{brief.year:04d}-{brief.month:02d}-{brief.day:02d}",
+    }
+    for key, want in expected.items():
+        got = value[key]
+        if type(got) is not type(want) or got != want:
+            # Epoch cutoffs may cross IPC as int when whole.
+            if key.endswith("_epoch_cutoff") \
+                    and type(got) in (int, float) \
+                    and not isinstance(got, bool) \
+                    and float(got) == float(want):
+                continue
+            return None
+    return dict(expected)
+
+
+def _brief_iso_or_none(value: Any) -> Optional[str]:
+    if type(value) is not str:
+        return None
+    match = _BRIEF_DATE_RE.match(value)
+    if not match:
+        return None
+    try:
+        return datetime.date(
+            int(match.group(1)), int(match.group(2)),
+            int(match.group(3))).isoformat()
+    except ValueError:
+        return None
+
+
+def judged_briefs_verdict(
+        value: Any, file_stems: list, run_dates: list,
+        cutoff_date: str) -> Optional[tuple]:
+    """Briefs verdict reconciled exactly with expiry facts.
+
+    Index bounds alone let a tampered verdict delete future briefs
+    and future run rows; only the exact expired index lists (file
+    ISO form vs cutoff, run raw string vs cutoff, matching the TS
+    core's comparison shape) are accepted.
+    """
+    if type(value) is not dict or set(value) != {
+            "expired_file_indexes", "expired_run_indexes"}:
+        return None
+    want_files = [i for i, stem in enumerate(file_stems)
+                  if (iso := _brief_iso_or_none(stem)) is not None
+                  and iso < cutoff_date]
+    want_runs = [i for i, raw in enumerate(run_dates)
+                 if _brief_iso_or_none(raw) is not None
+                 and raw < cutoff_date]
+    if value["expired_file_indexes"] != want_files \
+            or value["expired_run_indexes"] != want_runs:
+        return None
+    return want_files, want_runs

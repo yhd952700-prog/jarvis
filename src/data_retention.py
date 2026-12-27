@@ -44,14 +44,17 @@ import logging
 import os
 import sqlite3
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PosixPath, WindowsPath
 from typing import Any, Dict, List, Optional
 
 from src.common.atomic_write import atomic_write_text, exclusive_file_lock
 from src.common.retention_value import (
     cutoff_epoch_or_none,
     cutoff_text_or_none,
-    index_list_or_none,
+    judged_briefs_verdict,
+    judged_retention_plan_verdict,
+    judged_retention_settings_input,
+    judged_retention_settings_verdict,
     max_delete_or_none,
 )
 
@@ -95,10 +98,18 @@ def _core_call(method, params, client=None, space_id=None):
     try:
         return core.call(method, envelope_space_id(space_id), params)
     except DataRetentionRefusalError as exc:
+        # Retention-check-d: the refusal text previously echoed
+        # verbatim (raw env values / tampered message rode out).
+        # Known reasons map to fixed neutral text; the >= 1 day
+        # floor wording stays for the settings surface contract.
         if exc.reason == "invalid_settings":
-            raise ValueError(str(exc)) from exc
+            raise ValueError(
+                "retention settings invalid: days must be >= 1 day "
+                "and an integer, max_delete >= 1") from None
         if exc.reason == "plan_overflow":
-            raise OverflowError(str(exc)) from exc
+            raise OverflowError(
+                "retention cutoff is outside the representable "
+                "date range") from None
         raise
 
 
@@ -122,27 +133,10 @@ def retention_settings(client=None, space_id=None) -> dict[str, Any]:
         )
     }
     verdict = _core_call("settings", {"env": env}, client, space_id)
-    if not isinstance(verdict, dict) \
-            or not isinstance(verdict.get("enabled"), bool):
+    judged = judged_retention_settings_verdict(verdict)
+    if judged is None:
         raise ValueError("retention settings verdict shape invalid")
-    out = {"enabled": verdict["enabled"]}
-    for key in ("conversation_days", "knowledge_days", "workflow_days",
-                "brief_days", "max_delete"):
-        raw = verdict.get(key)
-        # Day/cap values cross back as decimal strings; anything
-        # else (bool/float/garbage) is a garbled verdict.
-        if isinstance(raw, bool) or not isinstance(raw, (int, str)):
-            raise ValueError("retention settings verdict shape invalid")
-        try:
-            out[key] = int(raw)
-        except (TypeError, ValueError):
-            raise ValueError(
-                "retention settings verdict shape invalid") from None
-    if max_delete_or_none(out["max_delete"]) is None or any(
-            not 1 <= out[k] <= 36500 for k in out if k.endswith("_days")):
-        raise ValueError("retention settings verdict shape invalid")
-    return out
-
+    return judged
 
 def _resolve(data_dir: Path, env_var: str, filename: str) -> Path:
     raw = (os.environ.get(env_var) or "").strip()
@@ -182,7 +176,7 @@ def _judge_prune(db_path, cutoff, max_delete, *, text_cutoff=False):
                      else cutoff_epoch_or_none(cutoff))
     if cap is None or judged_cutoff is None:
         raise ValueError("retention prune shape invalid")
-    if not isinstance(db_path, (str, os.PathLike)):
+    if type(db_path) is not str and type(db_path) not in (Path, PosixPath, WindowsPath):
         raise ValueError("retention prune path shape invalid")
     path = Path(db_path)
     if path.exists() and not path.is_file():
@@ -445,10 +439,11 @@ def prune_briefs(
     max_delete 成功计数上限在此（删失败不计数、继续下一件，
     与旧口径一致）。核心不可用抛错，一条不删。
     """
-    if not isinstance(archive_dir, (str, os.PathLike)) \
+    if (type(archive_dir) is not str and type(archive_dir) not in (Path, PosixPath, WindowsPath)) \
             or max_delete_or_none(max_delete) is None \
+            or type(cutoff_date) is not str \
             or cutoff_text_or_none(cutoff_date) is None \
-            or len(str(cutoff_date).strip()) != 10:
+            or len(cutoff_date.strip()) != 10:
         raise ValueError("retention briefs shape invalid")
     root = Path(archive_dir)
     if root.exists() and not root.is_dir():
@@ -469,19 +464,46 @@ def _prune_briefs_locked(root, cutoff_date, max_delete, client, space_id):
     runs_path = root / "runs.jsonl"
     lines: List[str] = []
     run_dates: List[Optional[str]] = []
+    # Retention-check-d: a symlinked runs.jsonl was read through
+    # and then replaced by the atomic rewrite (link destroyed,
+    # target diverged); a duplicate "date" key last-won into an
+    # expired verdict; invalid UTF-8 crashed the prune; the file
+    # was read unbounded.  Symlink/oversize/unreadable runs are
+    # kept whole, duplicate-key lines keep their row.
+    runs_writable = not runs_path.is_symlink()
     if runs_path.exists():
         try:
-            lines = runs_path.read_text(encoding="utf-8").splitlines(keepends=True)
+            if runs_path.stat().st_size > 16 * 1024 * 1024:
+                runs_writable = False
+            else:
+                raw_lines = runs_path.read_bytes().splitlines(
+                    keepends=True)
+                for raw_line in raw_lines:
+                    try:
+                        lines.append(raw_line.decode("utf-8"))
+                    except UnicodeDecodeError:
+                        lines.append(raw_line.decode(
+                            "utf-8", "surrogateescape"))
+                        runs_writable = False
         except OSError as exc:
-            logger.warning("retention: cannot read %s: %s", runs_path, exc)
+            logger.warning("retention: cannot read %s: %s",
+                           runs_path, type(exc).__name__)
             lines = []
+            runs_writable = False
         for line in lines:
             date_value: Optional[str] = None
             try:
-                record = json.loads(line)
-                if isinstance(record, dict):
+                def _no_dup(pairs):
+                    obj = {}
+                    for key, val in pairs:
+                        if key in obj:
+                            raise ValueError("duplicate key")
+                        obj[key] = val
+                    return obj
+                record = json.loads(line, object_pairs_hook=_no_dup)
+                if type(record) is dict:
                     raw = record.get("date")
-                    if isinstance(raw, str):
+                    if type(raw) is str:
                         date_value = raw
             except (json.JSONDecodeError, ValueError, TypeError):
                 date_value = None
@@ -496,16 +518,15 @@ def _prune_briefs_locked(root, cutoff_date, max_delete, client, space_id):
         client,
         space_id,
     )
-    # Verdict indexes judged before any deletion: -1 deleted the
-    # last (future) file, 99 crashed after earlier deletions.
-    if not isinstance(verdict, dict):
+    # Verdict reconciled exactly with expiry facts before any
+    # deletion (retention-check-d): bounds alone let a tampered
+    # verdict delete future briefs/runs.
+    judged = judged_briefs_verdict(
+        verdict, [path.stem for path in paths], run_dates,
+        cutoff_date.strip())
+    if judged is None:
         raise ValueError("retention briefs verdict shape invalid")
-    file_indexes = index_list_or_none(
-        verdict.get("expired_file_indexes"), len(paths))
-    run_indexes = index_list_or_none(
-        verdict.get("expired_run_indexes"), len(lines))
-    if file_indexes is None or run_indexes is None:
-        raise ValueError("retention briefs verdict shape invalid")
+    file_indexes, run_indexes = judged
     briefs_deleted = 0
     for index in file_indexes:
         if briefs_deleted >= max_delete:
@@ -518,7 +539,7 @@ def _prune_briefs_locked(root, cutoff_date, max_delete, client, space_id):
             continue
         briefs_deleted += 1
     runs_deleted = 0
-    if lines:
+    if lines and runs_writable:
         expired = set(run_indexes)
         kept: List[str] = []
         for index, line in enumerate(lines):
@@ -553,44 +574,53 @@ def prune_all(
     拒绝（fail-closed，一条不删——旧 Python 信任 dict 会以
     0 天把 cutoff 定到现在）。核心不可用抛错，每日作业重试。
     """
-    if settings is not None and not isinstance(settings, dict):
-        raise ValueError("retention settings shape invalid")
-    if now is not None and not isinstance(now, datetime):
+    if settings is not None:
+        cfg = judged_retention_settings_input(settings)
+        if cfg is None:
+            raise ValueError("retention settings shape invalid")
+    else:
+        cfg = retention_settings(client=client, space_id=space_id)
+    if now is not None and type(now) is not datetime:
         raise ValueError("retention now shape invalid")
-    if not isinstance(data_dir, (str, os.PathLike)):
+    if type(data_dir) is not str and type(data_dir) not in (Path, PosixPath, WindowsPath):
         raise ValueError("retention data_dir shape invalid")
-    cfg = dict(settings) if settings is not None else retention_settings(
-        client=client, space_id=space_id)
+    # Retention-check-d: disabled retention deleted anyway (only
+    # the daily caller checked).  Disabled deletes nothing and
+    # does not need the core.
+    if cfg.get("enabled", True) is False:
+        return {
+            "enabled": False,
+            "conversation": {"skipped": True, "turns": 0, "fts": 0,
+                             "summaries": 0, "titles": 0},
+            "knowledge": {"skipped": True, "chunks": 0, "fts": 0,
+                          "hashes": 0, "enterprise_documents": 0,
+                          "enterprise_versions": 0,
+                          "enterprise_chunks": 0},
+            "workflow": {"skipped": True, "runs": 0, "steps": 0,
+                         "approvals": 0},
+            "brief": {"skipped": True, "briefs": 0, "runs": 0},
+        }
     moment = now or datetime.now(timezone.utc)
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=timezone.utc)
+    wall = (moment.year, moment.month, moment.day,
+            moment.hour, moment.minute, moment.second)
     plan = _core_call(
         "plan",
         {
             "settings": cfg,
             "now_epoch": moment.timestamp(),
             "wall": {
-                "year": moment.year,
-                "month": moment.month,
-                "day": moment.day,
-                "hour": moment.hour,
-                "minute": moment.minute,
-                "second": moment.second,
+                "year": wall[0], "month": wall[1], "day": wall[2],
+                "hour": wall[3], "minute": wall[4], "second": wall[5],
             },
         },
         client,
         space_id,
     )
-    if not isinstance(plan, dict) \
-            or not isinstance(plan.get("enabled"), bool) \
-            or max_delete_or_none(plan.get("max_delete")) is None \
-            or cutoff_epoch_or_none(
-                plan.get("conversation_epoch_cutoff")) is None \
-            or cutoff_epoch_or_none(
-                plan.get("workflow_epoch_cutoff")) is None \
-            or cutoff_text_or_none(
-                plan.get("knowledge_text_cutoff")) is None \
-            or cutoff_text_or_none(plan.get("brief_date_cutoff")) is None:
+    plan = judged_retention_plan_verdict(
+        plan, cfg, moment.timestamp(), wall)
+    if plan is None:
         raise ValueError("retention plan verdict shape invalid")
     max_delete = int(plan["max_delete"])
     data_root = Path(data_dir)
