@@ -41,6 +41,8 @@ import math
 import struct
 from typing import Any
 
+from src.common import worldmodel_value as _wm
+
 from ._common import IntelError
 
 MIN_CAUSAL_SAMPLES = 30
@@ -89,6 +91,12 @@ def _space_probe(
 
     if not isinstance(space_id, str):
         return GLOBAL_SPACE, "not_str", {}
+    if len(space_id) > 128 or any(
+            not ch.isprintable() for ch in space_id):
+        # Overlong/control space claims previously reached the
+        # sidecar envelope and surfaced as unavailable, not as
+        # the space refusal every other bad claim gets.
+        return GLOBAL_SPACE, "blank", {}
     try:
         truthy = bool(space_id.strip())
     except BaseException as exc:  # noqa: BLE001 - TS selects
@@ -148,6 +156,8 @@ def causal_check(space_id: str, *, edges: Any, treatment: str,
          "edges_is_list": isinstance(edges, list)}, {})
     if verdict.get("action") == "refuse_edges_list":
         raise IntelError("edges must be a list")
+    if len(edges) > _wm.MAX_EDGES:
+        raise IntelError("too many edges")
 
     # Per-edge shape probe then commit, in legacy
     # order: a bad edge raises before later edges
@@ -199,7 +209,10 @@ def causal_check(space_id: str, *, edges: Any, treatment: str,
         indices = [-1, -1]
         try:
             for slot in (0, 1):
-                name = edge[slot]
+                name = _wm.name_or_none(edge[slot])
+                if name is None:
+                    raise IntelError(
+                        "edges must be [from, to] string pairs")
                 if name not in nodes:
                     nodes[name] = len(nodes)
                 indices[slot] = nodes[name]
@@ -213,6 +226,12 @@ def causal_check(space_id: str, *, edges: Any, treatment: str,
              "to_index": indices[1]}, errors)
         pairs.append(indices)
 
+    treatment = _wm.name_or_none(treatment)
+    outcome = _wm.name_or_none(outcome)
+    if treatment is None or outcome is None \
+            or treatment == outcome:
+        raise IntelError(
+            "treatment/outcome must be distinct graph nodes")
     for name in (treatment, outcome):
         errors = {}
         params = {"phase": "name", "error_source": None,
@@ -260,8 +279,12 @@ def causal_check(space_id: str, *, edges: Any, treatment: str,
     try:
         final["sample_lt_floor"] = bool(
             sample_count < MIN_CAUSAL_SAMPLES)
-        final["confounders_truthy"] = bool(confounders_declared)
-        final["refutation_truthy"] = bool(refutation_done)
+        # Only real True is a declaration: "false" previously
+        # read truthy and made the graph identifiable.
+        final["confounders_truthy"] = _wm.flag_is_true(
+            confounders_declared)
+        final["refutation_truthy"] = _wm.flag_is_true(
+            refutation_done)
     except BaseException as exc:  # noqa: BLE001 - TS selects
         errors["final_probe"] = exc
         final["error_source"] = "final_probe"
@@ -294,6 +317,8 @@ def state_sandbox(space_id: str, *, initial: Any, transitions: Any,
     verdict = _judge("state_sandbox", envelope, params, errors)
     if verdict.get("action") == "refuse_initial":
         raise IntelError("initial state required")
+    if len(initial) > _wm.MAX_STATE_KEYS:
+        raise IntelError("too many state keys")
 
     # Per-entry probes in dict-comp order: str(k),
     # then the f-string name, then finite_number.
@@ -311,9 +336,12 @@ def state_sandbox(space_id: str, *, initial: Any, transitions: Any,
         index = -1
         number: dict[str, Any] = {
             "value_kind": "other", "value": None}
+        text_key = _wm.name_or_none(key)
+        if text_key is None:
+            raise IntelError(
+                "initial state keys must be bounded names")
         try:
-            text_key = str(key)
-            name = f"initial[{key}]"
+            name = f"initial[{text_key}]"
             if text_key not in key_index:
                 key_index[text_key] = len(keys)
                 keys.append(text_key)
@@ -342,17 +370,22 @@ def state_sandbox(space_id: str, *, initial: Any, transitions: Any,
          "is_list": isinstance(transitions, list)}, {})
     if verdict.get("action") == "refuse_transitions":
         raise IntelError("transitions must be a list")
+    if len(transitions) > _wm.MAX_TRANSITIONS:
+        raise IntelError("too many transitions")
 
     errors = {}
     guard_indices: list[int] = []
-    try:
-        guard = set(nonnegative_keys or ())
-        for item in guard:
-            index = key_index.get(item, -1)
-            if index >= 0 and index not in guard_indices:
-                guard_indices.append(index)
-    except BaseException as exc:  # noqa: BLE001 - TS selects
-        errors["guard_probe"] = exc
+    guard = _wm.guard_keys_or_none(nonnegative_keys)
+    if guard is None:
+        raise IntelError("nonnegative_keys must be state key names")
+    for item in guard:
+        index = key_index.get(item, -1)
+        if index < 0:
+            # A typo'd guard key previously left the state
+            # silently unprotected.
+            raise IntelError(f"unknown nonnegative key {item}")
+        if index not in guard_indices:
+            guard_indices.append(index)
     verdict = _judge(
         "state_sandbox", envelope,
         {"phase": "guard",
@@ -395,13 +428,12 @@ def state_sandbox(space_id: str, *, initial: Any, transitions: Any,
             name = ""
             index = -1
             number = {"value_kind": "other", "value": None}
-            try:
-                index = key_index.get(key, -1)
-            except BaseException as exc:  # noqa: BLE001
-                errors["delta_probe"] = exc
+            delta_key = _wm.name_or_none(key)
+            index = (key_index.get(delta_key, -1)
+                     if delta_key is not None else -1)
             if not errors and index >= 0:
                 try:
-                    name = f"delta[{key}]"
+                    name = f"delta[{delta_key}]"
                     number, number_errors = _number_probe(delta)
                     errors.update(number_errors)
                 except BaseException as exc:  # noqa: BLE001
@@ -416,14 +448,18 @@ def state_sandbox(space_id: str, *, initial: Any, transitions: Any,
                  "guard_indices": guard_indices,
                  **number}, errors)
             if verdict.get("action") == "refuse_unknown_key":
-                raise IntelError(f"unknown state key {key}")
+                raise IntelError(
+                    "unknown state key "
+                    f"{delta_key or '<invalid>'}")
             if verdict.get("action") == "refuse_number":
                 raise IntelError(f"{name} must be a number")
             if verdict.get("action") == "refuse_finite":
                 raise IntelError(f"{name} must be finite")
             if verdict.get("action") == "refuse_negative":
-                raise IntelError(f"{key} would go negative")
+                raise IntelError(f"{delta_key} would go negative")
             state_bits = list(verdict.get("state_bits") or [])
+            if _wm.finite_state_or_none(state_bits) is None:
+                raise IntelError("state value must stay finite")
         trace_bits.append(list(state_bits))
 
     verdict = _judge(

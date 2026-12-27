@@ -27,6 +27,7 @@ from .observability import observe
 from .audit import audited
 from src.common import perception_value as _pv
 from src.common import vision_value as _vv
+from src.common import worldmodel_value as _wm
 
 
 def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
@@ -97,13 +98,15 @@ class Observation:
         # containers never repr-ride into id/source/state,
         # confidence is a real number in [0, 1], attributes /
         # relations / provenance are bounded deep copies.
-        self.id = _vv.label_or_empty(self.id) or str(uuid.uuid4())
+        # Identity never truncates: distinct overlong ids/entities
+        # previously merged by sharing a 128-char prefix.
+        self.id = _wm.name_or_none(
+            self.id, _vv.MAX_LABEL_CHARS) or str(uuid.uuid4())
         self.source = _vv.modality_or_none(self.source) or "unknown"
         self.timestamp = _pv.timestamp_or_now(self.timestamp)
-        entity = _vv.label_or_empty(self.entity)
-        self.entity = entity or None
+        self.entity = _wm.entity_or_none(self.entity)
         self.attributes = _vv.dict_or_empty(self.attributes)
-        self.relations = _vv.relations_or_empty(self.relations)
+        self.relations = _wm.relations_or_empty(self.relations)
         self.state = _pv.state_or_new(self.state)
         self.confidence = _vv.confidence_or_zero(self.confidence)
         self.provenance = _vv.dict_or_empty(self.provenance)
@@ -251,15 +254,29 @@ class WorldModel:
         """Ingest an Observation: upsert its entity + record its relations."""
         if not isinstance(observation, Observation):
             raise ValueError("WorldModel.apply 只收 Observation")
-        # Re-judge in case fields were mutated after construction;
-        # garbage entity/attributes/relations never crash apply.
-        entity = _vv.label_or_empty(observation.entity) or None
-        attributes = _vv.dict_or_empty(observation.attributes)
-        relations = _vv.relations_or_empty(observation.relations)
-        stamp = observation.timestamp
-        last_seen = (stamp.isoformat()
-                     if isinstance(stamp, datetime) else None)
-        self._events.append(observation)
+        # Snapshot re-judged at apply: fields mutated after
+        # construction are judged again, and mutating the
+        # caller's object after apply cannot rewrite the log
+        # (the live object was previously stored).
+        snapshot = Observation(
+            id=observation.id, source=observation.source,
+            timestamp=observation.timestamp,
+            entity=observation.entity,
+            attributes=observation.attributes,
+            relations=observation.relations,
+            state=observation.state,
+            confidence=observation.confidence,
+            provenance=observation.provenance)
+        if any(obs.id == snapshot.id for obs in self._events):
+            return  # re-applying one observation is a no-op
+        entity = snapshot.entity
+        attributes = snapshot.attributes
+        relations = snapshot.relations
+        # UTC-normalised by construction: lexical compare is
+        # chronological (a +08:00 stamp previously won lexically
+        # over the same UTC instant).
+        last_seen = snapshot.timestamp.isoformat()
+        self._events.append(snapshot)
         if len(self._events) > _vv.MAX_EVENTS:
             del self._events[:len(self._events) - _vv.MAX_EVENTS]
 
@@ -268,9 +285,8 @@ class WorldModel:
             if ent is None:
                 ent = {"id": entity, "attributes": {},
                        "last_seen": None}
-            ent["attributes"].update(attributes)
-            if last_seen is not None and (
-                    ent["last_seen"] is None
+            ent["attributes"].update(_vv.deep_copy(attributes))
+            if (ent["last_seen"] is None
                     or last_seen > ent["last_seen"]):
                 ent["last_seen"] = last_seen
             self._entities[entity] = ent
@@ -278,11 +294,12 @@ class WorldModel:
                 self._entities.pop(next(iter(self._entities)))
 
         for rel in relations:
-            recorded = rel
-            recorded.setdefault(
-                "source_observation",
-                _vv.label_or_empty(observation.id))
-            self._relationships.append(recorded)
+            recorded = dict(rel)
+            # Stamp, never setdefault: a forged pre-set source
+            # previously survived into the model.
+            recorded["source_observation"] = snapshot.id
+            if recorded not in self._relationships:
+                self._relationships.append(recorded)
         if len(self._relationships) > _vv.MAX_EVENTS:
             del self._relationships[
                 :len(self._relationships) - _vv.MAX_EVENTS]

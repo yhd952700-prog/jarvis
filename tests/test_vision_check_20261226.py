@@ -96,7 +96,8 @@ def test_observation_direct_shape_judged():
     obs = Observation(
         id="1", source="text", timestamp=datetime.now(timezone.utc),
         entity="e", attributes={"nested": {"x": 1}},
-        relations=[{"a": {"y": 1}}], provenance={"p": {"z": 1}})
+        relations=[{"subject": "e", "predicate": "p", "object": "o",
+                        "a": {"y": 1}}], provenance={"p": {"z": 1}})
     row = obs.to_dict()
     row["attributes"]["nested"]["x"] = 99
     row["relations"][0]["a"]["y"] = 99
@@ -116,7 +117,8 @@ def test_world_model_shape_and_alias_judged():
     wm.apply(Observation(
         id="2", source="text", timestamp=datetime.now(timezone.utc),
         entity="e", attributes={"nested": {"x": 1}},
-        relations=[{"a": {"y": 1}}, "junk", 123]))
+        relations=[{"subject": "e", "predicate": "p", "object": "o",
+                        "a": {"y": 1}}, "junk", 123]))
     assert wm.state()["relationship_count"] == 1
     wm.entities()[0]["attributes"]["nested"]["x"] = 99
     wm.relationships()[0]["a"]["y"] = 99
