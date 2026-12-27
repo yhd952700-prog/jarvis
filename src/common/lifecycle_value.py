@@ -74,6 +74,33 @@ def checkpoint_snapshot(status_value: Any, current_task: Any,
     }
 
 
+def employment_status_value(value: Any) -> str:
+    """Judged employment status: ``active``/``disabled``/``""`` garbage.
+
+    Mutated ``" disabled "`` is disabled; garbage reads ``""`` so
+    callers fail closed (not active), never idle/active by default
+    (lifecycle-check-b 20261227).
+    """
+    if isinstance(value, str):
+        text = value.strip().lower()
+        return text if text in ("active", "disabled") else ""
+    return ""
+
+
+def text_or_empty(value: Any) -> str:
+    """Real text or empty; containers never repr into prompts."""
+    return value if isinstance(value, str) else ""
+
+
+def outcome_value(value: Any) -> str:
+    """Judged last-activity outcome from a possibly mutated record."""
+    if isinstance(value, dict):
+        outcome = value.get("outcome")
+        if isinstance(outcome, str):
+            return outcome.strip().lower()
+    return ""
+
+
 def clean_provider_kwargs(kwargs: Any) -> dict:
     """Provider kwargs with sensitive/reserved keys stripped."""
     if not isinstance(kwargs, dict):

@@ -11,3 +11,13 @@ Agent 生命周期残留面（kernel-check 已覆盖内核门禁/注册表/网�
 
 既有契约保留：checkpoint->stop->recover 离线恢复路径（avatar 状态源测试），STOPPED 只拒 execute/resume。
 验证：守卫5 + employee/correction/empty/avatar 回归合计46 passed（--noconftest 高载标注，CI终局）。
+
+## 续批 b 20261227
+Agent/Employee/AgentPool/终端会话生命周期残留面（首批 execute 门/checkpoint/recover、retention lifecycle、terminal 首批已判定面未重做）。判定扩唯一权威 `src/common/lifecycle_value.py`（employment_status_value/text_or_empty/outcome_value）。
+真缺陷与修复（探针先实证，守卫先红5后绿5）：
+1. execute 异常原文（含 secret）进 result/error；变异计数/延迟使成功执行误报失败；容器 system_prompt repr 进 prompt。现只留异常类型名、计数判定后递增、非文本 prompt 读空。
+2. 变异 metadata（list/str）使 pause/resume/stop/recover 崩；checkpoint 返回与存量别名，调用方改返回污染状态。现判定读空、深拷贝隔离。
+3. 变异 employment_status「disabled 」/垃圾：is_active 与 current_status 口径不一致（读 idle）；字符串 agent status 不计 running、mark busy/idle 不动；变异 last_activity 崩 current_status。现统一判定，垃圾 fail-closed 读 disabled。
+4. AgentPool 垃圾 add/remove/get 崩、裸串 tasks 逐字拆分派。现判定拒绝/读空，只分派 dict 任务。
+5. 终端 transition 不可哈希 status 崩 TypeError。现中性 LifecycleError 不回吐。
+验证见 JOURNAL-lifecycle-check-b-20261227.md（--noconftest 高载标注，CI 终态为准）。存量坏行不回写不删。

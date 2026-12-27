@@ -198,6 +198,17 @@ class Agent:
                 else "invalid task",
             }
         kwargs = clean_provider_kwargs(kwargs)
+        # Mutated counters/latency judged before increment; a
+        # container system_prompt never reprs into the prompt
+        # (lifecycle-check-b 20261227).
+        from ..common.count_value import nonneg_int
+        from ..common.lifecycle_value import text_or_empty
+        from ..common.money_amount import finite_nonnegative
+        self.completed_tasks = nonneg_int(self.completed_tasks)
+        self.failed_tasks = nonneg_int(self.failed_tasks)
+        self.total_latency_ms = finite_nonnegative(
+            self.total_latency_ms) or 0.0
+        self.system_prompt = text_or_empty(self.system_prompt)
         self.status = AgentStatus.RUNNING
         self.current_task = task
         start_time = time.time()
@@ -266,19 +277,22 @@ class Agent:
             if span:
                 end_span(span, error=e)
 
+            # Exception text may carry secrets; only the type name
+            # is presented (lifecycle-check-b 20261227).
             return {
                 "agent_id": self.id,
                 "agent_type": self.agent_type,
                 "task": task,
-                "result": str(e),
+                "result": None,
                 "status": "failed",
                 "latency_ms": latency_ms,
-                "error": str(e),
+                "error": type(e).__name__,
             }
 
     def _avatar_agent_id(self) -> str:
         # 员工归属优先 metadata.bot_key（Employee 注入），否则自身 id。
-        key = (self.metadata or {}).get("bot_key")
+        meta = self.metadata if isinstance(self.metadata, dict) else {}
+        key = meta.get("bot_key")
         return str(key) if isinstance(key, str) and key.strip() else self.id
 
     def pause(self) -> bool:
@@ -321,7 +335,8 @@ class Agent:
             self._status_value(), self.current_task,
             self.completed_tasks, self.failed_tasks,
             self.total_latency_ms, self.metadata)
-        self.checkpoint_state = snapshot
+        import copy as _copy
+        self.checkpoint_state = _copy.deepcopy(snapshot)
         return snapshot
 
     def recover(self) -> bool:
@@ -532,7 +547,8 @@ class Employee:
 
     def is_active(self) -> bool:
         """在职员工才接受派活；停用只是"还在名册里，但不再接活"。"""
-        return self.employment_status == self.ACTIVE
+        from ..common.lifecycle_value import employment_status_value
+        return employment_status_value(self.employment_status) == self.ACTIVE
 
     # ── 可读状态 / 最后一次活动 ──
 
@@ -563,14 +579,19 @@ class Employee:
         执行中来自 agent 的真实 BUSY/RUNNING 状态；否则用最后一次活动的结果，
         避免"跑完了界面还说空闲"。没有活动记录时就是空闲。
         """
-        if self.employment_status == self.DISABLED:
+        from ..common.lifecycle_value import (
+            agent_status_value, employment_status_value, outcome_value)
+        if employment_status_value(self.employment_status) != self.ACTIVE:
             return self.STATUS_DISABLED
+        agents = self.agents.values() if isinstance(
+            self.agents, dict) else []
         if any(
-            agent.status in (AgentStatus.BUSY, AgentStatus.RUNNING)
-            for agent in self.agents.values()
+            agent_status_value(getattr(agent, "status", None))
+            in (AgentStatus.BUSY.value, AgentStatus.RUNNING.value)
+            for agent in agents
         ):
             return self.STATUS_RUNNING
-        outcome = str((self.last_activity or {}).get("outcome") or "").lower()
+        outcome = outcome_value(self.last_activity)
         if outcome in ("failed", "error"):
             return self.STATUS_ERROR
         if outcome in ("completed", "cancelled"):
@@ -602,14 +623,22 @@ class Employee:
         paused/resumed agent mid-lifecycle (important for the pause/resume
         endpoint's semantics).
         """
-        for agent in self.agents.values():
-            if agent.status in (AgentStatus.IDLE, AgentStatus.BUSY):
+        from ..common.lifecycle_value import agent_status_value
+        agents = self.agents.values() if isinstance(
+            self.agents, dict) else []
+        for agent in agents:
+            if agent_status_value(getattr(agent, "status", None)) in (
+                    AgentStatus.IDLE.value, AgentStatus.BUSY.value):
                 agent.status = AgentStatus.BUSY
 
     def mark_agents_idle(self) -> None:
         """Release the goal-level BUSY flag back to IDLE once the goal ends."""
-        for agent in self.agents.values():
-            if agent.status == AgentStatus.BUSY:
+        from ..common.lifecycle_value import agent_status_value
+        agents = self.agents.values() if isinstance(
+            self.agents, dict) else []
+        for agent in agents:
+            if agent_status_value(getattr(agent, "status", None)) \
+                    == AgentStatus.BUSY.value:
                 agent.status = AgentStatus.IDLE
 
     def record_goal_submitted(self, goal_id: str) -> None:
@@ -1083,19 +1112,27 @@ class AgentPool:
         self.employees: Dict[str, Employee] = {}
 
     def add_employee(self, employee: Employee) -> None:
-        """Add an employee to the pool."""
-        self.employees[employee.name] = employee
+        """Add an employee to the pool; garbage shapes not added."""
+        name = employee_name_or_none(getattr(employee, "name", None))
+        if name is None or not isinstance(self.employees, dict):
+            return
+        self.employees[name] = employee
 
     def remove_employee(self, name: str) -> bool:
         """Remove an employee from the pool."""
-        if name in self.employees:
-            del self.employees[name]
+        judged = employee_name_or_none(name)
+        if judged is not None and isinstance(self.employees, dict) \
+                and judged in self.employees:
+            del self.employees[judged]
             return True
         return False
 
     def get_employee(self, name: str) -> Optional[Employee]:
         """Get an employee by name."""
-        return self.employees.get(name)
+        judged = employee_name_or_none(name)
+        if judged is None or not isinstance(self.employees, dict):
+            return None
+        return self.employees.get(judged)
 
     def distribute_workload(self, tasks: List[Dict[str, Any]]) -> Dict[str, List[str]]:
         """Distribute tasks across employees based on capacity."""
@@ -1105,7 +1142,9 @@ class AgentPool:
             return {}
 
         distribution = {name: [] for name in employee_names}
-        for i, task in enumerate(tasks):
+        judged_tasks = [t for t in tasks if isinstance(t, dict)] \
+            if isinstance(tasks, (list, tuple)) else []
+        for i, task in enumerate(judged_tasks):
             emp_name = employee_names[i % len(employee_names)]
             distribution[emp_name].append(task)
 

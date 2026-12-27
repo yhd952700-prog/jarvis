@@ -21,10 +21,11 @@ def transition(session: dict, target: str) -> dict:
     if not isinstance(session, dict) or not isinstance(target, str):
         raise LifecycleError("terminal session transition shape invalid")
     current = session.get("status")
-    if current not in TRANSITIONS:
-        # Missing/garbage status never defaults to active.
-        raise LifecycleError(
-            f"terminal session cannot move {current!r} -> {target}")
+    if not isinstance(current, str) or current not in TRANSITIONS:
+        # Missing/garbage/unhashable status never defaults to
+        # active and never reprs into the error
+        # (lifecycle-check-b 20261227).
+        raise LifecycleError("terminal session transition shape invalid")
     if target not in TRANSITIONS.get(current, frozenset()):
         raise LifecycleError(
             f"terminal session cannot move {current} -> {target}")
