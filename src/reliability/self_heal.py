@@ -24,6 +24,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional
 
+from ..common.restart_value import (
+    judged_flag, judged_restart_count, judged_state_label,
+    restart_outcome_ok,
+)
 from ..common.reliability_value import (
     MAX_COMPONENTS, auto_states, clock_or_none, counts_or_none,
     detail_text, estop_active as _estop_judged, identity_or,
@@ -109,15 +113,22 @@ class SelfHealWatchdog:
                     else:
                         self._restarts.setdefault(cid, []).append(now)
                         try:
-                            comp.restart()
-                            action = "restarted"
+                            outcome = comp.restart()
+                            if restart_outcome_ok(outcome):
+                                action = "restarted"
+                            else:
+                                action = "restart_failed"
+                                snap["restart_error"] = "BadRestartOutcome"
                         except Exception as exc:  # noqa: BLE001
                             action = "restart_failed"
                             snap["restart_error"] = type(exc).__name__
+                        restart_error = snap.get("restart_error")
                         try:
                             raw_after = comp.probe()
                             if isinstance(raw_after, dict):
                                 snap = {**snap, **raw_after}
+                                if restart_error:
+                                    snap["restart_error"] = restart_error
                                 snap["state"] = state_or_unknown(
                                     snap.get("state"))
                         except Exception:  # noqa: BLE001 复探失败保留原快照
@@ -129,6 +140,9 @@ class SelfHealWatchdog:
                          "action": action,
                          "auto_restarts_in_window": len(
                              self._restarts.get(cid, []))}
+                if isinstance(snap.get("restart_error"), str) \
+                        and snap["restart_error"]:
+                    entry["restart_error"] = snap["restart_error"][:64]
                 pid = pid_or_none(snap.get("pid"))
                 if pid is not None:
                     entry["pid"] = pid
@@ -169,13 +183,16 @@ def _probe_gateway() -> Dict[str, Any]:
 def _probe_sidecar() -> Dict[str, Any]:
     from src.dual_engine.computer import default_sidecar_status
     st = default_sidecar_status()
-    state = str(st.get("state") or "unknown")
+    if not isinstance(st, dict):
+        st = {}
+    state = judged_state_label(st.get("state"))
     mapped = {"running": "ok", "not_started": "ok",
               "starting": "degraded", "restarting": "degraded",
               "stopping": "degraded", "stopped": "down",
               "failed": "down"}.get(state, "unknown")
     detail = f"双引擎状态 {state}"
-    if st.get("emergency_stopped") or st.get("global_emergency_stop"):
+    if judged_flag(st.get("emergency_stopped")) \
+            or judged_flag(st.get("global_emergency_stop")):
         detail += "（急停锁定，自动拉起已围栏）"
         if mapped == "down":
             mapped = "degraded"  # 急停是人为状态，不是故障
@@ -194,14 +211,16 @@ def _probe_supervised(name: str, label: str) -> Dict[str, Any]:
         return {"state": "ok",
                 "detail": f"{label} 未由内层监管启动（单机形态可为"
                 "网关内嵌运行）；无状态文件不冒充故障。"}
-    state = str(st.get("state") or "unknown")
+    if not isinstance(st, dict):
+        st = {}
+    state = judged_state_label(st.get("state"))
     mapped = {"running": "ok", "restarting": "degraded",
               "dead_letter": "down", "stopped": "down"}.get(state, "unknown")
+    reason = detail_text(st.get("last_exit_reason"))
     return {"state": mapped,
             "detail": f"{label} 监管状态 {state}，累计重启 "
-            f"{st.get('restart_count', 0)} 次"
-            + (f"，最近原因 {st.get('last_exit_reason')}"
-               if st.get("last_exit_reason") else ""),
+            f"{judged_restart_count(st.get('restart_count'))} 次"
+            + (f"，最近原因 {reason}" if reason else ""),
             "pid": st.get("pid")}
 
 

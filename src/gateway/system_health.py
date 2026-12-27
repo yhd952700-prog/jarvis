@@ -357,11 +357,21 @@ async def sidecar_restart(
             detail="双引擎重启超时，请稍候在设置里刷新状态确认。",
         ) from None
     except SidecarUnavailableError as exc:
-        logger.warning("sidecar manual restart failed: %s", exc)
+        # Exception text may carry paths/secrets: log type only,
+        # client gets neutral detail (restart-check-b).
+        logger.warning("sidecar manual restart failed: %s",
+                       type(exc).__name__)
         raise HTTPException(
             status_code=503,
-            detail=f"双引擎重启失败：{exc}",
+            detail="双引擎重启失败，请稍候在设置里刷新状态确认。",
         ) from None
+    from ..common.restart_value import restart_outcome_ok
+    if not restart_outcome_ok(status):
+        logger.warning("sidecar manual restart bad outcome shape")
+        raise HTTPException(
+            status_code=503,
+            detail="双引擎重启未确认成功，请稍候在设置里刷新状态确认。",
+        )
     return {"ok": True, "sidecar": status}
 
 

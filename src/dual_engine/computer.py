@@ -34,7 +34,10 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from src.common.restart_value import clean_restart_status, judged_cancelled
+from src.common.restart_value import (
+    clean_restart_status, judged_cancelled, judged_flag,
+    judged_restart_count, judged_state_label,
+)
 from src.dual_engine.client import SidecarUnavailable as _ClientUnavailable
 from src.dual_engine.protocol import ErrorCode as _ErrorCode
 
@@ -593,7 +596,9 @@ def sidecar_health_check() -> dict[str, Any]:
     with an honest Chinese user message — never dressed up as ok,
     including lazy ``not_started`` before first use."""
     status = default_sidecar_status()
-    state = str(status["state"])
+    if not isinstance(status, dict):
+        status = {}
+    state = judged_state_label(status.get("state"))
     messages = {
         "running": "双引擎运行中，预算/租约/例行判定正常。",
         "starting": "双引擎正在启动，相关判定暂时会明确报错，稍候重试。",
@@ -603,12 +608,18 @@ def sidecar_health_check() -> dict[str, Any]:
         "stopped": "双引擎已停止，预算/租约/例行判定已暂停（不会自动重启）；到设置 → 系统健康点「重启双引擎」恢复。",
         "failed": "双引擎启动失败或多次崩溃已停止自动恢复，预算/租约/例行判定已暂停；到设置 → 系统健康点「重启双引擎」恢复。",
     }
-    probe_failures = int(status.get("health_probe_failures") or 0)
-    orphaned_pids = list(status.get("orphaned_pids") or [])
-    survivor_auto_recovery = bool(
+    probe_failures = judged_restart_count(
+        status.get("health_probe_failures"))
+    _orphans = status.get("orphaned_pids")
+    orphaned_pids = [pid for pid in _orphans
+                     if isinstance(pid, int)
+                     and not isinstance(pid, bool) and pid > 0] \
+        if isinstance(_orphans, (list, tuple)) else []
+    survivor_auto_recovery = judged_flag(
         status.get("survivor_auto_recovery"))
-    global_estop = bool(status.get("global_emergency_stop"))
-    if status["emergency_stopped"]:
+    global_estop = judged_flag(status.get("global_emergency_stop"))
+    emergency_stopped = judged_flag(status.get("emergency_stopped"))
+    if emergency_stopped:
         message = ("双引擎已被急停锁定，预算/租约/例行判定已暂停"
                    "（解除急停不会自动重启）；先解除急停，再到设置 "
                    "→ 系统健康点「重启双引擎」恢复。")
@@ -689,14 +700,14 @@ def sidecar_health_check() -> dict[str, Any]:
         "status": ("healthy" if state == "running" and not probe_failures
                    and not orphaned_pids
                    and not global_estop
-                   and not status["emergency_stopped"]
+                   and not emergency_stopped
                    else "degraded"),
         "blocks_readiness": False,
         # Latch landed but stop still queued (state still
         # running) is emergency, never '运行中' beside a
         # degraded/paused message.
         "display_status": ("双引擎急停中" if global_estop
-                           or status["emergency_stopped"] else
+                           or emergency_stopped else
                            "双引擎自动恢复中"
                            if survivor_auto_recovery
                            and state == "failed" else
@@ -712,7 +723,17 @@ def sidecar_health_check() -> dict[str, Any]:
                                "failed": "双引擎已失败",
                            }.get(state, "双引擎状态未知")),
         "user_message": message,
-        **status,
+        **{k: v for k, v in status.items()
+           if k not in ("status", "display_status", "user_message",
+                        "blocks_readiness")},
+        "state": state,
+        "emergency_stopped": emergency_stopped,
+        "global_emergency_stop": global_estop,
+        "survivor_auto_recovery": survivor_auto_recovery,
+        "health_probe_failures": probe_failures,
+        "orphaned_pids": orphaned_pids,
+        "needs_manual_restart": judged_flag(
+            status.get("needs_manual_restart")),
     }
 
 

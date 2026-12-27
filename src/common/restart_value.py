@@ -154,3 +154,36 @@ def clean_restart_status(status: Any) -> Optional[dict]:
             or failures < 0:
         return None
     return status
+
+
+_FAILED_STATES = ("failed", "stopped", "down", "error", "dead_letter")
+
+
+def judged_state_label(value: Any) -> str:
+    """Bounded single-token state label, else "unknown" (no repr)."""
+    if isinstance(value, str):
+        label = value.strip().lower()
+        if label and len(label) <= 64 and all(
+                ch.isalnum() or ch in "_-" for ch in label):
+            return label
+    return "unknown"
+
+
+def judged_restart_count(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 0
+    return max(0, min(value, 1000000))
+
+
+def restart_outcome_ok(value: Any) -> bool:
+    """Restart callable outcome: a real status dict without an
+    explicit failure marker. "false"/None/garbage, ok=False,
+    restarted=False or a failed/stopped/down state is NOT a
+    successful restart (never fake restarted/ok)."""
+    if not isinstance(value, dict):
+        return False
+    if value.get("ok") is False or value.get("restarted") is False:
+        return False
+    if judged_state_label(value.get("state")) in _FAILED_STATES:
+        return False
+    return True

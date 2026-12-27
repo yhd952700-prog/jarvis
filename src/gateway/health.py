@@ -574,17 +574,19 @@ async def liveness_probe(request: Request) -> JSONResponse:
             "user_message": "无法读取双引擎状态，相关判定可能已暂停。",
             "needs_manual_restart": False,
         }
+    if not isinstance(_sidecar, dict):
+        _sidecar = {"state": "unknown", "needs_manual_restart": False}
     sidecar_hard_down = (
         _sidecar.get("state") in ("failed", "stopped", "unknown")
-        or bool(_sidecar.get("emergency_stopped"))
-        or bool(_sidecar.get("global_emergency_stop"))
+        or _sidecar.get("emergency_stopped") is True
+        or _sidecar.get("global_emergency_stop") is True
     )
     sidecar_view = {
         "status": "degraded" if sidecar_hard_down else _sidecar.get("status"),
         "state": _sidecar.get("state"),
         "display_status": _sidecar.get("display_status"),
         "user_message": _sidecar.get("user_message"),
-        "needs_manual_restart": bool(_sidecar.get("needs_manual_restart")),
+        "needs_manual_restart": _sidecar.get("needs_manual_restart") is True,
     }
     health_status = (
         "degraded"
@@ -2069,7 +2071,7 @@ def _readiness_payload_sync(
             "mode": mode_info.get("mode"),
             "mode_label": mode_info.get("mode_label"),
             "next_mode": mode_info.get("next_mode"),
-            "restart_required": bool(mode_info.get("restart_required")),
+            "restart_required": mode_info.get("restart_required") is True,
             "user_message": (
                 "当前是完全授权模式：你手动派出的任务、AI 员工、定时任务和自主接活"
                 "都不再逐次等审批，但仍会留下完整审计。"
@@ -2078,7 +2080,7 @@ def _readiness_payload_sync(
                 else "当前是标准模式：高风险动作仍按审批流程执行。"
             ),
         }
-        if mode_info.get("restart_required"):
+        if mode_info.get("restart_required") is True:
             checks["authority_mode"]["note"] = (
                 "运行模式已修改，重启后生效（不做热切，避免任务中途出现半套权限）。"
             )
