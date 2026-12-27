@@ -79,6 +79,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 from src._time import utc_now_iso_z as _now_iso
+from src.common import supervisor_value as _sv
 from src.common.dead_letter import DeadLetterHook, DeadLetterHooksMixin
 
 logger = logging.getLogger("jarvis.supervisor")
@@ -139,17 +140,18 @@ def next_delay_seconds(
     指数退避 + 上限：`min(base * multiplier ** (failures - 1), max_delay)`。
     纯函数，单测精确覆盖。
     """
-    if failures < 1:
+    if _sv.clean_count(failures, maximum=10**9) is None:
         raise ValueError("failures must be >= 1")
-    for _name, _value in (("base", base), ("max_delay", max_delay),
-                          ("multiplier", multiplier)):
-        if isinstance(_value, bool) \
-                or not isinstance(_value, (int, float)) \
-                or not math.isfinite(_value):
-            raise ValueError(f"{_name} must be finite")
-    if base < 0 or max_delay < 0:
+    # 纯函数口径不变：有限巨值由 max_delay 封顶（retry sweep），
+    # 配置入口的上限在 ProcessSupervisor 构造判定。
+    base = _sv.clean_seconds(base, maximum=None)
+    if base is None:
         raise ValueError("backoff delays must be >= 0")
-    if multiplier < 1:
+    max_delay = _sv.clean_seconds(max_delay, maximum=None)
+    if max_delay is None:
+        raise ValueError("backoff delays must be >= 0")
+    multiplier = _sv.clean_multiplier(multiplier, capped=False)
+    if multiplier is None:
         raise ValueError("backoff_multiplier must be >= 1")
     # Overflow-safe cap (retry sweep 2026-12-26): the power itself
     # overflowed before min() could bound it.
@@ -191,15 +193,27 @@ def _describe_exit(returncode: int | None) -> str:
 
 
 def read_status(state_dir: Path | str, name: str) -> dict[str, Any] | None:
-    """读某被监管程序的状态文件；不存在返回 None（不是异常）。"""
-    path = Path(state_dir) / f"{name}.json"
+    """读某被监管程序的状态文件；不存在返回 None（不是异常）。
+
+    name/state_dir 先判定（穿越/容器读 None，不读 state_dir 外）；
+    存量非 dict 行读 None，不拖垮恢复。
+    """
+    clean_dir = _sv.clean_path(state_dir)
+    clean_name = _sv.clean_name(name)
+    if clean_dir is None or clean_name is None:
+        return None
+    path = clean_dir / f"{clean_name}.json"
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        if path.stat().st_size > 1024 * 1024:
+            logger.error("supervisor state file too large: %s", path)
+            return None
+        parsed = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None
     except (OSError, ValueError):
         logger.exception("cannot read supervisor state file %s", path)
         return None
+    return parsed if isinstance(parsed, dict) else None
 
 
 class ProcessSupervisor(DeadLetterHooksMixin):
@@ -226,46 +240,75 @@ class ProcessSupervisor(DeadLetterHooksMixin):
         rss_limit_kb: int | None = None,
         rss_sample_interval_seconds: float = DEFAULT_RSS_SAMPLE_INTERVAL_SECONDS,
     ) -> None:
-        if not name:
+        clean_name = _sv.clean_name(name)
+        if clean_name is None:
             raise ValueError("name must not be empty")
-        command = [str(c) for c in command]
-        if not command:
+        clean_command = _sv.clean_command(command)
+        if clean_command is None:
             raise ValueError("command must not be empty")
-        for _name, _value in (("backoff_base", backoff_base),
-                              ("backoff_max", backoff_max),
-                              ("backoff_multiplier", backoff_multiplier)):
-            if isinstance(_value, bool) \
-                    or not isinstance(_value, (int, float)) \
-                    or not math.isfinite(_value):
-                raise ValueError(f"{_name} must be finite")
-        if backoff_base < 0 or backoff_max < 0:
+        backoff_base = _sv.clean_seconds(backoff_base)
+        backoff_max = _sv.clean_seconds(backoff_max)
+        if backoff_base is None or backoff_max is None:
             raise ValueError("backoff delays must be >= 0")
-        if backoff_multiplier < 1:
+        backoff_multiplier = _sv.clean_multiplier(backoff_multiplier)
+        if backoff_multiplier is None:
             raise ValueError("backoff_multiplier must be >= 1")
-        if max_consecutive_failures < 1:
+        max_consecutive_failures = _sv.clean_count(max_consecutive_failures)
+        if max_consecutive_failures is None:
             raise ValueError("max_consecutive_failures must be >= 1")
-        if stable_seconds < 0:
+        stable_seconds = _sv.clean_seconds(stable_seconds)
+        if stable_seconds is None:
             raise ValueError("stable_seconds must be >= 0")
-        if stop_timeout_seconds <= 0:
+        stop_timeout_seconds = _sv.clean_seconds(
+            stop_timeout_seconds, exclusive_minimum=True, maximum=3600.0)
+        if stop_timeout_seconds is None:
             raise ValueError("stop_timeout_seconds must be > 0")
-        if _DEATH_REPORT is not None and process_kind not in _DEATH_REPORT.PROCESS_KINDS:
-            raise ValueError(f"process_kind must be one of {_DEATH_REPORT.PROCESS_KINDS}")
-        if rss_sample_interval_seconds <= 0:
+        if _DEATH_REPORT is not None:
+            process_kind = _sv.clean_kind(
+                process_kind, _DEATH_REPORT.PROCESS_KINDS)
+            if process_kind is None:
+                raise ValueError(
+                    f"process_kind must be one of {_DEATH_REPORT.PROCESS_KINDS}")
+        elif _sv.clean_text_or_none(process_kind) is None:
+            raise ValueError("process_kind must be text")
+        rss_sample_interval_seconds = _sv.clean_seconds(
+            rss_sample_interval_seconds, exclusive_minimum=True, maximum=60.0)
+        if rss_sample_interval_seconds is None:
             raise ValueError("rss_sample_interval_seconds must be > 0")
+        if rss_limit_kb is not None and _sv.clean_rss_limit_kb(rss_limit_kb) is None:
+            raise ValueError("rss_limit_kb must be a positive int")
+        clean_state_dir = (
+            _sv.clean_path(state_dir) if state_dir is not None
+            else default_state_dir())
+        if clean_state_dir is None:
+            raise ValueError("state_dir must be a path")
+        clean_death_dir = (
+            _sv.clean_path(death_report_dir)
+            if death_report_dir is not None else None)
+        if death_report_dir is not None and clean_death_dir is None:
+            raise ValueError("death_report_dir must be a path")
+        clean_log_file = (
+            _sv.clean_path(log_file) if log_file is not None else None)
+        if log_file is not None and clean_log_file is None:
+            raise ValueError("log_file must be a path")
+        if audit_sink is not None and not callable(audit_sink):
+            raise ValueError("audit_sink must be callable")
+        command = clean_command
+        name = clean_name
         self.command = command
         self.name = name
         self.process_kind = process_kind
-        self.death_report_dir = Path(death_report_dir) if death_report_dir is not None else None
-        self.log_file = Path(log_file) if log_file is not None else None
+        self.death_report_dir = clean_death_dir
+        self.log_file = clean_log_file
         self.rss_limit_kb = rss_limit_kb
-        self.rss_sample_interval_seconds = float(rss_sample_interval_seconds)
-        self.state_dir = Path(state_dir) if state_dir is not None else default_state_dir()
-        self.backoff_base = float(backoff_base)
-        self.backoff_multiplier = float(backoff_multiplier)
-        self.backoff_max = float(backoff_max)
-        self.max_consecutive_failures = int(max_consecutive_failures)
-        self.stable_seconds = float(stable_seconds)
-        self.stop_timeout_seconds = float(stop_timeout_seconds)
+        self.rss_sample_interval_seconds = rss_sample_interval_seconds
+        self.state_dir = clean_state_dir
+        self.backoff_base = backoff_base
+        self.backoff_multiplier = backoff_multiplier
+        self.backoff_max = backoff_max
+        self.max_consecutive_failures = max_consecutive_failures
+        self.stable_seconds = stable_seconds
+        self.stop_timeout_seconds = stop_timeout_seconds
         self._stdout = stdout
         self._stderr = stderr
         self._audit_sink = audit_sink
@@ -502,18 +545,22 @@ class ProcessSupervisor(DeadLetterHooksMixin):
                 self._state.update(
                     {
                         "state": STATE_DEAD,
-                        "consecutive_failures": int(prior.get("consecutive_failures") or 0),
-                        "last_exit_reason": prior.get("last_exit_reason"),
-                        "last_exit_code": prior.get("last_exit_code"),
-                        "dead_lettered_at": prior.get("dead_lettered_at"),
+                        "consecutive_failures": _sv.judged_count_or_zero(
+                            prior.get("consecutive_failures")),
+                        "last_exit_reason": _sv.clean_text_or_none(
+                            prior.get("last_exit_reason")),
+                        "last_exit_code": _sv.clean_exit_code(
+                            prior.get("last_exit_code")),
+                        "dead_lettered_at": _sv.clean_text_or_none(
+                            prior.get("dead_lettered_at")),
                     }
                 )
             self._persist()
             return None
-        last_run = prior.get("last_run_seconds")
-        if last_run is not None and float(last_run) >= self.stable_seconds:
+        last_run = _sv.judged_seconds_or_none(prior.get("last_run_seconds"))
+        if last_run is not None and last_run >= self.stable_seconds:
             return 0
-        return int(prior.get("consecutive_failures") or 0)
+        return _sv.judged_count_or_zero(prior.get("consecutive_failures"))
 
     def _install_signal_handlers(self) -> dict[int, Any]:
         """装 SIGINT/SIGTERM/SIGBREAK 处理函数，返回原处理函数以便恢复。"""
@@ -789,14 +836,22 @@ def _env_float(name: str, default: float) -> float:
     raw = os.environ.get(name)
     if raw is None or raw == "":
         return default
-    return float(raw)
+    parsed = _sv.parse_env_float(raw)
+    if parsed is None:
+        logger.warning("supervisor: ignoring invalid %s, using default", name)
+        return default
+    return parsed
 
 
 def _env_int(name: str, default: int) -> int:
     raw = os.environ.get(name)
     if raw is None or raw == "":
         return default
-    return int(raw)
+    parsed = _sv.parse_env_int(raw)
+    if parsed is None:
+        logger.warning("supervisor: ignoring invalid %s, using default", name)
+        return default
+    return parsed
 
 
 def _cli_audit_sink() -> AuditSink | None:
@@ -879,7 +934,15 @@ def main(argv: list[str] | None = None) -> int:
     child = [c for c in args.child if c != "--"] if args.child else []
     if not child:
         parser.error("supervise needs a child command after --")
-    supervisor = ProcessSupervisor(
+    try:
+        supervisor = _build_supervisor(args, child)
+    except ValueError as exc:
+        parser.error(str(exc))
+    return supervisor.run()
+
+
+def _build_supervisor(args, child) -> ProcessSupervisor:
+    return ProcessSupervisor(
         child,
         name=args.name,
         state_dir=Path(args.state_dir) if args.state_dir else None,
@@ -905,7 +968,8 @@ def main(argv: list[str] | None = None) -> int:
         rss_limit_kb=(
             args.rss_limit_kb
             if args.rss_limit_kb is not None
-            else _env_int("JARVIS_SUPERVISOR_RSS_LIMIT_KB", 0) or None
+            else _sv.clean_rss_limit_kb(
+                _env_int("JARVIS_SUPERVISOR_RSS_LIMIT_KB", 0) or None)
         ),
         backoff_base=(
             args.backoff_base
@@ -941,7 +1005,6 @@ def main(argv: list[str] | None = None) -> int:
         ),
         audit_sink=_cli_audit_sink(),
     )
-    return supervisor.run()
 
 
 if __name__ == "__main__":
