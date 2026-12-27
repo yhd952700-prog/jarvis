@@ -14,6 +14,7 @@ sentiment_value), never matched multi-word diminishers
 """
 from __future__ import annotations
 
+import math
 import re
 import unicodedata
 from typing import List, Mapping, Optional, Sequence, Tuple
@@ -22,37 +23,63 @@ from typing import List, Mapping, Optional, Sequence, Tuple
 #: its own 5000 cap in translate_value.
 MAX_LEXICON_TEXT_CHARS = 50000
 MAX_DICTIONARY_BATCH_ITEMS = 100
+#: Dictionary-check residual bounds (2026-12-26): direct
+#: entrances were unbounded (huge text/table/value/joiner).
+MAX_DICTIONARY_TEXT_CHARS = 5000
+MAX_DICTIONARY_TABLE_ITEMS = 10000
+MAX_DICTIONARY_KEY_CHARS = 500
+MAX_DICTIONARY_VALUE_CHARS = 5000
+MAX_DICTIONARY_JOINER_CHARS = 16
+MAX_LEXICON_MULTIPLIER = 10.0
 #: Confidence of a fully dictionary-covered translation.
 FULL_DICTIONARY_CONFIDENCE = 0.9
 
 _EDGE_PUNCT = " \t\r\n.,!?;:，。！？；：、\"'“”‘’()[]{}<>《》"
 
 
+def _plain_text_or_none(
+        value: object, limit: int) -> Optional[str]:
+    """True str within bound, no surrogates, plain copy so a
+    str subclass cannot ride exploding methods downstream."""
+    if not isinstance(value, str) or len(value) > limit:
+        return None
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return str.__str__(value)
+
+
 def dictionary_text_or_none(value: object) -> Optional[str]:
-    """Lexicon text: str within bound, else None (bool is not str)."""
-    if not isinstance(value, str):
-        return None
-    if len(value) > MAX_LEXICON_TEXT_CHARS:
-        return None
-    return value
+    """Lexicon text: str within bound, else None (bool is not
+    str; surrogate text refused, dictionary-check)."""
+    return _plain_text_or_none(value, MAX_LEXICON_TEXT_CHARS)
 
 
-def dictionary_batch_or_none(value: object) -> Optional[List[object]]:
-    """Batch input: list/tuple within bound; a bare string is
-    one text, never an iterable of characters."""
+def dictionary_batch_or_none(value: object) -> Optional[List[str]]:
+    """Batch input: list/tuple within bound, every item judged
+    lexicon text (junk items rode to per-item crashes); a bare
+    string is one text, never an iterable of characters."""
     if not isinstance(value, (list, tuple)):
         return None
     if len(value) > MAX_DICTIONARY_BATCH_ITEMS:
         return None
-    return list(value)
+    items = []
+    for item in value:
+        checked = dictionary_text_or_none(item)
+        if checked is None:
+            return None
+        items.append(checked)
+    return items
 
 
 def normalize_dictionary_key(value: object) -> str:
     """Lookup key: casefold, curly apostrophe, collapsed space,
     edge punctuation stripped. Non-str reads as empty."""
-    if not isinstance(value, str):
+    plain = _plain_text_or_none(value, MAX_DICTIONARY_KEY_CHARS)
+    if plain is None:
         return ""
-    text = unicodedata.normalize("NFC", value).casefold()
+    text = unicodedata.normalize("NFC", plain).casefold()
     text = text.replace("’", "'").replace("‘", "'")
     return " ".join(text.strip(_EDGE_PUNCT).split())
 
@@ -83,32 +110,38 @@ def translate_dictionary(
     # table crashed on .items, container/number values crashed
     # on suffix concat (token fields riding). Junk entries are
     # skipped, never dressed as translations.
-    if not isinstance(table, Mapping) or not isinstance(text, str):
+    if not isinstance(table, Mapping):
         return None
-    try:
-        text.encode("utf-8")
-    except UnicodeEncodeError:
+    plain_text = _plain_text_or_none(
+        text, MAX_DICTIONARY_TEXT_CHARS)
+    if plain_text is None:
         return None
-    if not isinstance(joiner, str):
-        joiner = " "
+    text = plain_text
+    plain_joiner = _plain_text_or_none(
+        joiner, MAX_DICTIONARY_JOINER_CHARS)
+    joiner = plain_joiner if plain_joiner is not None else " "
     core, suffix = _core_and_suffix(text)
     if not core:
         return None
     try:
+        if len(table) > MAX_DICTIONARY_TABLE_ITEMS:
+            return None
         items = list(table.items())
     except Exception:
         return None
+    if len(items) > MAX_DICTIONARY_TABLE_ITEMS:
+        return None
     keys = {}
     for k, v in items:
-        if not isinstance(v, str) or not v:
-            continue
-        try:
-            v.encode("utf-8")
-        except UnicodeEncodeError:
+        plain_value = _plain_text_or_none(
+            v, MAX_DICTIONARY_VALUE_CHARS)
+        if plain_value is None or not plain_value.strip():
             continue
         key = normalize_dictionary_key(k)
-        if key:
-            keys[key] = v
+        # Duplicate normalized keys: first declaration wins,
+        # never silent overwrite (dictionary-check).
+        if key and key not in keys:
+            keys[key] = plain_value
     if not keys:
         return None
     exact = keys.get(normalize_dictionary_key(core))
@@ -174,8 +207,11 @@ def translate_dictionary(
 def lexicon_tokens(text: str) -> List[str]:
     """Word tokens with "." sentence-boundary markers kept, so
     negation scope cannot leak across sentences."""
+    plain = dictionary_text_or_none(text)
+    if plain is None:
+        return []
     tokens: List[str] = []
-    for chunk in re.split(r"([.!?。！？]+)", text.casefold()):
+    for chunk in re.split(r"([.!?。！？]+)", plain.casefold()):
         if not chunk:
             continue
         if re.fullmatch(r"[.!?。！？]+", chunk):
@@ -185,25 +221,64 @@ def lexicon_tokens(text: str) -> List[str]:
     return tokens
 
 
+def _multiplier_or_none(value: object) -> Optional[float]:
+    if isinstance(value, bool) or not isinstance(
+            value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or not (
+            0 < number <= MAX_LEXICON_MULTIPLIER):
+        return None
+    return number
+
+
 def lexicon_multiplier(
     words: Sequence[str], index: int,
     intensifiers: Mapping[str, float],
     diminishers: Mapping[str, float],
 ) -> float:
     """Intensifier/diminisher before a word; two-word phrases
-    ("kind of", "sort of") match before single words."""
+    ("kind of", "sort of") match before single words. Junk
+    words/index/tables/values read neutral 1.0, never crash
+    or NaN/str multipliers (dictionary-check)."""
+    if not isinstance(words, (list, tuple)):
+        return 1.0
+    if isinstance(index, bool) or not isinstance(index, int):
+        return 1.0
+    if not 0 <= index < len(words):
+        return 1.0
+    if not isinstance(intensifiers, Mapping) or not isinstance(
+            diminishers, Mapping):
+        return 1.0
+
+    def lookup(table, key):
+        try:
+            if key not in table:
+                return None
+            return _multiplier_or_none(table[key])
+        except Exception:
+            return None
+
+    def word_at(pos):
+        plain = _plain_text_or_none(
+            words[pos], MAX_DICTIONARY_KEY_CHARS)
+        return plain
+
     if index >= 2:
-        phrase = f"{words[index - 2]} {words[index - 1]}"
-        if phrase in diminishers:
-            return diminishers[phrase]
-        if phrase in intensifiers:
-            return intensifiers[phrase]
+        first, second = word_at(index - 2), word_at(index - 1)
+        if first is not None and second is not None:
+            phrase = f"{first} {second}"
+            for table in (diminishers, intensifiers):
+                value = lookup(table, phrase)
+                if value is not None:
+                    return value
     if index >= 1:
-        prev = words[index - 1]
-        if prev in intensifiers:
-            return intensifiers[prev]
-        if prev in diminishers:
-            return diminishers[prev]
+        prev = word_at(index - 1)
+        if prev is not None:
+            for table in (intensifiers, diminishers):
+                value = lookup(table, prev)
+                if value is not None:
+                    return value
     return 1.0
 
 
@@ -211,7 +286,8 @@ def dictionary_keyword_in_text(keyword: str, text: str) -> bool:
     """Whole-word keyword match, never substring ("use" must
     not match "usefulness")."""
     key = normalize_dictionary_key(keyword)
-    if not key:
+    plain = dictionary_text_or_none(text)
+    if not key or plain is None:
         return False
     pattern = r"(?<![a-z0-9])" + re.escape(key) + r"(?![a-z0-9])"
-    return re.search(pattern, text.casefold()) is not None
+    return re.search(pattern, plain.casefold()) is not None
