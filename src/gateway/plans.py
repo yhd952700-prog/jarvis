@@ -28,8 +28,14 @@ from pydantic import BaseModel, Field, field_validator
 
 from src.common.filter_value import enum_filter
 from src.common.planner_value import (
-    MAX_LABEL, MAX_NOTE, MAX_TITLE, MAX_WHAT, flag_or_none,
-    optional_step_text_or_none, step_text_or_none, targets_or_none)
+    MAX_COMMENT, MAX_GOAL, MAX_LABEL, MAX_NOTE, MAX_STEP_NOTE,
+    MAX_TITLE, MAX_WHAT, approval_view_or_none,
+    audit_event_view_or_none, bot_ref_or_none, emit_facts_or_none,
+    flag_or_none, optional_step_text_or_none, plan_body_text_or_none,
+    plan_optional_body_or_none, plan_row_view,
+    plan_title_text_or_none, plan_version_or_default,
+    step_text_or_none, store_error_view, targets_or_none)
+from src.common.step_value import plan_steps_out
 from src.common.query_value import query_offset
 from src.workflow.engine import get_workflow_runtime
 from src.workflow.store import StoreError, get_workflow_store
@@ -57,17 +63,43 @@ STEP_STATUSES = ("pending", "running", "done", "failed", "skipped", "cancelled")
 STEP_RISKS = ("low", "medium", "high")
 
 
-def _nonblank_required(value):
-    text = value.strip() if isinstance(value, str) else ""
-    if not text:
-        raise ValueError("must not be blank")
+def _judged_title(value):
+    text = plan_title_text_or_none(value)
+    if text is None:
+        raise ValueError("title shape invalid")
     return text
 
 
-def _nonblank_optional(value):
+def _judged_goal(value):
+    text = plan_body_text_or_none(value, MAX_GOAL)
+    if text is None:
+        raise ValueError("goal shape invalid")
+    return text
+
+
+def _judged_optional(value, judge):
     if value is None:
         return None
-    return _nonblank_required(value)
+    text = judge(value)
+    if text is None:
+        raise ValueError("text shape invalid")
+    return text
+
+
+def _judged_bot_ref(value):
+    text = bot_ref_or_none(value)
+    if text is None:
+        raise ValueError("bot_id shape invalid")
+    return text
+
+
+def _judged_body(cap):
+    def judge(value):
+        text = plan_optional_body_or_none(value, cap)
+        if text is None:
+            raise ValueError("text shape invalid")
+        return text
+    return judge
 
 
 # 请求模型放模块级：FastAPI 要在模块全局解析到它们（放 build_router 里会
@@ -81,10 +113,20 @@ class PlanCreateRequest(BaseModel):
     # 明示，不静默丢弃、不拿角色猜员工。可空=未派给具体员工。
     bot_id: str = Field(default="", max_length=200)
 
-    @field_validator("title", "goal")
+    @field_validator("title")
     @classmethod
-    def _title_goal_nonblank(cls, value):
-        return _nonblank_required(value)
+    def _title_judged(cls, value):
+        return _judged_title(value)
+
+    @field_validator("goal")
+    @classmethod
+    def _goal_judged(cls, value):
+        return _judged_goal(value)
+
+    @field_validator("bot_id")
+    @classmethod
+    def _bot_ref_judged(cls, value):
+        return _judged_bot_ref(value)
 
 
 class PlanAmendRequest(BaseModel):
@@ -94,10 +136,20 @@ class PlanAmendRequest(BaseModel):
     # 同 PlanCreateRequest.bot_id：改计划时（重）派给某员工。
     bot_id: Optional[str] = Field(default=None, max_length=200)
 
-    @field_validator("title", "goal")
+    @field_validator("title")
     @classmethod
-    def _title_goal_nonblank(cls, value):
-        return _nonblank_optional(value)
+    def _title_judged(cls, value):
+        return _judged_optional(value, _judged_title)
+
+    @field_validator("goal")
+    @classmethod
+    def _goal_judged(cls, value):
+        return _judged_optional(value, _judged_goal)
+
+    @field_validator("bot_id")
+    @classmethod
+    def _bot_ref_judged(cls, value):
+        return _judged_optional(value, _judged_bot_ref)
 
 
 class PlanDecisionRequest(BaseModel):
@@ -105,16 +157,36 @@ class PlanDecisionRequest(BaseModel):
 
     comment: str = Field(default="", max_length=1000)
 
+    @field_validator("comment")
+    @classmethod
+    def _comment_judged(cls, value):
+        return _judged_body(MAX_COMMENT)(value)
+
 
 class PlanCancelRequest(BaseModel):
     """叫停计划请求：reason 进叫停报告与审计，可空（空时用默认叫停语）。"""
 
     reason: str = Field(default="", max_length=1000)
 
+    @field_validator("reason")
+    @classmethod
+    def _reason_judged(cls, value):
+        return _judged_body(MAX_COMMENT)(value)
+
 
 class StepStatusRequest(BaseModel):
     status: str = Field(min_length=1, max_length=20)
     note: str = Field(default="", max_length=2000)
+
+    @field_validator("status")
+    @classmethod
+    def _status_judged(cls, value):
+        return _judged_title(value)
+
+    @field_validator("note")
+    @classmethod
+    def _note_judged(cls, value):
+        return _judged_body(MAX_STEP_NOTE)(value)
 
 
 def _step_task_id(plan_id: str, step_n: int) -> str:
@@ -132,23 +204,21 @@ def _emit_step_blocked(plan: Dict[str, Any], step: Dict[str, Any]) -> None:
     员工时写入）才发 dependency.blocked；无 bot_id 保持不发，
     绝不拿角色/创建者猜员工。解除走 _emit_step_resolved 同 task_id。
     """
-    bot_id = str(step.get("bot_id") or "").strip()
-    if not bot_id:
+    facts = emit_facts_or_none(plan, step)
+    if facts is None:
         return
     try:
         from src.avatar_state_adapters import notify_dependency_blocked
 
-        note = str(step.get("note") or "").strip()
         notify_dependency_blocked(
-            bot_id,
-            reason=note or f"计划「{plan.get('title') or ''}」第 "
-            f"{step.get('n')} 步「{step.get('title') or ''}」受阻",
+            facts["bot_id"],
+            reason=facts["note"] or f"计划「{facts['plan_title']}」第 "
+            f"{facts['n']} 步「{facts['step_title']}」受阻",
             # 步骤 blocked 的状态机语义就是等 Hughes 回话后继续/跳过。
             # 与 a2b 缺材料的 waiting_on="Hughes" 区分：前端「材料已
             # 补齐」按钮只认后者，计划步骤不冒充缺材料。
             waiting_on="Hughes 回话",
-            task_id=_step_task_id(str(plan.get("plan_id") or ""),
-                                  int(step.get("n") or 0)),
+            task_id=_step_task_id(facts["plan_id"], facts["n"]),
         )
     except Exception:  # noqa: BLE001 - 状态事件失败不拖垮计划操作
         logger.warning("plan step blocked event failed", exc_info=True)
@@ -157,16 +227,15 @@ def _emit_step_blocked(plan: Dict[str, Any], step: Dict[str, Any]) -> None:
 def _emit_step_resolved(plan: Dict[str, Any], step: Dict[str, Any]) -> None:
     """步骤离开 blocked（继续/跳过/计划终局）-> 同 task_id 解除锁定。
     无 bot_id 的步骤从未发过 blocked，这里同样不发。"""
-    bot_id = str(step.get("bot_id") or "").strip()
-    if not bot_id:
+    facts = emit_facts_or_none(plan, step)
+    if facts is None:
         return
     try:
         from src.avatar_state_adapters import notify_dependency_resolved
 
         notify_dependency_resolved(
-            bot_id,
-            task_id=_step_task_id(str(plan.get("plan_id") or ""),
-                                  int(step.get("n") or 0)),
+            facts["bot_id"],
+            task_id=_step_task_id(facts["plan_id"], facts["n"]),
         )
     except Exception:  # noqa: BLE001
         logger.warning("plan step resolved event failed", exc_info=True)
@@ -426,7 +495,15 @@ def _stamp_dispatch_bot(steps: List[Dict[str, Any]], bot_ref: Any,
     派活方显式写了员工却查无此人/重名时必须明示失败，不能静默
     建一份无归属计划冒充已派活。未写 bot_ref 时原样返回。
     """
-    wanted = str(bot_ref or "").strip()
+    wanted = bot_ref_or_none(bot_ref)
+    if wanted is None:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "bad_bot_ref",
+                "message": "要派活的员工编号/名字形状不对，请检查",
+            },
+        )
     if not wanted:
         return steps
     from src.tasks.routines import resolve_agent_bot_id, stamp_plan_steps_bot_id
@@ -458,14 +535,18 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
     def _require_plan(plan_id: str, viewer: Any) -> Dict[str, Any]:
         plan = _store().get_plan(plan_id)
         owners = _owners_for(viewer)
-        if plan is None or (
-            owners is not None and plan.get("owner_account_id") not in owners
+        cleaned = plan_row_view(plan) if isinstance(plan, dict) else {}
+        if not cleaned or (
+            owners is not None
+            and cleaned.get("owner_account_id") not in owners
         ):
+            judged_id = plan_title_text_or_none(plan_id) or ""
             raise HTTPException(
                 status_code=404,
-                detail={"code": "plan_not_found", "message": f"计划不存在：{plan_id}"},
+                detail={"code": "plan_not_found",
+                        "message": f"计划不存在：{judged_id}"},
             )
-        return plan
+        return cleaned
 
     def _require_root(viewer: Any) -> str:
         return require_root_principal(viewer, "只有 Owner 能操作计划")
@@ -479,47 +560,20 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             logger.warning("plan audit trail unavailable: %s", plan_id)
             return []
         trail = []
-        for event in events or []:
-            details = event.get("details") if isinstance(event, dict) else None
-            action = ""
-            if isinstance(details, dict):
-                action = str(details.get("action") or "")
-            if action and not action.startswith("workflow.plan"):
-                continue
-            trail.append(
-                {
-                    "event_id": event.get("event_id") or event.get("id"),
-                    "timestamp": event.get("timestamp"),
-                    "principal_id": event.get("principal_id"),
-                    "outcome": event.get("outcome"),
-                    "action": action,
-                    "details": details if isinstance(details, dict) else {},
-                }
-            )
+        for event in events if isinstance(events, list) else []:
+            view = audit_event_view_or_none(event)
+            if view is not None:
+                trail.append(view)
         return trail
 
     def _view(plan: Dict[str, Any]) -> Dict[str, Any]:
-        item = dict(plan)
-        approval_id = str(plan.get("approval_id") or "")
-        if approval_id:
-            approval = _store().get_approval(approval_id)
-            item["approval"] = (
-                {
-                    "approval_id": approval["approval_id"],
-                    "status": approval["status"],
-                    "decided_by": approval.get("decided_by", ""),
-                    "comment": approval.get("comment", ""),
-                    "remaining_seconds": (
-                        max(0, int(float(approval["expires_at"]) - time.time()))
-                        if approval.get("expires_at") is not None
-                        else None
-                    ),
-                }
-                if approval is not None
-                else None
-            )
-        else:
-            item["approval"] = None
+        item = plan_row_view(plan)
+        approval_id = item.get("approval_id") or ""
+        item["approval"] = (
+            approval_view_or_none(
+                _store().get_approval(approval_id), time.time())
+            if approval_id else None
+        )
         return item
 
     def _stop_report(plan: Dict[str, Any], *, reason: str) -> Dict[str, Any]:
@@ -528,7 +582,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         回滚本身不擅自执行：已创建文件的留/删要 Hughes 在报告里选，删文件
         另走危险动作卡片确认；已对外发出的消息、已花掉的钱回滚不了，如实写明。
         """
-        steps = plan.get("steps") or []
+        steps = plan_steps_out(plan.get("steps"))
         done_steps = [s for s in steps if s.get("status") == "done"]
         failed_steps = [s for s in steps if s.get("status") == "failed"]
         # 叫停报告在步骤已置 cancelled 后才生成：被叫停的步骤就是状态为 cancelled 的。
@@ -536,9 +590,11 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         rollbackable = [
             {
                 "n": s["n"],
-                "title": s["title"],
-                "targets": s.get("targets") or [],
-                "rollback_note": s.get("rollback_note") or "按步骤记录回滚",
+                "title": plan_title_text_or_none(s.get("title")) or "",
+                "targets": targets_or_none(s.get("targets")) or [],
+                "rollback_note": plan_optional_body_or_none(
+                    s.get("rollback_note"), MAX_NOTE)
+                or "按步骤记录回滚",
             }
             for s in done_steps
             if s.get("reversible")
@@ -546,7 +602,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         not_rollbackable = [
             {
                 "n": s["n"],
-                "title": s["title"],
+                "title": plan_title_text_or_none(s.get("title")) or "",
                 "reason": "该步不可逆（已对外发出或已花掉的钱，回不去）",
             }
             for s in done_steps
@@ -554,7 +610,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         ]
         return {
             "plan_id": plan["plan_id"],
-            "title": plan.get("title", ""),
+            "title": plan_title_text_or_none(plan.get("title")) or "",
             "reason": reason,
             "stopped_at": time.time(),
             "done_count": len(done_steps),
@@ -563,9 +619,10 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             "steps": [
                 {
                     "n": s["n"],
-                    "title": s["title"],
+                    "title": plan_title_text_or_none(s.get("title")) or "",
                     "status": s.get("status"),
-                    "note": s.get("note") or "",
+                    "note": plan_optional_body_or_none(
+                        s.get("note"), MAX_STEP_NOTE) or "",
                 }
                 for s in steps
             ],
@@ -625,7 +682,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         plans = _store().list_plans(
             status=status, owners=_owners_for(viewer), limit=limit, offset=query_offset(offset)
         )
-        return {"plans": [_view(plan) for plan in plans]}
+        return {"plans": [_view(plan) for plan in plans
+                          if isinstance(plan, dict)]}
 
     @router.get("/{plan_id}")
     def get_plan(plan_id: str, viewer: Any = Depends(dependency)) -> Dict[str, Any]:
@@ -677,7 +735,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         return {"plan": _view(updated)}
 
     def _decide_linked(plan: Dict[str, Any], decision: str, owner: str, comment: str) -> Dict[str, Any]:
-        approval_id = str(plan.get("approval_id") or "")
+        approval_id = plan_row_view(plan).get("approval_id") or ""
         if not approval_id:
             raise HTTPException(
                 status_code=409,
@@ -691,9 +749,10 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 comment=comment,
             )
         except StoreError as exc:
+            status, code, message = store_error_view(exc)
             raise HTTPException(
-                status_code=int(exc.status_code or 500),
-                detail={"code": str(exc.code or "approval_failed"), "message": str(exc.message or exc)},
+                status_code=status,
+                detail={"code": code, "message": message},
             )
         return _store().get_plan(str(plan["plan_id"])) or plan
 
@@ -768,10 +827,10 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         steps = _validate_steps(payload.steps) if payload.steps is not None else None
         if payload.bot_id is not None and str(payload.bot_id).strip():
             # 改计划时派活：有新步骤填新步骤，没新步骤填现有步骤的空位。
-            base = steps if steps is not None else [
-                dict(step) for step in (plan.get("steps") or [])]
+            base = steps if steps is not None else plan_steps_out(
+                plan.get("steps"))
             steps = _stamp_dispatch_bot(base, payload.bot_id, owner)
-        version = int(plan.get("version") or 1) + 1
+        version = plan_version_or_default(plan.get("version")) + 1
         updated = _store().update_plan(
             plan_id,
             status="pending_approval",
@@ -800,11 +859,12 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         # 是待批还是已批准/已驳回，一律标记为 superseded（指回新审批），
         # 旧审批记录本身不再是"已批准"。已过期/已取代的旧审批已是终态，
         # 不必再动（StoreError 直接忽略）。
-        old_approval_id = str(plan.get("approval_id") or "")
+        old_approval_id = plan.get("approval_id") or ""
         old_status = ""
         if old_approval_id and old_approval_id != str(approval["approval_id"]):
             old = _store().get_approval(old_approval_id)
-            old_status = str((old or {}).get("status") or "")
+            old_status = (approval_view_or_none(old, time.time())
+                          or {}).get("status", "")
             if old is not None and old_status in ("pending", "approved", "rejected"):
                 try:
                     _store().supersede_approval(
@@ -874,8 +934,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                     "message": f"只有执行中的计划能更新步骤，现在是 {plan['status']}",
                 },
             )
-        steps: List[Dict[str, Any]] = list(plan.get("steps") or [])
-        target = next((s for s in steps if int(s.get("n") or 0) == step_n), None)
+        steps = plan_steps_out(plan.get("steps"))
+        target = next((s for s in steps if s.get("n") == step_n), None)
         if target is None:
             raise HTTPException(
                 status_code=404,
@@ -887,7 +947,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 status_code=422,
                 detail={"code": "bad_step_status", "message": f"步骤状态只能是 running/done/failed/skipped/blocked：{new_status}"},
             )
-        current = str(target.get("status") or "pending")
+        current = target.get("status") or "pending"
         allowed = {
             "pending": {"running", "done", "failed", "skipped", "blocked"},
             "running": {"done", "failed", "skipped", "blocked"},
@@ -910,7 +970,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
         plan_status = "running"
         finished_at = None
         if new_status == "failed":
-            target["fail_count"] = int(target.get("fail_count") or 0) + 1
+            target["fail_count"] = target.get("fail_count", 0) + 1
             if target["fail_count"] >= 2:
                 # 某步失败两次，停下问 Hughes：不再开始新步骤。
                 plan_status = "failed"
@@ -962,14 +1022,15 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                     "message": f"只有执行中的计划能标记完成，现在是 {plan['status']}",
                 },
             )
-        steps = plan.get("steps") or []
+        steps = plan_steps_out(plan.get("steps"))
         unfinished = [s for s in steps if s.get("status") in ("pending", "running")]
-        if unfinished:
+        if not steps or unfinished:
             raise HTTPException(
                 status_code=409,
                 detail={
                     "code": "steps_unfinished",
-                    "message": f"还有 {len(unfinished)} 步没做完，不能直接标记完成",
+                    "message": (f"还有 {len(unfinished)} 步没做完，不能直接标记完成"
+                                if steps else "这个计划没有步骤，不能标记完成"),
                 },
             )
         updated = _store().update_plan(
@@ -1001,7 +1062,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
                 },
             )
         reason = ((payload.reason if payload else "") or "Hughes 叫停").strip()
-        steps: List[Dict[str, Any]] = list(plan.get("steps") or [])
+        steps = plan_steps_out(plan.get("steps"))
         for step in steps:
             if step.get("status") in ("pending", "running"):
                 step["status"] = "cancelled"

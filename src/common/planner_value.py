@@ -113,3 +113,194 @@ def present_keys_or_none(inputs: Any) -> Optional[List[str]]:
             continue
         out.append(name)
     return sorted(out)
+
+
+# ── plan-check 20261227 residual faces ───────────────────────
+# Gateway plan request text, dispatch stamp, blocked emit and
+# stored-row read faces.  Delegates to step_value (store shape)
+# and log_value (bounded JSON); semantics stay with callers.
+
+MAX_GOAL = 2000
+MAX_COMMENT = 1000
+MAX_STEP_NOTE = 2000
+PLAN_VERSION_MAX = 1000000
+
+
+def plan_title_text_or_none(value: Any) -> Optional[str]:
+    """Required single-line plan title (newline never rides)."""
+    return required_text_or_none(value, MAX_TITLE)
+
+
+def plan_body_text_or_none(
+        value: Any, cap: int = MAX_GOAL) -> Optional[str]:
+    """Required multiline body (goal); blank/garbage read None."""
+    text = optional_text_or_none(value, cap, multiline=True)
+    return text or None
+
+
+def plan_optional_body_or_none(
+        value: Any, cap: int = MAX_COMMENT) -> Optional[str]:
+    """Optional multiline body (comment/reason/note)."""
+    return optional_text_or_none(value, cap, multiline=True)
+
+
+def bot_ref_or_none(value: Any) -> Optional[str]:
+    """Dispatch bot reference: blank reads "", garbage None.
+
+    Containers/huge/newline refs are refused, never echoed.
+    """
+    if value is None:
+        return ""
+    if isinstance(value, str) and not value.strip():
+        return ""
+    return required_text_or_none(value, MAX_LABEL)
+
+
+def plan_version_or_default(value: Any) -> int:
+    """Stored plan version; tampered garbage reads 1, never crash."""
+    from .step_value import step_int_or_none
+
+    version = step_int_or_none(value, 1, PLAN_VERSION_MAX)
+    return version if version is not None else 1
+
+
+def _judged_label(value: Any, cap: int = MAX_LABEL) -> str:
+    return required_text_or_none(value, cap) or ""
+
+
+def plan_row_view(plan: Any) -> Dict[str, Any]:
+    """Clean one stored plan row for consumers; never rewrites.
+
+    Tampered title/version/status/timestamps read safe shapes
+    instead of riding verbatim or crashing amend/view.  Steps
+    keep the step_value read cleaning; unknown keys ride only
+    as bounded JSON with secret-named keys dropped.
+    """
+    from .log_value import judged_jsonable
+    from .step_value import (
+        PLAN_STATUSES, plan_steps_out, step_epoch_or_none)
+
+    if not isinstance(plan, dict):
+        return {}
+    item: Dict[str, Any] = {}
+    for key, value in plan.items():
+        if isinstance(key, str):
+            cleaned = judged_jsonable(value)
+            if cleaned is not None or value is None:
+                item[key] = cleaned
+    item["plan_id"] = _judged_label(plan.get("plan_id"))
+    item["title"] = _judged_label(plan.get("title"), MAX_TITLE)
+    goal = optional_text_or_none(
+        plan.get("goal"), MAX_GOAL, multiline=True)
+    item["goal"] = goal or ""
+    status = plan.get("status")
+    item["status"] = status if status in PLAN_STATUSES else ""
+    item["version"] = plan_version_or_default(plan.get("version"))
+    item["approval_id"] = _judged_label(plan.get("approval_id"))
+    item["created_by"] = _judged_label(plan.get("created_by"), 500)
+    item["owner_account_id"] = _judged_label(
+        plan.get("owner_account_id"), 500)
+    for key in ("created_at", "updated_at",
+                "started_at", "finished_at"):
+        if key in plan:
+            item[key] = step_epoch_or_none(plan.get(key))
+    item["steps"] = plan_steps_out(plan.get("steps"))
+    return item
+
+
+def approval_view_or_none(
+        approval: Any, now: float) -> Optional[Dict[str, Any]]:
+    """Clean linked-approval subview; garbage expires reads None
+    remaining instead of crashing the plan view."""
+    from .step_value import step_epoch_or_none
+
+    if not isinstance(approval, dict):
+        return None
+    expires = step_epoch_or_none(approval.get("expires_at"))
+    return {
+        "approval_id": _judged_label(approval.get("approval_id")),
+        "status": _judged_label(approval.get("status"), 64),
+        "decided_by": _judged_label(approval.get("decided_by"), 500),
+        "comment": plan_optional_body_or_none(
+            approval.get("comment"), MAX_COMMENT) or "",
+        "remaining_seconds": (
+            max(0, int(expires - now)) if expires is not None
+            else None),
+    }
+
+
+def emit_facts_or_none(
+        plan: Any, step: Any) -> Optional[Dict[str, Any]]:
+    """Judged blocked/resolved emit facts, or None to not emit.
+
+    Only a judged bot_id, plan_id and step number may emit;
+    container note/title never repr into the event.
+    """
+    from .step_value import step_int_or_none
+
+    if not isinstance(plan, dict) or not isinstance(step, dict):
+        return None
+    bot_id = bot_ref_or_none(step.get("bot_id"))
+    plan_id = _judged_label(plan.get("plan_id"))
+    number = step_int_or_none(step.get("n"), 1, 50)
+    if not bot_id or not plan_id or number is None:
+        return None
+    return {
+        "bot_id": bot_id,
+        "plan_id": plan_id,
+        "n": number,
+        "note": plan_optional_body_or_none(
+            step.get("note"), MAX_STEP_NOTE) or "",
+        "plan_title": _judged_label(plan.get("title"), MAX_TITLE),
+        "step_title": _judged_label(step.get("title"), MAX_TITLE),
+    }
+
+
+def store_error_view(exc: Any) -> tuple[int, str, str]:
+    """Judged (status, code, message) from a store error;
+    garbage status/code/message never crash or ride."""
+    from .step_value import step_int_or_none
+
+    status = step_int_or_none(
+        getattr(exc, "status_code", None), 400, 599) or 500
+    code = _judged_label(getattr(exc, "code", None), 64) \
+        or "approval_failed"
+    message = plan_optional_body_or_none(
+        getattr(exc, "message", None), MAX_COMMENT) \
+        or "审批处理失败"
+    return status, code, message
+
+
+def _audit_timestamp(value: Any) -> Any:
+    import math
+
+    if isinstance(value, (int, float)) \
+            and not isinstance(value, bool) \
+            and math.isfinite(float(value)):
+        return value
+    return _judged_label(value, 64) or None
+
+
+def audit_event_view_or_none(event: Any) -> Optional[Dict[str, Any]]:
+    """Clean one audit-trail event; details bounded JSON with
+    secret-named keys dropped, garbage rows read None."""
+    from .log_value import judged_jsonable
+
+    if not isinstance(event, dict):
+        return None
+    details = event.get("details")
+    if not isinstance(details, dict):
+        details = {}
+    action = _judged_label(details.get("action"), 200)
+    if action and not action.startswith("workflow.plan"):
+        return None
+    cleaned = judged_jsonable(details)
+    return {
+        "event_id": _judged_label(
+            event.get("event_id") or event.get("id")),
+        "timestamp": _audit_timestamp(event.get("timestamp")),
+        "principal_id": _judged_label(event.get("principal_id"), 500),
+        "outcome": _judged_label(event.get("outcome"), 64),
+        "action": action,
+        "details": cleaned if isinstance(cleaned, dict) else {},
+    }
