@@ -69,7 +69,9 @@ _MAX_LIMIT = 200
 
 
 def _snippet(text: Any, limit: int = _SNIPPET_MAX_LEN) -> str:
-    clean = " ".join(str(text or "").split())
+    from src.common.inbox_value import inbox_text_or_empty
+
+    clean = " ".join(inbox_text_or_empty(text).split())
     if len(clean) > limit:
         return clean[:limit] + "…"
     return clean
@@ -88,10 +90,14 @@ def _save_state(state: Dict[str, Any]) -> None:
 
 
 def _read_confirmation_ids(state: Dict[str, Any]) -> set:
-    raw = state.get(_INBOX_READ_KEY) or []
-    if not isinstance(raw, list):
+    from src.common.inbox_value import inbox_id_or_none
+
+    if type(state) is not dict:
         return set()
-    return {str(item) for item in raw if str(item or "").strip()}
+    raw = state.get(_INBOX_READ_KEY)
+    if type(raw) is not list:
+        return set()
+    return {i for i in (inbox_id_or_none(v) for v in raw[:10000]) if i}
 
 
 def _real_viewer(viewer: Any):
@@ -105,13 +111,19 @@ def _real_viewer(viewer: Any):
 
 
 def _member_space_ids(real: Any) -> set:
-    if real is None or getattr(real, "is_root", False):
+    if real is None or getattr(real, "is_root", False) is True:
         return set()
     try:
+        from src.common.inbox_value import inbox_label_or_empty
         from ..company_space import get_company_space_store
-        return {str(m.get("space_id") or "")
-                for m in get_company_space_store().list_memberships(
-                    real.principal)}
+
+        principal = inbox_label_or_empty(getattr(real, "principal", None))
+        if not principal:
+            return set()
+        return {s for s in (inbox_label_or_empty(m.get("space_id"))
+                            for m in get_company_space_store()
+                            .list_memberships(principal)
+                            if type(m) is dict) if s}
     except Exception:  # noqa: BLE001 - 判定故障 fail-closed
         return set()
 
@@ -128,12 +140,17 @@ def _visible(real: Any, member_spaces: set, *, owner: str = "",
     if real is None:
         return True
     if not owner and ownerless_root_only and not (
-            getattr(real, "is_root", False)
-            or getattr(real, "standalone", False)):
+            getattr(real, "is_root", False) is True
+            or getattr(real, "standalone", False) is True):
         return False
-    if owner and not real.sees({"owner_account_id": owner}):
-        return False
-    if space_id and not getattr(real, "is_root", False) \
+    if owner:
+        try:
+            seen = real.sees({"owner_account_id": owner})
+        except Exception:  # noqa: BLE001 - 判定故障 fail-closed
+            return False
+        if seen is not True:
+            return False
+    if space_id and getattr(real, "is_root", False) is not True \
             and space_id not in member_spaces:
         return False
     return True
@@ -144,8 +161,11 @@ def _bot_space(bot_id: str) -> str:
         return ""
     try:
         from ..company_space import get_company_space_store
+        from src.common.inbox_value import inbox_label_or_empty
+
         binding = get_company_space_store().bot_binding(bot_id)
-        return str((binding or {}).get("space_id") or "")
+        return inbox_label_or_empty(
+            binding.get("space_id")) if type(binding) is dict else ""
     except Exception:  # noqa: BLE001
         return ""
 
@@ -176,56 +196,65 @@ def _collect_messages(viewer: Any = None,
             return not space_id
         return not space_id or space_id == space_filter
 
-    from src.common.notify_value import notice_acked, notice_text_or_empty
+    from src.common.inbox_value import (
+        inbox_created_or_none, inbox_id_or_none, inbox_label_or_empty,
+        inbox_text_or_empty)
+    from src.common.notify_value import notice_acked
 
-    for notice in state.get("notifications", []) or []:
-        if not isinstance(notice, dict):
+    if type(state) is not dict:
+        state = {}
+    notices = state.get("notifications")
+    for notice in notices[:10000] if type(notices) is list else []:
+        if type(notice) is not dict:
             continue
-        notice_id = notice_text_or_empty(notice.get("id"))
-        if not notice_id:
+        notice_id = inbox_id_or_none(notice.get("id"))
+        if notice_id is None:
             continue
-        if not _keep(owner=notice_text_or_empty(notice.get("owner")),
+        owner = inbox_label_or_empty(notice.get("owner"))
+        if not _keep(owner=owner,
                      space_id=_bot_space(
-                         notice_text_or_empty(notice.get("bot_id"))),
+                         inbox_label_or_empty(notice.get("bot_id"))),
                      ownerless_root_only=True):
             continue
-        body = notice_text_or_empty(notice.get("body"))
-        title = notice_text_or_empty(notice.get("title"))
+        body = inbox_text_or_empty(notice.get("body"))
+        title = inbox_label_or_empty(notice.get("title"), 998)
         items.append({
             "id": notice_id,
             "channel": CHANNEL_A2A,
             "source": SOURCE_NOTIFICATION,
-            "kind": notice_text_or_empty(notice.get("kind")),
+            "kind": inbox_label_or_empty(notice.get("kind"), 128),
             "title": title,
-            "sender": notice_text_or_empty(notice.get("owner")),
+            "sender": owner,
             "snippet": _snippet(body or title),
-            "created_at": notice.get("created_at"),
+            "created_at": inbox_created_or_none(notice.get("created_at")),
             "read": notice_acked(notice.get("acked")),
         })
 
-    for entry in state.get("pending_confirmations", []) or []:
-        if not isinstance(entry, dict):
+    pending = state.get("pending_confirmations")
+    for entry in pending[:10000] if type(pending) is list else []:
+        if type(entry) is not dict:
             continue
-        entry_id = str(entry.get("id") or "")
-        if not entry_id:
+        entry_id = inbox_id_or_none(entry.get("id"))
+        if entry_id is None:
             continue
-        if not _keep(owner=str(entry.get("source_account_id") or "")):
+        owner = inbox_label_or_empty(entry.get("source_account_id"))
+        if not _keep(owner=owner):
             continue
-        detail = str(entry.get("detail") or "")
-        title = str(entry.get("title") or "")
-        sender = str(entry.get("source_account_id") or "")
-        bot_name = str(entry.get("bot_name") or "")
+        detail = inbox_text_or_empty(entry.get("detail"))
+        title = inbox_label_or_empty(entry.get("title"), 998)
+        sender = owner
+        bot_name = inbox_label_or_empty(entry.get("bot_name"))
         if bot_name and bot_name != sender:
             sender = f"{sender} ({bot_name})" if sender else bot_name
         items.append({
             "id": entry_id,
             "channel": CHANNEL_A2A,
             "source": SOURCE_CONFIRMATION,
-            "kind": str(entry.get("kind") or ""),
+            "kind": inbox_label_or_empty(entry.get("kind"), 128),
             "title": title,
             "sender": sender,
             "snippet": _snippet(detail or title),
-            "created_at": entry.get("created_at"),
+            "created_at": inbox_created_or_none(entry.get("created_at")),
             "read": entry_id in read_confirmations,
         })
 
@@ -233,48 +262,54 @@ def _collect_messages(viewer: Any = None,
     # 无消息时不补任何条目；channel / source 一律取存储里的实值。
     from . import inbox_store
 
-    for entry in inbox_store.load_external_messages():
-        entry_id = str(entry.get("id") or "")
-        if not entry_id:
+    from src.common.inbox_value import clean_external_row
+
+    for raw_entry in inbox_store.load_external_messages():
+        entry = clean_external_row(raw_entry)
+        if entry is None:
             continue
-        channel = str(entry.get("channel") or "")
-        if not channel:
+        if not _keep(owner=entry.get("owner_account_id", ""),
+                     space_id=entry.get("space_id", "")):
             continue
-        if not _keep(owner=str(entry.get("owner_account_id") or ""),
-                     space_id=str(entry.get("space_id") or "")):
-            continue
-        text = str(entry.get("text") or "")
-        title = str(entry.get("title") or "")
-        sender = str(entry.get("sender") or "") or str(entry.get("source_account") or "")
+        sender = entry["sender"] or entry.get("source_account", "")
         items.append({
-            "id": entry_id,
-            "channel": channel,
-            "source": str(entry.get("source") or SOURCE_INBOUND),
-            "kind": str(entry.get("kind") or "message"),
-            "title": title,
+            "id": entry["id"],
+            "channel": entry["channel"],
+            "source": entry["source"],
+            "kind": entry["kind"],
+            "title": entry["title"],
             "sender": sender,
-            "snippet": _snippet(text or title),
-            "created_at": entry.get("created_at"),
-            "read": bool(entry.get("read")),
+            "snippet": _snippet(entry["text"] or entry["title"]),
+            "created_at": entry["created_at"],
+            "read": entry["read"],
         })
 
-    items.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
+    items.sort(key=lambda item: str(item.get("created_at") or ""),
+               reverse=True)
     return items
 
 
 def _find_raw(message_id: str) -> Optional[str]:
     """在持久化来源里找一条消息，返回其 source；找不到返回 None。"""
+    from src.common.inbox_value import inbox_id_or_none
+
+    target = inbox_id_or_none(message_id)
+    if target is None:
+        return None
     state = _load_state()
-    for notice in state.get("notifications", []) or []:
-        if isinstance(notice, dict) and str(notice.get("id") or "") == message_id:
-            return SOURCE_NOTIFICATION
-    for entry in state.get("pending_confirmations", []) or []:
-        if isinstance(entry, dict) and str(entry.get("id") or "") == message_id:
-            return SOURCE_CONFIRMATION
+    if type(state) is not dict:
+        state = {}
+    for key, source in (("notifications", SOURCE_NOTIFICATION),
+                        ("pending_confirmations", SOURCE_CONFIRMATION)):
+        rows = state.get(key)
+        for entry in rows[:10000] if type(rows) is list else []:
+            if type(entry) is dict \
+                    and inbox_id_or_none(entry.get("id")) == target:
+                return source
     from . import inbox_store
 
     for entry in inbox_store.load_external_messages():
-        if isinstance(entry, dict) and str(entry.get("id") or "") == message_id:
+        if type(entry) is dict and entry.get("id") == target:
             return SOURCE_EXTERNAL
     return None
 
@@ -282,7 +317,8 @@ def _find_raw(message_id: str) -> Optional[str]:
 def _not_found(message_id: str) -> HTTPException:
     return HTTPException(
         status_code=404,
-        detail={"code": "inbox_message_not_found", "message": f"消息不存在：{message_id}"},
+        detail={"code": "inbox_message_not_found",
+                "message": f"消息不存在：{message_id[:512]}"},
     )
 
 

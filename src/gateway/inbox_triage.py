@@ -55,13 +55,16 @@ def _now() -> str:
 
 
 def _draft_hash(draft: str) -> str:
-    return hashlib.sha256(str(draft or "").encode("utf-8")).hexdigest()
+    from src.common.inbox_value import inbox_text_or_empty
+
+    return hashlib.sha256(
+        inbox_text_or_empty(draft, 100_000).encode("utf-8")).hexdigest()
 
 
 def _not_found(message_id: str) -> HTTPException:
     return HTTPException(status_code=404, detail={
         "code": "inbox_message_not_found",
-        "message": f"消息不存在：{message_id}"})
+        "message": f"消息不存在：{message_id[:512]}"})
 
 
 def _visible_messages(viewer: Any,
@@ -71,12 +74,15 @@ def _visible_messages(viewer: Any,
 
     real = inbox._real_viewer(viewer)
     member_spaces = inbox._member_space_ids(real)
+    from src.common.inbox_value import clean_external_row
+
     out: List[Dict[str, Any]] = []
-    for entry in inbox_store.load_external_messages():
-        if not str(entry.get("id") or ""):
+    for raw_entry in inbox_store.load_external_messages():
+        entry = clean_external_row(raw_entry)
+        if entry is None:
             continue
-        owner = str(entry.get("owner_account_id") or "")
-        space_id = str(entry.get("space_id") or "")
+        owner = entry.get("owner_account_id", "")
+        space_id = entry.get("space_id", "")
         if not inbox._visible(real, member_spaces, owner=owner,
                               space_id=space_id):
             continue
@@ -92,37 +98,39 @@ def _visible_messages(viewer: Any,
 
 def _item(entry: Dict[str, Any]) -> Dict[str, Any]:
     """消息 + 分诊记录归一化；未分诊时实时分类预览（读不落盘）。"""
-    triage = entry.get("triage") if isinstance(entry.get("triage"), dict) \
-        else None
+    from src.common.inbox_value import clean_external_row, clean_triage
+
+    cleaned = clean_external_row(entry)
+    if cleaned is None:
+        cleaned = {"id": "", "channel": "", "source": "", "title": "",
+                   "sender": "", "text": "", "created_at": None,
+                   "read": False}
+    triage = clean_triage(cleaned.get("triage"))
     if triage is None:
         from src.ai.inbox_triage import classify_message
 
-        triage = {**classify_message(
-            sender=str(entry.get("sender") or ""),
-            title=str(entry.get("title") or ""),
-            text=str(entry.get("text") or ""),
-            channel=str(entry.get("channel") or "")), "status": "new"}
-    text = str(entry.get("text") or "")
+        triage = clean_triage({**classify_message(
+            sender=cleaned["sender"], title=cleaned["title"],
+            text=cleaned["text"], channel=cleaned["channel"]),
+            "status": "new"}) or {}
+    text = cleaned["text"]
     return {
-        "id": str(entry.get("id") or ""),
-        "channel": str(entry.get("channel") or ""),
-        "source": str(entry.get("source") or ""),
-        "title": str(entry.get("title") or ""),
-        "sender": str(entry.get("sender") or ""),
+        "id": cleaned["id"], "channel": cleaned["channel"],
+        "source": cleaned["source"], "title": cleaned["title"],
+        "sender": cleaned["sender"],
         "snippet": " ".join(text.split())[:200],
-        "created_at": entry.get("created_at"),
-        "read": bool(entry.get("read")),
-        "space_id": str(entry.get("space_id") or ""),
-        "category": triage.get("category") or "other",
-        "priority": triage.get("priority") or "normal",
-        "reasons": triage.get("reasons") or [],
-        "points": triage.get("points") or [],
-        "draft_reply": triage.get("draft_reply") or "",
-        "todo": triage.get("todo") or "",
-        "method": triage.get("method") or "rule",
-        "needs_owner_attention": bool(triage.get("needs_owner_attention")),
-        "status": triage.get("status") or "new",
-        "approval_id": triage.get("approval_id") or "",
+        "created_at": cleaned["created_at"], "read": cleaned["read"],
+        "space_id": cleaned.get("space_id", ""),
+        "category": triage.get("category", "other"),
+        "priority": triage.get("priority", "normal"),
+        "reasons": triage.get("reasons", []),
+        "points": triage.get("points", []),
+        "draft_reply": triage.get("draft_reply", ""),
+        "todo": triage.get("todo", ""),
+        "method": triage.get("method", "rule"),
+        "needs_owner_attention": triage.get("needs_owner_attention", False),
+        "status": triage.get("status", "new"),
+        "approval_id": triage.get("approval_id", ""),
         "send_receipt": triage.get("send_receipt"),
         "triaged_at": triage.get("triaged_at"),
     }
@@ -138,8 +146,14 @@ def _calendar_conflicts(viewer: Any) -> List[Dict[str, Any]]:
     try:
         from src.calendar_ledger.calendar_store import CalendarStore
 
-        accounts = list(real.subtree or (real.principal,))
-        if getattr(real, "is_root", False):
+        from src.common.inbox_value import inbox_label_or_empty
+
+        subtree = getattr(real, "subtree", None)
+        raw_accounts = subtree if type(subtree) in (list, tuple, set) \
+            else (getattr(real, "principal", None),)
+        accounts = [a for a in (inbox_label_or_empty(v)
+                                for v in list(raw_accounts)[:1000]) if a]
+        if getattr(real, "is_root", False) is True:
             accounts.append("")
         events = CalendarStore().list(account_ids=accounts)
     except Exception:  # noqa: BLE001 - 日历不可用不阻断分诊列表
@@ -209,8 +223,11 @@ def build_router(
     def _principal(viewer: Any) -> str:
         from . import inbox
 
+        from src.common.inbox_value import inbox_label_or_empty
+
         real = inbox._real_viewer(viewer)
-        return str(getattr(real, "principal", "") or "owner")
+        return inbox_label_or_empty(
+            getattr(real, "principal", None)) or "owner"
 
     def _validate_space(viewer: Any, space_id: Optional[str]) -> None:
         from . import inbox
@@ -219,7 +236,7 @@ def build_router(
 
     def _find(viewer: Any, message_id: str) -> Dict[str, Any]:
         for entry in _visible_messages(viewer):
-            if str(entry.get("id") or "") == message_id:
+            if entry.get("id") == message_id:
                 return entry
         raise _not_found(message_id)
 
@@ -506,14 +523,16 @@ def build_router(
                 draft)
         except Exception as exc:  # noqa: BLE001 - 如实报失败不假装已发
             failed = {**triage, "status": "triaged",
-                      "approval_id": "", "send_error": str(exc)[:300]}
+                      "approval_id": "",
+                      "send_error": f"send failed ({type(exc).__name__})"}
             inbox_store.update_external_message(
                 message_id, {"triage": failed})
             _audit("inbox.triage.send_failed", principal,
-                   {"message_id": message_id, "error": str(exc)[:200]})
+                   {"message_id": message_id,
+                    "error": type(exc).__name__})
             raise HTTPException(status_code=502, detail={
                 "code": "send_failed",
-                "message": f"发送失败（审批已消费，须重新申请）：{exc}"}
+                "message": "发送失败（审批已消费，须重新申请）"}
             ) from exc
         updated = {**triage, "status": "sent", "sent_at": _now(),
                    "sent_by": principal, "send_receipt": receipt,

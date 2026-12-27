@@ -62,23 +62,45 @@ def _default_store() -> Dict[str, Any]:
 
 
 def _load_payload() -> Dict[str, Any]:
-    """Whole store payload; legacy files without dedupe read as empty."""
+    """Whole store payload; legacy files without dedupe read as empty.
+
+    inbox-check: strict JSON (duplicate keys/NaN reject whole file),
+    bounded read, rows cleaned by inbox_value (garbage/secret extra
+    keys never ride), counts capped. Stock bad rows are not
+    rewritten or deleted here; the next legitimate write persists
+    the cleaned shape.
+    """
+    import os
+
     from src.common.atomic_write import read_text_with_retry
+    from src.common.inbox_value import clean_dedupe_row, clean_external_row
 
     try:
-        raw = json.loads(read_text_with_retry(store_path()))
+        if os.path.getsize(store_path()) > 64 * 1024 * 1024:
+            return _default_store()
+        def _no_dupes(pairs):
+            out = {}
+            for k, v in pairs:
+                if k in out:
+                    raise ValueError("duplicate key")
+                out[k] = v
+            return out
+        raw = json.loads(read_text_with_retry(store_path()),
+                         object_pairs_hook=_no_dupes,
+                         parse_constant=lambda c: (_ for _ in ()).throw(
+                             ValueError(c)))
     except (OSError, ValueError):
         return _default_store()
-    if not isinstance(raw, dict):
+    if type(raw) is not dict:
         return _default_store()
-    messages = raw.get("messages") or []
-    dedupe = raw.get("dedupe") or []
-    return {
-        "messages": [m for m in messages if isinstance(m, dict)]
-        if isinstance(messages, list) else [],
-        "dedupe": [d for d in dedupe if isinstance(d, dict)]
-        if isinstance(dedupe, list) else [],
-    }
+    messages = raw.get("messages")
+    dedupe = raw.get("dedupe")
+    cleaned = [r for r in (clean_external_row(m) for m in messages)
+               if r is not None] if type(messages) is list else []
+    rows = [r for r in (clean_dedupe_row(d) for d in dedupe)
+            if r is not None] if type(dedupe) is list else []
+    return {"messages": cleaned[-_MAX_MESSAGES:],
+            "dedupe": rows[-_MAX_DEDUPE:]}
 
 
 def load_external_messages() -> List[Dict[str, Any]]:
@@ -113,15 +135,17 @@ def _save(messages: List[Dict[str, Any]]) -> None:
 
 def synthesize_id(channel: str, sender: str, text: str, created_at: Any) -> str:
     """无外部消息 id 时的合成 id：同一条消息两次投递必得同一 id。"""
+    from src.common.inbox_value import (
+        inbox_created_or_none, inbox_label_or_empty, inbox_text_or_empty)
+
+    channel = inbox_label_or_empty(channel, 64)
     digest = hashlib.sha256(
-        "|".join(
-            [
-                str(channel or ""),
-                str(sender or ""),
-                str(text or ""),
-                str(created_at or ""),
-            ]
-        ).encode("utf-8")
+        "|".join([
+            channel,
+            inbox_label_or_empty(sender),
+            inbox_text_or_empty(text),
+            str(inbox_created_or_none(created_at) or ""),
+        ]).encode("utf-8")
     ).hexdigest()
     return f"{channel}:synth-{digest[:16]}"
 
@@ -132,39 +156,15 @@ def persist_external_message(record: Dict[str, Any]) -> bool:
     ``record`` 至少含 ``channel``；缺 ``id`` 时按内容合成。
     调用方负责把正文、发件人、时间写进 record，本函数不猜、不补假值。
     """
-    channel = str(record.get("channel") or "").strip()
-    if not channel:
-        raise ValueError("外部入站消息必须带 channel")
-    message_id = str(record.get("id") or "").strip()
-    if not message_id:
-        message_id = synthesize_id(
-            channel,
-            str(record.get("sender") or ""),
-            str(record.get("text") or ""),
-            record.get("created_at"),
-        )
-    entry = {
-        "id": message_id,
-        "channel": channel,
-        "source": str(record.get("source") or "inbound"),
-        "kind": str(record.get("kind") or "message"),
-        "title": str(record.get("title") or ""),
-        "sender": str(record.get("sender") or ""),
-        "text": str(record.get("text") or ""),
-        "created_at": record.get("created_at"),
-        "read": bool(record.get("read")),
-    }
-    # 透传可选字段（目标 Bot / 来源账号），只存调用方给的实值。
-    for key in ("bot", "source_account", "conversation",
-                "space_id", "owner_account_id"):
-        if record.get(key):
-            entry[key] = str(record.get(key))
+    from src.common.inbox_value import judged_external_record
+
+    entry = judged_external_record(record, synthesize=synthesize_id)
+    message_id = entry["id"]
     with _lock:
         with _locked():
             payload = _load_payload()
             messages = payload["messages"]
-            if any(str(item.get("id") or "") == message_id
-                   for item in messages):
+            if any(item.get("id") == message_id for item in messages):
                 return False
             messages.append(entry)
             payload["messages"] = messages[-_MAX_MESSAGES:]
@@ -179,14 +179,16 @@ def remove_external_message(message_id: str) -> bool:
     融合）：失败的消息不能占着去重键，否则渠道重试会被落盘
     去重误吞、消息丢失。只按 id 精确删一条，不动其他条目。
     """
-    target = str(message_id or "").strip()
-    if not target:
+    from src.common.inbox_value import inbox_id_or_none
+
+    target = inbox_id_or_none(message_id)
+    if target is None:
         return False
     with _lock:
         with _locked():
             payload = _load_payload()
             kept = [item for item in payload["messages"]
-                    if str(item.get("id") or "") != target]
+                    if item.get("id") != target]
             if len(kept) == len(payload["messages"]):
                 return False
             payload["messages"] = kept
@@ -201,17 +203,19 @@ def update_external_message(message_id: str,
     分诊记录存消息的 ``triage`` 子字段，与消息同一份存储、同一
     次原子写，不另起第二账本。找不到返回 None；``id`` 不可改。
     """
-    target = str(message_id or "").strip()
-    if not target:
+    from src.common.inbox_value import (
+        inbox_id_or_none, judged_update_fields)
+
+    target = inbox_id_or_none(message_id)
+    if target is None:
         return None
+    judged = judged_update_fields(fields)
     with _lock:
         with _locked():
             payload = _load_payload()
             for item in payload["messages"]:
-                if str(item.get("id") or "") == target:
-                    for key, value in fields.items():
-                        if key != "id":
-                            item[key] = value
+                if item.get("id") == target:
+                    item.update(judged)
                     _write_payload(payload)
                     return dict(item)
     return None
@@ -219,11 +223,16 @@ def update_external_message(message_id: str,
 
 def mark_external_read(message_id: str) -> bool:
     """把一条外部消息标已读；找不到返回 False。"""
+    from src.common.inbox_value import inbox_id_or_none
+
+    target = inbox_id_or_none(message_id)
+    if target is None:
+        return False
     with _lock:
         with _locked():
             payload = _load_payload()
             for item in payload["messages"]:
-                if str(item.get("id") or "") == str(message_id):
+                if item.get("id") == target:
                     if not item.get("read"):
                         item["read"] = True
                         _write_payload(payload)
@@ -279,11 +288,13 @@ def _prune_dedupe(entries: List[Dict[str, Any]],
 def _legacy_hit(messages: List[Dict[str, Any]],
                 legacy_ids: Iterable[str], now: float) -> bool:
     """Pre-upgrade inbox ids still block replay inside the TTL window."""
-    targets = {str(i) for i in legacy_ids if str(i)}
+    from src.common.inbox_value import legacy_id_set
+
+    targets = legacy_id_set(legacy_ids)
     if not targets:
         return False
     for item in messages:
-        if str(item.get("id") or "") not in targets:
+        if item.get("id") not in targets:
             continue
         # naive 存量戳按 UTC 读（本仓口径）；不可解析时年龄不可证，
         # 重放拦截保留（fail-closed dedupe, not success）。
@@ -298,7 +309,7 @@ def _claim_in_payload(payload: Dict[str, Any], key: str,
                       legacy_ids: Iterable[str]) -> str:
     entries = _prune_dedupe(payload["dedupe"], now)
     payload["dedupe"] = entries
-    if any(str(e.get("key") or "") == key for e in entries):
+    if any(e.get("key") == key for e in entries):
         return "duplicate"
     if _legacy_hit(payload["messages"], legacy_ids, now):
         return "duplicate"
@@ -318,9 +329,9 @@ def claim_dedupe(key: str, *,
     Raises OSError when unwritable -- callers choose fail-closed vs
     degraded; never silently pretend a claim landed.
     """
-    key = str(key or "").strip()
-    if not key:
-        raise ValueError("dedupe key is required")
+    from src.common.inbox_value import judged_dedupe_key
+
+    key = judged_dedupe_key(key)
     from src.common.ttl_value import judged_now_or_raise
 
     at = time.time() if now is None else judged_now_or_raise(now)
@@ -341,8 +352,13 @@ def commit_dedupe(key: str, *, now: Optional[float] = None) -> bool:
     with _lock:
         with _locked():
             payload = _load_payload()
+            from src.common.inbox_value import inbox_id_or_none
+
+            target = inbox_id_or_none(key)
+            if target is None:
+                return False
             for entry in payload["dedupe"]:
-                if str(entry.get("key") or "") == str(key):
+                if entry.get("key") == target:
                     entry["state"] = "committed"
                     entry["seen_at"] = at
                     _write_payload(payload)
@@ -355,8 +371,13 @@ def release_dedupe(key: str) -> bool:
     with _lock:
         with _locked():
             payload = _load_payload()
+            from src.common.inbox_value import inbox_id_or_none
+
+            target = inbox_id_or_none(key)
+            if target is None:
+                return False
             kept = [e for e in payload["dedupe"]
-                    if not (str(e.get("key") or "") == str(key)
+                    if not (e.get("key") == target
                             and e.get("state") != "committed")]
             if len(kept) == len(payload["dedupe"]):
                 return False
@@ -395,28 +416,12 @@ def claim_and_persist(record: Dict[str, Any], *, dedupe_key: str,
     from src.common.ttl_value import judged_now_or_raise
 
     at = time.time() if now is None else judged_now_or_raise(now)
-    channel = str(record.get("channel") or "").strip()
-    if not channel:
-        raise ValueError("外部入站消息必须带 channel")
-    message_id = str(record.get("id") or "").strip()
-    if not message_id:
-        message_id = synthesize_id(
-            channel, str(record.get("sender") or ""),
-            str(record.get("text") or ""), record.get("created_at"))
-    entry = {
-        "id": message_id, "channel": channel,
-        "source": str(record.get("source") or "inbound"),
-        "kind": str(record.get("kind") or "message"),
-        "title": str(record.get("title") or ""),
-        "sender": str(record.get("sender") or ""),
-        "text": str(record.get("text") or ""),
-        "created_at": record.get("created_at"),
-        "read": bool(record.get("read")),
-    }
-    for opt in ("bot", "source_account", "conversation",
-                "space_id", "owner_account_id"):
-        if record.get(opt):
-            entry[opt] = str(record[opt])
+    from src.common.inbox_value import (
+        judged_dedupe_key, judged_external_record)
+
+    dedupe_key = judged_dedupe_key(dedupe_key)
+    entry = judged_external_record(record, synthesize=synthesize_id)
+    message_id = entry["id"]
     with _lock:
         with _locked():
             payload = _load_payload()
@@ -424,11 +429,10 @@ def claim_and_persist(record: Dict[str, Any], *, dedupe_key: str,
                                  legacy_ids) == "duplicate":
                 _write_payload(payload)
                 return False
-            if any(str(m.get("id") or "") == message_id
-                   for m in payload["messages"]):
+            if any(m.get("id") == message_id for m in payload["messages"]):
                 payload["dedupe"] = [
                     e for e in payload["dedupe"]
-                    if str(e.get("key") or "") != dedupe_key]
+                    if e.get("key") != dedupe_key]
                 _write_payload(payload)
                 return False
             payload["messages"] = (
