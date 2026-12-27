@@ -2326,5 +2326,45 @@
  "zoom-webhooks": [
   "Zoom Webhook 事件",
   "接收和验证 Zoom 实时事件通知，管理 webhook 订阅。"
+ ],
+ "ask-questions-if-underspecified": [
+  "需求不清先问清",
+  "需求说不清时先问关键问题，再动手实现。"
+ ],
+ "review-a-skill": [
+  "技能入库审查",
+  "审查一个技能该不该进库，查结构与来源再决定去留。"
+ ],
+ "changelog-generator": [
+  "变更日志生成",
+  "把提交记录整理成用户看得懂的更新说明。"
+ ],
+ "android-accessibility": [
+  "安卓无障碍审查",
+  "审查并修复安卓应用的无障碍问题，重点看 Compose 界面。"
+ ],
+ "compose-performance-audit": [
+  "Compose 性能审查",
+  "诊断 Compose 界面卡顿与多余重组，给出性能改进。"
+ ],
+ "qt-qml-review": [
+  "Qt QML 代码审查",
+  "审查 Qt6 QML 代码的绑定、布局、状态与性能问题。"
+ ],
+ "qt-cmake-project": [
+  "Qt CMake 项目",
+  "生成或更新 Qt 6 CMake 项目与构建目标。"
+ ],
+ "owner-intent-audit": [
+  "主人意图核对",
+  "核对计划、测试与代码有没有偏离主人的真实意图。"
+ ],
+ "e2e-red-triage": [
+  "端到端红灯分诊",
+  "判断端到端测试失败是产品毛病还是环境问题。"
+ ],
+ "selenium-patterns": [
+  "Selenium 测试规范",
+  "审查加固 Selenium 测试的等待、定位与页面对象写法。"
  ]
 }

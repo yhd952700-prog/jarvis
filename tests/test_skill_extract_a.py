@@ -620,6 +620,17 @@ EXTRACTED = {
     "blender-core": "MIT",
     "blender-asset-qa": "MIT",
     "core-web-vitals": "MIT",
+    # 2026-12-26 skills-connect-av: Moiz/android/qt/sno/lambdatest suitable batch.
+    "ask-questions-if-underspecified": "MIT",
+    "review-a-skill": "MIT",
+    "changelog-generator": "MIT",
+    "android-accessibility": "Apache-2.0",
+    "compose-performance-audit": "Apache-2.0",
+    "qt-qml-review": "BSD-3-Clause",
+    "qt-cmake-project": "BSD-3-Clause",
+    "owner-intent-audit": "Apache-2.0",
+    "e2e-red-triage": "Apache-2.0",
+    "selenium-patterns": "MIT",
 }
 
 SUPERPOWERS = {
