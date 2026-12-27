@@ -264,7 +264,7 @@ Nl.Fragment = yg;
 Nl.jsx = Dd;
 Nl.jsxs = Dd;
 md.exports = Nl;
-var C = md.exports, Rd = { exports: {} }, be = {}, xd = { exports: {} }, Td = {};
+var _ = md.exports, Rd = { exports: {} }, be = {}, xd = { exports: {} }, Td = {};
 /**
  * @license React
  * scheduler.production.min.js
@@ -483,7 +483,7 @@ var Sg = xd.exports;
  * LICENSE file in the root directory of this source tree.
  */
 var Cg = tt, Te = Sg;
-function _(t) {
+function C(t) {
   for (var e = "https://reactjs.org/docs/error-decoder.html?invariant=" + t, n = 1; n < arguments.length; n++) e += "&args[]=" + encodeURIComponent(arguments[n]);
   return "Minified React error #" + t + "; visit " + e + " for the full message or use the non-minified dev environment for full errors and additional helpful warnings.";
 }
@@ -869,16 +869,16 @@ function Mn(t, e, n, r) {
   }
 }
 function Ks(t, e) {
-  if (e.dangerouslySetInnerHTML != null) throw Error(_(91));
+  if (e.dangerouslySetInnerHTML != null) throw Error(C(91));
   return q({}, e, { value: void 0, defaultValue: void 0, children: "" + t._wrapperState.initialValue });
 }
 function hu(t, e) {
   var n = e.value;
   if (n == null) {
     if (n = e.children, e = e.defaultValue, n != null) {
-      if (e != null) throw Error(_(92));
+      if (e != null) throw Error(C(92));
       if (dr(n)) {
-        if (1 < n.length) throw Error(_(93));
+        if (1 < n.length) throw Error(C(93));
         n = n[0];
       }
       e = n;
@@ -994,12 +994,12 @@ function Ld(t, e) {
 var Mg = q({ menuitem: !0 }, { area: !0, base: !0, br: !0, col: !0, embed: !0, hr: !0, img: !0, input: !0, keygen: !0, link: !0, meta: !0, param: !0, source: !0, track: !0, wbr: !0 });
 function Js(t, e) {
   if (e) {
-    if (Mg[t] && (e.children != null || e.dangerouslySetInnerHTML != null)) throw Error(_(137, t));
+    if (Mg[t] && (e.children != null || e.dangerouslySetInnerHTML != null)) throw Error(C(137, t));
     if (e.dangerouslySetInnerHTML != null) {
-      if (e.children != null) throw Error(_(60));
-      if (typeof e.dangerouslySetInnerHTML != "object" || !("__html" in e.dangerouslySetInnerHTML)) throw Error(_(61));
+      if (e.children != null) throw Error(C(60));
+      if (typeof e.dangerouslySetInnerHTML != "object" || !("__html" in e.dangerouslySetInnerHTML)) throw Error(C(61));
     }
-    if (e.style != null && typeof e.style != "object") throw Error(_(62));
+    if (e.style != null && typeof e.style != "object") throw Error(C(62));
   }
 }
 function eo(t, e) {
@@ -1025,7 +1025,7 @@ function ra(t) {
 var no = null, In = null, On = null;
 function gu(t) {
   if (t = Xr(t)) {
-    if (typeof no != "function") throw Error(_(280));
+    if (typeof no != "function") throw Error(C(280));
     var e = t.stateNode;
     e && (e = zl(e), no(t.stateNode, t.type, e));
   }
@@ -1078,7 +1078,7 @@ function Tr(t, e) {
       t = !1;
   }
   if (t) return null;
-  if (n && typeof n != "function") throw Error(_(231, e, typeof n));
+  if (n && typeof n != "function") throw Error(C(231, e, typeof n));
   return n;
 }
 var ro = !1;
@@ -1109,7 +1109,7 @@ function zg(t, e, n, r, i, l, s, o, a) {
     if (gr) {
       var c = Zi;
       gr = !1, Zi = null;
-    } else throw Error(_(198));
+    } else throw Error(C(198));
     qi || (qi = !0, io = c);
   }
 }
@@ -1132,12 +1132,12 @@ function Gd(t) {
   return null;
 }
 function mu(t) {
-  if (hn(t) !== t) throw Error(_(188));
+  if (hn(t) !== t) throw Error(C(188));
 }
 function jg(t) {
   var e = t.alternate;
   if (!e) {
-    if (e = hn(t), e === null) throw Error(_(188));
+    if (e = hn(t), e === null) throw Error(C(188));
     return e !== t ? null : t;
   }
   for (var n = t, r = e; ; ) {
@@ -1157,7 +1157,7 @@ function jg(t) {
         if (l === r) return mu(i), e;
         l = l.sibling;
       }
-      throw Error(_(188));
+      throw Error(C(188));
     }
     if (n.return !== r.return) n = i, r = l;
     else {
@@ -1184,12 +1184,12 @@ function jg(t) {
           }
           o = o.sibling;
         }
-        if (!s) throw Error(_(189));
+        if (!s) throw Error(C(189));
       }
     }
-    if (n.alternate !== r) throw Error(_(190));
+    if (n.alternate !== r) throw Error(C(190));
   }
-  if (n.tag !== 3) throw Error(_(188));
+  if (n.tag !== 3) throw Error(C(188));
   return n.stateNode.current === n ? t : e;
 }
 function Yd(t) {
@@ -2225,7 +2225,7 @@ function Pu(t) {
 `).replace(Fm, "");
 }
 function vi(t, e, n) {
-  if (e = Pu(e), Pu(t) !== e && n) throw Error(_(425));
+  if (e = Pu(e), Pu(t) !== e && n) throw Error(C(425));
 }
 function nl() {
 }
@@ -2302,7 +2302,7 @@ function Xr(t) {
 }
 function kn(t) {
   if (t.tag === 5 || t.tag === 6) return t.stateNode;
-  throw Error(_(33));
+  throw Error(C(33));
 }
 function zl(t) {
   return t[jr] || null;
@@ -2334,14 +2334,14 @@ function rl() {
   V(Se), V(pe);
 }
 function Hu(t, e, n) {
-  if (pe.current !== jt) throw Error(_(168));
+  if (pe.current !== jt) throw Error(C(168));
   L(pe, e), L(Se, n);
 }
 function kf(t, e, n) {
   var r = t.stateNode;
   if (e = e.childContextTypes, typeof r.getChildContext != "function") return n;
   r = r.getChildContext();
-  for (var i in r) if (!(i in e)) throw Error(_(108, Tg(t) || "Unknown", i));
+  for (var i in r) if (!(i in e)) throw Error(C(108, Tg(t) || "Unknown", i));
   return q({}, n, r);
 }
 function il(t) {
@@ -2349,7 +2349,7 @@ function il(t) {
 }
 function Bu(t, e, n) {
   var r = t.stateNode;
-  if (!r) throw Error(_(169));
+  if (!r) throw Error(C(169));
   n ? (t = kf(t, e, ln), r.__reactInternalMemoizedMergedChildContext = t, V(Se), V(pe), L(pe, t)) : V(Se), L(Se, n);
 }
 var it = null, jl = !1, ms = !1;
@@ -2430,13 +2430,13 @@ function yo(t) {
     if (e) {
       var n = e;
       if (!Fu(t, e)) {
-        if (vo(t)) throw Error(_(418));
+        if (vo(t)) throw Error(C(418));
         e = Tt(n.nextSibling);
         var r = Re;
         e && Fu(t, e) ? xf(r, n) : (t.flags = t.flags & -4097 | 2, $ = !1, Re = t);
       }
     } else {
-      if (vo(t)) throw Error(_(418));
+      if (vo(t)) throw Error(C(418));
       t.flags = t.flags & -4097 | 2, $ = !1, Re = t;
     }
   }
@@ -2450,11 +2450,11 @@ function yi(t) {
   if (!$) return Lu(t), $ = !0, !1;
   var e;
   if ((e = t.tag !== 3) && !(e = t.tag !== 5) && (e = t.type, e = e !== "head" && e !== "body" && !ho(t.type, t.memoizedProps)), e && (e = De)) {
-    if (vo(t)) throw Tf(), Error(_(418));
+    if (vo(t)) throw Tf(), Error(C(418));
     for (; e; ) xf(t, e), e = Tt(e.nextSibling);
   }
   if (Lu(t), t.tag === 13) {
-    if (t = t.memoizedState, t = t !== null ? t.dehydrated : null, !t) throw Error(_(317));
+    if (t = t.memoizedState, t = t !== null ? t.dehydrated : null, !t) throw Error(C(317));
     e: {
       for (t = t.nextSibling, e = 0; t; ) {
         if (t.nodeType === 8) {
@@ -2488,23 +2488,23 @@ function sr(t, e, n) {
   if (t = n.ref, t !== null && typeof t != "function" && typeof t != "object") {
     if (n._owner) {
       if (n = n._owner, n) {
-        if (n.tag !== 1) throw Error(_(309));
+        if (n.tag !== 1) throw Error(C(309));
         var r = n.stateNode;
       }
-      if (!r) throw Error(_(147, t));
+      if (!r) throw Error(C(147, t));
       var i = r, l = "" + t;
       return e !== null && e.ref !== null && typeof e.ref == "function" && e.ref._stringRef === l ? e.ref : (e = function(s) {
         var o = i.refs;
         s === null ? delete o[l] : o[l] = s;
       }, e._stringRef = l, e);
     }
-    if (typeof t != "string") throw Error(_(284));
-    if (!n._owner) throw Error(_(290, t));
+    if (typeof t != "string") throw Error(C(284));
+    if (!n._owner) throw Error(C(290, t));
   }
   return t;
 }
 function Ei(t, e) {
-  throw t = Object.prototype.toString.call(e), Error(_(31, t === "[object Object]" ? "object with keys {" + Object.keys(e).join(", ") + "}" : t));
+  throw t = Object.prototype.toString.call(e), Error(C(31, t === "[object Object]" ? "object with keys {" + Object.keys(e).join(", ") + "}" : t));
 }
 function Uu(t) {
   var e = t._init;
@@ -2626,8 +2626,8 @@ function bf(t) {
   }
   function E(p, g, m, A) {
     var D = tr(m);
-    if (typeof D != "function") throw Error(_(150));
-    if (m = D.call(m), m == null) throw Error(_(151));
+    if (typeof D != "function") throw Error(C(150));
+    if (m = D.call(m), m == null) throw Error(C(151));
     for (var R = D = null, x = g, k = g = 0, H = null, P = m.next(); x !== null && !P.done; k++, P = m.next()) {
       x.index > k ? (H = x, x = null) : H = x.sibling;
       var Le = d(p, x, P.value, A);
@@ -2722,7 +2722,7 @@ function zn(t, e) {
 function je(t) {
   var e = t._currentValue;
   if (ma !== t) if (t = { context: t, memoizedValue: e, next: null }, Tn === null) {
-    if (al === null) throw Error(_(308));
+    if (al === null) throw Error(C(308));
     Tn = t, al.dependencies = { lanes: 0, firstContext: t };
   } else Tn = Tn.next = t;
   return e;
@@ -2847,14 +2847,14 @@ function Wu(t, e, n) {
   if (t = e.effects, e.effects = null, t !== null) for (e = 0; e < t.length; e++) {
     var r = t[e], i = r.callback;
     if (i !== null) {
-      if (r.callback = null, r = n, typeof i != "function") throw Error(_(191, i));
+      if (r.callback = null, r = n, typeof i != "function") throw Error(C(191, i));
       i.call(r);
     }
   }
 }
 var Jr = {}, et = Ft(Jr), Hr = Ft(Jr), Br = Ft(Jr);
 function en(t) {
-  if (t === Jr) throw Error(_(174));
+  if (t === Jr) throw Error(C(174));
   return t;
 }
 function Aa(t, e) {
@@ -2907,7 +2907,7 @@ function Ca() {
 }
 var ji = gt.ReactCurrentDispatcher, ys = gt.ReactCurrentBatchConfig, on = 0, Z = null, re = null, se = null, dl = !1, Er = !1, Fr = 0, Ym = 0;
 function de() {
-  throw Error(_(321));
+  throw Error(C(321));
 }
 function _a(t, e) {
   if (e === null) return !1;
@@ -2918,11 +2918,11 @@ function ka(t, e, n, r, i, l) {
   if (on = l, Z = e, e.memoizedState = null, e.updateQueue = null, e.lanes = 0, ji.current = t === null || t.memoizedState === null ? Xm : Jm, t = n(r, i), Er) {
     l = 0;
     do {
-      if (Er = !1, Fr = 0, 25 <= l) throw Error(_(301));
+      if (Er = !1, Fr = 0, 25 <= l) throw Error(C(301));
       l += 1, se = re = null, e.updateQueue = null, ji.current = ev, t = n(r, i);
     } while (Er);
   }
-  if (ji.current = fl, e = re !== null && re.next !== null, on = 0, se = re = Z = null, dl = !1, e) throw Error(_(300));
+  if (ji.current = fl, e = re !== null && re.next !== null, on = 0, se = re = Z = null, dl = !1, e) throw Error(C(300));
   return t;
 }
 function Da() {
@@ -2941,7 +2941,7 @@ function He() {
   var e = se === null ? Z.memoizedState : se.next;
   if (e !== null) se = e, re = t;
   else {
-    if (t === null) throw Error(_(310));
+    if (t === null) throw Error(C(310));
     re = t, t = { memoizedState: re.memoizedState, baseState: re.baseState, baseQueue: re.baseQueue, queue: re.queue, next: null }, se === null ? Z.memoizedState = se = t : se = se.next = t;
   }
   return se;
@@ -2951,7 +2951,7 @@ function Lr(t, e) {
 }
 function Es(t) {
   var e = He(), n = e.queue;
-  if (n === null) throw Error(_(311));
+  if (n === null) throw Error(C(311));
   n.lastRenderedReducer = t;
   var r = re, i = r.baseQueue, l = n.pending;
   if (l !== null) {
@@ -2991,7 +2991,7 @@ function Es(t) {
 }
 function ws(t) {
   var e = He(), n = e.queue;
-  if (n === null) throw Error(_(311));
+  if (n === null) throw Error(C(311));
   n.lastRenderedReducer = t;
   var r = n.dispatch, i = n.pending, l = e.memoizedState;
   if (i !== null) {
@@ -3009,7 +3009,7 @@ function Pf() {
 function zf(t, e) {
   var n = Z, r = He(), i = e(), l = !Ye(r.memoizedState, i);
   if (l && (r.memoizedState = i, we = !0), r = r.queue, Ra(Bf.bind(null, n, r, t), [t]), r.getSnapshot !== e || l || se !== null && se.memoizedState.tag & 1) {
-    if (n.flags |= 2048, Ur(9, Hf.bind(null, n, r, i, e), void 0, null), oe === null) throw Error(_(349));
+    if (n.flags |= 2048, Ur(9, Hf.bind(null, n, r, i, e), void 0, null), oe === null) throw Error(C(349));
     on & 30 || jf(n, e, i);
   }
   return i;
@@ -3192,10 +3192,10 @@ var fl = { readContext: je, useCallback: de, useContext: de, useEffect: de, useI
 }, useSyncExternalStore: function(t, e, n) {
   var r = Z, i = qe();
   if ($) {
-    if (n === void 0) throw Error(_(407));
+    if (n === void 0) throw Error(C(407));
     n = n();
   } else {
-    if (n = e(), oe === null) throw Error(_(349));
+    if (n = e(), oe === null) throw Error(C(349));
     on & 30 || jf(r, e, n);
   }
   i.memoizedState = n;
@@ -3472,11 +3472,11 @@ function wi(t, e, n, r) {
 }
 function rv(t, e, n, r, i, l, s) {
   if (n)
-    return e.flags & 256 ? (e.flags &= -257, r = As(Error(_(422))), wi(t, e, s, r)) : e.memoizedState !== null ? (e.child = t.child, e.flags |= 128, null) : (l = r.fallback, i = e.mode, r = Ul({ mode: "visible", children: r.children }, i, 0, null), l = rn(l, i, s, null), l.flags |= 2, r.return = e, l.return = e, r.sibling = l, e.child = r, e.mode & 1 && Wn(e, t.child, null, s), e.child.memoizedState = Do(s), e.memoizedState = ko, l);
+    return e.flags & 256 ? (e.flags &= -257, r = As(Error(C(422))), wi(t, e, s, r)) : e.memoizedState !== null ? (e.child = t.child, e.flags |= 128, null) : (l = r.fallback, i = e.mode, r = Ul({ mode: "visible", children: r.children }, i, 0, null), l = rn(l, i, s, null), l.flags |= 2, r.return = e, l.return = e, r.sibling = l, e.child = r, e.mode & 1 && Wn(e, t.child, null, s), e.child.memoizedState = Do(s), e.memoizedState = ko, l);
   if (!(e.mode & 1)) return wi(t, e, s, null);
   if (i.data === "$!") {
     if (r = i.nextSibling && i.nextSibling.dataset, r) var o = r.dgst;
-    return r = o, l = Error(_(419)), r = As(l, r, void 0), wi(t, e, s, r);
+    return r = o, l = Error(C(419)), r = As(l, r, void 0), wi(t, e, s, r);
   }
   if (o = (s & t.childLanes) !== 0, we || o) {
     if (r = oe, r !== null) {
@@ -3518,7 +3518,7 @@ function rv(t, e, n, r, i, l, s) {
       }
       i = i & (r.suspendedLanes | s) ? 0 : i, i !== 0 && i !== l.retryLane && (l.retryLane = i, dt(t, i), Ge(r, t, i, -1));
     }
-    return Pa(), r = As(Error(_(421))), wi(t, e, s, r);
+    return Pa(), r = As(Error(C(421))), wi(t, e, s, r);
   }
   return i.data === "$?" ? (e.flags |= 128, e.child = t.child, e = mv.bind(null, t), i._reactRetry = e, null) : (t = l.treeContext, De = Tt(i.nextSibling), Re = e, $ = !0, $e = null, t !== null && (Me[Ie++] = st, Me[Ie++] = ot, Me[Ie++] = sn, st = t.id, ot = t.overflow, sn = e), e = Ta(e, r.children), e.flags |= 4096, e);
 }
@@ -3580,7 +3580,7 @@ function Bi(t, e) {
 }
 function ft(t, e, n) {
   if (t !== null && (e.dependencies = t.dependencies), an |= e.lanes, !(n & e.childLanes)) return null;
-  if (t !== null && e.child !== t.child) throw Error(_(153));
+  if (t !== null && e.child !== t.child) throw Error(C(153));
   if (e.child !== null) {
     for (t = e.child, n = It(t, t.pendingProps), e.child = n, n.return = e; t.sibling !== null; ) t = t.sibling, n = n.sibling = It(t, t.pendingProps), n.return = e;
     n.sibling = null;
@@ -3728,7 +3728,7 @@ function lv(t, e, n) {
       if (n = e.type, t !== null && e.stateNode != null) ch(t, e, n, r, i), t.ref !== e.ref && (e.flags |= 512, e.flags |= 2097152);
       else {
         if (!r) {
-          if (e.stateNode === null) throw Error(_(166));
+          if (e.stateNode === null) throw Error(C(166));
           return fe(e), null;
         }
         if (t = en(et.current), yi(e)) {
@@ -3887,7 +3887,7 @@ function lv(t, e, n) {
     case 6:
       if (t && e.stateNode != null) dh(t, e, t.memoizedProps, r);
       else {
-        if (typeof r != "string" && e.stateNode === null) throw Error(_(166));
+        if (typeof r != "string" && e.stateNode === null) throw Error(C(166));
         if (n = en(Br.current), en(et.current), yi(e)) {
           if (r = e.stateNode, n = e.memoizedProps, r[Xe] = e, (l = r.nodeValue !== n) && (t = Re, t !== null)) switch (t.tag) {
             case 3:
@@ -3905,8 +3905,8 @@ function lv(t, e, n) {
         if ($ && De !== null && e.mode & 1 && !(e.flags & 128)) Tf(), Vn(), e.flags |= 98560, l = !1;
         else if (l = yi(e), r !== null && r.dehydrated !== null) {
           if (t === null) {
-            if (!l) throw Error(_(318));
-            if (l = e.memoizedState, l = l !== null ? l.dehydrated : null, !l) throw Error(_(317));
+            if (!l) throw Error(C(318));
+            if (l = e.memoizedState, l = l !== null ? l.dehydrated : null, !l) throw Error(C(317));
             l[Xe] = e;
           } else Vn(), !(e.flags & 128) && (e.memoizedState = null), e.flags |= 4;
           fe(e), l = !1;
@@ -3948,7 +3948,7 @@ function lv(t, e, n) {
     case 25:
       return null;
   }
-  throw Error(_(156, e.tag));
+  throw Error(C(156, e.tag));
 }
 function sv(t, e) {
   switch (pa(e), e.tag) {
@@ -3960,7 +3960,7 @@ function sv(t, e) {
       return Sa(e), null;
     case 13:
       if (V(Y), t = e.memoizedState, t !== null && t.dehydrated !== null) {
-        if (e.alternate === null) throw Error(_(340));
+        if (e.alternate === null) throw Error(C(340));
         Vn();
       }
       return t = e.flags, t & 65536 ? (e.flags = t & -65537 | 128, e) : null;
@@ -4055,7 +4055,7 @@ function av(t, e) {
         case 17:
           break;
         default:
-          throw Error(_(163));
+          throw Error(C(163));
       }
     } catch (A) {
       K(e, e.return, A);
@@ -4221,7 +4221,7 @@ function Ue(t, e) {
         }
         o = o.return;
       }
-      if (ae === null) throw Error(_(160));
+      if (ae === null) throw Error(C(160));
       ph(l, s, i), ae = null, We = !1;
       var a = i.alternate;
       a !== null && (a.return = null), i.return = null;
@@ -4298,7 +4298,7 @@ function gh(t, e) {
       break;
     case 6:
       if (Ue(e, t), Ze(t), r & 4) {
-        if (t.stateNode === null) throw Error(_(162));
+        if (t.stateNode === null) throw Error(C(162));
         i = t.stateNode, l = t.memoizedProps;
         try {
           i.nodeValue = l;
@@ -4409,7 +4409,7 @@ function Ze(t) {
           }
           n = n.return;
         }
-        throw Error(_(160));
+        throw Error(C(160));
       }
       switch (r.tag) {
         case 5:
@@ -4424,7 +4424,7 @@ function Ze(t) {
           bo(t, o, s);
           break;
         default:
-          throw Error(_(161));
+          throw Error(C(161));
       }
     } catch (a) {
       K(t, t.return, a);
@@ -4531,7 +4531,7 @@ function sc(t) {
           case 25:
             break;
           default:
-            throw Error(_(163));
+            throw Error(C(163));
         }
         he || e.flags & 512 && To(e);
       } catch (d) {
@@ -4627,7 +4627,7 @@ function Mt(t) {
   return t.mode & 1 ? j & 2 && ue !== 0 ? ue & -ue : Gm.transition !== null ? (Li === 0 && (Li = Jd()), Li) : (t = F, t !== 0 || (t = window.event, t = t === void 0 ? 16 : of(t.type)), t) : 1;
 }
 function Ge(t, e, n, r) {
-  if (50 < Sr) throw Sr = 0, Io = null, Error(_(185));
+  if (50 < Sr) throw Sr = 0, Io = null, Error(C(185));
   qr(t, n, r), (!(j & 2) || t !== oe) && (t === oe && (!(j & 2) && (Ll |= n), ie === 4 && wt(t, ue)), _e(t, r), n === 1 && j === 0 && !(e.mode & 1) && (Gn = J() + 500, jl && Lt()));
 }
 function _e(t, e) {
@@ -4662,7 +4662,7 @@ function _e(t, e) {
   }
 }
 function vh(t, e) {
-  if (Fi = -1, Li = 0, j & 6) throw Error(_(327));
+  if (Fi = -1, Li = 0, j & 6) throw Error(C(327));
   var n = t.callbackNode;
   if (jn() && t.callbackNode !== n) return null;
   var r = Xi(t, t === oe ? ue : 0);
@@ -4692,7 +4692,7 @@ function vh(t, e) {
       switch (t.finishedWork = i, t.finishedLanes = r, e) {
         case 0:
         case 1:
-          throw Error(_(345));
+          throw Error(C(345));
         case 2:
           Yt(t, Ee, rt);
           break;
@@ -4724,7 +4724,7 @@ function vh(t, e) {
           Yt(t, Ee, rt);
           break;
         default:
-          throw Error(_(329));
+          throw Error(C(329));
       }
     }
   }
@@ -4770,7 +4770,7 @@ function wt(t, e) {
   }
 }
 function uc(t) {
-  if (j & 6) throw Error(_(327));
+  if (j & 6) throw Error(C(327));
   jn();
   var e = Xi(t, 0);
   if (!(e & 1)) return _e(t, J()), null;
@@ -4780,7 +4780,7 @@ function uc(t) {
     r !== 0 && (e = r, n = Oo(t, r));
   }
   if (n === 1) throw n = Vr, nn(t, 0), wt(t, e), _e(t, J()), n;
-  if (n === 6) throw Error(_(345));
+  if (n === 6) throw Error(C(345));
   return t.finishedWork = t.current.alternate, t.finishedLanes = e, Yt(t, Ee, rt), _e(t, J()), null;
 }
 function Ia(t, e) {
@@ -4890,7 +4890,7 @@ function yh(t, e) {
               Zu(l, c, e), Pa();
               break e;
             }
-            a = Error(_(426));
+            a = Error(C(426));
           }
         } else if ($ && o.mode & 1) {
           var S = qu(s);
@@ -4948,7 +4948,7 @@ function ml(t, e) {
       yh(t, i);
     }
   while (!0);
-  if (va(), j = n, hl.current = r, ee !== null) throw Error(_(261));
+  if (va(), j = n, hl.current = r, ee !== null) throw Error(C(261));
   return oe = null, ue = 0, ie;
 }
 function fv() {
@@ -5000,11 +5000,11 @@ function pv(t, e, n, r) {
   do
     jn();
   while (St !== null);
-  if (j & 6) throw Error(_(327));
+  if (j & 6) throw Error(C(327));
   n = t.finishedWork;
   var i = t.finishedLanes;
   if (n === null) return null;
-  if (t.finishedWork = null, t.finishedLanes = 0, n === t.current) throw Error(_(177));
+  if (t.finishedWork = null, t.finishedLanes = 0, n === t.current) throw Error(C(177));
   t.callbackNode = null, t.callbackPriority = 0;
   var l = n.lanes | n.childLanes;
   if (Yg(t, l), t === oe && (ee = oe = null, ue = 0), !(n.subtreeFlags & 2064) && !(n.flags & 2064) || Si || (Si = !0, _h(Ki, function() {
@@ -5026,7 +5026,7 @@ function jn() {
     try {
       if (ze.transition = null, F = 16 > t ? 16 : t, St === null) var r = !1;
       else {
-        if (t = St, St = null, gl = 0, j & 6) throw Error(_(331));
+        if (t = St, St = null, gl = 0, j & 6) throw Error(C(331));
         var i = j;
         for (j |= 4, T = t.current; T !== null; ) {
           var l = T, s = l.child;
@@ -5174,7 +5174,7 @@ function vv(t, e) {
       r = t.stateNode;
       break;
     default:
-      throw Error(_(314));
+      throw Error(C(314));
   }
   r !== null && r.delete(e), Sh(t, n);
 }
@@ -5211,7 +5211,7 @@ Ch = function(t, e, n) {
             e = Ju(null, e, r, Ve(r.type, t), n);
             break e;
         }
-        throw Error(_(
+        throw Error(C(
           306,
           r,
           ""
@@ -5224,14 +5224,14 @@ Ch = function(t, e, n) {
       return r = e.type, i = e.pendingProps, i = e.elementType === r ? i : Ve(r, i), ec(t, e, r, i, n);
     case 3:
       e: {
-        if (sh(e), t === null) throw Error(_(387));
+        if (sh(e), t === null) throw Error(C(387));
         r = e.pendingProps, l = e.memoizedState, i = l.element, If(t, e), ul(e, r, null, n);
         var s = e.memoizedState;
         if (r = s.element, l.isDehydrated) if (l = { element: r, isDehydrated: !1, cache: s.cache, pendingSuspenseBoundaries: s.pendingSuspenseBoundaries, transitions: s.transitions }, e.updateQueue.baseState = l, e.memoizedState = l, e.flags & 256) {
-          i = Qn(Error(_(423)), e), e = tc(t, e, r, n, i);
+          i = Qn(Error(C(423)), e), e = tc(t, e, r, n, i);
           break e;
         } else if (r !== i) {
-          i = Qn(Error(_(424)), e), e = tc(t, e, r, n, i);
+          i = Qn(Error(C(424)), e), e = tc(t, e, r, n, i);
           break e;
         } else for (De = Tt(e.stateNode.containerInfo.firstChild), Re = e, $ = !0, $e = null, n = Nf(e, null, r, n), e.child = n; n; ) n.flags = n.flags & -3 | 4096, n = n.sibling;
         else {
@@ -5293,7 +5293,7 @@ Ch = function(t, e, n) {
             }
           } else if (l.tag === 10) s = l.type === e.type ? null : l.child;
           else if (l.tag === 18) {
-            if (s = l.return, s === null) throw Error(_(341));
+            if (s = l.return, s === null) throw Error(C(341));
             s.lanes |= n, o = s.alternate, o !== null && (o.lanes |= n), Eo(s, n, e), s = l.sibling;
           } else s = l.child;
           if (s !== null) s.return = l;
@@ -5326,7 +5326,7 @@ Ch = function(t, e, n) {
     case 22:
       return ih(t, e, n);
   }
-  throw Error(_(156, e.tag));
+  throw Error(C(156, e.tag));
 };
 function _h(t, e) {
   return qd(t, e);
@@ -5388,7 +5388,7 @@ function Ui(t, e, n, r, i, l) {
           s = 16, r = null;
           break e;
       }
-      throw Error(_(130, t == null ? t : typeof t, ""));
+      throw Error(C(130, t == null ? t : typeof t, ""));
   }
   return e = Oe(s, n, e, i), e.elementType = t, e.type = r, e.lanes = l, e;
 }
@@ -5418,7 +5418,7 @@ function kh(t) {
   if (!t) return jt;
   t = t._reactInternals;
   e: {
-    if (hn(t) !== t || t.tag !== 1) throw Error(_(170));
+    if (hn(t) !== t || t.tag !== 1) throw Error(C(170));
     var e = t;
     do {
       switch (e.tag) {
@@ -5433,7 +5433,7 @@ function kh(t) {
       }
       e = e.return;
     } while (e !== null);
-    throw Error(_(171));
+    throw Error(C(171));
   }
   if (t.tag === 1) {
     var n = t.type;
@@ -5477,7 +5477,7 @@ function Ba(t) {
 }
 Wl.prototype.render = Ba.prototype.render = function(t) {
   var e = this._internalRoot;
-  if (e === null) throw Error(_(409));
+  if (e === null) throw Error(C(409));
   Vl(t, e, null, null);
 };
 Wl.prototype.unmount = Ba.prototype.unmount = function() {
@@ -5608,7 +5608,7 @@ no = function(t, e, n) {
           var r = n[e];
           if (r !== t && r.form === t.form) {
             var i = zl(r);
-            if (!i) throw Error(_(90));
+            if (!i) throw Error(C(90));
             Pd(r), Zs(r, i);
           }
         }
@@ -5636,11 +5636,11 @@ if (typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ < "u") {
 be.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED = _v;
 be.createPortal = function(t, e) {
   var n = 2 < arguments.length && arguments[2] !== void 0 ? arguments[2] : null;
-  if (!Fa(e)) throw Error(_(200));
+  if (!Fa(e)) throw Error(C(200));
   return Av(t, e, null, n);
 };
 be.createRoot = function(t, e) {
-  if (!Fa(t)) throw Error(_(299));
+  if (!Fa(t)) throw Error(C(299));
   var n = !1, r = "", i = Rh;
   return e != null && (e.unstable_strictMode === !0 && (n = !0), e.identifierPrefix !== void 0 && (r = e.identifierPrefix), e.onRecoverableError !== void 0 && (i = e.onRecoverableError)), e = ja(t, 1, !1, null, null, n, !1, r, i), t[ct] = e.current, Pr(t.nodeType === 8 ? t.parentNode : t), new Ba(e);
 };
@@ -5649,18 +5649,18 @@ be.findDOMNode = function(t) {
   if (t.nodeType === 1) return t;
   var e = t._reactInternals;
   if (e === void 0)
-    throw typeof t.render == "function" ? Error(_(188)) : (t = Object.keys(t).join(","), Error(_(268, t)));
+    throw typeof t.render == "function" ? Error(C(188)) : (t = Object.keys(t).join(","), Error(C(268, t)));
   return t = Yd(e), t = t === null ? null : t.stateNode, t;
 };
 be.flushSync = function(t) {
   return un(t);
 };
 be.hydrate = function(t, e, n) {
-  if (!$l(e)) throw Error(_(200));
+  if (!$l(e)) throw Error(C(200));
   return Ql(null, t, e, !0, n);
 };
 be.hydrateRoot = function(t, e, n) {
-  if (!Fa(t)) throw Error(_(405));
+  if (!Fa(t)) throw Error(C(405));
   var r = n != null && n.hydratedSources || null, i = !1, l = "", s = Rh;
   if (n != null && (n.unstable_strictMode === !0 && (i = !0), n.identifierPrefix !== void 0 && (l = n.identifierPrefix), n.onRecoverableError !== void 0 && (s = n.onRecoverableError)), e = Dh(e, null, t, 1, n ?? null, i, !1, l, s), t[ct] = e.current, Pr(t), r) for (t = 0; t < r.length; t++) n = r[t], i = n._getVersion, i = i(n._source), e.mutableSourceEagerHydrationData == null ? e.mutableSourceEagerHydrationData = [n, i] : e.mutableSourceEagerHydrationData.push(
     n,
@@ -5669,11 +5669,11 @@ be.hydrateRoot = function(t, e, n) {
   return new Wl(e);
 };
 be.render = function(t, e, n) {
-  if (!$l(e)) throw Error(_(200));
+  if (!$l(e)) throw Error(C(200));
   return Ql(null, t, e, !1, n);
 };
 be.unmountComponentAtNode = function(t) {
-  if (!$l(t)) throw Error(_(40));
+  if (!$l(t)) throw Error(C(40));
   return t._reactRootContainer ? (un(function() {
     Ql(null, null, t, !1, function() {
       t._reactRootContainer = null, t[ct] = null;
@@ -5682,8 +5682,8 @@ be.unmountComponentAtNode = function(t) {
 };
 be.unstable_batchedUpdates = Ia;
 be.unstable_renderSubtreeIntoContainer = function(t, e, n, r) {
-  if (!$l(n)) throw Error(_(200));
-  if (t == null || t._reactInternals === void 0) throw Error(_(38));
+  if (!$l(n)) throw Error(C(200));
+  if (t == null || t._reactInternals === void 0) throw Error(C(38));
   return Ql(t, e, n, !1, r);
 };
 be.version = "18.3.1-next-f1338f8080-20240426";
@@ -12890,7 +12890,7 @@ const Fs = {
   meeting: "会议"
 };
 function pS({ snap: t, bridge: e }) {
-  const [n, r] = tt.useState({}), [i, l] = tt.useState(""), s = (u) => n[u] ?? "", o = (u, f) => r({ ...n, [u]: f }), a = (u, f, d) => /* @__PURE__ */ C.jsx(
+  const [n, r] = tt.useState({}), [i, l] = tt.useState(""), s = (u) => n[u] ?? "", o = (u, f) => r({ ...n, [u]: f }), a = (u, f, d) => /* @__PURE__ */ _.jsx(
     "input",
     {
       className: "set-sel jc-mw220 jc-ctl-h",
@@ -12900,26 +12900,26 @@ function pS({ snap: t, bridge: e }) {
       value: s(u),
       onChange: (h) => o(u, h.target.value)
     }
-  ), c = (u, f, d) => u && u.length ? u.map((h) => /* @__PURE__ */ C.jsxs("div", { className: "set-row jc-wrap", children: [
-    /* @__PURE__ */ C.jsxs("div", { className: "tx", children: [
-      /* @__PURE__ */ C.jsx("b", { children: h.label }),
-      /* @__PURE__ */ C.jsx("small", { children: h.sub })
+  ), c = (u, f, d) => u && u.length ? u.map((h) => /* @__PURE__ */ _.jsxs("div", { className: "set-row jc-wrap", children: [
+    /* @__PURE__ */ _.jsxs("div", { className: "tx", children: [
+      /* @__PURE__ */ _.jsx("b", { children: h.label }),
+      /* @__PURE__ */ _.jsx("small", { children: h.sub })
     ] }),
     d(h)
-  ] }, h.id + h.label)) : /* @__PURE__ */ C.jsx("div", { className: "jc-empty-line", children: f });
-  return /* @__PURE__ */ C.jsxs(C.Fragment, { children: [
-    t.msg && /* @__PURE__ */ C.jsx("p", { className: "sub", role: "status", children: t.msg }),
-    /* @__PURE__ */ C.jsxs("div", { className: "set-row jc-wrap", children: [
-      /* @__PURE__ */ C.jsxs("div", { className: "tx", children: [
-        /* @__PURE__ */ C.jsx("b", { children: "新建日程" }),
-        /* @__PURE__ */ C.jsx("small", { children: "保存到本机日历；与已有日程撞时间时后端会如实提示冲突" })
+  ] }, h.id + h.label)) : /* @__PURE__ */ _.jsx("div", { className: "jc-empty-line", children: f });
+  return /* @__PURE__ */ _.jsxs(_.Fragment, { children: [
+    t.msg && /* @__PURE__ */ _.jsx("p", { className: "sub", role: "status", children: t.msg }),
+    /* @__PURE__ */ _.jsxs("div", { className: "set-row jc-wrap", children: [
+      /* @__PURE__ */ _.jsxs("div", { className: "tx", children: [
+        /* @__PURE__ */ _.jsx("b", { children: "新建日程" }),
+        /* @__PURE__ */ _.jsx("small", { children: "保存到本机日历；与已有日程撞时间时后端会如实提示冲突" })
       ] }),
-      /* @__PURE__ */ C.jsxs("span", { className: "jc-inline-acts", children: [
+      /* @__PURE__ */ _.jsxs("span", { className: "jc-inline-acts", children: [
         a("title", "日程标题"),
         a("start", "开始时间", "datetime-local"),
         a("end", "结束时间（可空）", "datetime-local"),
         a("location", "地点（可空）"),
-        /* @__PURE__ */ C.jsx(
+        /* @__PURE__ */ _.jsx(
           "button",
           {
             className: "chip",
@@ -12936,16 +12936,16 @@ function pS({ snap: t, bridge: e }) {
         )
       ] })
     ] }),
-    /* @__PURE__ */ C.jsxs("div", { className: "set-row jc-wrap", children: [
-      /* @__PURE__ */ C.jsxs("div", { className: "tx", children: [
-        /* @__PURE__ */ C.jsx("b", { children: "日程导入导出" }),
-        /* @__PURE__ */ C.jsx("small", { children: "导出 .ics 文件；导入 .ics 把外部日程并入本机日历" })
+    /* @__PURE__ */ _.jsxs("div", { className: "set-row jc-wrap", children: [
+      /* @__PURE__ */ _.jsxs("div", { className: "tx", children: [
+        /* @__PURE__ */ _.jsx("b", { children: "日程导入导出" }),
+        /* @__PURE__ */ _.jsx("small", { children: "导出 .ics 文件；导入 .ics 把外部日程并入本机日历" })
       ] }),
-      /* @__PURE__ */ C.jsxs("span", { className: "jc-inline-acts", children: [
-        /* @__PURE__ */ C.jsx("button", { className: "chip", onClick: () => e.onAct("calExport"), children: "导出 .ics" }),
-        /* @__PURE__ */ C.jsxs("label", { className: "chip jc-file-chip", children: [
+      /* @__PURE__ */ _.jsxs("span", { className: "jc-inline-acts", children: [
+        /* @__PURE__ */ _.jsx("button", { className: "chip", onClick: () => e.onAct("calExport"), children: "导出 .ics" }),
+        /* @__PURE__ */ _.jsxs("label", { className: "chip jc-file-chip", children: [
           "导入 .ics",
-          /* @__PURE__ */ C.jsx(
+          /* @__PURE__ */ _.jsx(
             "input",
             {
               type: "file",
@@ -12957,20 +12957,20 @@ function pS({ snap: t, bridge: e }) {
             }
           )
         ] }),
-        /* @__PURE__ */ C.jsx("button", { className: "chip", onClick: () => e.onAct("calDue"), children: "查未来 24 小时到期" })
+        /* @__PURE__ */ _.jsx("button", { className: "chip", onClick: () => e.onAct("calDue"), children: "查未来 24 小时到期" })
       ] })
     ] }),
-    /* @__PURE__ */ C.jsxs("details", { className: "adv-group", children: [
-      /* @__PURE__ */ C.jsx("summary", { children: "从 CalDAV 服务同步" }),
-      /* @__PURE__ */ C.jsxs("div", { className: "set-row jc-wrap", children: [
-        /* @__PURE__ */ C.jsxs("div", { className: "tx", children: [
-          /* @__PURE__ */ C.jsx("b", { children: "CalDAV 同步" }),
-          /* @__PURE__ */ C.jsx("small", { children: "密码只用于本次连接拉取日程，不存储、不回显" })
+    /* @__PURE__ */ _.jsxs("details", { className: "adv-group", children: [
+      /* @__PURE__ */ _.jsx("summary", { children: "从 CalDAV 服务同步" }),
+      /* @__PURE__ */ _.jsxs("div", { className: "set-row jc-wrap", children: [
+        /* @__PURE__ */ _.jsxs("div", { className: "tx", children: [
+          /* @__PURE__ */ _.jsx("b", { children: "CalDAV 同步" }),
+          /* @__PURE__ */ _.jsx("small", { children: "密码只用于本次连接拉取日程，不存储、不回显" })
         ] }),
-        /* @__PURE__ */ C.jsxs("span", { className: "jc-inline-acts", children: [
+        /* @__PURE__ */ _.jsxs("span", { className: "jc-inline-acts", children: [
           a("davUrl", "CalDAV 地址"),
           a("davUser", "用户名"),
-          /* @__PURE__ */ C.jsx(
+          /* @__PURE__ */ _.jsx(
             "input",
             {
               className: "set-sel jc-mw200 jc-ctl-h",
@@ -12982,7 +12982,7 @@ function pS({ snap: t, bridge: e }) {
               onChange: (u) => o("davPw", u.target.value)
             }
           ),
-          /* @__PURE__ */ C.jsx(
+          /* @__PURE__ */ _.jsx(
             "button",
             {
               className: "chip",
@@ -12996,9 +12996,9 @@ function pS({ snap: t, bridge: e }) {
         ] })
       ] })
     ] }),
-    /* @__PURE__ */ C.jsx("h3", { className: "jc-sec-h", children: "本机日程" }),
-    c(t.calEvents, "暂无日程（后端真列表为空）。", (u) => i === "del:" + u.id ? /* @__PURE__ */ C.jsxs(C.Fragment, { children: [
-      /* @__PURE__ */ C.jsx(
+    /* @__PURE__ */ _.jsx("h3", { className: "jc-sec-h", children: "本机日程" }),
+    c(t.calEvents, "暂无日程（后端真列表为空）。", (u) => i === "del:" + u.id ? /* @__PURE__ */ _.jsxs(_.Fragment, { children: [
+      /* @__PURE__ */ _.jsx(
         "button",
         {
           className: "chip chip-danger",
@@ -13008,8 +13008,8 @@ function pS({ snap: t, bridge: e }) {
           children: "确认删除"
         }
       ),
-      /* @__PURE__ */ C.jsx("button", { className: "chip", onClick: () => l(""), children: "取消" })
-    ] }) : /* @__PURE__ */ C.jsx(
+      /* @__PURE__ */ _.jsx("button", { className: "chip", onClick: () => l(""), children: "取消" })
+    ] }) : /* @__PURE__ */ _.jsx(
       "button",
       {
         className: "chip chip-danger",
@@ -13017,24 +13017,24 @@ function pS({ snap: t, bridge: e }) {
         children: "删除"
       }
     )),
-    !!(t.due && t.due.length) && /* @__PURE__ */ C.jsxs(C.Fragment, { children: [
-      /* @__PURE__ */ C.jsx("h3", { className: "jc-sec-h", children: "未来 24 小时到期" }),
+    !!(t.due && t.due.length) && /* @__PURE__ */ _.jsxs(_.Fragment, { children: [
+      /* @__PURE__ */ _.jsx("h3", { className: "jc-sec-h", children: "未来 24 小时到期" }),
       c(t.due, "", () => null)
     ] }),
-    /* @__PURE__ */ C.jsx("h3", { className: "jc-sec-h", children: "会议" }),
-    /* @__PURE__ */ C.jsxs("p", { className: "sub", children: [
+    /* @__PURE__ */ _.jsx("h3", { className: "jc-sec-h", children: "会议" }),
+    /* @__PURE__ */ _.jsxs("p", { className: "sub", children: [
       "会议从本机日历识别（含 Meet/Teams/Zoom 链接）；员工不进会， 会后整理依据你提交的记录，不伪造参会。",
       t.platforms ? " 平台限制：" + t.platforms : ""
     ] }),
-    /* @__PURE__ */ C.jsx("div", { className: "set-row jc-wrap", children: /* @__PURE__ */ C.jsxs("span", { className: "jc-inline-acts", children: [
-      /* @__PURE__ */ C.jsx("button", { className: "chip", onClick: () => e.onAct("meetUpcoming"), children: "查即将开始的会议" }),
-      /* @__PURE__ */ C.jsx("button", { className: "chip", onClick: () => e.onAct("meetGoogle"), children: "查 Google 日历会议" }),
-      /* @__PURE__ */ C.jsx("button", { className: "chip", onClick: () => e.onAct("meetPlatforms"), children: "看平台限制" })
+    /* @__PURE__ */ _.jsx("div", { className: "set-row jc-wrap", children: /* @__PURE__ */ _.jsxs("span", { className: "jc-inline-acts", children: [
+      /* @__PURE__ */ _.jsx("button", { className: "chip", onClick: () => e.onAct("meetUpcoming"), children: "查即将开始的会议" }),
+      /* @__PURE__ */ _.jsx("button", { className: "chip", onClick: () => e.onAct("meetGoogle"), children: "查 Google 日历会议" }),
+      /* @__PURE__ */ _.jsx("button", { className: "chip", onClick: () => e.onAct("meetPlatforms"), children: "看平台限制" })
     ] }) }),
-    c(t.meetings, "暂无会议（后端真列表为空）。", (u) => /* @__PURE__ */ C.jsxs(C.Fragment, { children: [
-      /* @__PURE__ */ C.jsx("button", { className: "chip", onClick: () => e.onAct("meetDetail", u.id), children: "详情" }),
-      /* @__PURE__ */ C.jsx("button", { className: "chip", onClick: () => e.onAct("meetWrapGet", u.id), children: "看会后整理" }),
-      /* @__PURE__ */ C.jsx(
+    c(t.meetings, "暂无会议（后端真列表为空）。", (u) => /* @__PURE__ */ _.jsxs(_.Fragment, { children: [
+      /* @__PURE__ */ _.jsx("button", { className: "chip", onClick: () => e.onAct("meetDetail", u.id), children: "详情" }),
+      /* @__PURE__ */ _.jsx("button", { className: "chip", onClick: () => e.onAct("meetWrapGet", u.id), children: "看会后整理" }),
+      /* @__PURE__ */ _.jsx(
         "button",
         {
           className: "chip",
@@ -13043,22 +13043,22 @@ function pS({ snap: t, bridge: e }) {
         }
       )
     ] })),
-    !!(t.upcoming && t.upcoming.length) && /* @__PURE__ */ C.jsxs(C.Fragment, { children: [
-      /* @__PURE__ */ C.jsx("h3", { className: "jc-sec-h", children: "即将开始" }),
+    !!(t.upcoming && t.upcoming.length) && /* @__PURE__ */ _.jsxs(_.Fragment, { children: [
+      /* @__PURE__ */ _.jsx("h3", { className: "jc-sec-h", children: "即将开始" }),
       c(t.upcoming, "", () => null)
     ] }),
-    t.googleNote && /* @__PURE__ */ C.jsx("p", { className: "sub", role: "status", children: t.googleNote }),
-    !!(t.google && t.google.length) && /* @__PURE__ */ C.jsxs(C.Fragment, { children: [
-      /* @__PURE__ */ C.jsx("h3", { className: "jc-sec-h", children: "Google 日历会议" }),
+    t.googleNote && /* @__PURE__ */ _.jsx("p", { className: "sub", role: "status", children: t.googleNote }),
+    !!(t.google && t.google.length) && /* @__PURE__ */ _.jsxs(_.Fragment, { children: [
+      /* @__PURE__ */ _.jsx("h3", { className: "jc-sec-h", children: "Google 日历会议" }),
       c(t.google, "", () => null)
     ] }),
-    s("wrapFor") && /* @__PURE__ */ C.jsxs("div", { className: "set-row jc-wrap", children: [
-      /* @__PURE__ */ C.jsxs("div", { className: "tx", children: [
-        /* @__PURE__ */ C.jsx("b", { children: "会后整理" }),
-        /* @__PURE__ */ C.jsx("small", { children: "决策每行一条；跟进每行「标题」或「标题|负责人」，会建成真实小队任务" })
+    s("wrapFor") && /* @__PURE__ */ _.jsxs("div", { className: "set-row jc-wrap", children: [
+      /* @__PURE__ */ _.jsxs("div", { className: "tx", children: [
+        /* @__PURE__ */ _.jsx("b", { children: "会后整理" }),
+        /* @__PURE__ */ _.jsx("small", { children: "决策每行一条；跟进每行「标题」或「标题|负责人」，会建成真实小队任务" })
       ] }),
-      /* @__PURE__ */ C.jsxs("span", { className: "jc-inline-acts", children: [
-        /* @__PURE__ */ C.jsx(
+      /* @__PURE__ */ _.jsxs("span", { className: "jc-inline-acts", children: [
+        /* @__PURE__ */ _.jsx(
           "textarea",
           {
             className: "set-sel jc-mw300 jc-ctl-h",
@@ -13068,7 +13068,7 @@ function pS({ snap: t, bridge: e }) {
             onChange: (u) => o("decisions", u.target.value)
           }
         ),
-        /* @__PURE__ */ C.jsx(
+        /* @__PURE__ */ _.jsx(
           "textarea",
           {
             className: "set-sel jc-mw300 jc-ctl-h",
@@ -13079,7 +13079,7 @@ function pS({ snap: t, bridge: e }) {
           }
         ),
         a("wrapNotes", "备注（可空）"),
-        /* @__PURE__ */ C.jsx(
+        /* @__PURE__ */ _.jsx(
           "button",
           {
             className: "chip",
@@ -13093,24 +13093,23 @@ function pS({ snap: t, bridge: e }) {
             children: "保存整理"
           }
         ),
-        /* @__PURE__ */ C.jsx("button", { className: "chip", onClick: () => o("wrapFor", ""), children: "取消" })
+        /* @__PURE__ */ _.jsx("button", { className: "chip", onClick: () => o("wrapFor", ""), children: "取消" })
       ] })
     ] }),
-    t.detail && /* @__PURE__ */ C.jsx("pre", { className: "sub jc-pre-scroll", children: t.detail })
+    t.detail && /* @__PURE__ */ _.jsx("pre", { className: "sub jc-pre-scroll", children: t.detail })
   ] });
 }
 function gS({ snap: t, bridge: e }) {
   const [n, r] = tt.useState(null), i = /* @__PURE__ */ new Date(), l = (u) => String(u).padStart(2, "0"), s = i.getFullYear() + "-" + l(i.getMonth() + 1) + "-" + l(i.getDate()), [o, a] = tt.useState(s), c = t.events.filter((u) => u.start.slice(0, 10) === o);
-  return /* @__PURE__ */ C.jsxs("div", { className: "card jc-cal", children: [
-    /* @__PURE__ */ C.jsx("div", { className: "k", children: "日历" }),
-    /* @__PURE__ */ C.jsx("p", { className: "sub", children: t.live ? "月历格看本月日期，今天高亮，有日程的日期有标记；点日期看当天日程。下面可新建日程、看日程列表。" : "还没连接后端：月历格照常显示本月与今天，只显示本机例行与任务，不显示假日程；连接后可新建日程。" }),
-    t.err ? /* @__PURE__ */ C.jsx("p", { className: "sub", role: "alert", children: t.err }) : null,
-    /* @__PURE__ */ C.jsx("div", { onClick: (u) => {
+  return /* @__PURE__ */ _.jsxs("div", { className: "card jc-cal", children: [
+    /* @__PURE__ */ _.jsx("p", { className: "sub", children: t.live ? "点日期看当天日程，下面可新建。" : "还没连接后端：只显示本机例行与任务，不显示假日程。" }),
+    t.err ? /* @__PURE__ */ _.jsx("p", { className: "sub", role: "alert", children: t.err }) : null,
+    /* @__PURE__ */ _.jsx("div", { onClick: (u) => {
       const f = u.target;
       if (f.closest(".fc-event")) return;
       const d = f.closest("[data-date]"), h = d ? d.getAttribute("data-date") : null;
       h && (a(h.slice(0, 10)), r(null));
-    }, children: /* @__PURE__ */ C.jsx(
+    }, children: /* @__PURE__ */ _.jsx(
       Wp,
       {
         plugins: [XA, fS],
@@ -13137,29 +13136,29 @@ function gS({ snap: t, bridge: e }) {
         }
       }
     ) }),
-    /* @__PURE__ */ C.jsxs("h3", { className: "jc-sec-h", children: [
+    /* @__PURE__ */ _.jsxs("h3", { className: "jc-sec-h", children: [
       o,
       " 当天日程",
       o === s ? "（今天）" : ""
     ] }),
-    c.length ? c.map((u) => /* @__PURE__ */ C.jsx("div", { className: "set-row jc-wrap", children: /* @__PURE__ */ C.jsxs("div", { className: "tx", children: [
-      /* @__PURE__ */ C.jsxs("b", { children: [
+    c.length ? c.map((u) => /* @__PURE__ */ _.jsx("div", { className: "set-row jc-wrap", children: /* @__PURE__ */ _.jsxs("div", { className: "tx", children: [
+      /* @__PURE__ */ _.jsxs("b", { children: [
         Fs[u.kind],
         " · ",
         u.title
       ] }),
-      /* @__PURE__ */ C.jsx("small", { children: u.start.replace("T", " ").slice(0, 16) })
-    ] }) }, u.id)) : /* @__PURE__ */ C.jsx("div", { className: "jc-empty-line", children: "这一天没有日程。点下面新建日程，它会标到月历格里。" }),
-    n ? /* @__PURE__ */ C.jsxs("div", { className: "jc-detail-rows", role: "status", children: [
-      /* @__PURE__ */ C.jsxs("div", { className: "jc-detail-row", children: [
-        /* @__PURE__ */ C.jsx("span", { children: Fs[n.kind] }),
-        /* @__PURE__ */ C.jsx("b", { children: n.title })
+      /* @__PURE__ */ _.jsx("small", { children: u.start.replace("T", " ").slice(0, 16) })
+    ] }) }, u.id)) : /* @__PURE__ */ _.jsx("div", { className: "jc-empty-line", children: "这一天没有日程。点下面新建日程，它会标到月历格里。" }),
+    n ? /* @__PURE__ */ _.jsxs("div", { className: "jc-detail-rows", role: "status", children: [
+      /* @__PURE__ */ _.jsxs("div", { className: "jc-detail-row", children: [
+        /* @__PURE__ */ _.jsx("span", { children: Fs[n.kind] }),
+        /* @__PURE__ */ _.jsx("b", { children: n.title })
       ] }),
-      /* @__PURE__ */ C.jsxs("div", { className: "jc-detail-row", children: [
-        /* @__PURE__ */ C.jsx("span", { children: "时间" }),
-        /* @__PURE__ */ C.jsx("b", { children: n.start.replace("T", " ").slice(0, 16) })
+      /* @__PURE__ */ _.jsxs("div", { className: "jc-detail-row", children: [
+        /* @__PURE__ */ _.jsx("span", { children: "时间" }),
+        /* @__PURE__ */ _.jsx("b", { children: n.start.replace("T", " ").slice(0, 16) })
       ] }),
-      /* @__PURE__ */ C.jsx(
+      /* @__PURE__ */ _.jsx(
         "button",
         {
           type: "button",
@@ -13169,7 +13168,7 @@ function gS({ snap: t, bridge: e }) {
         }
       )
     ] }) : null,
-    e && /* @__PURE__ */ C.jsx(pS, { snap: t, bridge: e })
+    e && /* @__PURE__ */ _.jsx(pS, { snap: t, bridge: e })
   ] });
 }
 const Ls = /* @__PURE__ */ new Map();
@@ -13192,7 +13191,7 @@ function mS(t, e, n) {
       }
     i = Th(r), i._jcEl = r, Ls.set(t, i);
   }
-  return i.render(/* @__PURE__ */ C.jsx(gS, { snap: e, bridge: n })), !0;
+  return i.render(/* @__PURE__ */ _.jsx(gS, { snap: e, bridge: n })), !0;
 }
 export {
   mS as renderCalendarIsland

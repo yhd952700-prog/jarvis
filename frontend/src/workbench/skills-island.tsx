@@ -147,7 +147,7 @@ function BuiltinCards({ title, items, live, bridge }:
   if (!items.length) return null;
   return (<>
     <h3 className="jc-sec-h">{title}</h3>
-    {!live && <p className="sub">{title}默认开启（绿色），点开关可关、再点开，刷新不丢；还没连接后端时开关先存这台设备。</p>}
+    {!live && <p className="sub">还没连接后端，开关先存这台设备，刷新不丢。</p>}
     <div className="cards jc-builtin-compact">
       {items.map((it) => (
         <div className="card tap-card jc-builtin-card" key={it.kind + ":" + it.name}
@@ -329,6 +329,32 @@ function Drafts({ d, bridge }: { d: DraftSection; bridge: SkillsBridge }) {
   </>);
 }
 
+/* beauty6-b81 tool Chinese names (Hughes: names plain Chinese;
+   English id stays in detail/search, not the card title). */
+const TOOL_ZH: Record<string, string> = {
+  calculate: "计算器", base64_text: "Base64 编解码", hash_text: "文本摘要",
+  convert_units: "单位换算", timezone_time: "时区换算",
+  generate_uuid: "生成唯一编号", roman_numeral: "罗马数字",
+  make_slug: "标题转网址名", qrcode: "二维码",
+  knowledge_search: "搜知识库", knowledge_ingest: "存入知识库",
+  web_search: "联网搜索", browser_navigate: "浏览器打开链接",
+  browser_read: "读网页正文", browser_click: "浏览器点击",
+  browser_fill: "浏览器填表", browser_submit: "浏览器提交",
+  browser_wait: "浏览器等待", browser_tabs: "浏览器标签页",
+  browser_select: "浏览器下拉选择", browser_evidence: "浏览器证据包",
+  voice_transcribe: "语音转文字", voice_speak: "文字转语音",
+  deep_research: "深度研究", image_generate: "生成图片",
+  video_generate: "生成视频", ocr_tesseract: "图片识字",
+  media_convert_ffmpeg: "音视频转换", media_download_ytdlp: "下载音视频",
+  map_osm_search: "地点搜索", tts_piper: "本机朗读",
+  chart_echarts_spec: "生成图表", caldav_calendar_sync: "外部日历同步",
+  translate_argos: "离线翻译", image_pillow_process: "图片处理",
+  media_probe_ffprobe: "音视频信息", document_docx_text: "读 Word 文档",
+  data_openpyxl_read: "读 Excel 表格", data_sqlite_readonly: "读数据库",
+  backup_zip_create: "打包备份", network_http_probe: "网址探活",
+  notify_desktop: "桌面通知",
+};
+
 function SkillsPage({ snap, bridge }:
   { snap: SkillsSnapshot; bridge: SkillsBridge }) {
   const [q, setQ] = useState(snap.q);
@@ -445,7 +471,7 @@ function SkillsPage({ snap, bridge }:
               onKeyDown={(e) => { if (!e.repeat && e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { /* b58 */
                 e.preventDefault(); bridge.onToolDetail(t.name); } }}>
               <div className="jc-card-head">
-                <b className="jc-grow">{t.name}</b>
+                <b className="jc-grow">{TOOL_ZH[t.name] || t.name}</b>
                 <span className="chip">{t.grade} 档 · {t.riskLabel}</span>
                 {!t.available
                   ? <span className="chip">暂未开放</span>
@@ -477,14 +503,15 @@ function SkillsPage({ snap, bridge }:
       <BuiltinCards title="内置工具" items={snap.builtinTools}
         live={snap.live} bridge={bridge} />
       <h3 className="jc-sec-h">全部工具目录（{TOOL_CATALOG.length} 个）</h3>
-      <p className="sub">全部工具目录，连接后可开关。</p>
       <div className="cards">
         {TOOL_CATALOG.map((c) => (
           <div className="app-card" key={c[0]}>
-            <b>{c[0]}</b>
+            <b>{TOOL_ZH[c[0]] || c[0]} <small className="jc-tool-id">{c[0]}</small></b>
             <p>{c[2]}</p>
-            <span className="chip">{c[1]} 档</span>
-            <span className="chip">{c[3] ? "本机目录" : "暂未开放"}</span>
+            <div className="jc-card-acts jc-builtin-foot">
+              <span className="chip">{c[1]} 档</span>
+              <span className="chip">{c[3] ? "本机目录" : "暂未开放"}</span>
+            </div>
           </div>
         ))}
       </div>

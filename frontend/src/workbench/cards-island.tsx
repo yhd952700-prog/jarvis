@@ -269,13 +269,14 @@ function PushRow({ snap, bridge }: { snap: PushSnapshot; bridge: CardBridge }) {
     <>
       <div className="set-line jc-wrap">
         <div>
-          <b>系统推送（这台设备）</b> <span className={"set-state-badge" +
-            (snap.label === "已订阅" ? " on"
-              : snap.label.indexOf("拒绝") >= 0 ? " err"
-              : snap.label.indexOf("未接通") >= 0 ? " warn" : "")}>{snap.label}</span>
+          <b>系统推送（这台设备）</b>
           <span>{snap.detail}{snap.counts ? " " + snap.counts : ""}</span>
         </div>
         <div className="set-ctl">
+          <span className={"set-state-badge" +
+            (snap.label === "已订阅" ? " on"
+              : snap.label.indexOf("拒绝") >= 0 ? " err"
+              : snap.label.indexOf("未接通") >= 0 ? " warn" : "")}>{snap.label}</span>
           {snap.actions.map((a) => (
             <button key={a.act + a.text} className="set-btn"
               disabled={a.disabled || snap.busy}

@@ -689,15 +689,8 @@ export function VaultView({ snap, bridge }:
         <button type="button" className="chip"
           onClick={() => bridge.onAct("lock", "")}>锁定</button></>
       )) : null}
-      <button type="button" className="btn-p"
-        onClick={() => bridge.onAct("add", "")}>＋ 添加</button>
-    </div>
-    {(snap.posture || snap.keyring) ? (
-      <p className="sub" role="status">
-        {[snap.posture, snap.keyring].filter(Boolean).join("；")}</p>
-    ) : null}
-    <div style={rowFlex}>
-      <span>导入归属空间</span>
+      <span className="jc-grow" />
+      <span>导入归属</span>
       <OwnPick snap={{ cls: "vault-import-space", label: "导入归属空间",
         selected: snap.importSel,
         options: [{ value: "", label: "所有空间都能用" }].concat(
@@ -713,7 +706,13 @@ export function VaultView({ snap, bridge }:
       </label>
       <button type="button" className="chip"
         onClick={() => bridge.onAct("export", "")}>导出备份</button>
+      <button type="button" className="btn-p"
+        onClick={() => bridge.onAct("add", "")}>＋ 添加</button>
     </div>
+    {(snap.posture || snap.keyring) ? (
+      <p className="sub" role="status">
+        {[snap.posture, snap.keyring].filter(Boolean).join("；")}</p>
+    ) : null}
     <div style={rowFlex}>
       {snap.cats.map(([id, label]) => (
         <button type="button" key={id}
@@ -795,14 +794,14 @@ export function VaultView({ snap, bridge }:
     <div className="card" style={{ marginTop: "var(--sp-3)" }}>
       <b>连接服务</b>
       <p>凭据只写不回显，只发后端校验保存进保险库；归属空间在此选择（不选=所有空间都能用），Slack / WordPress 同此归属</p>
-      <div style={rowFlex}>
+      <div className="jc-vault-row" style={rowFlex}>
         <span>连接 Notion</span>
         <OwnPick snap={snap.connPick} />
         {tin("notionToken", "Notion 令牌（只写不回显）", true)}
         <button type="button" className="chip"
           onClick={() => tool("conn-notion", ["notionToken"])}>连接 Notion</button>
       </div>
-      <div style={rowFlex}>
+      <div className="jc-vault-row" style={rowFlex}>
         <span>连接 Slack</span>
         <span>令牌与签名密钥只写不回显</span>
         {tin("slackToken", "Slack 机器人令牌", true)}
@@ -811,7 +810,7 @@ export function VaultView({ snap, bridge }:
           onClick={() => tool("conn-slack",
             ["slackToken", "slackSecret"])}>连接 Slack</button>
       </div>
-      <div style={rowFlex}>
+      <div className="jc-vault-row" style={rowFlex}>
         <span>连接 WordPress</span>
         <span>应用密码只写不回显</span>
         {tin("wpSite", "WordPress 站点地址")}

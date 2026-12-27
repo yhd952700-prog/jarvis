@@ -246,11 +246,10 @@ function CalendarView({ snap, bridge }:
   const dayEvents = snap.events.filter((e) => e.start.slice(0, 10) === day);
   return (
     <div className="card jc-cal">
-      <div className="k">日历</div>
       <p className="sub">
         {snap.live
-          ? "月历格看本月日期，今天高亮，有日程的日期有标记；点日期看当天日程。下面可新建日程、看日程列表。"
-          : "还没连接后端：月历格照常显示本月与今天，只显示本机例行与任务，不显示假日程；连接后可新建日程。"}
+          ? "点日期看当天日程，下面可新建。"
+          : "还没连接后端：只显示本机例行与任务，不显示假日程。"}
       </p>
       {snap.err ? <p className="sub" role="alert">{snap.err}</p> : null}
       {/* Day click: @fullcalendar/interaction is not a dependency, so

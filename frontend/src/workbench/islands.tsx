@@ -336,7 +336,6 @@ function Chat({ snap, bridge }: { snap: ChatSnapshot; bridge: Bridge }) {
           <li className="empty-step-wait" title="先创建 CEO，再派第一个任务">
             <b>3</b>派第一个任务</li>
         </ol>
-        <button className="btn-p" onClick={() => bridge.onCreate()}>＋ 创建第一位员工</button>
       </div>
     );
   const rows: ChatRow[] = [];

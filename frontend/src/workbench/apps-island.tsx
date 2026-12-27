@@ -176,8 +176,6 @@ function AppsPage({ snap, bridge }:
         aria-label="搜索应用" value={q}
         onChange={(e) => { setQ(e.target.value);
           bridge.onSearch(e.target.value); }} />
-      <span className="jc-apps-st" aria-label="已连接数量">
-        已连接 {snap.connectedCount} 个</span>
       {[["all", "发现"], ["connected", "已连接"],
         ["attention", "需要处理"]].map((t) => (
         <button key={t[0]}
@@ -186,7 +184,8 @@ function AppsPage({ snap, bridge }:
           onClick={() => bridge.onFilter(t[0])}>{t[1]}</button>
       ))}
     </div>
-    <div className="jc-apps-pills">
+    <div className="jc-apps-pills" aria-label="按分类筛选">
+      <span className="jc-filter-lab">分类</span>
       <button className={"chip" + (snap.cat === "全部" ? " on" : "")}
         aria-pressed={snap.cat === "全部"}
         onClick={() => bridge.onCat("全部")}>全部 {snap.totalApps}</button>
