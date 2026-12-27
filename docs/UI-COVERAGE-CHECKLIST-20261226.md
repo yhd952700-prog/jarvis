@@ -374,3 +374,8 @@ NO-VISUAL-CHANGE: beauty6-b62 knowledge act in-flight guard only, shape unchange
 - [x] 真缺陷修（30类 文件/经营/生活，b59-b62 残留同类）：officeRun/dataRun/lifeRun/f16Run/intelRun 五处宿主 Run 助手全无 busy 状态，双击变更键（加批注/建签台账/登记监视/记录快照/建行程/录报价/设预算/加健康提醒/建撤销会话与钥匙/追加审计/加经验候选）每点直发异步调用重复执行。修五处唯一权威在途重入丢弃+人话提示、settle 双路清 busy 释放，fn 同步抛错改落失败文案不逃逸点击处理；新文案 en.json/en-dict 配套；守卫 test_beauty6_b63_cluster_busy 先红2后绿，b5x+b6x 守卫共66 passed --noconftest（高载标注，终态 CI）；sync 双入口 md5 一致+build:sw+build:en-dict（借 fix-b2 node_modules symlink 已撤）；形状不动。
 - [ ] 未验如实：真浏览器双击实测/截图（本地无浏览器二进制/Chromium 策略拦，待 CI artifact/软件渲染，不假装）；真后端/真账号；Windows/GPU；Hughes 视觉验收。
 NO-VISUAL-CHANGE: beauty6-b63 cluster act in-flight guards only, shape unchanged.
+
+## 第三十六批 beauty6-b64 审批/会话/共享话题防双击重复提交（2026-12-27）
+- [x] 真缺陷修（30类 审批/聊天，b59-b63 残留同类）：permDecideApproval 全无在途状态，双击批准或先批后拒竞态发两次决定；会话五键（改名/删除/压缩/撤回/结束）与共享话题三键（创建/发言/交接）只设 busy 从不检查，岛重渲禁用前第二点重复变更（重复话题/发言、双撤回）。修宿主唯一权威在途重入丢弃+人话提示、settle 双路释放；新文案 en.json/en-dict 配套；守卫 test_beauty6_b64_decide_busy 先红3后绿，b5x+b6x 守卫共70 passed --noconftest（高载标注，终态 CI）；sync 双入口 md5 一致+build:sw+build:en-dict（借 fix-b2 node_modules symlink 已撤）；形状不动。
+- [ ] 未验如实：真浏览器双击实测/截图（本地无浏览器二进制/Chromium 策略拦，待 CI artifact/软件渲染，不假装）；真后端/真账号；Windows/GPU；Hughes 视觉验收。
+NO-VISUAL-CHANGE: beauty6-b64 approval/session/room mutating-act in-flight guards only, shape unchanged.

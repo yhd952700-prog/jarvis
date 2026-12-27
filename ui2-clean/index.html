@@ -10392,7 +10392,7 @@ if(mhLive())setTimeout(mhSyncLive,300);
 /* ===== 权限审批模块接回（模块4）：live 走 /api/v2 权限中心真账；
    演示保持本地。保留边界恒 Hughes；敏感第六类对外发送/发布
    规则恒 ask（后端无统一开关，前端映射+明示）。 ===== */
-var permPendingApprovals=[];
+var permPendingApprovals=[];var permDecideBusy="";
 function permLive(){return !!(window.JarvisAdapter&&JarvisAdapter.live&&JarvisAdapter.getPermissionProfile)}
 var PERM_MODE_LABEL={inherit_global:"安全默认（继承全局）",all_open:"全部开放（权限范围；保留边界审批不变）",
  readonly:"只读与拟稿",custom:"自定义",template:"模板"};
@@ -10457,14 +10457,16 @@ function permApprovalCards(){
    reserved:!!(card.reserved_boundary||r.reserved)};
  });
 }
-function permDecideApproval(requestId,ok){
+function permDecideApproval(requestId,ok){/* beauty6-b64: drop re-entry while an approval decision is in flight; double-click or approve-then-reject fired two decisions */
  if(!permLive())return;
+ if(permDecideBusy){toast("上一条审批决定还在处理，请稍候，不要重复点。");return}
+ permDecideBusy=requestId;
  var r=permPendingApprovals.find(function(x){return x.request_id===requestId});
  var e=r?emp(r.agent_id):null;
  JarvisAdapter.decideApprovalRequest(requestId,ok,e?permSpaceOf(e):"")
  .then(function(){return permSyncApprovals()})
- .then(function(){renderAll();toast(ok?"已批准（后端已记录）":"已拒绝（后端已记录）")})
- .catch(function(err){toast("审批决定失败："+JarvisAdapter.errorText(err))});
+ .then(function(){permDecideBusy="";renderAll();toast(ok?"已批准（后端已记录）":"已拒绝（后端已记录）")})
+ .catch(function(err){permDecideBusy="";toast("审批决定失败："+JarvisAdapter.errorText(err))});
 }
 function permApplyForm(id,form){
  if(!permLive())return Promise.resolve(false);
@@ -10637,21 +10639,21 @@ function sessionBoot(){if(__sessionIsland)return __sessionIsland;
    sessionState.sessions=__sessionIsland.reconcileSessions(sessionState.sessions,pins);
    jcOpenSessionPanel();toast(pinned?"已置顶（本机偏好）":"已取消置顶")},
   onExport:id=>jcExportChat(id),
-  onRename:(id,title)=>{sessionState.busy=true;jcOpenSessionPanel();
+  onRename:(id,title)=>{/* beauty6-b64 */if(sessionState.busy){toast("上一条会话操作还在处理，请稍候，不要重复点。");return}sessionState.busy=true;jcOpenSessionPanel();
    JarvisAdapter.renameChatSession(id,title,curSpace()).then(()=>{sessionState.busy=false;
     toast("会话已改名（后端已确认）");jcOpenSessions()})
    .catch(e=>{sessionState.busy=false;sessionState.error="改名失败："+JarvisAdapter.errorText(e);jcOpenSessionPanel()})},
-  onDelete:id=>{if(!window.confirm("删除这个会话？后端历史会一并清空。"))return;
+  onDelete:id=>{/* beauty6-b64 */if(sessionState.busy){toast("上一条会话操作还在处理，请稍候，不要重复点。");return}if(!window.confirm("删除这个会话？后端历史会一并清空。"))return;
    sessionState.busy=true;jcOpenSessionPanel();
    JarvisAdapter.deleteChatSession(id,curSpace()).then(()=>{sessionState.busy=false;
     saveSessionPins(sessionPins().filter(x=>x!==id));toast("会话已删除（后端已确认）");jcOpenSessions()})
    .catch(e=>{sessionState.busy=false;sessionState.error="删除失败："+JarvisAdapter.errorText(e);jcOpenSessionPanel()})},
-  onCompact:id=>{sessionState.busy=true;sessionState.notice="";jcOpenSessionPanel();
+  onCompact:id=>{/* beauty6-b64 */if(sessionState.busy){toast("上一条会话操作还在处理，请稍候，不要重复点。");return}sessionState.busy=true;sessionState.notice="";jcOpenSessionPanel();
    JarvisAdapter.compactChatSession(id,curSpace()).then(r=>{sessionState.busy=false;
     sessionState.notice=r&&r.folded>0?("已压缩："+r.folded+" 条更早消息折进摘要（共 "+r.total_messages+" 条，历史保留）"):"无需压缩：已在最近保留窗口内";
     toast(sessionState.notice);jcOpenSessionPanel()})
    .catch(e=>{sessionState.busy=false;sessionState.error="压缩失败："+JarvisAdapter.errorText(e);jcOpenSessionPanel()})},
-  onUndoLast:id=>{if(!window.confirm("撤回最后一轮问答？历史与上下文会删除这一轮（工具副作用/审计/用量不撤回）。"))return;
+  onUndoLast:id=>{/* beauty6-b64 */if(sessionState.busy){toast("上一条会话操作还在处理，请稍候，不要重复点。");return}if(!window.confirm("撤回最后一轮问答？历史与上下文会删除这一轮（工具副作用/审计/用量不撤回）。"))return;
    sessionState.busy=true;sessionState.notice="";jcOpenSessionPanel();
    JarvisAdapter.undoLastTurn(id,curSpace()).then(r=>{sessionState.busy=false;
     sessionState.notice="已撤回上一轮（删 "+(r?r.removed:0)+" 条，剩 "+(r?r.remaining:0)+" 条）";
@@ -10659,7 +10661,7 @@ function sessionBoot(){if(__sessionIsland)return __sessionIsland;
     if(typeof liveHistLoaded!=="undefined")Object.keys(liveHistLoaded).forEach(k=>{liveHistLoaded[k]=false});
     jcViewSession(id)})
    .catch(e=>{sessionState.busy=false;sessionState.error="撤回失败："+JarvisAdapter.errorText(e);jcOpenSessionPanel()})},
-  onEnd:id=>{if(!window.confirm("结束这个会话？历史保留，之后不能再发送。"))return;
+  onEnd:id=>{/* beauty6-b64 */if(sessionState.busy){toast("上一条会话操作还在处理，请稍候，不要重复点。");return}if(!window.confirm("结束这个会话？历史保留，之后不能再发送。"))return;
    sessionState.busy=true;jcOpenSessionPanel();
    JarvisAdapter.endChatSession(id,curSpace()).then(()=>{sessionState.busy=false;
     toast("会话已结束（后端已确认），不能再发送");jcOpenSessions()})
@@ -10791,8 +10793,9 @@ window.jcOpenShared=function(){
   roomState.error="加载失败："+JarvisAdapter.errorText(e);
   jcOpenRoomPanel("共享话题")});
 };
-window.jcCreateShared=function(title,names){
+window.jcCreateShared=function(title,names){/* beauty6-b64 */
  if(!names||!names.length)return;
+ if(roomState.busy){toast("上一条共享话题操作还在处理，请稍候，不要重复点。");return}
  roomState.busy=true;roomState.error="";renderRoomIsland();
  JarvisAdapter.createSharedThread(title||("与"+curName2()+"的共享话题"),names)
   .then(function(t){roomState.busy=false;toast("共享话题已创建");
@@ -10816,16 +10819,18 @@ window.jcReadShared=function(id){
   roomState.error="加载失败："+JarvisAdapter.errorText(e);
   jcOpenRoomPanel("共享话题")});
 };
-window.jcSendShared=function(text){
+window.jcSendShared=function(text){/* beauty6-b64 */
  const cur=roomState.current;if(!cur||!text)return;
+ if(roomState.busy){toast("上一条共享话题操作还在处理，请稍候，不要重复点。");return}
  roomState.busy=true;roomState.error="";renderRoomIsland();
  JarvisAdapter.sendSharedThreadMessage(cur.id,cur.activeBot,text)
   .then(function(){roomState.busy=false;jcReadShared(cur.id)})
   .catch(function(e){roomState.busy=false;
    roomState.error="发言失败："+JarvisAdapter.errorText(e);renderRoomIsland()});
 };
-window.jcHandoffShared=function(toBot){
+window.jcHandoffShared=function(toBot){/* beauty6-b64 */
  const cur=roomState.current;if(!cur)return;
+ if(roomState.busy){toast("上一条共享话题操作还在处理，请稍候，不要重复点。");return}
  roomState.busy=true;roomState.error="";renderRoomIsland();
  JarvisAdapter.handoffSharedThread(cur.id,toBot)
   .then(function(){roomState.busy=false;toast("已交接给 "+toBot);jcReadShared(cur.id)})
