@@ -162,8 +162,11 @@ RULES: tuple[Rule, ...] = (
         "凭据字段明文",
         re.compile(
             r"(?i)(?<![A-Za-z0-9_])"
-            r"(?:password|passwd|client[_-]?secret)"
-            r"[\"']?\s*[=:]\s*[\"']?([^\s,;\"'）)}]{4,})"
+            r"(?:password|passwd|client[_-]?secret|otp[_-]?code|"
+            r"totp(?:[_-]?secret)?|pin[_-]?code|ssn|"
+            r"social[_-]?security(?:[_-]?number)?|"
+            r"seed[_-]?phrase|mnemonic(?:[_-]?phrase)?)"
+            r"[\"']?\s*(?:[=:]|%3[da]|\\u003[da])\s*[\"']?([^\s,;\"'）)}]{4,})"
         ),
         value_group=1,
     ),
@@ -188,8 +191,14 @@ RULES: tuple[Rule, ...] = (
         re.compile(
             r"\b(?:(?:sk|rk)_(?:live|test)_|hf_|glpat-|gh[pousr]_|xox[baprs]-|"
             r"AIza|npm_|pypi-|github_pat_|ATATT|whsec_|shp(?:at|ss|ca|pa)_|"
-            r"sq0(?:atp|csp)-|EAACEdEose0cBA)[A-Za-z0-9._-]{8,}"
+            r"sq0(?:atp|csp)-|EAACEdEose0cBA|lin_api_|ntn_|secret_|"
+            r"gl(?:rt|dt|soat|cbt|agent)-|do[oprt]_v1_|HRKU-|xprv)"
+            r"[A-Za-z0-9._-]{8,}"
             r"|\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}"
+            r"|\bpat[A-Za-z0-9]{14}\.[0-9a-f]{32,}"
+            r"|\bdp\.(?:st|pt|sa|scim|audit)\.[A-Za-z0-9._-]{16,}"
+            r"|\bhv[sb]\.[A-Za-z0-9._-]{16,}"
+            r"|\b[A-Za-z0-9_-]{24,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}"
             r"|\b1//0[A-Za-z0-9_-]{20,}|\bSK[0-9a-f]{32}\b"
         ),
     ),

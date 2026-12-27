@@ -59,7 +59,12 @@ from typing import Any, Dict, List, Tuple
 #: Google refresh/Twilio 厂商令牌、PGP 私钥块、空用户 URL 口令、
 #: Bearer 无空格与 Authorization ApiKey 方案此前三面全漏；
 #: 升版触发旧日志按新规则重扫一轮。
-REDACTION_VERSION = "13"
+#: v14（2026-12-27 redaction-check）：Linear/Notion/Airtable/Doppler/
+#: Vault/GitLab runner/DigitalOcean/Heroku/Discord bot/xprv 厂商令牌、
+#: 标注 otp/pin/totp/seed phrase/mnemonic/SSN、%3D 与 \u003d 编码
+#: 分隔符、全角字母与零宽字符规避此前三面全漏；evil 子类钩子崩且
+#: secret 外抛。升版触发旧日志按新规则重扫一轮。
+REDACTION_VERSION = "14"
 
 REDACTED = "***REDACTED***"
 USER_PLACEHOLDER = "<用户>"
@@ -76,13 +81,33 @@ def _text_or_none(value) -> str | None:
     list/dict 里藏着的秘密被 str() 化后既可能残留、又会把结构伪装成文本；
     脱敏方向读空、自检方向读「不可扫描」，两边都 fail-closed。
     """
-    if isinstance(value, str):
+    if type(value) is str:
         return value
-    if isinstance(value, (bytes, bytearray)):
+    if type(value) in (bytes, bytearray):
         return bytes(value).decode("utf-8", "replace")
     if isinstance(value, os.PathLike):
-        return os.fspath(value) if isinstance(os.fspath(value), str) else None
+        try:
+            path = os.fspath(value)
+        except Exception:  # noqa: BLE001 - evil __fspath__ 钩子不跑出原文
+            return None
+        return path if type(path) is str else None
     return None
+
+
+#: 规避视图归一：零宽字符剥离、全角字母/数字/等号/冒号折半角。
+#: 只影响脱敏/自检判定，良性全角英文折半角可接受（PII 层同口径）。
+_EVASION_TABLE = {0xFF10 + i: str(i) for i in range(10)}
+_EVASION_TABLE.update({0xFF21 + i: chr(0x41 + i) for i in range(26)})
+_EVASION_TABLE.update({0xFF41 + i: chr(0x61 + i) for i in range(26)})
+_EVASION_TABLE[0xFF1D] = "="
+_EVASION_TABLE[0xFF1A] = ":"
+_ZERO_WIDTH = "\u200b\u200c\u200d\u2060\ufeff"
+
+
+def _normalize_evasion(text: str) -> str:
+    if any(c in text for c in _ZERO_WIDTH):
+        text = "".join(c for c in text if c not in _ZERO_WIDTH)
+    return text.translate(_EVASION_TABLE)
 
 
 # --------------------------------------------------------------------------- #
@@ -254,8 +279,17 @@ _KV_SECRET = re.compile(
     r"signing[_-]?key|private[_-]?key|client[_-]?secret|refresh[_-]?token|"
     r"access[_-]?token|session[_-]?token|id[_-]?token|recovery[_-]?code|"
     r"passphrase|pass[_-]?phrase|token|password|passwd|pwd|cookie|authorization|"
-    r"credential|secret|key)\s*[\"']?\s*[=:：＝]\s*)"
+    r"otp[_-]?code|totp(?:[_-]?secret)?|pin[_-]?code|ssn|"
+    r"social[_-]?security(?:[_-]?number)?|"
+    r"credential|secret|key)\s*[\"']?\s*"
+    r"(?:[=:：＝]|%3[da]|\\u003[da])\s*)"
     r"(\"[^\"]*\"|'[^']*'|[^\s,;\"'）)]+)"
+)
+
+# 助记词/种子短语是多词值，通用 kv 只吃第一词会残留其余词；整行遮。
+_SEED_PHRASE = re.compile(
+    r"(?i)((?<![A-Za-z0-9_])(?:seed[_-]?phrase|mnemonic(?:[_-]?phrase)?)"
+    r"\s*[\"']?\s*(?:[=:：＝]|%3[da]|\\u003[da])\s*)[^\r\n]+"
 )
 
 #: ``Cookie`` / ``Set-Cookie`` 是整行多段 ``name=value; name=value``，通用
@@ -320,6 +354,23 @@ _SECRET_PATTERNS: Tuple[Tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\b(EAACEdEose0cBA[A-Za-z0-9]{10,})"), "EAAC***REDACTED***"),
     (re.compile(r"\b(1//0[A-Za-z0-9_-]{20,})"), REDACTED),
     (re.compile(r"\b(SK[0-9a-f]{32})\b"), "SK***REDACTED***"),
+    # Linear/Notion/Airtable/Doppler/Vault/GitLab runner/DigitalOcean/
+    # Heroku/Discord bot/BIP32 xprv 厂商令牌。
+    (re.compile(r"\b(lin_api_[A-Za-z0-9]{20,})"), "lin_api_***REDACTED***"),
+    (re.compile(r"\b(ntn_[A-Za-z0-9]{20,})"), "ntn_***REDACTED***"),
+    (re.compile(r"\b(secret_[A-Za-z0-9]{32,})"), "secret_***REDACTED***"),
+    (re.compile(r"\b(pat[A-Za-z0-9]{14}\.[0-9a-f]{32,})"), "pat***REDACTED***"),
+    (re.compile(r"\b(dp\.(?:st|pt|sa|scim|audit)\.[A-Za-z0-9._-]{16,})"),
+     "dp.***REDACTED***"),
+    (re.compile(r"\b(hv[sb]\.[A-Za-z0-9._-]{16,})"), "hv***REDACTED***"),
+    (re.compile(r"\b(gl(?:rt|dt|soat|cbt|agent)-[A-Za-z0-9._-]{16,})"),
+     "gl***REDACTED***"),
+    (re.compile(r"\b(do[oprt]_v1_[0-9a-f]{32,})"), "do***REDACTED***"),
+    (re.compile(r"\b(HRKU-[0-9a-fA-F-]{20,})"), "HRKU-***REDACTED***"),
+    (re.compile(r"\b([A-Za-z0-9_-]{24,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,})"),
+     REDACTED),
+    (re.compile(r"\b(xprv[A-Za-z0-9]{50,})"), "xprv***REDACTED***"),
+    (_SEED_PHRASE, rf"\1{REDACTED}"),
     (re.compile(r"\b(AIza[0-9A-Za-z_\-]{20,})"), "AIza***REDACTED***"),
     (re.compile(r"\b(gsk_[A-Za-z0-9]{16,})"), "gsk_***REDACTED***"),
     (re.compile(r"\b(gh[pousr]_[A-Za-z0-9]{16,})"), "gh***REDACTED***"),
@@ -367,6 +418,7 @@ def redact_text(text: str) -> str:
     out = _text_or_none(text)
     if not out:
         return ""
+    out = _normalize_evasion(out)
     for pattern, replacement in _SECRET_PATTERNS:
         out = pattern.sub(replacement, out)
     out = _EMAIL_PATTERN.sub(EMAIL_PLACEHOLDER, out)
@@ -481,6 +533,24 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ("密钥或令牌", re.compile(r"\bEAACEdEose0cBA[A-Za-z0-9]{10,}")),
     ("密钥或令牌", re.compile(r"\b1//0[A-Za-z0-9_-]{20,}")),
     ("密钥或令牌", re.compile(r"\bSK[0-9a-f]{32}\b")),
+    ("密钥或令牌", re.compile(r"\blin_api_[A-Za-z0-9]{20,}")),
+    ("密钥或令牌", re.compile(r"\bntn_[A-Za-z0-9]{20,}")),
+    ("密钥或令牌", re.compile(r"\bsecret_[A-Za-z0-9]{32,}")),
+    ("密钥或令牌", re.compile(r"\bpat[A-Za-z0-9]{14}\.[0-9a-f]{32,}")),
+    ("密钥或令牌", re.compile(r"\bdp\.(?:st|pt|sa|scim|audit)\.[A-Za-z0-9._-]{16,}")),
+    ("密钥或令牌", re.compile(r"\bhv[sb]\.[A-Za-z0-9._-]{16,}")),
+    ("密钥或令牌", re.compile(r"\bgl(?:rt|dt|soat|cbt|agent)-[A-Za-z0-9._-]{16,}")),
+    ("密钥或令牌", re.compile(r"\bdo[oprt]_v1_[0-9a-f]{32,}")),
+    ("密钥或令牌", re.compile(r"\bHRKU-[0-9a-fA-F-]{20,}")),
+    ("密钥或令牌", re.compile(r"\b[A-Za-z0-9_-]{24,}\.[A-Za-z0-9_-]{6}\.[A-Za-z0-9_-]{27,}")),
+    ("密钥或令牌", re.compile(r"\bxprv[A-Za-z0-9]{50,}")),
+    (
+        "密钥或令牌",
+        re.compile(
+            r"(?i)(?<![A-Za-z0-9_])(?:seed[_-]?phrase|mnemonic(?:[_-]?phrase)?)"
+            r"\s*[\"']?\s*(?:[=:：＝]|%3[da]|\\u003[da])\s*" + _BENIGN_VALUE
+        ),
+    ),
     ("密钥或令牌", re.compile(r"\bAIza[0-9A-Za-z_\-]{20,}")),
     ("密钥或令牌", re.compile(r"\bgsk_[A-Za-z0-9]{16,}")),
     ("密钥或令牌", re.compile(r"\bgh[pousr]_[A-Za-z0-9]{16,}")),
@@ -521,8 +591,11 @@ _LEAK_FEATURES: Tuple[Tuple[str, re.Pattern[str]], ...] = (
             r"(?:aws[_-]?)?secret[_-]?access[_-]?key|azure[_-]?key|subscription[_-]?key|"
             r"integrity[_-]?key|account[_-]?key|shared[_-]?access[_-]?signature|"
             r"signing[_-]?key|private[_-]?key|token|password|passwd|pwd|"
+            r"otp[_-]?code|totp(?:[_-]?secret)?|pin[_-]?code|ssn|"
+            r"social[_-]?security(?:[_-]?number)?|"
             r"client[_-]?secret|refresh[_-]?token|session[_-]?token|cookie|key)\s*"
-            r"[\"']?\s*[=:：＝]\s*" + _BENIGN_VALUE + r"\S{4,}"
+            r"[\"']?\s*(?:[=:：＝]|%3[da]|\\u003[da])\s*"
+            + _BENIGN_VALUE + r"\S{4,}"
         ),
     ),
     # URL 查询参数里的凭据（``?key=`` / ``&sig=`` ...）。脱敏后值是
@@ -582,7 +655,7 @@ def leak_violations(text: str) -> List[str]:
     body = _text_or_none(text)
     if body is None:
         return ["不可扫描"] if text else []
-    text = body
+    text = _normalize_evasion(body)
     if not text:
         return []
     found: List[str] = []
@@ -607,8 +680,16 @@ def log_fingerprint(value: object) -> str:
     """
     if value is None:
         return "none"
-    raw = (bytes(value) if isinstance(value, (bytes, bytearray, memoryview))
-           else str(value).encode("utf-8", "replace"))
+    if type(value) in (bytes, bytearray, memoryview):
+        raw = bytes(value)
+    elif type(value) in (str, int, float, bool):
+        raw = str(value).encode("utf-8", "replace")
+    elif isinstance(value, os.PathLike):
+        path = _text_or_none(value)
+        raw = (path or type(value).__name__).encode("utf-8", "replace")
+    else:
+        # evil 子类钩子不跑，只按类型名指纹，原文不进日志也不外抛。
+        raw = type(value).__name__.encode("utf-8", "replace")
     if not raw:
         return "empty"
     return "sha256:" + hashlib.sha256(raw).hexdigest()[:12]
@@ -637,12 +718,13 @@ __all__ = [
 _SECRET_KEY_TOKENS = frozenset({
     "key", "pwd", "passwd", "auth", "private", "cookie", "secret",
     "token", "password", "passphrase", "credential", "credentials",
-    "authorization", "bearer", "otp", "pin", "dsn",
+    "authorization", "bearer", "otp", "pin", "dsn", "totp",
+    "mnemonic", "seed", "ssn",
 })
 _SECRET_KEY_SUBSTRINGS = (
     "secret", "token", "password", "passphrase", "credential",
     "authorization", "cookie", "apikey", "privatekey", "accesskey",
-    "clientsecret",
+    "clientsecret", "seedphrase", "socialsecurity",
 )
 
 
@@ -665,17 +747,17 @@ def _is_secret_key(key: str) -> bool:
 def _redact_value(value: Any, depth: int, seen: frozenset) -> Any:
     if depth > 20 or id(value) in seen:
         return "[REDACTED]"
-    if isinstance(value, dict):
+    if type(value) is dict:
         seen = seen | {id(value)}
         out: Dict[str, Any] = {}
         for k, v in value.items():
-            if not isinstance(k, str):
+            if type(k) is not str:
                 continue
             clean_key = redact_text(k)
             out[clean_key] = "[REDACTED]" if _is_secret_key(k) else _redact_value(
                 v, depth + 1, seen)
         return out
-    if isinstance(value, (list, tuple, set, frozenset)):
+    if type(value) in (list, tuple, set, frozenset):
         seen = seen | {id(value)}
         return [_redact_value(v, depth + 1, seen) for v in value]
     text = _text_or_none(value)
@@ -684,7 +766,10 @@ def _redact_value(value: Any, depth: int, seen: frozenset) -> Any:
         if len(cleaned) > 512:
             cleaned = cleaned[:128] + "...[truncated]"
         return cleaned
-    return value
+    if type(value) in (int, float, bool) or value is None:
+        return value
+    # evil 子类/未知对象不原样骑行，钩子不跑。
+    return "[REDACTED]"
 
 
 def redact_secrets(details: Dict[str, Any]) -> Dict[str, Any]:
@@ -699,7 +784,7 @@ def redact_secrets(details: Dict[str, Any]) -> Dict[str, Any]:
     to 128 + '...[truncated]'. Non-dict input / non-string keys are
     shape-judged away instead of crashing the audit path.
     """
-    if not isinstance(details, dict):
+    if type(details) is not dict:
         return {}
     return _redact_value(details, 0, frozenset())
 
@@ -900,6 +985,10 @@ def pii_violations(text: str) -> List[str]:
         found.append("银行卡")
     if _PHONE_RE.search(text):
         found.append("电话")
+    # 标注式 SSN（无标注九位串歧义大，只认标签后的值）。
+    if re.search(r"(?i)(?:ssn|social[_-]?security(?:[_-]?number)?)"
+                 r"\s*[\"']?\s*[=:：]\s*\d{3}-\d{2}-\d{4}", text):
+        found.append("身份证")
     # 自检独立编写：邮箱/护照/地址不复用脱敏正则，只认同类形态。
     if re.search(r"[\w.+-]+[\t\r\n]*@[\t\r\n]*[A-Za-z0-9.-]+"
                  r"[\t\r\n]*\.[\t\r\n]*[A-Za-z]{2,}", text):
@@ -936,18 +1025,20 @@ def _is_pii_key(key: str) -> bool:
     tokens = [t for t in re.split(r"[^a-z0-9]+", key.lower()) if t]
     if any(t in _PII_KEY_TOKENS for t in tokens):
         return True
+    if tokens[:2] == ["social", "security"]:
+        return True
     return "name" in tokens and tokens[0] not in _NAME_KEY_EXEMPT_PREFIX
 
 
 def _numeric_pii_placeholder(value: Any) -> str | None:
     """数值形态的电话/身份证/银行卡同样是 PII（良性键下也不骑行）。"""
-    if isinstance(value, bool):
+    if type(value) is bool:
         return None
-    if isinstance(value, float):
+    if type(value) is float:
         if not value.is_integer():
             return None
         value = int(value)
-    if not isinstance(value, int) or value < 0:
+    if type(value) is not int or value < 0:
         return None
     digits = str(value)
     if re.fullmatch(r"1[3-9]\d{9}", digits):
@@ -967,29 +1058,31 @@ def redact_pii_obj(obj: Any, _depth: int = 0, _seen: frozenset = frozenset()) ->
     不改原对象（返回新结构）。"""
     if _depth > 20 or id(obj) in _seen:
         return REDACTED
-    if isinstance(obj, dict):
+    if type(obj) is dict:
         seen = _seen | {id(obj)}
         out: Dict[Any, Any] = {}
         for key, value in obj.items():
-            if isinstance(key, str):
+            if type(key) is str:
                 clean_key = redact_pii_text(key)
-            elif isinstance(key, (bytes, bytearray)):
+            elif type(key) in (bytes, bytearray):
                 clean_key = redact_pii_text(bytes(key))
-            elif isinstance(key, (tuple, frozenset)):
+            elif type(key) in (tuple, frozenset):
                 clean_key = tuple(
                     redact_pii_obj(item, _depth + 1, seen) for item in key)
             elif _numeric_pii_placeholder(key) is not None:
                 clean_key = _numeric_pii_placeholder(key)
-            else:
+            elif type(key) in (int, float, bool) or key is None:
                 clean_key = key
-            if isinstance(key, str) and (
+            else:
+                clean_key = REDACTED
+            if type(key) is str and (
                 _is_secret_key(key) or _is_pii_key(key)
             ):
                 out[clean_key] = REDACTED
             else:
                 out[clean_key] = redact_pii_obj(value, _depth + 1, seen)
         return out
-    if isinstance(obj, (list, tuple, set, frozenset)):
+    if type(obj) in (list, tuple, set, frozenset):
         seen = _seen | {id(obj)}
         return [redact_pii_obj(v, _depth + 1, seen) for v in obj]
     placeholder = _numeric_pii_placeholder(obj)
@@ -998,4 +1091,7 @@ def redact_pii_obj(obj: Any, _depth: int = 0, _seen: frozenset = frozenset()) ->
     text = _text_or_none(obj)
     if text is not None:
         return redact_pii_text(text)
-    return obj
+    if type(obj) in (int, float, bool) or obj is None:
+        return obj
+    # evil 子类/未知对象不原样骑行，钩子不跑。
+    return REDACTED
