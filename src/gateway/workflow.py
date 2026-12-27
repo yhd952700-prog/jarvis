@@ -36,6 +36,13 @@ from src.workflow.store import RUN_STATUSES, get_workflow_store
 
 from .idempotency import idempotent_response
 from src.common.bool_value import parse_bool
+from src.common.workflow_value import (
+    owners_or_none,
+    workflow_graph_out,
+    workflow_http_error_parts,
+    workflow_space_or_none,
+    workflow_version_or_none,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +78,9 @@ def _owners_for(viewer: Any) -> Optional[List[str]]:
     real = _as_viewer(viewer)
     if real is None:
         return None
-    owners = {real.principal, *[str(item) for item in (real.subtree or ())]}
+    subtree = owners_or_none(real.subtree) or []
+    principal = real.principal if isinstance(real.principal, str) else ""
+    owners = {principal, *subtree}
     if real.standalone:
         owners.add(default_account_id())
     return sorted(item for item in owners if item)
@@ -83,7 +92,7 @@ def _viewer_identity(viewer: Any) -> str:
     real = _as_viewer(viewer)
     if real is None:
         return ""
-    return str(real.principal or "")
+    return real.principal if isinstance(real.principal, str) else ""
 
 
 def _is_root(viewer: Any) -> bool:
@@ -109,8 +118,7 @@ def _run_space_ok(viewer: Any, run: Dict[str, Any]) -> bool:
 
 
 def _definition_space_id(record: Dict[str, Any]) -> str:
-    definition = record.get("definition") or {}
-    return str(definition.get("space_id") or "").strip()
+    return workflow_graph_out(record.get("definition"))["space_id"]
 
 
 def _definition_space_ok(viewer: Any, record: Dict[str, Any]) -> bool:
@@ -127,7 +135,13 @@ def _claim_space(viewer: Any, payload: Dict[str, Any],
     非成员自报他 Space 与不存在同形 404（不泄漏存在性）；
     返回经成员门确认的 space_id（空 = 无 Space 定义）。
     """
-    claimed = str(payload.pop("space_id", "") or "").strip() or fallback
+    judged = workflow_space_or_none(payload.pop("space_id", ""))
+    if judged is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "workflow_not_found", "message": "流程不存在"},
+        )
+    claimed = judged or fallback
     if claimed and not _run_space_ok(viewer, {"space_id": claimed}):
         raise HTTPException(
             status_code=404,
@@ -146,9 +160,7 @@ def _visible_space_ids(viewer: Any):
 def _http_from(exc: Exception) -> HTTPException:
     if isinstance(exc, CodedError):
         return exc.http_exception()
-    status_code = int(getattr(exc, "status_code", 500) or 500)
-    code = str(getattr(exc, "code", "workflow_failed") or "workflow_failed")
-    message = str(getattr(exc, "detail", None) or getattr(exc, "message", "") or exc)
+    status_code, code, message = workflow_http_error_parts(exc)
     return HTTPException(status_code=status_code, detail={"code": code, "message": message})
 
 
@@ -169,57 +181,74 @@ def _stamp_times(item: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _definition_summary(record: Dict[str, Any]) -> Dict[str, Any]:
-    definition = record.get("definition") or {}
-    nodes = definition.get("nodes") or []
-    triggers = definition.get("triggers") or []
+    graph = workflow_graph_out(record.get("definition"))
+    version = workflow_version_or_none(record.get("version"))
     item = {
-        "def_id": record["def_id"],
-        "name": record.get("name", ""),
-        "description": record.get("description", ""),
+        "def_id": record["def_id"] if isinstance(
+            record.get("def_id"), str) else "",
+        "name": record.get("name") if isinstance(
+            record.get("name"), str) else "",
+        "description": record.get("description") if isinstance(
+            record.get("description"), str) else "",
         "enabled": parse_bool(record.get("enabled", True), True),
-        "version": int(record.get("version") or 1),
-        "owner_account_id": record.get("owner_account_id", ""),
-        "created_by": record.get("created_by", ""),
+        "version": version if version is not None else 1,
+        "owner_account_id": record.get("owner_account_id") if isinstance(
+            record.get("owner_account_id"), str) else "",
+        "created_by": record.get("created_by") if isinstance(
+            record.get("created_by"), str) else "",
         "created_at": record.get("created_at"),
         "updated_at": record.get("updated_at"),
-        "node_count": len(nodes),
-        "node_types": sorted({str(node.get("type")) for node in nodes if node.get("type")}),
-        "edge_count": len(definition.get("edges") or []),
-        "triggers": triggers,
-        "nodes": nodes,
-        "edges": definition.get("edges") or [],
-        "variables": definition.get("variables") or {},
+        "node_count": len(graph["nodes"]),
+        "node_types": graph["node_types"],
+        "edge_count": len(graph["edges"]),
+        "triggers": graph["triggers"],
+        "nodes": graph["nodes"],
+        "edges": graph["edges"],
+        "variables": graph["variables"],
         # 图编辑往返凭据：schema/space 绑定随定义下发，前端只透传。
-        "schema_version": int(definition.get("schema_version") or 1),
-        "space_id": str(definition.get("space_id") or ""),
+        "schema_version": graph["schema_version"],
+        "space_id": graph["space_id"],
     }
     return _stamp_times(item)
 
 
 def _run_summary(run: Dict[str, Any]) -> Dict[str, Any]:
-    definition = run.get("definition") or {}
+    graph = workflow_graph_out(run.get("definition"))
+
+    def _text(key: str, default: str = "") -> str:
+        value = run.get(key)
+        return value if isinstance(value, str) else default
+
+    def _dict(key: str) -> Dict[str, Any]:
+        value = run.get(key)
+        return value if isinstance(value, dict) else {}
+
+    version = workflow_version_or_none(run.get("def_version"))
     return _stamp_times(
         {
-            "run_id": run["run_id"],
-            "def_id": run.get("def_id", ""),
-            "def_version": run.get("def_version", 1),
-            "name": run.get("name", ""),
-            "status": run.get("status", ""),
-            "outcome": run.get("outcome", ""),
-            "trigger_type": run.get("trigger_type", "manual"),
-            "trigger_payload": run.get("trigger_payload") or {},
-            "inputs": run.get("inputs") or {},
-            "owner_account_id": run.get("owner_account_id", ""),
-            "submitted_by": run.get("submitted_by", ""),
-            "space_id": run.get("space_id", ""),
-            "durable_state": run.get("durable_state", ""),
-            "current_node_id": run.get("current_node_id"),
-            "error": run.get("error"),
-            "error_code": run.get("error_code"),
+            "run_id": _text("run_id"),
+            "def_id": _text("def_id"),
+            "def_version": version if version is not None else 1,
+            "name": _text("name"),
+            "status": _text("status"),
+            "outcome": _text("outcome"),
+            "trigger_type": _text("trigger_type", "manual") or "manual",
+            "trigger_payload": _dict("trigger_payload"),
+            "inputs": _dict("inputs"),
+            "owner_account_id": _text("owner_account_id"),
+            "submitted_by": _text("submitted_by"),
+            "space_id": workflow_space_or_none(run.get("space_id")) or "",
+            "durable_state": _text("durable_state"),
+            "current_node_id": run.get("current_node_id") if isinstance(
+                run.get("current_node_id"), str) else None,
+            "error": run.get("error") if isinstance(
+                run.get("error"), str) else None,
+            "error_code": run.get("error_code") if isinstance(
+                run.get("error_code"), str) else None,
             "created_at": run.get("created_at"),
             "started_at": run.get("started_at"),
             "finished_at": run.get("finished_at"),
-            "node_count": len(definition.get("nodes") or []),
+            "node_count": len(graph["nodes"]),
         }
     )
 

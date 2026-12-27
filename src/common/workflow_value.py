@@ -113,6 +113,11 @@ def workflow_segment_or_none(value: Any) -> int:
     return judged if judged is not None else 0
 
 
+def workflow_segment_strict_or_none(value: Any) -> Optional[int]:
+    """Write-face segment: true bounded int only, garbage None."""
+    return step_int_or_none(value, 0, WORKFLOW_SEGMENT_MAX)
+
+
 def workflow_payload_or_none(
         value: Any) -> Optional[Dict[str, Any]]:
     """Dict payload of bounded strict JSON; None reads empty."""
@@ -291,3 +296,78 @@ def workflow_trigger_out(row: Dict[str, Any]) -> Dict[str, Any]:
     for key in ("last_fired_at", "next_due_at", "updated_at"):
         _clean_epoch(item, key)
     return item
+
+
+WORKFLOW_NODES_MAX = 200
+WORKFLOW_EDGES_MAX = 400
+WORKFLOW_SPACE_MAX_CHARS = 200
+
+
+def workflow_space_or_none(value: Any) -> Optional[str]:
+    """Bounded single-token Space id; "" reads unbound, garbage None."""
+    if value is None:
+        return ""
+    text = step_label_or_none(value)
+    if text is None or len(text) > WORKFLOW_SPACE_MAX_CHARS \
+            or any(char.isspace() for char in text):
+        return None
+    return text
+
+
+def _dict_rows(value: Any, cap: int) -> List[Dict[str, Any]]:
+    if not isinstance(value, list):
+        return []
+    return [row for row in value[:cap] if isinstance(row, dict)]
+
+
+def workflow_graph_out(definition: Any) -> Dict[str, Any]:
+    """Clean graph presentation of a stored definition; never rewrites.
+
+    Non-dict definition / non-list nodes crashed the gateway
+    summary (``.get`` on list/str rows), garbage version /
+    schema_version crashed ``int()``, and container space_id
+    rode out as its repr identity.  Caps mirror the TS core.
+    """
+    graph = definition if isinstance(definition, dict) else {}
+    nodes = []
+    for row in _dict_rows(graph.get("nodes"), WORKFLOW_NODES_MAX):
+        node = dict(row)
+        judged_type = step_label_or_none(node.get("type"))
+        node["type"] = judged_type if judged_type and \
+            len(judged_type) <= 128 else ""
+        nodes.append(node)
+    edges = _dict_rows(graph.get("edges"), WORKFLOW_EDGES_MAX)
+    triggers = _dict_rows(graph.get("triggers"), WORKFLOW_TRIGGERS_MAX)
+    variables = graph.get("variables")
+    node_types = sorted({
+        judged for node in nodes
+        if (judged := step_label_or_none(node.get("type")))
+        and len(judged) <= 128})
+    schema = workflow_version_or_none(graph.get("schema_version"))
+    space = workflow_space_or_none(graph.get("space_id"))
+    return {
+        "nodes": nodes, "edges": edges, "triggers": triggers,
+        "variables": variables if isinstance(variables, dict) else {},
+        "node_types": node_types,
+        "schema_version": schema if schema is not None else 1,
+        "space_id": space or "",
+    }
+
+
+def workflow_http_error_parts(
+        exc: Any) -> Tuple[int, str, str]:
+    """Judged (status, code, message) for a non-coded failure.
+
+    Garbage status_code crashed ``int()`` in the error path
+    itself, a huge status rode out verbatim, and the exception
+    text (secret-bearing) was echoed to the client.  Coded
+    errors keep their own judged surface upstream; anything
+    else reads a neutral 500 unless it carries a true bounded
+    status and label code.
+    """
+    status = step_int_or_none(getattr(exc, "status_code", None), 400, 599)
+    code = step_label_or_none(getattr(exc, "code", None))
+    if not code or len(code) > 128 or any(c.isspace() for c in code):
+        code = "workflow_failed"
+    return (status if status is not None else 500, code,
+            "工作流操作失败")

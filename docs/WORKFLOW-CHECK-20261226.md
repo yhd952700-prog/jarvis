@@ -103,3 +103,47 @@ step-check、审批面归审批核查，未重做。
 残留：存量坏行不回写（删数据待 Hughes 批）；bridge 回包
 dict 内字段形状归执行层各面。未验：CI 终态、全量 conftest、
 常驻旧树、真 durable/真账号。
+
+## 续批 c（2026-12-27）网关呈现 / Activepieces / durable 残留面
+
+范围：`gateway/workflow` summary/http 翻译/claim_space/owners、
+Activepieces piece-http 适配入口与回包、durable segment/id。
+store 本体（首批）、引擎执行（续批 b）、step/scheduler 未重做，
+探针先实证。判定扩唯一权威 `src/common/workflow_value.py`
+（graph_out/space/http_error_parts/segment_strict）；HTTP 头/
+方法/URL/params/timeout 委托 `http_value` 既有唯一权威。
+
+真缺陷与修复：
+
+1. **网关 summary 崩/骑行**：definition 非 dict、nodes 非 dict 行、
+   version/schema_version 容器让 list/get 定义与运行 500；
+   inputs/trigger_payload 非 dict、容器 name/space repr 上屏。
+   现 graph 清洗（节点/连线/触发器 dict 行封顶 200/400/200
+   镜像 TS 核心、type 判定、space 判定），文本/字典字段判定。
+2. **错误翻译崩/回吐**：`status_code="banana"` 在错误路径
+   `int()` 再崩、99999 照出、异常原文（含 secret）回吐客户端。
+   现判定 status 400–599/code 标签，余中性 500；CodedError
+   既有判定面不变。claim_space 容器 space_id str() 成 repr
+   身份、天文长度照收，现判定拒绝同形 404；owners 子树裸串
+   逐字拆、容器条目 str() 化，现委托 owners_or_none。
+3. **Activepieces 入口无判定**：headers 非 dict 崩、容器键/值
+   str() 成 repr 头、百万字头照发、url 容器崩、runtime 容器
+   bin 崩、method/agent/account 容器 str() 化、timeout 垃圾
+   深处崩、query_params 非 dict 照进审批参数、decision 非 dict
+   /allowed 假值、result status 垃圾 int() 崩、子进程错误原文
+   回吐。现入口全判定（策略判定前移至账号查询之前，垃圾零
+   触达授权面），头数/值长封顶，allowed 只认真 True，status
+   判定 0–599，错误中性。
+4. **durable segment/id**：segment 字符串/bool/float/天文值
+   int() 崩或截断成假分段，id 校验错误回吐容器 repr（含
+   secret），parse 天文 segment 照收。现 segment 严格有界
+   真整数，id 只认真文本且错误不回吐，parse 封顶。
+
+验证：守卫 `tests/test_workflow_check_c_20261227.py` 先红 5
+后绿 5；+首批/续批 b 守卫 14 passed；workflow api+engine+
+engine_durable 回归 24 passed 8 skipped（`--noconftest`
+高载标注，终态以 CI 为准）；ruff F,E9 净。
+
+残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+
+清单+CI 绿轮）；piece 真子进程/真账号、CI 终态、全量
+conftest、常驻旧树、Windows 真机未验。

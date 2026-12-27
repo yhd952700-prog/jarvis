@@ -58,6 +58,14 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 from urllib.parse import urlparse
 
+from src.common.http_value import (
+    http_headers_or_raise,
+    http_method_or_raise,
+    http_params_or_raise,
+    http_timeout_or_raise,
+    http_url_or_raise,
+)
+from src.common.workflow_value import workflow_label_or_none
 from src.company_space import IsolationError, SpaceContext
 from src.company_space.roles import SPACE_WRITE_ROLES
 
@@ -114,6 +122,9 @@ class PieceHttpResult:
 
 def runtime_available(node_bin: str = "node") -> bool:
     """True when Node and the locked piece install are present."""
+    if not isinstance(node_bin, str) or not node_bin.strip() \
+            or len(node_bin) > 512:
+        return False
     pkg = (_RUNTIME_DIR / "node_modules" / "@activepieces"
            / "piece-http" / "package.json")
     if not shutil.which(node_bin) or not pkg.is_file():
@@ -163,12 +174,15 @@ def _audit(service: Any, account_id: str, action: str, actor: str,
 
 
 def _check_target(url: str) -> str:
-    parsed = urlparse(url or "")
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
+    if not isinstance(url, str) or len(url) > 8192:
         raise ActivepiecesPolicyError("url must be absolute http(s)")
-    if parsed.username or parsed.password:
-        raise ActivepiecesPolicyError("url credentials are not allowed")
-    host = parsed.hostname.lower()
+    try:
+        http_url_or_raise(url)
+    except ValueError:
+        raise ActivepiecesPolicyError(
+            "url must be absolute http(s) without credentials") from None
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
     if host == "localhost":
         return host
     try:
@@ -183,17 +197,23 @@ def _check_target(url: str) -> str:
 
 
 def _check_headers(headers: Optional[Dict[str, str]]) -> Dict[str, str]:
-    clean: Dict[str, str] = {}
-    for key, value in (headers or {}).items():
-        name = str(key).strip()
-        val = str(value)
-        if not name or "\r" in name or "\n" in name \
-                or "\r" in val or "\n" in val:
+    # Head shape judgement delegates to http_value/http_headers
+    # (single authority); this layer adds only piece policy:
+    # credential headers refused, bounded count/value size.
+    if headers is not None and not isinstance(headers, dict):
+        raise ActivepiecesPolicyError("invalid header")
+    if headers and len(headers) > 100:
+        raise ActivepiecesPolicyError("invalid header")
+    try:
+        clean = http_headers_or_raise(headers)
+    except Exception:
+        raise ActivepiecesPolicyError("invalid header") from None
+    for name, value in clean.items():
+        if len(value) > 8192:
             raise ActivepiecesPolicyError("invalid header")
         if name.lower() in _CREDENTIAL_HEADERS:
             raise ActivepiecesPolicyError(
                 "credential headers are not allowed")
-        clean[name] = val
     return clean
 
 
@@ -219,16 +239,34 @@ def execute_http_request(
     tier/sensitive always-ask), then policy, then the real
     piece subprocess. Any denial means no subprocess and no
     network hit."""
-    actor = str(getattr(ctx, "principal_id", "") or "")
-    method = str(method or "").strip().upper()
+    actor = getattr(ctx, "principal_id", "")
+    actor = actor if isinstance(actor, str) else ""
+    try:
+        method = http_method_or_raise(
+            method.strip() if isinstance(method, str) else method)
+        timeout_s = int(http_timeout_or_raise(timeout_s))
+        if timeout_s < 1 or timeout_s > 300:
+            raise ValueError("timeout")
+        if query_params is not None and not isinstance(query_params, dict):
+            raise ValueError("query_params")
+        query_params = http_params_or_raise(query_params)
+    except Exception:
+        raise ActivepiecesPolicyError(
+            "invalid piece request shape") from None
+    if workflow_label_or_none(account_id) is None or not account_id \
+            or workflow_label_or_none(agent_id) is None or not agent_id:
+        raise ActivepiecesDenied("piece 账号/员工身份不合法")
     approval_request_id = ""
     try:
         if method not in _METHODS:
-            raise ActivepiecesPolicyError(f"method not allowed: {method}")
-        if not str(agent_id or "").strip():
-            raise ActivepiecesDenied("员工 agent_id 必填（工具授权主体）")
+            raise ActivepiecesPolicyError("method not allowed")
+        host = _check_target(url)
+        clean_headers = _check_headers(headers)
+        if json_body is not None and method in _READ_METHODS:
+            raise ActivepiecesPolicyError("GET/HEAD carry no body")
         account = service.get_account(account_id)
-        if account is None or account["service_id"] != SERVICE_ID:
+        if not isinstance(account, dict) \
+                or account.get("service_id") != SERVICE_ID:
             raise ActivepiecesDenied("不是 activepieces piece 账号")
         # Server-side re-resolution: claimed Space/role untrusted.
         try:
@@ -238,10 +276,6 @@ def execute_http_request(
             raise ActivepiecesDenied(str(exc)) from exc
         if verified.role != ctx.role:
             raise ActivepiecesDenied("claimed role does not match membership")
-        host = _check_target(url)
-        clean_headers = _check_headers(headers)
-        if json_body is not None and method in _READ_METHODS:
-            raise ActivepiecesPolicyError("GET/HEAD carry no body")
         write = method not in _READ_METHODS
         decision = service.authorize(
             account_id, agent_id=agent_id, tool_id=TOOL_ID,
@@ -260,10 +294,14 @@ def execute_http_request(
                 "query_params": query_params or {},
                 "body": json_body},
             require_permission_center=True)
-        approval_request_id = str(
-            (decision.get("approval_request") or {})
-            .get("request_id") or "")
-        if not decision["allowed"]:
+        if not isinstance(decision, dict):
+            raise ActivepiecesDenied("connect_apps 授权拒绝")
+        approval = decision.get("approval_request")
+        request_id = approval.get("request_id") \
+            if isinstance(approval, dict) else ""
+        approval_request_id = request_id \
+            if isinstance(request_id, str) else ""
+        if decision.get("allowed") is not True:
             raise ActivepiecesDenied(
                 f"connect_apps 授权拒绝[{decision.get('level')}]: "
                 f"{decision.get('reason')}",
@@ -310,8 +348,7 @@ def execute_http_request(
         _audit(service, account_id, "piece_http_failed", actor,
                f"space={verified.space_id} method={method} host={host} "
                f"reason=subprocess_error")
-        raise ActivepiecesRuntimeError(
-            f"piece subprocess failed: {out.get('error') or proc.stderr[-200:]}")
+        raise ActivepiecesRuntimeError("piece subprocess failed")
     if out.get("piece") != PIECE_NAME \
             or out.get("pieceVersion") != PIECE_VERSION:
         _audit(service, account_id, "piece_http_failed", actor,
@@ -319,7 +356,9 @@ def execute_http_request(
                f"reason=version_lock")
         raise ActivepiecesRuntimeError("piece version lock violated")
 
-    result = out.get("result") or {}
+    result = out.get("result")
+    if not isinstance(result, dict):
+        result = {}
     # failureMode=continue_all: 4xx/5xx arrive as the piece's
     # failsafe shape {response:{status,body}, request:{...}}.
     if isinstance(result.get("response"), dict) \
@@ -327,13 +366,18 @@ def execute_http_request(
         result = {"status": result["response"]["status"],
                   "headers": result["response"].get("headers") or {},
                   "body": result["response"].get("body")}
-    status = int(result.get("status") or 0)
+    raw_status = result.get("status")
+    status = raw_status if isinstance(raw_status, int) \
+        and not isinstance(raw_status, bool) \
+        and 0 <= raw_status <= 599 else 0
     _audit(service, account_id, "piece_http_executed", actor,
            f"space={verified.space_id} method={method} host={host} "
            f"status={status} piece={PIECE_NAME}@{PIECE_VERSION} "
            f"agent={agent_id} approval={approval_request_id or '-'}")
     return PieceHttpResult(
-        status=status, headers=result.get("headers") or {},
+        status=status,
+        headers=result.get("headers")
+        if isinstance(result.get("headers"), dict) else {},
         body=result.get("body"), piece=PIECE_NAME,
         piece_version=PIECE_VERSION, space_id=verified.space_id,
         principal_id=verified.principal_id, account_id=account_id,

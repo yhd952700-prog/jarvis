@@ -110,12 +110,11 @@ def is_enabled() -> bool:
 
 
 def _validate_id(value: str, field: str) -> str:
-    text = str(value or "")
-    if not _ID_PATTERN.match(text):
+    if not isinstance(value, str) or not _ID_PATTERN.match(value):
         raise DurableSpaceError(
-            f"{field} 缺失或非法（须 1-128 位字母数字/._-，不含分隔符）：{value!r}"
+            f"{field} 缺失或非法（须 1-128 位字母数字/._-，不含分隔符）"
         )
-    return text
+    return value
 
 
 def workflow_id_for(space_id: str, run_id: str) -> str:
@@ -124,7 +123,9 @@ def workflow_id_for(space_id: str, run_id: str) -> str:
 
 
 def _parse_workflow_id(workflow_id: str) -> Optional[Dict[str, Any]]:
-    parts = str(workflow_id or "").split(":")
+    if not isinstance(workflow_id, str):
+        return None
+    parts = workflow_id.split(":")
     if len(parts) not in (3, 4) or parts[0] != _WORKFLOW_PREFIX:
         return None
     if not _ID_PATTERN.match(parts[1]) or not _ID_PATTERN.match(parts[2]):
@@ -134,7 +135,11 @@ def _parse_workflow_id(workflow_id: str) -> Optional[Dict[str, Any]]:
         match = re.fullmatch(r"seg(\d+)", parts[3])
         if not match:
             return None
+        if len(match.group(1)) > 7:
+            return None
         segment = int(match.group(1))
+        if segment > 1000000:
+            return None
     return {"space_id": parts[1], "run_id": parts[2], "segment": segment}
 
 
@@ -147,9 +152,9 @@ def assert_workflow_belongs(workflow_id: str, space_id: str) -> str:
     parsed = _parse_workflow_id(workflow_id)
     if parsed is None or parsed["space_id"] != space:
         raise DurableSpaceError(
-            f"workflow id 不属于 Space {space!r}，拒绝跨 Space 读取/续跑：{workflow_id!r}"
+            "workflow id 不属于所声明 Space，拒绝跨 Space 读取/续跑"
         )
-    return str(workflow_id)
+    return workflow_id
 
 
 def _system_db_url(db_dir: str) -> str:
@@ -322,13 +327,16 @@ _MAX_SEGMENT_PROBE = 512
 
 
 def is_valid_id(value: str) -> bool:
-    return bool(_ID_PATTERN.match(str(value or "")))
+    return isinstance(value, str) and bool(_ID_PATTERN.match(value))
 
 
 def segment_workflow_id(space_id: str, run_id: str, segment: int) -> str:
-    if int(segment) < 0:
-        raise DurableSpaceError(f"segment 不能为负：{segment!r}")
-    return f"{workflow_id_for(space_id, run_id)}:seg{int(segment)}"
+    from src.common.workflow_value import workflow_segment_strict_or_none
+
+    judged = workflow_segment_strict_or_none(segment)
+    if judged is None:
+        raise DurableSpaceError("segment 须为有界非负整数")
+    return f"{workflow_id_for(space_id, run_id)}:seg{judged}"
 
 
 class _SegmentContext:
