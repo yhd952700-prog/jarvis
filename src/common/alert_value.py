@@ -76,3 +76,47 @@ def alert_text_or_empty(value: Any) -> str:
     """身份文本：真文本 strip，容器读空（不 repr 骑行）。"""
     name = label_or_none(value)
     return name or ""
+
+
+def alert_store_path_or_none(value: Any) -> Optional[str]:
+    """告警库路径：真文本/PathLike 非空无 NUL，容器/空读 None。"""
+    import os
+    if isinstance(value, os.PathLike):
+        try:
+            value = os.fspath(value)
+        except Exception:
+            return None
+    if not isinstance(value, str) or not value.strip() or "\x00" in value:
+        return None
+    return value
+
+
+def alert_hash_alg_or_none(value: Any) -> Optional[str]:
+    """hash_alg 只认已知算法名，容器/未知读 None（未验不回落）。"""
+    return value if value == "sha256" else None
+
+
+def alert_chain_or_none(value: Any) -> Optional[list]:
+    """hash_chain 只认有界十六进制串列表，坏环整链读 None。"""
+    if not isinstance(value, list) or len(value) > 100000:
+        return None
+    for item in value:
+        if (not isinstance(item, str) or not 16 <= len(item) <= 256
+                or any(c not in "0123456789abcdef" for c in item)):
+            return None
+    return list(value)
+
+
+_ALERT_FILTER_KEYS = frozenset(
+    {"severity", "state", "source", "alert_type", "metric_name"})
+
+
+def alert_filters_or_none(value: Any) -> Optional[dict]:
+    """告警过滤：只认白名单键 dict，垃圾读 None（调用方读空结果）。"""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        return None
+    if any(k not in _ALERT_FILTER_KEYS for k in value):
+        return None
+    return dict(value)

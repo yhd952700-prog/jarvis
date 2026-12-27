@@ -37,3 +37,18 @@ tag 封顶、计数、旗标只认真 True。
 残留：存量坏行只跳过不回写（删数据 Hughes 已批，须备份+
 清单+CI 绿轮）。未验：CI 终态、全量 conftest、常驻旧树、
 Windows 真机、真推送到达。
+
+## 续批 b（observability 告警库残留面）
+范围：AlertStore 路径/存量 hash 字段/过滤/统计/dispatch 旗标；
+成本提醒/推送/预算（首批）、warning/delivery/notify 已判定面未重做。
+判定扩唯一权威 alert_value（store_path/hash_alg/chain/filters）。
+1. 容器/空/int 路径崩或读 cwd。现判定 ValueError 不回吐。
+2. 存量 hash_alg 容器/未知串、hash_chain 容器环骑行。现只认
+   sha256 与有界十六进制环，垃圾读 None 未验不回落；坏行日志
+   不再带行键、加载失败只留异常类型名。
+3. filters 非 dict/容器键/非白名单键、统计篡改行崩。现白名单
+   过滤垃圾读空、快照只留真 Alert、severity 名判定。
+4. dispatch="false"/1 真值误投递。现旗标只认真 True。
+验证：守卫先红 4 后绿 4；回归 alert 首批+规则幂等 11 passed
+（--noconftest 高载标注）；ruff F,E9 净。存量坏行不回写不删。
+未验：CI 终态、全量 conftest、常驻旧树、Windows、真投递。

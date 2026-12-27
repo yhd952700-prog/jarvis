@@ -22,6 +22,9 @@ from .models import Alert, AlertRule, AlertThreshold, AlertSeverity, AlertState,
 from .sinks import dispatch_alert
 from src.common.bulk_value import rules_container_or_raise
 from src.common.warning_value import alert_id_or_none
+from src.common.alert_value import (
+    alert_chain_or_none, alert_filters_or_none, alert_flag,
+    alert_hash_alg_or_none, alert_store_path_or_none)
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +69,10 @@ class AlertStore:
                 DEFAULT_ALERTS_STORE_PATH,
                 env_var=ALERTS_STORE_PATH_ENV,
             )
-        self.storage_path = Path(storage_path)
+        judged = alert_store_path_or_none(storage_path)
+        if judged is None:
+            raise ValueError("alert store path invalid")
+        self.storage_path = Path(judged)
         self.storage_path.parent.mkdir(parents=True, exist_ok=True)
         # 实例级锁：同一实例被多线程共用（网关守护线程评估规则 + 请求线程
         # 发告警）。此前只有文件写入被 _SAVE_LOCK 串行化，_save 构建快照时
@@ -100,7 +106,7 @@ class AlertStore:
                             alert = Alert.from_dict(v)
                         except Exception:
                             logger.warning(
-                                "skipping invalid stored alert row %r", k)
+                                "skipping invalid stored alert row")
                             continue
                         self._alerts[alert.id] = alert
                 self._rules = {}
@@ -111,14 +117,15 @@ class AlertStore:
                             rule = AlertRule.from_dict(v)
                         except Exception:
                             logger.warning(
-                                "skipping invalid stored alert rule %r", k)
+                                "skipping invalid stored alert rule")
                             continue
                         self._rules[rule.id] = rule
-                chain = data.get("hash_chain")
-                self._hash_chain = chain if isinstance(chain, list) else None
+                self._hash_chain = alert_chain_or_none(
+                    data.get("hash_chain"))
                 # P0-8c: NO default fallback. An envelope that declares
                 # no algorithm is UNVERIFIED, never silently read as sha256.
-                self._hash_alg = data.get("hash_alg")
+                self._hash_alg = alert_hash_alg_or_none(
+                    data.get("hash_alg"))
                 # Rebuild hash chain if missing or inconsistent
                 if self._hash_alg and (
                     not self._hash_chain
@@ -128,7 +135,8 @@ class AlertStore:
                     self._build_hash_chain()
 
             except Exception as e:
-                print(f"Warning: Failed to load alert store: {e}")
+                print("Warning: Failed to load alert store: "
+                      f"{type(e).__name__}")
                 self._alerts = {}
                 self._rules = {}
                 self._hash_chain = None
@@ -245,7 +253,7 @@ class AlertStore:
         # Real delivery: dispatch to the configured sink(s). File persistence
         # above is the fail-closed guarantee — even if dispatch fails, the alert
         # record is already on disk.
-        if dispatch:
+        if alert_flag(dispatch):
             try:
                 dispatch_alert(alert)
             except Exception as exc:  # noqa: BLE001 - emit_alert must never raise
@@ -268,8 +276,12 @@ class AlertStore:
         - alert_type
         - metric_name
         """
-        alerts = self._alerts_snapshot()
-
+        alerts = [a for a in self._alerts_snapshot()
+                  if isinstance(a, Alert)]
+        judged = alert_filters_or_none(filters)
+        if judged is None:
+            return []
+        filters = judged
         if not filters:
             return alerts
 
@@ -288,7 +300,8 @@ class AlertStore:
     def _alerts_snapshot(self) -> List[Alert]:
         """锁内取快照：读路径不在活字典上迭代（并发 emit 会改字典）。"""
         with self._lock:
-            return list(self._alerts.values())
+            return [a for a in self._alerts.values()
+                    if isinstance(a, Alert)]
 
     def list_by_severity(self, severity: AlertSeverity) -> List[Alert]:
         """List alerts by severity."""
@@ -405,7 +418,9 @@ class AlertStore:
         if not self._hash_alg:
             return False
 
-        chain = self._hash_chain
+        if alert_hash_alg_or_none(self._hash_alg) is None:
+            return False
+        chain = alert_chain_or_none(self._hash_chain)
         if chain is None:
             return False
 
@@ -442,13 +457,15 @@ class AlertStore:
 
     def get_stats(self) -> Dict[str, Any]:
         """Get alert statistics."""
-        total = len(self._alerts)
+        total = len(self._alerts_snapshot())
         firing = len(self.list_firing())
         resolved = len(self.list_resolved())
 
         severity_counts: Dict[str, int] = {}
         for alert in self._alerts_snapshot():
-            severity_counts[alert.severity.name] = severity_counts.get(alert.severity.name, 0) + 1
+            name = getattr(alert.severity, "name", None)
+            if isinstance(name, str) and name:
+                severity_counts[name] = severity_counts.get(name, 0) + 1
 
         return {
             "total_alerts": total,
