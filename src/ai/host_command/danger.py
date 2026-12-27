@@ -13,31 +13,52 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+#: 程序名出现在命令位置的形状：裸名、引号包住、路径前缀
+#: （C:\\Windows\\System32\\runas.exe / .\\runas / /usr/bin/rm）、
+#: 括号/调用符后都算命令位置——此前只认裸名，引号或全路径
+#: 写法的提权/危险命令整类绕过判定（host-check-c）。
+_PROG = r"(?:^|[\s;&|(\x22'])(?:[^\s;&|()\x22']*[\\/])?"
+
 #: 提权特征：命中即 DENY，与模式无关（全权也不提权）。
 _ESCALATION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("runas", re.compile(r"(?i)(^|[\s;&|])runas(\.exe)?(\s|$)")),
-    ("start-process-runas", re.compile(r"(?i)start-process[^\r\n]*?-verb\s+runas")),
-    ("sc-service-change", re.compile(r"(?i)(^|[\s;&|])sc(\.exe)?\s+(create|config|delete)\b")),
+    ("runas", re.compile(r"(?i)" + _PROG + r"runas(\.exe)?(\s|[\x22']|$)")),
+    ("start-process-runas", re.compile(
+        r"(?i)start-process[^\r\n]*?-verb\s*[:=]?\s*[\x22']?runas\b")),
+    ("sc-service-change", re.compile(
+        r"(?i)" + _PROG + r"sc(\.exe)?[\x22']?\s+(create|config|delete)\b")),
     ("new-service", re.compile(r"(?i)\bnew-service\b")),
     ("set-service", re.compile(r"(?i)\bset-service\b")),
-    ("reg-hklm", re.compile(r"(?i)(^|[\s;&|])reg(\.exe)?\s+(add|delete|import)\b[^\r\n]*hklm")),
+    ("reg-hklm", re.compile(
+        r"(?i)" + _PROG + r"reg(\.exe)?[\x22']?\s+(add|delete|import)\b[^\r\n]*hklm")),
     ("register-scheduled-task", re.compile(r"(?i)\bregister-scheduledtask\b")),
-    ("schtasks-create", re.compile(r"(?i)(^|[\s;&|])schtasks(\.exe)?\s+/create\b")),
+    ("schtasks-create", re.compile(
+        r"(?i)" + _PROG + r"schtasks(\.exe)?[\x22']?\s+/create\b")),
 )
 
 #: 危险特征：全权模式下走「一次确认」（设置可关，关闭进审计）。
 _DANGER_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("format", re.compile(r"(?i)(^|[\s;&|])format(\.com)?\s+[a-z]:")),
+    ("format", re.compile(r"(?i)" + _PROG + r"format(\.com)?[\x22']?\s+[a-z]:")),
     ("diskpart", re.compile(r"(?i)\bdiskpart(\.exe)?\b")),
     ("bcdedit", re.compile(r"(?i)\bbcdedit(\.exe)?\b")),
-    ("del-recursive", re.compile(r"(?i)(^|[\s;&|])del(\.exe)?\b[^\r\n]*(\s/s\b|\s/f\b|\s/q\b)")),
-    ("rmdir-recursive", re.compile(r"(?i)(^|[\s;&|])(rmdir|rd)(\.exe)?\b[^\r\n]*\s/s\b")),
+    ("del-recursive", re.compile(
+        r"(?i)" + _PROG + r"del(\.exe)?[\x22']?\b[^\r\n]*(\s/s\b|\s/f\b|\s/q\b)")),
+    ("rmdir-recursive", re.compile(
+        r"(?i)" + _PROG + r"(rmdir|rd)(\.exe)?[\x22']?\b[^\r\n]*\s/s\b")),
     (
         "remove-item-recursive",
-        re.compile(r"(?i)\bremove-item\b[^\r\n]*-(recurse|force)\b"),
+        re.compile(
+            r"(?i)\bremove-item\b[^\r\n]*"
+            r"-(recurse|force|rec|fo|r)\b"),
     ),
-    ("rm-recursive-force", re.compile(r"(?i)(^|[\s;&|])rm\s+-[a-z]*r[a-z]*f|(^|[\s;&|])rm\s+-[a-z]*f[a-z]*r")),
-    ("shutdown", re.compile(r"(?i)(^|[\s;&|])shutdown(\.exe)?\s+(/s|/r|-s|-r)\b")),
+    ("rm-recursive-force", re.compile(
+        r"(?i)" + _PROG + r"rm\s+(?:"
+        r"-[a-z]*r[a-z]*f[a-z]*|-[a-z]*f[a-z]*r[a-z]*"
+        r"|-[a-z]*r[a-z]*\s+-[a-z]*f[a-z]*"
+        r"|-[a-z]*f[a-z]*\s+-[a-z]*r[a-z]*"
+        r"|--recursive\b[^\r\n]*--force\b"
+        r"|--force\b[^\r\n]*--recursive\b)")),
+    ("shutdown", re.compile(
+        r"(?i)" + _PROG + r"shutdown(\.exe)?[\x22']?\s+(/s|/r|-s|-r)\b")),
     ("restart-computer", re.compile(r"(?i)\brestart-computer\b")),
     ("stop-computer", re.compile(r"(?i)\bstop-computer\b")),
 )

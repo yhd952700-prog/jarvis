@@ -24,3 +24,11 @@
 3. **as_dict 变异垃圾骑行**：command/actor/reason/approval 容器与 sandbox 假旗标原样进审计。现读面清洗，invalid outcome 读 error。
 4. **broker 门漏 correlation/source**：容器 correlation 骑行审计、垃圾 source 静默读 other。现形状门拒绝 DENY。
 残留：存量坏行不回写（删数据待 Hughes 批）；CI 终态/全量 conftest/常驻旧树/Windows 真机未验。
+
+## 续批 c（host-check-c，2026-12-27）
+范围：主机命令危险/提权分类残留面 + 白名单版本读面。前批 HostGuard、host-check-b 命令模型、shell-check 已覆盖面未重做，探针先实证。判定仍归 `danger.py` 分类唯一权威与 allowlist 读面，不新建第二权威。
+1. **引号/路径前缀绕提权**：`"runas"`、`C:\Windows\System32\runas.exe`、`.\runas`、`(runas …)`、引号/全路径 schtasks/sc/reg 全绕过 DENY；`Start-Process -Verb:RunAs` 与 `-Verb 'RunAs'` 同绕。现程序名认命令位置形状（裸名/引号/路径前缀/括号调用符），Verb 认冒号与引号形。
+2. **引号/路径/长旗标绕危险确认**：`"del" /s`、全路径 format、`"shutdown" /s`、`rm --recursive --force`、`rm -r -f`、`Remove-Item -r -fo` 全绕一次确认。现同口径认。
+3. **版本清单元数据无界骑行**：篡改版本文件十万字 updated_at/updated_by、天文 count 原样进设置页，版本目录塞多少列多少。现展示封顶 50、元数据有界单行、超条目上限 count 读 -1、文件超 1MiB 不读。
+4. **回滚报错回吐/裸崩**：超长 secret 形 version 原样进异常、超长文件名 OSError 裸崩。现名长封顶、报错中性不回吐；白名单主文件超 1MiB 按损坏 fail-closed 不整读。
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，本线未删）；编码/拼接命令仍是字符串层判定固有限制（模块头已如实登记）；CI 终态/全量 conftest/常驻旧树/Windows 真机未验。

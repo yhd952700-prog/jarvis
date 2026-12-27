@@ -61,6 +61,11 @@ ALLOWLIST_FILE_ENV = "JARVIS_HOST_COMMAND_ALLOWLIST_FILE"
 ALLOWLIST_MAX_ENTRIES = 50
 ALLOWLIST_MAX_VERSIONS = 5
 ALLOWLIST_VERSIONS_DIRNAME = "host_command_allowlist.versions"
+#: 读面封顶（host-check-c）：条目至多 50 且逐字段有界，正常文件
+#: 远小于 1MiB；超限文件按损坏 fail-closed，不整读进内存。
+ALLOWLIST_MAX_FILE_BYTES = 1_048_576
+#: 版本清单展示封顶：prune 只留 5 份，目录里被塞再多也不无界列。
+ALLOWLIST_MAX_LISTED_VERSIONS = 50
 
 #: 万能壳：默认不在白名单里；真要用，必须单独列条目并锁死后面的
 #: 参数模板（subcommands 与 arg_patterns 都必须非空）。
@@ -244,6 +249,9 @@ def load_allowlist() -> Tuple[List[Dict[str, Any]], bool]:
     """
     path = Path(allowlist_path())
     try:
+        if path.stat().st_size > ALLOWLIST_MAX_FILE_BYTES:
+            logger.warning("host-command allowlist over size limit (%s)", path)
+            return [], True
         raw = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return [], False
@@ -295,31 +303,48 @@ def _prune_versions() -> None:
             pass
 
 
+def _bounded_meta(value: Any) -> Optional[str]:
+    """版本文件元数据读面判定：有界单行文本才展示，垃圾读 None。
+
+    篡改的版本文件可塞十万字 updated_at/updated_by（含换行与
+    secret 形）原样骑行到设置页/审计（host-check-c）。
+    """
+    if not isinstance(value, str) or not value or len(value) > 128:
+        return None
+    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in value):
+        return None
+    return value
+
+
 def list_versions() -> List[Dict[str, Any]]:
     """旧版本清单（按时间倒序）：文件名、时间、条目数。"""
     directory = _versions_dir()
     if not directory.is_dir():
         return []
     versions: List[Dict[str, Any]] = []
-    for path in sorted(directory.glob("*.json"), key=lambda p: p.name, reverse=True):
+    paths = sorted(directory.glob("*.json"),
+                   key=lambda p: p.name, reverse=True)
+    for path in paths[:ALLOWLIST_MAX_LISTED_VERSIONS]:
         payload: Dict[str, Any] = {}
         count = -1
         try:
-            loaded = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                payload = loaded
-                raw_entries = payload.get("entries")
-                count = len(raw_entries) if isinstance(
-                    raw_entries, list) else -1
+            if path.stat().st_size <= ALLOWLIST_MAX_FILE_BYTES:
+                loaded = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    payload = loaded
+                    raw_entries = payload.get("entries")
+                    # 超条目上限的版本文件是损坏形，count 读 -1，
+                    # 不把天文计数骑行到设置页（host-check-c）。
+                    count = len(raw_entries) if isinstance(
+                        raw_entries, list) and len(
+                            raw_entries) <= ALLOWLIST_MAX_ENTRIES else -1
         except (OSError, ValueError):
             pass
         versions.append(
             {
                 "version": path.name,
-                "updated_at": payload.get("updated_at")
-                if isinstance(payload.get("updated_at"), str) else None,
-                "updated_by": payload.get("updated_by")
-                if isinstance(payload.get("updated_by"), str) else None,
+                "updated_at": _bounded_meta(payload.get("updated_at")),
+                "updated_by": _bounded_meta(payload.get("updated_by")),
                 "count": count,
             }
         )
@@ -393,21 +418,27 @@ def rollback_allowlist(version: str, *, principal: str) -> List[Dict[str, Any]]:
     # version 只能是 list_versions() 给出的文件名：拒绝路径分隔/绝对路径，
     # 解析后还须落在版本目录内（符号链接指向目录外同样拒绝），
     # 防止 ../ 读任意 JSON 并覆盖白名单。
-    if not isinstance(version, str) or not version \
+    # 报错不回吐 version 原文：超长/secret 形文件名此前原样进
+    # 异常与审计，超长名还让 resolve/stat 裸崩 OSError（host-check-c）。
+    if not isinstance(version, str) or not version or len(version) > 128 \
             or Path(version).name != version or Path(version).suffix != ".json":
-        raise FileNotFoundError(f"旧版本不存在：{version}")
+        raise FileNotFoundError("旧版本不存在")
     backup = (directory / version).resolve()
     if not backup.is_relative_to(directory.resolve()) or not backup.is_file():
-        raise FileNotFoundError(f"旧版本不存在：{version}")
+        raise FileNotFoundError("旧版本不存在")
     try:
+        if backup.stat().st_size > ALLOWLIST_MAX_FILE_BYTES:
+            raise ValueError("旧版本文件损坏")
         payload = json.loads(backup.read_text(encoding="utf-8"))
         if not isinstance(payload, dict) \
                 or not isinstance(payload.get("entries"), list) \
                 or len(payload["entries"]) > ALLOWLIST_MAX_ENTRIES:
-            raise ValueError(f"旧版本文件损坏：{version}")
+            raise ValueError("旧版本文件损坏")
         entries = payload["entries"]
-    except (OSError, ValueError) as exc:
-        raise ValueError(f"旧版本文件损坏：{version} ({exc})") from exc
+    except ValueError:
+        raise
+    except OSError as exc:
+        raise ValueError("旧版本文件损坏") from exc
     normalized: List[Dict[str, Any]] = []
     seen_rollback = set()
     for item in entries:
