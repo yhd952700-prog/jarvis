@@ -1442,17 +1442,38 @@ def close_bot_session(bot_id: str, *, space_id: str = "") -> bool:
         sess = _bot_sessions.pop(key, None)
     if sess is None:
         return False
-    sess.close()
+    # shutdown-check: garbage session popped but never proved closed.
+    from src.common.shutdown_value import close_callable_or_none
+
+    close = close_callable_or_none(sess)
+    if close is None:
+        return False
+    try:
+        close()
+    except Exception:  # noqa: BLE001 - one bad session, honest False
+        return False
     return True
 
 
 def close_all_bot_sessions() -> None:
     """关掉全部 per-bot 会话（进程退出 / 测试清理用）。"""
+    # shutdown-check: garbage registry / one bad session must not
+    # block closing every other session.
+    from src.common.shutdown_value import (
+        close_callable_or_none, registry_values)
+
     with _bot_sessions_lock:
-        sessions = list(_bot_sessions.values())
-        _bot_sessions.clear()
+        sessions = registry_values(_bot_sessions)
+        if isinstance(_bot_sessions, dict):
+            _bot_sessions.clear()
     for sess in sessions:
-        sess.close()
+        close = close_callable_or_none(sess)
+        if close is None:
+            continue
+        try:
+            close()
+        except Exception:  # noqa: BLE001 - keep closing the rest
+            continue
 
 
 def browser_sessions_summary() -> Dict[str, Any]:

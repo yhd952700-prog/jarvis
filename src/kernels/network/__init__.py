@@ -809,16 +809,22 @@ class NetworkBus(Kernel):
         self.lifecycle = KernelLifecycle.STOPPED
         # Release whatever the adapters hold (e.g. the httpx connection pool).
         # Skipping this leaked sockets every time a bus was shut down.
-        for protocol, adapter in self._adapters.items():
-            close = getattr(adapter, "close", None)
-            if not callable(close):
+        # shutdown-check: garbage registry crashes nothing, garbage
+        # adapters are skipped, close errors log type name only.
+        from src.common.shutdown_value import (
+            adapter_items, close_callable_or_none)
+
+        for label, adapter in adapter_items(
+                getattr(self, "_adapters", None)):
+            close = close_callable_or_none(adapter)
+            if close is None:
                 continue
             try:
                 close()
             except Exception as exc:  # noqa: BLE001 - never mask shutdown
                 logger.warning(
-                    "failed to close %s adapter: %s", protocol.value, exc
-                )
+                    "failed to close %s adapter: %s",
+                    label, type(exc).__name__)
 
 
 # Global network bus instance

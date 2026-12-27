@@ -54,10 +54,20 @@ def _watch_stdin(server: uvicorn.Server) -> None:
     """等父进程的停止指令；EOF 同样视为停止（父进程已消失，不做孤儿）。"""
     try:
         for line in sys.stdin:
-            if line.strip().lower() in SHUTDOWN_WORDS:
+            if isinstance(line, str) \
+                    and line.strip().lower() in SHUTDOWN_WORDS:
                 break
+    except Exception:  # noqa: BLE001 - stdin 垃圾/关闭同样视为停止
+        pass
     finally:
-        server.should_exit = True
+        # shutdown-check: garbage server handle must not crash watch.
+        if server is not None and not isinstance(
+                server, (dict, list, tuple, set, str, bytes,
+                         int, float, bool)):
+            try:
+                server.should_exit = True
+            except Exception:  # noqa: BLE001
+                pass
 
 
 def build_config(
@@ -66,6 +76,19 @@ def build_config(
     log_config: str | None = None,
     app: str = DEFAULT_APP,
 ) -> uvicorn.Config:
+    # shutdown-check: garbage host/port/app/log_config rejected
+    # before uvicorn (container host / bool port rode straight in).
+    from ..common.shutdown_value import (
+        app_path_or_none, host_or_none, port_or_none)
+
+    judged_host = host_or_none(host)
+    judged_port = port_or_none(port)
+    judged_app = app_path_or_none(app)
+    if judged_host is None or judged_port is None or judged_app is None:
+        raise ValueError("invalid host/port/app for gateway runner")
+    if log_config is not None and not isinstance(log_config, (str, Path)):
+        raise ValueError("invalid log_config for gateway runner")
+    host, port, app = judged_host, judged_port, judged_app
     kwargs: dict[str, Any] = {}
     if log_config:
         # 传映射而不是路径：uvicorn 的 YAML 分支用 open() 不带 encoding，

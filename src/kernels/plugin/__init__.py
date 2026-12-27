@@ -1297,18 +1297,29 @@ def stop_plugin_auto_start(timeout: float = 5.0) -> bool:
             _auto_start_state.update(
                 status="stopped", deferred=False,
                 finished_at=datetime.now(timezone.utc).isoformat())
-        thread = _auto_start_thread
-    if thread is None or not thread.is_alive():
+        raw_thread = _auto_start_thread
+    # shutdown-check: tampered thread handle cannot prove stopped;
+    # garbage timeout reads the bounded default (timeout_value).
+    from src.common.shutdown_value import thread_or_none
+    from src.common.timeout_value import timeout_seconds_or_default
+
+    if raw_thread is None:
+        return True
+    thread = thread_or_none(raw_thread)
+    if thread is None:
+        return False
+    if not thread.is_alive():
         return True
     if thread is threading.current_thread():
         return False
-    thread.join(timeout=max(0.0, float(timeout)))
+    judged = timeout_seconds_or_default(timeout, 5.0, high=60.0)
+    thread.join(timeout=judged)
     stopped = not thread.is_alive()
     if not stopped:
         logging.getLogger(__name__).warning(
             "plugin auto-start thread still alive %.1fs after shutdown "
             "stop; it will stop at the next plugin boundary",
-            float(timeout),
+            judged,
         )
     return stopped
 
