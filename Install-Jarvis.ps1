@@ -3796,7 +3796,22 @@ function Assert-SafeInstallDir([string]$Path) {
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "SprutCAM" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "SprutCAM" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "DeskProto" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "DeskProto" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "DeskProto" }),
+  # BobCADArtCAM用户数据根精确同拒（第三百四十四批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：
+  # Documents\BobCAD（模型）、
+  # %APPDATA%\BobCAD（设置）、
+  # Documents\ArtCAM（模型）与
+  # %APPDATA%\ArtCAM（设置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 卸载递归删连带删 CAM 模型、刀路与设置，
+  # 再无恢复。精确相等即拒；专用子目录与
+  # 普通同名目录照常放行。
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "BobCAD" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "BobCAD" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "ArtCAM" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ArtCAM" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
@@ -7640,7 +7655,22 @@ function Assert-SafeDedicatedDir([string]$Path, [string]$Label) {
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "SprutCAM" }),
     $(if ($env:APPDATA) { Join-Path $env:APPDATA "SprutCAM" }),
     $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "DeskProto" }),
-    $(if ($env:APPDATA) { Join-Path $env:APPDATA "DeskProto" })
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "DeskProto" }),
+  # BobCADArtCAM用户数据根精确同拒（第三百四十四批 C，
+  # 同 ISS 两危险根判定、NSI
+  # JarvisRejectSharedRootExact）：
+  # Documents\BobCAD（模型）、
+  # %APPDATA%\BobCAD（设置）、
+  # Documents\ArtCAM（模型）与
+  # %APPDATA%\ArtCAM（设置）
+  # 本身三面零覆盖——选作程序/数据/备份目录，
+  # 卸载递归删连带删 CAM 模型、刀路与设置，
+  # 再无恢复。精确相等即拒；专用子目录与
+  # 普通同名目录照常放行。
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "BobCAD" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "BobCAD" }),
+    $(if ($env:USERPROFILE) { Join-Path (Join-Path $env:USERPROFILE "Documents") "ArtCAM" }),
+    $(if ($env:APPDATA) { Join-Path $env:APPDATA "ArtCAM" })
   )
   foreach ($root in $exactRoots) {
     if ($root -and $full -ieq ([System.IO.Path]::GetFullPath($root).TrimEnd("\"))) { throw $reject }
