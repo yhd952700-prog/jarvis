@@ -243,7 +243,6 @@ def test_supervisor_transport_deliberately_separate(monkeypatch):
     for mod in (
         account_email,
         budget,
-        member_policy,
         message_pages,
         skill_draft,
         skill_package,
@@ -270,6 +269,28 @@ def test_supervisor_transport_deliberately_separate(monkeypatch):
     monkeypatch.setattr(security, "sidecar_transport", _sec_factory)
     assert security._supervisor_transport({"method": "x"}) == {"via": id(seen)}
     assert seen == ["sup"]
+    # member_policy (member-check-d): judged-shape variant, no
+    # supervisor_transport binding; _supervisor_transport routes via
+    # its own sidecar_transport(ensure_default_supervisor()) and the
+    # request must carry a real method + Space (no global bucket).
+    assert member_policy._supervisor_transport is not \
+        computer._supervisor_transport
+    calls = []
+
+    class _FakeSidecar:
+        def call(self, ipc, payload, *, space_id):
+            calls.append((ipc, payload, space_id))
+            return {"outcome": {"allowed": True}}
+
+    monkeypatch.setattr(
+        computer, "ensure_default_supervisor", lambda: _FakeSidecar())
+    out = member_policy._supervisor_transport({
+        "method": "validate_member_grant", "space_id": "sp1",
+        "params": {}})
+    assert out == {"ok": True, "result": {"allowed": True}}
+    assert calls == [("member.policy",
+                      {"space_id": "sp1", "op": "validate_member_grant",
+                       "payload": {}}, "sp1")]
 
 
 # ------------------------------------------------------------------- _time

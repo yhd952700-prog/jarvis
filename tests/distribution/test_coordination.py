@@ -545,7 +545,10 @@ class TestUnreachableBackendDenies:
     def test_unknown_backend_is_a_loud_value_error(self):
         with pytest.raises(ValueError) as exc:
             get_distributed_lease("x", backend="consul")
-        assert "consul" in str(exc.value)
+        # lease-check-c: the garbage backend value never echoes (it may
+        # be a secret pasted into the env var); supported set is named.
+        assert "consul" not in str(exc.value)
+        assert "Unsupported coordination backend" in str(exc.value)
 
     def test_etcd_backend_is_now_supported_and_fails_closed_without_etcd(self):
         """etcd 现在是受支持的后端；live etcd 不可达时必须 fail-closed。

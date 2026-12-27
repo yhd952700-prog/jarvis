@@ -1318,9 +1318,11 @@ def get_executor_fence() -> ExecutorFence:
     return _DEFAULT_FENCE
 
 
-def set_executor_fence(fence: ExecutorFence) -> None:
-    """Install a production fence (e.g. Sqlite-backed, sharing the audit conn)."""
-    if not isinstance(fence, ExecutorFence):
+def set_executor_fence(fence: Optional[ExecutorFence]) -> None:
+    """Install a production fence (e.g. Sqlite-backed, sharing the
+    audit conn). ``None`` resets to the lazy in-memory default
+    (the module's own initial state); any other garbage raises."""
+    if fence is not None and not isinstance(fence, ExecutorFence):
         raise ValueError("fence must be an ExecutorFence")
     global _DEFAULT_FENCE
     with _FENCE_LOCK:

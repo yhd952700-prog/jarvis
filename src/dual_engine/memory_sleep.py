@@ -97,6 +97,7 @@ def envelope_space_id(space_id: Any) -> str:
     from src.common.memory_value import judged_memory_space
     return judged_memory_space(space_id) or GLOBAL_SPACE
 
+
 def build_request(
     method: str,
     space_id: str,

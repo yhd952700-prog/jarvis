@@ -74,7 +74,6 @@ class ApplyRequest(BaseModel):
         ),
     )
 
-
     @field_validator("mode")
     @classmethod
     def _judged_mode(cls, value):
@@ -98,7 +97,6 @@ class RollbackRequest(BaseModel):
         max_length=128,
         description="可选；不传时回滚到最近一次成功升级前的备份。",
     )
-
 
     @field_validator("backup_id")
     @classmethod

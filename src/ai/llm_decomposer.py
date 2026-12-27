@@ -265,11 +265,10 @@ class LLMTaskDecomposer:
             self._set_source(goal, "model")
 
         snapshot = [self._snapshot(task) for task in tasks]
-        self._store_cache(
-            key, snapshot, (goal.metadata.get("decomposition_source")
-                           if isinstance(getattr(goal, "metadata", None), dict)
-                           else None) or "model"
-        )
+        source = None
+        if isinstance(getattr(goal, "metadata", None), dict):
+            source = goal.metadata.get("decomposition_source")
+        self._store_cache(key, snapshot, source or "model")
         return self._apply_forced_assignment(
             goal, self._materialize(goal, snapshot)
         )

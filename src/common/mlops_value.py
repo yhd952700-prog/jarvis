@@ -174,11 +174,11 @@ def clean_value(value: Any, depth: int = 0) -> Any:
     return _DROP
 
 
-class _Drop:
+class _MlopsDrop:
     pass
 
 
-_DROP = _Drop()
+_DROP = _MlopsDrop()
 
 
 def params_map(value: Any) -> dict:

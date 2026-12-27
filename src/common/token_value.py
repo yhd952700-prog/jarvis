@@ -434,8 +434,9 @@ def _token_param_clean(value: Any, depth: int = 0) -> Any:
             if lowered in _TOKEN_COUNT_KEYS or lowered.endswith("_tokens"):
                 # Numeric fact, or the adapter's encoded fact dict
                 # {"t": "number"|"none"|..., "v": <number>}.
-                if item is None or (isinstance(item, (int, float))
-                                     and not isinstance(item, bool)):
+                if item is None or (
+                        isinstance(item, (int, float))
+                        and not isinstance(item, bool)):
                     out[key] = _token_param_clean(item, depth + 1)
                 elif isinstance(item, dict) and set(item) <= {"t", "v"} \
                         and isinstance(item.get("t"), str):

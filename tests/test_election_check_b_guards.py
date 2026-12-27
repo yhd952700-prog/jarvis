@@ -66,7 +66,7 @@ def _election(lease=None, **kw):
 
 
 def test_backend_and_listener_exception_text_never_logged(caplog):
-    secret = "api_key=SECRET123"
+    secret = "api_key=SECRET-TEST-ONLY"
     election = _election(_Lease(acquire=RuntimeError(secret)))
     with caplog.at_level(logging.DEBUG,
                          logger="src.distribution.election"):

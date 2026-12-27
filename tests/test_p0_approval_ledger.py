@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -260,8 +261,16 @@ def test_f4_workflow_expired_is_persisted(tmp_path):
         run_id="", step_id="", node_id="", def_id="adhoc",
         title="t", operation="op", reason="", approvers=["root"],
         submitted_by="root", owner_account_id="root",
-        timeout_seconds=-10, kind="workflow", action_text="op", targets=[],
+        timeout_seconds=10, kind="workflow", action_text="op", targets=[],
     )
+    # Negative timeouts are refused fail-closed (ttl_value); backdate
+    # the stored expiry to simulate an elapsed approval.
+    conn = sqlite3.connect(str(tmp_path / "wf.db"))
+    conn.execute(
+        "UPDATE workflow_approvals SET expires_at=? WHERE approval_id=?",
+        (1.0, approval["approval_id"]))
+    conn.commit()
+    conn.close()
     with pytest.raises(StoreError) as exc:
         store.decide_approval(
             approval["approval_id"], decision="approved", decided_by="root"

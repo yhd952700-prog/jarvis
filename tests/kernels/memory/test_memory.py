@@ -151,8 +151,9 @@ class TestDefects:
 
 class TestTtlEnforcement:
     def test_recall_returns_none_for_expired_entry(self, mk):
-        # store with an already-elapsed ttl: recall must not hand it back.
-        mk.store("k", "v", ttl=timedelta(seconds=-5))
+        # ttl=0 is judged and expires now (negative ttl is refused
+        # fail-closed by ttl_value); recall must not hand it back.
+        mk.store("k", "v", ttl=timedelta(0))
         assert mk.recall("k") is None
 
     def test_recall_still_returns_live_entry(self, mk):
@@ -161,13 +162,13 @@ class TestTtlEnforcement:
 
     def test_expiry_is_enforced_before_any_cleanup(self, mk):
         # Nothing sweeps here: TTL must hold on read, not only via auto_cleanup.
-        mk.store("k", "v", ttl=timedelta(seconds=-1))
+        mk.store("k", "v", ttl=timedelta(0))
         assert mk.stats()["total_entries"] == 1  # still stored ...
         assert mk.recall("k") is None            # ... but not recallable
 
     def test_scope_filter_excludes_expired(self, mk):
         mk.store("live", "v", ttl=timedelta(minutes=5))
-        mk.store("dead", "v", ttl=timedelta(seconds=-5))
+        mk.store("dead", "v", ttl=timedelta(0))
         assert {e.key for e in mk.scope_filter(MemoryScope.L0)} == {"live"}
 
     def test_persistent_tier_never_auto_expires(self, mk):
@@ -204,7 +205,7 @@ class TestScopeFilterAge:
 class TestAutoCleanup:
     def test_auto_cleanup_evicts_expired_from_memory_and_store(self, mk):
         mk.store("live", "v", ttl=timedelta(minutes=5))
-        mk.store("dead", "v", ttl=timedelta(seconds=-5))
+        mk.store("dead", "v", ttl=timedelta(0))
         result = mk.auto_cleanup()
         assert result.get("mid_term", 0) == 1
         assert mk.stats()["total_entries"] == 1

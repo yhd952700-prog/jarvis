@@ -332,6 +332,7 @@ def owner_overview(context: AccountContext = Depends(require_owner)) -> Dict[str
     if not isinstance(goals, list):
         goals = []
     goals = [goal for goal in goals if isinstance(goal, dict)][:1000]
+
     def _task_len(goal):
         tasks = goal.get("tasks")
         return len(tasks) if isinstance(tasks, list) else 0

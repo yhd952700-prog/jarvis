@@ -70,7 +70,7 @@ def test_preference_duplicates_sediment_to_persistent(mk):
 
 def test_expired_removed_and_status_counts_only(mk):
     mk.store("old", "过期内容", tier=MemoryTier.SHORT_TERM,
-             ttl=timedelta(seconds=-1), space_id="sp-a")
+             ttl=timedelta(0), space_id="sp-a")
     mk.store("keep", "保留内容", tier=MemoryTier.PERSISTENT,
              space_id="sp-a")
     before = mk.sleep_status(space_id="sp-a")

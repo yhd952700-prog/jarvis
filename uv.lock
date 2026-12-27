@@ -2477,6 +2477,7 @@ dependencies = [
     { name = "pywinauto", marker = "sys_platform == 'win32'" },
     { name = "pyyaml" },
     { name = "qdrant-client" },
+    { name = "qrcode" },
     { name = "redis" },
     { name = "regex" },
     { name = "reportlab" },
@@ -2572,6 +2573,9 @@ tests = [
     { name = "pytest-cov" },
     { name = "pytest-timeout" },
     { name = "pytest-xdist" },
+]
+tools-oss = [
+    { name = "yt-dlp" },
 ]
 translate = [
     { name = "argostranslate" },
@@ -2712,6 +2716,7 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0.5" },
     { name = "pyyaml", marker = "extra == 'context-compression'", specifier = ">=6.0.5" },
     { name = "qdrant-client", specifier = ">=1.9.0" },
+    { name = "qrcode", specifier = ">=8.0,<9.0.0" },
     { name = "rapidocr-onnxruntime", marker = "extra == 'ocr'", specifier = ">=1.4.0" },
     { name = "redis", specifier = ">=5.0.0" },
     { name = "regex", specifier = ">=2024.0.0" },
@@ -2748,10 +2753,11 @@ requires-dist = [
     { name = "wcmatch", specifier = ">=13.0.2" },
     { name = "websockets", marker = "extra == 'ops'", specifier = ">=12.0" },
     { name = "yarl", specifier = ">=1.9.0" },
+    { name = "yt-dlp", marker = "extra == 'tools-oss'", specifier = ">=2024.0" },
     { name = "zizmor", marker = "extra == 'dev'", specifier = "==1.33.1" },
     { name = "zxing-cpp", specifier = ">=3.0.0,<4.0.0" },
 ]
-provides-extras = ["tests", "dev", "deploy-closure", "ops", "security", "translate", "codegraph", "context-compression", "google", "migrations", "postgres", "dbos", "pydantic-ai", "voice", "ocr", "calendar", "knowledge", "local-model", "analytics"]
+provides-extras = ["tests", "dev", "deploy-closure", "ops", "security", "translate", "tools-oss", "codegraph", "context-compression", "google", "migrations", "postgres", "dbos", "pydantic-ai", "voice", "ocr", "calendar", "knowledge", "local-model", "analytics"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -5697,6 +5703,18 @@ wheels = [
 ]
 
 [[package]]
+name = "qrcode"
+version = "8.3.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "colorama", marker = "sys_platform == 'win32'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/36/c6/bc72f854906221b32dabed4c1b4b8647870356aeb62b54e3d00758abbd72/qrcode-8.3.1.tar.gz", hash = "sha256:1cfeaea9b4412af65ed8a9975473e892d00e6e2fee81fa1ba2d4c6e75a103760", size = 61293, upload-time = "2026-12-16T22:31:55.918Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/cb/3b/1d8a6af6db744ba52478a23957c081691a16276bd81543abf99635b64ad1/qrcode-8.3.1-py3-none-any.whl", hash = "sha256:2676ce398e63997f1b56398940dd7371188de4953c6443f42f4d039f17a0f905", size = 68622, upload-time = "2026-12-16T22:31:54.3Z" },
+]
+
+[[package]]
 name = "qtpy"
 version = "2.4.3"
 source = { registry = "https://pypi.org/simple" }
@@ -7719,6 +7737,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/bb/cc/51a7b4abf4ac593b8e7eb3794b28e5a35ae26eed8bc04787628d215af82f/yarl-1.25.1-cp312-cp312-win_amd64.whl", hash = "sha256:7d575b54cb3863ef9bc290ea4b009999d55dc237326131e4853cf33e888fee03", size = 102593, upload-time = "2026-09-15T19:31:33.329Z" },
     { url = "https://files.pythonhosted.org/packages/9d/21/0941a6b93a58b59a1ec75e5333bf06929b671309c43c0cd201c172d9c39f/yarl-1.25.1-cp312-cp312-win_arm64.whl", hash = "sha256:bc3ac7bf569f6b64dad04dd7808c7872dae8a97df657856eac05e9b7e3614a85", size = 97697, upload-time = "2026-09-15T19:31:35.855Z" },
     { url = "https://files.pythonhosted.org/packages/54/22/318c7980066769c6bcd9221ed2248294f5698811da099013098c670565ed/yarl-1.25.1-py3-none-any.whl", hash = "sha256:681c758b0490f9e96b78e5fa8e8dc6e648e9185bb6eaebe73183c33ea0c445f3", size = 63617, upload-time = "2026-09-15T19:34:59.616Z" },
+]
+
+[[package]]
+name = "yt-dlp"
+version = "2026.12.12"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/70/4b/123639aafe53ea7809ab37f48ffbaaa455335aa519f48d1bc255119a684b/yt_dlp-2026.12.12.tar.gz", hash = "sha256:972667be758bdcecc53a45bd8cadd16b90f36acc8d8e3678bda3edbb7fe44b0a", size = 3070558, upload-time = "2026-12-13T00:16:44.976Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c8/b0/648ddb4e9c0a03af66f85e363f8034def1ca281c48e73118238e00676299/yt_dlp-2026.12.12-py3-none-any.whl", hash = "sha256:76b13e5485f34841bf10807be1103bb9d8e0551c0aef9aedbfd0e8eb69d9d974", size = 3201786, upload-time = "2026-12-13T00:16:42.807Z" },
 ]
 
 [[package]]

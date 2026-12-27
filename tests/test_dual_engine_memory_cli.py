@@ -34,7 +34,7 @@ def test_add_and_get_rules():
     got = manager.get_memory(a["id"])
     assert got["access_count"] == 1
     assert got["content"] == "Alpha note"
-    with pytest.raises(ValueError, match="not a valid MemoryType"):
+    with pytest.raises(ValueError, match="not a valid CliMemoryType"):
         manager.add_memory("x", memory_type="bogus")
     with pytest.raises(ValueError, match="Memory not found"):
         manager.get_memory("missing")
@@ -85,7 +85,7 @@ def test_import_rules():
     ]})
     assert out == {"imported": 2, "skipped": 2, "total": 5}
     assert manager.get_memory("new-1")["content"] == "fresh"
-    with pytest.raises(ValueError, match="not a valid MemoryType"):
+    with pytest.raises(ValueError, match="not a valid CliMemoryType"):
         manager.import_memory({"memories": [
             {"id": "ok-1", "content": "kept"},
             {"id": "bad-1", "content": "x", "type": "bogus"},

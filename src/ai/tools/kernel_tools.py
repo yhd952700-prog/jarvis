@@ -164,6 +164,7 @@ def make_tools(
         # 只看 global_legacy 桶，跨 Space 条目一律不进结果。
         entries = filter_memory(MemoryScope.L1)
         q = q_text.lower()
+
         def _value_text(value: Any) -> str:
             # Turn memories store {"user": ..., "assistant": ...};
             # match their text fields, never a container repr.

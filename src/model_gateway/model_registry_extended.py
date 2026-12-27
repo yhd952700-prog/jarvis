@@ -17,9 +17,15 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Dict, List, Optional, Set
 
-from src.common.model_value import (model_benchmarks_or_empty,
-    model_cost_or_default, model_id_or_none, model_label_or_none,
-    model_tags_or_empty, model_text_or_empty, model_version_or_default)
+from src.common.model_value import (
+    model_benchmarks_or_empty,
+    model_cost_or_default,
+    model_id_or_none,
+    model_label_or_none,
+    model_tags_or_empty,
+    model_text_or_empty,
+    model_version_or_default,
+)
 
 
 class Capability(str, Enum):
@@ -310,6 +316,7 @@ class RegisteredModelExtended:
         provider = model_label_or_none(data.get("provider"))
         if model_id is None or model_name is None or provider is None:
             raise ValueError("model identity shape invalid")
+
         def _enum(enum, value, default):
             try:
                 return enum(value)
@@ -325,6 +332,7 @@ class RegisteredModelExtended:
                     caps.add(Capability(item))
                 except Exception:
                     continue
+
         def _count(value, default):
             return value if isinstance(value, int) and not isinstance(value, bool) and 0 < value <= 100_000_000 else default
         return cls(
@@ -344,6 +352,7 @@ class RegisteredModelExtended:
             created_at=model_text_or_empty(data.get("created_at")) or datetime.now(timezone.utc).isoformat(),
             updated_at=model_text_or_empty(data.get("updated_at")) or datetime.now(timezone.utc).isoformat(),
         )
+
 
 class ModelDictMixin:
     """模型字典查询唯一权威（backend-five20 分片 B）。

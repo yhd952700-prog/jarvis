@@ -18,8 +18,6 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from src._time import epoch_local_text_or_none
-
-_text_time = epoch_local_text_or_none
 from src.common.filter_value import enum_filter, normalize_filter_text
 from src.common.query_value import query_offset
 from src.common.owner_value import approvers_or_none, owner_principal_or_none
@@ -31,6 +29,8 @@ from src.workflow.store import (
     get_workflow_store,
     new_approval_id,
 )
+
+_text_time = epoch_local_text_or_none
 
 logger = logging.getLogger(__name__)
 

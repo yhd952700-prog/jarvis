@@ -81,7 +81,7 @@ class TestPermissionModel:
         """画像更新是读语义，不能被"POST/PUT 就需要管理员"拦死。"""
         headers = _token(scope="L1")
         resp = client.put(
-            "/v1/profile", headers=headers, json={"preferred_name": "L1 用户"}
+            "/v1/profile", headers=headers, json={"display_name": "L1 用户"}
         )
         assert resp.status_code == 200
 

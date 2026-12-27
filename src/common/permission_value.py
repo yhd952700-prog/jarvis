@@ -265,8 +265,8 @@ def declared_operation_texts(value: Any) -> List[str]:
 
 _EVALUATION_FLAGS = (
     "reserved_boundary", "agent_exists", "permission_configured",
-    "approval_configured", "allowed", "requires_approval",
-    "approval_denied")
+    "approval_configured", "configured", "allowed",
+    "requires_approval", "approval_denied")
 
 
 def evaluation_or_none(value: Any) -> Optional[Dict[str, Any]]:

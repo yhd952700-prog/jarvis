@@ -526,7 +526,6 @@ class CostTracker:
                 views.append(view)
         return views
 
-
     def record_cost(
         self,
         category: CostCategory,

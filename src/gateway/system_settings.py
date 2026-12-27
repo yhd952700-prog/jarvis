@@ -107,7 +107,7 @@ def get_system_settings(
     sections: Dict[str, Any] = {}
     builders = (
         ("models", lambda: _models_section(
-                judged_text(context.principal, 200))),
+            judged_text(context.principal, 200))),
         ("logs", _logs_section),
         ("usage", lambda: _usage_section(context)),
         ("account", lambda: _account_section(context)),

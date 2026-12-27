@@ -703,6 +703,12 @@ dependencies = [
     # vCard2.1 quoted-printable/组前缀/ADR 结构；icalendar 无
     # vCard 组件且仅 calendar extra）。缺库 fail-closed 不回落。
     "vobject>=0.9.9,<1.0.0",
+    # qrcode（BSD-3-Clause，纯 Python + pypng）：真二维码出图唯一权威
+    # （src/ai/tools/oss_tools.py qrcode_generate，tools-install-clear
+    # 2026-12-27 Hughes 令待装清零）。原声明在 [tools-oss] extra，
+    # CI/发行面均不装该 extra，工具恒 unavailable——升运行期依赖
+    # 随包真可用；yt-dlp 仍留 [tools-oss]（外部下载面 B 档默认关）。
+    "qrcode>=8.0,<9.0.0",
 ]
 
 # 测试/验证专用依赖（不进运行期依赖，避免 lupa 这种需要编译的扩展拖慢/拖垮
@@ -812,7 +818,6 @@ translate = [
 # Kokoro 模型文件（Apache-2.0，约 310MB）不进仓，落数据目录
 # voice/kokoro/；未装时 voice_speak 回退本机 Piper。
 tools-oss = [
-    "qrcode>=8.0",
     "yt-dlp>=2024.0",
 ]
 # 代码知识图谱 Graphify（2026-12-20 热门审查 POC 通过）：核心依赖含

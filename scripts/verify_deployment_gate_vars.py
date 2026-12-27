@@ -158,7 +158,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         ),
         "refs": (
             "src/kernels/_crosscutting.py::_fence_enabled_for",
-            "src/kernels/execution/fence.py:1572",
+            "src/kernels/execution/fence.py:1587",
         ),
     },
     {
@@ -274,7 +274,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "log prints backend=file; operators read cross-process fencing and "
             "get single-node"
         ),
-        "refs": ("src/kernels/execution/fence.py:1468",),
+        "refs": ("src/kernels/execution/fence.py:1481",),
     },
     {
         "var": "JARVIS_SANDBOX_ENFORCE",
@@ -295,7 +295,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
         "why": (
             "the N+1 concurrent-executor cap; unset means no cap"
         ),
-        "refs": ("src/kernels/execution/fence.py:1436",),
+        "refs": ("src/kernels/execution/fence.py:1449",),
     },
     {
         "var": "JARVIS_API_KEY_STORE",
@@ -439,6 +439,16 @@ ALLOWLIST: Dict[str, str] = {
         "bind-address override for the dev entrypoint; unset falls back to a "
         "loopback default. The published port (PORT) IS set in "
         "docker-compose.prod.yml, so absence does not change reachability."
+    ),
+    "JARVIS_DISTRIBUTED_LEASE_BACKEND": (
+        "backend selector, not a permissive gate: unset selects the "
+        "single-node sqlite lease in attach_default_executor_fence "
+        "(src/kernels/execution/fence.py) and the file lease in "
+        "get_distributed_lease (src/distribution/coordination.py); "
+        "an unknown value is a loud ValueError, never a downgrade. "
+        "redis/etcd cross-process fencing engages only when an "
+        "operator explicitly sets it (ci21, CI 52121735746 "
+        "Guardrails Extended)."
     ),
     "JARVIS_EXECUTOR_FENCE_REDIS_URL": (
         "only consulted when JARVIS_DISTRIBUTED_LEASE_BACKEND=redis, which no "

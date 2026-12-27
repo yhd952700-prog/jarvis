@@ -146,6 +146,8 @@ def test_make_tools_full_set_is_exact_with_disabled_included():
         "backup_zip_create", "document_docx_text", "image_pillow_process",
         "network_http_probe", "notify_desktop", "media_probe_ffprobe",
         "data_openpyxl_read", "data_sqlite_readonly",
+        # tools-install-clear 新增（B 档默认关）：真二维码出图。
+        "qrcode",
     }
     assert {t.name for t in tools} == expected
 

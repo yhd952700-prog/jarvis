@@ -222,7 +222,9 @@ annotated-types==0.8.0 \
 anthropic==0.125.0 \
     --hash=sha256:3486013602eca76d8b12540764e53654f02cf4951110bca86cf06e67428a9f21 \
     --hash=sha256:e0cdd336580cb7411c1cdab69f80973e9bf4bff7f8e08141811d46307d45c682
-    # via jarvis-ai-os (pyproject.toml)
+    # via
+    #   -c requirements.txt
+    #   jarvis-ai-os (pyproject.toml)
 anyio==4.16.0 \
     --hash=sha256:59bb03251907983d1603d27c3087ddb1e93299ea2163adcdba37899a4fb12ffb \
     --hash=sha256:c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026
@@ -786,6 +788,7 @@ colorama==0.4.6 \
     # via
     #   -c requirements.txt
     #   pytest
+    #   qrcode
     #   sacrebleu
     #   tqdm
 comtypes==1.5.0 ; sys_platform == 'win32' \
@@ -984,8 +987,8 @@ filelock==4.3.3 \
     --hash=sha256:91d2427a74e2a5e78a1c94fc348dc8803b5f3f64dc5d6e6bab10bad29278650f \
     --hash=sha256:a03c1dac54ffe24bd0e8478b37aa19d8f89186a9ccc90e2acac88ad809deb3b3
     # via
-    #   -c requirements.txt
     #   -c packaging/codegraph-context-extra-constraints.txt
+    #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
 frozenlist==1.8.0 \
     --hash=sha256:0325024fe97f94c41c08872db482cf8ac4800d80e79222c6b0b7b162d5b13686 \
@@ -1132,16 +1135,16 @@ google-auth==2.62.1 \
     --hash=sha256:015399a5abde39033c69404cc1c079e6d4c2de2993e164c9f4eac6e5376ad72b \
     --hash=sha256:3c8e1ce2553784ae17fd220e6f88df3281d86ab98019278f436d06dffab17a9e
     # via
-    #   -c requirements.txt
     #   -c packaging/google-extra-constraints.txt
+    #   -c requirements.txt
     #   google-api-core
     #   google-genai
 google-genai==3.0.0 \
     --hash=sha256:af56a7754312c3a4a562e100160d05b701d03d5f49101e6c85796694a789ae07 \
     --hash=sha256:f3e1a05a464a39cb6caf59a69824d3c54ef20dc5e403ff8fab1f4662cb18edf9
     # via
-    #   -c requirements.txt
     #   -c packaging/google-extra-constraints.txt
+    #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
 googleapis-common-protos==1.76.0 \
     --hash=sha256:59e13344a9f3651aa201a03e2bee815a3bf43a4baf1f9ff8a9b62a840ce25fac \
@@ -1156,8 +1159,8 @@ graphifyy==0.9.133 \
     --hash=sha256:ad28346253898d79d75c36bd7a9ec8090482e5a01dc3683bcc3076f43a20b662 \
     --hash=sha256:b6d7c3091bcf2a591ab8e66f58972a17c538db0171af3a62124ab1cd5fbe9fdd
     # via
-    #   -c requirements.txt
     #   -c packaging/codegraph-context-extra-constraints.txt
+    #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
 graphiti-core==1.0.1 \
     --hash=sha256:3b88e110bb302d68c878fac6dca34757ba817fc4a92ea234f17106f1082006d0 \
@@ -2511,6 +2514,7 @@ openai==2.54.0 \
     --hash=sha256:89089789197ccdb87f173a03145ed1598d00795220c93e96cf712b1cbf5e5f2b \
     --hash=sha256:e3e6f8bc1ba30ddf381ace1a14340eed381cb984a1a59bd0f34b5be3b5d49cfa
     # via
+    #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
     #   graphiti-core
     #   mem0ai
@@ -3115,16 +3119,16 @@ pyasn1==0.6.5 \
     --hash=sha256:4017b0fce125096b8573b39c989fdb1a4b19cf761e683398184550fea0e66587 \
     --hash=sha256:6b11616a6bcf3a40e635f082bb232fa57b5e0dd7f517bd7ddd69ec3794508a47
     # via
-    #   -c requirements.txt
     #   -c packaging/google-extra-constraints.txt
+    #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
     #   pyasn1-modules
 pyasn1-modules==0.4.2 \
     --hash=sha256:29253a9207ce32b64c3ac6600edc75368f98473906e8fd1043bd6b5b1de2c14a \
     --hash=sha256:677091de870a80aae844b1ca6134f54652fa2c8c5a52aa396440ac3106e941e6
     # via
-    #   -c requirements.txt
     #   -c packaging/google-extra-constraints.txt
+    #   -c requirements.txt
     #   google-auth
 pybreaker==1.4.1 \
     --hash=sha256:8df2d245c73ba40c8242c56ffb4f12138fbadc23e296224740c2028ea9dc1178 \
@@ -3807,6 +3811,10 @@ qdrant-client==1.20.0 \
     #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
     #   mem0ai
+qrcode==8.3.1 \
+    --hash=sha256:1cfeaea9b4412af65ed8a9975473e892d00e6e2fee81fa1ba2d4c6e75a103760 \
+    --hash=sha256:2676ce398e63997f1b56398940dd7371188de4953c6443f42f4d039f17a0f905
+    # via jarvis-ai-os (pyproject.toml)
 qtpy==2.4.3 ; sys_platform == 'openbsd6' \
     --hash=sha256:72095afe13673e017946cc258b8d5da43314197b741ed2890e563cf384b51aa1 \
     --hash=sha256:db744f7832e6d3da90568ba6ccbca3ee2b3b4a890c3d6fbbc63142f6e4cdf5bb
@@ -4546,8 +4554,8 @@ tenacity==9.1.4 \
     --hash=sha256:6095a360c919085f28c6527de529e76a06ad89b23659fa881ae0649b867a9d55 \
     --hash=sha256:adb31d4c263f2bd041081ab33b498309a57c77f9acf2db65aadf0898179cf93a
     # via
-    #   -c requirements.txt
     #   -c packaging/google-extra-constraints.txt
+    #   -c requirements.txt
     #   jarvis-ai-os (pyproject.toml)
     #   google-genai
     #   graphiti-core

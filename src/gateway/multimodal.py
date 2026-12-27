@@ -45,6 +45,10 @@ async def multimodal_perceive(
     if not files or len(files) > _MAX_FILES:
         raise HTTPException(status_code=400,
                             detail=f"一次提交 1-{_MAX_FILES} 个文件")
+    # Direct (non-HTTP) callers get the Form default object, not a
+    # str; judged text only, garbage reads as no note.
+    if not isinstance(note, str):
+        note = ""
     if len(note) > MAX_NOTE_CHARS:
         raise HTTPException(status_code=400,
                             detail=f"文本说明上限 {MAX_NOTE_CHARS} 字")

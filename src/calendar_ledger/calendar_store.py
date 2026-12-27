@@ -361,7 +361,7 @@ class CalendarStore(SqlitePathConnectMixin):
         return self.list(
             start=now,
             end=now + timedelta(minutes=due_minutes(within_minutes)),
-                         account_ids=account_ids)
+            account_ids=account_ids)
 
     # -- .ics 导入导出（icalendar，BSD-2） ---------------------------------
 

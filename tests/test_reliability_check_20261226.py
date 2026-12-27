@@ -7,12 +7,14 @@ def test_bare_string_auto_states_is_one_state_not_substring():
     calls = []
     wd = SelfHealWatchdog(components=[Component(
         "a", "A", lambda: {"state": "d"},
-        restart=lambda: calls.append(1), auto_restart_states="down")])
+        restart=lambda: calls.append(1) or {"ok": True},
+        auto_restart_states="down")])
     assert wd.check_once()["components"][0]["action"] == "none"
     assert calls == []
     wd2 = SelfHealWatchdog(components=[Component(
         "a", "A", lambda: {"state": "down"},
-        restart=lambda: calls.append(1), auto_restart_states="down")])
+        restart=lambda: calls.append(1) or {"ok": True},
+        auto_restart_states="down")])
     assert wd2.check_once()["components"][0]["action"] == "restarted"
 
 
@@ -21,7 +23,7 @@ def test_estop_garbage_and_failure_fail_closed():
     for estop in (lambda: "false", lambda: 1, lambda: 1 / 0):
         wd = SelfHealWatchdog(
             components=[Component("a", "A", lambda: {"state": "down"},
-                                  restart=lambda: calls.append(1))],
+                                  restart=lambda: calls.append(1) or {"ok": True})],
             estop_active=estop)
         # only a real True blocks; garbage reads not-active, a raising
         # estop probe must not crash the watchdog nor restart blind
@@ -34,7 +36,7 @@ def test_garbage_clock_cannot_bypass_restart_budget():
     calls = []
     wd = SelfHealWatchdog(
         components=[Component("a", "A", lambda: {"state": "down"},
-                              restart=lambda: calls.append(1))],
+                              restart=lambda: calls.append(1) or {"ok": True})],
         clock=lambda: float("nan"))
     for _ in range(6):
         wd.check_once()

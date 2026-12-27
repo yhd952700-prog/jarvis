@@ -291,7 +291,7 @@ function templateSetOp(params: Obj): Record<string, unknown> {
     template_index: templateIndex,
     matched,
     state: enabled ? "enabled" : "disabled",
-    update_enabled: enabled ? 1 : 0,
+    update_enabled: enabled,
   };
 }
 

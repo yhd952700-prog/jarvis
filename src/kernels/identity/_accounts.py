@@ -383,6 +383,7 @@ class AccountNode:
 # 枚举与树算法
 # --------------------------------------------------------------------------- #
 
+
 def _node_map(nodes: object) -> Dict[str, AccountNode]:
     """Judged node map (account-check-b): only real AccountNode
     rows with a valid canonical principal survive, keyed by that

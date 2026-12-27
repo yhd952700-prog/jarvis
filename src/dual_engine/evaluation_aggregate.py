@@ -248,6 +248,7 @@ def sidecar_transport(sidecar: Any) -> Transport:
 
     return transport
 
+
 def _supervisor_transport(request: dict[str, Any]) -> dict[str, Any]:
     from src.dual_engine.computer import ensure_default_supervisor
 
@@ -397,6 +398,7 @@ def _judged_values(values: Any) -> list[Any]:
             "evaluation aggregate values must be a list")
     return judged
 
+
 def _num_fact(value: Any) -> dict[str, Any]:
     """Numeric operand fact: exact int (bool as 1/0, as
     Python arithmetic treats it), double, or the
@@ -445,6 +447,7 @@ def _decode_num(fact: Any) -> Any:
         raise EvaluationAggregateContractError(
             "evaluation aggregate core refused: malformed verdict")
     return decoded
+
 
 def _percentile_facts(values: list[Any]) -> list[dict[str, Any]]:
     """Percentile outcome facts from the numpy authority
@@ -576,6 +579,7 @@ def _decode_summary(verdict: Any) -> dict[str, Any]:
         "p50": _verdict_float(judged, "p50"),
         "p75": _verdict_float(judged, "p75"),
     }
+
 
 def judge_summary(values: list[Any]) -> dict[str, Any]:
     """Aggregator summary verdict from the TS core."""

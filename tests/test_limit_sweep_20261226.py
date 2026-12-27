@@ -48,8 +48,9 @@ def test_overload_guard_cap_clamped():
 
 
 def test_fence_cap_clamped():
-    from src.kernels.execution.fence import ExecutorFence
-    f = ExecutorFence(object(), max_executors=10**9)
+    from src.kernels.execution.fence import (
+        ExecutorFence, InMemoryExecutorLease)
+    f = ExecutorFence(InMemoryExecutorLease(), max_executors=10**9)
     assert f.max_executors == 10000
-    f2 = ExecutorFence(object(), max_executors=math.inf)
+    f2 = ExecutorFence(InMemoryExecutorLease(), max_executors=math.inf)
     assert f2.max_executors == 1

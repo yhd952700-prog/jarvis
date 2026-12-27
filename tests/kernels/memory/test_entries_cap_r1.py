@@ -77,7 +77,7 @@ class TestEntriesCap:
     def test_expired_entry_not_recalled_after_refill(self, mk, monkeypatch):
         _small_cap(monkeypatch, 5)
         # An entry that is already expired at store time.
-        mk.store("gone", "v", tier=MemoryTier.MID_TERM, ttl=timedelta(seconds=-1))
+        mk.store("gone", "v", tier=MemoryTier.MID_TERM, ttl=timedelta(0))
         for i in range(6):
             _store_persistent(mk, f"k{i}", f"v{i}")
         # "gone" is expired: recall must not return it, in-memory or refilled.

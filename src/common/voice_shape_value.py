@@ -15,9 +15,15 @@ from __future__ import annotations
 
 import math
 import os
+from collections.abc import Mapping as _Mapping
 from typing import Any
 
 from src.common.audio_value import audio_path_or_raise, wav_samples_or_raise
+from src.common.failure_value import (
+    failure_multiline_text_or_empty,
+    failure_space_or_none,
+    failure_text_or_empty,
+)
 from src.common.restart_value import judged_flag
 
 #: 注册句数上限：建议 2-3 句，超量只会堆内存提特征。
@@ -192,15 +198,6 @@ def cost_or_zero(value: Any) -> float:
 # 预算异常篡改字段原样回吐、字幕段容器文本崩、分离轮次
 # unhashable speaker 崩、深状态非映射崩、轮次计时 bool/NaN
 # 强转存入。判定委托 failure_value/voice_value，不另立副本。
-from collections.abc import Mapping as _Mapping
-
-from src.common.failure_value import (
-    failure_multiline_text_or_empty,
-    failure_space_or_none,
-    failure_text_or_empty,
-)
-
-
 def gateway_space_or_none(value: Any) -> str | None:
     """Space 归属：空/global 读未绑 ""，有界单 token 原样，
     容器/巨型/带空白读 None（调用方中性 404，不泄漏）。"""

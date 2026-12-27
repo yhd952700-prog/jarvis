@@ -24,9 +24,15 @@ from typing import (
     Set,
 )
 
-from src.common.model_value import (model_datetime_or_none, model_id_or_none,
-    model_label_or_none, model_owner_or_none, model_status_or_active,
-    model_status_or_none, model_version_or_default)
+from src.common.model_value import (
+    model_datetime_or_none,
+    model_id_or_none,
+    model_label_or_none,
+    model_owner_or_none,
+    model_status_or_active,
+    model_status_or_none,
+    model_version_or_default,
+)
 from src.common.atomic_write import (
     atomic_write_text,
     exclusive_file_lock,
@@ -181,11 +187,14 @@ class GatewayRegisteredModel:
         last_seen = model_datetime_or_none(data.get("last_seen"))
         if created_at is None or last_seen is None:
             raise ValueError("model timestamp shape invalid")
-        model = cls(model_id=model_id, provider=provider, model_name=model_name,
-            version=model_version_or_default(data.get("version")), capabilities=caps,
+        model = cls(
+            model_id=model_id, provider=provider, model_name=model_name,
+            version=model_version_or_default(data.get("version")),
+            capabilities=caps,
             status=model_status_or_active(data.get("status")),
             owner=model_owner_or_none(data.get("owner")))
-        model.created_at = created_at; model.last_seen = last_seen
+        model.created_at = created_at
+        model.last_seen = last_seen
         return model
 
     def __repr__(self) -> str:

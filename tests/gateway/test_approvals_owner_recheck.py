@@ -76,6 +76,16 @@ def _set_created(env, approval_id, created_at):
     conn.commit()
     conn.close()
 
+def _expire(env, approval_id):
+    """Negative timeouts are refused fail-closed (ttl_value); simulate
+    an elapsed approval by backdating its stored expires_at."""
+    conn = sqlite3.connect(str(env["tmp_path"] / "workflow.db"))
+    conn.execute(
+        "UPDATE workflow_approvals SET expires_at=? WHERE approval_id=?",
+        (1.0, approval_id))
+    conn.commit()
+    conn.close()
+
 
 # 1+5: approvers 非空为唯一权威；approver 可见性 OR（owner 或 approver）
 
@@ -147,7 +157,8 @@ def test_count_and_list_not_crowded_out_by_cross_space(env):
 
 def test_expired_pending_excluded_from_counts(env):
     store, client = env["store"], env["client"]
-    _make(store, owner="boss", approvers=("boss",), timeout=-10)
+    expired = _make(store, owner="boss", approvers=("boss",), timeout=10)
+    _expire(env, expired["approval_id"])
     _make(store, owner="boss", approvers=("boss",))
     summary = client.get("/v1/approvals/summary").json()
     assert summary["pending"] == 1
@@ -164,7 +175,8 @@ def test_expired_pending_excluded_from_counts(env):
 
 def test_expired_decide_and_dispose_prechecked_before_audit(env, monkeypatch):
     store, client = env["store"], env["client"]
-    approval = _make(store, owner="boss", approvers=("boss",), timeout=-10)
+    approval = _make(store, owner="boss", approvers=("boss",), timeout=10)
+    _expire(env, approval["approval_id"])
     aid = approval["approval_id"]
     audits = []
 

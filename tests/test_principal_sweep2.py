@@ -26,7 +26,9 @@ def test_casbin_subject_canonical():
                          SPACE_ROLES)
     shadow = [{"space_id": "s1", "principal_id": " human:alice",
                "role": "member"}]
-    assert casbin_decide(shadow, "s1", "alice", None, SPACE_ROLES)
+    # member-check-b: a stored non-canonical (shadow) row never
+    # grants or merges; only the subject spelling canonicalizes.
+    assert not casbin_decide(shadow, "s1", "alice", None, SPACE_ROLES)
     assert not casbin_decide(memberships, "s1", "human:bob", None,
                              SPACE_ROLES)
 

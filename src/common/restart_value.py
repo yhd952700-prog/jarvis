@@ -116,10 +116,9 @@ def judged_cancelled(event: Any) -> bool:
     is_set = getattr(event, "is_set", None)
     if not callable(is_set):
         return True
-    # nosemgrep: jarvis-swallow-exception-return-success -- True
-    # here means "treat as cancelled/abandon restart"
+    # True here means "treat as cancelled/abandon restart"
     # (fail-closed), not a success sentinel.
-    try:
+    try:  # nosemgrep: jarvis-swallow-exception-return-success
         return is_set() is not False
     except Exception:  # noqa: BLE001 - unknown cancel state abandons
         return True

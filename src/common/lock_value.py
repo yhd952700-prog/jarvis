@@ -69,11 +69,11 @@ def _scrub(value: Any) -> Any:
     return _DROP
 
 
-class _Drop:
+class _LockDrop:
     pass
 
 
-_DROP = _Drop()
+_DROP = _LockDrop()
 
 
 def holder_or_empty(value: Any) -> dict:

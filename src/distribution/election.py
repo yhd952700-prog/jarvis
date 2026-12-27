@@ -409,8 +409,9 @@ class LeaderElection:
                         leader,
                         FencingToken(token_int_or_none(self._token)))
                 except Exception as exc:  # noqa: BLE001 - 后端故障 fail-closed
-                    logger.error("Lease validate backend failed: %s",
-                             error_label(exc))
+                    logger.error(
+                        "Lease validate backend failed: %s",
+                        error_label(exc))
                     valid = False
                 if true_flag(valid):
                     return True

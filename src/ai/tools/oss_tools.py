@@ -726,7 +726,7 @@ def qrcode_generate(text: str = "", **kwargs: Any) -> Dict[str, Any]:
     """生成真二维码 PNG（qrcode 库 BSD-3-Clause；写数据目录 qrcode/）。
 
     tools-install-clear 2026-12-27 接线：此前目录标未接线（无库回退是
-    假图案）；现依赖已声明（pyproject tools-oss extra），无库诚实
+    假图案）；现依赖已声明（pyproject 运行期依赖，ci21 升格随包），无库诚实
     unavailable，绝不回退假图案。
     """
     if not isinstance(text, str) or not text.strip() or len(text) > 2000:

@@ -137,15 +137,28 @@ def count_or_zero(value: Any) -> int:
 
 
 def failure_label(exc: Any) -> str:
-    """Install-failure label: exception type name only.
+    """Install-failure label: type + redacted reason.
 
-    The message may carry secrets/paths and rides the readiness
-    surface; the full text belongs in the boot log, not here.
-    Non-exception garbage reads as a neutral label, never repr.
+    The readiness surface is the operator's first stop when the
+    fence fails to attach, so a bare type name ("ValueError") is
+    not actionable; the reason rides only after the redaction
+    authority (secrets/paths/env names masked), single-line and
+    bounded. Non-exception garbage reads as a neutral label,
+    never repr.
     """
     if isinstance(exc, BaseException):
         name = type(exc).__name__
         if name and len(name) <= 128 and name.isidentifier():
+            try:
+                message = str(exc)
+            except Exception:  # noqa: BLE001 - label must never crash
+                message = ""
+            if message:
+                from src.common.redaction import redact_text
+
+                clean = " ".join(redact_text(message).split())
+                if clean:
+                    return f"{name}: {clean}"[:MAX_STATUS_ERROR_CHARS]
             return name
     return "FenceInstallError"
 

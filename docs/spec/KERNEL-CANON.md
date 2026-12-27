@@ -56,25 +56,27 @@
 
 | # | Kernel | 路径 | `__init__.py` 行 | 全包 `.py` 行 | Definition Lock 依据 | 职责 |
 |---|--------|------|------|------|---------------------|------|
-| 1 | **identity** | `src/kernels/identity/` | 3342 | 6770 | §112 | Agent 身份、权限、L0-L7 作用域过滤 |
-| 2 | **memory** | `src/kernels/memory/` | 1504 | 2968 | §112 | 多层记忆存储、L0-L7 作用域过滤、CRUD、跨层压缩整合 |
+| 1 | **identity** | `src/kernels/identity/` | 3393 | 6970 | §112 | Agent 身份、权限、L0-L7 作用域过滤 |
+| 2 | **memory** | `src/kernels/memory/` | 1510 | 2982 | §112 | 多层记忆存储、L0-L7 作用域过滤、CRUD、跨层压缩整合 |
 | 3 | **context** | `src/kernels/context/` | 248 | 248 | §112 | 12 类输入 → 压缩 → 模型就绪上下文 |
-| 4 | **capability** | `src/kernels/capability/` | 805 | 805 | §112 | 能力注册中心、版本、追溯链、作用域检查 |
+| 4 | **capability** | `src/kernels/capability/` | 806 | 806 | §112 | 能力注册中心、版本、追溯链、作用域检查 |
 | 5 | **policy** | `src/kernels/policy/` | 1660 | 1660 | §112 | ABAC 策略引擎、优先级评估、人类主权覆盖 |
-| 6 | **execution** | `src/kernels/execution/` | 3359 | 5869 | §112 | Goal→Task→Plan→Action→Verify 全链路 |
-| 7 | **resource** | `src/kernels/resource/` | 692 | 692 | §112 | CPU/Mem/Storage/Token/Time/$ 六种配额 |
-| 8 | **event** | `src/kernels/event/` | 687 | 799 | §112 | 统一事件总线、correlation ID、死信重试 |
-| 9 | **network** | `src/kernels/network/` | 866 | 866 | §112 | 协议适配（A2A/MCP/gRPC/HTTP/WS）、路由 |
+| 6 | **execution** | `src/kernels/execution/` | 3364 | 5910 | §112 | Goal→Task→Plan→Action→Verify 全链路 |
+| 7 | **resource** | `src/kernels/resource/` | 809 | 809 | §112 | CPU/Mem/Storage/Token/Time/$ 六种配额 |
+| 8 | **event** | `src/kernels/event/` | 783 | 910 | §112 | 统一事件总线、correlation ID、死信重试 |
+| 9 | **network** | `src/kernels/network/` | 872 | 872 | §112 | 协议适配（A2A/MCP/gRPC/HTTP/WS）、路由 |
 | 10 | **trust** | `src/kernels/trust/` | 758 | 758 | §112 | 信任评分、传播、衰减、撤销 |
 | 11 | **evaluation** | `src/kernels/evaluation/` | 756 | 756 | §112 | 结果评估、反馈、重规划触发、升级 |
 | 12 | **security** | `src/kernels/security/` | 949 | 1221 | **§112** | RBAC+ABAC、Vault Transit 加密、审计 |
-| 13 | **audit** | `src/kernels/audit/` | 6236 | 12045 | **§113** | 审计链（hash-chain，设计为防篡改；运行时完整性当前 UNVERIFIED：链存在分叉，待 F1–F6 修复+独立验证）、关联查询 |
-| 14 | **plugin** | `src/kernels/plugin/` | 1715 | 1715 | **§115** | 插件注册、热加载、版本兼容、作用域激活 |
+| 13 | **audit** | `src/kernels/audit/` | 6239 | 12048 | **§113** | 审计链（hash-chain，设计为防篡改；运行时完整性当前 UNVERIFIED：链存在分叉，待 F1–F6 修复+独立验证）、关联查询 |
+| 14 | **plugin** | `src/kernels/plugin/` | 1726 | 1726 | **§115** | 插件注册、热加载、版本兼容、作用域激活 |
 | — | *（非注册）* **retention** | `src/kernels/retention/` | *134* | *1653* | — | **HD-06 留存子系统**，非注册内核（见 §0.5） |
 
-**14 个注册内核合计：23,577 行（`__init__.py`）/ 全包 `.py` 37,172 行。**
-连同非注册的 `retention/`：`src/kernels/` 全树 = 23,711 / 38,825 行。
+**14 个注册内核合计：23,873 行（`__init__.py`）/ 全包 `.py` 37,676 行。**
+连同非注册的 `retention/`：`src/kernels/` 全树 = 24,007 / 39,329 行。
 
+> **2026-12-27 复算（ci21-backend，CI 52121735746 Guardrails KERNEL-CANON 19 项漂移）**：按 `scripts/verify_doc_count_claims.py` 实测重写 §1 行数列，合计 23,873 / 37,676，全树 24,007 / 39,329。代码变动，口径不变。
+>
 > **2026-12-27 复算（ci18-backend，CI 52087835299 Guardrails KERNEL-CANON 27 项漂移）**：按 `scripts/verify_doc_count_claims.py` 实测重写 §1 行数列，合计 23,577 / 37,172，全树 23,711 / 38,825。代码变动，口径不变。
 >
 > **2026-12-26 复算（integration `5fbf20877`，ci-guardrails-full，CI 51955255380 Guardrails 被跳步对账）**：`identity` 3,195→3,189 / 5,856→6,505、`event` 559→559 / 559→647、`network` 842→851 / 842→851、`audit` 6,123→6,162 / 11,266→11,305；其余 10 个注册内核与 `retention/` 未变。合计 22,378 / 34,792，全树 22,512 / 36,033。代码变动，口径不变。

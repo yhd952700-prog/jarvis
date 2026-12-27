@@ -57,10 +57,10 @@ class TracingSpan:
     ) -> None:
         self._tracer = tracer
         self.name = identity_or(name, "span")
-        # Local attributes keep caller values verbatim (documented
-        # contract); only the OTel/log projection is judged.
-        self.attributes: Dict[str, object] = (
-            dict(attributes) if isinstance(attributes, dict) else {})
+        # Local attributes are judged like the OTel/log projection
+        # (span-check): a secret-named or container value must not
+        # ride span.attributes either.
+        self.attributes: Dict[str, object] = _sv.attributes(attributes)
         self._entered = False
         self._exited = False
         self.start: float = 0.0
@@ -110,9 +110,8 @@ class TracingSpan:
     # 真 span 方法面透传（未进入 with 时 otel_span 为 None，静默 no-op，
     # 与权威层降级面同口径：可观测性不得打断业务）。
     def set_attribute(self, key, value) -> None:
-        if isinstance(key, str) and key:
-            self.attributes[key] = value
         judged = _sv.attribute_pair(key, value)
+        self.attributes.update(judged)
         for clean, clean_value in judged.items():
             if self.otel_span is not None:
                 self.otel_span.set_attribute(clean, clean_value)
