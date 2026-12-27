@@ -30,8 +30,53 @@ from .base_adapter import (
     RateLimitError,
 )
 from src.common.excerpt_value import (
-    clean_extra, excerpt_text, int_list, int_or_zero, rendered_text)
-from src.common.path_quote import quote_segment
+    excerpt_text, int_list, int_or_zero, rendered_text)
+from src.common.wordpress_value import (
+    clean_extra, crm_bool_or_raise, crm_email_or_raise, crm_retry_after,
+    wp_avatar_urls_value, wp_dict_value, wp_enum_or_raise,
+    wp_filename_or_raise, wp_file_content_or_raise,
+    wp_id_or_raise, wp_id_value, wp_int_list_or_none,
+    wp_kwargs_or_raise, wp_optional_id_or_raise,
+    wp_optional_text_or_raise, wp_optional_url_or_raise,
+    wp_page_or_raise, wp_roles_or_none, wp_rows,
+    wp_string_list_value, wp_text_or_raise, wp_total_value,
+    wp_url_value)
+
+_POST_STATUS = ("publish", "future", "draft", "pending",
+                "private", "trash", "auto-draft", "inherit")
+_COMMENT_STATUS = ("approved", "pending", "spam", "trash",
+                   "hold", "approve")
+_ORDERBY = ("date", "id", "include", "title", "slug", "modified",
+            "relevance", "menu_order", "name", "count",
+            "registered_date", "email", "url", "description",
+            "parent", "author", "comment_count", "date_gmt",
+            "post", "type", "status")
+_CONTEXT = ("view", "edit", "embed")
+
+
+def _list_params(page, per_page, order, orderby):
+    return {"page": wp_page_or_raise(page, "page", 100000),
+            "per_page": wp_page_or_raise(per_page, "per_page", 100),
+            "order": wp_enum_or_raise(order, "order",
+                                      ("asc", "desc")),
+            "orderby": wp_enum_or_raise(orderby, "orderby",
+                                        _ORDERBY)}
+
+
+def _update_payload(kwargs, status_allowed=None):
+    payload = wp_kwargs_or_raise(kwargs, {"id"})
+    if status_allowed and "status" in payload:
+        payload["status"] = wp_enum_or_raise(
+            payload["status"], "status", status_allowed)
+    if "sticky" in payload:
+        payload["sticky"] = crm_bool_or_raise(
+            payload["sticky"], "sticky")
+    for key in ("categories", "tags"):
+        if key in payload:
+            payload[key] = wp_int_list_or_none(payload[key], key)
+    if "roles" in payload:
+        payload["roles"] = wp_roles_or_none(payload["roles"])
+    return payload
 
 
 class PostStatus(str, Enum):
@@ -106,10 +151,11 @@ class WPPost:
         self.featured_media = int_or_zero(self.featured_media)
         self.sticky = self.sticky is True
         self.extra = clean_extra(self.extra)
-        for _f in ("status", "post_type", "slug", "link", "format",
+        for _f in ("status", "post_type", "slug", "format",
                    "comment_status", "ping_status", "date_gmt",
                    "modified_gmt", "template"):
             setattr(self, _f, excerpt_text(getattr(self, _f)))
+        self.link = wp_url_value(self.link)
 
 
 @dataclass
@@ -143,9 +189,10 @@ class WPPage:
         self.featured_media = int_or_zero(self.featured_media)
         self.menu_order = int_or_zero(self.menu_order)
         self.extra = clean_extra(self.extra)
-        for _f in ("status", "slug", "link", "comment_status",
+        for _f in ("status", "slug", "comment_status",
                    "ping_status", "date_gmt", "modified_gmt", "template"):
             setattr(self, _f, excerpt_text(getattr(self, _f)))
+        self.link = wp_url_value(self.link)
 
 
 @dataclass
@@ -167,6 +214,22 @@ class WPMedia:
     media_details: Dict[str, Any] = field(default_factory=dict)
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        # wordpress-check: direct construction judged same as parse.
+        self.id = wp_id_value(self.id)
+        self.title = rendered_text(self.title)
+        self.description = rendered_text(self.description)
+        self.caption = rendered_text(self.caption)
+        self.source_url = wp_url_value(self.source_url)
+        self.link = wp_url_value(self.link)
+        self.author_id = wp_id_value(self.author_id)
+        self.post_id = wp_id_value(self.post_id)
+        self.media_details = wp_dict_value(self.media_details)
+        self.extra = clean_extra(self.extra)
+        for _f in ("media_type", "mime_type", "alt_text", "slug",
+                   "date_gmt"):
+            setattr(self, _f, excerpt_text(getattr(self, _f)))
+
 
 @dataclass
 class WPCategory:
@@ -181,6 +244,15 @@ class WPCategory:
     taxonomy: str = "category"
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        self.id = wp_id_value(self.id)
+        self.parent = wp_id_value(self.parent)
+        self.count = wp_id_value(self.count)
+        self.link = wp_url_value(self.link)
+        self.extra = clean_extra(self.extra)
+        for _f in ("name", "slug", "description", "taxonomy"):
+            setattr(self, _f, excerpt_text(getattr(self, _f)))
+
 
 @dataclass
 class WPTag:
@@ -193,6 +265,14 @@ class WPTag:
     link: str = ""
     taxonomy: str = "post_tag"
     extra: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.id = wp_id_value(self.id)
+        self.count = wp_id_value(self.count)
+        self.link = wp_url_value(self.link)
+        self.extra = clean_extra(self.extra)
+        for _f in ("name", "slug", "description", "taxonomy"):
+            setattr(self, _f, excerpt_text(getattr(self, _f)))
 
 
 @dataclass
@@ -213,6 +293,20 @@ class WPComment:
     link: str = ""
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        self.id = wp_id_value(self.id)
+        self.content = rendered_text(self.content)
+        self.post_id = wp_id_value(self.post_id)
+        self.parent = wp_id_value(self.parent)
+        self.author_url = wp_url_value(self.author_url)
+        self.link = wp_url_value(self.link)
+        self.author_avatar_urls = wp_avatar_urls_value(
+            self.author_avatar_urls)
+        self.extra = clean_extra(self.extra)
+        for _f in ("author_name", "author_email", "author_ip",
+                   "status", "type_", "date_gmt"):
+            setattr(self, _f, excerpt_text(getattr(self, _f)))
+
 
 @dataclass
 class WPUser:
@@ -229,6 +323,17 @@ class WPUser:
     registered_date: str = ""
     avatar_urls: Dict[str, str] = field(default_factory=dict)
     extra: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.id = wp_id_value(self.id)
+        self.url = wp_url_value(self.url)
+        self.link = wp_url_value(self.link)
+        self.roles = wp_string_list_value(self.roles)
+        self.avatar_urls = wp_avatar_urls_value(self.avatar_urls)
+        self.extra = clean_extra(self.extra)
+        for _f in ("username", "name", "email", "description",
+                   "slug", "registered_date"):
+            setattr(self, _f, excerpt_text(getattr(self, _f)))
 
 
 class WordPressAdapter(BaseIntegrationAdapter):
@@ -280,19 +385,30 @@ class WordPressAdapter(BaseIntegrationAdapter):
             # Get site info
             try:
                 site_info = self._api_call("GET", "")
-                self._site_title = site_info.get("name")
-                self._site_url = site_info.get("url")
+                if isinstance(site_info, dict):
+                    self._site_title = excerpt_text(
+                        site_info.get("name")) or None
+                    self._site_url = wp_url_value(
+                        site_info.get("url")) or None
             except Exception:
                 pass
 
-            # Validate credentials by fetching current user
+            # Validate credentials by fetching current user;
+            # wordpress-check: id="false"/容器此前照样 CONNECTED。
             user_data = self._api_call("GET", "wp/v2/users/me")
-            self._current_user_id = user_data.get("id")
+            user_id = wp_id_value(
+                user_data.get("id")
+                if isinstance(user_data, dict) else None)
+            if not user_id:
+                self._status = ConnectionStatus.ERROR
+                raise self._handle_error(
+                    "WordPress current user identity invalid")
+            self._current_user_id = user_id
             self._status = ConnectionStatus.CONNECTED
             self._connected_at = time.time()
             self._logger.info(
                 "Connected to WordPress as %s",
-                user_data.get("username", ""),
+                excerpt_text(user_data.get("username")),
             )
             return True
         except IntegrationError:
@@ -338,37 +454,46 @@ class WordPressAdapter(BaseIntegrationAdapter):
         Returns:
             Tuple of (posts list, total_count, total_pages).
         """
-        params: Dict[str, Any] = {"page": page, "per_page": per_page,
-                                  "order": order, "orderby": orderby}
+        params: Dict[str, Any] = _list_params(
+            page, per_page, order, orderby)
         if search:
-            params["search"] = search
+            params["search"] = wp_optional_text_or_raise(
+                search, "search", 500)
         if status:
-            params["status"] = status.value
+            params["status"] = wp_enum_or_raise(
+                status, "status", _POST_STATUS)
         if categories:
-            params["categories"] = ",".join(str(c) for c in categories)
+            params["categories"] = ",".join(
+                str(c) for c in wp_int_list_or_none(
+                    categories, "categories"))
         if tags:
-            params["tags"] = ",".join(str(t) for t in tags)
+            params["tags"] = ",".join(
+                str(t) for t in wp_int_list_or_none(tags, "tags"))
         if author:
-            params["author"] = author
+            params["author"] = wp_id_or_raise(author, "author")
         if after:
-            params["after"] = after
+            params["after"] = wp_optional_text_or_raise(
+                after, "after", 500)
         if before:
-            params["before"] = before
+            params["before"] = wp_optional_text_or_raise(
+                before, "before", 500)
         if slug:
-            params["slug"] = slug
+            params["slug"] = wp_optional_text_or_raise(
+                slug, "slug", 500)
 
         data, headers = self._api_call_with_headers("GET", "wp/v2/posts", params=params)
-        posts = [self._parse_post(p) for p in data]
-        total = int(headers.get("X-WP-Total", 0))
-        total_pages = int(headers.get("X-WP-TotalPages", 0))
+        posts = [self._parse_post(r) for r in wp_rows(data)]
+        total = wp_total_value(headers, "X-WP-Total")
+        total_pages = wp_total_value(headers, "X-WP-TotalPages")
         return posts, total, total_pages
 
     def get_post(self, post_id: int,
                  context: str = "view") -> WPPost:
         """Get a post by ID."""
         data = self._api_call(
-            "GET", f"wp/v2/posts/{quote_segment(post_id)}",
-            params={"context": context},
+            "GET", f"wp/v2/posts/{wp_id_or_raise(post_id)}",
+            params={"context": wp_enum_or_raise(
+                context, "context", _CONTEXT)},
         )
         return self._parse_post(data)
 
@@ -392,27 +517,38 @@ class WordPressAdapter(BaseIntegrationAdapter):
                     **kwargs: Any) -> WPPost:
         """Create a new post."""
         payload: Dict[str, Any] = {
-            "title": title,
-            "content": content,
-            "status": status,
-            "excerpt": excerpt,
-            "format": format_,
-            "sticky": sticky,
+            "title": wp_text_or_raise(title, "title", 1000),
+            "content": wp_optional_text_or_raise(
+                content, "content", 1000000, multiline=True),
+            "status": wp_enum_or_raise(status, "status",
+                                       _POST_STATUS, "draft"),
+            "excerpt": wp_optional_text_or_raise(
+                excerpt, "excerpt", 100000, multiline=True),
+            "format": wp_optional_text_or_raise(
+                format_, "format", 64) or "standard",
+            "sticky": crm_bool_or_raise(sticky, "sticky"),
         }
         if categories:
-            payload["categories"] = categories
+            payload["categories"] = wp_int_list_or_none(
+                categories, "categories")
         if tags:
-            payload["tags"] = tags
+            payload["tags"] = wp_int_list_or_none(tags, "tags")
         if featured_media is not None:
-            payload["featured_media"] = featured_media
+            payload["featured_media"] = wp_optional_id_or_raise(
+                featured_media, "featured_media") or 0
         if slug:
-            payload["slug"] = slug
+            payload["slug"] = wp_optional_text_or_raise(
+                slug, "slug", 200)
         if date_gmt:
-            payload["date_gmt"] = date_gmt
+            payload["date_gmt"] = wp_optional_text_or_raise(
+                date_gmt, "date_gmt", 64)
         if comment_status:
-            payload["comment_status"] = comment_status
-        if kwargs:
-            payload.update(kwargs)
+            payload["comment_status"] = wp_enum_or_raise(
+                comment_status, "comment_status",
+                ("open", "closed"))
+        payload.update(wp_kwargs_or_raise(
+            kwargs, set(payload) | {"id", "author", "date",
+                                    "modified", "link", "guid"}))
 
         data = self._api_call("POST", "wp/v2/posts", json_body=payload)
         return self._parse_post(data)
@@ -420,7 +556,7 @@ class WordPressAdapter(BaseIntegrationAdapter):
     def update_post(self, post_id: int, **kwargs: Any) -> WPPost:
         """Update a post."""
         data = self._api_call(
-            "POST", f"wp/v2/posts/{quote_segment(post_id)}", json_body=kwargs,
+            "POST", f"wp/v2/posts/{wp_id_or_raise(post_id)}", json_body=_update_payload(kwargs, _POST_STATUS),
         )
         return self._parse_post(data)
 
@@ -436,8 +572,9 @@ class WordPressAdapter(BaseIntegrationAdapter):
             True on success.
         """
         return self._call_bool(
-            "DELETE", f"wp/v2/posts/{quote_segment(post_id)}",
-            params={"force": "true"} if force else None,
+            "DELETE", f"wp/v2/posts/{wp_id_or_raise(post_id)}",
+            params=({"force": "true"} if crm_bool_or_raise(
+                force, "force") else None),
         )
 
     # ------------------------------------------------------------------
@@ -455,31 +592,35 @@ class WordPressAdapter(BaseIntegrationAdapter):
                    orderby: str = "date",
                    ) -> Tuple[List[WPPage], int, int]:
         """List pages."""
-        params: Dict[str, Any] = {"page": page, "per_page": per_page,
-                                  "order": order, "orderby": orderby}
+        params: Dict[str, Any] = _list_params(
+            page, per_page, order, orderby)
         if search:
-            params["search"] = search
+            params["search"] = wp_optional_text_or_raise(
+                search, "search", 500)
         if status:
-            params["status"] = status.value
+            params["status"] = wp_enum_or_raise(
+                status, "status", _POST_STATUS)
         if author:
-            params["author"] = author
+            params["author"] = wp_id_or_raise(author, "author")
         if parent is not None:
-            params["parent"] = parent
+            params["parent"] = wp_optional_id_or_raise(
+                parent, "parent") or 0
 
         data, headers = self._api_call_with_headers(
             "GET", "wp/v2/pages", params=params,
         )
-        pages = [self._parse_page(p) for p in data]
-        total = int(headers.get("X-WP-Total", 0))
-        total_pages = int(headers.get("X-WP-TotalPages", 0))
+        pages = [self._parse_page(r) for r in wp_rows(data)]
+        total = wp_total_value(headers, "X-WP-Total")
+        total_pages = wp_total_value(headers, "X-WP-TotalPages")
         return pages, total, total_pages
 
     def get_page(self, page_id: int,
                  context: str = "view") -> WPPage:
         """Get a page by ID."""
         data = self._api_call(
-            "GET", f"wp/v2/pages/{quote_segment(page_id)}",
-            params={"context": context},
+            "GET", f"wp/v2/pages/{wp_id_or_raise(page_id)}",
+            params={"context": wp_enum_or_raise(
+                context, "context", _CONTEXT)},
         )
         return self._parse_page(data)
 
@@ -494,21 +635,32 @@ class WordPressAdapter(BaseIntegrationAdapter):
                     template: str = "",
                     **kwargs: Any) -> WPPage:
         """Create a new page."""
+        if isinstance(menu_order, bool) or not isinstance(
+                menu_order, int) or not -100000 <= menu_order <= 100000:
+            raise ValueError("invalid wordpress menu_order")
         payload: Dict[str, Any] = {
-            "title": title,
-            "content": content,
-            "status": status,
-            "excerpt": excerpt,
-            "parent": parent_id,
+            "title": wp_text_or_raise(title, "title", 1000),
+            "content": wp_optional_text_or_raise(
+                content, "content", 1000000, multiline=True),
+            "status": wp_enum_or_raise(status, "status",
+                                       _POST_STATUS, "draft"),
+            "excerpt": wp_optional_text_or_raise(
+                excerpt, "excerpt", 100000, multiline=True),
+            "parent": wp_optional_id_or_raise(
+                parent_id, "parent") or 0,
             "menu_order": menu_order,
-            "template": template,
+            "template": wp_optional_text_or_raise(
+                template, "template", 200),
         }
         if featured_media is not None:
-            payload["featured_media"] = featured_media
+            payload["featured_media"] = wp_optional_id_or_raise(
+                featured_media, "featured_media") or 0
         if slug:
-            payload["slug"] = slug
-        if kwargs:
-            payload.update(kwargs)
+            payload["slug"] = wp_optional_text_or_raise(
+                slug, "slug", 200)
+        payload.update(wp_kwargs_or_raise(
+            kwargs, set(payload) | {"id", "author", "date",
+                                    "modified", "link", "guid"}))
 
         data = self._api_call("POST", "wp/v2/pages", json_body=payload)
         return self._parse_page(data)
@@ -516,15 +668,16 @@ class WordPressAdapter(BaseIntegrationAdapter):
     def update_page(self, page_id: int, **kwargs: Any) -> WPPage:
         """Update a page."""
         data = self._api_call(
-            "POST", f"wp/v2/pages/{quote_segment(page_id)}", json_body=kwargs,
+            "POST", f"wp/v2/pages/{wp_id_or_raise(page_id)}", json_body=_update_payload(kwargs, _POST_STATUS),
         )
         return self._parse_page(data)
 
     def delete_page(self, page_id: int, force: bool = False) -> bool:
         """Delete a page. Returns True on success."""
         return self._call_bool(
-            "DELETE", f"wp/v2/pages/{quote_segment(page_id)}",
-            params={"force": "true"} if force else None,
+            "DELETE", f"wp/v2/pages/{wp_id_or_raise(page_id)}",
+            params=({"force": "true"} if crm_bool_or_raise(
+                force, "force") else None),
         )
 
     # ------------------------------------------------------------------
@@ -542,31 +695,35 @@ class WordPressAdapter(BaseIntegrationAdapter):
                    orderby: str = "date",
                    ) -> Tuple[List[WPMedia], int, int]:
         """List media items."""
-        params: Dict[str, Any] = {"page": page, "per_page": per_page,
-                                  "order": order, "orderby": orderby}
+        params: Dict[str, Any] = _list_params(
+            page, per_page, order, orderby)
         if search:
-            params["search"] = search
+            params["search"] = wp_optional_text_or_raise(
+                search, "search", 500)
         if media_type:
-            params["media_type"] = media_type
+            params["media_type"] = wp_optional_text_or_raise(
+                media_type, "media_type", 500)
         if mime_type:
-            params["mime_type"] = mime_type
+            params["mime_type"] = wp_optional_text_or_raise(
+                mime_type, "mime_type", 500)
         if author:
-            params["author"] = author
+            params["author"] = wp_id_or_raise(author, "author")
 
         data, headers = self._api_call_with_headers(
             "GET", "wp/v2/media", params=params,
         )
-        media = [self._parse_media(m) for m in data]
-        total = int(headers.get("X-WP-Total", 0))
-        total_pages = int(headers.get("X-WP-TotalPages", 0))
+        media = [self._parse_media(r) for r in wp_rows(data)]
+        total = wp_total_value(headers, "X-WP-Total")
+        total_pages = wp_total_value(headers, "X-WP-TotalPages")
         return media, total, total_pages
 
     def get_media(self, media_id: int,
                   context: str = "view") -> WPMedia:
         """Get a media item by ID."""
         data = self._api_call(
-            "GET", f"wp/v2/media/{quote_segment(media_id)}",
-            params={"context": context},
+            "GET", f"wp/v2/media/{wp_id_or_raise(media_id)}",
+            params={"context": wp_enum_or_raise(
+                context, "context", _CONTEXT)},
         )
         return self._parse_media(data)
 
@@ -593,9 +750,18 @@ class WordPressAdapter(BaseIntegrationAdapter):
         Returns:
             Created WPMedia object.
         """
+        filename = wp_filename_or_raise(filename)
+        file_content = wp_file_content_or_raise(file_content)
+        title = wp_optional_text_or_raise(title, "title", 1000)
+        caption = wp_optional_text_or_raise(
+            caption, "caption", 100000, multiline=True)
+        description = wp_optional_text_or_raise(
+            description, "description", 100000, multiline=True)
+        alt_text = wp_optional_text_or_raise(alt_text, "alt_text", 1000)
         url = f"{self.config.base_url}wp/v2/media"
-        if post_id:
-            url += f"?post={post_id}"
+        target_post = wp_optional_id_or_raise(post_id, "post")
+        if target_post:
+            url += f"?post={target_post}"
 
         fields = [
             MultipartField("file", file_content, filename=filename,
@@ -644,13 +810,17 @@ class WordPressAdapter(BaseIntegrationAdapter):
     def update_media(self, media_id: int, **kwargs: Any) -> WPMedia:
         """Update media metadata."""
         data = self._api_call(
-            "POST", f"wp/v2/media/{quote_segment(media_id)}", json_body=kwargs,
+            "POST", f"wp/v2/media/{wp_id_or_raise(media_id)}", json_body=_update_payload(kwargs),
         )
         return self._parse_media(data)
 
     def delete_media(self, media_id: int, force: bool = True) -> bool:
         """Delete a media item. Returns True on success."""
-        return self._delete_bool(f"wp/v2/media/{quote_segment(media_id)}")
+        return self._call_bool(
+            "DELETE", f"wp/v2/media/{wp_id_or_raise(media_id)}",
+            params=({"force": "true"} if crm_bool_or_raise(
+                force, "force") else None),
+        )
 
     # ------------------------------------------------------------------
     # Categories
@@ -666,26 +836,28 @@ class WordPressAdapter(BaseIntegrationAdapter):
                         hide_empty: bool = False,
                         ) -> Tuple[List[WPCategory], int, int]:
         """List categories."""
-        params: Dict[str, Any] = {"page": page, "per_page": per_page,
-                                  "order": order, "orderby": orderby}
+        params: Dict[str, Any] = _list_params(
+            page, per_page, order, orderby)
         if search:
-            params["search"] = search
+            params["search"] = wp_optional_text_or_raise(
+                search, "search", 500)
         if parent is not None:
-            params["parent"] = parent
-        if hide_empty:
+            params["parent"] = wp_optional_id_or_raise(
+                parent, "parent") or 0
+        if crm_bool_or_raise(hide_empty, "hide_empty"):
             params["hide_empty"] = "true"
 
         data, headers = self._api_call_with_headers(
             "GET", "wp/v2/categories", params=params,
         )
-        cats = [self._parse_category(c) for c in data]
-        total = int(headers.get("X-WP-Total", 0))
-        total_pages = int(headers.get("X-WP-TotalPages", 0))
+        cats = [self._parse_category(r) for r in wp_rows(data)]
+        total = wp_total_value(headers, "X-WP-Total")
+        total_pages = wp_total_value(headers, "X-WP-TotalPages")
         return cats, total, total_pages
 
     def get_category(self, category_id: int) -> WPCategory:
         """Get a category by ID."""
-        data = self._api_call("GET", f"wp/v2/categories/{quote_segment(category_id)}")
+        data = self._api_call("GET", f"wp/v2/categories/{wp_id_or_raise(category_id)}")
         return self._parse_category(data)
 
     def create_category(self, name: str,
@@ -693,10 +865,14 @@ class WordPressAdapter(BaseIntegrationAdapter):
                         parent: int = 0,
                         slug: Optional[str] = None) -> WPCategory:
         """Create a new category."""
-        payload: Dict[str, Any] = {"name": name, "description": description,
-                                   "parent": parent}
+        payload: Dict[str, Any] = {
+            "name": wp_text_or_raise(name, "name", 200),
+            "description": wp_optional_text_or_raise(
+                description, "description", 1000, multiline=True),
+            "parent": wp_optional_id_or_raise(parent, "parent") or 0}
         if slug:
-            payload["slug"] = slug
+            payload["slug"] = wp_optional_text_or_raise(
+                slug, "slug", 200)
 
         data = self._api_call("POST", "wp/v2/categories", json_body=payload)
         return self._parse_category(data)
@@ -704,13 +880,17 @@ class WordPressAdapter(BaseIntegrationAdapter):
     def update_category(self, category_id: int, **kwargs: Any) -> WPCategory:
         """Update a category."""
         data = self._api_call(
-            "POST", f"wp/v2/categories/{quote_segment(category_id)}", json_body=kwargs,
+            "POST", f"wp/v2/categories/{wp_id_or_raise(category_id)}", json_body=_update_payload(kwargs),
         )
         return self._parse_category(data)
 
     def delete_category(self, category_id: int, force: bool = True) -> bool:
         """Delete a category. Returns True on success."""
-        return self._delete_bool(f"wp/v2/categories/{quote_segment(category_id)}")
+        return self._call_bool(
+            "DELETE", f"wp/v2/categories/{wp_id_or_raise(category_id)}",
+            params=({"force": "true"} if crm_bool_or_raise(
+                force, "force") else None),
+        )
 
     # ------------------------------------------------------------------
     # Tags
@@ -725,33 +905,38 @@ class WordPressAdapter(BaseIntegrationAdapter):
                   hide_empty: bool = False,
                   ) -> Tuple[List[WPTag], int, int]:
         """List tags."""
-        params: Dict[str, Any] = {"page": page, "per_page": per_page,
-                                  "order": order, "orderby": orderby}
+        params: Dict[str, Any] = _list_params(
+            page, per_page, order, orderby)
         if search:
-            params["search"] = search
-        if hide_empty:
+            params["search"] = wp_optional_text_or_raise(
+                search, "search", 500)
+        if crm_bool_or_raise(hide_empty, "hide_empty"):
             params["hide_empty"] = "true"
 
         data, headers = self._api_call_with_headers(
             "GET", "wp/v2/tags", params=params,
         )
-        tags = [self._parse_tag(t) for t in data]
-        total = int(headers.get("X-WP-Total", 0))
-        total_pages = int(headers.get("X-WP-TotalPages", 0))
+        tags = [self._parse_tag(r) for r in wp_rows(data)]
+        total = wp_total_value(headers, "X-WP-Total")
+        total_pages = wp_total_value(headers, "X-WP-TotalPages")
         return tags, total, total_pages
 
     def get_tag(self, tag_id: int) -> WPTag:
         """Get a tag by ID."""
-        data = self._api_call("GET", f"wp/v2/tags/{quote_segment(tag_id)}")
+        data = self._api_call("GET", f"wp/v2/tags/{wp_id_or_raise(tag_id)}")
         return self._parse_tag(data)
 
     def create_tag(self, name: str,
                    description: str = "",
                    slug: Optional[str] = None) -> WPTag:
         """Create a new tag."""
-        payload: Dict[str, Any] = {"name": name, "description": description}
+        payload: Dict[str, Any] = {
+            "name": wp_text_or_raise(name, "name", 200),
+            "description": wp_optional_text_or_raise(
+                description, "description", 1000, multiline=True)}
         if slug:
-            payload["slug"] = slug
+            payload["slug"] = wp_optional_text_or_raise(
+                slug, "slug", 200)
 
         data = self._api_call("POST", "wp/v2/tags", json_body=payload)
         return self._parse_tag(data)
@@ -759,13 +944,17 @@ class WordPressAdapter(BaseIntegrationAdapter):
     def update_tag(self, tag_id: int, **kwargs: Any) -> WPTag:
         """Update a tag."""
         data = self._api_call(
-            "POST", f"wp/v2/tags/{quote_segment(tag_id)}", json_body=kwargs,
+            "POST", f"wp/v2/tags/{wp_id_or_raise(tag_id)}", json_body=_update_payload(kwargs),
         )
         return self._parse_tag(data)
 
     def delete_tag(self, tag_id: int, force: bool = True) -> bool:
         """Delete a tag. Returns True on success."""
-        return self._delete_bool(f"wp/v2/tags/{quote_segment(tag_id)}")
+        return self._call_bool(
+            "DELETE", f"wp/v2/tags/{wp_id_or_raise(tag_id)}",
+            params=({"force": "true"} if crm_bool_or_raise(
+                force, "force") else None),
+        )
 
     # ------------------------------------------------------------------
     # Comments
@@ -783,30 +972,35 @@ class WordPressAdapter(BaseIntegrationAdapter):
                       orderby: str = "date_gmt",
                       ) -> Tuple[List[WPComment], int, int]:
         """List comments."""
-        params: Dict[str, Any] = {"page": page, "per_page": per_page,
-                                  "order": order, "orderby": orderby}
+        params: Dict[str, Any] = _list_params(
+            page, per_page, order, orderby)
         if search:
-            params["search"] = search
+            params["search"] = wp_optional_text_or_raise(
+                search, "search", 500)
         if status:
-            params["status"] = status.value
+            params["status"] = wp_enum_or_raise(
+                status, "status", _COMMENT_STATUS)
         if post_id:
-            params["post"] = post_id
+            params["post"] = wp_id_or_raise(post_id, "post")
         if author_email:
-            params["author_email"] = author_email
+            params["author_email"] = wp_optional_text_or_raise(
+                author_email, "author_email", 500)
         if type_:
-            params["type"] = type_.value
+            params["type"] = wp_enum_or_raise(
+                type_, "type", ("comment", "pingback",
+                                "trackback"))
 
         data, headers = self._api_call_with_headers(
             "GET", "wp/v2/comments", params=params,
         )
-        comments = [self._parse_comment(c) for c in data]
-        total = int(headers.get("X-WP-Total", 0))
-        total_pages = int(headers.get("X-WP-TotalPages", 0))
+        comments = [self._parse_comment(r) for r in wp_rows(data)]
+        total = wp_total_value(headers, "X-WP-Total")
+        total_pages = wp_total_value(headers, "X-WP-TotalPages")
         return comments, total, total_pages
 
     def get_comment(self, comment_id: int) -> WPComment:
         """Get a comment by ID."""
-        data = self._api_call("GET", f"wp/v2/comments/{quote_segment(comment_id)}")
+        data = self._api_call("GET", f"wp/v2/comments/{wp_id_or_raise(comment_id)}")
         return self._parse_comment(data)
 
     def create_comment(self, content: str,
@@ -818,17 +1012,21 @@ class WordPressAdapter(BaseIntegrationAdapter):
                        status: str = "pending") -> WPComment:
         """Create a new comment."""
         payload: Dict[str, Any] = {
-            "content": content,
-            "post": post_id,
-            "parent": parent,
-            "status": status,
+            "content": wp_text_or_raise(
+                content, "content", 100000, multiline=True),
+            "post": wp_id_or_raise(post_id, "post"),
+            "parent": wp_optional_id_or_raise(parent, "parent") or 0,
+            "status": wp_enum_or_raise(status, "status",
+                                       _COMMENT_STATUS, "pending"),
         }
         if author_name:
-            payload["author_name"] = author_name
+            payload["author_name"] = wp_optional_text_or_raise(
+                author_name, "author_name", 200)
         if author_email:
-            payload["author_email"] = author_email
+            payload["author_email"] = crm_email_or_raise(author_email)
         if author_url:
-            payload["author_url"] = author_url
+            payload["author_url"] = wp_optional_url_or_raise(
+                author_url, "author_url")
 
         data = self._api_call("POST", "wp/v2/comments", json_body=payload)
         return self._parse_comment(data)
@@ -836,15 +1034,16 @@ class WordPressAdapter(BaseIntegrationAdapter):
     def update_comment(self, comment_id: int, **kwargs: Any) -> WPComment:
         """Update a comment."""
         data = self._api_call(
-            "POST", f"wp/v2/comments/{quote_segment(comment_id)}", json_body=kwargs,
+            "POST", f"wp/v2/comments/{wp_id_or_raise(comment_id)}", json_body=_update_payload(kwargs, _COMMENT_STATUS),
         )
         return self._parse_comment(data)
 
     def delete_comment(self, comment_id: int, force: bool = False) -> bool:
         """Delete a comment. Returns True on success."""
         return self._call_bool(
-            "DELETE", f"wp/v2/comments/{quote_segment(comment_id)}",
-            params={"force": "true"} if force else None,
+            "DELETE", f"wp/v2/comments/{wp_id_or_raise(comment_id)}",
+            params=({"force": "true"} if crm_bool_or_raise(
+                force, "force") else None),
         )
 
     # ------------------------------------------------------------------
@@ -860,27 +1059,29 @@ class WordPressAdapter(BaseIntegrationAdapter):
                    orderby: str = "name",
                    ) -> Tuple[List[WPUser], int, int]:
         """List users."""
-        params: Dict[str, Any] = {"page": page, "per_page": per_page,
-                                  "order": order, "orderby": orderby}
+        params: Dict[str, Any] = _list_params(
+            page, per_page, order, orderby)
         if search:
-            params["search"] = search
+            params["search"] = wp_optional_text_or_raise(
+                search, "search", 500)
         if roles:
-            params["roles"] = ",".join(roles)
+            params["roles"] = ",".join(wp_roles_or_none(roles))
 
         data, headers = self._api_call_with_headers(
             "GET", "wp/v2/users", params=params,
         )
-        users = [self._parse_user(u) for u in data]
-        total = int(headers.get("X-WP-Total", 0))
-        total_pages = int(headers.get("X-WP-TotalPages", 0))
+        users = [self._parse_user(r) for r in wp_rows(data)]
+        total = wp_total_value(headers, "X-WP-Total")
+        total_pages = wp_total_value(headers, "X-WP-TotalPages")
         return users, total, total_pages
 
     def get_user(self, user_id: int,
                  context: str = "view") -> WPUser:
         """Get a user by ID."""
         data = self._api_call(
-            "GET", f"wp/v2/users/{quote_segment(user_id)}",
-            params={"context": context},
+            "GET", f"wp/v2/users/{wp_id_or_raise(user_id)}",
+            params={"context": wp_enum_or_raise(
+                context, "context", _CONTEXT)},
         )
         return self._parse_user(data)
 
@@ -899,16 +1100,20 @@ class WordPressAdapter(BaseIntegrationAdapter):
                     roles: Optional[List[str]] = None) -> WPUser:
         """Create a new user."""
         payload: Dict[str, Any] = {
-            "username": username,
-            "email": email,
-            "password": password,
-            "first_name": first_name,
-            "last_name": last_name,
-            "nickname": nickname,
-            "description": description,
+            "username": wp_text_or_raise(username, "username", 60),
+            "email": crm_email_or_raise(email),
+            "password": wp_text_or_raise(password, "password", 500),
+            "first_name": wp_optional_text_or_raise(
+                first_name, "first_name", 100),
+            "last_name": wp_optional_text_or_raise(
+                last_name, "last_name", 100),
+            "nickname": wp_optional_text_or_raise(
+                nickname, "nickname", 100),
+            "description": wp_optional_text_or_raise(
+                description, "description", 1000, multiline=True),
         }
         if roles:
-            payload["roles"] = roles
+            payload["roles"] = wp_roles_or_none(roles)
 
         data = self._api_call("POST", "wp/v2/users", json_body=payload)
         return self._parse_user(data)
@@ -916,13 +1121,22 @@ class WordPressAdapter(BaseIntegrationAdapter):
     def update_user(self, user_id: int, **kwargs: Any) -> WPUser:
         """Update a user."""
         data = self._api_call(
-            "POST", f"wp/v2/users/{quote_segment(user_id)}", json_body=kwargs,
+            "POST", f"wp/v2/users/{wp_id_or_raise(user_id)}", json_body=_update_payload(kwargs),
         )
         return self._parse_user(data)
 
     def delete_user(self, user_id: int, reassign: int = 0) -> bool:
-        """Delete a user. Returns True on success."""
-        return self._delete_bool(f"wp/v2/users/{quote_segment(user_id)}")
+        """Delete a user. Returns True on success.
+
+        wordpress-check: reassign 此前根本没发，内容归属
+        静默丢失；现校验后随 force=true 一起发送。"""
+        params: Dict[str, Any] = {"force": "true"}
+        target = wp_optional_id_or_raise(reassign, "reassign")
+        if target:
+            params["reassign"] = target
+        return self._call_bool(
+            "DELETE", f"wp/v2/users/{wp_id_or_raise(user_id)}",
+            params=params)
 
     # ------------------------------------------------------------------
     # Parsing helpers
@@ -978,17 +1192,16 @@ class WordPressAdapter(BaseIntegrationAdapter):
         )
 
     def _parse_media(self, data: Dict[str, Any]) -> WPMedia:
-        title = data.get("title", {})
-        description = data.get("description", {})
-        caption = data.get("caption", {})
+        if not isinstance(data, dict):
+            data = {}
         return WPMedia(
             id=data.get("id", 0),
-            title=title.get("rendered", title.get("raw", "")),
+            title=rendered_text(data.get("title")),
             source_url=data.get("source_url", ""),
             media_type=data.get("media_type", ""),
             mime_type=data.get("mime_type", ""),
-            description=description.get("rendered", description.get("raw", "")),
-            caption=caption.get("rendered", caption.get("raw", "")),
+            description=rendered_text(data.get("description")),
+            caption=rendered_text(data.get("caption")),
             alt_text=data.get("alt_text", ""),
             author_id=data.get("author", 0),
             post_id=data.get("post", 0),
@@ -1000,6 +1213,8 @@ class WordPressAdapter(BaseIntegrationAdapter):
         )
 
     def _parse_category(self, data: Dict[str, Any]) -> WPCategory:
+        if not isinstance(data, dict):
+            data = {}
         return WPCategory(
             id=data.get("id", 0),
             name=data.get("name", ""),
@@ -1013,6 +1228,8 @@ class WordPressAdapter(BaseIntegrationAdapter):
         )
 
     def _parse_tag(self, data: Dict[str, Any]) -> WPTag:
+        if not isinstance(data, dict):
+            data = {}
         return WPTag(
             id=data.get("id", 0),
             name=data.get("name", ""),
@@ -1025,10 +1242,11 @@ class WordPressAdapter(BaseIntegrationAdapter):
         )
 
     def _parse_comment(self, data: Dict[str, Any]) -> WPComment:
-        content = data.get("content", {})
+        if not isinstance(data, dict):
+            data = {}
         return WPComment(
             id=data.get("id", 0),
-            content=content.get("rendered", content.get("raw", "")),
+            content=rendered_text(data.get("content")),
             post_id=data.get("post", 0),
             author_name=data.get("author_name", ""),
             author_email=data.get("author_email", ""),
@@ -1044,6 +1262,8 @@ class WordPressAdapter(BaseIntegrationAdapter):
         )
 
     def _parse_user(self, data: Dict[str, Any]) -> WPUser:
+        if not isinstance(data, dict):
+            data = {}
         return WPUser(
             id=data.get("id", 0),
             username=data.get("username", ""),
@@ -1083,6 +1303,10 @@ class WordPressAdapter(BaseIntegrationAdapter):
                                json_body: Optional[Dict[str, Any]] = None
                                ) -> Tuple[Any, Dict[str, str]]:
         """Make API call and return (data, headers)."""
+        if params is not None and not isinstance(params, dict):
+            raise ValueError("invalid wordpress params")
+        if json_body is not None and not isinstance(json_body, dict):
+            raise ValueError("invalid wordpress json_body")
         self._check_rate_limit()
         self._mark_request()
 
@@ -1126,7 +1350,8 @@ class WordPressAdapter(BaseIntegrationAdapter):
             self._log_response(method, url, e.code, resp_body)
 
             if e.code == 429:
-                retry_after = float(e.headers.get("Retry-After", 1))
+                retry_after = crm_retry_after(
+                    e.headers.get("Retry-After"), 1.0)
                 self._rate_limit_hits += 1
                 raise RateLimitError(
                     f"WordPress rate limited, retry after {retry_after}s",
