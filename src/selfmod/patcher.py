@@ -20,13 +20,15 @@ import stat
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-from src.common.atomic_write import atomic_write_text
+from src.common.atomic_write import atomic_write_bytes, atomic_write_text
 from src.common.patch_value import (
+    MAX_PATCH_BYTES,
     judged_cap,
     judged_command,
     judged_diff_text,
     judged_edits,
     judged_label,
+    path_or_none,
 )
 
 from .errors import InvalidEdit
@@ -156,14 +158,20 @@ def apply_edits(
     """Apply edits atomically inside ``tree_root`` (never the real workspace here).
 
     The whole batch is pre-validated (shape, path policy, duplicate
-    paths, directory targets) before anything is touched, so an
-    illegal edit late in the list never leaves a half-patched tree.
+    paths, directory/symlink/non-regular targets, blocked parents)
+    before anything is touched, originals are snapshotted, and a
+    write failure mid-batch rolls the applied prefix back, so neither
+    an illegal edit nor an IO failure leaves a half-patched tree
+    (patch-check-b).
     """
     rows = judged_edits(edits)
-    if rows is None:
-        raise InvalidEdit("编辑项形状无效")
-    copy_policy = PathPolicy(tree_root, blocked_prefixes=policy.blocked_prefixes)
-    plan: List[Tuple[str, Path, Optional[str]]] = []
+    root = path_or_none(tree_root)
+    blocked = getattr(policy, "blocked_prefixes", None)
+    if rows is None or root is None or blocked is None:
+        raise InvalidEdit("编辑项/目标树/路径策略形状无效")
+    copy_policy = PathPolicy(root, blocked_prefixes=blocked)
+    # (rel, target, content, original bytes or None when absent)
+    plan: List[Tuple[str, Path, Optional[str], Optional[bytes]]] = []
     seen: set[str] = set()
     for edit in rows:
         rel = copy_policy.normalise(edit.path)
@@ -171,19 +179,56 @@ def apply_edits(
             raise InvalidEdit(f"同一路径被重复修改：{rel}")
         seen.add(rel)
         target = copy_policy.workspace / rel
-        if target.is_dir() and not target.is_symlink():
-            raise InvalidEdit(f"目标不是普通文件：{rel}")
+        if target.is_symlink():
+            raise InvalidEdit(f"目标是符号链接，拒绝自改：{rel}")
+        try:
+            info = target.lstat()
+        except FileNotFoundError:
+            info = None
+        except OSError as exc:
+            raise InvalidEdit(f"目标不可读：{rel}") from exc
+        original: Optional[bytes] = None
+        if info is not None:
+            if not stat.S_ISREG(info.st_mode):
+                raise InvalidEdit(f"目标不是普通文件：{rel}")
+            if info.st_size > MAX_PATCH_BYTES:
+                raise InvalidEdit(f"目标过大，拒绝自改：{rel}")
+            try:
+                with target.open("rb") as handle:
+                    original = handle.read(MAX_PATCH_BYTES + 1)
+            except OSError as exc:
+                raise InvalidEdit(f"目标不可读：{rel}") from exc
+            if len(original) > MAX_PATCH_BYTES:
+                raise InvalidEdit(f"目标过大，拒绝自改：{rel}")
+        # An existing non-directory ancestor can never be written
+        # through; refuse before touching anything.
+        ancestor = target.parent
+        while ancestor != copy_policy.workspace and copy_policy.workspace in ancestor.parents:
+            if ancestor.is_symlink() or (ancestor.exists() and not ancestor.is_dir()):
+                raise InvalidEdit(f"目标父路径不是目录：{rel}")
+            ancestor = ancestor.parent
         if edit.content is not None:
             try:
                 edit.content.encode("utf-8")
             except UnicodeEncodeError as exc:
                 raise InvalidEdit(f"新内容不是合法 UTF-8：{rel}") from exc
-        plan.append((rel, target, edit.content))
-    applied: List[str] = []
-    for rel, target, content in plan:
-        if content is None:
-            target.unlink(missing_ok=True)
-        else:
-            atomic_write_text(target, content)
-        applied.append(rel)
-    return applied
+        plan.append((rel, target, edit.content, original))
+    applied: List[Tuple[Path, Optional[bytes]]] = []
+    try:
+        for rel, target, content, original in plan:
+            if content is None:
+                target.unlink(missing_ok=True)
+            else:
+                atomic_write_text(target, content)
+            applied.append((target, original))
+    except BaseException:
+        for target, original in reversed(applied):
+            try:
+                if original is None:
+                    target.unlink(missing_ok=True)
+                else:
+                    atomic_write_bytes(target, original)
+            except Exception:
+                pass  # best-effort rollback; original failure propagates
+        raise
+    return [rel for rel, _target, _content, _original in plan]

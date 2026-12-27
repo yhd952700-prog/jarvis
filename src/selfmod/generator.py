@@ -25,6 +25,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from src.common.patch_value import (
+    MAX_REPORT_BYTES,
+    clean_surrogates,
+    json_safe,
+    path_or_none,
+    safe_finding_id_or_none,
+    sequence_or_none,
+)
 from src.common.selfmod_value import finding_paths, finding_text, true_only
 from src.common.atomic_write import atomic_write_text as _atomic_write_text
 
@@ -39,8 +47,8 @@ UNFIXABLE_SCHEMA = "jarvis.self-improve.unfixable/1"
 RUN_SCHEMA = "jarvis.self-improve.generate-run/1"
 
 #: Findings are untrusted input (they come from scanned comments and docs), so a
-#: finding id may never decide where a file is written.
-_SAFE_ID = re.compile(r"^[A-Za-z0-9._-]{1,120}$")
+#: finding id may never decide where a file is written.  Id judgement lives in
+#: ``src.common.patch_value`` (patch-check-b: ``..``/``.`` escaped the root).
 
 #: ``400-XXX-XXXX`` style masked phone numbers.
 _MASKED_PHONE = re.compile(r"\d{3,4}-X{3,}-X{4}")
@@ -91,15 +99,39 @@ class Repair:
     edits: Tuple[FileEdit, ...]
 
 
-def _safe_id(finding_id: str) -> str:
-    if isinstance(finding_id, str) and _SAFE_ID.match(finding_id):
-        return finding_id
+def _safe_id(finding_id: Any) -> str:
+    judged = safe_finding_id_or_none(finding_id)
+    if judged is not None:
+        return judged
     raise InvalidEdit("发现 id 含不安全字符，拒绝落盘")
 
 
-def _output_root(workspace: Path, out_dir: str | Path) -> Path:
-    root = Path(out_dir).resolve()
-    allowed = (workspace / "outputs" / "self-improve").resolve()
+def _clean_finding(finding: Any) -> Finding:
+    """One judged Finding: garbage fields never crash or ride into records."""
+    if not isinstance(finding, Finding):
+        raise SelfModError("发现形状无效，拒绝生成")
+    raw = json_safe(finding.raw) if isinstance(finding.raw, dict) else {}
+    return Finding(
+        id=_safe_id(finding.id),
+        source=clean_surrogates(finding_text(finding.source, 200)),
+        severity=clean_surrogates(finding_text(finding.severity, 200)),
+        title=clean_surrogates(finding_text(finding.title)),
+        evidence=clean_surrogates(finding_text(finding.evidence, 100000)),
+        paths=finding_paths(finding.paths),
+        suggested_direction=clean_surrogates(finding_text(finding.suggested_direction)),
+        auto_eligible=true_only(finding.auto_eligible),
+        reason=clean_surrogates(finding_text(finding.reason)),
+        raw=raw if isinstance(raw, dict) else {},
+    )
+
+
+def _output_root(workspace: Any, out_dir: Any) -> Path:
+    workspace_path = path_or_none(workspace)
+    out_path = path_or_none(out_dir)
+    if workspace_path is None or out_path is None:
+        raise SelfModError("工作区/输出目录形状无效，拒绝写入")
+    root = out_path.resolve()
+    allowed = (workspace_path.resolve() / "outputs" / "self-improve").resolve()
     try:
         inside = root == allowed or allowed in root.parents
     except ValueError:
@@ -203,14 +235,25 @@ def generate(
     out_dir: str | Path,
 ) -> Dict[str, Any]:
     """Write one candidate or one unfixable record; never touch the workspace."""
-    workspace_path = Path(workspace).resolve()
+    finding = _clean_finding(finding)
+    workspace_judged = path_or_none(workspace)
+    if workspace_judged is None:
+        raise SelfModError("工作区形状无效，拒绝生成")
+    workspace_path = workspace_judged.resolve()
     root = _output_root(workspace_path, out_dir)
-    directory = root / _safe_id(finding.id)
+    directory = root / finding.id
+    # A pre-existing symlink here would write the record outside the
+    # output root even though the id itself is safe (patch-check-b).
+    if directory.is_symlink():
+        raise SelfModError("发现目录是符号链接，拒绝落盘")
+    # Serialise before creating anything: bad evidence never leaves a
+    # half record behind.
+    finding_json = json.dumps(
+        finding.raw or {"id": finding.id}, ensure_ascii=False, indent=2)
     directory.mkdir(parents=True, exist_ok=True)
-    _atomic_write_text(
-        directory / "finding.json",
-        json.dumps(finding.raw or {"id": finding.id}, ensure_ascii=False, indent=2),
-    )
+    if directory.resolve().parent != root:
+        raise SelfModError("发现目录解析后不在输出根内，拒绝落盘")
+    _atomic_write_text(directory / "finding.json", finding_json)
 
     policy = PathPolicy(workspace_path)
     for name, strategy in _STRATEGIES:
@@ -258,11 +301,24 @@ def generate_all(
     out_dir: str | Path,
 ) -> Dict[str, Any]:
     """Process every finding and write ``_run.json``; no finding is skipped silently."""
-    workspace_path = Path(workspace).resolve()
+    rows = sequence_or_none(findings)
+    if rows is None:
+        raise SelfModError("发现列表形状无效，拒绝生成")
+    # Whole batch judged first: a garbage/duplicate/escaping finding
+    # late in the list never leaves earlier records written, and
+    # duplicate ids never silently overwrite each other.
+    cleaned = [_clean_finding(finding) for finding in rows]
+    ids = [finding.id for finding in cleaned]
+    if len(set(ids)) != len(ids):
+        raise SelfModError("发现 id 重复，拒绝生成（记录会互相覆盖）")
+    workspace_judged = path_or_none(workspace)
+    if workspace_judged is None:
+        raise SelfModError("工作区形状无效，拒绝生成")
+    workspace_path = workspace_judged.resolve()
     root = _output_root(workspace_path, out_dir)
     root.mkdir(parents=True, exist_ok=True)
     records: List[Dict[str, Any]] = []
-    for finding in findings:
+    for finding in cleaned:
         records.append(generate(finding, workspace=workspace_path, out_dir=root))
     summary = {
         "schema": RUN_SCHEMA,
@@ -275,12 +331,25 @@ def generate_all(
     return summary
 
 
-def _load_findings(report_path: Path) -> List[Finding]:
-    data = json.loads(report_path.read_text(encoding="utf-8"))
+def _load_findings(report_path: Any) -> List[Finding]:
+    judged = path_or_none(report_path)
+    if judged is None:
+        raise SelfModError("报告路径形状无效")
+    text = read_text(judged, max_bytes=MAX_REPORT_BYTES)
+    if text is None:
+        raise SelfModError(f"报告不存在：{judged}")
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        raise SelfModError(f"报告不是合法 JSON：{judged}") from exc
     gaps = data.get("gaps") if isinstance(data, dict) else None
-    if not isinstance(gaps, list):
-        raise SelfModError(f"报告里没有 gaps 列表：{report_path}")
-    return [Finding.from_dict(item) for item in gaps if isinstance(item, dict)]
+    rows = sequence_or_none(gaps)
+    if rows is None:
+        raise SelfModError(f"报告里没有 gaps 列表：{judged}")
+    # Nothing is dropped silently: a non-dict gap refuses the report.
+    if any(not isinstance(item, dict) for item in rows):
+        raise SelfModError(f"报告 gaps 里有非对象条目，拒绝静默丢弃：{judged}")
+    return [Finding.from_dict(item) for item in rows]
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
