@@ -392,6 +392,43 @@ class SmartRouter(ModelDictMixin):
         self._rules = [r for r in self._rules
                        if getattr(r, "name", None) != rule_name]
 
+    # fallback-check-b: 存量/篡改形状判定（fallback_value 唯一权威）。
+    # 构造后被改写的请求/模型/计数不得崩 route、不得假开闸、
+    # 不得把容器 repr 骑行进 reason/metadata/统计。
+    @staticmethod
+    def _judged_request(request: Any) -> RoutingRequest:
+        if not isinstance(request, RoutingRequest):
+            raise ValueError("request must be a RoutingRequest")
+        request.__post_init__()
+        return request
+
+    def _model_values(self) -> List[Any]:
+        models = getattr(self, "_models", None)
+        return list(models.values()) if isinstance(models, dict) else []
+
+    def _breaker(self, model_id: Any) -> Any:
+        breakers = getattr(self, "_circuit_breakers", None)
+        if not isinstance(breakers, dict) \
+                or _fv.label_or_none(model_id) is None:
+            return None
+        return breakers.get(model_id)
+
+    @staticmethod
+    def _benchmark(model: Any, task_value: str,
+                   default: float) -> float:
+        benchmarks = getattr(model, "benchmarks", None)
+        raw = benchmarks.get(task_value) \
+            if isinstance(benchmarks, dict) else None
+        return _fv.benchmark_or_default(raw, default)
+
+    def _load_key(self, model_id: Any) -> int:
+        counters = getattr(self, "_load_counters", None)
+        raw = counters.get(model_id) if isinstance(counters, dict) \
+            and isinstance(model_id, str) else None
+        judged = _fv.counter_or_none(raw)
+        # 垃圾计数按最忙处置：不冒充最闲抢选。
+        return judged if judged is not None else _fv.MAX_COUNTER
+
     def _evaluate_rules(
         self, request: RoutingRequest
     ) -> Dict[str, Any]:
@@ -404,7 +441,9 @@ class SmartRouter(ModelDictMixin):
             Dictionary of routing overrides
         """
         overrides: Dict[str, Any] = {}
-        for rule in self._rules:
+        rules = self._rules if isinstance(
+            getattr(self, "_rules", None), (list, tuple)) else []
+        for rule in rules[:_fv.MAX_RULES]:
             # 存量/篡改形状：enabled/condition 只认真 True，
             # "false" 不开闸；垃圾 action 跳过不崩 route。
             if getattr(rule, "enabled", None) is not True:
@@ -435,26 +474,43 @@ class SmartRouter(ModelDictMixin):
             List of eligible models
         """
         eligible: List[RegisteredModelExtended] = []
-        for model in self._models.values():
-            # Status check
-            if model.status != GatewayModelStatus.ACTIVE:
+        for model in self._model_values():
+            # 存量形状：非模型/垃圾 id/字符串 status 冒充 active
+            # 一律跳过（fail-closed），不崩整表。
+            if not isinstance(model, RegisteredModelExtended) \
+                    or _fv.label_or_none(
+                        getattr(model, "model_id", None)) is None:
+                continue
+            if getattr(model, "status", None) \
+                    is not GatewayModelStatus.ACTIVE:
                 continue
 
             # Circuit breaker check
-            cb = self._circuit_breakers.get(model.model_id)
-            if cb and not cb.can_send_request():
-                continue
+            cb = self._breaker(model.model_id)
+            if cb is not None:
+                can_send = getattr(cb, "can_send_request", None)
+                try:
+                    allowed = can_send() if callable(can_send) else False
+                except Exception:
+                    allowed = False
+                if allowed is not True:
+                    continue
 
             # Capability check
             if request.required_capabilities:
-                if not request.required_capabilities.issubset(model.capabilities):
+                caps = getattr(model, "capabilities", None)
+                if not isinstance(caps, (set, frozenset)) \
+                        or not request.required_capabilities.issubset(caps):
                     continue
 
             # Context window check
             needed_context = request.context_size or (
                 request.estimated_input_tokens + request.estimated_output_tokens
             )
-            if needed_context > 0 and needed_context > model.context_window:
+            context_window = _fv.counter_or_none(
+                getattr(model, "context_window", None))
+            if needed_context > 0 and (context_window is None
+                                       or needed_context > context_window):
                 continue
 
             # Cost check (hard constraint)
@@ -471,15 +527,10 @@ class SmartRouter(ModelDictMixin):
 
             # Quality check (hard constraint)
             if request.min_quality_score is not None:
-                task_bench = model.benchmarks.get(request.task_type.value, 0.0)
+                task_bench = self._benchmark(
+                    model, request.task_type.value, 0.0)
                 if task_bench < request.min_quality_score:
                     continue
-
-            # Preferred tier
-            if request.preferred_tier is not None:
-                if model.tier.value != request.preferred_tier.value:
-                    # Still include but lower priority
-                    pass
 
             eligible.append(model)
 
@@ -567,12 +618,13 @@ class SmartRouter(ModelDictMixin):
         """
         cost = self._estimate_cost(model, request)
         latency = self._estimate_latency(model, request)
-        quality = model.benchmarks.get(request.task_type.value, 0.5)
+        quality = self._benchmark(model, request.task_type.value, 0.5)
+        tier = getattr(model, "tier", None)
         tier_quality = {
             GatewayModelTier.ECONOMY: 0.3,
             GatewayModelTier.STANDARD: 0.6,
             GatewayModelTier.PREMIUM: 0.9,
-        }.get(model.tier, 0.5)
+        }.get(tier, 0.5) if isinstance(tier, GatewayModelTier) else 0.5
 
         # Normalize cost using logarithmic scale for better sensitivity
         if cost <= 0:
@@ -619,6 +671,7 @@ class SmartRouter(ModelDictMixin):
         Raises:
             ValueError: If no eligible models are available
         """
+        request = self._judged_request(request)
         # Evaluate rules for overrides; 存量垃圾 strategy/pinned
         # 回默认/忽略，不崩 route 也不 unhashable。
         overrides = self._evaluate_rules(request)
@@ -628,19 +681,23 @@ class SmartRouter(ModelDictMixin):
             pinned_model = None
 
         # If a specific model is pinned, use it (if eligible)
-        if pinned_model and pinned_model in self._models:
-            model = self._models[pinned_model]
+        models = self._models if isinstance(
+            getattr(self, "_models", None), dict) else {}
+        if pinned_model and pinned_model in models:
+            model = models[pinned_model]
             eligible = self._filter_eligible_models(request)
             if model in eligible:
+                rule_label = _fv.label_or_none(
+                    overrides.get("rule_name")) or "unknown"
                 return RoutingDecision(
                     model=model,
                     strategy=strategy,
-                    reason=f"Pinned by rule: {overrides.get('rule_name', 'unknown')}",
+                    reason=f"Pinned by rule: {rule_label}",
                     estimated_cost=self._estimate_cost(model, request),
                     estimated_latency_ms=self._estimate_latency(model, request),
                     fallback_models=self._get_fallback_models(model, request),
                     confidence=1.0,
-                    metadata={"pinned_by": overrides.get("rule_name")},
+                    metadata={"pinned_by": rule_label},
                 )
 
         # Get eligible models
@@ -711,11 +768,14 @@ class SmartRouter(ModelDictMixin):
             Routing decision
         """
         key = request.task_type.value
-        if key not in self._round_robin_counters:
-            self._round_robin_counters[key] = 0
-
-        idx = self._round_robin_counters[key] % len(eligible)
-        self._round_robin_counters[key] += 1
+        if not isinstance(getattr(self, "_round_robin_counters", None),
+                          dict):
+            self._round_robin_counters = {}
+        counter = _fv.counter_or_zero(
+            self._round_robin_counters.get(key))
+        idx = counter % len(eligible)
+        self._round_robin_counters[key] = \
+            counter + 1 if counter < _fv.MAX_COUNTER else 0
         selected = eligible[idx]
         fallback = [
             eligible[(idx + i + 1) % len(eligible)].model_id
@@ -749,33 +809,29 @@ class SmartRouter(ModelDictMixin):
         Returns:
             Routing decision
         """
-        selected = min(
-            eligible,
-            key=lambda m: self._load_counters.get(m.model_id, 0),
-        )
-        self._load_counters[selected.model_id] = (
-            self._load_counters.get(selected.model_id, 0) + 1
-        )
+        if not isinstance(getattr(self, "_load_counters", None), dict):
+            self._load_counters = {}
+        selected = min(eligible, key=lambda m: self._load_key(m.model_id))
+        selected_load = _fv.counter_or_zero(
+            self._load_counters.get(selected.model_id)) + 1
+        self._load_counters[selected.model_id] = selected_load
 
         others = sorted(
             (m for m in eligible if m.model_id != selected.model_id),
-            key=lambda m: self._load_counters.get(m.model_id, 0),
+            key=lambda m: self._load_key(m.model_id),
         )
         fallback = [m.model_id for m in others[:4]]
 
         return RoutingDecision(
             model=selected,
             strategy=strategy,
-            reason=(
-                f"Least-loaded selection "
-                f"(load={self._load_counters[selected.model_id]})"
-            ),
+            reason=f"Least-loaded selection (load={selected_load})",
             estimated_cost=self._estimate_cost(selected, request),
             estimated_latency_ms=self._estimate_latency(selected, request),
             fallback_models=fallback,
             confidence=1.0,
             metadata={
-                "load": self._load_counters[selected.model_id],
+                "load": selected_load,
                 "total_models": len(eligible),
             },
         )
@@ -798,7 +854,8 @@ class SmartRouter(ModelDictMixin):
         eligible = [m for m in eligible if m.model_id != primary.model_id]
         # Sort by quality for fallback
         eligible.sort(
-            key=lambda m: m.benchmarks.get(request.task_type.value, 0.0),
+            key=lambda m: self._benchmark(
+                m, request.task_type.value, 0.0),
             reverse=True,
         )
         return [m.model_id for m in eligible[:4]]
@@ -821,11 +878,16 @@ class SmartRouter(ModelDictMixin):
         Returns:
             Routing decision for fallback, or None if no fallback available
         """
+        request = self._judged_request(request)
         failed_model_id = _fv.name(failed_model_id, "failed_model_id")
         # Record failure in circuit breaker
-        cb = self._circuit_breakers.get(failed_model_id)
-        if cb:
-            cb.record_failure()
+        cb = self._breaker(failed_model_id)
+        record = getattr(cb, "record_failure", None)
+        if callable(record):
+            try:
+                record()
+            except Exception:
+                pass
 
         eligible = self._filter_eligible_models(request)
         eligible = [m for m in eligible if m.model_id != failed_model_id]
@@ -857,19 +919,26 @@ class SmartRouter(ModelDictMixin):
                 return RoutingStrategy(value)
             except ValueError:
                 pass
-        return self._default_strategy
+        default = getattr(self, "_default_strategy", None)
+        return default if isinstance(default, RoutingStrategy) \
+            else RoutingStrategy.BALANCED
 
     def _record_outcome(self, model_id: str, *, success: bool) -> None:
         """record_success/failure 唯一判定（backend-five25）：熔断记账
         + 负载计数递减（不 below 0），此前两路逐字复制。"""
         model_id = _fv.name(model_id, "model_id")
-        cb = self._circuit_breakers.get(model_id)
-        if cb:
-            cb.record_success() if success else cb.record_failure()
-        if model_id in self._load_counters:
-            self._load_counters[model_id] = max(
-                0, self._load_counters[model_id] - 1
-            )
+        cb = self._breaker(model_id)
+        record = getattr(
+            cb, "record_success" if success else "record_failure", None)
+        if callable(record):
+            try:
+                record()
+            except Exception:
+                pass
+        counters = getattr(self, "_load_counters", None)
+        if isinstance(counters, dict) and model_id in counters:
+            counters[model_id] = max(
+                0, _fv.counter_or_zero(counters[model_id]) - 1)
 
     def record_success(self, model_id: str) -> None:
         """Record a successful request for a model.
@@ -897,30 +966,49 @@ class SmartRouter(ModelDictMixin):
         Returns:
             Dictionary of router statistics
         """
-        circuit_breaker_stats = {
-            mid: {
-                "state": cb.state.name,
-                "failure_count": cb.failure_count,
-                "success_count": cb.success_count,
+        breakers = self._circuit_breakers if isinstance(
+            getattr(self, "_circuit_breakers", None), dict) else {}
+        circuit_breaker_stats = {}
+        for mid, cb in breakers.items():
+            label = _fv.label_or_none(mid)
+            if label is None:
+                continue
+            state = getattr(getattr(cb, "state", None), "name", None)
+            try:
+                failures = _fv.counter_or_zero(cb.failure_count)
+                successes = _fv.counter_or_zero(cb.success_count)
+            except Exception:
+                failures = successes = 0
+            circuit_breaker_stats[label] = {
+                "state": _fv.label_or_none(state) or "unknown",
+                "failure_count": failures,
+                "success_count": successes,
             }
-            for mid, cb in self._circuit_breakers.items()
+        counters = self._load_counters if isinstance(
+            getattr(self, "_load_counters", None), dict) else {}
+        load_counters = {
+            label: _fv.counter_or_zero(value)
+            for mid, value in counters.items()
+            if (label := _fv.label_or_none(mid)) is not None
         }
-
+        models = self._model_values()
+        rules = self._rules if isinstance(
+            getattr(self, "_rules", None), (list, tuple)) else []
         return {
-            "total_models": len(self._models),
+            "total_models": len(models),
             "active_models": sum(
-                1
-                for m in self._models.values()
-                if m.status == GatewayModelStatus.ACTIVE
+                1 for m in models
+                if getattr(m, "status", None)
+                is GatewayModelStatus.ACTIVE
             ),
-            "rules_count": len(self._rules),
-            "default_strategy": self._default_strategy.value,
+            "rules_count": len(rules),
+            "default_strategy": self._strategy_or_default(None).value,
             "circuit_breakers": circuit_breaker_stats,
-            "load_counters": dict(self._load_counters),
+            "load_counters": load_counters,
         }
 
     def __repr__(self) -> str:
         return (
-            f"SmartRouter(models={len(self._models)}, "
-            f"strategy={self._default_strategy.value})"
+            f"SmartRouter(models={len(self._model_values())}, "
+            f"strategy={self._strategy_or_default(None).value})"
         )

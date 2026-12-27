@@ -171,3 +171,37 @@ def finite_or_none(value: Any) -> Optional[float]:
         return None
     number_value = float(value)
     return number_value if math.isfinite(number_value) else None
+
+
+MAX_COUNTER = 10 ** 12
+
+
+def counter_or_none(value: Any) -> Optional[int]:
+    """存量负载/轮询计数判定：bool/负数/天文/容器/字符串读 None。
+
+    篡改计数不得崩排序、不得以负数冒充最闲抢选、不得骑行进
+    统计面；调用方对 None 按最忙/归零处置，不回写存量坏行。
+    """
+    if isinstance(value, bool) or not isinstance(value, int) \
+            or value < 0 or value > MAX_COUNTER:
+        return None
+    return value
+
+
+def counter_or_zero(value: Any) -> int:
+    judged = counter_or_none(value)
+    return judged if judged is not None else 0
+
+
+def benchmark_or_default(value: Any, default: float) -> float:
+    """存量 benchmark 值判定：垃圾/NaN/bool 读默认，不崩比较。"""
+    judged = finite_or_none(value)
+    return judged if judged is not None else default
+
+
+def label_or_none(value: Any) -> Optional[str]:
+    """存量标签判定：只认有界单行文本，容器 repr 不骑行。"""
+    try:
+        return _rv.name(value, "label")
+    except ValueError:
+        return None
