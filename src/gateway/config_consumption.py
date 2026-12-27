@@ -18,6 +18,7 @@ G2 把六组配置落了后端；本模块让四组配置真被消费：
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -191,7 +192,15 @@ def _create_budget_approval(owner: str, bot: Dict[str, Any],
     """
     from .decision_approval import create_decision_approval
 
-    name = str(bot.get("name") or bot.get("id") or "")
+    from src.common.alert_value import (
+        alert_mapping_or_empty, alert_text_or_empty)
+
+    bot = alert_mapping_or_empty(bot)
+    status = alert_mapping_or_empty(status)
+    owner = alert_text_or_empty(owner)
+    month = alert_text_or_empty(month)
+    name = alert_text_or_empty(bot.get("name")) or alert_text_or_empty(
+        bot.get("id"))
     spent = status.get("spent_usd")
     soft = status.get("soft_limit_usd")
     if status["level"] == "unpriced_usage":
@@ -215,11 +224,11 @@ def _create_budget_approval(owner: str, bot: Dict[str, Any],
         title=title,
         operation=operation,
         reason=reason,
-        submitted_by=str(bot.get("id") or ""),
-        owner_account_id=str(owner),
-        approvers=[str(owner)],
-        space_id=str(bot.get("space_id") or ""),
-        agent_id=str(bot.get("id") or ""),
+        submitted_by=alert_text_or_empty(bot.get("id")),
+        owner_account_id=owner,
+        approvers=[owner],
+        space_id=alert_text_or_empty(bot.get("space_id")),
+        agent_id=alert_text_or_empty(bot.get("id")),
         amount=float(spent) if isinstance(spent, (int, float)) else None,
     )
     return str(created["approval_id"])
@@ -254,23 +263,34 @@ def check_budget_alert(
     from ..workbench.advanced_config import budget_status, notification_allowed
     from .a2a import bot_usage_summary, load_state, publish_push, save_state
 
-    bot_id = str((bot or {}).get("id") or "")
-    target_month = month or datetime.now(timezone.utc).strftime("%Y-%m")
-    fresh = _bot_of(owner, bot_id) if bot_id else None
+    from src.common.alert_value import (
+        alert_mapping_or_empty, alert_text_or_empty)
+
+    owner = alert_text_or_empty(owner)
+    bot = alert_mapping_or_empty(bot)
+    bot_id = alert_text_or_empty(bot.get("id"))
+    target_month = alert_text_or_empty(month) or datetime.now(
+        timezone.utc).strftime("%Y-%m")
+    if not re.fullmatch(r"\d{4}-\d{2}", target_month):
+        target_month = datetime.now(timezone.utc).strftime("%Y-%m")
+    fresh = _bot_of(owner, bot_id) if bot_id and owner else None
+    if fresh is not None and not isinstance(fresh, dict):
+        fresh = None
     if usage is None and fresh is not None:
         # 软预算按员工当前 Space 算用量：迁 Space 前的旧 Space
         # 用量不计入新 Space 评估（legacy 不进，fail-closed）。
         usage = bot_usage_summary(
             bot_id, month=target_month,
-            space_id=str(fresh.get("space_id") or ""))
-    usage = usage or {}
+            space_id=alert_text_or_empty(fresh.get("space_id")))
+    usage = alert_mapping_or_empty(usage)
     status = budget_status(
         (fresh or {}).get("advanced_config") if fresh else None,
         spent_usd=usage.get("cost"),
         tokens_used=usage.get("total_tokens"),
         agent_id=bot_id,
-        space_id=str((fresh or {}).get("space_id") or ""),
-        unpriced_event_count=len(usage.get("unknown_models") or []),
+        space_id=alert_text_or_empty((fresh or {}).get("space_id")),
+        unpriced_event_count=len(usage["unknown_models"])
+        if isinstance(usage.get("unknown_models"), list) else 0,
     )
     result: Dict[str, Any] = {
         "bot_id": bot_id,
@@ -288,13 +308,13 @@ def check_budget_alert(
         result["evaluation"] = None
         result["skipped_reason"] = "bot_not_found_for_owner"
         return result
-    if fresh.get("archived"):
+    if fresh.get("archived") is True:
         result["skipped_reason"] = "bot_archived"
         return result
     if status["level"] == "ok" or not bot_id:
         return result
 
-    space_id = str(fresh.get("space_id") or "")
+    space_id = alert_text_or_empty(fresh.get("space_id"))
     soft = status.get("soft_limit_usd")
     dedup_key = (
         f"{owner}:{space_id}:{bot_id}:{target_month}:"
@@ -322,7 +342,7 @@ def check_budget_alert(
         except Exception as exc:  # noqa: BLE001 - 审批失败不拖垮提醒
             logger.warning("budget approval creation failed: %s",
                            bot_id, exc_info=True)
-            result["approval_error"] = f"{type(exc).__name__}: {exc}"
+            result["approval_error"] = type(exc).__name__
             record["approval_error"] = result["approval_error"]
             return
         record["approval_id"] = approval_id
@@ -330,21 +350,26 @@ def check_budget_alert(
         result["approval_id"] = approval_id
 
     with _budget_alert_lock:
-        state = load_state()
-        alerts = state.setdefault("budget_alerts", {})
+        state = alert_mapping_or_empty(load_state())
+        if not isinstance(state.get("budget_alerts"), dict):
+            state["budget_alerts"] = {}
+        alerts = state["budget_alerts"]
         existing = alerts.get(dedup_key)
         legacy_key = next((k for k in legacy_keys if k in alerts), None)
         if existing is not None or legacy_key is not None:
-            record = dict(existing or alerts[legacy_key])
+            raw_record = existing if existing is not None \
+                else alerts[legacy_key]
+            record = dict(raw_record) if isinstance(
+                raw_record, dict) else {}
             result["alert_deduplicated"] = True
-            result["notice_suppressed"] = bool(
-                record.get("notice_suppressed"))
+            result["notice_suppressed"] = (
+                record.get("notice_suppressed") is True)
             _maybe_approve(record)
             alerts[dedup_key] = record
             save_state(state)
             return result
 
-        name = str(fresh.get("name") or bot_id)
+        name = alert_text_or_empty(fresh.get("name")) or bot_id
         spent = status.get("spent_usd")
         if status["level"] == "over_soft_limit":
             title = f"预算软提醒：{name} 本月已超过软上限"
@@ -365,21 +390,25 @@ def check_budget_alert(
             "level": status["level"], "spent_usd": spent,
             "soft_limit_usd": soft, "blocks_work": False,
             "title": title, "body": body,
-        }, owner=str(owner))
+        }, owner=owner)
         notice = notify_bot_event(owner, bot_id, "budget", title, body)
-        result["notice_suppressed"] = bool(notice.get("suppressed"))
+        result["notice_suppressed"] = (
+            isinstance(notice, dict)
+            and notice.get("suppressed") is True)
         record = {
             "pushed_at": datetime.now(timezone.utc).isoformat(),
             "level": status["level"],
             "notice_suppressed": result["notice_suppressed"],
             "space_id": space_id,
-            "owner": str(owner),
+            "owner": owner,
         }
         _maybe_approve(record)
         # 通知/审批写入改了同一份 a2a state：重读再记去重，
         # 防旧快照覆盖通知（锁内串行，仍防跨进程写）。
-        state = load_state()
-        alerts = state.setdefault("budget_alerts", {})
+        state = alert_mapping_or_empty(load_state())
+        if not isinstance(state.get("budget_alerts"), dict):
+            state["budget_alerts"] = {}
+        alerts = state["budget_alerts"]
         alerts[dedup_key] = record
         save_state(state)
         result["alert_pushed"] = True
@@ -391,7 +420,10 @@ def check_budget_alert_for_session(
 ) -> Optional[Dict[str, Any]]:
     """用量记账后的主动检查钩子：workbench-<bot> 会话才评估，
     失败只记日志绝不拖垮聊天（软提醒语义）。"""
-    sid = str(session_id or "")
+    from src.common.alert_value import alert_text_or_empty
+
+    owner = alert_text_or_empty(owner)
+    sid = alert_text_or_empty(session_id)
     if not sid.startswith("workbench-"):
         return None
     bot_id = sid[len("workbench-"):]

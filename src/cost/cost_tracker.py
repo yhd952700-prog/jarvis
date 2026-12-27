@@ -293,16 +293,51 @@ class CostAlert:
     message: str
     timestamp: float = field(default_factory=lambda: time.time())
 
+    def __post_init__(self) -> None:
+        from src.common.alert_value import (
+            alert_epoch_or_none, alert_message_or_none,
+            alert_name_or_none, alert_number_or_none)
+
+        name = alert_name_or_none(self.budget_name)
+        level = self.level if isinstance(self.level, AlertLevel) else None
+        threshold = alert_number_or_none(
+            self.threshold_pct, low=0.0, high=1000.0,
+            exclusive_low=True)
+        spend = alert_number_or_none(self.current_spend)
+        limit = alert_number_or_none(
+            self.budget_limit, exclusive_low=True)
+        message = alert_message_or_none(self.message)
+        stamp = alert_epoch_or_none(self.timestamp)
+        if (name is None or level is None or threshold is None
+                or spend is None or limit is None
+                or message is None or stamp is None):
+            raise ValueError("Cost alert is invalid")
+        self.budget_name = name
+        self.threshold_pct = threshold
+        self.current_spend = spend
+        self.budget_limit = limit
+        self.message = message
+        self.timestamp = stamp
+
     def to_dict(self) -> Dict[str, Any]:
-        """Convert to a serialisable dictionary."""
+        """Convert to a serialisable dictionary (tamper-safe)."""
+        from src.common.alert_value import (
+            alert_epoch_or_none, alert_message_or_none,
+            alert_name_or_none, alert_number_or_none)
+
+        level = self.level if isinstance(self.level, AlertLevel) else None
         return {
-            "budget_name": self.budget_name,
-            "level": self.level.value,
-            "threshold_pct": self.threshold_pct,
-            "current_spend": self.current_spend,
-            "budget_limit": self.budget_limit,
-            "message": self.message,
-            "timestamp": self.timestamp,
+            "budget_name": alert_name_or_none(self.budget_name) or "",
+            "level": level.value if level else AlertLevel.INFO.value,
+            "threshold_pct": alert_number_or_none(
+                self.threshold_pct, low=0.0, high=1000.0,
+                exclusive_low=True) or 0.0,
+            "current_spend": alert_number_or_none(
+                self.current_spend) or 0.0,
+            "budget_limit": alert_number_or_none(
+                self.budget_limit, exclusive_low=True) or 0.0,
+            "message": alert_message_or_none(self.message) or "",
+            "timestamp": alert_epoch_or_none(self.timestamp) or 0.0,
         }
 
 
@@ -581,7 +616,13 @@ class CostTracker:
         """
         from src.common.limit_value import clamped_limit
 
-        result = self.alerts
+        from src.common.alert_value import alert_epoch_or_none
+
+        rows = self.alerts if isinstance(self.alerts, list) else []
+        result = [
+            a for a in rows if isinstance(a, CostAlert)
+            and isinstance(a.level, AlertLevel)
+            and alert_epoch_or_none(a.timestamp) is not None]
         level_value = _enum_or_none(AlertLevel, level) \
             if level is not None else None
         if level is not None:

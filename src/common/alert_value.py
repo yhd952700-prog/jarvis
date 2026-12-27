@@ -1,0 +1,78 @@
+"""提醒判定唯一权威（alert-check 20261227）。
+
+残留面：成本提醒本体/读面、提醒推送负载标签与熔断事件 id、
+预算提醒入口形状。通知中心归 notify_value、系统告警归
+warning_value、投递归 delivery_value，本模块不重判。
+文本判定委托 warning_value，数值只认真有限数。
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, Optional
+
+from src.common.warning_value import label_or_none, message_or_none
+
+_TAG_MAX = 128
+
+
+def alert_name_or_none(value: Any) -> Optional[str]:
+    """提醒名/预算名：单行有界真文本，容器/换行读 None。"""
+    return label_or_none(value)
+
+
+def alert_message_or_none(value: Any) -> Optional[str]:
+    """提醒正文：有界真文本，容器读 None。"""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return message_or_none(value[:2000]) if len(value) <= 2000 else None
+
+
+def alert_number_or_none(value: Any, *, low: float = 0.0,
+                         high: float = 1e12,
+                         exclusive_low: bool = False) -> Optional[float]:
+    """有限真数值（bool/串/NaN/inf 读 None），有界。"""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number):
+        return None
+    if number < low or number > high:
+        return None
+    if exclusive_low and number == low:
+        return None
+    return number
+
+
+def alert_epoch_or_none(value: Any) -> Optional[float]:
+    return alert_number_or_none(value, low=0.0, high=4102444800.0)
+
+
+def alert_tag(prefix: str, identity: Any) -> str:
+    """推送 tag：只认真文本身份，清洗换行并封顶，垃圾读通用 tag。"""
+    name = label_or_none(identity)
+    if name is None:
+        return prefix.rstrip("-")[:_TAG_MAX]
+    tag = f"{prefix}{name}"
+    return tag[:_TAG_MAX]
+
+
+def alert_count(value: Any) -> int:
+    """事件计数：真非负 int 才认，垃圾/NaN/负读 0。"""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 0
+    return value if 0 <= value <= 10**9 else 0
+
+
+def alert_flag(value: Any) -> bool:
+    """旗标只认真 True（"false"/1 不算）。"""
+    return value is True
+
+
+def alert_mapping_or_empty(value: Any) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def alert_text_or_empty(value: Any) -> str:
+    """身份文本：真文本 strip，容器读空（不 repr 骑行）。"""
+    name = label_or_none(value)
+    return name or ""

@@ -58,8 +58,10 @@ def _ledger_path() -> Path:
 
 def bot_anomaly_payload(bot_id: str, summary: str) -> Dict[str, str]:
     """Bot 异常 → 推送负载（哪个 Bot、出了什么事）。"""
-    bot = _shorten(bot_id, 20) or "某个 Bot"
-    detail = _shorten(summary, _SUMMARY_LIMIT)
+    from src.common.alert_value import alert_tag, alert_text_or_empty
+
+    bot = _shorten(alert_text_or_empty(bot_id), 20) or "某个 Bot"
+    detail = _shorten(alert_text_or_empty(summary), _SUMMARY_LIMIT)
     body_bits = [f"{bot} 出现异常"]
     if detail:
         body_bits.append(detail)
@@ -68,15 +70,18 @@ def bot_anomaly_payload(bot_id: str, summary: str) -> Dict[str, str]:
         "title": f"Bot 异常：{bot}",
         "body": "——".join(body_bits),
         "url": "/",
-        "tag": f"jarvis-alert-bot-{bot_id}",
+        "tag": alert_tag("jarvis-alert-bot-", bot_id),
     }
 
 
 def circuit_payload(subject: str, detail: str, *, recovered: bool = False) -> Dict[str, str]:
     """熔断跳闸/恢复 → 推送负载。subject 是人话对象名（如模型通道名）。"""
-    name = _shorten(subject, 30) or "某个通道"
-    extra = _shorten(detail, _SUMMARY_LIMIT)
-    if recovered:
+    from src.common.alert_value import (
+        alert_flag, alert_tag, alert_text_or_empty)
+
+    name = _shorten(alert_text_or_empty(subject), 30) or "某个通道"
+    extra = _shorten(alert_text_or_empty(detail), _SUMMARY_LIMIT)
+    if alert_flag(recovered):
         title = f"通道已恢复：{name}"
         body_bits = [f"{name} 已恢复正常"]
     else:
@@ -89,15 +94,27 @@ def circuit_payload(subject: str, detail: str, *, recovered: bool = False) -> Di
         "title": title,
         "body": "——".join(body_bits),
         "url": "/",
-        "tag": f"jarvis-alert-circuit-{subject}",
+        "tag": alert_tag("jarvis-alert-circuit-", subject),
     }
+
+
+def _alert_count(value: Any) -> int:
+    from src.common.alert_value import alert_count
+
+    return alert_count(value)
+
+
+def _alert_text(value: Any) -> str:
+    from src.common.alert_value import alert_text_or_empty
+
+    return alert_text_or_empty(value)
 
 
 def patrol_payload(title: str, body: str) -> Dict[str, str]:
     """巡检动作（拉起/升级）→ 推送负载，文案由巡检侧组好人话传入。"""
     return {
-        "title": _shorten(title, _TITLE_LIMIT) or "巡检通报",
-        "body": _shorten(body, 120),
+        "title": _shorten(_alert_text(title), _TITLE_LIMIT) or "巡检通报",
+        "body": _shorten(_alert_text(body), 120),
         "url": "/",
         "tag": "jarvis-alert-patrol",
     }
@@ -144,10 +161,15 @@ def resolve_machine_owner_account() -> Optional[str]:
     try:
         from src.kernels.identity import get_identity_manager
 
+        from src.common.alert_value import alert_text_or_empty
+
         roots = [
-            str(node.principal).strip()
-            for node in get_identity_manager().account_nodes().values()
-            if node.is_root and node.is_active and str(node.principal).strip()
+            name for node in get_identity_manager().account_nodes().values()
+            if getattr(node, "is_root", None) is True
+            and getattr(node, "is_active", None) is True
+            for name in [alert_text_or_empty(
+                getattr(node, "principal", None))]
+            if name
         ]
     except Exception:  # noqa: BLE001 - 解析失败 fail-closed
         logger.warning("机主账号解析失败，事件推送不广播", exc_info=True)
@@ -170,7 +192,14 @@ def notify_event(
     不广播（P1 N3），台账记 skipped_no_account。实现唯一权威
     ``push_ledger.notify_once``（backend-five18 分片 B）。
     """
-    account = str(account or "").strip() or resolve_machine_owner_account()
+    from src.common.alert_value import alert_text_or_empty
+
+    account = alert_text_or_empty(account) or resolve_machine_owner_account()
+    kind = alert_text_or_empty(kind)
+    event_id = alert_text_or_empty(event_id)
+    if not kind or not event_id:
+        return {"status": "skipped", "sent": 0, "failed": 0,
+                "reason": "invalid_event"}
     return _notify_once(
         lock=_LOCK, attempted=_ATTEMPTED,
         load_ledger=lambda: _load_ledger(),
@@ -234,7 +263,10 @@ _WIRE_LOCK = threading.Lock()
 
 
 def _circuit_event_id(subject: str, opens: Any) -> str:
-    return f"{subject}:open:{int(opens or 0)}"
+    from src.common.alert_value import alert_count, alert_text_or_empty
+
+    name = alert_text_or_empty(subject) or "circuit"
+    return f"{name[:100]}:open:{alert_count(opens)}"
 
 
 def wire_circuit_events(*, account: Optional[str] = None, sender: Optional[Sender] = None) -> bool:
@@ -264,19 +296,19 @@ def wire_circuit_events(*, account: Optional[str] = None, sender: Optional[Sende
 
         def _handle_provider_health(event: Dict[str, Any]) -> None:
             try:
-                subject = str(event.get("key") or "")
-                if event.get("recovered"):
+                subject = _alert_text(event.get("key")) if isinstance(event, dict) else ""
+                if isinstance(event, dict) and event.get("recovered") is True:
                     notify_event(
                         kind=KIND_CIRCUIT,
-                        event_id=f"{subject}:recovered:{int(event.get('at_opens') or 0)}",
+                        event_id=f"{subject[:100]}:recovered:{_alert_count(event.get('at_opens'))}",
                         payload=circuit_payload(subject, "", recovered=True),
                         account=account,
                         sender=sender,
                     )
                 else:
                     detail = (
-                        f"连续失败 {int(event.get('failures') or 0)} 次，"
-                        f"冷却约 {int(event.get('cooldown') or 0)} 秒后自动试探恢复。"
+                        f"连续失败 {_alert_count(event.get('failures'))} 次，"
+                        f"冷却约 {_alert_count(event.get('cooldown'))} 秒后自动试探恢复。"
                     )
                     notify_event(
                         kind=KIND_CIRCUIT,
@@ -293,7 +325,7 @@ def wire_circuit_events(*, account: Optional[str] = None, sender: Optional[Sende
 
         def _handle_resilience_breaker(event: Dict[str, Any]) -> None:
             try:
-                subject = str(event.get("name") or "default")
+                subject = (_alert_text(event.get("name")) if isinstance(event, dict) else "") or "default"
                 notify_event(
                     kind=KIND_CIRCUIT,
                     event_id=_circuit_event_id(

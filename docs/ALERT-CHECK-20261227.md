@@ -1,0 +1,39 @@
+# ALERT-CHECK 2026-12-27 提醒核查
+
+范围：提醒残留面——成本提醒本体/读面、提醒推送负载与熔断
+事件 id、预算提醒入口形状。通知中心（notify-check）、系统
+告警（warning-check）、投递（delivery-check）、监控
+（monitor-check）已判定面未重做，探针先实证。
+
+新唯一权威 `src/common/alert_value.py`（文本委托
+warning_value）：名/正文有界真文本、有限真数值、epoch、
+tag 封顶、计数、旗标只认真 True。
+
+## 真缺陷与修复
+1. CostAlert 垃圾照收：容器 budget_name/message（含 secret）
+   原样进 to_dict、NaN/inf 数值、串 level 崩 to_dict。现构造
+   全判定 ValueError 不回吐，to_dict 篡改复判。
+2. recent_alerts 篡改崩：alerts 裸串/坏行/坏 timestamp 排序
+   崩。现只留判定行，垃圾读空。
+3. 提醒推送容器骑行：bot_id/subject 容器 repr（含 secret）进
+   标题/正文/tag，tag 原样无界带换行，recovered="false" 假
+   恢复。现身份判定、tag 封顶 128、旗标只认真 True；巡检
+   文案同口径；notify_event kind/event_id/account 判定；
+   机主解析只认真 True 根/活跃、容器 principal 不骑行。
+4. 熔断事件 id 崩/骑行：opens 垃圾 int() 崩、容器 subject
+   repr 进 id。现计数判定、身份判定封顶；监听器事件形状/
+   recovered/计数同判定。
+5. 预算提醒入口崩：bot 非 dict、owner/id 容器、month/usage
+   垃圾崩；archived="false" 假归档跳过；state budget_alerts
+   非 dict、存量 record 非 dict 崩；approval_error 异常原文
+   骑行。现全判定，错误只留类型名，抑制旗标只认真 True。
+
+## 验证
+守卫 tests/test_alert_check_20261227.py 先红 5 后绿 5；
+回归 cost/budget/notify/warning 守卫同跑绿，radar-alert
+4 红 stash 前后同红（台账状态既有，--noconftest 高载标注，
+终态以 CI 为准）；ruff F,E9 净；premerge-gate 见 journal。
+
+残留：存量坏行只跳过不回写（删数据 Hughes 已批，须备份+
+清单+CI 绿轮）。未验：CI 终态、全量 conftest、常驻旧树、
+Windows 真机、真推送到达。
