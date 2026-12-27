@@ -34,6 +34,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.restart_value import clean_restart_status, judged_cancelled
 from src.dual_engine.client import SidecarUnavailable as _ClientUnavailable
 from src.dual_engine.protocol import ErrorCode as _ErrorCode
 
@@ -512,18 +513,20 @@ def _raise_if_sidecar_not_clean(
     health() used to return ok:true beside a live kill
     survivor and during consecutive probe failures, dressing
     a degraded sidecar up as healthy."""
-    status = supervisor.status()
-    if (status["state"] == "running"
+    status = clean_restart_status(supervisor.status())
+    if (status is not None
+            and status["state"] == "running"
             and status["pid"] is not None
             and not status["emergency_stopped"]
             and not status["orphaned_pids"]
             and not status["health_probe_failures"]):
         return status
+    detail = ("status shape unreadable" if status is None else
+              f"state={status['state']}, pid={status['pid']}, "
+              f"orphaned_pids={status['orphaned_pids']}, "
+              f"health_probe_failures={status['health_probe_failures']}")
     raise SidecarUnavailableError(
-        f"sidecar {action} not clean "
-        f"(state={status['state']}, pid={status['pid']}, "
-        f"orphaned_pids={status['orphaned_pids']}, "
-        f"health_probe_failures={status['health_probe_failures']}); "
+        f"sidecar {action} not clean ({detail}); "
         "refresh status and retry manual restart")
 
 
@@ -777,7 +780,7 @@ def restart_default_sidecar(*, cancel_event: Any = None) -> dict[str, Any]:
     _raise_if_global_estop_after_start(supervisor)
     _raise_if_supervisor_reset(supervisor)
     status = _raise_if_restart_not_clean(supervisor)
-    if cancel_event is not None and cancel_event.is_set():
+    if judged_cancelled(cancel_event):
         # Facade delivery fence (40B): supervisor.restart fences
         # cancel before its own delivery (38B), but a cancel
         # landing in the estop/reset/clean segment above was
@@ -1421,7 +1424,7 @@ class ComputerSidecarClient:
     def restart(self, *, cancel_event: Any = None) -> dict[str, Any]:
         from src.dual_engine.client import SidecarCancelled
 
-        if cancel_event is not None and cancel_event.is_set():
+        if judged_cancelled(cancel_event):
             raise SidecarCancelled()
         if self._obey_global_estop and _global_estop_active():
             raise ComputerSidecarUnavailable(
@@ -1458,7 +1461,7 @@ class ComputerSidecarClient:
                         reset_exc) from reset_exc
             raise self._map_unavailable(exc) from exc
         result = self.health(cancel_event=cancel_event)
-        if cancel_event is not None and cancel_event.is_set():
+        if judged_cancelled(cancel_event):
             # Delivery fence (41B): 40B fenced the facade entry
             # above this client (restart_default_sidecar), but a
             # direct client caller whose cancel landed after

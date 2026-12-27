@@ -1,0 +1,153 @@
+"""Restart-shape judgement: one authority for restart surfaces.
+
+Patrol restart guard, desktop repair/app restart and the sidecar
+restart clean-fence all read caller/state shapes that may be
+garbage (tampered state files, injected fakes, stock bad rows).
+Before this, a bare-string restart history split into single
+characters, ``restart="false"`` stopped and started the gateway,
+a start() returning ``"false"`` read as a successful restart,
+``_closing="false"`` blocked restart forever, and a string pid
+passed the sidecar restart clean-fence. Judgement here is
+fail-closed: garbage never restarts, never reads as success,
+and never rides repr/secret into results or errors.
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, Optional
+
+_PROBATION_STATES = ("probation", "supervised", "promoted")
+
+
+def judged_flag(value: Any) -> bool:
+    """Only a real True is true; "false"/1/containers are not."""
+    return value is True
+
+
+def judged_restart_times(value: Any, *, cap: int = 1000) -> list:
+    """Restart timestamps: list/tuple of finite non-negative numbers."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    out = []
+    for item in value:
+        if isinstance(item, bool) or not isinstance(item, (int, float)):
+            continue
+        stamp = float(item)
+        if math.isfinite(stamp) and stamp >= 0:
+            out.append(stamp)
+    return out[-cap:] if cap > 0 else []
+
+
+def judged_probation_state(value: Any) -> str:
+    """Known probation state, else the strictest (fail-closed)."""
+    return value if value in _PROBATION_STATES else "probation"
+
+
+def judged_escalated_window(value: Any) -> Any:
+    """Escalation window bucket: non-negative int or bounded text."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int) and value >= 0:
+        return value
+    if isinstance(value, str) and value.strip() and len(value) <= 64:
+        return value
+    return None
+
+
+def judged_window_seconds(value: Any, default: float) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return float(default)
+    window = float(value)
+    if not math.isfinite(window) or window <= 0:
+        return float(default)
+    return min(window, 7 * 86400.0)
+
+
+def judged_max_restarts(value: Any, default: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return int(default)
+    return max(0, min(value, 100))
+
+
+def judged_backoff_seconds(value: Any, default: float) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return float(default)
+    backoff = float(value)
+    if not math.isfinite(backoff):
+        return float(default)
+    return max(0.0, min(backoff, 86400.0))
+
+
+def judged_port(value: Any) -> int:
+    """Real TCP port or 0 (unknown). True is not port 1."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 0
+    return value if 1 <= value <= 65535 else 0
+
+
+def judged_timeout(value: Any, default: float) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return float(default)
+    timeout = float(value)
+    if not math.isfinite(timeout) or timeout <= 0:
+        return float(default)
+    return max(0.1, min(timeout, 3600.0))
+
+
+def judged_error_text(value: Any) -> Optional[str]:
+    """Bounded plain error text; containers never repr-ride."""
+    if isinstance(value, str) and value.strip():
+        return value.strip()[:300]
+    return None
+
+
+def judged_address(value: Any) -> str:
+    if isinstance(value, str) and value.strip() and len(value) <= 300:
+        return value.strip()
+    return ""
+
+
+def judged_cancelled(event: Any) -> bool:
+    """Cancel shape: None is not cancelled; a real is_set() bool
+    decides; any other shape abandons the restart result
+    (fail-closed, the respawned child stays up)."""
+    if event is None:
+        return False
+    is_set = getattr(event, "is_set", None)
+    if not callable(is_set):
+        return True
+    try:
+        return is_set() is not False
+    except Exception:  # noqa: BLE001 - unknown cancel state abandons
+        return True
+
+
+def clean_restart_status(status: Any) -> Optional[dict]:
+    """Well-formed sidecar status snapshot or None.
+
+    Every field the clean-fence reads must be its real shape;
+    a string pid, ``emergency_stopped="false"`` or a container
+    orphan row is not clean evidence.
+    """
+    if not isinstance(status, dict):
+        return None
+    state = status.get("state")
+    pid = status.get("pid")
+    stopped = status.get("emergency_stopped")
+    orphans = status.get("orphaned_pids")
+    failures = status.get("health_probe_failures")
+    if not (isinstance(state, str) and state.strip() and len(state) <= 64):
+        return None
+    if pid is not None and (isinstance(pid, bool)
+                            or not isinstance(pid, int) or pid <= 0):
+        return None
+    if not isinstance(stopped, bool):
+        return None
+    if not isinstance(orphans, (list, tuple)) or any(
+            isinstance(p, bool) or not isinstance(p, int) or p <= 0
+            for p in orphans):
+        return None
+    if isinstance(failures, bool) or not isinstance(failures, int) \
+            or failures < 0:
+        return None
+    return status

@@ -45,6 +45,7 @@ from logging.handlers import RotatingFileHandler
 from tkinter import messagebox
 from typing import Any
 
+from ..common.restart_value import judged_flag
 from . import CONSOLE_DIST, DATA_DIR, LOG_DIR, dpi, tray_state
 from .about import APP_NAME
 from .auto_login import AutoLogin
@@ -1278,9 +1279,9 @@ class DesktopApp:
 
     def _revive_if_dead(self) -> bool:
         """双击图标时网关已死且本实例持有锁：原地重启，不显示幻影窗口。"""
-        if self._closing or self._boot_pending or self._stopping:
+        if judged_flag(self._closing) or judged_flag(self._boot_pending) or judged_flag(self._stopping):
             return False
-        if self.service.is_running() or self._stop_result is not None:
+        if judged_flag(self.service.is_running()) or self._stop_result is not None:
             return False  # 用户主动停掉的服务不自动拉回，避免“停不掉”
         logger.info("窗口请求到达时网关未运行，原地重新启动（未 handoff）")
         self._begin_boot(note="正在重新启动")
@@ -1505,9 +1506,9 @@ class DesktopApp:
 
     def _restart_service(self) -> None:
         """托盘「重新启动服务」：网关活着就先停后起，死了就直接原地启动。"""
-        if self._closing or self._boot_pending or self._stopping:
+        if judged_flag(self._closing) or judged_flag(self._boot_pending) or judged_flag(self._stopping):
             return
-        if self.service.is_running():
+        if judged_flag(self.service.is_running()):
             logger.info("用户从托盘请求重新启动网关：先停止，再启动")
             self._restart_after_stop = True
             self._stop_service(source="restart")
@@ -1517,7 +1518,7 @@ class DesktopApp:
 
     def _begin_boot(self, *, note: str) -> None:
         """在**当前窗口内**重新启动网关（不要求用户关掉窗口重开）。"""
-        if self._closing or self._boot_pending or self._stopping:
+        if judged_flag(self._closing) or judged_flag(self._boot_pending) or judged_flag(self._stopping):
             return
         self._boot_pending = True
         self._boot_result = None
@@ -1825,15 +1826,16 @@ class DesktopApp:
 
     def _stop_service(self, *, source: str = "button") -> None:
         """停止网关（UI 线程只负责发起，最多 10s 的等待放到后台线程）。"""
-        if self._stopping:
+        if judged_flag(self._stopping):
             return
-        if not self.service.is_running():
+        if not judged_flag(self.service.is_running()):
             self._refresh_status_text(running=False)
             if "stop" in self._labels:
                 self._labels["stop"].config(text="最近停止：服务本来未运行")
-            if self._restart_after_stop and not self._closing:
+            restart = judged_flag(self._restart_after_stop) and not judged_flag(self._closing)
+            self._restart_after_stop = False
+            if restart:
                 # 用户点「重新启动服务」的瞬间进程刚好自己死了：直接原地启动。
-                self._restart_after_stop = False
                 self._begin_boot(note="正在重新启动")
             return
         self._stopping = True
@@ -1884,7 +1886,7 @@ class DesktopApp:
                 text="贾维斯窗口：服务已停止；点托盘菜单「重新启动服务」可恢复。"
             )
         self._refresh_status_text(running=False)
-        restart = self._restart_after_stop and not self._closing
+        restart = judged_flag(self._restart_after_stop) and not judged_flag(self._closing)
         self._restart_after_stop = False
         if self._tray is not None and not self._closing:
             self._tray.set_tooltip(f"{APP_NAME} · 服务已停止（托盘仍在运行）")
@@ -2389,7 +2391,7 @@ class DesktopApp:
 
     def _begin_recheck(self) -> None:
         """网关仍在运行但启动门没过：只重新过启动门，不重启进程。"""
-        if self._closing or self._boot_pending or self._stopping:
+        if judged_flag(self._closing) or judged_flag(self._boot_pending) or judged_flag(self._stopping):
             return
         self._boot_pending = True
         self._boot_result = None

@@ -36,6 +36,13 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from ..common.redaction import mask_user_path, redact_text
+from ..common.restart_value import (
+    judged_address,
+    judged_error_text,
+    judged_flag,
+    judged_port,
+    judged_timeout,
+)
 from ..common.sqlite_store import SQLITE_MAGIC as _SQLITE_MAGIC
 from ..logging_config import resolve_data_dir
 from . import LOG_DIR, REPO_ROOT
@@ -253,7 +260,8 @@ def switch_port(
     ``pick_port`` 又会选中它），不会每次往上漂一个端口。
     """
     action = "switch_port"
-    original = int(requested or service.port or 0)
+    original = judged_port(requested) or judged_port(getattr(service, "port", None))
+    timeout = judged_timeout(timeout, START_TIMEOUT)
     if not original:
         return _result(
             action, ok=False, changed=False,
@@ -261,16 +269,16 @@ def switch_port(
             log_dir=log_dir,
         )
     _log(action, "start", log_dir=log_dir, from_port=original, free=port_is_free(original))
-    was_running = bool(service.is_running())
+    was_running = judged_flag(service.is_running())
     stop_result: dict[str, Any] = {"stopped": False}
     if was_running:
         stop_result = service.stop()
         _log(action, "stopped", log_dir=log_dir, **{k: stop_result.get(k) for k in ("stopped", "graceful", "forced", "elapsed")})
 
     service.port = original
-    started = service.start(timeout=timeout, allow_port_fallback=True)
-    new_port = int(service.port or 0)
-    base_url = service.base_url
+    started = judged_flag(service.start(timeout=timeout, allow_port_fallback=True))
+    new_port = judged_port(getattr(service, "port", None))
+    base_url = judged_address(getattr(service, "base_url", None))
     health = http_json(f"{base_url}/v1/health", timeout=3.0) if base_url else {"ok": False}
     evidence = [
         _evidence("原端口", original),
@@ -280,7 +288,7 @@ def switch_port(
         _evidence("健康检查", f"{health.get('status')} {health.get('error') or ''}".strip()),
     ]
     if not started:
-        reason = service.last_error or "网关未在限定时间内通过 /v1/health"
+        reason = judged_error_text(getattr(service, "last_error", None)) or "网关未在限定时间内通过 /v1/health"
         _log(action, "failed", log_dir=log_dir, reason=reason)
         return _result(
             action, ok=False, changed=bool(new_port != original and was_running),
@@ -294,18 +302,18 @@ def switch_port(
         summary = f"网关已从 {original} 换到 {new_port} 并重启，新地址 {base_url}（书签需要更新）。"
 
     def _revert() -> dict[str, Any]:
-        if service.is_running():
+        if judged_flag(service.is_running()):
             service.stop()
         service.port = original
-        ok = service.start(timeout=timeout, allow_port_fallback=False)
+        ok = judged_flag(service.start(timeout=timeout, allow_port_fallback=False))
         return _result(
             "switch_port.revert", ok=ok, changed=new_port != original,
             summary=(
-                f"已回到端口 {original} 并重启，地址 {service.base_url}。"
+                f"已回到端口 {original} 并重启，地址 {judged_address(getattr(service, 'base_url', None))}。"
                 if ok else
-                f"端口 {original} 仍被占用，无法回退；服务当前在 {service.base_url}。"
+                f"端口 {original} 仍被占用，无法回退；服务当前在 {judged_address(getattr(service, 'base_url', None))}。"
             ),
-            evidence=[_evidence("端口", int(service.port or 0)), _evidence("原错误", service.last_error)],
+            evidence=[_evidence("端口", judged_port(getattr(service, "port", None))), _evidence("原错误", judged_error_text(getattr(service, "last_error", None)))],
             log_dir=log_dir,
         )
 
@@ -335,7 +343,9 @@ def change_data_dir(
     用户看到的是"这个目录也不能写 + 原因"。
     """
     action = "change_data_dir"
-    raw = str(new_dir or "").strip()
+    restart = judged_flag(restart)
+    timeout = judged_timeout(timeout, START_TIMEOUT)
+    raw = new_dir.strip() if isinstance(new_dir, str) else str(new_dir) if isinstance(new_dir, Path) else ""
     if not raw:
         return _result(action, ok=False, changed=False, summary="没有选择目录。", log_dir=log_dir)
     target = Path(raw).expanduser()
@@ -390,7 +400,7 @@ def change_data_dir(
     stop_result: dict[str, Any] = {"stopped": False}
     restarted: dict[str, Any] = {"attempted": False}
     if restart and service is not None:
-        if service.is_running():
+        if judged_flag(service.is_running()):
             stop_result = service.stop()
 
     config_path = _write_config({**_read_config(), "data_dir": str(target)})
@@ -407,12 +417,12 @@ def change_data_dir(
     os.environ[LOG_DIR_ENV] = str(target / "logs")
 
     if restart and service is not None:
-        restarted = {"attempted": True, "started": bool(service.start(timeout=timeout, allow_port_fallback=False))}
-        restarted["error"] = service.last_error
-        restarted["address"] = service.base_url
+        restarted = {"attempted": True, "started": judged_flag(service.start(timeout=timeout, allow_port_fallback=False))}
+        restarted["error"] = judged_error_text(getattr(service, "last_error", None))
+        restarted["address"] = judged_address(getattr(service, "base_url", None))
 
     post = probe_directory_writable(target)
-    health = http_json(f"{service.base_url}/v1/health", timeout=3.0) if (service and service.base_url) else {"ok": False}
+    health = http_json(f"{judged_address(getattr(service, 'base_url', None))}/v1/health", timeout=3.0) if (service and judged_address(getattr(service, 'base_url', None))) else {"ok": False}
     evidence = [
         _evidence("新数据目录", target),
         _evidence("原数据目录", previous),
@@ -786,7 +796,8 @@ def recover_database(
     ``mode="restore"`` 优先用 ``<name>.bak`` / ``backups/<name>``，找不到就重建。
     """
     action = "recover_database"
-    root = Path(data_dir or resolve_data_dir())
+    timeout = judged_timeout(timeout, START_TIMEOUT)
+    root = Path(data_dir) if isinstance(data_dir, (str, Path)) and str(data_dir).strip() else resolve_data_dir()
     _log(action, "start", log_dir=log_dir, root=str(root), mode=mode)
     if not root.is_dir():
         return _result(
@@ -804,7 +815,7 @@ def recover_database(
             log_dir=log_dir,
         )
 
-    was_running = bool(service is not None and service.is_running())
+    was_running = service is not None and judged_flag(service.is_running())
     stop_result: dict[str, Any] = {"stopped": False}
     if was_running:
         stop_result = service.stop()
@@ -843,10 +854,10 @@ def recover_database(
 
     restarted: dict[str, Any] = {"attempted": False}
     if was_running:
-        restarted = {"attempted": True, "started": bool(service.start(timeout=timeout, allow_port_fallback=False))}
-        restarted["error"] = service.last_error
-        restarted["address"] = service.base_url
-    health = http_json(f"{service.base_url}/v1/health", timeout=3.0) if (service and service.base_url) else {"ok": False}
+        restarted = {"attempted": True, "started": judged_flag(service.start(timeout=timeout, allow_port_fallback=False))}
+        restarted["error"] = judged_error_text(getattr(service, "last_error", None))
+        restarted["address"] = judged_address(getattr(service, "base_url", None))
+    health = http_json(f"{judged_address(getattr(service, 'base_url', None))}/v1/health", timeout=3.0) if (service and judged_address(getattr(service, 'base_url', None))) else {"ok": False}
 
     evidence = [
         _evidence("损坏文件", moved),
@@ -865,7 +876,7 @@ def recover_database(
     )
 
     def _revert() -> dict[str, Any]:
-        if service is not None and service.is_running():
+        if service is not None and judged_flag(service.is_running()):
             service.stop()
         restored_count = 0
         for relative in moved:
@@ -891,7 +902,7 @@ def recover_database(
                 )
         restarted_ok = None
         if service is not None:
-            restarted_ok = service.start(timeout=timeout, allow_port_fallback=False)
+            restarted_ok = judged_flag(service.start(timeout=judged_timeout(timeout, START_TIMEOUT), allow_port_fallback=False))
         _log("recover_database", "reverted", log_dir=log_dir, files=restored_count)
         return _result(
             "recover_database.revert", ok=restored_count == len(moved), changed=restored_count > 0,

@@ -78,6 +78,15 @@ best-effort 边界：单个 Bot 的判定/拉起失败只记进本轮报告，�
 
 from __future__ import annotations
 from src.common.poll_value import clean_poll_report, poll_now_or_raise
+from src.common.restart_value import (
+    judged_backoff_seconds,
+    judged_escalated_window,
+    judged_flag,
+    judged_max_restarts,
+    judged_probation_state,
+    judged_restart_times,
+    judged_window_seconds,
+)
 from src.common.state_audit import state_change_audit
 
 import asyncio
@@ -306,19 +315,26 @@ def _restart_guard(
     outcome = _core_call(
         "restart_guard",
         {
-            "probation": probation,
-            "restarts": list(bot_state.get("restarts") or []),
-            "escalated_window": bot_state.get("escalated_window"),
+            "probation": judged_probation_state(probation),
+            "restarts": judged_restart_times(bot_state.get("restarts")),
+            "escalated_window": judged_escalated_window(
+                bot_state.get("escalated_window")),
             "now": float(now),
-            "window_seconds": float(window_seconds),
-            "max_restarts": max_restarts,
-            "probation_max_restarts": probation_max_restarts,
-            "base_backoff_seconds": float(base_backoff_seconds),
+            "window_seconds": judged_window_seconds(
+                window_seconds, WINDOW_SECONDS),
+            "max_restarts": judged_max_restarts(max_restarts, MAX_RESTARTS),
+            "probation_max_restarts": judged_max_restarts(
+                probation_max_restarts, PROBATION_MAX_RESTARTS),
+            "base_backoff_seconds": judged_backoff_seconds(
+                base_backoff_seconds, BASE_BACKOFF_SECONDS),
         },
         space_id=space_id,
         client=client,
     )
-    bot_state["restarts"] = list(outcome.get("recent_restarts") or [])
+    if not isinstance(outcome, dict):
+        raise BotPatrolUnavailable("bot patrol core returned non-dict guard")
+    bot_state["restarts"] = judged_restart_times(
+        outcome.get("recent_restarts"))
     return outcome
 
 
@@ -343,7 +359,8 @@ async def _default_restarter(pump: Any) -> None:
     硬闸），巡检不代跑任何一件活。
     """
     task = getattr(pump, "_task", None)
-    alive = task is not None and not task.done()
+    done = getattr(task, "done", None)
+    alive = callable(done) and done() is False
     if alive:
         await pump.stop()
     # stop() 会把非 stopped 状态置 idle；stopped 态拉起前清掉停机标记，
@@ -453,7 +470,7 @@ async def run_patrol_once(
         queue_status = queue.status() if hasattr(queue, "status") else {}
     except Exception:  # noqa: BLE001
         queue_status = {}
-    estop_active = bool(estop_fn())
+    estop_active = judged_flag(estop_fn())
 
     async with _PatrolStateLock(state_path):
         state = _load_state(state_path)
@@ -513,11 +530,11 @@ async def run_patrol_once(
                     space_id=space_id,
                     client=client,
                 )
-                recent = list(bot_state.get("restarts") or [])
+                recent = judged_restart_times(bot_state.get("restarts"))
                 if guard.get("action") == "escalated":
                     entry["action"] = "escalated"
-                    if guard.get("escalate_notify"):
-                        window_bucket = guard.get("window_bucket")
+                    if judged_flag(guard.get("escalate_notify")):
+                        window_bucket = judged_escalated_window(guard.get("window_bucket"))
                         bot_state["escalated_window"] = window_bucket
                         notifier(
                             f"escalation:{bot_id}:{window_bucket}",
@@ -536,7 +553,7 @@ async def run_patrol_once(
                     continue
                 if guard.get("action") == "backoff_wait":
                     entry["action"] = "backoff_wait"
-                    entry["backoff_seconds"] = guard.get("backoff_seconds")
+                    entry["backoff_seconds"] = judged_backoff_seconds(guard.get("backoff_seconds"), BASE_BACKOFF_SECONDS)
                     report.append(entry)
                     continue
                 if guard.get("action") != "restart":
