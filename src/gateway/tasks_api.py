@@ -44,6 +44,13 @@ from pydantic import BaseModel, Field
 from src.common.coded_error import CodedError
 from src.common.query_value import query_offset
 from src.common.filter_value import enum_filter, normalize_filter_text
+from src.common.task_value import (
+    goal_http_parts,
+    owners_list,
+    task_id_text,
+    task_mapping,
+    task_text,
+)
 
 from .idempotency import idempotent_response
 from .task_ledger import ALL_STATUSES, PRIORITIES, LedgerError, get_task_ledger
@@ -98,7 +105,7 @@ class MaterialSuppliedRequest(BaseModel):
 class CreateSubtaskRequest(BaseModel):
     name: str = Field(min_length=1, max_length=500, description="子任务名字")
     description: str = Field(default="", max_length=2000)
-    status: str = Field(default="pending", description="七态之一，默认待执行")
+    status: str = Field(default="pending", max_length=64, description="七态之一，默认待执行")
     assignee_type: str = Field(default="none", max_length=32)
     assignee_id: str = Field(default="", max_length=128)
     assignee_name: str = Field(default="", max_length=128)
@@ -107,7 +114,7 @@ class CreateSubtaskRequest(BaseModel):
 class UpdateSubtaskRequest(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=500)
     description: Optional[str] = Field(default=None, max_length=2000)
-    status: Optional[str] = Field(default=None, description="七态之一")
+    status: Optional[str] = Field(default=None, max_length=64, description="七态之一")
     assignee_type: Optional[str] = Field(default=None, max_length=32)
     assignee_id: Optional[str] = Field(default=None, max_length=128)
     assignee_name: Optional[str] = Field(default=None, max_length=128)
@@ -116,10 +123,10 @@ class UpdateSubtaskRequest(BaseModel):
 class BatchTasksRequest(BaseModel):
     task_ids: List[str] = Field(..., min_length=1, max_length=200, description="要批量操作的任务 id")
     action: str = Field(..., description="set_status（批量改状态）/ assign（批量派活）/ delete（批量删除）/ set_deferred（批量移桶）/ set_priority（批量改优先级）")
-    status: Optional[str] = Field(default=None, description="set_status 用：七态之一")
-    assignee_type: Optional[str] = Field(default=None, description="assign 用：human/employee/agent")
-    assignee_id: Optional[str] = Field(default=None)
-    assignee_name: Optional[str] = Field(default=None)
+    status: Optional[str] = Field(default=None, max_length=64, description="set_status 用：七态之一")
+    assignee_type: Optional[str] = Field(default=None, max_length=32, description="assign 用：human/employee/agent")
+    assignee_id: Optional[str] = Field(default=None, max_length=128)
+    assignee_name: Optional[str] = Field(default=None, max_length=128)
     deferred: Optional[bool] = Field(default=None, description="set_deferred 用：true=移到以后再说，false=移回进行中")
     priority: Optional[str] = Field(default=None, max_length=32, description="set_priority 用：critical/high/medium/low（别名 urgent/normal）")
 
@@ -148,17 +155,22 @@ def _emit_task_lifecycle(task_id: str, status: str, *, title: str = "",
     try:
         from src.avatar_state_adapters import resolve_known_bot_id
 
+        judged_id = task_id_text(task_id)
+        if not judged_id:
+            return
         bot_id = ""
-        if isinstance(assignee, dict) and assignee.get("type") in (
-                "employee", "agent"):
-            bot_id = resolve_known_bot_id(str(assignee.get("id") or ""))
+        judged_assignee = task_mapping(assignee)
+        if judged_assignee.get("type") in ("employee", "agent"):
+            bot_id = resolve_known_bot_id(
+                task_id_text(judged_assignee.get("id")))
         from .a2b import emit_task_event
 
+        judged_status = task_text(status, 64)
         emit_task_event(
-            task_id,
-            event or _LEDGER_STATUS_EVENT.get(
-                str(status or "").strip().lower(), "started"),
-            status=str(status or ""), title=str(title or ""),
+            judged_id,
+            task_text(event, 64) or _LEDGER_STATUS_EVENT.get(
+                judged_status.lower(), "started"),
+            status=judged_status, title=task_text(title),
             bot_id=bot_id)
     except Exception:  # noqa: BLE001 - 状态面故障不拖垮任务操作
         logger.warning("task lifecycle emit failed", exc_info=True)
@@ -209,7 +221,7 @@ class MigrateRequest(BaseModel):
 
 
 class TaskMigrationRollbackRequest(BaseModel):
-    migration_id: str = Field(min_length=1)
+    migration_id: str = Field(min_length=1, max_length=256)
 
 
 def _no_viewer() -> None:  # pragma: no cover - 仅在没有鉴权依赖时兜底
@@ -220,9 +232,7 @@ _http_from_ledger = CodedError.http_exception
 
 
 def _http_from_goal(exc: BaseException) -> HTTPException:
-    status_code = int(getattr(exc, "status_code", 500) or 500)
-    code = str(getattr(exc, "code", "goal_action_failed") or "goal_action_failed")
-    detail = str(getattr(exc, "detail", None) or getattr(exc, "message", "") or exc)
+    status_code, code, detail = goal_http_parts(exc)
     return HTTPException(status_code=status_code, detail={"code": code, "message": detail})
 
 
@@ -233,19 +243,22 @@ def _settle_retry_claim(task: Dict[str, Any], run_id: str,
     claim 不结算会永久 live：挡下一次重试、只能等 watchdog 过期
     回收。结算失败只记日志，不掩盖重试本身的结果。
     """
-    if not run_id:
+    judged_run = task_id_text(run_id)
+    if not judged_run:
         return
+    judged_task = task_mapping(task)
     try:
         from src.integrations.paperclip.task_dispatch import (
             get_dispatch_store)
 
         get_dispatch_store().settle(
-            run_id=run_id,
-            space_id=str(task.get("space_id") or ""),
-            outcome=outcome, error=error)
+            run_id=judged_run,
+            space_id=task_id_text(judged_task.get("space_id")),
+            outcome=task_text(outcome, 64), error=task_text(error, 2000))
     except Exception:  # noqa: BLE001 - 结算失败不掩盖原结果
         logger.exception(
-            "dispatch settle failed %s", task.get("task_id"))
+            "dispatch settle failed %s",
+            task_id_text(judged_task.get("task_id")))
 
 
 def _heartbeat_interval_seconds() -> float:
@@ -322,10 +335,8 @@ def _owners_for(viewer: Any) -> Optional[List[str]]:
     real = _as_viewer(viewer)
     if real is None:
         return None  # 内部调用/测试：不做成员收敛（与 goals 旧行为一致）
-    owners = {real.principal, *[str(item) for item in (real.subtree or ())]}
-    if real.standalone:
-        owners.add(default_account_id())
-    return sorted(item for item in owners if item)
+    extra = default_account_id() if real.standalone else None
+    return owners_list(real.principal, real.subtree, extra)
 
 
 def _scope_label(viewer: Any) -> str:
@@ -335,7 +346,10 @@ def _scope_label(viewer: Any) -> str:
 
 
 def _require_visible(ledger, viewer: Any, task_id: str) -> Dict[str, Any]:
-    task = ledger.get_task(task_id)
+    judged_id = task_id_text(task_id)
+    task = ledger.get_task(judged_id) if judged_id else None
+    if not isinstance(task, dict):
+        task = None
     real_owner_ok = task is not None
     if real_owner_ok:
         from .ai_management import _as_viewer
@@ -347,7 +361,7 @@ def _require_visible(ledger, viewer: Any, task_id: str) -> Dict[str, Any]:
         # 不可见与不存在同一响应：不泄露 id 是否存在。
         raise HTTPException(
             status_code=404,
-            detail={"code": "task_not_found", "message": f"任务不存在：{task_id}"},
+            detail={"code": "task_not_found", "message": f"任务不存在：{task_id_text(task_id)}"},
         )
     return task
 
@@ -358,12 +372,12 @@ def _require_visible_space(ledger, viewer: Any, task_id: str, space_id) -> Dict[
     if not _task_space_member_ok(viewer, task):
         raise HTTPException(
             status_code=404,
-            detail={"code": "task_not_found", "message": f"任务不存在：{task_id}"},
+            detail={"code": "task_not_found", "message": f"任务不存在：{task_id_text(task_id)}"},
         )
     if space_id and task.get("space_id") != space_id:
         raise HTTPException(
             status_code=404,
-            detail={"code": "task_not_found", "message": f"任务不存在：{task_id}"},
+            detail={"code": "task_not_found", "message": f"任务不存在：{task_id_text(task_id)}"},
         )
     return task
 
@@ -577,13 +591,13 @@ def build_router(
             # 跨 Space 单查与不存在同形 404（既有口径，不泄露存在性）。
             raise HTTPException(
                 status_code=404,
-                detail={"code": "task_not_found", "message": f"任务不存在：{task_id}"},
+                detail={"code": "task_not_found", "message": f"任务不存在：{task_id_text(task_id)}"},
             )
         detail = ledger.task_detail(task_id, run_limit=run_limit)
         if detail is None:  # pragma: no cover - 竞态下被删
             raise HTTPException(
                 status_code=404,
-                detail={"code": "task_not_found", "message": f"任务不存在：{task_id}"},
+                detail={"code": "task_not_found", "message": f"任务不存在：{task_id_text(task_id)}"},
             )
         return detail
 
