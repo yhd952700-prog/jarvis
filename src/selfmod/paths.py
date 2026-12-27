@@ -18,6 +18,8 @@ import os
 from pathlib import Path
 from typing import Iterable, Tuple
 
+from src.common.policy_value import canonical_rel_path, path_key, prefix_entries
+
 from .errors import PathNotAllowed
 
 # Directory or file prefixes (repo-relative, forward slashes) that may never be
@@ -143,9 +145,9 @@ class PathPolicy:
         blocked_prefixes: Iterable[str] = DEFAULT_BLOCKED_PREFIXES,
     ) -> None:
         self.workspace = Path(workspace).resolve()
-        self.blocked_prefixes: Tuple[str, ...] = tuple(
-            str(item).replace("\\", "/").strip("/") for item in blocked_prefixes
-        )
+        # Bare string is one prefix; garbage entries never str()-ify
+        # into "None"/"123" prefixes (policy_value sole authority).
+        self.blocked_prefixes: Tuple[str, ...] = prefix_entries(blocked_prefixes)
 
     def normalise(self, raw: str) -> str:
         if not isinstance(raw, str) or not raw.strip():
@@ -153,28 +155,31 @@ class PathPolicy:
         text = raw.replace("\\", "/").strip()
         if text.startswith("/") or text.startswith("~"):
             raise PathNotAllowed(f"拒绝绝对路径：{raw!r}")
-        first = text.split("/", 1)[0]
-        if ":" in first:
-            raise PathNotAllowed(f"拒绝盘符路径：{raw!r}")
-        parts = [part for part in text.split("/") if part]
-        if not parts or any(part == ".." for part in parts):
-            raise PathNotAllowed(f"拒绝路径穿越：{raw!r}")
-        rel = "/".join(parts)
+        # Canonicalise before any prefix check: "./src/security" and
+        # "src/./security" ARE src/security; ".."/colon/control
+        # segments are refused, never matched around.
+        rel = canonical_rel_path(raw)
+        if rel is None:
+            raise PathNotAllowed(f"拒绝路径穿越/非法路径：{raw!r}")
+        parts = rel.split("/")
+        key = path_key(rel)
 
         for prefix in self.blocked_prefixes:
-            if rel == prefix or rel.startswith(prefix + "/"):
+            pkey = path_key(prefix)
+            if key == pkey or key.startswith(pkey + "/"):
                 raise PathNotAllowed(f"拒绝修改受保护路径：{rel}")
 
         name = parts[-1]
-        if name in _BLOCKED_NAMES or name.startswith(".env."):
+        lname = name.lower()
+        if lname in _BLOCKED_NAMES or lname.startswith(".env."):
             raise PathNotAllowed(f"拒绝修改敏感文件：{rel}")
-        if name.lower().endswith(_BLOCKED_SUFFIXES):
+        if lname.endswith(_BLOCKED_SUFFIXES):
             raise PathNotAllowed(f"拒绝修改密钥/证书/安装脚本：{rel}")
-        if name in _BLOCKED_ANYWHERE_NAMES:
+        if lname in _BLOCKED_ANYWHERE_NAMES:
             raise PathNotAllowed(f"拒绝修改依赖/测试配置文件：{rel}")
-        if rel.count("/") == 0 and _root_requirements(name):
+        if rel.count("/") == 0 and _root_requirements(lname):
             raise PathNotAllowed(f"拒绝修改依赖清单：{rel}")
-        if _blocked_gateway_module(rel, name):
+        if _blocked_gateway_module(key, name):
             raise PathNotAllowed(f"拒绝修改鉴权模块：{rel}")
 
         target = self.workspace / rel

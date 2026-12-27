@@ -42,3 +42,29 @@ policy/config verdict 形状。探针先实证。
 既有契约未动。
 未验：CI 终态、全量 conftest、常驻旧树未含、真 TS core
 verdict 形状以守卫 mock 为准。
+
+## 续派残留面（同日 18:19 PST）
+前轮 efa347917 已合 integration 不重做；本轮查 selfmod 路径/门禁
+策略面，探针先实证，真缺陷：
+1. **点段绕过禁区**：PathPolicy `./src/security/abac.py`、
+   `src/./security/...`、`./tests/...` 全放行（前缀匹配前未
+   规范化）。现 policy_value.canonical_rel_path 唯一规范化，
+   点段折叠、`..`/冒号/控制字符拒绝。
+2. **大小写/Windows 尾随绕过**：`SRC/SECURITY`、`security.`、
+   `security `、`PACKAGE.JSON`、`Conftest.py`、`ok.py:ads`
+   放行。现比较大小写不敏感、段尾点/空格剥除、冒号段拒绝。
+3. **blocked_prefixes 形状**：裸字符串逐字拆成单字前缀，
+   None/123 str() 化成假前缀。现裸串是一个前缀、垃圾丢弃、
+   每项规范化。
+4. **gate 剥点漏拦**：gates._norm 用 lstrip("./") 把 `.env`→
+   `env`、`.github`→`github`、`.selfmod-state` 漏拦，
+   `SRC/SECURITY` 漏拦，None/int 崩。现共用规范化、点文件
+   保点、大小写不敏感、垃圾 fail-closed。
+5. **垃圾 diff 崩/假绿**：classify/scan/diff_stat/parse 对
+   None diff 崩。现 classify 垃圾 diff 读 major、scan 读
+   命中、diff_stat/parse 读零/空。
+验证：守卫先红 5 后绿 5；回归 selfmod 路径/前端分级/policy
+守卫 95 passed（--noconftest 高载，CI 终态为准）；flake F,E9 净。
+残留：存量坏行不回写（删数据待 Hughes 批）；空 conditions
+全匹配、define 重复 id 既有契约未动。
+未验：CI 终态、全量 conftest、常驻旧树、Windows 真机 FS。

@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from src._time import utc_now_iso_aware_seconds as _utc_now
+from src.common.policy_value import canonical_rel_path, path_key
 
 from .commands import GateCommandPolicy
 from .evidence import validate_evidence
@@ -96,7 +97,12 @@ _MAJOR_SIGNALS: Tuple[Tuple[str, "re.Pattern[str]"], ...] = (
 
 def classify_frontend_change(edits: Sequence[FileEdit], diff: str) -> Dict[str, Any]:
     """自改界面分级：minor（小改自动）/ major（大改等批）/ non-frontend。"""
-    changed = [_norm(e.path) for e in edits]
+    if not isinstance(edits, (list, tuple)):
+        return {"tier": "non-frontend", "reasons": ["非纯前端改动，双审批不变"]}
+    changed = [_norm(getattr(e, "path", None)) for e in edits]
+    if not isinstance(diff, str):
+        # Garbage diff can never prove a minor change.
+        return {"tier": "major", "reasons": ["diff 形状非法，按大改双审批"]}
     if not changed or not all(p.startswith(FRONTEND_PREFIXES) for p in changed):
         return {"tier": "non-frontend", "reasons": ["非纯前端改动，双审批不变"]}
     reasons: List[str] = []
@@ -198,7 +204,18 @@ def is_repo_workspace(root: Path) -> bool:
 
 
 def _norm(path: str) -> str:
-    return path.replace("\\", "/").strip().lstrip("./")
+    # Canonicalise via policy_value: "./src/security" matches the
+    # forbidden prefix, ".env"/".github" keep their dot (the old
+    # lstrip("./") stripped it and missed both), leading "../"
+    # segments drop so traversal into a forbidden zone still
+    # matches, garbage reads empty (fail-closed upstream).
+    canon = canonical_rel_path(path, allow_parent=True)
+    if canon is None:
+        return ""
+    parts = canon.split("/")
+    while parts and parts[0] == "..":
+        parts.pop(0)
+    return "/".join(parts)
 
 
 @dataclass
@@ -289,13 +306,14 @@ def forbidden_reason(path: str) -> Optional[str]:
     rel = _norm(path)
     if not rel:
         return "路径为空"
-    name = rel.rsplit("/", 1)[-1]
+    name = rel.rsplit("/", 1)[-1].lower()
     if name in FORBIDDEN_NAMES or name.startswith(".env."):
         return f"{rel} 是依赖清单/密钥/测试配置，属于冻结资产"
-    if rel in GOVERNANCE_DOCS:
+    key = path_key(rel)
+    if key in GOVERNANCE_DOCS:
         return f"{rel} 是治理台账，不允许自改"
     for prefix in FORBIDDEN_PREFIXES:
-        if rel == prefix or rel.startswith(prefix + "/"):
+        if key == prefix or key.startswith(prefix + "/"):
             where = prefix if rel == prefix else prefix + "/"
             return f"{rel} 位于永久禁区 {where}（鉴权/安全/迁移/安装/发布/自改机制）"
     return None
@@ -306,6 +324,9 @@ def diff_stat(diff: str) -> Dict[str, Any]:
     files: Dict[str, Dict[str, int]] = {}
     current: Optional[str] = None
     added = removed = 0
+    if not isinstance(diff, str):
+        return {"files": 0, "added": 0, "removed": 0,
+                "changed_lines": 0, "per_file": files}
     for line in diff.splitlines():
         if line.startswith("+++ b/"):
             current = line[6:].strip()
@@ -333,6 +354,9 @@ def diff_stat(diff: str) -> Dict[str, Any]:
 def scan_added_lines(diff: str) -> List[Tuple[str, int, str]]:
     """返回 (标签, 行号, 原文) 列表；只扫描新增行。"""
     hits: List[Tuple[str, int, str]] = []
+    if not isinstance(diff, str):
+        # Garbage diff is a hit, never a clean scan.
+        return [("diff 形状非法", 0, "")]
     lineno = 0
     for line in diff.splitlines():
         lineno += 1
@@ -375,6 +399,8 @@ def validate_snapshot(snapshot_dir: Path, edits: Sequence[FileEdit]) -> List[str
 
 def parse_test_counts(tail: str) -> Dict[str, int]:
     counts: Dict[str, int] = {}
+    if not isinstance(tail, str):
+        return counts
     for label in ("passed", "failed", "error", "errors", "skipped"):
         m = re.search(rf"(\d+)\s+{label}\b", tail)
         if m:

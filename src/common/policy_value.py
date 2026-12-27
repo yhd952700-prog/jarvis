@@ -127,3 +127,64 @@ def finite_number(value: Any):
     if out != out or out in (float("inf"), float("-inf")):
         return None
     return out
+
+
+def canonical_rel_path(value: Any, *, allow_parent: bool = False):
+    """Canonical repo-relative path, or None for garbage/escape shapes.
+
+    ``.`` and empty segments collapse (``./src/security`` is
+    ``src/security`` -- a dot segment must never bypass a blocked
+    prefix), dotfiles keep their dot (``.env``/``.github`` are not
+    ``env``/``github``), Windows trailing dot/space per segment is
+    stripped (the OS strips it too), and colon/control segments
+    (drive/ADS/NUL) are garbage.  ``..`` is garbage unless
+    ``allow_parent`` (gate matching strips it and still matches).
+    Case is preserved; compare with :func:`path_key`.
+    """
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.replace("\\", "/").strip()
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
+        return None
+    parts = []
+    for seg in text.split("/"):
+        if seg in ("", "."):
+            continue
+        if seg == "..":
+            if not allow_parent:
+                return None
+            parts.append(seg)
+            continue
+        if ":" in seg:
+            return None
+        seg = seg.rstrip(". ")
+        if not seg:
+            return None
+        parts.append(seg)
+    return "/".join(parts) if parts else None
+
+
+def path_key(rel: str) -> str:
+    """Case-insensitive comparison key (Windows/macOS filesystems)."""
+    return rel.lower()
+
+
+def prefix_entries(value: Any) -> tuple:
+    """Blocked-prefix list shape: a bare string is ONE prefix.
+
+    Non-string/empty/garbage entries contribute nothing (never
+    str()-ified into ``"None"``/``"123"`` prefixes); each entry is
+    canonicalised so ``./src/security/`` blocks ``src/security``.
+    """
+    if isinstance(value, str):
+        raw = [value]
+    elif isinstance(value, (list, tuple, set, frozenset)):
+        raw = list(value)
+    else:
+        return ()
+    out = []
+    for item in raw:
+        canon = canonical_rel_path(item)
+        if canon and canon not in out:
+            out.append(canon)
+    return tuple(out)
