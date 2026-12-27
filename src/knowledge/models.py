@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, Optional
 
+from src.common.knowledge_value import clean_metadata, judged_content, judged_enum, judged_label, judged_optional_label
+
 
 class PlatformType(str, Enum):
     """Supported external platforms for multi-platform access."""
@@ -63,6 +65,13 @@ class PlatformAccount:
     status: PlatformAccountStatus = PlatformAccountStatus.ACTIVE
     metadata: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        self.platform = judged_enum(self.platform, PlatformType, "platform")
+        self.account_id = judged_label(self.account_id, "account_id")
+        self.display_name = judged_optional_label(self.display_name, "display_name")
+        self.status = judged_enum(self.status, PlatformAccountStatus, "status")
+        self.metadata = clean_metadata(self.metadata)
+
 
 @dataclass
 class PlatformContact:
@@ -73,6 +82,13 @@ class PlatformContact:
     display_name: Optional[str] = None
     account_id: Optional[str] = None
     metadata: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.platform = judged_enum(self.platform, PlatformType, "platform")
+        self.contact_id = judged_label(self.contact_id, "contact_id")
+        self.display_name = judged_optional_label(self.display_name, "display_name")
+        self.account_id = judged_optional_label(self.account_id, "account_id")
+        self.metadata = clean_metadata(self.metadata)
 
 
 @dataclass
@@ -87,6 +103,16 @@ class PlatformMessage:
     contact_id: Optional[str] = None
     status: MessageStatus = MessageStatus.RECEIVED
     metadata: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.platform = judged_enum(self.platform, PlatformType, "platform")
+        self.message_id = judged_label(self.message_id, "message_id")
+        self.direction = judged_enum(self.direction, MessageDirection, "direction")
+        self.content = judged_content(self.content)
+        self.account_id = judged_optional_label(self.account_id, "account_id")
+        self.contact_id = judged_optional_label(self.contact_id, "contact_id")
+        self.status = judged_enum(self.status, MessageStatus, "status")
+        self.metadata = clean_metadata(self.metadata)
 
 
 __all__ = [

@@ -8,6 +8,7 @@ memory layer to this service so conversations can span multiple platforms.
 from __future__ import annotations
 
 import logging
+import uuid
 from typing import Any, Dict, List, Optional
 
 from .models import (
@@ -21,12 +22,14 @@ from .models import (
 
 logger = logging.getLogger(__name__)
 
+from src.common.knowledge_value import judged_content, judged_label
+
 
 class PlatformService:
     """Manage multi-platform connections and messaging."""
 
     def __init__(self, provider_name: str = "mock") -> None:
-        self.provider_name = provider_name
+        self.provider_name = judged_label(provider_name, "provider_name", 64)
         self._accounts: Dict[str, PlatformAccount] = {}
 
     # --- platform registry -------------------------------------------------
@@ -70,6 +73,7 @@ class PlatformService:
         self, platform: PlatformType, account_id: str
     ) -> Optional[PlatformAccount]:
         platform = self._coerce_platform(platform)
+        account_id = judged_label(account_id, "account_id")
         return self._accounts.get(f"{platform.value}:{account_id}")
 
     # --- contacts ----------------------------------------------------------
@@ -98,11 +102,19 @@ class PlatformService:
     ) -> Dict[str, Any]:
         """Send `content` over `platform`. Mock implementation by default."""
         platform = self._coerce_platform(platform)
+        account_id = judged_label(account_id, "account_id")
+        if contact_id is not None:
+            contact_id = judged_label(contact_id, "contact_id")
+        content = judged_content(content)
+        if f"{platform.value}:{account_id}" not in self._accounts:
+            raise ValueError("platform account not connected")
+        # S2 service is a mock registry: never claim a real send.
         return {
             "platform": platform.value,
             "account_id": account_id,
             "contact_id": contact_id,
-            "sent": True,
+            "sent": False,
+            "mock": True,
             "content": content,
         }
 
@@ -117,7 +129,7 @@ class PlatformService:
         platform = self._coerce_platform(platform)
         return PlatformMessage(
             platform=platform,
-            message_id=f"msg-{id(content)}-{len(self._accounts)}",
+            message_id=f"msg-{uuid.uuid4().hex}",
             direction=MessageDirection.INBOUND,
             content=content,
             account_id=account_id,

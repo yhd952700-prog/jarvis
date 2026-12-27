@@ -33,6 +33,7 @@ from .embedding import (
     build_embedding_provider_with_local_fallback,
 )
 from ..common.pagination import clamp_limit, clamp_offset
+from src.common.knowledge_value import clean_metadata, judged_owners, judged_page, judged_scope_flag, judged_scope_text, scope_text_or_raise
 from .vector_store import get_vector_store
 
 logger = logging.getLogger("jarvis.knowledge.documents")
@@ -121,7 +122,9 @@ def content_hash(text: str) -> str:
     先做 NFKC 再折叠空白：全角 ``ＡＢＣ`` 与半角 ``ABC``、带/不带 BOM 的同文
     都会得到同一摘要，避免同一份材料从不同来源导入时被当成两篇文档（MEM-018）。
     """
-    normalized = unicodedata.normalize("NFKC", text or "")
+    if not isinstance(text, str):
+        raise ValueError("invalid knowledge text")
+    normalized = unicodedata.normalize("NFKC", text)
     normalized = re.sub(r"\s+", " ", normalized).strip()
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
@@ -156,8 +159,8 @@ def scoped_document_id(
     id 与历史口径逐字一致（老数据不迁移 id）。
     """
     base = _safe_document_id(raw)
-    owner = str(owner or "").strip()
-    space = str(space_id or "").strip()
+    owner = scope_text_or_raise(owner, "owner")
+    space = scope_text_or_raise(space_id, "space_id")
     if not owner and not space:
         return base
     prefix = f"{_owner_token(owner)}--" if owner else ""
@@ -175,8 +178,8 @@ def scoped_content_hash(
 ) -> str:
     """账号（+Space）内去重哈希：不同账号/Space 的同文不会互相命中
     （也不泄露对方的 doc id）。无 Space 时与历史口径一致。"""
-    owner = str(owner or "").strip()
-    space = str(space_id or "").strip()
+    owner = scope_text_or_raise(owner, "owner")
+    space = scope_text_or_raise(space_id, "space_id")
     if not owner and not space:
         return content_hash(text)
     normalized = unicodedata.normalize("NFKC", text or "")
@@ -213,6 +216,15 @@ class KnowledgeScope:
     unowned_writes: bool = False
     space_id: Optional[str] = None
 
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "principal", judged_scope_text(self.principal) or "")
+        object.__setattr__(self, "owners", judged_owners(self.owners))
+        object.__setattr__(self, "include_unowned", judged_scope_flag(self.include_unowned))
+        object.__setattr__(self, "owns_legacy", judged_scope_flag(self.owns_legacy))
+        object.__setattr__(self, "unowned_writes", judged_scope_flag(self.unowned_writes))
+        if self.space_id is not None:
+            object.__setattr__(self, "space_id", (self.space_id.strip() if isinstance(self.space_id, str) else "\x00invalid-space"))
+
     @classmethod
     def all(cls) -> "KnowledgeScope":
         return cls(
@@ -222,14 +234,14 @@ class KnowledgeScope:
     def covers_space(self, space_id: Optional[str]) -> bool:
         if self.space_id is None:
             return True
-        return str(space_id or "").strip() == str(self.space_id).strip()
+        return judged_scope_text(space_id) == self.space_id or (space_id == "" and self.space_id == "")
 
     def covers(
         self, owner: Optional[str], space_id: Optional[str] = None
     ) -> bool:
         if not self.covers_space(space_id):
             return False
-        owner = str(owner or "").strip()
+        owner = judged_scope_text(owner) or ""
         if not owner:
             return self.include_unowned
         return self.owners is None or owner in self.owners
@@ -241,7 +253,7 @@ class KnowledgeScope:
         带 Space 上下文时跨 Space 文档一律不可写（fail-closed）。"""
         if not self.covers_space(space_id):
             return False
-        owner = str(owner or "").strip()
+        owner = judged_scope_text(owner) or ""
         if not owner:
             return self.owns_legacy
         return owner == self.principal
@@ -258,7 +270,7 @@ class KnowledgeScope:
         """
         if not self.covers_space(space_id):
             return False
-        owner = str(owner or "").strip()
+        owner = judged_scope_text(owner) or ""
         if not owner:
             return self.owns_legacy
         return owner == self.principal
@@ -284,21 +296,27 @@ class KnowledgeScope:
 
 def _page_label(metadata: Dict[str, Any]) -> Optional[str]:
     """Human-readable page label ("第 3 页" / "第 2-3 页"), if the chunk has one."""
+    if not isinstance(metadata, dict):
+        return None
     pages = metadata.get("pages")
     if isinstance(pages, (list, tuple)) and pages:
-        first, last = pages[0], pages[-1]
-        if isinstance(first, int) and isinstance(last, int) and first > 0:
+        first, last = judged_page(pages[0]), judged_page(pages[-1])
+        if first is not None and last is not None and last >= first:
             return f"第 {first} 页" if first == last else f"第 {first}-{last} 页"
-    page = metadata.get("page")
-    if isinstance(page, int) and page > 0:
+    page = judged_page(metadata.get("page"))
+    if page is not None:
         return f"第 {page} 页"
     return None
 
 
 def _hit_text(metadata: Dict[str, Any]) -> str:
     """Body plus provenance breadcrumb; legacy rows (no header/page) still work."""
-    body = str(metadata.get("text", ""))
-    header = str(metadata.get("context_header") or "").strip()
+    if not isinstance(metadata, dict):
+        return ""
+    raw_body = metadata.get("text", "")
+    body = raw_body if isinstance(raw_body, str) else ""
+    raw_header = metadata.get("context_header")
+    header = raw_header.strip() if isinstance(raw_header, str) else ""
     page = _page_label(metadata)
     prefix = " / ".join(part for part in (page, header) if part)
     if not prefix:
@@ -334,11 +352,16 @@ def redact_for_output(text: Any) -> str:
 
 def _redact_metadata(metadata: Dict[str, Any]) -> Dict[str, Any]:
     """Copy metadata with the human-visible string fields redacted."""
-    safe = dict(metadata or {})
+    try:
+        safe = clean_metadata(metadata)
+    except ValueError:
+        return {}
     for key in _REDACT_METADATA_KEYS:
         value = safe.get(key)
         if isinstance(value, str) and value:
             safe[key] = redact_for_output(value)
+        elif key in safe:
+            del safe[key]
     heading_path = safe.get("heading_path")
     if isinstance(heading_path, (list, tuple)):
         safe["heading_path"] = [

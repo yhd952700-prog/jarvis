@@ -26,7 +26,7 @@ def test_send_message_accepts_string_or_enum():
     as_enum = ps.send_message(PlatformType.WHATSAPP, "wa-1", "hi")
     assert as_string["platform"] == "whatsapp"
     assert as_enum["platform"] == "whatsapp"
-    assert as_string["sent"] is True
+    assert as_string["sent"] is False and as_string["mock"] is True
 
 
 def test_unknown_platform_is_rejected():
