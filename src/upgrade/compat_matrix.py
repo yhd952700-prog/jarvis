@@ -13,6 +13,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
+from src.common.compat_value import (
+    judged_optional_field,
+    judged_required_field,
+    markdown_cell,
+)
+
 
 class CompatSurface(str, Enum):
     PLUGIN = "plugin"
@@ -39,6 +45,28 @@ class CompatRow:
     min_version: str
     note: str
     evidence: str
+
+    def __post_init__(self) -> None:
+        # 直构判定（compat-check）：枚举只认枚举或精确值，文本容器
+        # 绝不 repr 骑行进矩阵/渲染。
+        for attr, enum in (("surface", CompatSurface),
+                           ("status", CompatStatus)):
+            value = getattr(self, attr)
+            if isinstance(value, enum):
+                continue
+            try:
+                object.__setattr__(self, attr, enum(value))
+            except (ValueError, TypeError):
+                raise ValueError("兼容矩阵行枚举形状无效") from None
+        for attr in ("component", "min_version", "note", "evidence"):
+            # note/evidence 空串留给 validate_matrix 报 lacks（既有契约），
+            # 容器仍在此拒绝。
+            judge = (judged_optional_field if attr in ("note", "evidence")
+                     else judged_required_field)
+            judged = judge(getattr(self, attr))
+            if judged is None:
+                raise ValueError("兼容矩阵行文本字段形状无效")
+            object.__setattr__(self, attr, judged)
 
 
 MATRIX: tuple[CompatRow, ...] = (
@@ -93,6 +121,9 @@ def validate_matrix(rows: tuple[CompatRow, ...] = MATRIX) -> None:
     empty booleans) and refills the exact message locally.
     Core unavailable raises fail-closed, never a fabricated
     valid matrix."""
+    if not isinstance(rows, (list, tuple)) or any(
+            not isinstance(row, CompatRow) for row in rows):
+        raise ValueError("compat matrix rows shape invalid")
     from src.dual_engine import compat_matrix as contract
 
     result = contract.default_client().call(
@@ -123,7 +154,8 @@ def render_markdown(rows: tuple[CompatRow, ...] = MATRIX) -> str:
     ]
     for row in rows:
         lines.append(
-            f"| {row.surface.value} | {row.component} | {row.status.value} "
-            f"| {row.min_version} | {row.note} | {row.evidence} |"
+            f"| {row.surface.value} | {markdown_cell(row.component)} "
+            f"| {row.status.value} | {markdown_cell(row.min_version)} "
+            f"| {markdown_cell(row.note)} | {markdown_cell(row.evidence)} |"
         )
     return "\n".join(lines) + "\n"

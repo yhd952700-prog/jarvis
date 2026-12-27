@@ -38,9 +38,19 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
-from packaging.version import InvalidVersion, Version
+from packaging.version import Version
 
 from src.common.atomic_write import atomic_write_bytes, atomic_write_text
+from src.common.compat_value import (
+    clean_finding_data,
+    judged_app_version,
+    judged_dir_path,
+    judged_files,
+    judged_optional_field,
+    judged_required_field,
+    judged_target_schema,
+    judged_target_version,
+)
 from src.common.semver import target_is_legacy as _target_is_legacy_for
 from src.common.env_file import parse_env_line, parse_env_text
 from src.common.fs_permissions import restrict_to_current_user
@@ -101,6 +111,34 @@ class CompatFinding:
     degraded: str = ""
     data: dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        # 直构判定（compat-check）：文本容器绝不 repr 骑行，level 只认
+        # 枚举或精确值，files 裸串是一个文件，data 敏感键剥离。
+        for attr in ("component", "title", "detail"):
+            judged = judged_required_field(getattr(self, attr))
+            if judged is None:
+                raise ValueError("兼容 finding 文本字段形状无效")
+            setattr(self, attr, judged)
+        if isinstance(self.level, str) and not isinstance(
+                self.level, CompatLevel):
+            try:
+                self.level = CompatLevel(self.level)
+            except ValueError:
+                raise ValueError("兼容 finding level 形状无效") from None
+        elif not isinstance(self.level, CompatLevel):
+            raise ValueError("兼容 finding level 形状无效")
+        files = judged_files(self.files)
+        if files is None:
+            raise ValueError("兼容 finding files 形状无效")
+        self.files = files
+        action = judged_optional_field(self.action)
+        degraded = judged_optional_field(self.degraded)
+        if action is None or degraded is None:
+            raise ValueError("兼容 finding 文本字段形状无效")
+        self.action = action or None
+        self.degraded = degraded
+        self.data = clean_finding_data(self.data)
+
     def to_dict(self) -> dict:
         return {
             "component": self.component,
@@ -119,6 +157,18 @@ class CompatReport:
     target_version: str
     target_schema: int
     findings: list[CompatFinding]
+
+    def __post_init__(self) -> None:
+        version = judged_target_version(self.target_version)
+        schema = judged_target_schema(self.target_schema)
+        if version is None or schema is None:
+            raise ValueError("兼容报告版本/schema 形状无效")
+        if not isinstance(self.findings, (list, tuple)) or any(
+                not isinstance(f, CompatFinding) for f in self.findings):
+            raise ValueError("兼容报告 findings 形状无效")
+        self.target_version = version
+        self.target_schema = schema
+        self.findings = list(self.findings)
 
     @property
     def level(self) -> CompatLevel:
@@ -520,10 +570,16 @@ def assess_rollback(
     backup_dir: str | Path | None = None,
 ) -> CompatReport:
     """回滚/降级前的统一评估；纯只读，不改动任何文件。"""
-    directory = Path(data_dir)
-    backup = Path(backup_dir) if backup_dir else None
+    directory = judged_dir_path(data_dir)
+    backup = judged_dir_path(backup_dir) if backup_dir is not None else None
+    schema = judged_target_schema(target_schema)
+    version = judged_target_version(target_version)
+    if directory is None or schema is None or version is None or (
+            backup_dir is not None and backup is None):
+        raise ValueError("回滚兼容评估入口形状无效")
+    target_version = version
     findings = [
-        _check_data_schema(directory, int(target_schema), backup),
+        _check_data_schema(directory, schema, backup),
         _check_integrity_key(directory, target_version),
         _check_model_key(directory, target_version),
         _check_app_env(directory, target_version),
@@ -531,7 +587,7 @@ def assess_rollback(
         _check_vector_index(directory),
     ]
     return CompatReport(
-        target_version=str(target_version), target_schema=int(target_schema), findings=findings
+        target_version=version, target_schema=schema, findings=findings
     )
 
 
@@ -621,14 +677,16 @@ def apply_rollback_downgrades(
     report: CompatReport, data_dir: str | Path
 ) -> list[dict[str, Any]]:
     """按报告执行所有 DOWNGRADE 动作；任一失败即抛出（不带着半降级状态继续）。"""
-    directory = Path(data_dir)
-    if not directory.is_dir():
-        raise DataCompatError(f"数据目录不存在，无法降级：{directory}")
+    if not isinstance(report, CompatReport):
+        raise DataCompatError("兼容报告形状无效，拒绝降级")
+    directory = judged_dir_path(data_dir)
+    if directory is None or not directory.is_dir():
+        raise DataCompatError("数据目录不存在，无法降级")
     results: list[dict[str, Any]] = []
     for finding in report.downgrades:
         action = _ACTIONS.get(finding.action or "")
         if action is None:
-            raise DataCompatError(f"未知的降级动作：{finding.action}")
+            raise DataCompatError("未知的降级动作，拒绝降级")
         result = action(directory)
         result["component"] = finding.component
         results.append(result)
@@ -638,7 +696,9 @@ def apply_rollback_downgrades(
 
 def required_min_build_all(data_dir: str | Path) -> tuple[str, str] | None:
     """数据目录要求的最低可读版本：``(版本, 组件)``；``None`` 表示无限制。"""
-    directory = Path(data_dir)
+    directory = judged_dir_path(data_dir)
+    if directory is None:
+        raise ValueError("数据目录路径形状无效")
     candidates: list[tuple[str, str]] = []
     integrity = required_min_build(directory)
     if integrity:
@@ -663,23 +723,26 @@ def required_min_build_all(data_dir: str | Path) -> tuple[str, str] | None:
 
 
 def _version_key(value: str) -> Version:
-    try:
-        return Version(str(value))
-    except InvalidVersion:
+    judged = judged_app_version(value)
+    if judged is None:
         return Version("999999")
+    return Version(judged)
 
 
 def check_startup_compat(data_dir: str | Path, app_version: str) -> str | None:
     """启动门禁：本二进制读不懂任一形态时返回拒绝说明，否则 ``None``。"""
-    required = required_min_build_all(data_dir)
+    try:
+        required = required_min_build_all(data_dir)
+    except ValueError:
+        return "[FAIL] 数据目录路径形状无效，已拒绝启动。"
     if not required:
         return None
     min_version, component = required
-    try:
-        if Version(str(app_version)) >= Version(min_version):
-            return None
-    except InvalidVersion:
+    judged = judged_app_version(app_version)
+    if judged is not None and Version(judged) >= Version(min_version):
         return None
+    # 版本读不懂绝不 fail-open：按拒绝处理（compat-check）。
+    app_version = judged if judged is not None else "未知"
     return (
         "[FAIL] 数据目录里存在当前程序读不懂的持久化形态，已拒绝启动。\n"
         f"       最早要求版本：{min_version}（组件 {component}）；"

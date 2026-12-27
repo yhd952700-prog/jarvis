@@ -23,6 +23,13 @@ import os
 from pathlib import Path
 from typing import Any, Mapping, Optional, Tuple
 
+from src.common.compat_value import (
+    judged_config_key,
+    judged_dir_path,
+    judged_env_name,
+    judged_home_parts,
+)
+
 NEW_ENV_PREFIX = "JARVIS_"
 LEGACY_ENV_PREFIX = "LIUHAO_"
 NEW_CONFIG_PREFIX = "jarvis."
@@ -37,6 +44,10 @@ NEW_POSIX_DATA_SUBDIR = "jarvis"
 
 def legacy_env_name(new_name: str) -> str:
     """新环境变量名对应的旧名（``JARVIS_FOO`` → ``LIUHAO_FOO``）。"""
+    judged = judged_env_name(new_name)
+    if judged is None:
+        raise ValueError("环境变量名形状无效")
+    new_name = judged
     if new_name.startswith(NEW_ENV_PREFIX):
         return LEGACY_ENV_PREFIX + new_name[len(NEW_ENV_PREFIX):]
     return new_name
@@ -44,6 +55,10 @@ def legacy_env_name(new_name: str) -> str:
 
 def new_env_name(legacy_name: str) -> str:
     """旧环境变量名对应的新名（``LIUHAO_FOO`` → ``JARVIS_FOO``）。"""
+    judged = judged_env_name(legacy_name)
+    if judged is None:
+        raise ValueError("环境变量名形状无效")
+    legacy_name = judged
     if legacy_name.startswith(LEGACY_ENV_PREFIX):
         return NEW_ENV_PREFIX + legacy_name[len(LEGACY_ENV_PREFIX):]
     return legacy_name
@@ -55,6 +70,12 @@ def get_env(name: str, default: Optional[str] = None) -> Optional[str]:
     ``name`` 为新名（``JARVIS_*``）时：先读新名，未设（或空串）再读旧名
     （``LIUHAO_*``）；``name`` 本身就是旧名时直接读它。调用方一律传新名。
     """
+    judged = judged_env_name(name)
+    if judged is None:
+        return default if isinstance(default, str) else None
+    name = judged
+    if default is not None and not isinstance(default, str):
+        default = None
     raw = os.environ.get(name)
     if raw:
         return raw
@@ -72,6 +93,10 @@ def get_env(name: str, default: Optional[str] = None) -> Optional[str]:
 
 def legacy_config_key(new_key: str) -> str:
     """新配置键对应的旧键（``jarvis.foo`` → ``liuhao.foo``）。"""
+    judged = judged_config_key(new_key)
+    if judged is None:
+        raise ValueError("配置键形状无效")
+    new_key = judged
     if new_key.startswith(NEW_CONFIG_PREFIX):
         return LEGACY_CONFIG_PREFIX + new_key[len(NEW_CONFIG_PREFIX):]
     return new_key
@@ -81,6 +106,8 @@ def resolve_config_key(
     mapping: Mapping[str, Any], key: str, default: Any = None
 ) -> Any:
     """从配置映射读键：新键优先，旧键回退。"""
+    if not isinstance(mapping, Mapping) or judged_config_key(key) is None:
+        return default
     if key in mapping:
         return mapping[key]
     legacy = legacy_config_key(key)
@@ -91,6 +118,11 @@ def resolve_config_key(
 
 def new_or_legacy_dir(new: Path, legacy: Path) -> Path:
     """新目录优先；新目录不存在、旧目录存在时用旧目录；都没有时用新目录。"""
+    judged_new = judged_dir_path(new)
+    judged_legacy = judged_dir_path(legacy)
+    if judged_new is None or judged_legacy is None:
+        raise ValueError("目录路径形状无效")
+    new, legacy = judged_new, judged_legacy
     if new.exists():
         return new.resolve()
     if legacy.exists():
@@ -104,13 +136,21 @@ def app_data_dir(base: Optional[Path] = None) -> Path:
     供 ``logging_config`` / ``kernels.identity._persistence`` 这类“以
     ``LOCALAPPDATA or home`` 为基”的解析点使用（它们历史上不用 XDG 路径）。
     """
+    if base is not None:
+        judged_base = judged_dir_path(base)
+        if judged_base is None:
+            raise ValueError("目录路径形状无效")
+        base = judged_base
     base = base or Path(os.environ.get("LOCALAPPDATA") or Path.home())
     return new_or_legacy_dir(base / "Jarvis" / "data", base / "LiuHao" / "data")
 
 
 def legacy_home_subdir(*parts: str) -> Path:
     """老版本主目录隐藏落点（``~/.liuhao/...``），只作迁移来源与失败回退。"""
-    return Path.home().joinpath(".liuhao", *parts)
+    judged = judged_home_parts(parts)
+    if judged is None:
+        raise ValueError("旧目录子段形状无效")
+    return Path.home().joinpath(".liuhao", *judged)
 
 
 def legacy_selfupgrade_state_root() -> Path:
