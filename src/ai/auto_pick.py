@@ -39,9 +39,10 @@ from src.ai.context_budget import estimate_tokens
 from src.ai.cost_routing import grade_turn
 from src.common.data_paths import workspace_store_path
 from src.models.registry import registry_price_per_1k as _registry_price
-from src.common.bool_value import parse_bool
-from src.common.candidate_value import enabled_flag, judged_candidate, judged_pool, path_or_none, text_or_empty
-from src.common.catalog_value import enabled_or_false, label_or_none
+from src.common.candidate_value import (MAX_CANDIDATES, enabled_flag,
+    judged_candidate, judged_pool, path_or_none, price_or_none,
+    stored_enabled, text_or_empty)
+from src.common.catalog_value import label_or_none
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +70,7 @@ def get_auto_pick_settings(path: Optional[str] = None) -> Dict[str, Any]:
     status, raw = read_marker_json_file(target)
     if status != "ok" or raw is None:
         return {"enabled": False}
-    return {"enabled": parse_bool(raw.get("enabled", False))}
+    return {"enabled": stored_enabled(raw.get("enabled", False))}
 
 
 def set_auto_pick_settings(enabled: bool, path: Optional[str] = None) -> Dict[str, Any]:
@@ -123,12 +124,19 @@ def _discover_candidates() -> List[Dict[str, Any]]:
     except Exception:  # noqa: BLE001 - 配置中心故障退回静态目录
         logger.warning("auto_pick: model config store unavailable", exc_info=True)
         profiles = {}
-    for profile in (profiles or {}).values() if isinstance(profiles, dict) else []:
-        model_id = label_or_none(getattr(profile, "model_id", None))
-        model_name = label_or_none(getattr(profile, "model_name", None))
+    values = list(profiles.values())[:MAX_CANDIDATES] if type(profiles) is dict else []
+    for profile in values:
+        try:
+            raw_id, raw_name = profile.model_id, profile.model_name
+        except Exception:  # noqa: BLE001 - evil profile shape, skip row
+            continue
+        if type(raw_id) is not str or type(raw_name) is not str:
+            continue
+        model_id = label_or_none(raw_id)
+        model_name = label_or_none(raw_name)
         if model_id is None or model_name is None:
             continue
-        price = _registry_price(model_name)
+        price = price_or_none(_registry_price(model_name))
         candidates.append(
             {
                 "model_id": model_id,
@@ -143,19 +151,27 @@ def _discover_candidates() -> List[Dict[str, Any]]:
     try:
         from src.ai.model_router import DEFAULT_CATALOG
 
-        for profile in DEFAULT_CATALOG:
-            if label_or_none(getattr(profile, "model_id", None)) is None or label_or_none(getattr(profile, "model_name", None)) is None:
+        for profile in list(DEFAULT_CATALOG)[:MAX_CANDIDATES]:
+            try:
+                raw_id, raw_name = profile.model_id, profile.model_name
+                raw_cost = profile.cost_per_1k_tokens
+            except Exception:  # noqa: BLE001 - evil profile shape, skip row
                 continue
-            price = _registry_price(profile.model_name)
+            if type(raw_id) is not str or type(raw_name) is not str:
+                continue
+            model_id, model_name = label_or_none(raw_id), label_or_none(raw_name)
+            if model_id is None or model_name is None:
+                continue
+            price = price_or_none(_registry_price(model_name))
             if price is None:
-                price = float(profile.cost_per_1k_tokens)
-                source = "catalog_proxy"
+                price = price_or_none(raw_cost)
+                source = "catalog_proxy" if price is not None else "unknown"
             else:
                 source = "registry"
             candidates.append(
                 {
-                    "model_id": label_or_none(profile.model_id),
-                    "model_name": label_or_none(profile.model_name),
+                    "model_id": model_id,
+                    "model_name": model_name,
                     "price_per_1k_tokens": price,
                     "price_source": source,
                 }
@@ -175,22 +191,26 @@ def _discover_default(candidates: List[Dict[str, Any]]) -> Optional[Dict[str, An
         from src.ai.model_config import get_model_config_store
 
         records = get_model_config_store().list_models()
-        default = next((r for r in records if isinstance(r, dict) and enabled_or_false(r.get("is_default"))), None) if isinstance(records, (list, tuple)) else None
+        rows = records[:MAX_CANDIDATES] if type(records) in (list, tuple) else []
+        default = next((r for r in rows if type(r) is dict and stored_enabled(r.get("is_default"))), None)
         if default is not None:
-            model_id = label_or_none(default.get("id")) or ""
-            model_name = label_or_none(default.get("model")) or ""
+            raw_id, raw_name = default.get("id"), default.get("model")
+            model_id = label_or_none(raw_id) if type(raw_id) is str else None
+            model_name = label_or_none(raw_name) if type(raw_name) is str else None
+            if model_id is None or model_name is None:
+                default = None
+        if default is not None:
             match = next(
                 (c for c in candidates if c["model_id"] == model_id), None
             )
             if match is not None:
                 return dict(match)
+            price = price_or_none(_registry_price(model_name))
             return {
                 "model_id": model_id,
                 "model_name": model_name,
-                "price_per_1k_tokens": _registry_price(model_name),
-                "price_source": (
-                    "registry" if _registry_price(model_name) is not None else "unknown"
-                ),
+                "price_per_1k_tokens": price,
+                "price_source": "registry" if price is not None else "unknown",
             }
     except Exception:  # noqa: BLE001 - 配置中心故障时退回最贵一档
         logger.warning("auto_pick: default model lookup failed", exc_info=True)
@@ -206,32 +226,13 @@ def _discover_default(candidates: List[Dict[str, Any]]) -> Optional[Dict[str, An
 
 
 def _price_fact(candidate: Any) -> dict[str, Any]:
-    """候选价格 → typed fact：present / float() 转换结果。
-
-    非 dict 候选编码为 get_error，由 TS 在与旧 priced 列表推导
-    相同的扫描点判定；model id/name 永不进 fact。
-    """
-    try:
-        price = candidate.get("price_per_1k_tokens")
-    except AttributeError:
-        return {"present": True, "error": "AttributeError",
-                "kind": "finite", "value": None, "get_error": True}
-    if price is None:
-        return {"present": False, "error": None,
-                "kind": "finite", "value": None, "get_error": False}
-    try:
-        value = float(price)
-    except Exception as exc:  # noqa: BLE001 - error name is the fact
-        return {"present": True, "error": type(exc).__name__,
-                "kind": "finite", "value": None, "get_error": False}
-    if value != value:
-        kind, num = "nan", None
-    elif value in (float("inf"), float("-inf")):
-        kind, num = ("inf" if value > 0 else "-inf"), None
-    else:
-        kind, num = "finite", value
-    return {"present": True, "error": None,
-            "kind": kind, "value": num, "get_error": False}
+    """Candidate price -> typed fact (pick-check: exact judged price
+    only; bool/negative/NaN/container/evil shapes read unknown,
+    model id/name never enter the fact)."""
+    price = price_or_none(candidate.get("price_per_1k_tokens")) \
+        if type(candidate) is dict else None
+    return {"present": price is not None, "error": None,
+            "kind": "finite", "value": price, "get_error": False}
 
 
 def _pick_call(method: str, facts: dict[str, Any]) -> dict[str, Any]:

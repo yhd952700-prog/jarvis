@@ -16,7 +16,7 @@ import uuid
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 
 from ..model_hub import discovery as _discovery
 from ..model_hub import oauth as _oauth
@@ -313,7 +313,7 @@ class AutoPickRequest(BaseModel):
 
 
 class AutoPickSettingsRequest(BaseModel):
-    enabled: bool
+    enabled: StrictBool
 
 
 @router.get("/api/v2/model-hub/presets")
@@ -378,7 +378,7 @@ def put_auto_pick_settings_endpoint(
     require_owner_admin(context)
     from ..ai.auto_pick import set_auto_pick_settings
 
-    return set_auto_pick_settings(bool(body.enabled))
+    return set_auto_pick_settings(body.enabled)
 
 
 @router.get("/api/v2/model-hub/subscription-presets")
