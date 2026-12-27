@@ -29,53 +29,68 @@ class PrivacyBudget:
         self._total = total
         self._spent: dict[str, float] = {}
 
+    def _state(self) -> Optional[tuple]:
+        """读面重判定：篡改 _total/_spent 一律 fail-closed。"""
+        total = _pv.judged_epsilon(getattr(self, "_total", None))
+        if total is None:
+            return None
+        spent = _pv.judged_spent_map(getattr(self, "_spent", None), total)
+        if spent is None:
+            return None
+        return total, spent
+
     def remaining(self, space_id: str) -> float:
         space = _pv.judged_space_id(space_id)
-        if space is None:
+        state = self._state()
+        if space is None or state is None:
             return 0.0
-        return self._total - self._spent.get(space, 0.0)
+        total, spent = state
+        return total - spent.get(space, 0.0)
 
     def spend(self, space_id: str, epsilon: float) -> bool:
         space = _pv.judged_space_id(space_id)
         amount = _pv.judged_epsilon(epsilon)
-        if space is None or amount is None \
-                or amount > self.remaining(space):
+        state = self._state()
+        if space is None or amount is None or state is None:
             return False
-        self._spent[space] = self._spent.get(space, 0.0) + amount
+        total, spent = state
+        if amount > total - spent.get(space, 0.0):
+            return False
+        spent[space] = spent.get(space, 0.0) + amount
+        self._total, self._spent = total, spent
         return True
 
     def status(self, space_id: str) -> dict[str, Any]:
         space = _pv.judged_space_id(space_id)
-        if space is None:
-            return {"space_id": "", "total_epsilon": self._total,
-                    "spent_epsilon": self._total,
+        state = self._state()
+        if space is None or state is None:
+            total = state[0] if state else 0.0
+            return {"space_id": space or "", "total_epsilon": total,
+                    "spent_epsilon": total,
                     "remaining_epsilon": 0.0}
-        spent = self._spent.get(space, 0.0)
-        return {"space_id": space, "total_epsilon": self._total,
+        total, spent_map = state
+        spent = spent_map.get(space, 0.0)
+        return {"space_id": space, "total_epsilon": total,
                 "spent_epsilon": spent,
-                "remaining_epsilon": self._total - spent}
+                "remaining_epsilon": total - spent}
 
     def snapshot(self) -> dict[str, Any]:
-        return {"total_epsilon": self._total,
-                "spent": dict(self._spent)}
+        state = self._state()
+        if state is None:
+            return {"total_epsilon": 0.0, "spent": {}}
+        total, spent = state
+        return {"total_epsilon": total, "spent": dict(spent)}
 
     @classmethod
     def restore(cls, snap: Any) -> "PrivacyBudget":
-        if not isinstance(snap, dict):
+        if type(snap) is not dict:
             return cls()
         total = _pv.judged_epsilon(snap.get("total_epsilon"))
         budget = cls(total_epsilon=total if total is not None else 1.0)
-        spent = snap.get("spent")
-        if isinstance(spent, dict):
-            for sp, val in spent.items():
-                space = _pv.judged_space_id(sp)
-                if space is None:
-                    continue
-                amount = _pv.judged_spent(val)
-                # 篡改的 spent 读全额已花，绝不把预算退回去。
-                budget._spent[space] = (
-                    budget._total if amount is None
-                    else min(amount, budget._total))
+        spent = _pv.judged_spent_map(snap.get("spent"), budget._total)
+        if spent is not None:
+            # 篡改的 spent 读全额已花，绝不把预算退回去。
+            budget._spent = spent
         return budget
 
 
@@ -90,7 +105,7 @@ def dp_count(count: Any, *, epsilon: float, budget: PrivacyBudget,
     seed_ok, judged_seed = _pv.judged_seed(seed)
     if judged_count is None or amount is None or space is None \
             or threshold is None or not seed_ok \
-            or not isinstance(budget, PrivacyBudget):
+            or type(budget) is not PrivacyBudget:
         return {"released": False, "reason": "bad_input", "noisy_count": None}
     if judged_count < threshold:
         return {"released": False, "reason": "small_cell", "noisy_count": None}
@@ -129,7 +144,7 @@ def key_rotation_plan(keys: Any, *, space_id: str, now: float) -> dict[str, Any]
         created = _pv.judged_epoch(k.get("created_at"))
         ttl = _pv.judged_ttl_days(k.get("ttl_days"))
         key_id = _pv.judged_key_id(k.get("key_id"))
-        if created is None or ttl is None:
+        if created is None or ttl is None or created > moment:
             due.append({"key_id": key_id, "reason": "metadata_missing",
                         "steps": list(_ROTATION_STEPS)})
         elif moment - created >= ttl * 86400:
@@ -202,17 +217,19 @@ def verify_digest(data: Any, expected_sha256: Any) -> bool:
 
 def sign_hmac(data: Any, key: Any) -> Optional[str]:
     """HMAC-SHA256 签名（对称，非硬件/非对称真签名）；密钥不存不回。"""
-    if not isinstance(data, (bytes, bytearray)) \
-            or not isinstance(key, (bytes, bytearray)) or not key:
+    judged_key = _pv.judged_hmac_key(key)
+    if not isinstance(data, (bytes, bytearray)) or judged_key is None:
         return None
-    return hmac_mod.new(bytes(key), bytes(data), hashlib.sha256).hexdigest()
+    return hmac_mod.new(judged_key, bytes(data), hashlib.sha256).hexdigest()
 
 
 def verify_hmac_signature(data: Any, signature_hex: Any, key: Any) -> bool:
     """HMAC-SHA256验签；密钥由调用方从保险库权威取得，本层不存不读。"""
     signature = _pv.judged_hex64(signature_hex)
+    judged_key = _pv.judged_hmac_key(key)
     if not isinstance(data, (bytes, bytearray)) or signature is None \
-            or not isinstance(key, (bytes, bytearray)) or not key:
+            or judged_key is None:
         return False
-    expected = hmac_mod.new(bytes(key), bytes(data), hashlib.sha256).hexdigest()
+    expected = hmac_mod.new(judged_key, bytes(data),
+                            hashlib.sha256).hexdigest()
     return hmac_mod.compare_digest(expected, signature)

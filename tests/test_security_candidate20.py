@@ -242,10 +242,10 @@ def test_signature_verification_fail_closed():
     assert verify_digest(data, digest) is True
     assert verify_digest(data, "0" * 64) is False
     assert verify_digest(data, "") is False
-    sig = hmac_mod.new(b"test-key", data, hashlib.sha256).hexdigest()
-    assert verify_hmac_signature(data, sig, b"test-key") is True
+    sig = hmac_mod.new(b"test-key-0123456789", data, hashlib.sha256).hexdigest()
+    assert verify_hmac_signature(data, sig, b"test-key-0123456789") is True
     assert verify_hmac_signature(data, sig, b"wrong") is False
-    assert verify_hmac_signature(data, "", b"test-key") is False
+    assert verify_hmac_signature(data, "", b"test-key-0123456789") is False
     assert verify_hmac_signature(data, sig, b"") is False
 
 

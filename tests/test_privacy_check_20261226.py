@@ -121,7 +121,7 @@ def test_digest_and_hmac_non_ascii_fail_closed():
     assert verify_digest(data, digest) is True
     assert verify_digest(data, "é" * 64) is False
     assert verify_digest(data, "z" * 64) is False
-    sig = hmac_mod.new(b"test-key", data, hashlib.sha256).hexdigest()
-    assert verify_hmac_signature(data, sig, b"test-key") is True
-    assert verify_hmac_signature(data, "é" * 64, b"test-key") is False
-    assert verify_hmac_signature(data, "zz", b"test-key") is False
+    sig = hmac_mod.new(b"test-key-0123456789", data, hashlib.sha256).hexdigest()
+    assert verify_hmac_signature(data, sig, b"test-key-0123456789") is True
+    assert verify_hmac_signature(data, "é" * 64, b"test-key-0123456789") is False
+    assert verify_hmac_signature(data, "zz", b"test-key-0123456789") is False
