@@ -308,3 +308,230 @@ def usage_aggregates_or_none(value: Any) -> Optional[list]:
             cleaned[field] = number
         rows.append((name, cleaned))
     return rows
+
+
+# --- Usage report refill (usage-check-b 2026-12-27) ---
+# judge_report trusted the verdict raw: container calls rode
+# secret into the report, "false" read cost_complete, negative
+# day/model indices wrapped to the last entry, numeric NaN
+# costs and 9999 shares rode, container trend/days rode, and
+# bare-string events / container created_at crashed or
+# str()-ified. Only the TS core's real shapes refill now;
+# counts/tokens/money delegate to spend_value, no copy.
+_REPORT_ERRORS = ("ValueError", "TypeError", "OverflowError",
+                  "ZeroDivisionError", "ForecastError")
+_REPORT_TRENDS = ("stable", "increasing", "decreasing")
+
+
+def usage_report_rows_or_none(value: Any) -> Optional[list]:
+    if type(value) not in (list, tuple) or len(value) > 1000000:
+        return None
+    if any(type(row) is not dict for row in value):
+        return None
+    return list(value)
+
+
+def usage_report_text_or_none(value: Any) -> Optional[str]:
+    if type(value) is not str or len(value) > 64:
+        return None
+    if any(ord(c) < 0x20 or ord(c) == 0x7F for c in value):
+        return None
+    return value
+
+
+def usage_report_days_or_none(value: Any) -> Optional[int]:
+    if type(value) is not int or not 1 <= value <= MAX_USAGE_DAYS:
+        return None
+    return value
+
+
+def _report_money(value: Any) -> Optional[float]:
+    # TS sends canonical money strings; a numeric NaN is tamper.
+    if type(value) is not str:
+        return None
+    from src.common.spend_value import spend_money_or_none
+    return spend_money_or_none(value)
+
+
+def _report_index(value: Any, size: int, seen: set) -> Optional[int]:
+    from src.common.spend_value import spend_index_or_none
+    return spend_index_or_none(value, size, seen)
+
+
+def _report_agg(value: Any, size: int) -> Optional[dict]:
+    from src.common.spend_value import (
+        spend_count_or_none, spend_tokens_or_none)
+    if type(value) is not dict:
+        return None
+    calls = spend_count_or_none(value.get("calls"))
+    tokens = spend_tokens_or_none(value.get("total_tokens"))
+    known = _report_money(value.get("cost_known_part"))
+    complete = value.get("cost_complete")
+    status = value.get("pricing_status")
+    unknown_raw = value.get("unknown_models")
+    if None in (calls, tokens, known) or type(complete) is not bool \
+            or status not in ("priced", "unknown_price") \
+            or complete is not (status == "priced") \
+            or type(unknown_raw) is not list \
+            or len(unknown_raw) > 10000:
+        return None
+    seen: set = set()
+    unknown = []
+    for item in unknown_raw:
+        index = _report_index(item, size, seen)
+        if index is None:
+            return None
+        unknown.append(index)
+    if complete is bool(unknown):
+        return None
+    if complete:
+        cost = _report_money(value.get("cost"))
+        if cost is None:
+            return None
+    else:
+        if value.get("cost") is not None:
+            return None
+        cost = None
+    return {"calls": calls, "total_tokens": tokens, "cost": cost,
+            "cost_known_part": known, "cost_complete": complete,
+            "pricing_status": status, "unknown_models": unknown}
+
+
+def _report_share(value: Any) -> Optional[float]:
+    share = _report_money(value)
+    if share is None or not 0 <= share <= 100:
+        return None
+    return share
+
+
+def _report_alloc(value: Any, key: str, size: int) -> Optional[list]:
+    if type(value) is not list or len(value) > 10000:
+        return None
+    seen: set = set()
+    out = []
+    for row in value:
+        if type(row) is not dict:
+            return None
+        index = _report_index(row.get(key), size, seen)
+        known = _report_money(row.get("cost_known_part"))
+        raw_share = row.get("share_pct")
+        share = None if raw_share is None else _report_share(raw_share)
+        if index is None or known is None \
+                or (raw_share is not None and share is None):
+            return None
+        out.append({key: index, "cost_known_part": known,
+                    "share_pct": share})
+    return out
+
+
+def _report_buckets(value: Any, key: str, size: int,
+                    names: int) -> Optional[list]:
+    if type(value) is not list or len(value) > 10000:
+        return None
+    seen: set = set()
+    out = []
+    for row in value:
+        if type(row) is not dict:
+            return None
+        index = _report_index(row.get(key), size, seen)
+        agg = _report_agg(row, names)
+        if index is None or agg is None:
+            return None
+        out.append({key: index, **agg})
+    return out
+
+
+def usage_report_error_or_none(value: Any) -> Optional[tuple]:
+    """(error, message) for a judged error verdict, (None, None)
+    for no error, None for garbage. Unknown errors and raw
+    messages never echo; known conversion prefixes keep."""
+    if type(value) is not dict:
+        return None
+    error = value.get("error")
+    if error is None:
+        return (None, None)
+    if error not in _REPORT_ERRORS:
+        return None
+    message = value.get("message")
+    if type(message) is not str or len(message) > 512 \
+            or any(ord(c) < 0x20 or ord(c) == 0x7F for c in message):
+        message = ""
+    if error != "ForecastError" and not message.startswith((
+            "invalid literal for int()",
+            "int() argument must be",
+            "could not convert string to float")):
+        message = ""
+    return (error, message)
+
+
+def usage_report_verdict_or_none(value: Any, *, names: int,
+                                 prev_names: int, days: int,
+                                 months: int,
+                                 empty: bool) -> Optional[dict]:
+    from src.common.spend_value import (
+        spend_count_or_none, spend_tokens_or_none)
+    if type(value) is not dict:
+        return None
+    current = _report_agg(value.get("current"), names)
+    previous = _report_agg(value.get("previous"), prev_names)
+    daily = _report_buckets(value.get("daily"), "day_code",
+                            days, names)
+    monthly = _report_buckets(value.get("monthly"), "month_code",
+                              months, names)
+    by_bot = _report_alloc(value.get("allocation_by_bot"),
+                           "bot", names)
+    by_model = _report_alloc(value.get("allocation_by_model"),
+                             "model", names)
+    compare_raw = value.get("compare")
+    if None in (current, previous, daily, monthly, by_bot,
+                by_model) or type(compare_raw) is not dict:
+        return None
+    calls_delta = compare_raw.get("calls_delta")
+    if type(calls_delta) is not int \
+            or abs(calls_delta) > 10 ** 15:
+        return None
+    tokens_delta = spend_tokens_or_none(
+        compare_raw.get("tokens_delta"))
+    cost_delta = _report_money(compare_raw.get("cost_known_delta"))
+    active = spend_count_or_none(value.get("active_days"))
+    avg = _report_money(value.get("forecast_daily_avg"))
+    nxt = _report_money(value.get("forecast_next_30d"))
+    trend = value.get("forecast_trend")
+    confidence = value.get("forecast_confidence")
+    tip_unknown = value.get("tip_unknown")
+    tip_empty = value.get("tip_empty")
+    tip_model = value.get("tip_top_model")
+    tip_share_raw = value.get("tip_top_share_pct")
+    if None in (tokens_delta, cost_delta, active, avg, nxt) \
+            or active != max(1, len(daily)) \
+            or trend not in _REPORT_TRENDS \
+            or type(confidence) not in (int, float) \
+            or not 0 <= confidence <= 1 \
+            or type(tip_unknown) is not bool \
+            or tip_unknown is not bool(current["unknown_models"]) \
+            or type(tip_empty) is not bool \
+            or tip_empty is not empty:
+        return None
+    if tip_model is None:
+        if tip_share_raw is not None:
+            return None
+        tip_share = None
+    else:
+        tip_model = _report_index(tip_model, names, set())
+        tip_share = _report_share(tip_share_raw)
+        if tip_model is None or tip_share is None \
+                or tip_share < 50:
+            return None
+    return {
+        "current": current, "previous": previous, "daily": daily,
+        "monthly": monthly, "allocation_by_bot": by_bot,
+        "allocation_by_model": by_model,
+        "compare": {"calls_delta": calls_delta,
+                    "tokens_delta": tokens_delta,
+                    "cost_known_delta": cost_delta},
+        "active_days": active, "forecast_daily_avg": avg,
+        "forecast_next_30d": nxt, "forecast_trend": trend,
+        "forecast_confidence": float(confidence),
+        "tip_unknown": tip_unknown, "tip_empty": tip_empty,
+        "tip_top_model": tip_model,
+        "tip_top_share_pct": tip_share}

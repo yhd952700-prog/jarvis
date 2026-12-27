@@ -267,12 +267,13 @@ _ERROR_CLASSES = {
 
 
 def _agg_out(item: dict[str, Any], ordered: list[str]) -> dict[str, Any]:
+    # Item is the judged verdict agg (usage-check-b): counts,
+    # tokens and money already real numbers, indices in range.
     return {
         "calls": item["calls"],
-        "total_tokens": int(item["total_tokens"]),
-        "cost": (None if item["cost"] is None
-                 else float(item["cost"])),
-        "cost_known_part": float(item["cost_known_part"]),
+        "total_tokens": item["total_tokens"],
+        "cost": item["cost"],
+        "cost_known_part": item["cost_known_part"],
         "cost_complete": item["cost_complete"],
         "pricing_status": item["pricing_status"],
         "unknown_models": [ordered[c] for c in item["unknown_models"]],
@@ -303,9 +304,30 @@ def judge_report(
     the since rank. Names, dates and tip text refill
     locally from the verdict codes.
     """
+    # Judged inputs (usage-check-b): bare-string events crashed
+    # or char-split, container created_at/since str()-ified
+    # (secret included), container days rode into the report.
+    from src.common.usage_value import (
+        usage_report_days_or_none, usage_report_error_or_none,
+        usage_report_rows_or_none, usage_report_text_or_none,
+        usage_report_verdict_or_none)
+    judged_days = usage_report_days_or_none(days)
+    events = usage_report_rows_or_none(events)
+    prev_all = usage_report_rows_or_none(prev_all)
+    since_text = usage_report_text_or_none(since) \
+        if since is not None else ""
+    if judged_days is None or events is None or prev_all is None \
+            or since_text is None:
+        raise ValueError("usage report inputs are not judged rows")
+    days = judged_days
+    for row in (*events, *prev_all):
+        created = row.get("created_at")
+        if created is not None \
+                and usage_report_text_or_none(created) is None:
+            raise ValueError("usage report inputs are not judged rows")
     facts, ordered = _encode_events(events)
     _capture_token_types(facts, events)
-    days_of = [str(e.get("created_at") or "")[:10] for e in events]
+    days_of = [(e.get("created_at") or "")[:10] for e in events]
     day_ordered = sorted({day for day in days_of if day})
     day_code = {day: index for index, day in enumerate(day_ordered)}
     month_ordered = sorted({day[:7] for day in day_ordered})
@@ -320,25 +342,35 @@ def judge_report(
 
     prev_facts, prev_ordered = _encode_events(prev_all)
     _capture_token_types(prev_facts, prev_all)
-    created_of = [str(e.get("created_at") or "") for e in prev_all]
-    since_text = str(since or "")
+    created_of = [(e.get("created_at") or "") for e in prev_all]
     rank_ordered = sorted(set(created_of) | {since_text})
     rank_of = {text: index for index, text in enumerate(rank_ordered)}
     for fact, created in zip(prev_facts, created_of, strict=True):
         fact["created_rank"] = rank_of[created]
 
-    verdict = default_client().call(
+    raw_verdict = default_client().call(
         "report", GLOBAL_SPACE,
         {"events": facts, "prev": prev_facts,
          "since_rank": rank_of[since_text]})
-    error = verdict.get("error")
+    error_parts = usage_report_error_or_none(raw_verdict)
+    if error_parts is None:
+        raise UsageReportContractError(
+            "usage report verdict is not a judged shape")
+    error, message = error_parts
     if error:
         if error == "ForecastError":
             from src.common.forecast import ForecastError
 
-            raise ForecastError(verdict.get("message") or error)
+            raise ForecastError(message or error)
         raise _ERROR_CLASSES.get(error, ValueError)(
-            verdict.get("message") or f"usage report failed: {error}")
+            message or f"usage report failed: {error}")
+    verdict = usage_report_verdict_or_none(
+        raw_verdict, names=len(ordered),
+        prev_names=len(prev_ordered), days=len(day_ordered),
+        months=len(month_ordered), empty=not events)
+    if verdict is None:
+        raise UsageReportContractError(
+            "usage report verdict is not a judged shape")
 
     current = _agg_out(verdict["current"], ordered)
     daily = [{"date": day_ordered[item["day_code"]],
@@ -350,15 +382,13 @@ def judge_report(
     allocation = {
         "by_bot": [
             {"bot_id": ordered[item["bot"]],
-             "cost_known_part": float(item["cost_known_part"]),
-             "share_pct": (None if item["share_pct"] is None
-                           else float(item["share_pct"]))}
+             "cost_known_part": item["cost_known_part"],
+             "share_pct": item["share_pct"]}
             for item in verdict["allocation_by_bot"]],
         "by_model": [
             {"model": ordered[item["model"]],
-             "cost_known_part": float(item["cost_known_part"]),
-             "share_pct": (None if item["share_pct"] is None
-                           else float(item["share_pct"]))}
+             "cost_known_part": item["cost_known_part"],
+             "share_pct": item["share_pct"]}
             for item in verdict["allocation_by_model"]],
     }
     tips = []
@@ -374,24 +404,22 @@ def judge_report(
     if verdict["tip_empty"]:
         tips.append("窗口内暂无用量，先用起来再谈省钱。")
     trend = verdict["forecast_trend"]
-    confidence = float(verdict["forecast_confidence"])
+    confidence = verdict["forecast_confidence"]
     return {
         "days": days,
         "current": current,
         "previous": _agg_out(verdict["previous"], prev_ordered),
         "compare": {
             "calls_delta": verdict["compare"]["calls_delta"],
-            "tokens_delta": int(verdict["compare"]["tokens_delta"]),
-            "cost_known_delta": float(
-                verdict["compare"]["cost_known_delta"]),
+            "tokens_delta": verdict["compare"]["tokens_delta"],
+            "cost_known_delta":
+                verdict["compare"]["cost_known_delta"],
         },
         "daily": daily,
         "monthly_billing": monthly,
         "forecast": {
-            "daily_avg_cost_known": float(
-                verdict["forecast_daily_avg"]),
-            "next_30d_cost_known": float(
-                verdict["forecast_next_30d"]),
+            "daily_avg_cost_known": verdict["forecast_daily_avg"],
+            "next_30d_cost_known": verdict["forecast_next_30d"],
             "basis": (f"窗口内 {verdict['active_days']} 个有量日"
                       "已知费用最小二乘趋势投影"
                       f"（趋势 {trend}，置信 {confidence}）"),

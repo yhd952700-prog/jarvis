@@ -251,3 +251,15 @@ def raise_spend_verdict_error(verdict: Any) -> dict:
     from src.common.failure_value import failure_text_or_empty
     message = failure_text_or_empty(verdict.get("message"))
     raise cls(message or f"usage spend failed: {error}")
+
+
+def spend_count_or_none(value: Any) -> Optional[int]:
+    return _count(value)
+
+
+def spend_tokens_or_none(value: Any) -> Optional[int]:
+    return _tokens(value)
+
+
+def spend_money_or_none(value: Any) -> Optional[float]:
+    return _money(value)
