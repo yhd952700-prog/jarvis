@@ -252,3 +252,19 @@ def info_count(info: Any, key: str) -> int:
     if not isinstance(info, dict):
         return 0
     return int_or_default(info.get(key), 0, low=0, high=10**9)
+
+
+def transport_configured(value: Any) -> bool:
+    """Real-transport opt-in: dict with true True + bounded endpoint."""
+    if not isinstance(value, dict):
+        return False
+    endpoint = _clean_text(value.get("endpoint"), limit=2048)
+    return value.get("enabled") is True and bool(endpoint)
+
+
+def trust_unit(value: Any) -> Optional[float]:
+    """Trust score only as a finite unit-interval number."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    out = float(value)
+    return out if math.isfinite(out) and 0.0 <= out <= 1.0 else None

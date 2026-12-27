@@ -60,7 +60,7 @@ from ..kernels.policy import (
 )
 from .observability import observe
 from src._time import utc_now
-from src.common.bool_value import parse_bool
+from src.common.gateway_value import transport_configured, trust_unit
 from src.common.delegate_value import (
     judged_action, judged_capabilities, judged_params,
     judged_principal, judged_trust,
@@ -91,18 +91,32 @@ class _LocalDeliveryAdapter(ProtocolAdapter):
         self._handlers: Dict[str, Callable[[Message], None]] = {}
         # A "real" transport is only considered configured when callers
         # explicitly opt in. By default A2A/MCP have no network transport.
-        self._transport: Dict[str, Any] = (config.config or {}).get("transport") or {}
+        cfg = config.config if isinstance(config.config, dict) else {}
+        transport = cfg.get("transport")
+        self._transport: Dict[str, Any] = transport if isinstance(transport, dict) else {}
 
     def register_handler(self, destination: str, handler: Callable[[Message], None]) -> None:
         """Register a delivery handler for a destination."""
-        self._handlers[destination] = handler
+        dest = judged_principal(destination)
+        if not dest or not callable(handler):
+            raise ValueError("invalid handler registration")
+        self._handlers[dest] = handler
 
     def _real_transport_configured(self) -> bool:
-        return parse_bool(self._transport.get("enabled")) and bool(self._transport.get("endpoint"))
+        return transport_configured(self._transport)
 
     def send(self, message: Message) -> bool:
+        if not isinstance(message, Message):
+            return False
+        if not isinstance(message.metadata, dict):
+            message.metadata = {}
         # Real serialization (to bytes) — no shortcuts.
-        raw = self.serialize(message)
+        try:
+            raw = self.serialize(message)
+        except Exception:
+            message.metadata["error"] = "transport not configured"
+            message.status = MessageStatus.FAILED
+            return False
 
         # Path A: a genuine external transport is configured. We do not
         # implement a live wire here, so an enabled-but-unreachable transport
@@ -117,7 +131,7 @@ class _LocalDeliveryAdapter(ProtocolAdapter):
         # Path B: in-process delivery to a registered handler. This is a
         # legitimate local delivery (serialized -> deserialized -> invoked),
         # not a fabricated network success.
-        handler = self._handlers.get(message.destination)
+        handler = self._handlers.get(judged_principal(message.destination))
         if handler is None:
             message.metadata["error"] = "transport not configured"
             message.status = MessageStatus.FAILED
@@ -202,6 +216,14 @@ class AgentRegistry:
         trust_score: float = 0.5,
     ) -> ExternalAgent:
         """Register an external agent, creating a real identity + trust score."""
+        principal = judged_principal(principal)
+        caps = judged_capabilities(capabilities)
+        trust = trust_unit(trust_score)
+        raw_caps = capabilities if isinstance(capabilities, (list, tuple, set, frozenset)) else [capabilities]
+        if not principal or trust is None or len(caps) != len(raw_caps):
+            raise ValueError("invalid agent registration")
+        capabilities = list(caps)
+        trust_score = trust
         with self._lock:
             identity = self._identity.get_identity_by_principal(principal)
             if identity is None:
@@ -228,6 +250,9 @@ class AgentRegistry:
 
     def unregister(self, principal: str) -> bool:
         """Unregister an agent."""
+        principal = judged_principal(principal)
+        if not principal:
+            return False
         with self._lock:
             agent = self._agents.pop(principal, None)
             if agent is not None:
@@ -236,16 +261,24 @@ class AgentRegistry:
             return False
 
     def get(self, principal: str) -> Optional[ExternalAgent]:
-        return self._agents.get(principal)
+        principal = judged_principal(principal)
+        agent = self._agents.get(principal) if principal else None
+        return agent if isinstance(agent, ExternalAgent) else None
 
     def discover_by_capability(self, capability: str) -> List[ExternalAgent]:
         """Capability Discovery: all registered agents holding a capability."""
+        cap = judged_principal(capability)
+        if not cap:
+            return []
         with self._lock:
-            return [a for a in self._agents.values() if capability in a.capabilities]
+            return [a for a in self._agents.values()
+                    if isinstance(a, ExternalAgent)
+                    and cap in judged_capabilities(a.capabilities)]
 
     def list_all(self) -> List[ExternalAgent]:
         with self._lock:
-            return list(self._agents.values())
+            return [a for a in self._agents.values()
+                    if isinstance(a, ExternalAgent)]
 
 
 # ---------------------------------------------------------------------------
@@ -292,7 +325,10 @@ class AgentNetworkGateway:
     @observe("agent_network_gateway.register_handler")
     def register_handler(self, destination: str, handler: Callable[[Message], None]) -> None:
         """Register the target's message handler on the network bus."""
-        self._bus.register_internal_handler(destination, handler)
+        dest = judged_principal(destination)
+        if not dest or not callable(handler):
+            raise ValueError("invalid handler registration")
+        self._bus.register_internal_handler(dest, handler)
 
     @observe("agent_network_gateway.delegate")
     def delegate(
