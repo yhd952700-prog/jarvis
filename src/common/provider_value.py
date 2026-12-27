@@ -216,3 +216,62 @@ def database_url_for_display(value: Any) -> str:
         host = f"{host}:{parsed.port}"
     return urllib.parse.urlunparse(
         (parsed.scheme, host, parsed.path, "", "", ""))
+
+
+MAX_TEXT = 512
+MAX_KWARGS = 32
+_SECRET_KEY_PARTS = ("key", "token", "secret", "password", "credential",
+                     "auth", "bearer", "private")
+
+
+def text_or_default(value: Any, default: str = "") -> str:
+    """Bounded single-line display text; garbage reads as default."""
+    return _single_line(value, MAX_TEXT) or default
+
+
+def price_or_none(value: Any) -> Optional[float]:
+    """Finite non-negative per-1k price; tampered NaN/negative/
+    container/bool reads as unpriced (None), never a fake cost."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or number < 0:
+        return None
+    return number
+
+
+def generation_or_zero(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return 0
+    return value
+
+
+def judged_kwargs(value: Any) -> Dict[str, Any]:
+    """ProviderConfig extra options: bounded plain scalars only.
+
+    Secret-keyed entries and containers/unbounded text are dropped,
+    never stored to ride into logs or headers downstream.
+    """
+    if not isinstance(value, dict):
+        return {}
+    out: Dict[str, Any] = {}
+    for key, item in value.items():
+        if len(out) >= MAX_KWARGS:
+            break
+        name = _single_line(key, MAX_NAME)
+        if not name:
+            continue
+        segments = name.lower().replace("-", "_").split("_")
+        if any(part in segments for part in _SECRET_KEY_PARTS):
+            continue
+        if item is None or isinstance(item, bool):
+            out[name] = item
+        elif isinstance(item, int):
+            out[name] = max(-10**12, min(10**12, item))
+        elif isinstance(item, float) and math.isfinite(item):
+            out[name] = item
+        elif isinstance(item, str):
+            text = _single_line(item, MAX_TEXT)
+            if text:
+                out[name] = text
+    return out

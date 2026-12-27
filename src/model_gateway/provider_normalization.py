@@ -116,7 +116,13 @@ PROVIDER_ID_ALIASES: Dict[str, str] = {
     "selfhost": "self_host",
 }
 
-_SEPARATORS = re.compile(r"[\s\-.]+")
+_SEPARATORS = re.compile(r"[\s\-.]+" )
+
+# Provider-check 20261227: private snapshots — tampering with the
+# public tables must not remap identity (mock -> openai) or widen
+# the canonical set.
+_CANONICAL_SNAPSHOT = frozenset(CANONICAL_PROVIDER_IDS)
+_ALIAS_SNAPSHOT = dict(PROVIDER_ID_ALIASES)
 
 
 def _fold(raw: str) -> str:
@@ -129,17 +135,18 @@ def normalize_provider_id(raw: Any) -> str:
     Folding: surrounding whitespace, case, and ``-``/space/``.``
     separators are insignificant (``Self-Host`` -> ``self_host``);
     known aliases resolve to their canonical id (``gemini`` ->
-    ``google``). Anything else fails closed.
+    ``google``). Anything else fails closed. The raw value is never
+    echoed: a container/secret-shaped id must not ride into logs.
     """
-    if not isinstance(raw, str) or not raw.strip():
-        raise UnknownProviderError(f"unknown provider id: {raw!r}")
-    folded = _fold(raw)
-    canonical = PROVIDER_ID_ALIASES.get(folded, folded)
-    if canonical not in CANONICAL_PROVIDER_IDS:
+    supported = ", ".join(sorted(_CANONICAL_SNAPSHOT))
+    if not isinstance(raw, str) or not raw.strip() or len(raw) > 128:
         raise UnknownProviderError(
-            f"unknown provider id: {raw!r}; "
-            f"supported: {', '.join(sorted(CANONICAL_PROVIDER_IDS))}"
-        )
+            f"unknown provider id; supported: {supported}")
+    folded = _fold(raw)
+    canonical = _ALIAS_SNAPSHOT.get(folded, folded)
+    if canonical not in _CANONICAL_SNAPSHOT:
+        raise UnknownProviderError(
+            f"unknown provider id; supported: {supported}")
     return canonical
 
 
@@ -164,19 +171,35 @@ class Pricing:
                 raise ValueError(f"pricing {name} must be a finite number >= 0")
 
 
+def _judged_pricing(pricing: Any) -> Optional[tuple]:
+    """Exact Pricing with finite non-negative fields, else None.
+
+    A tampered/subclass pricing (NaN, negative) reads unpriced,
+    never a NaN or negative cost.
+    """
+    if type(pricing) is not Pricing:
+        return None
+    input_price = _pv.price_or_none(pricing.input_per_1k)
+    output_price = _pv.price_or_none(pricing.output_per_1k)
+    if input_price is None or output_price is None:
+        return None
+    return input_price, output_price
+
+
 def estimate_cost(
     pricing: Optional[Pricing], *, input_tokens: int, output_tokens: int
 ) -> float:
     """Cost of a request; unpriced raises instead of returning 0."""
-    if not isinstance(pricing, Pricing):
+    judged = _judged_pricing(pricing)
+    if judged is None:
         raise UnpricedModelError(
             "no pricing configured; refusing to cost an unpriced model as 0"
         )
     return (
         _pv.token_count_or_raise(input_tokens, "input_tokens")
-        / 1000.0 * pricing.input_per_1k
+        / 1000.0 * judged[0]
         + _pv.token_count_or_raise(output_tokens, "output_tokens")
-        / 1000.0 * pricing.output_per_1k
+        / 1000.0 * judged[1]
     )
 
 
@@ -203,32 +226,48 @@ class ProviderRegistration:
         self.credential_ref = _pv.credential_ref_or_none(self.credential_ref)
         self.model = _pv.model_or_none(self.model)
         self.base_url = _pv.base_url_or_none(self.base_url)
-        if not isinstance(self.pricing, Pricing):
+        if _judged_pricing(self.pricing) is None:
             self.pricing = None
 
     @property
     def name(self) -> str:
-        """Registry key (Hermes core keys providers by ``.name``)."""
-        return self.provider_id
+        """Registry key (Hermes core keys providers by ``.name``).
+
+        Judged on every read: a tampered provider_id never rides
+        as a container/secret repr.
+        """
+        try:
+            return normalize_provider_id(self.provider_id)
+        except UnknownProviderError:
+            return "unknown"
 
     @property
     def has_credential(self) -> bool:
-        return bool(self.credential_ref)
+        return _pv.credential_ref_or_none(self.credential_ref) is not None
 
     def public_dict(self) -> Dict[str, Any]:
-        """Frontend-safe view: no credential ref, unpriced stays ``None``."""
+        """Frontend-safe view: no credential ref, unpriced stays ``None``.
+
+        Every field is re-judged on read, so post-construction
+        tamper cannot ride into the frontend view.
+        """
+        judged = _judged_pricing(self.pricing)
+        try:
+            space_id = _normalize_scope(self.space_id)
+        except Exception:
+            space_id = None
         return {
-            "provider_id": self.provider_id,
-            "space_id": self.space_id,
+            "provider_id": self.name,
+            "space_id": space_id,
             "has_credential": self.has_credential,
-            "model": self.model,
-            "base_url": self.base_url,
+            "model": _pv.model_or_none(self.model),
+            "base_url": _pv.base_url_or_none(self.base_url),
             "pricing": (
                 None
-                if self.pricing is None
+                if judged is None
                 else {
-                    "input_per_1k": self.pricing.input_per_1k,
-                    "output_per_1k": self.pricing.output_per_1k,
+                    "input_per_1k": judged[0],
+                    "output_per_1k": judged[1],
                 }
             ),
         }
@@ -256,29 +295,62 @@ class ProviderRegistryCore:
     ) -> Dict[str, ProviderRegistration]:
         scope = _normalize_scope(scope)
         if scope is None:
+            if type(self._providers) is not dict:
+                self._providers = {}
             return self._providers
+        if type(self._scoped_providers) is not dict:
+            self._scoped_providers = {}
         if create:
-            return self._scoped_providers.setdefault(scope, {})
-        return self._scoped_providers.get(scope, {})
+            table = self._scoped_providers.get(scope)
+            if type(table) is not dict:
+                table = {}
+                self._scoped_providers[scope] = table
+            return table
+        table = self._scoped_providers.get(scope, {})
+        return table if type(table) is dict else {}
+
+    @staticmethod
+    def _valid(obj: Any, key: str,
+               scope: Optional[str]) -> Optional[ProviderRegistration]:
+        """Exact registration whose judged identity matches its slot.
+
+        Tampered rows (garbage object, other provider/Space) read
+        as absent, never as a usable registration.
+        """
+        if type(obj) is not ProviderRegistration:
+            return None
+        try:
+            if normalize_provider_id(obj.provider_id) != key:
+                return None
+            if _normalize_scope(obj.space_id) != scope:
+                return None
+        except Exception:
+            return None
+        return obj
 
     def _bump(self, scope: Optional[str]) -> None:
         scope = _normalize_scope(scope)
         if scope is None:
-            self._generation += 1
+            self._generation = _pv.generation_or_zero(self._generation) + 1
         else:
+            if type(self._scoped_generations) is not dict:
+                self._scoped_generations = {}
             self._scoped_generations[scope] = (
-                self._scoped_generations.get(scope, 0) + 1
+                _pv.generation_or_zero(
+                    self._scoped_generations.get(scope, 0)) + 1
             )
 
     def register(self, registration: ProviderRegistration) -> None:
         """Register (or replace) a provider in its own Space/global slot."""
-        if not isinstance(registration, ProviderRegistration):
+        if type(registration) is not ProviderRegistration:
             raise TypeError(
-                "register() expects a ProviderRegistration instance, "
-                f"got {type(registration).__name__}"
-            )
-        key = registration.provider_id  # already canonical
-        scope = registration.space_id
+                "register() expects a ProviderRegistration instance")
+        # Re-judge identity: a tampered registration must not land
+        # under a garbage/other slot key.
+        key = normalize_provider_id(registration.provider_id)
+        scope = _normalize_scope(registration.space_id)
+        registration.provider_id = key
+        registration.space_id = scope
         with self._lock:
             target = self._target(scope, create=True)
             existing = target.get(key)
@@ -302,10 +374,12 @@ class ProviderRegistryCore:
         scope = _normalize_scope(space_id)
         with self._lock:
             if scope is not None:
-                scoped = self._scoped_providers.get(scope, {}).get(key)
+                scoped = self._valid(
+                    self._target(scope, create=False).get(key), key, scope)
                 if scoped is not None:
                     return scoped
-            return self._providers.get(key)
+            return self._valid(
+                self._target(None, create=False).get(key), key, None)
 
     def resolve(
         self, provider_id: Any, *, space_id: Optional[str] = None
@@ -325,9 +399,20 @@ class ProviderRegistryCore:
         """All registrations usable from ``space_id``, sorted by id."""
         scope = _normalize_scope(space_id)
         with self._lock:
-            merged = dict(self._providers)
+            merged: Dict[str, ProviderRegistration] = {}
+            for key, obj in list(
+                    self._target(None, create=False).items()):
+                valid = self._valid(obj, key, None) \
+                    if isinstance(key, str) else None
+                if valid is not None:
+                    merged[key] = valid
             if scope is not None:
-                merged.update(self._scoped_providers.get(scope, {}))
+                for key, obj in list(
+                        self._target(scope, create=False).items()):
+                    valid = self._valid(obj, key, scope) \
+                        if isinstance(key, str) else None
+                    if valid is not None:
+                        merged[key] = valid
         return [merged[key] for key in sorted(merged)]
 
     def registry_generation(
@@ -336,15 +421,21 @@ class ProviderRegistryCore:
         """Cache fingerprint ``(global_generation, scoped_generation)``."""
         scope = _normalize_scope(space_id)
         with self._lock:
-            return self._generation, self._scoped_generations.get(scope, 0)
+            scoped = 0
+            if scope is not None and type(self._scoped_generations) is dict:
+                scoped = _pv.generation_or_zero(
+                    self._scoped_generations.get(scope, 0))
+            return _pv.generation_or_zero(self._generation), scoped
 
     def snapshot_registration(
         self, provider_id: Any, *, space_id: Optional[str] = None
     ) -> Optional[ProviderRegistration]:
         """Exact-slot lookup (no global fallback), for ownership checks."""
         key = normalize_provider_id(provider_id)
+        scope = _normalize_scope(space_id)
         with self._lock:
-            return self._target(space_id, create=False).get(key)
+            return self._valid(
+                self._target(scope, create=False).get(key), key, scope)
 
     def restore_registration(
         self,
@@ -359,11 +450,7 @@ class ProviderRegistryCore:
         scope = _normalize_scope(space_id)
         # provider-check: a registration from another provider/Space
         # must never be restored into this slot (cross-Space leak).
-        if previous is not None and (
-            not isinstance(previous, ProviderRegistration)
-            or previous.provider_id != key
-            or previous.space_id != scope
-        ):
+        if previous is not None and self._valid(previous, key, scope) is None:
             return False
         with self._lock:
             target = self._target(scope, create=True)
@@ -381,7 +468,7 @@ class ProviderRegistryCore:
     def reset_for_tests(self) -> None:
         """Clear every registration. **Test-only.**"""
         with self._lock:
-            self._providers.clear()
-            self._scoped_providers.clear()
-            self._scoped_generations.clear()
-            self._generation += 1
+            self._providers = {}
+            self._scoped_providers = {}
+            self._scoped_generations = {}
+            self._generation = _pv.generation_or_zero(self._generation) + 1

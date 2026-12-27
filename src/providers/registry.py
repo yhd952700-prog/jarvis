@@ -29,6 +29,11 @@ _PROVIDER_CLASSES: Dict[str, type] = {
 
 _PROVIDER_INSTANCES: Dict[str, object] = {}
 
+# Provider-check 20261227: snapshots — tampering with the module
+# tables must not swap in a fake provider class/instance or alias.
+_EXPECTED_CLASSES: Dict[str, type] = dict(_PROVIDER_CLASSES)
+_ALIAS_SNAPSHOT: Dict[str, str] = dict(PROVIDER_ID_ALIASES)
+
 
 def get_provider(key: str = "mock") -> object:
     """Get a provider instance by key (aliases canonicalized by the core).
@@ -37,23 +42,27 @@ def get_provider(key: str = "mock") -> object:
     providers with no local adapter class.
     """
     canonical = normalize_provider_id(key)
-    cls = _PROVIDER_CLASSES.get(canonical)
+    cls = _EXPECTED_CLASSES.get(canonical)
     if cls is None:
         raise UnknownProviderError(
             f"provider '{canonical}' has no local adapter; "
-            f"supported: {', '.join(sorted(_PROVIDER_CLASSES))}"
+            f"supported: {', '.join(sorted(_EXPECTED_CLASSES))}"
         )
-    if canonical not in _PROVIDER_INSTANCES:
-        _PROVIDER_INSTANCES[canonical] = cls()
-    return _PROVIDER_INSTANCES[canonical]
+    if type(_PROVIDER_INSTANCES) is not dict:
+        globals()["_PROVIDER_INSTANCES"] = {}
+    instance = _PROVIDER_INSTANCES.get(canonical)
+    if type(instance) is not cls:
+        instance = cls()
+        _PROVIDER_INSTANCES[canonical] = instance
+    return instance
 
 
 def registry() -> Dict[str, type]:
     """Return the alias-to-class mapping for locally available providers."""
-    mapping = dict(_PROVIDER_CLASSES)
-    for alias, canonical in PROVIDER_ID_ALIASES.items():
-        if canonical in _PROVIDER_CLASSES:
-            mapping[alias] = _PROVIDER_CLASSES[canonical]
+    mapping = dict(_EXPECTED_CLASSES)
+    for alias, canonical in _ALIAS_SNAPSHOT.items():
+        if canonical in _EXPECTED_CLASSES:
+            mapping[alias] = _EXPECTED_CLASSES[canonical]
     return mapping
 
 

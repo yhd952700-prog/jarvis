@@ -71,16 +71,48 @@ class ProviderNotConfiguredError(ProviderError):
 
 
 class ProviderConfig:
-    """Minimal config wrapper used by the provider registry."""
+    """Minimal config wrapper used by the provider registry.
+
+    Judged on construction *and* on every read/write (provider-check
+    20261227): post-construction tamper cannot put a container repr
+    back into name/api_key, and kwargs keep only bounded plain
+    scalars with secret-keyed entries dropped.
+    """
 
     def __init__(self, name: str, api_key: str = "", **kwargs: Any) -> None:
-        # Provider-check C: list name/key rode raw (key repr could
-        # reach an Authorization header downstream).
+        self._name = name
+        self._api_key = api_key
+        self._kwargs = kwargs
+
+    @property
+    def name(self) -> str:
         from src.common import provider_value as _pv
 
-        self.name = _pv.name_or_default(name)
-        self.api_key = _pv.api_key_or_empty(api_key)
-        self.kwargs = kwargs
+        return _pv.name_or_default(self._name)
+
+    @name.setter
+    def name(self, value: Any) -> None:
+        self._name = value
+
+    @property
+    def api_key(self) -> str:
+        from src.common import provider_value as _pv
+
+        return _pv.api_key_or_empty(self._api_key)
+
+    @api_key.setter
+    def api_key(self, value: Any) -> None:
+        self._api_key = value
+
+    @property
+    def kwargs(self) -> dict:
+        from src.common import provider_value as _pv
+
+        return _pv.judged_kwargs(self._kwargs)
+
+    @kwargs.setter
+    def kwargs(self, value: Any) -> None:
+        self._kwargs = value
 
 
 class LLMProvider(ABC):
@@ -144,18 +176,29 @@ class SimulatedStubProvider(LLMProvider):
 
     @property
     def name(self) -> str:
-        return self._provider_name
+        from src.common import provider_value as _pv
+
+        return _pv.name_or_default(self._provider_name, "unknown")
 
     @property
     def type(self) -> str:
-        return self._provider_name
+        return self.name
+
+    @property
+    def _model(self) -> str:
+        from src.common import provider_value as _pv
+
+        return _pv.model_or_default(self._stub_model, "stub")
 
     def _not_configured(self, operation: str) -> ProviderNotConfiguredError:
         """Build the fail-closed error, with an actionable next step."""
+        from src.common import provider_value as _pv
+
         return ProviderNotConfiguredError(
-            f"cannot perform {operation!r}: {self._not_configured_detail}"
+            f"cannot perform {_pv.reason_or_unknown(operation)}: "
+            f"{_pv.text_or_default(self._not_configured_detail)}"
             f"{SIMULATION_OPT_IN_ENV}=1 to opt into labelled simulation.",
-            provider=self._provider_name,
+            provider=self.name,
         )
 
     def chat(
@@ -176,8 +219,8 @@ class SimulatedStubProvider(LLMProvider):
             raise ValueError("simulated chat request shape invalid")
         return {
             "choices": [{"message": {"role": "assistant", "content": content}}],
-            "model": self._stub_model,
-            "provider": self._provider_name,
+            "model": self._model,
+            "provider": self.name,
             "simulated": True,
             "usage": {
                 "prompt_tokens": 0,
@@ -195,8 +238,8 @@ class SimulatedStubProvider(LLMProvider):
             raise ValueError("simulated generate prompt shape invalid")
         return {
             "choices": [{"message": {"role": "assistant", "content": prompt}}],
-            "model": self._stub_model,
-            "provider": self._provider_name,
+            "model": self._model,
+            "provider": self.name,
             "simulated": True,
             "usage": {
                 "prompt_tokens": len(prompt.split()),
@@ -221,8 +264,8 @@ class SimulatedStubProvider(LLMProvider):
             "data": [{"embedding": [0.0] * dim, "index": i,
                       "object": "embedding"}
                      for i in range(len(clean_texts))],
-            "model": self._stub_model,
-            "provider": self._provider_name,
+            "model": self._model,
+            "provider": self.name,
             "simulated": True,
             "usage": {"prompt_tokens": 0, "total_tokens": 0},
         }
@@ -235,11 +278,13 @@ class SimulatedStubProvider(LLMProvider):
     def health_check(self) -> dict[str, Any]:
         """Report that this adapter cannot serve real requests."""
         simulated = simulation_opted_in()
+        from src.common import provider_value as _pv
+
         return {
             "status": "simulated" if simulated else "unavailable",
-            "provider": self._provider_name,
+            "provider": self.name,
             "reason": "not_configured",
             "simulated": simulated,
-            "detail": self._health_detail,
-            "action": self._health_action,
+            "detail": _pv.text_or_default(self._health_detail),
+            "action": _pv.text_or_default(self._health_action),
         }
