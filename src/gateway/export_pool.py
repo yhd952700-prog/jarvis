@@ -106,11 +106,11 @@ class ExportPool:
     @property
     def pending(self) -> int:
         """当前排队等待认领的任务数（不含正在执行的；shed 信号用）。"""
-        return self._tasks.qsize()
+        return _hv.pending_count(getattr(self, "_tasks", None))
 
     @property
     def max_queue(self) -> int | None:
-        return self._max_queue
+        return _sv.pool_queue_read(getattr(self, "_max_queue", None))
 
     def submit(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> concurrent.futures.Future:
         """提交一个任务；返回 Future（异常按原样透传）。
@@ -128,6 +128,19 @@ class ExportPool:
             self._max_tasks, "max_tasks_per_thread", minimum=1,
             maximum=_sv.MAX_TASKS_PER_THREAD)
         self._max_queue = _sv.queue_bound_or_raise(self._max_queue)
+        # Tampered internals re-judged (pool-check-b): garbage
+        # queue/lock/counter/workers never crash or hang submit,
+        # ``_shutdown="false"`` never blocks worker spawn.
+        self._lock = _hv.lock_or_new(getattr(self, "_lock", None))
+        self._tasks = _hv.queue_or_new(getattr(self, "_tasks", None))
+        self._shutdown = _hv.halted_flag(
+            getattr(self, "_shutdown", False))
+        self._counter = _sv.pool_counter_judged(
+            getattr(self, "_counter", 0))
+        self._workers = set(_hv.thread_rows(
+            getattr(self, "_workers", None)))
+        if type(getattr(self, "worker_history", None)) is not list:
+            self.worker_history = []
         future: concurrent.futures.Future = concurrent.futures.Future()
         with self._lock:
             if _hv.halted_flag(self._shutdown):
@@ -164,18 +177,28 @@ class ExportPool:
 
     @property
     def max_workers(self) -> int:
-        return self._max_workers
+        return _sv.pool_bound_read(
+            getattr(self, "_max_workers", None), minimum=1,
+            maximum=_sv.MAX_WORKERS, fallback=1)
 
     @property
     def live_workers(self) -> int:
         """当前存活 worker 数（<= max_workers）。"""
+        self._lock = _hv.lock_or_new(getattr(self, "_lock", None))
         with self._lock:
-            self._workers = {t for t in self._workers if t.is_alive()}
+            self._workers = {t for t in _hv.thread_rows(
+                getattr(self, "_workers", None)) if t.is_alive()}
             return len(self._workers)
 
     def _ensure_workers_locked(self) -> None:
-        self._workers = {t for t in self._workers if t.is_alive()}
-        while len(self._workers) < self._max_workers and not self._shutdown:
+        self._workers = {t for t in _hv.thread_rows(
+            getattr(self, "_workers", None)) if t.is_alive()}
+        self._shutdown = _hv.halted_flag(
+            getattr(self, "_shutdown", False))
+        self._counter = _sv.pool_counter_judged(
+            getattr(self, "_counter", 0))
+        while len(self._workers) < self.max_workers \
+                and not self._shutdown:
             self._counter += 1
             name = f"jarvis-export-{self._counter}"
             thread = threading.Thread(
@@ -188,6 +211,8 @@ class ExportPool:
     def _worker_loop(self) -> None:
         done = 0
         while True:
+            self._tasks = _hv.queue_or_new(
+                getattr(self, "_tasks", None))
             item = self._tasks.get()
             try:
                 if item is _SHUTDOWN:
@@ -208,12 +233,18 @@ class ExportPool:
                         if not future.cancelled():
                             future.set_result(result)
                     done += 1
-                if done >= self._max_tasks:
+                if done >= _sv.pool_bound_read(
+                        getattr(self, "_max_tasks", None), minimum=1,
+                        maximum=_sv.MAX_TASKS_PER_THREAD, fallback=1):
                     # 回收点：退出即释放本线程的 glibc arena。退出前必须
                     # 把自己从 worker 集里摘掉并补新线程——否则队列里还
                     # 有任务时再无 worker 认领，任务永久挂起（2026-12-07
                     # 回归测试抓到：7 个任务、每线程 3 个，第 7 个超时）。
+                    self._lock = _hv.lock_or_new(
+                        getattr(self, "_lock", None))
                     with self._lock:
+                        self._workers = set(_hv.thread_rows(
+                            getattr(self, "_workers", None)))
                         self._workers.discard(threading.current_thread())
                         self._ensure_workers_locked()
                     logger.debug(
@@ -222,10 +253,14 @@ class ExportPool:
                     )
                     return
             finally:
-                self._tasks.task_done()
+                judged_tasks = _hv.queue_or_none(
+                    getattr(self, "_tasks", None))
+                if judged_tasks is not None:
+                    judged_tasks.task_done()
 
     def shutdown(self, *, wait: bool = True) -> None:
         """停池（测试/关停用；生产网关随进程退出，不调它）。"""
+        self._lock = _hv.lock_or_new(getattr(self, "_lock", None))
         with self._lock:
             if _hv.halted_flag(self._shutdown):
                 return

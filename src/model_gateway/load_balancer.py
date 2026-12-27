@@ -21,6 +21,7 @@ from typing import Any, Callable, Dict, List, Optional
 from uuid import uuid4
 
 from src.common import failover_value as _fv
+from src.common import halt_value as _hv
 from src.common.circuit_breaking import BreakerCore, BreakerShellMixin
 
 
@@ -175,8 +176,7 @@ class ConnectionPool:
     last_used: float = 0.0
 
     def __post_init__(self) -> None:
-        if not hasattr(self, "_lock"):
-            self._lock = threading.Lock()
+        self._lock = _hv.lock_or_new(getattr(self, "_lock", None))
         self.endpoint_id = _fv.endpoint_id(self.endpoint_id)
         self.pool_size = _fv.max_connections(self.pool_size)
         # Active may legitimately exceed a shrunk pool; never clamp
@@ -207,6 +207,7 @@ class ConnectionPool:
         Returns:
             True if connection was acquired, False if pool is full
         """
+        self._lock = _hv.lock_or_new(getattr(self, "_lock", None))
         with self._lock:
             self.__post_init__()
             if self.active_connections >= self.pool_size:
@@ -222,6 +223,7 @@ class ConnectionPool:
 
     def release(self) -> None:
         """Release a connection back to the pool."""
+        self._lock = _hv.lock_or_new(getattr(self, "_lock", None))
         with self._lock:
             self.__post_init__()
             if self.active_connections > 0:

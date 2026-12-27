@@ -278,3 +278,55 @@ def id_list_or_empty(value: Any) -> List[str]:
     if not isinstance(value, (list, tuple)):
         return []
     return entries_or_empty(list(value))
+
+
+# --- pool-check-b residual shapes (20261227) ---
+# AgentPool read/write faces: a duplicate name overwrote the live
+# employee, an evil ``name`` property crashed add with its secret,
+# a tampered registry row (secret dict) read back as an employee,
+# distributed task rows rode secret live, and parallel results
+# rode secret/container shapes to the caller.
+
+def pool_employee_name(value: Any) -> Optional[str]:
+    """Judged name of a pool employee object; containers and an
+    evil ``name`` property read None, never crash or echo."""
+    if value is None or isinstance(
+            value, (dict, list, tuple, set, str, bytes)):
+        return None
+    try:
+        name = getattr(value, "name", None)
+    except Exception:
+        return None
+    return employee_name_or_none(name)
+
+
+def pool_employee_or_none(registry: Any, name: Any) -> Any:
+    """Registry employee only when its judged name matches the
+    judged key; a tampered row reads None, never secret."""
+    judged = employee_name_or_none(name)
+    if judged is None or type(registry) is not dict:
+        return None
+    employee = registry.get(judged)
+    if pool_employee_name(employee) != judged:
+        return None
+    return employee
+
+
+def pool_task_rows(value: Any) -> List[dict]:
+    """Distributed task rows: plain-dict copies, secret keys
+    dropped (clean_record); garbage rows dropped, bounded."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    rows = []
+    for item in list(value)[:10000]:
+        row = clean_record(item)
+        if row is not None:
+            rows.append(row)
+    return rows
+
+
+def pool_result_clean(value: Any) -> dict:
+    """Parallel result: plain-dict copy secret-stripped; a
+    garbage/container result reads a neutral error row."""
+    row = clean_record(value)
+    return row if row is not None else {"error": "invalid result"}

@@ -21,6 +21,9 @@ __all__ = [
     "active_count_or_none",
     "callable_attr_or_none",
     "halted_flag",
+    "lock_or_new",
+    "pending_count",
+    "queue_or_new",
     "queue_or_none",
     "registry_dict_or_empty",
     "registry_items",
@@ -78,3 +81,27 @@ def registry_items(value: Any) -> list:
     except TypeError:
         return []
     return items[:4096]
+
+
+def lock_or_new(value: Any):
+    """A real threading lock, else a fresh one: a tampered lock
+    must never crash acquire/submit/shutdown faces."""
+    return value if isinstance(value, type(threading.Lock())) \
+        else threading.Lock()
+
+
+def queue_or_new(value: Any) -> "queue.Queue":
+    """A real queue, else a fresh empty one (tampered queue
+    tasks are garbage, never executed)."""
+    return value if isinstance(value, queue.Queue) else queue.Queue()
+
+
+def pending_count(value: Any) -> int:
+    """Queued depth read face: garbage queue reads 0."""
+    judged = queue_or_none(value)
+    if judged is None:
+        return 0
+    try:
+        return max(0, judged.qsize())
+    except Exception:
+        return 0

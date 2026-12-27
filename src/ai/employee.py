@@ -16,7 +16,8 @@ from ..common.agent_value import (
     agent_count_judged, bounded_text, clean_record, counter_judged,
     employee_name_or_none, entries_or_empty, epoch_judged,
     id_list_or_empty, last_activity_clean, priority_judged,
-    prompts_clean,
+    pool_employee_name, pool_employee_or_none, pool_result_clean,
+    pool_task_rows, prompts_clean,
     registry_or_empty, result_row_clean, task_ids_or_empty,
     timeout_or_default)
 from .providers import BaseProvider, get_provider
@@ -1203,9 +1204,12 @@ class AgentPool:
         self.employees: Dict[str, Employee] = {}
 
     def add_employee(self, employee: Employee) -> None:
-        """Add an employee to the pool; garbage shapes not added."""
-        name = employee_name_or_none(getattr(employee, "name", None))
-        if name is None or not isinstance(self.employees, dict):
+        """Add an employee; garbage not added, a duplicate name
+        never overwrites the live employee (pool-check-b)."""
+        name = pool_employee_name(employee)
+        if name is None or type(getattr(self, "employees", None)) is not dict:
+            return
+        if pool_employee_or_none(self.employees, name) is not None:
             return
         self.employees[name] = employee
 
@@ -1220,23 +1224,22 @@ class AgentPool:
 
     def get_employee(self, name: str) -> Optional[Employee]:
         """Get an employee by name."""
-        judged = employee_name_or_none(name)
-        if judged is None or not isinstance(self.employees, dict):
-            return None
-        return self.employees.get(judged)
+        return pool_employee_or_none(
+            getattr(self, "employees", None), name)
 
     def distribute_workload(self, tasks: List[Dict[str, Any]]) -> Dict[str, List[str]]:
         """Distribute tasks across employees based on capacity."""
         # Simple round-robin for now
-        self.employees = registry_or_empty(
-            getattr(self, "employees", None))
+        self.employees = {
+            name: emp for name, emp in registry_or_empty(
+                getattr(self, "employees", None)).items()
+            if pool_employee_or_none({name: emp}, name) is not None}
         employee_names = list(self.employees.keys())
         if not employee_names:
             return {}
 
         distribution = {name: [] for name in employee_names}
-        judged_tasks = [t for t in tasks if isinstance(t, dict)] \
-            if isinstance(tasks, (list, tuple)) else []
+        judged_tasks = pool_task_rows(tasks)
         for i, task in enumerate(judged_tasks):
             emp_name = employee_names[i % len(employee_names)]
             distribution[emp_name].append(task)
@@ -1262,8 +1265,11 @@ class AgentPool:
             future_to_emp = {}
 
             for emp_name, emp_tasks in distribution.items():
-                employee = self.employees.get(emp_name)
-                run = getattr(employee, "run_workflow", None)
+                employee = pool_employee_or_none(self.employees, emp_name)
+                try:
+                    run = getattr(employee, "run_workflow", None)
+                except Exception:
+                    run = None
                 if not callable(run):
                     all_results[emp_name] = {"error": "invalid employee"}
                     continue
@@ -1279,8 +1285,8 @@ class AgentPool:
                     collected.add(future)
                     emp_name = future_to_emp[future]
                     try:
-                        result = future.result()
-                        all_results[emp_name] = result
+                        all_results[emp_name] = pool_result_clean(
+                            future.result())
                     except Exception as e:
                         all_results[emp_name] = {
                             "error": type(e).__name__}

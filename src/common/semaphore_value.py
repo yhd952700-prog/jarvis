@@ -98,3 +98,38 @@ def timestamp_or_none(value: Any) -> Optional[float]:
             or not math.isfinite(value):
         return None
     return float(value)
+
+
+# --- pool-check-b residual shapes (20261227) ---
+# ExportPool tampered internals crashed/hung: garbage queue/
+# workers/counter/lock, ``_shutdown="false"`` truthy so no worker
+# ever spawned (run timed out), bound properties read garbage.
+
+def pool_counter_judged(value: Any) -> int:
+    """Worker counter: true nonneg int only, else 0."""
+    if isinstance(value, bool) or not isinstance(value, int) \
+            or value < 0:
+        return 0
+    return min(value, 10 ** 12)
+
+
+def pool_bound_read(value: Any, *, minimum: int, maximum: int,
+                    fallback: int) -> int:
+    """Bound property read face: judged bound, garbage reads the
+    fail-closed fallback (never the garbage shape)."""
+    try:
+        return count_or_raise(value, "bound", minimum=minimum,
+                              maximum=maximum)
+    except ValueError:
+        return fallback
+
+
+def pool_queue_read(value: Any) -> Optional[int]:
+    """Queue bound read face: None stays unbounded, a judged
+    bound stays, garbage reads 0 (full, fail closed)."""
+    if value is None:
+        return None
+    try:
+        return queue_bound_or_raise(value)
+    except ValueError:
+        return 0
