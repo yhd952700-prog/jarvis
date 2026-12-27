@@ -45,6 +45,16 @@ from logging.handlers import RotatingFileHandler
 from tkinter import messagebox
 from typing import Any
 
+from ..common.quit_value import (
+    call_quietly,
+    join_thread_quietly,
+    label_config_quietly,
+    quit_flag,
+    quit_source_or_default,
+    quit_source_or_empty,
+    stop_event_or_new,
+    stop_result_clean,
+)
 from ..common.restart_value import judged_flag
 from . import CONSOLE_DIST, DATA_DIR, LOG_DIR, dpi, tray_state
 from .about import APP_NAME
@@ -287,15 +297,19 @@ def acquire_single_instance(data_dir: Any) -> tuple[Any, bool]:
 
 def _describe_stop(result: dict[str, Any]) -> str:
     """把停止判定翻译成用户能看懂的一句话（不夸大也不隐瞒）。"""
-    if not result.get("stopped"):
+    # quit-check: garbage result/flags/elapsed never fake or echo.
+    judged = stop_result_clean(result)
+    elapsed = judged["elapsed"]
+    shown = f"{elapsed}s" if elapsed is not None else "未知时长"
+    if not judged["stopped"]:
         return "服务本来未运行"
-    if result.get("forced"):
-        return f"超时强杀（{result.get('elapsed')}s，已记录日志）"
-    if result.get("inflight_cancelled"):
-        return f"已停止，但在途任务因超时被取消（{result.get('elapsed')}s，详见日志）"
-    if result.get("graceful"):
-        return f"优雅停止（{result.get('elapsed')}s）"
-    return f"进程已退出，但未确认优雅收尾（{result.get('elapsed')}s，详见日志）"
+    if judged["forced"]:
+        return f"超时强杀（{shown}，已记录日志）"
+    if judged["inflight_cancelled"]:
+        return f"已停止，但在途任务因超时被取消（{shown}，详见日志）"
+    if judged["graceful"]:
+        return f"优雅停止（{shown}）"
+    return f"进程已退出，但未确认优雅收尾（{shown}，详见日志）"
 
 
 def _format_provider(health: dict[str, Any]) -> str:
@@ -1859,86 +1873,85 @@ class DesktopApp:
 
     def _apply_stop_result(self, result: dict[str, Any]) -> None:
         """展示并记录停止结果（优雅 / 超时强杀 / 未确认收尾）。"""
+        # quit-check: garbage result never crashes quit / fakes flags.
+        result = stop_result_clean(result)
         self._stop_result = result
         # 网关没了：状态轮询无意义，令牌与服务端会话一并作废；否则托盘会一直
         # 拿旧令牌轮询，把"服务已停止"覆盖成"未登录"。
         self._stop_state_poller()
         self._clear_token()
         self._tray_snapshot = None
-        if not self._stop_logged:
+        if not quit_flag(self._stop_logged):
             self._stop_logged = True
             logger.info(
                 describe_stop_attribution(
-                    self._stop_source or "unknown",
+                    quit_source_or_default(self._stop_source, "unknown"),
                     caller_pid=os.getpid(),
-                    graceful=result.get("graceful"),
-                    forced=result.get("forced"),
+                    graceful=result["graceful"],
+                    forced=result["forced"],
                 )
             )
         logger.info("网关停止结果：%s", result)
-        if "stop" in self._labels:
-            self._labels["stop"].config(text=f"最近停止：{_describe_stop(result)}")
-        if "startup" in self._labels:
-            # 「启动：」不能停在"就绪"与下面的"已停止"并存 —— 服务停了就一并改写。
-            self._labels["startup"].config(text="启动：已停止（网关已关闭）")
-        if "console" in self._labels:
-            self._labels["console"].config(
-                text="贾维斯窗口：服务已停止；点托盘菜单「重新启动服务」可恢复。"
-            )
+        label_config_quietly(self._labels, "stop",
+                             f"最近停止：{_describe_stop(result)}")
+        # 「启动：」不能停在"就绪"与下面的"已停止"并存 —— 服务停了就一并改写。
+        label_config_quietly(self._labels, "startup",
+                             "启动：已停止（网关已关闭）")
+        label_config_quietly(
+            self._labels, "console",
+            "贾维斯窗口：服务已停止；点托盘菜单「重新启动服务」可恢复。")
         self._refresh_status_text(running=False)
         restart = judged_flag(self._restart_after_stop) and not judged_flag(self._closing)
         self._restart_after_stop = False
-        if self._tray is not None and not self._closing:
-            self._tray.set_tooltip(f"{APP_NAME} · 服务已停止（托盘仍在运行）")
-            if result.get("forced"):
+        if self._tray is not None and not quit_flag(self._closing):
+            with contextlib.suppress(Exception):
+                self._tray.set_tooltip(f"{APP_NAME} · 服务已停止（托盘仍在运行）")
+            if result["forced"]:
                 self._tray.notify(
                     "服务已强制停止",
                     f"优雅停止超时 {GRACEFUL_TIMEOUT:.0f}s，已强制结束；详见 logs/desktop.log",
                     warning=True,
                 )
-            elif result.get("inflight_cancelled"):
+            elif result["inflight_cancelled"]:
                 self._tray.notify(
                     "服务已停止（有任务被取消）",
                     "在途任务超过宽限时间被取消，已记录日志；详见 logs/desktop-gateway.log",
                     warning=True,
                 )
-            elif result.get("graceful"):
-                self._tray.notify("服务已停止", f"已优雅退出（{result.get('elapsed')}s）")
+            elif result["graceful"]:
+                self._tray.notify("服务已停止", f"已优雅退出（{result['elapsed']}s）")
         if restart:
             # 停止完成后才启动新的网关：「重新启动服务」不会并发起两份。
             self._begin_boot(note="正在重新启动")
 
     def _quit(self, *, source: str = "button") -> None:
-        if self._closing:
+        # quit-check: only real True closing blocks; garbage never does.
+        if quit_flag(self._closing):
             return
-        if not self._stop_source:
+        if quit_source_or_empty(self._stop_source) == "":
             # 没有先点「停止服务」时，退出就是这次停止的触发者。
-            self._stop_source = source
+            self._stop_source = quit_source_or_default(source)
         self._closing = True
+        self._stop_event = stop_event_or_new(self._stop_event)
         self._stop_event.set()
-        self._stop_state_poller()
-        boot = self._boot_thread
-        if boot is not None and boot.is_alive():
-            # 启动线程若还在 start()/启动门里，给它一点时间退出；它自己会看到
-            # _closing，并在 start() 返回后停掉刚拉起的网关（不留孤儿进程）。
-            boot.join(timeout=2.0)
-        if "stop" in self._labels:
-            self._labels["stop"].config(
-                text=f"最近停止：正在优雅退出（最多 {GRACEFUL_TIMEOUT:.0f} 秒）…"
-            )
-        if self._root is not None:
-            with contextlib.suppress(Exception):
-                self._root.update()
+        with contextlib.suppress(Exception):
+            self._stop_state_poller()
+        # 启动线程若还在 start()/启动门里，给它一点时间退出；它自己会看到
+        # _closing，并在 start() 返回后停掉刚拉起的网关（不留孤儿进程）。
+        join_thread_quietly(self._boot_thread, 2.0)
+        label_config_quietly(
+            self._labels, "stop",
+            f"最近停止：正在优雅退出（最多 {GRACEFUL_TIMEOUT:.0f} 秒）…")
+        call_quietly(self._root, "update")
         # 若后台线程已在停止，等它完成并复用结果，避免二次 stop() 覆盖真实结论。
-        thread = self._stop_thread
-        if thread is not None and thread.is_alive():
-            thread.join(timeout=GRACEFUL_TIMEOUT + 2)
+        join_thread_quietly(self._stop_thread, GRACEFUL_TIMEOUT + 2)
         self._stopping = False
-        result = self._stop_result if self._stop_result is not None else self.service.stop()
+        raw = self._stop_result if self._stop_result is not None else self.service.stop()
+        result = stop_result_clean(raw)
         self._apply_stop_result(result)
-        if (result.get("forced") or result.get("inflight_cancelled")) and self._root is not None:
+        if (result["forced"] or result["inflight_cancelled"]) and self._root is not None:
             with contextlib.suppress(Exception):
-                if result.get("forced"):
+                if result["forced"]:
                     title, body = (
                         "服务已强制停止",
                         f"服务未在 {GRACEFUL_TIMEOUT:.0f} 秒内自行退出，已强制结束。\n\n"
@@ -1953,18 +1966,14 @@ class DesktopApp:
                     title,
                     body + f"{LOG_DIR}\\desktop.log\n{LOG_DIR}\\desktop-gateway.log",
                 )
-        if self._tray is not None:
-            self._tray.stop()
-        if self._dpi_watcher is not None:
-            # 先还原窗口过程再销毁窗口：避免销毁过程中回调进已卸载的 Python 状态。
-            self._dpi_watcher.stop()
+        call_quietly(self._tray, "stop")
+        # 先还原窗口过程再销毁窗口：避免销毁过程中回调进已卸载的 Python 状态。
+        call_quietly(self._dpi_watcher, "stop")
         if self._native is not None:
             # 先放行关闭再销毁窗口：_quit 是唯一的"真正退出"路径。
-            self._native.destroy()
+            call_quietly(self._native, "destroy")
             self._native = None
-        if self._root is not None:
-            with contextlib.suppress(Exception):
-                self._root.destroy()
+        call_quietly(self._root, "destroy")
 
     # ------------------------------------------------------------------ #
     # 状态轮询
@@ -2015,6 +2024,8 @@ class DesktopApp:
             self._handle_action(str(payload))
 
     def _handle_action(self, action: str) -> None:
+        if not isinstance(action, str):
+            return
         if action == ACTION_OPEN_CONSOLE:
             self._open_console()
         elif action == ACTION_OPEN_BROWSER:

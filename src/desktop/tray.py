@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any
 
 from ..brand import BRAND_LOCKUP
+from ..common.quit_value import join_thread_quietly, menu_id_or_none, menu_items_clean
 from ..common.tray_value import (
     count_or_none,
     duration_or_default,
@@ -425,14 +426,15 @@ class SystemTray:
 
     def stop(self) -> None:
         """移除图标并退出消息循环（可从任意线程调用）。"""
+        # quit-check: garbage hwnd/thread never crashes tray quit.
         self._running = False
-        hwnd = self._hwnd
-        if hwnd and self._w32 is not None:
+        hwnd = self._hwnd if isinstance(self._hwnd, int) \
+            and not isinstance(self._hwnd, bool) else 0
+        if hwnd and isinstance(self._w32, (list, tuple)) and len(self._w32) >= 3:
             with contextlib.suppress(Exception):
                 self._w32[2].PostMessage(hwnd, self._w32[1].WM_CLOSE, 0, 0)
-        if self._thread is not None:
-            self._thread.join(timeout=3.0)
-            self._thread = None
+        join_thread_quietly(self._thread, 3.0)
+        self._thread = None
 
     @property
     def error(self) -> str | None:
@@ -869,16 +871,22 @@ class SystemTray:
 
     def handle_command(self, menu_id: int) -> None:
         """菜单命令入口（右键菜单与 ``WM_COMMAND`` 共用；测试直接调用它）。"""
+        # quit-check: float/bool/text id never matches quit; garbage
+        # menu rows skipped, never crash dispatch.
+        judged = menu_id_or_none(menu_id)
+        if judged is None:
+            return
         with self._menu_lock:
-            items = tuple(self._menu_items)
+            items = menu_items_clean(self._menu_items)
         for candidate, action, _label in items:
-            if candidate == menu_id:
+            if candidate == judged:
                 self._dispatch(action)
                 return
 
     def _dispatch(self, action: str) -> None:
-        with contextlib.suppress(Exception):
-            self._on_action(action)
+        if isinstance(action, str) and callable(self._on_action):
+            with contextlib.suppress(Exception):
+                self._on_action(action)
 
 
 __all__ = [

@@ -27,6 +27,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from src.common.quit_value import quit_flag
 from src.version import APP_VERSION
 
 logger = logging.getLogger(__name__)
@@ -460,7 +461,8 @@ class NativeWindow:
 
     def _on_closing(self) -> bool:
         """返回 True 允许关闭，返回 False 取消关闭（隐藏到托盘）。"""
-        if self._quitting:
+        # quit-check: only real True quitting allows real close.
+        if quit_flag(self._quitting):
             return True
         self._visible = False
         with contextlib.suppress(Exception):
@@ -591,7 +593,7 @@ class NativeWindow:
 
     @property
     def visible(self) -> bool:
-        return self._visible
+        return quit_flag(self._visible)
 
     @property
     def loaded_url(self) -> str | None:
