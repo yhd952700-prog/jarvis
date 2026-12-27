@@ -3992,6 +3992,16 @@ non_python_components:
       只调用用户本机已装 ffmpeg 外部进程做媒体转换/推镜，不链接、
       不打包、不分发二进制；GPL 构建不随包，NOTICE 已登记。
     action: 保持；外部进程，默认关工具面。
+  - name: qrcode
+    import_name: qrcode
+    license: BSD-3-Clause
+    category: tool
+    used: "yes"
+    risk: low
+    action: >-
+      ci23-backend 登记：pyproject 直接依赖（真二维码出图唯一权威，
+      src/ai/tools/oss_tools.py），此前 LICENSE-INVENTORY 标
+      UNREGISTERED/unknown。BSD-3-Clause（pyproject 声明口径）。
   - name: yt-dlp
     license: Unlicense
     category: tool

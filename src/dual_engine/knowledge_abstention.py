@@ -266,4 +266,5 @@ def oneshot_client() -> KnowledgeAbstentionClient:
     return KnowledgeAbstentionClient(
         node_oneshot_transport(default_ts_core_path()))
 
+
 _PUBLIC_RE_EXPORTS = (GLOBAL_SPACE, envelope_space_id)

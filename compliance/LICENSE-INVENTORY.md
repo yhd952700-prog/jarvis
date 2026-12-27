@@ -3,7 +3,7 @@
 > 由 `scripts/license_inventory.py` 生成，禁止手改。主锁源
 > `requirements.txt`，许可证登记 `oss-registry.yaml`，与 E26 SBOM
 > `docs/compliance/sbom-cyclonedx.json` 对齐；`--check` 查漂移。
-> 共 277 项，未登记 1 项（标 UNREGISTERED，不编造许可证）。
+> 共 277 项，未登记 0 项（标 UNREGISTERED，不编造许可证）。
 
 | 包 | 版本 | 许可证 | 风险 |
 |---|---|---|---|
@@ -202,7 +202,7 @@
 | pywinauto | 0.6.9 | BSD-3-Clause | low |
 | pyyaml | 6.0.5 | MIT | low |
 | qdrant-client | 1.20.0 | Apache-2.0 | low |
-| qrcode | 8.3.1 | UNREGISTERED | unknown |
+| qrcode | 8.3.1 | BSD-3-Clause | low |
 | qtpy | 2.4.3 | MIT | low |
 | rapidfuzz | 3.14.7 | MIT | low |
 | redis | 8.1.0 | MIT | review |

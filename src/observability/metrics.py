@@ -9,7 +9,8 @@ Provides standardized metrics for:
 - System resources
 """
 
-from prometheus_client import Counter, Histogram, Gauge, CollectorRegistry
+from prometheus_client import (
+    CollectorRegistry, Counter, Gauge, Histogram, generate_latest)
 import threading
 import time
 from collections import deque
@@ -674,7 +675,8 @@ def get_metrics_registry() -> CollectorRegistry:
 
 def generate_metrics() -> bytes:
     """Generate Prometheus metrics output."""
-    from prometheus_client import generate_latest
+    # Bound at import: a later sys.modules stub must not
+    # shadow the exposition authority mid-process.
     return generate_latest(REGISTRY)
 
 

@@ -115,6 +115,11 @@ def _secret_key(key: str, value: Any = None) -> bool:
     and any ``*_token`` carrying string material (an int
     ``*_token`` is an identity index, not a credential).
     """
+    if isinstance(value, bool):
+        # A bool is a typed fact (requires_credential /
+        # credential_member), never secret material; dropping
+        # it broke MCP preset credential judgement over IPC.
+        return False
     segments = _key_segments(key)
     if not segments:
         return True

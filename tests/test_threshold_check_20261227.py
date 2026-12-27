@@ -165,11 +165,12 @@ def test_judge_input_and_error_judged(monkeypatch):
 
 def test_judge_happy_path_typed_facts(monkeypatch):
     verdicts = [
+        # TS roundDecimal verdict text is the real shape.
         {"status": "ok", "sample_days": 8,
-         "threshold_known_cost": 5.0, "flagged_indices": [0]},
-        {"status": "ok", "sample": 3, "p90_hours": 72.0,
+         "threshold_known_cost": "5.0", "flagged_indices": [0]},
+        {"status": "ok", "sample": 3, "p90_hours": "72.0",
          "over_p90_count": 1},
-        {"threshold_open": 5.0, "overloaded_indices": [0]},
+        {"threshold_open": "5.0", "overloaded_indices": [0]},
     ]
     client = _FakeClient(verdicts)
     monkeypatch.setattr(m, "default_client", lambda: client)

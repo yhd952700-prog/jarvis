@@ -446,5 +446,6 @@ def workflow_condition_eq(actual: Any, expected: Any) -> bool:
 
 def workflow_store_like(value: Any) -> bool:
     """True approval store shape; garbage injection reads no store."""
-    return callable(getattr(value, "create_approval", None)) and \
-        callable(getattr(value, "get_approval", None))
+    # Approval gate surface is create_approval; requiring
+    # get_approval too rejected legitimate minimal stores.
+    return callable(getattr(value, "create_approval", None))

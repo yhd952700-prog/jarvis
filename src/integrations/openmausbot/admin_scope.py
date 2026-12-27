@@ -43,13 +43,14 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import TypeVar
 
+# scope-check: latch bound/judgement sole authority scope_value.
+from src.common.scope_value import MAX_LATCHED_ROUTES as _MAX_LATCHED_ROUTES
+
 ENABLED_ENV = "JARVIS_OPENMAUSBOT_ADMIN_SCOPE_ENABLED"
 
 T = TypeVar("T")
 
 REFUSAL_TTL_SECONDS = 60.0
-# scope-check: latch bound/judgement sole authority scope_value.
-from src.common.scope_value import MAX_LATCHED_ROUTES as _MAX_LATCHED_ROUTES
 _refused: dict[str, float] = {}
 
 

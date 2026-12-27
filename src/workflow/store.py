@@ -1246,7 +1246,10 @@ class WorkflowStore(SqliteTxMixin):
         judged_timeout = approval_timeout_or_raise(timeout_seconds)
         expires_at = (now + judged_timeout
                       if judged_timeout is not None else None)
-        judged_approvers = _principals_list_or_none(approvers)
+        # Empty approvers is the owner-fallback contract (owner
+        # decides), not garbage; garbage entries still refuse.
+        judged_approvers = [] if approvers == [] or approvers == () \
+            else _principals_list_or_none(approvers)
         if judged_approvers is None:
             raise StoreError(400, "invalid_principal",
                              "approvers 不是有效主体名单")
@@ -1347,7 +1350,8 @@ class WorkflowStore(SqliteTxMixin):
         judged_timeout = approval_timeout_or_raise(timeout_seconds)
         expires_at = (now + judged_timeout
                       if judged_timeout is not None else None)
-        judged_approvers = _principals_list_or_none(approvers)
+        judged_approvers = [] if approvers == [] or approvers == () \
+            else _principals_list_or_none(approvers)
         if judged_approvers is None:
             raise StoreError(400, "invalid_principal",
                              "approvers 不是有效主体名单")

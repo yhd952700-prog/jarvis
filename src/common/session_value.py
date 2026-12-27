@@ -38,7 +38,11 @@ MAX_SECRET_NAMES = 32
 PARAMS_MAX_KEYS = 64
 PARAM_KEY_MAX_CHARS = 128
 
-_TOKEN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:\-]*$")
+# Agent ids are "<员工名>-a<i>" -- Chinese employee names are
+# legitimate ids; ASCII-only rejected every Chinese-named
+# employee at scope bind (assign core loop). Unicode word
+# token, still no whitespace/slash/control.
+_TOKEN_RE = re.compile(r"^[^\W_][\w.\-:]*$")
 _SECRET_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 

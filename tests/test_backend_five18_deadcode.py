@@ -113,7 +113,11 @@ def test_workflow_store_lazy_mixin_single_authority():
 
     assert issubclass(DesktopSessionService, WorkflowStoreLazyMixin)
     assert issubclass(BotTerminalService, WorkflowStoreLazyMixin)
-    sentinel = object()
+    class _SentinelStore:
+        def create_approval(self, **kwargs):
+            return {"approval_id": "ap-sentinel"}
+
+    sentinel = _SentinelStore()
     svc = DesktopSessionService(workflow_store=sentinel)
     assert svc._store() is sentinel
     term = BotTerminalService(workflow_store=sentinel)

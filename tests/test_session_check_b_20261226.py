@@ -28,6 +28,8 @@ def test_session_value_authority():
     )
 
     assert session_id_or_none(" term_abc-1.2:3 ") == "term_abc-1.2:3"
+    # Chinese employee agent ids ("<员工名>-a0") are legitimate.
+    assert session_id_or_none("审计成员-a0") == "审计成员-a0"
     assert session_id_or_none(["x"]) is None
     assert session_id_or_none("a b") is None
     assert session_id_or_none("a\nb") is None

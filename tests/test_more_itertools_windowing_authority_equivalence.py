@@ -120,9 +120,12 @@ def test_sliding_aggregation_contract_and_invalid():
         {"window_size": 3, "slide": -1},
         {"window_size": 3, "slide": True},
     ):
-        bad = WindowedAggregator("v", window_type="sliding", agg_func="avg", **kwargs)
-        with pytest.raises(WindowingError):
-            bad.aggregate(records, None)
+        # Invalid window config fails fast at construction
+        # (aggregation-check), never fabricates windows.
+        from src.pipelines.base import PipelineError
+
+        with pytest.raises(PipelineError):
+            WindowedAggregator("v", window_type="sliding", agg_func="avg", **kwargs)
 
 
 def test_call_sites_delegate_to_single_exit():

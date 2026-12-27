@@ -109,7 +109,7 @@ class FakeClient:
 
 def test_judge_inputs_judged(monkeypatch):
     fake = FakeClient({"value": 1.0})
-    monkeypatch.setattr(ea, "_default_client", fake)
+    monkeypatch.setattr(ea, "default_client", lambda: fake)
     for fn in (lambda: ea.judge_mean("abc"),
                lambda: ea.judge_mean({"a": 1}),
                lambda: ea.judge_meteor("ab", ["a"], 0.9, 3, 0.5),
@@ -128,21 +128,23 @@ def test_judge_verdict_judged(monkeypatch):
     for verdict in (["x"], {"error": S, "message": S},
                     {"value": S}, {"value": "nan"}, {"value": "1_5"},
                     {"value": " 1.5"}, {"value": True}):
-        monkeypatch.setattr(ea, "_default_client", FakeClient(verdict))
+        monkeypatch.setattr(ea, "default_client",
+                            lambda v=verdict: FakeClient(v))
         with pytest.raises(Exception) as exc:
             ea.judge_mean([1.0])
         assert SECRET not in str(exc.value)
         assert isinstance(
             exc.value, ea.EvaluationAggregateContractError)
-    monkeypatch.setattr(ea, "_default_client",
-                        FakeClient({"summaries": "abc"}))
+    monkeypatch.setattr(ea, "default_client",
+                        lambda: FakeClient({"summaries": "abc"}))
     with pytest.raises(ea.EvaluationAggregateContractError):
         ea.judge_all_metrics([("m", [1.0])])
     # TS encodeFloat verdict text is the real shape
-    monkeypatch.setattr(ea, "_default_client", FakeClient({"value": "1.5"}))
+    monkeypatch.setattr(ea, "default_client",
+                        lambda: FakeClient({"value": "1.5"}))
     assert ea.judge_mean([1.0]) == 1.5
     # typed verdict error still surfaces its class, no echo
-    monkeypatch.setattr(ea, "_default_client", FakeClient(
+    monkeypatch.setattr(ea, "default_client", lambda: FakeClient(
         {"error": "ValueError", "message": "bad operand"}))
     with pytest.raises(ValueError):
         ea.judge_mean([1.0])

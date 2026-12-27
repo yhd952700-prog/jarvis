@@ -36,9 +36,10 @@ def test_create_approval_principal_shapes(tmp_path):
     assert a["submitted_by"] == "alice"
     assert a["owner_account_id"] == "a"
     assert a["proposer"] == "alice"
+    # Empty approvers = owner-fallback contract, allowed.
+    assert _mk(s, approvers=[])["approvers"] == []
     for kw in (dict(approvers=[{"k": "SECRET"}]),
                dict(approvers=["role:admin"]),
-               dict(approvers=[]),
                dict(submitted_by=["SECRET"]),
                dict(owner_account_id="role:admin"),
                dict(owner_account_id={"k": "SECRET"}),
@@ -100,7 +101,11 @@ def test_token_subject_judgement():
     from src.gateway.policy import require_human_principal
 
     ok = SimpleNamespace(sub=" human:alice ", metadata={"kind": "human"})
-    assert require_human_principal(ok) == "alice"
+    # Identity form human:<principal> is preserved (grant/admin
+    # surfaces compare against identity ids); bare stays bare.
+    assert require_human_principal(ok) == "human:alice"
+    bare = SimpleNamespace(sub=" alice ", metadata={"kind": "human"})
+    assert require_human_principal(bare) == "alice"
     for sub in ({"k": "SECRET"}, "role:admin", "bad\nsub", "x" * 200, 123):
         p = SimpleNamespace(sub=sub, metadata={"kind": "human"})
         with pytest.raises(HTTPException) as ei:

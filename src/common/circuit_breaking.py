@@ -48,6 +48,7 @@ class _Excluded(Exception):
 _registry: "weakref.WeakSet[BreakerCore]" = weakref.WeakSet()
 _registry_lock = threading.Lock()
 
+
 def _state_name(state: Any) -> str:
     return _cv.judged_state(state)
 

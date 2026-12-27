@@ -405,7 +405,14 @@ def _human_claims(payload) -> tuple[str, dict]:
     # principal-check-d: token sub judged by the single authority;
     # a container/role:/garbage sub never becomes a repr principal,
     # human: spellings canonicalise.
-    subject = principal_or_none(getattr(payload, "sub", None))
+    raw_subject = getattr(payload, "sub", None)
+    subject = principal_or_none(raw_subject)
+    if subject and isinstance(raw_subject, str) \
+            and raw_subject.strip().startswith("human:"):
+        # Identity ids are human:<principal> (identity kernel);
+        # judgement canonicalises garbage/spelling, never strips
+        # the identity form grants/admin surfaces compare against.
+        subject = f"human:{subject}"
     if not subject:
         raise HTTPException(
             status_code=401,

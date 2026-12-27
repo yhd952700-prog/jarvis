@@ -160,6 +160,9 @@ class StubTransport:
             p["data"] = {"viewer": _universal(), "me": _universal(),
                          "teams": {"nodes": []}, "boards": [],
                          "organizations": [], "users": {"nodes": []}}
+        if "api.clickup.com" in url:
+            # ClickUp user id is numeric in the real API shape.
+            p["user"] = {**_universal(), "id": 12345}
         if "wp-json" in url:
             # WordPress users/me: numeric id, plain-string name.
             p["id"] = 1

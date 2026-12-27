@@ -264,6 +264,9 @@ class ClickUpAdapter(BaseIntegrationAdapter):
     # ------------------------------------------------------------------
 
     def connect(self) -> bool:
+        # Local credential preflight (base authority): missing
+        # credentials are a human AuthenticationError, no network.
+        self._validate_credentials()
         self._status = ConnectionStatus.CONNECTING
         self._logger.info("Connecting to ClickUp API...")
 

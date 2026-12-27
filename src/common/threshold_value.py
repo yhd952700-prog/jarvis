@@ -27,6 +27,7 @@ Alert-rule adapter (rule-check), monitor thresholds
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Mapping
 from typing import Any, Dict, List, Optional
 
@@ -45,6 +46,7 @@ __all__ = [
 ]
 
 _MAX_COUNT = 1_000_000_000
+_DECIMAL_TEXT = re.compile(r"-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?")
 
 
 def judged_threshold_space(value: Any) -> Optional[str]:
@@ -96,11 +98,20 @@ def threshold_count_or_none(value: Any) -> Optional[int]:
 def threshold_number_or_none(value: Any) -> Optional[float]:
     """None or a finite real number; garbage reads None.
 
-    Callers that must distinguish a judged ``None`` from
-    garbage check the raw value is ``None`` first.
+    The TS core verdicts carry roundDecimal text (``"3.7"``),
+    so a strict bounded decimal string is the real shape;
+    anything else textual (nan/inf/underscore/space/container)
+    reads None. Callers that must distinguish a judged
+    ``None`` from garbage check the raw value is ``None`` first.
     """
     if value is None:
         return None
+    if isinstance(value, str):
+        # roundDecimal expands huge finite doubles in full
+        # (~310 chars); cap stays bounded above that.
+        if len(value) > 512 or not _DECIMAL_TEXT.fullmatch(value):
+            return None
+        value = float(value)
     if isinstance(value, bool) \
             or not isinstance(value, (int, float)):
         return None

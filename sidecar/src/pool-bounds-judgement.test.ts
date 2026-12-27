@@ -31,7 +31,7 @@ test("sentinel and malformed kinds fall back bounded", () => {
   }
   assert.deepEqual(
     call({ kind: "invalid", workers: null, default: "3", cap: "32" }),
-    { workers: "1" });
+    { workers: "3" });
   assert.deepEqual(
     call({ kind: "value", workers: "0", default: "4", cap: "32" }),
     { workers: "4" });

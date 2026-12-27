@@ -16,12 +16,23 @@ def _def(**kw):
 
 def test_garbage_definition_rejected():
     r = ErrorCodeRegistry()
-    for bad in (_def(code=["secret"]), _def(code=""), _def(code="has space"),
-                _def(category="auth"), _def(severity="high"),
-                _def(http_status="401"), _def(http_status=True),
-                _def(http_status=99), _def(http_status=1000),
-                _def(retryable="false"), _def(message_template={"s": 1}),
-                _def(description=["x"])):
+    # Construction judgement (definition-check): garbage code
+    # refuses at construction, never rides into the registry.
+    for kw in (dict(code=["secret"]), dict(code=""),
+               dict(code="has space")):
+        with pytest.raises(ValueError):
+            _def(**kw)
+    # Post-construction tampering: register re-judges every
+    # field and refuses garbage (registry-check-c contract).
+    for field, value in (("category", "auth"), ("severity", "high"),
+                         ("http_status", "401"),
+                         ("http_status", True), ("http_status", 99),
+                         ("http_status", 1000),
+                         ("retryable", "false"),
+                         ("message_template", {"s": 1}),
+                         ("description", ["x"])):
+        bad = _def()
+        setattr(bad, field, value)
         with pytest.raises(ValueError):
             r.register(bad)
     with pytest.raises(ValueError):
@@ -33,8 +44,10 @@ def test_register_many_shape():
     r = ErrorCodeRegistry()
     with pytest.raises(ValueError):
         r.register_many("ABC")
+    tampered = _def(code="AUTH_Y")
+    tampered.http_status = "x"
     with pytest.raises(ValueError):
-        r.register_many([_def(), _def(code="AUTH_Y", http_status="x")])
+        r.register_many([_def(), tampered])
     assert r.count == 0  # atomic: no partial registration
     r.register_many([_def(), _def(code="AUTH_Y")])
     assert r.count == 2

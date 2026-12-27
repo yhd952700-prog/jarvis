@@ -127,6 +127,9 @@ def test_tumbling_window_equivalence_and_negative_fails_closed():
         (9, 9, 9.0, 1),
     ]
 
-    bad = WindowedAggregator("v", window_type="tumbling", window_size=-3, agg_func="sum")
-    with pytest.raises(ChunkingError):
-        bad.aggregate(records, PipelineContext())
+    # Invalid window config fails fast at construction
+    # (aggregation-check), never fabricates windows.
+    from src.pipelines.base import PipelineError
+
+    with pytest.raises(PipelineError):
+        WindowedAggregator("v", window_type="tumbling", window_size=-3, agg_func="sum")
