@@ -635,8 +635,10 @@ def _judge_projects(
     batch: list[tuple[dict[str, Any], list[dict[str, Any]], bool]],
     *, sort: bool,
 ) -> dict[str, Any]:
+    from src.common.summary_value import project_verdict_or_none
     from src.dual_engine.project_summary import (
-        GLOBAL_SPACE, ProjectSummaryRefusalError, judge)
+        GLOBAL_SPACE, ProjectSummaryContractError,
+        ProjectSummaryRefusalError, judge)
 
     params = {
         "sort": sort,
@@ -652,7 +654,25 @@ def _judge_projects(
         ],
     }
     try:
-        return judge("summarize", GLOBAL_SPACE, params)
+        plan = judge("summarize", GLOBAL_SPACE, params)
+        # project-check: verdict refill was unjudged -- order /
+        # artifact / output indices wrapped to another goal's
+        # files, fake counts and a container last_activity
+        # rode. Only a TS-shaped verdict lining up with the
+        # local batch facts refills; garbage fail-closed.
+        shape = [{
+            "preview": preview,
+            "artifact_counts": [
+                len(list(item.get("artifacts"))) if isinstance(
+                    item.get("artifacts"),
+                    (list, tuple, set, frozenset, dict, str)) else 0
+                for item in goals],
+        } for _project, goals, preview in batch]
+        judged = project_verdict_or_none(plan, shape)
+        if judged is None:
+            raise ProjectSummaryContractError(
+                "project summary core refused: malformed verdict")
+        return judged
     except ProjectSummaryRefusalError as exc:
         if exc.reason.startswith("python_error:"):
             error_type = exc.reason.split(":", 1)[1]
