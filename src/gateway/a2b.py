@@ -821,13 +821,12 @@ def verify_approval_before_action(
         # of a valid approval window.
 
         def _ts(value: Any) -> Optional[float]:
-            try:
-                parsed = float(value) if value is not None else None
-            except (TypeError, ValueError):
-                return None
-            if parsed is not None and parsed != parsed:  # NaN
-                return None
-            return parsed
+            # Finite number only: inf/bool/string timestamps are
+            # malformed, never a never-expiring approval (and inf
+            # must not crash the checked-list rendering below).
+            from src.common.expiry_value import epoch_or_none
+
+            return epoch_or_none(value)
 
         created = _ts(approval.get("created_at"))
         if approval.get("created_at") is not None and created is None:

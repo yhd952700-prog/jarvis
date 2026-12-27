@@ -42,6 +42,22 @@ from dataclasses import dataclass
 from typing import Any, Callable, Optional, Sequence, Tuple
 import contextvars  # noqa: E402  (placed late only for readability; imported at module load)
 
+from src.common.expiry_value import positive_ttl_or_none
+
+
+def _judged_ttl(ttl_sec):
+    judged = positive_ttl_or_none(ttl_sec)
+    if judged is None:
+        raise ValueError('ttl_sec must be a positive finite number')
+    return judged
+
+
+def _judged_heartbeat(timeout):
+    judged = positive_ttl_or_none(timeout)
+    if judged is None:
+        raise ValueError('heartbeat_timeout must be positive finite')
+    return judged
+
 
 # Fence (denial) event counter -- fail-closed observability.
 _FENCE_DENIALS = 0
@@ -320,15 +336,17 @@ class InMemoryExecutorLease(ExecutorLease):
         self._consumed: set = set()
         self._global_token: int = 0
         self._global_epoch: int = 0
-        self._heartbeat_timeout = heartbeat_timeout
+        self._heartbeat_timeout = _judged_heartbeat(heartbeat_timeout)
 
     def acquire(self, executor_id, owner, ttl_sec, granted_capabilities, boot_gen=None, my_last_token=None):
+        ttl_sec = _judged_ttl(ttl_sec)
         with self._lock:
             return self._acquire_locked(
                 executor_id, owner, ttl_sec, granted_capabilities, boot_gen, my_last_token
             )
 
     def acquire_within(self, executor_id, owner, ttl_sec, granted_capabilities, boot_gen=None, my_last_token=None):
+        ttl_sec = _judged_ttl(ttl_sec)
         with self._lock:
             return self._acquire_locked(
                 executor_id, owner, ttl_sec, granted_capabilities, boot_gen, my_last_token
@@ -433,6 +451,7 @@ class InMemoryExecutorLease(ExecutorLease):
                 row["last_heartbeat_at"] = time.time()
 
     def renew(self, executor_id, token, ttl_sec):
+        ttl_sec = _judged_ttl(ttl_sec)
         with self._lock:
             row = self._leases.get(executor_id)
             if row is not None and row["token"] == token:
@@ -510,10 +529,11 @@ class SqliteExecutorLease(ExecutorLease):
 
     def __init__(self, conn: sqlite3.Connection, heartbeat_timeout: float = 60.0) -> None:
         self._conn = conn
-        self._heartbeat_timeout = heartbeat_timeout
+        self._heartbeat_timeout = _judged_heartbeat(heartbeat_timeout)
         conn.executescript(_FENCE_SCHEMA)
 
     def acquire(self, executor_id, owner, ttl_sec, granted_capabilities, boot_gen=None, my_last_token=None):
+        ttl_sec = _judged_ttl(ttl_sec)
         if self._conn.in_transaction:
             raise sqlite3.OperationalError("cannot start a transaction within a transaction")
         self._conn.execute("BEGIN IMMEDIATE")
@@ -528,6 +548,7 @@ class SqliteExecutorLease(ExecutorLease):
             raise
 
     def acquire_within(self, executor_id, owner, ttl_sec, granted_capabilities, boot_gen=None, my_last_token=None):
+        ttl_sec = _judged_ttl(ttl_sec)
         # Caller holds the write transaction (e.g. the audit append's BEGIN IMMEDIATE).
         return self._acquire_within_locked(
             executor_id, owner, ttl_sec, granted_capabilities, boot_gen, my_last_token
@@ -682,6 +703,7 @@ class SqliteExecutorLease(ExecutorLease):
             self._conn.commit()
 
     def renew(self, executor_id, token, ttl_sec):
+        ttl_sec = _judged_ttl(ttl_sec)
         own = not self._conn.in_transaction
         try:
             if own:

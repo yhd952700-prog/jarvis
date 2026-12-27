@@ -32,6 +32,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from src.common.base64_codec import b64_decode
+from src.common.expiry_value import license_expiry, today_or_none
 
 #: 演示公钥（Ed25519, base64）。商业发布前替换为正式公钥。
 DEMO_PUBLIC_KEY_B64 = "5cHYks0CxSR7+BF+S/85AFVMuUx7sB3AQX8veCBuY4g="
@@ -62,7 +63,9 @@ def issue_license(
         "edition": str(edition),
         "issued_at": issued_at or date.today().isoformat(),
         "expires_at": expires_at,
-        "features": list(features or []),
+        # Bare string is one feature, never per-character split.
+        "features": [features] if isinstance(features, str)
+        else list(features or []),
         "nonce": secrets.token_hex(8),
     }
     payload["signature"] = base64.b64encode(key.sign(_canonical(payload))).decode("ascii")
@@ -205,12 +208,15 @@ def verify_license_payload(
             "nonce": payload.get("nonce"),
         }
     expires = payload.get("expires_at")
-    if expires:
-        try:
-            expiry_date = date.fromisoformat(str(expires))
-        except ValueError:
+    kind, expiry_date = license_expiry(expires)
+    if kind == "invalid":
+        return {"status": "invalid", "reason": "到期日格式不对"}
+    if kind == "dated":
+        judged_today = today_or_none(today) if today is not None \
+            else date.today()
+        if judged_today is None:
             return {"status": "invalid", "reason": "到期日格式不对"}
-        if (today or date.today()) > expiry_date:
+        if judged_today > expiry_date:
             return {
                 "status": "expired",
                 "reason": f"许可证已于 {expires} 到期",

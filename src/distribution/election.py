@@ -23,6 +23,10 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional
 
+from src.common.expiry_value import (
+    finite_number_or_none,
+    positive_duration_ms_or_none,
+)
 from src.distribution.coordination import (
     DistributedLease,
     FencingToken,
@@ -56,9 +60,19 @@ class LeaderElection:
             session_ttl: 兼容旧签名；存活性由租约到期决定，不再单独使用。
             lease: 注入的租约（测试用）。默认取协调层的 ``leader-election``。
         """
-        self.lease_duration = lease_duration
-        self.renewal_deadline = renewal_deadline
-        self.session_ttl = session_ttl
+        # NaN/inf/negative/bool/string durations would install a
+        # never-expiring (or crashing) leader; refuse at construct.
+        judged_lease = positive_duration_ms_or_none(lease_duration)
+        judged_renewal = positive_duration_ms_or_none(renewal_deadline)
+        judged_session = positive_duration_ms_or_none(session_ttl)
+        if judged_lease is None or judged_renewal is None \
+                or judged_session is None:
+            raise ValueError(
+                "lease_duration/renewal_deadline/session_ttl must be "
+                "positive finite milliseconds")
+        self.lease_duration = judged_lease
+        self.renewal_deadline = judged_renewal
+        self.session_ttl = judged_session
 
         # Election state
         self._is_leader = False
@@ -84,7 +98,7 @@ class LeaderElection:
 
     def start_election(self, contestant_id: str) -> bool:
         """参选。拿到租约即成为 leader，否则返回 ``False``。"""
-        if not contestant_id:
+        if not isinstance(contestant_id, str) or not contestant_id.strip():
             raise ValueError("contestant_id must be a non-empty string")
         with self._lock:
             self._candidates[contestant_id] = {
@@ -186,7 +200,8 @@ class LeaderElection:
                 return False
             if contestant_id is not None and contestant_id != self._leader_id:
                 return False
-            expired = time.time() >= self._expires_at
+            judged_expiry = finite_number_or_none(self._expires_at)
+            expired = judged_expiry is None or time.time() >= judged_expiry
             if not expired and self._lease.validate(self._leader_id, self._token):
                 return True
         # 退位必须**在锁外**做：_demote() 会停续租线程，而那个线程可能正等着
