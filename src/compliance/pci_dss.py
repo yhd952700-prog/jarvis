@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Optional
 
+from src.common.compliance_value import compliance_id, compliance_optional_text
+
 
 # ---------------------------------------------------------------------------
 # Enums
@@ -452,8 +454,14 @@ class PciDssControls:
         self, requirement_id: str, details: str = "", evidence: Optional[str] = None
     ) -> bool:
         """Mark a requirement as implemented."""
-        control = self._controls.get(requirement_id)
+        rid = compliance_id(requirement_id)
+        control = self._controls.get(rid) if rid else None
         if control is None:
+            return False
+        try:
+            details = compliance_optional_text(details, "details")
+            evidence = compliance_optional_text(evidence, "evidence")
+        except ValueError:
             return False
         control.implemented = True
         control.implementation_details = details

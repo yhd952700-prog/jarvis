@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, ClassVar, Optional
 
+from src.common.compliance_value import compliance_id, compliance_optional_text
+
 from .breach import BreachDeadlineMixin, BreachWindowMixin
 
 
@@ -848,8 +850,14 @@ class SecurityRuleChecker:
         self, control_id: str, evidence: str = "", implementation: Optional[str] = None
     ) -> bool:
         """Mark a control as implemented with evidence."""
-        control = self._controls.get(control_id)
+        cid = compliance_id(control_id)
+        control = self._controls.get(cid) if cid else None
         if control is None:
+            return False
+        try:
+            evidence = compliance_optional_text(evidence, "evidence")
+            compliance_optional_text(implementation, "implementation")
+        except ValueError:
             return False
         control["implemented"] = True
         if evidence:

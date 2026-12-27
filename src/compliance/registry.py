@@ -15,6 +15,17 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Optional
 
+from src.common.compliance_value import (
+    compliance_approved,
+    compliance_control_ids,
+    compliance_enum,
+    compliance_id,
+    compliance_limit,
+    compliance_optional_text,
+    compliance_priority,
+    compliance_text,
+    valid_enum_member,
+)
 from src.common.listeners import ListenerRegistryMixin
 
 
@@ -189,14 +200,23 @@ class ComplianceRegistry(ListenerRegistryMixin):
 
     def register_framework(self, framework: ComplianceFramework) -> None:
         """Register a compliance framework as active."""
-        self._set_framework(framework, active=True)
+        self._set_framework(
+            compliance_enum(framework, ComplianceFramework, "framework"),
+            active=True)
 
     def unregister_framework(self, framework: ComplianceFramework) -> None:
         """Unregister a compliance framework."""
-        self._set_framework(framework, active=False)
+        self._set_framework(
+            compliance_enum(framework, ComplianceFramework, "framework"),
+            active=False)
 
     def is_framework_active(self, framework: ComplianceFramework) -> bool:
         """Check if a framework is active."""
+        try:
+            framework = compliance_enum(
+                framework, ComplianceFramework, "framework")
+        except ValueError:
+            return False
         return self._frameworks.get(framework, False)
 
     def list_active_frameworks(self) -> list[ComplianceFramework]:
@@ -217,15 +237,25 @@ class ComplianceRegistry(ListenerRegistryMixin):
         owner: Optional[str] = None,
     ) -> ComplianceControl:
         """Register a compliance control."""
+        cid = compliance_id(control_id)
+        if cid is None:
+            raise ValueError("invalid compliance control_id")
+        if cid in self._controls:
+            # Re-registering must not wipe collected evidence linkage.
+            raise ValueError("duplicate compliance control_id")
+        control_id = cid
+        framework = compliance_enum(framework, ComplianceFramework,
+                                    "framework")
         control = ComplianceControl(
             control_id=control_id,
-            title=title,
-            description=description,
+            title=compliance_text(title, "title"),
+            description=compliance_optional_text(description, "description"),
             framework=framework,
-            framework_control_id=framework_control_id,
-            category=category,
-            priority=priority,
-            owner=owner,
+            framework_control_id=compliance_text(
+                framework_control_id, "framework_control_id"),
+            category=compliance_optional_text(category, "category"),
+            priority=compliance_priority(priority),
+            owner=compliance_id(owner),
         )
         self._controls[control_id] = control
         self._log_activity("control_registered", {"control_id": control_id, "framework": framework.value})
@@ -233,7 +263,8 @@ class ComplianceRegistry(ListenerRegistryMixin):
 
     def get_control(self, control_id: str) -> Optional[ComplianceControl]:
         """Get a control by ID."""
-        return self._controls.get(control_id)
+        cid = compliance_id(control_id)
+        return self._controls.get(cid) if cid else None
 
     def list_controls(
         self,
@@ -258,8 +289,13 @@ class ComplianceRegistry(ListenerRegistryMixin):
         self, control_id: str, status: ControlStatus, details: str = ""
     ) -> bool:
         """Update a control's implementation status."""
-        control = self._controls.get(control_id)
+        control = self.get_control(control_id)
         if control is None:
+            return False
+        try:
+            status = compliance_enum(status, ControlStatus, "status")
+            details = compliance_optional_text(details, "details")
+        except ValueError:
             return False
         control.status = status
         control.last_updated = time.time()
@@ -273,8 +309,9 @@ class ComplianceRegistry(ListenerRegistryMixin):
 
     def set_control_owner(self, control_id: str, owner: str) -> bool:
         """Assign an owner to a control."""
-        control = self._controls.get(control_id)
-        if control is None:
+        control = self.get_control(control_id)
+        owner = compliance_id(owner)
+        if control is None or owner is None:
             return False
         control.owner = owner
         control.last_updated = time.time()
@@ -284,8 +321,9 @@ class ComplianceRegistry(ListenerRegistryMixin):
 
     def map_controls(self, control_id_1: str, control_id_2: str) -> bool:
         """Create a bidirectional mapping between two controls."""
-        c1 = self._controls.get(control_id_1)
-        c2 = self._controls.get(control_id_2)
+        c1 = self.get_control(control_id_1)
+        c2 = self.get_control(control_id_2)
+        control_id_1, control_id_2 = compliance_id(control_id_1), compliance_id(control_id_2)
         if c1 is None or c2 is None:
             return False
 
@@ -304,7 +342,7 @@ class ComplianceRegistry(ListenerRegistryMixin):
         self, control_id: str, target_framework: Optional[ComplianceFramework] = None
     ) -> list[ComplianceControl]:
         """Get controls mapped to the given control, optionally filtered by framework."""
-        control = self._controls.get(control_id)
+        control = self.get_control(control_id)
         if control is None:
             return []
 
@@ -341,16 +379,19 @@ class ComplianceRegistry(ListenerRegistryMixin):
         collected_by: str = "",
     ) -> EvidenceRecord:
         """Add evidence for one or more controls."""
+        title = compliance_text(title, "title")
         evidence = EvidenceRecord(
             evidence_id=str(uuid.uuid4()),
             title=title,
-            description=description,
-            evidence_type=evidence_type,
+            description=compliance_optional_text(description, "description"),
+            evidence_type=compliance_optional_text(
+                evidence_type, "evidence_type"),
             status=EvidenceStatus.COLLECTED,
-            control_ids=control_ids or [],
+            control_ids=compliance_control_ids(control_ids),
             collected_at=time.time(),
-            collected_by=collected_by,
-            location=location,
+            collected_by=compliance_optional_text(
+                collected_by, "collected_by"),
+            location=compliance_optional_text(location, "location"),
         )
         self._evidence[evidence.evidence_id] = evidence
 
@@ -371,7 +412,8 @@ class ComplianceRegistry(ListenerRegistryMixin):
 
     def get_evidence(self, evidence_id: str) -> Optional[EvidenceRecord]:
         """Get evidence by ID."""
-        return self._evidence.get(evidence_id)
+        eid = compliance_id(evidence_id)
+        return self._evidence.get(eid) if eid else None
 
     def list_evidence(
         self,
@@ -381,23 +423,37 @@ class ComplianceRegistry(ListenerRegistryMixin):
     ) -> list[EvidenceRecord]:
         """List evidence with optional filters."""
         evidence = list(self._evidence.values())
-        if control_id:
-            evidence = [e for e in evidence if control_id in e.control_ids]
-        if status:
-            evidence = [e for e in evidence if e.status == status]
-        if evidence_type:
-            evidence = [e for e in evidence if e.evidence_type == evidence_type]
+        if control_id is not None:
+            cid = compliance_id(control_id)
+            if cid is None:
+                return []
+            evidence = [e for e in evidence
+                        if cid in compliance_control_ids(e.control_ids)]
+        if status is not None:
+            try:
+                status = compliance_enum(status, EvidenceStatus, "status")
+            except ValueError:
+                return []
+            evidence = [e for e in evidence if e.status is status]
+        if evidence_type is not None:
+            etype = compliance_optional_text(evidence_type, "evidence_type") \
+                if isinstance(evidence_type, str) else None
+            if not etype:
+                return []
+            evidence = [e for e in evidence if e.evidence_type == etype]
         return evidence
 
     def review_evidence(self, evidence_id: str, reviewer: str, approved: bool) -> bool:
         """Review evidence and mark as approved or rejected."""
-        evidence = self._evidence.get(evidence_id)
-        if evidence is None:
+        evidence = self.get_evidence(evidence_id)
+        reviewer = compliance_id(reviewer)
+        if evidence is None or reviewer is None:
             return False
         evidence.reviewer = reviewer
         evidence.reviewed_at = time.time()
         evidence.status = (
-            EvidenceStatus.APPROVED if approved else EvidenceStatus.NEEDED
+            EvidenceStatus.APPROVED if compliance_approved(approved)
+            else EvidenceStatus.NEEDED
         )
         return True
 
@@ -407,6 +463,10 @@ class ComplianceRegistry(ListenerRegistryMixin):
         """Identify all compliance gaps (non-implemented controls)."""
         gaps = []
         for control in self._controls.values():
+            if not valid_enum_member(control.status, ControlStatus):
+                continue  # tampered row: never crash, never invent a gap
+            if not valid_enum_member(control.framework, ComplianceFramework):
+                continue
             if control.status in (ControlStatus.NOT_STARTED, ControlStatus.FAILED):
                 gap = GapFinding(
                     gap_id=str(uuid.uuid4()),
@@ -416,7 +476,7 @@ class ComplianceRegistry(ListenerRegistryMixin):
                     severity=control.priority if control.priority in ("high", "critical") else "medium",
                     remediation_steps=[
                         f"Implement control: {control.title}",
-                        f"Review requirements: {control.description[:100]}",
+                        f"Review requirements: {str(control.description)[:100]}",
                         "Collect evidence of implementation",
                     ],
                     owner=control.owner,
@@ -433,25 +493,30 @@ class ComplianceRegistry(ListenerRegistryMixin):
         remediation_steps: Optional[list[str]] = None,
     ) -> GapFinding:
         """Manually add a gap finding."""
-        control = self._controls.get(control_id)
-        framework = control.framework if control else ComplianceFramework.GDPR
-
+        control = self.get_control(control_id)
+        cid = compliance_id(control_id)
+        if cid is None:
+            raise ValueError("invalid compliance control_id")
+        framework = control.framework if control and valid_enum_member(
+            control.framework, ComplianceFramework) else ComplianceFramework.GDPR
         gap = GapFinding(
             gap_id=str(uuid.uuid4()),
-            control_id=control_id,
+            control_id=cid,
             framework=framework,
-            description=description,
-            severity=severity,
-            remediation_steps=remediation_steps or [],
+            description=compliance_text(description, "description"),
+            severity=compliance_priority(severity),
+            remediation_steps=compliance_control_ids(remediation_steps),
         )
         self._gaps[gap.gap_id] = gap
         return gap
 
     def close_gap(self, gap_id: str) -> bool:
         """Close a gap as resolved."""
-        gap = self._gaps.get(gap_id)
+        gid = compliance_id(gap_id)
+        gap = self._gaps.get(gid) if gid else None
         if gap is None:
             return False
+        gap_id = gid
         gap.status = "closed"
         gap.closed_at = time.time()
         self._log_activity("gap_closed", {"gap_id": gap_id})
@@ -478,11 +543,23 @@ class ComplianceRegistry(ListenerRegistryMixin):
         Returns:
             ComplianceReport with status summary.
         """
-        target_frameworks = frameworks or self.list_active_frameworks()
+        if frameworks is None:
+            target_frameworks = self.list_active_frameworks()
+        else:
+            raw = [frameworks] if isinstance(
+                frameworks, (str, ComplianceFramework)) else frameworks
+            if not isinstance(raw, (list, tuple)):
+                raise ValueError("invalid compliance frameworks")
+            target_frameworks = []
+            for fw in raw:
+                judged = compliance_enum(fw, ComplianceFramework, "framework")
+                if judged not in target_frameworks:
+                    target_frameworks.append(judged)
 
         controls = [
             c for c in self._controls.values()
-            if c.framework in target_frameworks
+            if valid_enum_member(c.framework, ComplianceFramework)
+            and c.framework in target_frameworks
         ]
 
         total = len(controls)
@@ -490,6 +567,8 @@ class ComplianceRegistry(ListenerRegistryMixin):
         # Count by status
         by_status: dict[str, int] = {}
         for control in controls:
+            if not valid_enum_member(control.status, ControlStatus):
+                continue  # tampered status never counts as implemented
             status_key = control.status.value
             by_status[status_key] = by_status.get(status_key, 0) + 1
 
@@ -499,18 +578,20 @@ class ComplianceRegistry(ListenerRegistryMixin):
             fw_controls = [c for c in controls if c.framework == fw]
             implemented = sum(
                 1 for c in fw_controls
-                if c.status in (ControlStatus.IMPLEMENTED, ControlStatus.CERTIFIED, ControlStatus.EVIDENCE_COLLECTED)
+                if valid_enum_member(c.status, ControlStatus) and c.status in (ControlStatus.IMPLEMENTED, ControlStatus.CERTIFIED, ControlStatus.EVIDENCE_COLLECTED)
             )
             by_framework[fw.value] = {
                 "total": len(fw_controls),
                 "implemented": implemented,
-                "in_progress": sum(1 for c in fw_controls if c.status == ControlStatus.IN_PROGRESS),
-                "not_started": sum(1 for c in fw_controls if c.status == ControlStatus.NOT_STARTED),
+                "in_progress": sum(1 for c in fw_controls if c.status is ControlStatus.IN_PROGRESS),
+                "not_started": sum(1 for c in fw_controls if c.status is ControlStatus.NOT_STARTED),
             }
 
         # Evidence status
         evidence_status_counts: dict[str, int] = {}
         for evidence in self._evidence.values():
+            if not valid_enum_member(evidence.status, EvidenceStatus):
+                continue  # tampered evidence status never counts
             key = evidence.status.value
             evidence_status_counts[key] = evidence_status_counts.get(key, 0) + 1
 
@@ -526,9 +607,9 @@ class ComplianceRegistry(ListenerRegistryMixin):
             if fw_controls:
                 implemented = sum(
                     1 for c in fw_controls
-                    if c.status in (ControlStatus.IMPLEMENTED, ControlStatus.CERTIFIED, ControlStatus.EVIDENCE_COLLECTED)
+                    if valid_enum_member(c.status, ControlStatus) and c.status in (ControlStatus.IMPLEMENTED, ControlStatus.CERTIFIED, ControlStatus.EVIDENCE_COLLECTED)
                 )
-                in_progress = sum(1 for c in fw_controls if c.status == ControlStatus.IN_PROGRESS)
+                in_progress = sum(1 for c in fw_controls if c.status is ControlStatus.IN_PROGRESS)
                 score = ((implemented + 0.5 * in_progress) / len(fw_controls)) * 100
                 framework_scores[fw.value] = round(score, 1)
 
@@ -550,8 +631,9 @@ class ComplianceRegistry(ListenerRegistryMixin):
             )
         evidence_needed = sum(
             1 for c in controls
-            if c.status in (ControlStatus.IMPLEMENTED, ControlStatus.IN_PROGRESS)
-            and not c.evidence_ids
+            if valid_enum_member(c.status, ControlStatus)
+            and c.status in (ControlStatus.IMPLEMENTED, ControlStatus.IN_PROGRESS)
+            and not compliance_control_ids(c.evidence_ids)
         )
         if evidence_needed > 0:
             recommendations.append(
@@ -594,10 +676,12 @@ class ComplianceRegistry(ListenerRegistryMixin):
         # Upcoming deadlines (gap target dates)
         deadlines = []
         for gap in self._gaps.values():
-            if gap.status == "open" and gap.target_date:
+            if gap.status == "open" and isinstance(
+                    gap.target_date, (int, float)) and not isinstance(
+                    gap.target_date, bool):
                 deadlines.append({
                     "gap_id": gap.gap_id,
-                    "description": gap.description[:50],
+                    "description": str(gap.description)[:50],
                     "target_date": gap.target_date,
                     "severity": gap.severity,
                 })
@@ -643,4 +727,5 @@ class ComplianceRegistry(ListenerRegistryMixin):
 
     def get_activity_log(self, limit: int = 50) -> list[dict[str, Any]]:
         """Get recent activity log entries."""
-        return self._activity_log[-limit:]
+        limit = compliance_limit(limit)
+        return self._activity_log[-limit:] if limit else []
