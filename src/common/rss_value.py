@@ -35,7 +35,15 @@ from src.common.failure_value import (
 )
 
 __all__ = [
+    "rss_display_text",
+    "rss_enabled_or_none",
     "rss_envelope_space",
+    "rss_fetch_shape_or_none",
+    "rss_interval_or_none",
+    "rss_ledger_or_none",
+    "rss_link_or_empty",
+    "rss_text_or_none",
+    "rss_validator_or_none",
     "rss_error_parts",
     "rss_method_or_none",
     "rss_params_or_none",
@@ -427,3 +435,211 @@ def rss_status_verdict_or_none(
         return v if v.get("latest_at_from") == expect_from \
             else None
     return None
+
+
+# ---------------------------------------------------------------------------
+# Subscription residual shapes (rss-check 2026-12-27): the write
+# face stringified containers into the ledger (name repr with
+# secret fields), enabled="false" read enabled, float intervals
+# truncated, evil str hooks echoed secrets, the ledger accepted
+# duplicate keys (later wins, subscriptions silently dropped),
+# NaN constants and secret extra keys riding list/status/save,
+# garbage fetcher results crashed the caller or stored a
+# container etag repr, and feed links/titles kept control and
+# bidi characters. Only exact bounded shapes pass now.
+# ---------------------------------------------------------------------------
+
+import json as _json
+import math as _math
+import unicodedata as _unicodedata
+from urllib.parse import urljoin as _urljoin
+from urllib.parse import urlparse as _urlparse
+
+_MAX_LEDGER_CHARS = 64 * 1024 * 1024
+_LEDGER_FIELDS = {
+    "subscriptions": {
+        "id": "text", "space_id": "text", "name": "text",
+        "url": "text", "interval_seconds": "int",
+        "enabled": "bool", "created_at": "number",
+        "last_fetch_at": "number", "last_status": "text",
+        "last_error": "text", "consecutive_failures": "int",
+        "etag": "text", "last_modified": "text"},
+    "entries": {
+        "id": "text", "key": "text", "link_key": "text",
+        "space_id": "text", "subscription_id": "text",
+        "source_name": "text", "title": "text", "link": "text",
+        "summary": "text", "published_at": "number",
+        "fetched_at": "number"},
+    "seen_keys": {
+        "space_id": "text", "subscription_id": "text",
+        "key": "text", "link_key": "text"},
+}
+
+
+def _bad_char(ch: str, *, whitespace: bool = False) -> bool:
+    if ch in ("\u200c", "\u200d"):  # ZWNJ/ZWJ are legitimate
+        return False
+    category = _unicodedata.category(ch)
+    if category in ("Cf", "Zl", "Zp", "Cs"):
+        return True
+    if category == "Cc" and not (whitespace and ch in "\t\n\r"):
+        return True
+    return False
+
+
+def rss_text_or_none(value: Any, max_len: int = 8192,
+                     *, whitespace: bool = False) -> Optional[str]:
+    """Exact bounded text only; subclasses/hooks never run."""
+    if type(value) is not str or len(value) > max_len:
+        return None
+    if any(_bad_char(ch, whitespace=whitespace) for ch in value):
+        return None
+    return value
+
+
+def rss_display_text(value: Any, limit: int = 500) -> str:
+    """Feed display text: plain copy, spoofing chars removed."""
+    if not isinstance(value, str):
+        return ""
+    text = str.__str__(value)
+    text = "".join(
+        " " if _bad_char(ch, whitespace=True) else ch
+        for ch in text)
+    return " ".join(text.split())[:limit]
+
+
+def rss_enabled_or_none(value: Any) -> Optional[bool]:
+    # Legacy normalisation keeps exact bool / int 0/1; the
+    # dangerous shapes are false-strings and containers.
+    if type(value) is bool:
+        return value
+    if type(value) is int and value in (0, 1):
+        return bool(value)
+    return None
+
+
+def rss_interval_or_none(value: Any) -> Optional[int]:
+    # Legacy int() truncation of finite floats stays; bool,
+    # strings and containers refuse.
+    if type(value) is int:
+        return value
+    if type(value) is float and _math.isfinite(value):
+        return int(value)
+    return None
+
+
+def rss_validator_or_none(value: Any) -> Optional[str]:
+    text = rss_text_or_none(value, 512)
+    if text is None:
+        return None
+    cleaned = text.strip()
+    if not cleaned or any(ord(ch) < 0x20 or ord(ch) == 0x7F
+                           for ch in cleaned):
+        return None
+    return cleaned
+
+
+def rss_link_or_empty(raw: Any, base_url: Any = None) -> str:
+    link = rss_text_or_none(raw, 8192)
+    if link is None:
+        return ""
+    link = link.strip()
+    if link and type(base_url) is str and base_url:
+        link = _urljoin(base_url, link)
+    if len(link) > 2048 or "\\" in link:
+        return ""
+    if any(_bad_char(ch) or ord(ch) <= 0x20 for ch in link):
+        return ""
+    if _urlparse(link).scheme not in ("http", "https"):
+        return ""
+    return link
+
+
+def _ledger_field(kind: str, value: Any) -> Any:
+    if value is None:
+        return None
+    if kind == "text":
+        return rss_text_or_none(value)
+    if kind == "bool":
+        return value if type(value) is bool else None
+    if kind == "int":
+        return value if type(value) is int else None
+    if type(value) is int:
+        return value
+    if type(value) is float and _math.isfinite(value):
+        return value
+    return None
+
+
+def rss_ledger_or_none(text: Any) -> Optional[Dict[str, Any]]:
+    """Strict ledger parse; None = corrupt, preserve the file.
+
+    Duplicate keys and NaN/Infinity constants are ambiguous
+    and refuse; unknown top/row keys (secret-shaped included)
+    and wrong-typed fields drop on the read face.
+    """
+    if type(text) is not str or len(text) > _MAX_LEDGER_CHARS:
+        return None
+
+    def no_dupes(pairs):
+        out = {}
+        for key, value in pairs:
+            if key in out:
+                raise ValueError("duplicate key")
+            out[key] = value
+        return out
+
+    def no_constant(name):
+        raise ValueError("non-finite constant")
+
+    try:
+        raw = _json.loads(text, object_pairs_hook=no_dupes,
+                          parse_constant=no_constant)
+    except (ValueError, RecursionError):
+        return None
+    if type(raw) is not dict:
+        return None
+    state: Dict[str, Any] = {}
+    for section, fields in _LEDGER_FIELDS.items():
+        rows = raw.get(section, [])
+        if type(rows) is not list or len(rows) > 1000000:
+            return None
+        cleaned = []
+        for row in rows:
+            if type(row) is not dict:
+                return None
+            cleaned.append({
+                key: _ledger_field(kind, row[key])
+                for key, kind in fields.items() if key in row})
+        state[section] = cleaned
+    return state
+
+
+def rss_fetch_shape_or_none(fetched: Any) -> Optional[Dict[str, Any]]:
+    """Judge an injected/default fetcher result shape."""
+    try:
+        status = fetched.status
+        body = fetched.body
+        headers = fetched.headers
+        truncated = getattr(fetched, "truncated", False)
+    except Exception:  # noqa: BLE001 - garbage shape, neutral
+        return None
+    if type(status) is not int or not 100 <= status <= 599:
+        return None
+    if type(truncated) is not bool:
+        return None
+    if not isinstance(body, (bytes, bytearray)):
+        return None
+    if headers is None:
+        headers = {}
+    if type(headers) is not dict or len(headers) > 200:
+        return None
+    clean_headers = {}
+    for key, value in headers.items():
+        name = rss_text_or_none(key, 128)
+        val = rss_text_or_none(value, 4096)
+        if name is None or val is None:
+            continue
+        clean_headers[name.lower()] = val
+    return {"status": status, "body": bytes(body),
+            "headers": clean_headers, "truncated": truncated}

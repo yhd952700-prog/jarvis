@@ -63,7 +63,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urlparse
 
 from src.common.redirect_guard import CredentialSafeRedirectHandler
 from src.common.bool_value import parse_bool
@@ -134,13 +134,11 @@ def _interval_fact(value: Any,
                    errors: dict[str, BaseException]) -> dict[str, Any]:
     """Probe the legacy int() conversion; only the
     clamped value fact crosses IPC (exact in range)."""
-    try:
-        interval = int(value)
-    except (TypeError, ValueError):
+    from src.common.rss_value import rss_interval_or_none
+
+    interval = rss_interval_or_none(value)
+    if interval is None:
         errors["interval_probe"] = RssError("拉取间隔必须是秒数")
-        return {"interval_error": True, "interval_value": 0}
-    except BaseException as exc:  # noqa: BLE001 - TS selects
-        errors["interval_probe"] = exc
         return {"interval_error": True, "interval_value": 0}
     clamped = max(MIN_INTERVAL_SECONDS - 1,
                   min(interval, MAX_INTERVAL_SECONDS + 1))
@@ -204,20 +202,13 @@ def _load(path: Optional[Path] = None) -> dict[str, Any]:
         raise RssError(
             f"RSS 账本不可读（{type(exc).__name__}），已停止操作，"
             "原文件保留。") from exc
-    try:
-        raw = json.loads(text)
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+    from src.common.rss_value import rss_ledger_or_none
+
+    raw = rss_ledger_or_none(text)
+    if raw is None:
         raise RssError(
-            "RSS 账本已损坏（JSON 无法解析），已停止操作，"
-            "原文件保留待恢复。") from exc
-    if not isinstance(raw, dict):
-        raise RssError("RSS 账本已损坏（根节点不是对象），原文件保留。")
-    for key in ("subscriptions", "entries", "seen_keys"):
-        rows = raw.setdefault(key, [])
-        if not isinstance(rows, list) or any(
-                not isinstance(row, dict) for row in rows):
-            raise RssError(
-                f"RSS 账本已损坏（{key} 形状非法），原文件保留。")
+            "RSS 账本已损坏（JSON/形状非法），已停止操作，"
+            "原文件保留待恢复。")
     return raw
 
 
@@ -270,12 +261,13 @@ def _save(state: dict[str, Any], path: Optional[Path] = None) -> None:
 
 
 def _require_space(space_id: Any) -> str:
+    from src.common.rss_value import rss_text_or_none
+
     errors: dict[str, BaseException] = {}
-    space = ""
-    try:
-        space = str(space_id or "").strip()
-    except BaseException as exc:  # noqa: BLE001 - TS selects
-        errors["space_probe"] = exc
+    judged = rss_text_or_none(space_id, 256)
+    if judged is None and space_id not in (None, ""):
+        raise RssError("订阅必须带合法 space_id（fail-closed）")
+    space = (judged or "").strip()
     from src.dual_engine.rss_subscription_judgement import GLOBAL_SPACE
 
     verdict = _sub_judge(
@@ -308,7 +300,14 @@ def validate_feed_url(url: Any) -> str:
     localhost/回环/私网字面量任何端口一律拒：本地推理端口豁免
     是模型服务的口径，RSS 订阅（含重定向跳）不适用。
     """
-    value = str(url or "").strip()
+    from src.common.rss_value import rss_text_or_none
+
+    judged = rss_text_or_none(url, _MAX_URL_LENGTH)
+    if judged is None:
+        raise RssError("订阅源 URL 形状非法，已拒绝。")
+    value = judged.strip()
+    if "\\" in value:
+        raise RssError("订阅源地址包含非法字符，已拒绝。")
     if not value:
         raise RssError("订阅源 URL 不能为空")
     if len(value) > _MAX_URL_LENGTH:
@@ -360,8 +359,17 @@ def add_subscription(*, space_id: str, name: str, url: str,
                      enabled: bool = True,
                      path: Optional[Path] = None) -> dict[str, Any]:
     space = _require_space(space_id)
+    from src.common.rss_value import (
+        rss_enabled_or_none, rss_text_or_none)
+
+    enabled = rss_enabled_or_none(enabled)
+    if enabled is None:
+        raise RssError("订阅启用状态必须是真假值")
+    judged_name = rss_text_or_none(name, 4096, whitespace=True)
+    if judged_name is None:
+        raise RssError("订阅源名称形状非法")
     errors: dict[str, BaseException] = {}
-    cleaned_name = " ".join(str(name or "").split())
+    cleaned_name = " ".join(judged_name.split())
     clean_url, url_error = _url_fact(url, errors)
     fact = _interval_fact(interval_seconds, errors)
     verdict = _sub_judge(space, {
@@ -370,7 +378,7 @@ def add_subscription(*, space_id: str, name: str, url: str,
         "name_length": len(cleaned_name),
         "url_error": url_error,
         **fact,
-        "enabled": bool(enabled),
+        "enabled": enabled,
     }, errors)
     if verdict.get("action") == "refuse_name":
         raise RssError("订阅源必须有名称")
@@ -436,6 +444,10 @@ def list_subscriptions(*, space_id: str,
 
 def _find_sub(state: dict[str, Any], sub_id: str,
               space_id: Optional[str]) -> dict[str, Any]:
+    from src.common.rss_value import rss_text_or_none
+
+    if rss_text_or_none(sub_id, 256) is None:
+        raise RssError("订阅源不存在")
     rows = state["subscriptions"]
     from src.dual_engine.rss_subscription_judgement import envelope_space_id
 
@@ -458,12 +470,23 @@ def update_subscription(sub_id: str, *, space_id: str,
                         interval_seconds: Optional[int] = None,
                         enabled: Optional[bool] = None) -> dict[str, Any]:
     space = _require_space(space_id)
+    from src.common.rss_value import (
+        rss_enabled_or_none, rss_text_or_none)
+
+    if enabled is not None:
+        enabled = rss_enabled_or_none(enabled)
+        if enabled is None:
+            raise RssError("订阅启用状态必须是真假值")
+    judged_name = (
+        rss_text_or_none(name, 4096, whitespace=True)
+        if name is not None else "")
+    if judged_name is None:
+        raise RssError("订阅源名称形状非法")
     with _txn(path):
         state = _load(path)
         sub = _find_sub(state, sub_id, space)
         errors: dict[str, BaseException] = {}
-        cleaned_name = (
-            " ".join(str(name).split()) if name is not None else "")
+        cleaned_name = " ".join(judged_name.split())
         clean_url, url_error = (
             _url_fact(url, errors) if url is not None else ("", False))
         fact = (
@@ -480,7 +503,7 @@ def update_subscription(sub_id: str, *, space_id: str,
             "interval_present": interval_seconds is not None,
             **fact,
             "enabled_present": enabled is not None,
-            "enabled": bool(enabled) if enabled is not None else False,
+            "enabled": enabled if enabled is not None else False,
         }, errors)
         if verdict.get("action") == "refuse_name":
             raise RssError("订阅源必须有名称")
@@ -506,6 +529,10 @@ def update_subscription(sub_id: str, *, space_id: str,
 def delete_subscription(sub_id: str, *, space_id: str,
                         path: Optional[Path] = None) -> dict[str, Any]:
     space = _require_space(space_id)
+    from src.common.rss_value import rss_text_or_none
+
+    if rss_text_or_none(sub_id, 256) is None:
+        raise RssError("订阅源不存在")
     with _txn(path):
         state = _load(path)
         subs = state["subscriptions"]
@@ -814,8 +841,12 @@ _TAG_RE = re.compile(r"<[^>]+>")
 
 
 def _plain_text(value: Any, limit: int = 500) -> str:
-    text = html.unescape(_TAG_RE.sub(" ", str(value or "")))
-    return " ".join(text.split())[:limit]
+    from src.common.rss_value import rss_display_text
+
+    if not isinstance(value, str):
+        return ""
+    text = html.unescape(_TAG_RE.sub(" ", str.__str__(value)))
+    return rss_display_text(text, limit)
 
 
 def _key_of(parts: List[Any]) -> str:
@@ -898,12 +929,9 @@ def _reject_entity_bomb(body: bytes) -> None:
 
 
 def _clean_link(raw: Any, base_url: Optional[str]) -> str:
-    link = str(raw or "").strip()
-    if link and base_url:
-        link = urljoin(base_url, link)
-    if urlparse(link).scheme not in ("http", "https"):
-        return ""
-    return link[:_MAX_LINK_LENGTH]
+    from src.common.rss_value import rss_link_or_empty
+
+    return rss_link_or_empty(raw, base_url)
 
 
 def parse_feed(body: bytes,
@@ -916,6 +944,10 @@ def parse_feed(body: bytes,
     单次入账最多取前 _MAX_ENTRIES_PER_FETCH 条（feed 惯例
     最新在前）。
     """
+    if not isinstance(body, (bytes, bytearray)) \
+            or len(body) > _MAX_BODY_BYTES:
+        raise RssError("feed 内容形状非法或超过大小上限，已拒绝解析。")
+    body = bytes(body)
     try:
         import feedparser
     except ImportError as exc:  # 缺库不回落手写解析
@@ -954,8 +986,9 @@ def parse_feed(body: bytes,
 
 
 def _clean_validator(value: Any) -> Optional[str]:
-    cleaned = str(value or "").strip()[:_MAX_VALIDATOR_LENGTH]
-    return cleaned or None
+    from src.common.rss_value import rss_validator_or_none
+
+    return rss_validator_or_none(value)
 
 
 def _snapshot_space_url(snapshot: Dict[str, Any]):
@@ -1002,10 +1035,16 @@ def fetch_subscription(sub_id: str, *, space_id: Optional[str] = None,
         return _record_failure(state, sub_id, path, ts, result,
                                "network_error", type(exc).__name__,
                                snapshot)
-    result["http_status"] = fetched.status
-    headers = {str(k).lower(): v
-               for k, v in (fetched.headers or {}).items()}
-    if fetched.status == 304:
+    from src.common.rss_value import rss_fetch_shape_or_none
+
+    shape = rss_fetch_shape_or_none(fetched)
+    if shape is None:
+        return _record_failure(state, sub_id, path, ts, result,
+                               "network_error", "拉取结果形状非法",
+                               snapshot)
+    result["http_status"] = shape["status"]
+    headers = shape["headers"]
+    if shape["status"] == 304:
         result["status"] = "not_modified"
         with _txn(path):
             state = _load(path)
@@ -1027,18 +1066,16 @@ def fetch_subscription(sub_id: str, *, space_id: Optional[str] = None,
             result["total_entries"] = _space_entry_count(state, snap_space)
             _save(state, path)
         return result
-    if fetched.status != 200:
+    if shape["status"] != 200:
         return _record_failure(
             state, sub_id, path, ts, result, "http_error",
-            f"HTTP {fetched.status}", snapshot)
-    if getattr(fetched, "truncated", False) \
-            or not isinstance(fetched.body, (bytes, bytearray)) \
-            or len(fetched.body) > _MAX_BODY_BYTES:
+            f"HTTP {shape['status']}", snapshot)
+    if shape["truncated"] or len(shape["body"]) > _MAX_BODY_BYTES:
         return _record_failure(
             state, sub_id, path, ts, result, "parse_error",
             "feed 超过大小上限，已拒绝入账（不截断冒充完整）", snapshot)
     try:
-        rows = parse_feed(fetched.body, base_url=snap_url)
+        rows = parse_feed(shape["body"], base_url=snap_url)
     except RssError as exc:
         return _record_failure(state, sub_id, path, ts, result,
                                "parse_error", str(exc), snapshot)
@@ -1129,8 +1166,8 @@ def _record_failure(state: Dict[str, Any], sub_id: str,
             sub["last_fetch_at"] = ts
             sub["last_status"] = status
             sub["last_error"] = error[:200]
-            sub["consecutive_failures"] = (
-                _safe_int(sub.get("consecutive_failures")) or 0) + 1
+            sub["consecutive_failures"] = max(
+                _safe_int(sub.get("consecutive_failures")) or 0, 0) + 1
             result["total_entries"] = _space_entry_count(
                 state, str(sub.get("space_id")))
             _save(state, path)
@@ -1172,8 +1209,10 @@ def poll_due(*, path: Optional[Path] = None,
                         MAX_INTERVAL_SECONDS)
         last = sub.get("last_fetch_at")
         last_ts = _safe_float(last) if last is not None else None
-        if last_ts is None or ts - last_ts >= effective:
-            due.append((last_ts or 0.0, sub))
+        if last_ts is None or last_ts > ts \
+                or ts - last_ts >= effective:
+            due.append((0.0 if last_ts is None or last_ts > ts
+                        else last_ts, sub))
     due.sort(key=lambda item: item[0])
     report["deferred"] = max(len(due) - _MAX_POLL_PER_ROUND, 0)
     for _last_ts, sub in due[:_MAX_POLL_PER_ROUND]:
@@ -1203,9 +1242,15 @@ def poll_due(*, path: Optional[Path] = None,
 
 def _notify(sub: Dict[str, Any], out: Dict[str, Any],
             notifier: Optional[Callable[..., Any]]) -> None:
-    titles = "；".join(out.get("fresh_titles") or [])
-    title = f"订阅监测有新条目：{sub.get('name')}"
-    body = (f"「{sub.get('name')}」新增 {out['new_entries']} 条"
+    from src.common.rss_value import rss_display_text
+
+    raw_titles = out.get("fresh_titles")
+    titles = "；".join(
+        rss_display_text(t, 200) for t in raw_titles
+        if isinstance(t, str)) if isinstance(raw_titles, list) else ""
+    name = rss_display_text(sub.get("name"), 80)
+    title = f"订阅监测有新条目：{name}"
+    body = (f"「{name}」新增 {poll_count(out.get('new_entries'))} 条"
             + (f"：{titles}" if titles else "")
             + "。已入账，可在订阅监测查看；未代你对外发送任何内容。")
     try:

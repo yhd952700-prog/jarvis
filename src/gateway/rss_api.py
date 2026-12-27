@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool, StrictInt
 
 from ..ai import rss_monitor as rss
 from ..company_space import SPACE_WRITE_ROLES
@@ -33,16 +33,16 @@ class SubscriptionCreate(BaseModel):
     space_id: str
     name: str
     url: str
-    interval_seconds: int = rss.DEFAULT_INTERVAL_SECONDS
-    enabled: bool = True
+    interval_seconds: StrictInt = rss.DEFAULT_INTERVAL_SECONDS
+    enabled: StrictBool = True
 
 
 class SubscriptionUpdate(BaseModel):
     space_id: str
     name: Optional[str] = None
     url: Optional[str] = None
-    interval_seconds: Optional[int] = None
-    enabled: Optional[bool] = None
+    interval_seconds: Optional[StrictInt] = None
+    enabled: Optional[StrictBool] = None
 
 
 class FetchBody(BaseModel):
