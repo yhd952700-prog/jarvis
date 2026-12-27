@@ -1,0 +1,252 @@
+"""Notion 面判定唯一权威（notion-check 20261226）。
+
+database/page/block/search/user 的写面形状与读面解析
+同走本模块。通用布尔/计数/深拷贝判定委托 crm_value
+既有权威，不重判；配置形状归 integration_value。
+垃圾写形状抛 ValueError，零调用拒绝；读面垃圾清洗
+读空/跳过坏行，绝不崩整表、绝不 repr 身份骑行、
+假值字符串绝不读真、javascript: 链接绝不骑行。
+"""
+from __future__ import annotations
+
+import json
+import unicodedata
+from typing import Any, Optional
+from urllib.parse import urlsplit
+
+from src.common.crm_value import (
+    crm_bool_or_raise, crm_cursor_or_none, crm_deep_copy,
+    crm_limit_or_raise, crm_retry_after,
+)
+
+__all__ = [
+    "crm_bool_or_raise", "crm_cursor_or_none",
+    "crm_deep_copy", "crm_limit_or_raise",
+    "crm_retry_after",
+    "ntn_bool_value", "ntn_children_or_raise",
+    "ntn_color_or_raise", "ntn_dict_or_raise",
+    "ntn_dict_value", "ntn_enum_or_raise",
+    "ntn_id_or_raise", "ntn_id_value",
+    "ntn_items_or_raise", "ntn_json_or_raise",
+    "ntn_level_or_raise", "ntn_optional_dict",
+    "ntn_page", "ntn_plain_text", "ntn_query_or_raise",
+    "ntn_text_or_raise", "ntn_text_value",
+    "ntn_token_or_raise", "ntn_url_or_raise",
+    "ntn_url_value",
+]
+
+_COLORS = {
+    "default", "gray", "brown", "orange", "yellow",
+    "green", "blue", "purple", "pink", "red",
+    "gray_background", "brown_background",
+    "orange_background", "yellow_background",
+    "green_background", "blue_background",
+    "purple_background", "pink_background",
+    "red_background",
+}
+
+
+def _clean(value: Any, limit: int,
+           multiline: bool = False) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    text = value.strip() if not multiline else value
+    if not text.strip() or len(text) > limit:
+        return None
+    allowed = "\n\t\r" if multiline else ""
+    if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf")
+           and ch not in allowed for ch in text):
+        return None
+    return text
+
+
+def ntn_text_or_raise(value: Any, what: str, limit: int = 2000,
+                      multiline: bool = False) -> str:
+    text = _clean(value, limit, multiline)
+    if text is None:
+        raise ValueError(f"invalid notion {what}")
+    return text
+
+
+def ntn_query_or_raise(value: Any) -> str:
+    """搜索词可空（空词列全部已分享），容器/控制符拒绝
+    （此前 list query 照发）。"""
+    if value == "":
+        return ""
+    return ntn_text_or_raise(value, "query", 500)
+
+
+def ntn_text_value(value: Any, limit: int = 10000) -> str:
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    if len(text) > limit:
+        text = text[:limit]
+    if any(unicodedata.category(ch) in ("Cc", "Cs", "Cf")
+           and ch not in "\n\t\r" for ch in text):
+        return ""
+    return text
+
+
+def ntn_id_or_raise(value: Any, what: str = "id") -> str:
+    """page/database/block/user/cursor 不透明 id：单行
+    无空白无斜杠（此前 list id repr 拼路径照发）。"""
+    text = _clean(value, 512)
+    if text is None or any(
+            ch.isspace() or ch in "/\\" for ch in text):
+        raise ValueError(f"invalid notion {what}")
+    return text
+
+
+def ntn_id_value(value: Any) -> str:
+    try:
+        return ntn_id_or_raise(value)
+    except ValueError:
+        return ""
+
+
+def ntn_token_or_raise(value: Any, what: str,
+                       allowed: Optional[set] = None) -> str:
+    text = _clean(value, 128)
+    if text is None or any(ch.isspace() for ch in text) \
+            or (allowed is not None and text not in allowed):
+        raise ValueError(f"invalid notion {what}")
+    return text
+
+
+def ntn_color_or_raise(value: Any) -> str:
+    return ntn_token_or_raise(value, "color", _COLORS)
+
+
+def ntn_enum_or_raise(value: Any, enum_cls, what: str):
+    # 写面只认枚举本体（object_type="page" 此前
+    # AttributeError 崩或字符串冒充）。
+    if isinstance(value, enum_cls):
+        return value
+    raise ValueError(f"invalid notion {what}")
+
+
+def ntn_url_or_raise(value: Any, what: str = "url") -> str:
+    text = _clean(value, 2048)
+    if text is None or any(ch.isspace() for ch in text):
+        raise ValueError(f"invalid notion {what}")
+    parts = urlsplit(text)
+    if parts.scheme not in ("http", "https") \
+            or not parts.hostname or parts.username \
+            or parts.password:
+        raise ValueError(f"invalid notion {what}")
+    return text
+
+
+def ntn_url_value(value: Any) -> str:
+    try:
+        return ntn_url_or_raise(value)
+    except ValueError:
+        return ""
+
+
+def ntn_json_or_raise(value: Any, what: str) -> Any:
+    try:
+        encoded = json.dumps(value, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"notion {what} not JSON serializable") from exc
+    if len(encoded) > 1_000_000:
+        raise ValueError(f"notion {what} exceeds size limit")
+    return json.loads(encoded)
+
+
+def ntn_dict_or_raise(value: Any, what: str,
+                      allow_empty: bool = True) -> dict:
+    """properties/filter/icon/cover 等 dict 载荷：list/
+    字符串照发与不可序列化值此前直达服务端。"""
+    if not isinstance(value, dict) \
+            or (not allow_empty and not value):
+        raise ValueError(f"invalid notion {what}")
+    return ntn_json_or_raise(value, what)
+
+
+def ntn_optional_dict(value: Any, what: str) -> Optional[dict]:
+    if value is None:
+        return None
+    return ntn_dict_or_raise(value, what)
+
+
+def ntn_children_or_raise(value: Any,
+                          what: str = "children") -> list:
+    """children/sorts 列表：裸 dict/字符串此前照发或
+    逐字拆，条目须 dict。"""
+    if not isinstance(value, (list, tuple)) \
+            or not value or len(value) > 100:
+        raise ValueError(f"invalid notion {what}")
+    out = []
+    for item in value:
+        out.append(ntn_dict_or_raise(item, what))
+    return out
+
+
+def ntn_items_or_raise(value: Any, what: str = "items") -> list:
+    """文字条目列表：裸字符串是一个条目（此前
+    append_bulleted_list("abc") 逐字拆成三条）。"""
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple)) \
+            or not value or len(value) > 100:
+        raise ValueError(f"invalid notion {what}")
+    return [ntn_text_or_raise(item, what) for item in value]
+
+
+def ntn_level_or_raise(value: Any) -> int:
+    """heading level：真 int 才 clamp 1..3（此前
+    level="x" TypeError 崩、True 读 1）。"""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError("invalid notion heading level")
+    return min(max(value, 1), 3)
+
+
+def ntn_bool_value(value: Any, default: bool = False) -> bool:
+    """读面旗标：只有真 True 读真（archived/has_more/
+    has_children="false" 此前原样骑行读真）。"""
+    if value is None:
+        return default
+    return value is True
+
+
+def ntn_dict_value(value: Any) -> dict:
+    if not isinstance(value, dict):
+        return {}
+    copied = crm_deep_copy(value)
+    return copied if isinstance(copied, dict) else {}
+
+
+def ntn_plain_text(value: Any) -> str:
+    """rich_text/title 数组读面：坏行跳过、plain_text
+    容器不 repr（此前 123/容器 join 崩整表）。"""
+    if not isinstance(value, list):
+        return ""
+    parts = []
+    for item in value[:1000]:
+        if isinstance(item, dict):
+            text = item.get("plain_text")
+            if isinstance(text, str):
+                parts.append(text)
+    return ntn_text_value("".join(parts))
+
+
+def ntn_page(data: Any) -> tuple:
+    """列表页读面：坏行/无 id 行跳过不崩整表，cursor
+    容器读 None，has_more 只有真 True。"""
+    if not isinstance(data, dict):
+        return [], None, False
+    rows = data.get("results")
+    out = []
+    if isinstance(rows, list):
+        for row in rows[:1000]:
+            if isinstance(row, dict) \
+                    and ntn_id_value(row.get("id")):
+                out.append(row)
+    cursor = None
+    raw = data.get("next_cursor")
+    if isinstance(raw, str):
+        cursor = ntn_id_value(raw) or None
+    return out, cursor, data.get("has_more") is True

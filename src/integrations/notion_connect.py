@@ -19,6 +19,12 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
+from src.common.notion_value import (
+    crm_limit_or_raise, ntn_dict_value, ntn_id_or_raise,
+    ntn_id_value, ntn_query_or_raise, ntn_text_value,
+    ntn_url_value,
+)
+
 from .center_status import center_connected, connection_status_dict
 
 
@@ -87,11 +93,13 @@ def _default_client(center: Any = None, space_id: Any = None) -> Any:
 def _entity_out(entity: Any) -> Dict[str, Any]:
     """页面/数据库对外形状唯一判定（backend-five23）：两处此前
     逐字复制 id/title/url/archived 提取。"""
+    # 容器 id/title/url 不 repr 骑行、javascript: 不骑行、
+    # archived="false" 不读真（notion-check 20261226）。
     return {
-        "id": str(getattr(entity, "id", "") or ""),
-        "title": str(getattr(entity, "title", "") or ""),
-        "url": str(getattr(entity, "url", "") or ""),
-        "archived": bool(getattr(entity, "archived", False)),
+        "id": ntn_id_value(getattr(entity, "id", "")),
+        "title": ntn_text_value(getattr(entity, "title", "")),
+        "url": ntn_url_value(getattr(entity, "url", "")),
+        "archived": getattr(entity, "archived", False) is True,
     }
 
 
@@ -112,10 +120,16 @@ def search_notion(
     ``client`` 供测试注入假适配器；不传时按中心 token 建真适配器。
     上游调不通时把错误如实带在 ``error`` 里，两个列表为空——不编结果。
     """
+    try:
+        query = ntn_query_or_raise(query)
+        page_size = crm_limit_or_raise(page_size, 100)
+    except ValueError as exc:
+        return {"status": "error", "error": str(exc)[:300],
+                "pages": [], "databases": []}
     adapter = client if client is not None else _default_client(center=center, space_id=space_id)
     try:
-        pages, _, _ = adapter.search_pages(query, page_size=min(page_size, 100))
-        databases, _, _ = adapter.search_databases(query, page_size=min(page_size, 100))
+        pages, _, _ = adapter.search_pages(query, page_size=page_size)
+        databases, _, _ = adapter.search_databases(query, page_size=page_size)
     except Exception as exc:  # noqa: BLE001 - 上游错误如实回，不炸
         return {"status": "error", "error": str(exc)[:300], "pages": [], "databases": []}
     return {
@@ -139,10 +153,14 @@ def get_notion_page(
     上游错误（包括页面不存在 404）直接抛，由网关按状态码映射——
     不在这里吞成假数据。
     """
+    page_id = ntn_id_or_raise(page_id, "page_id")
     adapter = client if client is not None else _default_client(center=center, space_id=space_id)
     page = adapter.get_page(page_id)
     out = _page_out(page)
-    out["properties"] = getattr(page, "properties", {}) or {}
-    out["created_time"] = str(getattr(page, "created_time", "") or "")
-    out["last_edited_time"] = str(getattr(page, "last_edited_time", "") or "")
+    out["properties"] = ntn_dict_value(
+        getattr(page, "properties", {}))
+    out["created_time"] = ntn_text_value(
+        getattr(page, "created_time", ""), 64)
+    out["last_edited_time"] = ntn_text_value(
+        getattr(page, "last_edited_time", ""), 64)
     return out

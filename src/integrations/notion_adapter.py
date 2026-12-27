@@ -24,6 +24,18 @@ from .base_adapter import (
     IntegrationStatus,
     RateLimitError,
 )
+from src.common.notion_value import (
+    crm_bool_or_raise, crm_cursor_or_none, crm_deep_copy,
+    crm_limit_or_raise, crm_retry_after,
+    ntn_children_or_raise,
+    ntn_color_or_raise, ntn_dict_or_raise, ntn_dict_value,
+    ntn_enum_or_raise, ntn_id_or_raise, ntn_id_value,
+    ntn_items_or_raise, ntn_json_or_raise,
+    ntn_level_or_raise, ntn_optional_dict, ntn_page,
+    ntn_plain_text, ntn_query_or_raise,
+    ntn_text_or_raise, ntn_text_value, ntn_token_or_raise,
+    ntn_url_or_raise, ntn_url_value,
+)
 from src.common.path_quote import quote_segment
 
 
@@ -66,6 +78,19 @@ class RichText:
     color: str = "default"
     href: Optional[str] = None
 
+    def __post_init__(self):
+        # 直构同判定：容器 text/bold="false"/javascript:
+        # href 此前原样进载荷。
+        self.text = ntn_text_or_raise(
+            self.text, "rich_text", multiline=True)
+        for name in ("bold", "italic", "strikethrough",
+                     "underline", "code"):
+            setattr(self, name, crm_bool_or_raise(
+                getattr(self, name), name))
+        self.color = ntn_color_or_raise(self.color)
+        self.href = (ntn_url_or_raise(self.href, "href")
+                     if self.href is not None else None)
+
     def to_dict(self) -> Dict[str, Any]:
         annotations: Dict[str, Any] = {
             "bold": self.bold,
@@ -107,6 +132,16 @@ class NotionBlock:
     last_edited_time: str = ""
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self):
+        _clean_entity(self)
+        self.has_children = self.has_children is True
+        self.rich_text = [r for r in self.rich_text
+                          if isinstance(r, RichText)] \
+            if isinstance(self.rich_text, list) else []
+        self.children = [c for c in self.children
+                         if isinstance(c, NotionBlock)] \
+            if isinstance(self.children, list) else []
+
 
 @dataclass
 class NotionPage:
@@ -124,6 +159,10 @@ class NotionPage:
     cover: Optional[Dict[str, Any]] = None
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self):
+        _clean_entity(self, url=True, archived=True,
+                      properties=True, icon_cover=True)
+
 
 @dataclass
 class NotionDatabase:
@@ -139,6 +178,10 @@ class NotionDatabase:
     archived: bool = False
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self):
+        _clean_entity(self, url=True, archived=True,
+                      properties=True)
+
 
 @dataclass
 class NotionUser:
@@ -150,6 +193,44 @@ class NotionUser:
     avatar_url: str = ""
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self):
+        _clean_entity(self)
+        if self.user_type not in ("person", "bot"):
+            self.user_type = "person"
+
+
+def _clean_entity(obj, *, url=False, archived=False,
+                  properties=False, icon_cover=False):
+    # 数据类直构同读面判定：容器 id/name、javascript:
+    # url、archived="false"、extra 浅别名此前原样骑行。
+    obj.id = ntn_id_value(obj.id)
+    if url:
+        obj.url = ntn_url_value(obj.url)
+    if hasattr(obj, "title"):
+        obj.title = ntn_text_value(obj.title)
+    if properties:
+        obj.properties = ntn_dict_value(obj.properties)
+    if archived:
+        obj.archived = obj.archived is True
+    if icon_cover:
+        obj.icon = (ntn_dict_value(obj.icon)
+                    if isinstance(obj.icon, dict) else None)
+        obj.cover = (ntn_dict_value(obj.cover)
+                     if isinstance(obj.cover, dict) else None)
+    for name in ("parent_type", "parent_id", "created_time",
+                 "last_edited_time", "name", "user_type",
+                 "email", "avatar_url"):
+        if hasattr(obj, name):
+            value = getattr(obj, name)
+            if name == "avatar_url":
+                value = ntn_url_value(value)
+            elif name == "parent_id":
+                value = ntn_id_value(value) or ntn_text_value(value, 64)
+            else:
+                value = ntn_text_value(value, 512)
+            setattr(obj, name, value)
+    obj.extra = ntn_dict_value(obj.extra)
+
 
 @dataclass
 class DatabaseQueryFilter:
@@ -159,11 +240,21 @@ class DatabaseQueryFilter:
     condition: str
     value: Any = None
 
+    def __post_init__(self):
+        self.property_name = ntn_text_or_raise(
+            self.property_name, "filter property", 255)
+        self.filter_type = ntn_token_or_raise(
+            self.filter_type, "filter type")
+        self.condition = ntn_token_or_raise(
+            self.condition, "filter condition")
+        self.value = ntn_json_or_raise(
+            self.value, "filter value")
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             "property": self.property_name,
             self.filter_type: {
-                self.condition: self.value,
+                self.condition: crm_deep_copy(self.value),
             },
         }
 
@@ -214,9 +305,19 @@ class NotionAdapter(BaseIntegrationAdapter):
 
         try:
             data = self._api_call("GET", "users/me")
-            self._bot_id = data.get("id")
-            self._workspace_name = data.get("bot", {}).get("workspace_name")
-            self._workspace_id = data.get("bot", {}).get("workspace_id")
+            if not isinstance(data, dict) \
+                    or not ntn_id_value(data.get("id")):
+                self._status = ConnectionStatus.ERROR
+                raise self._handle_error(
+                    "Notion connect: no valid bot id")
+            bot = data.get("bot")
+            bot = bot if isinstance(bot, dict) else {}
+            self._bot_id = ntn_id_value(data.get("id"))
+            self._workspace_name = (
+                ntn_text_value(bot.get("workspace_name"), 255)
+                or None)
+            self._workspace_id = (
+                ntn_id_value(bot.get("workspace_id")) or None)
             self._status = ConnectionStatus.CONNECTED
             self._connected_at = time.time()
             self._logger.info(
@@ -258,7 +359,7 @@ class NotionAdapter(BaseIntegrationAdapter):
         Returns:
             NotionDatabase object.
         """
-        data = self._api_call("GET", f"databases/{quote_segment(database_id)}")
+        data = self._api_call("GET", f"databases/{quote_segment(ntn_id_or_raise(database_id, "database_id"))}")
         return self._parse_database(data)
 
     def query_database(self, database_id: str,
@@ -280,21 +381,22 @@ class NotionAdapter(BaseIntegrationAdapter):
         Returns:
             Tuple of (pages list, next_cursor or None, has_more).
         """
-        payload: Dict[str, Any] = {"page_size": min(page_size, 100)}
-        if filter_obj:
-            payload["filter"] = filter_obj
-        if sorts:
-            payload["sorts"] = sorts
+        payload: Dict[str, Any] = {"page_size": crm_limit_or_raise(page_size, 100)}
+        if filter_obj is not None:
+            payload["filter"] = ntn_dict_or_raise(
+                filter_obj, "filter", allow_empty=False)
+        if sorts is not None:
+            payload["sorts"] = ntn_children_or_raise(
+                sorts, "sorts")
         if start_cursor:
-            payload["start_cursor"] = start_cursor
+            payload["start_cursor"] = crm_cursor_or_none(start_cursor)
 
         data = self._api_call(
-            "POST", f"databases/{quote_segment(database_id)}/query", json_body=payload,
+            "POST", f"databases/{quote_segment(ntn_id_or_raise(database_id, "database_id"))}/query", json_body=payload,
         )
-        pages = [self._parse_page(p) for p in data.get("results", [])]
-        next_cursor = data.get("next_cursor")
-        has_more = data.get("has_more", False)
-        return pages, next_cursor, has_more
+        rows, next_cursor, has_more = ntn_page(data)
+        return [self._parse_page(p) for p in rows], \
+            next_cursor, has_more
 
     def create_database(self, parent_page_id: str,
                         title: str,
@@ -316,14 +418,17 @@ class NotionAdapter(BaseIntegrationAdapter):
             Created NotionDatabase.
         """
         payload: Dict[str, Any] = {
-            "parent": {"type": "page_id", "page_id": parent_page_id},
+            "parent": {"type": "page_id", "page_id":
+                       ntn_id_or_raise(parent_page_id,
+                                       "parent_page_id")},
             "title": [RichText(title).to_dict()],
-            "properties": properties,
+            "properties": ntn_dict_or_raise(
+                properties, "properties", allow_empty=False),
         }
-        if icon:
-            payload["icon"] = icon
-        if cover:
-            payload["cover"] = cover
+        if icon is not None:
+            payload["icon"] = ntn_optional_dict(icon, "icon")
+        if cover is not None:
+            payload["cover"] = ntn_optional_dict(cover, "cover")
 
         data = self._api_call("POST", "databases", json_body=payload)
         return self._parse_database(data)
@@ -339,14 +444,17 @@ class NotionAdapter(BaseIntegrationAdapter):
         if title is not None:
             payload["title"] = [RichText(title).to_dict()]
         if properties is not None:
-            payload["properties"] = properties
+            payload["properties"] = ntn_dict_or_raise(
+                properties, "properties", allow_empty=False)
         if icon is not None:
-            payload["icon"] = icon
+            payload["icon"] = ntn_optional_dict(icon, "icon")
         if cover is not None:
-            payload["cover"] = cover
+            payload["cover"] = ntn_optional_dict(cover, "cover")
+        if not payload:
+            raise ValueError("invalid notion database update")
 
         data = self._api_call(
-            "PATCH", f"databases/{quote_segment(database_id)}", json_body=payload,
+            "PATCH", f"databases/{quote_segment(ntn_id_or_raise(database_id, "database_id"))}", json_body=payload,
         )
         return self._parse_database(data)
 
@@ -354,13 +462,14 @@ class NotionAdapter(BaseIntegrationAdapter):
                        start_cursor: Optional[str] = None
                        ) -> Tuple[List[NotionDatabase], Optional[str], bool]:
         """List databases shared with the integration."""
-        params: Dict[str, Any] = {"page_size": min(page_size, 100)}
+        params: Dict[str, Any] = {"page_size": crm_limit_or_raise(page_size, 100)}
         if start_cursor:
-            params["start_cursor"] = start_cursor
+            params["start_cursor"] = crm_cursor_or_none(start_cursor)
 
         data = self._api_call("GET", "databases", params=params)
-        databases = [self._parse_database(d) for d in data.get("results", [])]
-        return databases, data.get("next_cursor"), data.get("has_more", False)
+        rows, cursor, has_more = ntn_page(data)
+        return [self._parse_database(d) for d in rows], \
+            cursor, has_more
 
     # ------------------------------------------------------------------
     # Page operations
@@ -368,7 +477,7 @@ class NotionAdapter(BaseIntegrationAdapter):
 
     def get_page(self, page_id: str) -> NotionPage:
         """Get a page by ID."""
-        data = self._api_call("GET", f"pages/{quote_segment(page_id)}")
+        data = self._api_call("GET", f"pages/{quote_segment(ntn_id_or_raise(page_id, "page_id"))}")
         return self._parse_page(data)
 
     def create_page_in_database(self, database_id: str,
@@ -391,15 +500,17 @@ class NotionAdapter(BaseIntegrationAdapter):
             Created NotionPage.
         """
         payload: Dict[str, Any] = {
-            "parent": {"database_id": database_id},
-            "properties": properties,
+            "parent": {"database_id": ntn_id_or_raise(
+                database_id, "database_id")},
+            "properties": ntn_dict_or_raise(
+                properties, "properties", allow_empty=False),
         }
-        if children:
-            payload["children"] = children
-        if icon:
-            payload["icon"] = icon
-        if cover:
-            payload["cover"] = cover
+        if children is not None:
+            payload["children"] = ntn_children_or_raise(children)
+        if icon is not None:
+            payload["icon"] = ntn_optional_dict(icon, "icon")
+        if cover is not None:
+            payload["cover"] = ntn_optional_dict(cover, "cover")
 
         data = self._api_call("POST", "pages", json_body=payload)
         return self._parse_page(data)
@@ -424,17 +535,18 @@ class NotionAdapter(BaseIntegrationAdapter):
             Created NotionPage.
         """
         payload: Dict[str, Any] = {
-            "parent": {"page_id": parent_page_id},
+            "parent": {"page_id": ntn_id_or_raise(
+                parent_page_id, "parent_page_id")},
             "properties": {
                 "title": [RichText(title).to_dict()],
             },
         }
-        if children:
-            payload["children"] = children
-        if icon:
-            payload["icon"] = icon
-        if cover:
-            payload["cover"] = cover
+        if children is not None:
+            payload["children"] = ntn_children_or_raise(children)
+        if icon is not None:
+            payload["icon"] = ntn_optional_dict(icon, "icon")
+        if cover is not None:
+            payload["cover"] = ntn_optional_dict(cover, "cover")
 
         data = self._api_call("POST", "pages", json_body=payload)
         return self._parse_page(data)
@@ -458,15 +570,19 @@ class NotionAdapter(BaseIntegrationAdapter):
         Returns:
             Updated NotionPage.
         """
-        payload: Dict[str, Any] = {"properties": properties}
+        payload: Dict[str, Any] = {"properties":
+            ntn_dict_or_raise(properties, "properties")}
         if archived is not None:
-            payload["archived"] = archived
+            payload["archived"] = crm_bool_or_raise(
+                archived, "archived")
         if icon is not None:
-            payload["icon"] = icon
+            payload["icon"] = ntn_optional_dict(icon, "icon")
         if cover is not None:
-            payload["cover"] = cover
+            payload["cover"] = ntn_optional_dict(cover, "cover")
+        if not payload["properties"] and len(payload) == 1:
+            raise ValueError("invalid notion page update")
 
-        data = self._api_call("PATCH", f"pages/{quote_segment(page_id)}", json_body=payload)
+        data = self._api_call("PATCH", f"pages/{quote_segment(ntn_id_or_raise(page_id, "page_id"))}", json_body=payload)
         return self._parse_page(data)
 
     def archive_page(self, page_id: str) -> NotionPage:
@@ -492,19 +608,20 @@ class NotionAdapter(BaseIntegrationAdapter):
         Returns:
             Tuple of (blocks list, next_cursor, has_more).
         """
-        params: Dict[str, Any] = {"page_size": min(page_size, 100)}
+        params: Dict[str, Any] = {"page_size": crm_limit_or_raise(page_size, 100)}
         if start_cursor:
-            params["start_cursor"] = start_cursor
+            params["start_cursor"] = crm_cursor_or_none(start_cursor)
 
         data = self._api_call(
-            "GET", f"blocks/{quote_segment(block_id)}/children", params=params,
+            "GET", f"blocks/{quote_segment(ntn_id_or_raise(block_id, "block_id"))}/children", params=params,
         )
-        blocks = [self._parse_block(b) for b in data.get("results", [])]
-        return blocks, data.get("next_cursor"), data.get("has_more", False)
+        rows, cursor, has_more = ntn_page(data)
+        return [self._parse_block(b) for b in rows], \
+            cursor, has_more
 
     def get_block(self, block_id: str) -> NotionBlock:
         """Get a specific block by ID."""
-        data = self._api_call("GET", f"blocks/{quote_segment(block_id)}")
+        data = self._api_call("GET", f"blocks/{quote_segment(ntn_id_or_raise(block_id, "block_id"))}")
         return self._parse_block(data)
 
     def append_block_children(self, block_id: str,
@@ -522,14 +639,16 @@ class NotionAdapter(BaseIntegrationAdapter):
         Returns:
             List of created NotionBlock objects.
         """
-        payload: Dict[str, Any] = {"children": children}
-        if after:
-            payload["after"] = after
+        payload: Dict[str, Any] = {
+            "children": ntn_children_or_raise(children)}
+        if after is not None:
+            payload["after"] = ntn_id_or_raise(after, "after")
 
         data = self._api_call(
-            "PATCH", f"blocks/{quote_segment(block_id)}/children", json_body=payload,
+            "PATCH", f"blocks/{quote_segment(ntn_id_or_raise(block_id, "block_id"))}/children", json_body=payload,
         )
-        return [self._parse_block(b) for b in data.get("results", [])]
+        rows, _, _ = ntn_page(data)
+        return [self._parse_block(b) for b in rows]
 
     def update_block(self, block_id: str,
                      block_type: Optional[str] = None,
@@ -548,17 +667,27 @@ class NotionAdapter(BaseIntegrationAdapter):
             Updated NotionBlock.
         """
         payload: Dict[str, Any] = {}
-        if block_type and content:
-            payload[block_type] = content
+        if block_type is not None or content is not None:
+            if isinstance(block_type, BlockType):
+                type_name = block_type.value
+            else:
+                type_name = ntn_token_or_raise(
+                    block_type, "block_type",
+                    {b.value for b in BlockType})
+            payload[type_name] = ntn_dict_or_raise(
+                content, "block content")
         if archived is not None:
-            payload["archived"] = archived
+            payload["archived"] = crm_bool_or_raise(
+                archived, "archived")
+        if not payload:
+            raise ValueError("invalid notion block update")
 
-        data = self._api_call("PATCH", f"blocks/{quote_segment(block_id)}", json_body=payload)
+        data = self._api_call("PATCH", f"blocks/{quote_segment(ntn_id_or_raise(block_id, "block_id"))}", json_body=payload)
         return self._parse_block(data)
 
     def delete_block(self, block_id: str) -> bool:
         """Delete (archive) a block. Returns True on success."""
-        return self._delete_bool(f"blocks/{quote_segment(block_id)}")
+        return self._delete_bool(f"blocks/{quote_segment(ntn_id_or_raise(block_id, "block_id"))}")
 
     def append_paragraph(self, page_id: str, text: str,
                          color: str = "default") -> List[NotionBlock]:
@@ -568,7 +697,7 @@ class NotionAdapter(BaseIntegrationAdapter):
             "type": "paragraph",
             "paragraph": {
                 "rich_text": [
-                    RichText(text=text, color=color).to_dict(),
+                    RichText(text=text, color=ntn_color_or_raise(color)).to_dict(),
                 ],
             },
         }
@@ -577,7 +706,7 @@ class NotionAdapter(BaseIntegrationAdapter):
     def append_heading(self, page_id: str, text: str,
                        level: int = 1) -> List[NotionBlock]:
         """Append a heading block to a page."""
-        heading_type = f"heading_{min(max(level, 1), 3)}"
+        heading_type = f"heading_{ntn_level_or_raise(level)}"
         block = {
             "object": "block",
             "type": heading_type,
@@ -598,7 +727,7 @@ class NotionAdapter(BaseIntegrationAdapter):
                     "rich_text": [RichText(text=item).to_dict()],
                 },
             }
-            for item in items
+            for item in ntn_items_or_raise(items)
         ]
         return self.append_block_children(page_id, blocks)
 
@@ -610,7 +739,7 @@ class NotionAdapter(BaseIntegrationAdapter):
             "type": "code",
             "code": {
                 "rich_text": [RichText(text=code).to_dict()],
-                "language": language,
+                "language": ntn_token_or_raise(language, "language"),
             },
         }
         return self.append_block_children(page_id, [block])
@@ -641,27 +770,30 @@ class NotionAdapter(BaseIntegrationAdapter):
             Tuple of (results list, next_cursor, has_more).
         """
         payload: Dict[str, Any] = {
-            "query": query,
-            "page_size": min(page_size, 100),
+            "query": ntn_query_or_raise(query),
+            "page_size": crm_limit_or_raise(page_size, 100),
             "sort": {
-                "direction": sort_direction,
-                "timestamp": sort_timestamp,
+                "direction": ntn_token_or_raise(
+                    sort_direction, "sort_direction",
+                    {"ascending", "descending"}),
+                "timestamp": ntn_token_or_raise(
+                    sort_timestamp, "sort_timestamp",
+                    {"last_edited_time", "created_time"}),
             },
         }
-        if object_type:
+        if object_type is not None:
             payload["filter"] = {
-                "value": object_type.value,
+                "value": ntn_enum_or_raise(
+                    object_type, NotionObjectType,
+                    "object_type").value,
                 "property": "object",
             }
         if start_cursor:
-            payload["start_cursor"] = start_cursor
+            payload["start_cursor"] = crm_cursor_or_none(start_cursor)
 
         data = self._api_call("POST", "search", json_body=payload)
-        return (
-            data.get("results", []),
-            data.get("next_cursor"),
-            data.get("has_more", False),
-        )
+        rows, cursor, has_more = ntn_page(data)
+        return [ntn_dict_value(r) for r in rows], cursor, has_more
 
     def search_pages(self, query: str,
                      page_size: int = 100,
@@ -695,17 +827,18 @@ class NotionAdapter(BaseIntegrationAdapter):
                    start_cursor: Optional[str] = None
                    ) -> Tuple[List[NotionUser], Optional[str], bool]:
         """List all users in the workspace."""
-        params: Dict[str, Any] = {"page_size": min(page_size, 100)}
+        params: Dict[str, Any] = {"page_size": crm_limit_or_raise(page_size, 100)}
         if start_cursor:
-            params["start_cursor"] = start_cursor
+            params["start_cursor"] = crm_cursor_or_none(start_cursor)
 
         data = self._api_call("GET", "users", params=params)
-        users = [self._parse_user(u) for u in data.get("results", [])]
-        return users, data.get("next_cursor"), data.get("has_more", False)
+        rows, cursor, has_more = ntn_page(data)
+        return [self._parse_user(u) for u in rows], \
+            cursor, has_more
 
     def get_user(self, user_id: str) -> NotionUser:
         """Get a specific user by ID."""
-        data = self._api_call("GET", f"users/{quote_segment(user_id)}")
+        data = self._api_call("GET", f"users/{quote_segment(ntn_id_or_raise(user_id, "user_id"))}")
         return self._parse_user(data)
 
     def get_bot_user(self) -> NotionUser:
@@ -721,12 +854,16 @@ class NotionAdapter(BaseIntegrationAdapter):
         so we derive info from the bot user endpoint.
         """
         data = self._api_call("GET", "users/me")
-        bot = data.get("bot", {})
+        data = data if isinstance(data, dict) else {}
+        bot = data.get("bot")
+        bot = bot if isinstance(bot, dict) else {}
         return {
-            "workspace_name": bot.get("workspace_name", ""),
-            "workspace_id": bot.get("workspace_id", ""),
-            "bot_id": data.get("id", ""),
-            "bot_name": data.get("name", ""),
+            "workspace_name": ntn_text_value(
+                bot.get("workspace_name"), 255),
+            "workspace_id": ntn_id_value(
+                bot.get("workspace_id")),
+            "bot_id": ntn_id_value(data.get("id")),
+            "bot_name": ntn_text_value(data.get("name"), 255),
         }
 
     # ------------------------------------------------------------------
@@ -743,28 +880,27 @@ class NotionAdapter(BaseIntegrationAdapter):
         Useful for rich_text, title, relation, and people properties
         that may be paginated.
         """
-        params: Dict[str, Any] = {"page_size": min(page_size, 100)}
+        params: Dict[str, Any] = {"page_size": crm_limit_or_raise(page_size, 100)}
         if start_cursor:
-            params["start_cursor"] = start_cursor
+            params["start_cursor"] = crm_cursor_or_none(start_cursor)
 
-        return self._api_call(
+        return ntn_dict_value(self._api_call(
             "GET",
-            f"pages/{quote_segment(page_id)}/properties/{quote_segment(property_id)}",
+            f"pages/{quote_segment(ntn_id_or_raise(page_id, "page_id"))}/properties/{quote_segment(ntn_id_or_raise(property_id, "property_id"))}",
             params=params,
-        )
+        ))
 
     def extract_title_from_page(self, page: NotionPage) -> str:
         """Extract the title text from a page's properties."""
         if page.title:
             return page.title
         # Find the title property
-        for prop_name, prop_value in page.properties.items():
-            if prop_value.get("type") == "title":
-                title_items = prop_value.get("title", [])
-                if title_items:
-                    return "".join(
-                        t.get("plain_text", "") for t in title_items
-                    )
+        props = page.properties if isinstance(
+            page.properties, dict) else {}
+        for prop_value in props.values():
+            if isinstance(prop_value, dict) \
+                    and prop_value.get("type") == "title":
+                return ntn_plain_text(prop_value.get("title"))
         return ""
 
     # ------------------------------------------------------------------
@@ -772,18 +908,20 @@ class NotionAdapter(BaseIntegrationAdapter):
     # ------------------------------------------------------------------
 
     def _parse_database(self, data: Dict[str, Any]) -> NotionDatabase:
-        title_items = data.get("title", [])
-        title = "".join(t.get("plain_text", "") for t in title_items)
-        parent = data.get("parent", {})
+        data = data if isinstance(data, dict) else {}
+        title = ntn_plain_text(data.get("title"))
+        parent = data.get("parent")
+        parent = parent if isinstance(parent, dict) else {}
         return NotionDatabase(
             id=data.get("id", ""),
             url=data.get("url", ""),
             title=title,
             properties=data.get("properties", {}),
             parent_type=parent.get("type", ""),
-            parent_id=(parent.get("page_id")
-                       or parent.get("workspace")
-                       or parent.get("database_id", "")),
+            parent_id=(ntn_id_value(parent.get("page_id"))
+                       or ntn_id_value(parent.get("database_id"))
+                       or ("workspace" if parent.get(
+                           "workspace") is True else "")),
             created_time=data.get("created_time", ""),
             last_edited_time=data.get("last_edited_time", ""),
             archived=data.get("archived", False),
@@ -791,17 +929,15 @@ class NotionAdapter(BaseIntegrationAdapter):
         )
 
     def _parse_page(self, data: Dict[str, Any]) -> NotionPage:
-        parent = data.get("parent", {})
-        properties = data.get("properties", {})
-
-        # Extract title
+        data = data if isinstance(data, dict) else {}
+        parent = data.get("parent")
+        parent = parent if isinstance(parent, dict) else {}
+        properties = ntn_dict_value(data.get("properties"))
         title = ""
-        for prop_name, prop_value in properties.items():
-            if prop_value.get("type") == "title":
-                title_items = prop_value.get("title", [])
-                title = "".join(
-                    t.get("plain_text", "") for t in title_items
-                )
+        for prop_value in properties.values():
+            if isinstance(prop_value, dict) \
+                    and prop_value.get("type") == "title":
+                title = ntn_plain_text(prop_value.get("title"))
                 break
 
         return NotionPage(
@@ -810,9 +946,10 @@ class NotionAdapter(BaseIntegrationAdapter):
             title=title,
             properties=properties,
             parent_type=parent.get("type", ""),
-            parent_id=(parent.get("database_id")
-                       or parent.get("page_id")
-                       or parent.get("workspace", "")),
+            parent_id=(ntn_id_value(parent.get("database_id"))
+                       or ntn_id_value(parent.get("page_id"))
+                       or ("workspace" if parent.get(
+                           "workspace") is True else "")),
             created_time=data.get("created_time", ""),
             last_edited_time=data.get("last_edited_time", ""),
             archived=data.get("archived", False),
@@ -822,46 +959,67 @@ class NotionAdapter(BaseIntegrationAdapter):
         )
 
     def _parse_block(self, data: Dict[str, Any]) -> NotionBlock:
-        block_type_str = data.get("type", "paragraph")
+        data = data if isinstance(data, dict) else {}
+        block_type_str = data.get("type")
         try:
             block_type = BlockType(block_type_str)
-        except ValueError:
+        except (ValueError, TypeError):
             block_type = BlockType.PARAGRAPH
-
-        # Extract rich text from the block type data
-        block_data = data.get(block_type_str, {})
-        rich_text_data = block_data.get("rich_text", [])
-        rich_text = [
-            RichText(
-                text=rt.get("plain_text", ""),
-                bold=rt.get("annotations", {}).get("bold", False),
-                italic=rt.get("annotations", {}).get("italic", False),
-                color=rt.get("annotations", {}).get("color", "default"),
-            )
-            for rt in rich_text_data
-        ]
-
-        parent = data.get("parent", {})
+            block_type_str = block_type.value
+        block_data = data.get(block_type_str)
+        block_data = block_data if isinstance(
+            block_data, dict) else {}
+        rich_text = []
+        raw_rt = block_data.get("rich_text")
+        if isinstance(raw_rt, list):
+            for rt in raw_rt[:1000]:
+                if not isinstance(rt, dict):
+                    continue
+                text = rt.get("plain_text")
+                if not isinstance(text, str) or not text.strip():
+                    continue
+                ann = rt.get("annotations")
+                ann = ann if isinstance(ann, dict) else {}
+                try:
+                    rich_text.append(RichText(
+                        text=text[:2000],
+                        bold=ann.get("bold") is True,
+                        italic=ann.get("italic") is True,
+                        color=ann.get("color")
+                        if ann.get("color") in {
+                            "default", "gray", "brown",
+                            "orange", "yellow", "green",
+                            "blue", "purple", "pink", "red"}
+                        else "default"))
+                except ValueError:
+                    continue
+        parent = data.get("parent")
+        parent = parent if isinstance(parent, dict) else {}
         return NotionBlock(
             id=data.get("id", ""),
             block_type=block_type,
             rich_text=rich_text,
             has_children=data.get("has_children", False),
             parent_type=parent.get("type", ""),
-            parent_id=(parent.get("page_id")
-                       or parent.get("block_id", "")),
+            parent_id=(ntn_id_value(parent.get("page_id"))
+                       or ntn_id_value(parent.get("block_id"))),
             created_time=data.get("created_time", ""),
             last_edited_time=data.get("last_edited_time", ""),
             extra=data,
         )
 
     def _parse_user(self, data: Dict[str, Any]) -> NotionUser:
+        data = data if isinstance(data, dict) else {}
+        person = data.get("person")
+        person = person if isinstance(person, dict) else {}
         return NotionUser(
-            id=data.get("id", ""),
-            name=data.get("name", ""),
-            user_type=data.get("type", "person"),
-            email=data.get("person", {}).get("email", ""),
-            avatar_url=data.get("avatar_url", ""),
+            id=ntn_id_value(data.get("id")),
+            name=ntn_text_value(data.get("name"), 255),
+            user_type=data.get("type")
+            if data.get("type") in ("person", "bot")
+            else "person",
+            email=ntn_text_value(person.get("email"), 320),
+            avatar_url=ntn_url_value(data.get("avatar_url")),
             extra=data,
         )
 
@@ -914,7 +1072,7 @@ class NotionAdapter(BaseIntegrationAdapter):
             self._log_response(method, url, e.code, resp_body)
 
             if e.code == 429:
-                retry_after = float(e.headers.get("Retry-After", 10))
+                retry_after = crm_retry_after(e.headers.get("Retry-After"))
                 self._rate_limit_hits += 1
                 raise RateLimitError(
                     f"Notion rate limited, retry after {retry_after}s",
