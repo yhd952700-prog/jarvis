@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Callable, Dict, List, Optional
+from typing import Annotated, Any, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -25,7 +25,10 @@ from src.ai.conversation_store import (
     ConversationStoreError,
     get_conversation_store,
 )
-from src.common.chat_value import shared_participant_names_or_none
+from src.common.chat_value import (
+    shared_participant_names_or_none,
+    shared_thread_id_or_none,
+)
 from src.common.principal_names import principals_or_empty
 
 from .policy import require_human_principal
@@ -65,7 +68,8 @@ class SharedThreadCreateRequest(BaseModel):
     """新建共享话题：标题（空则默认「共享话题」）+ 参与 Bot 名单。"""
 
     title: str = Field(default="", max_length=_MAX_TITLE_CHARS)
-    bot_names: List[str] = Field(default_factory=list)
+    bot_names: List[Annotated[str, Field(max_length=120)]] = Field(
+        default_factory=list, max_length=1000)
 
 
 class SharedThreadHandoffRequest(BaseModel):
@@ -86,8 +90,11 @@ def _store():
 
 
 def _not_found(thread_id: str) -> HTTPException:
+    # Thread check 2026-12-27: never echo the raw path id --
+    # unbounded/newline ids rode verbatim into the 404 detail.
+    judged = shared_thread_id_or_none(thread_id) or ""
     return HTTPException(
-        status_code=404, detail=f"找不到共享话题「{thread_id}」。"
+        status_code=404, detail=f"找不到共享话题「{judged}」。"
     )
 
 
@@ -217,14 +224,14 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             "v10.shared_thread.handoff",
             module="src.gateway.shared_threads",
             actor=principal,
-            thread_id=thread_id,
+            thread_id=thread.get("thread_id") or "",
             from_bot=handoff.get("from_bot") or "",
             to_bot=handoff.get("to_bot") or "",
             reason=handoff.get("event") or "",
         )
         logger.info(
             "shared-thread handoff %s: %s -> %s",
-            thread_id,
+            thread.get("thread_id") or "",
             handoff.get("from_bot"),
             handoff.get("to_bot"),
         )
@@ -261,6 +268,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             if message_text.startswith("找不到共享话题"):
                 raise _not_found(thread_id) from exc
             raise _bad_request(message_text) from exc
-        return {"thread_id": thread_id, "message": message}
+        return {"thread_id": _existing.get("thread_id") or "",
+                "message": message}
 
     return router

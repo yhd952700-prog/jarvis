@@ -2985,7 +2985,7 @@ class ConversationStore:
             rows = self._conn.execute(
                 "SELECT thread_id, title, participants, active_bot, owner, created_at, "
                 f"updated_at FROM shared_threads WHERE {where} ORDER BY created_at DESC, "
-                "thread_id DESC",
+                "thread_id DESC LIMIT 1000",
                 params,
             ).fetchall()
             views = []
@@ -3151,9 +3151,16 @@ class ConversationStore:
                 "SELECT principal_id, COUNT(DISTINCT turn) FROM conversation_turns "
                 "GROUP BY principal_id ORDER BY principal_id"
             ).fetchall()
+        judged: Dict[str, int] = {}
+        for principal_id, turns in principals:
+            name = chat_principal_or_none(principal_id)
+            if name and type(turns) is int and turns >= 0:
+                judged[name] = turns
+            if len(judged) >= 1000:
+                break
         return {
-            "total_turns": total,
-            "principals": {p: t for p, t in principals},
+            "total_turns": total if type(total) is int and total >= 0 else 0,
+            "principals": judged,
         }
 
 

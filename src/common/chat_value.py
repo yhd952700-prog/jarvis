@@ -38,7 +38,7 @@ CHAT_PRINCIPAL_MAX_CHARS = 512
 
 
 def chat_role_or_none(value: Any) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     role = value.strip().lower()
     return role if role in CHAT_ROLES else None
@@ -48,7 +48,7 @@ def chat_status_or_none(value: Any) -> Optional[str]:
     """Known status; None/blank reads the completed default."""
     if value is None:
         return "completed"
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     status = value.strip().lower()
     if not status:
@@ -57,13 +57,13 @@ def chat_status_or_none(value: Any) -> Optional[str]:
 
 
 def chat_turn_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 1 <= value <= CHAT_TURN_MAX else None
 
 
 def chat_content_or_none(value: Any) -> Optional[str]:
-    if not isinstance(value, str):
+    if type(value) is not str:
         return None
     if len(value) > CHAT_CONTENT_MAX_CHARS:
         return None
@@ -83,6 +83,8 @@ def chat_principal_or_none(value: Any) -> Optional[str]:
 
 
 def chat_label_or_none(value: Any, max_chars: int) -> Optional[str]:
+    if type(value) is not str:
+        return None
     label = draft_label_or_none(value)
     if label is None or len(label) > max_chars:
         return None
@@ -93,11 +95,11 @@ def chat_label_or_none(value: Any, max_chars: int) -> Optional[str]:
 
 def stored_role(value: Any) -> str:
     """Export face: honest label, unknown reads as stored text."""
-    return value if isinstance(value, str) else ""
+    return value if type(value) is str else ""
 
 
 def stored_content(value: Any) -> str:
-    return value if isinstance(value, str) else ""
+    return value if type(value) is str else ""
 
 
 def stored_turn(value: Any) -> int:
@@ -111,7 +113,7 @@ def stored_status(value: Any) -> str:
 
 
 def stored_epoch(value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return 0.0
     number = float(value)
     return number if math.isfinite(number) and number >= 0 else 0.0
@@ -123,7 +125,7 @@ def chat_limit_or_none(value: Any) -> Optional[int]:
     Callers treat None as "no rows" for an explicit limit --
     sqlite ``LIMIT -1`` silently meant "all rows" before.
     """
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if value >= 0 else None
 
@@ -421,8 +423,10 @@ def stored_shared_active_bot(value: Any, participants: List[str]) -> str:
 
 def stored_shared_message(row: Any) -> Dict[str, Any]:
     seq, bot_name, role, kind, content, created_at = row
-    clean_kind = kind if kind in ("message", "event") else "message"
-    clean_role = role if role in ("bot", "event", "user", "assistant") else ""
+    clean_kind = kind if type(kind) is str and kind in (
+        "message", "event") else "message"
+    clean_role = role if type(role) is str and role in (
+        "bot", "event", "user", "assistant") else ""
     text = content if type(content) is str else ""
     if chat_content_or_none(text) is None:
         text = text[:SHARED_MESSAGE_MAX_CHARS]
@@ -436,3 +440,10 @@ def stored_shared_message(row: Any) -> Dict[str, Any]:
         "content": text[:SHARED_MESSAGE_MAX_CHARS],
         "created_at": stored_epoch(created_at),
     }
+
+# -- thread check 2026-12-27 --
+# Residual shared-thread faces: evil str subclasses crashed
+# create/append/handoff/get through draft strip hooks (secret-
+# bearing errors), stored kind/role __eq__ hooks ran, and the
+# exact-type rule now covers role/status/turn/content/label/
+# epoch/limit so subclass hooks never run on any chat face.
