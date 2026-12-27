@@ -3,7 +3,7 @@
 from src.mlops.experiment import Experiment, TrainingJob
 from src.mlops.trainer import Trainer
 from src.mlops.evaluator import Evaluator
-from src.mlops.model_registry import ModelRegistry, RegisteredModel
+from src.mlops.model_registry import FeedbackModelRegistry, FeedbackRegisteredModel
 
 
 def test_experiment_creation():
@@ -41,8 +41,8 @@ def test_evaluator_metrics():
 
 
 def test_model_registry_operations():
-    """Test ModelRegistry register, get, and list operations."""
-    registry = ModelRegistry()
+    """Test FeedbackModelRegistry register, get, and list operations."""
+    registry = FeedbackModelRegistry()
     
     # Register versions
     registry.register("v1", {"accuracy": 0.9})

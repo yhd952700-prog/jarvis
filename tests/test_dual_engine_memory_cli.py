@@ -3,7 +3,7 @@ judgement sole authority is the TS core
 (memory.cli)."""
 import pytest
 
-from src.cli.memory_commands import MemoryManager
+from src.cli.memory_commands import MemoryCommandManager
 
 
 def test_contract_registered():
@@ -15,7 +15,7 @@ def test_contract_registered():
 
 
 def _seeded():
-    manager = MemoryManager()
+    manager = MemoryCommandManager()
     a = manager.add_memory(
         "Alpha note", memory_type="semantic", category="work",
         tags=["red"], importance=0.9)

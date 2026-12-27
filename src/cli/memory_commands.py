@@ -5,7 +5,7 @@ Provides command-line interface for memory system operations:
 - memory list, memory stats, memory clear
 - memory export, memory import
 
-MemoryManager judgement sole authority is the TS core
+MemoryCommandManager judgement sole authority is the TS core
 ``sidecar/src/memory-cli-judgement.ts`` (IPC
 ``memory.cli``, global_legacy envelope); this module
 only probes typed facts and refills local text, and
@@ -47,7 +47,7 @@ class MemoryEntry:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
-class MemoryManager:
+class MemoryCommandManager:
     """In-memory memory manager for CLI operations.
 
     Provides CRUD, search, and import/export operations on a
@@ -517,13 +517,13 @@ def register_memory_commands(
 
 
 def handle_memory_command(
-    args: argparse.Namespace, manager: MemoryManager
+    args: argparse.Namespace, manager: MemoryCommandManager
 ) -> int:
     """Dispatch a memory CLI command to the appropriate handler.
 
     Args:
         args: Parsed argparse namespace.
-        manager: MemoryManager instance.
+        manager: MemoryCommandManager instance.
 
     Returns:
         Exit code (0 for success, 1 for error).

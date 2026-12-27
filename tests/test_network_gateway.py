@@ -24,7 +24,7 @@ from src.kernels.policy import (
 )
 from src.ai.network_gateway import (
     A2AAdapter,
-    MCPAdapter,
+    LocalMCPDeliveryAdapter,
     AgentNetworkGateway,
     AgentRegistry,
     ExternalAgent,
@@ -110,7 +110,7 @@ class TestA2AAdapter:
 
 class TestMCPAdapter:
     def test_roundtrip_delivers_serialized_message(self):
-        adapter = MCPAdapter()
+        adapter = LocalMCPDeliveryAdapter()
         received: list = []
         adapter.register_handler("dest-m", lambda m: received.append(m))
 
@@ -129,7 +129,7 @@ class TestMCPAdapter:
         assert received[0] is not msg
 
     def test_send_without_handler_is_honest_failure(self):
-        adapter = MCPAdapter()
+        adapter = LocalMCPDeliveryAdapter()
         msg = Message(destination="nowhere", content="x", protocol=ProtocolType.MCP)
         ok = adapter.send(msg)
         assert ok is False

@@ -117,7 +117,7 @@ class ModelMixin:
 
 # ==================== Session Management ====================
 
-class SessionManager:
+class OrmSessionManager:
     """
     Session management for ORM operations.
 
@@ -225,7 +225,7 @@ class SoftDeleteMixin:
 
 # ==================== Export Functions ====================
 
-def init_models(engine, models: List[Type] = None) -> SessionManager:
+def init_models(engine, models: List[Type] = None) -> OrmSessionManager:
     """
     Initialize ORM models with a database engine.
 
@@ -234,7 +234,7 @@ def init_models(engine, models: List[Type] = None) -> SessionManager:
         models: List of model classes to register (None = auto-discover)
 
     Returns:
-        SessionManager instance
+        OrmSessionManager instance
     """
     # Create all tables
     if models:
@@ -243,7 +243,7 @@ def init_models(engine, models: List[Type] = None) -> SessionManager:
     else:
         Base.metadata.create_all(engine)
 
-    return SessionManager(engine)
+    return OrmSessionManager(engine)
 
 
 # ==================== ORM Model Definitions ====================
@@ -1012,7 +1012,7 @@ __all__ = [
     "BaseModel",
     "ModelMixin",
     "mapper_registry",
-    "SessionManager",
+    "OrmSessionManager",
     "create_table",
     "drop_table",
     "add_index",

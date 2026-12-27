@@ -16,7 +16,7 @@ by routing every ``delegate()`` through a 5-step chain that short-circuits
 on the first failure and always records an audit trail.
 
 Design notes (NO FAKE, §158):
-- ``A2AAdapter`` / ``MCPAdapter`` reuse the ``InternalAdapter``
+- ``A2AAdapter`` / ``LocalMCPDeliveryAdapter`` reuse the ``InternalAdapter``
   register-handler / deliver pattern: a ``send()`` truly serializes the
   message to bytes and deserializes it back before invoking a registered
   handler. If no real network transport is configured AND no local handler
@@ -27,7 +27,7 @@ Design notes (NO FAKE, §158):
   is stubbed or self-asserted.
 
 Protocol-adapter reality (NO FAKE, continued): the ``A2AAdapter`` /
-``MCPAdapter`` below are honest LOCAL-DELIVERY adapters -- their ``send()``
+``LocalMCPDeliveryAdapter`` below are honest LOCAL-DELIVERY adapters -- their ``send()``
 returns ``False`` and records ``"transport not configured"`` / "real ...
 transport not implemented in this build" when no real wire transport is
 configured (which is the default). There is NO ``GRPCAdapter`` and NO real
@@ -151,7 +151,7 @@ class A2AAdapter(_LocalDeliveryAdapter):
     _transport_label = "A2A"
 
 
-class MCPAdapter(_LocalDeliveryAdapter):
+class LocalMCPDeliveryAdapter(_LocalDeliveryAdapter):
     """Model Context Protocol adapter.
 
     Same honest delivery contract as ``A2AAdapter``.

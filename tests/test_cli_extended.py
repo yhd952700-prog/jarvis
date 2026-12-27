@@ -28,10 +28,10 @@ if str(SRC_PATH) not in sys.path:
     sys.path.insert(0, str(SRC_PATH))
 
 from src.cli.agent_commands import AgentManager, AgentStatus
-from src.cli.memory_commands import MemoryManager, MemoryType
+from src.cli.memory_commands import MemoryCommandManager, MemoryType
 from src.cli.health_commands import HealthChecker, HealthStatus
 from src.cli.cost_commands import CostReportManager
-from src.cli.backup_commands import BackupManager, BackupType
+from src.cli.backup_commands import BackupCommandManager, BackupType
 from src.backup.backup_manager import BackupSource
 from src.cli.org_commands import OrgManager, OrgRole
 from src.cli.solution_commands import SolutionManager, SolutionStatus
@@ -122,7 +122,7 @@ class TestMemoryCommands:
 
     @pytest.fixture
     def manager(self):
-        return MemoryManager()
+        return MemoryCommandManager()
 
     def test_add_memory(self, manager):
         result = manager.add_memory(content="Test memory", memory_type="episodic")
@@ -168,7 +168,7 @@ class TestMemoryCommands:
         assert exported["count"] == 1
         assert "memories" in exported
 
-        new_manager = MemoryManager()
+        new_manager = MemoryCommandManager()
         result = new_manager.import_memory(exported)
         assert result["imported"] == 1
 
@@ -293,7 +293,7 @@ class TestCostCommands:
 class TestBackupCommands:
     """Tests for backup CLI commands.
 
-    The adapter is backed by the real BackupManager; these assertions touch
+    The adapter is backed by the real BackupCommandManager; these assertions touch
     the archive on disk instead of trusting an in-memory story.
     """
 
@@ -302,7 +302,7 @@ class TestBackupCommands:
         data_dir = tmp_path / "data"
         data_dir.mkdir()
         (data_dir / "notes.txt").write_text("real payload", encoding="utf-8")
-        return BackupManager(
+        return BackupCommandManager(
             backup_dir=str(tmp_path / "backups"),
             data_dir=str(data_dir),
         )
@@ -589,7 +589,7 @@ class TestBackupCommands:
         assert not target.exists()
 
         # 换个进程视角（重新扫描备份目录）也要给出同一条可读错误。
-        fresh = BackupManager(
+        fresh = BackupCommandManager(
             backup_dir=str(tmp_path / "backups"),
             data_dir=str(Path(manager._data_dir)),
         )

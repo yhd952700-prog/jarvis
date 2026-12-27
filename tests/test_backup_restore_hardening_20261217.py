@@ -4,7 +4,7 @@ import base64, gzip, hashlib, json
 from pathlib import Path
 import pytest
 from src.backup.backup_manager import BackupManager, BackupSource, safe_join
-from src.cli.backup_commands import BackupManager as CliBackupManager
+from src.cli.backup_commands import BackupCommandManager as CliBackupManager
 
 def test_safe_join_rejects_traversal(tmp_path):
     for bad in ("../evil.txt", "a/../../evil.txt", "/etc/passwd", "C:/evil", "", ".."):

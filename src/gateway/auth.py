@@ -351,13 +351,13 @@ class CredentialStoreError(RuntimeError):
     """
 
 
-#: 同进程内所有 ``SecretStore`` 实例共享的写锁。实例级锁挡不住"每个脚本/请求
+#: 同进程内所有 ``CredentialFileStore`` 实例共享的写锁。实例级锁挡不住"每个脚本/请求
 #: new 一个 store"的真实路径；Windows ``msvcrt`` 的 region lock 又是进程级的，
 #: 同进程内二次加锁会直接失败，所以进程内必须先串行。
 _PROCESS_WRITE_LOCK = threading.Lock()
 
 
-class SecretStore:
+class CredentialFileStore:
     """Read/write access to the credential file.
 
     Deliberately **not** cached: rotating a credential takes effect on the
@@ -649,7 +649,7 @@ class SecretStore:
         return True
 
 
-def resolve_secret_store() -> SecretStore:
+def resolve_secret_store() -> CredentialFileStore:
     """Locate the credential file.
 
     0.4.6 起默认路径迁到数据目录（``%LOCALAPPDATA%\\Jarvis\\data\\config\\
@@ -668,15 +668,15 @@ def resolve_secret_store() -> SecretStore:
 
     explicit = (os.environ.get(AUTH_SECRETS_FILE_ENV) or "").strip()
     if explicit:
-        return SecretStore(explicit)
+        return CredentialFileStore(explicit)
     root = data_root()
     if root is not None:
         new_path = root / "config" / "auth_secrets.json"
         old_data_path = root / "auth_secrets.json"
         if new_path.is_file():
-            return SecretStore(str(new_path))
+            return CredentialFileStore(str(new_path))
         if old_data_path.is_file():
-            return SecretStore(str(old_data_path))
+            return CredentialFileStore(str(old_data_path))
         if DEFAULT_SECRETS_PATH.is_file():
             # 一次性迁移：仓库旧文件复制到数据目录新位置，原文件保留。
             try:
@@ -690,9 +690,9 @@ def resolve_secret_store() -> SecretStore:
                 )
             except OSError as exc:  # noqa: BLE001 - 迁移失败用旧位置继续登录
                 logger.warning("凭据文件迁移到数据目录失败：%s；继续使用仓库旧文件", exc)
-                return SecretStore(str(DEFAULT_SECRETS_PATH))
-        return SecretStore(str(new_path))
-    return SecretStore(
+                return CredentialFileStore(str(DEFAULT_SECRETS_PATH))
+        return CredentialFileStore(str(new_path))
+    return CredentialFileStore(
         resolve_store_path(
             "auth_secrets.json",
             DEFAULT_SECRETS_PATH,

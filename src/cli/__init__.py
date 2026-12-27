@@ -25,7 +25,7 @@ from src.cli.agent_commands import (
     register_agent_commands,
 )
 from src.cli.backup_commands import (
-    BackupManager,
+    BackupCommandManager,
     handle_backup_command,
     register_backup_commands,
 )
@@ -45,7 +45,7 @@ from src.cli.health_commands import (
     register_health_commands,
 )
 from src.cli.memory_commands import (
-    MemoryManager,
+    MemoryCommandManager,
     handle_memory_command,
     register_memory_commands,
 )
@@ -221,13 +221,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.command == "agent":
         return handle_agent_command(args, AgentManager())
     if args.command == "memory":
-        return handle_memory_command(args, MemoryManager())
+        return handle_memory_command(args, MemoryCommandManager())
     if args.command == "health":
         return handle_health_command(args, HealthChecker())
     if args.command == "cost":
         return handle_cost_command(args, CostReportManager())
     if args.command == "backup":
-        return handle_backup_command(args, BackupManager())
+        return handle_backup_command(args, BackupCommandManager())
     if args.command == "org":
         return handle_org_command(args, OrgManager())
     if args.command == "solution":

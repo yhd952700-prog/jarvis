@@ -33,3 +33,24 @@ Hughes 问「代码没有重叠跟补丁吧」。实查四组同名双份，本�
 - 补丁重叠总账 A57/B1/C44 不因本批清零；B15 仍在。
 
 守卫：`tests/test_dedup_check_guards.py`（先红 4 后绿）。
+
+## dedup-check-d 复审剩余面（2026-12-26）
+同名不同职责双份改域名（唯一权威名不再重叠）：
+- CLI `BackupManager`→`BackupCommandManager`（文件备份权威
+  `src/backup/backup_manager.BackupManager` 不变）。
+- CLI `MemoryManager`→`MemoryCommandManager`（知识记忆权威
+  `src/knowledge/memory.MemoryManager` 不变）。
+- 网关凭证文件 `gateway.auth.SecretStore`→`CredentialFileStore`
+  （保险库权威 `src/security/secret_store.SecretStore` 不变）。
+- 本地投递 `network_gateway.MCPAdapter`→`LocalMCPDeliveryAdapter`
+  （MCP 客户端权威 `adapters/mcp.MCPAdapter` 不变）。
+- ORM `SessionManager`→`OrmSessionManager`（登录会话权威
+  `security.authentication.SessionManager` 不变）。
+- MLOps 反馈登记 `ModelRegistry/RegisteredModel`→
+  `FeedbackModelRegistry/FeedbackRegisteredModel`（模型登记面
+  models/model_gateway 两面职责不同，另批复审）。
+守卫 `tests/test_dedup_check_d_guards.py`（先红 5 后绿）。
+剩余如实：AuditStore 三面（audit/kernels/security 审计链职责
+复审）、IdentityManager 两面（identity/kernels）、TeamStore 两面
+（ai/team）、ModelRegistry 两面（models/model_gateway）、
+A57/B1/C44 不清零，B15 真门不变。

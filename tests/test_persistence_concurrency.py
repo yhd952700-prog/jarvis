@@ -28,7 +28,7 @@ from pathlib import Path
 import pytest
 
 from src.ai.goal_task_graph import GoalDefinition, GoalTaskGraph, PlannerStateError, TaskNode
-from src.gateway.auth import CredentialStoreError, SecretStore
+from src.gateway.auth import CredentialFileStore, CredentialStoreError
 from src.security.api_keys import APIKeyManager, APIKeyStoreError
 from src.security.secret_store import CRYPTO_AVAILABLE, LocalEncryptedSecretStore
 
@@ -72,7 +72,7 @@ def test_credentials_concurrent_registration_keeps_all_accounts(tmp_path):
 
     def register(name):
         def run():
-            assert SecretStore(path).set_credential(name, f"pw-{name}", iterations=1000)
+            assert CredentialFileStore(path).set_credential(name, f"pw-{name}", iterations=1000)
         return run
 
     errors = _run_threads([(register(name), name) for name in principals])
@@ -81,7 +81,7 @@ def test_credentials_concurrent_registration_keeps_all_accounts(tmp_path):
     with open(path, "r", encoding="utf-8") as handle:
         document = json.load(handle)
     assert set(document["credentials"]) == set(principals)
-    assert SecretStore(path).credential_for("user-3") is not None
+    assert CredentialFileStore(path).credential_for("user-3") is not None
 
 
 def test_credentials_corrupt_store_refuses_write(tmp_path):
@@ -90,7 +90,7 @@ def test_credentials_corrupt_store_refuses_write(tmp_path):
         handle.write("{not valid json")
 
     with pytest.raises(CredentialStoreError):
-        SecretStore(path).set_credential("ghost", "pw", iterations=1000)
+        CredentialFileStore(path).set_credential("ghost", "pw", iterations=1000)
 
     with open(path, "r", encoding="utf-8") as handle:
         assert handle.read() == "{not valid json"
@@ -101,7 +101,7 @@ def test_credentials_login_read_path_still_fails_closed(tmp_path):
     path = os.path.join(str(tmp_path), "auth_secrets.json")
     with open(path, "w", encoding="utf-8") as handle:
         handle.write("{not valid json")
-    assert SecretStore(path).load() == {}
+    assert CredentialFileStore(path).load() == {}
 
 
 # ---------------------------------------------------------------------------

@@ -54,12 +54,12 @@ def _src(rel: str) -> str:
 
 # ---------------------------------------------------------- adapters / pipelines
 def test_network_adapters_single_authority():
-    from src.ai.network_gateway import A2AAdapter, MCPAdapter
+    from src.ai.network_gateway import A2AAdapter, LocalMCPDeliveryAdapter
     from src.kernels.network import AdapterConfig, Message, ProtocolType
 
-    assert A2AAdapter.send is MCPAdapter.send
-    assert A2AAdapter.register_handler is MCPAdapter.register_handler
-    for cls, label in ((A2AAdapter, "A2A"), (MCPAdapter, "MCP")):
+    assert A2AAdapter.send is LocalMCPDeliveryAdapter.send
+    assert A2AAdapter.register_handler is LocalMCPDeliveryAdapter.register_handler
+    for cls, label in ((A2AAdapter, "A2A"), (LocalMCPDeliveryAdapter, "MCP")):
         adapter = cls()
         msg = Message(source="a", destination="b", content={"x": 1})
         assert adapter.send(msg) is False

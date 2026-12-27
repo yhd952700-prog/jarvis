@@ -3,7 +3,7 @@
 from typing import Dict, Any, Optional, List
 
 
-class RegisteredModel:
+class FeedbackRegisteredModel:
     """A registered model carrying evaluation metadata."""
 
     def __init__(self, version: str, metrics: Dict[str, Any]):
@@ -12,22 +12,22 @@ class RegisteredModel:
         self.registered_at: str = ""
 
     def __repr__(self):
-        return f"RegisteredModel(version={self.version}, metrics={self.metrics})"
+        return f"FeedbackRegisteredModel(version={self.version}, metrics={self.metrics})"
 
 
-class ModelRegistry:
+class FeedbackModelRegistry:
     """Simple version-to-metadata mapping model for A/B rollout and version comparison."""
 
     def __init__(self):
-        self._registry: dict[str, RegisteredModel] = {}
+        self._registry: dict[str, FeedbackRegisteredModel] = {}
 
-    def register(self, version: str, metrics: Dict[str, Any]) -> RegisteredModel:
+    def register(self, version: str, metrics: Dict[str, Any]) -> FeedbackRegisteredModel:
         """Register a model version with its evaluation metadata."""
-        model = RegisteredModel(version=version, metrics=metrics)
+        model = FeedbackRegisteredModel(version=version, metrics=metrics)
         self._registry[version] = model
         return model
 
-    def get(self, version: str) -> Optional[RegisteredModel]:
+    def get(self, version: str) -> Optional[FeedbackRegisteredModel]:
         """Get a registered model by version string."""
         return self._registry.get(version)
 

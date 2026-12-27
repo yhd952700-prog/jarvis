@@ -306,7 +306,7 @@ class _SanitisingBackupManager(_FileBackupManager):
     # 流式 _write_file_entry_stream 内联完成。
 
 
-class BackupManager:
+class BackupCommandManager:
     """CLI adapter over the real, byte-accurate backup manager.
 
     All state is read from the archives on disk; nothing is simulated.
@@ -1119,7 +1119,7 @@ class BackupManager:
 
 
 def _archive_reads(path: Path) -> bool:
-    return BackupManager._metadata_from_archive(path) is not None
+    return BackupCommandManager._metadata_from_archive(path) is not None
 
 
 # =====================================================================
@@ -1251,7 +1251,7 @@ def register_backup_commands(
 
 
 def handle_backup_command(
-    args: argparse.Namespace, manager: BackupManager
+    args: argparse.Namespace, manager: BackupCommandManager
 ) -> int:
     """Dispatch a backup CLI command to the appropriate handler."""
     try:

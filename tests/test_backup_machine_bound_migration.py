@@ -22,7 +22,7 @@ from pathlib import Path
 import pytest
 
 from src.backup import backup_manager as backup_mod
-from src.cli.backup_commands import BackupManager, _open_archive
+from src.cli.backup_commands import BackupCommandManager, _open_archive
 from src.security import encryption
 
 MODEL_KEY = bytes(range(32))
@@ -107,8 +107,8 @@ def source_dir(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def manager(tmp_path: Path, source_dir: Path) -> BackupManager:
-    return BackupManager(
+def manager(tmp_path: Path, source_dir: Path) -> BackupCommandManager:
+    return BackupCommandManager(
         backup_dir=str(tmp_path / "backups"), data_dir=str(source_dir)
     )
 

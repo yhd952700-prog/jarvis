@@ -12,7 +12,7 @@ from src.datasets.dataset_builder import DatasetBuilder
 from src.mlops.experiment import Experiment, TrainingJob
 from src.mlops.trainer import Trainer
 from src.mlops.evaluator import Evaluator
-from src.mlops.model_registry import ModelRegistry, RegisteredModel
+from src.mlops.model_registry import FeedbackModelRegistry, FeedbackRegisteredModel
 
 
 def test_feedback_model_creation():
@@ -138,9 +138,9 @@ def test_evaluator():
 
 
 def test_model_registry():
-    """Test ModelRegistry register and get."""
-    registry = ModelRegistry()
-    model = RegisteredModel(version="v1", metrics={"accuracy": 0.9})
+    """Test FeedbackModelRegistry register and get."""
+    registry = FeedbackModelRegistry()
+    model = FeedbackRegisteredModel(version="v1", metrics={"accuracy": 0.9})
     registry.register("v1", {"accuracy": 0.9})
     
     found = registry.get("v1")
@@ -150,8 +150,8 @@ def test_model_registry():
 
 
 def test_model_registry_list_versions():
-    """Test ModelRegistry list_versions."""
-    registry = ModelRegistry()
+    """Test FeedbackModelRegistry list_versions."""
+    registry = FeedbackModelRegistry()
     registry.register("v1", {"accuracy": 0.9})
     registry.register("v2", {"accuracy": 0.85})
     
