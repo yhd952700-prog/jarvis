@@ -259,3 +259,84 @@ def state_path(value: Any) -> str:
             or any(0xD800 <= ord(ch) <= 0xDFFF for ch in value):
         raise ValueError("path must be a filesystem path")
     return value
+
+
+# --- router-check 续批 d: difficulty saved-model / network bus / device ring ---
+MAX_PRIORITY = 1_000_000
+MAX_RETRIES = 1000
+MAX_HEADERS = 128
+
+
+def saved_model_record(value: Any) -> Optional[dict]:
+    """难度路由已保存模型记录读面：垃圾行读 None 不进路由。
+
+    enabled 缺省视为开（既有口径），只有真 True/缺省才算开，
+    "false" 永不读开；id 必须是有界单行标签（model_id 不 repr
+    不无界），name/model 垃圾读空不参与匹配。
+    """
+    if not isinstance(value, dict):
+        return None
+    if "enabled" in value and value.get("enabled") is not True:
+        return None
+    record_id = label_or_none(value.get("id"), MAX_ROUTE_ID)
+    if record_id is None:
+        return None
+    return {
+        "id": record_id,
+        "name": label_or_none(value.get("name"), MAX_ROUTE_ID) or "",
+        "model": label_or_none(value.get("model"), MAX_ROUTE_ID) or "",
+        "provider": value.get("provider"),
+        "base_url": value.get("base_url"),
+    }
+
+
+def priority(value: Any, field: str = "priority") -> int:
+    """路由优先级：真整数有界，字符串优先级不再迟崩排序。"""
+    if isinstance(value, bool) or not isinstance(value, int) \
+            or value < -MAX_PRIORITY or value > MAX_PRIORITY:
+        raise ValueError(f"{field} must be a bounded integer")
+    return value
+
+
+def retry_count(value: Any, field: str) -> int:
+    return count(value, field, MAX_RETRIES)
+
+
+def headers(value: Any, field: str = "headers") -> dict:
+    """消息头：mapping 拷贝，键值单行有界，裸串不逐字拆。"""
+    if value is None:
+        return {}
+    if not isinstance(value, dict) or len(value) > MAX_HEADERS:
+        raise ValueError(f"{field} must be a bounded mapping")
+    out = {}
+    for key, item in value.items():
+        cleaned_key = label_or_none(key, MAX_ROUTE_ID)
+        cleaned = label_or_none(item, 4096)
+        if cleaned_key is None or cleaned is None:
+            raise ValueError(f"{field} entries must be bounded labels")
+        out[cleaned_key] = cleaned
+    return out
+
+
+def scope_or_none(value: Any) -> Optional[str]:
+    """L0-L7 scope 读面：垃圾（含 unhashable）读 None 不崩。"""
+    if isinstance(value, str) and value in {f"L{i}" for i in range(8)}:
+        return value
+    return None
+
+
+def device_record(value: Any) -> Optional[dict]:
+    """通知响铃设备行读面：垃圾行读 None，active 只有真 True。"""
+    if not isinstance(value, dict):
+        return None
+    device_id = label_or_none(value.get("device_id"), MAX_ROUTE_ID)
+    last_seen = label_or_none(value.get("last_seen"), MAX_ROUTE_ID)
+    if device_id is None or last_seen is None:
+        return None
+    return {
+        "device_id": device_id,
+        "active": value.get("active") is True,
+        "last_seen": last_seen,
+        "last_active_at": label_or_none(
+            value.get("last_active_at"), MAX_ROUTE_ID) or "",
+    }

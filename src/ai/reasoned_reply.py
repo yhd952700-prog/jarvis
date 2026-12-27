@@ -135,14 +135,22 @@ def _find_saved_model(store: Any, target: Dict[str, Any]) -> Optional[Dict[str, 
     except Exception as exc:  # noqa: BLE001 - 读不到配置时按“没配”处理
         logger.warning("difficulty routing: model store unreadable (%s)", type(exc).__name__)
         return None
+    # router-check-d: saved-model rows judged by router_value sole
+    # authority; enabled="false" never routes, containers never
+    # repr-match, garbage record containers read as no saved model.
+    from src.common.router_value import saved_model_record
+
     preset_id = str(target["preset_id"])
     model_name = str(target["model_name"])
-    for record in records or []:
-        if not isinstance(record, dict) or not record.get("enabled", True):
+    if not isinstance(records, (list, tuple)):
+        return None
+    for raw in records:
+        record = saved_model_record(raw)
+        if record is None:
             continue
-        name = str(record.get("name") or "")
-        model = str(record.get("model") or "")
-        record_id = str(record.get("id") or "")
+        name = record["name"]
+        model = record["model"]
+        record_id = record["id"]
         if preset_id == "muse_wonder":
             if (
                 model == model_name

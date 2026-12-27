@@ -113,3 +113,45 @@ cost-routing 9 passed（`--noconftest` 高载如实标注，终态
 残留：存量坏行不回写（删数据待 Hughes 批）；质量判定
 本体仍归 TS 核心未动。未验：CI 终态、全量 conftest、
 常驻旧树、真模型路由。
+
+## 续批 d（难度路由 + 网络总线 + 设备响铃残留面，2026-12-27）
+
+前批已覆盖 SmartRouter/model_gateway/chat_chain/RoutingRequest/
+ChannelRouter/ToolRouter/路由质量账；candidate-check 已覆盖
+auto_pick、notify-check 已覆盖通知中心——不重做。本批查残留
+路由面：`reasoned_reply` 难度路由已保存模型记录、kernels
+network Route/Message/总线 route、gateway a2b 设备响铃路由。
+判定扩唯一权威 `src/common/router_value.py`
+（saved_model_record/priority/retry_count/headers/scope_or_none/
+device_record），探针先实证：
+
+1. **难度路由假开/容器匹配**：`enabled="false"` 的已保存模型
+   照样被难度路由选中；容器 id/model/name `str()` repr 后
+   子串匹配进路由（`model=["muse-wonder"]` 命中），十万字 id
+   照进 model_id。现记录判定：enabled 只有真 True/缺省算开，
+   id 有界单行标签，name/model 垃圾读空不匹配，垃圾记录
+   容器读无已保存模型不崩。
+2. **网络消息/路由垃圾骑行迟崩**：Message 容器 destination/
+   裸串 headers/bool retry/字符串 max_retries 照收，字符串
+   protocol 迟崩 `.value`；from_dict 非 mapping AttributeError、
+   容器 protocol 错误回吐 repr；Route 容器 id/字符串 priority
+   照收、add_route 排序 TypeError；`_is_valid_scope` unhashable
+   崩；route() 容器 destination/metadata 崩；get_adapter
+   unhashable 崩；历史错误回吐异常原文。现构造全判定（枚举
+   值字符串归一），from_dict 中性 ValueError，构造后篡改
+   route() fail-closed FAILED，垃圾查找读空，错误只留类型名。
+3. **设备响铃假 active/垃圾行崩**：`active="false"` 真值抢
+   响铃压过真 active 设备；垃圾设备行 AttributeError 崩整个
+   响铃决定；容器 account/title/body `str()` repr 进 owner/
+   通知。现 account/title/body 判定拒绝容器，设备行判定
+   （active 只有真 True、device_id/last_seen 有界标签），
+   垃圾行跳过不响不崩，存量状态形状垃圾不崩不回写。
+
+验证：守卫先红 3 后绿 3，见
+`tests/test_router_check_d_20261227.py`；回归 router 前三批+
+本批+network+reasoned_reply 66 passed（`--noconftest` 高载
+标注，终态以 CI 为准）；ruff F,E9 净。
+
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI
+绿轮，本线未删数据）；难度判定本体归 TS 核心未动。未验：
+CI 终态、全量 conftest、常驻旧树、真模型/真设备/Windows。

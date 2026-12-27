@@ -1501,27 +1501,46 @@ def route_notification(account: str, title: str, body: str = "") -> Dict[str, An
     两边一起响是不允许的——本函数永远只返回一台 ring 设备。
     """
     from .a2a import push_notice
+    from src.common.router_value import device_record, message_text, route_id
 
-    devices = load_state().get("devices", {}).get(str(account), {})
-    online = [d for d in devices.values() if d.get("last_seen")]
+    # router-check-d: account/title/body judged (containers never
+    # repr into owner/notice), device rows judged by router_value;
+    # active="false" never rings, garbage rows never crash the ring.
+    account = route_id(account, "account")
+    title = message_text(title, "title")
+    body = message_text(body, "body")
+    if not title:
+        raise ValueError("title is required")
+    state0 = load_state()
+    devices = state0.get("devices", {}) if isinstance(state0, dict) else {}
+    devices = devices.get(account, {}) if isinstance(devices, dict) else {}
+    online = [d for d in (device_record(v) for v in devices.values())
+              if d is not None] if isinstance(devices, dict) else []
     if not online:
-        notice = push_notice("done", str(title), str(body), owner=str(account))
+        notice = push_notice("done", title, body, owner=account)
         return {"ring_device": None, "silent_devices": [],
                 "notice_id": notice.get("id"),
                 "message": "没有登记的设备：通知只记进收件箱，哪台都没响。"}
 
     def _sort_key(device: Dict[str, Any]) -> Tuple[int, str]:
-        return (1 if device.get("active") else 0,
-                str(device.get("last_active_at") or device.get("last_seen") or ""))
+        return (1 if device["active"] else 0,
+                device["last_active_at"] or device["last_seen"])
 
     chosen = max(online, key=_sort_key)
-    ring = str(chosen.get("device_id") or "")
-    silent = sorted(str(d.get("device_id") or "") for d in online
-                    if str(d.get("device_id") or "") != ring)
-    notice = push_notice("done", str(title), str(body), owner=str(account))
+    ring = chosen["device_id"]
+    silent = sorted(d["device_id"] for d in online
+                    if d["device_id"] != ring)
+    notice = push_notice("done", title, body, owner=account)
     state = load_state()
-    state.setdefault("devices", {}).setdefault(str(account), {}).setdefault(
-        ring, {}).update({"last_rang_at": _now_iso()})
+    if isinstance(state, dict):
+        devices_state = state.setdefault("devices", {})
+        if isinstance(devices_state, dict):
+            account_state = devices_state.setdefault(account, {})
+            if isinstance(account_state, dict):
+                row = account_state.setdefault(ring, {})
+                if isinstance(row, dict):
+                    row.update({"last_rang_at": _now_iso()})
+                    save_state(state)
     save_state(state)
     return {"ring_device": ring, "silent_devices": silent,
             "notice_id": notice.get("id"),

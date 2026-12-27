@@ -108,6 +108,34 @@ class Message:
     max_retries: int = 3
 
     def __post_init__(self):
+        # router-check-d: shapes judged by router_value sole authority;
+        # containers never ride as destination/headers, value-string
+        # enums normalize instead of late .value crashes.
+        from src.common import router_value as _rv
+
+        self.id = _rv.route_id(self.id, "id")
+        self.type = _rv.route_id_or_empty(self.type, "type")
+        self.source = _rv.route_id_or_empty(self.source, "source")
+        self.destination = _rv.route_id_or_empty(
+            self.destination, "destination")
+        self.protocol = _rv.enum_member(
+            self.protocol, ProtocolType, "protocol")
+        self.correlation_id = _rv.route_id(
+            self.correlation_id, "correlation_id")
+        self.causation_id = _rv.route_id_or_empty(
+            self.causation_id, "causation_id") or None
+        self.priority = _rv.enum_member(
+            self.priority, MessagePriority, "priority")
+        self.status = _rv.enum_member(self.status, MessageStatus, "status")
+        self.headers = _rv.headers(self.headers)
+        self.metadata = _rv.metadata(self.metadata)
+        self.retry_count = _rv.retry_count(self.retry_count, "retry_count")
+        self.max_retries = _rv.retry_count(self.max_retries, "max_retries")
+        for _field in ("created_at", "sent_at", "delivered_at",
+                       "expires_at"):
+            _value = getattr(self, _field)
+            if _value is not None and not isinstance(_value, datetime):
+                raise ValueError(f"{_field} must be a datetime or None")
         if self.causation_id is None:
             self.causation_id = self.correlation_id
 
@@ -137,17 +165,19 @@ class Message:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "Message":
         """Deserialize from dictionary."""
+        if not isinstance(data, dict):
+            raise ValueError("message data must be a mapping")
         msg = cls(
             id=data.get("id", str(uuid.uuid4())[:8]),
             type=data.get("type", ""),
             content=data.get("content"),
             source=data.get("source", ""),
             destination=data.get("destination", ""),
-            protocol=ProtocolType(data.get("protocol", "internal")),
+            protocol=data.get("protocol", "internal"),
             correlation_id=data.get("correlation_id", str(uuid.uuid4())),
             causation_id=data.get("causation_id"),
-            priority=MessagePriority(data.get("priority", "normal")),
-            status=MessageStatus(data.get("status", "pending")),
+            priority=data.get("priority", "normal"),
+            status=data.get("status", "pending"),
             headers=data.get("headers", {}),
             metadata=data.get("metadata", {}),
             retry_count=data.get("retry_count", 0),
@@ -155,11 +185,15 @@ class Message:
         )
         # Parse timestamps
         for field_name in ["created_at", "sent_at", "delivered_at", "expires_at"]:
-            if data.get(field_name):
+            if data.get(field_name) is not None:
+                raw = data[field_name]
+                if not isinstance(raw, str):
+                    raise ValueError(f"{field_name} must be an ISO timestamp")
                 try:
-                    setattr(msg, field_name, datetime.fromisoformat(data[field_name]))
-                except (ValueError, TypeError):
-                    pass
+                    setattr(msg, field_name, datetime.fromisoformat(raw))
+                except ValueError:
+                    raise ValueError(
+                        f"{field_name} must be an ISO timestamp") from None
         return msg
 
 
@@ -169,7 +203,9 @@ _VALID_SCOPES = {f"L{i}" for i in range(8)}
 
 def _is_valid_scope(scope: str) -> bool:
     """Return True iff ``scope`` is a valid L0-L7 scope label."""
-    return scope in _VALID_SCOPES
+    from src.common.router_value import scope_or_none
+
+    return scope_or_none(scope) is not None
 
 
 def _scope_rank(scope: str) -> int:
@@ -188,6 +224,19 @@ class Route:
     scope: str = "L1"  # Authorized scope ceiling for this route (L0-L7)
     metadata: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self):
+        from src.common import router_value as _rv
+
+        self.id = _rv.route_id(self.id, "id")
+        self.pattern = _rv.route_id(self.pattern, "pattern")
+        self.protocol = _rv.enum_member(
+            self.protocol, ProtocolType, "protocol")
+        self.adapter = _rv.route_id(self.adapter, "adapter")
+        self.priority = _rv.priority(self.priority)
+        if _rv.scope_or_none(self.scope) is None:
+            raise ValueError("Invalid route scope (must be L0-L7)")
+        self.metadata = _rv.metadata(self.metadata)
+
 
 @dataclass
 class AdapterConfig:
@@ -197,6 +246,16 @@ class AdapterConfig:
     endpoint: str
     config: Dict[str, Any] = field(default_factory=dict)
     enabled: bool = True
+
+    def __post_init__(self):
+        from src.common import router_value as _rv
+
+        self.name = _rv.route_id(self.name, "name")
+        self.protocol = _rv.enum_member(
+            self.protocol, ProtocolType, "protocol")
+        self.endpoint = _rv.route_id(self.endpoint, "endpoint")
+        self.config = _rv.metadata(self.config, "config")
+        self.enabled = _rv.outcome_flag(self.enabled, "enabled")
 
 
 class ProtocolAdapter:
@@ -464,10 +523,10 @@ class NetworkBus(Kernel):
                             Message.from_dict(json.loads(line))
                         )
                     except Exception as exc:  # noqa: BLE001
-                        self._history_errors.append(f"load: {exc}")
+                        self._history_errors.append(f"load: {type(exc).__name__}")
             self._message_history = self._message_history[-self._max_history:]
         except Exception as exc:  # noqa: BLE001
-            self._history_errors.append(f"load: {exc}")
+            self._history_errors.append(f"load: {type(exc).__name__}")
 
     def _append_history(self, message: Message) -> None:
         """Append one message to the history file (no-op when disabled)."""
@@ -481,7 +540,7 @@ class NetworkBus(Kernel):
                 with open(self._history_path, "a", encoding="utf-8") as handle:
                     handle.write(json.dumps(message.to_dict()) + "\n")
         except Exception as exc:  # noqa: BLE001
-            self._history_errors.append(f"append: {exc}")
+            self._history_errors.append(f"append: {type(exc).__name__}")
 
     def _rewrite_history(self) -> None:
         """Rewrite the file from memory after trimming (keeps it bounded)."""
@@ -496,7 +555,7 @@ class NetworkBus(Kernel):
                         handle.write(json.dumps(entry.to_dict()) + "\n")
                 os.replace(tmp_path, self._history_path)
         except Exception as exc:  # noqa: BLE001
-            self._history_errors.append(f"rewrite: {exc}")
+            self._history_errors.append(f"rewrite: {type(exc).__name__}")
 
     def _register_builtin_adapters(self):
         """Register built-in protocol adapters."""
@@ -553,19 +612,29 @@ class NetworkBus(Kernel):
     @kernel_action("network.register_adapter")
     def register_adapter(self, adapter: ProtocolAdapter) -> None:
         """Register a protocol adapter."""
+        from src.common import router_value as _rv
+
+        protocol = _rv.enum_member(
+            getattr(adapter, "protocol", None), ProtocolType, "protocol")
         with self._lock:
-            self._adapters[adapter.protocol] = adapter
+            self._adapters[protocol] = adapter
 
     def get_adapter(self, protocol: ProtocolType) -> Optional[ProtocolAdapter]:
         """Get adapter by protocol."""
+        from src.common import router_value as _rv
+
+        try:
+            protocol = _rv.enum_member(protocol, ProtocolType, "protocol")
+        except ValueError:
+            return None
         with self._lock:
             return self._adapters.get(protocol)
 
     @kernel_action("network.add_route")
     def add_route(self, route: Route) -> None:
         """Add a routing rule (scope-validated: route scope must be L0-L7)."""
-        if not _is_valid_scope(route.scope):
-            raise ValueError(f"Invalid route scope: {route.scope!r} (must be L0-L7)")
+        if not isinstance(route, Route) or not _is_valid_scope(route.scope):
+            raise ValueError("Invalid route scope (must be L0-L7)")
         with self._lock:
             self._routes.append(route)
             # Sort by priority (highest first)
@@ -574,9 +643,14 @@ class NetworkBus(Kernel):
     @kernel_action("network.remove_route")
     def remove_route(self, route_id: str) -> bool:
         """Remove a routing rule."""
+        from src.common.router_value import route_id_or_none
+
+        judged = route_id_or_none(route_id)
+        if judged is None:
+            return False
         with self._lock:
             for i, route in enumerate(self._routes):
-                if route.id == route_id:
+                if route.id == judged:
                     self._routes.pop(i)
                     return True
         return False
@@ -635,6 +709,20 @@ class NetworkBus(Kernel):
         FAILED with an explanatory error instead of being delivered.
         """
         with self._lock:
+            # router-check-d: post-construction mutation garbage fails
+            # closed as FAILED, never crashes route() unhashable/attr.
+            if not isinstance(message, Message) \
+                    or not isinstance(message.destination, str) \
+                    or not isinstance(message.metadata, dict) \
+                    or not isinstance(message.headers, dict) \
+                    or not isinstance(message.protocol, ProtocolType):
+                if isinstance(message, Message):
+                    if not isinstance(message.metadata, dict):
+                        message.metadata = {}
+                    message.status = MessageStatus.FAILED
+                    message.metadata["error"] = "invalid message shape"
+                    mark_action_denied(message.metadata["error"])
+                return message
             # Lifecycle gate: PAUSED / STOPPED must actually refuse traffic.
             # Previously ``pause()`` only flipped the flag and routing carried
             # on, so "paused" was a label, not a behaviour. This is the
@@ -655,7 +743,7 @@ class NetworkBus(Kernel):
             route = self._match_route(message.destination, requested_protocol)
             if not route:
                 message.status = MessageStatus.FAILED
-                message.metadata["error"] = f"No route found for {message.destination}"
+                message.metadata["error"] = "No route found for destination"
                 mark_action_denied(message.metadata["error"])
                 return message
 
@@ -664,7 +752,7 @@ class NetworkBus(Kernel):
             msg_scope = message.metadata.get("scope", "L1")
             if not _is_valid_scope(msg_scope):
                 message.status = MessageStatus.FAILED
-                message.metadata["error"] = f"Invalid message scope: {msg_scope!r}"
+                message.metadata["error"] = "Invalid message scope"
                 mark_action_denied(message.metadata["error"])
                 return message
             if _scope_rank(msg_scope) > _scope_rank(route.scope):
