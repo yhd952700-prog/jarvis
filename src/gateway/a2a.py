@@ -62,6 +62,9 @@ from src.common.data_paths import data_dir_or_default as _data_dir
 from .account_context import deny, require_account_principal, require_write_account_principal
 
 from src.common.markdown_structure import categorized_bullet_items
+from src.common.token_value import (
+    invite_role_or_raise, invite_row_clean, invite_ttl_days_or_raise,
+    subject_or_none, token_text_or_none)
 from src.common.task_priority import (
     DEFAULT_PRIORITY, normalize_priority, priority_sort_key)
 from src._time import utc_now_iso_aware as _now_iso
@@ -1151,18 +1154,27 @@ def _find_invite(state: Dict[str, Any], token: str) -> Optional[Dict[str, Any]]:
     迁移只在持有人出示 token 时发生（查/核销路径），迁移后明文
     不再出现在状态文件里；返回的记录不含 token 字段。
     """
-    invites = state.setdefault("invites", {})
-    digest = _invite_digest(token)
-    invite = invites.get(digest)
+    invites = state.get("invites")
+    if not isinstance(invites, dict):
+        return None
+    judged = token_text_or_none(token)
+    if judged is None:
+        return None
+    digest = _invite_digest(judged)
+    invite = invite_row_clean(invites.get(digest))
     if invite is not None:
         return invite
-    legacy = invites.pop(str(token), None)
-    if legacy is None:
+    if digest in invites:
         return None
-    legacy.pop("token", None)
-    invites[digest] = legacy
+    legacy = invites.pop(judged, None)
+    cleaned = invite_row_clean(legacy)
+    if cleaned is None:
+        if legacy is not None:
+            invites[judged] = legacy
+        return None
+    invites[digest] = cleaned
     save_state(state)
-    return legacy
+    return cleaned
 
 
 def create_invite(principal: str, *, created_by: str, ttl_days: int = DEFAULT_INVITE_TTL_DAYS,
@@ -1172,22 +1184,27 @@ def create_invite(principal: str, *, created_by: str, ttl_days: int = DEFAULT_IN
     token 明文只在本次返回值里出现一次（给调用方拼链接），落盘
     只存 sha256 摘要键，记录本身不含 token。
     """
-    days = int(ttl_days)
-    if days < 1 or days > 90:
-        raise ValueError("邀请链接有效期只能在 1 到 90 天之间")
+    days = invite_ttl_days_or_raise(ttl_days)
+    judged_principal = subject_or_none(principal)
+    judged_creator = subject_or_none(created_by)
+    if judged_principal is None or judged_creator is None:
+        raise ValueError("invite principal/created_by must be bounded labels")
+    judged_role = invite_role_or_raise(role)
     now = time.time()
     token = secrets.token_urlsafe(32)
     invite = {
-        "principal": str(principal),
-        "role": str(role),
-        "created_by": str(created_by),
+        "principal": judged_principal,
+        "role": judged_role,
+        "created_by": judged_creator,
         "created_at": _now_iso(),
         "expires_at": datetime.fromtimestamp(now + days * 86400, tz=timezone.utc).isoformat(),
         "used": False,
         "used_at": None,
     }
     state = load_state()
-    state.setdefault("invites", {})[_invite_digest(token)] = invite
+    if not isinstance(state.get("invites"), dict):
+        state["invites"] = {}
+    state["invites"][_invite_digest(token)] = invite
     save_state(state)
     return {**invite, "token": token}
 
@@ -1197,7 +1214,7 @@ def invite_status(token: str) -> Dict[str, Any]:
 
     返回的 invite 不回吐 token（出示者本就持有，凭证不二次外发）。
     """
-    invite = _find_invite(load_state(), str(token))
+    invite = _find_invite(load_state(), token)
     if invite is None:
         return {"ok": False, "state": "not_found",
                 "message": "这个邀请链接不存在，可能是链接复制错了，请让 Owner 重新发一个。"}
@@ -1229,12 +1246,15 @@ def redeem_invite(token: str) -> Dict[str, Any]:
     if not status["ok"]:
         return status
     state = load_state()
-    invite = _find_invite(state, str(token))
+    invite = _find_invite(state, token)
     if invite is None:  # 并发下被删了也按“不存在”老实说
         return {"ok": False, "state": "not_found",
                 "message": "这个邀请链接不存在，可能是链接复制错了，请让 Owner 重新发一个。"}
     invite["used"] = True
     invite["used_at"] = _now_iso()
+    invites = state.get("invites")
+    if isinstance(invites, dict):
+        invites[_invite_digest(token_text_or_none(token) or "")] = invite
     save_state(state)
     return {"ok": True, "state": "redeemed", "invite": invite,
             "message": "邀请链接已核销（用过即失效）；接下来请 Owner 用激活码给你开账号。"}

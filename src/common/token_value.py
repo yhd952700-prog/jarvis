@@ -260,3 +260,50 @@ def hash_hex_or_none(value: Any) -> Optional[str]:
                               for ch in text):
         return None
     return text
+
+
+INVITE_ROLES = ("owner", "admin", "member", "viewer")
+_INVITE_ROW_FIELDS = ("principal", "role", "created_by", "created_at",
+                      "expires_at", "used", "used_at")
+
+
+def invite_role_or_raise(value: Any) -> str:
+    if value not in INVITE_ROLES:
+        raise ValueError("invite role must be a known role")
+    return value
+
+
+def invite_ttl_days_or_raise(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError("invite ttl_days must be an integer")
+    if value < 1 or value > 90:
+        raise ValueError("invite ttl_days must be 1..90")
+    return value
+
+
+def invite_row_clean(value: Any) -> Optional[Dict[str, Any]]:
+    """Stored invite row: whitelist fields, garbage fails closed.
+
+    Extra fields (token/approval_id/nested) never ride back out;
+    a non-bool ``used`` is ambiguous and reads invalid (None),
+    never valid.  Principal/role/creator must judge clean.
+    """
+    if not isinstance(value, dict):
+        return None
+    principal = subject_or_none(value.get("principal"))
+    created_by = subject_or_none(value.get("created_by"))
+    role = value.get("role")
+    if principal is None or created_by is None or role not in INVITE_ROLES:
+        return None
+    if not isinstance(value.get("used"), bool):
+        return None
+    row: Dict[str, Any] = {}
+    for field in _INVITE_ROW_FIELDS:
+        item = value.get(field)
+        if field in ("created_at", "expires_at", "used_at"):
+            if item is not None and not isinstance(item, str):
+                return None
+        row[field] = item
+    row["principal"] = principal
+    row["created_by"] = created_by
+    return row
