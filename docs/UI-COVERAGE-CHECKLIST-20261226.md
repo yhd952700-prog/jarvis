@@ -252,3 +252,17 @@ NO-VISUAL-CHANGE: beauty6-b37 skills explanation tools apps channels symmetry, s
 - 量到不对称三：工作/日历 empty-state 容器继承 fs-16，与卡正文 fs-14 档（b37）及其标题 fs-15 不齐；修 empty-state fs-14。
 - 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：真任务派活与详情、组织有员工图与拖拽、真日程新建保存与月列表、通知真达、CI 终态。
 NO-VISUAL-CHANGE: beauty6-b38 work org calendar symmetry CSS fixes only, shape unchanged, baseline docs/visual-baseline-beauty6-b38-20261226.md.
+
+### 逐页审第十四批（b39：连接模型 / 设置 / 权限 / 保险库 / 用量复审，设计规范横比）
+- 横比量测：双端真点菜单→连接模型/设置，设置页签权限/保险库/用量；h2 fs-24、set-line fs-15、输入/下拉/键全 44px fs-14 对齐，overflow0 pageerror0。无后端 501 诚实标注在位。
+- 量到不对称一：实验卡状态 chip fs-12（后置 .chip 规则盖过 fs-13 档，b28 渠道 chip 同类漏网），且长文案卡 chip 折到第二行（行高 78 vs 110、chip 位置不一）；修 app-card chip fs-13 + margin-left auto 右齐。
+- 量到不对称二：连接模型高级行供应商归属空间下拉 max-width 230px，与同行显示名称 354px 不等宽（其余行全 354/354）；修 max-width none flex 等宽。
+- 量到不对称三：手机设置导航搜索 207px + 页签行横滚，权限页签被截一半、保险库/用量在屏外，桌面五页签全见；修手机 nav 换行、搜索整行、五页签全见。
+- 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：真 Key 连接保存、订阅真授权、设置真保存刷新、权限档位真改隔离、保险库真条目解锁、用量真数据与预算生效、CI 终态。
+NO-VISUAL-CHANGE: beauty6-b39 models settings permission vault usage symmetry CSS fixes only, shape unchanged, baseline docs/visual-baseline-beauty6-b39-20261226.md.
+
+### Hughes 眼睛八类缺陷全站扫（2026-12-27，b39 顺带修，根因入回归）
+- 根因（Hughes 问为什么没想到）：此前查的是规格、计数、点击有没有反应，没按使用者眼睛查逻辑——开关显示关却说文案自动开、名字叫全部却只给推荐、日历页没有月历、状态长得像按钮，这些规格量测全过、眼睛一眼就错。以后每页先问八句再量规格。
+- 八类：①默认状态与文案矛盾（说自动开开关却关）②名字与内容不符（全部只给推荐、日历无月历）③状态做成按钮形 ④同排胶囊不等宽字不对齐 ⑤重复入口（工作日历/菜单日历）⑥未连接无连接按钮死路 ⑦文案串页 ⑧按钮切出屏幕。
+- 本批修：①常用能力/工具 8+总闸默认绿开、点关再点开、本机保存刷新不丢（后端未连时先存这台设备，文案写明）；②连接应用选全部真显示全部 106（为你推荐独立小节在上、分类全列在下），日历页恒显真月历格（本月日期、今天高亮、有日程标记、点日期看当天日程、新建日程与日程列表在下）；③状态改色点+小字（技能/工具/渠道/实验/模板/技能库），不再按钮形；④查看详情/连接统一等宽 104px 等高字居中，分类改小字；⑤日历只留菜单一级入口，工作页去掉日历页签只管任务，重复清零；⑥聊天渠道 24 卡每卡连接按钮点开连接说明（官方填令牌、非官方默认关写风险、已连接显示状态+断开待真账号状态源），连接应用按钮统一连接、Drive 已跳过（可恢复）写清；⑦工具页文案改内置工具，不再串常用能力；⑧技能页右上技能库分类与用量完整入屏（搜索可收缩）。
+- 守卫：tests/test_beauty6_b39_guards.py 覆盖八类标记防回归。逐页逐按钮清单见 docs/OWNER-EYE-AUDIT-20261227.md，未查明说未查，不写全好。

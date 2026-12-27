@@ -8287,5 +8287,10 @@
  "还没连接后端：连接后在这里看和改工作台名字（最高权限账号才能改）": "Backend not connected: connect to view and change the workspace name here (top-privilege account only)",
  "还没连接后端：连接后选图片、音频或视频在这里理解，本机识别不送上云": "Backend not connected: connect to pick an image, audio or video to understand here; local recognition never goes to the cloud",
  "技能是员工的工作手册，已经装好；你派活时员工会自动调用，不用逐个点。下面「常用能力」是开关，「全部技能」是目录，查员工有什么本事。": "Skills are the employee work manual, already installed; when you assign work, employees call them automatically — no need to click each one. Below, Common abilities are the switches and All skills is the directory of what employees can do.",
- "这是目录：按分类找或搜索（中文英文都行）看员工有什么本事，不用在这里逐个启用，派活时自动调用；未连接也能看全，连接后端后可在这里开关、绑定员工。": "This is the directory: browse by category or search (Chinese or English) to see what employees can do. No need to enable each one here — they are called automatically when you assign work. Browse it all even unconnected; switch and bind employees here once the backend is connected."
+ "这是目录：按分类找或搜索（中文英文都行）看员工有什么本事，不用在这里逐个启用，派活时自动调用；未连接也能看全，连接后端后可在这里开关、绑定员工。": "This is the directory: browse by category or search (Chinese or English) to see what employees can do. No need to enable each one here — they are called automatically when you assign work. Browse it all even unconnected; switch and bind employees here once the backend is connected.",
+ "默认开启（绿色），点开关可关、再点开，刷新不丢；还没连接后端时开关先存这台设备。": " are on by default (green); tap to turn off, tap again to turn on, kept across refresh; until the backend connects, switches are saved on this device.",
+ "已跳过（可恢复）": "Skipped (recoverable)",
+ "先连推荐的几个；下面是全部": "Connect the recommended ones first; all ",
+ "个应用，也可以搜索或选分类找。": " apps are below, or search / pick a category.",
+ "Google Drive 已跳过（可恢复）：要连时先备好 OAuth 应用编号与密钥，再用测试账号授权开通。": "Google Drive is skipped (recoverable): to connect, prepare the OAuth app id and secret, then authorize with a test account."
 }

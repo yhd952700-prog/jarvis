@@ -138,13 +138,15 @@ export interface SkillsBridge {
 function BuiltinCards({ title, items, live, bridge }:
   { title: string; items: BuiltinItem[]; live: boolean;
     bridge: SkillsBridge }) {
-  // Fix batch A2 item 22: while the backend is unconnected the
-  // built-in catalogue must not claim enabled — switch disabled
-  // with the honest unconnected state, preference kept for later.
+  // Hughes 2026-12-27: the 8 built-in categories are installed and
+  // default ON (green); the switch is the owner's preference,
+  // persisted on this device (host jcBuiltinOff/Toggle) and kept
+  // across refresh. Yellow is only for truly unconnected items,
+  // which built-in categories are not.
   if (!items.length) return null;
   return (<>
     <h3 className="jc-sec-h">{title}</h3>
-    {!live && <p className="sub">连接后端后可开关；现在只看常用能力目录，连接后才能开关。</p>}
+    {!live && <p className="sub">{title}默认开启（绿色），点开关可关、再点开，刷新不丢；还没连接后端时开关先存这台设备。</p>}
     <div className="cards jc-builtin-compact">
       {items.map((it) => (
         <div className="card tap-card jc-builtin-card" key={it.kind + ":" + it.name}
@@ -162,15 +164,20 @@ function BuiltinCards({ title, items, live, bridge }:
               {it.icon.length ? <IconSvg nodes={it.icon} /> : it.name.charAt(0)}
             </span>
             <b className="jc-grow">{it.name}</b>
-            <FormSwitch className="jc-switch" checked={live && it.on}
-              disabled={!live}
+            <FormSwitch className="jc-switch" checked={it.on}
               aria-label={it.name + "开关"}
               onCheckedChange={() => bridge.onBuiltinToggle(it.kind, it.name)} />
           </div>
           <p>{it.description}</p>
-          {it.category ? <span className="chip">{it.category}</span> : null}{" "}
-          {live ? <span className={"chip " + (it.on ? "chip-ok" : "chip-off")}>{it.on ? it.onLabel : "已停用"}</span> : <span className="chip chip-warn">未连接后端</span>}{" "}
-          <span className="chip tap-main" aria-hidden="true">查看详情 ›</span>
+          <div className="jc-builtin-foot">
+            {it.category ? <span className="jc-builtin-cat">{it.category}</span> : null}
+            <span className="jc-builtin-status">
+              <span className={"jc-builtin-dot" + (it.on ? "" : " off")} aria-hidden="true" />
+              {it.on ? it.onLabel : "已停用"}</span>
+            <button type="button" className="chip jc-builtin-detail"
+              aria-label={it.name + "，查看详情"}
+              onClick={() => bridge.onBuiltinDetail?.(it.kind, it.name)}>查看详情</button>
+          </div>
         </div>
       ))}
     </div>
@@ -384,7 +391,7 @@ function SkillsPage({ snap, bridge }:
                 e.preventDefault(); bridge.onSkillDetail(s.name); } }}>
               <b>{s.name}</b>
               <p>{s.description}</p>
-              <span className="chip">{s.installed ? "已安装" : "未安装"}</span>
+              <span className="jc-builtin-status"><span className={"jc-builtin-dot" + (s.installed ? "" : " off")} aria-hidden="true" />{s.installed ? "已安装" : "未安装"}</span>
               {s.updateAvailable
                 ? <span className="chip">有更新</span> : null}
             </div>

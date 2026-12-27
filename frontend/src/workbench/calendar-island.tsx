@@ -75,7 +75,6 @@ function CalendarControls({ snap, bridge }:
       </div>
     )) : <div className="jc-empty-line">{empty}</div>
   );
-  if (!snap.live) return null;
   return (
     <>
       {snap.msg && <p className="sub" role="status">{snap.msg}</p>}
@@ -239,34 +238,24 @@ function CalendarControls({ snap, bridge }:
 function CalendarView({ snap, bridge }:
   { snap: CalendarSnapshot; bridge?: CalendarBridge }) {
   const [sel, setSel] = useState<CalendarEvent | null>(null);
+  const today = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const todayKey = today.getFullYear() + "-" + pad(today.getMonth() + 1)
+    + "-" + pad(today.getDate());
+  const [day, setDay] = useState(todayKey);
+  const dayEvents = snap.events.filter((e) => e.start.slice(0, 10) === day);
   return (
     <div className="card jc-cal">
-      <div className="k">日历时间线</div>
+      <div className="k">日历</div>
       <p className="sub">
         {snap.live
-          ? "例行下次执行、任务创建与待审批到期，一图看清（后端数据）。"
-          : "还没连接后端：只显示本机例行与任务，不显示假审批。"}
+          ? "月历格看本月日期，今天高亮，有日程的日期有标记；点日期看当天日程。下面可新建日程、看日程列表。"
+          : "还没连接后端：月历格照常显示本月与今天，只显示本机例行与任务，不显示假日程；连接后可新建日程。"}
       </p>
       {snap.err ? <p className="sub" role="alert">{snap.err}</p> : null}
-      {snap.events.length === 0 ? (
-        <div className="empty-state jc-cal-empty" data-jc-state="empty">
-          <h3>这段时间没有日程</h3>
-          <p>{snap.live
-            ? "没有例行、任务、审批到期、日程或会议。新建一个日程，它会出现在这里。"
-            : "连接后端后可新建、导入与整理日程；现在只显示本机例行与任务。"}</p>
-          <button type="button" className="btn-p"
-            onClick={() => {
-              const el = document.querySelector(
-                '.jc-cal input[aria-label="日程标题"]') as HTMLElement | null;
-              if (el) { el.scrollIntoView({ block: "center" }); el.focus(); }
-            }}>
-            新建日程
-          </button>
-        </div>
-      ) : (
       <FullCalendar
         plugins={[dayGridPlugin, listPlugin]}
-        initialView="listWeek"
+        initialView="dayGridMonth"
         locale={zhCn}
         headerToolbar={{
           left: "prev,next today", center: "title",
@@ -275,17 +264,25 @@ function CalendarView({ snap, bridge }:
         buttonText={{ today: "今天", month: "月", week: "列表" }}
         noEventsText="这段时间没有例行、任务、审批到期、日程或会议"
         height="auto"
+        dayMaxEvents={3}
         events={snap.events.map((e) => ({
           id: e.id, start: e.start,
           title: KIND_LABEL[e.kind] + " · " + e.title,
           classNames: ["jc-cal-" + e.kind],
         }))}
+        dateClick={(info) => { setDay(info.dateStr); setSel(null); }}
         eventClick={(info) => {
           const hit = snap.events.find((e) => e.id === info.event.id);
-          if (hit) setSel(hit);
+          if (hit) { setSel(hit); setDay(hit.start.slice(0, 10)); }
         }}
       />
-      )}
+      <h3 className="jc-sec-h">{day} 当天日程{day === todayKey ? "（今天）" : ""}</h3>
+      {dayEvents.length ? dayEvents.map((e) => (
+        <div className="set-row jc-wrap" key={e.id}>
+          <div className="tx"><b>{KIND_LABEL[e.kind]} · {e.title}</b>
+            <small>{e.start.replace("T", " ").slice(0, 16)}</small></div>
+        </div>
+      )) : <div className="jc-empty-line">这一天没有日程。点下面新建日程，它会标到月历格里。</div>}
       {sel ? (
         <div className="jc-detail-rows" role="status">
           <div className="jc-detail-row"><span>{KIND_LABEL[sel.kind]}</span>

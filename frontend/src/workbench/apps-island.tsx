@@ -128,9 +128,11 @@ function Row({ row, bridge }: { row: AppRow; bridge: AppsBridge }) {
             : COPY.allSpacesTitle}>
           {row.ownershipLabel}</span>
       ) : null}
-      {row.isDrive ? (
-        <span className="chip" title="按你的裁定先不连 Google Drive，要连时再开通">先不连</span>
-      ) : row.connected ? (
+      {row.isDrive ? (<>
+        <span className="jc-apps-st">已跳过（可恢复）</span>
+        <button className="jc-apps-conn" aria-label={"连接 " + row.name}
+          onClick={() => bridge.onAppDetail(row.serviceId)}>连接</button>
+      </>) : row.connected ? (
         <span className="jc-apps-st">已连接</span>
       ) : (
         <button className="jc-apps-conn" aria-label={"连接 " + row.name}
@@ -191,7 +193,7 @@ function AppsPage({ snap, bridge }:
       ))}
     </div>
     {snap.cat === "全部" && !q && snap.filter === "all" ? (
-      <p className="sub">先连推荐的几个；其他应用用上方搜索或选分类找（共 {snap.totalApps} 个）</p>
+      <p className="sub">先连推荐的几个；下面是全部 {snap.totalApps} 个应用，也可以搜索或选分类找。</p>
     ) : null}
     {!snap.sections.some((sec) => sec.rows.length) ? (
       <EmptyState variant="page"
@@ -261,7 +263,7 @@ function AppsPage({ snap, bridge }:
             <p>{a.credentialLine}</p>
             {a.metaLine ? <p className="sub">{a.metaLine}</p> : null}
             {a.isDrive ? (
-              <p>按裁定先不连 Drive；接通前置：OAuth 应用编号与密钥 与测试账号授权。</p>
+              <p>Google Drive 已跳过（可恢复）：要连时先备好 OAuth 应用编号与密钥，再用测试账号授权开通。</p>
             ) : null}
             <div className="jc-card-acts">
               <button className="chip"
@@ -391,7 +393,7 @@ function AppsModalView({ modal, live, bridge }:
       </>}>
         <p className="sub jc-modal-sub">{live ? "账号先建为未连接，连接真验通过才显示已连接。"
           : "未连接后端：账号只留本机，不保存凭据。"}
-          {" "}Google Drive 按裁定先不连，不在此添加。</p>
+          {" "}Google Drive 已跳过（可恢复）：要连时先备好 OAuth 应用编号与密钥，再用测试账号授权开通。</p>
         <label>服务</label>
         <FormSelect value={serviceId}
           onValueChange={(v) => setServiceId(v)} searchable aria-label="选择服务">

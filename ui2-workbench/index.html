@@ -1542,6 +1542,26 @@ html[lang=en] body.mobile .ph-foot .jc-bell{min-width:76px;width:76px}
 .side-head .space-sel{flex:1 1 auto;min-width:0;width:auto}
 #jcLiving3DBtn{display:block;margin-left:auto;margin-right:auto}
 .empty-state{font-size:var(--fs-14)}
+/* beauty6-b39 models settings permission vault usage symmetry, shape unchanged */
+.cards .app-card:not(.jc-skill-card) .chip{font-size:var(--fs-13);margin-left:auto}
+.jc-space-sel{max-width:none;flex:1 1 0;min-width:0;width:100%}
+@media(max-width:760px){.set-nav{flex-wrap:wrap;overflow-x:visible}.set-nav .set-search{flex:1 1 100%}.set-nav .set-search input{width:100%}}
+.jc-builtin-foot{display:flex;align-items:center;gap:var(--sp-2);margin-top:var(--sp-2)}
+.jc-builtin-status{display:inline-flex;align-items:center;gap:var(--sp-1);font-size:var(--fs-13);color:var(--ink2)}
+.jc-builtin-dot{width:8px;height:8px;border-radius:50%;background:var(--green);flex:none}
+.jc-builtin-dot.off{background:var(--ink3)}
+.jc-builtin-cat{font-size:var(--fs-13);color:var(--ink3)}
+.jc-builtin-detail{min-width:104px;justify-content:center;margin-left:auto}
+.jc-sk-q{flex:1 1 220px;min-width:0}
+.jc-builtin-dot.warn{background:var(--amber)}
+.jc-card-acts .chip{min-width:88px;justify-content:center}
+.jc-chan-conn{min-width:104px;justify-content:center;margin-left:auto}
+.jc-chan-scrim{display:grid;position:fixed;inset:0;background:var(--scrim);place-items:center;z-index:var(--z-sticky);padding:var(--sp-4)}
+.jc-chan-modal{background:var(--raised);border-radius:var(--rd-24);width:min(var(--win-md),100%);box-shadow:var(--shadow-float);padding:var(--sp-5)}
+.jc-chan-modal h3{font-size:var(--fs-17);margin:0 0 var(--sp-3)}
+.jc-chan-modal p{font-size:var(--fs-14);color:var(--ink2);line-height:var(--lh-body)}
+.jc-chan-acts{display:flex;gap:var(--sp-2);margin-top:var(--sp-4)}
+.jc-chan-acts .chip{flex:1;justify-content:center}
 .side-foot .side-brand img,.ph-foot .ph-brand img{width:24px;height:24px}
 .side-foot .jc-bell svg,.side-foot .apps-grid svg,.ph-foot .jc-bell svg,.ph-foot .apps-grid svg{width:var(--sp-6);height:var(--sp-6)}
 .jc-space-check{color:var(--amber);font-weight:var(--fw-bold);flex:none}
@@ -12122,8 +12142,9 @@ function snapshot(){
     if(lb!=="需要处理"&&lb!=="待授权")return false;}
    return true});
   function sec(title,items,key){
-   var open=!!st.expanded[key]||st.cat!=="全部"||!!st.q;
-   var vis=open?items:items.slice(0,6);
+   /* Hughes 2026-12-27: 全部 means all rows shown (scroll), never sliced. */
+   var open=true;
+   var vis=items;
    sections.push({title:title,key:key,open:open,total:items.length,
     rows:vis.map(function(a){return rowSnap(a,list)})});
   }
@@ -12133,7 +12154,7 @@ function snapshot(){
     return APPS.filter(function(x){return x[0]===aid})[0]}).filter(Boolean);
    sec("为你推荐",recApps,"__rec");
   }
-  if(!recOnly){
+  {
    var cats=(typeof appCats==="function")?appCats():[];
    cats.forEach(function(cat){
     if(st.cat!=="全部"&&cat!==st.cat)return;
@@ -12332,7 +12353,7 @@ function addSave(form){
  var label=(form.label||"").trim();
  var space=form.spaceId;
  if(!svc)return Promise.resolve("请填服务 ID");
- if(svc==="google-drive")return Promise.resolve("Drive 按裁定先不连");
+ if(svc==="google-drive")return Promise.resolve("Drive 已跳过（可恢复）：要连时先备好 OAuth 应用编号与密钥，再用测试账号授权开通");
  if(!live()){
   var _cat=CATALOG.filter(function(c){return c[0]===svc})[0];
   st.demo.push({account_id:"demo-"+idem(),service_id:svc,display_name:_cat?_cat[1]:svc,label:label,
@@ -12401,9 +12422,9 @@ window.openAppDetail=function(serviceId){
    ap[3]+"。",
    "状态：未连接。此应用尚未接入完整连接流程，可先添加为自定义账号；真验通过才显示已连接，员工看不到 Token。"]});
   return}
- var kind=c[2]==="drive"?"按裁定先不连":c[2]==="oauth"?"OAuth 授权连接":"API Key 连接";
+ var kind=c[2]==="drive"?"已跳过（可恢复）":c[2]==="oauth"?"OAuth 授权连接":"API Key 连接";
  openModal({kind:"app-detail",title:c[1]+" · 应用详情",canAdd:c[2]!=="drive",lines:[
-  "状态："+(c[2]==="drive"?"先不连（接通前置：OAuth 应用编号与密钥 与测试账号授权）":"未连接")+"。连接方式："+kind+"。",
+  "状态："+(c[2]==="drive"?"已跳过（可恢复；要连时先备好 OAuth 应用编号与密钥，再用测试账号授权开通）":"未连接")+"。连接方式："+kind+"。",
   "连接后真验通过才显示已连接；三级权限默认拒绝，员工看不到 Token。"]});
 };
 
@@ -12635,6 +12656,8 @@ function toolSnap(t){
   available:t.available!==false,unavailableReason:t.unavailable_reason||"",
   permission:t.permission||"",enabled:!!t.enabled};
 }
+function jcBuiltinOff(){try{var v=JSON.parse(localStorage.getItem("jarvis.builtin.off.v1")||"[]");return Array.isArray(v)?v.filter(function(x){return typeof x==="string"}):[]}catch(e){return[]}}
+function jcBuiltinToggle(kind,name){var key=kind+":"+name;var off=jcBuiltinOff();var i=off.indexOf(key);if(i>=0)off.splice(i,1);else off.push(key);try{localStorage.setItem("jarvis.builtin.off.v1",JSON.stringify(off))}catch(e){}}
 function builtinSnap(){
  var off=(typeof jcBuiltinOff==="function")?jcBuiltinOff():[];
  return{
@@ -13249,7 +13272,8 @@ function wkCard(rows,style){var c=wkEl("div","card");
  if(style)c.setAttribute("style",style);
  rows.forEach(function(x){c.appendChild(x)});return c}
 function tabs(){
- var t=[["tasks","任务"],["calendar","日历"],["routines","例行"],["memory","记忆"],["knowledge","知识"],["files","文件与成果"]];
+ /* Hughes 2026-12-27 duplicate: calendar only as menu first-level entry; work page tabs manage tasks only (menu calendar still routes here via openTab). */
+ var t=[["tasks","任务"],["routines","例行"],["memory","记忆"],["knowledge","知识"],["files","文件与成果"]];
  var box=wkEl("div","work-tabs");
  t.forEach(function(x){var b=wkBtn("tab",x[1],x[0]);
   b.setAttribute("aria-pressed",String(st.tab===x[0]));box.appendChild(b)});
@@ -18596,7 +18620,21 @@ try{var q=new URLSearchParams(location.search);
   setTimeout(tick,900)}}catch(e){}
 })();
 </script>
-<script>/*聊天渠道目录生成渲染 scripts/generate_catalogs.py，勿手改*/(function(){var g=[["官方渠道", [["Telegram", "官方接口，免费"], ["WhatsApp 企业", "官方企业接口"], ["LINE", "泰/台/日常用"], ["Messenger", "Facebook 消息"], ["Instagram 私信", "社媒私信"], ["Slack", "办公消息"], ["Discord", "社群"], ["Microsoft Teams", "办公消息"], ["Google Chat", "办公消息"], ["钉钉", "国内办公"], ["飞书", "国内办公"], ["企业微信", "国内客户/内部"], ["Viber", "菲/缅常用"], ["KakaoTalk", "韩国常用"], ["Zalo", "越南常用"], ["QQ", "QQ 机器人"]]], ["自托管渠道", [["Matrix", "自托管开源"], ["Mattermost", "自托管开源"], ["Rocket.Chat", "自托管开源"], ["Zulip", "自托管开源"]]], ["非官方桥（默认关）", [["微信个人号", "非官方桥，有封号风险"], ["WhatsApp 个人号", "非官方桥，有封号风险"], ["Signal", "非官方桥，默认关"], ["iMessage", "无官方接口，默认关"]]]];function cards(c){return '<div class="cards">'+c.map(function(x){return '<div class="card app-card"><b>'+x[0]+'</b><p>'+x[1]+'</p><button type="button" class="chip" disabled aria-label="'+x[0]+'未连接，连接后端并授权后可用">未连接</button></div>'}).join("")+'</div>'}var h='<p class="sub">聊天渠道管对话：贾维斯按你的规矩回，超规矩停下来问你，进出都看得见。还没连接账号；授权后在这里管。</p>'+g.map(function(s){return '<h3 class="jc-sec-h">'+s[0]+' '+s[1].length+' 个</h3>'+cards(s[1])}).join("")+'<p class="sub">非官方桥有封号风险，默认关，绝不在你的真号上默认启用。</p>';["channelsWrap","phChannelsWrap"].forEach(function(id){var e=document.getElementById(id);if(e)e.innerHTML=h})})();</script><script>/*模板库+实验入口单源渲染*/(function(){function cards(a){return '<div class="cards">'+a.map(function(x){return '<div class="card app-card"><b>'+x[0]+'</b><p>'+x[1]+'</p><span class="chip">未连接后端</span></div>'}).join("")+'</div>'}
+<script>/*渠道连接入口:每卡连接按钮点开流程说明,Hughes安装后自己接通真账号*/
+window.jcChannelConnect=function(name,grp){
+ var old=document.querySelector(".jc-chan-scrim");if(old)old.remove();
+ var unofficial=grp&&grp.indexOf("非官方")>=0;
+ var body=unofficial
+  ?"非官方桥默认关，有封号风险，绝不在你的真号上默认启用。要开启先在设置里确认风险，再按桥的说明扫码或填令牌；连上后这里显示已连接和断开。"
+  :"连接流程：安装好贾维斯后，在这里点连接，按提示填这个渠道的令牌或扫码授权（令牌只进保险库，员工看不到）。真验通过后这里显示已连接和断开；现在还没连接账号，不显示假连接。";
+ var d=document.createElement("div");d.className="jc-chan-scrim";
+ d.innerHTML='<div class="jc-chan-modal" role="dialog" aria-modal="true" aria-label="连接'+name+'"><h3>连接 '+name+'</h3><p>'+body+'</p><div class="jc-chan-acts"><button type="button" class="chip" data-chan-close>关闭</button><button type="button" class="chip chip-ok" data-chan-close>知道了</button></div></div>';
+ d.addEventListener("click",function(e){if(e.target===d||e.target.closest("[data-chan-close]"))d.remove()});
+ document.body.appendChild(d);
+ var b=d.querySelector("[data-chan-close]");if(b)b.focus();
+};
+</script>
+<script>/*聊天渠道目录生成渲染 scripts/generate_catalogs.py，勿手改*/(function(){var g=[["官方渠道", [["Telegram", "官方接口，免费"], ["WhatsApp 企业", "官方企业接口"], ["LINE", "泰/台/日常用"], ["Messenger", "Facebook 消息"], ["Instagram 私信", "社媒私信"], ["Slack", "办公消息"], ["Discord", "社群"], ["Microsoft Teams", "办公消息"], ["Google Chat", "办公消息"], ["钉钉", "国内办公"], ["飞书", "国内办公"], ["企业微信", "国内客户/内部"], ["Viber", "菲/缅常用"], ["KakaoTalk", "韩国常用"], ["Zalo", "越南常用"], ["QQ", "QQ 机器人"]]], ["自托管渠道", [["Matrix", "自托管开源"], ["Mattermost", "自托管开源"], ["Rocket.Chat", "自托管开源"], ["Zulip", "自托管开源"]]], ["非官方桥（默认关）", [["微信个人号", "非官方桥，有封号风险"], ["WhatsApp 个人号", "非官方桥，有封号风险"], ["Signal", "非官方桥，默认关"], ["iMessage", "无官方接口，默认关"]]]];function cards(c,grp){return '<div class="cards">'+c.map(function(x){return '<div class="card app-card"><b>'+x[0]+'</b><p>'+x[1]+'</p><span class="jc-builtin-status"><span class="jc-builtin-dot warn" aria-hidden="true"></span>未连接</span><button type="button" class="chip jc-chan-conn" aria-label="连接 '+x[0]+'" onclick="jcChannelConnect(\''+x[0]+'\',\''+grp+'\')">连接</button></div>'}).join("")+'</div>'}var h='<p class="sub">聊天渠道管对话：贾维斯按你的规矩回，超规矩停下来问你，进出都看得见。还没连接账号；授权后在这里管。</p>'+g.map(function(s){return '<h3 class="jc-sec-h">'+s[0]+' '+s[1].length+' 个</h3>'+cards(s[1],s[0])}).join("")+'<p class="sub">非官方桥有封号风险，默认关，绝不在你的真号上默认启用。</p>';["channelsWrap","phChannelsWrap"].forEach(function(id){var e=document.getElementById(id);if(e)e.innerHTML=h})})();</script><script>/*模板库+实验入口单源渲染*/(function(){function cards(a){return '<div class="cards">'+a.map(function(x){return '<div class="card app-card"><b>'+x[0]+'</b><p>'+x[1]+'</p><span class="jc-builtin-status"><span class="jc-builtin-dot warn" aria-hidden="true"></span>未连接后端</span></div>'}).join("")+'</div>'}
 var t='<h3 class="jc-sec-h">模板库</h3><p class="sub">现成套路存这里，套用前先预览。还没连接后端：连接后在这里管，不显示假模板。</p>'+cards([["组织模板","一键搭好空间与员工结构"],["办公室模板","3D 办公室布局套用"],["流程模板","常用工作流套用"],["权限模板","员工权限套装"]]);
 var e='<h3 class="jc-sec-h">实验</h3><p class="sub">新想法先小范围试，跑基准、你批准才部署，可回滚。还没连接后端：连接后在这里管，不显示假实验。</p>'+cards([["新建实验","提出一个改进想法"],["跑基准","新旧对比打分"],["批准与部署","你点头才上线"],["回滚与演练","出问题退回、提前演练"],["回放与历史","看每次实验记录"]]);
 [["templatesWrap",t],["phTemplatesWrap",t],["experimentsWrap",e],["phExperimentsWrap",e]].forEach(function(x){var el=document.getElementById(x[0]);if(el)el.innerHTML=x[1]})})();</script>

@@ -24173,7 +24173,10 @@ const rT = [
 function ov({ title: e, items: t, live: n, bridge: r }) {
   return t.length ? /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
     /* @__PURE__ */ i.jsx("h3", { className: "jc-sec-h", children: e }),
-    !n && /* @__PURE__ */ i.jsx("p", { className: "sub", children: "连接后端后可开关；现在只看常用能力目录，连接后才能开关。" }),
+    !n && /* @__PURE__ */ i.jsxs("p", { className: "sub", children: [
+      e,
+      "默认开启（绿色），点开关可关、再点开，刷新不丢；还没连接后端时开关先存这台设备。"
+    ] }),
     /* @__PURE__ */ i.jsx("div", { className: "cards jc-builtin-compact", children: t.map((o) => /* @__PURE__ */ i.jsxs(
       "div",
       {
@@ -24197,19 +24200,33 @@ function ov({ title: e, items: t, live: n, bridge: r }) {
               ah,
               {
                 className: "jc-switch",
-                checked: n && o.on,
-                disabled: !n,
+                checked: o.on,
                 "aria-label": o.name + "开关",
                 onCheckedChange: () => r.onBuiltinToggle(o.kind, o.name)
               }
             )
           ] }),
           /* @__PURE__ */ i.jsx("p", { children: o.description }),
-          o.category ? /* @__PURE__ */ i.jsx("span", { className: "chip", children: o.category }) : null,
-          " ",
-          n ? /* @__PURE__ */ i.jsx("span", { className: "chip " + (o.on ? "chip-ok" : "chip-off"), children: o.on ? o.onLabel : "已停用" }) : /* @__PURE__ */ i.jsx("span", { className: "chip chip-warn", children: "未连接后端" }),
-          " ",
-          /* @__PURE__ */ i.jsx("span", { className: "chip tap-main", "aria-hidden": "true", children: "查看详情 ›" })
+          /* @__PURE__ */ i.jsxs("div", { className: "jc-builtin-foot", children: [
+            o.category ? /* @__PURE__ */ i.jsx("span", { className: "jc-builtin-cat", children: o.category }) : null,
+            /* @__PURE__ */ i.jsxs("span", { className: "jc-builtin-status", children: [
+              /* @__PURE__ */ i.jsx("span", { className: "jc-builtin-dot" + (o.on ? "" : " off"), "aria-hidden": "true" }),
+              o.on ? o.onLabel : "已停用"
+            ] }),
+            /* @__PURE__ */ i.jsx(
+              "button",
+              {
+                type: "button",
+                className: "chip jc-builtin-detail",
+                "aria-label": o.name + "，查看详情",
+                onClick: () => {
+                  var s;
+                  return (s = r.onBuiltinDetail) == null ? void 0 : s.call(r, o.kind, o.name);
+                },
+                children: "查看详情"
+              }
+            )
+          ] })
         ]
       },
       o.kind + ":" + o.name
@@ -24528,7 +24545,10 @@ function lT({ snap: e, bridge: t }) {
             children: [
               /* @__PURE__ */ i.jsx("b", { children: p.name }),
               /* @__PURE__ */ i.jsx("p", { children: p.description }),
-              /* @__PURE__ */ i.jsx("span", { className: "chip", children: p.installed ? "已安装" : "未安装" }),
+              /* @__PURE__ */ i.jsxs("span", { className: "jc-builtin-status", children: [
+                /* @__PURE__ */ i.jsx("span", { className: "jc-builtin-dot" + (p.installed ? "" : " off"), "aria-hidden": "true" }),
+                p.installed ? "已安装" : "未安装"
+              ] }),
               p.updateAvailable ? /* @__PURE__ */ i.jsx("span", { className: "chip", children: "有更新" }) : null
             ]
           },
@@ -25214,7 +25234,18 @@ function cT({ row: e, bridge: t }) {
         children: e.ownershipLabel
       }
     ) : null,
-    e.isDrive ? /* @__PURE__ */ i.jsx("span", { className: "chip", title: "按你的裁定先不连 Google Drive，要连时再开通", children: "先不连" }) : e.connected ? /* @__PURE__ */ i.jsx("span", { className: "jc-apps-st", children: "已连接" }) : /* @__PURE__ */ i.jsx(
+    e.isDrive ? /* @__PURE__ */ i.jsxs(i.Fragment, { children: [
+      /* @__PURE__ */ i.jsx("span", { className: "jc-apps-st", children: "已跳过（可恢复）" }),
+      /* @__PURE__ */ i.jsx(
+        "button",
+        {
+          className: "jc-apps-conn",
+          "aria-label": "连接 " + e.name,
+          onClick: () => t.onAppDetail(e.serviceId),
+          children: "连接"
+        }
+      )
+    ] }) : e.connected ? /* @__PURE__ */ i.jsx("span", { className: "jc-apps-st", children: "已连接" }) : /* @__PURE__ */ i.jsx(
       "button",
       {
         className: "jc-apps-conn",
@@ -25322,9 +25353,9 @@ function uT({ snap: e, bridge: t }) {
       ))
     ] }),
     e.cat === "全部" && !n && e.filter === "all" ? /* @__PURE__ */ i.jsxs("p", { className: "sub", children: [
-      "先连推荐的几个；其他应用用上方搜索或选分类找（共 ",
+      "先连推荐的几个；下面是全部 ",
       e.totalApps,
-      " 个）"
+      " 个应用，也可以搜索或选分类找。"
     ] }) : null,
     e.sections.some((o) => o.rows.length) ? null : /* @__PURE__ */ i.jsx(
       pe,
@@ -25378,7 +25409,7 @@ function uT({ snap: e, bridge: t }) {
         ] }),
         /* @__PURE__ */ i.jsx("p", { children: o.credentialLine }),
         o.metaLine ? /* @__PURE__ */ i.jsx("p", { className: "sub", children: o.metaLine }) : null,
-        o.isDrive ? /* @__PURE__ */ i.jsx("p", { children: "按裁定先不连 Drive；接通前置：OAuth 应用编号与密钥 与测试账号授权。" }) : null,
+        o.isDrive ? /* @__PURE__ */ i.jsx("p", { children: "Google Drive 已跳过（可恢复）：要连时先备好 OAuth 应用编号与密钥，再用测试账号授权开通。" }) : null,
         /* @__PURE__ */ i.jsxs("div", { className: "jc-card-acts", children: [
           /* @__PURE__ */ i.jsx(
             "button",
@@ -25528,7 +25559,7 @@ function dT({ modal: e, live: t, bridge: n }) {
       /* @__PURE__ */ i.jsxs("p", { className: "sub jc-modal-sub", children: [
         t ? "账号先建为未连接，连接真验通过才显示已连接。" : "未连接后端：账号只留本机，不保存凭据。",
         " ",
-        "Google Drive 按裁定先不连，不在此添加。"
+        "Google Drive 已跳过（可恢复）：要连时先备好 OAuth 应用编号与密钥，再用测试账号授权开通。"
       ] }),
       /* @__PURE__ */ i.jsx("label", { children: "服务" }),
       /* @__PURE__ */ i.jsxs(
