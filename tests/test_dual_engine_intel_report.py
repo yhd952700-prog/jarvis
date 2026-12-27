@@ -12,7 +12,7 @@ from src.intel.models import (
     ProposalRecord,
     ProvenanceRecord,
     ScanBudget,
-    Snapshot,
+    IntelSnapshot,
 )
 from src.intel.report import default_report_path, render_report
 
@@ -117,7 +117,7 @@ def test_license_advisory_change_gap_proposal_rows():
 def test_unfetched_dedup_three_sources():
     text = _render(
         candidates=[_candidate("https://x/a", "not_fetched")],
-        snapshots=[Snapshot(
+        snapshots=[IntelSnapshot(
             repo_url="https://x/a", fetched_at="t",
             source_url="u", fetch_status="partial",
             details=[

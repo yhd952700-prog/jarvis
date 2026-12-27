@@ -13,7 +13,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from .models import GateResult
+from .models import SelfUpgradeGateResult
 
 
 @dataclass
@@ -82,7 +82,7 @@ def _tail(text: str, lines: int = 12) -> str:
 GOLDEN_GATE_NAME = "黄金任务回归"
 
 
-def check_golden_regression_gate(status_provider=None) -> GateResult:
+def check_golden_regression_gate(status_provider=None) -> SelfUpgradeGateResult:
     """黄金回归门（Hughes 2026-12-19）：判定唯一走 golden_gate 适配层。
 
     基线已设且 blocked/无最近通过 -> fail（升级阻断）；
@@ -94,19 +94,19 @@ def check_golden_regression_gate(status_provider=None) -> GateResult:
     try:
         from ..evaluation.golden_gate import check_golden_gate
     except ImportError as exc:
-        return GateResult(GOLDEN_GATE_NAME, ["golden-regression"], None,
+        return SelfUpgradeGateResult(GOLDEN_GATE_NAME, ["golden-regression"], None,
                           "skip", 0.0,
                           f"黄金回归适配层不可用（{exc}）：未验 skip 登记")
     decision = check_golden_gate("selfupgrade",
                                  status_provider=status_provider)
     if decision.state == "no_baseline" and decision.allowed:
-        return GateResult(GOLDEN_GATE_NAME, ["golden-regression"], None,
+        return SelfUpgradeGateResult(GOLDEN_GATE_NAME, ["golden-regression"], None,
                           "skip", 0.0,
                           f"warning/skip：{decision.reason}")
     if decision.allowed:
-        return GateResult(GOLDEN_GATE_NAME, ["golden-regression"], 0,
+        return SelfUpgradeGateResult(GOLDEN_GATE_NAME, ["golden-regression"], 0,
                           "pass", 0.0, decision.reason)
-    return GateResult(GOLDEN_GATE_NAME, ["golden-regression"], 1,
+    return SelfUpgradeGateResult(GOLDEN_GATE_NAME, ["golden-regression"], 1,
                       "fail", 0.0,
                       f"黄金任务回归阻断自升级：{decision.reason}")
 
@@ -117,8 +117,8 @@ def run_gates(
     include_frontend: bool = True,
     only: list[str] | None = None,
     golden_status_provider=None,
-) -> list[GateResult]:
-    results: list[GateResult] = []
+) -> list[SelfUpgradeGateResult]:
+    results: list[SelfUpgradeGateResult] = []
     # 黄金门最先跑：blocked 立即 fail 并停止后续门禁（不过就回退）。
     if not only or GOLDEN_GATE_NAME in only:
         golden = check_golden_regression_gate(golden_status_provider)
@@ -130,7 +130,7 @@ def run_gates(
             continue
         if spec.argv and spec.argv[0] == "<missing frontend>":
             results.append(
-                GateResult(
+                SelfUpgradeGateResult(
                     spec.name,
                     spec.argv,
                     1,
@@ -143,7 +143,7 @@ def run_gates(
             break
         if spec.argv and spec.argv[0] == "<missing npm>":
             results.append(
-                GateResult(spec.name, spec.argv, None, "not_verified", 0.0, "找不到 npm")
+                SelfUpgradeGateResult(spec.name, spec.argv, None, "not_verified", 0.0, "找不到 npm")
             )
             break
         import time
@@ -165,14 +165,14 @@ def run_gates(
                 status = "pass"
             else:
                 status = "fail"
-            result = GateResult(spec.name, spec.argv, proc.returncode, status, elapsed, _tail(output))
+            result = SelfUpgradeGateResult(spec.name, spec.argv, proc.returncode, status, elapsed, _tail(output))
         except subprocess.TimeoutExpired as exc:
             elapsed = time.monotonic() - started
             output = ((exc.stdout or "") if isinstance(exc.stdout, str) else "") + "\n" + str(exc)
-            result = GateResult(spec.name, spec.argv, None, "not_verified", elapsed, _tail(output))
+            result = SelfUpgradeGateResult(spec.name, spec.argv, None, "not_verified", elapsed, _tail(output))
         except FileNotFoundError as exc:
             elapsed = time.monotonic() - started
-            result = GateResult(spec.name, spec.argv, None, "not_verified", elapsed, str(exc))
+            result = SelfUpgradeGateResult(spec.name, spec.argv, None, "not_verified", elapsed, str(exc))
         results.append(result)
         if result.status == "fail":
             break

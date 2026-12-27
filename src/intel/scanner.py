@@ -48,7 +48,7 @@ from src.intel.models import (
     ProposalRecord,
     ProvenanceRecord,
     ScanBudget,
-    Snapshot,
+    IntelSnapshot,
 )
 from src.intel.osv_client import (
     MANIFEST_FILENAMES,
@@ -71,7 +71,7 @@ class ScanResult:
 
     repo_urls: list[str] = field(default_factory=list)
     candidates: list[Candidate] = field(default_factory=list)
-    snapshots: list[Snapshot] = field(default_factory=list)
+    snapshots: list[IntelSnapshot] = field(default_factory=list)
     licenses: list[LicenseRecord] = field(default_factory=list)
     advisories: list[AdvisoryRecord] = field(default_factory=list)
     gaps: list[GapRecord] = field(default_factory=list)
@@ -284,7 +284,7 @@ class IntelScanner:
             if record is not None
         ]
 
-        snapshot = Snapshot(
+        snapshot = IntelSnapshot(
             repo_url=repo_url,
             fetched_at=timestamp,
             source_url=repo_rec.url,
@@ -444,7 +444,7 @@ class IntelScanner:
                 "http_status": None,
             }
         ]
-        snapshot = Snapshot(
+        snapshot = IntelSnapshot(
             repo_url=repo_url,
             fetched_at=timestamp,
             source_url=source_url or repo_url,

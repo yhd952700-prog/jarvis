@@ -18,7 +18,7 @@ from src.common.threat_value import (
     trust_level_or_community,
 )
 from src.integrations.hermes.skills_guard import (
-    Finding,
+    SkillsGuardFinding,
     ScanResult,
     scan_file,
     scan_skill,
@@ -138,7 +138,7 @@ def test_skills_guard_fail_open_paths(tmp_path):
 
 
 def test_install_decision_consistency():
-    critical = Finding("p", "critical", "c", "f", 1, "m", "d")
+    critical = SkillsGuardFinding("p", "critical", "c", "f", 1, "m", "d")
     inconsistent = ScanResult("x", "s", "community", "safe", [critical])
     assert should_allow_install(inconsistent)[0] is False
     assert should_allow_install(inconsistent, force="false")[0] is False

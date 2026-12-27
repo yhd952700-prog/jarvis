@@ -3,7 +3,7 @@
 把「推理」从工具注册表与 execution kernel（GoalDecomposer/PlanBuilder）
 中抽成一个显式的推理原语维度：
 
-- ``ReasoningStep``：前提 → 结论 + 置信度 + 依据。继承链式思维包的同名
+- ``DeductiveReasoningStep``：前提 → 结论 + 置信度 + 依据。继承链式思维包的同名
   数据类，额外携带 ``conclusion``，因此同时兼容两套 API。
 - ``Reasoner.deduce``：**确定性演绎**（forward-chaining 规则匹配），不依赖 LLM，
   结果可复现、可测试（NO-FAKE）。
@@ -66,7 +66,7 @@ def _judge(method: str, facts: dict[str, Any]) -> dict[str, Any]:
 
 
 @dataclass
-class ReasoningStep(_ChainStep):
+class DeductiveReasoningStep(_ChainStep):
     """一步推理：由一组前提推出一个结论。
 
     继承链式思维的 ``ReasoningStep``（``step_id`` / ``step_type`` /
@@ -87,8 +87,8 @@ def _make_step(
     conclusion: str,
     confidence: float,
     justification: str,
-) -> ReasoningStep:
-    return ReasoningStep(
+) -> DeductiveReasoningStep:
+    return DeductiveReasoningStep(
         step_id=f"rs_{uuid.uuid4().hex[:8]}",
         step_type=StepType.INFERENCE,
         content=conclusion,
@@ -112,7 +112,7 @@ class Reasoner:
         self,
         premises: List[str],
         rules: List[Tuple[List[str], str]],
-    ) -> List[ReasoningStep]:
+    ) -> List[DeductiveReasoningStep]:
         """确定性演绎：返回所有可推出的结论（含推导顺序）。"""
         # Probe only: shape, equality ids and the
         # sorted premise order stay Python; the
@@ -173,7 +173,7 @@ class Reasoner:
                 raise exc
             raise
         verdict = _judge("deduce", facts)
-        steps: list[ReasoningStep] = []
+        steps: list[DeductiveReasoningStep] = []
         for step in verdict["steps"]:
             sorted_conds, conclusion = \
                 local_rules[step["rule"]]
@@ -191,7 +191,7 @@ class Reasoner:
         question: str,
         context: Optional[List[str]] = None,
         provider: Any = None,
-    ) -> ReasoningStep:
+    ) -> DeductiveReasoningStep:
         """生成式推理：用 provider 从上下文回答问题。
 
         未注入真实 provider 时诚实降级为确定性回显（confidence=0.0），

@@ -259,7 +259,7 @@ class FencedWriterError(StaleWriterError):
 
 
 @dataclass
-class LeaseView:
+class AuditLeaseView:
     token: Optional[int]
     owner: Optional[str]
     acquired_at: Optional[float]
@@ -291,7 +291,7 @@ class WriterLease(ABC):
         ...
 
     @abstractmethod
-    def current(self) -> LeaseView:
+    def current(self) -> AuditLeaseView:
         ...
 
 
@@ -356,8 +356,8 @@ class InMemoryWriterLease(WriterLease):
             return True
         return False
 
-    def current(self) -> LeaseView:
-        return LeaseView(
+    def current(self) -> AuditLeaseView:
+        return AuditLeaseView(
             self._token or None, self._owner, self._acquired_at, self._expires_at
         )
 
@@ -630,13 +630,13 @@ class SqliteWriterLease(WriterLease):
             return True
         return False
 
-    def current(self) -> LeaseView:
+    def current(self) -> AuditLeaseView:
         row = self._conn.execute(
             "SELECT token, owner, acquired_at, expires_at, writer_id, "
             "writer_epoch, boot_gen, released_at FROM writer_lease WHERE id = 1"
         ).fetchone()
         if row is None:
-            return LeaseView(None, None, None, None)
-        return LeaseView(
+            return AuditLeaseView(None, None, None, None)
+        return AuditLeaseView(
             row[0], row[1], row[2], row[3],
             row[4], row[5], row[6], row[7])

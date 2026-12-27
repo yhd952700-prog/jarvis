@@ -220,3 +220,30 @@ DTO/枚举/ORM 行/私有类，职责域内自洽）。本批处置权威类六�
 守卫 `tests/test_dedup_check_k_guards.py`（先红 2 后绿）。
 剩余如实：同名 60 组其余多为域内 DTO/枚举/ORM/私有，
 后续逐组复审；A57/B1/C44 不清零，B15 真门不变。
+
+## dedup-check-l 同名组续批（2026-12-26）
+复扫 src 顶层类 3956 个、唯一名 3870、同名 60 组。本批处置
+权威类十组，规范名各恰一份，生产调用方全迁，处置后同名
+50 组：
+- CheckResult 唯一 `src/upgrade/models`；AI 硬化
+  →`HardeningCheckResult`。
+- ControlStatus/EvidenceRecord 唯一
+  `src/compliance/registry`（包导出）；SOC2
+  →`Soc2ControlStatus/Soc2EvidenceRecord`。
+- Finding 唯一 `src/selfmod/generator`；技能守卫
+  →`SkillsGuardFinding`。
+- GateResult 唯一 `src/selfmod/gates`；自升级
+  →`SelfUpgradeGateResult`。
+- LeaseView 唯一 `src/distribution/coordination`；审计围栏
+  →`AuditLeaseView`。
+- ReasoningStep 唯一 `src/ai/reasoning/chain_of_thought`；
+  演绎子类 →`DeductiveReasoningStep`（包导出别名改直名）。
+- SidecarUnavailable 唯一 `src/dual_engine/client`；电脑
+  sidecar →`ComputerSidecarUnavailable`（computer 包导出同步）。
+- Snapshot 唯一 `src/avatar_state/engine`；情报
+  →`IntelSnapshot`。
+- VerifyResult 唯一 `src/kernels/execution`；自升级
+  →`SelfUpgradeVerifyResult`。
+守卫 `tests/test_dedup_check_l_guards.py`（先红 2 后绿）。
+剩余如实：同名 50 组其余多为域内 DTO/枚举/ORM/私有，
+后续逐组复审；A57/B1/C44 不清零，B15 真门不变。

@@ -4,7 +4,7 @@ Verifies the security-posture battery actually observes each invariant: every
 check must pass, and the summary must report all_passed=True. Also proves the
 suite is honest (a check that fails is surfaced, not swallowed).
 """
-from src.ai.hardening import HardeningSuite, CheckResult
+from src.ai.hardening import HardeningSuite, HardeningCheckResult
 
 
 def test_all_checks_pass():
@@ -29,13 +29,13 @@ def test_summary_reports_all_passed():
 def test_each_check_is_a_check_result():
     results = HardeningSuite().run_checks()
     for r in results:
-        assert isinstance(r, CheckResult)
+        assert isinstance(r, HardeningCheckResult)
         assert r.name
         assert r.detail  # every check explains itself
 
 
 def test_check_result_is_honest_on_failure():
-    # A CheckResult constructed with passed=False must not be swallowed.
-    failing = CheckResult("x", False, "boom")
+    # A HardeningCheckResult constructed with passed=False must not be swallowed.
+    failing = HardeningCheckResult("x", False, "boom")
     assert failing.passed is False
     assert failing.detail == "boom"

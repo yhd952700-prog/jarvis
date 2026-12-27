@@ -46,7 +46,7 @@ from .deductive import (
     Reasoner,
 )
 from .deductive import (
-    ReasoningStep as DeductiveReasoningStep,
+    DeductiveReasoningStep,
 )
 
 __all__ = [

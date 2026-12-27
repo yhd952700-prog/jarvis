@@ -33,7 +33,7 @@ from src.intel.models import (
     ProposalRecord,
     ProvenanceRecord,
     ScanBudget,
-    Snapshot,
+    IntelSnapshot,
 )
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -121,7 +121,7 @@ def _pick(choice: int, first: Any, second: Any, last: Any) -> Any:
 def render_report(
     *,
     candidates: Sequence[Candidate],
-    snapshots: Sequence[Snapshot],
+    snapshots: Sequence[IntelSnapshot],
     licenses: Sequence[LicenseRecord],
     advisories: Sequence[AdvisoryRecord],
     gaps: Sequence[GapRecord],

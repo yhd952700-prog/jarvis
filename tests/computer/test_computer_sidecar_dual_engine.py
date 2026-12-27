@@ -22,7 +22,7 @@ from src.computer.lease import (
     is_abandoned_claim)
 from src.dual_engine.computer import (
     ComputerContractError, ComputerRecoveryClient, ComputerSidecarClient,
-    SidecarRefused, SidecarUnavailable, default_client,
+    SidecarRefused, ComputerSidecarUnavailable, default_client,
     reset_default_client, sidecar_transport)
 from src.dual_engine.protocol import SidecarError
 from src.dual_engine.supervisor import SidecarConfig, SidecarSupervisor
@@ -267,7 +267,7 @@ def test_killed_sidecar_fails_closed_then_restart_recovers(tmp_path):
                            space_id="space-a", bot_id="bot1")
         assert exc.value.reason == "sidecar_emergency_stopped"
         assert reg.get(lease.computer_id).state is ComputerState.RUNNING
-        with pytest.raises(SidecarUnavailable):
+        with pytest.raises(ComputerSidecarUnavailable):
             facade.health()
         health = facade.restart()
         assert health["ok"] is True

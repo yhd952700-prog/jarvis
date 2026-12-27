@@ -31,7 +31,7 @@ class TrustPrinciple(str, Enum):
     PRIVACY = "privacy"  # P Series
 
 
-class ControlStatus(str, Enum):
+class Soc2ControlStatus(str, Enum):
     """Status of a control implementation."""
 
     NOT_STARTED = "not_started"
@@ -94,7 +94,7 @@ class Soc2Control:
     description: str
     principle: TrustPrinciple
     category: ControlCategory
-    status: ControlStatus = ControlStatus.NOT_STARTED
+    status: Soc2ControlStatus = Soc2ControlStatus.NOT_STARTED
     points_of_focus: list[str] = field(default_factory=list)
     implementation_details: str = ""
     evidence: list[dict[str, Any]] = field(default_factory=list)
@@ -113,7 +113,7 @@ class ControlTest:
     control_id: str
     tested_at: float = field(default_factory=lambda: time.time())
     tested_by: str = ""
-    status: ControlStatus = ControlStatus.NOT_STARTED
+    status: Soc2ControlStatus = Soc2ControlStatus.NOT_STARTED
     test_procedure: str = ""
     sample_size: int = 0
     exceptions_found: int = 0
@@ -123,7 +123,7 @@ class ControlTest:
 
 
 @dataclass
-class EvidenceRecord:
+class Soc2EvidenceRecord:
     """Evidence collected for a control."""
 
     evidence_id: str
@@ -647,7 +647,7 @@ class Soc2ControlsFramework:
         self,
         principle: Optional[TrustPrinciple] = None,
         category: Optional[ControlCategory] = None,
-        status: Optional[ControlStatus] = None,
+        status: Optional[Soc2ControlStatus] = None,
     ) -> list[Soc2Control]:
         """List controls with optional filters."""
         controls = list(self._controls.values())
@@ -660,7 +660,7 @@ class Soc2ControlsFramework:
         return controls
 
     def update_control_status(
-        self, control_id: str, status: ControlStatus, details: str = ""
+        self, control_id: str, status: Soc2ControlStatus, details: str = ""
     ) -> bool:
         """Update a control's implementation status."""
         control = self._controls.get(control_id)
@@ -690,7 +690,7 @@ class EvidenceManager:
 
     def __init__(self, framework: Soc2ControlsFramework) -> None:
         self._framework = framework
-        self._evidence: dict[str, EvidenceRecord] = {}
+        self._evidence: dict[str, Soc2EvidenceRecord] = {}
 
     def add_evidence(
         self,
@@ -700,7 +700,7 @@ class EvidenceManager:
         description: str = "",
         location: str = "",
         collected_by: str = "",
-    ) -> EvidenceRecord:
+    ) -> Soc2EvidenceRecord:
         """Add evidence for a control."""
         # Convert string to enum if needed
         if isinstance(evidence_type, str):
@@ -708,7 +708,7 @@ class EvidenceManager:
                 evidence_type = EvidenceType(evidence_type)
             except ValueError:
                 evidence_type = EvidenceType.OTHER
-        record = EvidenceRecord(
+        record = Soc2EvidenceRecord(
             evidence_id=str(uuid.uuid4()),
             control_id=control_id,
             evidence_type=evidence_type,
@@ -730,7 +730,7 @@ class EvidenceManager:
 
         return record
 
-    def get_evidence(self, evidence_id: str) -> Optional[EvidenceRecord]:
+    def get_evidence(self, evidence_id: str) -> Optional[Soc2EvidenceRecord]:
         """Get evidence by ID."""
         return self._evidence.get(evidence_id)
 
@@ -738,7 +738,7 @@ class EvidenceManager:
         self,
         control_id: Optional[str] = None,
         evidence_type: Optional[EvidenceType] = None,
-    ) -> list[EvidenceRecord]:
+    ) -> list[Soc2EvidenceRecord]:
         """List evidence with optional filters."""
         evidence = list(self._evidence.values())
         if control_id:
@@ -789,7 +789,7 @@ class ControlTestingManager:
     def complete_test(
         self,
         test_id: str,
-        status: ControlStatus,
+        status: Soc2ControlStatus,
         exceptions: int = 0,
         findings: str = "",
         recommendations: str = "",
@@ -820,7 +820,7 @@ class ControlTestingManager:
     def list_tests(
         self,
         control_id: Optional[str] = None,
-        status: Optional[ControlStatus] = None,
+        status: Optional[Soc2ControlStatus] = None,
     ) -> list[ControlTest]:
         """List tests with optional filters."""
         tests = list(self._tests.values())
@@ -874,7 +874,7 @@ class Soc2ComplianceManager:
         """Identify compliance gaps based on current control status."""
         gaps: list[Soc2Gap] = []
         for control in self._framework.list_controls():
-            if control.status in (ControlStatus.NOT_STARTED, ControlStatus.FAILED):
+            if control.status in (Soc2ControlStatus.NOT_STARTED, Soc2ControlStatus.FAILED):
                 severity = "high" if control.risk_rating == "high" else "medium"
                 gap = Soc2Gap(
                     gap_id=str(uuid.uuid4()),
@@ -942,12 +942,12 @@ class Soc2ComplianceManager:
         ]
 
         total = len(controls)
-        operating = sum(1 for c in controls if c.status == ControlStatus.OPERATING_EFFECTIVELY)
-        implemented = sum(1 for c in controls if c.status == ControlStatus.IMPLEMENTED)
-        in_progress = sum(1 for c in controls if c.status == ControlStatus.IN_PROGRESS)
-        not_started = sum(1 for c in controls if c.status == ControlStatus.NOT_STARTED)
-        failed = sum(1 for c in controls if c.status == ControlStatus.FAILED)
-        not_applicable = sum(1 for c in controls if c.status == ControlStatus.NOT_APPLICABLE)
+        operating = sum(1 for c in controls if c.status == Soc2ControlStatus.OPERATING_EFFECTIVELY)
+        implemented = sum(1 for c in controls if c.status == Soc2ControlStatus.IMPLEMENTED)
+        in_progress = sum(1 for c in controls if c.status == Soc2ControlStatus.IN_PROGRESS)
+        not_started = sum(1 for c in controls if c.status == Soc2ControlStatus.NOT_STARTED)
+        failed = sum(1 for c in controls if c.status == Soc2ControlStatus.FAILED)
+        not_applicable = sum(1 for c in controls if c.status == Soc2ControlStatus.NOT_APPLICABLE)
 
         # By principle
         by_principle: dict[str, dict[str, int]] = {}
@@ -955,10 +955,10 @@ class Soc2ComplianceManager:
             p_controls = [c for c in controls if c.principle == principle]
             by_principle[principle.value] = {
                 "total": len(p_controls),
-                "operating_effectively": sum(1 for c in p_controls if c.status == ControlStatus.OPERATING_EFFECTIVELY),
-                "implemented": sum(1 for c in p_controls if c.status == ControlStatus.IMPLEMENTED),
-                "in_progress": sum(1 for c in p_controls if c.status == ControlStatus.IN_PROGRESS),
-                "not_started": sum(1 for c in p_controls if c.status == ControlStatus.NOT_STARTED),
+                "operating_effectively": sum(1 for c in p_controls if c.status == Soc2ControlStatus.OPERATING_EFFECTIVELY),
+                "implemented": sum(1 for c in p_controls if c.status == Soc2ControlStatus.IMPLEMENTED),
+                "in_progress": sum(1 for c in p_controls if c.status == Soc2ControlStatus.IN_PROGRESS),
+                "not_started": sum(1 for c in p_controls if c.status == Soc2ControlStatus.NOT_STARTED),
             }
 
         # By category
@@ -968,7 +968,7 @@ class Soc2ComplianceManager:
             if cat not in by_category:
                 by_category[cat] = {"total": 0, "implemented": 0}
             by_category[cat]["total"] += 1
-            if control.status in (ControlStatus.IMPLEMENTED, ControlStatus.OPERATING_EFFECTIVELY):
+            if control.status in (Soc2ControlStatus.IMPLEMENTED, Soc2ControlStatus.OPERATING_EFFECTIVELY):
                 by_category[cat]["implemented"] += 1
 
         open_gaps = [g for g in self._gaps.values() if not g.closed]

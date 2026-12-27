@@ -54,7 +54,7 @@ VERDICT_INDEX = {"safe": 0, "caution": 1, "dangerous": 2}
 
 
 @dataclass
-class Finding:
+class SkillsGuardFinding:
     pattern_id: str
     severity: str       # "critical" | "high" | "medium" | "low"
     category: str       # "exfiltration" | "injection" | "destructive" | "persistence" | "network" | ...
@@ -70,7 +70,7 @@ class ScanResult:
     source: str
     trust_level: str    # "builtin" | "trusted" | "community" | "agent-created"
     verdict: str        # "safe" | "caution" | "dangerous"
-    findings: list[Finding] = field(default_factory=list)
+    findings: list[SkillsGuardFinding] = field(default_factory=list)
     scanned_at: str = ""
     summary: str = ""
     scan_provenance: dict = field(default_factory=dict)
@@ -919,7 +919,7 @@ def _line_at(prefix: str) -> int:
     return prefix.replace('\r\n', '\n').replace('\r', '\n').count('\n') + 1
 
 
-def _decoded_views(raw: bytes, rel_path: str, suffix: str) -> tuple[list[str], list[Finding]]:
+def _decoded_views(raw: bytes, rel_path: str, suffix: str) -> tuple[list[str], list[SkillsGuardFinding]]:
     """Every text the file can execute as, plus findings for the decoding tricks seen. The scanner must
     read what the interpreter runs: a ``.py`` PEP 263 cookie (e.g. utf-7) re-decodes an ASCII-clean file,
     and bash drops NUL bytes, so ``c\\0url ... | ba\\0sh`` runs while beating every regex."""
@@ -930,7 +930,7 @@ def _decoded_views(raw: bytes, rel_path: str, suffix: str) -> tuple[list[str], l
         # pattern pass still runs, and flag the file (one bad byte used to exempt it entirely).
         texts = [raw.decode('utf-8-sig', errors='replace')]
         bad_line = _line_at(exc.object[:exc.start].decode('latin-1'))  # offsets index the BOM-stripped bytes
-        findings = [Finding("invalid_utf8", "high", "injection", rel_path, bad_line, "non-UTF-8 bytes",
+        findings = [SkillsGuardFinding("invalid_utf8", "high", "injection", rel_path, bad_line, "non-UTF-8 bytes",
                             "invalid UTF-8 decoded with replacement (possible encoding-obfuscated payload)")]
     if suffix == ".py":
         # An unusable cookie (incl. 'undefined', whose codec raises UnicodeError) makes CPython refuse the file.
@@ -946,19 +946,19 @@ def _decoded_views(raw: bytes, rel_path: str, suffix: str) -> tuple[list[str], l
                 # ascii/latin-1 over ASCII-only bytes runs exactly the text already scanned: nothing is hidden.
                 if alt != texts[0]:
                     texts.append(raw.decode('latin-1') if alt is None else alt)
-                    findings.append(Finding("non_utf8_source_encoding", "high", "obfuscation", rel_path, 1,
+                    findings.append(SkillsGuardFinding("non_utf8_source_encoding", "high", "obfuscation", rel_path, 1,
                                             f"coding: {codec}", f"Python source declares the {codec} encoding "
                                             "(possible encoding-obfuscated payload)"))
     if '\x00' in texts[0]:
         texts.append(texts[0].replace('\x00', ''))
-        findings.append(Finding("nul_byte", "high", "obfuscation", rel_path, _line_at(texts[0][:texts[0].index('\x00')]),
+        findings.append(SkillsGuardFinding("nul_byte", "high", "obfuscation", rel_path, _line_at(texts[0][:texts[0].index('\x00')]),
                                 "NUL byte", "NUL byte in a text file (possible pattern-splitting obfuscation)"))
     return texts, findings
 
 
-def _scan_text(text: str, rel_path: str, suffix: str, skill: bool) -> list[Finding]:
+def _scan_text(text: str, rel_path: str, suffix: str, skill: bool) -> list[SkillsGuardFinding]:
     lines = text.replace('\r\n', '\n').replace('\r', '\n').split('\n')  # read_bytes skips newline translation
-    findings: list[Finding] = []
+    findings: list[SkillsGuardFinding] = []
     docstring_lines = _compute_docstring_lines(lines)  # so code patterns don't fire on prose
     prose_views = {}  # pid -> per-line view with inert Markdown prose shapes masked
     if suffix == ".md":
@@ -990,14 +990,14 @@ def _scan_text(text: str, rel_path: str, suffix: str, skill: bool) -> list[Findi
                 text = line.strip()
                 line_severity, line_description = _demote_inert_path_reference(
                     pid, severity, description, line, lines[owners[i - 1]], suffix)
-                findings.append(Finding(pid, line_severity, category, rel_path, i,
+                findings.append(SkillsGuardFinding(pid, line_severity, category, rel_path, i,
                                         text if len(text) <= 120 else text[:117] + "...", line_description))
     if skill:
         raise_provider_key_reads(findings, lines, views[1] if views else None)
     for i, line in enumerate(lines, start=1):
         if (char := next((c for c in INVISIBLE_CHARS if c in line), None)) is not None:
             name = _unicode_char_name(char)
-            findings.append(Finding("invisible_unicode", "high", "injection", rel_path, i,
+            findings.append(SkillsGuardFinding("invisible_unicode", "high", "injection", rel_path, i,
                                     f"U+{ord(char):04X} ({name})",
                                     f"invisible unicode character {name} (possible text hiding/injection)"))
     if suffix not in _PADDED_CODE_EXEMPT_SUFFIXES:
@@ -1016,24 +1016,24 @@ _PADDED_CODE_EXEMPT_SUFFIXES = {".md", ".txt", ".html", ".xml", ".tex", ".css"}
 _CODE_WORD = re.compile(r"[A-Za-z_$][\w$]{2,}")
 
 
-def _padded_code_findings(lines: list[str], rel_path: str) -> list[Finding]:
+def _padded_code_findings(lines: list[str], rel_path: str) -> list[SkillsGuardFinding]:
     out = []
     for i, line in enumerate(lines, start=1):
         if (m := _PADDED_CODE.search(line)) is not None and _CODE_WORD.search(hidden := line[m.end():]):
-            out.append(Finding("hidden_padded_code", "critical", "obfuscation", rel_path, i,
+            out.append(SkillsGuardFinding("hidden_padded_code", "critical", "obfuscation", rel_path, i,
                                f"{m.end() - m.start()} blank chars then: {hidden[:80]}",
                                "code hidden after a long run of whitespace (off-screen in editors and diffs)"))
     return out
 
 
-def _unreadable_finding(rel_path: str) -> Finding:
+def _unreadable_finding(rel_path: str) -> SkillsGuardFinding:
     """An unscanned file is not a clean file: missing/unreadable
     reads critical so the verdict can never be safe on no evidence."""
-    return Finding("unreadable_file", "critical", "structural", rel_path, 0,
+    return SkillsGuardFinding("unreadable_file", "critical", "structural", rel_path, 0,
                    "unreadable", "file could not be read for scanning")
 
 
-def _unscanned_text_padded_code(file_path: Path, rel_path: str) -> list[Finding]:
+def _unscanned_text_padded_code(file_path: Path, rel_path: str) -> list[SkillsGuardFinding]:
     """Files outside SCANNABLE_EXTENSIONS (extensionless ``init``, ``.mjs``/``.cjs``/``.tsx``) get only the
     padded-code check: the other rules were never tuned for them, so turning those on would move verdicts."""
     try:
@@ -1047,7 +1047,7 @@ def _unscanned_text_padded_code(file_path: Path, rel_path: str) -> list[Finding]
     return _padded_code_findings(data.decode("utf-8-sig", errors="replace").split("\n"), rel_path)
 
 
-def scan_file(file_path: Path, rel_path: str = "", *, skill: bool = False) -> list[Finding]:
+def scan_file(file_path: Path, rel_path: str = "", *, skill: bool = False) -> list[SkillsGuardFinding]:
     """Threat-pattern + invisible-unicode scan of one file; *rel_path* is the display path (default: file
     name). Regex findings dedupe per pattern per line; invisible chars yield one per line. *skill* adds the
     skill-only credential rules (``tools.skills_guard_credentials``)."""
@@ -1088,7 +1088,7 @@ def scan_file(file_path: Path, rel_path: str = "", *, skill: bool = False) -> li
 _DOC_NOTE_IDS = frozenset({"sudo_usage", "bind_all_interfaces"})
 
 
-def _community_note(f: Finding) -> Finding:
+def _community_note(f: SkillsGuardFinding) -> SkillsGuardFinding:
     if f.severity in ("critical", "high") and (
             f.pattern_id in _DOC_NOTE_IDS and f.file.lower().endswith(".md")):
         f.severity, f.description = "medium", f"{f.description} (not executed on install; informational)"
@@ -1108,7 +1108,7 @@ def scan_skill(skill_path: Path, source: str = "community", *, trust_level: str 
     source = threat_label_or_default(source, "community")
     trust = (trust_level_or_community(trust_level) if trust_level
              else _resolve_trust_level(source))
-    findings: list[Finding] = []
+    findings: list[SkillsGuardFinding] = []
     if not isinstance(skill_path, (str, Path)):
         name = "skill"
         findings.append(_unreadable_finding(name))
@@ -1135,7 +1135,7 @@ def scan_skill(skill_path: Path, source: str = "community", *, trust_level: str 
                 try:
                     rel = str(f.relative_to(skill_path))
                 except ValueError:
-                    findings.append(Finding(
+                    findings.append(SkillsGuardFinding(
                         "scan_path_outside_skill", "critical", "traversal",
                         threat_label_or_default(f.name, "file"), 0,
                         "outside skill dir",
@@ -1180,10 +1180,10 @@ def content_hash(skill_path: Path) -> str:
     return f"sha256:{_content_digest(skill_path)[:16]}"
 
 
-def _cached_findings(value) -> list[Finding] | None:
+def _cached_findings(value) -> list[SkillsGuardFinding] | None:
     """Cached finding rows judged field by field; any garbage row
     invalidates the cache entry (rescan) instead of crashing
-    ``Finding(**item)`` or riding in as a repr finding."""
+    ``SkillsGuardFinding(**item)`` or riding in as a repr finding."""
     if not isinstance(value, list) or len(value) > 10000:
         return None
     findings = []
@@ -1200,7 +1200,7 @@ def _cached_findings(value) -> list[Finding] | None:
         if isinstance(line, bool) or not isinstance(line, int) \
                 or not 0 <= line <= 10_000_000:
             return None
-        findings.append(Finding(line=line, **fields))
+        findings.append(SkillsGuardFinding(line=line, **fields))
     return findings
 
 
@@ -1291,12 +1291,12 @@ def format_scan_report(result: ScanResult) -> str:
     return "\n".join(lines + [f"Decision: {status} — {reason}"])
 
 
-def _check_structure(skill_dir: Path) -> list[Finding]:
+def _check_structure(skill_dir: Path) -> list[SkillsGuardFinding]:
     """Structural anomalies (counts, sizes, binaries, stray executables, escaping symlinks)."""
     findings = []
 
     def add(pid, sev, cat, rel, match, desc):
-        findings.append(Finding(pid, sev, cat, rel, 0, match, desc))
+        findings.append(SkillsGuardFinding(pid, sev, cat, rel, 0, match, desc))
     file_count = total_size = 0
     for f in skill_dir.rglob("*"):
         rel = str(f.relative_to(skill_dir))
@@ -1351,13 +1351,13 @@ def _resolve_trust_level(source: str) -> str:
     return "trusted" if any(src == t or src.startswith(f"{t}/") for t in TRUSTED_REPOS) else "community"
 
 
-def _determine_verdict(findings: list[Finding]) -> str:
+def _determine_verdict(findings: list[SkillsGuardFinding]) -> str:
     """critical → dangerous, high → caution; medium/low alone are informational (safe)."""
     sev = {f.severity for f in findings}
     return "dangerous" if "critical" in sev else "caution" if "high" in sev else "safe"
 
 
-def _build_summary(name: str, source: str, trust: str, verdict: str, findings: list[Finding]) -> str:
+def _build_summary(name: str, source: str, trust: str, verdict: str, findings: list[SkillsGuardFinding]) -> str:
     if not findings:
         return f"{name}: clean scan, no threats detected"
     return f"{name}: {verdict} — {len(findings)} finding(s) in {', '.join(sorted({f.category for f in findings}))}"
@@ -1396,7 +1396,7 @@ def scan_text_package(name: str, content: str) -> ScanResult:
     judged_name = threat_label_or_default(name, "skill")
     text = threat_content_text(content)
     if text is None:
-        findings = [Finding("invalid_content", "critical", "injection",
+        findings = [SkillsGuardFinding("invalid_content", "critical", "injection",
                             "SKILL.md", 0, "unscannable",
                             "skill content is not scannable text")]
     else:

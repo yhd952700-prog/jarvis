@@ -24,7 +24,7 @@ from .models import (
     EXIT_NOT_VERIFIED,
     EXIT_PASS,
     FileFailure,
-    VerifyResult,
+    SelfUpgradeVerifyResult,
 )
 
 VERSION_LINE = re.compile(r'(?m)^(\s*#define\s+AppVersion\s+)"[^"]*"')
@@ -108,7 +108,7 @@ def verify_manifest(
     lock_dir: Path,
     *,
     check_source: bool = False,
-) -> VerifyResult:
+) -> SelfUpgradeVerifyResult:
     repo = Path(repo)
     lock_dir = Path(lock_dir)
 
@@ -119,7 +119,7 @@ def verify_manifest(
 
     for path in (manifest_path, current_path, log_path, files_path):
         if not path.is_file():
-            return VerifyResult(
+            return SelfUpgradeVerifyResult(
                 ok=False,
                 exit_code=EXIT_ARG_IO,
                 problems=[f"缺少 {path}"],
@@ -128,7 +128,7 @@ def verify_manifest(
 
     manifest_bytes = manifest_path.read_bytes()
     manifest = json.loads(manifest_bytes.decode("utf-8-sig"))
-    result = VerifyResult(
+    result = SelfUpgradeVerifyResult(
         ok=True,
         exit_code=EXIT_PASS,
         seq=manifest.get("seq"),

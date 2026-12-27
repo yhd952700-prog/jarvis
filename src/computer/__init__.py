@@ -43,7 +43,7 @@ from .lease import (
 from src.dual_engine.computer import (
     ComputerSidecarClient,
     SidecarRefused,
-    SidecarUnavailable,
+    ComputerSidecarUnavailable,
     default_client as get_default_client,
     default_sidecar_status,
     get_default_sidecar_client,
@@ -66,7 +66,7 @@ __all__ = [
     "ALWAYS_ASK_KINDS", "APPROVAL_REQUIRED_KINDS", "ActionRule",
     "BindMount", "ComputerLease", "ComputerLeaseRegistry",
     "SidecarSupervisor", "ComputerSidecarClient", "SidecarRefused",
-    "SidecarUnavailable", "get_default_sidecar_client",
+    "ComputerSidecarUnavailable", "get_default_sidecar_client",
     "reset_default_sidecar_client",
     "get_default_client", "reset_default_client",
     "default_sidecar_status", "restart_default_sidecar",

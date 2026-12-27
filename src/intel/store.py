@@ -24,7 +24,7 @@ from src.intel.models import (
     LicenseRecord,
     ProposalRecord,
     ProvenanceRecord,
-    Snapshot,
+    IntelSnapshot,
 )
 
 from ..common.sqlite_no_mmap import apply_no_mmap
@@ -279,7 +279,7 @@ class IntelStore(SqliteCloseMixin):
     # ------------------------------------------------------------------ #
     # osi_snapshots
     # ------------------------------------------------------------------ #
-    def insert_snapshot(self, snapshot: Snapshot) -> int:
+    def insert_snapshot(self, snapshot: IntelSnapshot) -> int:
         with self._lock:
             cursor = self._conn.execute(
                 """

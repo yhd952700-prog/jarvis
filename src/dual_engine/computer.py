@@ -1127,7 +1127,7 @@ class SidecarRefused(RuntimeError):
         super().__init__(reason)
 
 
-class SidecarUnavailable(RuntimeError):
+class ComputerSidecarUnavailable(RuntimeError):
     """Sidecar cannot answer; caller must fail closed (refuse)."""
 
     def __init__(self, reason: str = "sidecar_unavailable", message: str = ""):
@@ -1181,7 +1181,7 @@ class ComputerSidecarClient:
         # respawn or budget reset after close()/stop();
         # restart() is the explicit manual recovery).
         if self._obey_global_estop and _global_estop_active():
-            raise SidecarUnavailable(
+            raise ComputerSidecarUnavailable(
                 "sidecar_emergency_stopped",
                 "sidecar_emergency_stopped: global emergency stop "
                 "active; 先解除急停，再重启双引擎")
@@ -1191,7 +1191,7 @@ class ComputerSidecarClient:
             # Default facade held across reset_default_client():
             # never start/serve the forgotten supervisor beside
             # the current default (two processes, health blind).
-            raise SidecarUnavailable(
+            raise ComputerSidecarUnavailable(
                 "sidecar_unavailable",
                 "sidecar supervisor was reset; retry")
         try:
@@ -1236,11 +1236,11 @@ class ComputerSidecarClient:
             raise SidecarCancelled()
 
     @staticmethod
-    def _map_unavailable(exc: Exception) -> SidecarUnavailable:
+    def _map_unavailable(exc: Exception) -> ComputerSidecarUnavailable:
         message = str(getattr(exc, "message", exc))
         if "sidecar_emergency_stopped" in message:
-            return SidecarUnavailable("sidecar_emergency_stopped", message)
-        return SidecarUnavailable("sidecar_unavailable", message)
+            return ComputerSidecarUnavailable("sidecar_emergency_stopped", message)
+        return ComputerSidecarUnavailable("sidecar_unavailable", message)
 
     def call(
         self,
@@ -1255,7 +1255,7 @@ class ComputerSidecarClient:
 
         Dotted backend-five3 names route to lifecycle/approval ops;
         raw IPC method names (computer.recovery, health, ...) pass
-        through to the supervisor unchanged. Raises SidecarUnavailable
+        through to the supervisor unchanged. Raises ComputerSidecarUnavailable
         (fail closed) or SidecarRefused (stable reason)."""
         params = dict(params or {})
         self._ensure_started(cancel_event=cancel_event)
@@ -1308,7 +1308,7 @@ class ComputerSidecarClient:
 
                 raise SidecarCancelled()
             return result
-        except SidecarUnavailable:
+        except ComputerSidecarUnavailable:
             raise
         except Exception as exc:
             # Cancellation is not unavailability: never dress it
@@ -1346,7 +1346,7 @@ class ComputerSidecarClient:
             policy = self.call("computer.lifecycle", {
                 "space_id": "", "op": "idlePolicy", "payload": {}},
                 cancel_event=cancel_event)
-        except (SidecarUnavailable, SidecarCancelled):
+        except (ComputerSidecarUnavailable, SidecarCancelled):
             raise
         except Exception as exc:
             raise self._map_unavailable(exc) from exc
@@ -1378,7 +1378,7 @@ class ComputerSidecarClient:
         if cancel_event is not None and cancel_event.is_set():
             raise SidecarCancelled()
         if self._obey_global_estop and _global_estop_active():
-            raise SidecarUnavailable(
+            raise ComputerSidecarUnavailable(
                 "sidecar_emergency_stopped",
                 "sidecar_emergency_stopped: global emergency stop "
                 "active; 先解除急停，再重启双引擎")
@@ -1390,7 +1390,7 @@ class ComputerSidecarClient:
             # beside the current default (health-blind second
             # process); the post-restart re-check covers reset
             # landing during the restart itself.
-            raise SidecarUnavailable(
+            raise ComputerSidecarUnavailable(
                 "sidecar_unavailable",
                 "sidecar supervisor was reset; retry")
         try:

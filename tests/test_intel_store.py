@@ -11,7 +11,7 @@ from src.intel.models import (
     LicenseRecord,
     ProposalRecord,
     ProvenanceRecord,
-    Snapshot,
+    IntelSnapshot,
 )
 from src.intel.store import IntelStore
 
@@ -48,7 +48,7 @@ def test_rows_persist_across_store_instances(tmp_path):
         )
     )
     store.insert_snapshot(
-        Snapshot(
+        IntelSnapshot(
             repo_url="https://github.com/alpha/agent",
             fetched_at="2026-11-06T00:00:00",
             source_url="https://api.github.com/repos/alpha/agent",
@@ -143,7 +143,7 @@ def test_timestamp_and_source_url_are_stored_verbatim(tmp_path):
     db_path = str(tmp_path / "osi.db")
     store = IntelStore(db_path)
     store.insert_snapshot(
-        Snapshot(
+        IntelSnapshot(
             repo_url="https://github.com/alpha/agent",
             fetched_at="2026-11-06T01:02:03",
             source_url="https://api.github.com/repos/alpha/agent/license",

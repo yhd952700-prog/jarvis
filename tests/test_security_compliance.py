@@ -100,7 +100,7 @@ from src.compliance.hipaa import (
     SecurityRuleChecker,
 )
 from src.compliance.soc2 import (
-    ControlStatus as Soc2ControlStatus,
+    Soc2ControlStatus,
     Soc2ComplianceManager,
     TrustPrinciple,
 )

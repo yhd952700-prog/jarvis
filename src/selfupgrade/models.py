@@ -35,7 +35,7 @@ class FileFailure:
 
 
 @dataclass
-class VerifyResult:
+class SelfUpgradeVerifyResult:
     ok: bool
     exit_code: int
     seq: int | None = None
@@ -59,7 +59,7 @@ class VerifyResult:
 
 
 @dataclass
-class GateResult:
+class SelfUpgradeGateResult:
     name: str
     command: list[str]
     exit_code: int | None

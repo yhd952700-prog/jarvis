@@ -16,7 +16,7 @@ from src.kernels.audit.fencing import (
     InMemoryWriterLease,
     SqliteWriterLease,
     require_writer_lease,
-    LeaseView,
+    AuditLeaseView,
 )
 
 
@@ -82,7 +82,7 @@ def test_inmemory_current_view():
     assert v0.token is None
     t = l.acquire("w1", ttl_sec=30.0)
     v = l.current()
-    assert isinstance(v, LeaseView)
+    assert isinstance(v, AuditLeaseView)
     assert v.token == t and v.owner == "w1" and v.expires_at > v.acquired_at
 
 

@@ -269,7 +269,7 @@ class Candidate:
 
 
 @dataclass
-class Snapshot:
+class IntelSnapshot:
     """osi_snapshots：一次抓取的版本/标签/提交与 LICENSE、依赖清单哈希。"""
 
     repo_url: str
