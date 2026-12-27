@@ -55,6 +55,7 @@ from src.common.redaction import redact_text
 from src.common.sqlite_no_mmap import apply_no_mmap
 from src.common.data_paths import default_data_file
 from src.common.bool_value import parse_bool
+from src.common import audit_value as _av
 
 
 def _redact_details(value: Any) -> Any:
@@ -969,6 +970,31 @@ class AuditEvent:
     link_hash: Optional[str] = None
     #: Name of the algorithm that produced :attr:`event_hash` (PHASE 3.6 / A5).
     hash_alg: str = DEFAULT_HASH_ALG
+
+    def __post_init__(self):
+        # Direct construction gets the same shape judgment as every
+        # other audit surface (audit_value sole authority): garbage
+        # event types/scopes/ids/timestamps/details must never enter
+        # the hash chain, where they would crash to_dict or ride repr.
+        et=_av.enum_or_none(self.event_type,AuditEventType)
+        sc=_av.enum_or_none(self.scope,AuditScope)
+        eid=_av.token_or_none(self.event_id,256)
+        pid=_av.token_or_none(self.principal_id,256)
+        cid=_av.token_or_none(self.correlation_id,256)
+        outcome=_av.token_or_none(self.outcome,64)
+        details=_av.details_copy_or_none(self.details)
+        ts=self.timestamp
+        ok_ts=isinstance(ts,(int,float)) and not isinstance(ts,bool) and ts==ts and abs(ts)!=float("inf")
+        hashes=[_av.optional_token_or_none(h,256) for h in (self.event_hash,self.prev_event_hash,self.link_hash)]
+        if (et is None or sc is None or eid is None or pid is None or cid is None
+                or outcome is None or details is None or not ok_ts
+                or self.hash_alg not in HASH_ALGORITHMS
+                or not all(h[0] for h in hashes)):
+            raise ValueError("invalid audit event shape")
+        self.event_type,self.scope=et,sc
+        self.event_id,self.principal_id,self.correlation_id,self.outcome=eid,pid,cid,outcome
+        self.details,self.timestamp=details,float(ts)
+        self.event_hash,self.prev_event_hash,self.link_hash=(h[1] for h in hashes)
 
     def compute_hash(self) -> str:
         """Compute this event's hash using the algorithm it declares.
@@ -5964,7 +5990,7 @@ def get_audit_write_health(now: Optional[float] = None) -> Dict[str, Any]:
       last_attempt_ts / last_success_ts / last_failure_ts -- raw watermarks
     """
     state = _write_health_state
-    now_ts = time.time() if now is None else float(now)
+    now_ts = time.time() if now is None or not isinstance(now,(int,float)) or isinstance(now,bool) or now!=now or abs(now)==float('inf') else float(now)
     with state.lock:
         oldest = min(state.inflight.values()) if state.inflight else None
         return {
