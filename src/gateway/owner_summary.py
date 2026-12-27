@@ -131,9 +131,15 @@ def owner_summary(viewer: Any = None, *, now: Optional[float] = None,
         # 字符串强转/容器裸崩（owner-check-d）：now 只认真数值。
         raise ValueError("owner summary now invalid")
     facts = _generated_facts(generated_at)
-    window = contract.judge(
+    from src.common.summary_value import (
+        owner_summary_verdict_or_none,
+        owner_window_verdict_or_none)
+    window = owner_window_verdict_or_none(contract.judge(
         "summary", contract.GLOBAL_SPACE,
-        {"phase": "window", **facts})
+        {"phase": "window", **facts}), generated_at)
+    if window is None:
+        raise contract.OwnerSummaryContractError(
+            "owner summary core refused: malformed window verdict")
     completed_since = _refill_float(
         window["completed_since_kind"],
         window["completed_since_value"])
@@ -202,9 +208,13 @@ def owner_summary(viewer: Any = None, *, now: Optional[float] = None,
 
     _record("unread_notifications", _unread)
 
-    verdict = contract.judge(
+    verdict = owner_summary_verdict_or_none(contract.judge(
         "summary", contract.GLOBAL_SPACE,
-        {"phase": "summary", "rows": rows, **facts})
+        {"phase": "summary", "rows": rows, **facts}),
+        rows, generated_at)
+    if verdict is None:
+        raise contract.OwnerSummaryContractError(
+            "owner summary core refused: malformed verdict")
     counts: Dict[str, Optional[int]] = {}
     sources: Dict[str, Dict[str, Any]] = {}
     for row in verdict["rows"]:

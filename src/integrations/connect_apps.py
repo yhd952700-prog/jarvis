@@ -1924,13 +1924,20 @@ class ConnectAppsService(SqlitePathConnectMixin):
         accounts = self.list_accounts(**filters)
         visible_ids = {a["account_id"] for a in accounts}
         incidents = self.incidents(status=None)
-        verdict = _core.judge_or_python_error("exceptions", {
+        from src.common.summary_value import (
+            connect_exceptions_verdict_or_none)
+        verdict = connect_exceptions_verdict_or_none(
+            _core.judge_or_python_error("exceptions", {
             "statuses": [_core.status_fact(a["status"])
                          for a in accounts],
             "incidents": [{
                 "status": _core.status_fact(i["status"]),
                 "visible": i["account_id"] in visible_ids,
-            } for i in incidents]})
+            } for i in incidents]}), len(accounts), len(incidents))
+        if verdict is None:
+            raise _core.ConnectAppsSummaryContractError(
+                "connect apps summary core refused: "
+                "malformed verdict")
         return {
             "attention_accounts": [accounts[i] for i in
                                    verdict["attention_indices"]],

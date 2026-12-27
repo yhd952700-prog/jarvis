@@ -169,8 +169,15 @@ def summary(space_id: Optional[str] = Query(default=None, max_length=200),
     svc = get_service()
     filters = _list_filters(context, space_id)
     accounts = svc.list_accounts(**filters)
-    verdict = _core.judge_or_python_error("summary", {
-        "statuses": [_core.status_fact(a["status"]) for a in accounts]})
+    from src.common.summary_value import (
+        connect_summary_verdict_or_none)
+    verdict = connect_summary_verdict_or_none(
+        _core.judge_or_python_error("summary", {
+            "statuses": [_core.status_fact(a["status"])
+                         for a in accounts]}), len(accounts))
+    if verdict is None:
+        raise _core.ConnectAppsSummaryContractError(
+            "connect apps summary core refused: malformed verdict")
     return {"status_counts": _core.counts_from_entries(
             verdict["count_entries"]),
             "statuses": verdict["statuses"],
@@ -230,12 +237,18 @@ def _activepieces_status(context: AccountContext,
     accounts = get_service().list_accounts(
         service_id=SERVICE_ID, **filters)
     probe_ok = runtime_available()
-    verdict = _core.judge_or_python_error("activepieces", {
+    from src.common.summary_value import (
+        connect_activepieces_verdict_or_none)
+    verdict = connect_activepieces_verdict_or_none(
+        _core.judge_or_python_error("activepieces", {
         "accounts": [{
             "status": _core.status_fact(a["status"]),
             "updated_at": _core.stamp_fact(a["updated_at"]),
         } for a in accounts],
-        "probe_ok": bool(probe_ok)})
+        "probe_ok": bool(probe_ok)}))
+    if verdict is None:
+        raise _core.ConnectAppsSummaryContractError(
+            "connect apps summary core refused: malformed verdict")
     status = verdict["status"] \
         if verdict["status_kind"] == "str" else None
     return {

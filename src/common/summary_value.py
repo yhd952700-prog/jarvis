@@ -19,7 +19,12 @@ __all__ = ["summary_space", "summary_metric", "summary_number",
            "judged_summary_space", "judged_summary_method",
            "judged_summary_params", "summary_error_parts",
            "summary_status_fact", "summary_stamp_fact",
-           "summary_counts_or_none", "project_verdict_or_none"]
+           "summary_counts_or_none", "project_verdict_or_none",
+           "owner_window_verdict_or_none",
+           "owner_summary_verdict_or_none",
+           "connect_summary_verdict_or_none",
+           "connect_exceptions_verdict_or_none",
+           "connect_activepieces_verdict_or_none"]
 
 _MAX_TEXT = 200
 _MAX_ABS_VALUE = 1e12
@@ -365,3 +370,230 @@ def project_verdict_or_none(plan: Any, shape: Any) -> Optional[dict]:
             "goals": clean_goals,
         })
     return {"entries": clean_entries, "order": list(order)}
+
+
+_OWNER_ROWS = (("pending_approvals", "workflow_approvals"),
+               ("failed_tasks", "task_ledger"),
+               ("running_tasks", "task_ledger"),
+               ("completed_last_24h", "task_ledger"),
+               ("unread_notifications", "notifications"))
+_OWNER_ERROR = "暂时读不到，请稍后重试。"
+_CONNECT_STATUSES = ("not_connected", "pending_authorization",
+                     "saved_unverified", "connected", "degraded",
+                     "expired", "invalid", "revoked", "disabled")
+_CONNECT_LABELS = {"not_connected": "未连接",
+                   "pending_authorization": "待授权",
+                   "saved_unverified": "已保存待验证",
+                   "connected": "已连接（已验证）",
+                   "degraded": "异常降级", "expired": "已过期",
+                   "invalid": "凭证无效", "revoked": "已撤销",
+                   "disabled": "已停用"}
+_CONNECT_POLICIES = ["allow", "ask_each_time", "read_only", "deny"]
+_ATTENTION = ("degraded", "expired", "invalid",
+              "pending_authorization")
+
+
+def _window_fields(plan: Any, generated_at: Any) -> Optional[dict]:
+    if type(generated_at) not in (int, float):
+        return None
+    since = float(generated_at) - 86400
+    if math.isnan(since):
+        kind, value = "nan", None
+    elif math.isinf(since):
+        kind = "pos_inf" if since > 0 else "neg_inf"
+        value = None
+    else:
+        kind, value = "finite", since
+    if dict.get(plan, "completed_hours") != 24 \
+            or type(dict.get(plan, "completed_hours")) is not int \
+            or dict.get(plan, "completed_since_kind") != kind \
+            or dict.get(plan, "completed_since_value") != value:
+        return None
+    return {"completed_hours": 24,
+            "completed_since_kind": kind,
+            "completed_since_value": value}
+
+
+def owner_window_verdict_or_none(plan: Any,
+                                 generated_at: Any) -> Optional[dict]:
+    """Judged owner window verdict or None (owner-check-e).
+
+    A garbage kind/value crashed float() refill and fake
+    hours rode; only the TS core's exact window shape for
+    the local generated_at fact is accepted."""
+    if type(plan) is not dict or set(dict.keys(plan)) != {
+            "completed_hours", "completed_since_kind",
+            "completed_since_value"}:
+        return None
+    return _window_fields(plan, generated_at)
+
+
+def owner_summary_verdict_or_none(plan: Any, facts: Any,
+                                  generated_at: Any) -> Optional[dict]:
+    """Judged owner summary verdict or None (owner-check-e).
+
+    Rows were refilled unchecked: one fake row with count
+    999, available="false" and a secret error dict rode
+    into the response, missing rows silently dropped.
+    Only five rows in legacy key/source order, each
+    consistent with the local ok/count fact, exact
+    window fields and overall availability."""
+    if type(plan) is not dict or set(dict.keys(plan)) != {
+            "rows", "available", "completed_hours",
+            "completed_since_kind", "completed_since_value"} \
+            or type(facts) is not list or len(facts) != 5:
+        return None
+    window = _window_fields(plan, generated_at)
+    rows = dict.get(plan, "rows")
+    if window is None or type(rows) is not list or len(rows) != 5:
+        return None
+    clean = []
+    for row, fact, (key, source) in zip(rows, facts, _OWNER_ROWS):
+        if type(row) is not dict or set(dict.keys(row)) != {
+                "key", "source", "available", "count", "error"} \
+                or type(fact) is not dict \
+                or dict.get(row, "key") != key \
+                or dict.get(row, "source") != source \
+                or type(dict.get(fact, "ok")) is not bool:
+            return None
+        if dict.get(fact, "ok"):
+            count = dict.get(fact, "count")
+            if type(count) is not str \
+                    or not count.isdigit() \
+                    or dict.get(row, "available") is not True \
+                    or dict.get(row, "count") != count \
+                    or dict.get(row, "error") is not None:
+                return None
+        elif dict.get(row, "available") is not False \
+                or dict.get(row, "count") is not None \
+                or dict.get(row, "error") != _OWNER_ERROR:
+            return None
+        clean.append({"key": key, "source": source,
+                      "available": dict.get(fact, "ok"),
+                      "count": dict.get(row, "count"),
+                      "error": dict.get(row, "error")})
+    available = all(r["available"] for r in clean)
+    if dict.get(plan, "available") is not available:
+        return None
+    return {"rows": clean, "available": available, **window}
+
+
+def _connect_counts(plan: Any, total: Any) -> Optional[dict]:
+    counts = summary_counts_or_none(dict.get(plan, "count_entries")) \
+        if type(plan) is dict else None
+    if counts is None or type(total) is not int or total < 0 \
+            or sum(counts.values()) != total:
+        return None
+    # Nine known statuses are always present (zero-filled);
+    # unknown buckets may follow.
+    if any(s not in counts for s in _CONNECT_STATUSES):
+        return None
+    return counts
+
+
+def connect_summary_verdict_or_none(plan: Any,
+                                    total: Any) -> Optional[dict]:
+    """Judged connect summary verdict or None (owner-check-e).
+
+    total/needs_attention/catalogues rode fake ("false",
+    999, extra secret keys); only the TS exact shape
+    consistent with the local account count and the
+    judged count entries is accepted."""
+    if type(plan) is not dict or set(dict.keys(plan)) != {
+            "status_counts", "count_entries", "statuses",
+            "status_labels", "tool_policies", "total_accounts",
+            "needs_attention"}:
+        return None
+    counts = _connect_counts(plan, total)
+    needs = sum(counts[s] for s in _ATTENTION) if counts else None
+    if counts is None \
+            or dict.get(plan, "statuses") != list(_CONNECT_STATUSES) \
+            or dict.get(plan, "status_labels") != _CONNECT_LABELS \
+            or dict.get(plan, "tool_policies") != _CONNECT_POLICIES \
+            or dict.get(plan, "total_accounts") != total \
+            or type(dict.get(plan, "total_accounts")) is not int \
+            or dict.get(plan, "needs_attention") != needs \
+            or type(dict.get(plan, "needs_attention")) is not int:
+        return None
+    return {"count_entries": dict.get(plan, "count_entries"),
+            "statuses": list(_CONNECT_STATUSES),
+            "status_labels": dict(_CONNECT_LABELS),
+            "tool_policies": list(_CONNECT_POLICIES),
+            "total_accounts": total, "needs_attention": needs}
+
+
+def _indices(value: Any, bound: Any) -> Optional[list]:
+    if type(value) is not list or type(bound) is not int \
+            or bound < 0 or any(type(i) is not int
+                                or not 0 <= i < bound
+                                for i in value) \
+            or value != sorted(set(value)):
+        return None
+    return list(value)
+
+
+def connect_exceptions_verdict_or_none(
+        plan: Any, n_accounts: Any,
+        n_incidents: Any) -> Optional[dict]:
+    """Judged exception-centre verdict or None (owner-check-e).
+
+    attention/open indices -1/bool/duplicate wrapped to
+    another account/incident and fake counts rode; only
+    strictly increasing in-range indices consistent
+    with local row counts are accepted."""
+    if type(plan) is not dict or set(dict.keys(plan)) != {
+            "attention_indices", "open_incident_indices",
+            "status_counts", "count_entries", "needs_attention",
+            "open_incident_count"}:
+        return None
+    attention = _indices(dict.get(plan, "attention_indices"),
+                         n_accounts)
+    open_i = _indices(dict.get(plan, "open_incident_indices"),
+                      n_incidents)
+    if attention is None or open_i is None \
+            or _connect_counts(plan, n_accounts) is None \
+            or dict.get(plan, "needs_attention") != len(attention) \
+            or type(dict.get(plan, "needs_attention")) is not int \
+            or dict.get(plan, "open_incident_count") != len(open_i) \
+            or type(dict.get(plan, "open_incident_count")) is not int:
+        return None
+    return {"attention_indices": attention,
+            "open_incident_indices": open_i,
+            "count_entries": dict.get(plan, "count_entries"),
+            "needs_attention": len(attention),
+            "open_incident_count": len(open_i)}
+
+
+def connect_activepieces_verdict_or_none(plan: Any) -> Optional[dict]:
+    """Judged activepieces verdict or None (owner-check-e).
+
+    Container status/label secret rode and verified/
+    can_connect "false" read truthy; only exact text
+    status with consistent label/verified/can_connect,
+    or a non-text status reading unverified, accepted."""
+    if type(plan) is not dict or set(dict.keys(plan)) != {
+            "status", "status_kind", "status_label",
+            "verified", "can_connect"}:
+        return None
+    kind = dict.get(plan, "status_kind")
+    if kind == "str":
+        status = _fact_text(dict.get(plan, "status"))
+        label = _fact_text(dict.get(plan, "status_label"))
+        if status is None or label is None \
+                or label != _CONNECT_LABELS.get(status, status):
+            return None
+        verified = status == "connected"
+    elif kind in ("other", "null"):
+        if dict.get(plan, "status") is not None \
+                or dict.get(plan, "status_label") is not None:
+            return None
+        status = label = None
+        verified = False
+    else:
+        return None
+    if dict.get(plan, "verified") is not verified \
+            or dict.get(plan, "can_connect") is not (not verified):
+        return None
+    return {"status": status, "status_kind": kind,
+            "status_label": label, "verified": verified,
+            "can_connect": not verified}
