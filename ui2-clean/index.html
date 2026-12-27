@@ -1670,6 +1670,25 @@ body.mobile #appsExtra .grid2,body.mobile #phAppsExtra .grid2{grid-template-colu
 .empty-steps{display:flex;gap:var(--sp-2);align-items:stretch}.empty-steps li{flex:1;display:flex}.empty-steps .empty-step-link,.empty-steps .empty-step-wait{flex:1;white-space:nowrap;display:flex;align-items:center;justify-content:center;min-height:var(--ctl-lg)}
 .org-owner{width:100%;box-sizing:border-box}
 @media(max-width:760px){.org-owner{max-width:none}}
+
+/* beauty6-b42 warm 3D overview + chat layout */
+#jcLiving3D:has(#jcL3Cards[style*="block"]){background:var(--bg);color:var(--ink)}
+#jcLiving3D:has(#jcL3Cards[style*="block"]) .jcL3Top{background:var(--panel);border-bottom:1px solid var(--line)}
+#jcLiving3D:has(#jcL3Cards[style*="block"]) .jcL3Chip{border-color:var(--border-strong);color:var(--ink2)}
+#jcL3Cards{padding:var(--sp-4)}
+#jcL3Cards .jcL3Thumb{height:72px;border-radius:var(--rd-12);background:linear-gradient(135deg,var(--surface-selected),var(--surface-chip));display:flex;align-items:center;justify-content:center;margin-bottom:var(--sp-3);overflow:hidden}
+#jcL3Cards .jcL3Thumb img{width:56px;height:56px;object-fit:cover;border-radius:var(--rd-16)}
+.composer{width:100%;max-width:var(--win-lg);margin-left:auto;margin-right:auto;box-sizing:border-box}
+.chat-top{flex-wrap:wrap}
+#view-chat .chat-scroll,#view-chat .msgs{max-width:var(--win-lg);margin-left:auto;margin-right:auto;width:100%}
+
+/* beauty6-b42 chat grid: breadcrumb spans full row, chat centred */
+.view>.jc-crumb,.ph-view>.jc-crumb{grid-column:1/-1}
+#view-chat.on{grid-template-rows:auto minmax(0,1fr)}
+#jcLiving3D:has(#jcL3Cards[style*="block"]) .jcL3Top button{color:var(--ink2);border-color:var(--border-strong);background:var(--panel)}
+
+#jcLiving3D:has(#jcL3Cards[style*="block"]){background:var(--surface-chip)}
+#jcL3Cards{position:relative;z-index:2}
 </style><script>
 /*__JARVIS_ISLANDS_START__
 __JARVIS_ISLANDS_END__*/
@@ -9550,13 +9569,19 @@ function openCreate(prefill){try{
         {onClose:()=>{closeModal();pick(e.id)}});
        toast("已创建员工「"+e.name+"」，已进入它的独立聊天");
      };
-     await window.JarvisStagedDraft.createFlow(form,
+     try{
+      await window.JarvisStagedDraft.createFlow(form,
        {name:f.name,desc:f.desc},{
        onPresent:()=>unmountIsland(),
        done:done,
        onDiscard:()=>{closeModal();toast("已丢弃草稿，未创建员工")},
        fallbackDirect:()=>JarvisAdapter.createEmployee(form).then(done)});
-   }else{
+     }catch(err){
+      if(!/还没连上|http_501|Failed to fetch|NetworkError/.test(String((err&&err.message)||err)))throw err;
+      localCreate();
+     }
+   }else{localCreate()}
+   function localCreate(){
      const[role]=guessRole(f.desc);
      const _now=new Date();
      const e={id:"emp-"+Date.now().toString(36),name:f.name,desc:f.desc,
@@ -10267,7 +10292,11 @@ window.confirmCreateCompany=function(name,members){
    sSave();closeModal();renderSpaceList();openCompany(c.id);
    toast("空间「"+name+"」已创建（真实后端）");return"";
   }).catch(function(e){
-   return"创建失败，未落库："+JarvisAdapter.errorText(e);
+   if(!/还没连上|http_501|Failed to fetch|NetworkError/.test(String((e&&e.message)||e)))
+    return"创建失败，未落库："+JarvisAdapter.errorText(e);
+   var c={id:"co-"+Date.now().toString(36),name:name,members:[],tasks:[],outputs:[],msgs:[],acts:[{t:now(),text:"Hughes 创建空间「"+name+"」（还没连后端，先存这台设备）"}]};
+   companies.push(c);assignSpaceMembers(c,members);sSave();closeModal();renderSpaceList();openCompany(c.id);
+   toast("空间「"+name+"」建好了（还没连后端，先存这台设备）");return"";
   });
  }
  var c={id:"co-"+Date.now().toString(36),name:name,members:[],tasks:[],outputs:[],msgs:[],acts:[{t:now(),text:"Hughes 创建空间「"+name+"」，"+members.map(memberName).join("、")+" 入职"}]};
@@ -11030,7 +11059,7 @@ window.JarvisLivingSpace={
  function snapOf(c){
   var s=companySnapshot(c),actors=[];
   s.zones.forEach(function(z){z.actors.forEach(function(a){actors.push(a)})});
-  return{spaceId:c.id,spaceName:c.name,live:s.live,themeColor:((c.office||{}).layout||{}).theme_color||themeOf(c.id),actors:actors,officeId:(c.office||{}).office_id||"",officeLayout:(c.office||{}).layout||null};
+  return{spaceId:c.id,spaceName:c.name,live:!!s.live&&!((document.getElementById("liveBanner")||{}).textContent||"").includes("未连接真实后端"),themeColor:((c.office||{}).layout||{}).theme_color||themeOf(c.id),actors:actors,officeId:(c.office||{}).office_id||"",officeLayout:(c.office||{}).layout||null};
  }
  var overlay=null,handle=null,curSpaceId=null,poll=null,mod=null;
  var selectedId=null,curActors=[],teamSig="",night=false;
@@ -11169,9 +11198,14 @@ window.JarvisLivingSpace={
  }
  function q(sel){return overlay.querySelector(sel)}
  function setStatus(t){var e=overlay&&q("#jcL3Status");if(e)e.textContent=t}
+ function jcL3BackendLive(){
+  var b=document.getElementById("liveBanner");
+  if(b&&b.textContent.indexOf("未连接真实后端")>=0)return false;
+  return !!(window.JarvisAdapter&&JarvisAdapter.live);
+ }
  function setLive(live){
   q("#jcL3LiveDot").classList.toggle("on",!!live);
-  q("#jcL3LiveText").textContent=live?"后端真实事件已连接":"演示状态（本机）· 未连接后端";
+  q("#jcL3LiveText").textContent=live?"后端已连接，员工状态是真的":"还没连后端，先看本机演示";
  }
  function stateLabel(a){return a.badgeLabel||a.state||""}
  function selectActor(a,focus){
@@ -11243,23 +11277,29 @@ window.JarvisLivingSpace={
   q("#jcL3Loading").style.display="none";q("#jcL3Fallback").style.display="none";
   setShell(false);
   var cards=q("#jcL3Cards");
-  if(!companies.length){cards.innerHTML='<div style="padding:var(--sp-6);max-width:520px;margin:24px auto;border:1px dashed rgba(213,183,123,.4);border-radius:var(--rd-16);text-align:center"><div style="font-size:var(--fs-17);font-weight:var(--fw-bold);margin-bottom:8px">还没有空间</div><p style="margin:0;line-height:var(--lh-relaxed);opacity:var(--op-soft)">先创建一个空间，这里会出现它的专属办公室。真 3D 需要选具体空间并有员工数据，当前没有可进入的办公室。</p><div style="margin-top:16px"><button type="button" id="jcL3CreateSpace" style="border:0;border-radius:var(--rd-pill);padding:0 var(--sp-5);min-height:var(--ctl-modal);background:var(--amber-strong);color:var(--on-accent);font-weight:var(--fw-med);cursor:pointer">创建空间</button></div></div>';
+  if(!companies.length){cards.innerHTML='<div style="padding:var(--sp-6);max-width:520px;margin:24px auto;border:1px solid var(--border-strong);border-radius:var(--rd-24);text-align:center;background:var(--panel);color:var(--ink);box-shadow:var(--shadow-card)"><div style="font-size:var(--fs-17);font-weight:var(--fw-bold);margin-bottom:8px">还没有空间</div><p style="margin:0;line-height:var(--lh-relaxed);opacity:var(--op-soft)">先创建一个空间，这里会出现它的专属办公室。真 3D 需要选具体空间并有员工数据，当前没有可进入的办公室。</p><div style="margin-top:16px"><button type="button" id="jcL3CreateSpace" style="border:0;border-radius:var(--rd-pill);padding:0 var(--sp-5);min-height:var(--ctl-modal);background:var(--amber-strong);color:var(--on-accent);font-weight:var(--fw-med);cursor:pointer">创建空间</button></div></div>';
    var _cs=cards.querySelector("#jcL3CreateSpace");
    if(_cs)_cs.onclick=function(){close3D();if(window.openCreateCompany)openCreateCompany()};
-   setStatus("");setLive(!!(window.JarvisAdapter&&JarvisAdapter.live));return}
+   setStatus("");setLive(jcL3BackendLive());return}
   setStatus("共 "+companies.length+" 间办公室，点一间进去");
-  setLive(!!(window.JarvisAdapter&&JarvisAdapter.live));
+  setLive(jcL3BackendLive());
   cards.innerHTML='<p style="padding:var(--sp-4) var(--sp-4) 0;margin:0;line-height:var(--lh-relaxed);opacity:var(--op-soft)">选一间具体空间进入它的 3D 办公室；员工与状态只来自该空间。设备不支持 WebGL 时会如实提示并保留 2D，不冒充已渲染。</p>'
    +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:var(--sp-3);padding:var(--sp-4)">'
    +companies.map(function(c){
      var n=membersOf(c).length,size=n<=4?"小办公室":n<=10?"中办公室":"大办公室";
-     return '<button type="button" data-space="'+c.id+'" style="text-align:left;border:1px solid rgba(213,183,123,.35);border-radius:var(--rd-16);padding:var(--sp-4);cursor:pointer;color:#f2dfb8;background:linear-gradient(135deg,#3a2c17,#172821);min-height:112px">'
+     return '<button type="button" data-space="'+c.id+'" style="text-align:left;border:1px solid var(--border-strong);border-radius:var(--rd-16);padding:var(--sp-4);cursor:pointer;color:var(--ink);background:var(--panel);box-shadow:var(--shadow-card);min-height:160px">'
+      +'<div class="jcL3Thumb"><img alt="" loading="lazy"></div>'
       +'<div style="font-size:var(--fs-20);font-weight:var(--fw-bold)"></div>'
       +'<div style="opacity:var(--op-soft);margin-top:6px">'+size+' · 员工 '+n+' 人</div>'
       +'<div style="opacity:var(--op-dim);margin-top:2px;font-size:var(--fs-13)">点击进入这间办公室 ›</div></button>'}).join("")
    +"</div>";
+  var brandImg=document.querySelector(".empty-brand img,.work-empty-av img,.roster img,.side img,img[alt*=吉祥物]");
   cards.querySelectorAll("[data-space]").forEach(function(b,i){
-   b.firstChild.textContent=companies[i].name;
+   var mem=membersOf(companies[i])[0];
+   var img=b.querySelector(".jcL3Thumb img");
+   if(img){var src=(mem&&(mem.avatarSrc||mem.avatar_src))||(brandImg&&brandImg.src)||"";
+    if(src)img.src=src;else img.remove()}
+   b.children[1].textContent=companies[i].name;
    b.setAttribute("aria-label","进入"+companies[i].name+"的 3D 办公室")});
   cards.querySelectorAll("[data-space]").forEach(function(b){
    b.onclick=function(){enterSpace(b.getAttribute("data-space"))}});
@@ -11283,7 +11323,7 @@ window.JarvisLivingSpace={
   q("#jcL3Fallback").style.display="none";
   var loading=q("#jcL3Loading");loading.style.display="flex";
   q("#jcL3LoadBar").style.width="4%";q("#jcL3LoadState").textContent="正在打开 "+c.name+" 的办公室…";
-  var snap=snapOf(c);setLive(snap.live);renderTeam(snap.actors);
+  var snap=snapOf(c);setLive(jcL3BackendLive());renderTeam(snap.actors);
   setStatus("正在打开 "+c.name+" 的办公室…");
   curSpaceId=id;
   try{if(window.JarvisAdapter&&JarvisAdapter.live&&JarvisAdapter.companyOffice)
@@ -18355,7 +18395,7 @@ var LABELS={chat:"聊天",work:"工作","work-tasks":"工作",calendar:"日历",
  org:"组织架构",models:"连接模型",settings:"设置",apps:"连接应用",
  skills:"技能",tools:"工具",channels:"聊天渠道",vault:"保险库",
  space:"空间",detail:"详情"};
-var stack=[],cur=null,goingBack=false,scrolls={};
+var stack=[],cur="chat",goingBack=false,scrolls={};
 function label(v){return LABELS[v]||v}
 function containers(){
  return document.querySelectorAll(".view,.ph-view")}
