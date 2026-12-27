@@ -211,3 +211,25 @@ def test_runtime_cors_and_ip_literal_shapes(monkeypatch):
         sent = _run(guard, _scope(
             [(b"host", host.encode())], client=("8.8.8.8", 1)))
         assert _status(sent) == expected, host
+
+
+def test_canonical_ip_text_version_independent():
+    """CI 52037203160: newer CPython str() renders mapped IPv6 dotted;
+    identity surfaces must keep one canonical form regardless."""
+    import ipaddress
+
+    from src.common.idna_host import canonical_ip_text, to_ascii_hostname
+
+    cases = {
+        "::ffff:127.0.0.1": "::ffff:7f00:1",
+        "::ffff:7f00:1": "::ffff:7f00:1",
+        "0:0:0:0:0:0:0:1": "::1",
+        "::": "::",
+        "1:0:0:2:0:0:0:3": "1:0:0:2::3",
+        "2001:0db8:0000:0001:0001:0001:0001:0001":
+            "2001:db8:0:1:1:1:1:1",
+        "127.0.0.1": "127.0.0.1",
+    }
+    for raw, expected in cases.items():
+        assert canonical_ip_text(ipaddress.ip_address(raw)) == expected
+        assert to_ascii_hostname(raw) == expected

@@ -299,7 +299,7 @@ def test_delete_bool_behavior():
     from tests.test_backend_five20_deadcode import _cfg
 
     adapter = GitHubAdapter(_cfg("github"))
-    adapter._approval_gate = object()  # 自有门让行中央守卫（单测本体）
+    adapter._approval_gate = type("Gate", (), {"require": lambda self, *a, **k: True})()  # 自有门让行中央守卫（单测本体）
     calls = []
     adapter._api_call = lambda method, path: calls.append((method, path))
     assert adapter.delete_repository("o/r") is True

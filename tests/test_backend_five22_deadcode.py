@@ -153,7 +153,7 @@ def test_call_bool_single_authority():
 
 def _bare_adapter(cls):
     adapter = object.__new__(cls)
-    adapter._approval_gate = object()  # 自有门让行中央守卫（单测本体）
+    adapter._approval_gate = type("Gate", (), {"require": lambda self, *a, **k: True})()  # 自有门让行中央守卫（单测本体）
     return adapter
 
 

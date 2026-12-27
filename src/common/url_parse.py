@@ -179,7 +179,7 @@ def parse_absolute_url(
     is_ip = False
     host_ascii = host
     try:
-        ipaddress.ip_address(host)
+        _parsed_ip = ipaddress.ip_address(host)
     except ValueError:
         labels = host.split(".")
         if all(_NUMERIC_LABEL_RE.match(label) for label in labels):
@@ -206,7 +206,11 @@ def parse_absolute_url(
                 ) from exc
     else:
         is_ip = True
-        host_ascii = host
+        # yarl/CPython mapped-IPv6 text is version-dependent;
+        # host_ascii is the identity surface, canonicalize it.
+        from .idna_host import canonical_ip_text
+
+        host_ascii = canonical_ip_text(_parsed_ip)
 
     return ParsedUrl(
         raw=raw,

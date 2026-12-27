@@ -749,3 +749,18 @@ def test_tools_do_not_touch_hotkeys_when_gate_is_closed(monkeypatch):
 
 
 
+
+def test_generated_session_id_satisfies_own_authority(tmp_path, monkeypatch):
+    """Regression: token_urlsafe can start with '-'/'_'; the generated
+    session id must pass session_id_or_none or _validate_plan refuses
+    the session's own plan intermittently."""
+    import src.automation.sessions as sessions_module
+    from src.common.session_value import session_id_or_none
+
+    monkeypatch.setattr(
+        sessions_module.secrets, "token_urlsafe",
+        lambda n: "_-generated-id")
+    session, _store = _open_session(tmp_path, _guard())
+    assert session_id_or_none(session.session_id) == session.session_id
+    plan = session.plan("focus", target_ref="notepad")
+    assert session.request_confirmation(plan) is not None

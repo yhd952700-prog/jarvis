@@ -221,3 +221,15 @@ def test_reconciliation_pagination_and_garbage(tmp_path):
     with pytest.raises((TypeError, ValueError)):
         write_report({"a": object()}, str(path))
     assert path.read_text() == '{"old": true}\n'
+
+
+def test_trail_details_keep_finite_floats():
+    """Regression (CI 52037203160): finite floats fell through
+    export_redact_or_none to None, so every capability audit carrying
+    duration_ms was dropped as 'garbage audit shape'."""
+    from src.common.audit_value import export_redact_or_none, trail_details_or_none
+
+    assert trail_details_or_none({"duration_ms": 1.23}) == {"duration_ms": 1.23}
+    assert export_redact_or_none({"a": [1.5, -0.0]}) == {"a": [1.5, -0.0]}
+    assert export_redact_or_none({"a": float("inf")}) is None
+    assert export_redact_or_none({"a": float("nan")}) is None

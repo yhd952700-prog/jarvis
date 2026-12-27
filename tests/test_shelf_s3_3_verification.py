@@ -110,8 +110,12 @@ class _FakeResp:
         self.status = status
         self.headers = {}
 
-    def read(self):
-        return self._b
+    def read(self, amt=-1):
+        # urllib response contract: capped reads pass a byte count
+        # (base_adapter reads cap+1); honour it like a real response.
+        if amt is None or amt < 0:
+            return self._b
+        return self._b[:amt]
 
     def __enter__(self):
         return self

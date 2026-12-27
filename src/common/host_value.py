@@ -15,6 +15,7 @@ import ipaddress
 from typing import Any, Optional, Set
 
 from .http_headers import parse_host_header
+from .idna_host import canonical_ip_text
 from .remote_value import string_items
 
 #: 白名单条目封顶：配置垃圾无界入集是内存面，超限截断后
@@ -38,7 +39,7 @@ def normalize_allowed_host(value: Any) -> Optional[str]:
         # 裸 IPv6 字面量（::1 / ::ffff:127.0.0.1）规范化；
         # name:port 形 ip_address 解析失败后落 Host 头解析。
         try:
-            return str(ipaddress.IPv6Address(text))
+            return canonical_ip_text(ipaddress.IPv6Address(text))
         except ValueError:
             pass
     parsed = parse_host_header(text)
@@ -69,6 +70,6 @@ def is_ip_literal_host(host: Any) -> bool:
         parsed = ipaddress.ip_address(address)
     except ValueError:
         return False
-    if str(parsed) != address:
+    if canonical_ip_text(parsed) != address:
         return False
     return not (parsed.is_unspecified or parsed.is_multicast)

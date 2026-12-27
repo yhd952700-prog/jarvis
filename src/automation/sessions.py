@@ -69,7 +69,12 @@ class AutomationSession:
         if canonical is None:
             raise AutomationError("invalid_principal")
         if session_id is None:
-            self.session_id = secrets.token_urlsafe(18)
+            # token_urlsafe may start with '-'/'_', which the
+            # session-id authority rejects as a first character --
+            # a generated id must satisfy its own judgement or
+            # _validate_plan intermittently refuses its own plan
+            # (CI 52037203160 invalid_plan_shape, ~3% of sessions).
+            self.session_id = "s" + secrets.token_urlsafe(18)
         else:
             judged_id = session_id_or_none(session_id)
             if judged_id is None:

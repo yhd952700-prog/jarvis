@@ -5,7 +5,7 @@ Baseline integration eef5784b6. Audit-check-b covered legacy
 batch covers the remaining audit-trail surfaces: gateway audit
 projection, capability/state/automation/authority writers,
 permission audit report, audit metrics, and approval audit
-reconciliation. The authoritative evidence chain remains
+reconciliation. The audit chain of record remains
 `src.kernels.audit`. Judgement extends the sole authority
 `src/common/audit_value.py` (`flag_true`, `trail_details_or_none`,
 `projection_redact`, delegating credential vocabulary to

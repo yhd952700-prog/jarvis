@@ -12,7 +12,7 @@ from src.resilience.bulkhead import Bulkhead, BulkheadRegistry
 def _adapter():
     a = object.__new__(SalesforceAdapter)
     a.calls = []
-    a._approval_gate = object()  # 自有门让行中央门（测形状判定）
+    a._approval_gate = type("Gate", (), {"require": lambda self, *a, **k: True})()  # 自有门让行中央门（测形状判定）
     a._api_call = lambda m, p, **kw: a.calls.append((m, p, kw)) or {"id": "job1", "state": "Open"}
     a._call_bool = lambda m, p, **kw: a.calls.append((m, p, kw)) or True
     return a

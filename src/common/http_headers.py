@@ -251,7 +251,9 @@ def parse_host_header(raw: Any) -> Optional[Tuple[str, str]]:
 
         address, _, zone = host.partition("%")
         try:
-            host = str(ipaddress.IPv6Address(address))
+            from .idna_host import canonical_ip_text
+
+            host = canonical_ip_text(ipaddress.IPv6Address(address))
         except ValueError:
             return None
         if zone:

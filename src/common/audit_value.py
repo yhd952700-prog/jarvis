@@ -229,9 +229,10 @@ def export_redact_or_none(obj: Any, _depth: int = 0):
                 return None
             out.append(cleaned)
         return out
-    if isinstance(obj, float) and (
-            obj != obj or obj in (float("inf"), float("-inf"))):
-        return None
+    if isinstance(obj, float):
+        if obj != obj or obj in (float("inf"), float("-inf")):
+            return None
+        return obj
     if isinstance(obj, str):
         return redact_text(obj)
     if obj is None or isinstance(obj, (int, bool)):

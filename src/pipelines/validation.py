@@ -156,11 +156,12 @@ class ValidationReport:
         """
         if not isinstance(other, ValidationReport):
             raise ValueError("can only merge a ValidationReport")
-        # Copy issues: merged report must not alias the source lists.
-        self.errors.extend(
-            ValidationIssue(**vars(issue)) for issue in other.errors)
-        self.warnings.extend(
-            ValidationIssue(**vars(issue)) for issue in other.warnings)
+        # Copy issues via the single _add_issue authority: merged
+        # report must not alias the source lists or issue objects.
+        for issue in other.errors:
+            self._add_issue(self.errors, **vars(issue))
+        for issue in other.warnings:
+            self._add_issue(self.warnings, **vars(issue))
         self.total_records = max(self.total_records, other.total_records)
 
     def summary(self) -> Dict[str, Any]:

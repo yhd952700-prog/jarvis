@@ -13,7 +13,7 @@ from src.integrations.hubspot_adapter import HubSpotAdapter
 def _adapter(resp=None):
     a = object.__new__(HubSpotAdapter)
     a.calls = []
-    a._approval_gate = object()  # 自有门让行中央门（测形状判定）
+    a._approval_gate = type("Gate", (), {"require": lambda self, *a, **k: True})()  # 自有门让行中央门（测形状判定）
     a._resp = resp if resp is not None else {"results": [], "paging": {}}
     a._api_call = lambda m, p, **kw: a.calls.append((m, p, kw)) or a._resp
     a._delete_bool = lambda p: a.calls.append(("DELETE", p, {})) or True

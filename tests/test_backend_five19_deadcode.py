@@ -231,7 +231,9 @@ def test_adapter_repr_base_authority():
     assert "user=amy org=acme" in repr(linear)
     brevo = BrevoAdapter(_cfg("br"))
     brevo._account_email = "a@example.com"
-    assert "account=a@example.com" in repr(brevo)
+    # account email is PII: repr redacts it, never the raw address
+    assert "account=<邮箱>" in repr(brevo)
+    assert "a@example.com" not in repr(brevo)
 
 
 # ---------------------------------------------------------- env positive float

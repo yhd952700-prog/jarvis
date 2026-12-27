@@ -553,6 +553,15 @@ def test_claim_without_relay_identity_does_not_bind(desktop, env):
         headers={"X-Jarvis-Device": "a1b2c3d4e5f60003"},
         json={"code": code, "device_name": "手机",
               "relay_device_id": "a1b2c3d4e5f60003"})
+    # xff-check: a relay identity header without relay authorization
+    # is not a local session either -- fail closed, and the pairing
+    # code must not be burned by the refused claim.
+    assert r.status_code == 403, r.text
+    assert r.json()["code"] == "cross_device_local_only"
+    r = desktop.post(
+        "/v1/cross-device/pair",
+        json={"code": code, "device_name": "手机",
+              "relay_device_id": "a1b2c3d4e5f60003"})
     assert r.status_code == 201, r.text
     assert r.json()["bound_to_relay"] is False
     assert r.json()["relay_device_id"] is None

@@ -5245,6 +5245,7 @@ components:
       title: LlmEvalScoreBody
       type: object
     LocalGenerateRequest:
+      additionalProperties: false
       description: One local-model Q&A.
       properties:
         backend:
@@ -6858,6 +6859,7 @@ components:
       title: OpenViewIn
       type: object
     OptionBody:
+      additionalProperties: false
       properties:
         defect_rate:
           default: 0.0
@@ -6876,6 +6878,8 @@ components:
           title: Lead Std Days
           type: number
         name:
+          maxLength: 128
+          minLength: 1
           title: Name
           type: string
         quantity:
@@ -7008,12 +7012,18 @@ components:
     PeerIn:
       properties:
         base_url:
+          maxLength: 2048
+          minLength: 1
           title: Base Url
           type: string
         name:
+          maxLength: 64
+          minLength: 1
           title: Name
           type: string
         token:
+          maxLength: 512
+          minLength: 1
           title: Token
           type: string
       required:
@@ -8836,6 +8846,7 @@ components:
       title: SignalsIn
       type: object
     SimulateBody:
+      additionalProperties: false
       properties:
         deadline_days:
           anyOf:
@@ -8845,6 +8856,7 @@ components:
         options:
           items:
             $ref: '#/components/schemas/OptionBody'
+          maxItems: 64
           title: Options
           type: array
         seed:
@@ -10202,20 +10214,24 @@ components:
       title: TurnReportRequest
       type: object
     TwinEntryBody:
+      additionalProperties: false
       properties:
         consent:
           default: false
           title: Consent
           type: boolean
         kind:
+          maxLength: 64
           title: Kind
           type: string
         space_id:
           anyOf:
-          - type: string
+          - maxLength: 128
+            type: string
           - type: 'null'
           title: Space Id
         text:
+          maxLength: 500
           title: Text
           type: string
       required:
@@ -59752,7 +59768,8 @@ paths:
         required: false
         schema:
           anyOf:
-          - type: string
+          - maxLength: 128
+            type: string
           - type: 'null'
           title: Space Id
       - in: header
@@ -59864,7 +59881,8 @@ paths:
         required: false
         schema:
           anyOf:
-          - type: string
+          - maxLength: 128
+            type: string
           - type: 'null'
           title: Space Id
       - in: header

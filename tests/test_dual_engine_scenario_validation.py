@@ -49,7 +49,7 @@ def test_header_rejections():
 def test_option_rejections():
     with pytest.raises(ScenarioError, match="方案不是 ScenarioOption"):
         simulate_scenarios([{"name": "A"}])
-    with pytest.raises(ScenarioError, match="方案名不能为空"):
+    with pytest.raises(ScenarioError, match="方案名须为有界单行文字"):
         simulate_scenarios([_opt(name="  ")])
     with pytest.raises(ScenarioError, match="次品率不能大于 1"):
         simulate_scenarios([_opt(defect_rate=1.5)])

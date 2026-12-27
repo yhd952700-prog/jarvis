@@ -32,6 +32,39 @@ import ipaddress
 import idna
 
 
+def canonical_ip_text(address) -> str:
+    """Version-independent canonical IP text.
+
+    ``str(IPv6Address)`` changed across CPython releases for
+    IPv4-mapped addresses (``::ffff:7f00:1`` vs the dotted
+    ``::ffff:127.0.0.1`` on newer 3.12), so a Host whitelist entry
+    and an Origin parsed on different interpreters -- or a test
+    pinned to one form -- silently became different identities
+    (CI 52037203160 host/origin).  Format the groups ourselves:
+    lowercase hex, no leading zeros, longest zero run (>=2, first
+    wins) compressed.  IPv4 keeps dotted decimal.
+    """
+    if isinstance(address, ipaddress.IPv4Address):
+        return str(address)
+    groups = [int(address) >> shift & 0xFFFF
+              for shift in range(112, -1, -16)]
+    best_start, best_len = -1, 0
+    start = None
+    for i, group in enumerate(groups + [1]):
+        if group == 0 and start is None:
+            start = i
+        elif group != 0 and start is not None:
+            if i - start > best_len:
+                best_start, best_len = start, i - start
+            start = None
+    if best_len < 2:
+        return ":".join(format(g, "x") for g in groups)
+    left = ":".join(format(g, "x") for g in groups[:best_start])
+    right = ":".join(
+        format(g, "x") for g in groups[best_start + best_len:])
+    return f"{left}::{right}"
+
+
 def to_ascii_hostname(host: str) -> str:
     """主机名归一为 ASCII A-label 形式；非法抛 ValueError。
 
@@ -42,11 +75,9 @@ def to_ascii_hostname(host: str) -> str:
     if not value:
         raise ValueError("hostname is empty")
     try:
-        ipaddress.ip_address(value)
+        return canonical_ip_text(ipaddress.ip_address(value))
     except ValueError:
         pass
-    else:
-        return value
     try:
         return idna.encode(value, uts46=True).decode("ascii")
     except (idna.IDNAError, UnicodeError) as exc:
