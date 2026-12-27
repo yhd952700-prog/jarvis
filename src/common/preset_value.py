@@ -1,0 +1,284 @@
+"""Preset shape judgement sole authority (preset-check 20261226).
+
+Preset surfaces (vendor presets, MCP preset catalog, subscription
+presets) are defaults a caller selects by id; a wrong shape reading
+here poisons the shared catalog for every later caller (a live dict
+handed out and mutated), splits a bare string into single letters,
+crashes on container ids, or echoes a 100k-char id into an error /
+audit line. This module only judges shapes, fail-closed, delegating
+label/URL judgement to ``catalog_value``: containers are never
+str()-ified, a bare string is one entry, and catalog entries are
+handed out as copies. Which preset is supported / connected stays
+with the existing gates and the TS judgement cores
+(``vendor.preset`` / ``mcp.presets``) -- neither is redone here.
+"""
+from __future__ import annotations
+
+import unicodedata
+from types import MappingProxyType
+from typing import Any, Optional
+
+from .catalog_value import base_url_or_none, label_or_none
+
+MAX_PRESET_ID = 64
+MAX_ARGS = 32
+MAX_SCOPES = 32
+MAX_EXTRA_PARAMS = 32
+
+#: OAuth authorize params a preset must never preset (state/PKCE
+#: preset = CSRF / PKCE defeat), same vocabulary as the custom
+#: OAuth config gate in ``src/model_hub/oauth.py``.
+RESERVED_AUTHORIZE_PARAMS = frozenset({
+    "response_type", "client_id", "redirect_uri", "scope", "state",
+    "code_challenge", "code_challenge_method",
+})
+
+
+def preset_id_or_none(value: Any, *, lower: bool = False) -> Optional[str]:
+    """Preset id lookup shape: bounded single-line text or None.
+
+    A list/int id reads unknown, never crashes and never str()-ifies
+    into a repr that could match; surrounding whitespace is trimmed
+    (the MCP/subscription lookup contract).
+    """
+    label = label_or_none(value, MAX_PRESET_ID)
+    if label is None:
+        return None
+    return label.lower() if lower else label
+
+
+def preset_id_for_message(value: Any) -> str:
+    """Bounded id echo for errors/audit: judged id or a placeholder."""
+    return preset_id_or_none(value) or "<invalid>"
+
+
+def _text_or_none(value: Any, high: int, *, empty_ok: bool = False):
+    if empty_ok and value == "":
+        return ""
+    return label_or_none(value, high)
+
+
+def mcp_preset_or_none(preset: Any) -> Optional[dict]:
+    """MCP catalog entry: judged normalized copy or None.
+
+    The copy is the point: callers must never receive the live
+    catalog dict, or one mutation rewrites the command/env every
+    later install registers.
+    """
+    if not isinstance(preset, dict):
+        return None
+    pid = preset_id_or_none(preset.get("id"))
+    name = label_or_none(preset.get("name"), 128)
+    title = label_or_none(preset.get("title"), 128)
+    description = _text_or_none(preset.get("description"), 512,
+                                empty_ok=True)
+    transport = label_or_none(preset.get("transport"), 32)
+    command = label_or_none(preset.get("command"), 256)
+    args_raw = preset.get("args")
+    if None in (pid, name, title, description, transport, command):
+        return None
+    if not isinstance(args_raw, (list, tuple)) or len(args_raw) > MAX_ARGS:
+        return None
+    args = []
+    for arg in args_raw:
+        judged = _text_or_none(arg, 512, empty_ok=True)
+        if judged is None:
+            return None
+        args.append(judged)
+    env_raw = preset.get("env")
+    if env_raw is None:
+        env = None
+    elif isinstance(env_raw, dict) and len(env_raw) <= MAX_ARGS:
+        env = {}
+        for key, val in env_raw.items():
+            k = label_or_none(key, 128)
+            v = _text_or_none(val, 512, empty_ok=True)
+            if k is None or v is None:
+                return None
+            env[k] = v
+    else:
+        return None
+    requires = preset.get("requires_credential")
+    if type(requires) is not bool:
+        return None
+    credential_env = _text_or_none(preset.get("credential_env"), 128,
+                                   empty_ok=True)
+    credential_ref = _text_or_none(preset.get("credential_ref"), 256,
+                                   empty_ok=True)
+    if credential_env is None or credential_ref is None:
+        return None
+    return {
+        "id": pid, "name": name, "title": title,
+        "description": description, "transport": transport,
+        "command": command, "args": args, "env": env,
+        "requires_credential": requires,
+        "credential_env": credential_env,
+        "credential_ref": credential_ref,
+    }
+
+
+def discovered_tool_name_or_none(tool: Any) -> Optional[str]:
+    """Discovered tool row name: bounded label or None (skip row)."""
+    if not isinstance(tool, dict):
+        return None
+    return label_or_none(tool.get("name"), 128)
+
+
+def subscription_fields_or_none(*, pid, display_name, status,
+                                authorization_url, token_url, scopes,
+                                extra_authorize_params, note, protocol,
+                                default_base_url) -> Optional[dict]:
+    """Subscription preset construction shape or None (reject).
+
+    ``official_oauth`` must carry real https authorize/token
+    endpoints; a garbage status (``"official_oauth "``) must never
+    read pending-by-accident or supported-by-accident, scopes are a
+    tuple/list of labels (a bare string is never split into
+    characters), and extra authorize params are copied into an
+    immutable mapping with reserved state/PKCE keys refused, so a
+    caller cannot poison the shared preset for the next login.
+    """
+    judged_id = preset_id_or_none(pid, lower=True)
+    name = label_or_none(display_name, 128)
+    if judged_id is None or name is None:
+        return None
+    if status not in ("official_oauth", "pending_official"):
+        return None
+    auth_url = base_url_or_none(authorization_url)
+    tok_url = base_url_or_none(token_url)
+    base_url = base_url_or_none(default_base_url)
+    if auth_url is None or tok_url is None or base_url is None:
+        return None
+    for url in (auth_url, tok_url, base_url):
+        if url and not url.startswith("https://"):
+            return None
+    if status == "official_oauth" and not (auth_url and tok_url):
+        return None
+    if isinstance(scopes, str) or not isinstance(scopes, (list, tuple)):
+        return None
+    if len(scopes) > MAX_SCOPES:
+        return None
+    judged_scopes = []
+    for scope in scopes:
+        judged = label_or_none(scope, 256)
+        if judged is None or any(ch.isspace() for ch in judged):
+            return None
+        if judged not in judged_scopes:
+            judged_scopes.append(judged)
+    if not isinstance(extra_authorize_params, dict):
+        return None
+    if len(extra_authorize_params) > MAX_EXTRA_PARAMS:
+        return None
+    extra = {}
+    for key, val in extra_authorize_params.items():
+        k = label_or_none(key, 64)
+        v = _text_or_none(val, 512, empty_ok=True)
+        if k is None or v is None or k in RESERVED_AUTHORIZE_PARAMS:
+            return None
+        extra[k] = v
+    judged_note = _text_or_none(note, 512, empty_ok=True)
+    judged_protocol = label_or_none(protocol, 64)
+    if judged_note is None or judged_protocol is None:
+        return None
+    return {
+        "id": judged_id, "display_name": name, "status": status,
+        "authorization_url": auth_url or None,
+        "token_url": tok_url or None,
+        "scopes": tuple(judged_scopes),
+        "extra_authorize_params": MappingProxyType(extra),
+        "note": judged_note, "protocol": judged_protocol,
+        "default_base_url": base_url or None,
+    }
+
+
+def supported_providers_or_none(value: Any) -> Optional[list]:
+    """Supported-provider collection: bare string is ONE provider.
+
+    ``"openai"`` must never split into single letters (that read
+    every built-in preset as unsupported); garbage entries reject
+    the whole collection instead of riding into the TS core.
+    """
+    if isinstance(value, str):
+        label = label_or_none(value, 64)
+        return [label] if label else None
+    if not isinstance(value, (list, tuple, set, frozenset)):
+        return None
+    if len(value) > 256:
+        return None
+    out = []
+    for item in value:
+        label = label_or_none(item, 64)
+        if label is None:
+            return None
+        if label not in out:
+            out.append(label)
+    return out
+
+
+def preset_table_facts_or_none(provider_presets, compat_presets):
+    """Vendor preset tables -> TS facts, or None on garbage shape.
+
+    Fact extraction only (key names + judged fields, api_key value
+    never crosses); a non-dict table/entry or non-string key is a
+    shape refusal here instead of an AttributeError crash, while
+    field-value judgement stays with the TS core.
+    """
+    if not isinstance(provider_presets, dict):
+        return None
+    if not isinstance(compat_presets, (list, tuple)):
+        return None
+    if len(provider_presets) > 256 or len(compat_presets) > 256:
+        return None
+    provider_facts = []
+    for name, preset in provider_presets.items():
+        if not isinstance(name, str) or not isinstance(preset, dict):
+            return None
+        keys = [k for k in preset.keys() if isinstance(k, str)]
+        if len(keys) != len(preset):
+            return None
+        provider_facts.append({
+            "name": name, "keys": keys,
+            "base_url": preset.get("base_url"),
+            "model": preset.get("model"),
+        })
+    compat_facts = []
+    for item in compat_presets:
+        if not isinstance(item, dict):
+            return None
+        keys = [k for k in item.keys() if isinstance(k, str)]
+        if len(keys) != len(item):
+            return None
+        compat_facts.append({
+            "keys": keys, "id": item.get("id"),
+            "base_url": item.get("base_url"),
+            "model": item.get("model"),
+        })
+    return provider_facts, compat_facts
+
+
+def custom_preset_item_or_none(item: Any) -> Optional[dict]:
+    """Runtime custom-preset registration item shape or None.
+
+    Bounds mirror the gateway payload (id 64 / label 128 /
+    base_url 512 / model 128 / hint 512) so a direct caller cannot
+    ride a 100k-char id into the TS refusal text or the store;
+    candidate normalisation/judgement stays with the TS core.
+    """
+    if not isinstance(item, dict):
+        return None
+    keys = [k for k in item.keys() if isinstance(k, str)]
+    if len(keys) != len(item) or len(keys) > 32:
+        return None
+    bounds = {"id": 64, "label": 128, "base_url": 512,
+              "model": 128, "hint": 512}
+    for field, high in bounds.items():
+        value = item.get(field)
+        if value is None:
+            continue
+        if not isinstance(value, str) or len(value) > high:
+            return None
+        if any(unicodedata.category(ch).startswith("C")
+               and ch not in "\t" for ch in value):
+            return None
+    return {"keys": keys,
+            "item": {f: item.get(f) for f in bounds}}

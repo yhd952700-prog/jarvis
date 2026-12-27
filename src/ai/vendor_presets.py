@@ -188,37 +188,42 @@ _OPENAI_COMPATIBLE_PRESETS: List[Dict[str, Optional[str]]] = [
 
 
 def find_preset(preset_id: str) -> Optional[Dict[str, Optional[str]]]:
-    """按 id 找一条兼容预设（含运行时注册的新厂商）；找不到返回 None。"""
+    """按 id 找一条兼容预设（含运行时注册的新厂商）；找不到返回 None。
+
+    preset-check: id 先判定（容器/超长读未知，不 str() 化）。
+    """
+    from src.common.preset_value import preset_id_or_none
+
+    judged = preset_id_or_none(preset_id)
+    if judged is None:
+        return None
     for item in all_compat_presets():
-        if item.get("id") == preset_id:
+        if item.get("id") == judged:
             return dict(item)
     return None
 
 
+def _table_facts(provider_presets, compat_presets):
+    """事实提取（非判定）：只送键名 + 被判字段，api_key 值永不进 IPC。
+
+    preset-check: 表/条目形状先由 preset_value 判定，垃圾形状
+    抛 ValueError 而不是 AttributeError 崩面；字段值判定仍归
+    TS 核心。
+    """
+    from src.common.preset_value import preset_table_facts_or_none
+
+    facts = preset_table_facts_or_none(provider_presets, compat_presets)
+    if facts is None:
+        raise ValueError("vendor preset table shape is invalid")
+    return facts
+
+
 def _provider_facts(provider_presets) -> list:
-    """事实提取（非判定）：只送键名 + 被判字段，api_key 值永不进 IPC。"""
-    return [
-        {
-            "name": name,
-            "keys": list(preset.keys()),
-            "base_url": preset.get("base_url"),
-            "model": preset.get("model"),
-        }
-        for name, preset in provider_presets.items()
-    ]
+    return _table_facts(provider_presets, [])[0]
 
 
 def _compat_facts(compat_presets) -> list:
-    """事实提取（非判定）：只送键名 + 被判字段，api_key 值永不进 IPC。"""
-    return [
-        {
-            "keys": list(item.keys()),
-            "id": item.get("id"),
-            "base_url": item.get("base_url"),
-            "model": item.get("model"),
-        }
-        for item in compat_presets
-    ]
+    return _table_facts({}, compat_presets)[1]
 
 
 def validate_vendor_presets(
@@ -246,15 +251,23 @@ def validate_vendor_presets(
         from .model_config import SUPPORTED_PROVIDERS
 
         supported_providers = SUPPORTED_PROVIDERS
+    from src.common.preset_value import supported_providers_or_none
     from src.dual_engine.vendor_preset import GLOBAL_SPACE, default_client
 
+    # preset-check: bare string is ONE provider, never split into
+    # letters; garbage entries refuse instead of riding into IPC.
+    supported = supported_providers_or_none(supported_providers)
+    if supported is None:
+        raise ValueError("supported_providers shape is invalid")
+    provider_facts, compat_facts = _table_facts(
+        provider_presets, compat_presets)
     result = default_client().call(
         "validate",
         GLOBAL_SPACE,
         {
-            "provider_presets": _provider_facts(provider_presets),
-            "compat_presets": _compat_facts(compat_presets),
-            "supported_providers": list(supported_providers),  # type: ignore[arg-type]
+            "provider_presets": provider_facts,
+            "compat_presets": compat_facts,
+            "supported_providers": supported,
         },
     )
     return list(result["problems"])
@@ -411,24 +424,34 @@ def register_custom_preset(item: Dict[str, Optional[str]]) -> Dict[str, Optional
         default_client,
     )
 
+    from src.common.preset_value import (
+        custom_preset_item_or_none,
+        supported_providers_or_none,
+    )
+
     from .model_config import SUPPORTED_PROVIDERS
 
+    # preset-check: item shape/bounds judged before IPC (non-dict
+    # or 100k-char id refuses as ValueError, the gateway 400
+    # contract), candidate judgement stays with the TS core.
+    judged_item = custom_preset_item_or_none(item)
+    if judged_item is None:
+        raise ValueError("custom preset shape is invalid")
     existing = load_custom_presets()
+    provider_facts, compat_facts = _table_facts(
+        _PROVIDER_PRESETS,
+        [dict(x) for x in _OPENAI_COMPATIBLE_PRESETS] + existing)
     try:
         result = default_client().call(
             "register_plan",
             GLOBAL_SPACE,
             {
-                "item_keys": list(item.keys()),
-                "item": {
-                    key: item.get(key)
-                    for key in ("id", "label", "base_url", "model", "hint")
-                },
-                "provider_presets": _provider_facts(_PROVIDER_PRESETS),
-                "compat_presets": _compat_facts(
-                    [dict(x) for x in _OPENAI_COMPATIBLE_PRESETS] + existing
-                ),
-                "supported_providers": list(SUPPORTED_PROVIDERS),
+                "item_keys": judged_item["keys"],
+                "item": judged_item["item"],
+                "provider_presets": provider_facts,
+                "compat_presets": compat_facts,
+                "supported_providers": supported_providers_or_none(
+                    SUPPORTED_PROVIDERS),
             },
         )
     except VendorPresetRefusalError as exc:

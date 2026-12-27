@@ -30,6 +30,11 @@ from urllib.parse import urlencode
 # re-export 保既有调用面，非法 verifier 在单出口 fail-closed。
 from src.common.duration_value import bounded_duration
 from src.common.pkce import code_challenge_s256, generate_code_verifier  # noqa: F401
+from src.common.preset_value import (
+    preset_id_for_message,
+    preset_id_or_none,
+    subscription_fields_or_none,
+)
 from src.common.url_parse import UrlParseError, parse_absolute_url
 
 __all__ = [
@@ -266,6 +271,23 @@ class SubscriptionPreset:
     protocol: str = "openai_chat"
     default_base_url: Optional[str] = None
 
+    def __post_init__(self) -> None:
+        # preset-check: construction shape judged by the sole
+        # authority; extra params become an immutable copy so a
+        # caller cannot poison the shared preset (state/PKCE).
+        judged = subscription_fields_or_none(
+            pid=self.id, display_name=self.display_name,
+            status=self.status,
+            authorization_url=self.authorization_url,
+            token_url=self.token_url, scopes=self.scopes,
+            extra_authorize_params=self.extra_authorize_params,
+            note=self.note, protocol=self.protocol,
+            default_base_url=self.default_base_url)
+        if judged is None:
+            raise ValueError("subscription preset shape is invalid")
+        for key, value in judged.items():
+            object.__setattr__(self, key, value)
+
     @property
     def supported(self) -> bool:
         return self.status == "official_oauth"
@@ -378,9 +400,12 @@ def list_subscription_presets() -> List[Dict[str, Any]]:
 
 
 def get_subscription_preset(preset_id: str) -> SubscriptionPreset:
-    preset = SUBSCRIPTION_PRESETS.get((preset_id or "").strip().lower())
+    judged = preset_id_or_none(preset_id, lower=True)
+    preset = SUBSCRIPTION_PRESETS.get(judged) if judged else None
     if preset is None:
-        raise OAuthError("unknown_preset", f"未知的订阅预设：{preset_id!r}。")
+        raise OAuthError(
+            "unknown_preset",
+            f"未知的订阅预设：{preset_id_for_message(preset_id)}。")
     return preset
 
 

@@ -345,25 +345,33 @@ def build_router(
     def mcp_preset_install(preset_id: str,
                            viewer: Any = Depends(dependency)) -> Dict[str, Any]:
         owner = _require_root(viewer)
+        from src.common.preset_value import (
+            preset_id_for_message,
+            preset_id_or_none,
+        )
         from src.mcp_client import presets
 
-        if presets.get_preset(preset_id) is None:
+        # preset-check: one judged id for lookup/message/audit/
+        # refill; a padded or 100k-char path id never echoes raw.
+        judged_id = preset_id_or_none(preset_id)
+        if judged_id is None or presets.get_preset(judged_id) is None:
             raise HTTPException(status_code=404, detail={
                 "code": "no_such_preset",
-                "message": f"没有叫「{preset_id}」的预置服务，无法添加。"})
+                "message": f"没有叫「{preset_id_for_message(preset_id)}」"
+                           "的预置服务，无法添加。"})
         store = _store()
         try:
-            entry = presets.install_preset(preset_id)
+            entry = presets.install_preset(judged_id)
         except Exception as exc:  # noqa: BLE001 - 重名等给人话 409
             raise HTTPException(status_code=409, detail={
                 "code": "preset_install_conflict",
                 "message": str(exc)}) from exc
         _audit("mcp.preset.install", principal_id=owner, outcome="success",
-               details={"preset": preset_id, "server": entry["name"],
+               details={"preset": judged_id, "server": entry["name"],
                         "enabled": entry["enabled"]}, correlation_id="")
         _invalidate()
         item = next((x for x in presets.list_presets()
-                     if x["id"] == preset_id), None)
+                     if x["id"] == judged_id), None)
         return {"preset": item, "server": store.redact_server(entry)}
 
     @router.post("/servers")

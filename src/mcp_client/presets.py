@@ -26,6 +26,13 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
+from src.common.preset_value import (
+    discovered_tool_name_or_none,
+    mcp_preset_or_none,
+    preset_id_for_message,
+    preset_id_or_none,
+)
+
 from . import store
 
 #: GitHub 预置的令牌引用：与 store 敏感键迁移同一命名
@@ -126,12 +133,17 @@ def _judge(method: str, params: dict[str, Any]) -> dict[str, Any]:
 
 
 def get_preset(preset_id: str) -> dict[str, Any] | None:
-    stripped = str(preset_id or "").strip()
-    plan = _judge("get", {"id_match": [key == stripped for key in _BY_ID]})
+    # preset-check: judged id (container reads unknown, never
+    # str()-ified) and a judged COPY -- the live catalog dict is
+    # never handed out for one caller to poison every install.
+    judged = preset_id_or_none(preset_id)
+    if judged is None:
+        return None
+    plan = _judge("get", {"id_match": [key == judged for key in _BY_ID]})
     index = plan["index"]
     if index < 0:
         return None
-    return list(_BY_ID.values())[index]
+    return mcp_preset_or_none(list(_BY_ID.values())[index])
 
 
 def _credential_refs() -> set | None:
@@ -147,9 +159,21 @@ def _status_facts(preset: dict[str, Any],
                   discovered: dict[str, Any],
                   credential_refs: set | None):
     """提取 typed facts（判定归 TS 核心）；回填材料留本地。"""
+    # preset-check: stored/caller shapes judged here -- garbage
+    # rows are skipped, never crash the whole catalog, and a
+    # garbage discovered shape reads no tools (not connected).
+    if not isinstance(servers, (list, tuple)):
+        servers = []
+    if not isinstance(discovered, dict):
+        discovered = {}
+    if credential_refs is not None and not isinstance(
+            credential_refs, (set, frozenset, list, tuple)):
+        credential_refs = None
     server_match = []
     server_enabled = []
     for server in servers:
+        if not isinstance(server, dict):
+            continue
         matched = server.get("name") == preset["name"]
         server_match.append(matched)
         server_enabled.append(server.get("enabled") is True)
@@ -157,14 +181,17 @@ def _status_facts(preset: dict[str, Any],
             # Legacy next() short-circuit: entries after the first
             # same-name match were never touched.
             break
-    tools_raw = list(
-        (discovered.get(preset["name"]) or {}).get("tools") or [])
+    entry = discovered.get(preset["name"])
+    tools_value = entry.get("tools") if isinstance(entry, dict) else None
+    tools_raw = list(tools_value) if isinstance(
+        tools_value, (list, tuple)) else []
     tool_facts = []
     for tool in tools_raw:
-        is_dict = isinstance(tool, dict)
         tool_facts.append({
-            "is_dict": is_dict,
-            "name_present": bool(tool.get("name")) if is_dict else False,
+            "is_dict": isinstance(tool, dict),
+            # Judged name only: a list/500-char tool name is not a
+            # discovered tool and never rides into the payload.
+            "name_present": discovered_tool_name_or_none(tool) is not None,
         })
     requires_raw = preset["requires_credential"]
     credential_member = False
@@ -207,8 +234,9 @@ def _refill_status(plan: dict[str, Any],
         "status": plan["status"],
         "added": plan["added"],
         "enabled": plan["enabled"],
-        "discovered_tools": [refill["tools_raw"][i].get("name")
-                             for i in plan["tool_indices"]],
+        "discovered_tools": [
+            discovered_tool_name_or_none(refill["tools_raw"][i])
+            for i in plan["tool_indices"]],
         "requires_credential": plan["requires_credential"],
         "credential_env": refill["credential_env"],
         "credential_ref": refill["credential_ref"],
@@ -225,7 +253,10 @@ def preset_status(preset: dict[str, Any],
     四态优先级/工具筛选/凭证三态判定归 TS 核心
     （sidecar/src/mcp-preset.ts）；此处只提取 facts 并回填。
     """
-    facts, refill = _status_facts(preset, servers, discovered,
+    judged = mcp_preset_or_none(preset)
+    if judged is None:
+        raise ValueError("mcp preset shape is invalid")
+    facts, refill = _status_facts(judged, servers, discovered,
                                   credential_refs)
     return _refill_status(_judge("status", facts), refill)
 
@@ -234,8 +265,11 @@ def list_presets() -> list[dict[str, Any]]:
     servers = store.load_servers()
     discovered = store.load_discovered()
     refs = _credential_refs()
+    judged = [mcp_preset_or_none(p) for p in PRESETS]
+    if any(p is None for p in judged):
+        raise ValueError("mcp preset catalog shape is invalid")
     extracted = [_status_facts(p, servers, discovered, refs)
-                 for p in PRESETS]
+                 for p in judged]
     plan = _judge("list", {"presets": [facts for facts, _ in extracted]})
     return [_refill_status(item_plan, refill)
             for item_plan, (_, refill) in zip(plan["plans"], extracted, strict=True)]
@@ -250,7 +284,8 @@ def install_preset(preset_id: str) -> dict[str, Any]:
     preset = get_preset(preset_id)
     if preset is None:
         raise store.MCPConfigError(
-            f"没有叫「{preset_id}」的预置服务，无法添加。")
+            f"没有叫「{preset_id_for_message(preset_id)}」"
+            "的预置服务，无法添加。")
     raw: dict[str, Any] = {
         "name": preset["name"],
         "transport": preset["transport"],
