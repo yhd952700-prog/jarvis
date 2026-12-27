@@ -16,6 +16,9 @@ import hmac
 import logging
 from typing import TYPE_CHECKING, Optional, Dict, Any
 from src.common.base64_codec import b64_decode
+from src.common.vault_value import (
+    vault_flag, vault_transit_data, vault_transit_key_type,
+    vault_transit_name, vault_transit_text, vault_transit_version)
 
 if TYPE_CHECKING:  # 仅类型检查期导入；运行期在 __init__ 内按需导入
     from ..integrations.vault.client import VaultClient
@@ -65,23 +68,28 @@ class VaultTransitCrypto:
 
         Returns hex digest string, or None if Vault unavailable.
         """
-        if self._offline:
+        key_name = vault_transit_name(key_name)
+        data = vault_transit_text(data, cap=1024 * 1024)
+        if self._offline or not key_name or not data:
             return None
         try:
-            # Vault Transit HMAC: POST /transit/hmac/{key_name}/sha256
             result = self._vault._client.secrets.transit.generate_hmac(
                 name=key_name,
                 hash_input=base64.b64encode(
                     data.encode("utf-8")).decode("ascii"),
             )
-            return result["data"]["hmac"]
+            return vault_transit_text(
+                vault_transit_data(result).get("hmac")) or None
         except Exception as e:
             logger.debug(f"Vault Transit HMAC failed for '{key_name}': {e}")
             return None
 
     def verify_hmac(self, key_name: str, hmac_value: str, data: str) -> bool:
         """Verify HMAC-SHA256 via Vault Transit."""
-        if self._offline:
+        key_name = vault_transit_name(key_name)
+        hmac_value = vault_transit_text(hmac_value)
+        data = vault_transit_text(data, cap=1024 * 1024)
+        if self._offline or not key_name or not hmac_value or not data:
             return False
         try:
             result = self._vault._client.secrets.transit.verify_hmac(
@@ -90,8 +98,8 @@ class VaultTransitCrypto:
                 input=base64.b64encode(
                     data.encode("utf-8")).decode("ascii"),
             )
-            # Vault 以 data.valid 回答，不抛错不等于验过。
-            return bool((result or {}).get("data", {}).get("valid"))
+            # valid 只有真 True 才验过（"false"/1 读假）。
+            return vault_flag(vault_transit_data(result).get("valid"))
         except Exception:
             return False
 
@@ -105,17 +113,20 @@ class VaultTransitCrypto:
 
         The private key never leaves Vault. Returns hex-encoded signature.
         """
-        if self._offline:
+        key_name = vault_transit_name(key_name)
+        if self._offline or not key_name \
+                or not isinstance(data, (bytes, bytearray)) or not data \
+                or len(data) > 1024 * 1024:
             return None
         try:
-            b64_data = base64.b64encode(data).decode()
+            b64_data = base64.b64encode(bytes(data)).decode()
             result = self._vault._client.secrets.transit.sign(
                 name=key_name,
                 input_data=b64_data,
                 hash_algorithm="sha2-256",
                 signature_algorithm="pkcs1v15",
             )
-            return result["data"]["signature"]
+            return vault_transit_text(vault_transit_data(result).get("signature")) or None
         except Exception as e:
             logger.debug(f"Vault Transit sign failed for '{key_name}': {e}")
             return None
@@ -124,10 +135,14 @@ class VaultTransitCrypto:
         self, key_name: str, signature: str, data: bytes
     ) -> bool:
         """Verify RSA-PKCS1v15-SHA256 signature via Vault Transit."""
-        if self._offline:
+        key_name = vault_transit_name(key_name)
+        signature = vault_transit_text(signature)
+        if self._offline or not key_name or not signature \
+                or not isinstance(data, (bytes, bytearray)) or not data \
+                or len(data) > 1024 * 1024:
             return False
         try:
-            b64_data = base64.b64encode(data).decode()
+            b64_data = base64.b64encode(bytes(data)).decode()
             result = self._vault._client.secrets.transit.verify_signed(
                 name=key_name,
                 input_data=b64_data,
@@ -135,7 +150,7 @@ class VaultTransitCrypto:
                 hash_algorithm="sha2-256",
                 signature_algorithm="pkcs1v15",
             )
-            return bool((result or {}).get("data", {}).get("valid"))
+            return vault_flag(vault_transit_data(result).get("valid"))
         except Exception:
             return False
 
@@ -147,7 +162,9 @@ class VaultTransitCrypto:
 
         Returns {'ciphertext': ..., 'key_name': ..., 'version': ...}
         """
-        if self._offline:
+        key_name = vault_transit_name(key_name)
+        plaintext = vault_transit_text(plaintext, cap=1024 * 1024)
+        if self._offline or not key_name or not plaintext:
             return None
         try:
             result = self._vault._client.secrets.transit.encrypt(
@@ -155,10 +172,15 @@ class VaultTransitCrypto:
                 plaintext=base64.b64encode(
                     plaintext.encode("utf-8")).decode("ascii"),
             )
+            data = vault_transit_data(result)
+            ciphertext = vault_transit_text(
+                data.get("ciphertext"), cap=2 * 1024 * 1024)
+            if not ciphertext:
+                return None
             return {
-                "ciphertext": result["data"]["ciphertext"],
+                "ciphertext": ciphertext,
                 "key_name": key_name,
-                "version": result["data"].get("version", 1),
+                "version": vault_transit_version(data.get("version")),
             }
         except Exception as e:
             logger.debug(f"Vault Transit encrypt failed for '{key_name}': {e}")
@@ -166,14 +188,21 @@ class VaultTransitCrypto:
 
     def decrypt(self, key_name: str, ciphertext: str) -> Optional[str]:
         """Decrypt data via Vault Transit."""
-        if self._offline:
+        key_name = vault_transit_name(key_name)
+        ciphertext = vault_transit_text(ciphertext, cap=2 * 1024 * 1024)
+        if self._offline or not key_name or not ciphertext:
             return None
         try:
             result = self._vault._client.secrets.transit.decrypt(
                 name=key_name,
                 ciphertext=ciphertext,
             )
-            return b64_decode(result["data"]["plaintext"]).decode("utf-8")
+            plain = vault_transit_text(
+                vault_transit_data(result).get("plaintext"),
+                cap=2 * 1024 * 1024)
+            if not plain:
+                return None
+            return b64_decode(plain).decode("utf-8")
         except Exception as e:
             logger.debug(f"Vault Transit decrypt failed for '{key_name}': {e}")
             return None
@@ -188,7 +217,9 @@ class VaultTransitCrypto:
             key_name: Transit key name
             key_type: One of 'hmac', 'rsa', 'aes256
         """
-        if self._offline:
+        key_name = vault_transit_name(key_name)
+        key_type = vault_transit_key_type(key_type)
+        if self._offline or not key_name or not key_type:
             return False
         try:  # nosemgrep: jarvis-swallow-exception-return-success
             self._vault._client.secrets.transit.create_key(
@@ -225,7 +256,8 @@ class VaultTransitCrypto:
 
     def rotate_transit_key(self, key_name: str) -> bool:
         """Rotate a Transit key (creates new version)."""
-        if self._offline:
+        key_name = vault_transit_name(key_name)
+        if self._offline or not key_name:
             return False
         try:
             self._vault._client.secrets.transit.rotate_key(name=key_name)
@@ -252,6 +284,10 @@ class VaultTransitCrypto:
         Returns:
             Hex-encoded hash string
         """
+        raw_key = vault_transit_text(raw_key)
+        key_name = vault_transit_name(key_name)
+        if not raw_key or not key_name:
+            raise ValueError("api key shape invalid")
         if self._offline:
             # Offline fallback: SHA256 + pepper derived from the (now persisted)
             # EncryptionManager master key. The pepper is stable across restarts
@@ -285,7 +321,10 @@ class VaultTransitCrypto:
             stored_hash, str
         ) or not stored_hash:
             return False
-        computed = self.hash_api_key(raw_key, key_name)
+        try:
+            computed = self.hash_api_key(raw_key, key_name)
+        except Exception:
+            return False
         return hmac.compare_digest(
             computed.encode("utf-8"), stored_hash.encode("utf-8"))
 

@@ -288,8 +288,9 @@ def _list_entries(store, corrupt_ids: Optional[List[str]] = None) -> List[Dict[s
     不拖垮其余完好条目，也不静默隐藏。后端整体不可读
     （SecretBackendUnavailable）仍上抛 fail-closed，不冒充空列表。"""
     entries: List[Dict[str, Any]] = []
-    for name in store.list():
-        if not name.startswith(STORE_PREFIX):
+    names = store.list()
+    for name in names if isinstance(names, (list, tuple)) else []:
+        if not isinstance(name, str) or not name.startswith(STORE_PREFIX):
             continue
         entry_id = name[len(STORE_PREFIX):]
         try:
@@ -320,13 +321,20 @@ def find_env_entry_ids(names: List[str],
     批准校验仍由 claim 链（preflight/claim_entry_use）负责，本函数
     只做名字到条目的定位。
     """
+    if not isinstance(names, (list, tuple)) or not names \
+            or len(names) > 64 or any(
+                not isinstance(n, str) or not n.strip()
+                or len(n.strip()) > 128
+                or any(ord(ch) < 32 for ch in n) for n in names) \
+            or (space_id is not None and not vault_id(space_id)):
+        raise PermissionError("vault_env_names_invalid")
     store = _get_store()
     if vault_locked():
         raise PermissionError("vault_locked")
     entries = [e for e in _list_entries(store) if e.get("type") == "env"]
     resolved: Dict[str, str] = {}
-    for name in names or []:
-        wanted = str(name or "").strip()
+    for name in names:
+        wanted = name.strip()
         matches = [e for e in entries
                    if str((e.get("fields") or {}).get("name") or "") == wanted]
         visible = [e for e in matches if _visible_to_space(e, space_id)]

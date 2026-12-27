@@ -19,7 +19,9 @@ __all__ = [
     "vault_count", "vault_max_age", "vault_addr", "vault_kv_version",
     "vault_dict", "vault_id", "vault_field_name", "vault_lock_locked",
     "vault_owner_space", "vault_priority", "vault_backend_name",
-    "vault_kek_entry",
+    "vault_kek_entry", "vault_transit_name",
+    "vault_transit_key_type", "vault_transit_text",
+    "vault_transit_data", "vault_transit_version",
 ]
 
 _SEG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]*$")
@@ -185,3 +187,42 @@ def vault_kek_entry(value: Any) -> Any:
     if len(kek) != 32 or base64.b64encode(kek).decode("ascii") != text:
         return None
     return kek
+
+
+_TRANSIT_KEY_TYPES = {"hmac", "rsa-2048", "rsa-3072", "rsa-4096",
+                      "ecdsa-p256", "ecdsa-p384", "ecdsa-p521",
+                      "aes128-gcm96", "aes256-gcm96", "chacha20-poly1305",
+                      "ed25519", "rsa", "aes256"}
+
+
+def vault_transit_name(value: Any) -> str:
+    """Transit 钥名：单路径段口径，穿越/容器读空。"""
+    return vault_segment(value)
+
+
+def vault_transit_key_type(value: Any) -> str:
+    if isinstance(value, str) and value.strip() in _TRANSIT_KEY_TYPES:
+        return value.strip()
+    return ""
+
+
+def vault_transit_text(value: Any, *, cap: int = 8192) -> str:
+    """Transit 入/出文本：只认有界非空文本，容器 repr 读空。"""
+    if not isinstance(value, str):
+        return ""
+    return value if value and len(value) <= cap else ""
+
+
+def vault_transit_data(result: Any) -> dict:
+    """Transit 回包 data 段：非 dict 形状读空 dict。"""
+    if not isinstance(result, dict):
+        return {}
+    data = result.get("data")
+    return data if isinstance(data, dict) else {}
+
+
+def vault_transit_version(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) \
+            or value < 1 or value > 10 ** 6:
+        return 1
+    return value
