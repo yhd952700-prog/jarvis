@@ -13,6 +13,7 @@ capability, a healthy circuit, or an enabled anything.
 from __future__ import annotations
 
 import math
+import re
 import urllib.parse
 from typing import Any, Dict, List, Optional
 
@@ -275,3 +276,31 @@ def judged_kwargs(value: Any) -> Dict[str, Any]:
             if text:
                 out[name] = text
     return out
+
+
+MAX_REGISTRY = 256
+_TYPE_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+
+
+def provider_type_or_none(value: Any) -> Optional[str]:
+    """Factory provider-type/framework token (provider-check-e).
+
+    Exact ``str`` only: an evil subclass ``__eq__`` hook must never
+    run inside a registry lookup, and a container/huge/control name
+    must never echo into an error or register as a provider.  The
+    judged token is bounded and single-token, so echoing *it* in an
+    unknown-type error is safe; garbage reads None and the caller
+    raises a neutral error without the raw value.
+    """
+    if type(value) is not str:
+        return None
+    token = value.strip().lower()
+    return token if _TYPE_RE.match(token) else None
+
+
+def model_id_or_none(value: Any) -> Optional[str]:
+    """Registry model id at the resolve boundary: exact bounded
+    single-line text or None (container ids never reach the store)."""
+    if type(value) is not str:
+        return None
+    return _single_line(value, MAX_CREDENTIAL_REF) or None

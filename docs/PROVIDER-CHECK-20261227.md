@@ -41,3 +41,42 @@ A/B/C（20261226）已判定面未重做。本批残留：provider-id
 残留：存量坏行读面清洗/跳过不回写不删（Hughes 已批删，
 须备份+清单+CI 绿轮，本线未删数据）。如实未验：CI 终态、
 全量 conftest、常驻旧树、Windows 真机、真供应商账号。
+
+## 续批 e（工厂/集成器/状态/解析边界/OpenAI 子类）
+
+A/B/C + 本日首批已判定面未重做。探针只临时目录先实证，
+判定扩唯一权威 `src/common/provider_value.py`
+（provider_type_or_none exact token / model_id_or_none）。
+
+真缺陷与修复：
+1. 工厂未知类型错误原样回吐 raw：容器 secret repr、五千字、
+   evil 子类钩子崩。现 exact token 判定，垃圾中性报错不回吐，
+   合法 token 仍带候选表；未知 option 中性拒绝、kwarg 名不回吐。
+2. 篡改注册表：`_providers["x"]=dict` 读 real 且照创建垃圾、
+   非串 key 崩 status sorted。现读面判定快照（exact token +
+   BaseProvider 子类），坏行跳过不删；register 名字判定+封顶。
+3. 集成器：垃圾 framework unhashable 崩/secret 回吐、垃圾
+   provider 照收后崩、篡改 integrator 类照用。现全判定拒绝。
+4. 状态面：secret 配置类型原样进 type/error。现判定 token
+   或空，error 中性只列候选。
+5. resolve 边界：容器 model_id 直达 store、`allow_unowned=
+   "false"` 透传、裸串 principal 集透传。现 model_id 判定、
+   只认真 True、裸串是一个主体（principal_names 权威）。
+6. `_registry_config` 导入失败被 UnboundLocalError 掩盖
+   （except 引用失败导入名）；`_provider_env` 容器 key 崩、
+   容器 default/config 值 repr 骑行；`provider_from_config`
+   evil dict 子类钩子崩 secret 外抛、未知类型回吐。现全判定。
+7. OpenAI 子类：容器 model `model.lower()` 崩、凭据 base_url
+   （kwarg+env）raw 覆盖已判定值、垃圾 verify 骑行；篡改
+   显式全局 dict 照返回。现 self.model 判定值、base_url 判定、
+   垃圾 verify 读 True、全局只认 BaseProvider 实例。
+
+验证：守卫 `tests/test_provider_check_e_guards.py` 先红 7
+后绿 7 passed。窄回归 provider 五批+test_providers+honesty+
+normalization 113 passed / 8 红 5 error 为基线既有
+（stash 对照同红，sparse/venv 环境，`--noconftest` 高载标注，
+终态以 CI 为准）；ruff F,E9 净。
+
+残留：存量坏行读面清洗/跳过不回写不删（Hughes 已批删，
+须备份+清单+CI 绿轮，本线未删数据）。如实未验：CI 终态、
+全量 conftest、常驻旧树、Windows 真机、真供应商账号。

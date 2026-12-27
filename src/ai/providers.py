@@ -3615,10 +3615,16 @@ class OpenAIProvider(BaseProvider):
         # BaseProvider-judged value (list/javascript: rode through).
         self.proxy = (_pv.proxy_or_none(kwargs.get("proxy"))
                       or _pv.proxy_or_none(_provider_env("OPENAI_PROXY")))
-        self.base_url = kwargs.get("base_url") or _provider_env("OPENAI_BASE_URL") or None
+        # provider-check-e: base_url 同 proxy 口径判定，绝不 raw 覆盖
+        # BaseProvider 已判定值（凭据/javascript: URL 此前骑行）。
+        self.base_url = (_pv.base_url_or_none(kwargs.get("base_url"))
+                         or _pv.base_url_or_none(
+                             _provider_env("OPENAI_BASE_URL")))
         # W3: 显式 CA 上下文（企业/沙箱代理 MITM 自定义 CA 经
         # SSL_CERT_FILE 注入时由调用方传入）；缺省 True 保持系统信任。
-        self._verify = _verify
+        # 垃圾 verify 读 True（绝不静默关校验、绝不骑行容器）。
+        self._verify = _verify if isinstance(_verify, (bool, str)) \
+            and _verify != "" else True
         # 复用同一个 SDK client：此前每次 ``_get_client()`` 都新建
         # openai.OpenAI + httpx.Client 且从不关闭，长跑会话会不断累积句柄。
         self._client = None
@@ -3631,7 +3637,7 @@ class OpenAIProvider(BaseProvider):
             supports_function_calling=True,
             supports_vision=True,
             supports_embeddings=True,
-            max_context_tokens=128000 if "gpt-4" in model.lower() else 16384,
+            max_context_tokens=128000 if "gpt-4" in self.model.lower() else 16384,
             max_output_tokens=4096,
             rate_limit_rpm=500,
             rate_limit_tpm=30000,
@@ -4707,6 +4713,10 @@ class AutoGenIntegrator:
     """Integration layer for AutoGen framework."""
 
     def __init__(self, provider: BaseProvider):
+        # provider-check-e: 垃圾 provider 不接入（此前 dict 照收、
+        # generate 时 AttributeError 崩或骑行）。
+        if not isinstance(provider, BaseProvider):
+            raise TypeError("integrator expects a BaseProvider instance")
         self.provider = provider
 
     def create_agent(self, name: str, system_prompt: str) -> Dict[str, Any]:
@@ -4740,6 +4750,8 @@ class AG2Integrator:
     """Integration layer for AG2 (Autogen 2.0) framework."""
 
     def __init__(self, provider: BaseProvider):
+        if not isinstance(provider, BaseProvider):
+            raise TypeError("integrator expects a BaseProvider instance")
         self.provider = provider
 
     def create_agent_profile(self, name: str, instructions: str) -> Dict[str, Any]:
@@ -4780,6 +4792,28 @@ class AG2Integrator:
 NON_REAL_PROVIDER_TYPES: frozenset = frozenset({"mock", "", "none"})
 
 
+def _judged_factory_table(table: Any, base: type) -> Dict[str, type]:
+    """Read-judged factory registry snapshot (provider-check-e).
+
+    The public dicts can be tampered (``_providers["x"] = dict`` read
+    as a *real* provider and created garbage; a non-string key crashed
+    ``sorted()`` in status).  Only exact judged tokens mapping to a
+    real subclass of ``base`` count; bad rows are skipped, never
+    rewritten or deleted.
+    """
+    out: Dict[str, type] = {}
+    if type(table) is not dict:
+        return out
+    for key in list(dict.keys(table))[:_pv.MAX_REGISTRY]:
+        token = _pv.provider_type_or_none(key)
+        if token is None or token != key:
+            continue
+        cls = dict.get(table, key)
+        if isinstance(cls, type) and issubclass(cls, base):
+            out[token] = cls
+    return out
+
+
 def provider_mode_for(provider_type: Optional[str]) -> str:
     """某个 provider 类型的诚实性模式：``"mock"``（编造结果）或 ``"real"``。
 
@@ -4793,16 +4827,17 @@ def provider_mode_for(provider_type: Optional[str]) -> str:
             默认就是 ``mock``（安全默认：宁可说这是假的，也不要让人以为接了真模型）。
     """
     # 未知类型绝不读 real（vocabulary-check）：拼错/存量垃圾类型
-    # 此前因"不在 mock 名单"被判真实，污染已验证标记与诚实面。
+    # 此前因"不在 mock 名单"被判真模型，污染已验证标记与诚实面。
     # 只有已注册且非 mock 的类型才是 real，其余一律 mock 安全默认。
-    if not isinstance(provider_type, str):
-        return "mock"
-    normalized = provider_type.strip().lower()
-    if normalized in NON_REAL_PROVIDER_TYPES:
+    # provider-check-e: exact token + judged registry (evil subclass
+    # hooks never run; tampered non-provider class never reads real).
+    token = _pv.provider_type_or_none(provider_type)
+    if token is None or token in NON_REAL_PROVIDER_TYPES:
         return "mock"
     factory = globals().get("ProviderFactory")
-    registered = getattr(factory, "_providers", {}) or {}
-    return "real" if normalized in registered else "mock"
+    registered = _judged_factory_table(
+        getattr(factory, "_providers", None), BaseProvider)
+    return "real" if token in registered else "mock"
 
 
 def ai_provider_status() -> Dict[str, Any]:
@@ -4820,8 +4855,10 @@ def ai_provider_status() -> Dict[str, Any]:
     source = "none"
     cfg = _registry_config()
     if cfg is not None:
-        _raw_type = cfg.get("provider") if isinstance(cfg, dict) else None
-        ptype = _raw_type.strip().lower() if isinstance(_raw_type, str) else ""
+        _raw_type = cfg.get("provider") if type(cfg) is dict else None
+        # provider-check-e: garbage/secret config type never echoes
+        # into status/error; judged token only, else empty.
+        ptype = _pv.provider_type_or_none(_raw_type) or ""
         source = "model_config"
     simulated = (os.environ.get("JARVIS_ALLOW_SIMULATED_EXECUTION") or "").strip().lower() in {
         "1", "true", "yes", "on",
@@ -4829,15 +4866,17 @@ def ai_provider_status() -> Dict[str, Any]:
     # 非法类型如实标记为 invalid：旧实现会在此处因 provider_mode_for() 只判断
     # "是否 mock" 而把写错的类型显示成 real，而真正调用时又悄悄降级 —— 两端
     # 都不诚实。现在调用处直接抛错，状态面同步反映 invalid。
-    if ptype not in ProviderFactory._providers:
+    registered = _judged_factory_table(
+        ProviderFactory._providers, BaseProvider)
+    if ptype not in registered:
         return {
             "type": ptype,
             "mode": "invalid",
             "simulated": simulated,
             "source": source,
             "error": (
-                f"Invalid provider type {ptype!r}; supported: "
-                f"{', '.join(sorted(ProviderFactory._providers))}"
+                "Invalid provider type; supported: "
+                f"{', '.join(sorted(registered))}"
             ),
         }
     mode = provider_mode_for(ptype)
@@ -4875,49 +4914,81 @@ class ProviderFactory:
         the replacement must still be a ``BaseProvider`` subclass, otherwise the
         mistake only surfaces at the first ``generate()`` call on a live request.
         """
-        if not isinstance(name, str) or not name.strip():
-            raise ValueError("provider name must be a non-empty string")
+        # provider-check-e: exact judged token only (huge/control/
+        # evil-subclass names never register or echo); registry capped.
+        token = _pv.provider_type_or_none(name)
+        if token is None:
+            raise ValueError("provider name must be a judged type token")
         if not isinstance(provider_class, type) or not issubclass(provider_class, BaseProvider):
             raise TypeError(
-                f"provider class for {name!r} must subclass BaseProvider, "
-                f"got {provider_class!r}"
-            )
-        cls._providers[name.strip().lower()] = provider_class
+                "provider class must subclass BaseProvider")
+        if token not in cls._providers \
+                and len(cls._providers) >= _pv.MAX_REGISTRY:
+            raise ValueError("provider registry is full")
+        cls._providers[token] = provider_class
+
+    # Options every built-in provider constructor accepts (directly or
+    # via **kwargs forwarding); a custom subclass may add its own
+    # explicit parameters.  Anything else is refused neutrally --
+    # the kwarg name itself never echoes (it can be a secret).
+    _KNOWN_OPTIONS = frozenset({
+        "name", "model", "api_key", "timeout", "max_retries",
+        "retry_base_delay", "base_url", "first_token_timeout",
+        "proxy", "notice", "verify",
+    })
 
     @classmethod
     def create_provider(cls, provider_type: str = None, **kwargs) -> BaseProvider:
         """Create a provider instance by type."""
         if provider_type is None:
             provider_type = ProviderType.MOCK
-
-        provider_class = (
-            cls._providers.get(provider_type.strip().lower())
-            if isinstance(provider_type, str) else None)
+        token = _pv.provider_type_or_none(provider_type)
+        registered = _judged_factory_table(cls._providers, BaseProvider)
+        provider_class = registered.get(token) if token else None
         if not provider_class:
+            shown = f"{token!r} " if token else ""
             raise ValueError(
-                f"Unknown provider type: {provider_type!r:.80}; supported: "
-                f"{', '.join(sorted(cls._providers))}"
+                f"Unknown provider type: {shown}; supported: "
+                f"{', '.join(sorted(registered))}"
             )
+        import inspect
 
+        allowed = set(cls._KNOWN_OPTIONS)
+        try:
+            params = inspect.signature(provider_class.__init__).parameters
+        except (TypeError, ValueError):
+            params = {}
+        allowed.update(
+            key for key in params
+            if _pv.provider_type_or_none(key) is not None)
+        if any(key not in allowed for key in kwargs):
+            raise ValueError("unknown provider option")
         return provider_class(**kwargs)
 
     @classmethod
     def create_integrator(cls, framework: str, provider: BaseProvider) -> Any:
         """Create an integrator for the specified framework."""
-        integrator_class = cls._integrators.get(framework)
+        token = _pv.provider_type_or_none(framework)
+        registered = _judged_factory_table(
+            cls._integrators, (AutoGenIntegrator, AG2Integrator))
+        integrator_class = registered.get(token) if token else None
         if not integrator_class:
-            raise ValueError(f"Unknown framework: {framework}")
+            raise ValueError("Unknown framework")
+        if not isinstance(provider, BaseProvider):
+            raise TypeError("integrator expects a BaseProvider instance")
         return integrator_class(provider)
 
     @classmethod
     def get_supported_providers(cls) -> list:
         """Return list of supported provider types."""
-        return list(cls._providers.keys())
+        return list(_judged_factory_table(
+            cls._providers, BaseProvider).keys())
 
     @classmethod
     def get_supported_frameworks(cls) -> list:
         """Return list of supported external frameworks."""
-        return list(cls._integrators.keys())
+        return list(_judged_factory_table(
+            cls._integrators, (AutoGenIntegrator, AG2Integrator)).keys())
 
 
 # Global provider instance
@@ -4959,6 +5030,11 @@ def _provider_env(key: str, default: str = "") -> str:
     ``AI_PROVIDER_*`` values written in ``.env``. Priority:
     ``os.environ`` > ``.env``（经 ConfigManager，键保留原样大小写）> default。
     """
+    # provider-check-e: garbage key/default/config value never
+    # crashes or repr-rides; exact text only.
+    fallback = default if type(default) is str else ""
+    if type(key) is not str or not key or len(key) > 256:
+        return fallback
     val = os.environ.get(key)
     if val:
         return val
@@ -4966,12 +5042,12 @@ def _provider_env(key: str, default: str = "") -> str:
         from ..config_manager import get as _cfg_get
 
         val = _cfg_get(key)
-        if val:
-            return str(val)
+        if type(val) is str and val:
+            return val
     except Exception:
         # ConfigManager 不可用时静默回退默认值（保持 provider 可用性优先）。
         pass
-    return default
+    return fallback
 
 
 def invalidate_provider_cache() -> None:
@@ -5012,7 +5088,10 @@ def get_provider() -> BaseProvider:
     Key 顶上）。
     """
     global _provider_instance
-    if _provider_explicit and _provider_instance is not None:
+    # provider-check-e: tampered explicit global (dict/garbage) is
+    # never returned as the provider.
+    if _provider_explicit is True and isinstance(
+            _provider_instance, BaseProvider):
         return _provider_instance
     cfg = _registry_config()
     if cfg is None:
@@ -5021,7 +5100,8 @@ def get_provider() -> BaseProvider:
     if cfg is not None:
         return provider_from_config(cfg)
     with _provider_cache_lock:
-        if _provider_instance is None or _provider_explicit:
+        if not isinstance(_provider_instance, BaseProvider) \
+                or _provider_explicit is True:
             _provider_instance = ProviderFactory.create_provider(
                 ProviderType.MOCK, name="jarvis-assistant",
                 model="mock-model", api_key="[REDACTED]")
@@ -5040,12 +5120,14 @@ def provider_from_config(cfg: Dict[str, Any]) -> BaseProvider:
     ``cfg`` 来自 ``ModelConfigStore.resolve()``，其中 ``api_key`` 已由存储层解密。
     该函数**不打印**密钥；异常信息也不包含密钥。
     """
-    if not isinstance(cfg, dict):
+    # provider-check-e: exact dict only (evil subclass get hooks
+    # never run); unknown type never echoes raw.
+    if type(cfg) is not dict:
         raise ValueError("provider config must be a mapping")
-    _raw_type = cfg.get("provider")
-    provider_type = _raw_type.strip().lower() if isinstance(_raw_type, str) else ""
-    if provider_type not in ProviderFactory._providers:
-        raise ValueError(f"Unknown provider type: {provider_type}")
+    provider_type = _pv.provider_type_or_none(cfg.get("provider")) or ""
+    if provider_type not in _judged_factory_table(
+            ProviderFactory._providers, BaseProvider):
+        raise ValueError("Unknown provider type")
     kwargs: Dict[str, Any] = {
         "name": _pv.name_or_default(cfg.get("name"), "jarvis-assistant"),
         "model": _pv.model_or_default(cfg.get("model")),
@@ -5084,6 +5166,20 @@ def resolve_provider(
     模型抛 409，绝不拿机器级 env Key 顶上；根视角空注册表返回
     诚实 mock（未配置提示）。
     """
+    # provider-check-e: boundary judged -- container model_id never
+    # reaches the store, "false" never allows unowned, a bare-string
+    # principal set is ONE principal (principal_names authority).
+    if model_id is not None:
+        model_id = _pv.model_id_or_none(model_id)
+        if model_id is None:
+            raise ValueError("model_id must be judged text")
+    from src.common.principal_names import principals_or_empty
+
+    if visible_to is not None:
+        visible_to = sorted(principals_or_empty(visible_to))
+    if allow_owners is not None:
+        allow_owners = sorted(principals_or_empty(allow_owners))
+    allow_unowned = allow_unowned is True
     cfg = _registry_config(
         model_id, visible_to=visible_to, allow_unowned=allow_unowned,
         allow_owners=allow_owners)
@@ -5134,9 +5230,17 @@ def _registry_config(
 
     唯一例外是权限类 ``ModelConfigError``：它必须原样上抛，不能被"回退"吞掉。
     """
+    # provider-check-e: import failure must fall back, not mask as
+    # UnboundLocalError (except clause referenced the failed import).
     try:
         from .model_config import ModelConfigError, get_model_config_store
-
+    except Exception as exc:
+        logger.warning(
+            "model config store unavailable (%s); falling back to .env",
+            type(exc).__name__,
+        )
+        return None
+    try:
         return get_model_config_store().resolve(
             model_id,
             visible_to=visible_to,
