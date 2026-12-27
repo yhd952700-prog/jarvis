@@ -29,6 +29,14 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from src.common.render_value import (
+    judged_budget,
+    mapping_or_empty,
+    render_flag,
+    render_name,
+    render_rows,
+)
+
 logger = logging.getLogger("jarvis.ai.skill_prompt")
 
 #: 单次模型调用允许注入的技能正文字符上限（含分隔标记与声明）。
@@ -100,9 +108,8 @@ def _neutralize(body: str) -> str:
 
 
 def _safe(text: Any) -> str:
-    value = str(text or "")
-    # 名称会进分隔标记；去掉尖括号避免伪造标记，长度也收紧。
-    return value.replace("<", "").replace(">", "").strip()[:80] or "未命名技能"
+    # 名称会进分隔标记；判定委托 render_value，容器 repr 不骑行。
+    return render_name(text)
 
 
 def _ordered_skills(
@@ -118,21 +125,24 @@ def _ordered_skills(
     高级设置 disabled_skills（技能名或 id）关闭。排序：绑定时间
     升序（默认可用按注册时间）→ 技能名 → 技能 id，稳定可复现。
     """
-    target = str(employee or "").strip().casefold()
-    target_id = str(agent_id or "").strip().casefold()
+    target = employee.strip().casefold() if isinstance(employee, str) else ""
+    target_id = agent_id.strip().casefold() if isinstance(agent_id, str) else ""
     if not target and not target_id:
         return []
+    records = render_rows(records)
+    bindings = render_rows(bindings)
     disabled = {
-        str(item or "").strip().casefold()
-        for item in (disabled_skills or ())
-        if str(item or "").strip()
+        item.strip().casefold()
+        for item in (disabled_skills if isinstance(
+            disabled_skills, (list, tuple, set, frozenset)) else ())
+        if isinstance(item, str) and item.strip()
     }
 
     def _is_disabled(record: Dict[str, Any]) -> bool:
         return bool(disabled) and (
             str(record.get("name") or "").strip().casefold() in disabled
             or str(record.get("id") or "").strip().casefold() in disabled
-            or str((record.get("metadata") or {}).get("slug") or "")
+            or str(mapping_or_empty(record.get("metadata")).get("slug") or "")
             .strip().casefold() in disabled
         )
 
@@ -152,7 +162,7 @@ def _ordered_skills(
             continue
         skill_id = str(row.get("skill_id") or "")
         record = by_id.get(skill_id)
-        if not record or not record.get("enabled") or _is_disabled(record):
+        if not record or not render_flag(record.get("enabled")) or _is_disabled(record):
             continue
         picked[skill_id] = (
             str(row.get("created_at") or ""),
@@ -160,10 +170,10 @@ def _ordered_skills(
             record,
         )
     for record in records:
-        metadata = record.get("metadata") or {}
+        metadata = mapping_or_empty(record.get("metadata"))
         if not (
-            record.get("enabled")
-            and metadata.get("default_available")
+            render_flag(record.get("enabled"))
+            and render_flag(metadata.get("default_available"))
             and metadata.get("status") == "approved"
         ):
             continue
@@ -257,19 +267,22 @@ def _render_run_results(ordered: Sequence[Tuple[Dict[str, Any], str]]) -> str:
     seen: set[str] = set()
     lines: List[str] = []
     used = len(_RUN_HEADER) + 2
-    for row in rows:
+    for row in render_rows(rows):
         skill_id = str(row.get("skill_id") or "")
         if skill_id in seen:
             continue
         seen.add(skill_id)
-        summary = str(row.get("summary") or "").strip()
+        summary = row.get("summary").strip() if isinstance(
+            row.get("summary"), str) else ""
         if not summary:
             continue
         summary = _neutralize(summary)[:RUN_RESULT_ITEM_LIMIT]
-        status = str(row.get("status") or "unknown")
+        status = render_name(row.get("status"), "unknown")
+        entrypoint = render_name(row.get("entrypoint_id"), "")
+        run_id = render_name(row.get("run_id"), "?")
         line = (
-            f"- {names.get(skill_id, skill_id)} / {row.get('entrypoint_id') or ''}"
-            f"（{status}，run {row.get('run_id') or '?'}）：{summary}"
+            f"- {names.get(skill_id, skill_id)} / {entrypoint}"
+            f"（{status}，run {run_id}）：{summary}"
         )
         if used + len(line) + 1 > RUN_RESULT_BUDGET:
             break
@@ -290,6 +303,7 @@ def render_skill_prompt(
     agent_id: Optional[str] = None,
 ) -> SkillPrompt:
     """渲染该员工的技能注入块。读取失败时返回空块，不打断派活。"""
+    budget = judged_budget(budget, SKILL_TEXT_BUDGET)
     injected = records is not None and bindings is not None
     if records is None:
         try:

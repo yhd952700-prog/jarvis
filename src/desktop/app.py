@@ -56,6 +56,7 @@ from ..common.quit_value import (
     stop_event_or_new,
     stop_result_clean,
 )
+from ..common.render_value import mapping_or_empty, render_flag, render_name, render_scalar
 from ..common.restart_value import judged_flag
 from . import CONSOLE_DIST, DATA_DIR, LOG_DIR, dpi, tray_state
 from .about import APP_NAME
@@ -788,12 +789,15 @@ class DesktopApp:
     def _render_startup_progress(self, snapshot: dict[str, Any]) -> None:
         if not self._boot_pending or self._closing:
             return
-        stage = snapshot.get("last_stage") or (
-            "端口尚未监听" if not snapshot.get("reachable") else "等待核心就绪"
+        snapshot = mapping_or_empty(snapshot)
+        stage = render_name(snapshot.get("last_stage"), "") or (
+            "等待核心就绪" if render_flag(snapshot.get("reachable"))
+            else "端口尚未监听"
         )
+        elapsed = render_scalar(snapshot.get("elapsed")) or "0"
         if "startup" in self._labels:
             self._labels["startup"].config(
-                text=f"启动：{stage}（已 {snapshot.get('elapsed', 0)}s；连接失败按启动中处理）"
+                text=f"启动：{stage}（已 {elapsed}s；连接失败按启动中处理）"
             )
 
     def _apply_boot_result(self, result: dict[str, Any]) -> None:
@@ -2433,10 +2437,13 @@ class DesktopApp:
         self.events.put(("boot", self._boot_result))
 
     def _render_status(self, payload: dict[str, Any]) -> None:
+        payload = mapping_or_empty(payload)
         health = payload.get("health")
         ready = payload.get("ready")
-        running = bool(payload.get("running")) and isinstance(health, dict) and bool(health.get("ok"))
-        self._last_health_ok = running if payload.get("running") else False
+        running = (render_flag(payload.get("running"))
+                   and isinstance(health, dict)
+                   and render_flag(health.get("ok")))
+        self._last_health_ok = running if render_flag(payload.get("running")) else False
         self._refresh_status_text(running=running, health=health, ready=ready)
         if self._tray is not None and not self._closing:
             self._tray.set_tooltip(self._tooltip_text())
@@ -2484,14 +2491,12 @@ class DesktopApp:
             return
         self._update_service_guidance(running=running)
         if isinstance(health, dict):
-            status = health.get("status")
+            status = render_name(health.get("status"), "不可达")
+            ready_status = (render_name(ready.get("status"), "不可达")
+                            if isinstance(ready, dict) else "不可达")
             self._labels["health"].config(
-                text=f"健康：/v1/health={status if status is not None else '不可达'}"
-                + (
-                    f"，/v1/ready={ready.get('status') if isinstance(ready, dict) else '不可达'}"
-                    if ready is not None
-                    else ""
-                )
+                text=f"健康：/v1/health={status}"
+                + (f"，/v1/ready={ready_status}" if ready is not None else "")
             )
             self._labels["provider"].config(text=_format_provider(health))
         else:

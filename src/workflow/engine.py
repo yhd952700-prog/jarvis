@@ -50,6 +50,7 @@ from .durable import (
     run_durable_segment,
 )
 from src.common.deadline_value import wait_seconds_or_default, wall_deadline
+from src.common.render_value import render_scalar, render_template
 from src.common.workflow_value import (
     workflow_bool_or_none,
     workflow_id_or_none,
@@ -581,14 +582,9 @@ def _render(template: str, context: Dict[str, Any]) -> str:
     """极简模板：``{{a.b}}`` 取不到就留空，不做表达式求值。"""
 
     def _replace(match: "re.Match[str]") -> str:
-        value = resolve_field(context, match.group(1))
-        if value is None:
-            return ""
-        if isinstance(value, (dict, list)):
-            return str(value)
-        return str(value)
+        return render_scalar(resolve_field(context, match.group(1)))
 
-    return _TEMPLATE_PATTERN.sub(_replace, template or "")
+    return _TEMPLATE_PATTERN.sub(_replace, render_template(template))
 
 
 def _next_node_id(
