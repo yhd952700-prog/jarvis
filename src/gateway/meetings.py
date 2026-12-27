@@ -48,6 +48,10 @@ from .account_context import (
     require_account_principal,
     require_write_account_principal,
 )
+from src.common.microsoft_value import (
+    ms_clean_url, ms_followups_or_raise, ms_id_or_none,
+    ms_id_or_raise, ms_link_text, ms_path_or_raise,
+    ms_str_list_or_raise, ms_text_or_raise, ms_wrapup_row_clean)
 from src.common.note_value import (
     MAX_MEETING_NOTES_CHARS, note_or_none)
 from src.common.sqlite_store import SqlitePathConnectMixin
@@ -85,11 +89,11 @@ _JOIN_HINTS = {
 
 def _extract_links(location: Any, description: Any) -> dict[str, str]:
     """正则提取（留 Python）：每平台首个命中 URL 或空串，不做优先判定。"""
-    text = f"{location or ''}\n{description or ''}"
+    text = ms_link_text(location, description)
     found: dict[str, str] = {}
     for pattern, platform in _LINK_PATTERNS:
         match = pattern.search(text)
-        found[platform] = match.group(0) if match else ""
+        found[platform] = ms_clean_url(match.group(0)) if match else ""
     return found
 
 
@@ -241,7 +245,7 @@ class WrapupStore(SqlitePathConnectMixin):
     """会后整理记录库（本机 SQLite，不落仓库）。"""
 
     def __init__(self, path: Optional[str] = None) -> None:
-        self.path = path or _wrapups_path()
+        self.path = ms_path_or_raise(path) if path is not None else _wrapups_path()
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         with self._connect() as conn:
@@ -270,6 +274,13 @@ class WrapupStore(SqlitePathConnectMixin):
     ) -> Dict[str, Any]:
         import json
 
+        event_id = ms_id_or_raise(event_id)
+        title = ms_text_or_raise(title, "title", allow_empty=True)
+        decisions = ms_str_list_or_raise(decisions, "decisions")
+        follow_ups = ms_followups_or_raise(follow_ups)
+        task_ids = ms_str_list_or_raise(task_ids, "task_ids")
+        account_id = ms_text_or_raise(
+            account_id, "account_id", limit=500, allow_empty=True)
         clean_notes = note_or_none(notes, MAX_MEETING_NOTES_CHARS)
         if clean_notes is None:
             raise ValueError(
@@ -295,6 +306,10 @@ class WrapupStore(SqlitePathConnectMixin):
     def get(self, event_id: str) -> Optional[Dict[str, Any]]:
         import json
 
+        event_id = ms_id_or_none(event_id)
+        if event_id is None:
+            return None
+
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT * FROM meeting_wrapups WHERE event_id = ?", (event_id,)
@@ -307,8 +322,7 @@ class WrapupStore(SqlitePathConnectMixin):
                 data[key] = json.loads(data[key] or "[]")
             except ValueError:
                 data[key] = []
-        data["bot_attended"] = False
-        return data
+        return ms_wrapup_row_clean(data)
 
 
 def _wrapup_store() -> WrapupStore:
