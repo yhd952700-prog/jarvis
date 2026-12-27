@@ -1532,6 +1532,31 @@ class IdentityManager(Kernel):
             return self._persist_account(node)
         return True
 
+    def _rollback_new_account(self, principal: str, identity: object) -> None:
+        """Undo a just-created account whose row never persisted
+        (invite-check-b): no half-account in memory, no code
+        handed out for an account a restart would lose."""
+        self._accounts.pop(principal, None)
+        identity_id = getattr(identity, "id", None)
+        if identity_id is not None:
+            self._identities.pop(identity_id, None)
+        self._principal_index.pop(principal, None)
+        store = getattr(self, "_store", None)
+        remove = getattr(store, "remove", None)
+        if callable(remove):
+            try:
+                remove(principal)
+                self._note_own_store_write()
+            except Exception:  # noqa: BLE001 - rollback best effort
+                logger.error(
+                    "could not roll back account %r after persist failure",
+                    principal)
+
+    @staticmethod
+    def _persist_failed() -> _accounts.AccountError:
+        return _accounts.AccountError(
+            503, "ACCOUNT_PERSIST_FAILED", "账号数据写入失败，请稍后重试")
+
     def _account_audit(
         self,
         *,
@@ -2079,7 +2104,13 @@ class IdentityManager(Kernel):
                 updated_at=utc_now().isoformat(),
                 source="runtime",
             )
-            self._store_account(node)
+            if not self._store_account(node):
+                self._rollback_new_account(principal, identity)
+                self._account_audit(
+                    action="account.member.created", actor=actor,
+                    target=principal, outcome="failure",
+                    details={"reason": "account_tree_persist_failed"})
+                raise self._persist_failed()
             self._account_audit(
                 action="account.member.created",
                 actor=actor,
@@ -2155,7 +2186,13 @@ class IdentityManager(Kernel):
                     _accounts.ACCOUNT_STATUS_PENDING)
                     else _accounts.ACCOUNT_STATUS_PENDING),
             )
-            self._store_account(node)
+            if not self._store_account(node):
+                self._rollback_new_account(principal, identity)
+                self._account_audit(
+                    action="account.self_registered", actor=principal,
+                    target=principal, outcome="failure",
+                    details={"reason": "account_tree_persist_failed"})
+                raise self._persist_failed()
             self._account_audit(
                 action="account.self_registered",
                 actor=principal,
@@ -2186,7 +2223,12 @@ class IdentityManager(Kernel):
             if (
                 node is None
                 or not activation_hash_or_empty(node.activation_hash)
-                or node.status == _accounts.ACCOUNT_STATUS_DELETED
+                # invite-check-b: only pending/active may activate;
+                # a live code used to unsuspend a suspended (or
+                # garbage-status) account straight to active.
+                or node.status not in (
+                    _accounts.ACCOUNT_STATUS_PENDING,
+                    _accounts.ACCOUNT_STATUS_ACTIVE)
             ):
                 _accounts.limiter.register(key)
                 raise _accounts.AccountError(
@@ -2231,7 +2273,9 @@ class IdentityManager(Kernel):
             if (
                 node is None
                 or not activation_hash_or_empty(node.activation_hash)
-                or node.status == _accounts.ACCOUNT_STATUS_DELETED
+                or node.status not in (
+                    _accounts.ACCOUNT_STATUS_PENDING,
+                    _accounts.ACCOUNT_STATUS_ACTIVE)
                 or _accounts.is_expired(node.activation_expires_at)
             ):
                 # Consume is the second half of verify-then-consume;
@@ -2247,7 +2291,12 @@ class IdentityManager(Kernel):
                 status=_accounts.ACCOUNT_STATUS_ACTIVE,
             ).bump()
             self._accounts[principal] = updated
-            self._persist_account(updated)
+            if not self._persist_account(updated):
+                # Not persisted: code not spent, account not
+                # activated -- never report a success a restart
+                # would replay.
+                self._accounts[principal] = node
+                raise self._persist_failed()
             _accounts.limiter.reset(f"activate:{principal}")
             self._account_audit(
                 action="account.activated",
@@ -2281,7 +2330,9 @@ class IdentityManager(Kernel):
                 activation_attempts=0,
             )
             self._accounts[target] = updated
-            self._persist_account(updated)
+            if not self._persist_account(updated):
+                self._accounts[target] = node
+                raise self._persist_failed()
             _accounts.limiter.reset(f"activate:{target}")
             self._account_audit(
                 action="account.activation.issued",

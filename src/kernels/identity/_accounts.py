@@ -46,12 +46,18 @@ from typing import Dict, Iterable, List, Optional, Set, Tuple
 from src._time import utc_now
 from src.common.coded_error import CodedError
 from src.common import semaphore_value as _sv
-from src.common.identity_value import permissions_or_empty, permissions_or_none
+from src.common.identity_value import (
+    permission_or_none, permissions_or_empty, permissions_or_none)
 from src.common.ttl_value import env_ttl_seconds, judged_ttl
 from src.common.invite_value import (
+    account_count_or_zero,
     activation_attempts_stored,
     activation_expires_or_none,
     activation_hash_or_empty,
+    code_hash_key_or_none,
+    code_prefix_or_default,
+    one_time_code_or_none,
+    stored_code_hash_or_empty,
 )
 from src.common.iso_time import parse_iso_datetime
 from src.common.principal_names import principal_or_none
@@ -213,6 +219,31 @@ def depth_exceeded() -> AccountError:
 # 节点模型
 # --------------------------------------------------------------------------- #
 
+#: Stored-row bounds (invite-check-b): depth past the configurable
+#: ceiling is tampering, epoch past JS-safe int is tampering.
+_MAX_STORED_DEPTH = 64
+_MAX_STORED_EPOCH = 2 ** 53 - 1
+_ACCOUNT_STATUSES = (
+    ACCOUNT_STATUS_ACTIVE, ACCOUNT_STATUS_SUSPENDED,
+    ACCOUNT_STATUS_DELETED, ACCOUNT_STATUS_PENDING)
+
+
+def _judged_status(value: object) -> str:
+    """Stored status: valid enum only; blank reads active (legacy
+    rows), any other garbage reads suspended, never activatable."""
+    if value in _ACCOUNT_STATUSES:
+        return str(value)
+    if value is None or value == "":
+        return ACCOUNT_STATUS_ACTIVE
+    return ACCOUNT_STATUS_SUSPENDED
+
+
+def _judged_row_text(value: object, default: str = "") -> str:
+    """Stored row text: bounded single line, garbage reads default
+    instead of riding a container repr (secret included)."""
+    judged = judge_single_line(value, 64)
+    return judged if judged else default
+
 
 @dataclass(frozen=True)
 class AccountNode:
@@ -245,13 +276,19 @@ class AccountNode:
         return self.status == ACCOUNT_STATUS_ACTIVE
 
     def held_scopes(self) -> frozenset:
-        """实际持有的作用域：根账号隐式持有全部可授予作用域。"""
+        """实际持有的作用域：根账号隐式持有全部可授予作用域。
+
+        Tampered permissions (bare string / container entries)
+        keep valid entries only, never character-split grants.
+        """
+        judged = permissions_or_empty(self.permissions)
         if self.is_root:
-            return frozenset(ROOT_IMPLICIT_SCOPES) | set(self.permissions)
-        return frozenset(self.permissions)
+            return frozenset(ROOT_IMPLICIT_SCOPES) | judged
+        return frozenset(judged)
 
     def has(self, scope: str) -> bool:
-        return scope in self.held_scopes()
+        judged = permission_or_none(scope)
+        return judged is not None and judged in self.held_scopes()
 
     def with_changes(self, **changes) -> "AccountNode":
         changes.setdefault("updated_at", utc_now().isoformat())
@@ -259,30 +296,41 @@ class AccountNode:
 
     def bump(self, reason: str = "") -> "AccountNode":
         return self.with_changes(
-            security_epoch=int(self.security_epoch) + 1,
+            security_epoch=account_count_or_zero(
+                self.security_epoch, _MAX_STORED_EPOCH) + 1,
             updated_at=utc_now().isoformat(),
         )
 
     # ---- 序列化 -------------------------------------------------------
 
     def to_record(self) -> Dict[str, object]:
+        # Write face judges every field (invite-check-b): a
+        # tampered in-memory node must neither crash persistence
+        # (int(container)) nor ride reprs / character-split
+        # permissions / a banana recovery hash into the row.
+        principal = principal_or_none(self.principal) or ""
         return {
-            "principal": self.principal,
-            "parent_id": self.parent_id,
-            "depth": int(self.depth),
-            "root_id": self.root_id,
-            "permissions": sorted(self.permissions),
-            "allow_superior_key_use": bool(self.allow_superior_key_use),
-            "key_auth_source": self.key_auth_source,
-            "status": self.status,
-            "security_epoch": int(self.security_epoch),
-            "activation_hash": self.activation_hash,
-            "activation_expires_at": self.activation_expires_at,
-            "activation_attempts": int(self.activation_attempts),
-            "recovery_hash": self.recovery_hash,
-            "created_at": self.created_at,
-            "updated_at": self.updated_at,
-            "source": self.source,
+            "principal": principal,
+            "parent_id": principal_or_none(self.parent_id),
+            "depth": account_count_or_zero(self.depth, _MAX_STORED_DEPTH),
+            "root_id": principal_or_none(self.root_id) or principal,
+            "permissions": sorted(permissions_or_empty(self.permissions)),
+            "allow_superior_key_use": self.allow_superior_key_use is True,
+            "key_auth_source": _judged_row_text(
+                self.key_auth_source, "not_granted"),
+            "status": _judged_status(self.status),
+            "security_epoch": account_count_or_zero(
+                self.security_epoch, _MAX_STORED_EPOCH),
+            "activation_hash": activation_hash_or_empty(
+                self.activation_hash),
+            "activation_expires_at": activation_expires_or_none(
+                self.activation_expires_at),
+            "activation_attempts": activation_attempts_stored(
+                self.activation_attempts, MAX_ACTIVATION_ATTEMPTS),
+            "recovery_hash": stored_code_hash_or_empty(self.recovery_hash),
+            "created_at": _judged_row_text(self.created_at),
+            "updated_at": _judged_row_text(self.updated_at),
+            "source": _judged_row_text(self.source, "runtime"),
         }
 
     @classmethod
@@ -292,18 +340,17 @@ class AccountNode:
         principal = principal_or_none(record.get("principal")) or ""
         if not principal:
             raise ValueError("account record has no principal")
-        try:
-            depth = int(record.get("depth") or 0)
-        except (TypeError, ValueError):
-            depth = 0
+        # invite-check-b: int(inf) crashed loading with
+        # OverflowError, bool depth read 1, negative epoch rode,
+        # and container text/recovery fields rode reprs.
+        depth = account_count_or_zero(
+            record.get("depth"), _MAX_STORED_DEPTH)
         parent_id = principal_or_none(record.get("parent_id"))
         root_id = principal_or_none(record.get("root_id")) or principal
         permissions = frozenset(
             permissions_or_empty(record.get("permissions")))
-        try:
-            epoch = int(record.get("security_epoch") or 0)
-        except (TypeError, ValueError):
-            epoch = 0
+        epoch = account_count_or_zero(
+            record.get("security_epoch"), _MAX_STORED_EPOCH)
         # Garbage attempt counts read exhausted (invite-check
         # 2026-12-26): int(-100) used to grant 100 extra tries and
         # int(True) silently became one attempt.
@@ -317,24 +364,21 @@ class AccountNode:
             permissions=permissions,
             allow_superior_key_use=(
                 record.get("allow_superior_key_use") is True),
-            key_auth_source=str(record.get("key_auth_source") or "not_granted"),
-            status=(record.get("status") if record.get("status") in (
-                ACCOUNT_STATUS_ACTIVE, ACCOUNT_STATUS_SUSPENDED,
-                ACCOUNT_STATUS_DELETED, ACCOUNT_STATUS_PENDING)
-                else (ACCOUNT_STATUS_ACTIVE if not record.get("status")
-                      else ACCOUNT_STATUS_SUSPENDED)),
+            key_auth_source=_judged_row_text(
+                record.get("key_auth_source"), "not_granted"),
+            status=_judged_status(record.get("status")),
             security_epoch=epoch,
             activation_hash=activation_hash_or_empty(
                 record.get("activation_hash")),
             activation_expires_at=activation_expires_or_none(
                 record.get("activation_expires_at")),
             activation_attempts=attempts,
-            recovery_hash=str(record.get("recovery_hash") or ""),
-            created_at=str(record.get("created_at") or ""),
-            updated_at=str(record.get("updated_at") or ""),
-            source=str(record.get("source") or "runtime"),
+            recovery_hash=stored_code_hash_or_empty(
+                record.get("recovery_hash")),
+            created_at=_judged_row_text(record.get("created_at")),
+            updated_at=_judged_row_text(record.get("updated_at")),
+            source=_judged_row_text(record.get("source"), "runtime"),
         )
-
 
 # --------------------------------------------------------------------------- #
 # 枚举与树算法
@@ -439,7 +483,13 @@ def grant_decision(
     actor_node = nodes.get(actor)
     if actor_node is None:
         return "deny", "ACCOUNT_SCOPE_DENIED"
-    for scope in grant:
+    # invite-check-b: None/int grant crashed iteration, a dict
+    # grant allowed by its keys, a bare string denied only by
+    # character accident.  Judged collection or deny.
+    judged = permissions_or_none(grant)
+    if grant is None or judged is None:
+        return "deny", CODE_PRIVILEGE_ESCALATION
+    for scope in judged:
         if scope == SCOPE_KEY_BORROW:
             return "deny", CODE_PRIVILEGE_ESCALATION
         if scope not in GRANTABLE_SCOPES:
@@ -455,7 +505,10 @@ def revoke_decision(
     actor_node = nodes.get(actor)
     if actor_node is None:
         return "deny", "ACCOUNT_SCOPE_DENIED"
-    for scope in scopes:
+    judged = permissions_or_none(scopes)
+    if scopes is None or judged is None:
+        return "deny", CODE_PRIVILEGE_ESCALATION
+    for scope in judged:
         # 只能收回自己有权授予的作用域，避免下级"删除"上级的治理能力。
         if scope not in GRANTABLE_SCOPES or not actor_node.has(scope):
             return "deny", CODE_PRIVILEGE_ESCALATION
@@ -510,7 +563,9 @@ _CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # 去掉了易混的 0/1/I/
 def generate_code(prefix: str = "LH") -> str:
     """生成高熵一次性码（约 100 bit）。"""
     groups = ["".join(secrets.choice(_CODE_ALPHABET) for _ in range(4)) for _ in range(6)]
-    return f"{prefix}-" + "-".join(groups)
+    # invite-check-b: a container/huge prefix rode its repr
+    # into the code handed to the invitee.
+    return f"{code_prefix_or_default(prefix)}-" + "-".join(groups)
 
 
 def hash_code(code: str, key: str = "") -> str:
@@ -519,21 +574,31 @@ def hash_code(code: str, key: str = "") -> str:
     ``key`` 为空时退化为 sha256（仍然只存哈希，明文永不落盘）。高熵码不需要
     KDF；加一层 HMAC 只是让"有文件写权限的人"无法离线枚举。
     """
-    normalized = str(code or "").strip().upper().encode("utf-8")
-    if key:
-        digest = hmac.new(key.encode("utf-8"), normalized, hashlib.sha256).hexdigest()
+    # invite-check-b: a container code hashed its repr, blank
+    # hashed the empty string, and a container key crashed.
+    # Garbage refuses the hash (empty reads as no live code).
+    judged_code = one_time_code_or_none(code)
+    judged_key = code_hash_key_or_none(key)
+    if judged_code is None or judged_key is None:
+        return ""
+    normalized = judged_code.encode("utf-8")
+    if judged_key:
+        digest = hmac.new(
+            judged_key.encode("utf-8"), normalized, hashlib.sha256).hexdigest()
     else:
         digest = hashlib.sha256(normalized).hexdigest()
     return f"sha256:{digest}"
 
 
 def code_matches(code: str, stored: str, key: str = "") -> bool:
-    if not isinstance(code, str) or not code or not isinstance(stored, str) or not stored:
+    judged_stored = stored_code_hash_or_empty(stored)
+    if not judged_stored:
         return False
-    if not isinstance(key, str):
+    candidate = hash_code(code, key)
+    if not candidate:
         return False
     return hmac.compare_digest(
-        hash_code(code, key).encode("utf-8"), stored.encode("utf-8"))
+        candidate.encode("utf-8"), judged_stored.encode("utf-8"))
 
 
 def expires_at(seconds: Optional[int] = None) -> str:
@@ -554,7 +619,7 @@ def is_expired(stamp: Optional[str]) -> bool:
     # 一个本不该有效的码。Semgrep 的 jarvis-swallow-exception-return-success 只能
     # 看到「except 分支 return True」这个形状，故显式结辩。
     try:  # nosemgrep: jarvis-swallow-exception-return-success
-        parsed = parse_iso_datetime(str(stamp))
+        parsed = parse_iso_datetime(stamp if isinstance(stamp, str) else "")
     except ValueError:
         return True
     # ``utc_now`` 是 naive UTC（代码库的持久化约定），因此把 aware 值折回 naive，

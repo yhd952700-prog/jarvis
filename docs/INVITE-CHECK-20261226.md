@@ -32,3 +32,35 @@ consume 必须有活码（哈希在、未删除、未过期）才激活且只消
 
 残留：存量坏行读面清洗不回写（删数据待 Hughes 批）。
 如实未验：CI 终态、全量 conftest、常驻旧树、真账号邀请。
+
+## 续批 b（2026-12-27）
+
+范围：激活残留面——状态门、一次性码助手、存量账号行、
+邀请落盘假成功；首批与 token-check-c 已判定面未重做。
+
+真缺陷（探针先红 6）：
+
+- 停用/垃圾状态账号持活码 verify+consume 直接变 active，
+  停用被激活码绕过。现只 pending/active 可激活。
+- `generate_code` 容器/天文前缀 repr 骑进交给被邀请人的码；
+  `hash_code` 容器码哈希 repr、空码哈希空串、容器 key 崩。
+  现判定归 `invite_value`（前缀/码文/key），垃圾拒绝哈希。
+- 存量行 `depth=inf` 加载 OverflowError 崩、bool depth 读 1、
+  负 epoch 骑行、容器 recovery_hash/文本字段 repr（含 secret）
+  落盘；篡改节点 `to_record` 崩/裸串权限逐字拆。现读写双面
+  全判定清洗，recovery_hash 同 sha256 形状。
+- `grant/revoke_decision` None/int 崩、dict 按键放行。现判定
+  集合或 deny。
+- 成员邀请/自助注册/重发/消费落盘失败照报成功并发码
+  （`_store_account` 返回值被丢）。现回滚内存半账号、
+  码不外发/不消费、503 中性报错。
+
+验证：守卫先红 6 后绿 6；回归 invite 两批+identity/account/
+owner/member/token-c/webhook 102 passed（--noconftest 高载
+标注，终态以 CI 为准）；旧 invite 守卫 stub 按真契约改
+`_persist_account` 返回 True。
+
+残留：存量坏行只清洗不回写不删（Hughes 已批删，须备份+
+清单+CI 绿轮，本线未删数据）；恢复码轮换/消费等其它
+`_persist_account` 调用面未在本批改。如实未验：CI 终态、
+全量 conftest、常驻旧树、Windows 真机、真账号邀请。

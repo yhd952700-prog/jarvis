@@ -17,7 +17,7 @@ def _bare(nodes):
     m = object.__new__(IdentityManager)
     m._lock = threading.RLock()
     m._accounts = nodes
-    m._persist_account = lambda n: None
+    m._persist_account = lambda n: True  # real contract returns bool
     m._account_audit = lambda **k: None
     m._audit_denial = lambda **k: None
     return m

@@ -10,6 +10,15 @@ nor ride a repr into the account record.
 Stored faces clean garbage fail-closed: a malformed hash reads
 empty (no live code), a malformed expiry reads None (expired),
 and a malformed attempt count reads as exhausted.
+
+Invite-check-b (2026-12-27) extends the same authority to the
+one-time-code helpers themselves (prefix / presented code / hash
+key) and the account-row counters beside the invite fields:
+a container prefix used to ride its repr into the code handed
+to the invitee, a container code hashed its repr, a container
+key crashed hashing, and ``depth=inf`` crashed record loading
+with OverflowError while container text fields rode reprs
+(secret included) into the stored row.
 """
 from __future__ import annotations
 
@@ -17,15 +26,81 @@ import re
 from typing import Any, Optional
 
 from src.common.iso_time import parse_iso_datetime
+from src.common.profile_value import judge_single_line
 
 _HASH_RE = re.compile(r"sha256:[0-9a-f]{64}")
+_PREFIX_RE = re.compile(r"[A-Z]{1,8}")
+
+#: Presented one-time codes are ~29 chars; the bound only
+#: refuses abuse/garbage, never a real code.
+MAX_ONE_TIME_CODE_CHARS = 256
 
 
-def activation_hash_or_empty(value: Any) -> str:
-    """Only a real ``sha256:<64 hex>`` digest is a live code hash."""
+def stored_code_hash_or_empty(value: Any) -> str:
+    """Only a real ``sha256:<64 hex>`` digest is a live code hash.
+
+    Shared by activation and recovery hashes: a tampered
+    ``recovery_hash`` container/banana string used to ride the
+    account record verbatim.
+    """
     if isinstance(value, str) and _HASH_RE.fullmatch(value):
         return value
     return ""
+
+
+def activation_hash_or_empty(value: Any) -> str:
+    return stored_code_hash_or_empty(value)
+
+
+def code_prefix_or_default(value: Any, default: str = "LH") -> str:
+    """One-time-code prefix: bounded uppercase token only.
+
+    Internal callers pass ``AC``/``RC``; anything else (container,
+    huge, lowercase, punctuated) reads the default instead of
+    riding a repr into the code shown to the invitee.
+    """
+    if isinstance(value, str) and _PREFIX_RE.fullmatch(value):
+        return value
+    return default
+
+
+def one_time_code_or_none(value: Any) -> Optional[str]:
+    """Presented/generated code text, or None when garbage.
+
+    Normalised the way hashing always has (trim + upper), so
+    legitimate spellings keep matching; containers, blank and
+    unbounded text never hash a repr or the empty string.
+    """
+    judged = judge_single_line(value, MAX_ONE_TIME_CODE_CHARS)
+    if not judged:
+        return None
+    return judged.upper()
+
+
+def code_hash_key_or_none(value: Any) -> Optional[str]:
+    """Hash key: a string (possibly empty), or None when garbage.
+
+    A container key used to crash ``key.encode``; silently
+    downgrading to the unkeyed hash would weaken the integrity
+    binding, so garbage refuses the hash instead.
+    """
+    if isinstance(value, str):
+        return value
+    return None
+
+
+def account_count_or_zero(value: Any, high: int) -> int:
+    """Stored account counter (depth / security epoch).
+
+    True int within ``0..high`` only; bool/float/str/container/
+    inf/nan/negative reads 0 instead of crashing ``int()``
+    (OverflowError on inf) or riding a tampered negative epoch.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 0
+    if value < 0 or value > high:
+        return 0
+    return value
 
 
 def activation_expires_or_none(value: Any) -> Optional[str]:
