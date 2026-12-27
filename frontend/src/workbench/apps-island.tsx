@@ -160,7 +160,7 @@ function AppsPage({ snap, bridge }:
   return (<>
     {snap.err ? <p role="alert">{snap.err}</p> : null}
     {!snap.live ? (
-      <p className="sub">这里管账号连接（含社媒）；聊天工具页管对话，技能页管本事。还没连接后端：连接状态以连接后为准，不显示假连接。</p>
+      <p className="sub">这里管账号连接（含社媒）；聊天渠道页管对话，技能页管本事，工具页管干活的家伙。还没连接后端：连接状态以连接后为准，不显示假连接。</p>
     ) : null}
     <div className="jc-card-acts jc-mb jc-apps-tools">
       <input className="jc-apps-q" type="search" placeholder="在应用中搜索"

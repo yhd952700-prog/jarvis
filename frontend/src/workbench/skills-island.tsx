@@ -12,6 +12,8 @@
 // component-local style.
 import React, { useRef, useState } from "react";
 import { COPY } from "./copy";
+import { SKILL_CATALOG } from "./skill-catalog";
+import { TOOL_CATALOG } from "./tool-catalog";
 import { useFocusTrap } from "./a11y";
 import { FormSelect, FormSwitch } from "./form-island";
 import { createRoot } from "react-dom/client";
@@ -321,7 +323,7 @@ function SkillsPage({ snap, bridge }:
   const [libStats, setLibStats] = useState("");
   return (<>
     {snap.err ? <p role="alert">{snap.err}</p> : null}
-    <p className="sub">{snap.tab === "skills" ? "技能管本事：员工会什么在这里开关。" : "聊天工具管对话：聊天里能用的工具和外部接口在这里。"}</p>
+    <p className="sub">{snap.tab === "skills" ? "技能管本事：员工会什么在这里开关。" : "工具管干活的家伙：浏览器、电脑、文件、终端和外部接口在这里开关。聊天渠道在应用菜单里，管对话。"}</p>
     {snap.tab === "skills" && snap.drafts
       ? <Drafts d={snap.drafts} bridge={bridge} /> : null}
     {snap.tab === "skills" ? (<>
@@ -375,6 +377,20 @@ function SkillsPage({ snap, bridge }:
       </>) : null}
       <BuiltinCards title="内置技能" items={snap.builtinSkills}
         live={snap.live} bridge={bridge} />
+      <h3 className="jc-sec-h">本地技能库（{SKILL_CATALOG.length} 个）</h3>
+      <p className="sub">本机自带的全部技能都在这里，未连接也能看全；连接后端后在这里开关、绑定员工。来源：本机技能库。</p>
+      <div className="cards">
+        {SKILL_CATALOG.filter((c) => !q
+          || (c[0] + c[1] + c[2]).toLowerCase()
+            .includes(q.toLowerCase())).map((c) => (
+          <div className="app-card" key={c[0]}>
+            <b>{c[0]}</b>
+            <p>{c[2]}</p>
+            <span className="chip">{c[1]}</span>
+            <span className="chip">本机目录</span>
+          </div>
+        ))}
+      </div>
     </>) : snap.tab === "tools" ? (<>
       {snap.tools.length ? (
         <div className="cards">
@@ -420,8 +436,20 @@ function SkillsPage({ snap, bridge }:
       ) : null}
       <BuiltinCards title="内置工具" items={snap.builtinTools}
         live={snap.live} bridge={bridge} />
+      <h3 className="jc-sec-h">全部工具目录（{TOOL_CATALOG.length} 个）</h3>
+      <p className="sub">后端登记的全部工具都在这里（含图片/视频生成，视频走本机 FFmpeg；OCR 与下载在文件/浏览器工具里），未连接也能看全；连接后在这里开关。来源：后端工具登记表。</p>
+      <div className="cards">
+        {TOOL_CATALOG.map((c) => (
+          <div className="app-card" key={c[0]}>
+            <b>{c[0]}</b>
+            <p>{c[2]}</p>
+            <span className="chip">{c[1]} 档</span>
+            <span className="chip">{c[3] ? "本机目录" : "暂未开放"}</span>
+          </div>
+        ))}
+      </div>
       <h3 className="jc-sec-h">外部工具接口</h3>
-      <p className="sub">给聊天工具接外部服务用的接口（MCP）：未绑定的服务只有你能用，员工看不到。</p>
+      <p className="sub">给工具接外部服务用的接口（MCP）：未绑定的服务只有你能用，员工看不到。</p>
       <div className="jc-mb">
         <button className="btn-p" onClick={() => bridge.onMcpAdd()}>
           ＋ 添加外部工具接口</button>

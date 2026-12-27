@@ -14,7 +14,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
 import { menuKeyDown, focusFirstMenuItem, menuFocusRestore } from "./a11y";
-import { GridIcon, SkillIcon, ToolIcon } from "./icons";
+import { GridIcon, ReplyIcon, SkillIcon, ToolIcon } from "./icons";
 
 export interface BotMenuSnap {
   employeeCount: number;
@@ -162,7 +162,7 @@ export function mountBotMenu(el: HTMLElement, snap: BotMenuSnap,
   return () => { root.unmount(); restore(); };
 }
 
-// Bottom 连接应用/技能/聊天工具 popover (same order as the
+// Bottom 连接应用/技能/工具/聊天渠道 popover (same order as the
 // capability page tabs): host owns placement and
 // outside-click dismissal via the single JarvisClean.onClick
 // channel; the island renders the three entries and emits the pick.
@@ -172,12 +172,13 @@ export function mountAppsPop(el: HTMLElement,
   const entries: [string, string, React.ReactNode][] = [
     ["apps", "连接应用", <GridIcon key="i" />],
     ["skills", "技能", <SkillIcon key="i" />],
-    ["tools", "聊天工具", <ToolIcon key="i" />]];
+    ["tools", "工具", <ToolIcon key="i" />],
+    ["channels", "聊天渠道", <ReplyIcon key="i" />]];
   function View() {
     const ref = useRef<HTMLDivElement>(null);
     useEffect(() => { focusFirstMenuItem(ref.current); }, []);
     return (
-      <div ref={ref} role="menu" aria-label="连接应用、技能与聊天工具"
+      <div ref={ref} role="menu" aria-label="连接应用、技能、工具与聊天渠道"
         onKeyDown={(e) => menuKeyDown(e, bridge.onClose)}>
         {entries.map(([key, label, icon]) => (
           <button key={key} type="button" role="menuitem"
