@@ -37,24 +37,26 @@ only."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from .computer import Transport
+from .computer import (
+    ComputerContractError,
+    MissingSpaceError,
+    SidecarUnavailableError,
+    Transport,
+)
 from .contract import (
     CoreClient,
     CoreContract,
     CoreContractError,
     CoreRefusalError,
-    build_request as _build_request,
     default_ts_core_path as _default_ts_core_path,
     make_default_client,
     oneshot_client as _oneshot_client,
     sidecar_core_path,
-    sidecar_transport as _sidecar_transport,
-    supervisor_transport,
-    unwrap_response as _unwrap_response,
 )
 
 METHODS = frozenset(
@@ -93,12 +95,37 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    return _build_request(_SPEC, method, space_id, params)
+    """Structural contract validation only; semantics are the TS core's.
+
+    Shapes judged by member_value (member-check-d): garbage
+    space/method/params refuse before IPC without echo, secret-
+    named params drop; no global_legacy bucket for member
+    authorization."""
+    from src.common.member_value import (
+        judged_member_method, judged_member_params, judged_member_space)
+    judged_method = judged_member_method(method, METHODS)
+    if judged_method is None:
+        raise MemberPolicyContractError("unknown member policy method")
+    space = judged_member_space(space_id)
+    if space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_member_params(params)
+    if judged_params is None:
+        raise MemberPolicyContractError(
+            "member policy params must be a mapping")
+    return {"method": judged_method, "space_id": space,
+            "params": judged_params}
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    return _unwrap_response(_SPEC, response)
+    from src.common.member_value import member_error_parts
+    if isinstance(response, Mapping) and response.get("ok") is True:
+        return response.get("result")
+    error = response.get("error") if isinstance(response, Mapping) else None
+    parts = member_error_parts(error)
+    if parts["name"] == "MemberPolicyCoreError" and parts["reason"]:
+        raise MemberPolicyRefusalError(parts["reason"], parts["message"])
+    raise MemberPolicyContractError(f"{parts['name']}: {parts['message']}")
 
 
 class MemberPolicyClient(CoreClient):
@@ -106,15 +133,73 @@ class MemberPolicyClient(CoreClient):
 
     SPEC = _SPEC
 
+    def call(
+        self, method: str, space_id: str,
+        params: Mapping[str, Any] | None = None,
+    ) -> Any:
+        request = build_request(method, space_id, params)
+        try:
+            response = self._transport(request)
+        except ComputerContractError:
+            raise
+        except Exception as exc:  # transport boundary: fail closed, typed
+            raise SidecarUnavailableError(
+                "member policy sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        return unwrap_response(response)
+
 
 def sidecar_transport(sidecar: Any) -> Transport:
     """Adapt the single sidecar supervisor/client to the envelope
-    (IPC ``member.policy``); see contract.sidecar_transport."""
-    return _sidecar_transport(_SPEC, sidecar)
+    (IPC ``member.policy``); judged shapes only (member-check-d):
+    garbage space/method/params never reach the sidecar, secret-
+    named params drop, exception text never echoes (typed refusal
+    mapping kept), malformed outcome fails closed."""
+
+    def transport(request: dict[str, Any]) -> dict[str, Any]:
+        from src.common.member_value import (
+            judged_member_method, judged_member_params,
+            judged_member_space, member_error_parts)
+        req = request if isinstance(request, Mapping) else {}
+        space_id = judged_member_space(req.get("space_id"))
+        if space_id is None:
+            raise SidecarUnavailableError(
+                "member policy op has no IPC envelope without a Space")
+        method = judged_member_method(req.get("method"), METHODS)
+        params = judged_member_params(req.get("params"))
+        if method is None or params is None:
+            raise SidecarUnavailableError(
+                "member policy op has no IPC envelope for a garbage request")
+        try:
+            outcome = sidecar.call(
+                "member.policy",
+                {"space_id": space_id, "op": method, "payload": params},
+                space_id=space_id,
+            )
+        except Exception as exc:  # map typed refusal back to envelope
+            message = str(getattr(exc, "message", exc))
+            match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$",
+                             message, re.S)
+            if match and match.group(1) == "MemberPolicyCoreError":
+                return {"ok": False, "error": member_error_parts({
+                    "name": "MemberPolicyCoreError",
+                    "reason": match.group(2),
+                    "message": match.group(3)})}
+            raise SidecarUnavailableError(
+                "member policy sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "member policy sidecar unavailable: malformed outcome")
+        return {"ok": True, "result": outcome["outcome"]}
+
+    return transport
 
 
 def _supervisor_transport(request: dict[str, Any]) -> dict[str, Any]:
-    return supervisor_transport(_SPEC, request)
+    from src.dual_engine.computer import ensure_default_supervisor
+
+    return sidecar_transport(ensure_default_supervisor())(request)
 
 
 _default_client: MemberPolicyClient | None = None

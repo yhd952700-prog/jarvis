@@ -13,3 +13,17 @@
 
 验证：守卫 `tests/test_member_check_20261227.py` 先红 7 后绿 7；回归 member-b+member+team-check+team-service-hardening 36 passed（`--noconftest` 高载标注，终态以 CI 为准）；ruff F,E9 净；premerge-gate 见 journal。
 残留：存量坏行只跳过/清洗不回写（删数据待 Hughes 批）。如实未验：CI 终态、全量 conftest、常驻旧树、Windows 真机。
+
+## 续批 d（2026-12-27）双引擎成员授权契约 + 适配器残留
+
+范围：`src/dual_engine/member_policy.py` 契约 envelope/build/unwrap/client/sidecar 形状 + `src/company_space/member_policy.py` 适配器 space/existing_role；Space membership、小队/ai 队员、policy-check 已判定面未重做，TS 判定核心未动，探针先实证。
+
+真缺陷与修复（判定扩唯一权威 `src/common/member_value.py`：judged_member_space/method/params、member_error_parts，委托 `failure_value` 不另立副本；成员授权无 global_legacy 桶）：
+1. 容器 space `str()` repr（含 secret）进 sidecar IPC 信封、天文 space 照收。现只认有界单 token，垃圾 IPC 前拒绝（MissingSpaceError/503），不回吐。
+2. unhashable method 崩 build、未知 method 回吐、裸串 params 崩、secret 键 params 原样进请求。现判定 fail-closed 中性报错，secret 键丢弃。
+3. 非映射 response/error 崩 unwrap，容器 error name/message repr 回吐。现中性判定，真拒绝仍 typed。
+4. transport/sidecar 异常原文（含 secret）回吐、非 callable transport、非映射 sidecar outcome 崩、容器 space/method/params 骑行 sidecar。现只留类型名，malformed fail-closed，垃圾信封零触达 sidecar；supervisor 路径改走判定 transport。
+5. 适配器容器 space_id 成 repr Space、天文 existing_role 照骑 params、容器 existing_role 读 None（绕既有 owner 保护）。现 space 判定 503、existing_role 有界文本判定、垃圾 fail-closed 503 不读 None。
+
+验证：守卫 `tests/test_member_check_d_20261227.py` 先红 5 后绿 5；回归 member 三批+双引擎 member policy+policy guards 29 passed（`--noconftest` 高载标注，终态以 CI 为准）；ruff/premerge 见 journal。
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，本线未删数据）。如实未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真 sidecar 判定（回归含 oneshot 真核）。

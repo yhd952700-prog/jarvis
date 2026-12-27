@@ -52,7 +52,11 @@ def _judge(method: str, space_id: str, params: dict[str, Any]) -> None:
     fails closed as 503 — member management is refused, never
     silently allowed.
     """
-    space = str(space_id or "").strip()
+    from src.common.member_value import judged_member_space
+
+    # Judged real Space only (member-check-d): a container/huge
+    # space_id never str()-rides as a repr Space into IPC.
+    space = judged_member_space(space_id)
     if not space:
         raise MemberPolicyError(
             503, "member_policy_unavailable",
@@ -79,6 +83,23 @@ def _judge(method: str, space_id: str, params: dict[str, Any]) -> None:
         text_or_empty(verdict.get("message")) or "成员管理授权拒绝。")
 
 
+def _existing_role(existing_role: Optional[str]) -> Optional[str]:
+    """Judged existing role (member-check-d): None = new member;
+    bounded real text passes to the TS core; garbage refuses
+    fail-closed — never reads as None, which would bypass the
+    existing-owner guard."""
+    if existing_role is None:
+        return None
+    from src.common.member_value import member_text_or_none
+
+    judged = member_text_or_none(existing_role, 64)
+    if judged is None:
+        raise MemberPolicyError(
+            503, "member_policy_unavailable",
+            "成员管理授权判定不可用：既有角色形状异常，已拒绝。")
+    return judged
+
+
 def validate_member_grant(actor_role: str, target_principal: str,
                           target_role: str, *,
                           space_id: str,
@@ -98,8 +119,7 @@ def validate_member_grant(actor_role: str, target_principal: str,
         # Only a real True claims the target exists; "false" is not
         # existence (policy-check 20261226).
         "target_exists": true_bool(target_exists),
-        "existing_role": existing_role if isinstance(
-            existing_role, str) else None,
+        "existing_role": _existing_role(existing_role),
     })
 
 
@@ -113,8 +133,7 @@ def validate_member_removal(actor_role: str, target_principal: str,
     _judge("validate_member_removal", space_id, {
         "actor_role": text_or_empty(actor_role),
         "target_principal": text_or_empty(target_principal),
-        "existing_role": existing_role if isinstance(
-            existing_role, str) else None,
+        "existing_role": _existing_role(existing_role),
     })
 
 

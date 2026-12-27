@@ -38,6 +38,19 @@ ai role/status) rode back raw.  Text/flag/base-url judgement
 delegates to ``catalog_value``; garbage writes are refused
 without echo, garbage reads are a clean miss, legacy garbage
 rows are skipped (never rewritten).
+
+Member residual d (member-check-d 2026-12-27): the dual-engine
+member policy contract and its company_space adapter judged no
+shapes -- a container space str()-rode (secret repr) into the
+sidecar IPC envelope, huge space/existing_role rode unbounded,
+unhashable method / bare-string params / non-mapping response
+or sidecar outcome crashed, secret-named params rode into the
+request, container error reprs and transport/sidecar exception
+text echoed, and a container existing_role read None (bypassing
+the existing-owner guard).  Contract shapes delegate to
+``failure_value``; member authorization keeps no global_legacy
+bucket -- garbage space refuses before IPC, garbage
+existing_role refuses fail-closed, never None.
 """
 
 from __future__ import annotations
@@ -252,3 +265,33 @@ def team_member_row_out(row: Any, roles: Tuple[str, ...]) -> Optional[Dict[str, 
         "model_name": member_optional_text(row.get("model_name"), MEMBER_NAME_MAX) or "",
         "model_base_url": base_url or "",
     }
+
+
+# --- dual-engine member policy contract shapes (member-check-d) --
+
+def judged_member_space(value: Any) -> Optional[str]:
+    """Real Space for member authorization, else None.
+
+    No global_legacy bucket here: garbage reads None and the
+    caller refuses before IPC (never a repr space)."""
+    return member_space_id_or_none(value)
+
+
+def judged_member_method(value: Any, methods: Any) -> Optional[str]:
+    from .failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_member_params(value: Any) -> Optional[Dict[str, Any]]:
+    """Real mapping params, secret-named keys dropped; else None."""
+    from .failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def member_error_parts(error: Any) -> Dict[str, Any]:
+    """Judged error envelope parts; garbage reads neutral defaults."""
+    from .failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = "member policy core refused"
+    return parts
