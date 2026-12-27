@@ -24,9 +24,12 @@ import time
 from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from src.common.filter_value import enum_filter
+from src.common.planner_value import (
+    MAX_LABEL, MAX_NOTE, MAX_TITLE, MAX_WHAT, flag_or_none,
+    optional_step_text_or_none, step_text_or_none, targets_or_none)
 from src.common.query_value import query_offset
 from src.workflow.engine import get_workflow_runtime
 from src.workflow.store import StoreError, get_workflow_store
@@ -54,6 +57,19 @@ STEP_STATUSES = ("pending", "running", "done", "failed", "skipped", "cancelled")
 STEP_RISKS = ("low", "medium", "high")
 
 
+def _nonblank_required(value):
+    text = value.strip() if isinstance(value, str) else ""
+    if not text:
+        raise ValueError("must not be blank")
+    return text
+
+
+def _nonblank_optional(value):
+    if value is None:
+        return None
+    return _nonblank_required(value)
+
+
 # 请求模型放模块级：FastAPI 要在模块全局解析到它们（放 build_router 里会
 # 被当成 query 参数）。
 class PlanCreateRequest(BaseModel):
@@ -65,6 +81,11 @@ class PlanCreateRequest(BaseModel):
     # 明示，不静默丢弃、不拿角色猜员工。可空=未派给具体员工。
     bot_id: str = Field(default="", max_length=200)
 
+    @field_validator("title", "goal")
+    @classmethod
+    def _title_goal_nonblank(cls, value):
+        return _nonblank_required(value)
+
 
 class PlanAmendRequest(BaseModel):
     title: Optional[str] = Field(default=None, max_length=200)
@@ -72,6 +93,11 @@ class PlanAmendRequest(BaseModel):
     steps: Optional[List[Dict[str, Any]]] = Field(default=None, max_length=50)
     # 同 PlanCreateRequest.bot_id：改计划时（重）派给某员工。
     bot_id: Optional[str] = Field(default=None, max_length=200)
+
+    @field_validator("title", "goal")
+    @classmethod
+    def _title_goal_nonblank(cls, value):
+        return _nonblank_optional(value)
 
 
 class PlanDecisionRequest(BaseModel):
@@ -163,21 +189,6 @@ _audit = make_state_auditor(logger, "plan")
 # unavailable fails closed, no plan verdict is
 # fabricated.
 
-_PLAN_STEP_ERROR_TYPES = {
-    "TypeError": TypeError,
-    "ValueError": ValueError,
-    "KeyError": KeyError,
-    "AttributeError": AttributeError,
-    "OverflowError": OverflowError,
-    "ZeroDivisionError": ZeroDivisionError,
-    "RecursionError": RecursionError,
-    "RuntimeError": RuntimeError,
-    "IndexError": IndexError,
-    "LookupError": LookupError,
-    "ArithmeticError": ArithmeticError,
-}
-
-
 def _plan_probe(fn: Any) -> tuple[Any, str | None]:
     """Run one typed-fact probe; capture outcome, never judge."""
     try:
@@ -248,11 +259,23 @@ def _plan_one_step_facts(
     }
     if not fact["is_dict"]:
         return fact, local
+    # Shape judgement (planner-check 20261226): text fields
+    # are judged by planner_value, never str()-ified -- a list
+    # title used to ride in as "['evil']".  Garbage sets the
+    # fact error the TS core already maps to a refusal.
+    def judged(value, cap, optional=False):
+        text = (optional_step_text_or_none(value, cap) if optional
+                else step_text_or_none(value, cap))
+        if text is None:
+            raise ValueError("bad step text shape")
+        return text
+
     head = (
-        ("title", lambda: str(item.get("title") or "").strip()),
-        ("what", lambda: str(item.get("what") or "").strip()),
-        ("assignee", lambda: str(item.get("assignee") or "").strip()),
-        ("risk", lambda: str(item.get("risk") or "low").strip()),
+        ("title", lambda: judged(item.get("title"), MAX_TITLE, optional=True)),
+        ("what", lambda: judged(item.get("what"), MAX_WHAT, optional=True)),
+        ("assignee", lambda: judged(item.get("assignee"), MAX_LABEL, optional=True)),
+        ("risk", lambda: judged(
+            item.get("risk") or "low", MAX_LABEL)),
     )
     for name, probe in head:
         value, error = _plan_probe(probe)
@@ -272,18 +295,18 @@ def _plan_one_step_facts(
         return fact, local
     fact["targets_is_list"] = isinstance(targets, list)
     if fact["targets_is_list"]:
-        fact["targets_all_str"] = all(
-            isinstance(t, str) for t in targets)
+        fact["targets_all_str"] = (
+            targets_or_none(targets) is not None)
     output = (
         ("bot_id", "bot_id_error",
-         lambda: str(item.get("bot_id") or "").strip()),
+         lambda: judged(item.get("bot_id"), MAX_LABEL, optional=True)),
         ("tool", "tool_error",
-         lambda: str(item.get("tool") or "").strip()),
+         lambda: judged(item.get("tool"), MAX_LABEL, optional=True)),
         ("expected_impact", "expected_error",
-         lambda: str(item.get("expected_impact") or "").strip()),
+         lambda: judged(item.get("expected_impact"), MAX_NOTE,
+                        optional=True)),
         ("targets", "targets_str_error",
-         lambda: [str(t) for t in targets]
-         if isinstance(targets, list) else []),
+         lambda: targets_or_none(targets) or []),
     )
     for name, error_key, probe in output:
         value, error = _plan_probe(probe)
@@ -291,20 +314,29 @@ def _plan_one_step_facts(
         if error:
             return fact, local
         local[name] = value
-    value, error = _plan_probe(
-        lambda: bool(item.get("reversible", True)))
+
+    def flag(key, default):
+        if key not in item:
+            return default
+        value = flag_or_none(item.get(key))
+        if value is None:
+            raise ValueError("bad step flag shape")
+        return value
+
+    value, error = _plan_probe(lambda: flag("reversible", True))
     fact["reversible_error"] = error
     fact["reversible_value"] = bool(value)
     if error:
         return fact, local
     value, error = _plan_probe(
-        lambda: str(item.get("rollback_note") or "").strip())
+        lambda: judged(item.get("rollback_note"), MAX_NOTE,
+                       optional=True))
     fact["rollback_error"] = error
     if error:
         return fact, local
     local["rollback_note"] = value
     value, error = _plan_probe(
-        lambda: bool(item.get("approval_required", False)))
+        lambda: flag("approval_required", False))
     fact["approval_error"] = error
     fact["approval_value"] = bool(value)
     return fact, local
@@ -327,8 +359,12 @@ def _validate_steps(raw: Any) -> List[Dict[str, Any]]:
         "validate", contract.GLOBAL_SPACE, params)
     error = verdict.get("error")
     if error:
-        raise _PLAN_STEP_ERROR_TYPES.get(error, ValueError)(
-            f"plan steps judgement: {error} in step data")
+        # Shape garbage is a client error with a code, never a
+        # raw exception escaping as a 500 (planner-check).
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "bad_step_shape",
+                    "message": "计划步骤形状不对，请检查每步的文字、目标和开关"})
     code = verdict.get("code")
     if code:
         index = verdict.get("index") or 0

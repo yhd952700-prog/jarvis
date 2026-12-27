@@ -125,17 +125,31 @@ class ExecutableAwareDecomposer:
         # moved with the judgement; Python keeps no copy); pass
         # ``{}`` to disable the input layer entirely
         # (capability-existence check only).
-        self._input_requirements = (
-            None if input_requirements is None
-            else {k: tuple(v) for k, v in input_requirements.items()}
-        )
+        if input_requirements is None:
+            self._input_requirements = None
+        else:
+            # Shape judgement (planner-check 20261226): a bare
+            # string requirement is ONE key, never split into
+            # characters; garbage refuses at wiring time.
+            from src.common.planner_value import requirements_or_none
+
+            judged = requirements_or_none(input_requirements)
+            if judged is None:
+                raise PlannerContractError([], goal_id=None)
+            self._input_requirements = {
+                k: tuple(v) for k, v in judged.items()}
         # A provider is preferred over a frozen set: the tool registry can gain
         # capabilities after wiring, and a stale snapshot would reject work that
         # became executable.
         if capability_provider is not None:
             self._provider: Optional[Callable[[], Iterable[str]]] = capability_provider
         elif available_capabilities is not None:
-            frozen = set(available_capabilities)
+            from src.common.planner_value import labels_or_none
+
+            labels = labels_or_none(available_capabilities)
+            if labels is None:
+                raise PlannerContractError([], goal_id=None)
+            frozen = set(labels)
 
             def _frozen() -> Iterable[str]:
                 return frozen
@@ -173,7 +187,10 @@ class ExecutableAwareDecomposer:
         if self._provider is None:
             return set()
         try:
-            return set(self._provider())
+            from src.common.planner_value import labels_or_none
+
+            labels = labels_or_none(self._provider())
+            return set(labels) if labels is not None else set()
         except Exception:
             # A broken introspection must not be read as "nothing is executable"
             # (that would reject every goal). Fail open on *introspection* only;
@@ -194,13 +211,25 @@ class ExecutableAwareDecomposer:
         # passing verdict is fabricated locally.
         from src.dual_engine import planner_contract as contract
 
+        if tasks is None:
+            tasks = []
+        if not isinstance(tasks, (list, tuple)):
+            raise PlannerContractError(
+                [], goal_id=getattr(goal, "id", None))
+        from src.common.planner_value import (
+            present_keys_or_none, step_text_or_none)
+
         task_facts = []
-        for t in (tasks or []):
-            inputs = getattr(t, "inputs", None) or {}
+        for t in tasks:
+            present = present_keys_or_none(
+                getattr(t, "inputs", None))
+            if present is None:
+                raise PlannerContractError(
+                    [], goal_id=getattr(goal, "id", None))
             task_facts.append({
-                "capability_id": getattr(t, "capability_id", None),
-                "present_keys": sorted(
-                    str(k) for k, v in inputs.items() if v),
+                "capability_id": step_text_or_none(
+                    getattr(t, "capability_id", None), 200),
+                "present_keys": present,
             })
         verdict = contract.default_client().call(
             "validate",
