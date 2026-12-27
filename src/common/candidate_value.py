@@ -16,6 +16,8 @@ from typing import Any, Optional
 from src.common.catalog_value import label_or_none
 
 MAX_CANDIDATES = 256
+MAX_SCAN = 65_536
+MAX_PRICE = 1_000_000.0
 MAX_TEXT = 200_000
 _PRICE_SOURCES = ("registry", "catalog_proxy", "unknown")
 
@@ -50,8 +52,13 @@ def price_or_none(value: Any) -> Optional[float]:
     """Exact finite non-negative price; garbage reads unknown."""
     if type(value) not in (int, float):
         return None
+    # candidate-check: a huge int overflows float() and an
+    # astronomical price distorts cheapest/reference/savings;
+    # both read unknown, never crash or fake a price.
+    if value < 0 or value > MAX_PRICE:
+        return None
     price = float(value)
-    if not math.isfinite(price) or price < 0:
+    if not math.isfinite(price):
         return None
     return price
 
@@ -72,7 +79,10 @@ def judged_candidate(value: Any) -> Optional[dict]:
         "model_id": model_id,
         "model_name": model_name,
         "price_per_1k_tokens": price_or_none(value.get("price_per_1k_tokens")),
-        "price_source": source if source in _PRICE_SOURCES else "unknown",
+        # exact text only: an evil str __eq__ must not crash the
+        # judgement or ride an arbitrary source through the pool.
+        "price_source": source if type(source) is str
+        and source in _PRICE_SOURCES else "unknown",
     }
 
 
@@ -81,7 +91,7 @@ def judged_pool(value: Any) -> list:
         return []
     out: list = []
     seen: set = set()
-    for item in value[:MAX_CANDIDATES * 4]:
+    for item in value[:MAX_SCAN]:
         candidate = judged_candidate(item)
         if candidate is None or candidate["model_id"] in seen:
             continue
@@ -92,6 +102,6 @@ def judged_pool(value: Any) -> list:
     return out
 
 
-__all__ = ["MAX_CANDIDATES", "enabled_flag", "stored_enabled",
+__all__ = ["MAX_CANDIDATES", "MAX_SCAN", "MAX_PRICE", "enabled_flag", "stored_enabled",
            "path_or_none", "text_or_empty", "price_or_none",
            "judged_candidate", "judged_pool"]

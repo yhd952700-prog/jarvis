@@ -78,6 +78,8 @@ def set_auto_pick_settings(enabled: bool, path: Optional[str] = None) -> Dict[st
     target = path_or_none(path) if path is not None else default_settings_path()
     if target is None:
         raise ValueError("invalid settings path")
+    if os.path.isdir(target):
+        raise ValueError("invalid settings path")
     payload = {"enabled": enabled_flag(enabled)}
     directory = os.path.dirname(os.path.abspath(target))
     with _SETTINGS_LOCK:
@@ -124,8 +126,11 @@ def _discover_candidates() -> List[Dict[str, Any]]:
     except Exception:  # noqa: BLE001 - 配置中心故障退回静态目录
         logger.warning("auto_pick: model config store unavailable", exc_info=True)
         profiles = {}
-    values = list(profiles.values())[:MAX_CANDIDATES] if type(profiles) is dict else []
+    values = list(profiles.values()) if type(profiles) is dict else []
+    seen_ids: set = set()
     for profile in values:
+        if len(candidates) >= MAX_CANDIDATES:
+            break
         try:
             raw_id, raw_name = profile.model_id, profile.model_name
         except Exception:  # noqa: BLE001 - evil profile shape, skip row
@@ -134,9 +139,13 @@ def _discover_candidates() -> List[Dict[str, Any]]:
             continue
         model_id = label_or_none(raw_id)
         model_name = label_or_none(raw_name)
-        if model_id is None or model_name is None:
+        if model_id is None or model_name is None or model_id in seen_ids:
             continue
-        price = price_or_none(_registry_price(model_name))
+        seen_ids.add(model_id)
+        try:
+            price = price_or_none(_registry_price(model_name))
+        except Exception:  # noqa: BLE001 - price failure = unknown row
+            price = None
         candidates.append(
             {
                 "model_id": model_id,
@@ -160,9 +169,13 @@ def _discover_candidates() -> List[Dict[str, Any]]:
             if type(raw_id) is not str or type(raw_name) is not str:
                 continue
             model_id, model_name = label_or_none(raw_id), label_or_none(raw_name)
-            if model_id is None or model_name is None:
+            if model_id is None or model_name is None or model_id in seen_ids:
                 continue
-            price = price_or_none(_registry_price(model_name))
+            seen_ids.add(model_id)
+            try:
+                price = price_or_none(_registry_price(model_name))
+            except Exception:  # noqa: BLE001 - price failure = unknown row
+                price = None
             if price is None:
                 price = price_or_none(raw_cost)
                 source = "catalog_proxy" if price is not None else "unknown"
@@ -191,7 +204,7 @@ def _discover_default(candidates: List[Dict[str, Any]]) -> Optional[Dict[str, An
         from src.ai.model_config import get_model_config_store
 
         records = get_model_config_store().list_models()
-        rows = records[:MAX_CANDIDATES] if type(records) in (list, tuple) else []
+        rows = records if type(records) in (list, tuple) else []
         default = next((r for r in rows if type(r) is dict and stored_enabled(r.get("is_default"))), None)
         if default is not None:
             raw_id, raw_name = default.get("id"), default.get("model")
