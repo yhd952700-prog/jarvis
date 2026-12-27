@@ -57,6 +57,9 @@ class _Locator:
         pass
 
     def evaluate(self, js):
+        if "autocomplete" in js:  # field-meta JS returns a dict
+            return {"tag": "input", "type": "text", "autocomplete": "",
+                    "name": "", "id": "", "label": "", "placeholder": ""}
         return False  # not a submit control
 
     def evaluate_all(self, js):
