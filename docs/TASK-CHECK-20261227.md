@@ -53,3 +53,35 @@ residual_report 执行前后 diff，失败不删源、不半删。证据包
 
 未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、
 生产存量库实盘计数。
+
+## 续批 b：双引擎任务契约残留面
+
+范围：`task_dimensions` + `task_priority_judgement` 契约
+（envelope/build/unwrap/transport/sidecar）+ verdict 解码 +
+judge_* 提取；tasks_api（首批）、草稿、台账核心未重做，
+探针先实证。判定扩唯一权威 `src/common/task_value.py`
+（委托 `failure_value`，不另立副本）。
+
+1. envelope 容器 space repr（含 secret）进 IPC、天文长度照收。
+   现只认有界单 token，垃圾读 global_legacy。
+2. build 容器 method unhashable 崩、裸串 params 崩、secret 键
+   params 原样进请求。现判定 fail-closed 不回吐，secret 键丢弃。
+3. unwrap 非映射 response/error 崩，容器 error name/message
+   repr 进抛错；priority 拒绝 params secret 原样骑行。现全判定。
+4. 非 callable transport、transport/sidecar 异常原文回吐、
+   非映射 sidecar outcome 崩、容器 space/method 骑行。现只留
+   类型名，malformed fail-closed。
+5. verdict 解码：容器/垃圾数字 float() 崩、篡改计数照收、
+   缺键 KeyError、容器 error unhashable 崩。现计数/数字判定
+   （TS roundDecimal 数字串编码保留、垃圾串读 None）。
+6. judge_* 提取：非 dict 任务行崩整表、容器 status/space/
+   assignee repr 当分组键回前端。现坏行读空、键判定读
+   unknown/no_space/unassigned。
+
+验证：守卫先红 5 后绿 5（`tests/test_task_check_b_guards.py`）；
+回归 task-check 首批+双引擎 dimensions/priority 共 18 passed
+（`--noconftest` 高载标注，终态以 CI 为准）；ruff F,E9 净。
+存量坏行只清洗不回写不删（Hughes 已批删，须备份+清单+
+CI 绿轮，本线未删；任务表六件破坏性改动未执行）。
+未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、
+真 sidecar 判定。

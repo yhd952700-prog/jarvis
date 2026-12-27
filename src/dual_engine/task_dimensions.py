@@ -95,8 +95,8 @@ class TaskDimensionsRefusalError(TaskDimensionsContractError):
 
 def envelope_space_id(space_id: Any) -> str:
     """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    from src.common.task_value import task_contract_space
+    return task_contract_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -105,28 +105,34 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    from src.common.task_value import (
+        task_contract_method, task_contract_params)
+    judged_method = task_contract_method(method, METHODS)
+    if judged_method is None:
         raise TaskDimensionsContractError(
-            f"unknown task dimensions method: {method}")
+            "unknown task dimensions method")
+    judged_params = task_contract_params(params)
+    if judged_params is None:
+        raise TaskDimensionsContractError(
+            "task dimensions params must be a mapping")
     return {
-        "method": method,
+        "method": judged_method,
         "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
+    from src.common.task_value import task_contract_error_parts
+    if isinstance(response, Mapping) and response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(
-        error.get("message") or "task dimensions core refused")
-    reason = error.get("reason")
-    if name == "TaskDimensionsCoreError" \
-            and isinstance(reason, str) and reason:
-        raise TaskDimensionsRefusalError(reason, message)
-    raise TaskDimensionsContractError(f"{name}: {message}")
+    error = response.get("error") if isinstance(response, Mapping) else None
+    parts = task_contract_error_parts(
+        error, "task dimensions core refused")
+    if parts["name"] == "TaskDimensionsCoreError" and parts["reason"]:
+        raise TaskDimensionsRefusalError(parts["reason"], parts["message"])
+    raise TaskDimensionsContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class TaskDimensionsClient:
@@ -147,8 +153,8 @@ class TaskDimensionsClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"task dimensions sidecar unavailable: {exc}"
-            ) from exc
+                "task dimensions sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -160,7 +166,12 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        from src.common.task_value import (
+            task_contract_error_parts, task_contract_method,
+            task_contract_params, task_contract_space)
+        space_id = task_contract_space(
+            request.get("space_id")) if isinstance(request, Mapping) else None
+        space_id = space_id or ""
         if not space_id:
             raise SidecarUnavailableError(
                 "task dimensions op has no IPC envelope "
@@ -171,8 +182,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "metrics.task_dimensions",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": task_contract_method(
+                        request.get("method"), METHODS) or "",
+                    "payload": task_contract_params(
+                        request.get("params")) or {},
                 },
                 space_id=space_id,
             )
@@ -182,13 +195,17 @@ def sidecar_transport(sidecar: Any) -> Transport:
                              message, re.S)
             if match and match.group(1) == \
                     "TaskDimensionsCoreError":
-                return {"ok": False, "error": {
+                return {"ok": False, "error": task_contract_error_parts({
                     "name": "TaskDimensionsCoreError",
                     "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "message": match.group(3)},
+                    "task dimensions core refused")}
             raise SidecarUnavailableError(
                 "task dimensions sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "task dimensions sidecar unavailable: malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -315,11 +332,15 @@ def _error_classes() -> dict[str, type[Exception]]:
 
 
 def _raise_verdict_error(verdict: dict[str, Any]) -> None:
-    error = verdict.get("error")
+    from src.common.task_value import task_mapping, task_text
+    verdict = task_mapping(verdict)
+    error = task_text(verdict.get("error"), 128)
+    if verdict.get("error") and not error:
+        raise ValueError("task dimensions failed")
     if error:
         raise _error_classes().get(error, ValueError)(
-            verdict.get("message")
-            or f"task dimensions failed: {error}")
+            task_text(verdict.get("message"))
+            or "task dimensions failed")
 
 
 def _percentile_outcome(values: Any, percent: int) -> dict[str, Any]:
@@ -333,7 +354,7 @@ def _percentile_outcome(values: Any, percent: int) -> dict[str, Any]:
         return {"t": "value", "v": percentile(values, percent)}
     except Exception as exc:  # refusal fact, surfaced by verdict
         return {"t": "error", "class": type(exc).__name__,
-                "message": str(exc)}
+                "message": type(exc).__name__}
 
 
 def _cycle_outcomes(cycles: list[float]) -> dict[str, Any]:
@@ -354,31 +375,36 @@ def _hours_fact(hours: float | None) -> Any:
 
 
 def _decode(value: Any) -> float | None:
-    return None if value is None else float(value)
+    from src.common.task_value import task_number_or_none
+    return task_number_or_none(value)
 
 
 def _decode_completion(verdict: dict[str, Any]) -> dict[str, Any]:
+    from src.common.task_value import task_count, task_mapping
+    verdict = task_mapping(verdict)
     return {
-        "total": verdict["total"],
-        "completed": verdict["completed"],
-        "failed": verdict["failed"],
-        "cancelled": verdict["cancelled"],
-        "terminal": verdict["terminal"],
-        "open": verdict["open"],
+        "total": task_count(verdict.get("total")),
+        "completed": task_count(verdict.get("completed")),
+        "failed": task_count(verdict.get("failed")),
+        "cancelled": task_count(verdict.get("cancelled")),
+        "terminal": task_count(verdict.get("terminal")),
+        "open": task_count(verdict.get("open")),
         "completion_rate_terminal": _decode(
-            verdict["completion_rate_terminal"]),
+            verdict.get("completion_rate_terminal")),
         "completion_rate_all": _decode(
-            verdict["completion_rate_all"]),
+            verdict.get("completion_rate_all")),
     }
 
 
 def _decode_cycle(verdict: dict[str, Any]) -> dict[str, Any]:
+    from src.common.task_value import task_count, task_mapping
+    verdict = task_mapping(verdict)
     return {
-        "sample": verdict["sample"],
-        "excluded_no_time": verdict["excluded_no_time"],
-        "p50_hours": _decode(verdict["p50_hours"]),
-        "p90_hours": _decode(verdict["p90_hours"]),
-        "mean_hours": _decode(verdict["mean_hours"]),
+        "sample": task_count(verdict.get("sample")),
+        "excluded_no_time": task_count(verdict.get("excluded_no_time")),
+        "p50_hours": _decode(verdict.get("p50_hours")),
+        "p90_hours": _decode(verdict.get("p90_hours")),
+        "mean_hours": _decode(verdict.get("mean_hours")),
     }
 
 
@@ -403,7 +429,10 @@ def _status_codes(statuses: list[Any], completed: str,
             codes.append(None)
     out: list[int] = []
     for status, code in zip(statuses, codes, strict=True):
-        is_open = status in open_set
+        try:
+            is_open = status in open_set
+        except TypeError:
+            is_open = False
         out.append(code if code is not None else (3 if is_open else 4))
     return out
 
@@ -412,7 +441,8 @@ def judge_completion(tasks: Any, completed: str, failed: str,
                      cancelled: str, open_set: Any) -> dict[str, Any]:
     """Completion verdict from the TS core. Fail closed."""
     len(tasks)  # deleted Python read total first
-    statuses = [task.get("status") for task in tasks]
+    from src.common.task_value import task_mapping
+    statuses = [task_mapping(task).get("status") for task in tasks]
     codes = _status_codes(statuses, completed, failed,
                           cancelled, open_set)
     verdict = default_client().call(
@@ -427,8 +457,9 @@ def judge_cycle(tasks: Any, cycle_hours: Any,
     Cycle eligibility is the stringified status equalling
     completed, exactly as the deleted Python tested it."""
     hours: list[float | None] = []
+    from src.common.task_value import task_key_text, task_mapping
     for task in tasks:
-        if str(task.get("status") or "") != completed:
+        if task_key_text(task_mapping(task).get("status"), "") != completed:
             continue
         hours.append(cycle_hours(task))
     cycles = [h for h in hours if h is not None]
@@ -437,6 +468,22 @@ def judge_cycle(tasks: Any, cycle_hours: Any,
         **_cycle_outcomes(cycles)})
     _raise_verdict_error(verdict)
     return _decode_cycle(verdict)
+
+
+def _distribution(verdict: Any, names: list[str]):
+    from src.common.task_value import task_count
+    rows = verdict.get("status_distribution") \
+        if isinstance(verdict, Mapping) else None
+    if not isinstance(rows, list):
+        return []
+    out = []
+    for row in rows:
+        if not isinstance(row, (list, tuple)) or len(row) != 2:
+            continue
+        index = task_count(row[0])
+        if index < len(names):
+            out.append((index, task_count(row[1])))
+    return out
 
 
 def judge_dimensions(tasks: Any, assignee_id: Any,
@@ -450,12 +497,14 @@ def judge_dimensions(tasks: Any, assignee_id: Any,
     status_keys: list[str] = []
     assignee_keys: list[str] = []
     space_keys: list[str] = []
+    from src.common.task_value import task_key_text, task_mapping
     for task in tasks:
-        status = task.get("status")
+        row = task_mapping(task)
+        status = row.get("status")
         statuses.append(status)
-        status_keys.append(str(status or "unknown"))
-        assignee_keys.append(assignee_id(task))
-        space_keys.append(str(task.get("space_id") or "") or "no_space")
+        status_keys.append(task_key_text(status, "unknown"))
+        assignee_keys.append(task_key_text(assignee_id(task), "unassigned"))
+        space_keys.append(task_key_text(row.get("space_id"), "no_space"))
 
     def index_rank(keys: list[str]) -> tuple[list[str], list[int], list[int]]:
         names: list[str] = []
@@ -543,21 +592,31 @@ def judge_dimensions(tasks: Any, assignee_id: Any,
         "space_groups": group_facts(space_idx, space_names),
     })
     _raise_verdict_error(verdict)
+    verdict = verdict if isinstance(verdict, Mapping) else {}
 
-    def groups(verdict_rows: list[dict[str, Any]], key: str,
+    def groups(verdict_rows: Any, key: str,
                names: list[str]) -> list[dict[str, Any]]:
-        return [{key: names[row["index"]],
-                 **_decode_completion(row),
-                 "cycle": _decode_cycle(row["cycle"])}
-                for row in verdict_rows]
+        from src.common.task_value import task_count, task_mapping
+        out = []
+        if not isinstance(verdict_rows, list):
+            return out
+        for raw in verdict_rows:
+            row = task_mapping(raw)
+            index = task_count(row.get("index"))
+            if index >= len(names):
+                continue
+            out.append({key: names[index],
+                        **_decode_completion(row),
+                        "cycle": _decode_cycle(row.get("cycle"))})
+        return out
 
     return {
         "status_distribution": {
             status_names[index]: count
-            for index, count in verdict["status_distribution"]},
-        "cycle": _decode_cycle(verdict["cycle"]),
+            for index, count in _distribution(verdict, status_names)},
+        "cycle": _decode_cycle(verdict.get("cycle")),
         "by_assignee": groups(
-            verdict["by_assignee"], "assignee_id", assignee_names),
+            verdict.get("by_assignee"), "assignee_id", assignee_names),
         "by_space": groups(
-            verdict["by_space"], "space_id", space_names),
+            verdict.get("by_space"), "space_id", space_names),
     }

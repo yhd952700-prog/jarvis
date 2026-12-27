@@ -22,8 +22,15 @@ from .registry_value import error_code_or_none, http_status_or_none
 __all__ = [
     "goal_http_parts",
     "owners_list",
+    "task_contract_error_parts",
+    "task_contract_method",
+    "task_contract_params",
+    "task_contract_space",
+    "task_count",
     "task_id_text",
+    "task_key_text",
     "task_mapping",
+    "task_number_or_none",
     "task_text",
 ]
 
@@ -67,3 +74,65 @@ def owners_list(principal: Any, subtree: Any,
     if extra:
         owners |= principals_or_empty(extra)
     return sorted(owners)
+
+
+# ── task-check-b 20261227: dual-engine task contracts ──
+# task_dimensions/task_priority envelope/build/unwrap/transport
+# echoed container reprs (secrets), crashed on unhashable method,
+# bare params, non-mapping response/outcome, and verdict decode
+# crashed/rode tampered counts. Judgement delegates to
+# failure_value; no second copy.
+
+def task_contract_space(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def task_contract_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def task_contract_params(value: Any) -> Optional[dict]:
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def task_contract_error_parts(error: Any, fallback: str) -> dict:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = fallback
+    return parts
+
+
+def task_count(value: Any) -> int:
+    """Tampered verdict count: real int only, clamped, else 0."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 0
+    return min(1000000000, max(0, value))
+
+
+def task_number_or_none(value: Any) -> Optional[float]:
+    """Finite real number only; bool/string/container/NaN -> None."""
+    import math
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        # TS roundDecimal verdict encoding: bounded numeric text.
+        text = value.strip()
+        if not text or len(text) > 64:
+            return None
+        try:
+            value = float(text)
+        except ValueError:
+            return None
+    if not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
+def task_key_text(value: Any, fallback: str) -> str:
+    """Bounded grouping key; container/garbage reads fallback."""
+    return task_text(value, 128) or fallback

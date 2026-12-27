@@ -103,8 +103,8 @@ class TaskPriorityRefusalError(TaskPriorityContractError):
 
 def envelope_space_id(space_id: Any) -> str:
     """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    from src.common.task_value import task_contract_space
+    return task_contract_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -113,27 +113,37 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    from src.common.task_value import (
+        task_contract_method, task_contract_params)
+    judged_method = task_contract_method(method, METHODS)
+    if judged_method is None:
         raise TaskPriorityContractError(
-            f"unknown task_priority method: {method}")
+            "unknown task_priority method")
+    judged_params = task_contract_params(params)
+    if judged_params is None:
+        raise TaskPriorityContractError(
+            "task_priority params must be a mapping")
     return {
-        "method": method,
+        "method": judged_method,
         "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
+    from src.common.task_value import (
+        task_contract_error_parts, task_contract_params, task_mapping)
+    if isinstance(response, Mapping) and response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "task_priority core refused")
-    reason = error.get("reason")
-    if name == "TaskPriorityCoreError" \
-            and isinstance(reason, str) and reason:
-        raise TaskPriorityRefusalError(reason, message, error.get("params"))
-    raise TaskPriorityContractError(f"{name}: {message}")
+    error = response.get("error") if isinstance(response, Mapping) else None
+    parts = task_contract_error_parts(
+        error, "task_priority core refused")
+    if parts["name"] == "TaskPriorityCoreError" and parts["reason"]:
+        raise TaskPriorityRefusalError(
+            parts["reason"], parts["message"],
+            task_contract_params(task_mapping(error).get("params")) or {})
+    raise TaskPriorityContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class TaskPriorityClient:
@@ -154,8 +164,8 @@ class TaskPriorityClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"task_priority sidecar unavailable: {exc}"
-            ) from exc
+                "task_priority sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -167,7 +177,12 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        from src.common.task_value import (
+            task_contract_error_parts, task_contract_method,
+            task_contract_params, task_contract_space)
+        space_id = task_contract_space(
+            request.get("space_id")) if isinstance(request, Mapping) else None
+        space_id = space_id or ""
         if not space_id:
             raise SidecarUnavailableError(
                 "task_priority op has no IPC envelope "
@@ -178,8 +193,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "task.priority",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": task_contract_method(
+                        request.get("method"), METHODS) or "",
+                    "payload": task_contract_params(
+                        request.get("params")) or {},
                 },
                 space_id=space_id,
             )
@@ -189,13 +206,17 @@ def sidecar_transport(sidecar: Any) -> Transport:
                              message, re.S)
             if match and match.group(1) == \
                     "TaskPriorityCoreError":
-                return {"ok": False, "error": {
+                return {"ok": False, "error": task_contract_error_parts({
                     "name": "TaskPriorityCoreError",
                     "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "message": match.group(3)},
+                    "task_priority core refused")}
             raise SidecarUnavailableError(
                 "task_priority sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "task_priority sidecar unavailable: malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -306,5 +327,9 @@ def judge(
 ) -> dict[str, Any]:
     """One judgement call to the TS core. Fail closed;
     no verdict is fabricated locally."""
-    return default_client().call(
-        method, GLOBAL_SPACE, dict(params or {}))
+    from src.common.task_value import task_contract_params
+    judged = task_contract_params(params)
+    if judged is None:
+        raise TaskPriorityContractError(
+            "task_priority params must be a mapping")
+    return default_client().call(method, GLOBAL_SPACE, judged)
