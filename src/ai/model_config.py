@@ -1406,30 +1406,61 @@ class ModelConfigStore:
     # 写
     # ------------------------------------------------------------------ #
     @staticmethod
-    def _validate(payload: Dict[str, Any], *, require_key: bool) -> None:
-        provider = str(payload.get("provider") or "").strip().lower()
+    def _validate(payload: Dict[str, Any], *, require_key: bool) -> Dict[str, Any]:
+        """Write-surface shape judgement (catalog-check-b 20261226).
+
+        Shapes via src.common.catalog_value: containers are never
+        str()-ified into repr names, a written "false" never enables
+        or claims default, base_url must be a real http(s) URL with
+        a host and no embedded credentials. Returns judged values;
+        callers write only those.
+        """
+        from src.common.catalog_value import (
+            base_url_or_none,
+            flag_or_none,
+            label_or_none,
+            timeout_or_none,
+        )
+
+        if not isinstance(payload, dict):
+            raise ModelConfigError(400, "模型配置必须是对象")
+        provider_raw = payload.get("provider")
+        provider = (provider_raw.strip().lower()
+                    if isinstance(provider_raw, str) else "")
         if provider not in SUPPORTED_PROVIDERS:
             raise ModelConfigError(
                 400,
                 f"不支持的服务商类型：{provider or '(空)'}；"
                 f"可选：{', '.join(SUPPORTED_PROVIDERS)}",
             )
-        if not str(payload.get("name") or "").strip():
-            raise ModelConfigError(400, "名称不能为空")
-        if len(str(payload["name"]).strip()) > 64:
-            raise ModelConfigError(400, "名称最长 64 个字符")
-        if not str(payload.get("model") or "").strip():
-            raise ModelConfigError(400, "模型名不能为空")
-        base_url = payload.get("base_url")
-        if base_url and not str(base_url).startswith(("http://", "https://")):
-            raise ModelConfigError(400, "base_url 必须以 http:// 或 https:// 开头")
-        timeout = payload.get("timeout", 120.0)
-        try:
-            timeout = float(timeout)
-        except (TypeError, ValueError) as exc:
-            raise ModelConfigError(400, "timeout 必须是数字（秒）") from exc
-        if not 1 <= timeout <= 600:
-            raise ModelConfigError(400, "timeout 必须在 1–600 秒之间")
+        name = label_or_none(payload.get("name"), 64)
+        if name is None:
+            raise ModelConfigError(400, "名称不能为空、最长 64 个字符且不能含控制字符")
+        model = label_or_none(payload.get("model"), 128)
+        if model is None:
+            raise ModelConfigError(400, "模型名不能为空、最长 128 个字符且不能含控制字符")
+        base_url = base_url_or_none(payload.get("base_url"))
+        if base_url is None:
+            raise ModelConfigError(
+                400, "base_url 必须是带主机名的 http:// 或 https:// 地址，且不能内嵌账号密码")
+        timeout = timeout_or_none(payload.get("timeout", 120.0))
+        if timeout is None:
+            raise ModelConfigError(400, "timeout 必须是 1–600 秒之间的数字")
+        judged: Dict[str, Any] = {
+            "name": name, "provider": provider, "model": model,
+            "base_url": base_url or None, "timeout": timeout,
+        }
+        for flag in ("enabled", "is_default"):
+            if flag in payload and payload[flag] is not None:
+                value = flag_or_none(payload[flag])
+                if value is None:
+                    raise ModelConfigError(400, f"{flag} 必须是 true 或 false")
+                judged[flag] = value
+        if "owner_principal" in payload and payload["owner_principal"] is not None:
+            owner = label_or_none(payload["owner_principal"], 64)
+            if owner is None and str(payload["owner_principal"]).strip():
+                raise ModelConfigError(400, "归属账号格式不正确")
+            judged["owner_principal"] = owner or ""
         # Key 形态在此统一收口：写库、拼 Authorization、测试连接都从这里过，
         # 避免"入库时带空格 → 请求头非法 → 用户以为 Key 填错"。
         raw_key = payload.get("api_key")
@@ -1438,6 +1469,7 @@ class ModelConfigStore:
                 normalize_api_key(raw_key)
             except ApiKeyFormatError as exc:
                 raise ModelConfigError(400, str(exc)) from exc
+        return judged
 
     def create(
         self,
@@ -1446,13 +1478,21 @@ class ModelConfigStore:
         *,
         owner_principal: Optional[str] = None,
     ) -> Dict[str, Any]:
-        self._validate(payload, require_key=False)
+        judged = self._validate(payload, require_key=False)
         import uuid as _uuid
 
         model_id = _uuid.uuid4().hex[:12]
         now = _now_iso()
-        owner = str(owner_principal or payload.get("owner_principal") or "")
-        if payload.get("is_default"):
+        if owner_principal is not None:
+            from src.common.catalog_value import label_or_none
+
+            owner = label_or_none(owner_principal, 64)
+            if owner is None and str(owner_principal).strip():
+                raise ModelConfigError(400, "归属账号格式不正确")
+            owner = owner or ""
+        else:
+            owner = judged.get("owner_principal", "")
+        if judged.get("is_default"):
             # 新建模型还没经过「测试连接」，不能直接占默认位；否则界面上写着
             # "默认"，实际一调用就失败。先保存、测通，再设为默认。
             raise ModelConfigError(
@@ -1480,15 +1520,15 @@ class ModelConfigStore:
                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         model_id,
-                        str(payload["name"]).strip(),
-                        str(payload["provider"]).strip().lower(),
-                        str(payload["model"]).strip(),
-                        payload.get("base_url") or None,
+                        judged["name"],
+                        judged["provider"],
+                        judged["model"],
+                        judged["base_url"],
                         credential_ref,
                         owner,
-                        float(payload.get("timeout", 120.0)),
+                        judged["timeout"],
                         is_default,
-                        1 if payload.get("enabled", True) else 0,
+                        1 if judged.get("enabled", True) else 0,
                         now,
                         now,
                     ),
@@ -1507,6 +1547,8 @@ class ModelConfigStore:
         # 读-改-写必须在同一把锁内完成：两个窗口同时改同一个模型的不同字段时，
         # 若在读与写之间插入另一次更新，后写者会把先写者的字段整行覆盖回去
         # （典型 lost update）。这里把读取挪进锁内，SQLite 层也只有一个写者。
+        if not isinstance(payload, dict):
+            raise ModelConfigError(400, "模型配置必须是对象")
         with self._lock:
             current = self.get_public(model_id)
             merged = {
@@ -1516,21 +1558,24 @@ class ModelConfigStore:
                 "base_url": payload.get("base_url", current["base_url"]),
                 "timeout": payload.get("timeout", current["timeout"]),
                 "api_key": payload.get("api_key"),
+                "enabled": payload.get("enabled"),
+                "is_default": payload.get("is_default"),
+                "owner_principal": payload.get("owner_principal"),
             }
-            self._validate(merged, require_key=False)
+            judged = self._validate(merged, require_key=False)
             conn = self._connect()
             now = _now_iso()
-            wants_default = payload.get("is_default")
-            enabled = payload.get("enabled")
+            wants_default = judged.get("is_default")
+            enabled = judged.get("enabled")
             raw_key = None
             if payload.get("api_key") and not is_masked_placeholder(payload["api_key"]):
                 raw_key = normalize_api_key(payload["api_key"])
             # 改了密钥/协议/模型名/地址，之前的"测通"就不再代表这套配置能用了。
             material_change = bool(
                 raw_key
-                or merged["provider"].strip().lower() != current["provider"]
-                or merged["model"].strip() != current["model"]
-                or (merged["base_url"] or None) != (current["base_url"] or None)
+                or judged["provider"] != current["provider"]
+                or judged["model"] != current["model"]
+                or judged["base_url"] != (current["base_url"] or None)
             )
             if wants_default and material_change:
                 raise ModelConfigError(
@@ -1553,11 +1598,11 @@ class ModelConfigStore:
                 "updated_at = ?",
             ]
             params: List[Any] = [
-                merged["name"].strip(),
-                merged["provider"].strip().lower(),
-                merged["model"].strip(),
-                merged["base_url"] or None,
-                float(merged["timeout"]),
+                judged["name"],
+                judged["provider"],
+                judged["model"],
+                judged["base_url"],
+                judged["timeout"],
                 now,
             ]
             if material_change:
@@ -1570,8 +1615,8 @@ class ModelConfigStore:
                     "PRAGMA table_info(ai_model_configs)")}
                 if "api_key_enc" in cols:
                     sets.append("api_key_enc = NULL")
-            if "owner_principal" in payload and payload["owner_principal"] is not None:
-                params.append(str(payload["owner_principal"]))
+            if "owner_principal" in judged:
+                params.append(judged["owner_principal"])
                 sets.append("owner_principal = ?")
             if enabled is not None:
                 params.append(1 if enabled else 0)

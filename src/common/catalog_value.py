@@ -127,3 +127,58 @@ def base_url_or_none(value: Any) -> Optional[str]:
     if parsed.username or parsed.password:
         return None
     return text
+
+
+def flag_or_none(value: Any) -> Optional[bool]:
+    """Write-surface flag: only real bool / int 0/1 judge.
+
+    A written ``"false"`` must never enable a model or claim the
+    default slot (bool() truth); garbage reads None so the caller
+    rejects the write instead of guessing.
+    """
+    if value is True or (type(value) is int and value == 1):
+        return True
+    if value is False or (type(value) is int and value == 0):
+        return False
+    return None
+
+
+def timeout_or_none(value: Any, low: float = 1.0,
+                    high: float = 600.0) -> Optional[float]:
+    """Write-surface timeout seconds: real finite number in range.
+
+    ``True`` is not 1 second and ``"30"`` is not a number the store
+    may silently coerce; garbage reads None (caller rejects).
+    """
+    if type(value) not in (int, float):
+        return None
+    out = float(value)
+    if out != out or out in (float("inf"), float("-inf")):
+        return None
+    if not low <= out <= high:
+        return None
+    return out
+
+
+def preset_row_or_none(item: Any) -> Optional[dict]:
+    """Custom vendor preset row: judged shape or None (skip/reject).
+
+    id/label must be bounded single-line labels and base_url a real
+    http(s) URL without credentials; a stored ``javascript:`` row or
+    list label must never ride into the preset payload or crash it.
+    model/hint garbage reads empty, never repr.
+    """
+    if not isinstance(item, dict):
+        return None
+    pid = label_or_none(item.get("id"), 64)
+    label = label_or_none(item.get("label"), 128)
+    base_url = base_url_or_none(item.get("base_url"))
+    if pid is None or label is None or not base_url:
+        return None
+    return {
+        "id": pid,
+        "label": label,
+        "base_url": base_url,
+        "model": label_or_empty(item.get("model"), 128),
+        "hint": label_or_empty(item.get("hint"), 512),
+    }

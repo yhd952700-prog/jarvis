@@ -318,12 +318,14 @@ def _migrate_legacy_presets(store) -> None:
     if not isinstance(data, list):
         logger.warning("custom vendor presets file %s is not a list", path)
         return
+    from src.common.catalog_value import preset_row_or_none
+
     for item in data:
-        if isinstance(item, dict) and item.get("id"):
-            store.insert_custom_preset(
-                {str(k): (None if v is None else str(v))
-                 for k, v in item.items()},
-                ignore_existing=True)
+        # catalog-check-b: legacy overlay rows are judged, never
+        # str()-ified into repr ids/labels; bad rows are skipped.
+        row = preset_row_or_none(item)
+        if row is not None:
+            store.insert_custom_preset(row, ignore_existing=True)
 
 
 def load_custom_presets() -> List[Dict[str, Optional[str]]]:

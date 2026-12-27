@@ -35,6 +35,7 @@ from src._time import utc_now_iso_aware as utc_now_iso
 from src.common.data_paths import hidden_repo_store_path
 from src.common.json_codec import dumps_json
 from src.common.json_codec import loads_or as _loads
+from src.common.catalog_value import enabled_or_false, preset_row_or_none
 from src.common.close_context import CloseContextMixin
 from src.common.sqlite_store import SqliteCloseMixin
 
@@ -276,7 +277,7 @@ class ModelHubStore(SqliteCloseMixin, CloseContextMixin):
         values = (
             row["provider_id"], row["display_name"], row["adapter_type"],
             row["protocol"], row.get("base_url"), row["auth_kind"],
-            1 if row.get("is_mock") else 0, row.get("status", "not_connected"),
+            1 if enabled_or_false(row.get("is_mock")) else 0, row.get("status", "not_connected"),
             dumps_json(row["oauth_config"]) if row.get("oauth_config") is not None else None,
             dumps_json(row["last_error"]) if row.get("last_error") is not None else None,
             row["created_at"], row["updated_at"],
@@ -330,7 +331,8 @@ class ModelHubStore(SqliteCloseMixin, CloseContextMixin):
             if key in json_fields:
                 value = dumps_json(value) if value is not None else None
             elif key in bool_fields:
-                value = 1 if value else 0
+                # catalog-check-b: a written "false" never enables.
+                value = 1 if enabled_or_false(value) else 0
             sets.append(f"{key} = ?")
             params.append(value)
         if not sets:
@@ -350,19 +352,30 @@ class ModelHubStore(SqliteCloseMixin, CloseContextMixin):
                 "SELECT preset_id, label, base_url, model, hint "
                 "FROM custom_vendor_presets ORDER BY created_at, preset_id"
             ).fetchall()
-        return [{"id": r["preset_id"], "label": r["label"],
+        # catalog-check-b: stored bad rows are skipped, never crash
+        # or ride a javascript:/userinfo endpoint into the payload.
+        out = []
+        for r in rows:
+            row = preset_row_or_none(
+                {"id": r["preset_id"], "label": r["label"],
                  "base_url": r["base_url"], "model": r["model"],
-                 "hint": r["hint"]} for r in rows]
+                 "hint": r["hint"]})
+            if row is not None:
+                out.append(row)
+        return out
 
     def insert_custom_preset(self, item: Dict[str, Any], *,
                              ignore_existing: bool = False) -> None:
+        row = preset_row_or_none(item)
+        if row is None:
+            raise ValueError("custom preset shape is invalid")
         verb = "INSERT OR IGNORE" if ignore_existing else "INSERT"
         self._execute(
             f"{verb} INTO custom_vendor_presets "
             "(preset_id, label, base_url, model, hint, created_at) "
             "VALUES (?, ?, ?, ?, ?, ?)",
-            (str(item["id"]), item.get("label"), item.get("base_url"),
-             item.get("model"), item.get("hint"), utc_now_iso()),
+            (row["id"], row["label"], row["base_url"],
+             row["model"], row["hint"], utc_now_iso()),
         )
 
     def _global_pk(self, column):
@@ -395,7 +408,8 @@ class ModelHubStore(SqliteCloseMixin, CloseContextMixin):
     def insert_account(self, row: Dict[str, Any]) -> Dict[str, Any]:
         values = (
             row["account_id"], row["provider_id"], row["label"],
-            row["credential_ref"], 1 if row.get("credential_present") else 0,
+            row["credential_ref"],
+            1 if enabled_or_false(row.get("credential_present")) else 0,
             row.get("space_id"), row.get("company_id"), row.get("agent_id"),
             row["created_at"], row["updated_at"],
         )
@@ -433,7 +447,8 @@ class ModelHubStore(SqliteCloseMixin, CloseContextMixin):
             dumps_json(row.get("capabilities") or {}),
             row.get("capability_source", "unknown"), row.get("context_length"),
             dumps_json(row["pricing"]) if row.get("pricing") is not None else None,
-            1 if row.get("enabled", True) else 0, row.get("source", "manual"),
+            1 if enabled_or_false(row.get("enabled", True)) else 0,
+            row.get("source", "manual"),
             row["created_at"], row["updated_at"],
         )
         self._execute(
