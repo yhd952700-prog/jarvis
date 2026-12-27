@@ -38,6 +38,10 @@ from src.common.profile_value import (
     system_prompt_or_empty,
     system_prompt_or_none)
 from src.common.singleton import LazySingleton
+from src.common.group_value import (
+    clean_group_chat_row, group_bot_id_or_none, group_chat_id_or_none,
+    group_flag_or_none, group_members_or_none, group_name_or_none,
+    group_owner_or_none, group_principals_or_empty)
 
 _log = logging.getLogger(__name__)
 
@@ -643,12 +647,7 @@ def _group_row(row: sqlite3.Row) -> Dict[str, Any]:
 
 
 def _chat_row(row: sqlite3.Row, member_ids: Sequence[str]) -> Dict[str, Any]:
-    data = dict(row)
-    data["archived"] = bool(data["archived"])
-    data["left"] = bool(data["left_group"])
-    del data["left_group"]
-    data["member_bot_ids"] = list(member_ids)
-    return data
+    return clean_group_chat_row(dict(row), list(member_ids))
 
 
 class WorkbenchStore:
@@ -1725,17 +1724,20 @@ class WorkbenchStore:
     def list_group_chats(
         self, principals: Sequence[str]
     ) -> List[Dict[str, Any]]:
+        judged = group_principals_or_empty(principals)
+        if not judged:
+            return []
         with self._lock, self._connect() as conn:
             rows = conn.execute(
                 "SELECT * FROM group_chats WHERE owner IN (%s)"
-                " ORDER BY created_at ASC" % ",".join("?" * len(principals)),
-                list(principals),
+                " ORDER BY created_at ASC LIMIT 1000" % ",".join("?" * len(judged)),
+                judged,
             ).fetchall()
             out: List[Dict[str, Any]] = []
             for row in rows:
                 members = conn.execute(
                     "SELECT bot_id FROM group_chat_members WHERE chat_id = ?"
-                    " ORDER BY joined_at ASC",
+                    " ORDER BY joined_at ASC LIMIT 1000",
                     (row["id"],),
                 ).fetchall()
                 out.append(
@@ -1746,18 +1748,22 @@ class WorkbenchStore:
     def get_group_chat(
         self, principals: Sequence[str], chat_id: str
     ) -> Optional[Dict[str, Any]]:
+        judged = group_principals_or_empty(principals)
+        judged_id = group_chat_id_or_none(chat_id)
+        if not judged or judged_id is None:
+            return None
         with self._lock, self._connect() as conn:
             row = conn.execute(
                 "SELECT * FROM group_chats WHERE id = ? AND owner IN (%s)"
-                % ",".join("?" * len(principals)),
-                [chat_id, *principals],
+                % ",".join("?" * len(judged)),
+                [judged_id, *judged],
             ).fetchone()
             if row is None:
                 return None
             members = conn.execute(
                 "SELECT bot_id FROM group_chat_members WHERE chat_id = ?"
-                " ORDER BY joined_at ASC",
-                (chat_id,),
+                " ORDER BY joined_at ASC LIMIT 1000",
+                (judged_id,),
             ).fetchall()
         return _chat_row(row, [member["bot_id"] for member in members])
 
@@ -1767,15 +1773,20 @@ class WorkbenchStore:
         name: str,
         member_bot_ids: Sequence[str],
     ) -> Dict[str, Any]:
+        judged_owner = group_owner_or_none(owner)
+        judged_name = group_name_or_none(name)
+        judged_members = group_members_or_none(member_bot_ids)
+        if judged_owner is None or judged_name is None or judged_members is None:
+            raise ValueError("invalid group chat")
         now = _now_iso()
         chat_id = f"chat-{uuid.uuid4().hex[:12]}"
         with self._lock, self._connect() as conn:
             conn.execute(
                 "INSERT INTO group_chats (id, owner, name, archived, left_group,"
                 " created_at, updated_at) VALUES (?, ?, ?, 0, 0, ?, ?)",
-                (chat_id, owner, name, now, now),
+                (chat_id, judged_owner, judged_name, now, now),
             )
-            for bot_id in dict.fromkeys(member_bot_ids):
+            for bot_id in judged_members:
                 if bot_id == JARVIS_ID:
                     continue
                 conn.execute(
@@ -1784,8 +1795,8 @@ class WorkbenchStore:
                     (chat_id, bot_id, now),
                 )
             conn.commit()
-        result = self.get_group_chat([owner], chat_id)
-        assert result is not None  # 刚创建的群聊一定能读到
+        result = self.get_group_chat([judged_owner], chat_id)
+        assert result is not None
         return result
 
     def update_group_chat(
@@ -1794,73 +1805,95 @@ class WorkbenchStore:
         chat_id: str,
         patch: Dict[str, Any],
     ) -> Optional[Dict[str, Any]]:
+        judged = group_principals_or_empty(principals)
+        judged_id = group_chat_id_or_none(chat_id)
+        if not judged or judged_id is None:
+            return None
+        if type(patch) is not dict:
+            return self.get_group_chat(judged, judged_id)
         sets: List[str] = []
         values: List[Any] = []
-        if patch.get("name") is not None:
+        if "name" in patch and patch["name"] is not None:
+            judged_name = group_name_or_none(patch["name"])
+            if judged_name is None:
+                return self.get_group_chat(judged, judged_id)
             sets.append("name = ?")
-            values.append(str(patch["name"]))
-        if patch.get("archived") is not None:
-            sets.append("archived = ?")
-            values.append(1 if patch["archived"] else 0)
-        if patch.get("left") is not None:
-            sets.append("left_group = ?")
-            values.append(1 if patch["left"] else 0)
+            values.append(judged_name)
+        for key, column in (("archived", "archived"), ("left", "left_group")):
+            if key in patch and patch[key] is not None:
+                flag = group_flag_or_none(patch[key])
+                if flag is None:
+                    return self.get_group_chat(judged, judged_id)
+                sets.append(f"{column} = ?")
+                values.append(1 if flag else 0)
         if not sets:
-            return self.get_group_chat(principals, chat_id)
+            return self.get_group_chat(judged, judged_id)
         sets.append("updated_at = ?")
         values.append(_now_iso())
         with self._lock, self._connect() as conn:
             cursor = conn.execute(
                 "UPDATE group_chats SET %s WHERE id = ? AND owner IN (%s)"
-                % (", ".join(sets), ",".join("?" * len(principals))),
-                [*values, chat_id, *principals],
+                % (", ".join(sets), ",".join("?" * len(judged))),
+                [*values, judged_id, *judged],
             )
             conn.commit()
             if cursor.rowcount == 0:
                 return None
-        return self.get_group_chat(principals, chat_id)
+        return self.get_group_chat(judged, judged_id)
 
     def add_group_chat_member(
         self, principals: Sequence[str], chat_id: str, bot_id: str
     ) -> Optional[Dict[str, Any]]:
-        if bot_id == JARVIS_ID:
-            return self.get_group_chat(principals, chat_id)
-        existing = self.get_group_chat(principals, chat_id)
-        if existing is None:
+        judged_id = group_chat_id_or_none(chat_id)
+        judged_bot = group_bot_id_or_none(bot_id)
+        if judged_id is None:
             return None
+        existing = self.get_group_chat(principals, judged_id)
+        if existing is None or judged_bot is None or judged_bot == JARVIS_ID:
+            return existing
         with self._lock, self._connect() as conn:
             conn.execute(
                 "INSERT OR IGNORE INTO group_chat_members"
                 " (chat_id, bot_id, joined_at) VALUES (?, ?, ?)",
-                (chat_id, bot_id, _now_iso()),
+                (judged_id, judged_bot, _now_iso()),
             )
             conn.commit()
-        return self.get_group_chat(principals, chat_id)
+        return self.get_group_chat(principals, judged_id)
 
     def remove_group_chat_member(
         self, principals: Sequence[str], chat_id: str, bot_id: str
     ) -> Optional[Dict[str, Any]]:
-        existing = self.get_group_chat(principals, chat_id)
-        if existing is None:
+        judged_id = group_chat_id_or_none(chat_id)
+        judged_bot = group_bot_id_or_none(bot_id)
+        if judged_id is None:
             return None
+        existing = self.get_group_chat(principals, judged_id)
+        if existing is None or judged_bot is None:
+            return existing
         with self._lock, self._connect() as conn:
             conn.execute(
                 "DELETE FROM group_chat_members WHERE chat_id = ? AND bot_id = ?",
-                (chat_id, bot_id),
+                (judged_id, judged_bot),
             )
             conn.commit()
-        return self.get_group_chat(principals, chat_id)
+        return self.get_group_chat(principals, judged_id)
 
     def delete_group_chat(self, principals: Sequence[str], chat_id: str) -> bool:
+        judged = group_principals_or_empty(principals)
+        judged_id = group_chat_id_or_none(chat_id)
+        if not judged or judged_id is None:
+            return False
         with self._lock, self._connect() as conn:
             cursor = conn.execute(
                 "DELETE FROM group_chats WHERE id = ? AND owner IN (%s)"
-                % ",".join("?" * len(principals)),
-                [chat_id, *principals],
+                % ",".join("?" * len(judged)),
+                [judged_id, *judged],
             )
-            conn.execute(
-                "DELETE FROM group_chat_members WHERE chat_id = ?", (chat_id,)
-            )
+            if cursor.rowcount > 0:
+                conn.execute(
+                    "DELETE FROM group_chat_members WHERE chat_id = ?",
+                    (judged_id,),
+                )
             conn.commit()
             return cursor.rowcount > 0
 

@@ -38,7 +38,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from fastapi import (APIRouter, Depends, File, Header, HTTPException, Query,
                      Request, UploadFile)
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 from ..common.input_guard import normalize_required_text, reject_unsafe_text
 from ..common.profile_value import AVATAR_SHAPES
@@ -288,7 +288,17 @@ class GroupPatchRequest(BaseModel):
 
 class GroupChatCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=64)
-    member_bot_ids: List[str] = Field(default_factory=list)
+    member_bot_ids: List[str] = Field(
+        default_factory=list, max_length=1000)
+
+
+    @field_validator("member_bot_ids")
+    @classmethod
+    def _member_ids_bounded(cls, value):
+        if any(type(v) is not str or not v.strip() or len(v) > 128
+               for v in value):
+            raise ValueError("invalid member_bot_ids")
+        return value
 
 
 class GroupChatPatchRequest(BaseModel):
@@ -604,9 +614,14 @@ def _group_chat_space_ok(context, chat) -> bool:
         cs = get_company_space_store()
     except Exception:  # noqa: BLE001 - 绑定查不到回落员工行
         cs = None
+    if type(chat) is not dict:
+        return False
+    from ..common.group_value import (
+        group_members_or_empty, group_owner_or_none)
+    owner = group_owner_or_none(chat.get("owner"))
     principals = list(dict.fromkeys(
-        [*_principals(context), str((chat or {}).get("owner") or "")]))
-    for bid in (chat or {}).get("member_bot_ids") or []:
+        [*_principals(context), *([owner] if owner else [])]))
+    for bid in group_members_or_empty(chat.get("member_bot_ids")):
         if not bid or bid == JARVIS_ID:
             continue
         space_id = ""
