@@ -300,9 +300,9 @@ def projection_redact(value: Any, *, max_items: int = 20,
             result["_truncated_keys"] = len(items) - max_items
         return result
     if isinstance(value, (list, tuple)):
-        return [projection_redact(item, max_items=max_items,
-                                   max_string=max_string,
-                                   max_depth=max_depth, _depth=_depth + 1)
+        return [projection_redact(
+                item, max_items=max_items, max_string=max_string,
+                max_depth=max_depth, _depth=_depth + 1)
                 for item in list(value)[:max_items]]
     if isinstance(value, str):
         text = redact_text(value)

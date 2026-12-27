@@ -120,7 +120,7 @@ class ReplayStep:
                 judged_sha256(e) for e in (
                     self.errors if isinstance(
                         self.errors, (list, tuple)) else ()))
-                if sha],
+                       if sha],
             "result": judged_result(self.result),
             "first_seen_at": clean_timestamp(self.first_seen_at),
             "last_seen_at": clean_timestamp(self.last_seen_at),
@@ -170,7 +170,7 @@ class SessionReplay:
         return [step for step in (
             self.steps if isinstance(
                 self.steps, (list, tuple)) else ())
-            if isinstance(step, ReplayStep)]
+                if isinstance(step, ReplayStep)]
 
     def _outcomes(self) -> List[str]:
         return [

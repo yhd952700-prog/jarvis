@@ -226,7 +226,7 @@ class ParameterSchema:
         # Check choices (strict type: 1 is not True)
         if self.choices is not None and not any(
                 value is item or (type(value) is type(item)
-                                   and value == item)
+                                  and value == item)
                 for item in self.choices):
             return False, (
                 f"Parameter '{self.name}' must be one of the allowed values"

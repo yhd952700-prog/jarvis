@@ -38,7 +38,7 @@ from src.common.hash_chain import (  # noqa: E402
 )
 
 # Chain implementations
-from src.audit.store import AuditStore  # noqa: E402
+from src.audit.store import LegacyJsonAuditStore  # noqa: E402
 from src.observability.store import ObservabilityStore  # noqa: E402
 from src.observability.alerts.store import AlertStore  # noqa: E402
 from src.plugins.sandbox.store import PluginSandboxStore  # noqa: E402
@@ -102,7 +102,7 @@ def test_shared_registry() -> None:
 CHAIN_CONFIGS = [
     {
         "hc": "HC-02",
-        "cls": AuditStore,
+        "cls": LegacyJsonAuditStore,
         "records_key": "events",
         "tamper_field": "event_type",
         "factory": lambda s: s.emit_simple("system_action", "verify_p08", message="p08"),

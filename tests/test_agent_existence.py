@@ -414,7 +414,7 @@ def test_connection_member_only_own_space_agent(center):
 
 # ------------------------------------------------------------------- auth
 def test_auth_fake_or_cross_agent_rejected_zero_persist(tmp_path):
-    store = auth_mod.SecretStore(str(tmp_path / "auth.json"))
+    store = auth_mod.CredentialFileStore(str(tmp_path / "auth.json"))
     assert store.set_credential("a.user", CANARY, iterations=1000,
                                 space_id="space-a", company_id="co-a",
                                 agent_id="bot-a")

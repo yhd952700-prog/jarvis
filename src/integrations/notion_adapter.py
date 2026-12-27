@@ -570,8 +570,8 @@ class NotionAdapter(BaseIntegrationAdapter):
         Returns:
             Updated NotionPage.
         """
-        payload: Dict[str, Any] = {"properties":
-            ntn_dict_or_raise(properties, "properties")}
+        payload: Dict[str, Any] = {
+            "properties": ntn_dict_or_raise(properties, "properties")}
         if archived is not None:
             payload["archived"] = crm_bool_or_raise(
                 archived, "archived")

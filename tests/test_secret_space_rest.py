@@ -299,7 +299,7 @@ def test_connect_apps_gateway_space_filter(center):
 # ---------------------------------------------------------- login password
 def test_auth_credential_ownership_lifecycle(tmp_path):
     path = tmp_path / "auth_secrets.json"
-    store = auth_mod.SecretStore(str(path))
+    store = auth_mod.CredentialFileStore(str(path))
     # legacy 旧记录
     assert store.set_credential("legacy.user", CANARY, iterations=1000)
     assert auth_mod.describe_credential(
@@ -343,7 +343,7 @@ def test_auth_credential_ownership_lifecycle(tmp_path):
     store.set_ownership("a.user", {"space_id": "space-a"})
     exported = store.export_credentials(space_id="space-b")
     assert set(exported) == {"legacy.user"}
-    store2 = auth_mod.SecretStore(str(tmp_path / "auth2.json"))
+    store2 = auth_mod.CredentialFileStore(str(tmp_path / "auth2.json"))
     assert store2.import_credentials(store.export_credentials()) == 2
     assert store2.credential_for("a.user", space_id="space-b") is None
     with pytest.raises(ValueError):
@@ -353,7 +353,7 @@ def test_auth_credential_ownership_lifecycle(tmp_path):
 
 def test_authenticate_cross_space_neutral_401(tmp_path, monkeypatch):
     path = tmp_path / "auth_secrets.json"
-    store = auth_mod.SecretStore(str(path))
+    store = auth_mod.CredentialFileStore(str(path))
     store.set_credential("a.user", CANARY, iterations=1000,
                          space_id="space-a")
     monkeypatch.setenv(auth_mod.AUTH_SECRETS_FILE_ENV, str(path))

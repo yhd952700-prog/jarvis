@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from src.gateway import auth
 from src.gateway.auth import (
     AuthError,
-    SecretStore,
+    CredentialFileStore,
     authenticate,
     describe_credential,
     hash_credential,
@@ -152,25 +152,25 @@ class TestCredentialHashing:
 # ---------------------------------------------------------------------------
 
 
-class TestSecretStore:
+class TestCredentialFileStore:
     def test_missing_file_is_unconfigured_not_an_error(self, tmp_path):
-        store = SecretStore(str(tmp_path / "absent.json"))
+        store = CredentialFileStore(str(tmp_path / "absent.json"))
         assert store.available() is False
         assert store.load() == {}
         assert store.credential_for("anyone") is None
 
     def test_empty_path_is_unconfigured(self):
-        assert SecretStore("").available() is False
+        assert CredentialFileStore("").available() is False
 
     def test_round_trip(self, tmp_path):
-        store = SecretStore(str(tmp_path / "auth.json"))
+        store = CredentialFileStore(str(tmp_path / "auth.json"))
         assert store.set_credential("xin.hongda", PASSWORD) is True
         assert store.available() is True
         assert verify_credential(PASSWORD, store.credential_for("xin.hongda")) is True
         assert verify_credential("nope", store.credential_for("xin.hongda")) is False
 
     def test_remove(self, tmp_path):
-        store = SecretStore(str(tmp_path / "auth.json"))
+        store = CredentialFileStore(str(tmp_path / "auth.json"))
         store.set_credential("a.b", PASSWORD)
         assert store.remove_credential("a.b") is True
         assert store.credential_for("a.b") is None
@@ -178,12 +178,12 @@ class TestSecretStore:
 
     def test_write_is_atomic_no_tmp_left_behind(self, tmp_path):
         path = tmp_path / "auth.json"
-        SecretStore(str(path)).set_credential("a.b", PASSWORD)
+        CredentialFileStore(str(path)).set_credential("a.b", PASSWORD)
         assert path.exists()
         assert list(tmp_path.glob("*.tmp")) == []
 
     def test_set_credential_refuses_empty_inputs(self, tmp_path):
-        store = SecretStore(str(tmp_path / "auth.json"))
+        store = CredentialFileStore(str(tmp_path / "auth.json"))
         assert store.set_credential("", PASSWORD) is False
         assert store.set_credential("a.b", "") is False
 
@@ -194,12 +194,12 @@ class TestSecretStore:
         path.write_text(
             json.dumps({"a.b": hash_credential(PASSWORD)}), encoding="utf-8"
         )
-        store = SecretStore(str(path))
+        store = CredentialFileStore(str(path))
         assert verify_credential(PASSWORD, store.credential_for("a.b")) is True
 
     def test_canonical_document_shape_round_trips(self, tmp_path):
         path = tmp_path / "auth.json"
-        SecretStore(str(path)).set_credential("a.b", PASSWORD)
+        CredentialFileStore(str(path)).set_credential("a.b", PASSWORD)
         document = json.loads(path.read_text(encoding="utf-8"))
         assert set(document) == {"version", "credentials"}
         assert "a.b" in document["credentials"]
@@ -214,7 +214,7 @@ class TestSecretStore:
         from src.common.windows_acl import acl_is_current_user_only
 
         path = tmp_path / "auth.json"
-        assert SecretStore(str(path)).set_credential(
+        assert CredentialFileStore(str(path)).set_credential(
             "a.b", PASSWORD, iterations=1000
         )
         assert path.exists()
@@ -223,12 +223,12 @@ class TestSecretStore:
     def test_non_object_document_is_refused(self, tmp_path):
         path = tmp_path / "auth.json"
         path.write_text("[1, 2, 3]", encoding="utf-8")
-        assert SecretStore(str(path)).load() == {}
+        assert CredentialFileStore(str(path)).load() == {}
 
     def test_unparsable_document_fails_closed(self, tmp_path):
         path = tmp_path / "auth.json"
         path.write_text("{not json", encoding="utf-8")
-        assert SecretStore(str(path)).load() == {}
+        assert CredentialFileStore(str(path)).load() == {}
 
 
 # ---------------------------------------------------------------------------

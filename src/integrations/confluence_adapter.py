@@ -123,7 +123,8 @@ class ConfluencePage:
     extra: Dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        _clean_dataclass(self,
+        _clean_dataclass(
+            self,
             {"title": 1000, "space_key": 255, "space_name": 1000,
              "version_message": 1000, "version_when": 64,
              "body_storage": 100000, "body_view": 100000,
@@ -162,7 +163,8 @@ class ConfluenceSpace:
     extra: Dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        _clean_dataclass(self,
+        _clean_dataclass(
+            self,
             {"key": 255, "name": 1000, "created_at": 64},
             ["description", "icon", "author", "_links"],
             {"type": (ConfluenceSpaceType, ("global", "personal"),
@@ -191,7 +193,8 @@ class ConfluenceAttachment:
     extra: Dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        _clean_dataclass(self,
+        _clean_dataclass(
+            self,
             {"title": 1000, "media_type": 128, "comment": 1000,
              "created_at": 64},
             ["created_by"],
@@ -224,7 +227,8 @@ class ConfluenceComment:
     extra: Dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        _clean_dataclass(self,
+        _clean_dataclass(
+            self,
             {"title": 1000, "body": 100000, "container_type": 64,
              "created_at": 64},
             ["created_by"],
@@ -249,7 +253,8 @@ class ConfluenceLabel:
     extra: Dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        _clean_dataclass(self,
+        _clean_dataclass(
+            self,
             {"label": 255, "name": 255, "id": 255}, [], {})
         self.prefix = confluence_enum_value(
             self.prefix, ("global", "my", "team"), "global")
@@ -267,7 +272,8 @@ class ConfluenceTemplate:
     extra: Dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        _clean_dataclass(self,
+        _clean_dataclass(
+            self,
             {"template_id": 255, "name": 1000,
              "description": 10000, "space_key": 255},
             ["body"], {})
@@ -287,7 +293,8 @@ class ConfluenceUser:
     extra: Dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        _clean_dataclass(self,
+        _clean_dataclass(
+            self,
             {"account_id": 255, "account_type": 64, "email": 320,
              "display_name": 1000, "nickname": 255,
              "public_name": 1000},
