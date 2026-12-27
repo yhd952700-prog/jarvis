@@ -66,11 +66,11 @@ def _judge(method, space_id, params):
 
 
 def _envelope(space_id):
-    try:
-        text = str(space_id or "").strip()
-    except BaseException:  # noqa: BLE001 - 空信封走 global 判拒
-        text = ""
-    return text or "global_legacy"
+    # dedupe-check: container space stringified (secret
+    # included); garbage reads global for core rejection.
+    from src.common.graph_value import judged_graph_space
+
+    return judged_graph_space(space_id) or "global_legacy"
 
 
 def _probe(fn, errors, key):
@@ -82,19 +82,30 @@ def _probe(fn, errors, key):
         return None, key
 
 
-def _raise_verdict(verdict, errors, messages):
-    if verdict.get("error"):
-        raise errors[verdict["error"]]
-    code = verdict.get("code")
+def _raise_verdict(verdict, errors, messages, method, facts):
+    """Judge verdict backfill (dedupe-check): only the TS
+    core's emitted shape consistent with facts; select
+    methods return judged indices, others the verdict."""
+    from src.common.graph_value import graph_verdict_or_none
+
+    judged = graph_verdict_or_none(method, verdict, facts)
+    if judged is None:
+        raise CodeGraphError("code graph verdict malformed")
+    if judged.get("error"):
+        raise errors[judged["error"]]
+    code = judged.get("code")
     if code:
         raise CodeGraphError(messages.get(code, code))
+    if "indices" in judged:
+        return judged["indices"]
+    return judged
 
 
 def _space_probe(space_id, errors, key="space_error"):
     def probe():
-        if not space_id:
-            return False
-        return bool(str(space_id).strip())
+        from src.common.graph_value import judged_graph_space
+
+        return judged_graph_space(space_id) is not None
 
     nonempty, error = _probe(probe, errors, key)
     return bool(nonempty), error
@@ -103,10 +114,11 @@ def _space_probe(space_id, errors, key="space_error"):
 def _judge_space(space_id):
     errors: dict = {}
     nonempty, error = _space_probe(space_id, errors)
-    verdict = _judge("space_gate", space_id, {
-        "space_error": error, "space_nonempty": nonempty})
+    facts = {"space_error": error, "space_nonempty": nonempty}
+    verdict = _judge("space_gate", space_id, facts)
     _raise_verdict(verdict, errors,
-                   {"space_required": "space_id required"})
+                   {"space_required": "space_id required"},
+                   "space_gate", facts)
 
 
 def _base_dir(base: Optional[Path] = None) -> Path:
@@ -187,8 +199,9 @@ def status(space_id: str, base: Optional[Path] = None) -> Dict[str, Any]:
                 facts.update(links_error=links_error,
                              links_len=links_len or 0)
     verdict = _judge("status_finalize", space_id, facts)
-    _raise_verdict(verdict, errors, {
-        "not_built": "code graph not built for this space"})
+    verdict = _raise_verdict(verdict, errors, {
+        "not_built": "code graph not built for this space"},
+        "status_finalize", facts)
     out: Dict[str, Any] = {
         "space_id": space_id,
         "available": bool(available),
@@ -220,20 +233,21 @@ def build(space_id: str, root: str,
         exe, exe_error = _probe(_graphify_cmd, errors, "exe_error")
         if exe is not None:
             space_nonempty, space_error = _space_probe(space_id, errors)
-    verdict = _judge("build_preflight", space_id, {
+    facts = {
         "root_error": root_error,
         "root_is_dir": bool(root_is_dir),
         "exe_error": exe_error,
         "exe_present": exe is not None,
         "space_error": space_error,
         "space_nonempty": space_nonempty,
-    })
+    }
+    verdict = _judge("build_preflight", space_id, facts)
     _raise_verdict(verdict, errors, {
-        "root_not_dir": f"root not a directory: {root}",
+        "root_not_dir": "root not a directory",
         "not_installed":
             "graphify not installed; install the codegraph extra",
         "space_required": "space_id required",
-    })
+    }, "build_preflight", facts)
     out_dir = _dir_for(space_id, base)
     out_dir.mkdir(parents=True, exist_ok=True)
     # 同一 Space 并发 build 共用 graphify-out 与 meta.json：
@@ -266,15 +280,17 @@ def _build_locked(space_id, root_path, exe, base, out_dir):
             and rc_error is None and graph_file_error is None:
         fallback_is_file, fallback_error = _probe(
             fallback.is_file, errors, "fallback_error")
-    verdict = _judge("build_outcome", space_id, {
+    facts = {
         "returncode_error": rc_error,
         "returncode_zero": bool(rc_zero),
         "graph_file_error": graph_file_error,
         "graph_is_file": bool(graph_is_file),
         "fallback_error": fallback_error,
         "fallback_is_file": bool(fallback_is_file),
-    })
-    _raise_verdict(verdict, errors, {})
+    }
+    verdict = _judge("build_outcome", space_id, facts)
+    verdict = _raise_verdict(verdict, errors, {},
+                             "build_outcome", facts)
     if verdict.get("outcome") == "fallback":
         gp.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(fallback), str(gp))
@@ -292,11 +308,12 @@ def _load(space_id: str, base: Optional[Path] = None) -> Dict[str, Any]:
     gp = _graph_file(space_id, base)
     errors: dict = {}
     is_file, file_error, data, read_error = _load_facts(gp, errors)
-    verdict = _judge("load_gate", space_id, {
-        "is_file": is_file, "is_file_error": file_error,
-        "read_error": read_error})
+    facts = {"is_file": is_file, "is_file_error": file_error,
+             "read_error": read_error}
+    verdict = _judge("load_gate", space_id, facts)
     _raise_verdict(verdict, errors, {
-        "not_built": "code graph not built for this space"})
+        "not_built": "code graph not built for this space"},
+        "load_gate", facts)
     return data
 
 
@@ -325,11 +342,12 @@ def explain(space_id: str, concept: str,
     needle, concept_error = _probe(
         lambda: concept.strip().lower().rstrip("()"),
         errors, "concept_error")
-    verdict = _judge("concept_gate", space_id, {
-        "concept_error": concept_error,
-        "concept_nonempty": bool(needle)})
+    facts = {"concept_error": concept_error,
+             "concept_nonempty": bool(needle)}
+    verdict = _judge("concept_gate", space_id, facts)
     _raise_verdict(verdict, errors,
-                   {"concept_required": "concept required"})
+                   {"concept_required": "concept required"},
+                   "concept_gate", facts)
 
     nodes_raw, nodes_head_error = _probe(
         lambda: data.get("nodes", []), errors, "nodes_error")
@@ -356,10 +374,11 @@ def explain(space_id: str, concept: str,
             if row_error is not None:
                 node_list = node_list[:index + 1]
                 break
-    verdict = _judge("nodes_dedupe", space_id, {
-        "nodes_error": nodes_error, "rows": rows})
-    _raise_verdict(verdict, errors, {})
-    deduped = [node_list[i] for i in verdict["indices"]]
+    facts = {"nodes_error": nodes_error, "rows": rows}
+    verdict = _judge("nodes_dedupe", space_id, facts)
+    indices = _raise_verdict(verdict, errors, {},
+                             "nodes_dedupe", facts)
+    deduped = [node_list[i] for i in indices]
 
     rows = []
     for index, node in enumerate(deduped):
@@ -379,9 +398,11 @@ def explain(space_id: str, concept: str,
                      "id_match": bool(id_match)})
         if row_error is not None:
             break
-    verdict = _judge("match_select", space_id, {"rows": rows})
-    _raise_verdict(verdict, errors, {})
-    matched = [deduped[i] for i in verdict["indices"]]
+    facts = {"rows": rows}
+    verdict = _judge("match_select", space_id, facts)
+    indices = _raise_verdict(verdict, errors, {},
+                             "match_select", facts)
+    matched = [deduped[i] for i in indices]
 
     ids, ids_error = _probe(
         lambda: {n.get("id") for n in matched}, errors, "ids_error")
@@ -411,13 +432,13 @@ def explain(space_id: str, concept: str,
                 if row_error is not None:
                     link_list = link_list[:index + 1]
                     break
-    verdict = _judge("link_select", space_id, {
-        "ids_error": ids_error,
-        "links_head_error": links_head_error,
-        "tail_error": tail_error,
-        "rows": rows})
-    _raise_verdict(verdict, errors, {})
-    links = [link_list[i] for i in verdict["indices"]]
+    facts = {"ids_error": ids_error,
+             "links_head_error": links_head_error,
+             "tail_error": tail_error, "rows": rows}
+    verdict = _judge("link_select", space_id, facts)
+    indices = _raise_verdict(verdict, errors, {},
+                             "link_select", facts)
+    links = [link_list[i] for i in indices]
     return {"space_id": space_id, "concept": concept,
             "nodes": matched, "links": links,
             "found": bool(matched)}
@@ -447,8 +468,9 @@ def callers(space_id: str, concept: str,
                          "relation_calls": bool(relation_calls)})
             if row_error is not None:
                 break
-    verdict = _judge("callers_filter", space_id, {
-        "ids_error": ids_error, "rows": rows})
-    _raise_verdict(verdict, errors, {})
-    result["links"] = [result["links"][i] for i in verdict["indices"]]
+    facts = {"ids_error": ids_error, "rows": rows}
+    verdict = _judge("callers_filter", space_id, facts)
+    indices = _raise_verdict(verdict, errors, {},
+                             "callers_filter", facts)
+    result["links"] = [result["links"][i] for i in indices]
     return result
