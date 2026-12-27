@@ -181,6 +181,10 @@ def command_text_or_none(value: Any, max_chars: int = 100_000) -> Optional[str]:
     if not isinstance(value, str) or len(value) > max_chars \
             or "\x00" in value:
         return None
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:  # lone surrogates can never reach a shell
+        return None
     return value
 
 

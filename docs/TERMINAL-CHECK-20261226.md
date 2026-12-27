@@ -70,3 +70,24 @@
 回归 computer terminal authority + session-check-b 19 passed
 （`--noconftest` 主机高载如实标注，终态以 CI 为准）。
 CI 终态、全量 conftest、常驻旧树、Windows 真机终端未验。
+
+## 续批 b：detection 入口与 path_utils（2026-12-26）
+
+PTY/winpty 无实现（`process_registry` 登记后续移植项），本批查
+detection 残留面。探针实证：`detect_hardline_command` /
+`detect_dangerous_command` / `hardline_scan_incomplete` /
+`detect_remote_writes` / `detect_content_rule_keys` 对
+None/int/bool/bytes/list/dict 全崩（TypeError/AttributeError），
+`sanitize_task_id_for_path` 对代理字符 UnicodeEncodeError 崩；
+`assess_command` 对代理字符命令读 safe（shell 根本无法编码）。
+
+修复（判定仍唯一权威 `terminal_value.command_text_or_none`，
+新增代理字符拒绝）：五 detection 入口垃圾/超限/NUL/代理字符
+fail-closed（hardline 拒绝、dangerous 扫描未完成、incomplete
+True、remote_writes 扫描未完成、content keys 空——硬线已拒）；
+sanitize digest 用 surrogatepass 不崩，安全名原样不变。
+
+验证：守卫 `tests/test_terminal_check_b_20261226.py` 先红 3
+后绿 3；回归 computer terminal authority + terminal-check
+合计 22 passed（`--noconftest` 高载标注，CI 终态为准）；
+ruff F,E9 净。CI/全量 conftest/常驻旧树/Windows 真机未验。

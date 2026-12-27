@@ -32,6 +32,6 @@ def sanitize_task_id_for_path(task_id: str) -> str:
             and value not in {".", ".."} and not value.endswith((".", " "))):
         return value
 
-    digest = hashlib.sha256(value.encode("utf-8")).hexdigest()[:_SANDBOX_DIR_HASH_LEN]
+    digest = hashlib.sha256(value.encode("utf-8", "surrogatepass")).hexdigest()[:_SANDBOX_DIR_HASH_LEN]
     stem = cleaned[: _SANDBOX_DIR_MAX_LEN - _SANDBOX_DIR_HASH_LEN - 1].strip("._")
     return f"{stem or 'task'}-{digest}"

@@ -384,11 +384,21 @@ def _mask_quoted_prose(command: str) -> str:
     )
 
 
+def _judged_command(command) -> str | None:
+    """Command shape sole authority (terminal_value): garbage/oversize/
+    NUL/lone-surrogate commands fail closed at every detection entry
+    instead of crashing the scanner (terminal-check-b 2026-12-26)."""
+    from src.common.terminal_value import command_text_or_none
+    return command_text_or_none(command)
+
+
 def detect_hardline_command(command: str) -> tuple:
     """Check hardline patterns (NEVER bypassable, even in YOLO) -> (is_hardline, description). The size
     and real-nesting limits refuse. A scan that runs out of its step budget refuses only when the
     linear :func:`_hardline_fallback` matches a rule; otherwise it returns (False, None) and
     :func:`detect_dangerous_command` reports it as a finding only a human may approve, once."""
+    if _judged_command(command) is None:
+        return (True, _PARSER_LIMIT_DESCRIPTION)
     complete = True
     try:
         with _parser_budget.parser_budget(command):
@@ -436,6 +446,8 @@ def _hardline_fallback(command: str) -> str | None:
 def hardline_scan_incomplete(command: str) -> bool:
     """True when the hardline scan of *command* ran out of budget before reading all of it, or when
     the command may expand text as a prompt string (:func:`_may_expand_prompt_string`)."""
+    if _judged_command(command) is None:
+        return True
     complete = _parser_budget.recorded_scan(command)
     if complete is None:
         detect_hardline_command(command)
@@ -1922,6 +1934,8 @@ def _iter_dangerous_descriptions(command: str, only: frozenset[str] | None = Non
 
 def detect_dangerous_command(command: str) -> tuple:
     """Check dangerous patterns -> (is_dangerous, pattern_key, description) for the first match."""
+    if _judged_command(command) is None:
+        return (True, _SCAN_INCOMPLETE_DESCRIPTION, _SCAN_INCOMPLETE_DESCRIPTION)
     try:
         with _parser_budget.parser_budget(command):
             description = next(_iter_dangerous_descriptions(command), None)
@@ -1940,6 +1954,8 @@ def detect_content_rule_keys(command: str) -> list[str]:
     """Pattern keys of every content-level rule (``_CONTENT_RULE_DESCRIPTIONS``) the command matches,
     wherever they fall in detection order. The approval gates require consent for these on top of
     the first match, so an approved pipe-to-shell cannot wave through a credential upload."""
+    if _judged_command(command) is None:
+        return []
     try:
         with _parser_budget.parser_budget(command):
             return list(dict.fromkeys(_iter_dangerous_descriptions(command, only=_CONTENT_RULE_DESCRIPTIONS)))

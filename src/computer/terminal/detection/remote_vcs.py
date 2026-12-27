@@ -118,6 +118,9 @@ def detect_remote_writes(command: str) -> list[str]:
     approval key, so allowlisting the merge does not let `gh pr merge 1 && git push origin main` push.
     Reads the same wrapper-peeled and carried variants as the hardline floor (`timeout 5 gh pr merge`,
     `sh -c "git push origin main"`); a command too complex to scan to the end counts as a write."""
+    from src.common.terminal_value import command_text_or_none
+    if command_text_or_none(command) is None:
+        return [_SCAN_INCOMPLETE_DESCRIPTION]
     found: dict[str, None] = {}
     try:
         with _parser_budget.parser_budget(command):
