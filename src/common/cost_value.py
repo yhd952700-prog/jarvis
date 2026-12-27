@@ -231,3 +231,62 @@ def cost_total_or_none(value: Any) -> Optional[float]:
     """
     raw = _judge("total", value)
     return None if raw is None else float(raw)
+
+
+#: Optimizer faces (cost-check 2026-12-27): the model-gateway
+#: CostOptimizer accepted container ids (unhashable crash / repr
+#: with secrets stored as entity), negative/NaN record cost
+#: (spent pulled down / verdict poisoned to within-budget),
+#: NaN limit/request cost (read allowed), "false" cache hits.
+MAX_COST_ENTITY_CHARS = 128
+MAX_COST_COUNT = 1_000_000_000
+COST_OPTIMIZER_PERIODS = (
+    "daily", "weekly", "monthly", "quarterly", "yearly")
+
+
+def cost_money_or_none(value: Any) -> Optional[float]:
+    """Finite non-negative money; bool/container/NaN refuse.
+
+    Delegates the amount verdict to ``money_amount`` (numeric
+    strings keep that module's setter contract)."""
+    from .money_amount import finite_nonnegative
+
+    if isinstance(value, bool) or isinstance(
+            value, (dict, list, tuple, set)):
+        return None
+    return finite_nonnegative(value)
+
+
+def cost_count_or_none(value: Any, *, minimum: int = 0,
+                       cap: int = MAX_COST_COUNT) -> Optional[int]:
+    """True-int count in [minimum, cap]; bool/float/str refuse."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if minimum <= value <= cap else None
+
+
+def cost_threshold_or_none(value: Any) -> Optional[float]:
+    """Unit-ratio alert threshold via ``ratio_value``."""
+    from .ratio_value import unit_ratio
+
+    if isinstance(value, bool) or isinstance(
+            value, (dict, list, tuple, set, str)):
+        return None
+    return unit_ratio(value)
+
+
+def cost_optimizer_period_or_none(value: Any) -> Optional[str]:
+    """Optimizer budget period word (enum value or plain str)."""
+    raw = getattr(value, "value", value)
+    if not isinstance(raw, str):
+        return None
+    period = unicodedata.normalize("NFC", raw.strip().lower())
+    return period if period in COST_OPTIMIZER_PERIODS else None
+
+
+def cost_metadata_or_empty(value: Any) -> dict:
+    """Bounded JSON-safe metadata; secret-named keys drop."""
+    from .log_value import judged_jsonable
+
+    cleaned = judged_jsonable(value)
+    return cleaned if isinstance(cleaned, dict) else {}

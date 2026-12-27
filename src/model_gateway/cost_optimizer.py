@@ -19,7 +19,49 @@ from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 from uuid import uuid4
 
+from src.common.cost_value import (
+    MAX_COST_ENTITY_CHARS,
+    MAX_COST_MODEL_CHARS,
+    cost_count_or_none,
+    cost_label_or_none,
+    cost_metadata_or_empty,
+    cost_money_or_none,
+    cost_optimizer_period_or_none,
+    cost_threshold_or_none,
+    cost_tokens_or_none,
+    cost_total_or_none,
+)
+from src.common.restart_value import judged_flag
+
 from .provider_normalization import Pricing, UnpricedModelError, estimate_cost
+
+
+def _label(value: Any, cap: int, what: str) -> str:
+    label = cost_label_or_none(value, cap)
+    if label is None:
+        raise ValueError(f"{what} must be a single-line name")
+    return label
+
+
+def _optional_label(value: Any, cap: int, what: str) -> Optional[str]:
+    if value is None:
+        return None
+    return _label(value, cap, what)
+
+
+def _money(value: Any, what: str) -> float:
+    amount = cost_money_or_none(value)
+    if amount is None:
+        raise ValueError(f"{what} must be finite and >= 0")
+    return amount
+
+
+def _count(value: Any, what: str, *, minimum: int = 0,
+           cap: int = 1_000_000_000) -> int:
+    count = cost_count_or_none(value, minimum=minimum, cap=cap)
+    if count is None:
+        raise ValueError(f"{what} must be an int in range")
+    return count
 
 
 class BudgetPeriod(str, Enum):
@@ -73,8 +115,13 @@ class TokenUsageRecord:
 
     @property
     def total_tokens(self) -> int:
-        """Total tokens used."""
-        return self.input_tokens + self.output_tokens
+        """Total tokens used; garbage counts read 0, never crash."""
+        total = 0
+        for value in (self.input_tokens, self.output_tokens):
+            tokens = cost_tokens_or_none(value)
+            if tokens is not None:
+                total += tokens
+        return total
 
 
 @dataclass
@@ -107,25 +154,40 @@ class OptimizerBudget:
 
     @property
     def usage_ratio(self) -> float:
-        """Fraction of budget used."""
-        if self.limit <= 0:
+        """Fraction of budget used; garbage reads full (fail closed)."""
+        limit = cost_money_or_none(self.limit)
+        spent = cost_total_or_none(self.spent)
+        if limit is None or spent is None:
+            return 1.0
+        if limit <= 0:
             return 0.0
-        return self.spent / self.limit
+        return spent / limit
 
     @property
     def remaining(self) -> float:
-        """Remaining budget."""
-        return max(0.0, self.limit - self.spent)
+        """Remaining budget; garbage reads none left."""
+        limit = cost_money_or_none(self.limit)
+        spent = cost_total_or_none(self.spent)
+        if limit is None or spent is None:
+            return 0.0
+        return max(0.0, limit - spent)
 
     @property
     def is_over_budget(self) -> bool:
-        """Whether the budget has been exceeded."""
-        return self.spent > self.limit
+        """Whether exceeded; garbage spent/limit fail closed."""
+        limit = cost_money_or_none(self.limit)
+        spent = cost_total_or_none(self.spent)
+        if limit is None or spent is None:
+            return True
+        return spent > limit
 
     @property
     def is_near_limit(self) -> bool:
         """Whether usage is near the budget limit."""
-        return self.usage_ratio >= self.threshold
+        threshold = cost_threshold_or_none(self.threshold)
+        if threshold is None:
+            return True
+        return self.usage_ratio >= threshold
 
 
 @dataclass
@@ -248,7 +310,10 @@ class CostOptimizer:
             cost_per_1k_input: Cost per 1K input tokens
             cost_per_1k_output: Cost per 1K output tokens
         """
-        self._model_cost_per_1k[model_id] = (cost_per_1k_input, cost_per_1k_output)
+        model = _label(model_id, MAX_COST_MODEL_CHARS, "model_id")
+        price_in = _money(cost_per_1k_input, "cost_per_1k_input")
+        price_out = _money(cost_per_1k_output, "cost_per_1k_output")
+        self._model_cost_per_1k[model] = (price_in, price_out)
 
     def get_model_cost(
         self, model_id: str
@@ -258,7 +323,17 @@ class CostOptimizer:
         Returns ``None`` when the model is unpriced — unpriced is never
         reported as a (0.0, 0.0) price.
         """
-        return self._model_cost_per_1k.get(model_id)
+        model = cost_label_or_none(model_id, MAX_COST_MODEL_CHARS)
+        if model is None:
+            return None
+        configured = self._model_cost_per_1k.get(model)
+        if configured is None:
+            return None
+        price_in = cost_money_or_none(configured[0])
+        price_out = cost_money_or_none(configured[1])
+        if price_in is None or price_out is None:
+            return None
+        return (price_in, price_out)
 
     def calculate_cost(
         self,
@@ -276,7 +351,12 @@ class CostOptimizer:
         Returns:
             Total cost in dollars
         """
-        configured = self._model_cost_per_1k.get(model_id)
+        model = _label(model_id, MAX_COST_MODEL_CHARS, "model_id")
+        tokens_in = cost_tokens_or_none(input_tokens)
+        tokens_out = cost_tokens_or_none(output_tokens)
+        if tokens_in is None or tokens_out is None:
+            raise ValueError("token counts must be non-negative ints")
+        configured = self.get_model_cost(model)
         pricing = (
             None
             if configured is None
@@ -284,11 +364,11 @@ class CostOptimizer:
         )
         try:
             return estimate_cost(
-                pricing, input_tokens=input_tokens, output_tokens=output_tokens
+                pricing, input_tokens=tokens_in, output_tokens=tokens_out
             )
         except UnpricedModelError as exc:
             raise UnpricedModelError(
-                f"model '{model_id}' has no pricing configured; "
+                f"model '{model}' has no pricing configured; "
                 "refusing to cost it as 0"
             ) from exc
 
@@ -302,6 +382,29 @@ class CostOptimizer:
         Args:
             record: Usage record to track
         """
+        if not isinstance(record, TokenUsageRecord):
+            raise ValueError("record must be a TokenUsageRecord")
+        record.model_id = _label(
+            record.model_id, MAX_COST_MODEL_CHARS, "model_id")
+        record.record_id = _label(
+            record.record_id, MAX_COST_ENTITY_CHARS, "record_id")
+        for field_name in ("input_tokens", "output_tokens"):
+            tokens = cost_tokens_or_none(getattr(record, field_name))
+            if tokens is None:
+                raise ValueError(
+                    f"{field_name} must be a non-negative int")
+            setattr(record, field_name, tokens)
+        record.cost = _money(record.cost, "cost")
+        record.user_id = _optional_label(
+            record.user_id, MAX_COST_ENTITY_CHARS, "user_id")
+        record.project_id = _optional_label(
+            record.project_id, MAX_COST_ENTITY_CHARS, "project_id")
+        record.timestamp = _label(record.timestamp, 64, "timestamp")
+        record.task_type = cost_label_or_none(
+            record.task_type, MAX_COST_ENTITY_CHARS,
+            required=False) or ""
+        record.cache_hit = judged_flag(record.cache_hit)
+        record.metadata = cost_metadata_or_empty(record.metadata)
         if record.cost == 0.0 and record.model_id in self._model_cost_per_1k:
             record.cost = self.calculate_cost(
                 record.model_id, record.input_tokens, record.output_tokens
@@ -334,6 +437,29 @@ class CostOptimizer:
         else:
             self._cache_misses += 1
 
+    def _judged_rows(self) -> List[TokenUsageRecord]:
+        """Stored rows that still pass shape judgement.
+
+        Tampered/stock garbage rows skip; they never crash or
+        poison aggregates, and are not rewritten or deleted."""
+        rows = []
+        for record in self._usage_history:
+            if not isinstance(record, TokenUsageRecord):
+                continue
+            if cost_label_or_none(
+                    record.model_id, MAX_COST_MODEL_CHARS) is None:
+                continue
+            if cost_tokens_or_none(record.input_tokens) is None:
+                continue
+            if cost_tokens_or_none(record.output_tokens) is None:
+                continue
+            if cost_total_or_none(record.cost) is None:
+                continue
+            if cost_label_or_none(record.timestamp, 64) is None:
+                continue
+            rows.append(record)
+        return rows
+
     def get_usage(
         self,
         *,
@@ -355,20 +481,35 @@ class CostOptimizer:
         Returns:
             Aggregated usage statistics
         """
-        records = self._usage_history
+        records = self._judged_rows()
 
-        if model_id:
-            records = [r for r in records if r.model_id == model_id]
-        if user_id:
-            records = [r for r in records if r.user_id == user_id]
-        if project_id:
-            records = [r for r in records if r.project_id == project_id]
-        if start_time:
-            start_str = start_time.isoformat()
-            records = [r for r in records if r.timestamp >= start_str]
-        if end_time:
-            end_str = end_time.isoformat()
-            records = [r for r in records if r.timestamp <= end_str]
+        for value, attr in ((model_id, "model_id"),
+                            (user_id, "user_id"),
+                            (project_id, "project_id")):
+            if value is not None:
+                label = cost_label_or_none(
+                    value, MAX_COST_MODEL_CHARS)
+                if label is None:
+                    records = []
+                    break
+                records = [r for r in records
+                           if getattr(r, attr) == label]
+        for bound, keep in ((start_time, "ge"), (end_time, "le")):
+            if bound is None:
+                continue
+            if isinstance(bound, datetime):
+                bound_str = bound.isoformat()
+            else:
+                bound_str = cost_label_or_none(bound, 64)
+            if bound_str is None:
+                records = []
+                break
+            if keep == "ge":
+                records = [r for r in records
+                           if r.timestamp >= bound_str]
+            else:
+                records = [r for r in records
+                           if r.timestamp <= bound_str]
 
         total_cost = sum(r.cost for r in records)
         total_input = sum(r.input_tokens for r in records)
@@ -381,7 +522,8 @@ class CostOptimizer:
             "total_output_tokens": total_output,
             "total_tokens": total_input + total_output,
             "avg_cost_per_request": total_cost / len(records) if records else 0.0,
-            "cache_hit_count": sum(1 for r in records if r.cache_hit),
+            "cache_hit_count": sum(
+                1 for r in records if judged_flag(r.cache_hit)),
         }
 
     # ------------------------------------------------------------------
@@ -409,20 +551,29 @@ class CostOptimizer:
         Returns:
             Created or updated budget
         """
-        key = f"{entity_type}:{entity_id}"
+        entity = _label(entity_id, MAX_COST_ENTITY_CHARS, "entity_id")
+        kind = _label(entity_type, MAX_COST_ENTITY_CHARS, "entity_type")
+        cap = _money(limit, "limit")
+        period_word = cost_optimizer_period_or_none(period)
+        if period_word is None:
+            raise ValueError("period must be a budget period")
+        ratio = cost_threshold_or_none(threshold)
+        if ratio is None:
+            raise ValueError("threshold must be a unit ratio")
+        key = f"{kind}:{entity}"
         if key in self._budgets:
             budget = self._budgets[key]
-            budget.limit = limit
-            budget.period = period
-            budget.threshold = threshold
+            budget.limit = cap
+            budget.period = BudgetPeriod(period_word)
+            budget.threshold = ratio
             budget.updated_at = datetime.now(timezone.utc).isoformat()
         else:
             budget = OptimizerBudget(
-                entity_type=entity_type,
-                entity_id=entity_id,
-                limit=limit,
-                period=period,
-                threshold=threshold,
+                entity_type=kind,
+                entity_id=entity,
+                limit=cap,
+                period=BudgetPeriod(period_word),
+                threshold=ratio,
             )
             self._budgets[key] = budget
         return budget
@@ -439,17 +590,29 @@ class CostOptimizer:
         Returns:
             OptimizerBudget if found, None otherwise
         """
-        key = f"{entity_type}:{entity_id}"
-        return self._budgets.get(key)
+        entity = cost_label_or_none(entity_id, MAX_COST_ENTITY_CHARS)
+        kind = cost_label_or_none(entity_type, MAX_COST_ENTITY_CHARS)
+        if entity is None or kind is None:
+            return None
+        return self._budgets.get(f"{kind}:{entity}")
 
     def _update_budgets(self, record: TokenUsageRecord) -> None:
         """Update budget spending from a usage record."""
-        for key, budget in self._budgets.items():
+        cost = cost_total_or_none(record.cost)
+        if cost is None:
+            return
+        for key, budget in list(self._budgets.items()):
+            if not isinstance(key, str) or ":" not in key:
+                continue
             entity_type, entity_id = key.split(":", 1)
             if entity_type == "project" and record.project_id == entity_id:
-                budget.spent += record.cost
+                spent = cost_total_or_none(budget.spent)
+                if spent is not None:
+                    budget.spent = spent + cost
             elif entity_type == "user" and record.user_id == entity_id:
-                budget.spent += record.cost
+                spent = cost_total_or_none(budget.spent)
+                if spent is not None:
+                    budget.spent = spent + cost
 
     def check_budget(
         self,
@@ -472,32 +635,40 @@ class CostOptimizer:
         if not budget:
             return {"allowed": True, "reason": "no_budget_set"}
 
-        projected = budget.spent + request_cost
+        limit = cost_money_or_none(budget.limit)
+        spent = cost_total_or_none(budget.spent)
+        threshold = cost_threshold_or_none(budget.threshold)
+        requested = cost_money_or_none(request_cost)
+        if limit is None or spent is None or threshold is None \
+                or requested is None:
+            return {"allowed": False, "reason": "invalid_budget"}
 
-        if projected > budget.limit:
+        projected = spent + requested
+
+        if projected > limit:
             return {
                 "allowed": False,
                 "reason": "over_budget",
-                "budget": budget.limit,
-                "spent": budget.spent,
+                "budget": limit,
+                "spent": spent,
                 "projected": projected,
-                "deficit": projected - budget.limit,
+                "deficit": projected - limit,
             }
-        elif projected >= budget.limit * budget.threshold:
+        elif projected >= limit * threshold:
             return {
                 "allowed": True,
                 "reason": "near_limit",
-                "budget": budget.limit,
-                "spent": budget.spent,
+                "budget": limit,
+                "spent": spent,
                 "projected": projected,
-                "remaining": budget.limit - projected,
+                "remaining": limit - projected,
             }
         else:
             return {
                 "allowed": True,
                 "reason": "within_budget",
-                "budget": budget.limit,
-                "spent": budget.spent,
+                "budget": limit,
+                "spent": spent,
                 "remaining": budget.remaining,
             }
 
@@ -523,20 +694,26 @@ class CostOptimizer:
         Returns:
             Cost projection details
         """
-        total_input = num_requests * avg_input_tokens
-        total_output = num_requests * avg_output_tokens
+        model = _label(model_id, MAX_COST_MODEL_CHARS, "model_id")
+        requests = _count(num_requests, "num_requests")
+        avg_in = cost_tokens_or_none(avg_input_tokens)
+        avg_out = cost_tokens_or_none(avg_output_tokens)
+        if avg_in is None or avg_out is None:
+            raise ValueError("avg token counts must be non-negative ints")
+        total_input = requests * avg_in
+        total_output = requests * avg_out
         # Unpriced models raise (never projected as costing 0).
-        total_cost = self.calculate_cost(model_id, total_input, total_output)
+        total_cost = self.calculate_cost(model, total_input, total_output)
 
         return {
-            "model_id": model_id,
-            "num_requests": num_requests,
+            "model_id": model,
+            "num_requests": requests,
             "total_input_tokens": total_input,
             "total_output_tokens": total_output,
             "total_tokens": total_input + total_output,
             "total_cost": total_cost,
-            "avg_cost_per_request": total_cost / num_requests
-            if num_requests
+            "avg_cost_per_request": total_cost / requests
+            if requests
             else 0.0,
         }
 
@@ -662,24 +839,30 @@ class CostOptimizer:
         """
         import math
 
-        batched_requests = math.ceil(num_requests / batch_size)
+        model = _label(model_id, MAX_COST_MODEL_CHARS, "model_id")
+        requests = _count(num_requests, "num_requests")
+        size = _count(batch_size, "batch_size", minimum=1)
+        batched_requests = math.ceil(requests / size)
         overhead_factor = 0.9  # 10% savings from batching
 
         projection = self.project_cost(
-            model_id, num_requests, avg_input_tokens, avg_output_tokens
+            model, requests, avg_input_tokens, avg_output_tokens
         )
         baseline_cost = projection["total_cost"]
         batched_cost = baseline_cost * overhead_factor
 
-        self._batches_processed += batched_requests
-        self._batch_savings += baseline_cost - batched_cost
+        processed = cost_count_or_none(self._batches_processed)
+        savings = cost_total_or_none(self._batch_savings)
+        self._batches_processed = (processed or 0) + batched_requests
+        self._batch_savings = (savings or 0.0) + (
+            baseline_cost - batched_cost)
 
         return BatchRequestPlan(
-            original_requests=num_requests,
+            original_requests=requests,
             batched_requests=batched_requests,
             estimated_savings=baseline_cost - batched_cost,
-            batch_size=batch_size,
-            model_id=model_id,
+            batch_size=size,
+            model_id=model,
         )
 
     # ------------------------------------------------------------------
@@ -702,13 +885,18 @@ class CostOptimizer:
             List of detected anomalies
         """
         anomalies: List[CostAnomaly] = []
+        days = cost_count_or_none(window_days, cap=3650)
+        ratio_cap = cost_money_or_none(threshold_ratio)
+        if days is None or ratio_cap is None or ratio_cap <= 0:
+            return anomalies
         now = datetime.now(timezone.utc)
-        window_start = now - timedelta(days=window_days)
+        window_start = now - timedelta(days=days)
         window_start_str = window_start.isoformat()
 
         # Calculate daily average for the window
         window_records = [
-            r for r in self._usage_history if r.timestamp >= window_start_str
+            r for r in self._judged_rows()
+            if r.timestamp >= window_start_str
         ]
 
         if len(window_records) < 3:
@@ -726,7 +914,7 @@ class CostOptimizer:
         avg_daily = sum(daily_costs.values()) / len(daily_costs)
         max_daily = max(daily_costs.values()) if daily_costs else 0.0
 
-        if avg_daily > 0 and max_daily > avg_daily * threshold_ratio:
+        if avg_daily > 0 and max_daily > avg_daily * ratio_cap:
             severity = CostAnomalySeverity.MEDIUM
             ratio = max_daily / avg_daily
             if ratio > 5.0:
@@ -762,28 +950,53 @@ class CostOptimizer:
         Returns:
             Dictionary of statistics
         """
+        rows = self._judged_rows()
+        hits = cost_count_or_none(self._cache_hits) or 0
+        misses = cost_count_or_none(self._cache_misses) or 0
+        per_model = {}
+        if isinstance(self._cost_per_model, dict):
+            for model, stats in self._cost_per_model.items():
+                label = cost_label_or_none(model, MAX_COST_MODEL_CHARS)
+                if label is None or not isinstance(stats, dict):
+                    continue
+                per_model[label] = {
+                    "total_cost": cost_total_or_none(
+                        stats.get("total_cost")) or 0.0,
+                    "total_input_tokens": cost_count_or_none(
+                        stats.get("total_input_tokens"),
+                        cap=10 ** 15) or 0,
+                    "total_output_tokens": cost_count_or_none(
+                        stats.get("total_output_tokens"),
+                        cap=10 ** 15) or 0,
+                    "request_count": cost_count_or_none(
+                        stats.get("request_count")) or 0,
+                }
         return {
-            "total_usage_records": len(self._usage_history),
-            "total_cost": sum(r.cost for r in self._usage_history),
-            "models_tracked": len(self._cost_per_model),
-            "budgets_configured": len(self._budgets),
-            "anomalies_detected": len(self._anomalies),
-            "cache_hits": self._cache_hits,
-            "cache_misses": self._cache_misses,
+            "total_usage_records": len(rows),
+            "total_cost": sum(r.cost for r in rows),
+            "models_tracked": len(per_model),
+            "budgets_configured": len(self._budgets)
+            if isinstance(self._budgets, dict) else 0,
+            "anomalies_detected": len(self._anomalies)
+            if isinstance(self._anomalies, list) else 0,
+            "cache_hits": hits,
+            "cache_misses": misses,
             "cache_hit_rate": (
-                self._cache_hits / (self._cache_hits + self._cache_misses)
-                if (self._cache_hits + self._cache_misses) > 0
-                else 0.0
+                hits / (hits + misses) if (hits + misses) > 0 else 0.0
             ),
-            "cache_savings": self._cache_savings,
-            "batches_processed": self._batches_processed,
-            "batch_savings": self._batch_savings,
-            "cost_per_model": dict(self._cost_per_model),
+            "cache_savings": cost_total_or_none(
+                self._cache_savings) or 0.0,
+            "batches_processed": cost_count_or_none(
+                self._batches_processed) or 0,
+            "batch_savings": cost_total_or_none(
+                self._batch_savings) or 0.0,
+            "cost_per_model": per_model,
         }
 
     def __repr__(self) -> str:
-        total_cost = sum(r.cost for r in self._usage_history)
+        rows = self._judged_rows()
+        total_cost = sum(r.cost for r in rows)
         return (
-            f"CostOptimizer(records={len(self._usage_history)}, "
+            f"CostOptimizer(records={len(rows)}, "
             f"total_cost=${total_cost:.2f})"
         )
