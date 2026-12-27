@@ -69,3 +69,34 @@ def today_or_none(value: Any) -> Optional[date]:
     if isinstance(value, datetime):
         return value.date()
     return value if isinstance(value, date) else None
+
+
+def notice_days_or_default(value: Any, default: int = 30) -> int:
+    """Expiry notice window days; garbage reads the default.
+
+    Only a true int in [0, 3650] counts -- bool/float/string/NaN
+    tampered rows must not crash the reader or widen the window.
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        return default
+    return value if 0 <= value <= 3650 else default
+
+
+def days_window_or_none(value: Any) -> Optional[int]:
+    """Look-ahead window days in [0, 3650]; garbage -> None."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 0 <= value <= 3650 else None
+
+
+def fresh_within(ready_at: Any, now: Any, ttl_seconds: float) -> bool:
+    """True only for a judged past epoch inside the TTL window.
+
+    Future timestamps are not fresh: a tampered ready_at years
+    ahead would otherwise keep an approval alive indefinitely.
+    """
+    ready = epoch_or_none(ready_at)
+    current = epoch_or_none(now)
+    if ready is None or current is None or ready <= 0:
+        return False
+    return ready <= current and current - ready <= ttl_seconds

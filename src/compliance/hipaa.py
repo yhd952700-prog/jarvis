@@ -17,6 +17,7 @@ from enum import Enum
 from typing import Any, ClassVar, Optional
 
 from src.common.compliance_value import compliance_id, compliance_optional_text
+from src.common.expiry_value import days_window_or_none, epoch_or_none
 
 from .breach import BreachDeadlineMixin, BreachWindowMixin
 
@@ -572,10 +573,15 @@ class BaaManager:
         baa = self._baas.get(baa_id)
         if baa is None:
             return False
+        effective = epoch_or_none(effective_date)
+        expiration = epoch_or_none(expiration_date)
+        if effective is None or expiration is None \
+                or expiration <= effective:
+            return False
         baa.status = BaaStatus.SIGNED
         baa.signed_date = time.time()
-        baa.effective_date = effective_date
-        baa.expiration_date = expiration_date
+        baa.effective_date = effective
+        baa.expiration_date = expiration
         return True
 
     def terminate_baa(self, baa_id: str, reason: str = "") -> bool:
@@ -595,21 +601,25 @@ class BaaManager:
         return [
             b for b in self._baas.values()
             if b.status == BaaStatus.SIGNED
-            and b.effective_date is not None
-            and now >= b.effective_date
+            and epoch_or_none(b.effective_date) is not None
+            and now >= epoch_or_none(b.effective_date)
+            and epoch_or_none(b.expiration_date) is not None
             and not epoch_expired(b.expiration_date, now=now)
         ]
 
     def get_expiring_baas(self, days: int = 30) -> list[BusinessAssociateAgreement]:
         """Get BAAs expiring within the specified number of days."""
+        window = days_window_or_none(days)
+        if window is None:
+            return []
         now = time.time()
-        cutoff = now + (days * 24 * 60 * 60)
+        cutoff = now + (window * 24 * 60 * 60)
         return [
             b for b in self._baas.values()
             if b.status == BaaStatus.SIGNED
-            and b.expiration_date is not None
+            and epoch_or_none(b.expiration_date) is not None
             and not epoch_expired(b.expiration_date, now=now)
-            and b.expiration_date <= cutoff
+            and epoch_or_none(b.expiration_date) <= cutoff
         ]
 
     def has_baa(self, entity_name: str) -> bool:
@@ -619,8 +629,9 @@ class BaaManager:
             if (
                 b.entity_name == entity_name
                 and b.status == BaaStatus.SIGNED
-                and b.effective_date is not None
-                and now >= b.effective_date
+                and epoch_or_none(b.effective_date) is not None
+                and now >= epoch_or_none(b.effective_date)
+                and epoch_or_none(b.expiration_date) is not None
                 and not epoch_expired(b.expiration_date, now=now)
             ):
                 return True

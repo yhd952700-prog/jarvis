@@ -34,6 +34,7 @@ from src.common.fulltext_search import (
 )
 from src.common.hash_chain import sha256_text as _sha256
 from src.common.iso_time import parse_iso_datetime
+from src.common.expiry_value import notice_days_or_default
 from src.common.note_value import (
     MAX_KNOWLEDGE_NOTE_CHARS, note_or_none)
 from src.common.query_text import like_escape
@@ -220,7 +221,11 @@ def _normalize_visibility(value: Any, default: str) -> str:
 
 
 def _normalize_expiry(value: Any) -> Optional[str]:
-    text = str(value or "").strip()
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise invalid("过期时间格式不对；用 YYYY-MM-DD 或 ISO 时间")
+    text = value.strip()
     if not text:
         return None
     try:
@@ -238,21 +243,26 @@ def _normalize_expiry(value: Any) -> Optional[str]:
 
 
 def _parse_stamp(value: Optional[str]):
-    if not value:
+    if not isinstance(value, str) or not value.strip():
         return None
     try:
         from datetime import datetime
 
-        return datetime.fromisoformat(value)
+        return datetime.fromisoformat(value.strip())
     except ValueError:
         return None
 
 
 def expiry_state(expires_at: Optional[str], notice_days: int) -> Tuple[str, Optional[int]]:
     """返回 (状态, 剩余天数)。状态：none / ok / expiring / expired。"""
+    if expires_at is None or (isinstance(expires_at, str)
+                              and not expires_at.strip()):
+        return "none", None
     parsed = _parse_stamp(expires_at)
     if parsed is None:
-        return "none", None
+        # Tampered/garbage expiry fails closed as expired, never
+        # reads as no-expiry permanent.
+        return "expired", 0
     if parsed.tzinfo is not None:
         from datetime import timezone
 
@@ -261,7 +271,7 @@ def expiry_state(expires_at: Optional[str], notice_days: int) -> Tuple[str, Opti
     if delta.total_seconds() <= 0:
         return "expired", 0
     days = int(math.ceil(delta.total_seconds() / 86400))
-    if days <= max(0, int(notice_days)):
+    if days <= notice_days_or_default(notice_days):
         return "expiring", days
     return "ok", days
 
@@ -701,7 +711,8 @@ def _doc_summary(
     match: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     state, days = expiry_state(
-        document.get("expires_at"), int(document.get("expiry_notice_days") or 30)
+        document.get("expires_at"),
+        notice_days_or_default(document.get("expiry_notice_days")),
     )
     category_id = document.get("category_id")
     breadcrumb = _breadcrumb(categories, category_id)
@@ -727,7 +738,8 @@ def _doc_summary(
         "size_bytes": int((version or {}).get("size_bytes") or 0),
         "text_source": (version or {}).get("text_source") or "",
         "expires_at": document.get("expires_at"),
-        "expiry_notice_days": int(document.get("expiry_notice_days") or 30),
+        "expiry_notice_days": notice_days_or_default(
+            document.get("expiry_notice_days")),
         "expiry_state": state,
         "days_left": days,
         "created_at": document.get("created_at"),
@@ -1144,7 +1156,7 @@ def _ingest_extracted_impl(
     clean_project = _clean_identifier(project_id, "项目标识", _MAX_KEY)
     clean_source_ref = _clean_identifier(source_ref, "来源说明", _MAX_SOURCE_REF)
     expiry = _normalize_expiry(expires_at)
-    notice_days = max(0, min(int(expiry_notice_days or 30), 3650))
+    notice_days = notice_days_or_default(expiry_notice_days)
     content_hash = _sha256(text)
     chunks = split_chunks(text)
     if not chunks:

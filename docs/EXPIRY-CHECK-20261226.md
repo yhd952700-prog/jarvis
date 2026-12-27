@@ -35,3 +35,32 @@ numbers to `capability_value`; no second expiry judgement.
 Residual: stored bad rows not rewritten (delete needs Hughes);
 legal_hold inf active and SQL string-compare surfaces unchanged
 (sweep2 registered semantics).
+
+## Residual b (2026-12-27)
+
+Shape judgement extended in `src/common/expiry_value.py`
+(`notice_days_or_default`/`days_window_or_none`/`fresh_within`,
+delegating epoch shape to `epoch_or_none`); expiry judgement
+itself stays with `src.common.expiry`.
+
+1. HIPAA BAA: `sign_baa` accepted None/inf/string/bool/container
+   effective/expiration (stored, then active reads crashed on
+   string effective; None expiration read permanent). Sign now
+   requires judged epochs with expiration after effective, no
+   mutation on refusal; active/has/expiring reads judge tampered
+   rows; expiring `days` garbage crashed, now window-judged.
+2. External ready-to-send: future `ready_at` read fresh forever
+   (approval never expired), string/bool/container coerced.
+   Fresh is judged past epoch within TTL only.
+3. Knowledge expiry: garbage `expires_at` read state `none`
+   (permanent), container crashed, garbage notice days crashed
+   summary/state; `_normalize_expiry` coerced int 20260101 to a
+   date and 0/False to permanent. Garbage state is expired,
+   notice judged with default, non-string write refused.
+
+Guards `tests/test_expiry_check_b_guards.py` red 5 -> green 5;
+with first batch 10 passed. Regression external+expiry sweeps
+75 passed 1 env red (missing cachetools); knowledge enterprise
+12 env red (missing regex), `--noconftest` high load, CI terminal.
+Residual: stored bad rows not rewritten (delete needs Hughes);
+CI/full conftest/resident/Windows unverified.

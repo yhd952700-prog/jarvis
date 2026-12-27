@@ -904,13 +904,10 @@ def _expire_stale_ready(state: Dict[str, Any], ts: float) -> int:
     for req in state["requests"]:
         if req["status"] != "ready_to_send":
             continue
+        from src.common.expiry_value import fresh_within
+
         ready_at = req.get("ready_at", req.get("updated_at"))
-        try:
-            ready_ts = float(ready_at)
-            fresh = math.isfinite(ready_ts) and ready_ts > 0 \
-                and ts - ready_ts <= READY_TO_SEND_TTL_SECONDS
-        except (TypeError, ValueError):
-            fresh = False
+        fresh = fresh_within(ready_at, ts, READY_TO_SEND_TTL_SECONDS)
         if fresh:
             continue
         req["status"] = "drafted" if req["lines"] else "unmatched"
