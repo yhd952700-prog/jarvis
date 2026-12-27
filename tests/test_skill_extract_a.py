@@ -236,6 +236,16 @@ EXTRACTED = {
     "ml-adoption-playbook": "MIT",
     "mle-workflow": "MIT",
     "tinystruct-patterns": "MIT",
+    "agent-harness-construction": "MIT",
+    "bengali-nlp": "MIT",
+    "enterprise-agent-ops": "MIT",
+    "esign-field-placement": "MIT",
+    "foundation-models-on-device": "MIT",
+    "liquid-glass-design": "MIT",
+    "motion-foundations": "MIT",
+    "motion-patterns": "MIT",
+    "santa-method": "MIT",
+    "test-collaboration": "MIT",
 }
 
 SUPERPOWERS = {
