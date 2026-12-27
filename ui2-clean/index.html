@@ -8728,7 +8728,8 @@ function renderChat(){let e=emp(sel);if(!e&&state.employees.length){sel=state.em
   if(state.employees.length<2){bc.disabled=true;bc.title="至少要有两位员工才能分屏对比，先创建第二位员工"}
   bc.onclick=()=>{if(window.jcSplitPrint)jcSplitPrint.openCompare(e.id,"")};_ca.appendChild(bc);
   const bp=document.createElement("button");bp.className="chip";bp.textContent="打印";
-  bp.onclick=()=>{if(window.jcSplitPrint)jcSplitPrint.openPrint(e.id)};_ca.appendChild(bp);if(_bt)_ca.appendChild(_bt)}
+  bp.onclick=()=>{if(window.jcSplitPrint)jcSplitPrint.openPrint(e.id)};_ca.appendChild(bp)}
+ if(_bt)_ca.appendChild(_bt)/* beauty6-b7: 无员工时收起键也进聊天头，不落 main 网格底部整宽 */
  renderChatIsland("col",e);
  if(window.jcMountTools)try{window.jcMountTools()}catch(_){}
  renderComp(e);
