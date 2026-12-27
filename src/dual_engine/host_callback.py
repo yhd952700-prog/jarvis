@@ -40,6 +40,8 @@ import threading
 from contextlib import suppress
 from typing import Any, Callable, Mapping
 
+from src.common.dual_engine_value import clean_identity
+
 from .runtime import (
     RuntimeContractError,
     _scan_credential_refs,
@@ -86,9 +88,11 @@ _MAX_SEEN_FRAME_IDS = 100_000
 
 
 def _safe_echo(value: Any, cap: int) -> str | None:
-    """Untrusted id/kind for error/audit echoes: strings only,
-    truncated; anything else becomes None (slice C)."""
-    return value[:cap] if isinstance(value, str) else None
+    """Untrusted id/kind for error/audit echoes: judged identity
+    text only; control/surrogate/container becomes None."""
+    if not isinstance(value, str):
+        return None
+    return clean_identity(value[:cap], cap)
 
 
 def _error_frame(req_id: Any, reason: str, message: str) -> dict[str, Any]:
@@ -116,18 +120,21 @@ class HostCallbackDispatcher:
         approval_verifier: ApprovalVerifier | None = None,
         budget_checker: BudgetChecker | None = None,
     ) -> None:
-        if not (isinstance(space_id, str) and space_id.strip()
-                and space_id == space_id.strip()
-                and len(space_id) <= _MAX_FRAME_ID_CHARS) \
-                or not (isinstance(employee_id, str)
-                        and employee_id.strip()
-                        and employee_id == employee_id.strip()
-                        and len(employee_id) <= _MAX_FRAME_ID_CHARS):
+        clean_space = clean_identity(space_id, _MAX_FRAME_ID_CHARS)
+        clean_employee = clean_identity(employee_id, _MAX_FRAME_ID_CHARS)
+        if clean_space is None or clean_employee is None:
             raise RuntimeContractError(
                 "space_missing",
                 "host callback dispatcher requires space_id and employee_id")
-        self.space_id = space_id
-        self.employee_id = employee_id
+        if handlers is not None and (
+                not isinstance(handlers, Mapping)
+                or any(not isinstance(k, str) or not callable(v)
+                       for k, v in handlers.items())):
+            raise RuntimeContractError(
+                "frame_invalid",
+                "host handlers must map kind to a callable")
+        self.space_id = clean_space
+        self.employee_id = clean_employee
         self._handlers = dict(handlers or {})
         self._audit = audit
         self._approval_verifier = approval_verifier
@@ -167,11 +174,10 @@ class HostCallbackDispatcher:
         if frame.get("type") != "host.request":
             return self._refuse(req_id, kind, "frame_invalid",
                                 "frame type must be host.request")
-        if not isinstance(req_id, str) or not req_id \
-                or len(req_id) > _MAX_FRAME_ID_CHARS:
+        if clean_identity(req_id, _MAX_FRAME_ID_CHARS) is None:
             return self._refuse(req_id, kind, "frame_invalid",
                                 "host.request requires a non-empty id")
-        if kind not in HOST_REQUEST_KINDS:
+        if not isinstance(kind, str) or kind not in HOST_REQUEST_KINDS:
             return self._refuse(req_id, kind, "kind_unknown",
                                 "host.request kind not in contract")
         space_id = frame.get("space_id")
@@ -244,16 +250,13 @@ class HostCallbackDispatcher:
                     req_id, kind, "category_invalid",
                     "tool.execute requires a non-empty category")
             if normalized in _SENSITIVE:
-                approval_id = payload.get("approval_id")
-                if not (isinstance(approval_id, str)
-                        and approval_id.strip()):
+                if clean_identity(payload.get("approval_id")) is None:
                     return self._refuse(
                         req_id, kind, "approval_required",
-                        f"sensitive category {category} needs a prior "
+                        f"sensitive category {normalized} needs a prior "
                         "approval decision")
-                approver = payload.get("approver_id")
-                if not (isinstance(approver, str) and approver.strip()) \
-                        or approver.strip() == self.employee_id:
+                approver = clean_identity(payload.get("approver_id"))
+                if approver is None or approver == self.employee_id:
                     return self._refuse(
                         req_id, kind, "self_approve_forbidden",
                         "a bot cannot approve its own sensitive action")

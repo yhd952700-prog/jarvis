@@ -165,3 +165,29 @@ def clean_budget_count(value: Any, minimum: int) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int):
         return None
     return value if minimum <= value <= MAX_BUDGET_COUNT else None
+
+
+MAX_IDENTITY_LEN = 128
+MAX_OP_LEN = 64
+MAX_PAYLOAD_STRING_LEN = 1_000_000
+MAX_PAYLOAD_KEY_LEN = 256
+
+
+def clean_identity(value: Any, maximum: int = MAX_IDENTITY_LEN) -> str | None:
+    """Space/employee/approval/op identity: bounded single-token text.
+
+    Whitespace-padded, control-char, surrogate, container and
+    astronomical identities read None instead of riding IPC,
+    audit or error echoes (dual-check residual).
+    """
+    if not isinstance(value, str) or not value or len(value) > maximum:
+        return None
+    if value != value.strip():
+        return None
+    if any(ord(ch) < 33 or ord(ch) == 127 for ch in value):
+        return None
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return value

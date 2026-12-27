@@ -28,6 +28,15 @@ import unicodedata
 from collections.abc import Iterator
 from typing import Any
 
+from src.common.dual_engine_value import (
+    MAX_OP_LEN,
+    MAX_PAYLOAD_KEY_LEN,
+    MAX_PAYLOAD_STRING_LEN,
+    clean_identity,
+    clean_message,
+    clean_status,
+)
+
 RUNTIME_METHOD = "runtime.agent"
 RUNTIME_CAPABILITY = "agent.step"
 RUNTIME_WIRED = False
@@ -76,9 +85,14 @@ class RuntimeContractError(RuntimeError):
     the TS ``RuntimeContractError``. Messages never echo values."""
 
     def __init__(self, reason: str, message: str, status: int = 403):
-        super().__init__(message)
-        self.reason = reason
-        self.status = status
+        # Error shape judged (dual-check): container reason/message
+        # must not repr-ride str(exc); garbage status reads 403.
+        clean_reason = clean_identity(reason, 64)
+        clean_text = clean_message(message)
+        super().__init__(clean_text or "runtime contract refused")
+        self.reason = clean_reason or "contract_error"
+        judged_status = clean_status(status)
+        self.status = judged_status if judged_status not in (None, -1) else 403
 
 
 def _fail(reason: str, message: str, status: int = 403) -> None:
@@ -121,7 +135,7 @@ def normalize_category(value: Any) -> str | None:
     NFKC, format chars removed, trimmed, casefolded, hyphen/space
     separators folded to ``_`` -- ``" payment "``, ``external-send``
     and fullwidth spellings stay sensitive (slice C)."""
-    if not isinstance(value, str):
+    if not isinstance(value, str) or len(value) > 128:
         return None
     text = unicodedata.normalize("NFKC", value)
     text = "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
@@ -141,10 +155,20 @@ def _walk_fields(value: Any) -> Iterator[tuple[str, Any]]:
         if nodes > _MAX_SCAN_NODES or depth > _MAX_SCAN_DEPTH:
             _fail("payload_too_large",
                   "payload structure exceeds the host scan cap")
-        if isinstance(current, (list, tuple)):
+        if isinstance(current, (str, bytes)) and \
+                len(current) > MAX_PAYLOAD_STRING_LEN:
+            _fail("payload_too_large",
+                  "payload string exceeds the host scan cap")
+        if isinstance(current, (list, tuple, set, frozenset)):
             stack.extend((entry, depth + 1) for entry in current)
         elif isinstance(current, dict):
             for key, entry in current.items():
+                # JSON object keys are text: non-text keys (bytes
+                # api_key, evil __str__) bypassed/crashed the scan.
+                if not isinstance(key, str) or \
+                        len(key) > MAX_PAYLOAD_KEY_LEN:
+                    _fail("payload_invalid",
+                          "payload object keys must be bounded text")
                 yield _canonical_key(key), entry
                 stack.append((entry, depth + 1))
 
@@ -217,23 +241,23 @@ def validate_runtime_job(
     """
     if not isinstance(request, dict):
         _fail("payload_invalid", "runtime request must be an object")
-    space_id = request.get("space_id")
-    op = request.get("op")
+    space_id = clean_identity(request.get("space_id"))
+    op = clean_identity(request.get("op"), MAX_OP_LEN)
     payload = request.get("payload")
-    if not isinstance(space_id, str) or not space_id:
+    if space_id is None:
         _fail("space_missing", "runtime.agent requires a non-empty space_id")
-    if not envelope_space_id or envelope_space_id != space_id:
+    if clean_identity(envelope_space_id) != space_id:
         _fail("space_mismatch",
               "envelope space does not match params space")
-    if not isinstance(op, str) or not op:
+    if op is None:
         _fail("op_missing", "runtime.agent requires an op")
     if op in RUNTIME_STATE_WRITE_OPS:
         _fail("state_write_forbidden",
-              f"state-write op {op} is not in the dual-engine "
+              "state-write op is not in the dual-engine "
               "contract; state truth is Python")
     if op in FORBIDDEN_DELEGATION_OPS:
         _fail("orchestrator_python",
-              f"delegation op {op} belongs to the Python "
+              "delegation op belongs to the Python "
               "orchestrator, not the sidecar")
     if not isinstance(payload, dict):
         _fail("payload_invalid", "runtime payload must be an object")
@@ -248,6 +272,11 @@ def validate_runtime_job(
             _fail("cross_space",
                   "payload.run space does not match run space")
         for field in ("bot_id", "run_id"):
+            for holder in (run, payload):
+                if holder.get(field) is not None and \
+                        clean_identity(holder.get(field)) is None:
+                    _fail("payload_invalid",
+                          f"payload {field} must be a bounded identity")
             if (run.get(field) is not None
                     and payload.get(field) is not None
                     and run[field] != payload[field]):
@@ -262,22 +291,20 @@ def validate_runtime_job(
     # " payment " / "external-send" / fullwidth (slice C) bypass
     # the approval guard.
     if normalized in RUNTIME_SENSITIVE_CATEGORIES:
-        approval_id = payload.get("approval_id")
-        if not (isinstance(approval_id, str) and approval_id.strip()):
+        approval_id = clean_identity(payload.get("approval_id"))
+        if approval_id is None:
             _fail("approval_required",
-                  f"sensitive category {category} needs a prior "
+                  f"sensitive category {normalized} needs a prior "
                   "approval decision")
         # Without a bot identity the approver cannot be proven
-        # not-the-bot; padded approver spellings are the bot too.
-        bot_id = payload.get("bot_id")
-        approver = payload.get("approver_id")
-        if not (isinstance(bot_id, str) and bot_id.strip()) \
-                or not (isinstance(approver, str) and approver.strip()) \
-                or approver.strip() == bot_id.strip():
+        # not-the-bot; padded/garbage identities fail closed.
+        bot_id = clean_identity(payload.get("bot_id"))
+        approver = clean_identity(payload.get("approver_id"))
+        if bot_id is None or approver is None or approver == bot_id:
             _fail("self_approve_forbidden",
                   "a bot cannot approve its own sensitive action")
     if op != RUNTIME_CAPABILITY:
-        _fail("op_unknown", f"runtime op not in contract: {op}", 404)
+        _fail("op_unknown", "runtime op not in contract", 404)
     # Deep copy: a shallow copy let callers mutate nested payload
     # after validation (validate-then-mutate TOCTOU, slice C).
     try:
