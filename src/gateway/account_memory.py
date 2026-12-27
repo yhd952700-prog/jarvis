@@ -2511,12 +2511,12 @@ def _legacy_sources_configured() -> bool:
 
 
 def _legacy_ttl_days() -> int:
-    raw = (os.environ.get("JARVIS_LEGACY_MEMORY_TTL_DAYS") or "").strip()
-    try:
-        days = int(raw) if raw else _LEGACY_TTL_DAYS_DEFAULT
-    except ValueError:
-        days = _LEGACY_TTL_DAYS_DEFAULT
-    return max(1, days)
+    # renewal-check: env text clamps into [1, 3650]; a huge value
+    # used to crash the renewal timedelta mid-migration.
+    from src.common.renewal_value import env_renewal_days
+
+    return env_renewal_days(
+        "JARVIS_LEGACY_MEMORY_TTL_DAYS", _LEGACY_TTL_DAYS_DEFAULT)
 
 
 def _known_principals() -> List[str]:
@@ -2593,6 +2593,17 @@ def _has_table(connection: sqlite3.Connection, name: str) -> bool:
 
 def _refresh_expired(connection: sqlite3.Connection, ttl_days: int) -> int:
     """把已过期的老条目续期而不是删除；原过期时间保留在 tags 里。"""
+    from src.common.renewal_value import (
+        clean_renewal_tags,
+        renewal_days_or_none,
+    )
+
+    judged_days = renewal_days_or_none(ttl_days)
+    if judged_days is None:
+        # Garbage span: refuse, never crash, never fake a renewal
+        # into the past while counting it refreshed.
+        return 0
+    ttl_days = judged_days
     rows = connection.execute(
         "SELECT key_hash, expires_at, tags FROM memory_entries "
         "WHERE expires_at IS NOT NULL AND expires_at != ''"
@@ -2606,9 +2617,7 @@ def _refresh_expired(connection: sqlite3.Connection, ttl_days: int) -> int:
         original = str(row[1])
         effective = (now + timedelta(days=ttl_days)).isoformat()
         try:
-            tags = json.loads(row[2] or "[]")
-            if not isinstance(tags, list):
-                tags = []
+            tags = clean_renewal_tags(json.loads(row[2] or "[]"))
         except Exception:  # noqa: BLE001
             tags = []
         for marker in ("legacy-ttl-refreshed", f"legacy-expired-at:{original}"):

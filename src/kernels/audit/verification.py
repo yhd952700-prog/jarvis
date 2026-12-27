@@ -655,15 +655,25 @@ def stale_checkpoints(conn: sqlite3.Connection,
     were deleted by policy, so they can never be re-derived and must not
     occupy the rolling budget forever.
     """
-    floor = max(0, int(floor_seq or 0))
+    # renewal-check: garbage floor/window/limit never crashes and
+    # never reads as fresh -- garbage window queues everything.
+    from src.common.renewal_value import (
+        seq_floor_or_none,
+        stale_limit_or_none,
+        stale_window_or_none,
+    )
+
+    floor = seq_floor_or_none(floor_seq)
+    floor = 0 if floor is None else floor
     rows = conn.execute(
         "SELECT id, start_seq, end_seq, start_link_hash, end_link_hash, "
         "end_event_hash, event_count, verified_at, method "
         "FROM verification_checkpoints WHERE start_seq > ? "
         "ORDER BY verified_at ASC, id ASC", (floor,)).fetchall()
-    if max_age_sec is not None:
+    judged_age = stale_window_or_none(max_age_sec)
+    if max_age_sec is not None and judged_age is not None:
         now = time.time()
-        cutoff = now - max_age_sec
+        cutoff = now - judged_age
         # A future/malformed verified_at is not freshness: it must enter
         # the rolling queue, not exempt itself from re-verification
         # forever (residual-C probe).
@@ -671,8 +681,9 @@ def stale_checkpoints(conn: sqlite3.Connection,
                 if not (isinstance(r[7], (int, float))
                         and not isinstance(r[7], bool))
                 or float(r[7]) <= cutoff or float(r[7]) > now + 300]
-    if limit is not None:
-        rows = rows[:limit]
+    judged_limit = stale_limit_or_none(limit)
+    if judged_limit is not None:
+        rows = rows[:judged_limit]
     return rows
 
 
@@ -684,6 +695,13 @@ def refresh_checkpoint(conn: sqlite3.Connection, checkpoint_id: int,
     do outside the verification transaction: if the region changed between the
     recomputation and the stamp, nothing is stamped and the caller re-checks.
     """
+    from src.common.renewal_value import checkpoint_identity_or_none
+
+    identity = checkpoint_identity_or_none(
+        checkpoint_id, end_link_hash, event_count)
+    if identity is None:
+        return False
+    checkpoint_id, end_link_hash, event_count = identity
     cur = conn.execute(
         "UPDATE verification_checkpoints SET verified_at = ? "
         "WHERE id = ? AND end_link_hash = ? AND event_count = ?",
@@ -753,7 +771,15 @@ def discard_checkpoints_from(conn: sqlite3.Connection, seq: int) -> int:
     Used after any event at or after `seq` is found to be wrong: the derived
     state that covered it is no longer true and must not be reused.
     """
+    from src.common.renewal_value import seq_floor_or_none
+
+    judged = seq_floor_or_none(seq)
+    if judged is None:
+        # Garbage seq deletes nothing (bool/str/float/negative
+        # used to delete checkpoints; container crashed).
+        return 0
     cur = conn.execute(
-        "DELETE FROM verification_checkpoints WHERE end_seq >= ?", (seq,)
+        "DELETE FROM verification_checkpoints WHERE end_seq >= ?",
+        (judged,),
     )
     return cur.rowcount
