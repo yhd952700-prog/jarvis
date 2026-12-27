@@ -1,72 +1,71 @@
-"""Health check utility for jarvis AI OS"""
+"""Health check utility for jarvis AI OS.
 
-import asyncio
-from typing import List, Dict, Any, Optional
+Latency is measured, never hard-coded; errors surface the
+exception type name only (raw text can carry DSNs/secrets).
+"""
+import time
+from typing import Any, Dict
+
+
+def _run(name, probe):
+    start = time.perf_counter()
+    try:
+        probe()
+    except Exception as exc:  # noqa: BLE001 - judged below
+        return {"name": name, "ok": False, "error": type(exc).__name__}
+    return {"name": name, "ok": True,
+            "latency_ms": round((time.perf_counter() - start) * 1000, 3)}
 
 
 async def check_postgres_health() -> Dict[str, Any]:
-    """Check PostgreSQL health"""
-    try:
+    def probe():
         from sqlalchemy import text
 
         from src.integrations.orm_models import get_engine
 
         with get_engine().connect() as conn:
             conn.execute(text("SELECT 1"))
-        return {"name": "postgres", "ok": True, "latency_ms": 1.2}
-    except Exception as e:
-        return {"name": "postgres", "ok": False, "error": str(e)}
+    return _run("postgres", probe)
 
 
 async def check_redis_health() -> Dict[str, Any]:
-    """Check Redis health"""
-    try:
+    def probe():
         import redis
-        r = redis.Redis(host='localhost', port=6379, decode_responses=True)
-        r.ping()
-        return {"name": "redis", "ok": True, "latency_ms": 0.5}
-    except Exception as e:
-        return {"name": "redis", "ok": False, "error": str(e)}
+
+        redis.Redis(host="localhost", port=6379,
+                    decode_responses=True).ping()
+    return _run("redis", probe)
 
 
 async def check_qdrant_health() -> Dict[str, Any]:
-    """Check Qdrant health"""
-    try:
+    def probe():
         from qdrant_client import QdrantClient
-        client = QdrantClient(host="localhost", port=6333)
-        client.get_collections()
-        return {"name": "qdrant", "ok": True, "latency_ms": 2.1}
-    except Exception as e:
-        return {"name": "qdrant", "ok": False, "error": str(e)}
+
+        QdrantClient(host="localhost", port=6333).get_collections()
+    return _run("qdrant", probe)
 
 
 async def check_etcd_health() -> Dict[str, Any]:
-    """Check etcd health"""
-    try:
+    def probe():
         import subprocess
-        result = subprocess.run(
-            ["etcdctl", "endpoint", "health"],
-            capture_output=True, text=True, timeout=10
-        )
-        if result.returncode == 0:
-            return {"name": "etcd", "ok": True, "latency_ms": 3.4}
-        return {"name": "etcd", "ok": False, "error": result.stderr}
-    except Exception as e:
-        return {"name": "etcd", "ok": False, "error": str(e)}
+
+        result = subprocess.run(["etcdctl", "endpoint", "health"],
+                                capture_output=True, text=True, timeout=10)
+        if result.returncode != 0:
+            raise RuntimeError("etcd unhealthy")
+    return _run("etcd", probe)
 
 
 async def health_check(all_checks: bool = True) -> Dict[str, Any]:
-    """Run all health checks and return unified response"""
+    """Unified health response; garbage flag fails closed to all."""
     checks = [
         await check_postgres_health(),
         await check_redis_health(),
         await check_qdrant_health(),
         await check_etcd_health(),
     ]
-    
-    all_ok = all(c["ok"] for c in checks) if all_checks else any(c["ok"] for c in checks)
-    
-    return {
-        "status": "ok" if all_ok else "degraded",
-        "checks": checks
-    }
+    if all_checks is False:
+        all_ok = any(c["ok"] is True for c in checks)
+    else:
+        all_ok = all(c["ok"] is True for c in checks)
+    return {"status": "ok" if all_ok else "degraded", "checks": checks}
