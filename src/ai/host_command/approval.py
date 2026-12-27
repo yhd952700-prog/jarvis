@@ -683,6 +683,12 @@ class ApprovalInterface:
         """Revoke a pending/granted approval; old sessions re-read the
         ledger before matching, so a revoked grant stops working
         immediately (no stale in-memory grant)."""
+        # approval-check-c: same canonical decider as grant/deny;
+        # garbage by never transitions or lands in decided_by.
+        judged_by = principal_or_none(by)
+        if judged_by is None:
+            return False
+        by = judged_by
         with self._lock:
             self._refresh_locked()
             if id_or_none(approval_id) is None:

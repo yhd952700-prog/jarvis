@@ -32,6 +32,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from src.common.approval_value import (
+    approval_id_or_none, binding_record_or_none, epoch_or_none)
 from src.common.atomic_write import atomic_write_bytes, exclusive_file_lock
 
 BINDINGS_FILENAME = "desktop_approval_bindings.json"
@@ -50,6 +52,9 @@ class ApprovalBindingError(RuntimeError):
 
 class ApprovalBindingStore:
     def __init__(self, root: Any) -> None:
+        if not isinstance(root, (str, Path)) or not str(root).strip():
+            raise ApprovalBindingError(
+                "approval_binding_store_unavailable", "root must be a path")
         self._dir = Path(root).expanduser() / "run"
         self._path = self._dir / BINDINGS_FILENAME
         self._lock_path = self._dir / _LOCK_FILENAME
@@ -96,12 +101,12 @@ class ApprovalBindingStore:
                 "approval_binding_store_corrupt", "unexpected shape")
         pruned = 0
         for aid, rec in list(data["bindings"].items()):
-            if not isinstance(rec, dict) \
-                    or not isinstance(rec.get("fingerprint"), str) \
-                    or not isinstance(rec.get("kind"), str):
+            cleaned = binding_record_or_none(rec)
+            if approval_id_or_none(aid) is None or cleaned is None:
                 raise ApprovalBindingError(
                     "approval_binding_store_corrupt",
                     f"bad record for {aid!r}")
+            data["bindings"][aid] = rec = cleaned
             from src.common.expiry import epoch_expired
 
             if aid != keep_id and epoch_expired(
@@ -136,32 +141,48 @@ class ApprovalBindingStore:
 
         epoch_expired(now + 3600.0, now=now)
 
+    @staticmethod
+    def _judged_now(now: Optional[float]) -> float:
+        judged = epoch_or_none(time.time() if now is None else now)
+        if judged is None:
+            raise ApprovalBindingError(
+                "approval_binding_invalid", "now must be a sane epoch")
+        return judged
+
     def put(self, approval_id: str, record: Dict[str, Any],
             *, now: Optional[float] = None) -> None:
-        now = time.time() if now is None else float(now)
+        aid = approval_id_or_none(approval_id)
+        cleaned = binding_record_or_none(record)
+        if aid is None or cleaned is None:
+            raise ApprovalBindingError(
+                "approval_binding_invalid", "bad approval id or record")
+        now = self._judged_now(now)
         self._warm_expiry_core(now)
         with self._locked():
             data, _ = self._load_locked(now)
-            if str(approval_id) in data["bindings"]:
+            if aid in data["bindings"]:
                 raise ApprovalBindingError(
-                    "approval_binding_duplicate", str(approval_id))
-            data["bindings"][str(approval_id)] = dict(record)
+                    "approval_binding_duplicate", aid)
+            data["bindings"][aid] = cleaned
             self._save_locked(data)
 
     def get(self, approval_id: str,
             *, now: Optional[float] = None) -> Optional[Dict[str, Any]]:
-        now = time.time() if now is None else float(now)
+        aid = approval_id_or_none(approval_id)
+        if aid is None:
+            return None
+        now = self._judged_now(now)
         self._warm_expiry_core(now)
         with self._locked():
-            data, pruned = self._load_locked(now, keep_id=str(approval_id))
+            data, pruned = self._load_locked(now, keep_id=aid)
             if pruned:
                 self._save_locked(data)
-            rec = data["bindings"].get(str(approval_id))
+            rec = data["bindings"].get(aid)
             return dict(rec) if isinstance(rec, dict) else None
 
     def consume(self, approval_id: str, *, kind: str, fingerprint: str,
                 space_id: str, bot_key: str,
-                now: Optional[float] = None) -> Dict[str, Any]:
+                now: Optional[float] = None) -> Dict[str, Any]:  # noqa: C901
         """Atomically check-and-mark consumed under the OS lock.
 
         Exactly one caller (thread or process) wins; everyone else
@@ -169,39 +190,45 @@ class ApprovalBindingStore:
         re-checked inside the lock, so a verify done before the lock
         can never be raced into a double-spend.
         """
-        now = time.time() if now is None else float(now)
+        aid = approval_id_or_none(approval_id)
+        if aid is None:
+            raise ApprovalBindingError("approval_binding_missing", "bad id")
+        now = self._judged_now(now)
         self._warm_expiry_core(now)
         with self._locked():
-            data, _ = self._load_locked(now, keep_id=str(approval_id))
-            rec = data["bindings"].get(str(approval_id))
+            data, _ = self._load_locked(now, keep_id=aid)
+            rec = data["bindings"].get(aid)
             if rec is None:
                 raise ApprovalBindingError(
-                    "approval_binding_missing", str(approval_id))
-            if rec.get("consumed"):
+                    "approval_binding_missing", aid)
+            if rec.get("consumed") is True:
                 raise ApprovalBindingError(
-                    "approval_already_consumed", str(approval_id))
+                    "approval_already_consumed", aid)
             from src.common.expiry import epoch_expired
 
             if epoch_expired(rec.get("expires_at"), now=now):
                 raise ApprovalBindingError(
-                    "approval_expired", str(approval_id))
-            if str(rec.get("space_id") or "") != str(space_id or ""):
+                    "approval_expired", aid)
+            if not isinstance(space_id, str) \
+                    or rec.get("space_id", "") != space_id.strip():
                 raise ApprovalBindingError(
-                    "approval_cross_space", str(approval_id))
-            if str(rec.get("bot_key") or "") != str(bot_key or ""):
+                    "approval_cross_space", aid)
+            if not isinstance(bot_key, str) \
+                    or rec.get("bot_key", "") != bot_key.strip():
                 raise ApprovalBindingError(
-                    "approval_cross_bot", str(approval_id))
-            if str(rec.get("kind") or "") != str(kind) \
-                    or str(rec.get("fingerprint") or "") != str(fingerprint):
+                    "approval_cross_bot", aid)
+            if not isinstance(kind, str) or not isinstance(fingerprint, str) \
+                    or rec.get("kind") != kind.strip() \
+                    or rec.get("fingerprint") != fingerprint.strip():
                 raise ApprovalBindingError(
-                    "approval_action_mismatch", str(approval_id))
+                    "approval_action_mismatch", aid)
             rec["consumed"] = True
             rec["consumed_at"] = now
             self._save_locked(data)
             return dict(rec)
 
     def cleanup_expired(self, *, now: Optional[float] = None) -> int:
-        now = time.time() if now is None else float(now)
+        now = self._judged_now(now)
         self._warm_expiry_core(now)
         with self._locked():
             data, pruned = self._load_locked(now)

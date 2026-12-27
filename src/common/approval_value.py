@@ -135,3 +135,60 @@ def clean_stored_subject(value: Any) -> str:
 def clean_stored_action(value: Any) -> str:
     """Stored action read: bounded clean body, "" if none."""
     return clean_draft_body(value, MAX_ACTION_CHARS)
+
+
+#: Desktop approval-binding record caps (approval-check-c).
+MAX_BINDING_KIND_CHARS = 64
+MAX_FINGERPRINT_CHARS = 256
+_BINDING_TEXT_FIELDS = (
+    ("session_id", MAX_SPACE_ID_CHARS, True),
+    ("space_id", MAX_SPACE_ID_CHARS, True),
+    ("bot_key", MAX_SPACE_ID_CHARS, True),
+    ("kind", MAX_BINDING_KIND_CHARS, False),
+    ("fingerprint", MAX_FINGERPRINT_CHARS, False),
+)
+
+
+def binding_record_or_none(value: Any) -> Optional[dict]:
+    """Canonical desktop approval-binding record, or None.
+
+    Whitelist only: extra keys (token/approval_id/...) never ride
+    into the binding file or back out of it. ``consumed`` must be
+    a real bool -- ``"false"`` read truthy once marked a fresh
+    binding already consumed. Identity fields are text tokens,
+    never containers whose repr could match a repr-shaped claim.
+    """
+    if not isinstance(value, dict):
+        return None
+    out: dict = {}
+    for name, cap, allow_empty in _BINDING_TEXT_FIELDS:
+        raw = value.get(name, "")
+        if not isinstance(raw, str):
+            return None
+        text = raw.strip()
+        if len(text) > cap or any(ch.isspace() for ch in text):
+            return None
+        if not text and not allow_empty:
+            return None
+        out[name] = text
+    created = value.get("created_at")
+    if created is not None:
+        created = epoch_or_none(created)
+        if created is None:
+            return None
+        out["created_at"] = created
+    expires = epoch_or_none(value.get("expires_at"))
+    if expires is None:
+        return None
+    out["expires_at"] = expires
+    consumed = value.get("consumed", False)
+    if not isinstance(consumed, bool):
+        return None
+    out["consumed"] = consumed
+    consumed_at = value.get("consumed_at")
+    if consumed_at is not None:
+        consumed_at = epoch_or_none(consumed_at)
+        if consumed_at is None:
+            return None
+        out["consumed_at"] = consumed_at
+    return out
