@@ -150,3 +150,48 @@ def command_fields_or_none(name: Any, description: Any,
         "handler": handler, "aliases": clean_aliases,
         "category": cat,
     }
+
+
+# --- shell-check-d 2026-12-27: dual-engine adapter shapes ---
+# shell_cli_judgement envelope/build/unwrap/client/sidecar/
+# judge took tampered shapes straight through: container
+# space str()-repr (secret included) into the IPC envelope,
+# huge space rode, unhashable method crashed, unknown method
+# echoed, bare params crashed, secret params rode, non-mapping
+# response crashed unwrap while container error repr rode,
+# transport/sidecar exceptions echoed raw, garbage envelopes
+# touched the sidecar, non-mapping outcome crashed.
+# Judgement delegates to failure_value; garbage fails closed.
+
+
+def judged_shell_cli_space(value: Any) -> Optional[str]:
+    """Bounded single-token envelope Space; garbage reads None."""
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_shell_cli_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_shell_cli_params(value: Any) -> Optional[dict]:
+    """Real mapping params, secret-named keys dropped; else None.
+
+    The help facts carry name_token/cat_token equality tokens
+    (plain ints, never credentials); the generic secret cleaner
+    would drop them and collapse help grouping, so they survive
+    as numeric facts via token_value's cleaner.
+    """
+    from src.common.token_value import judged_token_params
+    return judged_token_params(
+        value, extra_numeric_keys={"name_token", "cat_token"})
+
+
+def shell_cli_error_parts(error: Any) -> dict:
+    """Judged error parts; neutral message carries the core label."""
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = "shell-cli core refused"
+    return parts

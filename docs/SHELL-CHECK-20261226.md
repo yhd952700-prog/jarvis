@@ -131,3 +131,33 @@ brace_expand 已有界 fail-closed 实证未改）。
 回归 shell-check a/b + dual shell-cli 18 passed、CLI shell
 + five23 38 passed（`--noconftest` 高载标注，CI 终态为准）；
 ruff F,E9 净。存量坏行不回写（删数据待 Hughes 批）。
+
+## 续批 d 2026-12-27
+范围：shell_cli 双引擎契约适配残留面（envelope/build/unwrap/
+client/sidecar/judge）；shell 本体/请求/CLI REPL 前三批、TS
+判定核心未重做，探针先实证。
+
+真缺陷与修复（判定扩唯一权威 `src/common/shell_cli_value.py`，
+委托 `failure_value`，params 委托 `token_value` 清洗）：
+1. 容器 space `str()` repr（含 secret）进 IPC 信封、十万字
+   space 照收。现只认有界单 token，垃圾读 `global_legacy`。
+2. unhashable method 崩、未知 method 原样回吐、裸串 params
+   崩、secret 键 params 原样进请求。现全判定 fail-closed
+   中性报错，secret 键丢弃，缺/垃圾 Space 仍
+   `MissingSpaceError`；help 的 name_token/cat_token 整数
+   等值事实保活（通用密钥清洗会误删致 help 分组塌陷，
+   token_value 清洗加 extra_numeric_keys 白名单）。
+3. 非映射 response 崩 unwrap，容器 error name/message repr
+   回吐、拒绝 params secret 骑行。现中性判定，真 TS 拒绝
+   仍 typed 带 reason，params 清洗。
+4. transport/sidecar 异常原文（含 secret）回吐、垃圾信封
+   触达 sidecar、非映射 outcome 崩。现只留类型名，垃圾
+   信封零触达 sidecar，malformed fail-closed；`judge()`
+   params 同判定不裸 `dict()`。
+
+守卫 `tests/test_shell_check_d_20261227.py` 先红 5 后绿 5；
+回归守卫+dual shell-cli+shell a/b/c 23 passed
+（`--noconftest` 高载标注，终态以 CI 为准）；ruff F,E9 净。
+存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。
+未验：CI 终态、全量 conftest、常驻旧树、真 sidecar 判定、
+Windows 真机、真账号。

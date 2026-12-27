@@ -405,7 +405,8 @@ _TOKEN_SECRET_PARTS = ("secret", "password", "passwd", "api_key",
                        "apikey", "credential", "private_key", "auth")
 
 
-def _token_param_clean(value: Any, depth: int = 0) -> Any:
+def _token_param_clean(value: Any, depth: int = 0,
+                       extra_numeric_keys: Any = ()) -> Any:
     """Bounded JSON-safe copy for ops token report params.
 
     The generic secret-key cleaner drops every ``*token*`` key,
@@ -424,33 +425,39 @@ def _token_param_clean(value: Any, depth: int = 0) -> Any:
     if isinstance(value, str):
         return value if len(value) <= 10000 else None
     if isinstance(value, (list, tuple)):
-        return [_token_param_clean(v, depth + 1) for v in value[:1000]]
+        return [_token_param_clean(v, depth + 1, extra_numeric_keys)
+                for v in value[:1000]]
     if isinstance(value, dict):
         out: Dict[str, Any] = {}
         for key, item in list(value.items())[:1000]:
             if not isinstance(key, str) or len(key) > 128:
                 continue
             lowered = key.lower()
-            if lowered in _TOKEN_COUNT_KEYS or lowered.endswith("_tokens"):
+            if lowered in _TOKEN_COUNT_KEYS or lowered.endswith("_tokens") \
+                    or lowered in extra_numeric_keys:
                 # Numeric fact, or the adapter's encoded fact dict
                 # {"t": "number"|"none"|..., "v": <number>}.
                 if item is None or (
                         isinstance(item, (int, float))
                         and not isinstance(item, bool)):
-                    out[key] = _token_param_clean(item, depth + 1)
+                    out[key] = _token_param_clean(
+                        item, depth + 1, extra_numeric_keys)
                 elif isinstance(item, dict) and set(item) <= {"t", "v"} \
                         and isinstance(item.get("t"), str):
-                    out[key] = _token_param_clean(item, depth + 1)
+                    out[key] = _token_param_clean(
+                        item, depth + 1, extra_numeric_keys)
                 continue
             if "token" in lowered or any(
                     part in lowered for part in _TOKEN_SECRET_PARTS):
                 continue
-            out[key] = _token_param_clean(item, depth + 1)
+            out[key] = _token_param_clean(
+                item, depth + 1, extra_numeric_keys)
         return out
     return None
 
 
-def judged_token_params(value: Any) -> Optional[Dict[str, Any]]:
+def judged_token_params(value: Any,
+                        extra_numeric_keys: Any = ()) -> Optional[Dict[str, Any]]:
     """Real mapping params only; bare/container garbage reads None."""
     if value is None:
         return {}
@@ -460,7 +467,7 @@ def judged_token_params(value: Any) -> Optional[Dict[str, Any]]:
         if not isinstance(value, Mapping):
             return None
         value = dict(value)
-    cleaned = _token_param_clean(value)
+    cleaned = _token_param_clean(value, 0, extra_numeric_keys)
     return cleaned if isinstance(cleaned, dict) else None
 
 
