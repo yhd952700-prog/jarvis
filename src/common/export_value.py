@@ -16,7 +16,7 @@ import math
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from src.common.capability_value import single_line_or_none
+from src.common.capability_value import days_or_none, single_line_or_none
 from src.common.upgrade_value import judged_count, judged_flag
 
 __all__ = [
@@ -24,6 +24,9 @@ __all__ = [
     "judged_content",
     "judged_export_accounts",
     "judged_export_count",
+    "judged_export_days",
+    "judged_export_flag",
+    "judged_grant_lists",
     "judged_export_reason",
     "judged_export_rows_lenient",
     "judged_files_pair",
@@ -241,3 +244,28 @@ def judged_stamp(value: Any) -> Optional[str]:
     if not isinstance(value, str) or not _STAMP_RE.match(value) or ".." in value:
         raise ValueError("导出 stamp 形状无效")
     return value
+
+
+def judged_export_flag(value: Any) -> bool:
+    """门/确认/成员判定只认真 True；"false"/1/容器一律 False。"""
+    return judged_flag(value)
+
+
+def judged_export_days(value: Any) -> Optional[int]:
+    """授权天数：None 读无期限，真 int 1..3650 才收，余判错。"""
+    if value is None:
+        return None
+    days = days_or_none(value)
+    if days is None:
+        raise ValueError("导出授权天数形状无效")
+    return days
+
+
+def judged_grant_lists(value: Any) -> Dict[str, List[Dict[str, Any]]]:
+    """授权列表读面：非 dict 读空双表，行宽容清洗敏感键剥离。"""
+    if not isinstance(value, dict):
+        return {"granted": [], "received": []}
+    return {
+        "granted": judged_export_rows_lenient(value.get("granted")),
+        "received": judged_export_rows_lenient(value.get("received")),
+    }

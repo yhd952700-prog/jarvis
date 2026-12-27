@@ -35,7 +35,7 @@ import zipfile
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..kernels.identity import _accounts, get_identity_manager
 from .account_context import (
@@ -52,10 +52,14 @@ from .export_authorization import (
 )
 from src._time import utc_now_iso as _now_iso
 from src.common.export_value import (
+    clean_export_value,
     judged_export_accounts,
     judged_export_count,
+    judged_export_days,
+    judged_export_flag,
     judged_export_reason,
     judged_export_rows_lenient,
+    judged_grant_lists,
     judged_principal,
     text_or_empty,
 )
@@ -71,6 +75,7 @@ export_router = APIRouter(prefix="/v1/export", tags=["export-claim"])
 # --------------------------------------------------------------------------- #
 
 class ExportGrantRequest(BaseModel):
+    model_config = ConfigDict(strict=True)
     grantee: str = Field(..., min_length=1, max_length=200)
     scope_type: str = Field("knowledge_all", description="knowledge_all 或 knowledge_document")
     document_id: str = Field("", max_length=500)
@@ -85,13 +90,28 @@ def create_export_grant(
     context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
     """原所有者授予他人导出自己知识库的权限（服务端核实归属）。"""
-    if payload.scope_type not in GRANT_SCOPES:
+    scope_type = judged_principal(getattr(payload, "scope_type", None))
+    grantee = judged_principal(getattr(payload, "grantee", None))
+    document_id = judged_principal(getattr(payload, "document_id", None))
+    note = getattr(payload, "note", "")
+    if scope_type not in GRANT_SCOPES or not grantee \
+            or not isinstance(note, str) or len(note) > 500 \
+            or "\x00" in note \
+            or (scope_type == "knowledge_all"
+                and getattr(payload, "document_id", "")) \
+            or (scope_type == "knowledge_document" and not document_id):
         raise deny(400, "EXPORT_GRANT_SCOPE_INVALID", "授权范围无效")
+    try:
+        expires_in_days = judged_export_days(
+            getattr(payload, "expires_in_days", None))
+    except ValueError:
+        raise deny(400, "EXPORT_GRANT_INVALID", "授权天数无效") from None
     # 被授权方必须是本账号树内的真实账号（不给不存在的主体发授权）。
     manager = get_identity_manager()
-    if manager.get_account(payload.grantee) is None and not context.standalone:
+    if manager.get_account(grantee) is None \
+            and not judged_export_flag(context.standalone):
         raise deny(404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE)
-    if payload.scope_type == "knowledge_document":
+    if scope_type == "knowledge_document":
         # 单篇授权：服务端核实该文档确属授权方本人。
         from src.knowledge.documents import KnowledgeScope, get_knowledge_service
 
@@ -112,7 +132,7 @@ def create_export_grant(
             total = judged_export_count(page.get("total"))
             for row in rows:
                 doc_id = judged_principal(row.get("document_id"))
-                if payload.document_id in (
+                if document_id in (
                     doc_id, _strip_owner_prefix(doc_id, context.principal)
                 ):
                     found = True
@@ -127,23 +147,26 @@ def create_export_grant(
             )
     try:
         grant = create_grant(
-            owner=context.principal,
-            grantee=payload.grantee,
-            scope_type=payload.scope_type,
-            document_id=payload.document_id,
-            expires_in_days=payload.expires_in_days,
-            note=payload.note,
+            owner=judged_principal(context.principal),
+            grantee=grantee,
+            scope_type=scope_type,
+            document_id=document_id,
+            expires_in_days=expires_in_days,
+            note=note,
         )
-    except ValueError as exc:
-        raise deny(400, "EXPORT_GRANT_INVALID", str(exc)) from exc
-    return {"ok": True, "grant": grant}
+    except ValueError:
+        raise deny(400, "EXPORT_GRANT_INVALID", "授权无效") from None
+    if not isinstance(grant, dict):
+        raise deny(400, "EXPORT_GRANT_INVALID", "授权无效")
+    return {"ok": True, "grant": clean_export_value(grant)}
 
 
 @knowledge_router.get("/export-grants")
 def list_export_grants(
     context: AccountContext = Depends(require_account_principal),
 ) -> Dict[str, Any]:
-    return list_grants(context.principal)
+    return judged_grant_lists(
+        list_grants(judged_principal(context.principal)))
 
 
 @knowledge_router.delete("/export-grants/{grant_id}")
@@ -151,11 +174,14 @@ def revoke_export_grant(
     grant_id: str,
     context: AccountContext = Depends(require_write_account_principal),
 ) -> Dict[str, Any]:
-    if not revoke_grant(owner=context.principal, grant_id=grant_id):
+    judged_id = judged_principal(grant_id)
+    if not judged_id or not judged_export_flag(revoke_grant(
+            owner=judged_principal(context.principal),
+            grant_id=judged_id)):
         raise deny(
             404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE
         )
-    return {"ok": True, "revoked": grant_id}
+    return {"ok": True, "revoked": judged_id}
 
 
 # --------------------------------------------------------------------------- #
@@ -163,6 +189,7 @@ def revoke_export_grant(
 # --------------------------------------------------------------------------- #
 
 class OrgExportRequest(BaseModel):
+    model_config = ConfigDict(strict=True)
     confirm: bool = Field(False, description="必须显式传 true")
     reason: str = Field("", max_length=500, description="导出理由，写审计")
     accounts: List[str] = Field(
@@ -211,24 +238,25 @@ def build_org_export_archive(
                               entity_space_member_ok,
                               goal_space_member_ok)
 
-    _exporter_root = context.is_root is True or context.standalone is True
+    _exporter_root = judged_export_flag(context.is_root) \
+        or judged_export_flag(context.standalone)
 
     def _employee_ok(row: Dict[str, Any]) -> bool:
         employee_id = judged_principal(row.get("employee_id"))
         if employee_id:
-            return agent_space_member_ok(
-                operator, employee_id, is_root=_exporter_root)
-        return agent_name_space_member_ok(
+            return judged_export_flag(agent_space_member_ok(
+                operator, employee_id, is_root=_exporter_root))
+        return judged_export_flag(agent_name_space_member_ok(
             operator, judged_principal(row.get("name")) or None,
-            is_root=_exporter_root)
+            is_root=_exporter_root))
 
     def _goal_ok(row: Dict[str, Any]) -> bool:
-        return goal_space_member_ok(
+        return judged_export_flag(goal_space_member_ok(
             operator, row, is_root=_exporter_root,
             employee_id_for_agent=getattr(
                 manager, "_employee_id_for_agent", None),
             employee_name_for_agent=getattr(
-                manager, "_employee_name_for_agent", None))
+                manager, "_employee_name_for_agent", None)))
     per_account: Dict[str, Any] = {}
     knowledge_docs: List[Dict[str, Any]] = []
     for account in targets:
@@ -249,12 +277,18 @@ def build_org_export_archive(
                     document_id = judged_principal(row.get("document_id"))
                     if not document_id:
                         continue
-                    if not entity_space_member_ok(
+                    if not judged_export_flag(entity_space_member_ok(
                             operator, row.get("space_id"),
-                            is_root=_exporter_root):
+                            is_root=_exporter_root)):
                         continue
-                    chunk_page = service.document_chunks(
-                        document_id, scope=scope)
+                    try:
+                        chunk_page = service.document_chunks(
+                            document_id, scope=scope)
+                    except Exception:  # noqa: BLE001 - 单篇失败不拖整账号
+                        logger.warning(
+                            "org export: chunks for %s unavailable",
+                            document_id)
+                        continue
                     chunks = judged_export_rows_lenient(
                         chunk_page.get("chunks")
                         if isinstance(chunk_page, dict) else None)
@@ -401,7 +435,8 @@ def _require_claim_root(context: AccountContext) -> None:
     """
     from .space_guard import principal_is_root
 
-    if context.viewed_as_by or not principal_is_root(context.principal):
+    if judged_principal(context.viewed_as_by) or not judged_export_flag(
+            principal_is_root(judged_principal(context.principal))):
         raise deny(
             404, _accounts.CODE_SUBTREE_DENIED, _accounts.NEUTRAL_NOT_FOUND_MESSAGE
         )
@@ -414,7 +449,7 @@ def _claim_viewer(context: AccountContext):
     return GoalViewer(
         principal=judged_principal(context.principal),
         subtree=tuple(subtree),
-        is_root=True, standalone=context.standalone is True,
+        is_root=True, standalone=judged_export_flag(context.standalone),
     )
 
 
@@ -459,12 +494,18 @@ def _unassigned_rows(context: AccountContext):
 
     manager = AIStateManager()
     viewer = _claim_viewer(context)
-    goals = [r for r in judged_export_rows_lenient(
-                 manager.list_goals(viewer))
-             if r.get("owner_explicit") is not True]
-    employees = [
-        r for r in judged_export_rows_lenient(
+    try:
+        goal_rows = judged_export_rows_lenient(manager.list_goals(viewer))
+    except Exception:  # noqa: BLE001 - 单面故障不拖垮清单
+        goal_rows = []
+    try:
+        employee_rows = judged_export_rows_lenient(
             manager.list_all_employees(viewer))
+    except Exception:  # noqa: BLE001
+        employee_rows = []
+    goals = [r for r in goal_rows if r.get("owner_explicit") is not True]
+    employees = [
+        r for r in employee_rows
         if r.get("owner_explicit") is not True
         and judged_principal(r.get("name")) != "jarvis-default"
     ]
@@ -518,6 +559,7 @@ def get_export_claim_items(
 
 
 class ExportClaimRequest(BaseModel):
+    model_config = ConfigDict(strict=True)
     kind: str = Field(..., description="goal 或 employee")
     item_id: str = Field(..., min_length=1, max_length=500)
     owner: str = Field(..., min_length=1, max_length=200)
@@ -530,11 +572,17 @@ _claim_lock = threading.Lock()
 def _find_claim_row(manager, context: AccountContext, kind: str,
                     item_id: str) -> Optional[Dict[str, Any]]:
     viewer = _claim_viewer(context)
+    try:
+        if kind == "goal":
+            rows = judged_export_rows_lenient(manager.list_goals(viewer))
+        else:
+            rows = judged_export_rows_lenient(
+                manager.list_all_employees(viewer))
+    except Exception:  # noqa: BLE001 - 故障读无此条目中性 404
+        return None
     if kind == "goal":
-        rows = judged_export_rows_lenient(manager.list_goals(viewer))
         return next((r for r in rows
                      if judged_principal(r.get("goal_id")) == item_id), None)
-    rows = judged_export_rows_lenient(manager.list_all_employees(viewer))
     return next((r for r in rows
                  if judged_principal(r.get("name")) == item_id), None)
 
@@ -579,7 +627,7 @@ def claim_unassigned_item(context: AccountContext, *, kind: str,
         if space_id:
             from ..company_space import is_space_member
 
-            if not is_space_member(space_id, owner):
+            if not judged_export_flag(is_space_member(space_id, owner)):
                 raise deny(
                     403, "EXPORT_CLAIM_SPACE_DENIED",
                     "认领目标账号不是该条目所属空间的成员",
@@ -588,7 +636,7 @@ def claim_unassigned_item(context: AccountContext, *, kind: str,
             ok = manager.assign_goal_owner(item_id, owner)
         else:
             ok = manager.assign_employee_owner(item_id, owner)
-        if not ok:
+        if not judged_export_flag(ok):
             # 锁外直写竞态兜底：复查归属，同 owner 幂等、他人 409。
             row = _find_claim_row(manager, context, kind, item_id)
             if row is not None and row.get("owner_explicit") is True:
