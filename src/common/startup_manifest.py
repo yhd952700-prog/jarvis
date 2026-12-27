@@ -27,6 +27,15 @@ class StartupThread:
     purpose: str
     owner_module: str
 
+    def __post_init__(self) -> None:
+        from .manifest_value import clean_text
+
+        for field in ("key", "thread_name", "purpose", "owner_module"):
+            if clean_text(getattr(self, field)) is None:
+                raise ValueError(f"StartupThread.{field} 形状无效")
+        if not isinstance(self.daemon, bool):
+            raise ValueError("StartupThread.daemon 须为真 bool")
+
 
 #: lifespan 后台线程（顺序 = 启动顺序；指标评估在就绪前起，
 #: 排程器宿主与对话链预热在核心就绪后延后起，宽限逻辑在 main）。
@@ -56,7 +65,9 @@ GATEWAY_STARTUP_THREADS = (
 )
 
 
-def startup_thread(key: str) -> StartupThread:
+def startup_thread(key: object) -> StartupThread:
+    if not isinstance(key, str):
+        raise KeyError(key)
     for entry in GATEWAY_STARTUP_THREADS:
         if entry.key == key:
             return entry

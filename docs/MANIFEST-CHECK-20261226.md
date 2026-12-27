@@ -33,3 +33,14 @@ CI 为准。
 
 如实未验：外部 URL 存活、dist 构建产物、payload 暂存、CI 终态、
 全量 conftest、release-lock 换章（Hughes 手动）。
+
+## manifest-check-b 残留面（同日续批）
+
+原批查清单文件本身；本批查清单代码形状（install/startup manifest，
+探针先实证）：`..`/`.`/`./a`/`a//b` 路径照过、build 裸串逐字拆/
+重复/空表出空清单/版本容器照收、verify 裸串逐字拆且空表可假 complete、
+digest 容器 path/假 sha/bool size 照算、short_sha 容器骑行、
+load version 容器骑行、StartupThread daemon="false" 照存。
+修：新唯一权威 `src/common/manifest_value.py`，两面委托；
+守卫 `tests/test_manifest_check_b_guards.py` 先红 6 后绿 6，
+原 manifest 守卫同跑绿（`--noconftest` 高载，CI 终态为准）。

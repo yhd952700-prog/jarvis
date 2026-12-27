@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -37,17 +36,15 @@ INSTALL_MANIFEST_ALGORITHM = "sha256"
 #: 人类可读报错里哈希只打前 12 位（与 filemanifest.verify_file_manifest 同口径）。
 SHORT_HASH_LEN = 12
 
-_HEX64 = re.compile(r"^[0-9a-f]{64}$")
-_CHUNK = 1024 * 1024
 
 
 class InstallManifestError(ValueError):
     """清单本身有问题（缺失 / 解析失败 / schema 不符 / 条目非法 / 覆盖不全）。"""
 
 
-def short_sha(sha256: str) -> str:
+def short_sha(sha256: object) -> str:
     """12 位哈希前缀（人类可读报错用；诊断 JSON 里另留全值）。"""
-    return (sha256 or "")[:SHORT_HASH_LEN]
+    return sha256[:SHORT_HASH_LEN] if isinstance(sha256, str) else ""
 
 
 def sha256_file(path: Path) -> str:
@@ -59,50 +56,39 @@ def sha256_file(path: Path) -> str:
 
 def manifest_digest(files: Sequence[dict[str, Any]]) -> str:
     """对文件级清单做稳定摘要（顺序无关；构造与 filemanifest 同口径）。"""
+    from .manifest_value import clean_files
+
+    entries = clean_files(list(files) if isinstance(files, (list, tuple)) else None)
+    if entries is None:
+        raise InstallManifestError("清单 files 形状无效，无法计算摘要")
     digest = hashlib.sha256()
-    for entry in sorted(files, key=lambda item: str(item["path"])):
-        digest.update(str(entry["path"]).encode("utf-8"))
+    for entry in sorted(entries.values(), key=lambda item: item["path"]):
+        digest.update(entry["path"].encode("utf-8"))
         digest.update(b"\0")
-        digest.update(str(entry["sha256"]).encode("ascii"))
+        digest.update(entry["sha256"].encode("ascii"))
         digest.update(b"\0")
         digest.update(str(entry["size"]).encode("ascii"))
         digest.update(b"\n")
     return digest.hexdigest()
 
 
-def _check_relpath(path: str, *, context: str) -> str:
-    """清单路径只允许安装树内的相对路径（``/`` 分隔，拒绝盘符 / 绝对 / 上跳）。"""
-    if not isinstance(path, str) or not path.strip():
-        raise InstallManifestError(f"{context} 中存在缺少 path 的条目")
-    normalized = path.strip().replace("\\", "/")
-    if (
-        normalized.startswith(("/", "../"))
-        or "/../" in normalized
-        or normalized.endswith("/..")
-        or ":" in normalized.split("/")[0]
-    ):
+def _check_relpath(path: object, *, context: str) -> str:
+    """清单路径只允许安装树内的相对路径（判定唯一权威 manifest_value）。"""
+    from .manifest_value import clean_relpath
+
+    cleaned = clean_relpath(path)
+    if cleaned is None:
         raise InstallManifestError(f"{context} 中的路径不安全：{path!r}")
-    return normalized
+    return cleaned
 
 
 def _normalize_files(raw_files: Any, *, context: str) -> dict[str, dict[str, Any]]:
     """校验并归一化清单的 files 数组，拒绝空清单、非法条目与重复路径。"""
-    if not isinstance(raw_files, list) or not raw_files:
-        raise InstallManifestError(f"{context} 的 files 必须是非空数组")
-    entries: dict[str, dict[str, Any]] = {}
-    for raw in raw_files:
-        if not isinstance(raw, dict):
-            raise InstallManifestError(f"{context} 中含非对象条目：{raw!r}")
-        path = _check_relpath(raw.get("path"), context=context)
-        sha256 = str(raw.get("sha256") or "").strip().lower()
-        if not _HEX64.match(sha256):
-            raise InstallManifestError(f"{context} 中 {path} 的 sha256 不是 64 位十六进制")
-        size = raw.get("size")
-        if not isinstance(size, int) or isinstance(size, bool) or size < 0:
-            raise InstallManifestError(f"{context} 中 {path} 的 size 无效：{size!r}")
-        if path in entries:
-            raise InstallManifestError(f"{context} 中存在重复路径：{path}")
-        entries[path] = {"path": path, "sha256": sha256, "size": size}
+    from .manifest_value import clean_files
+
+    entries = clean_files(raw_files)
+    if entries is None:
+        raise InstallManifestError(f"{context} 的 files 无效（须非空数组、条目合法、路径不重复）")
     return entries
 
 
@@ -110,8 +96,14 @@ def build_install_manifest(
     app_dir: Path, required_paths: Sequence[str], version: str
 ) -> dict[str, Any]:
     """打包时生成随包清单：必备文件逐项算 SHA256；任一缺失即 raise（不出坏包）。"""
+    from .manifest_value import clean_required_paths, clean_version
+
+    required = clean_required_paths(required_paths)
+    clean_ver = clean_version(version)
+    if required is None or clean_ver is None:
+        raise InstallManifestError("打包清单参数无效：必备路径表或版本形状不合法")
     files: list[dict[str, Any]] = []
-    for rel in required_paths:
+    for rel in required:
         target = Path(app_dir) / rel
         if not target.is_file():
             raise InstallManifestError(
@@ -127,7 +119,7 @@ def build_install_manifest(
     files.sort(key=lambda item: item["path"])
     return {
         "schema": INSTALL_MANIFEST_SCHEMA,
-        "version": version,
+        "version": clean_ver,
         "algorithm": INSTALL_MANIFEST_ALGORITHM,
         "files": files,
     }
@@ -171,10 +163,17 @@ def load_install_manifest(base: Path) -> dict[str, Any]:
             f"安装清单损坏：算法不是 {INSTALL_MANIFEST_ALGORITHM}"
             f"（实为 {raw.get('algorithm')!r}），无法校验文件哈希。"
         )
+    from .manifest_value import clean_version
+
+    version = clean_version(raw.get("version"))
+    if version is None:
+        raise InstallManifestError(
+            f"安装清单损坏：version 无效（实为 {raw.get('version')!r}），无法校验文件哈希。"
+        )
     files = _normalize_files(raw.get("files"), context=INSTALL_MANIFEST_NAME)
     return {
         "schema": raw["schema"],
-        "version": raw.get("version"),
+        "version": version,
         "algorithm": raw["algorithm"],
         "files": files,
     }
@@ -190,8 +189,16 @@ def verify_install_hashes(base: Path, required_paths: Sequence[str]) -> dict[str
     mismatch / unverified / error）；清单缺失或损坏时已存在的文件记
     ``unverified``（比不出，不算过），``complete`` 仍为 False。
     """
+    from .manifest_value import clean_required_paths
+
     base = Path(base)
-    required = list(required_paths)
+    required = clean_required_paths(required_paths)
+    if required is None:
+        return {
+            "manifest": {"status": "corrupt", "error": "必备文件表形状无效，无法校验文件哈希。"},
+            "entries": [], "missing": [], "mismatched": [], "errors": [],
+            "complete": False,
+        }
     manifest_path = base / INSTALL_MANIFEST_NAME
     try:
         manifest = load_install_manifest(base)
