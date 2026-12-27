@@ -87,3 +87,68 @@ def clean_text(value: Any, *, max_len: int = 512) -> str | None:
         return None
     text = value.strip()
     return text if text and len(text) <= max_len else None
+
+
+# --- skill permission manifest shapes (manifest-check-c) ---
+_HOST_LABEL = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$")
+_DRIVE = re.compile(r"^[a-zA-Z]:")
+
+
+def clean_hostname(value: Any) -> str | None:
+    """主机名：小写标签点分，无端口/下划线/空标签/首尾连字符。"""
+    if not isinstance(value, str):
+        return None
+    host = value.strip().lower()
+    if not host or len(host) > 253 or host.endswith("."):
+        return None
+    labels = host.split(".")
+    if any(not _HOST_LABEL.match(label) or len(label) > 63
+           for label in labels):
+        return None
+    return host
+
+
+def clean_provider(value: Any) -> str | None:
+    """账号 provider 名：非空单 token，无空白/控制字符。"""
+    if not isinstance(value, str):
+        return None
+    provider = value.strip()
+    if not provider or len(provider) > 80 or \
+            any(ch.isspace() or ord(ch) < 32 for ch in provider):
+        return None
+    return provider
+
+
+def declared_path_facts(value: Any) -> dict[str, bool] | None:
+    """声明路径事实：空白读 None；反斜杠/盘符/UNC 同样算绝对/上跳，
+    事实喂 TS 判定核心，原文不进 IPC。"""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    path = value.strip()
+    absolute = path.startswith(("/", "\\")) or bool(_DRIVE.match(path))
+    segments = re.split(r"[/\\]", path)
+    return {"absolute": absolute, "dotdot": ".." in segments}
+
+
+def clean_declared_rows(value: Any) -> list[str]:
+    """存量 declared 行：裸串是一个权限不逐字拆；容器/空白丢弃，
+    repr 永不骑行。"""
+    if isinstance(value, str):
+        rows = [value]
+    elif isinstance(value, (list, tuple)):
+        rows = list(value)
+    else:
+        return []
+    return [row.strip() for row in rows
+            if isinstance(row, str) and row.strip()]
+
+
+def clean_requires(value: Any) -> tuple[list[str], bool]:
+    """requires_approval 读面：裸串是一个；返回 (真文本表, 有垃圾)。"""
+    if isinstance(value, str):
+        return ([value.strip()] if value.strip() else []), False
+    if not isinstance(value, (list, tuple)):
+        return [], value is not None
+    rows = [row.strip() for row in value
+            if isinstance(row, str) and row.strip()]
+    return rows, len(rows) != len(value)

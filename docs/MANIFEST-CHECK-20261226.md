@@ -44,3 +44,21 @@ load version 容器骑行、StartupThread daemon="false" 照存。
 修：新唯一权威 `src/common/manifest_value.py`，两面委托；
 守卫 `tests/test_manifest_check_b_guards.py` 先红 6 后绿 6，
 原 manifest 守卫同跑绿（`--noconftest` 高载，CI 终态为准）。
+
+## manifest-check-c 残留面（同日续批）
+
+a 查清单文件、b 查 install/startup 清单形状；本批查技能权限清单
+形状（gateway/skill_manifest，TS 判定核心不动，探针先实证）：
+`..\secret`/盘符/UNC 路径事实读干净照过、空白 path/provider 原样
+进规范化清单、host 带端口/下划线照收、容器条目 repr（含敏感字段）
+进错误文案、declared 裸串逐字拆/容器 repr 骑行、
+approval confirmed="false" 读真确认、清单非对象崩、requires
+裸串逐字拆/容器崩。
+修：判定扩唯一权威 `src/common/manifest_value.py`
+（hostname/provider/路径事实/declared/requires），gateway 委托；
+装前门 fail-closed，confirmed 只有真 True；schema 错误只报位置
+与校验器名不回吐原文；判定回包形状垃圾 RuntimeError 不骑行。
+守卫 `tests/test_manifest_check_c_guards.py` 先红 5 后绿 5，
+b 守卫同跑 11 passed（`--noconftest` 高载，CI 终态为准）；
+既有 gateway 技能清单测试 5 passed，1 红为 tools-venv 缺
+frontmatter 的既有环境问题（非本批面）。

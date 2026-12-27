@@ -45,6 +45,13 @@ from typing import Any, Dict, Iterable, List
 
 from jsonschema import Draft202012Validator
 
+from src.common.manifest_value import (
+    clean_declared_rows,
+    clean_hostname,
+    clean_provider,
+    clean_requires,
+    declared_path_facts,
+)
 from src.permission_center.service import CATEGORY_LABELS
 
 #: access 词表（schema enum 面；别名映射判定在 TS 核心，
@@ -149,7 +156,10 @@ def normalize_permission_manifest(raw: Any) -> Dict[str, Any]:
     if raw is None or raw == [] or raw == {}:
         declaration: Dict[str, Any] = {}
     elif isinstance(raw, (list, tuple)):
-        declaration = {"actions": [str(item) for item in raw]}
+        # 容器条目不 str() 骑行进声明/错误文案（manifest-check-c）。
+        if any(not isinstance(item, str) for item in raw):
+            raise SkillManifestError("permissions 列表条目必须是文本。")
+        declaration = {"actions": list(raw)}
     elif isinstance(raw, dict):
         declaration = dict(raw)
     else:
@@ -158,23 +168,43 @@ def normalize_permission_manifest(raw: Any) -> Dict[str, Any]:
     if errors:
         first = errors[0]
         where = ".".join(str(p) for p in first.path) or "permissions"
-        raise SkillManifestError(f"权限清单 {where} 不合法：{first.message}。")
+        # jsonschema message 内嵌原值，容器 repr 可带敏感字段；
+        # 只报位置与校验器名，不回吐声明原文。
+        raise SkillManifestError(
+            f"权限清单 {where} 不合法（{first.validator}）。")
 
     actions = list(declaration.get("actions") or [])
     file_rows = list(declaration.get("files") or [])
     account_rows = list(declaration.get("accounts") or [])
-    _net = declaration.get("network")
-    network_rows = list(_net) if isinstance(_net, list) else []
+    network_rows = list(declaration.get("network") or [])
+    # 结构层形状判定（manifest-check-c）：空白路径/provider、带
+    # 端口/下划线 host 此前照过 schema 并原样进规范化清单；
+    # 反斜杠/盘符路径事实此前读干净，TS 核心无从拒绝。
+    file_facts = []
+    for row in file_rows:
+        facts = []
+        for raw_path in row.get("paths") or []:
+            fact = declared_path_facts(raw_path)
+            if fact is None:
+                raise SkillManifestError(
+                    "permissions.files.paths 不能为空白路径。")
+            facts.append(fact)
+        file_facts.append(facts)
+    for row in account_rows:
+        if clean_provider(row.get("provider")) is None:
+            raise SkillManifestError(
+                "permissions.accounts.provider 必须是非空账号名。")
+    for row in network_rows:
+        if clean_hostname(row.get("host")) is None:
+            raise SkillManifestError(
+                "permissions.network.host 只能是主机名，"
+                "不带协议/端口/路径/账号。")
     verdict = _call("normalize", {
         "actions": actions,
         "files": [{
             "access": str(row["access"]),
-            "paths": [{
-                "absolute": path.startswith("/"),
-                "dotdot": ".." in path.split("/"),
-            } for path in
-                (str(p).strip() for p in row.get("paths") or [])],
-        } for row in file_rows],
+            "paths": facts,
+        } for row, facts in zip(file_rows, file_facts)],
         "accounts": [{
             "access": str(row.get("access") or ""),
         } for row in account_rows],
@@ -188,8 +218,20 @@ def normalize_permission_manifest(raw: Any) -> Dict[str, Any]:
     })
     error = verdict.get("error")
     if error:
+        if not isinstance(error, dict):
+            raise RuntimeError(
+                "skill manifest core unavailable: bad error shape")
         code = error.get("code")
-        index = int(error.get("index") or 0)
+        raw_index = error.get("index")
+        index = raw_index if type(raw_index) is int else 0
+        if code == "unknown_permission" and \
+                not 0 <= index < len(actions):
+            raise RuntimeError(
+                "skill manifest core unavailable: bad error index")
+        if code == "network_host" and \
+                not 0 <= index < len(network_rows):
+            raise RuntimeError(
+                "skill manifest core unavailable: bad error index")
         if code == "unknown_permission":
             raise SkillManifestError(
                 f"权限声明「{actions[index]}」不在权限中心词表内，拒绝安装。"
@@ -206,7 +248,13 @@ def normalize_permission_manifest(raw: Any) -> Dict[str, Any]:
             )
         raise RuntimeError(
             f"skill manifest core unavailable: bad error {code!r}")
-    ordered = [str(p) for p in verdict.get("permissions") or []]
+    raw_ordered = verdict.get("permissions") or []
+    if not isinstance(raw_ordered, list) or any(
+            not isinstance(p, str) or "." not in p
+            for p in raw_ordered):
+        raise RuntimeError(
+            "skill manifest core unavailable: bad permissions shape")
+    ordered = list(raw_ordered)
     return {
         "format": "jarvis-skill-permissions",
         "format_version": 1,
@@ -216,17 +264,15 @@ def normalize_permission_manifest(raw: Any) -> Dict[str, Any]:
             "paths": [str(p).strip() for p in row.get("paths") or []],
         } for row in file_rows],
         "accounts": [{
-            "provider": str(row["provider"]).strip(),
+            "provider": clean_provider(row["provider"]),
             "access": str(row.get("access") or "use_authorized_account"),
         } for row in account_rows],
         "network": [{
-            "host": str(row["host"]).strip().lower(),
+            "host": clean_hostname(row["host"]),
             "access": str(row.get("access") or "scoped_network"),
         } for row in network_rows],
-        "env": [str(p) for p in declaration.get("env") or []],
-        "filesystem": str(declaration.get("filesystem") or "none"),
-        "requires_approval": [
-            str(p) for p in verdict.get("requires_approval") or []],
+        "requires_approval": clean_requires(
+            verdict.get("requires_approval"))[0],
         "labels": [
             f"{CATEGORY_LABELS.get(p.split('.', 1)[0], p.split('.', 1)[0])}·{p.split('.', 1)[1]}"
             for p in ordered
@@ -236,7 +282,8 @@ def normalize_permission_manifest(raw: Any) -> Dict[str, Any]:
 
 def manifest_from_declared(declared: Iterable[str]) -> Dict[str, Any]:
     """存量记录 declared_permissions 读面收敛；旧自由串无法核对时如实标未知。"""
-    rows = [str(item) for item in declared or []]
+    # 裸串是一个权限不逐字拆，容器不 repr 骑行（manifest-check-c）。
+    rows = clean_declared_rows(declared)
     try:
         return normalize_permission_manifest(rows)
     except SkillManifestError:
@@ -266,10 +313,18 @@ def manifest_from_declared(declared: Iterable[str]) -> Dict[str, Any]:
 
 def approval_problems(manifest: Dict[str, Any], *, confirmed: bool) -> List[str]:
     """装前门：高风险声明未显式确认 → 问题列表（调用方拒绝安装）。"""
-    requires = list((manifest or {}).get("requires_approval") or [])
+    # 装前门 fail-closed（manifest-check-c）：清单非对象/条目垃圾
+    # 不崩不放行；confirmed 只有真 True 算确认，"false"/1 不算。
+    if not isinstance(manifest, dict):
+        return ["权限清单缺失或不合法，安装前须显式确认权限清单"
+                "（confirm_permissions=true）。"]
+    requires, garbage = clean_requires(manifest.get("requires_approval"))
+    if garbage:
+        return ["权限清单 requires_approval 不合法，安装前须显式"
+                "确认权限清单（confirm_permissions=true）。"]
     verdict = _call("approval", {
         "requires_count": len(requires),
-        "confirmed": bool(confirmed),
+        "confirmed": confirmed is True,
     })
     if verdict.get("problem"):
         return [
