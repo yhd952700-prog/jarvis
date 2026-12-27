@@ -15,6 +15,7 @@ import time
 from collections import deque
 from typing import Any, Dict, Optional
 
+from src.common import metrics_value as _mv
 from src.common.percentile import percentile
 
 
@@ -89,13 +90,19 @@ def record_http_prometheus(method: str, scope: Any, status_code: int,
     延迟窗由中间件经 http_latency.record_http_latency 无条件喂入，
     这里绝不重复记延迟窗，否则接线后每请求双计。
     """
-    endpoint = endpoint_template(scope)
+    endpoint = _mv.label(endpoint_template(scope), "__unmatched__",
+                          _mv.MAX_ENDPOINT)
+    method = _mv.label(method)
+    status = _mv.status_code_or_none(status_code)
     http_requests_total.labels(
-        method=method, endpoint=endpoint, status=str(status_code)
+        method=method, endpoint=endpoint,
+        status=str(status) if status is not None else "unknown",
     ).inc()
-    http_request_duration_seconds.labels(
-        method=method, endpoint=endpoint
-    ).observe(duration_seconds)
+    duration = _mv.duration_or_none(duration_seconds)
+    if duration is not None:
+        http_request_duration_seconds.labels(
+            method=method, endpoint=endpoint
+        ).observe(duration)
 
 
 def record_http_request(method: str, scope: Any, status_code: int,
@@ -298,81 +305,127 @@ process_threads = Gauge(
 
 def track_http_request(method: str, endpoint: str, status: int, duration: float,
                        request_size: int = 0, response_size: int = 0):
-    """Track HTTP request metrics."""
-    http_requests_total.labels(method=method, endpoint=endpoint, status=str(status)).inc()
-    http_request_duration_seconds.labels(method=method, endpoint=endpoint).observe(duration)
-    if request_size:
-        http_request_size_bytes.labels(method=method, endpoint=endpoint).observe(request_size)
-    if response_size:
-        http_response_size_bytes.labels(method=method, endpoint=endpoint).observe(response_size)
+    """Track HTTP request metrics (shapes judged by metrics_value)."""
+    method = _mv.label(method)
+    endpoint = _mv.label(endpoint, "__unmatched__", _mv.MAX_ENDPOINT)
+    code = _mv.status_code_or_none(status)
+    http_requests_total.labels(
+        method=method, endpoint=endpoint,
+        status=str(code) if code is not None else "unknown").inc()
+    dur = _mv.duration_or_none(duration)
+    if dur is not None:
+        http_request_duration_seconds.labels(
+            method=method, endpoint=endpoint).observe(dur)
+    req = _mv.count_or_zero(request_size)
+    if req:
+        http_request_size_bytes.labels(
+            method=method, endpoint=endpoint).observe(req)
+    resp = _mv.count_or_zero(response_size)
+    if resp:
+        http_response_size_bytes.labels(
+            method=method, endpoint=endpoint).observe(resp)
 
 
 def track_provider_request(provider: str, model: str, status: str, duration: float,
                            prompt_tokens: int = 0, completion_tokens: int = 0):
-    """Track AI provider request metrics."""
-    provider_requests_total.labels(provider=provider, model=model, status=status).inc()
-    provider_request_duration_seconds.labels(provider=provider, model=model).observe(duration)
-    if prompt_tokens:
-        provider_tokens_total.labels(provider=provider, model=model, type='prompt').inc(prompt_tokens)
-    if completion_tokens:
-        provider_tokens_total.labels(provider=provider, model=model, type='completion').inc(completion_tokens)
-    if prompt_tokens or completion_tokens:
-        provider_tokens_total.labels(provider=provider, model=model, type='total').inc(
-            prompt_tokens + completion_tokens
-        )
+    """Track AI provider request metrics (shapes judged)."""
+    provider = _mv.label(provider)
+    model = _mv.label(model)
+    provider_requests_total.labels(
+        provider=provider, model=model, status=_mv.label(status)).inc()
+    dur = _mv.duration_or_none(duration)
+    if dur is not None:
+        provider_request_duration_seconds.labels(
+            provider=provider, model=model).observe(dur)
+    prompt = _mv.count_or_zero(prompt_tokens)
+    completion = _mv.count_or_zero(completion_tokens)
+    if prompt:
+        provider_tokens_total.labels(
+            provider=provider, model=model, type='prompt').inc(prompt)
+    if completion:
+        provider_tokens_total.labels(
+            provider=provider, model=model, type='completion').inc(completion)
+    if prompt or completion:
+        provider_tokens_total.labels(
+            provider=provider, model=model, type='total').inc(
+            prompt + completion)
 
 
 def track_provider_error(provider: str, model: str, error_type: str):
     """Track provider error."""
-    provider_errors_total.labels(provider=provider, model=model, error_type=error_type).inc()
+    provider_errors_total.labels(
+        provider=_mv.label(provider), model=_mv.label(model),
+        error_type=_mv.label(error_type)).inc()
 
 
 def set_provider_availability(provider: str, available: bool):
-    """Set provider availability status."""
-    provider_up.labels(provider=provider).set(1 if available else 0)
+    """Set provider availability; only a real True reads up."""
+    provider_up.labels(provider=_mv.label(provider)).set(
+        1 if _mv.flag(available) else 0)
 
 
 def track_agent_task(agent_type: str, status: str, duration: float = None):
     """Track agent task."""
-    agent_tasks_total.labels(agent_type=agent_type, status=status).inc()
-    if duration is not None:
-        agent_task_duration_seconds.labels(agent_type=agent_type).observe(duration)
+    agent_type = _mv.label(agent_type)
+    agent_tasks_total.labels(
+        agent_type=agent_type, status=_mv.label(status)).inc()
+    dur = _mv.duration_or_none(duration)
+    if dur is not None:
+        agent_task_duration_seconds.labels(agent_type=agent_type).observe(dur)
 
 
 def track_coordination(coord_type: str, status: str, failed: bool = False):
-    """Track agent coordination event."""
-    agent_coordination_total.labels(coordination_type=coord_type, status=status).inc()
-    if failed:
-        agent_coordination_failures_total.labels(coordination_type=coord_type).inc()
+    """Track agent coordination event; only real True is a failure."""
+    coord_type = _mv.label(coord_type)
+    agent_coordination_total.labels(
+        coordination_type=coord_type, status=_mv.label(status)).inc()
+    if _mv.flag(failed):
+        agent_coordination_failures_total.labels(
+            coordination_type=coord_type).inc()
 
 
 def track_goal_decomposition(status: str, duration: float, task_count: int):
     """Track goal decomposition."""
-    goal_decompositions_total.labels(status=status).inc()
-    goal_decomposition_duration_seconds.observe(duration)
-    goal_tasks_generated.observe(task_count)
+    goal_decompositions_total.labels(status=_mv.label(status)).inc()
+    dur = _mv.duration_or_none(duration)
+    if dur is not None:
+        goal_decomposition_duration_seconds.observe(dur)
+    count = _mv.count_or_zero(task_count)
+    if count:
+        goal_tasks_generated.observe(count)
 
 
 def track_task_execution(task_type: str, status: str, duration: float = None):
     """Track task execution."""
-    task_execution_total.labels(task_type=task_type, status=status).inc()
-    if duration is not None:
-        task_execution_duration_seconds.labels(task_type=task_type).observe(duration)
+    task_type = _mv.label(task_type)
+    task_execution_total.labels(
+        task_type=task_type, status=_mv.label(status)).inc()
+    dur = _mv.duration_or_none(duration)
+    if dur is not None:
+        task_execution_duration_seconds.labels(task_type=task_type).observe(dur)
 
 
 def set_queue_depth(queue_name: str, depth: int):
-    """Set task queue depth."""
-    task_queue_depth.labels(queue_name=queue_name).set(depth)
+    """Set task queue depth; garbage depth never sets the gauge."""
+    value = _mv.gauge_or_none(depth)
+    if value is not None:
+        task_queue_depth.labels(queue_name=_mv.label(queue_name)).set(value)
 
 
 def set_employee_agents(employee_name: str, count: int):
     """Set active agent count for employee."""
-    employee_active_agents.labels(employee_name=employee_name).set(count)
+    value = _mv.gauge_or_none(count)
+    if value is not None:
+        employee_active_agents.labels(
+            employee_name=_mv.label(employee_name)).set(value)
 
 
 def set_employee_success_rate(employee_name: str, rate: float):
-    """Set employee success rate."""
-    employee_kpi_success_rate.labels(employee_name=employee_name).set(rate)
+    """Set employee success rate (clamped 0..100)."""
+    value = _mv.rate_or_none(rate)
+    if value is not None:
+        employee_kpi_success_rate.labels(
+            employee_name=_mv.label(employee_name)).set(value)
 
 
 # ============================================================
@@ -466,7 +519,8 @@ def _safe_metric(fn) -> None:
 
 def set_fence_installed(installed: bool) -> None:
     """Set the executor-fence installation gauge (1 attached / 0 not attached)."""
-    _safe_metric(lambda: jarvis_executor_fence_installed.set(1 if installed else 0))
+    _safe_metric(lambda: jarvis_executor_fence_installed.set(
+        1 if _mv.flag(installed) else 0))
 
 
 def record_fence_install_failure() -> None:
@@ -476,22 +530,29 @@ def record_fence_install_failure() -> None:
 
 def record_fence_denial(reason: str) -> None:
     """Record one executor-fence denial, labelled by its reason class name."""
-    _safe_metric(lambda: executor_fence_denials_total.labels(reason=reason).inc())
+    _safe_metric(lambda: executor_fence_denials_total.labels(
+        reason=_mv.label(reason)).inc())
 
 
 def observe_fence_enforce(duration: float) -> None:
     """Record the latency of a single enforce() call."""
-    _safe_metric(lambda: executor_fence_enforce_seconds.observe(duration))
+    dur = _mv.duration_or_none(duration)
+    if dur is not None:
+        _safe_metric(lambda: executor_fence_enforce_seconds.observe(dur))
 
 
 def set_fence_active_leases(n: int) -> None:
     """Set the gauge of currently-active executor leases."""
-    _safe_metric(lambda: executor_fence_active_leases.set(int(n)))
+    value = _mv.gauge_or_none(n)
+    if value is not None:
+        _safe_metric(lambda: executor_fence_active_leases.set(value))
 
 
 def set_fence_epoch(epoch: int) -> None:
     """Set the gauge of the current executor-fence era/epoch."""
-    _safe_metric(lambda: executor_fence_epoch.set(int(epoch)))
+    value = _mv.gauge_or_none(epoch)
+    if value is not None:
+        _safe_metric(lambda: executor_fence_epoch.set(value))
 
 
 def record_fence_heartbeat_failure() -> None:
@@ -529,12 +590,15 @@ class TrackProviderRequest:
 
     def __enter__(self):
         self.start_time = time.time()
-        provider_active_requests.labels(provider=self.provider).inc()
+        provider_active_requests.labels(
+            provider=_mv.label(self.provider)).inc()
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
-        duration = time.time() - self.start_time
-        provider_active_requests.labels(provider=self.provider).dec()
+        duration = (time.time() - self.start_time
+                    if self.start_time is not None else 0.0)
+        provider_active_requests.labels(
+            provider=_mv.label(self.provider)).dec()
 
         if exc_type is not None:
             self.status = 'error'
@@ -558,7 +622,8 @@ class TrackAgentTask:
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
-        duration = time.time() - self.start_time
+        duration = (time.time() - self.start_time
+                    if self.start_time is not None else 0.0)
         if exc_type is not None:
             self.status = 'failed'
         track_agent_task(self.agent_type, self.status, duration)
@@ -584,7 +649,8 @@ class TrackGoalDecomposition:
         self.status = status
 
     def __exit__(self, exc_type, exc_val, exc_tb):
-        duration = time.time() - self.start_time
+        duration = (time.time() - self.start_time
+                    if self.start_time is not None else 0.0)
         if exc_type is not None:
             self.status = 'failed'
         track_goal_decomposition(self.status, duration, self.task_count)
@@ -666,30 +732,25 @@ class MetricCollector:
         busy probe can never be read as a failing user request. Prometheus
         still labels these per endpoint, so probe failures stay observable.
         """
-        try:
-            if not isinstance(status_code, int):
-                status_code = int(status_code)
-            with self._lock:
-                if is_probe:
-                    self._probe_requests += 1
-                    if 500 <= status_code < 600:
-                        self._probe_5xx += 1
-                    return
-                self._total_requests += 1
-                if 200 <= status_code < 300:
-                    self._count_2xx += 1
-                elif 400 <= status_code < 600:
-                    # 4xx counted separately from 5xx by the model's intent,
-                    # but only 5xx drives error_rate_percent. Keep both for
-                    # completeness / future dashboards.
-                    if 500 <= status_code < 600:
-                        self._count_5xx += 1
-                    self._count_4xx += 1
-                # Other classes (3xx) only bump total.
-                if duration_seconds is not None:
-                    self._latencies.append(float(duration_seconds))
-        except Exception:  # pragma: no cover - must never break a request
-            pass
+        code = _mv.status_code_or_none(status_code)
+        if code is None:
+            return
+        dur = _mv.duration_or_none(duration_seconds)
+        with self._lock:
+            if _mv.flag(is_probe):
+                self._probe_requests += 1
+                if 500 <= code < 600:
+                    self._probe_5xx += 1
+                return
+            self._total_requests += 1
+            if 200 <= code < 300:
+                self._count_2xx += 1
+            elif 400 <= code < 600:
+                if 500 <= code < 600:
+                    self._count_5xx += 1
+                self._count_4xx += 1
+            if dur is not None:
+                self._latencies.append(dur)
 
     def probe_stats(self) -> Dict[str, int]:
         """Probe-only counters (separate class, not part of the error rate)."""
@@ -769,8 +830,7 @@ class MetricCollector:
         ``audit_write_failing`` (failure streak, cleared only by a later
         successful write) rather than folded into this age.
         """
-        health = self._audit_write_health()
-        return float(health.get("oldest_inflight_age_seconds") or 0.0)
+        return _mv.audit_health(self._audit_write_health())[0]
 
     def _audit_write_failing(self) -> float:
         """1.0 while an audit write has failed and no later write has succeeded.
@@ -779,8 +839,7 @@ class MetricCollector:
         recovery, so it stays 1.0 until a real successful append clears the
         streak. It is deliberately NOT time-based: a failure does not "age out".
         """
-        health = self._audit_write_health()
-        return 1.0 if health.get("failing") else 0.0
+        return _mv.audit_health(self._audit_write_health())[1]
 
     # -- snapshot -----------------------------------------------------------
 
@@ -791,14 +850,22 @@ class MetricCollector:
         independently defended so one failing source yields 0.0 for that key
         instead of crashing the whole snapshot.
         """
+        def _finite(fn) -> float:
+            try:
+                value = _mv.gauge_or_none(fn())
+            except Exception:
+                return 0.0
+            return value if value is not None else 0.0
+
         return {
-            "memory_usage_percent": self._memory_usage_percent(),
-            "cpu_usage_percent": self._cpu_usage_percent(),
-            "error_rate_percent": self._error_rate_percent(),
-            "latency_p99_ms": self._latency_p99_ms(),
-            "service_heartbeat_interval": self._service_heartbeat_interval(),
-            "audit_log_lag_seconds": self._audit_log_lag_seconds(),
-            "audit_write_failing": self._audit_write_failing(),
+            "memory_usage_percent": _finite(self._memory_usage_percent),
+            "cpu_usage_percent": _finite(self._cpu_usage_percent),
+            "error_rate_percent": _finite(self._error_rate_percent),
+            "latency_p99_ms": _finite(self._latency_p99_ms),
+            "service_heartbeat_interval": _finite(
+                self._service_heartbeat_interval),
+            "audit_log_lag_seconds": _finite(self._audit_log_lag_seconds),
+            "audit_write_failing": _finite(self._audit_write_failing),
         }
 
 

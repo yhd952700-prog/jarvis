@@ -70,6 +70,9 @@ class ReliabilityMetric:
             raise ValueError(f"invalid metric name: {name!r}")
         if not isinstance(description, str) or not isinstance(unit, str):
             raise ValueError("metric description/unit must be str")
+        if any(0xD800 <= ord(ch) <= 0xDFFF
+               for ch in description + unit):
+            raise ValueError("metric description/unit must be encodable")
         self.name = name
         self.description = description
         self.unit = unit
@@ -168,12 +171,14 @@ class Histogram(ReliabilityMetric):
     ) -> None:
         if buckets is None:
             checked = _DEFAULT_BUCKETS
-        else:
+        elif isinstance(buckets, (list, tuple)):
             checked = tuple(_finite_number(b, "histogram bucket") for b in buckets)
             if not checked:
                 raise ValueError("histogram buckets must not be empty")
             if any(b <= a for a, b in zip(checked, checked[1:])):
                 raise ValueError("histogram buckets must be strictly increasing")
+        else:
+            raise ValueError("histogram buckets must be a list/tuple")
         self._buckets = checked
         super().__init__(name, description, unit)
 
@@ -200,6 +205,8 @@ class MetricRegistry:
         self._lock = threading.Lock()
 
     def register(self, metric: ReliabilityMetric) -> ReliabilityMetric:
+        if not isinstance(metric, ReliabilityMetric):
+            raise TypeError("metric must be a ReliabilityMetric")
         with self._lock:
             existing = self._metrics.get(metric.name)
             if existing is not None:
@@ -213,12 +220,15 @@ class MetricRegistry:
             return metric
 
     def get(self, name: str) -> Optional[ReliabilityMetric]:
+        if not isinstance(name, str):
+            return None
         with self._lock:
             return self._metrics.get(name)
 
     def collect_text(self) -> str:
         with self._lock:
-            metrics = [self._metrics[name] for name in sorted(self._metrics)]
+            metrics = [self._metrics[name] for name in sorted(self._metrics)
+                       if isinstance(self._metrics[name], ReliabilityMetric)]
         prom = _prometheus()
         parts = [
             prom.generate_latest(metric._registry).decode("utf-8")
@@ -263,4 +273,6 @@ def histogram(
 
 
 def collect_prometheus_text(registry: Optional[MetricRegistry] = None) -> str:
+    if registry is not None and not isinstance(registry, MetricRegistry):
+        raise TypeError("registry must be a MetricRegistry")
     return (registry or REGISTRY).collect_text()
