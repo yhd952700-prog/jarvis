@@ -5,9 +5,11 @@ garbage counts must never crash a KPI report or fake a success
 rate, container names/types must never ride into a report, a
 garbage agent/task registry must never crash reporting, and a
 stored SEO report row must be whitelist-cleaned before it is
-listed. Boot/death (observe), data/intel/artifact/eval (TS
-cores), compliance, backup and digest reports are already
-judged elsewhere and are not re-judged here.
+listed. Report contract envelopes (data/intel/artifact/usage/
+eval TS cores) are judged here too (report-check-b): garbage
+space/method/params never ride IPC, error/transport text never
+echoes secrets. Boot/death, compliance, backup and digest
+reports are judged elsewhere and are not re-judged here.
 """
 from __future__ import annotations
 
@@ -17,7 +19,9 @@ from typing import Any, Optional
 __all__ = [
     "report_count", "report_text", "report_text_list",
     "report_rate", "report_avg_latency", "report_mapping",
-    "clean_seo_report_row",
+    "clean_seo_report_row", "judged_report_space",
+    "judged_report_method", "judged_report_params",
+    "report_error_parts",
 ]
 
 _MAX_COUNT = 10 ** 12
@@ -125,3 +129,28 @@ def clean_seo_report_row(row: Any, space: str) -> Optional[dict]:
         "score": _score(row.get("score")),
         "issues": _issues(row.get("issues")),
     }
+
+
+def judged_report_space(value: Any) -> Optional[str]:
+    """Bounded single-token envelope Space; garbage reads None."""
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_report_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_report_params(value: Any) -> Optional[dict]:
+    """Real mapping params, secret-named keys dropped; else None."""
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def report_error_parts(error: Any, fallback: str) -> dict:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = fallback
+    return parts

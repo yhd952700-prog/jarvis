@@ -29,3 +29,10 @@ pre-existing local env (missing error_types in embedding
 import, unrelated to this diff), --noconftest under load,
 CI terminal decides. Stored bad rows cleaned on read, not
 rewritten (deletion awaits Hughes approval).
+
+## 续批 b (20261227)
+范围: 双引擎报表契约残留面 data/intel/artifact/usage 全面 + eval client/sidecar 残留; 首批 KPI/SEO、ops-token 已判定面未重做, TS 判定不动, 探针先实证.
+真缺陷: 容器/十万字 space str() repr(含 secret)进 IPC 信封; unhashable method 崩、未知 method 回吐、裸串 params 崩、secret 键 params 原样进请求; 非映射 response/error 崩 unwrap、容器 error name/message/params repr 回吐; transport/sidecar 异常原文(含 secret)回吐、垃圾信封触达 sidecar、非映射 outcome 崩.
+修复: 判定扩唯一权威 src/common/report_value.py judged_report_space/method/params/report_error_parts 委托 failure_value; 四契约 envelope/build/unwrap/client/sidecar 全判定 fail-closed, 垃圾零触达 sidecar, typed refusal 不变; eval 异常只留类型名、sidecar method/params 判定.
+验证: 守卫 tests/test_report_check_b_20261227.py 先红 17 后绿 17 (--noconftest 高载标注); dual report 回归稀疏树缺 src.ai/src.intel/sidecar 既有环境红, 终态 CI 为准.
+残留: 存量坏行不回写不删(Hughes 已批删, 备份+清单+CI 绿轮). 未验: CI 终态/全量 conftest/常驻旧树/真 sidecar/Windows 真机.

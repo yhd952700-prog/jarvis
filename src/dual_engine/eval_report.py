@@ -55,6 +55,11 @@ from src.common.quality_value import (
     space_or_none,
 )
 
+from src.common.report_value import (
+    judged_report_method,
+    judged_report_params,
+)
+
 from .computer import (
     ComputerContractError,
     SidecarUnavailableError,
@@ -147,7 +152,8 @@ class EvalReportClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"eval report sidecar unavailable: {exc}") from exc
+                "eval report sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -163,7 +169,13 @@ def sidecar_transport(sidecar: Any) -> Transport:
             request.get("space_id")
             if isinstance(request, Mapping) else None,
             "") or ""
-        if not space_id:
+        method = judged_report_method(
+            request.get("method")
+            if isinstance(request, Mapping) else None, METHODS)
+        params = judged_report_params(
+            request.get("params")
+            if isinstance(request, Mapping) else None)
+        if not space_id or method is None or params is None:
             raise SidecarUnavailableError(
                 "eval report op has no IPC envelope without a Space"
             )
@@ -172,8 +184,8 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 "evaluation.report",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -186,7 +198,8 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "reason": match.group(2),
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
-                f"eval report sidecar unavailable: {message}") from exc
+                "eval report sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         judged = outcome_or_none(outcome)
         if judged is None and not (
                 isinstance(outcome, Mapping)

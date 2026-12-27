@@ -68,6 +68,13 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.report_value import (
+    judged_report_method,
+    judged_report_params,
+    judged_report_space,
+    report_error_parts,
+)
+
 from .computer import (
     ComputerContractError,
     SidecarUnavailableError,
@@ -100,14 +107,18 @@ class IntelReportRefusalError(IntelReportContractError):
     def __init__(self, reason: str, message: str,
                  params: Mapping[str, Any] | None = None):
         self.reason = reason
-        self.params = dict(params or {})
+        self.params = judged_report_params(params) or {}
         super().__init__(message or reason)
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: explicit space, else global bucket.
+
+    Judged (report-check-b): a container/huge space previously
+    str()-ified its repr (secrets included) into the envelope;
+    garbage now reads the global bucket.
+    """
+    return judged_report_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -115,28 +126,35 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
-        raise IntelReportContractError(
-            f"unknown intel report method: {method}")
+    """Structural contract validation only; semantics are the TS core's.
+
+    Judged (report-check-b): unhashable/unknown method, bare or
+    secret-named params and container space fail closed without
+    echoing the garbage.
+    """
+    judged_method = judged_report_method(method, METHODS)
+    if judged_method is None:
+        raise IntelReportContractError("unknown intel report method")
+    judged_params = judged_report_params(params)
+    if judged_params is None:
+        raise IntelReportContractError("intel report params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": require_space_id(judged_report_space(space_id)),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
+    # Judged (report-check-b): non-mapping response/error crashed,
+    # container error name/message/params rode repr into the raise.
+    if isinstance(response, Mapping) and response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "intel report core refused")
-    reason = error.get("reason")
-    if name == "IntelReportCoreError" \
-            and isinstance(reason, str) and reason:
-        raise IntelReportRefusalError(reason, message, error.get("params"))
-    raise IntelReportContractError(f"{name}: {message}")
+    error = response.get("error") if isinstance(response, Mapping) else None
+    parts = report_error_parts(error, "intel report core refused")
+    if parts["name"] == "IntelReportCoreError" and parts["reason"]:
+        raise IntelReportRefusalError(parts["reason"], parts["message"], parts["params"])
+    raise IntelReportContractError(f"{parts['name']}: {parts['message']}")
 
 
 class IntelReportClient:
@@ -151,14 +169,17 @@ class IntelReportClient:
         params: Mapping[str, Any] | None = None,
     ) -> Any:
         request = build_request(method, space_id, params)
+        if not callable(self._transport):
+            raise SidecarUnavailableError(
+                "intel report sidecar unavailable: no transport")
         try:
             response = self._transport(request)
         except ComputerContractError:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"intel report sidecar unavailable: {exc}"
-            ) from exc
+                "intel report sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -170,19 +191,25 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # Judged (report-check-b): garbage envelope never reaches
+        # the sidecar; container space/method/params previously
+        # rode str() reprs into IPC.
+        if not isinstance(request, Mapping):
             raise SidecarUnavailableError(
-                "intel report op has no IPC envelope "
-                "without a Space"
-            )
+                "intel report op has no IPC envelope without a Space")
+        space_id = judged_report_space(request.get("space_id"))
+        method = judged_report_method(request.get("method"), METHODS)
+        params = judged_report_params(request.get("params"))
+        if not space_id or method is None or params is None:
+            raise SidecarUnavailableError(
+                "intel report op has no IPC envelope without a Space")
         try:
             outcome = sidecar.call(
                 "intel.report",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -198,7 +225,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 "intel report sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "intel report sidecar unavailable: malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -312,4 +342,4 @@ def judge(
     given envelope Space. Fail closed; no verdict
     is fabricated locally."""
     return default_client().call(
-        method, space_id, dict(params or {}))
+        method, space_id, judged_report_params(params) or {})
