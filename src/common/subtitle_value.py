@@ -12,6 +12,7 @@ surrogate 原照收下游编码崩、空行原可伪造 SRT/VTT 新 cue）；
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 from src.common.contract_value import space_id_or_empty
@@ -23,6 +24,18 @@ MAX_TEXT_CHARS = 100_000
 MAX_MS = 366 * 24 * 3600 * 1000
 
 _BAD_VERDICT = "subtitle segments core unavailable: bad verdict"
+
+# ASS override blocks / VTT-HTML tags / timestamp tags are markup,
+# never transcript text: left literal they reposition, restyle or
+# forge cues in players (subtitle-check 20261227 residual).
+_ASS_OVERRIDE = re.compile(r"\{\\[^}]*\}")
+_VTT_TAG = re.compile(
+    r"</?(?:b|i|u|v|c|ruby|rt|lang)(?:[.\s][^>]*)?>"
+    r"|<\d{2}:\d{2}:\d{2}\.\d{3}>", re.IGNORECASE)
+# Bidi overrides/isolates spoof displayed order; ZWJ/ZWNJ kept.
+_BIDI = dict.fromkeys(
+    [0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067,
+     0x2068, 0x2069, 0x200E, 0x200F, 0xFEFF])
 
 
 def space_or_global(value: Any, global_space: str) -> str:
@@ -42,6 +55,12 @@ def subtitle_text_or_raise(value: Any) -> str:
         raise ValueError("字幕段文本太长。")
     if any(0xD800 <= ord(ch) <= 0xDFFF for ch in value):
         raise ValueError("字幕段文本不对。")
+    value = _ASS_OVERRIDE.sub("", value)
+    value = value.replace("\\N", "\n").replace("\\n", "\n") \
+        .replace("\\h", " ")
+    value = _VTT_TAG.sub("", value)
+    # "-->" is the cue timing arrow; payload must never carry it.
+    value = value.replace("-->", "-- >").translate(_BIDI)
     cleaned = "".join(
         ch if ch in "\n\t" or (ord(ch) >= 0x20 and ord(ch) != 0x7F)
         else " "
@@ -104,6 +123,8 @@ def verdict_rows_or_raise(verdict: Any, count: int) -> list[dict]:
                 type(label) is not int
                 or speaker_index_or_none(label - 1) is None):
             raise RuntimeError(_BAD_VERDICT)
+        if out and start_ms < out[-1]["start_ms"]:
+            raise RuntimeError(_BAD_VERDICT)
         seen.add(index)
         out.append({"index": index, "start_ms": start_ms,
                     "end_ms": end_ms, "speaker_label": label})
@@ -133,6 +154,8 @@ def dual_entry_or_raise(entry: Any) -> dict:
         if type(value) is bool or not isinstance(value, (int, float)) \
                 or not math.isfinite(float(value)):
             raise ValueError("字幕判定不可用。")
+    if not 0 <= float(start) < float(end) <= MAX_MS / 1000:
+        raise ValueError("字幕判定不可用。")
     source = entry.get("source")
     translated = entry.get("translated")
     if type(source) is not str or type(translated) is not str:

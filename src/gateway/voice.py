@@ -19,6 +19,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from src.common.engines import EngineUnavailableError
+from src.common.subtitle_value import plain_text_or_empty
 from src.common.voice_shape_value import (
     chars_or_zero,
     cost_or_zero,
@@ -655,7 +656,8 @@ async def voice_transcribe_segments(
             segment_shape_or_raise(seg)
             start, end = turn_bounds_or_raise(seg.start, seg.end)
             judged_segments.append({
-                "start": start, "end": end, "text": seg.text.strip(),
+                "start": start, "end": end,
+                "text": plain_text_or_empty(seg.text),
                 "speaker": speaker_index_or_none(
                     getattr(seg, "speaker", None)),
             })
