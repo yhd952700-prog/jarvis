@@ -27,6 +27,18 @@ from .base_adapter import (
     HmacHexWebhookMixin,
 )
 from src.common.path_quote import quote_segment
+from src.common.mail_value import (
+    mail_body_or_raise, mail_date_or_raise, mail_dict_value,
+    mail_email_or_raise, mail_email_value, mail_extra_or_raise,
+    mail_flag_or_raise, mail_flag_value, mail_headers_or_raise,
+    mail_id_list_or_raise, mail_id_list_value, mail_id_or_raise,
+    mail_int_value, mail_json_or_raise, mail_limit_or_raise,
+    mail_name_or_raise, mail_offset_or_raise,
+    mail_optional_text_or_raise, mail_recipient_or_raise,
+    mail_recipients_or_raise, mail_rows, mail_str_list_or_raise,
+    mail_str_list_value, mail_subject_or_raise,
+    mail_text_or_raise, mail_text_value, mail_url_or_raise,
+)
 
 
 class BrevoEmailEventType(str, Enum):
@@ -72,12 +84,26 @@ class BrevoSender:
     id: int = 0
     extra: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self):
+        # mail-check-b：直构同判定，容器/repr 不骑行。
+        self.name = mail_name_or_raise(self.name)
+        if self.email:
+            self.email = mail_email_or_raise(self.email)
+        if isinstance(self.id, bool) or not isinstance(self.id, int) \
+                or self.id < 0:
+            raise ValueError("invalid mail sender id")
+        self.extra = mail_extra_or_raise(self.extra)
+
 
 @dataclass
 class BrevoEmailRecipient:
     """Represents an email recipient."""
     email: str
     name: str = ""
+
+    def __post_init__(self):
+        self.email = mail_email_or_raise(self.email)
+        self.name = mail_name_or_raise(self.name)
 
 
 @dataclass
@@ -98,6 +124,37 @@ class BrevoSendEmailRequest:
     tags: List[str] = field(default_factory=list)
     scheduled_at: str = ""
     extra: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self):
+        mail_recipients_or_raise(self.to, "to", required=True)
+        mail_recipient_or_raise(self.sender)
+        self.subject = mail_subject_or_raise(self.subject)
+        self.html_content = mail_body_or_raise(
+            self.html_content, "html_content")
+        self.text_content = mail_body_or_raise(
+            self.text_content, "text_content")
+        mail_recipients_or_raise(self.cc, "cc")
+        mail_recipients_or_raise(self.bcc, "bcc")
+        if self.reply_to is not None:
+            mail_recipient_or_raise(self.reply_to)
+        if not isinstance(self.attachment, (list, tuple)) \
+                or len(self.attachment) > 20 or not all(
+                    isinstance(a, dict) for a in self.attachment):
+            raise ValueError("invalid mail attachment")
+        self.attachment = mail_json_or_raise(
+            list(self.attachment), "attachment")
+        self.headers = mail_headers_or_raise(self.headers)
+        if not isinstance(self.params, dict):
+            raise ValueError("invalid mail params")
+        self.params = mail_json_or_raise(self.params, "params")
+        if isinstance(self.template_id, bool) \
+                or not isinstance(self.template_id, int) \
+                or self.template_id < 0:
+            raise ValueError("invalid mail template_id")
+        self.tags = mail_str_list_or_raise(self.tags, "tags")
+        self.scheduled_at = mail_optional_text_or_raise(
+            self.scheduled_at, "scheduled_at", 64)
+        self.extra = mail_extra_or_raise(self.extra)
 
 
 @dataclass
@@ -271,9 +328,16 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
 
         try:
             result = self._api_call("account")
-            self._account_first_name = result.get("firstName", "")
-            self._account_last_name = result.get("lastName", "")
-            self._account_email = result.get("email", "")
+            if not isinstance(result, dict):
+                raise ValueError("invalid mail account response")
+            email = mail_email_value(result.get("email"))
+            if not email:
+                raise ValueError("invalid mail account identity")
+            self._account_first_name = mail_text_value(
+                result.get("firstName"), 255)
+            self._account_last_name = mail_text_value(
+                result.get("lastName"), 255)
+            self._account_email = email
             self._status = ConnectionStatus.CONNECTED
             self._connected_at = time.time()
             self._logger.info(
@@ -309,12 +373,14 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     # ------------------------------------------------------------------
 
     def send_email(self, request: BrevoSendEmailRequest) -> BrevoEmailResponse:
+        # mail-check-b：写面全判定，extra 保留键拒绝零调用。
+        if not isinstance(request, BrevoSendEmailRequest):
+            raise ValueError("invalid mail send request")
+        request.__post_init__()
         payload: Dict[str, Any] = {
-            "to": [{"email": r.email, "name": r.name} for r in request.to],
-            "sender": {
-                "name": request.sender.name,
-                "email": request.sender.email,
-            },
+            "to": mail_recipients_or_raise(
+                request.to, "to", required=True),
+            "sender": mail_recipient_or_raise(request.sender),
         }
 
         if request.subject:
@@ -324,14 +390,13 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         if request.text_content:
             payload["textContent"] = request.text_content
         if request.cc:
-            payload["cc"] = [{"email": r.email, "name": r.name} for r in request.cc]
+            payload["cc"] = mail_recipients_or_raise(request.cc, "cc")
         if request.bcc:
-            payload["bcc"] = [{"email": r.email, "name": r.name} for r in request.bcc]
+            payload["bcc"] = mail_recipients_or_raise(
+                request.bcc, "bcc")
         if request.reply_to:
-            payload["replyTo"] = {
-                "email": request.reply_to.email,
-                "name": request.reply_to.name,
-            }
+            payload["replyTo"] = mail_recipient_or_raise(
+                request.reply_to)
         if request.attachment:
             payload["attachment"] = request.attachment
         if request.headers:
@@ -349,10 +414,12 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         result = self._api_call(
             "smtp/email", data=payload, http_method="POST"
         )
+        if not isinstance(result, dict):
+            raise ValueError("invalid mail send response")
         return BrevoEmailResponse(
-            message_id=result.get("messageId", ""),
-            message_ids=result.get("messageIds", []),
-            extra=result,
+            message_id=mail_text_value(result.get("messageId"), 512),
+            message_ids=mail_str_list_value(result.get("messageIds")),
+            extra=mail_dict_value(result),
         )
 
     def send_email_simple(self, to: str, sender_email: str,
@@ -369,8 +436,9 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         return self.send_email(request)
 
     def get_email_status(self, message_id: str) -> Dict[str, Any]:
-        result = self._api_call(f"smtp/emailStatus/{quote_segment(message_id)}")
-        return result
+        mid = mail_text_or_raise(message_id, "message_id", 512)
+        result = self._api_call(f"smtp/emailStatus/{quote_segment(mid)}")
+        return mail_dict_value(result)
 
     def get_transactional_email_events(self,
                                        limit: int = 50,
@@ -379,25 +447,33 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                                        message_id: str = "",
                                        event: Optional[BrevoEmailEventType] = None,
                                        **kwargs: Any) -> Dict[str, Any]:
-        params: Dict[str, Any] = {"limit": limit, "offset": offset}
+        params: Dict[str, Any] = {
+            "limit": mail_limit_or_raise(limit),
+            "offset": mail_offset_or_raise(offset)}
         if email:
-            params["email"] = email
+            params["email"] = mail_email_or_raise(email)
         if message_id:
-            params["messageId"] = message_id
+            params["messageId"] = mail_text_or_raise(
+                message_id, "message_id", 512)
         if event:
+            if not isinstance(event, BrevoEmailEventType):
+                raise ValueError("invalid mail event")
             params["event"] = event.value
-        params.update(kwargs)
+        params.update(mail_extra_or_raise(kwargs))
 
         result = self._api_call("smtp/emailEvent", params=params)
-        return result
+        return mail_dict_value(result)
 
     def get_account_stats(self) -> BrevoAccountStats:
         result = self._api_call("account")
+        if not isinstance(result, dict):
+            raise ValueError("invalid mail account response")
+        plan = result.get("plan")
         return BrevoAccountStats(
-            plan=result.get("plan", []),
-            relay=result.get("relay", {}),
-            marketing=result.get("marketing", {}),
-            extra=result,
+            plan=plan if isinstance(plan, (list, dict)) else [],
+            relay=mail_dict_value(result.get("relay")),
+            marketing=mail_dict_value(result.get("marketing")),
+            extra=mail_dict_value(result),
         )
 
     # ------------------------------------------------------------------
@@ -409,14 +485,18 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                        list_ids: Optional[List[int]] = None,
                        update_enabled: bool = False,
                        **kwargs: Any) -> BrevoContact:
-        payload: Dict[str, Any] = {"email": email}
+        payload: Dict[str, Any] = {
+            "email": mail_email_or_raise(email)}
         if attributes:
-            payload["attributes"] = attributes
+            if not isinstance(attributes, dict):
+                raise ValueError("invalid mail attributes")
+            payload["attributes"] = mail_json_or_raise(
+                attributes, "attributes")
         if list_ids:
-            payload["listIds"] = list_ids
-        if update_enabled:
+            payload["listIds"] = mail_id_list_or_raise(list_ids)
+        if mail_flag_or_raise(update_enabled, "update_enabled"):
             payload["updateEnabled"] = True
-        payload.update(kwargs)
+        payload.update(mail_extra_or_raise(kwargs))
 
         result = self._api_call(
             "contacts", data=payload, http_method="POST"
@@ -427,6 +507,7 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         return contact
 
     def get_contact(self, identifier: str) -> BrevoContact:
+        identifier = mail_text_or_raise(identifier, "identifier", 512)
         if identifier in self._cached_contacts:
             return self._cached_contacts[identifier]
 
@@ -443,18 +524,25 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                        list_ids: Optional[List[int]] = None,
                        unlink_list_ids: Optional[List[int]] = None,
                        **kwargs: Any) -> bool:
+        identifier = mail_text_or_raise(identifier, "identifier", 512)
         payload: Dict[str, Any] = {}
         if attributes:
-            payload["attributes"] = attributes
+            if not isinstance(attributes, dict):
+                raise ValueError("invalid mail attributes")
+            payload["attributes"] = mail_json_or_raise(
+                attributes, "attributes")
         if email_blacklisted is not None:
-            payload["emailBlacklisted"] = email_blacklisted
+            payload["emailBlacklisted"] = mail_flag_or_raise(
+                email_blacklisted, "email_blacklisted")
         if sms_blacklisted is not None:
-            payload["smsBlacklisted"] = sms_blacklisted
+            payload["smsBlacklisted"] = mail_flag_or_raise(
+                sms_blacklisted, "sms_blacklisted")
         if list_ids:
-            payload["listIds"] = list_ids
+            payload["listIds"] = mail_id_list_or_raise(list_ids)
         if unlink_list_ids:
-            payload["unlinkListIds"] = unlink_list_ids
-        payload.update(kwargs)
+            payload["unlinkListIds"] = mail_id_list_or_raise(
+                unlink_list_ids, "unlink_list_ids")
+        payload.update(mail_extra_or_raise(kwargs))
 
         self._api_call(
             f"contacts/{quote_segment(identifier)}", data=payload, http_method="PUT"
@@ -464,6 +552,7 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         return True
 
     def delete_contact(self, identifier: str) -> bool:
+        identifier = mail_text_or_raise(identifier, "identifier", 512)
         self._api_call(f"contacts/{quote_segment(identifier)}", http_method="DELETE")
         if identifier in self._cached_contacts:
             del self._cached_contacts[identifier]
@@ -473,50 +562,65 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                       offset: int = 0,
                       sort: str = "desc",
                       **kwargs: Any) -> Dict[str, Any]:
-        params: Dict[str, Any] = {"limit": limit, "offset": offset, "sort": sort}
-        params.update(kwargs)
+        if sort not in ("asc", "desc"):
+            raise ValueError("invalid mail sort")
+        params: Dict[str, Any] = {
+            "limit": mail_limit_or_raise(limit),
+            "offset": mail_offset_or_raise(offset), "sort": sort}
+        params.update(mail_extra_or_raise(kwargs))
 
         result = self._api_call("contacts", params=params)
-        contacts_data = result.get("contacts", [])
-        contacts = [self._parse_contact(c) for c in contacts_data]
+        contacts = [self._parse_contact(c)
+                    for c in mail_rows(result, "contacts")]
         for c in contacts:
             if c.email:
                 self._cached_contacts[c.email] = c
 
         return {
             "contacts": contacts,
-            "count": result.get("count", 0),
+            "count": mail_int_value(
+                result.get("count") if isinstance(result, dict)
+                else None),
         }
 
     def import_contacts(self, list_ids: List[int],
                         file_body: str = "",
                         file_url: str = "",
                         **kwargs: Any) -> Dict[str, Any]:
-        payload: Dict[str, Any] = {"listIds": list_ids}
+        payload: Dict[str, Any] = {
+            "listIds": mail_id_list_or_raise(list_ids)}
+        if not payload["listIds"]:
+            raise ValueError("invalid mail list_ids")
         if file_body:
-            payload["fileBody"] = file_body
+            payload["fileBody"] = mail_body_or_raise(
+                file_body, "file_body")
         if file_url:
-            payload["fileUrl"] = file_url
-        payload.update(kwargs)
+            payload["fileUrl"] = mail_url_or_raise(file_url)
+        payload.update(mail_extra_or_raise(kwargs))
 
         result = self._api_call(
             "contacts/import", data=payload, http_method="POST"
         )
-        return result
+        return mail_dict_value(result)
 
     def _parse_contact(self, data: Dict[str, Any]) -> BrevoContact:
+        if not isinstance(data, dict):
+            data = {}
         return BrevoContact(
-            id=data.get("id", 0),
-            email=data.get("email", ""),
-            attributes=data.get("attributes", {}),
-            email_blacklisted=data.get("emailBlacklisted", False),
-            sms_blacklisted=data.get("smsBlacklisted", False),
-            list_ids=data.get("listIds", []),
-            list_unsubscribed=data.get("listUnsubscribed", []),
-            created_at=data.get("createdAt", ""),
-            modified_at=data.get("modifiedAt", ""),
-            statistics=data.get("statistics", {}),
-            extra=data,
+            id=mail_int_value(data.get("id")),
+            email=mail_email_value(data.get("email")),
+            attributes=mail_dict_value(data.get("attributes")),
+            email_blacklisted=mail_flag_value(
+                data.get("emailBlacklisted")),
+            sms_blacklisted=mail_flag_value(
+                data.get("smsBlacklisted")),
+            list_ids=mail_id_list_value(data.get("listIds")),
+            list_unsubscribed=mail_id_list_value(
+                data.get("listUnsubscribed")),
+            created_at=mail_text_value(data.get("createdAt"), 128),
+            modified_at=mail_text_value(data.get("modifiedAt"), 128),
+            statistics=mail_dict_value(data.get("statistics")),
+            extra=mail_dict_value(data),
         )
 
     # ------------------------------------------------------------------
@@ -525,6 +629,10 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
 
     def create_list(self, name: str,
                     folder_id: int = 0) -> BrevoList:
+        name = mail_text_or_raise(name, "name", 255)
+        if isinstance(folder_id, bool) \
+                or not isinstance(folder_id, int) or folder_id < 0:
+            raise ValueError("invalid mail folder_id")
         payload: Dict[str, Any] = {"name": name}
         if folder_id:
             payload["folderId"] = folder_id
@@ -532,29 +640,36 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         result = self._api_call(
             "contacts/lists", data=payload, http_method="POST"
         )
+        if not isinstance(result, dict):
+            raise ValueError("invalid mail list response")
         lst = BrevoList(
-            id=result.get("id", 0),
+            id=mail_int_value(result.get("id")),
             name=name,
             folder_id=folder_id,
-            extra=result,
+            extra=mail_dict_value(result),
         )
         if lst.id:
             self._cached_lists[lst.id] = lst
         return lst
 
     def get_list(self, list_id: int) -> BrevoList:
+        list_id = mail_id_or_raise(list_id, "list_id")
         if list_id in self._cached_lists:
             return self._cached_lists[list_id]
 
         result = self._api_call(f"contacts/lists/{quote_segment(list_id)}")
+        if not isinstance(result, dict):
+            raise ValueError("invalid mail list response")
         lst = BrevoList(
-            id=result.get("id", list_id),
-            name=result.get("name", ""),
-            total_blacklisted=result.get("totalBlacklisted", 0),
-            total_subscribers=result.get("totalSubscribers", 0),
-            folder_id=result.get("folderId", 0),
-            created_at=result.get("createdAt", ""),
-            extra=result,
+            id=mail_int_value(result.get("id")) or list_id,
+            name=mail_text_value(result.get("name"), 255),
+            total_blacklisted=mail_int_value(
+                result.get("totalBlacklisted")),
+            total_subscribers=mail_int_value(
+                result.get("totalSubscribers")),
+            folder_id=mail_int_value(result.get("folderId")),
+            created_at=mail_text_value(result.get("createdAt"), 128),
+            extra=mail_dict_value(result),
         )
         self._cached_lists[list_id] = lst
         return lst
@@ -562,11 +677,13 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     def update_list(self, list_id: int,
                     name: Optional[str] = None,
                     folder_id: Optional[int] = None) -> bool:
+        list_id = mail_id_or_raise(list_id, "list_id")
         payload: Dict[str, Any] = {}
         if name is not None:
-            payload["name"] = name
+            payload["name"] = mail_text_or_raise(name, "name", 255)
         if folder_id is not None:
-            payload["folderId"] = folder_id
+            payload["folderId"] = mail_id_or_raise(
+                folder_id, "folder_id")
 
         self._api_call(
             f"contacts/lists/{quote_segment(list_id)}", data=payload, http_method="PUT"
@@ -576,6 +693,7 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         return True
 
     def delete_list(self, list_id: int) -> bool:
+        list_id = mail_id_or_raise(list_id, "list_id")
         self._api_call(f"contacts/lists/{quote_segment(list_id)}", http_method="DELETE")
         if list_id in self._cached_lists:
             del self._cached_lists[list_id]
@@ -585,22 +703,28 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                    offset: int = 0,
                    sort: str = "desc",
                    **kwargs: Any) -> Dict[str, Any]:
-        params: Dict[str, Any] = {"limit": limit, "offset": offset, "sort": sort}
-        params.update(kwargs)
+        if sort not in ("asc", "desc"):
+            raise ValueError("invalid mail sort")
+        params: Dict[str, Any] = {
+            "limit": mail_limit_or_raise(limit),
+            "offset": mail_offset_or_raise(offset), "sort": sort}
+        params.update(mail_extra_or_raise(kwargs))
 
         result = self._api_call("contacts/lists", params=params)
-        lists_data = result.get("lists", [])
         lists = [
             BrevoList(
-                id=item.get("id", 0),
-                name=item.get("name", ""),
-                total_blacklisted=item.get("totalBlacklisted", 0),
-                total_subscribers=item.get("totalSubscribers", 0),
-                folder_id=item.get("folderId", 0),
-                created_at=item.get("createdAt", ""),
-                extra=item,
+                id=mail_int_value(item.get("id")),
+                name=mail_text_value(item.get("name"), 255),
+                total_blacklisted=mail_int_value(
+                    item.get("totalBlacklisted")),
+                total_subscribers=mail_int_value(
+                    item.get("totalSubscribers")),
+                folder_id=mail_int_value(item.get("folderId")),
+                created_at=mail_text_value(
+                    item.get("createdAt"), 128),
+                extra=mail_dict_value(item),
             )
-            for item in lists_data
+            for item in mail_rows(result, "lists")
         ]
         for lst in lists:
             if lst.id:
@@ -608,32 +732,46 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
 
         return {
             "lists": lists,
-            "count": result.get("count", 0),
+            "count": mail_int_value(
+                result.get("count") if isinstance(result, dict)
+                else None),
         }
 
     def list_contacts_in_list(self, list_id: int,
                               limit: int = 50,
                               offset: int = 0,
                               **kwargs: Any) -> Dict[str, Any]:
-        params: Dict[str, Any] = {"limit": limit, "offset": offset}
-        params.update(kwargs)
+        list_id = mail_id_or_raise(list_id, "list_id")
+        params: Dict[str, Any] = {
+            "limit": mail_limit_or_raise(limit),
+            "offset": mail_offset_or_raise(offset)}
+        params.update(mail_extra_or_raise(kwargs))
 
         result = self._api_call(
             f"contacts/lists/{quote_segment(list_id)}/contacts", params=params
         )
-        contacts_data = result.get("contacts", [])
-        contacts = [self._parse_contact(c) for c in contacts_data]
+        contacts = [self._parse_contact(c)
+                    for c in mail_rows(result, "contacts")]
         return {
             "contacts": contacts,
-            "count": result.get("count", 0),
+            "count": mail_int_value(
+                result.get("count") if isinstance(result, dict)
+                else None),
         }
 
     def _list_contact_action(self, action: str, list_id: int,
                              emails: List[str]) -> bool:
         """add/remove_contact_from_list 唯一判定（backend-five23）。"""
+        list_id = mail_id_or_raise(list_id, "list_id")
+        if action not in ("add", "remove"):
+            raise ValueError("invalid mail list action")
+        if not isinstance(emails, (list, tuple)) or not emails \
+                or len(emails) > 500:
+            raise ValueError("invalid mail emails")
+        judged = [mail_email_or_raise(e) for e in emails]
         self._api_call(
             f"contacts/lists/{quote_segment(list_id)}/contacts/{quote_segment(action)}",
-            data={"emails": emails},
+            data={"emails": judged},
             http_method="POST",
         )
         return True
@@ -647,35 +785,44 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
         return self._list_contact_action("remove", list_id, emails)
 
     def create_folder(self, name: str) -> BrevoFolder:
+        name = mail_text_or_raise(name, "name", 255)
         result = self._api_call(
             "contacts/folders", data={"name": name}, http_method="POST"
         )
+        if not isinstance(result, dict):
+            raise ValueError("invalid mail folder response")
         return BrevoFolder(
-            id=result.get("id", 0),
+            id=mail_int_value(result.get("id")),
             name=name,
-            extra=result,
+            extra=mail_dict_value(result),
         )
 
     def list_folders(self, limit: int = 50,
                      offset: int = 0,
                      **kwargs: Any) -> Dict[str, Any]:
-        params: Dict[str, Any] = {"limit": limit, "offset": offset}
-        params.update(kwargs)
+        params: Dict[str, Any] = {
+            "limit": mail_limit_or_raise(limit),
+            "offset": mail_offset_or_raise(offset)}
+        params.update(mail_extra_or_raise(kwargs))
         result = self._api_call("contacts/folders", params=params)
-        folders_data = result.get("folders", [])
         return {
             "folders": [
                 BrevoFolder(
-                    id=f.get("id", 0),
-                    name=f.get("name", ""),
-                    total_blacklisted=f.get("totalBlacklisted", 0),
-                    total_subscribers=f.get("totalSubscribers", 0),
-                    unique_subscribers=f.get("uniqueSubscribers", 0),
-                    extra=f,
+                    id=mail_int_value(f.get("id")),
+                    name=mail_text_value(f.get("name"), 255),
+                    total_blacklisted=mail_int_value(
+                        f.get("totalBlacklisted")),
+                    total_subscribers=mail_int_value(
+                        f.get("totalSubscribers")),
+                    unique_subscribers=mail_int_value(
+                        f.get("uniqueSubscribers")),
+                    extra=mail_dict_value(f),
                 )
-                for f in folders_data
+                for f in mail_rows(result, "folders")
             ],
-            "count": result.get("count", 0),
+            "count": mail_int_value(
+                result.get("count") if isinstance(result, dict)
+                else None),
         }
 
     # ------------------------------------------------------------------
@@ -683,29 +830,42 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
     # ------------------------------------------------------------------
 
     def send_sms(self, message: BrevoSmsMessage) -> BrevoSmsResponse:
+        if not isinstance(message, BrevoSmsMessage):
+            raise ValueError("invalid mail sms message")
+        if message.type not in ("transactional", "marketing"):
+            raise ValueError("invalid mail sms type")
         payload: Dict[str, Any] = {
-            "sender": message.sender,
-            "recipient": message.recipient,
-            "content": message.content,
+            "sender": mail_text_or_raise(message.sender, "sender", 64),
+            "recipient": mail_text_or_raise(
+                message.recipient, "recipient", 32),
+            "content": mail_body_or_raise(message.content, "content"),
             "type": message.type,
         }
+        if not payload["content"]:
+            raise ValueError("invalid mail sms content")
         if message.tag:
-            payload["tag"] = message.tag
+            payload["tag"] = mail_text_or_raise(message.tag, "tag", 128)
         if message.web_url:
-            payload["webUrl"] = message.web_url
+            payload["webUrl"] = mail_url_or_raise(message.web_url)
         if message.scheduled_at:
-            payload["scheduledAt"] = message.scheduled_at
+            payload["scheduledAt"] = mail_optional_text_or_raise(
+                message.scheduled_at, "scheduled_at", 64)
 
         result = self._api_call(
             "transactionalSMS/sms", data=payload, http_method="POST"
         )
+        if not isinstance(result, dict):
+            raise ValueError("invalid mail sms response")
+        credits = result.get("remainingCredits")
         return BrevoSmsResponse(
-            reference=result.get("reference", ""),
-            message_id=result.get("messageId", 0),
-            sms_count=result.get("smsCount", 0),
-            used_credits=result.get("usedCredits", 0),
-            remaining_credits=result.get("remainingCredits", 0.0),
-            extra=result,
+            reference=mail_text_value(result.get("reference"), 512),
+            message_id=mail_int_value(result.get("messageId")),
+            sms_count=mail_int_value(result.get("smsCount")),
+            used_credits=mail_int_value(result.get("usedCredits")),
+            remaining_credits=float(credits) if isinstance(
+                credits, (int, float))
+                and not isinstance(credits, bool) else 0.0,
+            extra=mail_dict_value(result),
         )
 
     def send_sms_simple(self, sender: str, recipient: str,
@@ -723,35 +883,45 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                        phone_number: str = "",
                        event: Optional[BrevoSmsEventType] = None,
                        **kwargs: Any) -> Dict[str, Any]:
-        params: Dict[str, Any] = {"limit": limit, "offset": offset}
+        params: Dict[str, Any] = {
+            "limit": mail_limit_or_raise(limit),
+            "offset": mail_offset_or_raise(offset)}
         if phone_number:
-            params["phoneNumber"] = phone_number
+            params["phoneNumber"] = mail_text_or_raise(
+                phone_number, "phone_number", 32)
         if event:
+            if not isinstance(event, BrevoSmsEventType):
+                raise ValueError("invalid mail sms event")
             params["event"] = event.value
-        params.update(kwargs)
+        params.update(mail_extra_or_raise(kwargs))
 
         result = self._api_call("transactionalSMS/history", params=params)
-        return result
+        return mail_dict_value(result)
 
     # ------------------------------------------------------------------
     # Templates
     # ------------------------------------------------------------------
 
     def get_template(self, template_id: int) -> BrevoTemplate:
+        template_id = mail_id_or_raise(template_id, "template_id")
         result = self._api_call(f"smtp/templates/{quote_segment(template_id)}")
+        if not isinstance(result, dict):
+            raise ValueError("invalid mail template response")
         return BrevoTemplate(
-            id=result.get("id", template_id),
-            name=result.get("name", ""),
-            subject=result.get("subject", ""),
-            html_content=result.get("htmlContent", ""),
-            text_content=result.get("textContent", ""),
-            sender=result.get("sender", {}),
-            reply_to=result.get("replyTo", ""),
-            to_field=result.get("toField", ""),
-            status=result.get("isActive", True),
-            created_at=result.get("createdAt", ""),
-            modified_at=result.get("modifiedAt", ""),
-            extra=result,
+            id=mail_int_value(result.get("id")) or template_id,
+            name=mail_text_value(result.get("name"), 255),
+            subject=mail_text_value(result.get("subject"), 998),
+            html_content=mail_text_value(
+                result.get("htmlContent"), 200000),
+            text_content=mail_text_value(
+                result.get("textContent"), 200000),
+            sender=mail_dict_value(result.get("sender")),
+            reply_to=mail_text_value(result.get("replyTo"), 320),
+            to_field=mail_text_value(result.get("toField"), 255),
+            status=mail_flag_value(result.get("isActive")),
+            created_at=mail_text_value(result.get("createdAt"), 128),
+            modified_at=mail_text_value(result.get("modifiedAt"), 128),
+            extra=mail_dict_value(result),
         )
 
     def list_templates(self, limit: int = 50,
@@ -759,28 +929,31 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                        status: bool = True,
                        **kwargs: Any) -> Dict[str, Any]:
         params: Dict[str, Any] = {
-            "limit": limit,
-            "offset": offset,
-            "status": "true" if status else "false",
+            "limit": mail_limit_or_raise(limit),
+            "offset": mail_offset_or_raise(offset),
+            "status": "true" if mail_flag_or_raise(
+                status, "status") else "false",
         }
-        params.update(kwargs)
+        params.update(mail_extra_or_raise(kwargs))
 
         result = self._api_call("smtp/templates", params=params)
-        templates_data = result.get("templates", [])
         return {
             "templates": [
                 BrevoTemplate(
-                    id=t.get("id", 0),
-                    name=t.get("name", ""),
-                    subject=t.get("subject", ""),
-                    sender=t.get("sender", {}),
-                    status=t.get("isActive", True),
-                    created_at=t.get("createdAt", ""),
-                    extra=t,
+                    id=mail_int_value(t.get("id")),
+                    name=mail_text_value(t.get("name"), 255),
+                    subject=mail_text_value(t.get("subject"), 998),
+                    sender=mail_dict_value(t.get("sender")),
+                    status=mail_flag_value(t.get("isActive")),
+                    created_at=mail_text_value(
+                        t.get("createdAt"), 128),
+                    extra=mail_dict_value(t),
                 )
-                for t in templates_data
+                for t in mail_rows(result, "templates")
             ],
-            "count": result.get("count", 0),
+            "count": mail_int_value(
+                result.get("count") if isinstance(result, dict)
+                else None),
         }
 
     # ------------------------------------------------------------------
@@ -795,50 +968,65 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                               text_content: str = "",
                               list_ids: Optional[List[int]] = None,
                               **kwargs: Any) -> BrevoEmailCampaign:
+        name = mail_text_or_raise(name, "name", 255)
+        subject = mail_subject_or_raise(subject, required=True)
         payload: Dict[str, Any] = {
             "name": name,
             "subject": subject,
-            "sender": {"name": sender_name, "email": sender_email},
-            "htmlContent": html_content,
+            "sender": {"name": mail_name_or_raise(sender_name),
+                       "email": mail_email_or_raise(sender_email)},
+            "htmlContent": mail_body_or_raise(
+                html_content, "html_content"),
         }
         if text_content:
-            payload["textContent"] = text_content
+            payload["textContent"] = mail_body_or_raise(
+                text_content, "text_content")
         if list_ids:
-            payload["recipients"] = {"listIds": list_ids}
-        payload.update(kwargs)
+            payload["recipients"] = {
+                "listIds": mail_id_list_or_raise(list_ids)}
+        payload.update(mail_extra_or_raise(kwargs))
 
         result = self._api_call(
             "emailCampaigns", data=payload, http_method="POST"
         )
+        if not isinstance(result, dict):
+            raise ValueError("invalid mail campaign response")
         return BrevoEmailCampaign(
-            id=result.get("id", 0),
+            id=mail_int_value(result.get("id")),
             name=name,
             subject=subject,
-            html_content=html_content,
-            extra=result,
+            html_content=payload["htmlContent"],
+            extra=mail_dict_value(result),
         )
 
     def get_email_campaign(self, campaign_id: int) -> BrevoEmailCampaign:
+        campaign_id = mail_id_or_raise(campaign_id, "campaign_id")
         result = self._api_call(f"emailCampaigns/{quote_segment(campaign_id)}")
+        if not isinstance(result, dict):
+            raise ValueError("invalid mail campaign response")
         return BrevoEmailCampaign(
-            id=result.get("id", campaign_id),
-            name=result.get("name", ""),
-            subject=result.get("subject", ""),
-            status=result.get("status", "draft"),
-            sender=result.get("sender", {}),
-            html_content=result.get("htmlContent", ""),
-            text_content=result.get("textContent", ""),
-            reply_to=result.get("replyTo", ""),
-            recipients=result.get("recipients", {}),
-            scheduled_at=result.get("scheduledAt", ""),
-            sent_at=result.get("sentAt", ""),
-            stats=result.get("statistics", {}),
-            created_at=result.get("createdAt", ""),
-            modified_at=result.get("modifiedAt", ""),
-            extra=result,
+            id=mail_int_value(result.get("id")) or campaign_id,
+            name=mail_text_value(result.get("name"), 255),
+            subject=mail_text_value(result.get("subject"), 998),
+            status=mail_text_value(result.get("status"), 64),
+            sender=mail_dict_value(result.get("sender")),
+            html_content=mail_text_value(
+                result.get("htmlContent"), 200000),
+            text_content=mail_text_value(
+                result.get("textContent"), 200000),
+            reply_to=mail_text_value(result.get("replyTo"), 320),
+            recipients=mail_dict_value(result.get("recipients")),
+            scheduled_at=mail_text_value(
+                result.get("scheduledAt"), 128),
+            sent_at=mail_text_value(result.get("sentAt"), 128),
+            stats=mail_dict_value(result.get("statistics")),
+            created_at=mail_text_value(result.get("createdAt"), 128),
+            modified_at=mail_text_value(result.get("modifiedAt"), 128),
+            extra=mail_dict_value(result),
         )
 
     def send_email_campaign_now(self, campaign_id: int) -> bool:
+        campaign_id = mail_id_or_raise(campaign_id, "campaign_id")
         self._api_call(
             f"emailCampaigns/{quote_segment(campaign_id)}/sendNow", http_method="POST"
         )
@@ -848,32 +1036,37 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                              offset: int = 0,
                              status: str = "",
                              **kwargs: Any) -> Dict[str, Any]:
-        params: Dict[str, Any] = {"limit": limit, "offset": offset}
+        params: Dict[str, Any] = {
+            "limit": mail_limit_or_raise(limit),
+            "offset": mail_offset_or_raise(offset)}
         if status:
-            params["status"] = status
-        params.update(kwargs)
+            params["status"] = mail_text_or_raise(status, "status", 64)
+        params.update(mail_extra_or_raise(kwargs))
 
         result = self._api_call("emailCampaigns", params=params)
-        campaigns_data = result.get("campaigns", [])
         return {
             "campaigns": [
                 BrevoEmailCampaign(
-                    id=c.get("id", 0),
-                    name=c.get("name", ""),
-                    subject=c.get("subject", ""),
-                    status=c.get("status", ""),
-                    sender=c.get("sender", {}),
-                    recipients=c.get("recipients", {}),
-                    scheduled_at=c.get("scheduledAt", ""),
-                    sent_at=c.get("sentAt", ""),
-                    stats=c.get("statistics", {}),
-                    created_at=c.get("createdAt", ""),
-                    modified_at=c.get("modifiedAt", ""),
-                    extra=c,
+                    id=mail_int_value(c.get("id")),
+                    name=mail_text_value(c.get("name"), 255),
+                    subject=mail_text_value(c.get("subject"), 998),
+                    status=mail_text_value(c.get("status"), 64),
+                    sender=mail_dict_value(c.get("sender")),
+                    recipients=mail_dict_value(c.get("recipients")),
+                    scheduled_at=mail_text_value(
+                        c.get("scheduledAt"), 128),
+                    sent_at=mail_text_value(c.get("sentAt"), 128),
+                    stats=mail_dict_value(c.get("statistics")),
+                    created_at=mail_text_value(c.get("createdAt"), 128),
+                    modified_at=mail_text_value(
+                        c.get("modifiedAt"), 128),
+                    extra=mail_dict_value(c),
                 )
-                for c in campaigns_data
+                for c in mail_rows(result, "campaigns")
             ],
-            "count": result.get("count", 0),
+            "count": mail_int_value(
+                result.get("count") if isinstance(result, dict)
+                else None),
         }
 
     # ------------------------------------------------------------------
@@ -885,48 +1078,63 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                        description: str = "",
                        webhook_type: str = "transactional",
                        **kwargs: Any) -> BrevoWebhook:
+        if webhook_type not in ("transactional", "marketing"):
+            raise ValueError("invalid mail webhook type")
+        allowed = {e.value for e in BrevoEmailEventType} | {
+            e.value for e in BrevoSmsEventType}
         payload: Dict[str, Any] = {
-            "url": url,
-            "events": events,
-            "description": description,
+            "url": mail_url_or_raise(url),
+            "events": mail_str_list_or_raise(
+                events, "events", allowed),
+            "description": mail_optional_text_or_raise(
+                description, "description", 512),
             "type": webhook_type,
         }
-        payload.update(kwargs)
+        if not payload["events"]:
+            raise ValueError("invalid mail events")
+        payload.update(mail_extra_or_raise(kwargs))
 
         result = self._api_call(
             "webhooks", data=payload, http_method="POST"
         )
+        if not isinstance(result, dict):
+            raise ValueError("invalid mail webhook response")
         webhook = BrevoWebhook(
-            id=result.get("id", 0),
-            url=url,
-            description=description,
-            events=events,
+            id=mail_int_value(result.get("id")),
+            url=payload["url"],
+            description=payload["description"],
+            events=payload["events"],
             type=webhook_type,
-            extra=result,
+            extra=mail_dict_value(result),
         )
         self._webhooks.append(webhook)
         return webhook
 
     def list_webhooks(self, webhook_type: str = "transactional"
                       ) -> List[BrevoWebhook]:
+        if webhook_type not in ("transactional", "marketing"):
+            raise ValueError("invalid mail webhook type")
         params = {"type": webhook_type}
         result = self._api_call("webhooks", params=params)
-        webhooks_data = result.get("webhooks", [])
-        webhooks = [
-            BrevoWebhook(
-                id=w.get("id", 0),
-                url=w.get("url", ""),
-                description=w.get("description", ""),
-                events=w.get("events", []),
-                type=w.get("type", ""),
-                domain=w.get("domain", ""),
-                extra=w,
-            )
-            for w in webhooks_data
-        ]
+        webhooks = []
+        for w in mail_rows(result, "webhooks"):
+            try:
+                url = mail_url_or_raise(w.get("url"))
+            except ValueError:
+                url = ""
+            webhooks.append(BrevoWebhook(
+                id=mail_int_value(w.get("id")),
+                url=url,
+                description=mail_text_value(w.get("description"), 512),
+                events=mail_str_list_value(w.get("events")),
+                type=mail_text_value(w.get("type"), 64),
+                domain=mail_text_value(w.get("domain"), 253),
+                extra=mail_dict_value(w),
+            ))
         return webhooks
 
     def delete_webhook(self, webhook_id: int) -> bool:
+        webhook_id = mail_id_or_raise(webhook_id, "webhook_id")
         self._api_call(f"webhooks/{quote_segment(webhook_id)}", http_method="DELETE")
         self._webhooks = [w for w in self._webhooks if w.id != webhook_id]
         return True
@@ -940,19 +1148,20 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                               tag: str = "",
                               **kwargs: Any) -> Dict[str, Any]:
         params: Dict[str, Any] = {
-            "startDate": start_date,
-            "endDate": end_date,
+            "startDate": mail_date_or_raise(start_date, "start_date"),
+            "endDate": mail_date_or_raise(end_date, "end_date"),
         }
         if tag:
-            params["tag"] = tag
-        params.update(kwargs)
+            params["tag"] = mail_text_or_raise(tag, "tag", 128)
+        params.update(mail_extra_or_raise(kwargs))
 
         result = self._api_call("smtp/statistics/aggregatedReport", params=params)
-        return result
+        return mail_dict_value(result)
 
     def get_list_stats(self, list_id: int) -> Dict[str, Any]:
+        list_id = mail_id_or_raise(list_id, "list_id")
         result = self._api_call(f"contacts/lists/{quote_segment(list_id)}/stats")
-        return result
+        return mail_dict_value(result)
 
     # ------------------------------------------------------------------
     # Internal API call helper
@@ -998,7 +1207,11 @@ class BrevoAdapter(HmacHexWebhookMixin, BaseIntegrationAdapter):
                     http_method, url, response.status, response_body
                 )
                 if response_body:
-                    return json.loads(response_body)
+                    parsed = json.loads(response_body)
+                    if not isinstance(parsed, dict):
+                        raise self._handle_error(
+                            "Brevo response is not an object")
+                    return parsed
                 return {}
 
         except urllib.error.HTTPError as e:
