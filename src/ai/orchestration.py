@@ -451,6 +451,10 @@ def aggregate(
     适配说明）；核心不可用抛 RuntimeError fail-closed，
     绝不编造聚合结论。
     """
+    # result-check: bare-string/None tasks crashed or char-split;
+    # only a real sequence of task records is aggregated.
+    if not isinstance(tasks, (list, tuple)):
+        raise RuntimeError("aggregate result unavailable: bad tasks")
     task_list = list(tasks)
     usage_error = ""
     by_label: Any = {}
@@ -513,7 +517,7 @@ def aggregate(
             fact["completed"] = bool(task.status == GraphTaskStatus.COMPLETED)
         except Exception as exc:  # noqa: BLE001 - error kind is the fact
             fact["status_error"] = _error_code(exc)
-        metadata = task.metadata
+        metadata = getattr(task, "metadata", None)
         metadata_get = getattr(metadata, "get", None)
         if not callable(metadata_get):
             fact["metadata_error"] = "attribute"
@@ -526,10 +530,19 @@ def aggregate(
             except Exception as exc:  # noqa: BLE001 - error kind is the fact
                 fact["metadata_error"] = _error_code(exc)
         try:
-            local["task_id"] = task.id
-            local["error"] = task.error
-            if task.result is not None:
-                local["output"] = str(task.result)
+            # result-check: container id/error/result stringified
+            # (secret fields included) into the aggregate; refill
+            # fields are judged, garbage reads None, never repr.
+            from src.common.result_value import (
+                clean_result_id, clean_result_output)
+            local["task_id"] = clean_result_id(
+                getattr(task, "id", None))
+            local["error"] = clean_result_output(
+                getattr(task, "error", None))
+            local["output"] = clean_result_output(
+                getattr(task, "result", None))
+            local["bot_id"] = clean_result_id(local["bot_id"])
+            local["bot_name"] = clean_result_id(local["bot_name"])
         except Exception as exc:  # noqa: BLE001 - error kind is the fact
             fact["result_error"] = _error_code(exc)
         label_get = getattr(label, "get", None)
@@ -561,17 +574,23 @@ def aggregate(
     except Exception as exc:
         raise RuntimeError(
             f"aggregate result core unavailable: {exc}") from exc
-    if not isinstance(verdict, dict):
-        raise RuntimeError("aggregate result core unavailable: bad verdict")
-    error = verdict.get("error")
-    if error:
-        code = str(error.get("code") or "runtime")
+    # result-check: tampered verdict crashed refill (short/garbage
+    # items, garbage total, string error) or rode verbatim
+    # (container status/overall, "false" counts, bool/str tokens);
+    # only shapes the TS core emits refill, else fail closed.
+    from src.common.result_value import (
+        clean_result_by_label, clean_result_id, clean_result_text,
+        judged_result_verdict, result_error_code)
+    code = result_error_code(verdict)
+    if code is not None:
         raise _AGGREGATE_ERROR_TYPES.get(code, RuntimeError)(
             f"aggregate judgement error: {code}")
-    if "items" not in verdict or "usage_total" not in verdict:
+    judged_verdict = judged_result_verdict(verdict, len(refill))
+    if judged_verdict is None:
         raise RuntimeError("aggregate result core unavailable: bad verdict")
     items: list[dict[str, Any]] = []
-    for local, judged in zip(refill, verdict["items"], strict=True):
+    for local, judged in zip(
+            refill, judged_verdict["items"], strict=True):
         items.append({
             "task_id": local["task_id"],
             "bot_id": local["bot_id"],
@@ -581,26 +600,26 @@ def aggregate(
             "error": local["error"],
             "attempts": local["attempts"],
             "usage": {
-                "tokens_in": int(judged["tokens_in"]),
-                "tokens_out": int(judged["tokens_out"]),
-                "model": local["model"],
+                "tokens_in": judged["tokens_in"],
+                "tokens_out": judged["tokens_out"],
+                "model": clean_result_id(local["model"]),
             },
         })
-    judged_total = verdict["usage_total"]
+    judged_total = judged_verdict["usage_total"]
     return {
-        "goal_id": goal_id,
-        "goal_description": goal_description,
-        "status": verdict["overall"],
-        "completed": verdict["completed"],
-        "failed": verdict["failed"],
-        "skipped": verdict["skipped"],
+        "goal_id": clean_result_id(goal_id),
+        "goal_description": clean_result_text(goal_description),
+        "status": judged_verdict["overall"],
+        "completed": judged_verdict["completed"],
+        "failed": judged_verdict["failed"],
+        "skipped": judged_verdict["skipped"],
         "items": items,
-        "synthesis": synthesis,
+        "synthesis": clean_result_text(synthesis),
         "usage_total": {
-            "tokens_in": int(judged_total["tokens_in"]),
-            "tokens_out": int(judged_total["tokens_out"]),
-            "calls": int(judged_total["calls"]),
-            "by_label": by_label,
+            "tokens_in": judged_total["tokens_in"],
+            "tokens_out": judged_total["tokens_out"],
+            "calls": judged_total["calls"],
+            "by_label": clean_result_by_label(by_label),
         },
     }
 

@@ -54,7 +54,9 @@ def test_aggregate_through_ts_core(ts_core):
     assert out["usage_total"]["tokens_in"] == 30
     assert out["usage_total"]["tokens_out"] == 12
     assert out["usage_total"]["calls"] == 2
-    assert out["usage_total"]["by_label"] is usage["by_label"]
+    # result-check: cleaned copy, never the live by_label alias
+    assert out["usage_total"]["by_label"] == usage["by_label"]
+    assert out["usage_total"]["by_label"] is not usage["by_label"]
 
 
 def test_aggregate_empty_and_errors(ts_core):
