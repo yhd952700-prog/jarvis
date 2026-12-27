@@ -80,9 +80,9 @@ def _num_fact(value: Any) -> dict[str, Any]:
     if isinstance(value, (int, float)):
         try:
             return _encode_number(float(value))
-        except OverflowError as exc:
+        except OverflowError:
             return {"status": "error", "exc": "OverflowError",
-                    "message": str(exc)}
+                    "message": "invalid numeric value"}
     if value is None:
         return {"status": "none", "type_name": "NoneType"}
     return {"status": "other", "type_name": type(value).__name__}
@@ -95,8 +95,10 @@ def _float_fact(value: Any) -> dict[str, Any]:
     try:
         return _encode_number(float(value))
     except Exception as exc:  # noqa: BLE001 - captured as fact
+        # Conversion errors echo the input verbatim
+        # (float("api_key=...")); only the type crosses.
         return {"status": "error", "exc": type(exc).__name__,
-                "message": str(exc)}
+                "message": "invalid numeric value"}
 
 
 def _int_fact(value: Any) -> dict[str, Any]:
@@ -104,7 +106,7 @@ def _int_fact(value: Any) -> dict[str, Any]:
         return _encode_number(float(int(value)))
     except Exception as exc:  # noqa: BLE001 - captured as fact
         return {"status": "error", "exc": type(exc).__name__,
-                "message": str(exc)}
+                "message": "invalid numeric value"}
 
 
 def _cache_fact(value: Any) -> dict[str, Any]:
@@ -114,7 +116,7 @@ def _cache_fact(value: Any) -> dict[str, Any]:
         return _encode_number(float(int(value or 0)))
     except Exception as exc:  # noqa: BLE001 - captured as fact
         return {"status": "error", "exc": type(exc).__name__,
-                "message": str(exc)}
+                "message": "invalid numeric value"}
 
 
 _EXC_TYPES = {
@@ -155,7 +157,8 @@ def _call(method: str, params: dict[str, Any]) -> dict[str, Any]:
         if isinstance(exc, (SidecarError, SidecarUnavailableError)):
             raise
         raise RuntimeError(
-            f"economy billing core unavailable: {exc}") from exc
+            "economy billing core unavailable: "
+            f"{type(exc).__name__}") from exc
     if not isinstance(result, dict):
         raise RuntimeError("economy billing core verdict invalid")
     return result
@@ -171,7 +174,9 @@ def _raise_verdict_error(
         return
     if not isinstance(error, dict):
         raise RuntimeError("economy billing core verdict invalid")
+    from src.common.economy_value import fact_type_name
     code = error.get("code")
+    type_name = fact_type_name(error.get("type_name"))
     if code == "total_negative":
         raise ValueError("budget total must be >= 0")
     if code == "total_finite":
@@ -179,26 +184,30 @@ def _raise_verdict_error(
     if code == "total_type":
         raise TypeError(
             "'<' not supported between instances of "
-            f"'{error.get('type_name')}' and 'int'")
+            f"'{type_name}' and 'int'")
     if code == "amount_type":
         raise TypeError(
             "'<=' not supported between instances of "
-            f"'{error.get('type_name')}' and 'int'")
+            f"'{type_name}' and 'int'")
     if code == "tokens_out_type":
         if error.get("form") == "dict":
             raise TypeError(
                 "unsupported operand type(s) for /: "
-                f"'{error.get('type_name')}' and 'float'")
+                f"'{type_name}' and 'float'")
         raise TypeError(
             "unsupported operand type(s) for +: 'int' and "
-            f"'{error.get('type_name')}'")
+            f"'{type_name}'")
     if code == "agg_type":
         raise TypeError(
             "unsupported operand type(s) for +: 'float' and "
-            f"'{error.get('type_name')}'")
+            f"'{type_name}'")
     if code == "fact_error":
-        _raise_fact(facts[str(error.get("field"))])
-    raise RuntimeError(f"economy billing core refused: {error}")
+        fact = facts.get(error.get("field"))
+        if not isinstance(fact, dict):
+            raise RuntimeError(
+                "economy billing core verdict invalid")
+        _raise_fact(fact)
+    raise RuntimeError("economy billing core refused")
 
 
 class BudgetEngine:
@@ -218,14 +227,63 @@ class BudgetEngine:
         self._reserved: dict[str, float] = {}
         self._blocked = False
 
+    def _state(self):
+        from src.common.economy_value import (
+            blocked_flag, budget_state_or_none)
+        state = budget_state_or_none(
+            self._total, self._consumed, self._reserved)
+        if state is None:
+            raise RuntimeError("budget state malformed")
+        total, consumed, reserved = state
+        return total, consumed, reserved, blocked_flag(
+            self._blocked)
+
     def _report(self) -> dict[str, Any]:
-        return _call("budget_report", {
-            "total": _encode_number(self._total),
-            "consumed": _encode_number(self._consumed),
+        total, consumed, reserved, blocked = self._state()
+        verdict = _call("budget_report", {
+            "total": _encode_number(total),
+            "consumed": _encode_number(consumed),
             "reserved_values": [
-                _encode_number(v) for v in self._reserved.values()],
-            "blocked": self._blocked,
+                _encode_number(v) for v in reserved.values()],
+            "blocked": blocked,
         })
+        return self._judged_report(verdict, len(reserved))
+
+    @staticmethod
+    def _judged_report(verdict, reserved_count):
+        from src.common.economy_value import (
+            economy_money_or_none)
+        if not isinstance(verdict, dict):
+            raise RuntimeError(
+                "economy billing core verdict malformed")
+        count = verdict.get("reserved_count")
+        if isinstance(count, bool)                 or not isinstance(count, int)                 or count != reserved_count:
+            raise RuntimeError(
+                "economy billing core verdict malformed")
+        judged = {}
+        for field in ("total", "reserved", "consumed",
+                      "remaining"):
+            try:
+                value = _decode_number(verdict.get(field))
+            except (TypeError, ValueError):
+                raise RuntimeError(
+                    "economy billing core verdict malformed"
+                ) from None
+            # remaining may legitimately go negative only
+            # via consumed > total in a tampered report;
+            # the core emits total-consumed of judged
+            # non-negative state, so negative is garbage.
+            if economy_money_or_none(value) is None:
+                raise RuntimeError(
+                    "economy billing core verdict malformed")
+            judged[field] = value
+        blocked = verdict.get("blocked")
+        if blocked not in (0.0, 1.0)                 or isinstance(blocked, bool):
+            raise RuntimeError(
+                "economy billing core verdict malformed")
+        judged["reserved_count"] = count
+        judged["blocked"] = blocked
+        return judged
 
     # --- reservation lifecycle ------------------------------------------------
     @observe("budget.reserve")
@@ -235,13 +293,16 @@ class BudgetEngine:
         Refused when: engine is blocked, amount is not positive, or there is not
         enough free budget (total - consumed - reserved_sum).
         """
+        total, consumed, reserved, blocked = self._state()
+        if blocked:
+            return None
         verdict = _call("budget_reserve", {
-            "blocked": self._blocked,
+            "blocked": blocked,
             "amount": _num_fact(amount),
-            "total": _encode_number(self._total),
-            "consumed": _encode_number(self._consumed),
+            "total": _encode_number(total),
+            "consumed": _encode_number(consumed),
             "reserved_values": [
-                _encode_number(v) for v in self._reserved.values()],
+                _encode_number(v) for v in reserved.values()],
         })
         _raise_verdict_error(verdict, {})
         from src.common.budget_value import (
@@ -250,7 +311,8 @@ class BudgetEngine:
         if not verdict_accepted(verdict) or judged is None:
             return None
         rid = f"res-{uuid.uuid4().hex[:12]}"
-        self._reserved[rid] = judged
+        reserved[rid] = judged
+        self._reserved = reserved
         return rid
 
     def consume(self, reservation_id: str) -> bool:
@@ -258,14 +320,21 @@ class BudgetEngine:
         from src.common.budget_value import (
             reservation_id_or_none, verdict_accepted)
         rid = reservation_id_or_none(reservation_id)
-        verdict = _call("budget_consume", {
-            "exists": rid is not None and rid in self._reserved,
-            "blocked": self._blocked,
-        })
-        if not verdict_accepted(verdict) or rid not in self._reserved:
+        try:
+            _t, consumed, reserved, blocked = self._state()
+        except RuntimeError:
             return False
-        amount = self._reserved.pop(rid)
-        self._consumed += amount
+        if blocked:
+            return False
+        verdict = _call("budget_consume", {
+            "exists": rid is not None and rid in reserved,
+            "blocked": blocked,
+        })
+        if not verdict_accepted(verdict) or rid not in reserved:
+            return False
+        amount = reserved.pop(rid)
+        self._reserved = reserved
+        self._consumed = consumed + amount
         return True
 
     def release(self, reservation_id: str) -> bool:
@@ -273,12 +342,17 @@ class BudgetEngine:
         from src.common.budget_value import (
             reservation_id_or_none, verdict_accepted)
         rid = reservation_id_or_none(reservation_id)
-        verdict = _call("budget_release", {
-            "exists": rid is not None and rid in self._reserved,
-        })
-        if not verdict_accepted(verdict) or rid not in self._reserved:
+        try:
+            _t, _c, reserved, _b = self._state()
+        except RuntimeError:
             return False
-        del self._reserved[rid]
+        verdict = _call("budget_release", {
+            "exists": rid is not None and rid in reserved,
+        })
+        if not verdict_accepted(verdict) or rid not in reserved:
+            return False
+        del reserved[rid]
+        self._reserved = reserved
         return True
 
     # --- freeze ----------------------------------------------------------------
@@ -291,29 +365,30 @@ class BudgetEngine:
 
     @property
     def blocked(self) -> bool:
-        return self._blocked
+        from src.common.economy_value import blocked_flag
+        return blocked_flag(self._blocked)
 
     # --- queries ---------------------------------------------------------------
     def remaining(self) -> float:
         """Money not yet charged (reserved money is still available to charge)."""
-        return _decode_number(self._report()["remaining"])
+        return self._report()["remaining"]
 
     def reserved_total(self) -> float:
         verdict = self._report()
-        if not verdict.get("reserved_count"):
+        if not verdict["reserved_count"]:
             return 0  # old sum([]) is int 0
-        return _decode_number(verdict["reserved"])
+        return verdict["reserved"]
 
     def usage_report(self) -> dict[str, float]:
         verdict = self._report()
         return {
-            "total": _decode_number(verdict["total"]),
+            "total": verdict["total"],
             "reserved": (
-                _decode_number(verdict["reserved"])
-                if verdict.get("reserved_count") else 0),
-            "consumed": _decode_number(verdict["consumed"]),
-            "remaining": _decode_number(verdict["remaining"]),
-            "blocked": 1.0 if verdict.get("blocked") is True else 0.0,
+                verdict["reserved"]
+                if verdict["reserved_count"] else 0),
+            "consumed": verdict["consumed"],
+            "remaining": verdict["remaining"],
+            "blocked": verdict["blocked"],
         }
 
 
@@ -358,7 +433,11 @@ class BillingEngine:
 
     @classmethod
     def _prefix_hits(cls, model: Any) -> list[bool]:
-        name = str(model or "").lower()
+        from src.common.usage_value import usage_model_or_none
+        clean = usage_model_or_none(model)
+        if clean is None:
+            raise ValueError("invalid model")
+        name = clean.lower()
         return [name.startswith(prefix) for prefix in cls._CACHE_PREFIXES]
 
     @classmethod
@@ -369,7 +448,16 @@ class BillingEngine:
         verdict = _call("cache_ratios", {
             "prefix_hits": cls._prefix_hits(model),
         })
-        return float(verdict["read_ratio"]), float(verdict["write_ratio"])
+        from src.common.economy_value import cache_ratio_or_none
+        if not isinstance(verdict, dict):
+            raise RuntimeError(
+                "economy billing core verdict malformed")
+        read = cache_ratio_or_none(verdict.get("read_ratio"))
+        write = cache_ratio_or_none(verdict.get("write_ratio"))
+        if read is None or write is None:
+            raise RuntimeError(
+                "economy billing core verdict malformed")
+        return read, write
 
     def _price_params(
         self,
@@ -384,7 +472,11 @@ class BillingEngine:
         if clean_model is None:
             raise ValueError("invalid model")
         model = clean_model
-        entry = self._price_table.get(model)
+        from src.common.usage_value import price_table_or_none
+        table = price_table_or_none(self._price_table)
+        if table is None:
+            raise RuntimeError("price table malformed")
+        entry = table.get(model)
         facts: dict[str, dict[str, Any]] = {
             "cache_read": _cache_fact(cache_read),
             "cache_write": _cache_fact(cache_write),
@@ -457,9 +549,8 @@ class BillingEngine:
             if not isinstance(row_verdict, dict):
                 raise RuntimeError("economy billing core verdict malformed")
             _raise_verdict_error(row_verdict, facts)
-            unknown = ledger_flag_or_none(row_verdict.get("unknown"))
-            if unknown is None:
-                raise RuntimeError("economy billing core verdict malformed")
+            judged_row = self._judged_price(row_verdict)
+            unknown = judged_row["unknown"]
             if unknown:
                 costs.append(None)
                 continue
@@ -483,9 +574,33 @@ class BillingEngine:
     ):
         verdict = self._price_verdict(
             model, tokens_in, tokens_out, cache_read, cache_write)
-        if verdict.get("unknown"):
+        judged = self._judged_price(verdict)
+        if judged["unknown"]:
             return None, True
-        return _decode_number(verdict["cost"]), False
+        return judged["cost"], False
+
+    @staticmethod
+    def _judged_price(verdict):
+        from src.common.economy_value import (
+            economy_money_or_none, price_verdict_or_none)
+        judged = price_verdict_or_none(verdict)
+        if judged is None:
+            raise RuntimeError(
+                "economy billing core verdict malformed")
+        if judged["unknown"]:
+            judged["cost"] = None
+            return judged
+        try:
+            cost = _decode_number(verdict.get("cost"))
+        except (TypeError, ValueError):
+            raise RuntimeError(
+                "economy billing core verdict malformed"
+            ) from None
+        if economy_money_or_none(cost) is None:
+            raise RuntimeError(
+                "economy billing core verdict malformed")
+        judged["cost"] = cost
+        return judged
 
     def estimate_cost(
         self,
@@ -610,8 +725,11 @@ class BillingEngine:
 
     def has_price(self, model: str) -> bool:
         """Whether this model has a price entry."""
+        from src.common.usage_value import price_table_or_none
         clean = ledger_model_or_none(model)
-        return clean is not None and clean in self._price_table
+        table = price_table_or_none(self._price_table)
+        return clean is not None and table is not None \
+            and clean in table
 
     @observe("billing.record_usage")
     def record_usage(
@@ -630,10 +748,9 @@ class BillingEngine:
         model = clean_model
         verdict = self._price_verdict(
             model, tokens_in, tokens_out, cache_read, cache_write)
-        unknown = verdict.get("unknown")
-        if not isinstance(unknown, bool):
-            raise RuntimeError("economy billing core verdict malformed")
-        cost = None if unknown else _decode_number(verdict["cost"])
+        judged = self._judged_price(verdict)
+        unknown = judged["unknown"]
+        cost = judged["cost"]
         facts = verdict.pop("_facts")
         agg = self._usage.setdefault(
             model,
@@ -660,12 +777,12 @@ class BillingEngine:
         # Cache clamps judged in the TS core; a deferred
         # conversion error fires here, in the old mutation
         # order (unknown-price path).
-        if verdict.get("cache_read") is None:
+        if judged["cache_read"] is None:
             _raise_fact(facts["cache_read"])
-        agg["tokens_cache_read"] += verdict["cache_read"]
-        if verdict.get("cache_write") is None:
+        agg["tokens_cache_read"] += judged["cache_read"]
+        if judged["cache_write"] is None:
             _raise_fact(facts["cache_write"])
-        agg["tokens_cache_write"] += verdict["cache_write"]
+        agg["tokens_cache_write"] += judged["cache_write"]
         agg["total_tokens"] = (
             agg["tokens_in"] + agg["tokens_out"])
         if unknown:
@@ -677,12 +794,12 @@ class BillingEngine:
             "model": model,
             "tokens_in": tokens_in,
             "tokens_out": tokens_out,
-            "tokens_cache_read": verdict["cache_read"],
-            "tokens_cache_write": verdict["cache_write"],
+            "tokens_cache_read": judged["cache_read"],
+            "tokens_cache_write": judged["cache_write"],
             # 未知价格明确返回 None，而不是 0.0
             "cost": None if unknown else cost,
             "unknown_model": unknown,
-            "pricing_status": verdict["pricing_status"],
+            "pricing_status": judged["pricing_status"],
             "message": self.UNKNOWN_COST_MESSAGE if unknown else "",
         }
 
@@ -769,8 +886,8 @@ class EconomyEngine:
     """§74-76 composition: budget control + billing in one execution path."""
 
     def __init__(self, budget: BudgetEngine, billing: BillingEngine):
-        if not isinstance(budget, BudgetEngine) \
-                or not isinstance(billing, BillingEngine):
+        if type(budget) is not BudgetEngine \
+                or type(billing) is not BillingEngine:
             raise TypeError("invalid economy composition")
         self._budget = budget
         self._billing = billing
@@ -784,11 +901,26 @@ class EconomyEngine:
         over-budget (reservation refused). Nothing is faked.
         Flow judgement in the TS economy core.
         """
+        from src.common.economy_value import (
+            outcome_action_or_none, plan_action_or_none)
+        from src.common.usage_value import usage_model_or_none
+        clean_model = usage_model_or_none(model)
+        if clean_model is None:
+            raise ValueError("invalid model")
+        model = clean_model
+        if type(self._budget) is not BudgetEngine \
+                or type(self._billing) is not BillingEngine:
+            raise RuntimeError("economy composition malformed")
         plan = _call("execute_plan", {
             "blocked": self._budget.blocked,
             "estimated_unknown": None,
         })
-        if plan.get("action") == "blocked":
+        action = plan_action_or_none(plan)
+        if action is None or action not in (
+                "blocked", "estimate"):
+            raise RuntimeError(
+                "economy billing core verdict malformed")
+        if action == "blocked":
             return {"ok": False, "status": "blocked", "model": model}
 
         estimated = self._billing.estimate_cost(model, tokens_in, tokens_out)
@@ -796,7 +928,14 @@ class EconomyEngine:
             "blocked": False,
             "estimated_unknown": estimated is None,
         })
-        if plan.get("action") == "unknown_price":
+        action = plan_action_or_none(plan)
+        if action is None or action not in (
+                "unknown_price", "reserve") or (
+                action == "unknown_price") != (
+                estimated is None):
+            raise RuntimeError(
+                "economy billing core verdict malformed")
+        if action == "unknown_price":
             # 未知价格：不预留、不扣费（0 元会骗过预算闸门），但用量照记，
             # 并把"暂无价格"明确返回给调用方。
             record = self._billing.record_usage(model, tokens_in, tokens_out)
@@ -815,7 +954,13 @@ class EconomyEngine:
 
         rid = self._budget.reserve(estimated)
         outcome = _call("execute_outcome", {"reserved": rid is not None})
-        if outcome.get("action") == "over_budget":
+        outcome_action = outcome_action_or_none(outcome)
+        if outcome_action is None or (
+                outcome_action == "consume") != (
+                rid is not None):
+            raise RuntimeError(
+                "economy billing core verdict malformed")
+        if outcome_action == "over_budget":
             return {
                 "ok": False,
                 "status": "over_budget",

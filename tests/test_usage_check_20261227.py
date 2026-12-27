@@ -16,19 +16,21 @@ def _fake_core(monkeypatch, usage_verdict=None):
             return {"unknown": False,
                     "cost": {"status": "ok", "value": 1.5},
                     "cache_read": 0, "cache_write": 0,
-                    "pricing_status": "known"}
+                    "pricing_status": "priced"}
         if method == "usage_report":
             return usage_verdict or {
                 "rows": [{"unknown": False, "cost": 1.5,
-                          "pricing_status": "known"}],
+                          "pricing_status": "priced"}],
                 "unknown_indices": [],
                 "total_tokens": {"status": "ok", "value": 20},
                 "model_count": 1, "known_count": 1,
                 "total_cost": 1.5, "total_cost_complete": True}
         if method == "execute_plan":
-            return {"action": "go"}
+            return {"action": "estimate"} if params.get(
+                "estimated_unknown") is None else {
+                    "action": "reserve"}
         if method == "execute_outcome":
-            return {"action": "ok"}
+            return {"action": "consume"}
         return {}
     monkeypatch.setattr(economy, "_call", fake)
 
@@ -81,7 +83,7 @@ def test_tampered_usage_report_fail_closed(monkeypatch):
 def test_usage_report_verdict_judged(monkeypatch):
     _fake_core(monkeypatch, usage_verdict={
         "rows": [{"unknown": "false", "cost": "9",
-                  "pricing_status": "known"}],
+                  "pricing_status": "priced"}],
         "unknown_indices": [99],
         "total_tokens": {"status": "ok", "value": 5},
         "model_count": "1", "known_count": 1,

@@ -110,7 +110,11 @@ def test_estimate_costs_tampered_verdict_fail_closed(monkeypatch, verdict):
 
 def test_estimate_costs_ok(monkeypatch):
     billing, _ = _billing(monkeypatch, {"rows": [
-        {"unknown": False, "cost": {"value": 0.5}},
-        {"unknown": True, "cost": {"value": 0}},
+        {"unknown": False, "cost": {"value": 0.5},
+         "cache_read": 0, "cache_write": 0,
+         "pricing_status": "priced"},
+        {"unknown": True, "cost": None,
+         "cache_read": 0, "cache_write": 0,
+         "pricing_status": "unknown"},
     ]})
     assert billing.estimate_costs([("m", 1, 2), ("nope", 1, 2)]) == [0.5, None]
