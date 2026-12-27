@@ -629,7 +629,7 @@ function ProfileEdit({ bridge, data, onSaved, onCancel }: {
       <div className="avgrid" id="avGrid" role="radiogroup" aria-label="吉祥物家族">
         {bridge.avatars.map((a) => (
           <button key={a.id} type="button" role="radio" aria-checked={f.avatarId === a.id}
-            className={"avopt" + (f.avatarId === a.id ? " sel" : "")} aria-label={a.name}
+            className={"avopt" + (f.avatarId === a.id ? " sel av-anim-idle" : "")} aria-label={a.name}
             onClick={() => set({ avatarId: a.id, customAvatar: null })}>
             <img loading="lazy" decoding="async" src={a.src} alt={a.name} />
             <span>{a.name}</span>

@@ -49,3 +49,11 @@ companySnapshot groups.members、profileSnapshot、jcNotifyToast
 
 真浏览器截图对照（本地无 Chromium、Playwright 缓存空，
 见 journal）、Windows 真机托盘、GPU 帧率、Hughes 视觉验收。
+
+## beauty6-b53 收尾（workbench-ui 线）
+- 宿主接线已由 host-wire 批补齐（空间成员/通知/profile）。
+- 本批补最后静态处：团队电脑行 av-anim-<status>（宿主 team
+  快照补 status）、资料头像选择器选中 idle 预览、
+  av-anim-idle 呼吸（原 animation:none）、
+  prefers-reduced-motion 全停。守卫
+  test_beauty6_b53_mascot_motion 先红3后绿。

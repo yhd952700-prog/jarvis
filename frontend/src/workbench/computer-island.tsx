@@ -38,7 +38,7 @@ export interface ActivityRow {
 }
 export interface TeamMember {
   id: string; name: string; role: string; dept: string;
-  statusLabel: string; avatarSrc: string; avatarAlt: string;
+  status: string; statusLabel: string; avatarSrc: string; avatarAlt: string;
 }
 export interface ComputerSnapshot {
   scope: "personal" | "team";
@@ -128,7 +128,7 @@ export function ComputerIslandView({ snap, bridge }: { snap: ComputerSnapshot; b
             {snap.team.map((x) => (
               <button type="button" className="team-row" key={x.id}
                 onClick={() => bridge.onPickPersonal(x.id)}>
-                <span className="face"><img loading="lazy" decoding="async"
+                <span className={"face av-anim-" + x.status}><img loading="lazy" decoding="async"
                   src={x.avatarSrc} alt={x.avatarAlt} /></span>
                 <span><b>{x.name}</b><small>{x.dept ? x.role + " · " + x.dept : x.role}</small></span>
                 <span className="st">{x.statusLabel}{snap.live ? "" : " · 电脑未连接"}</span>

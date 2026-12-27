@@ -320,3 +320,8 @@ NO-VISUAL-CHANGE: beauty6-b40 owner-eye work/calendar routing status badge colla
 - [x] 真缺陷修（30类 长开性能，b51 明示残留）：英文模式 250ms 全页 DOM 翻译扫描页面隐藏时仍空转。修 i18n.ts 唯一源跳隐藏 tick（不杀定时器）+ visibilitychange 回页立即补应用不见中文闪帧；islands 重建注入（配额 Errno122 中断 secondary 构建，已还原截断文件，calendar/boot/living3d 未重建如实）；守卫 test_beauty6_b52_i18n_hidden 先红3后绿。
 - [x] sync 双入口 md5 一致 + build:sw；形状不动（纯扫描逻辑）。
 - [ ] 未验如实：真浏览器长开 CPU 实测/截图（Chromium 策略拦，待 CI artifact/软件渲染，不假装）；Windows/GPU；Hughes 视觉验收。
+
+
+## 第二十五批 beauty6-b53 吉祥物凡出现处真状态动收尾（2026-12-27）
+- [x] 逐处核：左栏/聊天头/手机/右区/Living/开机/3D 原已动；mascot-3d 岛侧+host-wire 宿主接线后，本批补团队电脑行、资料选择器预览、idle呼吸、reduced-motion全停；守卫先红3后绿；形状不动。
+- [ ] 未验如实：真浏览器截图（无本地浏览器二进制，待 CI artifact）；真后端事件；Windows/GPU/托盘；Hughes视觉验收。

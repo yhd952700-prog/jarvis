@@ -12614,7 +12614,7 @@ function wC({ data: e }) {
         onClick: () => e.onPick(t.id),
         "aria-label": `${t.name}，${t.role}，上级：${e.boss}，点开独立聊天`,
         children: [
-          /* @__PURE__ */ P.jsx("span", { className: "face", children: /* @__PURE__ */ P.jsx("img", { loading: "lazy", decoding: "async", src: t.avatarSrc, alt: t.avatarAlt }) }),
+          /* @__PURE__ */ P.jsx("span", { className: "face av-anim-" + t.status, children: /* @__PURE__ */ P.jsx("img", { loading: "lazy", decoding: "async", src: t.avatarSrc, alt: t.avatarAlt }) }),
           /* @__PURE__ */ P.jsxs("span", { children: [
             /* @__PURE__ */ P.jsxs("b", { children: [
               t.name,

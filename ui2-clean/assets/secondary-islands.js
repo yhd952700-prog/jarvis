@@ -17192,7 +17192,7 @@ function g_({
             onClick: () => n.onPick(r.id),
             "aria-label": `${r.name}，${r.role}，上级：${s}，点开独立聊天`,
             children: [
-              /* @__PURE__ */ i.jsx("span", { className: "face", children: /* @__PURE__ */ i.jsx("img", { loading: "lazy", decoding: "async", src: r.avatarSrc, alt: r.avatarAlt }) }),
+              /* @__PURE__ */ i.jsx("span", { className: "face av-anim-" + r.status, children: /* @__PURE__ */ i.jsx("img", { loading: "lazy", decoding: "async", src: r.avatarSrc, alt: r.avatarAlt }) }),
               /* @__PURE__ */ i.jsxs("span", { children: [
                 /* @__PURE__ */ i.jsxs("b", { children: [
                   r.name,
@@ -17614,7 +17614,7 @@ function k_({ snap: e, bridge: t }) {
               "aria-label": `${a.name}，点开独立聊天`,
               onClick: () => t.onPick(a.id),
               children: [
-                /* @__PURE__ */ i.jsx("span", { className: "face", children: /* @__PURE__ */ i.jsx("img", { loading: "lazy", decoding: "async", src: a.avatarSrc, alt: a.avatarAlt }) }),
+                /* @__PURE__ */ i.jsx("span", { className: "face av-anim-" + (a.status || "idle"), children: /* @__PURE__ */ i.jsx("img", { loading: "lazy", decoding: "async", src: a.avatarSrc, alt: a.avatarAlt }) }),
                 /* @__PURE__ */ i.jsx("span", { className: "sp-member-name", children: a.name }),
                 /* @__PURE__ */ i.jsxs("span", { className: "sp-badge", children: [
                   /* @__PURE__ */ i.jsx("i", { style: { background: a.badgeColor } }),
@@ -22375,7 +22375,7 @@ function OT({ bridge: e, data: t, onEdit: n }) {
       }
     ),
     /* @__PURE__ */ i.jsxs("div", { className: "jc-profile-head", children: [
-      /* @__PURE__ */ i.jsx("div", { className: "jc-profile-av", children: /* @__PURE__ */ i.jsx("img", { loading: "lazy", decoding: "async", src: t.avatarSrc, alt: t.avatarAlt }) }),
+      /* @__PURE__ */ i.jsx("div", { className: "jc-profile-av av-anim-" + (t.status || "idle"), children: /* @__PURE__ */ i.jsx("img", { loading: "lazy", decoding: "async", src: t.avatarSrc, alt: t.avatarAlt }) }),
       /* @__PURE__ */ i.jsx("h3", { className: "jc-profile-name", children: t.name }),
       /* @__PURE__ */ i.jsx("p", { className: "jc-profile-desc", children: t.desc || t.role })
     ] }),
@@ -22729,7 +22729,7 @@ function zT({ bridge: e, data: t, onSaved: n, onCancel: r }) {
         type: "button",
         role: "radio",
         "aria-checked": o.avatarId === j.id,
-        className: "avopt" + (o.avatarId === j.id ? " sel" : ""),
+        className: "avopt" + (o.avatarId === j.id ? " sel av-anim-idle" : ""),
         "aria-label": j.name,
         onClick: () => y({ avatarId: j.id, customAvatar: null }),
         children: [
