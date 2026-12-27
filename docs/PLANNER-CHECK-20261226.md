@@ -76,3 +76,46 @@ or deleted (Hughes approved deletion only with backup +
 list + CI-green round). Unverified: CI terminal, full
 conftest, resident old tree, Windows real machine, real
 sidecar judgement/accounts.
+
+## Continuation d (2026-12-27, intel evaluate-plan adapter)
+
+Scope: dual-engine intel evaluate-plan
+(`src/dual_engine/intel_evaluate_plan_judgement.py`)
+envelope/build/unwrap/transport/sidecar/judge shapes.
+Planner-contract/plan-steps (continuation c), gateway
+plans and LLM decomposer faces not redone; probe first
+proved each defect. Judgement reuses sole authority
+`src/common/planner_value.py` (delegates `failure_value`).
+
+True defects fixed:
+1. Container space `str()` repr (secret) into the IPC
+   envelope, unbounded length. Now bounded single-token
+   judged space, garbage reads `global_legacy`.
+2. Unhashable method crashed `build_request`, bare-string
+   params crashed, secret-named params rode into the
+   request, unknown method echoed. Now judged
+   method/params fail-closed with no echo, secret keys
+   dropped, typed facts preserved.
+3. Non-mapping response/error crashed `unwrap_response`;
+   container error name/message repr rode into the raised
+   error, refusal params unjudged. Now judged error parts,
+   neutral defaults, legit refusal stays typed with
+   cleaned params.
+4. Transport/sidecar exception raw text (secret) echoed;
+   non-mapping sidecar outcome crashed; container
+   space/method/params rode the sidecar call. Now only the
+   exception type name, malformed outcome fail-closed,
+   judged sidecar payload, garbage request never reaches
+   the sidecar. `judge()` params likewise judged.
+
+Verification: guards `tests/test_planner_check_d_20261227.py`
+red 6 -> green 6 passed; regression planner guards +
+dual intel evaluate-plan 23 passed (`--noconftest`, high
+load; CI terminal authoritative). Ruff F,E9 and
+premerge-gate recorded in journal.
+
+Residual: stock bad rows cleaned on read only, not rewritten
+or deleted (Hughes approved deletion only with backup +
+list + CI-green round). Unverified: CI terminal, full
+conftest, resident old tree, Windows real machine, real
+sidecar judgement/accounts.
