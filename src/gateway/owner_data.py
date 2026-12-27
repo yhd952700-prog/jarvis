@@ -107,25 +107,15 @@ def _credential_record(principal: str) -> Optional[Dict[str, Any]]:
 
 # --------------------------------------------------------------------------- #
 # 首次初始化的来源门禁
-_LOOPBACK_CLIENT_NAMES = frozenset({"localhost", "testclient"})
-
-
 def _is_loopback_client(host: str) -> bool:
-    """来源地址是否回环（含 IPv6 方括号形式）。"""
-    value = (host or "").strip().lower()
-    if not value:
-        return False
-    if value.startswith("[") and "]" in value:
-        value = value[1:value.find("]")]
-    if value in _LOOPBACK_CLIENT_NAMES:
-        return True
-    try:
-        import ipaddress
+    """来源地址是否回环；判定归 origin_value/loopback 权威。
 
-        return ipaddress.ip_address(value).is_loopback
-    except ValueError:
-        return False
+    手写版把 [::1]evil 读回环、合成对端 testclient 读本机
+    （auth 本机会话明确拒绝 testclient），origin-check 收敛。
+    """
+    from ..common.origin_value import loopback_client_value
 
+    return loopback_client_value(host)
 
 def request_is_local(request: Request) -> bool:
     """请求是否来自本机。

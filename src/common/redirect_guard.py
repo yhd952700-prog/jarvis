@@ -113,9 +113,13 @@ class CredentialSafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         if new[3].has_userinfo:
             self._refuse(req, code, headers, fp,
                          "重定向目标不合法，已拒绝跟随")
-        same_host = old[1] == new[1]
-        upgrade = old[0] == "http" and new[0] == "https" and same_host
-        same_origin = old[:3] == new[:3] or upgrade
+        # 同源判定归 origin_value：http→https 升级须同端口
+        # （默认端口对或同端口），跨端口升级是跨源、凭据
+        # 不保留（此前只比主机，8080→8443 照带凭据）。
+        from src.common.origin_value import urls_same_origin
+
+        same_origin = urls_same_origin(
+            req.full_url, target, allow_upgrade=True)
         if self._same_origin_only and not same_origin:
             self._refuse(req, code, headers, fp,
                          "重定向跨源，已拒绝跟随（凭据面只许同源）")

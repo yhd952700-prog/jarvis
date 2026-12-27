@@ -1506,18 +1506,12 @@ _LOCAL_SESSION_LOCK = threading.Lock()
 
 
 def _loopback_host_value(value: str) -> bool:
-    import ipaddress
+    # 回环判定归 origin_value/loopback 唯一权威：手写切分
+    # 把 [::1]evil / [localhost]evil 读回环（XFF 跳可伪造
+    # 本机），localhost./mapped 又误拒（origin-check）。
+    from ..common.origin_value import loopback_client_value
 
-    raw = str(value or "").strip().lower()
-    if raw.startswith("[") and "]" in raw:
-        raw = raw[1:raw.find("]")]
-    if raw in ("localhost",):
-        return True
-    try:
-        return ipaddress.ip_address(raw).is_loopback
-    except ValueError:
-        return False
-
+    return loopback_client_value(value)
 
 def _host_header_parts(request: Request) -> tuple[str, str]:
     # 判定归 http_headers 唯一权威：畸形 Host（[::1]evil /
@@ -1606,20 +1600,10 @@ def local_session_allowed(request: Request) -> bool:
         # main/a2a 同法）：RFC 6454 序列化形，userinfo 伪 Origin
         # （http://127.0.0.1@evil.example）、ftp 同 host、path/
         # query/fragment、坏端口一律 fail-closed，不再手写 urlsplit。
-        from ..common.url_parse import UrlParseError, parse_absolute_url
+        from ..common.origin_value import parse_origin_or_none
 
-        try:
-            parts = parse_absolute_url(
-                origin, allowed_schemes=("http", "https")
-            )
-        except UrlParseError:
-            return False
-        if (
-            parts.has_userinfo
-            or parts.has_fragment
-            or parts.query_string
-            or parts.path not in ("", "/")
-        ):
+        parts = parse_origin_or_none(origin)
+        if parts is None:
             return False
         if not _loopback_host_value(parts.host_ascii):
             return False

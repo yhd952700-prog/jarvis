@@ -840,7 +840,20 @@ class BaseIntegrationAdapter(ABC):
                     "adapter credentials there",
                     adapter_name=self.config.name)
             return text
-        return urljoin(self.config.base_url.rstrip("/") + "/", text.lstrip("/"))
+        joined = urljoin(
+            self.config.base_url.rstrip("/") + "/", text.lstrip("/"))
+        # file:/etc/passwd、ftp:evil、http:evil 等无 :// 的
+        # scheme 形经 urljoin 原样直通（origin-check 实证）：
+        # 拼接结果必须与 base 同源 http(s)，否则带凭据的
+        # 请求会打到非 http(s)/跨源目标。
+        from src.common.origin_value import urls_same_origin
+
+        if not urls_same_origin(self.config.base_url, joined):
+            raise IntegrationError(
+                "API URL is cross-origin; refusing to send "
+                "adapter credentials there",
+                adapter_name=self.config.name)
+        return joined
 
     def _get_auth_headers(self) -> Dict[str, str]:
         """

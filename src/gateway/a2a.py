@@ -2369,47 +2369,11 @@ def put_settings(body: SettingsBody, context=Depends(_principal)) -> Dict[str, A
 
 
 def _origin_same_as_host(origin: str, host_header: str) -> bool:
-    """Origin 与 Host 是否同源；解析判定归 yarl 唯一权威
-    （``src/common/url_parse``），不再手写 urlparse 切 netloc。
+    """Origin 与 Host 是否同源；判定归 origin_value 唯一权威
+    （origin-check 收敛 main/a2a/auth 三处同形手写）。"""
+    from src.common.origin_value import same_origin_as_host
 
-    旧手写面只比 netloc 字符串：scheme 不查（ftp://同host 可过）、
-    带 path/query/userinfo 的伪 Origin 可过、默认端口显式/隐式、
-    IDN unicode/punycode、尾点同源反被误拒。现口径：Origin 必须是
-    RFC 6454 序列化形 ``http(s)://host[:port]``（无 userinfo/path/
-    query/fragment），Host 头按同一权威解析，host_ascii 与有效
-    端口（默认端口归一）全等才算同源；任一解析失败 fail-closed。
-    """
-    from src.common.url_parse import UrlParseError, parse_absolute_url
-
-    try:
-        parsed_origin = parse_absolute_url(
-            origin, allowed_schemes=("http", "https")
-        )
-        if (
-            parsed_origin.has_userinfo
-            or parsed_origin.has_fragment
-            or parsed_origin.query_string
-            or parsed_origin.path not in ("", "/")
-        ):
-            return False
-        host = str(host_header or "").strip()
-        if not host:
-            return False
-        parsed_host = parse_absolute_url(f"{parsed_origin.scheme}://{host}")
-        if (
-            parsed_host.has_userinfo
-            or parsed_host.has_fragment
-            or parsed_host.query_string
-            or parsed_host.path not in ("", "/")
-        ):
-            return False
-    except UrlParseError:
-        return False
-    return (
-        parsed_origin.host_ascii == parsed_host.host_ascii
-        and parsed_origin.port == parsed_host.port
-    )
-
+    return same_origin_as_host(origin, host_header)
 
 def _ws_viewer(websocket: WebSocket):
     """WS 握手鉴权：令牌必验，Origin 若带必须与 Host 同源。

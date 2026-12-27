@@ -56,6 +56,12 @@ from ..common.remote_value import (  # noqa: E402
     listen_port_or_none as _listen_port_or_none,
     string_items as _string_items,
 )
+from ..common.origin_value import (  # noqa: E402
+    canonical_origin_or_empty as _canonical_origin,
+    loopback_origin_or_none as _loopback_origin,
+    origin_host_or_empty as _origin_host,
+    parse_origin_or_none as _parse_origin_value,
+)
 from ..common.host_value import (  # noqa: E402
     allowed_host_set as _allowed_host_set,
     is_ip_literal_host as _is_ip_literal_host,
@@ -249,55 +255,19 @@ def _forwarded_identity_present(headers) -> bool:
 
 
 def _parse_origin(origin: str):
-    """Origin 严格解析单出口：判定归 yarl 唯一权威
-    （``src/common/url_parse``，与 a2a WS Origin 同法），不再手写
-    urlsplit 切分。Origin 必须是 RFC 6454 序列化形
-    ``http(s)://host[:port]``：带 userinfo 的伪 Origin
-    （``http://127.0.0.1@evil.example``）、ftp 等非 http(s) scheme、
-    path/query/fragment、坏端口/非规范 IP 一律 fail-closed 返回
-    ``None``；配置白名单常见的尾随 ``/`` 保留兼容。IDN 归一为
-    A-label（``host_ascii``），与浏览器实际发送的 Host/Origin 一致。
-    """
-    from ..common.url_parse import UrlParseError, parse_absolute_url
-
-    raw = (origin or "").strip()
-    if not raw:
-        return None
-    try:
-        parsed = parse_absolute_url(raw, allowed_schemes=("http", "https"))
-    except UrlParseError:
-        return None
-    if (
-        parsed.has_userinfo
-        or parsed.has_fragment
-        or parsed.query_string
-        or parsed.path not in ("", "/")
-    ):
-        return None
-    return parsed
-
+    """Origin 严格解析单出口：判定归 origin_value 唯一权威
+    （origin-check 收敛 main/a2a/auth 三处同形手写）。"""
+    return _parse_origin_value(origin)
 
 def _origin_hostname(origin: str) -> str:
     """从 Origin URL 取主机名（A-label）；非法/``null`` 返回空串。"""
-    parsed = _parse_origin(origin)
-    return parsed.host_ascii if parsed is not None else ""
-
+    return _origin_host(origin)
 
 def canonical_origin(origin: str) -> str:
-    """把 Origin 规范成 ``scheme://host:port``（缺省端口显式化）；非法返回空串。
-
-    Origin 校验必须按**完整来源**精确比对：协议、主机、端口任一不同都算
-    跨站。只比主机名会让 ``http://127.0.0.1:9999``、``https://127.0.0.1``
-    这类"同主机"来源绕过写方法守卫，等于没有校验。
-    """
-    parsed = _parse_origin(origin)
-    if parsed is None:
-        return ""
-    host = parsed.host_ascii
-    if ":" in host:  # IPv6 字面量在拼接时还原方括号
-        host = f"[{host}]"
-    return f"{parsed.scheme}://{host}:{parsed.port}"
-
+    """把 Origin 规范成 ``scheme://host:port``（缺省端口显式化）；
+    非法返回空串。判定归 origin_value：完整来源精确比对，
+    只比主机名会让同主机异端口/异协议绕过写守卫。"""
+    return _canonical_origin(origin)
 
 def resolve_listen_port() -> int | None:
     """本次进程真正监听的端口（用于放行同端口回环 Origin）。
@@ -316,9 +286,6 @@ def resolve_listen_port() -> int | None:
         if port is not None:
             return port
     return None
-
-
-_LOOPBACK_ORIGIN_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
 def _is_loopback_address(value: object) -> bool:
@@ -341,12 +308,10 @@ def loopback_origin_allowed(
     """
     if not listen_port or not _is_loopback_address(client_host):
         return False
-    parsed = _parse_origin(origin)
-    if parsed is None or parsed.scheme != "http":
-        return False
-    if parsed.host_ascii not in _LOOPBACK_ORIGIN_HOSTS:
-        return False
-    return parsed.port == listen_port
+    # 回环形归 loopback 权威（mapped/127.0.0.2/localhost.
+    # 同口径），不再只认三字面量与 auth 本机会话分裂。
+    parsed = _loopback_origin(origin)
+    return parsed is not None and parsed.port == listen_port
 
 
 def development_loopback_origins() -> list:
@@ -916,6 +881,10 @@ def unenforced_timeouts(runtime: Dict[str, Any]) -> list:
 
 #: 走"带副作用"判定的写方法。GET/HEAD/OPTIONS 不参与 Origin 拦截。
 _WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+#: 已知安全方法不参与 Origin 拦截；其余（写方法与未知/
+#: 垃圾方法）带 Origin 或 Sec-Fetch-Site: cross-site 一律
+#: fail-closed 校验，未知方法不直达内层（origin-check）。
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
 class OverloadGuardMiddleware:
@@ -1403,15 +1372,13 @@ class HostGuardMiddleware:
                 for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
             ):
                 return False
-        parsed = _parse_origin(origin)
-        if parsed is None or parsed.scheme != "http":
-            return False
-        if parsed.host_ascii not in _LOOPBACK_ORIGIN_HOSTS:
+        parsed = _loopback_origin(origin)
+        if parsed is None:
             return False
         # Host 头按同一 yarl 权威解析（带 userinfo/path 的伪 Host、
         # 坏端口一律 fail-closed）；缺省端口即 http 默认 80。
-        host = _parse_origin(f"http://{(raw_host or '').strip()}")
-        if host is None or host.host_ascii not in _LOOPBACK_ORIGIN_HOSTS:
+        host = _loopback_origin(f"http://{(raw_host or '').strip()}")
+        if host is None:
             return False
         return parsed.port == host.port
 
@@ -1472,7 +1439,8 @@ class HostGuardMiddleware:
             scope.get("headers"),
             ("host", "origin", "x-forwarded-for", "forwarded",
              "x-forwarded-host", "x-forwarded-proto",
-             "x-forwarded-port") + FORWARDED_IDENTITY_HEADERS,
+             "x-forwarded-port", "sec-fetch-site")
+            + FORWARDED_IDENTITY_HEADERS,
         )
         # 畸形头对走 http_headers 权威判定，拒绝不崩 500。
         headers = None
@@ -1522,9 +1490,16 @@ class HostGuardMiddleware:
         method = raw_method.strip().upper() \
             if isinstance(raw_method, str) else ""
         origin = headers.get("origin")
+        # 无 Origin 但浏览器明示跨站（Sec-Fetch-Site:
+        # cross-site）的写/未知方法同样拒绝：简单请求
+        # 降级等形态下 Origin 可能缺席，跨站事实不缺席。
+        sec_fetch_site = (headers.get("sec-fetch-site") or "")
+        cross_site_fetch = (
+            not origin
+            and sec_fetch_site.strip().lower() == "cross-site")
         if (
-            (method in _WRITE_METHODS or not method)
-            and origin
+            method not in _SAFE_METHODS
+            and (origin or cross_site_fetch)
             and not (
                 self._origin_allowed(origin, client_host)
                 or self._same_origin_loopback_allowed(
