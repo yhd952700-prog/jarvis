@@ -44,7 +44,6 @@ import base64
 import contextlib
 import hashlib
 import json
-import math
 import os
 import random
 import sqlite3
@@ -59,6 +58,8 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import portalocker
 
 from src.common.expiry import epoch_expired
+from src.common.lease_value import (
+    capabilities_or_none, era_or_none, id_or_none, ttl_seconds_or_none)
 from src.common.http_client import httpx_client
 
 from src.kernels.execution.fence import (
@@ -230,6 +231,31 @@ class LeaseView:
     granted_capabilities: Tuple[str, ...] = ()
     #: 获取时记录的全局纪元（跨进程可读）。``None`` = 未记录。
     era: Optional[int] = None
+
+
+def _judged_owner(owner: Any) -> Optional[str]:
+    """Lease holder identity: bounded single-line, no encoding sep."""
+    judged = id_or_none(owner)
+    if judged is None or "|" in judged:
+        return None
+    return judged
+
+
+def _judged_acquire(owner, ttl_sec, granted_capabilities, era, default_ttl):
+    """(owner, ttl, caps, era) judged, or ValueError (lease-check)."""
+    judged_owner = _judged_owner(owner)
+    if judged_owner is None:
+        raise ValueError("owner must be a non-empty string")
+    ttl = ttl_seconds_or_none(default_ttl if ttl_sec is None else ttl_sec)
+    if ttl is None:
+        raise ValueError("ttl_sec must be a positive finite number")
+    caps = capabilities_or_none(granted_capabilities)
+    if caps is None:
+        raise ValueError("granted_capabilities must be capability names")
+    judged_era = era_or_none(era)
+    if judged_era == -1:
+        raise ValueError("era must be a non-negative integer")
+    return judged_owner, ttl, caps, judged_era
 
 
 _PROCESS_HOLDER: Optional[str] = None
@@ -755,7 +781,10 @@ class FileLockLease(DistributedLease):
         directory: Optional[str] = None,
         ttl_sec: float = DEFAULT_TTL_SEC,
     ) -> None:
-        self.name = name
+        judged_name = id_or_none(name)
+        if judged_name is None:
+            raise ValueError("lease name must be a non-empty string")
+        self.name = judged_name
         self._dir = directory or os.path.join(tempfile.gettempdir(), self.DEFAULT_DIRNAME)
         try:
             os.makedirs(self._dir, exist_ok=True)
@@ -763,7 +792,10 @@ class FileLockLease(DistributedLease):
             raise _fail_closed(exc, f"cannot create lease directory {self._dir!r}") from exc
         self._mutex = _OsMutex(self._dir, _safe_name(name))
         self._store = _store_for(self._dir)
-        self._default_ttl = float(ttl_sec)
+        judged_ttl = ttl_seconds_or_none(ttl_sec)
+        if judged_ttl is None:
+            raise ValueError("ttl_sec must be a positive finite number")
+        self._default_ttl = judged_ttl
 
     def _view_from(self, row: Optional[Dict[str, Any]]) -> LeaseView:
         if row is None:
@@ -799,12 +831,8 @@ class FileLockLease(DistributedLease):
         granted_capabilities: Optional[Sequence[str]] = None,
         era: Optional[int] = None,
     ) -> Tuple[bool, Optional[FencingToken]]:
-        ttl = float(self._default_ttl if ttl_sec is None else ttl_sec)
-        if not math.isfinite(ttl) or ttl <= 0:
-            raise ValueError(f"ttl_sec must be > 0, got {ttl}")
-        if not owner:
-            raise ValueError("owner must be a non-empty string")
-        caps = tuple(granted_capabilities or ())
+        owner, ttl, caps, era = _judged_acquire(
+            owner, ttl_sec, granted_capabilities, era, self._default_ttl)
 
         def _attempt() -> Tuple[bool, Optional[FencingToken]]:
             with self._mutex.locked():
@@ -838,7 +866,8 @@ class FileLockLease(DistributedLease):
 
     def validate(self, owner: str, token: FencingToken) -> bool:
         want = parse_token(token)
-        if want is None:
+        owner = _judged_owner(owner)
+        if want is None or owner is None:
             return False
         row = _with_retry(lambda: self._store.read(self.name), f"read lease {self.name!r}")
         if row is None or row["holder"] != owner:
@@ -851,10 +880,9 @@ class FileLockLease(DistributedLease):
 
     def renew(self, owner: str, token: FencingToken, ttl_sec: float) -> Optional[FencingToken]:
         want = parse_token(token)
-        if want is None:
-            return None
-        ttl = float(ttl_sec)
-        if not math.isfinite(ttl) or ttl <= 0:
+        owner = _judged_owner(owner)
+        ttl = ttl_seconds_or_none(ttl_sec)
+        if want is None or owner is None or ttl is None:
             return None
 
         def _attempt() -> Optional[FencingToken]:
@@ -885,7 +913,8 @@ class FileLockLease(DistributedLease):
         旧实现把这两种情况都返回 ``False``，调用方无从区分。
         """
         want = parse_token(token)
-        if want is None:
+        owner = _judged_owner(owner)
+        if want is None or owner is None:
             return False
 
         def _attempt() -> bool:
@@ -913,7 +942,8 @@ class FileLockLease(DistributedLease):
         want = parse_token(token)
         if want is None:
             raise ReplayDetectedError(f"cannot consume an invalid token for {executor_id!r}")
-        if not correlation_id:
+        correlation_id = id_or_none(correlation_id)
+        if correlation_id is None:
             raise ValueError("correlation_id is required for replay detection")
         self._store.consume(self.name, int(want), correlation_id)
 
@@ -1144,17 +1174,14 @@ if r then return 1 else return 0 end
         granted_capabilities: Optional[Sequence[str]] = None,
         era: Optional[int] = None,
     ) -> Tuple[bool, Optional[FencingToken]]:
-        self._check_owner(owner)
-        ttl_ms = max(1, int(float(ttl_sec) * 1000.0))
+        owner, ttl, caps, era = _judged_acquire(
+            owner, ttl_sec, granted_capabilities, era, 30.0)
+        ttl_ms = max(1, int(ttl * 1000.0))
         result = self._run(
             self._ACQUIRE_LUA,
             [self._lease_key, self._token_key],
-            [
-                owner,
-                ttl_ms,
-                "" if era is None else str(era),
-                json.dumps(list(granted_capabilities or ())),
-            ],
+            [owner, ttl_ms, "" if era is None else str(era),
+             json.dumps(list(caps))],
         )
         if int(result[0]) != 1:
             return False, None
@@ -1162,26 +1189,27 @@ if r then return 1 else return 0 end
 
     def validate(self, owner: str, token: FencingToken) -> bool:
         want = parse_token(token)
-        if want is None:
+        owner = _judged_owner(owner)
+        if want is None or owner is None:
             return False
-        self._check_owner(owner)
         result = self._run(self._VALIDATE_LUA, [self._lease_key], [owner, str(int(want))])
         return int(result) == 1
 
     def renew(self, owner: str, token: FencingToken, ttl_sec: float) -> Optional[FencingToken]:
         want = parse_token(token)
-        if want is None:
+        owner = _judged_owner(owner)
+        ttl = ttl_seconds_or_none(ttl_sec)
+        if want is None or owner is None or ttl is None:
             return None
-        self._check_owner(owner)
-        ttl_ms = max(1, int(float(ttl_sec) * 1000.0))
+        ttl_ms = max(1, int(ttl * 1000.0))
         result = self._run(self._RENEW_LUA, [self._lease_key], [owner, str(int(want)), ttl_ms])
         return want if int(result) == 1 else None
 
     def release(self, owner: str, token: FencingToken) -> bool:
         want = parse_token(token)
-        if want is None:
+        owner = _judged_owner(owner)
+        if want is None or owner is None:
             return False
-        self._check_owner(owner)
         result = self._run(self._RELEASE_LUA, [self._lease_key], [owner, str(int(want))])
         return int(result) == 1
 
@@ -1205,7 +1233,8 @@ if r then return 1 else return 0 end
         want = parse_token(token)
         if want is None:
             raise ReplayDetectedError(f"cannot consume an invalid token for {executor_id!r}")
-        if not correlation_id:
+        correlation_id = id_or_none(correlation_id)
+        if correlation_id is None:
             raise ValueError("correlation_id is required for replay detection")
         key = f"{self._prefix}consumed:{self.name}:{int(want)}:{correlation_id}"
         try:
@@ -1602,13 +1631,11 @@ class EtcdLease(_InjectedClientCloseMixin, DistributedLease):
         granted_capabilities: Optional[Sequence[str]] = None,
         era: Optional[int] = None,
     ) -> Tuple[bool, Optional[FencingToken]]:
-        if not owner:
-            raise ValueError("owner must be a non-empty string")
-        if not math.isfinite(float(ttl_sec)) or float(ttl_sec) <= 0:
-            raise ValueError(f"ttl_sec must be > 0, got {ttl_sec}")
-        ttl = max(1, int(float(ttl_sec)))
+        owner, judged_ttl, judged_caps, era = _judged_acquire(
+            owner, ttl_sec, granted_capabilities, era, 30.0)
+        ttl = max(1, int(judged_ttl))
         era_s = "" if era is None else str(era)
-        caps = json.dumps(list(granted_capabilities or ()))
+        caps = json.dumps(list(judged_caps))
 
         for attempt in range(_RETRY_ATTEMPTS):
             def _attempt() -> Optional[Tuple[bool, Optional[FencingToken]]]:
@@ -1646,7 +1673,8 @@ class EtcdLease(_InjectedClientCloseMixin, DistributedLease):
 
     def validate(self, owner: str, token: FencingToken) -> bool:
         want = parse_token(token)
-        if want is None:
+        owner = _judged_owner(owner)
+        if want is None or owner is None:
             return False
         cur = self._run(lambda: self._kv.get(self._lease_key), "validate")
         if cur is None:
@@ -1661,11 +1689,11 @@ class EtcdLease(_InjectedClientCloseMixin, DistributedLease):
         self, owner: str, token: FencingToken, ttl_sec: float
     ) -> Optional[FencingToken]:
         want = parse_token(token)
-        if want is None:
+        owner = _judged_owner(owner)
+        judged_ttl = ttl_seconds_or_none(ttl_sec)
+        if want is None or owner is None or judged_ttl is None:
             return None
-        if not math.isfinite(float(ttl_sec)) or float(ttl_sec) <= 0:
-            return None
-        ttl = max(1, int(float(ttl_sec)))
+        ttl = max(1, int(judged_ttl))
 
         for attempt in range(_RETRY_ATTEMPTS):
             def _attempt() -> Optional[FencingToken]:
@@ -1694,7 +1722,8 @@ class EtcdLease(_InjectedClientCloseMixin, DistributedLease):
 
     def release(self, owner: str, token: FencingToken) -> bool:
         want = parse_token(token)
-        if want is None:
+        owner = _judged_owner(owner)
+        if want is None or owner is None:
             return False
 
         def _attempt() -> bool:
@@ -1722,7 +1751,8 @@ class EtcdLease(_InjectedClientCloseMixin, DistributedLease):
         want = parse_token(token)
         if want is None:
             raise ReplayDetectedError(f"cannot consume an invalid token for {executor_id!r}")
-        if not correlation_id:
+        correlation_id = id_or_none(correlation_id)
+        if correlation_id is None:
             raise ValueError("correlation_id is required for replay detection")
         key = f"{self._prefix}consumed:{self.name}:{int(want)}:{correlation_id}"
 

@@ -65,6 +65,10 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Callable, List, Optional
 
+from src.common.lease_value import (
+    epoch_seconds_or_none, fence_or_none, id_list_or_none, id_or_none,
+    optional_text_or_none, stored_switch_on, true_flag,
+    ttl_seconds_or_none)
 from src.dual_engine.computer import (
     ComputerContractError,
     ComputerIdleClient,
@@ -124,6 +128,42 @@ class ComputerLease:
     created_at: float = 0.0
     updated_at: float = 0.0
     last_activity_at: float = 0.0
+
+    def __post_init__(self) -> None:
+        # Direct construction is judged like a stored row: garbage
+        # identities/states/times refuse instead of riding into the
+        # TS snapshot (lease-check 20261226).
+        for field in ("computer_id", "space_id", "bot_id",
+                      "backend_kind"):
+            judged = id_or_none(getattr(self, field))
+            if judged is None:
+                raise ValueError(f"invalid lease {field}")
+            object.__setattr__(self, field, judged)
+        try:
+            state = ComputerState(getattr(self.state, "value", self.state))
+        except ValueError:
+            raise ValueError("invalid lease state") from None
+        company = optional_text_or_none(self.company_id)
+        if company is None or (company and id_or_none(company) is None):
+            raise ValueError("invalid lease company_id")
+        object.__setattr__(self, "company_id", company)
+        object.__setattr__(self, "state", state)
+        for field in ("lease_expires_at", "created_at", "updated_at",
+                      "last_activity_at"):
+            judged_t = epoch_seconds_or_none(getattr(self, field))
+            if judged_t is None:
+                raise ValueError(f"invalid lease {field}")
+            object.__setattr__(self, field, judged_t)
+        for field in ("workspace_path", "browser_profile_id",
+                      "terminal_scope_id"):
+            judged_p = optional_text_or_none(getattr(self, field))
+            if judged_p is None:
+                raise ValueError(f"invalid lease {field}")
+            object.__setattr__(self, field, judged_p)
+        fence = fence_or_none(self.fence)
+        if fence is None:
+            raise ValueError("invalid lease fence")
+        object.__setattr__(self, "fence", fence)
 
     def to_dict(self) -> dict:
         return {
@@ -207,9 +247,11 @@ def _decide(client: ComputerRecoveryClient, method: str, space_id: str,
                 "sidecar_emergency_stopped", "sidecar_unavailable"):
             raise LeaseError(str(exc.reason), str(exc)) from None
         raise
-    if not verdict.get("allowed"):
-        raise LeaseError(str(verdict.get("reason") or "lease_denied"),
-                         str(verdict.get("message") or ""))
+    if not isinstance(verdict, dict) or verdict.get("allowed") is not True:
+        reason = verdict.get("reason") if isinstance(verdict, dict) else None
+        message = verdict.get("message") if isinstance(verdict, dict) else None
+        raise LeaseError(id_or_none(reason) or "lease_denied",
+                         message if isinstance(message, str) else "")
     return verdict
 
 
@@ -263,6 +305,47 @@ def is_abandoned_claim(updated_at: Optional[float], now: float,
     return bool(verdict["abandoned"])
 
 
+def _require_id(value, reason: str) -> str:
+    judged = id_or_none(value)
+    if judged is None:
+        raise LeaseError(reason)
+    return judged
+
+
+def _ttl_ms(ttl_seconds) -> Optional[int]:
+    if ttl_seconds is None:
+        return None
+    judged = ttl_seconds_or_none(ttl_seconds)
+    if judged is None:
+        raise LeaseError("ttl_invalid")
+    return int(round(judged * 1000))
+
+
+def _verdict_ms(verdict: dict, key: str) -> float:
+    """Verdict epoch-ms -> seconds, judged before any persistence."""
+    raw = verdict.get(key)
+    if type(raw) not in (int, float):
+        raise LeaseError("verdict_invalid")
+    judged = epoch_seconds_or_none(raw / 1000.0)
+    if judged is None:
+        raise LeaseError("verdict_invalid")
+    return judged
+
+
+def _verdict_state(verdict: dict, key: str = "state") -> str:
+    raw = verdict.get(key)
+    if raw not in {state.value for state in ComputerState}:
+        raise LeaseError("verdict_invalid")
+    return raw
+
+
+def _verdict_fence(verdict: dict) -> int:
+    judged = fence_or_none(verdict.get("fence"))
+    if judged is None:
+        raise LeaseError("verdict_invalid")
+    return judged
+
+
 class ComputerLeaseRegistry:
     """SQLite-backed single registry for leases + per-Space switch.
 
@@ -314,9 +397,13 @@ class ComputerLeaseRegistry:
     def set_space_desktop_enabled(self, space_id: str, enabled: bool,
                                   *, company_id: str = "") -> bool:
         """Explicit per-Space opt-in.  Default (no row) is OFF."""
-        space = str(space_id or "").strip()
+        space = id_or_none(space_id)
         if not space:
             raise LeaseError("space_missing")
+        company = optional_text_or_none(company_id)
+        if company is None:
+            raise LeaseError("company_invalid")
+        on = true_flag(enabled)
         with self._lock, self._conn:
             self._conn.execute(
                 "INSERT INTO computer_space_switches"
@@ -326,10 +413,9 @@ class ComputerLeaseRegistry:
                 " company_id=excluded.company_id,"
                 " desktop_enabled=excluded.desktop_enabled,"
                 " updated_at=excluded.updated_at",
-                (space, str(company_id or ""), 1 if enabled else 0,
-                 self._clock()),
+                (space, company, 1 if on else 0, self._clock()),
             )
-        return bool(enabled)
+        return on
 
     def is_space_desktop_enabled(self, space_id: str) -> bool:
         """Stored switch fact (no row, incl. empty Space, reads OFF)."""
@@ -337,38 +423,46 @@ class ComputerLeaseRegistry:
             row = self._conn.execute(
                 "SELECT desktop_enabled FROM computer_space_switches"
                 " WHERE space_id = ?",
-                (str(space_id or "").strip(),)).fetchone()
-        return bool(row and row["desktop_enabled"])
+                (id_or_none(space_id) or "",)).fetchone()
+        return bool(row and stored_switch_on(row["desktop_enabled"]))
 
     def require_space_desktop(self, space_id: str) -> None:
-        _decide(self._client, "lease_desktop_gate", str(space_id or ""), {
+        _decide(self._client, "lease_desktop_gate",
+                id_or_none(space_id) or "", {
             "desktop_enabled": self.is_space_desktop_enabled(space_id)})
 
     # ------------------------------------------------------------ read
     def _row_to_lease(self, row: sqlite3.Row) -> ComputerLease:
+        try:
+            return self._row_to_lease_judged(row)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise LeaseError("lease_corrupt",
+                             "stored lease row is malformed") from exc
+
+    def _row_to_lease_judged(self, row: sqlite3.Row) -> ComputerLease:
         return ComputerLease(
             computer_id=row["computer_id"], company_id=row["company_id"],
             space_id=row["space_id"], bot_id=row["bot_id"],
             backend_kind=row["backend_kind"],
-            state=ComputerState(row["state"]),
-            lease_expires_at=float(row["lease_expires_at"]),
+            state=row["state"],
+            lease_expires_at=row["lease_expires_at"],
             workspace_path=row["workspace_path"],
             browser_profile_id=row["browser_profile_id"],
             terminal_scope_id=row["terminal_scope_id"],
-            fence=int(row["fence"]), created_at=float(row["created_at"]),
-            updated_at=float(row["updated_at"]),
-            last_activity_at=float(row["last_activity_at"]),
+            fence=row["fence"], created_at=row["created_at"],
+            updated_at=row["updated_at"],
+            last_activity_at=row["last_activity_at"],
         )
 
     def get(self, computer_id: str) -> Optional[ComputerLease]:
         with self._lock:
             row = self._conn.execute(
                 "SELECT * FROM computer_leases WHERE computer_id = ?",
-                (str(computer_id or ""),)).fetchone()
+                (id_or_none(computer_id) or "",)).fetchone()
         return self._row_to_lease(row) if row else None
 
     def list_for_space(self, space_id: str) -> List[ComputerLease]:
-        space = str(space_id or "").strip()
+        space = id_or_none(space_id)
         if not space:
             raise LeaseError("space_missing")
         with self._lock:
@@ -394,36 +488,57 @@ class ComputerLeaseRegistry:
                 ttl_seconds: Optional[float] = None,
                 switch: bool = False) -> ComputerLease:
         """Acquire (or re-acquire); the TS core decides, Python persists."""
-        cid = str(computer_id or "").strip() or ("cmp_" + uuid.uuid4().hex[:16])
+        if computer_id:
+            cid = _require_id(computer_id, "computer_invalid")
+        else:
+            cid = "cmp_" + uuid.uuid4().hex[:16]
+        space_id = _require_id(space_id, "space_missing")
+        if company_id:
+            company_id = _require_id(company_id, "company_invalid")
+        else:
+            company_id = ""
+        bot_id = _require_id(bot_id, "bot_invalid")
+        backend_kind = _require_id(backend_kind, "backend_invalid")
+        for _name, _val in (("workspace_path", workspace_path),
+                            ("browser_profile_id", browser_profile_id),
+                            ("terminal_scope_id", terminal_scope_id)):
+            if optional_text_or_none(_val) is None:
+                raise LeaseError(f"{_name}_invalid")
+        ttl_ms = _ttl_ms(ttl_seconds)
         now = self._clock()
         # Lock across snapshot -> verdict -> write so the verdict cannot
         # go stale between decision and persistence.
         with self._lock:
             existing = self.get(cid)
-            space_leases = []
-            if str(space_id or "").strip():
-                space_leases = self.list_for_space(space_id)
+            space_leases = self.list_for_space(space_id)
             verdict = _decide(self._client, "lease_acquire",
-                              str(space_id or ""), {
+                              space_id, {
                                   "company_id": company_id, "bot_id": bot_id,
                                   "backend_kind": backend_kind, "computer_id": cid,
-                                  "switch": bool(switch), "now_ms": int(round(now * 1000)),
-                                  "ttl_ms": None if ttl_seconds is None
-                                  else int(round(float(ttl_seconds) * 1000)),
+                                  "switch": true_flag(switch),
+                                  "now_ms": int(round(now * 1000)),
+                                  "ttl_ms": ttl_ms,
                                   "desktop_enabled": self.is_space_desktop_enabled(space_id),
                                   "existing": existing._snapshot() if existing else None,
                                   "space_leases": [lease._snapshot() for lease in space_leases],
                               })
+            release_ids = id_list_or_none(verdict.get("release_ids"))
+            release_state = _verdict_state(verdict, "release_state")
+            release_expires = _verdict_ms(verdict, "release_expires_at_ms")
+            state = _verdict_state(verdict)
+            expires = _verdict_ms(verdict, "lease_expires_at_ms")
+            fence = _verdict_fence(verdict)
+            kind = id_or_none(verdict.get("backend_kind"))
+            if release_ids is None or kind is None:
+                raise LeaseError("verdict_invalid")
             created = existing.created_at if existing else now
             with self._conn:
-                for release_id in verdict["release_ids"]:
+                for release_id in release_ids:
                     self._conn.execute(
                         "UPDATE computer_leases SET state = ?,"
                         " lease_expires_at = ?, updated_at = ?"
                         " WHERE computer_id = ?",
-                        (verdict["release_state"],
-                         verdict["release_expires_at_ms"] / 1000.0, now,
-                         release_id))
+                        (release_state, release_expires, now, release_id))
                 self._conn.execute(
                     "INSERT INTO computer_leases (computer_id, company_id,"
                     " space_id, bot_id, backend_kind, state,"
@@ -440,14 +555,10 @@ class ComputerLeaseRegistry:
                     " terminal_scope_id=excluded.terminal_scope_id,"
                     " fence=excluded.fence, updated_at=excluded.updated_at,"
                     " last_activity_at=excluded.last_activity_at",
-                    (cid, str(company_id).strip(), str(space_id).strip(),
-                     str(bot_id).strip(), verdict["backend_kind"],
-                     verdict["state"],
-                     verdict["lease_expires_at_ms"] / 1000.0,
-                     str(workspace_path or ""),
-                     str(browser_profile_id or ""),
-                     str(terminal_scope_id or ""), int(verdict["fence"]),
-                     created, now, now),
+                    (cid, company_id, space_id, bot_id, kind, state,
+                     expires, workspace_path or "",
+                     browser_profile_id or "", terminal_scope_id or "",
+                     fence, created, now, now),
                 )
         lease = self.get(cid)
         assert lease is not None
@@ -455,11 +566,20 @@ class ComputerLeaseRegistry:
 
     def _verdict_for(self, method: str, computer_id: str, space_id: str,
                      bot_id: str, extra: Optional[dict] = None) -> dict:
+        computer_id = _require_id(computer_id, "computer_invalid")
+        space_id = _require_id(space_id, "space_missing")
+        bot_id = _require_id(bot_id, "bot_invalid")
+        extra = dict(extra or {})
+        if extra.get("fence") is not None:
+            judged_fence = fence_or_none(extra["fence"])
+            if judged_fence is None:
+                raise LeaseError("fence_invalid")
+            extra["fence"] = judged_fence
         lease = self.get(computer_id)
         params = {"bot_id": bot_id, "now_ms": self._now_ms(),
                   "lease": lease._snapshot() if lease else None}
-        params.update(extra or {})
-        return _decide(self._client, method, str(space_id or ""), params)
+        params.update(extra)
+        return _decide(self._client, method, space_id, params)
 
     def renew(self, computer_id: str, *, space_id: str, bot_id: str,
               ttl_seconds: Optional[float] = None,
@@ -469,16 +589,16 @@ class ComputerLeaseRegistry:
             verdict = self._verdict_for(
                 "lease_renew_decision", computer_id, space_id, bot_id, {
                     "fence": fence,
-                    "ttl_ms": None if ttl_seconds is None
-                    else int(round(float(ttl_seconds) * 1000))})
+                    "ttl_ms": _ttl_ms(ttl_seconds)})
+            expires = _verdict_ms(verdict, "lease_expires_at_ms")
+            fence = _verdict_fence(verdict)
             now = self._clock()
             with self._conn:
                 self._conn.execute(
                     "UPDATE computer_leases SET lease_expires_at = ?,"
                     " updated_at = ?, last_activity_at = ?"
                     " WHERE computer_id = ? AND fence = ?",
-                    (verdict["lease_expires_at_ms"] / 1000.0, now, now,
-                     computer_id, int(verdict["fence"])))
+                    (expires, now, now, computer_id, fence))
         renewed = self.get(computer_id)
         assert renewed is not None
         return renewed
@@ -490,14 +610,14 @@ class ComputerLeaseRegistry:
             verdict = self._verdict_for(
                 "lease_release_decision", computer_id, space_id, bot_id,
                 {"fence": fence})
+            state = _verdict_state(verdict)
+            expires = _verdict_ms(verdict, "lease_expires_at_ms")
             with self._conn:
                 self._conn.execute(
                     "UPDATE computer_leases SET state = ?,"
                     " lease_expires_at = ?, updated_at = ?"
                     " WHERE computer_id = ?",
-                    (verdict["state"],
-                     verdict["lease_expires_at_ms"] / 1000.0,
-                     self._clock(), computer_id))
+                    (state, expires, self._clock(), computer_id))
         released = self.get(computer_id)
         assert released is not None
         return released
@@ -526,12 +646,14 @@ class ComputerLeaseRegistry:
         with self._lock:
             verdict = self._verdict_for(
                 "lease_transition", computer_id, space_id, bot_id,
-                {"to_state": ComputerState(to_state).value})
+                {"to_state": _verdict_state(
+                    {"state": getattr(to_state, "value", to_state)})})
+            state = _verdict_state(verdict)
             with self._conn:
                 self._conn.execute(
                     "UPDATE computer_leases SET state = ?, updated_at = ?"
                     " WHERE computer_id = ?",
-                    (verdict["state"], self._clock(), computer_id))
+                    (state, self._clock(), computer_id))
         moved = self.get(computer_id)
         assert moved is not None
         return moved
@@ -550,7 +672,7 @@ class ComputerLeaseRegistry:
             idle_client = self._idle_client(idle_client)
             if idle_seconds is not None:
                 env = {**(env or {}),
-                       "SANDBOX_IDLE_MS": str(int(float(idle_seconds) * 1000))}
+                       "SANDBOX_IDLE_MS": str(_ttl_ms(idle_seconds))}
             now = self._clock()
             now_ms = int(now * 1000)
             with self._lock:
@@ -599,19 +721,22 @@ class ComputerLeaseRegistry:
                 "SELECT * FROM computer_leases").fetchall()
             verdict = _decide(self._client, "lease_idle_sweep", "", {
                 "now_ms": self._now_ms(),
-                "idle_ms": None if idle_seconds is None
-                else int(round(float(idle_seconds) * 1000)),
+                "idle_ms": _ttl_ms(idle_seconds),
                 "leases": [self._row_to_lease(r)._snapshot() for r in rows]})
+            sweep_ids = id_list_or_none(verdict.get("sweep_ids"))
+            state = _verdict_state(verdict)
+            expires = _verdict_ms(verdict, "lease_expires_at_ms")
+            if sweep_ids is None:
+                raise LeaseError("verdict_invalid")
             now = self._clock()
             with self._conn:
-                for cid in verdict["sweep_ids"]:
+                for cid in sweep_ids:
                     self._conn.execute(
                         "UPDATE computer_leases SET state = ?,"
                         " lease_expires_at = ?, updated_at = ?"
                         " WHERE computer_id = ?",
-                        (verdict["state"],
-                         verdict["lease_expires_at_ms"] / 1000.0, now, cid))
-        return list(verdict["sweep_ids"])
+                        (state, expires, now, cid))
+        return sweep_ids
 
     def wake(self, computer_id: str, *, space_id: str, bot_id: str,
              idle_client=None,
@@ -650,32 +775,34 @@ class ComputerLeaseRegistry:
                                 space_id=space_id, bot_id=bot_id)
             now = self._clock()
             ttl = EXECUTION_LEASE_SECONDS if ttl_seconds is None \
-                else float(ttl_seconds)
+                else ttl_seconds_or_none(ttl_seconds)
+            if ttl is None:
+                raise LeaseError("ttl_invalid")
             with self._lock, self._conn:
                 self._conn.execute(
                     "UPDATE computer_leases SET lease_expires_at = ?,"
                     " fence = fence + 1, updated_at = ?,"
                     " last_activity_at = ? WHERE computer_id = ?",
-                    (now + max(1.0, ttl), now, now, lease.computer_id))
+                    (now + ttl, now, now, lease.computer_id))
             woken = self.get(lease.computer_id)
             assert woken is not None
             return woken
         with self._lock:
             verdict = self._verdict_for(
                 "lease_wake", computer_id, space_id, bot_id, {
-                    "ttl_ms": None if ttl_seconds is None
-                    else int(round(float(ttl_seconds) * 1000)),
+                    "ttl_ms": _ttl_ms(ttl_seconds),
                     "desktop_enabled":
                         self.is_space_desktop_enabled(space_id)})
+            state = _verdict_state(verdict)
+            expires = _verdict_ms(verdict, "lease_expires_at_ms")
+            fence = _verdict_fence(verdict)
             now = self._clock()
             with self._conn:
                 self._conn.execute(
                     "UPDATE computer_leases SET state = ?,"
                     " lease_expires_at = ?, fence = ?, updated_at = ?,"
                     " last_activity_at = ? WHERE computer_id = ?",
-                    (verdict["state"],
-                     verdict["lease_expires_at_ms"] / 1000.0,
-                     int(verdict["fence"]), now, now, computer_id))
+                    (state, expires, fence, now, now, computer_id))
         woken = self.get(computer_id)
         assert woken is not None
         return woken
@@ -691,13 +818,14 @@ class ComputerLeaseRegistry:
             verdict = self._verdict_for(
                 "lease_replace", old_computer_id, space_id, bot_id)
             assert old is not None  # TS denied above when missing
+            state = _verdict_state(verdict)
+            expires = _verdict_ms(verdict, "lease_expires_at_ms")
             with self._conn:
                 self._conn.execute(
                     "UPDATE computer_leases SET state = ?,"
                     " lease_expires_at = ?, updated_at = ?"
                     " WHERE computer_id = ?",
-                    (verdict["state"],
-                     verdict["lease_expires_at_ms"] / 1000.0,
+                    (state, expires,
                      self._clock(), old.computer_id))
             return self.acquire(
                 company_id=old.company_id, space_id=old.space_id,
