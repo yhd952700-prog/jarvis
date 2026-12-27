@@ -171,6 +171,17 @@ EXTRACTED = {
     "product-lens": "MIT",
     "recursive-decision-ledger": "MIT",
     "regex-vs-llm-structured-text": "MIT",
+    # 2026-12-26 skills-connect-f: ECC remaining suitable batch.
+    "agent-self-evaluation": "MIT",
+    "agentic-engineering": "MIT",
+    "ai-first-engineering": "MIT",
+    "benchmark-optimization-loop": "MIT",
+    "council": "MIT",
+    "django-patterns": "MIT",
+    "django-security": "MIT",
+    "nestjs-patterns": "MIT",
+    "pytorch-patterns": "MIT",
+    "react-native-patterns": "MIT",
 }
 
 SUPERPOWERS = {
