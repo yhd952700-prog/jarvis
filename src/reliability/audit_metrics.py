@@ -83,10 +83,13 @@ def set_checkpointer_status(status: Any) -> None:
     gauge cannot drift from the in-memory value. Never raises: a metrics
     failure must not break the verifier.
     """
-    audit_checkpointer_status.set(
-        _CHECKPOINTER_STATUS_VALUES.get(status, -1.0)
-        if isinstance(status, str) else -1.0
-    )
+    try:
+        audit_checkpointer_status.set(
+            _CHECKPOINTER_STATUS_VALUES.get(status, -1.0)
+            if isinstance(status, str) else -1.0
+        )
+    except Exception:
+        pass  # documented never raises; metrics must not break verifier
 
 
 def refresh_audit_metrics(with_integrity_check: bool = False) -> Dict[str, Any]:

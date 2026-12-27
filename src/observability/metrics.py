@@ -16,6 +16,7 @@ from collections import deque
 from typing import Any, Dict, Optional
 
 from src.common import metrics_value as _mv
+from src.common import gauge_value as _gv
 from src.common.percentile import percentile
 
 
@@ -586,18 +587,24 @@ class TrackProviderRequest:
         self.model = model
         self.start_time = None
         self.status = 'success'
+        self._entered_label = None
 
     def __enter__(self):
         self.start_time = time.time()
+        # Snapshot the label: mutating provider mid-flight must not
+        # inc one series and dec another (gauge going negative).
+        self._entered_label = _mv.label(self.provider)
         provider_active_requests.labels(
-            provider=_mv.label(self.provider)).inc()
+            provider=self._entered_label).inc()
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
-        duration = (time.time() - self.start_time
-                    if self.start_time is not None else 0.0)
-        provider_active_requests.labels(
-            provider=_mv.label(self.provider)).dec()
+        if self._entered_label is None:
+            return False  # exit without enter / double exit: no dec
+        label, self._entered_label = self._entered_label, None
+        start = _gv.start_time_or_none(self.start_time)
+        duration = max(0.0, time.time() - start) if start is not None else 0.0
+        provider_active_requests.labels(provider=label).dec()
 
         if exc_type is not None:
             self.status = 'error'

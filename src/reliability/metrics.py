@@ -27,10 +27,11 @@ prometheus_client 延迟导入（导入期构造 PlatformCollector，Windows 上
 """
 from __future__ import annotations
 
-import math
 import re
 import threading
 from typing import Dict, List, Optional, Tuple
+
+from src.common import gauge_value as _gv
 
 _DEFAULT_BUCKETS = (0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0)
 _NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
@@ -52,12 +53,8 @@ def _prometheus():
 
 
 def _finite_number(value, what: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"{what} must be a finite number: {value!r}")
-    number = float(value)
-    if not math.isfinite(number):
-        raise ValueError(f"{what} must be a finite number: {value!r}")
-    return number
+    # gauge_value sole authority; garbage never repr()-ed (secret riding).
+    return _gv.finite_number(value, what)
 
 
 class ReliabilityMetric:
@@ -67,7 +64,7 @@ class ReliabilityMetric:
 
     def __init__(self, name: str, description: str = "", unit: str = "") -> None:
         if not isinstance(name, str) or not _NAME_RE.match(name):
-            raise ValueError(f"invalid metric name: {name!r}")
+            raise ValueError("invalid metric name")
         if not isinstance(description, str) or not isinstance(unit, str):
             raise ValueError("metric description/unit must be str")
         if any(0xD800 <= ord(ch) <= 0xDFFF
@@ -148,10 +145,14 @@ class Gauge(ReliabilityMetric):
         self._metric.set(_finite_number(value, "gauge value"))
 
     def inc(self, amount: float = 1.0) -> None:
-        self._metric.inc(_finite_number(amount, "gauge increment"))
+        step = _gv.delta(amount, "gauge increment")
+        _gv.stepped(self.sample(), step, 1, "gauge increment")
+        self._metric.inc(step)
 
     def dec(self, amount: float = 1.0) -> None:
-        self._metric.dec(_finite_number(amount, "gauge decrement"))
+        step = _gv.delta(amount, "gauge decrement")
+        _gv.stepped(self.sample(), step, -1, "gauge decrement")
+        self._metric.dec(step)
 
     def sample(self) -> float:
         return self._sample_named(self.name)
@@ -208,6 +209,8 @@ class MetricRegistry:
         if not isinstance(metric, ReliabilityMetric):
             raise TypeError("metric must be a ReliabilityMetric")
         with self._lock:
+            if not isinstance(self._metrics, dict):
+                self._metrics = {}
             existing = self._metrics.get(metric.name)
             if existing is not None:
                 if not isinstance(existing, type(metric)):
@@ -223,12 +226,14 @@ class MetricRegistry:
         if not isinstance(name, str):
             return None
         with self._lock:
-            return self._metrics.get(name)
+            return self._metrics.get(name) if isinstance(self._metrics, dict) else None
 
     def collect_text(self) -> str:
         with self._lock:
-            metrics = [self._metrics[name] for name in sorted(self._metrics)
-                       if isinstance(self._metrics[name], ReliabilityMetric)]
+            store = self._metrics if isinstance(self._metrics, dict) else {}
+            metrics = [store[name] for name in sorted(
+                k for k in store if isinstance(k, str))
+                if isinstance(store[name], ReliabilityMetric)]
         prom = _prometheus()
         parts = [
             prom.generate_latest(metric._registry).decode("utf-8")
