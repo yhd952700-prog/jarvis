@@ -299,3 +299,37 @@ def session_text_clean(value: Any, max_chars: int) -> str:
            and ch not in ("\u200c", "\u200d") for ch in text):
         return ""
     return text
+
+
+_LOOKUP_RE = re.compile(r"^[A-Za-z0-9._:\-]+$")
+
+
+def session_lookup_key_or_none(value: Any,
+                               max_chars: int = 512) -> Optional[str]:
+    """Exact lookup key for a minted session id, or None.
+
+    Minted ids (``token_urlsafe`` / ``dcs_<hex>``) may start with
+    ``-``/``_``, so the write-face token shape is too strict for
+    lookup; but a container must never reach ``dict.get`` (it
+    crashed unhashable) or be str()-ified into a repr key/error.
+    """
+    if not isinstance(value, str) or not value \
+            or len(value) > max_chars or not _LOOKUP_RE.match(value):
+        return None
+    return value
+
+
+def session_header_text_or_none(value: Any,
+                                max_chars: int) -> Optional[str]:
+    """Optional header-ish text (ip / user-agent), or None.
+
+    ``None``/blank reads ``None`` (unset); a container or
+    control-character text (header injection) is refused by
+    returning the sentinel ``""`` only when the caller checks --
+    here garbage and unset both read None, so write faces that
+    must distinguish check ``value is not None`` first.
+    """
+    if value is None:
+        return None
+    text = session_text_clean(value, max_chars)
+    return text or None

@@ -87,7 +87,13 @@ class AuthResult:
 
 @dataclass
 class Session:
-    """Represents a user session."""
+    """Represents a user session (shape judged at construction).
+
+    Session check 2026-12-27: direct construction previously
+    stored container ids/users, NaN expiry (never expires) and
+    ``is_active="false"`` (truthy) verbatim.  Judgement delegates
+    to ``src.common.session_value`` (sole session authority).
+    """
 
     session_id: str
     user_id: str
@@ -98,6 +104,36 @@ class Session:
     user_agent: Optional[str] = None
     is_active: bool = True
     metadata: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        from src.common.session_value import (
+            session_epoch_or_none, session_lookup_key_or_none,
+            session_params_or_none, session_principal_or_none,
+            session_text_clean)
+
+        if session_lookup_key_or_none(self.session_id) is None:
+            raise ValueError("invalid session_id")
+        user = session_principal_or_none(self.user_id)
+        if user is None:
+            raise ValueError("invalid user_id")
+        self.user_id = user
+        for name in ("created_at", "expires_at", "last_activity_at"):
+            if session_epoch_or_none(getattr(self, name)) is None:
+                raise ValueError(f"invalid {name}")
+        if not isinstance(self.is_active, bool):
+            raise ValueError("invalid is_active")
+        for name, cap in (("ip_address", 64), ("user_agent", 512)):
+            value = getattr(self, name)
+            if value is None:
+                continue
+            text = session_text_clean(value, cap)
+            if not text:
+                raise ValueError(f"invalid {name}")
+            setattr(self, name, text)
+        metadata = session_params_or_none(self.metadata)
+        if metadata is None:
+            raise ValueError("invalid metadata")
+        self.metadata = metadata
 
 
 @dataclass
@@ -324,9 +360,19 @@ class SessionManager:
             session_ttl: Maximum session lifetime in seconds.
             idle_timeout: Idle timeout in seconds.
         """
+        from src.common.session_value import session_timeout_or_none
+
+        ttl = session_timeout_or_none(
+            session_ttl, default=86400.0, low=1.0, high=30 * 86400.0)
+        idle = session_timeout_or_none(
+            idle_timeout, default=3600.0, low=1.0, high=7 * 86400.0)
+        if ttl is None or idle is None:
+            # Str/bool/NaN ttl previously crashed create or minted
+            # a never-expiring session (session check 2026-12-27).
+            raise ValueError("invalid session_ttl/idle_timeout")
         self._sessions: dict[str, Session] = {}
-        self._session_ttl = session_ttl
-        self._idle_timeout = idle_timeout
+        self._session_ttl = ttl
+        self._idle_timeout = idle
 
     def create_session(
         self,
@@ -339,8 +385,14 @@ class SessionManager:
 
         Returns the Session object.
         """
+        if len(self._sessions) >= 10000:
+            self.cleanup_expired()
+        if len(self._sessions) >= 10000:
+            raise RuntimeError("session registry full")
         now = time.time()
         session_id = SecureRandom.token_urlsafe(32)
+        # Session.__post_init__ judges user/ip/ua/metadata; garbage
+        # raises ValueError instead of storing a repr identity.
         session = Session(
             session_id=session_id,
             user_id=user_id,
@@ -350,20 +402,29 @@ class SessionManager:
             ip_address=ip_address,
             user_agent=user_agent,
             is_active=True,
-            metadata=metadata or {},
+            metadata=metadata if metadata is not None else {},
         )
         self._sessions[session_id] = session
         return session
+
+    def _row(self, session_id: Any) -> Optional[Session]:
+        from src.common.session_value import session_lookup_key_or_none
+
+        key = session_lookup_key_or_none(session_id)
+        if key is None:
+            return None
+        row = self._sessions.get(key)
+        return row if isinstance(row, Session) else None
 
     def get_session(self, session_id: str) -> Optional[Session]:
         """Get a session by ID, updating last activity if valid.
 
         Returns None if session doesn't exist, is expired, or inactive.
         """
-        session = self._sessions.get(session_id)
+        session = self._row(session_id)
         if session is None:
             return None
-        if not session.is_active:
+        if session.is_active is not True:
             return None
 
         now = time.time()
@@ -375,11 +436,10 @@ class SessionManager:
             session.is_active = False
             return None
         # Check idle timeout
-        idle = now - session.last_activity_at \
-            if isinstance(session.last_activity_at, (int, float)) \
-            and not isinstance(session.last_activity_at, bool) \
-            and session.last_activity_at == session.last_activity_at \
-            else float("inf")
+        from src.common.session_value import session_epoch_or_none
+
+        last = session_epoch_or_none(session.last_activity_at)
+        idle = now - last if last is not None else float("inf")
         if idle > self._idle_timeout:
             session.is_active = False
             return None
@@ -392,8 +452,8 @@ class SessionManager:
 
         Returns True if the session was found and ended.
         """
-        session = self._sessions.get(session_id)
-        if session and session.is_active:
+        session = self._row(session_id)
+        if session is not None and session.is_active is True:
             session.is_active = False
             return True
         return False
@@ -403,16 +463,29 @@ class SessionManager:
 
         Returns the count of ended sessions.
         """
+        from src.common.session_value import session_principal_or_none
+
+        user = session_principal_or_none(user_id)
+        if user is None:
+            return 0
         count = 0
-        for session in self._sessions.values():
-            if session.user_id == user_id and session.is_active:
+        for session in list(self._sessions.values()):
+            if isinstance(session, Session) \
+                    and session.user_id == user \
+                    and session.is_active is True:
                 session.is_active = False
                 count += 1
         return count
 
     def list_user_sessions(self, user_id: str) -> list[Session]:
         """List all sessions for a user (active and inactive)."""
-        return [s for s in self._sessions.values() if s.user_id == user_id]
+        from src.common.session_value import session_principal_or_none
+
+        user = session_principal_or_none(user_id)
+        if user is None:
+            return []
+        return [s for s in list(self._sessions.values())
+                if isinstance(s, Session) and s.user_id == user]
 
     def cleanup_expired(self) -> int:
         """Remove expired sessions from memory.
@@ -424,8 +497,9 @@ class SessionManager:
 
         expired_ids = [
             sid
-            for sid, s in self._sessions.items()
-            if not s.is_active or s.expires_at is None
+            for sid, s in list(self._sessions.items())
+            if not isinstance(s, Session) or s.is_active is not True
+            or s.expires_at is None
             or epoch_expired(s.expires_at, now=now)
         ]
         for sid in expired_ids:

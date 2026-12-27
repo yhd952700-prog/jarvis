@@ -180,7 +180,14 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         self._workflow_store = workflow_store
         self._backend_factory = backend_factory or _default_backends
         self._lock_root = lock_root
-        self._approval_timeout = int(approval_timeout_seconds)
+        from src.common.session_value import session_timeout_or_none
+
+        judged_timeout = session_timeout_or_none(
+            approval_timeout_seconds, default=1800.0,
+            low=1.0, high=86400.0)
+        if judged_timeout is None:
+            raise ValueError("approval_timeout_seconds 无效")
+        self._approval_timeout = int(judged_timeout)
         self._computer_registry = computer_registry
         # fe30/console Teach 钩子接线：factory(owner_account_id) ->
         # record_hook 或 None。默认惰性走 TeachService 按 owner 查
@@ -194,6 +201,10 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         # and consumption is atomic across processes.  This store
         # is the SOLE binding authority; there is no in-process
         # copy to drift from it.
+        for _root in (approval_binding_root, lock_root, estop_file):
+            if _root is not None and not isinstance(
+                    _root, (str, os.PathLike)):
+                raise ValueError("desktop session root 无效")
         self._data_root = Path(
             approval_binding_root if approval_binding_root is not None
             else lock_root if lock_root is not None
@@ -261,8 +272,10 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
 
     def _teach_record_hook(self, owner_account_id: str):
         """owner 归属会话的 Teach record_hook；无 owner 不喂（隐私 fail-closed）。"""
-        owner = str(owner_account_id or "").strip()
-        if not owner:
+        from src.common.session_value import session_principal_or_none
+
+        owner = session_principal_or_none(owner_account_id)
+        if owner is None:
             return None
         if self._teach_hook_factory is not None:
             return self._teach_hook_factory(owner)
@@ -327,9 +340,14 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         return self.session_status(session_id)
 
     def _session(self, session_id: str) -> Dict[str, Any]:
-        sess = self._sessions.get(str(session_id))
+        from src.common.session_value import session_lookup_key_or_none
+
+        key = session_lookup_key_or_none(session_id)
+        sess = self._sessions.get(key) if key is not None else None
         if sess is None:
-            raise SessionNotFoundError(f"desktop session not found: {session_id}")
+            # Neutral: a container id previously rode into the
+            # error as its repr (session check 2026-12-27).
+            raise SessionNotFoundError("desktop session not found")
         return sess
 
     def session_status(self, session_id: str) -> Dict[str, Any]:
@@ -399,10 +417,18 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
                 "desktop_backend": ctl.desktop_backend_name}
 
     def list_sessions(self, space_id: str = "") -> list:
+        from src.common.lease_value import id_or_none
+
+        if space_id in (None, ""):
+            space = ""
+        else:
+            space = id_or_none(space_id)
+            if space is None:
+                return []
         with self._guard:
             return [self.session_status(sid) for sid, sess
                     in list(self._sessions.items())
-                    if not space_id or sess.get("space_id") == space_id]
+                    if not space or sess.get("space_id") == space]
 
     def pause_session(self, session_id: str, reason: str = "manual",
                       origin: str = "manual") -> Dict[str, Any]:
@@ -486,14 +512,24 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         # Caller-asserted Space/Bot, when supplied, must match the
         # session's own Space/Bot: a session minted in Space A is
         # not usable as Space B's computer.
-        if space_id and str(space_id) != sess.get("space_id", ""):
-            raise BlockedError("cross_space_session", str(kind or ""))
-        if bot_key and str(bot_key) != sess.get("bot_key", ""):
-            raise BlockedError("cross_bot_session", str(kind or ""))
+        from src.common.lease_value import id_or_none as _id_or_none
+        from src.common.session_value import (
+            principal_kind_or_unknown, session_params_or_none)
+
+        kind_token = principal_kind_or_unknown(kind)
+        if space_id not in (None, "") \
+                and _id_or_none(space_id) != sess.get("space_id", ""):
+            raise BlockedError("cross_space_session", kind_token)
+        if bot_key not in (None, "") \
+                and _id_or_none(bot_key) != sess.get("bot_key", ""):
+            raise BlockedError("cross_bot_session", kind_token)
         self._check_whitelist(sess["bot_key"])
         self._assert_lease(sess)
-        kind = str(kind or "").strip().lower()
-        params = dict(params or {})
+        kind = kind_token
+        judged_params = session_params_or_none(params)
+        if judged_params is None:
+            raise BlockedError("invalid_params", kind)
+        params = judged_params
         forbidden = _forbidden_param_key(params)
         if forbidden:
             raise BlockedError(f"forbidden_param:{forbidden}", kind)
