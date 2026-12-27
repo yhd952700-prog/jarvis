@@ -67,8 +67,17 @@ PLATFORMS: List[Dict[str, Any]] = copy.deepcopy(_REGISTRY)
 
 
 def _rows() -> List[Dict[str, Any]]:
-    rows = [soc_platform_row(p) for p in _REGISTRY]
-    return [r for r in rows if r is not None]
+    # social-check-d: tampered registry (evil rows, duplicate
+    # ids) crashed list or listed a platform twice.
+    if type(_REGISTRY) is not list:
+        return []
+    out, seen = [], set()
+    for entry in _REGISTRY[:64]:
+        row = soc_platform_row(entry)
+        if row is not None and row["id"] not in seen:
+            seen.add(row["id"])
+            out.append(row)
+    return out
 
 
 def list_platforms() -> List[Dict[str, Any]]:

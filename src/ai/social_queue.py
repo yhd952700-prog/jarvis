@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 import threading
 from datetime import datetime, timedelta
-from pathlib import Path
+from pathlib import Path, PosixPath, WindowsPath
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
@@ -69,8 +69,12 @@ def _probe_time(value: Any):
     """ISO parse probe only: (dt|None, parse_ok, has_tz).
 
     The format/tz verdict itself is the TS core's."""
+    # social-check-d: str(evil/container) hooks crashed or
+    # echoed; only exact bounded text parses.
+    if type(value) is not str or len(value) > 64:
+        return None, False, False
     try:
-        dt = datetime.fromisoformat(str(value or "").strip())
+        dt = datetime.fromisoformat(value.strip())
     except ValueError:
         return None, False, False
     return dt, True, dt.tzinfo is not None
@@ -84,7 +88,9 @@ def _status_code(draft: Dict[str, Any]) -> int:
 
 def _store_path(path: Optional[Path] = None) -> Path:
     if path is not None:
-        if not isinstance(path, (str, Path)) or not str(path).strip():
+        if type(path) not in (str, Path, PosixPath, WindowsPath) \
+                or not str(path).strip() or len(str(path)) > 4096 \
+                or any(ord(c) < 32 for c in str(path)):
             raise SocialQueueError("社交队列账本路径非法")
         return Path(path)
     from src.common.data_paths import workspace_store_path
@@ -117,9 +123,22 @@ def _load(path: Optional[Path] = None) -> Dict[str, Any]:
         facts["file_state"] = 1
         read_exc = exc
     raw = None
+    if text is not None and len(text) > 16 * 1024 * 1024:
+        raise SocialQueueError(
+            "社交队列账本过大，已停止操作，原文件保留。")
     if text is not None:
+        def _no_dup(pairs):
+            obj = {}
+            for k, v in pairs:
+                if k in obj:
+                    raise ValueError("duplicate key")
+                obj[k] = v
+            return obj
         try:
-            raw = json.loads(text)
+            # social-check-d: duplicate "drafts" keys silently
+            # overwrote rows; extra top keys (api_key) rode
+            # through load and back to disk on save.
+            raw = json.loads(text, object_pairs_hook=_no_dup)
             facts["json_ok"] = True
         except ValueError:
             pass
@@ -147,8 +166,7 @@ def _load(path: Optional[Path] = None) -> Dict[str, Any]:
     if action == "raise_drafts":
         raise SocialQueueError(
             "社交队列账本已损坏（drafts 形状非法），原文件保留。")
-    raw.setdefault("drafts", [])
-    return raw
+    return {"drafts": raw.get("drafts") or []}
 
 
 def _txn(path=None):
@@ -175,8 +193,7 @@ def add_draft(*, space_id: str, platform: str, text: str,
     plat = soc_platform_id(platform)
     # Length probe only (old gate order); text judgement runs
     # after the TS gate, before anything is stored.
-    body_probe = text.strip() if isinstance(text, str) \
-        else str(text or "").strip()
+    body_probe = text.strip() if type(text) is str else ""
     when, parse_ok, has_tz = _probe_time(scheduled_at)
     verdict = _judge(space, "add", {
         "space_len": len(space),
@@ -204,8 +221,13 @@ def add_draft(*, space_id: str, platform: str, text: str,
     if body is None:
         raise SocialQueueError(
             "草稿正文非法（须为安全文本，拒绝落盘）")
+    from src.common.social_value import soc_verdict_text_len
+
+    text_len = soc_verdict_text_len(verdict.get("text_len"), len(body))
+    if text_len is None:
+        raise SocialQueueError("草稿判定结果非法，拒绝落盘")
     draft = {"id": uuid4().hex[:12], "space_id": space, "platform": plat,
-             "text": body[:verdict["text_len"]],
+             "text": body[:text_len],
              "scheduled_at": when.isoformat(),
              "status": "scheduled"}
     with _txn(path):
@@ -226,7 +248,11 @@ def list_drafts(*, space_id: str,
         "rows": [{"space_match": d.get("space_id") == space}
                  for d in drafts],
     })
-    return [dict(drafts[i]) for i in verdict["indices"]]
+    from src.common.social_value import soc_verdict_indices
+
+    return [dict(drafts[i]) for i in soc_verdict_indices(
+        verdict.get("indices"), len(drafts))
+        if drafts[i].get("space_id") == space]
 
 
 def due_drafts(*, space_id: str, now: str,
@@ -265,7 +291,12 @@ def due_drafts(*, space_id: str, now: str,
         if action == "raise_time_format":
             raise SocialQueueError("时间格式非法（须 ISO 8601）")
         raise SocialQueueError("排期时间必须带时区")
-    return [dict(drafts[i]) for i in verdict["indices"]]
+    from src.common.social_value import soc_verdict_indices
+
+    return [dict(drafts[i]) for i in soc_verdict_indices(
+        verdict.get("indices"), len(drafts))
+        if drafts[i].get("space_id") == space
+        and drafts[i].get("status") == "scheduled"]
 
 
 def request_publish(*, space_id: str, draft_id: str,
@@ -290,12 +321,21 @@ def request_publish(*, space_id: str, draft_id: str,
                      for d in drafts],
         })
         action = verdict.get("action")
-        if action == "raise_status":
-            bad = soc_draft_row(drafts[verdict["index"]])
+        from src.common.social_value import soc_verdict_index
+
+        idx = soc_verdict_index(verdict.get("index"), len(drafts))
+        if action == "raise_status" and idx is not None:
+            bad = soc_draft_row(drafts[idx])
             raise SocialQueueError(
                 f"草稿状态 {bad['status'] or '未知'} 不可申请发布")
-        if action == "ok":
-            d = drafts[verdict["index"]]
+        if action == "ok" and idx is not None:
+            d = drafts[idx]
+            # social-check-d: tampered index pointed at another
+            # space's draft and published its text in payload.
+            if not isinstance(d, dict) \
+                    or soc_id_value(d.get("id")) != judged_id \
+                    or d.get("space_id") != space:
+                raise SocialQueueError("草稿不存在或不属于本 Space")
             clean = soc_draft_row(d)
             when, parse_ok, has_tz = _probe_time(
                 clean["scheduled_at"])
@@ -335,8 +375,16 @@ def cancel_draft(draft_id: str, *, space_id: str,
                       if isinstance(d, dict) else 3}
                      for d in drafts],
         })
-        if verdict.get("action") == "cancel":
-            drafts[verdict["index"]]["status"] = "cancelled"
+        from src.common.social_value import soc_verdict_index
+
+        idx = soc_verdict_index(verdict.get("index"), len(drafts))
+        if verdict.get("action") == "cancel" and idx is not None:
+            row = drafts[idx]
+            if not isinstance(row, dict) \
+                    or soc_id_value(row.get("id")) != judged_id \
+                    or row.get("space_id") != space:
+                return False
+            row["status"] = "cancelled"
             _save(state, path)
             return True
     return False

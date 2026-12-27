@@ -12,7 +12,7 @@ core），本模块只判形状不重判业务。
 """
 from __future__ import annotations
 
-import copy
+import re
 import unicodedata
 from typing import Any, Dict, Optional
 from urllib.parse import urlsplit
@@ -27,6 +27,7 @@ __all__ = [
     "soc_token_value", "soc_url_or_raise",
     "soc_contract_error_parts", "soc_contract_method",
     "soc_contract_params", "soc_contract_space",
+    "soc_verdict_index", "soc_verdict_indices", "soc_verdict_text_len",
 ]
 
 
@@ -64,8 +65,10 @@ def soc_id_or_raise(value: Any, what: str = "id") -> str:
     """page/ig/creation/approval id：单行无空白无斜杠
     （此前 list page_id repr 照发、空白 page_id 照发）。"""
     text = _clean(value, 256)
-    if text is None or any(
-            ch.isspace() or ch in "/\\" for ch in text):
+    # social-check-d: ".." / "?fields=access_token" ids rode
+    # into Graph paths as traversal/query injection.
+    if text is None or text.startswith(".") or ".." in text \
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]*", text):
         raise ValueError(f"invalid social {what}")
     return text
 
@@ -107,16 +110,21 @@ def soc_token_value(value: Any) -> str:
 
 
 def soc_secret_dict(value: Any) -> Dict[str, Any]:
-    """vault/resolver 凭据只认 dict（此前 list 凭据
-    dict() 崩面）；深拷贝防活别名。"""
-    if not isinstance(value, dict):
+    """vault/resolver 凭据只认 plain dict 有界标量
+    （social-check-d：evil dict 子类钩子、万键巨值、
+    嵌套 secret 此前照收深拷贝）。只留有界文本/整数
+    字段，嵌套与容器丢弃，钩子不跑。"""
+    if type(value) is not dict or len(value) > 32:
         return {}
-    try:
-        return copy.deepcopy(value)
-    except Exception:
-        # Exploding resolver values fail closed as no secret,
-        # never crash the credential read surface.
-        return {}
+    out: Dict[str, Any] = {}
+    for key, item in value.items():
+        if type(key) is not str or not key or len(key) > 64:
+            continue
+        if type(item) is str and len(item) <= 4096:
+            out[key] = item
+        elif type(item) is int and abs(item) <= 10 ** 12:
+            out[key] = item
+    return out
 
 
 def soc_url_or_raise(value: Any, what: str = "url",
@@ -163,7 +171,7 @@ def soc_platform_row(value: Any) -> Optional[Dict[str, Any]]:
     """登记行清洗：旗标只认真 True、token_env 只认
     环境变量名形；外改登记表翻不了官方/付费旗标，
     坏行跳过。"""
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return None
     pid = soc_platform_id(value.get("id"))
     if not pid:
@@ -173,8 +181,10 @@ def soc_platform_row(value: Any) -> Optional[Dict[str, Any]]:
             or not 0 <= order <= 99:
         order = 99
     token_env = value.get("token_env")
-    if not isinstance(token_env, str) or not token_env.strip() \
-            or any(ch.isspace() for ch in token_env.strip()):
+    # social-check-d: token_env="PATH" read fake-connected
+    # from any ambient env var; only JARVIS_* names count.
+    if type(token_env) is not str or not re.fullmatch(
+            r"JARVIS_[A-Z0-9_]{1,120}", token_env.strip()):
         token_env = ""
     row: Dict[str, Any] = {
         "id": pid,
@@ -198,7 +208,7 @@ def soc_draft_row(value: Any) -> Dict[str, Any]:
     """存量草稿行白名单清洗：额外字段（token 等）绝不
     骑行读面/审批载荷，容器字段读空、垃圾状态读空；
     原账本不回写删行。"""
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return {}
     status = value.get("status")
     return {
@@ -216,10 +226,10 @@ def soc_draft_row(value: Any) -> Dict[str, Any]:
 def soc_draft_rows(value: Any) -> list:
     """队列账本行：只留 dict 行并白名单清洗（此前坏行
     崩整表、额外 token 字段照出）；原账本不回写。"""
-    if not isinstance(value, list):
+    if type(value) is not list:
         return []
-    return [soc_draft_row(d) for d in value
-            if isinstance(d, dict)]
+    return [soc_draft_row(d) for d in value[:10000]
+            if type(d) is dict]
 
 
 # ── social-check-c 20261227: dual-engine contract residual ──
@@ -250,3 +260,34 @@ def soc_contract_error_parts(error: Any) -> Dict[str, Any]:
     if parts["message"] == "model failure core refused":
         parts["message"] = "social queue core refused"
     return parts
+
+
+# ── social-check-d 20261227: verdict refill judgement ──
+# Tampered verdict indices (-1/bool/cross-space) leaked or
+# cancelled other spaces' drafts; text_len garbage sliced
+# or crashed. Only exact in-range unique ints count, and
+# callers re-verify row ownership before refill.
+
+def soc_verdict_index(value: Any, count: int) -> Optional[int]:
+    if type(value) is not int or not 0 <= value < count:
+        return None
+    return value
+
+
+def soc_verdict_indices(value: Any, count: int) -> list:
+    if type(value) is not list or len(value) > count:
+        return []
+    out = []
+    for item in value:
+        idx = soc_verdict_index(item, count)
+        if idx is None:
+            return []
+        if idx not in out:
+            out.append(idx)
+    return out
+
+
+def soc_verdict_text_len(value: Any, body_len: int) -> Optional[int]:
+    if type(value) is not int or not 0 <= value <= min(5000, body_len):
+        return None
+    return value

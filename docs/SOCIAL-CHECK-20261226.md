@@ -101,3 +101,26 @@ Residuals: stored bad rows not deleted (Hughes approved,
 backup+list+CI-green round), posters beyond Meta refuse
 honestly, real accounts/CI/full conftest/resident/Windows/
 real sidecar unverified.
+
+## Residual batch d (2026-12-27)
+Guard tests/test_social_check_d_20261227.py red 7 green 7;
+regression social b/c/d + caption 23 passed, social first
+batch + Meta two batches 15 passed (--noconftest under
+host load, CI terminal is proof); ruff F,E9 clean. Sole
+authority social_value extended (verdict index/indices/
+text_len). Fixed: evil dict-subclass rows/secret hooks
+crash+secret echo, unbounded/nested secret dict,
+token_env="PATH" fake-connected from ambient env,
+duplicate registry ids listed twice, id ".."/query
+injection into Graph paths, ledger duplicate "drafts"
+keys silently overwriting + extra top-level api_key
+riding load/save + unbounded ledger read, tampered
+verdict indices/index (-1/bool/cross-space) leaking or
+cancelling other spaces' drafts and request-publish
+payload carrying other space text, verdict text_len
+garbage slicing/crashing, evil str/container time and
+store-path hooks, NUL store path.
+Residuals: stored bad rows not deleted (Hughes approved,
+backup+list+CI-green round), posters beyond Meta refuse
+honestly, real accounts/CI/full conftest/resident/
+Windows/real sidecar unverified.
