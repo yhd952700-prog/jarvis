@@ -23,13 +23,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 
 from ai.specialized_agents import ResearchAgent
 from ai.employee import Agent
-from ai.memory import (
-    SemanticMemoryNetwork,
-    EntityType,
-    RelationType,
-    WorkingMemory,
-    MemoryPriority,
-)
+from ai.memory import WorkingMemory, MemoryPriority
 from ai.providers import get_provider, BaseProvider
 
 
@@ -113,16 +107,17 @@ class ResearchAssistant:
     6. 生成结构化报告
     """
 
-    def __init__(self, research_agent: ResearchAgent, knowledge_base: SemanticMemoryNetwork = None):
+    def __init__(self, research_agent: ResearchAgent, knowledge_base: dict = None):
         """
         初始化研究助手。
 
         Args:
             research_agent: 底层的 ResearchAgent 实例
-            knowledge_base: 语义记忆网络，用于存储研究知识
+            knowledge_base: 本示例的本地 dict 知识库（主题 -> 发现列表）；
+                生产知识图谱唯一权威是 kernels/memory 的 MemoryKernel
         """
         self.agent = research_agent
-        self.kb = knowledge_base or SemanticMemoryNetwork()
+        self.kb = knowledge_base if knowledge_base is not None else {}
         self.sources: Dict[str, ResearchSource] = {}
         self.findings: List[ResearchFinding] = []
         self.citations: List[Citation] = []
@@ -450,29 +445,15 @@ class ResearchAssistant:
         return gaps
 
     def _save_to_knowledge_base(self, topic: str, report: ResearchReport):
-        """将研究结果存入语义知识库。"""
-        # 创建主题实体
-        topic_id = self.kb.add_entity(
-            name=topic,
-            entity_type=EntityType.CONCEPT,
-            description=report.summary[:200],
-            tags=["research_topic"],
-        )
-
-        # 为每个发现创建实体并关联
-        for finding in report.findings:
-            finding_id = self.kb.add_entity(
-                name=f"发现: {finding.statement[:30]}",
-                entity_type=EntityType.CONCEPT,
-                description=finding.statement,
-                tags=["research_finding", finding.category],
-            )
-            self.kb.add_relation(
-                source_id=topic_id,
-                target_id=finding_id,
-                relation_type=RelationType.RELATED_TO,
-                confidence=finding.confidence,
-            )
+        """将研究结果存入本地知识库 dict（主题 -> 发现列表）。"""
+        self.kb[topic] = [
+            {
+                "statement": finding.statement,
+                "category": finding.category,
+                "confidence": finding.confidence,
+            }
+            for finding in report.findings
+        ]
 
     # ---- 完整研究流程 ----
 
@@ -561,7 +542,7 @@ def main():
         research_agent = ResearchAgent(agent=base_agent)
 
     # 创建知识库
-    knowledge_base = SemanticMemoryNetwork()
+    knowledge_base = {}
 
     # 创建研究助手
     assistant = ResearchAssistant(

@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 from plugins.base import (
     Plugin,
     PluginMetadata,
-    PluginStatus,
+    PluginBaseStatus,
     PluginError,
     PluginLoadError,
     PluginInitError,
@@ -62,7 +62,7 @@ class LoggingPlugin(Plugin):
 
     def initialize(self, config: Dict[str, Any] = None) -> bool:
         """初始化插件。"""
-        self.status = PluginStatus.INITIALIZED
+        self.status = PluginBaseStatus.INITIALIZED
         if config:
             self.log_level = config.get("log_level", "INFO")
         self._log("INFO", "LoggingPlugin 初始化完成")
@@ -70,14 +70,14 @@ class LoggingPlugin(Plugin):
 
     def start(self) -> bool:
         """启动插件。"""
-        self.status = PluginStatus.STARTED
+        self.status = PluginBaseStatus.STARTED
         self._log("INFO", "LoggingPlugin 已启动")
         return True
 
     def stop(self) -> bool:
         """停止插件。"""
         self._log("INFO", "LoggingPlugin 正在停止")
-        self.status = PluginStatus.STOPPED
+        self.status = PluginBaseStatus.STOPPED
         return True
 
     def reload(self) -> bool:
@@ -167,18 +167,18 @@ class CachePlugin(Plugin):
         """初始化插件。"""
         if config:
             self.max_size = config.get("max_size", 1000)
-        self.status = PluginStatus.INITIALIZED
+        self.status = PluginBaseStatus.INITIALIZED
         return True
 
     def start(self) -> bool:
         """启动插件。"""
-        self.status = PluginStatus.STARTED
+        self.status = PluginBaseStatus.STARTED
         return True
 
     def stop(self) -> bool:
         """停止插件，清空缓存。"""
         self._cache.clear()
-        self.status = PluginStatus.STOPPED
+        self.status = PluginBaseStatus.STOPPED
         return True
 
     def get(self, key: str) -> Optional[Any]:
@@ -191,7 +191,7 @@ class CachePlugin(Plugin):
         Returns:
             缓存值，如果不存在或已过期则返回 None
         """
-        if self.status != PluginStatus.STARTED:
+        if self.status != PluginBaseStatus.STARTED:
             raise PluginError(f"插件未启动，当前状态: {self.status}")
 
         entry = self._cache.get(key)
@@ -224,7 +224,7 @@ class CachePlugin(Plugin):
         Returns:
             是否成功
         """
-        if self.status != PluginStatus.STARTED:
+        if self.status != PluginBaseStatus.STARTED:
             raise PluginError(f"插件未启动，当前状态: {self.status}")
 
         # 如果达到容量上限，执行 LRU 淘汰
@@ -323,7 +323,7 @@ class NotificationPlugin(Plugin):
             "success": "【成功】{message}",
         }
 
-        self.status = PluginStatus.INITIALIZED
+        self.status = PluginBaseStatus.INITIALIZED
         return True
 
     def start(self) -> bool:
@@ -331,12 +331,12 @@ class NotificationPlugin(Plugin):
         # 检查必要的渠道配置
         if not self.channels:
             self.channels = {"console": True}  # 默认启用控制台
-        self.status = PluginStatus.STARTED
+        self.status = PluginBaseStatus.STARTED
         return True
 
     def stop(self) -> bool:
         """停止插件。"""
-        self.status = PluginStatus.STOPPED
+        self.status = PluginBaseStatus.STOPPED
         return True
 
     def send(self, channel: str, recipient: str,
@@ -355,7 +355,7 @@ class NotificationPlugin(Plugin):
         Returns:
             发送结果
         """
-        if self.status != PluginStatus.STARTED:
+        if self.status != PluginBaseStatus.STARTED:
             raise PluginError("插件未启动")
 
         # 应用模板
@@ -457,7 +457,7 @@ class PluginManager:
                 count += 1
                 print(f"  ✅ 初始化: {name}")
             except Exception as e:
-                plugin.status = PluginStatus.ERROR
+                plugin.status = PluginBaseStatus.ERROR
                 print(f"  ❌ 初始化失败: {name} - {e}")
 
         return count
@@ -472,7 +472,7 @@ class PluginManager:
         count = 0
 
         for name, plugin in self.plugins.items():
-            if plugin.status != PluginStatus.INITIALIZED:
+            if plugin.status != PluginBaseStatus.INITIALIZED:
                 continue
 
             try:
@@ -481,7 +481,7 @@ class PluginManager:
                     count += 1
                     print(f"  🚀 已启动: {name}")
             except Exception as e:
-                plugin.status = PluginStatus.ERROR
+                plugin.status = PluginBaseStatus.ERROR
                 print(f"  ❌ 启动失败: {name} - {e}")
 
         return count
@@ -498,7 +498,7 @@ class PluginManager:
         # 逆序停止
         for name in reversed(self._start_order):
             plugin = self.plugins.get(name)
-            if not plugin or plugin.status != PluginStatus.STARTED:
+            if not plugin or plugin.status != PluginBaseStatus.STARTED:
                 continue
 
             try:

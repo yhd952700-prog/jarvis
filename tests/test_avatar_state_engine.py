@@ -22,7 +22,7 @@ from avatar_state import (  # noqa: E402
     ApplyReason,
     AvatarState,
     AvatarStateEngine,
-    Event,
+    AvatarEvent,
 )
 
 AGENT = "agent-1"
@@ -255,7 +255,7 @@ def test_duplicate_event_id_is_idempotent():
     engine, _ = make_engine()
     seen = []
     engine.subscribe(lambda snap, event: seen.append(snap.state))
-    event = Event(agent_id=AGENT, type="tool.start", task_id="task-1")
+    event = AvatarEvent(agent_id=AGENT, type="tool.start", task_id="task-1")
     first = engine.apply(event)
     second = engine.apply(event)
     assert first.applied
@@ -268,14 +268,14 @@ def test_duplicate_event_id_is_idempotent():
 def test_stale_and_out_of_order_seq_dropped():
     engine, _ = make_engine()
     assert engine.apply(
-        Event(agent_id=AGENT, type="plan.done", seq=5, task_id="task-1")
+        AvatarEvent(agent_id=AGENT, type="plan.done", seq=5, task_id="task-1")
     ).applied
     stale = engine.apply(
-        Event(agent_id=AGENT, type="msg.sent", seq=3, task_id="task-1")
+        AvatarEvent(agent_id=AGENT, type="msg.sent", seq=3, task_id="task-1")
     )
     assert not stale.applied and stale.reason is ApplyReason.STALE
     equal = engine.apply(
-        Event(agent_id=AGENT, type="msg.sent", seq=5, task_id="task-1")
+        AvatarEvent(agent_id=AGENT, type="msg.sent", seq=5, task_id="task-1")
     )
     assert not equal.applied and equal.reason is ApplyReason.STALE
     assert engine.state(AGENT) is AvatarState.WORKING
@@ -284,15 +284,15 @@ def test_stale_and_out_of_order_seq_dropped():
 def test_blocked_event_does_not_advance_seq_high_water():
     engine, _ = make_engine()
     engine.apply(
-        Event(agent_id=AGENT, type="approval.requested", seq=10, task_id="t")
+        AvatarEvent(agent_id=AGENT, type="approval.requested", seq=10, task_id="t")
     )
     blocked = engine.apply(
-        Event(agent_id=AGENT, type="tool.start", seq=20, task_id="t")
+        AvatarEvent(agent_id=AGENT, type="tool.start", seq=20, task_id="t")
     )
     assert blocked.reason is ApplyReason.BLOCKED_LOCKED
     # 解除事件 seq 介于其间（乱序到达）仍可生效。
     unlock = engine.apply(
-        Event(agent_id=AGENT, type="approval.granted", seq=15, task_id="t")
+        AvatarEvent(agent_id=AGENT, type="approval.granted", seq=15, task_id="t")
     )
     assert unlock.applied
     assert engine.state(AGENT) is AvatarState.WORKING
@@ -300,7 +300,7 @@ def test_blocked_event_does_not_advance_seq_high_water():
 
 def test_expired_event_by_timestamp_dropped():
     engine, clock = make_engine(event_ttl_seconds=10)
-    old = Event(
+    old = AvatarEvent(
         agent_id=AGENT, type="tool.start", seq=1,
         timestamp=clock.now - 11, task_id="task-1",
     )
@@ -320,7 +320,7 @@ def test_unknown_event_type_ignored():
 
 
 # ---------------------------------------------------------------------- #
-# Event 实体与全局 seq
+# AvatarEvent 实体与全局 seq
 # ---------------------------------------------------------------------- #
 def test_emit_assigns_uuid_global_seq_and_server_timestamp():
     engine, clock = make_engine()
@@ -340,19 +340,19 @@ def test_emit_assigns_uuid_global_seq_and_server_timestamp():
 
 def test_external_seq_advances_global_counter():
     engine, _ = make_engine()
-    engine.apply(Event(agent_id=AGENT, type="msg.sent", seq=41, task_id="t"))
+    engine.apply(AvatarEvent(agent_id=AGENT, type="msg.sent", seq=41, task_id="t"))
     assert engine.emit(AGENT, "plan.started", task_id="t").event.seq == 42
 
 
 def test_event_validation():
     with pytest.raises(ValueError):
-        Event(agent_id="", type="msg.sent")
+        AvatarEvent(agent_id="", type="msg.sent")
     with pytest.raises(ValueError):
-        Event(agent_id=AGENT, type="")
+        AvatarEvent(agent_id=AGENT, type="")
     with pytest.raises(ValueError):
-        Event(agent_id=AGENT, type="msg.sent", event_id="not-a-uuid")
+        AvatarEvent(agent_id=AGENT, type="msg.sent", event_id="not-a-uuid")
     with pytest.raises(ValueError):
-        Event(agent_id=AGENT, type="msg.sent", seq=-1)
+        AvatarEvent(agent_id=AGENT, type="msg.sent", seq=-1)
 
 
 def test_concurrent_emit_seq_unique():

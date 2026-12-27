@@ -608,7 +608,10 @@ def preflight_bot_use(entry_id: str, agent_id: str,
 
 def _locked_value(store) -> bool:
     """锁读面唯一口径：读失败/垃圾锁值一律锁定 fail-closed。"""
-    try:
+    # nosemgrep: jarvis-swallow-exception-return-success
+    # 结辩：except 的 True 是「已锁定」不是成功哨兵——读失败按锁定处理
+    # (fail-closed)，调用方据此拒绝使用保险库，不是谎报成功。
+    try:  # nosemgrep: jarvis-swallow-exception-return-success
         return vault_lock_locked(store.get("vault/lock"))
     except Exception:  # noqa: BLE001
         return True
@@ -616,7 +619,10 @@ def _locked_value(store) -> bool:
 
 def vault_locked() -> bool:
     """保险库锁定态只读口径（聊天 claim 后执行前复核用）。"""
-    try:
+    # nosemgrep: jarvis-swallow-exception-return-success
+    # 结辩：同 _locked_value，except 的 True 表示锁定 (fail-closed)，
+    # 不是成功哨兵。
+    try:  # nosemgrep: jarvis-swallow-exception-return-success
         return _locked_value(_get_store())
     except Exception:  # noqa: BLE001
         return True

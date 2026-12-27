@@ -25,7 +25,7 @@ from ai.reasoning import (
     ReActStep,
     ReActStepType,
     ReActDecision,
-    ToolResult,
+    ReactToolResult,
     StopReason,
 )
 from ai.tools.base import ToolCategory, ResultStatus

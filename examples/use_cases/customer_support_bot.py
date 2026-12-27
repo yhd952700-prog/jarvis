@@ -23,7 +23,6 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "src"))
 
-from ai.memory import SemanticMemoryNetwork, EntityType, RelationType
 from ai.memory import WorkingMemory, MemoryPriority
 from ai.employee import Agent
 from ai.providers import get_provider
@@ -128,12 +127,13 @@ class KnowledgeBase:
     """
     支持知识库 - 存储常见问题和解决方案。
 
-    使用语义网络进行结构化存储和智能检索。
+    文章存于本地 dict 并按关键词检索。生产知识图谱的唯一权威是
+    kernels/memory 的 MemoryKernel.store_fact/recall_facts（Space 作用域），
+    本示例不另建图谱存储。
     """
 
     def __init__(self):
         self.articles: Dict[str, KnowledgeArticle] = {}
-        self.semantic_net = SemanticMemoryNetwork()
         self._load_sample_articles()
 
     def _load_sample_articles(self):
@@ -229,15 +229,6 @@ class KnowledgeBase:
     def add_article(self, article: KnowledgeArticle):
         """添加知识库文章。"""
         self.articles[article.article_id] = article
-
-        # 同时存入语义网络
-        entity_id = self.semantic_net.add_entity(
-            name=article.title,
-            entity_type=EntityType.DOCUMENT,
-            description=article.content[:200],
-            tags=article.tags + [article.category],
-        )
-        article.article_id = entity_id  # 使用语义网络的 ID
 
     def search(self, query: str, top_k: int = 3) -> List[KnowledgeArticle]:
         """
