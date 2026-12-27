@@ -54,6 +54,14 @@ import sqlite3
 import time
 from typing import Any
 
+from src.common.database_value import (
+    busy_timeout_ms_or_raise,
+    connect_timeout_or_raise,
+    db_path_or_raise,
+    synchronous_or_raise,
+    true_bool_or_raise,
+)
+
 __all__ = ["apply_no_mmap", "connect_no_mmap", "journal_mode"]
 
 _DEFAULT_BUSY_TIMEOUT_MS = 10_000
@@ -172,6 +180,12 @@ def apply_no_mmap(
     nothing to mmap -- switching it to DELETE is a no-op that SQLite
     reports back as ``memory`` anyway.
     """
+    # database-check: PRAGMA 拼接值先判定（OFF 降级/垃圾拒绝），
+    # 不等 sidecar 判定后才进 f-string。
+    synchronous = synchronous_or_raise(synchronous)
+    busy_timeout_ms = busy_timeout_ms_or_raise(busy_timeout_ms)
+    if not callable(getattr(conn, "execute", None)):
+        raise ValueError("database connection is invalid")
     params, errors = _membership_facts("initial", journal_mode(conn))
     verdict = _judge(params, errors)
     action = verdict.get("action")
@@ -240,6 +254,14 @@ def connect_no_mmap(
     **connect_kwargs: Any,
 ) -> sqlite3.Connection:
     """Open ``path`` with the no-mmap shape applied. See ``apply_no_mmap``."""
+    # database-check: 路径/超时/布尔/PRAGMA 形状先判定，
+    # NaN 超时与 "false" 布尔不再照收。
+    path = db_path_or_raise(path)
+    timeout = connect_timeout_or_raise(timeout)
+    check_same_thread = true_bool_or_raise(
+        check_same_thread, "check_same_thread")
+    synchronous = synchronous_or_raise(synchronous)
+    busy_timeout_ms = busy_timeout_ms_or_raise(busy_timeout_ms)
     errors: dict[str, BaseException] = {}
     params: dict[str, Any] = {
         "phase": "connect",

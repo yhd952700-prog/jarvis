@@ -24,11 +24,15 @@ global_legacy 信封由 TS 核心裁定旧错误。核心
 """
 from __future__ import annotations
 
+import math
 import re
 import sqlite3
 import time
 from pathlib import Path
 from typing import Any, Dict, Union
+from urllib.parse import quote
+
+from src.common.database_value import db_path_or_none
 
 MAX_ROWS_CAP = 1000
 DEFAULT_MAX_ROWS = 200
@@ -69,8 +73,12 @@ def query(space_id: str, db_name: str, sql: str, *,
         judge,
     )
 
+    # database-check: 垃圾形状中性拒绝，不裸崩、不回吐垃圾。
+    if not isinstance(sql, str) or db_path_or_none(db_name) is None \
+            or db_path_or_none(base_dir) is None:
+        raise DbGuardError("查询参数无效")
     # --- 探针（非判定）：SQL 词/形状事实 ---
-    text = (sql or "").strip()
+    text = sql.strip()
     body = text.rstrip(";").strip()
     scrubbed = _STRING_RE.sub("''", body)
     words = _WORD_RE.findall(scrubbed.lower())
@@ -81,12 +89,17 @@ def query(space_id: str, db_name: str, sql: str, *,
     # 转换探针：错误延后到判定之后重抛，保旧序
     # （SQL/路径门先于 cap 转换）。
     conv_error = None
-    try:
-        rows_value = int(max_rows)
-        timeout_value = float(timeout_s)
-    except (TypeError, ValueError, OverflowError) as exc:
-        conv_error = exc
+    # database-check: str/bool/float cap 与 NaN/inf 超时不再强转
+    # 进判定事实；形状错误延后到判定之后重抛，保旧序。
+    if isinstance(max_rows, bool) or not isinstance(max_rows, int) \
+            or isinstance(timeout_s, bool) \
+            or not isinstance(timeout_s, (int, float)) \
+            or not math.isfinite(float(timeout_s)):
+        conv_error = ValueError("查询上限参数无效")
         rows_value, timeout_value = 0, 0.0
+    else:
+        rows_value = max_rows
+        timeout_value = float(timeout_s)
     facts = {
         "sql_blank": not text,
         "multi_statement": ";" in scrubbed,
@@ -114,7 +127,10 @@ def query(space_id: str, db_name: str, sql: str, *,
     cap = int(verdict["cap"])
     deadline = time.monotonic() + float(verdict["timeout_s"])
 
-    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    # database-check: 路径 URI 转义，文件名含 ?/# 不再被解析
+    # 成 URI 参数（如 ?mode=rw 冒充读写）。
+    con = sqlite3.connect(
+        f"file:{quote(str(path))}?mode=ro", uri=True)
     try:
         con.execute("PRAGMA query_only = ON")
 

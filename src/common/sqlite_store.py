@@ -20,6 +20,14 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator, Optional, Union
 
+from src.common.database_value import (
+    column_ddl_or_raise,
+    db_path_or_none,
+    db_path_or_raise,
+    identifier_or_raise,
+    schema_text_or_raise,
+)
+
 __all__ = [
     "SQLITE_MAGIC",
     "SqliteCloseMixin",
@@ -36,9 +44,16 @@ SQLITE_MAGIC = b"SQLite format 3\x00"
 
 
 def is_sqlite_file(path) -> bool:
-    """按文件头判 SQLite（不看扩展名）；读不到回 False。"""
+    """按文件头判 SQLite（不看扩展名）；读不到回 False。
+
+    database-check: 垃圾形状（容器/None/int fd）读 False 不崩、
+    不把 int 当文件描述符读。
+    """
+    judged = db_path_or_none(path)
+    if judged is None:
+        return False
     try:
-        with open(path, "rb") as handle:
+        with open(judged, "rb") as handle:
             return handle.read(16) == SQLITE_MAGIC
     except OSError:
         return False
@@ -52,15 +67,23 @@ def open_sqlite_schema(db_path: str, schema: str):
     import os
     import threading
 
-    directory = os.path.dirname(os.path.abspath(db_path))
-    if directory:
-        os.makedirs(directory, exist_ok=True)
+    # database-check: 路径/schema 先判定，坏 schema 关连接不漏。
+    judged_path = db_path_or_raise(db_path)
+    judged_schema = schema_text_or_raise(schema)
+    if judged_path != ":memory:":
+        directory = os.path.dirname(os.path.abspath(judged_path))
+        if directory:
+            os.makedirs(directory, exist_ok=True)
     lock = threading.Lock()
-    conn = sqlite3.connect(db_path, check_same_thread=False)
+    conn = sqlite3.connect(judged_path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
-    with lock:
-        conn.executescript(schema)
-        conn.commit()
+    try:
+        with lock:
+            conn.executescript(judged_schema)
+            conn.commit()
+    except BaseException:
+        conn.close()
+        raise
     return lock, conn
 
 
@@ -72,9 +95,19 @@ def ensure_column(conn, table: str, column: str, ddl: str) -> None:
     （旧行取 ddl 默认值）。table/column/ddl 只许内部字面量，
     不接受外部输入拼接。
     """
-    cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
-    if column not in cols:
-        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+    # database-check: 标识符/DDL 先判定才进拼接；列名大小写
+    # 不敏感判存（旧库 A 列、补 a 列曾裸崩 duplicate）。
+    judged_table = identifier_or_raise(table)
+    judged_column = identifier_or_raise(column)
+    judged_ddl = column_ddl_or_raise(ddl)
+    if not callable(getattr(conn, "execute", None)):
+        raise ValueError("database connection is invalid")
+    cols = [str(r[1]).lower() for r in
+            conn.execute(f"PRAGMA table_info({judged_table})")]
+    if judged_column.lower() not in cols:
+        conn.execute(
+            f"ALTER TABLE {judged_table} "
+            f"ADD COLUMN {judged_column} {judged_ddl}")
 
 
 class SqliteCloseMixin:
@@ -84,12 +117,17 @@ class SqliteCloseMixin:
     _conn: Optional[sqlite3.Connection]
 
     def close(self) -> None:
-        with self._lock:
-            if self._conn is not None:
-                try:
-                    self._conn.close()
-                finally:
-                    self._conn = None
+        # database-check: 缺锁/垃圾 _conn 不崩，恒清引用。
+        lock = getattr(self, "_lock", None)
+        if lock is None:
+            lock = threading.RLock()
+            self._lock = lock
+        with lock:
+            conn = getattr(self, "_conn", None)
+            self._conn = None
+            close = getattr(conn, "close", None)
+            if callable(close):
+                close()
 
 
 class SqliteTxMixin(SqliteCloseMixin):
@@ -120,7 +158,7 @@ class SqlitePathConnectMixin:
     path: Union[str, Path]
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, timeout=5.0)
+        conn = sqlite3.connect(db_path_or_raise(self.path), timeout=5.0)
         conn.row_factory = sqlite3.Row
         return conn
 
