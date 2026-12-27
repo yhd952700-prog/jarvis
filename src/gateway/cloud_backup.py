@@ -229,7 +229,12 @@ def list_snapshots(actor: Optional[str] = None,
         except (OSError, ValueError):
             logger.warning("cloud backup meta unreadable: %s", path.name)
             continue
-        if isinstance(raw, dict) and raw.get("format") == SNAPSHOT_META_FORMAT:
+        from src.common.snapshot_value import meta_filename_matches
+
+        file_id = path.name[: -len(_META_SUFFIX)]
+        if (isinstance(raw, dict)
+                and raw.get("format") == SNAPSHOT_META_FORMAT
+                and meta_filename_matches(raw, file_id)):
             metas.append(raw)
     from src.common.snapshot_value import meta_sort_key
 
@@ -323,25 +328,36 @@ def create_snapshot(
             is_root=is_root,
             sealed_bundle_to=sealed_tmp,
         )
-        bundle_bytes = int(result["bundle_bytes"])
         digest = hashlib.sha256()
         stamp = _now().strftime("%Y%m%dT%H%M%SZ")
         snapshot_id = f"snap-{stamp}-{uuid.uuid4().hex[:6]}"
-        manifest = result.get("manifest") or {}
-        from src.common.snapshot_value import clean_public_meta
+        # 同秒编号碰撞绝不覆盖已有快照：换随机后缀直到空位
+        while (_bundle_path(snapshot_id).exists()
+               or _meta_path(snapshot_id).exists()):
+            snapshot_id = f"snap-{stamp}-{uuid.uuid4().hex[:6]}"
+        from src.common.snapshot_value import (
+            clean_create_result, clean_public_meta,
+        )
 
+        try:
+            sealed_bytes = os.path.getsize(sealed_tmp)
+        except OSError:
+            raise _error(500, "CLOUD_BACKUP_CREATE_FAILED",
+                         "快照创建失败，请重试")
+        cleaned = clean_create_result(
+            result, scope=scope, bundle_bytes=sealed_bytes)
         meta = {
             "format": SNAPSHOT_META_FORMAT,
             "snapshot_id": snapshot_id,
-            "bundle_id": result.get("bundle_id"),
+            "bundle_id": cleaned["bundle_id"],
             "created_at": _now_iso(),
             "label": clean_public_meta({"label": label})["label"],
-            "scope": result.get("scope"),
+            "scope": cleaned["scope"],
             "exported_by": actor,
-            "members": clean_public_meta(result)["members"],
-            "files": clean_public_meta(manifest)["files"],
-            "bytes": clean_public_meta(manifest)["bytes"],
-            "bundle_bytes": bundle_bytes,
+            "members": cleaned["members"],
+            "files": cleaned["files"],
+            "bytes": cleaned["bytes"],
+            "bundle_bytes": cleaned["bundle_bytes"],
             "bundle_sha256": "",
         }
         with _lock:
@@ -380,7 +396,7 @@ def create_snapshot(
         "snapshot": _public_meta(meta),
         "pruned": pruned,
         "retention": effective_retention(),
-        "notice": result.get("notice", ""),
+        "notice": cleaned["notice"],
     }
 
 
@@ -395,12 +411,18 @@ def _prune_locked() -> List[str]:
         snapshot_id = judged_snapshot_id(meta.get("snapshot_id"))
         if snapshot_id is None:
             continue
+        failed = False
         for path in (_bundle_path(snapshot_id), _meta_path(snapshot_id)):
             try:
                 path.unlink()
+            except FileNotFoundError:
+                pass
             except OSError:
+                failed = True
                 logger.warning("cloud backup prune failed: %s", path.name)
-        pruned.append(snapshot_id)
+                break  # 包体没删掉就留清单，快照仍可见可重试
+        if not failed:
+            pruned.append(snapshot_id)
     return pruned
 
 
@@ -420,11 +442,18 @@ def delete_snapshot(*, actor: str, snapshot_id: str) -> Dict[str, Any]:
     if not _snapshot_visible(meta, actor, principal_is_root(actor)):
         raise _error(404, "CLOUD_BACKUP_SNAPSHOT_NOT_FOUND", "没有这份快照")
     with _lock:
+        failed = False
         for path in (_bundle_path(snapshot_id), _meta_path(snapshot_id)):
             try:
                 path.unlink()
             except FileNotFoundError:
                 pass
+            except OSError:
+                failed = True
+                break  # 包体没删掉就留清单，不留看不见的孤儿包
+        if failed:
+            raise _error(500, "CLOUD_BACKUP_DELETE_FAILED",
+                         "快照删除失败，请重试")
     get_identity_manager().record_event(
         action="account.cloud_backup.snapshot_deleted",
         actor=actor,
@@ -448,10 +477,12 @@ def load_snapshot_bundle(snapshot_id: str) -> Dict[str, Any]:
         raw = _bundle_path(snapshot_id).read_bytes()
     except FileNotFoundError:
         raise _error(404, "CLOUD_BACKUP_SNAPSHOT_NOT_FOUND", "快照文件不见了")
-    from src.common.snapshot_value import meta_matches
+    from src.common.snapshot_value import bundle_size_matches, meta_matches
 
     digest = hashlib.sha256(raw).hexdigest()
-    if not meta_matches(meta, snapshot_id) or digest != meta["bundle_sha256"]:
+    if (not meta_matches(meta, snapshot_id)
+            or not bundle_size_matches(meta, len(raw))
+            or digest != meta["bundle_sha256"]):
         raise _error(
             400,
             "CLOUD_BACKUP_SNAPSHOT_CORRUPT",
@@ -498,6 +529,10 @@ def restore_snapshot(
     manager = get_identity_manager()
     if manager.account_root() is None:
         result = _ab.import_bundle(bundle=bundle, passphrase=passphrase)
+        if not isinstance(result, dict):
+            raise _error(500, "CLOUD_BACKUP_RESTORE_FAILED",
+                         "快照恢复失败，请重试")
+        result = dict(result)
         result["snapshot_id"] = snapshot_id
         result["restore_mode"] = "fresh_claim"
         return result
@@ -510,6 +545,10 @@ def restore_snapshot(
     result = _ab.import_bundle_for_account(
         bundle=bundle, passphrase=passphrase, actor=actor
     )
+    if not isinstance(result, dict):
+        raise _error(500, "CLOUD_BACKUP_RESTORE_FAILED",
+                     "快照恢复失败，请重试")
+    result = dict(result)
     result["snapshot_id"] = snapshot_id
     result["restore_mode"] = "existing_account_merge"
     return result

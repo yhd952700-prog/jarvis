@@ -54,3 +54,32 @@ backup_value/upgrade_value。守卫
 `tests/test_snapshot_check_b_20261226.py` 先红 6 后绿；
 `--noconftest` 高载标注，终态以 CI 为准。存量坏清单不回写
 （删数据待 Hughes 批）。
+
+## 续批 c（云快照残留面 20261227）
+
+探针先实证，前两批已判定面未重做：
+
+1. **文件名/meta 不一致删错快照**：A 文件的 meta 自称 B 时清单
+   重复列 B，修剪按 meta 编号删掉真 B、留 A 孤儿。现清单只认
+   文件名与 meta 编号一致的 sidecar（坏 sidecar 跳过不删）。
+2. **垃圾 created_at 顶替最新**：排序按可改坏文本，未来垃圾时间
+   把旧快照顶成 latest、修剪真新快照。现排序只认编号时间戳。
+3. **修剪/删除假报**：unlink 失败照样报 pruned；删除包体是目录
+   时裸崩 IsADirectory。现失败不报 pruned、删除中性报错不记
+   事件，包体没删掉就留清单仍可见可重试。
+4. **create 结果垃圾**：bundle_bytes 容器崩 int()，容器
+   bundle_id/scope/notice 骑行 meta/审计/回包。现判定扩唯一
+   权威 `clean_create_result`，scope 用已判定入参、bundle_bytes
+   用密封文件实长；同秒编号碰撞换后缀不覆盖已有快照。
+5. **restore 结果非 dict 裸崩**：现中性报错，结果先拷贝再标注。
+6. **包体实长不对账**：meta bundle_bytes 与实长不符（sha 对上）
+   照样进恢复。现 `bundle_size_matches` 须对账。
+
+判定扩唯一权威 `src/common/snapshot_value.py`
+（meta_filename_matches/bundle_size_matches/clean_create_result，
+meta_sort_key 改编号戳）。守卫
+`tests/test_snapshot_check_c_20261227.py` 先红 7 后绿 7；
+回归 snapshot a+b+c+cloud 23 passed（`--noconftest` 高载标注，
+终态以 CI 为准）；ruff F,E9 净。存量坏 sidecar 不回写不删
+（Hughes 已批删，须备份+清单+CI 绿轮）。未验：CI 终态、全量
+conftest、常驻旧树、真账号快照恢复、Windows 真机。

@@ -22,6 +22,8 @@ __all__ = [
     "meta_visible", "judged_sha256", "judged_entry_kind",
     "judged_relpath_text", "clean_export_meta", "clean_key_tables",
     "clean_backup_list_row", "judged_list_limit",
+    "meta_filename_matches", "bundle_size_matches",
+    "clean_create_result",
 ]
 
 _SNAPSHOT_ID_RE = re.compile(r"^snap-\d{8}T\d{6}Z-[0-9a-f]{6}$")
@@ -74,8 +76,47 @@ def clean_public_meta(meta: Any) -> dict:
 
 
 def meta_sort_key(meta: Any) -> str:
+    """排序只认快照编号里的时间戳；created_at 是可改坏的文本，
+    垃圾未来时间绝不把旧快照顶成最新、把真新快照修剪掉。"""
     row = meta if isinstance(meta, dict) else {}
-    return _text(row.get("created_at"), 64)
+    return judged_snapshot_id(row.get("snapshot_id")) or ""
+
+
+def meta_filename_matches(meta: Any, filename_id: Any) -> bool:
+    """清单文件须自称同一编号；不一致的 sidecar 不进清单，
+    否则修剪会按 meta 编号删掉另一份真快照、留孤儿文件。"""
+    row = meta if isinstance(meta, dict) else {}
+    wanted = judged_snapshot_id(filename_id)
+    return wanted is not None and judged_snapshot_id(
+        row.get("snapshot_id")) == wanted
+
+
+def bundle_size_matches(meta: Any, size: Any) -> bool:
+    """meta 记的 bundle_bytes 须与包体实长对账；对不上即篡改/
+    截断证据，不进恢复。计数判定委托 backup_value。"""
+    row = meta if isinstance(meta, dict) else {}
+    claimed = judged_size(row.get("bundle_bytes"))
+    actual = judged_size(size)
+    return claimed is not None and actual is not None and claimed == actual
+
+
+def clean_create_result(result: Any, *, scope: Any,
+                        bundle_bytes: Any) -> dict:
+    """create 导出结果面清洗：非 dict 读 {}，容器 bundle_id/
+    scope/notice 不骑行 meta/审计/回包；scope 用已判定入参，
+    bundle_bytes 用落盘实长，不信结果自报计数。"""
+    row = result if isinstance(result, dict) else {}
+    manifest = row.get("manifest") if isinstance(
+        row.get("manifest"), dict) else {}
+    return {
+        "bundle_id": _text(row.get("bundle_id"), 128),
+        "scope": _text(scope, 32),
+        "members": _count(row.get("members")),
+        "files": _count(manifest.get("files")),
+        "bytes": _count(manifest.get("bytes")),
+        "bundle_bytes": _count(bundle_bytes),
+        "notice": _text(row.get("notice"), 500),
+    }
 
 
 def meta_visible(meta: Any, actor: Any, is_root: Any = False) -> bool:
