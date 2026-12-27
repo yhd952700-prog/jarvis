@@ -177,3 +177,10 @@ NO-VISUAL-CHANGE: beauty6-b27 two symmetry CSS fixes only, shape unchanged, base
 - 量到不对称二：手机聊天渠道卡仍三列挤压约 110px、未连接标签折行（700px 单列卡规则列了技能/工具/保险库漏了渠道），手机技能/工具/连接应用卡全宽单列；修渠道卡手机单列。
 - 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：渠道真账号授权收发、保险库真条目解锁查看、审批真批准拒绝、通知真到达、CI 终态。
 NO-VISUAL-CHANGE: beauty6-b28 two symmetry CSS fixes only, shape unchanged, baseline docs/visual-baseline-beauty6-b28-20261226.md.
+
+### 逐页审第五批（b29：模板 / 知识页 / 文件页，设计规范横比）
+- 横比量测：工作二级页桌面 h2 24px 左缘 x304、手机 20px；页签 chip fs-13/44px 三处一致；知识页键全 44px/fs-13、输入 44px/fs-14；文件页空态主 CTA（刷新）48px/fs-15 主档保留；模板（工作流与例行面板内流程模板）高级执行键 44px/fs-14。
+- 量到不对称一：手机空态标题实测 20px（页标题档），桌面空态标题 fs-15（fs-15 空态标题规则列了 #view-work/#view-space 漏了 #phone）；修手机空态标题统一 fs-15。
+- 量到不对称二：更多工具（高级）折叠 summary 实测 44px/fs-13，同页管理折叠（details.jc-adv）与设置 adv-fold 均为 ctl-lg 52px/fs-14（details.adv 无 ctl-lg 规则）；修更多工具折叠统一 ctl-lg/fs-14 双端。
+- 双端真点 overflow0 pageerror0；形状不动。未查/待连后端：模板真执行、知识真入库检索、文件真上传下载预览、通知真到达、CI 终态。
+NO-VISUAL-CHANGE: beauty6-b29 two symmetry CSS fixes only, shape unchanged, baseline docs/visual-baseline-beauty6-b29-20261226.md.
