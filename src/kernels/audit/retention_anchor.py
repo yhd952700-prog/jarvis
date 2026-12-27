@@ -57,9 +57,8 @@ from typing import Any, Callable, Dict, List, Optional
 
 ANCHOR_SUFFIX = ".retention-anchor.jsonl"
 
-_REQUIRED_INT = ("pruned_through_seq", "tail_seq")
-_REQUIRED_STR_OR_NONE = (
-    "pruned_through_hash", "pruned_through_link_hash", "tail_hash")
+_MAX_ANCHOR_BYTES = 64 * 1024 * 1024
+_MAX_ANCHOR_RECORDS = 1_000_000
 
 
 class AnchorCorruptError(ValueError):
@@ -68,6 +67,8 @@ class AnchorCorruptError(ValueError):
 
 def anchor_path_for(db_path: str) -> str:
     """Anchor file path: beside the DB, outside the quarantined file set."""
+    if not isinstance(db_path, str) or not db_path or "\x00" in db_path:
+        raise ValueError("db_path must be a nonempty path string")
     return db_path + ANCHOR_SUFFIX
 
 
@@ -87,7 +88,12 @@ def append_anchor(db_path: str, record: Dict[str, Any]) -> Dict[str, Any]:
     ``OSError`` on failure -- the caller decides how to surface it; the
     record is never silently dropped here.
     """
-    record = dict(record)
+    from src.common.retention_value import anchor_record_or_none
+
+    cleaned = anchor_record_or_none(record)
+    if cleaned is None:
+        raise ValueError("invalid retention anchor record")
+    record = cleaned
     record.setdefault("ts", time.time())
     line = (json.dumps(record, sort_keys=True, ensure_ascii=False)
             + "\n").encode("utf-8")
@@ -106,27 +112,15 @@ def append_anchor(db_path: str, record: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _validate_record(obj: Any, lineno: int) -> Dict[str, Any]:
-    if not isinstance(obj, dict):
-        raise AnchorCorruptError(f"anchor line {lineno}: not a JSON object")
-    for key in _REQUIRED_INT:
-        value = obj.get(key)
-        # bool is an int subclass; a JSON true is not a seq.
-        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
-            raise AnchorCorruptError(
-                f"anchor line {lineno}: {key}={value!r} is not a seq")
-    for key in _REQUIRED_STR_OR_NONE:
-        value = obj.get(key)
-        if value is not None and not isinstance(value, str):
-            raise AnchorCorruptError(
-                f"anchor line {lineno}: {key}={value!r} is not a hash")
-    ts = obj.get("ts")
-    if not isinstance(ts, (int, float)) or isinstance(ts, bool):
-        raise AnchorCorruptError(f"anchor line {lineno}: ts={ts!r} invalid")
-    if obj["pruned_through_seq"] > obj["tail_seq"]:
+    from src.common.retention_value import anchor_record_or_none
+
+    cleaned = anchor_record_or_none(obj, require_ts=True)
+    if cleaned is None:
+        # Never echo the offending value: a corrupt witness line may
+        # carry a secret field, and the reason rides into status.
         raise AnchorCorruptError(
-            f"anchor line {lineno}: floor {obj['pruned_through_seq']} "
-            f"past tail {obj['tail_seq']}")
-    return obj
+            f"anchor line {lineno}: invalid anchor record")
+    return cleaned
 
 
 def read_anchors(path: str) -> List[Dict[str, Any]]:
@@ -137,13 +131,21 @@ def read_anchors(path: str) -> List[Dict[str, Any]]:
     :class:`AnchorCorruptError` -- a damaged witness is never partially
     believed by skipping the bad line.
     """
+    if not isinstance(path, str) or not path or "\x00" in path:
+        raise AnchorCorruptError("anchor path invalid")
     try:
+        if os.path.getsize(path) > _MAX_ANCHOR_BYTES:
+            raise AnchorCorruptError("anchor file too large")
         with open(path, encoding="utf-8") as fh:
             lines = fh.readlines()
+    except AnchorCorruptError:
+        raise
     except FileNotFoundError:
         return []
     except OSError as exc:
         raise AnchorCorruptError(f"anchor file unreadable: {exc}") from exc
+    if len(lines) > _MAX_ANCHOR_RECORDS:
+        raise AnchorCorruptError("anchor file has too many records")
     records: List[Dict[str, Any]] = []
     for lineno, line in enumerate(lines, 1):
         if not line.strip():
@@ -184,13 +186,29 @@ def assess_anchor(
     ``corrupt``/``mismatch`` statuses (fail-closed verdicts, not exceptions
     the caller might swallow into a green).
     """
-    path = anchor_path_for(db_path)
+    from src.common.retention_value import hash_text_or_none, seq_or_none
+
+    judged_floor = seq_or_none(floor_seq)
+    judged_tail = seq_or_none(tail_seq)
+    hashes_ok = all(
+        h is None or hash_text_or_none(h) is not None
+        for h in (floor_hash, tail_hash))
+    try:
+        path = anchor_path_for(db_path)
+    except ValueError:
+        path = ""
     base: Dict[str, Any] = {
         "anchor_file": path,
-        "floor_seq": floor_seq,
-        "tail_seq": tail_seq,
+        "floor_seq": judged_floor,
+        "tail_seq": judged_tail,
         "anchor": None,
     }
+    if (judged_floor is None or judged_tail is None or not hashes_ok
+            or not path or judged_floor > judged_tail):
+        return {**base, "status": "corrupt",
+                "reason": "live floor/tail shape invalid; "
+                          "anchor not assessed"}
+    floor_seq, tail_seq = judged_floor, judged_tail
     try:
         records = read_anchors(path)
     except AnchorCorruptError as exc:
@@ -237,7 +255,14 @@ def assess_anchor(
                  anchor["pruned_through_hash"])):
             if expected is None or seq <= 0:
                 continue
-            present = hash_at_seq(seq)
+            try:
+                present = hash_at_seq(seq)
+            except Exception:  # noqa: BLE001 - fail closed, no echo
+                return {**base, "status": "corrupt",
+                        "reason": "hash lookup at anchored seq failed"}
+            if present is not None and hash_text_or_none(present) is None:
+                return {**base, "status": "corrupt",
+                        "reason": "hash at anchored seq has invalid shape"}
             if present is not None and present != expected:
                 return mismatch(
                     f"event hash at anchored seq {seq} differs from anchor "
@@ -268,18 +293,22 @@ def append_anchor_guarded(db_path: str, record: Dict[str, Any]) -> str:
     mismatch from the existing records).
     """
     from src.common.atomic_write import exclusive_file_lock
+    from src.common.retention_value import anchor_record_or_none
 
+    cleaned = anchor_record_or_none(record)
+    if cleaned is None:
+        raise ValueError("invalid retention anchor record")
     path = anchor_path_for(db_path)
     with exclusive_file_lock(path + ".lock", description="审计保留锚"):
         existing = read_anchors(path)
         if existing:
             last = existing[-1]
-            if all(last.get(k) == v for k, v in record.items()
-                   if k != "kind"):
+            if all(last.get(k) == v for k, v in cleaned.items()
+                   if k not in ("kind", "ts")):
                 return "duplicate"
-            if (int(record["pruned_through_seq"])
+            if (cleaned["pruned_through_seq"]
                     < last["pruned_through_seq"]
-                    or int(record["tail_seq"]) < last["tail_seq"]):
+                    or cleaned["tail_seq"] < last["tail_seq"]):
                 return "regressing"
-        append_anchor(db_path, record)
+        append_anchor(db_path, cleaned)
         return "appended"

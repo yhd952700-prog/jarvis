@@ -238,3 +238,80 @@ def nonempty_text_or_none(value: Any, cap: int = MAX_TEXT) -> Optional[str]:
     """Bounded single-line text that must say something."""
     text = text_or_none(value, cap)
     return text if text else None
+
+
+MAX_SEQ = 10 ** 15
+MAX_HASH = 512
+_ANCHOR_KEYS = frozenset({
+    "kind", "pruned_through_seq", "pruned_through_hash",
+    "pruned_through_link_hash", "tail_seq", "tail_hash", "ts"})
+
+
+def seq_or_none(value: Any) -> Optional[int]:
+    """Chain seq: strict int in [0, MAX_SEQ], else None."""
+    num = strict_int(value)
+    if num is None or not 0 <= num <= MAX_SEQ:
+        return None
+    return num
+
+
+def hash_text_or_none(value: Any) -> Optional[str]:
+    """One bounded hash token: nonempty, no whitespace/control."""
+    if not isinstance(value, str) or not value or len(value) > MAX_HASH:
+        return None
+    if value != value.strip() or any(
+            ch.isspace() or not ch.isprintable() for ch in value):
+        return None
+    return value
+
+
+def anchor_record_or_none(value: Any, *, require_ts: bool = False
+                          ) -> Optional[dict]:
+    """Retention-anchor witness record, cleaned, else None.
+
+    Only the witnessed fields may ride into the anchor file: an
+    extra secret field, a bool/negative seq, an empty/giant hash or
+    a NaN ts previously poisoned the witness corrupt-forever (or
+    read back as valid).  Unknown keys are garbage, not history.
+    """
+    if not isinstance(value, dict) or set(value) - _ANCHOR_KEYS:
+        return None
+    floor = seq_or_none(value.get("pruned_through_seq"))
+    tail = seq_or_none(value.get("tail_seq"))
+    if floor is None or tail is None or floor > tail:
+        return None
+    out: dict = {"pruned_through_seq": floor, "tail_seq": tail}
+    if "kind" in value:
+        kind = nonempty_text_or_none(value.get("kind"), 64)
+        if kind is None or kind != value.get("kind"):
+            return None
+        out["kind"] = kind
+    for key in ("pruned_through_hash", "pruned_through_link_hash",
+                "tail_hash"):
+        raw = value.get(key)
+        if raw is not None and hash_text_or_none(raw) is None:
+            return None
+        out[key] = raw
+    if "ts" in value or require_ts:
+        ts = epoch_or_none(value.get("ts"))
+        if ts is None:
+            return None
+        out["ts"] = ts
+    return out
+
+
+def archive_segment_or_none(value: Any) -> Optional[str]:
+    """One dated-archive file segment: no traversal, no repr names.
+
+    ``../escape`` previously wrote/read outside the archive root
+    and a container date became a repr filename.
+    """
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if (not text or len(text) > 128 or text != value
+            or text.startswith(".") or "/" in text or "\\" in text
+            or "\x00" in text
+            or any(not ch.isprintable() for ch in text)):
+        return None
+    return text

@@ -54,3 +54,57 @@ red 8 -> green 8.
   approval).
 - TS-core verdict judgement unchanged; CI terminal is proof for
   full-conftest runs (host load, `--noconftest` labelled).
+
+## Retention-check-b residual faces
+
+First batch covered kernels/retention + data_retention prune. This
+batch covers the remaining retention surfaces: the audit
+retention-floor external anchor, the permission claim/audit
+retention sweeper, and the dated-archive retention store. Probes
+first; guard `tests/test_retention_check_b_20261226.py` red 7 ->
+green 7. Shape judgement extends the sole authority
+`src/common/retention_value.py` (seq/hash/anchor-record/archive
+segment).
+
+True defects fixed:
+
+1. Anchor append had no judgement: a bool/negative seq, floor past
+   tail, NaN ts, empty/giant hash, container kind or an extra
+   secret field was written into the witness file, after which
+   every read was corrupt-forever (or the secret rode in the
+   file). Append/guarded now judge the whole record and write
+   nothing on garbage; unknown keys are rejected.
+2. Anchor read accepted NaN/inf ts, empty/CRLF/giant hashes,
+   container kind and extra secret fields as a valid witness, and
+   corrupt-line errors echoed the offending value. Read now
+   fail-closed on shape, bounded file/records, no value echo.
+3. `assess_anchor` crashed on container floor/tail, read bool
+   floor as seq 1, let a raising hash callback propagate, and
+   rode container shapes into the status. Garbage live shapes and
+   callback failures now report `corrupt`, never fake-green.
+   Guarded duplicate previously matched a subset record; float
+   seq truncated and appended. Both judged before append.
+4. Sweeper env horizons were unbounded above: `1e308` days made
+   every store purge raise (retention silently never ran) and
+   max_rows could be astronomic. Env days clamp to the store's
+   36500-day bound, max_rows to 10,000,000. Batch/rounds: a
+   container crashed construction, bool/float became 1/truncated,
+   astronomic max_rounds looped the destructive purge unbounded;
+   strict ints clamped, garbage reads defaults.
+5. Sweep counts char-counted bare-string rows as purged/released
+   and rode a container finalized count. Rows/outcome/over_cap/
+   finalized are judged; garbage purge outcomes surface as
+   purge_error, reconcile garbage keeps the existing raise
+   contract (thread retries next round).
+6. Dated archive: `../escape` date wrote and read outside the
+   archive root, a container date became a repr filename,
+   container text crashed mid-save, a bare-string run record was
+   stored as a JSON string row. Date is one judged segment, text
+   must be str, run records must be finite-JSON dicts (bounded),
+   all judged before any write.
+
+Residuals: stored bad anchor lines remain corrupt by design
+(fail-closed witness; deletion/repair needs Hughes approval);
+legal-hold durability residual from the first batch unchanged;
+CI terminal / full conftest / resident old tree unverified
+(`--noconftest`, host load).

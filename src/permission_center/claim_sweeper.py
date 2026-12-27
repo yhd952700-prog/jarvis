@@ -78,7 +78,7 @@ def retention_days() -> float:
         return DEFAULT_CLAIM_RETENTION_DAYS
     if not math.isfinite(value):
         return DEFAULT_CLAIM_RETENTION_DAYS
-    return max(1.0, value)
+    return min(36500.0, max(1.0, value))
 
 
 def retention_max_rows() -> int:
@@ -88,7 +88,7 @@ def retention_max_rows() -> int:
         value = int(raw) if raw else DEFAULT_CLAIM_RETENTION_MAX_ROWS
     except ValueError:
         return DEFAULT_CLAIM_RETENTION_MAX_ROWS
-    return max(100, value)
+    return min(10_000_000, max(100, value))
 
 
 def audit_retention_enabled() -> bool:
@@ -106,7 +106,7 @@ def audit_retention_days() -> float:
     if not math.isfinite(value):
         return DEFAULT_AUDIT_RETENTION_DAYS
     # 下限 30 天：审计是证据，误设 0/1 不许毁掉近期追溯窗。
-    return max(30.0, value)
+    return min(36500.0, max(30.0, value))
 
 
 def audit_retention_max_rows() -> int:
@@ -116,7 +116,7 @@ def audit_retention_max_rows() -> int:
         value = int(raw) if raw else DEFAULT_AUDIT_RETENTION_MAX_ROWS
     except ValueError:
         return DEFAULT_AUDIT_RETENTION_MAX_ROWS
-    return max(1000, value)
+    return min(10_000_000, max(1000, value))
 
 
 def sweep_interval_seconds() -> float:
@@ -127,7 +127,7 @@ def sweep_interval_seconds() -> float:
         return _DEFAULT_INTERVAL
     if not math.isfinite(value):
         return _DEFAULT_INTERVAL
-    return max(1.0, value)
+    return min(36500.0, max(1.0, value))
 
 
 class ClaimSweeper:
@@ -144,14 +144,28 @@ class ClaimSweeper:
                           else clamped_duration(
                               interval_seconds, default=_DEFAULT_INTERVAL,
                               low=0.05, high=86400.0))
-        self._batch_limit = max(1, int(batch_limit))
-        self._max_rounds = max(1, int(max_rounds))
+        # Strict ints only: a container crashed construction, bool/
+        # float silently became 1/truncated, and an astronomic
+        # max_rounds looped the destructive purge without bound.
+        self._batch_limit = (max(1, min(10000, batch_limit))
+                             if type(batch_limit) is int
+                             else _BATCH_LIMIT)
+        self._max_rounds = (max(1, min(1000, max_rounds))
+                            if type(max_rounds) is int
+                            else _MAX_ROUNDS)
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._lock = threading.Lock()
         self.last_result: Dict[str, Any] = {}
         self.sweep_count = 0
         self._last_logged_audit_over_cap = 0
+
+    @staticmethod
+    def _rows(value: Any) -> list:
+        # A bare string previously counted as len(chars) purged rows.
+        if not isinstance(value, (list, tuple)):
+            raise TypeError("sweep rows must be a list")
+        return list(value)
 
     def sweep_once(self) -> Dict[str, Any]:
         """扫一轮：限批回收过期 claimed 直到不满批或达轮上限。
@@ -169,8 +183,8 @@ class ClaimSweeper:
         released = 0
         batches = 0
         for _ in range(self._max_rounds):
-            rows = self._service.reconcile_expired_claims(
-                limit=self._batch_limit)
+            rows = self._rows(self._service.reconcile_expired_claims(
+                limit=self._batch_limit))
             batches += 1
             released += len(rows)
             if len(rows) < self._batch_limit:
@@ -180,10 +194,11 @@ class ClaimSweeper:
         if retention_enabled():
             try:
                 for _ in range(self._max_rounds):
-                    rows = self._service.purge_terminal_claims(
-                        retention_days=retention_days(),
-                        max_rows=retention_max_rows(),
-                        limit=self._batch_limit)
+                    rows = self._rows(
+                        self._service.purge_terminal_claims(
+                            retention_days=retention_days(),
+                            max_rows=retention_max_rows(),
+                            limit=self._batch_limit))
                     purged += len(rows)
                     if len(rows) < self._batch_limit:
                         break
@@ -205,19 +220,28 @@ class ClaimSweeper:
                         retention_days=audit_retention_days(),
                         max_rows=audit_retention_max_rows(),
                         limit=self._batch_limit)
-                    audit_purged += len(outcome["purged"])
-                    audit_over_cap = int(outcome["over_cap"])
-                    if len(outcome["purged"]) < self._batch_limit:
+                    if not isinstance(outcome, dict):
+                        raise TypeError("audit purge outcome must be dict")
+                    purged_rows = self._rows(outcome.get("purged"))
+                    from src.common.retention_value import count_or_none
+                    over_cap = count_or_none(outcome.get("over_cap"))
+                    if over_cap is None:
+                        raise TypeError("audit over_cap must be a count")
+                    audit_purged += len(purged_rows)
+                    audit_over_cap = over_cap
+                    if len(purged_rows) < self._batch_limit:
                         break
             except Exception as exc:  # noqa: BLE001 - 不拖垮对账
                 audit_purge_error = type(exc).__name__
                 logger.warning(
                     "audit retention purge failed: %s",
                     audit_purge_error)
+        from src.common.retention_value import count_or_none
+        finalized = count_or_none(
+            self._service.store.count_expired_finalized())
         result = {
             "released": released,
-            "finalized_expired":
-                self._service.store.count_expired_finalized(),
+            "finalized_expired": finalized if finalized is not None else 0,
             "batches": batches,
             "purged": purged,
             "audit_purged": audit_purged,

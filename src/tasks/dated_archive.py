@@ -80,20 +80,28 @@ class DatedArchive:
             raise ValueError("DatedArchive 需要 root 或 default_dir")
 
     def save(self, date_str: str, text: str) -> Path:
+        from src.common.retention_value import archive_segment_or_none
+        segment = archive_segment_or_none(date_str)
+        if segment is None or not isinstance(text, str):
+            raise ValueError("dated archive date/text shape invalid")
         _judge({"phase": "save"}, {})
         self.root.mkdir(parents=True, exist_ok=True)
-        path = self.root / f"{date_str}.md"
+        path = self.root / f"{segment}.md"
         # 整值覆盖原子替换：同日并发重跑不撕裂、读者不见半份报告。
         with exclusive_file_lock(f"{path}.lock", description="按日存档"):
             atomic_write_text(path, text)
         return path
 
     def load(self, date_str: str) -> Optional[str]:
+        from src.common.retention_value import archive_segment_or_none
+        segment = archive_segment_or_none(date_str)
+        if segment is None:
+            raise ValueError("dated archive date shape invalid")
         errors: dict[str, BaseException] = {}
         path: Any = None
         exists: Any = None
         try:
-            path = self.root / f"{date_str}.md"
+            path = self.root / f"{segment}.md"
             exists = bool(path.exists())
         except BaseException as exc:  # noqa: BLE001 - TS selects
             errors["load_probe"] = exc
@@ -145,6 +153,16 @@ class DatedArchive:
         return sorted(stems[index] for index in indices)
 
     def record_run(self, record: Dict[str, Any]) -> Path:
+        if not isinstance(record, dict):
+            raise ValueError("dated archive run record must be a dict")
+        try:
+            line = json.dumps(record, ensure_ascii=False,
+                              allow_nan=False)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                "dated archive run record must be finite JSON") from exc
+        if len(line) > 1_000_000:
+            raise ValueError("dated archive run record too large")
         _judge({"phase": "record_run"}, {})
         self.root.mkdir(parents=True, exist_ok=True)
         path = self.root / "runs.jsonl"
@@ -152,7 +170,7 @@ class DatedArchive:
         # 重写是读全量→过滤→整份覆盖，无锁时并发追加会被覆盖丢行。
         with exclusive_file_lock(f"{path}.lock", description="运行记录"):
             with path.open("a", encoding="utf-8") as handle:
-                handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+                handle.write(line + "\n")
                 handle.flush()
         return path
 
