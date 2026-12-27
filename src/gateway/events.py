@@ -32,7 +32,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from src.common.filter_value import filter_time_window, normalize_filter_text
 from src.kernels.event import (
-    Event, EventScope, get_event_bus, stream_heartbeat_ms,
+    Event, get_event_bus, stream_heartbeat_ms,
 )
 from .display import (
     UserReadableHTTPException,
@@ -49,11 +49,12 @@ router = APIRouter(prefix="/v1/events", tags=["events"])
 
 def _caller(payload) -> tuple[str, bool]:
     """Return ``(subject, is_L0)`` from the verified token."""
-    subject = str(getattr(payload, "sub", "") or "")
+    from src.common.event_value import attribution_id, event_label
+    subject = attribution_id(getattr(payload, "sub", None)) or ""
     metadata = getattr(payload, "metadata", None)
     if not isinstance(metadata, dict):
         metadata = {}
-    return subject, str(metadata.get("scope") or "") == "L0"
+    return subject, event_label(metadata.get("scope")) == "L0"
 
 
 def _belongs_to(event: Event, subject: str) -> bool:
@@ -64,23 +65,33 @@ def _belongs_to(event: Event, subject: str) -> bool:
     their own identity). Everything else is treated as cross-subject and
     withheld unless the caller holds L0.
     """
+    from src.common.event_value import attribution_id, event_label
+    subject = attribution_id(subject)
+    if subject is None:
+        return False
     data = event.data
     if isinstance(data, dict):
         for key in ("principal", "principal_id", "subject", "user_id", "human"):
-            if str(data.get(key) or "") == subject:
+            if attribution_id(data.get(key)) == subject:
                 return True
-    return str(getattr(event, "source", "") or "") == subject
+    return event_label(getattr(event, "source", None)) == subject
 
 
 def _space_member_ok(event: Event, subject: str, sovereign: bool) -> bool:
     """省略 space_id 的实体成员门（十六批）：space-bound 事件非
     sovereign 调用者须本人是该 Space 成员——payload principal 是
     本人（被移出成员）不绕门；无 Space 事件沿既有归属口径。"""
-    if sovereign or not getattr(event, "space_id", None):
+    if sovereign is True:
         return True
+    from src.common.event_value import attribution_id
+    space_id = attribution_id(getattr(event, "space_id", None))
+    if space_id is None:
+        # Tampered/container space attribution never widens: only a
+        # genuinely unattributed event follows the belongs-to rule.
+        return getattr(event, "space_id", None) is None
     from .space_guard import entity_space_member_ok, principal_is_root
     return entity_space_member_ok(
-        subject, event.space_id, is_root=principal_is_root(subject))
+        subject, space_id, is_root=principal_is_root(subject))
 
 
 def _json_safe_judge(method: str, **facts: Any) -> dict[str, Any]:
@@ -204,23 +215,34 @@ def _summarize(event: Event) -> Dict[str, Any]:
     """把一个真实 Event 收缩成前端友好的只读摘要。"""
     from .audit import _redact
 
+    from src.common.event_value import (
+        attribution_id, event_label, priority_or_normal, scope_or_closed,
+        timestamp_or_none,
+    )
     data = event.data if isinstance(event.data, dict) else {}
     outcome = data.get("outcome") or data.get("status")
+    stamp = timestamp_or_none(getattr(event, "timestamp", None))
+    seq = event.seq if isinstance(event.seq, int) \
+        and not isinstance(event.seq, bool) and event.seq >= 0 else 0
     summary = {
-        "id": event.correlation_id,
-        "type": event.type,
-        "source": event.source,
-        "timestamp": event.timestamp.isoformat(),
-        "scope": event.scope.value if isinstance(event.scope, EventScope) else str(event.scope),
-        "priority": event.priority.value if hasattr(event.priority, "value") else str(event.priority),
-        "company_id": event.company_id, "space_id": event.space_id,
-        "agent_id": event.agent_id, "task_id": event.task_id,
-        "seq": event.seq, "cursor": event.cursor,
+        "id": attribution_id(event.correlation_id) or "",
+        "type": event_label(event.type) or "",
+        "source": event_label(event.source) or "",
+        "timestamp": stamp.isoformat() if stamp is not None else "",
+        "scope": scope_or_closed(event.scope),
+        "priority": priority_or_normal(event.priority),
+        "company_id": attribution_id(event.company_id),
+        "space_id": attribution_id(event.space_id),
+        "agent_id": attribution_id(event.agent_id),
+        "task_id": attribution_id(event.task_id),
+        "seq": seq,
+        "cursor": event_label(event.cursor) or "",
         "summary": _event_summary_text(event),
         "data": _redact(_json_safe(event.data)),
     }
     # 界面直接展示派生的标题/状态，不再把 ``type`` 里的英文枚举原样贴出来。
-    summary["display_title"] = event_display_title({"type": event.type, "outcome": outcome})
+    summary["display_title"] = event_display_title(
+        {"type": summary["type"], "outcome": outcome})
     summary["status_label"] = status_label(outcome) if outcome else "已记录"
     return summary
 
@@ -371,10 +393,13 @@ def _visible(event: Event, subject: str, sovereign: bool,
              space_id: Optional[str]) -> bool:
     """Stream/list visibility: space-bound fail-closed; approval events
     only to the sovereign (approval authority), never bypassing the gate."""
+    sovereign = sovereign is True
     if event.is_approval and not sovereign:
         return False
     if space_id:
-        return event.space_id == space_id
+        from src.common.event_value import attribution_id
+        return attribution_id(event.space_id) is not None and \
+            attribution_id(event.space_id) == attribution_id(space_id)
     return sovereign or (_belongs_to(event, subject)
                          and _space_member_ok(event, subject, sovereign))
 

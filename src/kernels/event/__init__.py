@@ -46,21 +46,14 @@ from src.kernels._crosscutting import kernel_action
 
 # --- Ported verbatim-semantics: OpenMausBot event-stream-cursor.ts ---
 def stream_cursor_seq(stream_id, raw):
-    """Seq in a `<stream id>:<seq>` cursor; None if missing/malformed/foreign."""
-    value = raw[0] if isinstance(raw, (list, tuple)) and raw else raw
-    if not value or not isinstance(value, str):
-        return None
-    parts = value.split(":")
-    if len(parts) != 2 or parts[0] != stream_id:
-        return None
-    try:
-        parsed = int(parts[1])
-    except ValueError:
-        return None
-    if str(parsed) != parts[1].lstrip("+") and not (
-            parts[1].isdigit()):
-        return None
-    return parsed if 0 <= parsed <= 9007199254740991 else None
+    """Seq in a `<stream id>:<seq>` cursor; None if missing/malformed/foreign.
+
+    Shape judgement delegates to event_value (ASCII digits only;
+    ``+5``/Unicode digits are not upstream cursor shapes).
+    """
+    from src.common.event_value import cursor_seq
+
+    return cursor_seq(stream_id, raw)
 
 
 def stream_heartbeat_ms(configured):
@@ -117,14 +110,38 @@ class Event:
     stream_id: str = ""
 
     def __post_init__(self):
-        if self.causation_id is None:
-            self.causation_id = self.correlation_id
+        # Shape judgement sole authority event_value: garbage reads
+        # unattributed/empty, never container repr as identity.
+        from src.common.event_value import (
+            attribution_id, event_label, metadata_or_empty,
+            priority_or_normal, scope_or_closed, tags_or_empty,
+            timestamp_or_none,
+        )
+
+        self.type = event_label(self.type) or ""
+        self.source = event_label(self.source) or ""
+        self.metadata = metadata_or_empty(self.metadata)
+        self.tags = tags_or_empty(self.tags)
+        self.scope = EventScope(scope_or_closed(self.scope))
+        self.priority = EventPriority(priority_or_normal(self.priority))
+        stamp = timestamp_or_none(self.timestamp)
+        self.timestamp = stamp if stamp is not None else utc_now()
+        self.correlation_id = attribution_id(self.correlation_id) \
+            or str(uuid.uuid4())
+        self.causation_id = attribution_id(self.causation_id) \
+            or self.correlation_id
         for name in ("company_id", "space_id", "agent_id", "task_id"):
-            if getattr(self, name) is None:
+            judged = attribution_id(getattr(self, name))
+            if judged is None:
                 for src in (self.data, self.metadata):
-                    if isinstance(src, dict) and src.get(name):
-                        setattr(self, name, str(src[name]))
-                        break
+                    if isinstance(src, dict):
+                        judged = attribution_id(src.get(name))
+                        if judged is not None:
+                            break
+            setattr(self, name, judged)
+        self.seq = self.seq if isinstance(self.seq, int) \
+            and not isinstance(self.seq, bool) and self.seq >= 0 else 0
+        self.stream_id = event_label(self.stream_id, 256) or ""
 
     @property
     def cursor(self) -> str:
@@ -135,6 +152,8 @@ class Event:
         # push.approval.* is the PushHub facade channel on this bus
         # (B22); it must not slip past the approval-authority gate by
         # carrying a channel prefix.
+        if not isinstance(self.type, str):
+            return False
         return self.type.startswith("approval.") or \
             self.type.startswith("workflow.approval.") or \
             self.type.startswith("push.approval.")
@@ -149,8 +168,10 @@ class Event:
             causation_id=self.correlation_id,
             scope=self.scope,
             priority=self.priority,
-            metadata=self.metadata.copy(),
-            tags=self.tags.copy(),
+            metadata=dict(self.metadata) if isinstance(
+                self.metadata, dict) else {},
+            tags=set(self.tags) if isinstance(
+                self.tags, (set, list, tuple)) else set(),
             company_id=self.company_id, space_id=self.space_id,
             agent_id=self.agent_id, task_id=self.task_id,
         )
@@ -174,9 +195,48 @@ class Subscription:
     company_id: Optional[str] = None
     approval_authority: bool = False
 
+    def __post_init__(self):
+        # event_value sole authority: flags only true True; garbage
+        # binding/filter deactivates instead of widening to the
+        # trusted system plane (space_id=None semantics).
+        from src.common.event_value import (
+            attribution_id, event_label, only_true, subscription_scope,
+            timestamp_or_none,
+        )
+
+        self.id = attribution_id(self.id) or str(uuid.uuid4())
+        judged_type = event_label(self.event_type)
+        self.event_type = judged_type or ""
+        self.scope = EventScope(subscription_scope(self.scope))
+        self.active = only_true(self.active)
+        self.approval_authority = only_true(self.approval_authority)
+        stamp = timestamp_or_none(self.created_at)
+        self.created_at = stamp if stamp is not None else utc_now()
+        if judged_type is None or not callable(self.handler):
+            self.active = False
+        if self.filters is None:
+            self.filters = {}
+        elif not isinstance(self.filters, dict):
+            self.filters = {}
+            self.active = False
+        if self.correlation_filter is not None:
+            judged = attribution_id(self.correlation_filter)
+            if judged is None:
+                self.active = False
+            self.correlation_filter = judged
+        for name in ("space_id", "company_id"):
+            raw = getattr(self, name)
+            if raw is not None:
+                judged = attribution_id(raw)
+                if judged is None:
+                    self.active = False
+                setattr(self, name, judged)
+
     def matches(self, event: Event) -> bool:
         """Check if event matches this subscription."""
-        if not self.active:
+        if self.active is not True:
+            return False
+        if not isinstance(event, Event):
             return False
         if self.event_type != "*" and self.event_type != event.type:
             return False
@@ -185,12 +245,15 @@ class Subscription:
         if self.company_id is not None and event.company_id != self.company_id:
             return False
         if (self.space_id is not None and event.is_approval
-                and not self.approval_authority):
+                and self.approval_authority is not True):
             return False
 
-        # Scope check: subscription scope must be >= event scope
-        scope_order = {s: i for i, s in enumerate(EventScope)}
-        if scope_order[self.scope] < scope_order[event.scope]:
+        # Scope check: subscription scope must be >= event scope;
+        # tampered garbage scope reads strictest on both sides.
+        from src.common.event_value import scope_or_closed, subscription_scope
+        scope_order = {s.value: i for i, s in enumerate(EventScope)}
+        if scope_order[subscription_scope(self.scope)] < \
+                scope_order[scope_or_closed(event.scope)]:
             return False
 
         # Correlation filter
@@ -198,6 +261,9 @@ class Subscription:
             return False
 
         # Custom filters
+        if not isinstance(self.filters, dict) or \
+                not isinstance(event.metadata, dict):
+            return False
         for key, value in self.filters.items():
             if key not in event.metadata or event.metadata[key] != value:
                 return False
@@ -217,8 +283,10 @@ class DeadLetterEntry:
     ):
         self.event = event
         self.error = error
-        self.subscription_id = subscription_id
-        self.attempt = attempt
+        from src.common.event_value import attribution_id
+        self.subscription_id = attribution_id(subscription_id) or ""
+        self.attempt = attempt if isinstance(attempt, int) \
+            and not isinstance(attempt, bool) and attempt >= 1 else 1
         self.timestamp = utc_now()
         self.resolved = False
 
@@ -233,7 +301,8 @@ class EventBus(Kernel):
         self._evicted_total = 0
         self._subscriptions: Dict[str, List[Subscription]] = defaultdict(list)
         self._event_history: List[Event] = []
-        self._max_history = max(1, int(max_history))
+        from src.common.event_value import max_history_or_default
+        self._max_history = max_history_or_default(max_history)
         # 长跑实测 RSS +24.5MB/h：`_event_history` 有上限，但它旁边的
         # `_correlation_index` 没有——每条事件都按 correlation_id 再挂一份强引用，
         # 历史被裁掉后旧 Event（含 payload）仍被索引钉住，等于"只增不删"。
@@ -266,6 +335,14 @@ class EventBus(Kernel):
         only flipped a flag and kept delivering to subscribers, so "paused" was
         a label rather than a behaviour.
         """
+        # Entry judgement (event_value): garbage refused neutrally
+        # before any seq/history state moves; tampered fields are
+        # re-judged so container repr never rides attribution.
+        if not isinstance(event, Event):
+            raise ValueError("invalid event")
+        event.__post_init__()
+        if not event.type:
+            raise ValueError("invalid event")
         with self._lock:
             if not is_servable(self):
                 self._append_dead_letter(
@@ -350,6 +427,9 @@ class EventBus(Kernel):
         approval_authority: bool = False,
     ) -> str:
         """Subscribe to events. Returns subscription ID."""
+        from src.common.event_value import event_label
+        if event_label(event_type) is None or not callable(handler):
+            raise ValueError("invalid subscription")
         sub = Subscription(
             id=str(uuid.uuid4()),
             event_type=event_type,
@@ -367,6 +447,10 @@ class EventBus(Kernel):
     @kernel_action("event.unsubscribe")
     def unsubscribe(self, subscription_id: str) -> bool:
         """Unsubscribe by ID."""
+        from src.common.event_value import attribution_id
+        subscription_id = attribution_id(subscription_id)
+        if subscription_id is None:
+            return False
         with self._lock:
             for event_type, subs in self._subscriptions.items():
                 for i, sub in enumerate(subs):
@@ -377,6 +461,11 @@ class EventBus(Kernel):
 
     def get_subscriptions(self, event_type: Optional[str] = None) -> List[Subscription]:
         """Get all subscriptions, optionally filtered by event type."""
+        from src.common.event_value import event_label
+        if event_type is not None:
+            event_type = event_label(event_type)
+            if event_type is None:
+                return []
         with self._lock:
             if event_type:
                 return list(self._subscriptions.get(event_type, []))
@@ -393,21 +482,45 @@ class EventBus(Kernel):
         limit: int = 100
     ) -> List[Event]:
         """Get event history with filters."""
+        from src.common.event_value import (
+            attribution_id, event_label, history_limit, timestamp_or_none,
+        )
+        limit = history_limit(limit)
+        if limit == 0:
+            return []
+        if correlation_id is not None:
+            correlation_id = attribution_id(correlation_id)
+            if correlation_id is None:
+                return []
+        if event_type is not None:
+            event_type = event_label(event_type)
+            if event_type is None:
+                return []
+        if since is not None:
+            since = timestamp_or_none(since)
+            if since is None:
+                return []
         with self._lock:
             if correlation_id:
-                events = self._correlation_index.get(correlation_id, [])
+                events = list(self._correlation_index.get(correlation_id, []))
             else:
-                events = self._event_history
+                events = list(self._event_history)
 
             if event_type:
                 events = [e for e in events if e.type == event_type]
             if since:
-                events = [e for e in events if e.timestamp >= since]
+                events = [e for e in events
+                          if timestamp_or_none(e.timestamp) is not None
+                          and timestamp_or_none(e.timestamp) >= since]
 
             return events[-limit:]
 
     def get_correlation_chain(self, correlation_id: str) -> List[Event]:
         """Get full event chain for a correlation ID."""
+        from src.common.event_value import attribution_id
+        correlation_id = attribution_id(correlation_id)
+        if correlation_id is None:
+            return []
         with self._lock:
             return list(self._correlation_index.get(correlation_id, []))
 
@@ -419,11 +532,22 @@ class EventBus(Kernel):
                 return list(self._event_history)
             return [e for e in self._event_history if e.seq > seq]
 
-    def pin_event(self, key: str, event: Event) -> None:
-        """Pin ``event`` as the latest for ``key`` (snapshot replay)."""
+    def pin_event(self, key: str, event: Event) -> bool:
+        """Pin ``event`` as the latest for ``key`` (snapshot replay).
+
+        Garbage key/event refused (False); pinned slots bounded,
+        oldest evicted (event_value MAX_PINNED).
+        """
+        from src.common.event_value import MAX_PINNED, pin_key
+        judged = pin_key(key)
+        if judged is None or not isinstance(event, Event):
+            return False
         with self._lock:
-            self._pinned.pop(str(key), None)
-            self._pinned[str(key)] = event
+            self._pinned.pop(judged, None)
+            self._pinned[judged] = event
+            while len(self._pinned) > MAX_PINNED:
+                self._pinned.pop(next(iter(self._pinned)))
+        return True
 
     def pinned_events(self) -> List[Event]:
         """All pinned latest events, oldest pin first."""
@@ -433,8 +557,9 @@ class EventBus(Kernel):
     def get_dead_letters(self, unresolved_only: bool = True) -> List[DeadLetterEntry]:
         """Get dead letter events."""
         with self._lock:
-            if unresolved_only:
-                return [dl for dl in self._dead_letters if not dl.resolved]
+            if unresolved_only is True:
+                return [dl for dl in self._dead_letters
+                        if dl.resolved is not True]
             return list(self._dead_letters)
 
     @kernel_action("event.retry_dead_letter")
@@ -450,10 +575,14 @@ class EventBus(Kernel):
         NOT mark it resolved). Only when no new failure was recorded do we
         consider the re-dispatch successful.
         """
+        if isinstance(index, bool) or not isinstance(index, int):
+            return False
         with self._lock:
             if 0 <= index < len(self._dead_letters):
                 dl = self._dead_letters[index]
-                dl.attempt += 1
+                dl.attempt = dl.attempt + 1 if isinstance(
+                    dl.attempt, int) and not isinstance(
+                    dl.attempt, bool) and dl.attempt >= 1 else 1
                 before = len(self._dead_letters)
                 try:
                     self.publish(dl.event)
@@ -485,7 +614,7 @@ class EventBus(Kernel):
                 "subscription_types": len(self._subscriptions),
                 "event_history_size": len(self._event_history),
                 "dead_letters_total": len(self._dead_letters),
-                "dead_letters_unresolved": len([dl for dl in self._dead_letters if not dl.resolved]),
+                "dead_letters_unresolved": len([dl for dl in self._dead_letters if dl.resolved is not True]),
                 "correlation_chains": len(self._correlation_index),
                 "stream_id": self.stream_id,
                 "last_seq": self._seq,

@@ -47,34 +47,42 @@ def reconnect_backoff_ms(attempt: int, *, base_ms: int = 500,
 
 
 def validate_envelope(raw: Any) -> Dict[str, Any]:
+    from src.common.event_value import attribution_id, event_label
+
     if not isinstance(raw, dict):
         raise SignalRejected("not_object")
-    topic = raw.get("topic")
-    if not isinstance(topic, str) or not _TOPIC_RE.match(topic):
+    topic = event_label(raw.get("topic"), 256)
+    if topic is None or not _TOPIC_RE.match(topic):
         raise SignalRejected("bad_topic")
     if topic.startswith(("approval.", "workflow.approval.", "push.approval.")):
         # Approval events are minted server-side only; a child process
         # must never inject one past the approval-authority gate.
         raise SignalRejected("approval_topic_forbidden")
     payload = raw.get("payload", {})
-    if not isinstance(payload, dict):
+    if not isinstance(payload, dict) or not all(
+            isinstance(k, str) for k in payload):
         raise SignalRejected("payload_not_object")
     try:
-        encoded = json.dumps(payload, ensure_ascii=False,
+        encoded = json.dumps(payload, ensure_ascii=False, allow_nan=False,
                              separators=(",", ":")).encode("utf-8")
     except (TypeError, ValueError):
         raise SignalRejected("payload_not_json")
     if len(encoded) > MAX_PAYLOAD_BYTES:
         raise SignalRejected("payload_too_large")
-    source = raw.get("source")
-    if not isinstance(source, str) or not source.strip():
+    source = event_label(raw.get("source"), 256)
+    if source is None:
         raise SignalRejected("bad_source")
     priority = raw.get("priority", "normal")
-    if priority not in _PRIORITIES:
+    if not isinstance(priority, str) or priority not in _PRIORITIES:
         raise SignalRejected("bad_priority")
-    return {"topic": topic, "payload": payload, "source": source.strip(),
+    correlation_id = raw.get("correlation_id")
+    if correlation_id is not None:
+        correlation_id = attribution_id(correlation_id)
+        if correlation_id is None:
+            raise SignalRejected("bad_correlation")
+    return {"topic": topic, "payload": payload, "source": source,
             "priority": priority,
-            "correlation_id": raw.get("correlation_id")}
+            "correlation_id": correlation_id}
 
 
 def ingest_signal(bus, raw: Any, *, expected_space_id: Optional[str] = None) -> str:
@@ -84,16 +92,21 @@ def ingest_signal(bus, raw: Any, *, expected_space_id: Optional[str] = None) -> 
     envelope payload's space_id must match it (host value wins,
     child value never trusted to widen scope).
     """
+    from src.common.event_value import attribution_id
+
     env = validate_envelope(raw)
     payload = dict(env["payload"])
     if expected_space_id is not None:
+        expected_space_id = attribution_id(expected_space_id)
+        if expected_space_id is None:
+            raise SignalRejected("bad_space")
         claimed = payload.get("space_id")
-        if claimed is not None and str(claimed) != str(expected_space_id):
+        if claimed is not None and attribution_id(claimed) != expected_space_id:
             raise SignalRejected("space_mismatch")
         payload["space_id"] = expected_space_id
     event = Event(type=env["topic"], source=env["source"], data=payload,
                   priority=_PRIORITIES[env["priority"]])
     if env["correlation_id"]:
-        event.correlation_id = str(env["correlation_id"])
+        event.correlation_id = env["correlation_id"]
         event.causation_id = event.correlation_id
     return bus.publish(event)

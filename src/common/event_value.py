@@ -1,0 +1,148 @@
+"""事件形状判定唯一权威（event-check 2026-12-27）。
+
+探针实证的残留缺陷：history limit 0/负数返回全量、垃圾
+max_history 崩或无界；容器归属以 repr 骑行 space 身份、容器
+type 崩 is_approval、裸串 metadata/tags 崩；``approval_authority
+="false"`` 真值放行审批事件、``active="false"`` 照投递、垃圾
+scope 崩 matches；publish 非 Event/容器 type 半路崩留部分状态；
+cursor 收 ``+5``/Unicode 数字、pin 容器 key repr 且无界、retry
+浮点下标崩；信封 priority 容器崩、correlation 容器骑行、NaN
+载荷照收；网关空主体归属全真、容器 sub/scope 以 repr 上屏。
+
+本模块只判形状：垃圾读无信号/拒绝，绝不证明归属、绝不放行
+审批、绝不把容器 repr 写进事件/前端。
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+MAX_LABEL = 512
+MAX_ID = 256
+MAX_TAGS = 64
+MAX_HISTORY = 100000
+DEFAULT_HISTORY = 10000
+MAX_PINNED = 1024
+MAX_CURSOR_SEQ = 9007199254740991
+SCOPES = ("L0", "L1", "L2", "L3", "L4", "L5", "L6", "L7")
+PRIORITIES = ("low", "normal", "high", "critical")
+
+__all__ = [
+    "DEFAULT_HISTORY", "MAX_CURSOR_SEQ", "MAX_HISTORY", "MAX_ID",
+    "MAX_LABEL", "MAX_PINNED", "MAX_TAGS", "PRIORITIES", "SCOPES",
+    "attribution_id", "cursor_seq", "event_label", "history_limit",
+    "max_history_or_default", "metadata_or_empty", "only_true",
+    "pin_key", "priority_or_normal", "scope_or_closed",
+    "subscription_scope", "tags_or_empty", "timestamp_or_none",
+]
+
+
+def event_label(raw: Any, max_len: int = MAX_LABEL) -> Optional[str]:
+    """真文本标签：strip 后非空、有界、无控制符，否则 None。"""
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not text or len(text) > max_len:
+        return None
+    if any(ord(c) < 32 or ord(c) == 127 for c in text):
+        return None
+    return text
+
+
+def attribution_id(raw: Any) -> Optional[str]:
+    """归属 ID：真文本/真 int 有界，容器/bool 读无归属。"""
+    if isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        raw = str(raw)
+    return event_label(raw, MAX_ID)
+
+
+def only_true(raw: Any) -> bool:
+    """旗标只认真 True（"false" 字符串绝不放行）。"""
+    return raw is True
+
+
+def scope_or_closed(raw: Any) -> str:
+    """事件 scope：合法枚举/标签原样，垃圾读 L7（最严，不扩散）。"""
+    value = getattr(raw, "value", raw)
+    return value if value in SCOPES else "L7"
+
+
+def subscription_scope(raw: Any) -> str:
+    """订阅 scope：合法原样，垃圾读 L0（最严，少收）。"""
+    value = getattr(raw, "value", raw)
+    return value if value in SCOPES else "L0"
+
+
+def priority_or_normal(raw: Any) -> str:
+    value = getattr(raw, "value", raw)
+    return value if value in PRIORITIES else "normal"
+
+
+def metadata_or_empty(raw: Any) -> dict:
+    return dict(raw) if isinstance(raw, dict) else {}
+
+
+def tags_or_empty(raw: Any) -> set:
+    """tags 只收真标签集合/序列，裸串绝不逐字拆。"""
+    if not isinstance(raw, (set, list, tuple)):
+        return set()
+    out = set()
+    for item in raw:
+        label = event_label(item, MAX_ID)
+        if label is not None:
+            out.add(label)
+        if len(out) >= MAX_TAGS:
+            break
+    return out
+
+
+def timestamp_or_none(raw: Any) -> Optional[datetime]:
+    """真 datetime 归一 naive UTC（与 utc_now 口径一致）。"""
+    if not isinstance(raw, datetime):
+        return None
+    if raw.tzinfo is not None:
+        return raw.astimezone(timezone.utc).replace(tzinfo=None)
+    return raw
+
+
+def history_limit(raw: Any) -> int:
+    """history limit：真 int 钳 [0, MAX_HISTORY]，垃圾读 0 不全量。"""
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        return 0
+    return max(0, min(raw, MAX_HISTORY))
+
+
+def max_history_or_default(raw: Any) -> int:
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        return DEFAULT_HISTORY
+    return max(1, min(raw, MAX_HISTORY))
+
+
+def cursor_seq(stream_id: Any, raw: Any) -> Optional[int]:
+    """`<stream>:<seq>` 游标：seq 只认 ASCII 数字有界。"""
+    value = raw[0] if isinstance(raw, (list, tuple)) and raw else raw
+    stream = event_label(stream_id, MAX_ID)
+    if stream is None or not isinstance(value, str) or not value:
+        return None
+    parts = value.split(":")
+    if len(parts) != 2 or parts[0] != stream:
+        return None
+    digits = parts[1]
+    if not digits or len(digits) > 16 or not all(
+            "0" <= c <= "9" for c in digits):
+        return None
+    parsed = int(digits)
+    return parsed if parsed <= MAX_CURSOR_SEQ else None
+
+
+def pin_key(raw: Any) -> Optional[str]:
+    """pin key：真文本有界（允许 \\x00 分隔符既有口径）。"""
+    if not isinstance(raw, str):
+        return None
+    if not raw or len(raw) > MAX_LABEL:
+        return None
+    if any((ord(c) < 32 and c != "\x00") or ord(c) == 127 for c in raw):
+        return None
+    return raw
