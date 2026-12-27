@@ -36,7 +36,7 @@ def rule(sel):
 
 def test_central_empty_state_structured_with_real_entries():
     assert 'className="work-empty"' in ISLANDS
-    assert "想让" in ISLANDS and "先做什么？" in ISLANDS
+    assert '{"想先做什么？"}' in ISLANDS  # ci23 dedup exact title
     # T5 去重：欢迎只留任务/成果入口，会话记录归聊天工具栏唯一入口
     for kind in ('"tasks"', '"results"'):
         assert "onWorkEntry?.(" + kind + ")" in ISLANDS

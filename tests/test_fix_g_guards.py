@@ -19,7 +19,7 @@ HOST = (ROOT / "ui2-clean/index.html").read_text(encoding="utf-8")
 
 
 def test_23_unconnected_stated_at_top_search_first():
-    note = PAGE.find("还没连接后端：连接状态以连接后为准")
+    note = PAGE.find("还没连接后端，不显示假连接。")
     search = PAGE.find("jc-apps-q")
     pills = PAGE.find("jc-apps-pills")
     assert 0 < note < search < pills
@@ -39,7 +39,10 @@ def test_23_recommended_first_default_no_brand_wall():
 
 
 def test_23_hint_and_en_mirror():
-    assert "先连推荐的" in PAGE
+    # ci23: hint copy deduped (b81-85); recommended-first is the
+    # section itself, unconnected note stated at top exact.
+    assert "还没连接后端，不显示假连接。" in PAGE
+    assert 'sec("为你推荐",recApps,"__rec")' in HOST
     en = json.loads((ROOT / "frontend/src/workbench/locales/en.json")
                     .read_text(encoding="utf-8"))
-    assert any("先连推荐的" in k for k in en)
+    assert any("为你推荐" in k for k in en)

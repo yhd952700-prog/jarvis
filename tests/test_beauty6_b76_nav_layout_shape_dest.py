@@ -44,7 +44,7 @@ def test_layout_centre_lead_hierarchy():
     css = _b76()
     assert ".app{grid-template-columns:248px minmax(0,1fr)}" in css
     assert "#view-chat.on{grid-template-columns:minmax(0,1fr) 320px}" in css
-    assert ".page h2{font-size:var(--fs-24);font-weight:700}" in css
+    assert ".page h2{font-size:var(--fs-24);font-weight:var(--fw-bold)}" in css
     assert ".page .sub{color:var(--ink3);font-size:var(--fs-13)}" in css
     assert ".page .cards{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}" in css
 
@@ -58,6 +58,6 @@ def test_shape_one_family():
 
 def test_destination_breadcrumb_highlight():
     css = _b76()
-    assert "#menuPop .nav button.on{background:var(--surface-selected);color:var(--ink);font-weight:600}" in css
-    assert ".jc-crumb-path b{color:var(--ink);font-weight:600}" in css
+    assert "#menuPop .nav button.on{background:var(--surface-selected);color:var(--ink);font-weight:var(--fw-med)}" in css
+    assert ".jc-crumb-path b{color:var(--ink);font-weight:var(--fw-med)}" in css
     assert ".jc-crumb-path a{color:var(--ink3);text-decoration:none}" in css

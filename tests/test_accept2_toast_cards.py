@@ -28,11 +28,12 @@ def test_toast_click_through_and_capped():
 
 
 def test_toast_avoids_bottom_controls_dynamically():
-    # 清理版等强重定向：旧 toastPlace() 动态抬升与 bottom:84px 基线+
-    # 后置覆盖双规则已收敛为单条顶部锚定规则，结构上不压 composer/
-    # 底部按钮/弹窗脚。钉死：.toast 规则恰好两条（基线+手机限宽）、
+    # ci23 exact re-lock: b83 toast rules added (bottom:96px/top:auto)
+    # on top of the top-anchored base; count pinned at five, no sixth.
     # 基线 top:18px/bottom:auto、全文件无 bottom:84px 复活。
-    assert SRC.count(".toast{") == 3
+    assert SRC.count(".toast{") == 5  # +b83 bottom/inflow-era rules
+    assert ".toast{bottom:96px;max-width:calc(100vw - 32px);box-sizing:border-box}" in SRC
+    assert ".toast{top:auto}" in SRC
     assert ".toast{position:fixed;left:50%;top:calc(var(--ctl-lg) + var(--sp-8));bottom:auto" in SRC
     assert ";bottom:84px" not in SRC.split(".toast{",1)[1].split("}",1)[0]
     assert "body.mobile .toast{max-width:min(var(--win-sm),calc(100vw - 32px))}" in SRC

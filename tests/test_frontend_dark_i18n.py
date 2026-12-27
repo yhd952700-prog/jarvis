@@ -18,10 +18,12 @@ PKG = json.loads((ROOT / "frontend/package.json").read_text(encoding="utf-8"))
 
 
 def test_dark_theme_optional_default_light():
+    # b84定版 supersedes default-light: default follows system.
     assert 'html[data-theme="dark"]' in HOST
     assert "color-scheme:dark" in HOST
-    # Early-apply reads stored pref only; no stored pref = light default.
-    assert 'localStorage.getItem("jarvis-theme")==="dark"' in HOST
+    assert '_t==="dark"||((_t==="system"||!_t)&&_mq.matches)' in HOST
+    assert '<option value="system">跟随系统</option>' in SETTINGS
+    assert 'value={p.theme || "system"}' in SETTINGS
     assert 'onPref("jarvis-theme"' in SETTINGS
     assert "深色外观未接通" not in SETTINGS
     assert "暂不可切换" not in SETTINGS

@@ -22,9 +22,9 @@ EN = json.loads((ROOT / "frontend/src/workbench/locales/en.json")
 
 
 def test_24_theme_desc_mentions_follow_system():
-    assert "也可跟随系统自动切换" in SETTINGS
+    assert "默认跟随系统自动切换，也可固定浅色或深色" in SETTINGS  # b84 default-system
     assert "浅色为默认形态，深色为可选外观" not in SETTINGS
-    assert any("跟随系统自动切换" in k for k in EN)
+    assert EN["默认跟随系统自动切换，也可固定浅色或深色"]
 
 
 def test_25_notify_row_real_settings_no_misplaced_buttons():
