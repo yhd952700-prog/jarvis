@@ -353,6 +353,13 @@ def _row_verified(row: sqlite3.Row) -> Optional[str]:
     return str(value) if value else None
 
 
+def _clean_id(value: Any) -> Optional[str]:
+    """Caller/stored model id: bounded label or None, never repr."""
+    from src.common.catalog_value import label_or_none
+
+    return label_or_none(value, 64)
+
+
 def _visible(owner: str, visible_to: Optional[Sequence[str]], allow_unowned: bool) -> bool:
     """Key 可见性：``visible_to=None`` 表示进程内部调用，不设限。
 
@@ -1032,18 +1039,33 @@ class ModelConfigStore:
     # 读
     # ------------------------------------------------------------------ #
     def _row_to_public(self, row: sqlite3.Row) -> Dict[str, Any]:
+        # Stock-shape judgement (config-check-b 20261226): stored
+        # "false"/garbage never reads enabled/default, a stored
+        # javascript:/credential base_url never rides to the UI,
+        # garbage timeout reads the safe default, containers
+        # never repr. Shapes via src.common.catalog_value.
+        from src.common.catalog_value import (
+            base_url_or_none,
+            enabled_or_false,
+            label_or_empty,
+            timeout_or_none,
+        )
+
+        provider = label_or_empty(row["provider"], 64)
+        base_url = base_url_or_none(row["base_url"]) or None
+        timeout = timeout_or_none(row["timeout"])
         return {
-            "id": row["id"],
-            "name": row["name"],
-            "provider": row["provider"],
-            "model": row["model"],
-            "base_url": row["base_url"],
+            "id": label_or_empty(row["id"], 64),
+            "name": label_or_empty(row["name"], 64),
+            "provider": provider,
+            "model": label_or_empty(row["model"], 128),
+            "base_url": base_url,
             # 真实厂商（由 provider 协议名 + base_url 推断），只供展示/日志。
-            "vendor": vendor_for(row["provider"], row["base_url"]),
+            "vendor": vendor_for(provider, base_url),
             "owner_principal": _row_owner(row),
-            "timeout": row["timeout"],
-            "is_default": bool(row["is_default"]),
-            "enabled": bool(row["enabled"]),
+            "timeout": timeout if timeout is not None else 120.0,
+            "is_default": enabled_or_false(row["is_default"]),
+            "enabled": enabled_or_false(row["enabled"]),
             #: 是否通过过「测试连接」：只有 True 才允许显式设为默认。
             "verified": bool(_row_verified(row)),
             "last_verified_at": _row_verified(row),
@@ -1051,8 +1073,8 @@ class ModelConfigStore:
             # missing: 未填写；ok: 可读；needs_reentry: 材料在但解不开。
             "api_key_status": "missing" if not self._has_credential(row) else "ok",
             "api_key_masked": None,
-            "created_at": row["created_at"],
-            "updated_at": row["updated_at"],
+            "created_at": label_or_empty(row["created_at"], 64),
+            "updated_at": label_or_empty(row["updated_at"], 64),
         }
 
     @staticmethod
@@ -1103,13 +1125,14 @@ class ModelConfigStore:
         return out
 
     def get_public(self, model_id: str) -> Dict[str, Any]:
+        model_id = _clean_id(model_id) or ""
         with self._lock:
             conn = self._connect()
             row = conn.execute(
                 "SELECT * FROM ai_model_configs WHERE id = ?", (model_id,)
             ).fetchone()
         if row is None:
-            raise ModelConfigError(404, f"模型配置不存在：{model_id}")
+            raise ModelConfigError(404, "模型配置不存在")
         item = self._row_to_public(row)
         item["api_key_masked"], item["api_key_status"] = self._masked_from_cipher(self, row)
         return item
@@ -1134,9 +1157,14 @@ class ModelConfigStore:
                 "SELECT * FROM ai_model_configs WHERE enabled = 1 "
                 "ORDER BY is_default DESC, updated_at DESC"
             ).fetchall()
+        from src.common.catalog_value import enabled_or_false, label_or_empty
+
+        rows.sort(key=lambda r: (enabled_or_false(r["is_default"]),
+                                 label_or_empty(r["updated_at"], 64)),
+                  reverse=True)
         for row in rows:
             if _visible(_row_owner(row), visible_to, allow_unowned):
-                return row["id"]
+                return label_or_empty(row["id"], 64) or None
         return None
 
     def _limit_block(
@@ -1180,6 +1208,10 @@ class ModelConfigStore:
           必须用同一套归属口径（Key 不共用，没有任何授权能打开别人的 Key）。
         禁用（``enabled=0``）的模型不参与解析。
         """
+        if model_id is not None:
+            model_id = _clean_id(model_id)
+            if model_id is None:
+                return None
         with self._lock:
             if not self._store_exists():
                 return None
@@ -1224,14 +1256,18 @@ class ModelConfigStore:
             block = self._limit_block(row["id"], row["model"])
             if block is not None:
                 raise ModelConfigError(403, block["detail"], code=block["code"])
+        public = self._row_to_public(row)
+        if (public["provider"] not in SUPPORTED_PROVIDERS
+                or not public["model"] or not public["enabled"]):
+            return None
         return {
-            "id": row["id"],
-            "name": row["name"],
-            "provider": row["provider"],
-            "model": row["model"],
-            "base_url": row["base_url"],
+            "id": public["id"],
+            "name": public["name"],
+            "provider": public["provider"],
+            "model": public["model"],
+            "base_url": public["base_url"],
             "owner_principal": owner,
-            "timeout": row["timeout"],
+            "timeout": public["timeout"],
             "api_key": self._read_credential(row),
         }
 
@@ -1249,7 +1285,10 @@ class ModelConfigStore:
         self, owners: Optional[Sequence[str]] = None
     ) -> List[Dict[str, Any]]:
         """导出模型配置行（不带凭证材料）；``owners`` 限定归属。"""
-        allowed = set(owners) if owners is not None else None
+        from src.common.catalog_value import principals_or_empty
+
+        allowed = (principals_or_empty(owners)
+                   if owners is not None else None)
         with self._lock:
             rows = self._connect().execute(
                 "SELECT * FROM ai_model_configs"
@@ -1263,29 +1302,67 @@ class ModelConfigStore:
         return exported
 
     def import_encrypted_rows(self, rows: List[Dict[str, Any]]) -> int:
-        """恢复模型配置行；只写密文，不触碰明文。返回成功条数。"""
+        """恢复模型配置行；只写密文，不触碰明文。返回成功条数。
+
+        Row judgement (config-check-b 20261226): backup rows pass
+        the same write-surface judgement as create/update --
+        unsupported provider, javascript:/credential base_url,
+        garbage timeout and written "false" flags skip the row
+        instead of landing as an enabled default. Extra keys
+        (approval_id etc.) never enter the table.
+        """
+        if not isinstance(rows, (list, tuple)):
+            return 0
+        from src.common.catalog_value import label_or_none
+
         written = 0
         with self._lock:
             connection = self._connect()
-            for row in rows or []:
-                if not isinstance(row, dict) or not row.get("id"):
+            for row in rows:
+                if not isinstance(row, dict):
                     continue
-                values = [row.get(key) for key in self._BACKUP_COLUMNS]
+                model_id = _clean_id(row.get("id"))
+                if model_id is None:
+                    continue
+                try:
+                    judged = self._validate(
+                        {"name": row.get("name"),
+                         "provider": row.get("provider"),
+                         "model": row.get("model"),
+                         "base_url": row.get("base_url"),
+                         "timeout": (120.0 if row.get("timeout") is None
+                                     else row.get("timeout")),
+                         "enabled": row.get("enabled"),
+                         "is_default": row.get("is_default"),
+                         "owner_principal": row.get("owner_principal")},
+                        require_key=False)
+                except ModelConfigError:
+                    continue
+                enabled = judged.get("enabled", True)
+                is_default = bool(judged.get("is_default")) and enabled
+                created = label_or_none(row.get("created_at"), 64) or _now_iso()
+                updated = label_or_none(row.get("updated_at"), 64) or created
+                values = [model_id, judged["name"], judged["provider"],
+                          judged["model"], judged["base_url"],
+                          judged.get("owner_principal", ""),
+                          judged["timeout"], 1 if is_default else 0,
+                          1 if enabled else 0, created, updated]
                 # 旧包行可能带 api_key_enc：本机能解开才迁入 vault，
                 # 解不开降级为"配置保留、Key 待重填"，不阻断其它功能。
                 ref = None
                 encrypted_key = row.get("api_key_enc")
-                if encrypted_key:
+                if isinstance(encrypted_key, str) and encrypted_key:
                     try:
-                        plain = self._decrypt_secret(
-                            str(row.get("id")), encrypted_key)
-                        if plain:
-                            ref = self._store_credential(
-                                str(row.get("id")), plain)
+                        plain = self._decrypt_secret(model_id, encrypted_key)
+                        if plain and not is_masked_placeholder(plain):
+                            ref = self._store_credential(model_id, plain)
                     except Exception:  # noqa: BLE001 - 解不开＝不是本机密钥
                         ref = None
                 columns = list(self._BACKUP_COLUMNS) + ["credential_ref"]
                 try:
+                    if is_default:
+                        connection.execute(
+                            "UPDATE ai_model_configs SET is_default = 0")
                     connection.execute(
                         "INSERT OR REPLACE INTO ai_model_configs ("
                         + ", ".join(columns) + ") VALUES ("
@@ -1294,7 +1371,7 @@ class ModelConfigStore:
                     )
                     written += 1
                 except sqlite3.Error as exc:
-                    logger.warning("could not restore model row %s: %s", row.get("id"), exc)
+                    logger.warning("could not restore model row %s: %s", model_id, exc)
             connection.commit()
         return written
 
@@ -1318,15 +1395,17 @@ class ModelConfigStore:
         做到"原来的 Key 还能用"。
         """
         secrets: Dict[str, str] = {}
-        for row in rows or []:
+        if not isinstance(rows, (list, tuple)):
+            return secrets
+        for row in rows:
             if not isinstance(row, dict):
                 continue
-            model_id = str(row.get("id") or "")
+            model_id = _clean_id(row.get("id")) or ""
             if not model_id:
                 continue
             try:
                 plain = self._vault_store().get(self._ref_for(model_id))
-                if not plain and row.get("api_key_enc"):
+                if not plain and isinstance(row.get("api_key_enc"), str):
                     plain = self._decrypt_secret(
                         model_id, row.get("api_key_enc"))
             except Exception as exc:  # noqa: BLE001 - 单行失败不阻断整包
@@ -1337,24 +1416,40 @@ class ModelConfigStore:
         return secrets
 
     def import_plaintext_secrets(self, secrets: Any) -> int:
-        """用本机主密钥重新加密导入的 Key；返回成功更新条数。"""
+        """用本机主密钥重新加密导入的 Key；返回成功更新条数。
+
+        Masked placeholders / whitespace garbage / unknown ids
+        never overwrite or orphan a credential (config-check-b).
+        """
         if not isinstance(secrets, dict) or not secrets:
             return 0
         written = 0
         with self._lock:
             connection = self._connect()
-            for model_id, secret in secrets.items():
-                if not model_id or not isinstance(secret, str) or not secret:
+            for raw_id, secret in secrets.items():
+                model_id = _clean_id(raw_id)
+                if model_id is None or is_masked_placeholder(secret):
                     continue
                 try:
-                    ref = self._store_credential(str(model_id), secret)
+                    plain = normalize_api_key(secret)
+                except ApiKeyFormatError:
+                    continue
+                if not plain:
+                    continue
+                exists = connection.execute(
+                    "SELECT 1 FROM ai_model_configs WHERE id = ?",
+                    (model_id,)).fetchone()
+                if exists is None:
+                    continue
+                try:
+                    ref = self._store_credential(model_id, plain)
                     cols = {r[1] for r in connection.execute(
                         "PRAGMA table_info(ai_model_configs)")}
                     clear = ", api_key_enc = NULL" if "api_key_enc" in cols else ""
                     cursor = connection.execute(
                         "UPDATE ai_model_configs SET credential_ref = ?"
                         + clear + " WHERE id = ?",
-                        (ref, str(model_id)),
+                        (ref, model_id),
                     )
                     written += int(cursor.rowcount or 0)
                 except Exception as exc:  # noqa: BLE001 - 单行失败不阻断整包
@@ -1504,10 +1599,16 @@ class ModelConfigStore:
             )
         with self._lock:
             conn = self._connect()
+            if conn.execute(
+                    "SELECT 1 FROM ai_model_configs WHERE name = ?",
+                    (judged["name"],)).fetchone():
+                raise ModelConfigError(409, "同名的模型配置已存在")
             has_default = conn.execute(
                 "SELECT 1 FROM ai_model_configs WHERE is_default = 1 AND enabled = 1 LIMIT 1"
             ).fetchone()
-            is_default = 0 if has_default else 1
+            # A disabled first model must not occupy the default slot.
+            is_default = 0 if (has_default
+                               or not judged.get("enabled", True)) else 1
             credential_ref = None
             raw_key = normalize_api_key(payload.get("api_key"))
             if raw_key and not is_masked_placeholder(raw_key):
@@ -1538,9 +1639,19 @@ class ModelConfigStore:
                 conn.commit()
             except sqlite3.IntegrityError as exc:
                 conn.rollback()
+                if credential_ref:
+                    try:
+                        self._vault_store().delete(credential_ref)
+                    except Exception:  # noqa: BLE001
+                        pass
                 raise ModelConfigError(409, "同名的模型配置已存在") from exc
             except sqlite3.OperationalError as exc:
                 conn.rollback()
+                if credential_ref:
+                    try:
+                        self._vault_store().delete(credential_ref)
+                    except Exception:  # noqa: BLE001
+                        pass
                 raise self._storage_error(exc) from exc
         self._audit("ai.model_config.create", actor, model_id, {**payload, "owner": owner})
         return self.get_public(model_id)
@@ -1591,6 +1702,11 @@ class ModelConfigStore:
                     "该模型还没有测试通过，不能设为默认："
                     "请先点「测试连接」，通过后再设为默认。",
                 )
+            if conn.execute(
+                    "SELECT 1 FROM ai_model_configs "
+                    "WHERE name = ? AND id != ?",
+                    (judged["name"], model_id)).fetchone():
+                raise ModelConfigError(409, "同名的模型配置已存在")
             sets = [
                 "name = ?",
                 "provider = ?",
@@ -1662,7 +1778,9 @@ class ModelConfigStore:
                 conn.rollback()
                 raise self._storage_error(exc) from exc
             promoted = None
-            if row and row["is_default"]:
+            from src.common.catalog_value import enabled_or_false
+
+            if row and enabled_or_false(row["is_default"]):
                 nxt = conn.execute(
                     "SELECT id FROM ai_model_configs WHERE enabled = 1 "
                     "ORDER BY created_at ASC LIMIT 1"
@@ -1699,6 +1817,10 @@ class ModelConfigStore:
         allow_unowned: bool = False,
     ) -> Dict[str, Any]:
         current = self.get_public(model_id)
+        if visible_to is not None and not _visible(
+                current["owner_principal"], visible_to, allow_unowned):
+            raise ModelConfigError(
+                403, "无权使用该模型配置", code="ACCOUNT_KEY_NOT_OWNED")
         if not current["enabled"]:
             raise ModelConfigError(409, "禁用的模型不能设为默认")
         if not current.get("last_verified_at"):
@@ -1752,14 +1874,14 @@ class ModelConfigStore:
             try:
                 conn.execute(
                     "UPDATE ai_model_configs SET last_verified_at = ? WHERE id = ?",
-                    (_now_iso() if ok else None, model_id),
+                    (_now_iso() if ok is True else None, model_id),
                 )
                 conn.commit()
             except sqlite3.OperationalError as exc:
                 conn.rollback()
                 raise self._storage_error(exc) from exc
         self._audit(
-            "ai.model_config.probe", actor, model_id, {"ok": bool(ok)}
+            "ai.model_config.probe", actor, model_id, {"ok": ok is True}
         )
 
     def _audit(self, action: str, actor: str, model_id: str, payload: Dict[str, Any]) -> None:
@@ -1767,16 +1889,19 @@ class ModelConfigStore:
         try:
             from src.ai.audit import emit
 
+            from src.common.catalog_value import label_or_empty
+
+            safe = payload if isinstance(payload, dict) else {}
             emit(
                 action,
                 module="src.ai.model_config",
-                actor=actor or "capability",
+                actor=label_or_empty(actor, 64) or "capability",
                 # target 是"对什么做的"：审计列表要能直接显示模型 id。
-                target=model_id,
-                model_config_id=model_id,
-                name=str(payload.get("name") or ""),
-                provider=str(payload.get("provider") or ""),
-                model=str(payload.get("model") or ""),
+                target=label_or_empty(model_id, 64),
+                model_config_id=label_or_empty(model_id, 64),
+                name=label_or_empty(safe.get("name"), 64),
+                provider=label_or_empty(safe.get("provider"), 64),
+                model=label_or_empty(safe.get("model"), 128),
             )
         except Exception as exc:  # pragma: no cover - 审计不可用不阻断
             logger.warning("model config audit emit failed: %s", exc)
