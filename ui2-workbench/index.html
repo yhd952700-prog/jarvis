@@ -1930,6 +1930,14 @@ body:has(.scrim.on) #toast{top:auto;bottom:18px}
 .jc-builtin-descrow p{flex:1;min-width:0}
 .jc-builtin-descrow .jc-builtin-detail{flex:none;margin-left:0}
 .jc-builtin-descrow p{margin:var(--sp-1) 0}
+/*beauty6-b86 menu-followup dark five-look*/
+#channelsWrap .app-card,#phChannelsWrap .app-card,#toolsWrap .app-card,#phToolsWrap .app-card,#skillsWrap .app-card,#phSkillsWrap .app-card{padding:var(--sp-3);gap:var(--sp-1)}
+#jcLiving3DBtn{margin-left:0;margin-right:auto}
+.work-empty{padding:var(--sp-4) var(--sp-5)}
+#phChannelsWrap .app-card{align-items:flex-start;text-align:left}
+#channelsWrap .cards,#phChannelsWrap .cards,#toolsWrap .cards,#phToolsWrap .cards,#skillsWrap .cards,#phSkillsWrap .cards{align-items:start}
+#channelsWrap .app-card,#phChannelsWrap .app-card,#toolsWrap .app-card,#phToolsWrap .app-card,#skillsWrap .app-card,#phSkillsWrap .app-card{height:auto}
+.jc-chan-conn{margin-top:var(--sp-2)!important}
 </style><script>
 /*__JARVIS_ISLANDS_START__
 __JARVIS_ISLANDS_END__*/
@@ -11623,7 +11631,7 @@ window.JarvisLivingSpace={
     与上方折叠无关;页可见时把按钮挂进该页容器末尾。 */
  var btn=document.createElement("button");btn.type="button";btn.id="jcLiving3DBtn";
  btn.textContent="3D 办公室总览";
- btn.style.cssText="display:none;border:0;border-radius:var(--rd-pill);padding:var(--sp-2) var(--sp-4);min-height:44px;background:var(--amber-strong);color:var(--on-accent);font-weight:var(--fw-med);cursor:pointer;margin:var(--sp-4) auto";
+ btn.style.cssText="display:none;border:0;border-radius:var(--rd-pill);padding:var(--sp-2) var(--sp-4);min-height:44px;background:var(--amber-strong);color:var(--on-accent);font-weight:var(--fw-med);cursor:pointer;margin:var(--sp-4) 0";
  btn.onclick=showOverview;document.body.appendChild(btn);
  setInterval(function(){
   if(document.hidden)return;
