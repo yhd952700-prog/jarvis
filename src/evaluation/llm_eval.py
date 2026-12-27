@@ -79,9 +79,14 @@ class LlmEvalError(ValueError):
 
 
 def _llm_eval_judge(method, space, params):
+    from src.common.eval_value import eval_verdict_or_none
     from src.dual_engine import llm_eval_judgement as contract
 
-    return contract.judge(method, space, params)
+    verdict = eval_verdict_or_none(
+        method, params, contract.judge(method, space, params))
+    if verdict is None:
+        raise LlmEvalError("评估判定回包不合法，拒绝落账")
+    return verdict
 
 
 def _probe(fn, errors, key):
@@ -250,7 +255,8 @@ def _score_local(metric, output, reference, regex, envelope_space):
         "regex_present": bool(regex_present),
     })
     if verdict.get("error"):
-        raise errors[verdict["error"]]
+        raise errors.get(verdict["error"]) or LlmEvalError(
+            "评估判定回包不合法，拒绝落账")
     code = verdict.get("code")
     if code:
         messages = {
@@ -266,7 +272,7 @@ def _score_local(metric, output, reference, regex, envelope_space):
             "regex_required": "regex 指标必须给 regex 模式",
         }
         if code == "opik_unavailable":
-            exc = errors["import_failed"]
+            exc = errors.get("import_failed")
             raise LlmEvalError(
                 f"opik 评估包不可用: {exc}") from exc
         raise LlmEvalError(messages.get(code, code))
@@ -338,10 +344,11 @@ def _score_local(metric, output, reference, regex, envelope_space):
         "reason_error": reason_error,
     })
     if verdict.get("error"):
-        raise errors[verdict["error"]]
+        raise errors.get(verdict["error"]) or LlmEvalError(
+            "评估判定回包不合法，拒绝落账")
     code = verdict.get("code")
     if code == "score_failed":
-        exc = errors["score_failed"]
+        exc = errors.get("score_failed")
         raise LlmEvalError(f"评估计算失败: {exc}") from exc
     if code == "value_out_of_range":
         raise LlmEvalError("评估分数超出 [0, 1]，拒绝落账")
@@ -434,7 +441,8 @@ def record_score(
         {"space_error": space_error,
          "space_nonempty": bool(space_id)})
     if verdict.get("error"):
-        raise errors[verdict["error"]]
+        raise errors.get(verdict["error"]) or LlmEvalError(
+            "评估判定回包不合法，拒绝落账")
     if verdict.get("code"):
         raise LlmEvalError("space_id 必填：评估分数必须有 Space 归属")
     scored = _score_local(
@@ -457,7 +465,8 @@ def record_score(
         verdict = _llm_eval_judge(
             "record_fields", space_id, field_params)
         if verdict.get("error"):
-            raise field_errors[verdict["error"]]
+            raise field_errors.get(verdict["error"]) or LlmEvalError(
+                "评估判定回包不合法，拒绝落账")
         cuts = verdict["cuts"]
         with _lock:
             cursor = connection.execute(

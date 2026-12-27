@@ -140,3 +140,104 @@ def eval_error_parts(error: Any) -> dict:
     if parts["message"] == "model failure core refused":
         parts["message"] = "llm eval core refused"
     return parts
+
+
+_EVAL_ERRORS = {
+    "validate": {"metric_error", "import_error", "regex_error"},
+    "finalize": {"value_error", "name_error", "reason_error"},
+    "require_space": {"space_error"},
+    "record_fields": {"dataset_error", "model_error",
+                      "actor_error"},
+}
+_EVAL_CODES = {
+    "validate": {"unsupported_metric", "output_not_str",
+                 "reference_required", "reference_empty",
+                 "opik_unavailable", "regex_required"},
+    "finalize": {"score_failed", "value_not_finite",
+                 "value_out_of_range", "negation_probe_empty",
+                 "negation_probe_failed", "negated_match"},
+    "require_space": {"space_empty"},
+    "record_fields": set(),
+}
+_EVAL_EXTRA = {"validate": "metric_match",
+               "finalize": "use_name",
+               "record_fields": "cuts"}
+
+
+def eval_verdict_or_none(method: Any, params: Any,
+                         verdict: Any) -> Optional[dict]:
+    """Exact TS llm-eval verdict shape, consistent with facts.
+
+    Only the shapes ``llm-evaluation-judgement.ts`` truly sends:
+    plain dict, exact keys, error/code from the per-method sets
+    (never both), success extras equal to the facts sent
+    (metric_match / use_name / record cuts). Anything else --
+    container or unknown error/code, wrapped metric index,
+    string use_name, huge/negative/bare-string cuts, extra
+    secret keys -- reads None so the caller fails closed
+    neutral instead of crashing, echoing, or fabricating.
+    """
+    if type(method) is not str or method not in _EVAL_ERRORS:
+        return None
+    if type(params) is not dict or type(verdict) is not dict:
+        return None
+    error, code = verdict.get("error"), verdict.get("code")
+    if error is not None and (type(error) is not str
+                              or error not in _EVAL_ERRORS[method]):
+        return None
+    if code is not None and (type(code) is not str
+                             or code not in _EVAL_CODES[method]):
+        return None
+    if error is not None and code is not None:
+        return None
+    extra = _EVAL_EXTRA.get(method)
+    if error is not None or code is not None:
+        if set(verdict) != {"error", "code"}:
+            return None
+        if method == "finalize":
+            if (code == "score_failed") != \
+                    (params.get("score_failed") is True):
+                # TS judges score failure first, always.
+                if params.get("score_failed") is True \
+                        or code == "score_failed":
+                    return None
+            if code in ("negation_probe_empty",
+                        "negation_probe_failed", "negated_match") \
+                    and params.get("negation_applies") is not True:
+                return None
+            if code == "value_not_finite" and not (
+                    params.get("value_is_nan") is True
+                    or params.get("value_is_inf") is True):
+                return None
+            if code == "value_out_of_range" and \
+                    params.get("value_out_of_range") is not True:
+                return None
+        return {"error": error, "code": code}
+    keys = {"error", "code"} | ({extra} if extra else set())
+    if set(verdict) != keys:
+        return None
+    if method == "validate":
+        match = verdict["metric_match"]
+        if type(match) is not int or not 0 <= match <= 4 \
+                or match != params.get("metric_match"):
+            return None
+    elif method == "finalize":
+        if params.get("score_failed") is True:
+            return None
+        use_name = verdict["use_name"]
+        if type(use_name) is not bool \
+                or use_name is not params.get("name_present"):
+            return None
+    elif method == "record_fields":
+        cuts = verdict["cuts"]
+        expected = []
+        for field in ("dataset", "model", "actor"):
+            length = params.get(f"{field}_length")
+            if type(length) is not int:
+                return None
+            expected.append(min(max(length, 0), 128))
+        if type(cuts) is not list or len(cuts) != 3 \
+                or any(type(c) is not int for c in cuts) \
+                or cuts != expected:
+            return None
+    return dict(verdict)
