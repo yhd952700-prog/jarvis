@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass
 
 from src.common.scan_value import (
@@ -123,7 +124,7 @@ RULES: tuple[Rule, ...] = (
         "Authorization 头",
         re.compile(
             r"(?i)\b(?:authorization|proxy-authorization)\s*:\s*"
-            r"(?:basic|bearer|digest|token)\s+(?!\*\*\*REDACTED\*\*\*)\*{0,3}[A-Za-z0-9._~+/=:-]{6,}"
+            r"(?:basic|bearer|digest|token|api[-_ ]?key)\s+(?!\*\*\*REDACTED\*\*\*)\*{0,3}[A-Za-z0-9._~+/=:-]{6,}"
         ),
     ),
     # URL query 里的裸 key（审计 F2 的核心漏点）。
@@ -153,6 +154,26 @@ RULES: tuple[Rule, ...] = (
             r"(?i)\b(?:api[_-]?key|access[_-]?key|secret[_-]?key|azure[_-]?key|"
             r"subscription[_-]?key)\b[\"']?\s*[=:]\s*[\"']?"
             r"([^\s,;\"'）)}]{4,})"
+        ),
+        value_group=1,
+    ),
+    # 常见凭据字段（password/token/secret 家族；值过良性词过滤）。
+    Rule(
+        "凭据字段明文",
+        re.compile(
+            r"(?i)(?<![A-Za-z0-9_])"
+            r"(?:password|passwd|client[_-]?secret)"
+            r"[\"']?\s*[=:]\s*[\"']?([^\s,;\"'）)}]{4,})"
+        ),
+        value_group=1,
+    ),
+    Rule(
+        "凭据字段明文",
+        re.compile(
+            r"(?i)(?<![A-Za-z0-9_])"
+            r"(?:access[_-]?token|refresh[_-]?token|auth[_-]?token|"
+            r"secret|token)"
+            r"[\"']?\s*[=:]\s*[\"']?([^\s,;\"'）)}]{8,})"
         ),
         value_group=1,
     ),
@@ -196,11 +217,16 @@ def scan_text(text) -> dict[str, int]:
     bytes 按 latin-1 扫；None/空读无命中；其余不可扫描形状 fail-closed
     计一处「不可扫描」，导出闸据此拒绝，绝不静默放行。
     """
-    if text is None or text == "" or text == b"":
+    if text is None or (type(text) is str and not text) or (
+            type(text) is bytes and not text):
         return {}
     body = text_for_scan(text)
     if body is None:
         return {"不可扫描": 1}
+    # 规避视图：NFKC 折全角、剥零宽字符后再扫（只影响扫描，不回吐原文）。
+    body = unicodedata.normalize("NFKC", body)
+    body = "".join(c for c in body
+                   if c not in "\u200b\u200c\u200d\u2060\ufeff")
     hits: dict[str, int] = {}
     for rule in RULES:
         count = 0
@@ -211,7 +237,7 @@ def scan_text(text) -> dict[str, int]:
                     continue
             count += 1
         if count:
-            hits[rule.label] = count
+            hits[rule.label] = hits.get(rule.label, 0) + count
     return hits
 
 
@@ -363,9 +389,9 @@ def omitted_readme(
         + f"清单见 {member}。"
         + f"\n{member} 只是一份文本清单（不是病毒或损坏文件），用记事本打开即可。"
     )
-    if isinstance(readme, str) and isinstance(marker, str) and marker and marker in readme:
+    if type(readme) is str and type(marker) is str and marker and marker in readme:
         return readme.replace(marker, f"{note}\n\n{marker}", 1)
-    base = readme if isinstance(readme, str) else ""
+    base = readme if type(readme) is str else ""
     return f"{base}\n\n{note}\n"
 
 

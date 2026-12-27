@@ -13,6 +13,7 @@ global_legacy 信封），本模块只提取 typed facts（布尔/计数/大小�
 探针留 Python；核心不可用 fail-closed 抛错，绝不放行未扫文件。
 """
 from __future__ import annotations
+import gzip
 import io
 import shutil
 import subprocess
@@ -51,50 +52,125 @@ def _judge(params, finding_count=None):
     return verdict
 
 
-def scan_bytes(data, filename: str = "") -> ScanResult:
-    data = upload_bytes(data)  # 非字节 fail-closed，绝不放行未扫
-    kind = "none"
-    corrupt = False
-    entries = 0
-    total = 0
-    bad = False
-    macro = False
+_MACRO_EXTS = (".xlsm", ".docm", ".pptm", ".xlsb", ".xltm", ".dotm",
+               ".potm", ".ppam", ".xlam", ".sldm")
+_NESTED_READ_CAP = 64 * 1024 * 1024
+_OLE = bytes.fromhex("D0CF11E0A1B11AE1")
+
+
+def _inspect(data, depth, acc, budget):
+    """递归提取事实（嵌套压缩包/gzip 不得绕过）；有界读，超限读 corrupt。"""
+    if EICAR in data:
+        acc["eicar"] = True
+    if data[:8] == _OLE:
+        acc["ole"] = True
     if zipfile.is_zipfile(io.BytesIO(data)):
-        kind = "zip"
+        acc["kind"] = "zip"
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as z:
                 infos = z.infolist()
-                entries = len(infos)
-                total = sum(i.file_size for i in infos)
-                bad = any(_bad_member(i.filename) for i in infos)
-                macro = any(
-                    i.filename.lower().endswith("vbaproject.bin")
-                    for i in infos)
+                acc["entries"] += len(infos)
+                acc["total"] += sum(i.file_size for i in infos)
+                for i in infos:
+                    mode = (i.external_attr >> 16) & 0o170000
+                    if (_bad_member(i.filename) or mode == 0o120000):
+                        acc["bad"] = True
+                    if i.filename.lower().endswith("vbaproject.bin"):
+                        acc["macro"] = True
+                    if i.flag_bits & 0x1:
+                        acc["corrupt"] = True  # 加密成员不可扫，fail-closed
+                        continue
+                    if i.is_dir() or depth >= 3:
+                        if not i.is_dir() and depth >= 3 and i.file_size:
+                            acc["corrupt"] = True
+                        continue
+                    if i.file_size > budget[0]:
+                        acc["corrupt"] = True  # 超有界读预算，未全扫
+                        continue
+                    try:
+                        member = z.read(i)
+                    except (zipfile.BadZipFile, RuntimeError,
+                            NotImplementedError, EOFError, OSError):
+                        acc["corrupt"] = True
+                        continue
+                    budget[0] -= len(member)
+                    _inspect(member, depth + 1, acc, budget)
         except (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError,
                 NotImplementedError, EOFError, OSError):
-            corrupt = True
-    elif tarfile.is_tarfile(io.BytesIO(data)):
-        kind = "tar"
+            acc["corrupt"] = True
+        return
+    if tarfile.is_tarfile(io.BytesIO(data)):
+        if acc["kind"] == "none":
+            acc["kind"] = "tar"
         try:
             with tarfile.open(fileobj=io.BytesIO(data)) as t:
                 members = t.getmembers()
-                entries = len(members)
-                total = sum(max(m.size, 0) for m in members)
-                bad = any(_bad_member(m.name) or m.issym() or m.islnk()
-                          for m in members)
+                acc["entries"] += len(members)
+                acc["total"] += sum(max(m.size, 0) for m in members)
+                for m in members:
+                    if _bad_member(m.name) or m.issym() or m.islnk():
+                        acc["bad"] = True
+                    if m.name.lower().endswith("vbaproject.bin"):
+                        acc["macro"] = True
+                    if not m.isfile() or depth >= 3:
+                        if m.isfile() and depth >= 3 and m.size:
+                            acc["corrupt"] = True
+                        continue
+                    if m.size > budget[0]:
+                        acc["corrupt"] = True
+                        continue
+                    try:
+                        fh = t.extractfile(m)
+                        member = fh.read() if fh is not None else b""
+                    except (tarfile.TarError, EOFError, OSError):
+                        acc["corrupt"] = True
+                        continue
+                    budget[0] -= len(member)
+                    _inspect(member, depth + 1, acc, budget)
         except (tarfile.TarError, EOFError, OSError):
-            corrupt = True
+            acc["corrupt"] = True
+        return
+    if data[:2] == b"\x1f\x8b":
+        if acc["kind"] == "none":
+            acc["kind"] = "tar"
+        try:
+            with gzip.GzipFile(fileobj=io.BytesIO(data)) as g:
+                member = g.read(_NESTED_READ_CAP + 1)
+        except (OSError, EOFError):
+            acc["corrupt"] = True
+            return
+        acc["entries"] += 1
+        acc["total"] += len(member)
+        if len(member) > _NESTED_READ_CAP or len(member) > budget[0]:
+            acc["corrupt"] = True
+            member = member[:_NESTED_READ_CAP]
+        budget[0] -= min(len(member), budget[0])
+        if depth < 3:
+            _inspect(member, depth + 1, acc, budget)
+        elif member:
+            acc["corrupt"] = True
+
+
+def scan_bytes(data, filename: str = "") -> ScanResult:
+    data = upload_bytes(data)  # 非字节 fail-closed，绝不放行未扫
+    acc = {"kind": "none", "corrupt": False, "entries": 0, "total": 0,
+           "bad": False, "macro": False, "eicar": False, "ole": False}
+    if type(filename) is str and filename.lower().endswith(_MACRO_EXTS):
+        acc["macro"] = True
+        if acc["kind"] == "none":
+            acc["kind"] = "zip"  # 宏启用 Office 本体即 zip 容器
+    _inspect(data, 0, acc, [_NESTED_READ_CAP])
     verdict = _judge({
         "phase": "preliminary",
-        "eicar": EICAR in data,
-        "archive_kind": kind,
-        "archive_corrupt": corrupt,
-        "entry_count": entries,
-        "total_uncompressed": total,
+        "eicar": acc["eicar"],
+        "archive_kind": acc["kind"],
+        "archive_corrupt": acc["corrupt"],
+        "entry_count": acc["entries"],
+        "total_uncompressed": acc["total"],
         "data_len": len(data),
-        "any_bad_member": bad,
-        "any_macro": macro,
-        "ole_compound": data[:8] == bytes.fromhex("D0CF11E0A1B11AE1"),
+        "any_bad_member": acc["bad"],
+        "any_macro": acc["macro"],
+        "ole_compound": acc["ole"],
     })
     findings = list(verdict["findings"])
     exe = shutil.which("clamdscan") or shutil.which("clamscan")

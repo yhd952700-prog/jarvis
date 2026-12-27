@@ -119,7 +119,7 @@ class IntelScanner:
         write_report_file: bool = True,
         generated_at: str | None = None,
     ) -> IntelScanResult:
-        if budget is not None and not isinstance(budget, ScanBudget):
+        if budget is not None and type(budget) is not ScanBudget:
             raise ValueError("budget must be ScanBudget or None")
         budget = budget if budget is not None else ScanBudget()
         try:

@@ -6,7 +6,7 @@ leak_scan 规则本体、upload_scan TS 判定、intel 编排判定不重做；
 """
 from __future__ import annotations
 import re
-from pathlib import Path
+from pathlib import Path, PosixPath, WindowsPath
 
 _CTRL = re.compile(r"[\x00-\x1f\x7f]+")
 _PLACEHOLDER = re.compile(
@@ -16,29 +16,29 @@ _PLACEHOLDER = re.compile(
 
 
 def single_line(value, limit=512):
-    if not isinstance(value, str):
+    if type(value) is not str:
         return ""
     return _CTRL.sub(" ", value).strip()[:limit]
 
 
 def count_or_zero(value, cap=10**9):
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return 0
     return min(max(value, 0), cap)
 
 
 def text_for_scan(value):
     """str 原样；bytes 类按 latin-1 解（ASCII 秘密不丢）；其余 None=不可扫描。"""
-    if isinstance(value, str):
+    if type(value) is str:
         return value
-    if isinstance(value, (bytes, bytearray, memoryview)):
+    if type(value) in (bytes, bytearray, memoryview):
         return bytes(value).decode("latin-1")
     return None
 
 
 def benign_value(value, benign_words):
     """状态词/纯占位符才良性；***真秘密、<真秘密> 不是占位符。"""
-    if not isinstance(value, str):
+    if type(value) is not str:
         return False
     text = value.strip().strip("\"'").strip()
     low = text.lower()
@@ -54,7 +54,7 @@ def benign_value(value, benign_words):
 
 
 def hits_clean(hits):
-    if not isinstance(hits, dict):
+    if type(hits) is not dict:
         return {}
     out = {}
     for label, count in list(hits.items())[:1000]:
@@ -66,15 +66,11 @@ def hits_clean(hits):
 
 
 def omitted_clean(omitted):
-    if isinstance(omitted, (str, bytes, dict)) or omitted is None:
-        return []
-    try:
-        items = list(omitted)
-    except TypeError:
+    if type(omitted) not in (list, tuple):
         return []
     out = []
-    for item in items[:10000]:
-        if not isinstance(item, dict):
+    for item in omitted[:10000]:
+        if type(item) is not dict:
             continue
         name = single_line(item.get("name")) or "unnamed"
         hits = hits_clean(item.get("hits"))
@@ -90,13 +86,13 @@ def member_basename(name):
 
 
 def upload_bytes(data):
-    if isinstance(data, (bytes, bytearray, memoryview)):
+    if type(data) in (bytes, bytearray, memoryview):
         return bytes(data)
     raise ValueError("scan_bytes requires bytes")
 
 
 def bad_member_name(name):
-    if not isinstance(name, str) or not name or _CTRL.search(name):
+    if type(name) is not str or not name or _CTRL.search(name):
         return True
     norm = name.replace("\\", "/")
     if norm.startswith("/") or re.match(r"^[A-Za-z]:", norm):
@@ -105,43 +101,42 @@ def bad_member_name(name):
 
 
 def repo_urls_clean(repo_urls, cap=1000):
-    """裸串是一个 URL；去重保序；非字符串项保留为无效记录名（有界单行）。"""
-    if isinstance(repo_urls, (str, bytes)):
+    """裸串是一个 URL；去重保序；非字符串项读 invalid（绝不 repr 骑行）。"""
+    if type(repo_urls) in (str, bytes):
         items = [repo_urls]
+    elif type(repo_urls) in (list, tuple):
+        items = repo_urls
     elif repo_urls is None:
         items = []
     else:
-        try:
-            items = list(repo_urls)
-        except TypeError:
-            items = [repo_urls]
+        items = [repo_urls]
     out, seen = [], set()
     for item in items[:cap]:
-        text = item.decode("utf-8", "replace") if isinstance(item, bytes) else item
-        key = text.strip() if isinstance(text, str) else repr(type(text))
-        if isinstance(text, str):
-            if not text.strip() or key in seen:
+        text = item.decode("utf-8", "replace") if type(item) is bytes else item
+        if type(text) is str:
+            key = text.strip()
+            if not key or key in seen:
                 continue
             seen.add(key)
-            out.append(text.strip())
+            out.append(key)
         else:
-            out.append(single_line(str(text), 200) or "invalid")
+            out.append("invalid")
     return out
 
 
 def payload_text(value, limit=2000):
-    text = single_line(value, limit) if isinstance(value, str) else ""
+    text = single_line(value, limit) if type(value) is str else ""
     return text or None
 
 
 def payload_stars(value):
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+    if type(value) is not int or value < 0:
         return None
     return min(value, 10**9)
 
 
 def payload_topics(value):
-    if not isinstance(value, list):
+    if type(value) is not list:
         return []
     return [t for t in (single_line(x, 100) for x in value[:50]) if t]
 
@@ -149,7 +144,9 @@ def payload_topics(value):
 def path_or_none(value):
     if value is None:
         return None
-    if isinstance(value, (str, Path)) and str(value).strip():
+    if type(value) is str and value.strip() and "\x00" not in value:
+        return Path(value)
+    if type(value) in (Path, PosixPath, WindowsPath) and str(value).strip():
         return Path(value)
     raise ValueError("path must be str or Path")
 
