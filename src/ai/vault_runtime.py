@@ -84,9 +84,11 @@ def parse_vault_refs(args: Dict[str, Any]) -> Optional[List[Dict[str, str]]]:
     for item in items:
         if not isinstance(item, dict):
             raise ValueError("vault_ref 每项须为对象")
-        entry_id = str(item.get("entry_id") or "").strip()
-        field = str(item.get("field") or "").strip()
-        inject_as = str(item.get("inject_as") or "").strip()
+        from src.common.vault_value import vault_field_name, vault_id
+        entry_id = vault_id(item.get("entry_id"))
+        field = vault_field_name(item.get("field"))
+        _inj = item.get("inject_as")
+        inject_as = _inj.strip() if isinstance(_inj, str) else ""
         if not entry_id or len(entry_id) > 200:
             raise ValueError("vault_ref.entry_id 非法")
         if not field or len(field) > 64:
@@ -104,21 +106,52 @@ def parse_vault_refs(args: Dict[str, Any]) -> Optional[List[Dict[str, str]]]:
 
 
 def scrub_secrets(value: Any, secrets: List[str]) -> Any:
-    """递归把明文子串替换为掩码（工具 output/error 返回前调用）。"""
-    needles = [s for s in secrets if s]
+    """递归把明文子串替换为掩码（工具 output/error 返回前调用）。
+
+    dict 键/bytes/set 同脱敏；垃圾 needle 跳过不崩；环结构读掩码，
+    绝不因脱敏本身崩掉把明文原样放行。
+    """
+    needles = [s for s in (secrets or [])
+               if isinstance(s, str) and s]
     if not needles:
         return value
-    if isinstance(value, str):
-        out = value
+    # 长 needle 先替换，避免短针先啃掉长密钥残片。
+    needles.sort(key=len, reverse=True)
+
+    def _text(text: str) -> str:
+        out = text
         for needle in needles:
             out = out.replace(needle, _MASK)
         return out
-    if isinstance(value, dict):
-        return {k: scrub_secrets(v, needles) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        scrubbed = [scrub_secrets(v, needles) for v in value]
-        return type(value)(scrubbed) if isinstance(value, tuple) else scrubbed
-    return value
+
+    def _walk(v: Any, seen: set) -> Any:
+        if isinstance(v, str):
+            return _text(v)
+        if isinstance(v, (bytes, bytearray)):
+            raw = bytes(v)
+            for needle in needles:
+                raw = raw.replace(needle.encode("utf-8", "ignore"),
+                                    _MASK.encode("utf-8"))
+            return raw if isinstance(v, bytes) else bytearray(raw)
+        if isinstance(v, dict):
+            if id(v) in seen:
+                return _MASK
+            seen = seen | {id(v)}
+            return {(_text(k) if isinstance(k, str) else k):
+                    _walk(val, seen) for k, val in v.items()}
+        if isinstance(v, (list, tuple, set, frozenset)):
+            if id(v) in seen:
+                return _MASK
+            seen = seen | {id(v)}
+            items = [_walk(x, seen) for x in v]
+            if isinstance(v, tuple):
+                return tuple(items)
+            if isinstance(v, (set, frozenset)):
+                return type(v)(items)
+            return items
+        return v
+
+    return _walk(value, set())
 
 
 def inject_vault_refs_claimed(

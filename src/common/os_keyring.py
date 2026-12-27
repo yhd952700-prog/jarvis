@@ -27,6 +27,7 @@ import os
 from pathlib import Path
 from typing import Any, Dict, Optional
 from src.common.base64_codec import b64_decode
+from src.common.vault_value import vault_backend_name, vault_priority
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +64,7 @@ def _backend() -> Any:
         return None
     # keyring 自带 fail.Keyring（priority 0，调用即抛）与
     # null.Keyring（priority -1，静默丢弃）都不是真保管。
-    if float(getattr(backend, "priority", 0) or 0) <= 0:
+    if vault_priority(getattr(backend, "priority", 0)) <= 0:
         return None
     module = type(backend).__module__
     if module.startswith(("keyring.backends.fail", "keyring.backends.null")):
@@ -72,10 +73,14 @@ def _backend() -> Any:
 
 
 def _backend_name(backend: Any) -> str:
-    return str(getattr(backend, "name", "") or type(backend).__name__)
+    return vault_backend_name(getattr(backend, "name", ""),
+                              type(backend).__name__)
 
 
 def _username(storage_dir: str) -> str:
+    if not isinstance(storage_dir, (str, os.PathLike)) \
+            or not str(storage_dir).strip():
+        return ""
     digest = hashlib.sha256(
         str(Path(storage_dir).expanduser().resolve()).encode("utf-8")
     ).hexdigest()[:16]
@@ -100,14 +105,15 @@ def load_kek(storage_dir: str) -> Optional[bytes]:
     if _opted_out():
         return None
     backend = _backend()
-    if backend is None:
+    username = _username(storage_dir)
+    if backend is None or not username:
         return None
     try:
-        raw = backend.get_password(_SERVICE, _username(storage_dir))
+        raw = backend.get_password(_SERVICE, username)
     except Exception as exc:  # noqa: BLE001 - 只记异常类型不记值
         logger.warning("os keyring read failed: %s", type(exc).__name__)
         return None
-    if not raw:
+    if not isinstance(raw, str) or not raw:
         return None
     try:
         kek = b64_decode(raw)
@@ -119,14 +125,17 @@ def load_kek(storage_dir: str) -> Optional[bytes]:
 
 def store_kek(storage_dir: str, kek: bytes) -> bool:
     """写入 KEK 并读回校验；任一步失败返回 False（调用方回落文件）。"""
-    if len(kek) != 32 or _opted_out():
+    if not isinstance(kek, (bytes, bytearray)) or len(kek) != 32 \
+            or _opted_out():
         return False
     backend = _backend()
-    if backend is None:
+    username = _username(storage_dir)
+    if backend is None or not username:
         return False
+    kek = bytes(kek)
     try:
         backend.set_password(
-            _SERVICE, _username(storage_dir),
+            _SERVICE, username,
             base64.b64encode(kek).decode("ascii"),
         )
     except Exception as exc:  # noqa: BLE001
@@ -140,10 +149,11 @@ def delete_kek(storage_dir: str) -> bool:
     if _opted_out():
         return False
     backend = _backend()
-    if backend is None:
+    username = _username(storage_dir)
+    if backend is None or not username:
         return False
     try:
-        backend.delete_password(_SERVICE, _username(storage_dir))
+        backend.delete_password(_SERVICE, username)
     except Exception as exc:  # noqa: BLE001
         logger.warning("os keyring delete failed: %s", type(exc).__name__)
         return False

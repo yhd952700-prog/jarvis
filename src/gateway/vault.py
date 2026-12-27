@@ -32,6 +32,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, R
 from pydantic import BaseModel, Field
 
 from ..common.filter_value import normalize_filter_text
+from ..common.vault_value import vault_id, vault_lock_locked, vault_owner_space
 from ..common.query_text import contains_folded, fold_query
 from .idempotency import idempotent_response
 
@@ -53,7 +54,7 @@ CATEGORY_OF = {"login": "login", "card": "payment", "contact": "contact", "env":
 
 
 def canonical_type(raw: str) -> str:
-    t = (raw or "").strip()
+    t = raw.strip() if isinstance(raw, str) else ""
     return TYPE_ALIASES.get(t, t)
 
 
@@ -114,6 +115,8 @@ def _audit(action: str, *, principal_id: str, details: Dict[str, Any]) -> None:
 
 
 def _mask_secret(field_name: str, value: str) -> str:
+    if not isinstance(value, str):
+        return _MASKED_PASSWORD
     if field_name in ("password", "value"):
         return _MASKED_PASSWORD
     if field_name == "number":
@@ -140,7 +143,9 @@ def _visible_to_space(entry: Dict[str, Any], space_id: Optional[str]) -> bool:
     条目不可见，旧无归属条目全局可见（带 global_legacy 标注）。"""
     if space_id is None:
         return True
-    owner_space = str(entry.get("space_id") or "")
+    owner_space = vault_owner_space(entry.get("space_id"))
+    if owner_space is None:
+        return False
     return not owner_space or owner_space == space_id
 
 
@@ -253,14 +258,23 @@ def _load_entry(store, entry_id: str) -> Optional[Dict[str, Any]]:
     # 形状校验：未知 type / fields 非 dict / 时间戳非 str 等损坏形状
     # 在此统一判 corrupt，而不是让 _public_view/排序抛 KeyError/
     # AttributeError/TypeError 把整个列表打成无码 500。
+    _spec_names = {sp["name"] for sp in FIELD_SPECS.get(
+        entry.get("type"), [])} if isinstance(entry, dict) else set()
     if (
         not isinstance(entry, dict)
         or entry.get("id") != entry_id
+        or not vault_id(entry_id)
         or entry.get("type") not in FIELD_SPECS
         or not isinstance(entry.get("fields"), dict)
+        or any(k not in _spec_names or not isinstance(v, str)
+               or len(v) > 2000
+               for k, v in entry.get("fields", {}).items())
         or not isinstance(entry.get("label", ""), str)
+        or len(entry.get("label", "")) > 1000
         or not isinstance(entry.get("created_at", ""), str)
         or not isinstance(entry.get("updated_at", ""), str)
+        or any(vault_owner_space(entry.get(k)) is None
+               for k in ("space_id", "company_id", "agent_id"))
     ):
         raise HTTPException(
             status_code=500,
@@ -413,6 +427,8 @@ class PasswordStrengthRequest(BaseModel):
 
 def password_strength(pw: str) -> Dict[str, Any]:
     """E6 532 strength: length + character classes, 0-4 score."""
+    if not isinstance(pw, str):
+        pw = ""
     classes = sum([any(c.islower() for c in pw), any(c.isupper() for c in pw),
                    any(c.isdigit() for c in pw), any(not c.isalnum() for c in pw)])
     score = 0
@@ -475,7 +491,9 @@ def agent_space_id(agent_id: str) -> str:
 def _entry_space_denied(entry: Dict[str, Any], effective_space: str) -> bool:
     """条目绑了 Space 而取用 Space 不同（含无 Space）即拒绝；
     旧无归属条目仍走原审批链（全局，标注未隔离）。"""
-    owner_space = str(entry.get("space_id") or "")
+    owner_space = vault_owner_space(entry.get("space_id"))
+    if owner_space is None:
+        return True
     return bool(owner_space) and owner_space != effective_space
 
 
@@ -504,10 +522,7 @@ def resolve_entry_fields_for_approved_use(
     明文只回给服务端调用方（工具执行内存），绝不经 HTTP 回浏览器。
     """
     store = _get_store()
-    try:
-        locked = store.get("vault/lock") == "1"
-    except Exception:
-        locked = False
+    locked = _locked_value(store)
     if locked:
         raise _deny_bot_use(entry_id, agent_id, "vault_locked")
     entry = _load_entry(store, entry_id)
@@ -543,10 +558,7 @@ def preflight_bot_use(entry_id: str, agent_id: str,
     未过期判定，与消费口径一致（竞态下消费仍是最终判据）。
     """
     store = _get_store()
-    try:
-        locked = store.get("vault/lock") == "1"
-    except Exception:
-        locked = False
+    locked = _locked_value(store)
     if locked:
         return "vault_locked"
     entry = _load_entry(store, entry_id)
@@ -594,12 +606,20 @@ def preflight_bot_use(entry_id: str, agent_id: str,
     return "vault_use_claimed" if claimed else "vault_use_not_approved"
 
 
+def _locked_value(store) -> bool:
+    """锁读面唯一口径：读失败/垃圾锁值一律锁定 fail-closed。"""
+    try:
+        return vault_lock_locked(store.get("vault/lock"))
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def vault_locked() -> bool:
     """保险库锁定态只读口径（聊天 claim 后执行前复核用）。"""
     try:
-        return _get_store().get("vault/lock") == "1"
+        return _locked_value(_get_store())
     except Exception:  # noqa: BLE001
-        return False
+        return True
 
 
 def active_use_claim(entry_id: str, agent_id: str,
@@ -715,10 +735,7 @@ def request_entry_use_internal(entry_id: str, agent_id: str,
     条目不存在/锁定抛 PermissionError（code 同 resolve 口径）。
     """
     store = _get_store()
-    try:
-        locked = store.get("vault/lock") == "1"
-    except Exception:
-        locked = False
+    locked = _locked_value(store)
     if locked:
         raise PermissionError("vault_locked")
     entry = _load_entry(store, entry_id)
@@ -770,12 +787,17 @@ def _normalize_import_item(item: Any) -> Dict[str, Any]:
     if not isinstance(item, dict):
         raise HTTPException(status_code=422, detail={
             "code": "vault_import_bad_item", "message": "导入条目须为对象"})
-    entry_type = canonical_type(str(item.get("type") or item.get("cat")
-                                    or item.get("category") or "login"))
+    _raw_type = item.get("type") or item.get("cat") \
+        or item.get("category") or "login"
+    entry_type = canonical_type(_raw_type)
     if entry_type not in ENTRY_TYPES:
         raise HTTPException(status_code=422, detail={
-            "code": "vault_bad_type", "message": f"未知条目类型：{entry_type}"})
-    label = str(item.get("label") or item.get("title") or "").strip()
+            "code": "vault_bad_type", "message": "未知条目类型"})
+    _raw_label = item.get("label") or item.get("title") or ""
+    if not isinstance(_raw_label, str):
+        raise HTTPException(status_code=422, detail={
+            "code": "vault_bad_label", "message": "label 须为文本"})
+    label = _raw_label.strip()
     raw_fields = item.get("fields")
     if isinstance(raw_fields, dict):
         fields = dict(raw_fields)
@@ -804,7 +826,8 @@ def _normalize_import_item(item: Any) -> Dict[str, Any]:
                       "address": pick("address"), "notes": pick("notes")}
         fields = {k: v for k, v in fields.items() if v}
     if not label:
-        label = str(fields.get("name") or "").strip()
+        _fn = fields.get("name")
+        label = _fn.strip() if isinstance(_fn, str) else ""
     if not label:
         raise HTTPException(status_code=422, detail={
             "code": "vault_bad_label", "message": "label 不能为空"})
@@ -831,10 +854,7 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None) -> APIR
             ) from exc
 
     def _locked(store) -> bool:
-        try:
-            return store.get("vault/lock") == "1"
-        except Exception:
-            return False
+        return _locked_value(store)
 
     def _require_unlocked(store) -> None:
         if _locked(store):

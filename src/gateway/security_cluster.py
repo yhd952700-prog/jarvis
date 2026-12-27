@@ -311,7 +311,8 @@ def _vault_key_bytes(space_id: str, key_name: str):
     """
     try:
         store = _get_vault_store()
-        if store.get("vault/lock") == "1":
+        from src.common.vault_value import vault_lock_locked
+        if vault_lock_locked(store.get("vault/lock")):
             return None, "vault_locked"
         matches = []
         for name in store.list():

@@ -7,6 +7,7 @@ SecretManager / VaultClient 配置 / vault_posture 同走本模块：
 from __future__ import annotations
 
 import copy
+import math
 import re
 from typing import Any
 from urllib.parse import urlparse
@@ -14,7 +15,8 @@ from urllib.parse import urlparse
 __all__ = [
     "vault_segment", "vault_path", "vault_text", "vault_flag",
     "vault_count", "vault_max_age", "vault_addr", "vault_kv_version",
-    "vault_dict",
+    "vault_dict", "vault_id", "vault_field_name", "vault_lock_locked",
+    "vault_owner_space", "vault_priority", "vault_backend_name",
 ]
 
 _SEG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]*$")
@@ -105,3 +107,55 @@ def vault_dict(value: Any) -> dict:
         return copy.deepcopy(value)
     except Exception:
         return {}
+
+
+_ID = re.compile(r"^[^\s\x00-\x1f\x7f]{1,200}$")
+_FIELD = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
+_BACKEND_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9 .()\-]{0,63}$")
+
+
+def vault_id(value: Any, *, cap: int = 200) -> str:
+    """条目/归属 id：只认无空白控制符的文本，容器 repr 读空。"""
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    return text if len(text) <= cap and _ID.match(text) else ""
+
+
+def vault_field_name(value: Any) -> str:
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    return text if _FIELD.match(text) else ""
+
+
+def vault_lock_locked(value: Any) -> bool:
+    """锁标记：只有缺失/空/"0" 是未锁，其余形状一律锁定。
+
+    损坏/篡改的锁值（"true"/1/容器）绝不读成未锁 fail-open。
+    """
+    return value not in (None, "", "0")
+
+
+def vault_owner_space(value: Any) -> Any:
+    """归属 Space 判定：""=旧无归属，干净 id=绑定，None=垃圾。
+
+    垃圾归属（False/0/容器/带控制符）绝不冒充旧无归属全局可见。
+    """
+    if value is None or value == "":
+        return ""
+    return vault_id(value) or None
+
+
+def vault_priority(value: Any) -> float:
+    """keyring 后端优先级：有限正数才可用，NaN/垃圾读 0。"""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0.0
+    return float(value) if math.isfinite(value) and value > 0 else 0.0
+
+
+def vault_backend_name(value: Any, fallback: str = "") -> str:
+    """后端名状态面：只认普通词形，密钥形/换行注入读 fallback。"""
+    if isinstance(value, str) and _BACKEND_NAME.match(value.strip()):
+        return value.strip()
+    return fallback if _BACKEND_NAME.match(fallback or "") else "keyring"
