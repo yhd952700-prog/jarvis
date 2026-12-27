@@ -424,11 +424,12 @@ Example output format:
 
     def _state_lock(self) -> threading.Lock:
         """任务状态迁移锁（兼容绕过 __init__ 构造的实例：惰性补建）。"""
+        from src.common.mutex_value import is_real_lock
         lock = getattr(self, "_task_state_lock", None)
-        if lock is None:
+        if not is_real_lock(lock):
             with _STATE_WRITE_LOCK:
                 lock = getattr(self, "_task_state_lock", None)
-                if lock is None:
+                if not is_real_lock(lock):
                     lock = threading.Lock()
                     self._task_state_lock = lock
         return lock

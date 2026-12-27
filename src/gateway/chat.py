@@ -371,10 +371,14 @@ def _session_key(principal: Optional[str], session_id: str) -> str:
 
     principal 先归一 (principal sweep3): human:alice/空白拼写与 alice
     同一进程内实例, 不分裂两份历史/画像."""
-    canonical = normalize_principal(principal)
+    from src.common.mutex_value import clean_key_part
+    judged_session = clean_key_part(session_id)
+    if judged_session is None:
+        raise ValueError("invalid session id")
+    canonical = clean_key_part(normalize_principal(principal) or "")
     if canonical:
-        return f"{canonical}{_SESSION_KEY_SEP}{session_id}"
-    return session_id
+        return f"{canonical}{_SESSION_KEY_SEP}{judged_session}"
+    return judged_session
 
 
 def _owner_of(key: str) -> Optional[str]:

@@ -42,7 +42,6 @@ from __future__ import annotations
 
 import base64
 import contextlib
-import hashlib
 import json
 import os
 import random
@@ -58,6 +57,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import portalocker
 
 from src.common.expiry import epoch_expired
+from src.common.mutex_value import mutex_name_stem, mutex_root_or_none, mutex_stem_or_none
 from src.common.fence_value import (
     boot_gen_or_none, correlation_or_none, identity_or_none,
     last_token_or_sentinel, token_or_none)
@@ -378,14 +378,6 @@ class DistributedLease(ABC):
         """释放后端资源（幂等）。"""
 
 
-#: Windows 保留设备名（CON/PRN/AUX/NUL/COM1-9/LPT1-9）—— 它们不能做文件名主干。
-_WINDOWS_RESERVED = frozenset(
-    ["CON", "PRN", "AUX", "NUL"]
-    + [f"COM{i}" for i in range(1, 10)]
-    + [f"LPT{i}" for i in range(1, 10)]
-)
-
-
 def _safe_name(name: str) -> str:
     """把任意租约名映射成一个**跨平台合法**的文件名主干。
 
@@ -394,13 +386,9 @@ def _safe_name(name: str) -> str:
     抛 ``PermissionError [Errno 13]``（不是"锁竞争"，重试多少次都没用）。这里
     统一替换成 ``_``，并附一段短哈希，使 ``a:b`` 与 ``a_b`` 不会撞名。
     """
-    raw = str(name)
-    out = "".join(ch if (ch.isalnum() or ch in "-_.") else "_" for ch in raw)
-    out = out.strip(" .") or "default"
-    digest = hashlib.sha1(raw.encode("utf-8"), usedforsecurity=False).hexdigest()[:10]
-    stem = f"{out}-{digest}"[:120]
-    if stem.split("-")[0].upper() in _WINDOWS_RESERVED:
-        stem = f"_{stem}"
+    stem = mutex_name_stem(name)
+    if stem is None:
+        raise ValueError("lease name must be a non-empty string")
     return stem
 
 
@@ -478,12 +466,36 @@ class _OsMutex:
     """
 
     def __init__(self, directory: str, stem: str) -> None:
-        self._lock_path = os.path.join(directory, f"{stem}.lock")
+        judged_dir = mutex_root_or_none(directory)
+        judged_stem = mutex_stem_or_none(stem)
+        if judged_dir is None or judged_stem is None:
+            raise ValueError("invalid OS mutex directory/stem")
+        self._lock_path = os.path.join(str(judged_dir), f"{judged_stem}.lock")
         self._process_lock = threading.RLock()
+        self._depth = 0
 
     @contextlib.contextmanager
     def locked(self):
         with self._process_lock:
+            if self._depth > 0:
+                # Same-thread reentry (RLock already held): a second
+                # portalocker NB lock on a new fd would self-contend.
+                self._depth += 1
+                try:
+                    yield
+                finally:
+                    self._depth -= 1
+                return
+            self._depth = 1
+            try:
+                with self._locked_once():
+                    yield
+            finally:
+                self._depth = 0
+
+    @contextlib.contextmanager
+    def _locked_once(self):
+        if True:
             # P0-1：os.open 必须在 try 内。
             try:
                 fd = os.open(self._lock_path, os.O_RDWR | os.O_CREAT, 0o600)
@@ -793,7 +805,7 @@ class FileLockLease(DistributedLease):
             os.makedirs(self._dir, exist_ok=True)
         except OSError as exc:
             raise _fail_closed(exc, f"cannot create lease directory {self._dir!r}") from exc
-        self._mutex = _OsMutex(self._dir, _safe_name(name))
+        self._mutex = _OsMutex(self._dir, _safe_name(judged_name))
         self._store = _store_for(self._dir)
         judged_ttl = ttl_seconds_or_none(ttl_sec)
         if judged_ttl is None:

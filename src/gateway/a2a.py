@@ -1125,8 +1125,13 @@ class FileWriteQueue:
             acquired = lock.acquire(timeout=self.timeout_seconds)
         finally:
             with self._guard:
-                self._waiting[judged_path] = max(0, self._waiting.get(judged_path, 0) - 1)
+                remaining = self._waiting.get(judged_path, 0) - 1
+                if remaining > 0:
+                    self._waiting[judged_path] = remaining
+                else:
+                    self._waiting.pop(judged_path, None)
         if not acquired:
+            self._evict_idle(judged_path, lock)
             return {
                 "ok": False,
                 "waited_seconds": round(time.monotonic() - started, 1),
@@ -1145,6 +1150,17 @@ class FileWriteQueue:
             }
         finally:
             lock.release()
+            self._evict_idle(judged_path, lock)
+
+    def _evict_idle(self, path: str, lock: threading.Lock) -> None:
+        # Keyed locks must not accumulate per distinct path forever.
+        # Evict only when nobody waits and this is still the current
+        # lock; a waiter holds its own reference and keeps exclusion.
+        with self._guard:
+            if self._waiting.get(path, 0) == 0 and self._locks.get(path) is lock \
+                    and not lock.locked():
+                self._locks.pop(path, None)
+                self._waiting.pop(path, None)
 
 
 FILE_WRITE_QUEUE = FileWriteQueue()

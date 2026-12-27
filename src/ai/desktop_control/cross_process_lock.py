@@ -41,6 +41,7 @@ from ...common.instance_lock import (
     instance_root,
 )
 from ...common.lock_value import holder_or_empty, pid_or_none, single_line_or_none
+from ...common.mutex_value import mutex_root_or_none
 from .models import LockBusyError
 
 LOCK_NAME = "desktop_control"
@@ -76,9 +77,16 @@ class DesktopCrossProcessLock:
     """One-desktop-driver mutex across processes, backed by InstanceLock."""
 
     def __init__(self, root: Optional[Any] = None, *, name: str = LOCK_NAME) -> None:
-        base = Path(root).expanduser() if root is not None else default_lock_root()
+        if root is None:
+            base = default_lock_root()
+        else:
+            judged_root = mutex_root_or_none(root)
+            if judged_root is None:
+                raise ValueError("invalid desktop lock root")
+            base = judged_root
         self._lock = InstanceLock(base, subdir="run", name=name)
         self._holder_info: Dict[str, Any] = {}
+        self._depth = 0
 
     @property
     def held(self) -> bool:
@@ -116,9 +124,14 @@ class DesktopCrossProcessLock:
         caller can audit a stale-lock takeover.
         """
         judged_task = single_line_or_none(task_id, 256)
-        judged_actor = single_line_or_none(actor, 256) if actor else ""
+        judged_actor = "" if actor == "" else single_line_or_none(actor, 256)
         if judged_task is None or judged_actor is None:
             raise ValueError("invalid desktop lock task/actor")
+        if self._depth > 0 and self._lock.held:
+            # Same-instance reentry is refcounted: an inner acquire/exit
+            # must never release the outer holder's OS mutex.
+            self._depth += 1
+            return {"reclaimed_stale": None, "holder": dict(self._holder_info)}
         previous = self.read_holder()
         try:
             self._lock.acquire()
@@ -142,10 +155,19 @@ class DesktopCrossProcessLock:
             "started_at": time.time(),
         }
         self._holder_info = info
+        self._depth = 1
         self._lock.publish(**info)
         return {"reclaimed_stale": reclaimed, "holder": dict(info)}
 
     def release(self) -> None:
+        if self._depth <= 0 or not self._lock.held:
+            # Not held by this instance: releasing must not clear another
+            # holder's metadata or touch its OS mutex.
+            self._depth = 0
+            return
+        self._depth -= 1
+        if self._depth > 0:
+            return
         self._lock.clear_metadata()
         self._lock.release()
         self._holder_info = {}

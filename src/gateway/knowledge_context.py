@@ -636,9 +636,17 @@ _PROMPT_LOCKS: "weakref.WeakKeyDictionary[Any, Any]" = weakref.WeakKeyDictionary
 _PROMPT_LOCKS_GUARD = threading.Lock()
 
 
+_PROMPT_LOCK_FALLBACK = threading.RLock()
+
+
 def _prompt_lock(assistant: Any):
     with _PROMPT_LOCKS_GUARD:
-        lock = _PROMPT_LOCKS.get(assistant)
+        try:
+            lock = _PROMPT_LOCKS.get(assistant)
+        except TypeError:
+            # Non-weakref-able assistant (__slots__/dict/list): one shared
+            # fallback lock still excludes, never crashes the turn.
+            return _PROMPT_LOCK_FALLBACK
         if lock is None:
             # 必须可重入：对话链路在同一线程嵌套进入
             # knowledge_prompt -> _bot_prompt，两者共用这把锁且都持锁
@@ -647,7 +655,10 @@ def _prompt_lock(assistant: Any):
             # 上游请求永不发出、usage calls=0）。RLock 仍排除其他
             # 线程，只放行同线程嵌套。
             lock = threading.RLock()
-            _PROMPT_LOCKS[assistant] = lock
+            try:
+                _PROMPT_LOCKS[assistant] = lock
+            except TypeError:
+                return _PROMPT_LOCK_FALLBACK
         return lock
 
 
@@ -660,7 +671,14 @@ def knowledge_prompt(assistant: Any, knowledge: Dict[str, Any]):
     """
     # ``used=False`` 但有 context 的情况是“弃答指令”：知识库没找到时要让模型
     # 明确说没找到，而不是用自己的记忆编一个答案。
-    if not knowledge.get("used") and not knowledge.get("context"):
+    if not isinstance(knowledge, dict):
+        yield
+        return
+    context = knowledge.get("context")
+    if not isinstance(context, str) or not context:
+        yield
+        return
+    if not knowledge.get("used") and not context:
         yield
         return
     original = getattr(assistant, "system_prompt", None)
@@ -669,7 +687,7 @@ def knowledge_prompt(assistant: Any, knowledge: Dict[str, Any]):
         return
     lock = _prompt_lock(assistant)
     with lock:
-        assistant.system_prompt = original + "\n\n" + str(knowledge.get("context") or "")
+        assistant.system_prompt = original + "\n\n" + context
         try:
             yield
         finally:

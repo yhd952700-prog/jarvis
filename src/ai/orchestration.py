@@ -711,8 +711,12 @@ class TeamOrchestrator:
 
     # -- 执行 -----------------------------------------------------------------
     def _bot_lock(self, bot_id: str) -> threading.Lock:
+        from src.common.mutex_value import mutex_key_or_none
+        judged = mutex_key_or_none(bot_id)
+        if judged is None:
+            raise ValueError("invalid bot lock id")
         with self._locks_guard:
-            return self._bot_locks.setdefault(bot_id, threading.Lock())
+            return self._bot_locks.setdefault(judged, threading.Lock())
 
     def _member_brief_for(self, task: TaskNode, handover: Optional[Dict[str, str]] = None) -> str:
         return build_brief(self.graph.tasks, task, handover=handover)
