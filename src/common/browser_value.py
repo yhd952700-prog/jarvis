@@ -36,7 +36,14 @@ def _has_surrogate(text: str) -> bool:
 
 def browser_text_or_none(value: Any,
                          max_chars: int = MAX_VALUE_CHARS) -> Optional[str]:
-    """Bounded real text or None; surrogates/NUL never ride."""
+    """Bounded real text or None; surrogates/NUL never ride.
+
+    Exact str only (browser-check-c): a str subclass hooks
+    (``__len__``/``strip``) crashed judgement and threw secrets.
+    """
+    if type(value) is not str or type(max_chars) is not int \
+            or not 0 < max_chars <= 1_000_000:
+        return None
     text = text_or_none(value, max_chars)
     if text is None or _has_surrogate(text):
         return None
@@ -78,7 +85,7 @@ def url_or_none(value: Any) -> Optional[str]:
 
 def index_or_none(value: Any) -> Optional[int]:
     """True non-negative int index; bool/float/str never act."""
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 0 <= value <= 100_000 else None
 
@@ -99,19 +106,21 @@ def timeout_ms_or_none(value: Any, default: int = 5000) -> Optional[int]:
     """Finite numeric timeout clamped 100..30000, or None garbage."""
     if value is None:
         return default
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
-    if isinstance(value, float) and not math.isfinite(value):
+    if type(value) is float and not math.isfinite(value):
         return None
     return max(100, min(int(value), 30_000))
 
 
 def path_or_none(value: Any) -> Optional[Path]:
     """Real filesystem path (str/PathLike-of-str) or None."""
-    if isinstance(value, (str, os.PathLike)):
+    if type(value) is str or isinstance(value, os.PathLike):
         try:
             raw = os.fspath(value)
-        except (TypeError, ValueError):
+        except Exception:
+            return None
+        if type(raw) is not str:
             return None
         text = browser_text_or_none(raw, MAX_PATH_CHARS)
         if text is None or not text.strip():
@@ -160,18 +169,18 @@ def page_title_or_empty(value: Any) -> str:
 
 
 def http_status_or_none(value: Any) -> Optional[int]:
-    if isinstance(value, bool) or not isinstance(value, int):
+    if type(value) is not int:
         return None
     return value if 100 <= value <= 599 else None
 
 
 def list_len_or_zero(value: Any) -> int:
-    return len(value) if isinstance(value, list) else 0
+    return len(value) if type(value) is list else 0
 
 
 def failure_text_or_empty(value: Any) -> str:
     """Bounded first-line failure text; garbage reads empty."""
-    if not isinstance(value, str):
+    if type(value) is not str:
         return ""
     first = value.splitlines()[0] if value.splitlines() else ""
     text = browser_text_or_none(first.strip(), MAX_FAILURE_CHARS)
@@ -180,11 +189,11 @@ def failure_text_or_empty(value: Any) -> str:
 
 def judged_links(value: Any) -> Optional[list]:
     """Link list from page JS; non-list reads None (fail-closed)."""
-    if not isinstance(value, list):
+    if type(value) is not list:
         return None
     out = []
     for item in value[:50]:
-        if not isinstance(item, dict):
+        if type(item) is not dict:
             continue
         out.append({
             "text": page_title_or_empty(item.get("text"))[:120],
@@ -201,11 +210,11 @@ _ELEMENT_TEXT_FIELDS = (
 
 def judged_elements(value: Any) -> Optional[list]:
     """Element snapshot from page JS; non-list reads None."""
-    if not isinstance(value, list):
+    if type(value) is not list:
         return None
     out = []
     for pos, item in enumerate(value[:100]):
-        if not isinstance(item, dict):
+        if type(item) is not dict:
             continue
         entry = {f: page_title_or_empty(item.get(f))[:512]
                  for f in _ELEMENT_TEXT_FIELDS}
@@ -221,10 +230,10 @@ def judged_elements(value: Any) -> Optional[list]:
 
 
 def download_record_or_none(value: Any) -> Optional[dict]:
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return None
     size = value.get("size_bytes")
-    if isinstance(size, bool) or not isinstance(size, int) or size < 0:
+    if type(size) is not int or size < 0:
         size = None
     return {
         "filename": label_or_none(value.get("filename")) or "download",
@@ -237,18 +246,18 @@ def download_record_or_none(value: Any) -> Optional[dict]:
 
 
 def judged_downloads(value: Any) -> list:
-    if not isinstance(value, list):
+    if type(value) is not list:
         return []
     return [r for r in (download_record_or_none(v) for v in value[-50:])
             if r is not None]
 
 
 def evidence_entry_or_none(value: Any) -> Optional[dict]:
-    if not isinstance(value, dict):
+    if type(value) is not dict:
         return None
     ts = value.get("ts")
-    if isinstance(ts, bool) or not isinstance(ts, (int, float)) \
-            or (isinstance(ts, float) and not math.isfinite(ts)):
+    if type(ts) not in (int, float) \
+            or (type(ts) is float and not math.isfinite(ts)):
         ts = 0
     entry = {"ts": ts,
              "action": label_or_none(value.get("action"), 64) or "",
@@ -256,11 +265,11 @@ def evidence_entry_or_none(value: Any) -> Optional[dict]:
     for key, val in list(value.items())[:20]:
         if key in entry or label_or_none(key, 64) is None:
             continue
-        if isinstance(val, bool) or val is None:
+        if type(val) is bool or val is None:
             entry[key] = val
-        elif isinstance(val, int) and abs(val) <= 10 ** 12:
+        elif type(val) is int and abs(val) <= 10 ** 12:
             entry[key] = val
-        elif isinstance(val, str):
+        elif type(val) is str:
             text = browser_text_or_none(val, MAX_URL_CHARS)
             if text is not None:
                 entry[key] = text
@@ -268,14 +277,14 @@ def evidence_entry_or_none(value: Any) -> Optional[dict]:
 
 
 def judged_evidence(value: Any) -> list:
-    if not isinstance(value, list):
+    if type(value) is not list:
         return []
     return [e for e in (evidence_entry_or_none(v) for v in value[-200:])
             if e is not None]
 
 
 def screenshot_png_or_none(value: Any) -> Optional[bytes]:
-    if not isinstance(value, (bytes, bytearray)):
+    if type(value) not in (bytes, bytearray):
         return None
     data = bytes(value)
     if not (len(_PNG_MAGIC) <= len(data) <= MAX_SCREENSHOT_BYTES):
@@ -284,15 +293,15 @@ def screenshot_png_or_none(value: Any) -> Optional[bytes]:
 
 
 def run_timeout_or_none(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if type(value) not in (int, float):
         return None
-    if isinstance(value, float) and not math.isfinite(value):
+    if type(value) is float and not math.isfinite(value):
         return None
     return max(0.1, min(float(value), 300.0))
 
 
 def chosen_values(value: Any) -> list:
-    if not isinstance(value, list):
+    if type(value) is not list:
         return []
     return [t for t in (browser_text_or_none(v, 4096) for v in value[:20])
             if t is not None]
@@ -304,10 +313,80 @@ def page_like_or_none(value: Any) -> Any:
                                            list, tuple, dict, set,
                                            int, float, bool)):
         return None
-    if not callable(getattr(value, "title", None)):
-        return None
-    if not callable(getattr(value, "locator", None)):
-        return None
-    if not hasattr(value, "url"):
+    try:
+        if not callable(getattr(value, "title", None)):
+            return None
+        if not callable(getattr(value, "locator", None)):
+            return None
+        if not hasattr(value, "url"):
+            return None
+    except Exception:
         return None
     return value
+
+
+# --- browser-check-c: bool verdicts / href / count / absence ---
+def is_absent(value: Any) -> bool:
+    """Absent optional field: None or exact empty str.
+
+    ``value in ("", None)`` ran evil ``__eq__`` hooks; a garbage
+    identity compared equal to "" and silently dropped isolation.
+    """
+    return value is None or (type(value) is str and value == "")
+
+
+def submit_verdict_or_none(value: Any) -> Optional[bool]:
+    """Page JS submit verdict: exact True/False only.
+
+    ``bool([])``/``bool("")`` read a submit control as ordinary
+    (click bypassed approval) and ``bool("false")`` read a delete
+    button as a submit control (approved submit clicked it).
+    """
+    return value if type(value) is bool else None
+
+
+def consume_verdict(value: Any) -> bool:
+    """Approval consume verdict: only exact True consumed.
+
+    ``bool("false")`` submitted without consuming the approval,
+    so one approval could be replayed.
+    """
+    return value is True
+
+
+_BLOCKED_SCHEMES = ("javascript:", "data:", "file:", "vbscript:")
+
+
+def href_blocked(value: Any) -> bool:
+    """Click href scheme judgement, fail-closed on garbage.
+
+    Browsers strip ASCII tab/newline and leading C0 controls from
+    URLs, so ``java\nscript:``/``\x01javascript:`` execute as
+    javascript: while a naive startswith missed them.  Non-text
+    hrefs cannot be proven safe and block the click.
+    """
+    if value is None or (type(value) is str and value == ""):
+        return False
+    if type(value) is not str or len(value) > MAX_URL_CHARS:
+        return True
+    compact = "".join(
+        ch for ch in value if ord(ch) > 32 and ord(ch) != 127)
+    return compact.lower().startswith(_BLOCKED_SCHEMES)
+
+
+def locator_count_or_none(value: Any) -> Optional[int]:
+    """Locator count: exact non-negative int or None.
+
+    count=-1/True passed the strict-locator gate and acted on an
+    unproven element; count="1" crashed raw.
+    """
+    if type(value) is not int:
+        return None
+    return value if 0 <= value <= 100_000 else None
+
+
+def exact_choice_or_none(value: Any, choices: tuple) -> Optional[str]:
+    """Exact str membership; evil __eq__ never matches a choice."""
+    if type(value) is not str:
+        return None
+    return value if value in choices else None

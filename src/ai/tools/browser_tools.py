@@ -47,7 +47,11 @@ from src.common.browser_value import (
     MAX_STORAGE_STATE_BYTES,
     browser_text_or_none,
     chosen_values,
+    consume_verdict,
     download_record_or_none,
+    exact_choice_or_none,
+    href_blocked,
+    is_absent,
     failure_text_or_empty,
     http_status_or_none,
     identity_or_none,
@@ -58,6 +62,7 @@ from src.common.browser_value import (
     judged_links,
     label_or_none,
     list_len_or_zero,
+    locator_count_or_none,
     meta_text_or_none,
     page_like_or_none,
     page_title_or_empty,
@@ -67,6 +72,7 @@ from src.common.browser_value import (
     run_timeout_or_none,
     screenshot_png_or_none,
     selector_or_none,
+    submit_verdict_or_none,
     timeout_ms_or_none,
     url_or_none,
     wrapper_index_or_none,
@@ -74,7 +80,10 @@ from src.common.browser_value import (
 
 
 def _page_url(page) -> str:
-    return page_url_or_empty(getattr(page, "url", ""))
+    try:
+        return page_url_or_empty(getattr(page, "url", ""))
+    except Exception:
+        return ""
 
 
 def _page_title(page) -> str:
@@ -125,7 +134,7 @@ def classify_sensitive_field(meta: Dict[str, Any]) -> Dict[str, Any]:
     kind 为空串表示不敏感。"""
     if meta is None:
         meta = {}
-    if not isinstance(meta, dict):
+    if type(meta) is not dict:
         # 形状垃圾 fail-closed 偏敏感，绝不崩、绝不读不敏感。
         return {"sensitive": True, "kind": "unknown"}
     fields = {}
@@ -306,12 +315,22 @@ def _assert_browsable(url: str) -> None:
             raise BrowserError(
                 f"这个链接的主机名「{host}」解析不了，请检查链接或网络后重试。"
             ) from exc
+        # browser-check-c: empty/garbage DNS answers passed the
+        # SSRF gate while the browser resolved the name itself.
+        if type(infos) is not list or not infos:
+            raise BrowserError(
+                "这个链接的主机名解析不了，请检查链接或网络后重试。")
         addresses = []
         for info in infos:
             try:
-                addresses.append(ipaddress.ip_address(info[4][0]))
-            except ValueError:
-                continue
+                raw = info[4][0]
+                if type(raw) is not str:
+                    raise ValueError("garbage sockaddr")
+                addresses.append(ipaddress.ip_address(raw))
+            except Exception as exc:
+                raise BrowserError(
+                    "这个链接的主机名解析不了，请检查链接或网络后重试。"
+                ) from exc
     for address in addresses:
         if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
             address = address.ipv4_mapped
@@ -330,10 +349,22 @@ def _route_guard(route) -> None:
     域名子请求不在此逐个解析（量大且假 DNS 误报）；主导航已过
     :func:`_assert_browsable`，这里堵页面脚本直连内网 IP 的路。
     """
+    # browser-check-c: guard exceptions continued the request
+    # (fail-open to private IPs) and file:/javascript: subrequests
+    # passed; abort is the fail-closed answer and never hangs load.
     try:
         from ..net_guard import classify_address, literal_ip_address
 
-        host = urlparse(route.request.url).hostname or ""
+        raw_url = route.request.url
+        if type(raw_url) is not str or len(raw_url) > 8192:
+            route.abort()
+            return
+        parsed = urlparse(raw_url)
+        if parsed.scheme not in ("http", "https", "ws", "wss",
+                                 "data", "blob", "about"):
+            route.abort()
+            return
+        host = parsed.hostname or ""
         try:
             address = literal_ip_address(host)
         except ValueError:
@@ -348,9 +379,9 @@ def _route_guard(route) -> None:
             route.abort()
             return
         route.continue_()
-    except Exception:  # noqa: BLE001 - 守卫异常不许挂死页面加载
+    except Exception:  # noqa: BLE001 - 守卫异常 fail-closed abort
         try:
-            route.continue_()
+            route.abort()
         except Exception:
             pass
 
@@ -377,14 +408,14 @@ class BrowserSession:
         # 不 str() 成 repr 身份、不静默丢隔离。
         for name, value in (("space_id", space_id),
                             ("agent_id", agent_id)):
-            if value not in ("", None) and identity_or_none(value) is None:
+            if not is_absent(value) and identity_or_none(value) is None:
                 raise BrowserError(f"{name} 不合法")
         self._space_id = identity_or_none(space_id) or ""
         self._agent_id = identity_or_none(agent_id) or ""
-        if profile_base not in (None, "") and path_or_none(profile_base) is None:
+        if not is_absent(profile_base) and path_or_none(profile_base) is None:
             raise BrowserError("profile_base 不合法")
         self._profile_base = (
-            path_or_none(profile_base) if profile_base not in (None, "")
+            path_or_none(profile_base) if not is_absent(profile_base)
             else None)
         # 唯一浏览器引擎：desktop 面 BrowserComputerBackend 与 bot 工具
         # 共用本会话实现；cdp_endpoint 接管已运行 Chrome/Edge，
@@ -397,32 +428,32 @@ class BrowserSession:
         # "false" 绝不读 headed：非真 bool 落 headless（更安全，
         # 与 computer backend 同口径）；其余构造形状垃圾拒绝，
         # 不静默丢 CDP/通道改启动别的目标。
-        self._headless = headless if isinstance(headless, bool) else True
+        self._headless = headless if type(headless) is bool else True
         for name, value in (("cdp_endpoint", cdp_endpoint),
                             ("channel", channel)):
-            if value not in (None, "") and label_or_none(value, 2048) is None:
+            if not is_absent(value) and label_or_none(value, 2048) is None:
                 raise BrowserError(f"{name} 不合法")
-        self._cdp_endpoint = cdp_endpoint or None
-        if (executable_path not in (None, "")
+        self._cdp_endpoint = label_or_none(cdp_endpoint, 2048)
+        if (not is_absent(executable_path)
                 and path_or_none(executable_path) is None):
             raise BrowserError("executable_path 不合法")
         self._executable_path = (
             str(path_or_none(executable_path))
-            if executable_path not in (None, "") else None)
+            if not is_absent(executable_path) else None)
         if page_factory is not None and not callable(page_factory):
             raise BrowserError("page_factory 不合法")
         self._page_factory = page_factory
-        self._channel = channel or None
+        self._channel = label_or_none(channel, 2048)
         for name, value in (("download_dir", download_dir),
                             ("storage_state_path", storage_state_path)):
-            if value not in (None, "") and path_or_none(value) is None:
+            if not is_absent(value) and path_or_none(value) is None:
                 raise BrowserError(f"{name} 不合法")
         self._download_dir = (
-            path_or_none(download_dir) if download_dir not in (None, "")
+            path_or_none(download_dir) if not is_absent(download_dir)
             else None)
         self._storage_state_path = (
             path_or_none(storage_state_path)
-            if storage_state_path not in (None, "") else None)
+            if not is_absent(storage_state_path) else None)
         self._lock = threading.Lock()
         self._playwright = None
         self._browser = None
@@ -444,9 +475,22 @@ class BrowserSession:
         path = self._storage_state_path
         if path is None or not path.exists():
             return None
-        if path.stat().st_size > MAX_STORAGE_STATE_BYTES:
+        # browser-check-c: symlink/non-regular refused and the
+        # read itself bounded (stat-then-read raced past the cap).
+        try:
+            fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        except OSError as exc:
+            raise BrowserError(
+                "浏览器会话文件不可读，已拒绝载入") from exc
+        try:
+            import stat as _stat
+            if not _stat.S_ISREG(os.fstat(fd).st_mode):
+                raise BrowserError("浏览器会话文件形状不合格，已拒绝载入")
+            raw = os.read(fd, MAX_STORAGE_STATE_BYTES + 1)
+        finally:
+            os.close(fd)
+        if len(raw) > MAX_STORAGE_STATE_BYTES:
             raise BrowserError("浏览器会话文件过大，已拒绝载入")
-        raw = path.read_bytes()
         from src.security.encryption import (
             MachineBoundKeyError, is_machine_bound_payload,
             unwrap_machine_bound,
@@ -459,7 +503,19 @@ class BrowserSession:
         try:
             plain, _mode = unwrap_machine_bound(
                 raw, purpose=SESSION_STATE_PURPOSE)
-            state = json.loads(plain.decode("utf-8"))
+            if len(plain) > MAX_STORAGE_STATE_BYTES:
+                raise BrowserError("浏览器会话文件过大，已拒绝载入")
+            def _no_dupes(pairs):
+                obj = {}
+                for k, v in pairs:
+                    if k in obj:
+                        raise ValueError("duplicate key")
+                    obj[k] = v
+                return obj
+            state = json.loads(plain.decode("utf-8"),
+                               object_pairs_hook=_no_dupes,
+                               parse_constant=lambda c: (_ for _ in ()).throw(
+                                   ValueError(c)))
         except (MachineBoundKeyError, ValueError) as exc:
             raise BrowserError(
                 "浏览器会话文件在本机解不开（可能换了机器或用户），"
@@ -474,9 +530,9 @@ class BrowserSession:
 
         原子写 + 0600；未启动/无 context 时诚实报错，不写空会话冒充。
         """
-        if path not in (None, "") and path_or_none(path) is None:
+        if not is_absent(path) and path_or_none(path) is None:
             raise BrowserError("会话持久路径不合法")
-        target = (path_or_none(path) if path not in (None, "")
+        target = (path_or_none(path) if not is_absent(path)
                   else self._storage_state_path)
         if target is None:
             raise BrowserError("未配置会话持久路径（storage_state_path）")
@@ -495,47 +551,71 @@ class BrowserSession:
             json.dumps(state, ensure_ascii=False).encode("utf-8"),
             purpose=SESSION_STATE_PURPOSE)
         target.parent.mkdir(parents=True, exist_ok=True)
-        tmp = target.with_name(target.name + ".tmp")
-        tmp.write_bytes(wrapped)
+        # browser-check-c: predictable .tmp name followed a
+        # pre-planted symlink and overwrote its target.
+        import tempfile
+        fd, tmp_name = tempfile.mkstemp(
+            dir=str(target.parent), prefix=target.name + ".",
+            suffix=".tmp")
+        tmp = Path(tmp_name)
         try:
-            os.chmod(tmp, 0o600)
-        except OSError:
-            pass  # Windows 靠 DPAPI 本身
-        os.replace(tmp, target)
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(wrapped)
+            try:
+                os.chmod(tmp, 0o600)
+            except OSError:
+                pass  # Windows 靠 DPAPI 本身
+            os.replace(tmp, target)
+        finally:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
         return {"saved": True, "cookies": len(state["cookies"]),
                 "origins": len(state["origins"])}
 
-    def _attach_page(self, page) -> None:
+    def _attach_page(self, page) -> bool:
         """新标签接线：SSRF 路由守卫 + 弹窗跟踪 + 下载捕获 + 关闭清理。
-        处理器在 Playwright 线程回调，绝不取会话锁（调用方持锁中）。"""
-        if page in self._pages:
-            return
-        self._pages.append(page)
+        处理器在 Playwright 线程回调，绝不取会话锁（调用方持锁中）。
+        browser-check-c: 路由守卫挂不上 = 页面无 SSRF 守卫，拒绝
+        接入（fail-closed），不再照用。"""
+        if type(self._pages) is not list:
+            self._pages = []
+        if any(p is page for p in self._pages):
+            return True
         try:
             page.route("**/*", _route_guard)
         except Exception:
-            pass
+            return False
+        self._pages.append(page)
         try:
             page.on("popup", self._on_popup)
             page.on("download", self._on_download)
             page.on("close", lambda pg=page: self._on_page_close(pg))
         except Exception:
             pass  # page_factory 假页面可能无事件面
+        return True
 
     def _on_popup(self, page) -> None:
-        if len(self._pages) >= MAX_TABS:
+        if list_len_or_zero(self._pages) >= MAX_TABS \
+                or page_like_or_none(page) is None:
             try:
                 page.close()
             except Exception:
                 pass
             return
-        self._attach_page(page)
+        if not self._attach_page(page):
+            try:
+                page.close()
+            except Exception:
+                pass
+            return
         self._page = page  # 弹窗成为当前标签，agent 立刻看得到
         self._snapshot = {}
 
     def _on_page_close(self, page) -> None:
-        if page in self._pages:
-            self._pages.remove(page)
+        if type(self._pages) is list:
+            self._pages = [p for p in self._pages if p is not page]
         if self._page is page:
             self._page = self._pages[-1] if self._pages else None
             self._snapshot = {}
@@ -565,9 +645,11 @@ class BrowserSession:
                 target = self._download_dir / safe
                 stem, suffix = target.stem, target.suffix
                 counter = 1
-                while target.exists():
+                while target.exists() and counter <= 1000:
                     target = self._download_dir / f"{stem} ({counter}){suffix}"
                     counter += 1
+                if target.exists():
+                    raise BrowserError("下载目录同名文件过多")
                 download.save_as(str(target))
                 record.update(saved=True, path=str(target),
                               filename=target.name,
@@ -584,7 +666,7 @@ class BrowserSession:
                 record["failure"] = "未配置下载目录，未落盘"
         judged = download_record_or_none(record)
         if judged is not None:
-            if not isinstance(self._downloads, list):
+            if type(self._downloads) is not list:
                 self._downloads = []
             self._downloads.append(judged)
             del self._downloads[:-MAX_DOWNLOAD_RECORDS]
@@ -618,8 +700,9 @@ class BrowserSession:
             page = page_like_or_none(self._page_factory())
             if page is None:
                 raise BrowserError("浏览器页面形状不合格，未启动")
+            if not self._attach_page(page):
+                raise BrowserError("浏览器页面守卫挂载失败，未启动")
             self._page = page
-            self._attach_page(self._page)
             return self._page
         try:
             from playwright.sync_api import sync_playwright
@@ -636,12 +719,16 @@ class BrowserSession:
                 self._context = (
                     contexts[0] if contexts
                     else self._browser.new_context(accept_downloads=True))
-                for page in self._context.pages:
-                    self._attach_page(page)
+                pages = self._context.pages
+                if type(pages) is list:
+                    for page in pages[:MAX_TABS]:
+                        if page_like_or_none(page) is not None:
+                            self._attach_page(page)
                 self._page = (
                     self._pages[0] if self._pages
                     else self._context.new_page())
-                self._attach_page(self._page)
+                if not self._attach_page(self._page):
+                    raise BrowserError("浏览器页面守卫挂载失败，未启动")
             else:
                 self._browser = self._launch(self._playwright)
                 context_kwargs: Dict[str, Any] = {"accept_downloads": True}
@@ -664,7 +751,8 @@ class BrowserSession:
                     context_kwargs["storage_state"] = storage_state
                 self._context = self._browser.new_context(**context_kwargs)
                 self._page = self._context.new_page()
-                self._attach_page(self._page)
+                if not self._attach_page(self._page):
+                    raise BrowserError("浏览器页面守卫挂载失败，未启动")
         except BrowserError:
             self.close()
             raise
@@ -726,37 +814,67 @@ class BrowserSession:
                  "downloads": list_len_or_zero(self._downloads)})
 
     def _hold_secret(self, value: str) -> None:
-        if (isinstance(value, str) and value
+        if type(self._held_secrets) is not list:
+            self._held_secrets = []
+        if (type(value) is str and value
                 and value not in self._held_secrets):
             self._held_secrets.append(value)
+            del self._held_secrets[:-128]
+
+    def _secrets(self) -> list:
+        held = getattr(self, "_held_secrets", None)
+        if type(held) is not list:
+            return []
+        return [s for s in held[:128] if type(s) is str and s]
 
     def _redact_text(self, text: Any) -> Any:
-        if not isinstance(text, str) or not self._held_secrets:
+        if type(text) is not str or not self._secrets():
             return text
-        for secret in self._held_secrets:
-            if secret:
-                text = text.replace(secret, REDACTED)
+        for secret in self._secrets():
+            text = text.replace(secret, REDACTED)
         return text
 
     def _redact_obj(self, obj: Any) -> Any:
         """递归脱敏出口结构（dict/list/str）：held secret 出现在
         URL/title/links/href/downloads/流水任一字段都不回模型上下文。
         返回副本，不改会话内原值（快照 selector 等内部定位不受影响）。"""
-        if isinstance(obj, str):
+        # browser-check-c: exact containers, bounded depth/nodes,
+        # cycle-safe (evil dict/set hooks and RecursionError rode
+        # the exit path before).
+        return self._redact_bounded(obj, 0, set(), [0])
+
+    def _redact_bounded(self, obj, depth, seen, budget):
+        budget[0] += 1
+        if depth > 20 or budget[0] > 10000:
+            return REDACTED
+        if type(obj) is str:
             return self._redact_text(obj)
-        if isinstance(obj, (bytes, bytearray)):
+        if type(obj) in (bytes, bytearray):
             out = bytes(obj)
-            for secret in self._held_secrets:
+            for secret in self._secrets():
                 out = out.replace(secret.encode("utf-8", "ignore"),
                                   REDACTED.encode())
             return out
-        if isinstance(obj, dict):
-            return {self._redact_obj(k): self._redact_obj(v)
-                    for k, v in obj.items()}
-        if isinstance(obj, (set, frozenset)):
-            return type(obj)(self._redact_obj(v) for v in obj)
-        if isinstance(obj, (list, tuple)):
-            return [self._redact_obj(v) for v in obj]
+        if type(obj) is dict:
+            if id(obj) in seen:
+                return REDACTED
+            seen = seen | {id(obj)}
+            return {self._redact_bounded(k, depth + 1, seen, budget):
+                    self._redact_bounded(v, depth + 1, seen, budget)
+                    for k, v in list(obj.items())[:200]}
+        if type(obj) in (set, frozenset):
+            if id(obj) in seen:
+                return REDACTED
+            seen = seen | {id(obj)}
+            return type(obj)(
+                self._redact_bounded(v, depth + 1, seen, budget)
+                for v in list(obj)[:200])
+        if type(obj) in (list, tuple):
+            if id(obj) in seen:
+                return REDACTED
+            seen = seen | {id(obj)}
+            return [self._redact_bounded(v, depth + 1, seen, budget)
+                    for v in list(obj)[:500]]
         return obj
 
     def _record(self, action: str, ok: bool,
@@ -766,9 +884,9 @@ class BrowserSession:
         entry = {"ts": time.time(),
                  "action": label_or_none(action, 64) or "",
                  "ok": ok is True}
-        if isinstance(detail, dict):
+        if type(detail) is dict:
             entry.update(self._redact_obj(detail))
-        if not isinstance(self._evidence, list):
+        if type(self._evidence) is not list:
             self._evidence = []
         self._evidence.append(entry)
         del self._evidence[:-MAX_EVIDENCE_ACTIONS]
@@ -791,7 +909,7 @@ class BrowserSession:
         """全部标签（index/url/title/active）；未启动诚实报空。"""
         with self._lock:
             out = []
-            pages = self._pages if isinstance(self._pages, list) else []
+            pages = self._pages if type(self._pages) is list else []
             for index, page in enumerate(pages[:MAX_TABS]):
                 out.append({"index": index, "url": _page_url(page),
                             "title": _page_title(page),
@@ -801,9 +919,10 @@ class BrowserSession:
     def switch_tab(self, index: int) -> Dict[str, Any]:
         with self._lock:
             index = index_or_none(index)
-            if index is None or not 0 <= index < len(self._pages):
+            pages = self._pages if type(self._pages) is list else []
+            if index is None or not 0 <= index < len(pages):
                 raise BrowserError("标签编号不存在")
-            self._page = self._pages[index]
+            self._page = pages[index]
             self._snapshot = {}
             try:
                 self._page.bring_to_front()
@@ -816,13 +935,19 @@ class BrowserSession:
     def close_tab(self, index: int) -> Dict[str, Any]:
         with self._lock:
             index = index_or_none(index)
-            if index is None or not 0 <= index < len(self._pages):
+            pages = self._pages if type(self._pages) is list else []
+            if index is None or not 0 <= index < len(pages):
                 raise BrowserError("标签编号不存在")
-            if len(self._pages) <= 1:
+            if len(pages) <= 1:
                 raise BrowserError("只剩一个标签，不能关（关会话请用关闭浏览器）")
-            page = self._pages[index]
-            page.close()  # close 事件清理 _pages/_page
-            if page in self._pages:  # 假页面无事件时手动清
+            page = pages[index]
+            try:
+                page.close()  # close 事件清理 _pages/_page
+            except Exception as exc:
+                raise BrowserError(
+                    f"关闭标签失败：{type(exc).__name__}") from exc
+            if type(self._pages) is list and any(
+                    p is page for p in self._pages):
                 self._on_page_close(page)
             return self._redact_obj(
                 {"closed": index,
@@ -867,7 +992,7 @@ class BrowserSession:
             raise BrowserError("只打开 http/https 链接，已拒绝打开。")
         if parsed.username or parsed.password:
             raise BrowserError("链接里不能带用户名或密码，已拒绝打开。")
-        if wait_until not in WAIT_UNTIL_STATES:
+        if exact_choice_or_none(wait_until, WAIT_UNTIL_STATES) is None:
             raise BrowserError(
                 f"wait_until 只认 {WAIT_UNTIL_STATES}，已拒绝")
         _assert_browsable(target)
@@ -883,8 +1008,11 @@ class BrowserSession:
                 raise BrowserError(
                     f"打开链接失败：{type(exc).__name__}") from exc
             self._snapshot = {}
-            status = http_status_or_none(
-                getattr(response, "status", None))
+            try:
+                raw_status = getattr(response, "status", None)
+            except Exception:
+                raw_status = None
+            status = http_status_or_none(raw_status)
             self._record("navigate", True, {
                 "url": _page_url(page), "status": status})
             return self._redact_obj({
@@ -899,11 +1027,11 @@ class BrowserSession:
                  timeout_ms: int = ACTION_TIMEOUT_MS) -> Dict[str, Any]:
         """等元素（selector）或文本出现/消失（Playwright 原生等待）。
         超时诚实报错；timeout 钳制 100..30000ms。"""
-        if state not in WAIT_STATES:
+        if exact_choice_or_none(state, WAIT_STATES) is None:
             raise BrowserError(f"state 只认 {WAIT_STATES}，已拒绝")
-        if selector not in ("", None) and selector_or_none(selector) is None:
+        if not is_absent(selector) and selector_or_none(selector) is None:
             raise BrowserError("selector 不合法")
-        if text not in ("", None) and browser_text_or_none(text, 4096) is None:
+        if not is_absent(text) and browser_text_or_none(text, 4096) is None:
             raise BrowserError("text 不合法")
         selector = selector_or_none(selector) or ""
         text = browser_text_or_none(text, 4096) or ""
@@ -928,7 +1056,7 @@ class BrowserSession:
 
     def read(self, selector: str = "") -> Dict[str, Any]:
         """读当前页：标题 + 正文 + 链接。未打开页面时诚实报错。"""
-        if selector not in ("", None) and selector_or_none(selector) is None:
+        if not is_absent(selector) and selector_or_none(selector) is None:
             raise BrowserError("selector 不合法")
         selector = selector_or_none(selector) or ""
         with self._lock:
@@ -943,8 +1071,9 @@ class BrowserSession:
                 links: List[Dict[str, str]] = []
             else:
                 body = page.locator("body")
+                body_count = locator_count_or_none(body.count())
                 text = body.inner_text(timeout=ACTION_TIMEOUT_MS) \
-                    if body.count() else ""
+                    if body_count else ""
                 links = judged_links(page.locator("a[href]").evaluate_all(
                     "(els) => els.slice(0, 50).map((a) => ({"
                     "text: (a.innerText || '').trim().slice(0, 120), "
@@ -952,7 +1081,7 @@ class BrowserSession:
                 ))
                 if links is None:
                     raise BrowserError("页面链接形状不合格")
-            if not isinstance(text, str):
+            if type(text) is not str:
                 raise BrowserError("页面正文形状不合格")
             truncated = len(text) > MAX_TEXT_CHARS
             elements = [] if selector else self._elements_locked(page)
@@ -1005,7 +1134,9 @@ class BrowserSession:
         """selector 必须恰好命中一个元素：0 个找不到、多个多义拒绝，
         绝不静默 .first 猜一个点下去。"""
         locator = page.locator(selector)
-        count = locator.count()
+        count = locator_count_or_none(locator.count())
+        if count is None:
+            raise BrowserError("元素计数形状不合格，已拒绝行动")
         if count == 0:
             raise BrowserError(
                 f"找不到元素：{self._redact_text(selector)!r}")
@@ -1028,7 +1159,7 @@ class BrowserSession:
                 ".trim().slice(0, 120)}; }")
         except Exception:
             return False
-        if not isinstance(current, dict) or not isinstance(item, dict):
+        if type(current) is not dict or type(item) is not dict:
             return False
         return (page_title_or_empty(current.get("tag"))
                 == page_title_or_empty(item.get("tag"))
@@ -1040,7 +1171,7 @@ class BrowserSession:
         （DOM 变动致路径失效/身份不符）时语义自愈：依次试 Playwright
         get_by_role / get_by_label / get_by_placeholder / get_by_text，
         仅唯一命中且身份一致才接受，多义绝不猜。返回 (locator, healed)。"""
-        snap = self._snapshot if isinstance(self._snapshot, dict) else {}
+        snap = self._snapshot if type(self._snapshot) is dict else {}
         if not snap or snap.get("url") != _page_url(page):
             raise BrowserError(
                 "元素编号已过期（页面已变化）：先 browser_read 重新编号")
@@ -1054,7 +1185,8 @@ class BrowserSession:
         if not item["selector"]:
             raise BrowserError("元素编号不存在（先 browser_read）")
         primary = page.locator(item["selector"])
-        if primary.count() == 1 and self._identity_matches(primary.first, item):
+        if locator_count_or_none(primary.count()) == 1 \
+                and self._identity_matches(primary.first, item):
             return primary.first, False
         builders = []
         if item.get("role") and item.get("name"):
@@ -1077,8 +1209,9 @@ class BrowserSession:
                 continue
         for candidate in candidates:
             try:
-                if candidate.count() == 1 and self._identity_matches(
-                        candidate.first, item):
+                if locator_count_or_none(candidate.count()) == 1 \
+                        and self._identity_matches(
+                            candidate.first, item):
                     return candidate.first, True
             except Exception:
                 continue
@@ -1092,7 +1225,7 @@ class BrowserSession:
     @staticmethod
     def _judge_selector_index(selector, index, action):
         """selector/index 形状判定：垃圾拒绝，bool 编号不行动。"""
-        if selector not in ("", None) and selector_or_none(selector) is None:
+        if not is_absent(selector) and selector_or_none(selector) is None:
             raise BrowserError("selector 不合法")
         if index is not None and index_or_none(index) is None:
             raise BrowserError("元素编号不合法")
@@ -1115,17 +1248,24 @@ class BrowserSession:
             else:
                 locator = self._strict_locator(page, selector)
             locator.wait_for(state="visible", timeout=ACTION_TIMEOUT_MS)
-            if bool(locator.evaluate(_IS_SUBMIT_JS)):
+            # browser-check-c: garbage verdicts ([], "", 0, None)
+            # read non-submit and clicked a submit control without
+            # approval; only exact False may click.
+            try:
+                verdict = submit_verdict_or_none(
+                    locator.evaluate(_IS_SUBMIT_JS))
+            except Exception:
+                verdict = None
+            if verdict is not False:
                 raise _ApprovalRequired(
                     "这是提交控件，不能直接点：先填好表单，再用 "
                     "browser_submit + 已批的 approval_id 提交"
                 )
             try:
                 href = locator.evaluate(_HREF_JS)
-            except Exception:  # noqa: BLE001 - 取不到 href 不拦普通元素
-                href = ""
-            if isinstance(href, str) and href.strip().lower().startswith(
-                    _BLOCKED_CLICK_SCHEMES):
+            except Exception:  # noqa: BLE001 - 验不了 href fail-closed
+                href = {"unverified": True}
+            if href_blocked(href):
                 raise BrowserError(
                     "这个链接是脚本/本地文件链接，出于安全已拒绝点击。")
             locator.click(timeout=ACTION_TIMEOUT_MS)
@@ -1164,7 +1304,7 @@ class BrowserSession:
             except Exception:  # noqa: BLE001 - 取不到元数据按敏感处理
                 meta = {"type": "password"}
             verdict = classify_sensitive_field(meta)
-            sensitive = bool(verdict["sensitive"])
+            sensitive = verdict["sensitive"] is True
             if sensitive:
                 # secret-hold：先扣住再填，后续 read/elements/证据全脱敏；
                 # 返回值永不回显（vault_ref 注入的值同样不回模型上下文）。
@@ -1197,7 +1337,7 @@ class BrowserSession:
         只改会话内状态，不提交；多义/找不到拒绝。"""
         selector, index = self._judge_selector_index(
             selector, index, "select")
-        if browser_text_or_none(value, 4096) is None or not value:
+        if browser_text_or_none(value, 4096) is None or value == "":
             raise BrowserError("select 需要 value（选项值或标签）")
         with self._lock:
             page = self._ensure()
@@ -1237,7 +1377,8 @@ class BrowserSession:
             for i in range(min(count, 20)):
                 cand = group.nth(i) if hasattr(group, "nth") else group.first
                 try:
-                    if bool(cand.evaluate(_IS_SUBMIT_JS)):
+                    if submit_verdict_or_none(
+                            cand.evaluate(_IS_SUBMIT_JS)) is True:
                         return cand
                 except Exception:  # noqa: BLE001 - 验不了跳过
                     continue
@@ -1257,7 +1398,7 @@ class BrowserSession:
         selector 给了就点它（批过的提交控件）；没给就找页面第一个
         提交控件点下去；找不到提交控件诚实报错。
         """
-        if selector not in ("", None) and selector_or_none(selector) is None:
+        if not is_absent(selector) and selector_or_none(selector) is None:
             raise BrowserError("selector 不合法")
         selector = selector_or_none(selector) or ""
         approval_id = label_or_none(approval_id, 512)
@@ -1281,7 +1422,10 @@ class BrowserSession:
             # 审批只授权提交表单，不授权点任意元素：给定 selector
             # 指向非提交控件（删除/普通按钮等）拒绝且不消费审批单。
             try:
-                is_submit = bool(locator.evaluate(_IS_SUBMIT_JS))
+                # "false" string read True and the approved submit
+                # clicked a delete button (browser-check-c).
+                is_submit = submit_verdict_or_none(
+                    locator.evaluate(_IS_SUBMIT_JS)) is True
             except Exception:  # noqa: BLE001 - 验不了形状 fail-closed
                 is_submit = False
             if not is_submit:
@@ -1375,7 +1519,7 @@ class BotBrowserHandle:
             raise BrowserError("bot_id 不合法")
         for name, value in (("space_id", space_id),
                             ("agent_id", agent_id)):
-            if value not in ("", None) and identity_or_none(value) is None:
+            if not is_absent(value) and identity_or_none(value) is None:
                 raise BrowserError(f"{name} 不合法")
         self.bot_id = identity_or_none(bot_id)
         self.space_id = identity_or_none(space_id) or ""
@@ -1389,18 +1533,21 @@ class BotBrowserHandle:
             root = data_root()
         except Exception:
             root = None
+        root = path_or_none(root) if root is not None else None
         if root is not None:
-            key = hashlib.sha256(bot_id.encode("utf-8")).hexdigest()[:16]
+            key = hashlib.sha256(
+                self.bot_id.encode("utf-8")).hexdigest()[:16]
             download_dir = Path(root) / "browser-downloads" / key
             storage_state_path = (
                 Path(root) / "browser-sessions" / f"{key}.state")
         self._session = BrowserSession(
             download_dir=download_dir,
             storage_state_path=storage_state_path,
-            space_id=space_id, agent_id=self.agent_id,
+            space_id=self.space_id, agent_id=self.agent_id,
             profile_base=root)
         self._executor = ThreadPoolExecutor(
-            max_workers=1, thread_name_prefix=f"bot-browser-{bot_id[:12]}")
+            max_workers=1,
+            thread_name_prefix=f"bot-browser-{self.bot_id[:12]}")
         self._closed = False
 
     def _run(self, fn, timeout: float):
@@ -1421,7 +1568,10 @@ class BotBrowserHandle:
 
     @property
     def started(self) -> bool:
-        return self._session.started
+        try:
+            return getattr(self._session, "started", False) is True
+        except Exception:
+            return False
 
     def navigate(self, url: str) -> Dict[str, Any]:
         return self._run(lambda: self._session.navigate(url), 60)
@@ -1431,13 +1581,13 @@ class BotBrowserHandle:
         return self._run(lambda: fn(self._session), timeout)
 
     def evidence(self) -> Dict[str, Any]:
-        return self._session.evidence()
+        return self._run(self._session.evidence, 15)
 
     def tabs(self) -> Dict[str, Any]:
         return self._run(self._session.tabs, 15)
 
     def downloads(self) -> Dict[str, Any]:
-        return self._session.downloads()
+        return self._run(self._session.downloads, 15)
 
     def state(self) -> Dict[str, Any]:
         if not self._session.started:
@@ -1485,7 +1635,7 @@ def _bot_session_key(bot_id: str, space_id: str = "") -> str:
     bot = session_id_or_none(bot_id)
     if bot is None:
         raise BrowserError("bot_id 不合法")
-    if space_id is None or space_id == "":
+    if is_absent(space_id):
         return bot
     space = session_id_or_none(space_id)
     if space is None:
@@ -1500,8 +1650,12 @@ def get_bot_session(bot_id: str, *, space_id: str = "") -> BotBrowserHandle:
     from src.common.session_value import session_id_or_none
 
     with _bot_sessions_lock:
+        if type(_bot_sessions) is not dict:
+            raise BrowserError("浏览器会话注册表形状不合格")
         sess = _bot_sessions.get(key)
         if sess is None:
+            if len(_bot_sessions) >= 512:
+                raise BrowserError("浏览器会话过多，已拒绝新建")
             sess = BotBrowserHandle(
                 key,
                 space_id=session_id_or_none(space_id) or "",
@@ -1514,17 +1668,25 @@ def bot_session_state(bot_id: str, *, space_id: str = "") -> Dict[str, Any]:
     """某 Bot 浏览器状态；从未建过会话 = 未启动（不为查询而建）。"""
     key = _bot_session_key(bot_id, space_id)
     with _bot_sessions_lock:
-        sess = _bot_sessions.get(key)
+        sess = (_bot_sessions.get(key)
+                if type(_bot_sessions) is dict else None)
     if sess is None:
         return {"bot_id": key, "started": False, "url": "", "title": ""}
-    return {"bot_id": key, **sess.state()}
+    state = sess.state()
+    if type(state) is not dict:
+        return {"bot_id": key, "started": False, "url": "", "title": ""}
+    return {"bot_id": key,
+            "started": state.get("started") is True,
+            "url": page_url_or_empty(state.get("url")),
+            "title": page_title_or_empty(state.get("title"))}
 
 
 def close_bot_session(bot_id: str, *, space_id: str = "") -> bool:
     """关掉并移除某 Bot 的浏览器会话；本来没有返回 False。"""
     key = _bot_session_key(bot_id, space_id)
     with _bot_sessions_lock:
-        sess = _bot_sessions.pop(key, None)
+        sess = (_bot_sessions.pop(key, None)
+                if type(_bot_sessions) is dict else None)
     if sess is None:
         return False
     # shutdown-check: garbage session popped but never proved closed.
@@ -1549,7 +1711,7 @@ def close_all_bot_sessions() -> None:
 
     with _bot_sessions_lock:
         sessions = registry_values(_bot_sessions)
-        if isinstance(_bot_sessions, dict):
+        if type(_bot_sessions) is dict:
             _bot_sessions.clear()
     for sess in sessions:
         close = close_callable_or_none(sess)
@@ -1567,9 +1729,14 @@ def browser_sessions_summary() -> Dict[str, Any]:
     import importlib.util
 
     with _bot_sessions_lock:
-        handles = list(_bot_sessions.values())
-    started = [h for h in handles
-               if getattr(h, "started", False) is True]
+        handles = (list(_bot_sessions.values())[:512]
+                   if type(_bot_sessions) is dict else [])
+    def _started(h):
+        try:
+            return getattr(h, "started", False) is True
+        except Exception:
+            return False
+    started = [h for h in handles if _started(h)]
     return {
         "engine": "playwright",
         "engine_available": importlib.util.find_spec("playwright") is not None,
@@ -1620,7 +1787,7 @@ def _verify_browser_approval_record(
             None,
             store,
         )
-    if not isinstance(record, dict):
+    if type(record) is not dict:
         return (
             False,
             "approval_not_found",
@@ -1668,11 +1835,14 @@ def _consume_browser_approval(
     绑定谓词取单自身字段（operation 已在 verify 钉死
     browser.submit）；store 无消费面或消费抛错一律 False
     （fail-closed，绝不无消费提交）。"""
-    consume = getattr(store, "consume_approval", None)
-    if consume is None or not isinstance(record, dict):
+    try:
+        consume = getattr(store, "consume_approval", None)
+    except Exception:
+        return False
+    if not callable(consume) or type(record) is not dict:
         return False
     try:
-        return bool(consume(
+        return consume_verdict(consume(
             approval_id,
             operation=BROWSER_SUBMIT_OPERATION,
             def_id=record_text_or_empty(record.get("def_id")),
@@ -1721,13 +1891,15 @@ def _dispatch(session: Any, kwargs: Dict[str, Any], fn):
         return fn(session)
     # host 身份只认真文本：0/False 不静默丢 Space 隔离，
     # 123/容器不 str() 成 repr 会话（session-check 口径）。
+    if type(kwargs) is not dict or not callable(fn):
+        raise BrowserError("浏览器操作参数不合法")
     raw_space = kwargs.get("space_id")
     raw_agent = kwargs.get("agent_id")
-    if raw_agent in ("", None):
+    if is_absent(raw_agent):
         raw_agent = kwargs.get("bot_id")
     for name, value in (("space_id", raw_space),
                         ("agent_id", raw_agent)):
-        if value not in ("", None) and identity_or_none(value) is None:
+        if not is_absent(value) and identity_or_none(value) is None:
             raise BrowserError(f"{name} 不合法")
     space_id = identity_or_none(raw_space) or ""
     agent_id = identity_or_none(raw_agent) or ""
@@ -1841,7 +2013,8 @@ def browser_tabs(
             if action == "switch":
                 return sess.switch_tab(index)
             return sess.close_tab(index)
-        if action not in ("list", "switch", "close"):
+        if exact_choice_or_none(
+                action, ("list", "switch", "close")) is None:
             return _fail("failed", "action 只认 list/switch/close")
         result = _dispatch(session, kwargs, _tabs)
     except Exception as exc:  # noqa: BLE001

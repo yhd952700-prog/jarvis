@@ -60,6 +60,8 @@ class _Locator:
         if "autocomplete" in js:  # field-meta JS returns a dict
             return {"tag": "input", "type": "text", "autocomplete": "",
                     "name": "", "id": "", "label": "", "placeholder": ""}
+        if "e.href" in js:  # href JS returns a string (real shape)
+            return ""
         return False  # not a submit control
 
     def evaluate_all(self, js):
