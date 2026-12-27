@@ -25,6 +25,7 @@ from .query_value import query_offset
 MAX_SEARCH_QUERY = 2000
 MAX_SEARCH_IDENTITY = 512
 MAX_KNOWN_PRINCIPALS = 1000
+MAX_SEARCH_TAGS = 100
 
 
 def _clean_text(value: Any, max_len: int) -> Optional[str]:
@@ -103,5 +104,28 @@ def known_principals_clean(value: Any) -> List[str]:
             seen.add(judged)
             out.append(judged)
             if len(out) >= MAX_KNOWN_PRINCIPALS:
+                break
+    return out
+
+
+def search_tags_clean(value: Any) -> List[str]:
+    """Tag/category list: a bare string is ONE tag, never substring.
+
+    Tampered rows carried bare-string tags (``"secret-tag"``) and
+    ``tag in item.tags`` substring-matched, or container items whose
+    repr rode into search results.  Only real bounded text items
+    survive, capped.
+    """
+    if isinstance(value, str):
+        judged = _clean_text(value, MAX_SEARCH_IDENTITY)
+        return [judged] if judged else []
+    if not isinstance(value, (list, tuple)):
+        return []
+    out: List[str] = []
+    for item in value:
+        judged = _clean_text(item, MAX_SEARCH_IDENTITY)
+        if judged:
+            out.append(judged)
+            if len(out) >= MAX_SEARCH_TAGS:
                 break
     return out

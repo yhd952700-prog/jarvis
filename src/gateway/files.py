@@ -71,6 +71,7 @@ from ..common.trash_value import (
     judged_trash_area as _judged_trash_area,
 )
 from ..common.query_text import contains_folded, find_folded, fold_query
+from ..common.search_value import search_tags_clean
 from ..company_space.roles import SPACE_ADMIN_ROLES
 from ..kernels.identity import _accounts
 from . import file_space
@@ -1049,14 +1050,18 @@ def _search_knowledge_library(
             _scope_from_account_context(context), context, space_id)
         result = get_knowledge_service().search(q, top_k=limit, scope=scope)
     except Exception as exc:  # noqa: BLE001 - 一路查不到不拖垮别的库
-        return [], "unavailable", f"知识库这次没查成（{exc}），不是没结果。"
+        return [], "unavailable", (
+            f"知识库这次没查成（{type(exc).__name__}），不是没结果。")
+    if not isinstance(result, dict):
+        return [], "unavailable", "知识库这次没查成（结果形状异常），不是没结果。"
     if not result.get("enabled", True):
-        reason = str(
-            result.get("message") or result.get("reason") or "知识库未启用"
-        )
+        reason = (_excerpt_text(result.get("message"))
+                  or _excerpt_text(result.get("reason"))
+                  or "知识库未启用")
         return [], "unavailable", reason
     entries: List[Dict[str, Any]] = []
-    for hit in result.get("hits") or []:
+    hits = result.get("hits")
+    for hit in hits if isinstance(hits, (list, tuple)) else []:
         if not isinstance(hit, dict):
             continue
         meta = hit.get("metadata") or {}
@@ -1107,9 +1112,14 @@ def _search_enterprise_library(
         )
         result = enterprise_service.search(viewer, q, top_k=limit)
     except Exception as exc:  # noqa: BLE001 - 一路查不到不拖垮别的库
-        return [], "unavailable", f"企业知识库这次没查成（{exc}），不是没结果。"
+        return [], "unavailable", (
+            f"企业知识库这次没查成（{type(exc).__name__}），不是没结果。")
+    if not isinstance(result, dict):
+        return [], "unavailable", (
+            "企业知识库这次没查成（结果形状异常），不是没结果。")
     entries: List[Dict[str, Any]] = []
-    for hit in result.get("hits") or []:
+    hits = result.get("hits")
+    for hit in hits if isinstance(hits, (list, tuple)) else []:
         if not isinstance(hit, dict):
             continue
         doc_id = _excerpt_text(hit.get("document_id"))
@@ -1118,7 +1128,7 @@ def _search_enterprise_library(
                  or "企业文档")
         snippet = (_excerpt_text(hit.get("excerpt"), 200)
                    or _excerpt_text(hit.get("text"), 200))
-        category_path = hit.get("category_path") or []
+        category_path = search_tags_clean(hit.get("category_path"))
         entries.append(
             {
                 "library": "enterprise",
@@ -1130,7 +1140,7 @@ def _search_enterprise_library(
                 "mtime": None,
                 "match": "内容命中",
                 "snippet": snippet or None,
-                "category_path": category_path if isinstance(category_path, list) else [],
+                "category_path": category_path,
             }
         )
     return entries, ("ok" if entries else "empty"), None

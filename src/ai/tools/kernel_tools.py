@@ -23,6 +23,8 @@ from ...kernels.memory import (
 from ...common.principal_names import HUMAN_ID_PREFIX, normalize_principal
 from ...common.prompt_value import prompt_single_line, prompt_tools
 from ...common.ratio_value import ratio_or_default
+from ...common.search_value import (
+    search_identity_or_none, search_query_or_none, search_tags_clean)
 from ..observability import observe
 from ..personal_context import get_personal_context
 from ..tool_registry import Tool
@@ -135,38 +137,45 @@ def make_tools(
         MEM-003：内核 L1 检索默认按 principal 强制过滤；只有主账号显式传
         ``scope="subtree"`` 才聚合子树，绝不默认返回全机记忆。
         """
-        q = (query or kwargs.get("key") or kwargs.get("text")
-             or kwargs.get("keyword") or kwargs.get("q") or "")
-        if not q:
+        raw_q = (query or kwargs.get("key") or kwargs.get("text")
+                 or kwargs.get("keyword") or kwargs.get("q") or "")
+        q_text = search_query_or_none(raw_q)
+        if q_text is None:
+            if isinstance(raw_q, str) and len(raw_q.strip()) > 2000:
+                return "query 过长（最多 2000 字），请缩短关键词。"
             return "请提供 query 参数（要搜索的关键词）。"
-        if len(str(q)) > 2000:
-            return "query 过长（最多 2000 字），请缩短关键词。"
+        judged_principal = search_identity_or_none(principal)
+        if judged_principal is None:
+            return "无匹配记忆。"
         account = (
-            principal[len("user-"):]
-            if str(principal).startswith("user-")
-            else str(principal)
+            judged_principal[len("user-"):]
+            if judged_principal.startswith("user-")
+            else judged_principal
         )
+        if search_identity_or_none(account) is None:
+            return "无匹配记忆。"
         accounts = {account}
         subtree = tuple(load_known_principals(account))
-        if str(scope or "self").strip().lower() == "subtree":
+        if isinstance(scope, str) and scope.strip().lower() == "subtree":
             if is_root_account(account):
                 accounts = set(subtree) or accounts
             # 成员传 subtree 一律按 self 处理：越权不能由模型一句话打开。
         # B-11：只搜当前 Space 上下文内的 kernel 记忆；无上下文
         # 只看 global_legacy 桶，跨 Space 条目一律不进结果。
         entries = filter_memory(MemoryScope.L1)
-        q_text = str(q)
         q = q_text.lower()
         matches = [
             e for e in entries
             if _memory_visible_to(e, accounts, subtree)
             and (
-                q in str(e.value).lower()
-                or any(q in t.lower() for t in e.tags)
+                (isinstance(e.value, str) and q in e.value.lower())
+                or any(q in t.lower() for t in search_tags_clean(e.tags))
             )
         ]
         items = [
-            {"key": e.key, "value": e.value, "tags": sorted(e.tags)}
+            {"key": search_identity_or_none(e.key) or "",
+             "value": e.value if isinstance(e.value, str) else "",
+             "tags": sorted(search_tags_clean(e.tags))}
             for e in matches[:5]
         ]
         # 验收 D2 同源：/v1/memory/entries 存的是 account_memory 表，
@@ -179,12 +188,17 @@ def make_tools(
                 sorted(accounts), q_text, limit=5, min_score=2,
                 space_id=current_memory_space_id(),
             ):
+                if not isinstance(entry, dict):
+                    continue
                 items.append(
                     {
-                        "key": f"memory:{entry.get('id')}",
-                        "value": entry.get("text"),
-                        "tags": list(entry.get("tags") or []),
-                        "source": entry.get("source"),
+                        "key": "memory:{}".format(
+                            search_identity_or_none(entry.get("id")) or ""),
+                        "value": entry.get("text")
+                        if isinstance(entry.get("text"), str) else "",
+                        "tags": search_tags_clean(entry.get("tags")),
+                        "source": search_identity_or_none(
+                            entry.get("source")) or "",
                     }
                 )
         except Exception:  # noqa: BLE001 - entries 召回失败不拖垮工具

@@ -39,6 +39,8 @@ from ..common.pagination import clamp_offset
 from ..common.filter_value import exact_tag_like_pattern
 from ..common.query_text import like_escape
 from ..common.limit_value import clamped_limit
+from ..common.search_value import (
+    search_identity_or_none, search_query_or_none, search_tags_clean)
 from ..common.query_value import capped_query_terms
 from ..kernels.identity import _accounts, get_identity_manager
 from .account_context import (
@@ -464,7 +466,7 @@ def _query_entries(
     if space_id is not None:
         # 权威列过滤：global_legacy('') 不进任何 Space，跨 Space 不可见。
         sql += " AND space_id = ?"
-        params.append(str(space_id))
+        params.append(space_id)
     if not str(space_id or "") and not include_overdue_legacy:
         clause, clause_params = legacy_sql_visible_clause(
             "space_id", "legacy_registered_at"
@@ -1822,7 +1824,7 @@ def list_decisions(owner: str, *, bot_id: Optional[str] = None,
         params.append(str(bot_id))
     if space_id is not None:
         sql += " AND space_id = ?"
-        params.append(str(space_id))
+        params.append(space_id)
     if not str(space_id or "") and not include_overdue_legacy:
         clause, clause_params = legacy_sql_visible_clause(
             "space_id", "legacy_registered_at"
@@ -1911,9 +1913,11 @@ def delete_decision(owner: str, decision_id: str) -> bool:
 
 
 def _bot_id_of_entry(entry: Dict[str, Any]) -> str:
-    for tag in entry.get("tags") or []:
-        if isinstance(tag, str) and tag.startswith("bot:"):
-            return tag[4:]
+    if not isinstance(entry, dict):
+        return ""
+    for tag in search_tags_clean(entry.get("tags")):
+        if tag.startswith("bot:"):
+            return search_identity_or_none(tag[4:]) or ""
     return ""
 
 
@@ -1930,11 +1934,18 @@ def search_memories_cross_bot(
     自己 + 按部门/Space/公司共享给它的员工记忆，私有/越权条目
     不进结果；不带 reader 是账号本人检索，口径不变。
     """
-    if not isinstance(query, str):
+    owner = search_identity_or_none(owner)
+    needle = search_query_or_none(query)
+    if owner is None or needle is None:
         return []
-    needle = query.strip()[:2000]
-    if not needle:
-        return []
+    if reader_bot_id:
+        reader_bot_id = search_identity_or_none(reader_bot_id)
+        if reader_bot_id is None:
+            return []
+    if space_id is not None:
+        space_id = search_identity_or_none(space_id)
+        if space_id is None:
+            return []
     terms = capped_query_terms(sorted(_memory_terms(needle)))
     if not terms:
         return []
@@ -1943,8 +1954,8 @@ def search_memories_cross_bot(
     space_clause = ""
     if space_id is not None:
         space_clause = " AND space_id = ?"
-        params.append(str(space_id))
-    if not str(space_id or ""):
+        params.append(space_id)
+    if not space_id:
         clause, clause_params = legacy_sql_visible_clause(
             "space_id", "legacy_registered_at"
         )
@@ -1966,7 +1977,7 @@ def search_memories_cross_bot(
 
             if not memory_entry_visible_to_reader(
                     owner, reader_bot_id, _bot_id_of_entry(entry),
-                    entry_space_id=str(entry.get("space_id") or "")):
+                    entry_space_id=search_identity_or_none(entry.get("space_id")) or ""):
                 continue
         score = _match_score(needle, entry["text"])
         if score < _SEARCH_MATCH_MIN_SCORE:

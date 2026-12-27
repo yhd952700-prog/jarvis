@@ -345,31 +345,48 @@ class WorkingMemory:
         return self._filter("type", matches)
 
     def get_by_tag(self, tag: str) -> List[WorkingMemoryItem]:
-        """Get all items with a given tag."""
+        """Get all items with a given tag (exact tag, never substring)."""
+        from src.common.search_value import (
+            search_identity_or_none, search_tags_clean)
+
+        judged_tag = search_identity_or_none(tag)
+        if judged_tag is None:
+            return []
         matches = []
         for item in self._items.values():
             try:
-                matches.append("yes" if tag in item.tags else "no")
+                matches.append(
+                    "yes"
+                    if judged_tag in search_tags_clean(item.tags)
+                    else "no")
             except Exception:  # noqa: BLE001 - TS refuses in order
                 matches.append("error")
         return self._filter("tag", matches)
 
     def search(self, query: str) -> List[WorkingMemoryItem]:
-        """Simple text search across item content."""
-        query_valid = isinstance(query, str)
+        """Simple text search across item content.
+
+        Empty/garbage query matches nothing (never the whole
+        buffer); container content is never str()-ified, so a
+        tampered row's secret repr is not searchable.
+        """
+        from src.common.search_value import search_query_or_none
+
+        judged = search_query_or_none(query)
+        if judged is None:
+            return []
+        needle = judged.lower()
         matches = []
         for item in self._items.values():
-            if not query_valid:
-                matches.append("no")
-                continue
             try:
                 matches.append(
                     "yes"
-                    if query.lower() in str(item.content).lower()
+                    if isinstance(item.content, str)
+                    and needle in item.content.lower()
                     else "no")
             except Exception:  # noqa: BLE001 - TS refuses in order
                 matches.append("error")
-        return self._filter("search", matches, query_valid=query_valid)
+        return self._filter("search", matches, query_valid=True)
 
     # ------------------------------------------------------------------
     # Attentional operations
