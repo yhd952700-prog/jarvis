@@ -15,15 +15,17 @@
 from __future__ import annotations
 
 import json
-import math
 import os
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from src._time import utc_now_iso_aware as _now
+from src.common.mcp_value import (
+    mcp_args_or_none, mcp_mapping_or_none, mcp_name_or_none,
+    mcp_timeout_or_none, mcp_transport_or_none, mcp_url_or_none,
+)
 
 CONFIG_ENV = "JARVIS_MCP_CONFIG_PATH"
-_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.\-]{0,63}$")
 
 #: 回显脱敏占位符。更新时原样回传该值 = 保留旧值（不把占位符写进配置/vault）。
 REDACTED = "***"
@@ -147,7 +149,14 @@ def server_visible_to(cfg: Dict[str, Any], agent_id: str = "",
       员工实际 Space 必须一致。未绑定+名单空 = 员工一律拿不到
       （存量全局配置收敛为机主专用，分配后员工才可用）。
     """
-    bound_space = str(cfg.get("space_id") or "").strip()
+    if not isinstance(cfg, dict):
+        return False
+    raw_space = cfg.get("space_id")
+    if raw_space is not None and not isinstance(raw_space, str):
+        return False
+    bound_space = str(raw_space or "").strip()
+    if agent_id is not None and not isinstance(agent_id, str):
+        return False
     agent = str(agent_id or "").strip()
     if not agent or agent == "jarvis":
         return not bound_space
@@ -158,7 +167,8 @@ def server_visible_to(cfg: Dict[str, Any], agent_id: str = "",
         return False
     if agent not in [v.strip() for v in visible if isinstance(v, str)]:
         return False
-    if bound_space and str(space_id or "").strip() != bound_space:
+    if bound_space and (not isinstance(space_id, str)
+                        or space_id.strip() != bound_space):
         return False
     return True
 
@@ -210,11 +220,13 @@ def load_servers(path: Optional[Path] = None) -> List[Dict[str, Any]]:
     for entry in data.get("servers", []):
         if not isinstance(entry, dict):
             continue
-        name = entry.get("name")
-        if not isinstance(name, str) or not name.strip() or name in seen:
+        name = mcp_name_or_none(entry.get("name"))
+        if name is None or name in seen:
             continue
         seen.add(name)
-        out.append(dict(entry))
+        clean = dict(entry)
+        clean["name"] = name
+        out.append(clean)
     return out
 
 
@@ -246,21 +258,19 @@ def validate_server(raw: Dict[str, Any], *, existing_names: Optional[set] = None
     """校验并归一一条 server 配置；不合法抛 MCPConfigError（人话）。"""
     if not isinstance(raw, dict):
         raise MCPConfigError("server 配置必须是对象（含 name / transport 等字段）。")
-    name = str(raw.get("name") or "").strip()
-    if not name:
+    if not raw.get("name"):
         raise MCPConfigError("server 缺少 name：请给这个 MCP server 起一个唯一名字。")
-    if not _NAME_RE.match(name):
+    name = mcp_name_or_none(raw.get("name"))
+    if name is None:
         raise MCPConfigError(
-            f"server 名字「{name}」不合法：只允许字母、数字、-、_、.，且不超过 64 个字符。"
+            "server 名字不合法：只允许字母、数字、-、_、.，且不超过 64 个字符。"
         )
     if existing_names and name in existing_names:
         raise MCPConfigError(f"已经有一个叫「{name}」的 MCP server 了，请换个名字或先删掉旧的。")
-    transport = str(raw.get("transport") or "stdio").strip().lower()
-    if transport in ("streamable-http", "streamable_http"):
-        transport = "http"
-    if transport not in ("stdio", "http"):
+    transport = mcp_transport_or_none(raw.get("transport") or "stdio")
+    if transport is None:
         raise MCPConfigError(
-            f"server「{name}」的 transport「{transport}」不支持：只支持 stdio（本地子进程）"
+            f"server「{name}」的 transport 不支持：只支持 stdio（本地子进程）"
             "或 http（streamable HTTP）。"
         )
     enabled = raw.get("enabled", False)
@@ -274,29 +284,32 @@ def validate_server(raw: Dict[str, Any], *, existing_names: Optional[set] = None
         "enabled": enabled,
         "timeout": 30.0,
     }
-    raw_timeout = raw.get("timeout", 30.0)
-    if isinstance(raw_timeout, bool):
-        raise MCPConfigError(f"server「{name}」的 timeout 不是数字，请填秒数（如 30）。")
-    try:
-        timeout = float(raw_timeout)
-    except (TypeError, ValueError):
-        raise MCPConfigError(f"server「{name}」的 timeout 不是数字，请填秒数（如 30）。") from None
-    if not math.isfinite(timeout) or timeout <= 0 or timeout > 600:
-        raise MCPConfigError(f"server「{name}」的 timeout 必须在 1–600 秒之间。")
+    timeout = mcp_timeout_or_none(raw.get("timeout", 30.0))
+    if timeout is None:
+        raise MCPConfigError(
+            f"server「{name}」的 timeout 必须是大于 0、不超过 600 的秒数（如 30）。")
     out["timeout"] = timeout
     # 授权绑定（优先7）：space_id + visible_bots，与连接中心 visible_bots
     # 同口径。缺省空 = 未绑定（机主专用，员工拿不到，见 server_visible_to）。
-    space_id = str(raw.get("space_id") or "").strip()
-    if len(space_id) > 200:
-        raise MCPConfigError(f"server「{name}」的 space_id 太长。")
+    raw_space = raw.get("space_id")
+    if raw_space is not None and not isinstance(raw_space, str):
+        raise MCPConfigError(f"server「{name}」的 space_id 必须是字符串。")
+    space_id = str(raw_space or "").strip()
+    if len(space_id) > 200 or any(ord(c) < 32 for c in space_id):
+        raise MCPConfigError(f"server「{name}」的 space_id 不合法。")
     visible_bots = raw.get("visible_bots") or []
-    if not isinstance(visible_bots, list) or not all(
-            isinstance(v, str) and v.strip() for v in visible_bots):
+    if not isinstance(visible_bots, list) or len(visible_bots) > 1000 \
+            or not all(
+            isinstance(v, str) and v.strip() and len(v.strip()) <= 200
+            for v in visible_bots):
         raise MCPConfigError(
             f"server「{name}」的 visible_bots 必须是员工 id 字符串数组。")
     out["space_id"] = space_id
     out["visible_bots"] = list(dict.fromkeys(v.strip() for v in visible_bots))
     if transport == "stdio":
+        if raw.get("command") is not None \
+                and not isinstance(raw.get("command"), str):
+            raise MCPConfigError(f"server「{name}」的 command 必须是字符串。")
         command = str(raw.get("command") or "").strip()
         if not command:
             raise MCPConfigError(
@@ -311,30 +324,44 @@ def validate_server(raw: Dict[str, Any], *, existing_names: Optional[set] = None
                 "（只允许 python/python3/node/npx/uv/uvx/docker 等解释器与包运行器；"
                 "可用环境变量 JARVIS_MCP_STDIO_ALLOWED_COMMANDS 调整）。"
             )
-        args = raw.get("args") or []
-        if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
+        args = mcp_args_or_none(raw.get("args") or [])
+        if args is None:
             raise MCPConfigError(f"server「{name}」的 args 必须是字符串数组。")
-        # 明文凭证拒：args 会原样落盘，--api-key=xxx 这类敏感赋值
-        # 必须改走 env 的 vault:<引用>，绝不明文存进 servers.json。
-        for arg in args:
-            key, sep, _ = arg.lstrip("-").partition("=")
+        # 明文凭证拒：args 会原样落盘，--api-key=xxx / --api-key xxx /
+        # --token:xxx 这类敏感赋值必须改走 env 的 vault:<引用>，
+        # 绝不明文存进 servers.json。
+        for index, arg in enumerate(args):
+            stripped = arg.lstrip("-")
+            key, sep, _ = stripped.partition("=")
+            if not sep:
+                key, sep, _ = stripped.partition(":")
             if sep and _is_secret_key(key):
                 raise MCPConfigError(
-                    f"server「{name}」的 args 里有明文敏感参数「{key}=…」，"
+                    f"server「{name}」的 args 里有明文敏感参数，"
+                    "拒绝保存；请改放 env 并用 vault:<引用>。")
+            if not sep and _is_secret_key(stripped) \
+                    and index + 1 < len(args) and args[index + 1]:
+                raise MCPConfigError(
+                    f"server「{name}」的 args 里有明文敏感参数，"
                     "拒绝保存；请改放 env 并用 vault:<引用>。")
         env = raw.get("env")
-        if env is not None and not isinstance(env, dict):
-            raise MCPConfigError(f"server「{name}」的 env 必须是对象（键值对）。")
+        if env is not None:
+            env = mcp_mapping_or_none(env)
+            if env is None:
+                raise MCPConfigError(
+                    f"server「{name}」的 env 必须是字符串键值对对象。")
         out.update({"command": command, "args": list(args),
                     "env": _migrate_secrets(
                         name, space_id, "env", env,
                         previous=(previous or {}).get("env"))})
     else:
-        url = str(raw.get("url") or "").strip()
-        if not url:
+        if not raw.get("url"):
             raise MCPConfigError(f"server「{name}」是 http 传输但没填 url：请填 MCP endpoint 地址。")
-        if not (url.startswith("http://") or url.startswith("https://")):
-            raise MCPConfigError(f"server「{name}」的 url 必须以 http:// 或 https:// 开头。")
+        url = mcp_url_or_none(raw.get("url"))
+        if url is None:
+            raise MCPConfigError(
+                f"server「{name}」的 url 不合法：必须是带主机的 http(s) 地址，"
+                "且不嵌账号密码。")
         # 明文凭证拒：url 原样落盘且回显不脱敏，userinfo 与 query
         # 敏感参数（?token=…）一律拒，凭证改走 headers vault:<引用>。
         from urllib.parse import parse_qsl, urlsplit
@@ -348,14 +375,22 @@ def validate_server(raw: Dict[str, Any], *, existing_names: Optional[set] = None
             raise MCPConfigError(
                 f"server「{name}」的 url query 里有明文敏感参数，"
                 "拒绝保存；请把凭证放 headers 并用 vault:<引用>。")
+        if any(_is_secret_key(k)
+               for k, _ in parse_qsl(parts.fragment)):
+            raise MCPConfigError(
+                f"server「{name}」的 url fragment 里有明文敏感参数，"
+                "拒绝保存；请把凭证放 headers 并用 vault:<引用>。")
         auth = raw.get("auth")
         if auth not in (None, "", "oauth"):
             raise MCPConfigError(
                 f"server「{name}」的 auth 只支持 oauth（或留空）；"
                 "静态 token 请放 headers 并用 vault:<引用>，不明文保存。")
         headers = raw.get("headers")
-        if headers is not None and not isinstance(headers, dict):
-            raise MCPConfigError(f"server「{name}」的 headers 必须是对象（键值对）。")
+        if headers is not None:
+            headers = mcp_mapping_or_none(headers)
+            if headers is None:
+                raise MCPConfigError(
+                    f"server「{name}」的 headers 必须是字符串键值对对象。")
         out.update({"url": url,
                     "headers": _migrate_secrets(
                         name, space_id, "headers", headers,
@@ -419,13 +454,15 @@ def _update_server_locked(name: str, patch: Dict[str, Any],
 
 
 def set_enabled(name: str, enabled: bool, path: Optional[Path] = None) -> Dict[str, Any]:
+    if not isinstance(enabled, bool):
+        raise MCPConfigError("enabled 必须是布尔值 true/false。")
     # 启停不走 validate/迁移：停用是撤销路径，保险库不可用也必须能停。
     target = path or config_path()
     with _write_lock(target):
         servers = load_servers(target)
         for i, s in enumerate(servers):
             if s.get("name") == name:
-                entry = {**s, "enabled": bool(enabled)}
+                entry = {**s, "enabled": enabled}
                 # 存量配置补齐绑定字段形状（值不变，仍是未绑定=机主专用）。
                 entry.setdefault("space_id", "")
                 entry.setdefault("visible_bots", [])
@@ -484,6 +521,13 @@ def load_discovered(path: Optional[Path] = None) -> Dict[str, Any]:
 
 def save_discovered(server: str, tools: List[Dict[str, Any]], manifest: Dict[str, Any],
                     path: Optional[Path] = None) -> None:
+    if mcp_name_or_none(server) is None:
+        raise MCPConfigError("发现缓存的 server 名不合法。")
+    if not isinstance(tools, list) or len(tools) > 1000 or not all(
+            isinstance(t, dict) for t in tools):
+        raise MCPConfigError("发现缓存的 tools 必须是对象数组。")
+    if not isinstance(manifest, dict):
+        raise MCPConfigError("发现缓存的 manifest 必须是对象。")
     target = path or discovered_path()
     with _write_lock(target):
         data = load_discovered(target)

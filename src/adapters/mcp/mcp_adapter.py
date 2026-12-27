@@ -42,6 +42,11 @@ from fastmcp.tools import FunctionTool
 from mcp.types import CallToolResult, Tool
 
 from ...brand import BRAND_LOCKUP
+from ...common.mcp_value import (
+    mcp_args_or_none, mcp_mapping_or_none, mcp_name_or_none,
+    mcp_timeout_or_none, mcp_tool_name_or_none, mcp_transport_or_none,
+    mcp_url_or_none,
+)
 from ...common.redaction import redact_log_text
 
 logger = logging.getLogger(__name__)
@@ -141,6 +146,50 @@ class MCPServerConfig:
     auth: Optional[str] = None
     timeout: float = 30.0
 
+    def __post_init__(self) -> None:
+        # 执行配置形状判定（mcp-check）：直构与 from_store 同口径。
+        # enabled="false" 真值启用、args 裸串逐字拆给子进程、
+        # timeout 垃圾迟崩、name list repr 身份一律构造拒绝。
+        name = mcp_name_or_none(self.name)
+        if name is None:
+            raise ValueError("MCP server name 不合法。")
+        self.name = name
+        if not isinstance(self.command, str):
+            raise ValueError("MCP server command 必须是字符串。")
+        self.command = self.command.strip()
+        args = mcp_args_or_none(self.args if self.args is not None else [])
+        if args is None:
+            raise ValueError("MCP server args 必须是字符串数组。")
+        self.args = args
+        for field_name in ("env", "headers"):
+            mapping = getattr(self, field_name)
+            if mapping is not None:
+                judged = mcp_mapping_or_none(mapping)
+                if judged is None:
+                    raise ValueError(
+                        f"MCP server {field_name} 必须是字符串键值对对象。")
+                setattr(self, field_name, judged)
+        if not isinstance(self.enabled, bool):
+            raise ValueError("MCP server enabled 必须是布尔值。")
+        transport = mcp_transport_or_none(self.transport or "stdio")
+        if transport is None:
+            raise ValueError("MCP server transport 只支持 stdio/http。")
+        self.transport = transport
+        if self.url:
+            url = mcp_url_or_none(self.url)
+            if url is None:
+                raise ValueError("MCP server url 不合法。")
+            self.url = url
+        else:
+            self.url = None
+        if self.auth not in (None, "", "oauth"):
+            raise ValueError("MCP server auth 只支持 oauth（或留空）。")
+        self.auth = self.auth or None
+        timeout = mcp_timeout_or_none(self.timeout)
+        if timeout is None:
+            raise ValueError("MCP server timeout 必须是有限正秒数。")
+        self.timeout = timeout
+
     @classmethod
     def from_store_cfg(cls, cfg: Dict[str, Any]) -> "MCPServerConfig":
         """store 注册条目 -> 执行配置的唯一转换（三处手写副本已收敛）。
@@ -149,17 +198,19 @@ class MCPServerConfig:
         ``enabled=True``；Space/visible_bots 是注册权威字段，不进
         协议层。cfg 须是已解析 vault 引用的副本（resolve_server_secrets）。
         """
+        if not isinstance(cfg, dict):
+            raise ValueError("MCP server 配置必须是对象。")
         return cls(
-            name=str(cfg["name"]),
-            command=cfg.get("command", "") or "",
-            args=list(cfg.get("args") or []),
+            name=cfg.get("name"),
+            command=cfg.get("command") or "",
+            args=cfg.get("args") or [],
             env=cfg.get("env"),
             enabled=True,
-            transport=cfg.get("transport", "stdio") or "stdio",
+            transport=cfg.get("transport") or "stdio",
             url=cfg.get("url"),
             headers=cfg.get("headers"),
             auth=cfg.get("auth"),
-            timeout=float(cfg.get("timeout", 30.0)),
+            timeout=cfg.get("timeout", 30.0),
         )
 
 
@@ -189,7 +240,17 @@ class MCPAdapter:
 
     def __init__(self, servers: Optional[Dict[str, MCPServerConfig]] = None):
         # 注册权威在 mcp_client.store；适配器只持有调用面给的执行配置。
-        self.servers: Dict[str, MCPServerConfig] = dict(servers or {})
+        if servers is not None and not isinstance(servers, dict):
+            raise ValueError("MCP servers 必须是配置对象映射。")
+        judged: Dict[str, MCPServerConfig] = {}
+        for key, config in (servers or {}).items():
+            name = mcp_name_or_none(key)
+            if name is None or not isinstance(config, MCPServerConfig):
+                raise ValueError("MCP servers 键名/配置形状不合法。")
+            judged[name] = config
+        if len(judged) > 1000:
+            raise ValueError("MCP servers 数量超限。")
+        self.servers: Dict[str, MCPServerConfig] = judged
         self.sessions: Dict[str, Client] = {}
         self._tools_cache: Dict[str, List[Tool]] = {}
         self._connection_errors: Dict[str, MCPConnectionError] = {}
@@ -370,6 +431,10 @@ class MCPAdapter:
         发给目标 server 的执行参数，结果/错误/日志返回前脱敏；
         flag 关原样透传。
         """
+        if mcp_tool_name_or_none(tool_name) is None:
+            raise ValueError("MCP 工具名不合法。")
+        if not isinstance(arguments, dict):
+            raise ValueError("MCP 工具 arguments 必须是对象。")
         client = self.sessions.get(server_name)
         if not client:
             if server_name in self.servers:
@@ -768,6 +833,12 @@ async def call_internal_tool(
             "MCP 未启用：请先在环境变量里打开 JARVIS_MCP_ADAPTER_ENABLED=1"
             "（默认关闭；打开后只调内部只读工具）"
         )
+    if arguments is not None and not isinstance(arguments, dict):
+        raise ValueError("MCP 工具 arguments 必须是对象。")
+    judged_timeout = mcp_timeout_or_none(timeout)
+    if judged_timeout is None:
+        raise ValueError("MCP 调用 timeout 必须是有限正秒数。")
+    timeout = judged_timeout
     if tool_name not in MCP_INTERNAL_TOOLS:
         raise ValueError(
             f"内部 MCP 工具只开放 {list(MCP_INTERNAL_TOOLS)}，"
