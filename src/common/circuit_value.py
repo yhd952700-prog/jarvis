@@ -144,3 +144,30 @@ def moment(value: Any) -> Optional[float]:
     """指标时刻读面清洗：垃圾/非有限/负数读 None。"""
     raw = _judge("moment", value)
     return None if raw is None else float(raw)
+
+
+def judged_circuit_space(value: Any) -> Optional[str]:
+    """Bounded single-token envelope Space; garbage reads None
+    (circuit-check-b: container space repr rode IPC)."""
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_circuit_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_circuit_params(value: Any) -> Optional[dict]:
+    """Real mapping params, secret-named keys dropped; else None."""
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def circuit_error_parts(error: Any) -> dict:
+    """Judged error parts; neutral circuit label, nothing echoes."""
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = "circuit value core refused"
+    return parts
