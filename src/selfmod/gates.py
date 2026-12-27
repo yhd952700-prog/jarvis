@@ -29,6 +29,10 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from src._time import utc_now_iso_aware_seconds as _utc_now
 from src.common.policy_value import canonical_rel_path, path_key
+from src.common.selfmod_value import (
+    approver_present, backup_entries_or_none, command_tokens_or_none,
+    duration_ms_or_zero, gate_status_or_fail, input_manifest_problems,
+    public_text, true_only)
 
 from .commands import GateCommandPolicy
 from .evidence import validate_evidence
@@ -107,6 +111,9 @@ def classify_frontend_change(edits: Sequence[FileEdit], diff: str) -> Dict[str, 
         return {"tier": "non-frontend", "reasons": ["非纯前端改动，双审批不变"]}
     reasons: List[str] = []
     stat = diff_stat(diff)
+    if stat["changed_lines"] == 0:
+        # An empty diff can never prove a minor change (b batch).
+        reasons.append("diff 无改动行，无法证明小改")
     if len(changed) > MINOR_MAX_FILES:
         reasons.append(f"文件数 {len(changed)} 超小改上限 {MINOR_MAX_FILES}")
     if stat["changed_lines"] > MINOR_MAX_LINES:
@@ -228,6 +235,16 @@ class CommandResult:
     output_tail: str
     output_tail_sha256: str
 
+    def __post_init__(self) -> None:
+        self.command = command_tokens_or_none(self.command) or []
+        if isinstance(self.exit_code, bool) or not isinstance(self.exit_code, int):
+            self.exit_code = None
+        self.status = gate_status_or_fail(self.status)
+        self.reason = public_text(self.reason) or ""
+        self.duration_ms = duration_ms_or_zero(self.duration_ms)
+        self.output_tail = public_text(self.output_tail) or ""
+        self.output_tail_sha256 = public_text(self.output_tail_sha256) or ""
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             "command": " ".join(self.command),
@@ -251,6 +268,17 @@ class GateResult:
     #: 本门「不适用」而非「通过」：报告里必须能区分，避免被读成已放行。
     not_applicable: bool = False
 
+    def __post_init__(self) -> None:
+        self.id = public_text(self.id) or ""
+        self.name = public_text(self.name) or ""
+        self.status = gate_status_or_fail(self.status)
+        self.reason = public_text(self.reason) or ""
+        self.duration_ms = duration_ms_or_zero(self.duration_ms)
+        self.commands = [c for c in self.commands
+                         if isinstance(c, CommandResult)] \
+            if isinstance(self.commands, (list, tuple)) else []
+        self.not_applicable = true_only(self.not_applicable)
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             "id": self.id,
@@ -271,6 +299,16 @@ class GateReport:
     duration_ms: int
     gate_mode: str = "repo"
     result: str = "PASS"
+
+    def __post_init__(self) -> None:
+        self.stage = public_text(self.stage) or ""
+        self.gates = [g for g in self.gates if isinstance(g, GateResult)] \
+            if isinstance(self.gates, (list, tuple)) else []
+        self.started_at = public_text(self.started_at) or ""
+        self.duration_ms = duration_ms_or_zero(self.duration_ms)
+        self.gate_mode = public_text(self.gate_mode) or "repo"
+        # Result is derived, never caller-asserted (b batch).
+        self.result = "FAIL" if self.failures() else "PASS"
 
     def gate(self, gate_id: str) -> Optional[GateResult]:
         return next((g for g in self.gates if g.id == gate_id), None)
@@ -371,28 +409,36 @@ def scan_added_lines(diff: str) -> List[Tuple[str, int, str]]:
 
 def validate_snapshot(snapshot_dir: Path, edits: Sequence[FileEdit]) -> List[str]:
     """校验回滚点：manifest 覆盖全部改动文件，且每个文件哈希可复算。"""
-    problems: List[str] = []
+    if not isinstance(snapshot_dir, (str, Path)) or not str(snapshot_dir):
+        return ["回滚点目录形状非法"]
+    if not isinstance(edits, (list, tuple)) or any(
+            not isinstance(getattr(e, "path", None), str) for e in edits):
+        return ["改动清单形状非法，无法校验回滚点"]
     manifest_path = Path(snapshot_dir) / "backup.json"
     if not manifest_path.is_file():
         return [f"回滚点缺少 backup.json：{manifest_path}"]
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        return [f"回滚点 manifest 无法解析：{exc}"]
-    entries = {str(e.get("path")): e for e in manifest.get("entries", [])}
+        return [f"回滚点 manifest 无法解析：{type(exc).__name__}"]
+    rows = backup_entries_or_none(manifest)
+    if rows is None:
+        return ["回滚点 manifest entries 形状非法或哈希缺失"]
+    entries = {_norm(row["path"]): row for row in rows}
+    problems: List[str] = []
+    files_root = (Path(snapshot_dir) / "files").resolve()
     for edit in edits:
         rel = _norm(edit.path)
         entry = entries.get(rel)
         if entry is None:
             problems.append(f"回滚点未覆盖 {rel}")
             continue
-        if entry.get("existed"):
-            payload = Path(snapshot_dir) / "files" / rel
-            if not payload.is_file():
+        if entry["existed"]:
+            payload = (files_root / rel).resolve()
+            if files_root not in payload.parents or not payload.is_file():
                 problems.append(f"回滚点缺少原文件 {rel}")
                 continue
-            digest = hashlib.sha256(payload.read_bytes()).hexdigest()
-            if entry.get("sha256") and digest != entry["sha256"]:
+            if hashlib.sha256(payload.read_bytes()).hexdigest() != entry["sha256"]:
                 problems.append(f"回滚点哈希不符 {rel}")
     return problems
 
@@ -402,7 +448,7 @@ def parse_test_counts(tail: str) -> Dict[str, int]:
     if not isinstance(tail, str):
         return counts
     for label in ("passed", "failed", "error", "errors", "skipped"):
-        m = re.search(rf"(\d+)\s+{label}\b", tail)
+        m = re.search(rf"(?<!\d)(\d{{1,9}})\s+{label}\b", tail)
         if m:
             key = "errors" if label == "error" else label
             counts[key] = int(m.group(1))
@@ -448,10 +494,15 @@ def _execute(
 
 
 def _gate_from_commands(gate_id: str, commands: Sequence[CommandResult]) -> GateResult:
+    commands = [c for c in commands if isinstance(c, CommandResult)] \
+        if isinstance(commands, (list, tuple)) else []
+    if not commands:
+        return GateResult(id=gate_id, name=GATE_NAMES[gate_id], status="fail",
+                          reason=f"门禁 {gate_id} 无命令证据，不得记通过")
     failed = [c for c in commands if c.status != "pass"]
     if failed:
         detail = "；".join(
-            f"{Path(c.command[-1] if len(c.command) > 1 else c.command[0]).name} {c.reason}" for c in failed
+            f"{Path(c.command[-1]).name if c.command else '命令'} {c.reason}" for c in failed
         )
         return GateResult(
             id=gate_id,
@@ -582,6 +633,13 @@ def run_gates(
     input_manifest: Optional[Dict[str, Any]] = None,
 ) -> GateReport:
     """按 G0–G14 顺序执行门禁。没有任何参数可以跳过或强制通过。"""
+    if stage not in ("copy", "finalize", "post-apply"):
+        raise ValueError("未知门禁阶段")
+    if not isinstance(edits, (list, tuple)) or any(
+            not isinstance(getattr(e, "path", None), str) for e in edits):
+        raise ValueError("改动清单形状非法")
+    if not isinstance(workspace_root, (str, Path)) or not str(workspace_root):
+        raise ValueError("工作区路径形状非法")
     started_at = _utc_now()
     started = time.monotonic()
     root = Path(workspace_root).resolve()
@@ -769,12 +827,7 @@ def _run_copy_stage(
                 "本提案由人工直接给出 edits，没有模型输入清单（input_manifest）；"
                 "生成端接入后本门才有判定对象，当前如实记 skip",
             )
-        allowed_keys = {"prompt_template", "fingerprint", "sources", "model", "tier"}
-        unknown = set(input_manifest) - allowed_keys
-        if unknown:
-            reasons.append(f"输入清单含未定义字段：{sorted(unknown)}")
-        if not input_manifest.get("fingerprint"):
-            reasons.append("输入清单缺少 fingerprint（同输入不得重复尝试）")
+        reasons = input_manifest_problems(input_manifest)
         if reasons:
             return GateResult("G11", GATE_NAMES["G11"], "fail", "；".join(reasons))
         return GateResult("G11", GATE_NAMES["G11"], "pass", "输入清单结构完整")
@@ -815,12 +868,12 @@ def _run_finalize_stage(
         return GateResult("G10", GATE_NAMES["G10"], "pass", f"证据件校验通过（{check['checked_fields']} 个必填字段、哈希一致）")
 
     if gate_id == "G13":
-        record = approvals or {}
         tier = classify_frontend_change(edits, diff)
         # Hughes 2026-12-21：前端小改自动（免 promote 人工审批，test 审批与其余门禁不变）；
         # 大改与非前端仍须 test / promote 双审批。
         required = ("test",) if tier["tier"] == "minor" else ("test", "promote")
-        missing = [stage for stage in required if not (record.get(stage) or {}).get("approver")]
+        missing = [stage for stage in required
+                   if not approver_present(approvals, stage)]
         if missing:
             return GateResult(
                 "G13", GATE_NAMES["G13"], "fail",

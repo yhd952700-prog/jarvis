@@ -130,8 +130,75 @@ def backup_entries_or_none(manifest: Any) -> Optional[List[Dict[str, Any]]]:
         if entry.get("existed") is not True and entry.get("existed") is not False:
             return None
         sha = entry.get("sha256")
-        if sha is not None and not isinstance(sha, str):
+        # Existed files must carry a real sha256 hex digest; a missing
+        # or garbage hash can never prove the rollback point (b batch).
+        if entry["existed"]:
+            if not (isinstance(sha, str) and len(sha) == 64
+                    and all(c in "0123456789abcdef" for c in sha.lower())):
+                return None
+            sha = sha.lower()
+        elif sha is not None:
             return None
         rows.append({"path": entry["path"], "existed": entry["existed"],
                      "sha256": sha})
     return rows
+
+
+def approver_present(approvals: Any, stage: str) -> bool:
+    """Dual-approval record: only a real non-empty approver text counts."""
+    if not isinstance(approvals, dict):
+        return False
+    record = approvals.get(stage)
+    if not isinstance(record, dict):
+        return False
+    approver = record.get("approver")
+    return (isinstance(approver, str) and bool(approver.strip())
+            and len(approver) <= 200 and "\n" not in approver)
+
+
+_INPUT_MANIFEST_KEYS = frozenset(
+    {"prompt_template", "fingerprint", "sources", "model", "tier"})
+
+
+def input_manifest_problems(manifest: Any) -> List[str]:
+    """G11 input manifest: dict shape, known keys, real fingerprint text."""
+    if not isinstance(manifest, dict):
+        return ["输入清单形状非法（须为对象）"]
+    problems = []
+    unknown = [k for k in manifest if k not in _INPUT_MANIFEST_KEYS]
+    if unknown:
+        labels = sorted(k if isinstance(k, str) else "<非文本字段>"
+                        for k in unknown)
+        problems.append(f"输入清单含未定义字段：{labels}")
+    fingerprint = manifest.get("fingerprint")
+    if not (isinstance(fingerprint, str) and fingerprint.strip()
+            and len(fingerprint) <= 1000):
+        problems.append("输入清单缺少 fingerprint（同输入不得重复尝试）")
+    return problems
+
+
+def gate_status_or_fail(value: Any) -> str:
+    return value if value in ("pass", "fail", "skip") else "fail"
+
+
+def duration_ms_or_zero(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0
+    number = float(value)
+    if not math.isfinite(number) or number < 0:
+        return 0
+    return min(int(number), 86_400_000)
+
+
+def finding_text(value: Any, high: int = 10000) -> str:
+    return value if isinstance(value, str) and len(value) <= high else ""
+
+
+def finding_paths(value: Any) -> tuple:
+    """Bare string is one path, never split per character."""
+    if isinstance(value, str):
+        return (value,) if value.strip() else ()
+    if not isinstance(value, (list, tuple)) or len(value) > 1000:
+        return ()
+    return tuple(p for p in value
+                 if isinstance(p, str) and p.strip() and len(p) <= 1000)

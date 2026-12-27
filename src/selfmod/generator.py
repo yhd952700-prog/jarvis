@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from src.common.selfmod_value import finding_paths, finding_text, true_only
 from src.common.atomic_write import atomic_write_text as _atomic_write_text
 
 from .commands import TestCommandPolicy
@@ -63,20 +64,23 @@ class Finding:
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "Finding":
-        paths = data.get("paths") or []
+        # Findings are untrusted: containers never str()-ride into
+        # identity fields, a bare-string paths is one path, and
+        # auto_eligible="false" never consents (selfmod-check-b).
+        if not isinstance(data, dict):
+            return cls(id="")
         return cls(
-            id=str(data.get("id") or ""),
-            source=str(data.get("source") or ""),
-            severity=str(data.get("severity") or ""),
-            title=str(data.get("title") or ""),
-            evidence=str(data.get("evidence") or ""),
-            paths=tuple(str(item) for item in paths),
-            suggested_direction=str(data.get("suggested_direction") or ""),
-            auto_eligible=bool(data.get("auto_eligible")),
-            reason=str(data.get("reason") or ""),
-            raw=dict(data),
+            id=finding_text(data.get("id"), 500),
+            source=finding_text(data.get("source"), 200),
+            severity=finding_text(data.get("severity"), 200),
+            title=finding_text(data.get("title")),
+            evidence=finding_text(data.get("evidence"), 100000),
+            paths=finding_paths(data.get("paths")),
+            suggested_direction=finding_text(data.get("suggested_direction")),
+            auto_eligible=true_only(data.get("auto_eligible")),
+            reason=finding_text(data.get("reason")),
+            raw={k: v for k, v in data.items() if isinstance(k, str)},
         )
-
 
 @dataclass(frozen=True)
 class Repair:
@@ -88,9 +92,9 @@ class Repair:
 
 
 def _safe_id(finding_id: str) -> str:
-    if _SAFE_ID.match(finding_id):
+    if isinstance(finding_id, str) and _SAFE_ID.match(finding_id):
         return finding_id
-    raise InvalidEdit(f"发现 id 含不安全字符，拒绝落盘：{finding_id!r}")
+    raise InvalidEdit("发现 id 含不安全字符，拒绝落盘")
 
 
 def _output_root(workspace: Path, out_dir: str | Path) -> Path:
