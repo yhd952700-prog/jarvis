@@ -75,6 +75,9 @@ def build_config(
         app,
         host=host,
         port=port,
+        # 同网关入口：转发头由应用层判定，不让 uvicorn 按
+        # 回环对端 XFF 重写 client/scheme（xff-check）。
+        proxy_headers=False,
         timeout_graceful_shutdown=GRACEFUL_INSIDE,
         **kwargs,
     )

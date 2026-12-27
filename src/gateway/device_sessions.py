@@ -134,9 +134,13 @@ def load_relay_secret() -> str:
 
 
 def _is_loopback(request: Request) -> bool:
+    # 回环判定归 loopback 唯一权威：127/8、mapped 形与
+    # auth/owner 同口径，三字面量会误拒合法中继对端形态。
+    from ..common.origin_value import loopback_client_value
+
     client = request.client
     host = (client.host if client else "") or ""
-    return host in {"127.0.0.1", "::1", "localhost"}
+    return loopback_client_value(host)
 
 
 def relay_authorized(request: Request) -> bool:

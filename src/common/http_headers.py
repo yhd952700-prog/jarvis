@@ -37,6 +37,8 @@ from typing import Any, Iterable, Mapping, Optional, Tuple
 
 __all__ = [
     "FORWARDED_IDENTITY_HEADERS",
+    "RELAY_IDENTITY_HEADERS",
+    "relay_identity_present",
     "HttpHeaders",
     "HttpHeadersError",
     "content_type_main",
@@ -166,6 +168,18 @@ FORWARDED_IDENTITY_HEADERS = (
     "x-client-ip",
     "x-cluster-client-ip",
     "fastly-client-ip",
+)
+
+#: 局域网中继身份头（lan_relay 转发手机请求时写入）。在场即
+#: 请求经中继到达、来源是手机不是本机直达：本机判定面
+#: （auth 本机会话 / owner 本机门 / 启动状态）一律不读本机，
+#: 否则已配对手机借中继回环对端冒充本机（xff-check）。
+#: 真本机直达的控制台永不发送这些头。
+RELAY_IDENTITY_HEADERS = (
+    "x-jarvis-relay",
+    "x-jarvis-channel",
+    "x-jarvis-device",
+    "x-jarvis-client-ip",
 )
 
 _HOST_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9_-]*[a-z0-9])?$")
@@ -314,6 +328,18 @@ def forwarded_identity_values(getter: Any) -> Tuple[Tuple[str, str], ...]:
         if isinstance(value, str) and value.strip():
             out.append((name, value.strip()))
     return tuple(out)
+
+
+def relay_identity_present(getter: Any) -> bool:
+    """中继身份头是否在场（非空值）；取头失败按不在场。"""
+    for name in RELAY_IDENTITY_HEADERS:
+        try:
+            value = getter(name)
+        except Exception:  # noqa: BLE001
+            value = None
+        if isinstance(value, str) and value.strip():
+            return True
+    return False
 
 
 def scope_header_conflicts(

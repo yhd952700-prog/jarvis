@@ -75,8 +75,7 @@ router = APIRouter(prefix="/v1", tags=["startup"])
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost", "0.0.0.0"}
 #: ASGI 测试客户端的 peer 名不是真实网络地址；真实远端无法伪造这两个值。
-_LOCAL_CLIENT_HOSTS = {"127.0.0.1", "::1", "localhost", "::ffff:127.0.0.1",
-                       "testclient", "testserver"}
+_SYNTHETIC_CLIENT_HOSTS = {"testclient", "testserver"}
 
 #: 显式关闭开关：``JARVIS_STARTUP_STATUS=0`` 时连本机回环也一律 404。
 #: 默认不设 = 仅回环可读（桌面启动器 ``scripts/start_jarvis.py`` 依赖它判定
@@ -92,9 +91,25 @@ def _endpoint_enabled() -> bool:
 
 
 def _is_local_client(request: Request) -> bool:
+    # 转发/中继头在场即经代理或手机中继到达，不是本机直达：
+    # 只查对端会让同机反代后的远程请求读本机（xff-check）。
+    from ..common.http_headers import (
+        forwarded_identity_values,
+        relay_identity_present,
+    )
+
+    headers = request.headers
+    if (headers.get("x-forwarded-for") or headers.get("forwarded")
+            or forwarded_identity_values(headers.get)
+            or relay_identity_present(headers.get)):
+        return False
     client = request.client
     host = str(getattr(client, "host", "") or "").strip().lower()
-    return host in _LOCAL_CLIENT_HOSTS
+    if host in _SYNTHETIC_CLIENT_HOSTS:
+        return True
+    from ..common.origin_value import loopback_client_value
+
+    return loopback_client_value(host)
 
 
 def _sanitize(value):

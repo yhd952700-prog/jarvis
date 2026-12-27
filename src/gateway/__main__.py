@@ -627,6 +627,10 @@ def _run(host: str, port: int, remote_mode: str = "off") -> int:
                 "src.gateway.main:app",
                 host=host,
                 port=port,
+                # 应用层自判转发头（trusted_proxies/本机门）：
+                # uvicorn 默认信任回环对端 XFF 重写 client/scheme，
+                # 会绕过配置与限流桶（xff-check）。
+                proxy_headers=False,
                 log_level=log_level,
                 log_config=log_config,
                 **timeout_options,

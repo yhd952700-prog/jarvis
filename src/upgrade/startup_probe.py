@@ -106,6 +106,7 @@ def main() -> None:
         app,
         host=host,
         port=int(port),
+        proxy_headers=False,
         log_level="info",
         lifespan="on",
         access_log=False,

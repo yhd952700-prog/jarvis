@@ -1076,7 +1076,17 @@ def authenticate(
     # 原子预留：尝试先计数、成功清零（见 _reserve_login_attempt）。
     # 账号键防单账号撞库，IP 键防跨账号喷洒；失败路径不再二次记账，
     # 预留行本身就是失败记录。
-    ip_key = f"ip:{client_ip.strip().lower()}" if client_ip.strip() else ""
+    # client_ip 判定归 proxy_value：规范 IP 才分桶，垃圾/容器
+    # 读 unknown 共桶（不崩、不原样进限流键，xff-check）。
+    from ..common.proxy_value import canonical_ip_or_none
+
+    _canonical_ip = canonical_ip_or_none(client_ip)
+    if _canonical_ip:
+        ip_key = f"ip:{_canonical_ip}"
+    elif client_ip:
+        ip_key = "ip:unknown"
+    else:
+        ip_key = ""
     throttle_keys: List[Tuple[str, int]] = [(throttle_key, MAX_FAILURES)]
     if ip_key:
         throttle_keys.append((ip_key, MAX_FAILURES_PER_IP))
@@ -1513,6 +1523,7 @@ def _loopback_host_value(value: str) -> bool:
 
     return loopback_client_value(value)
 
+
 def _host_header_parts(request: Request) -> tuple[str, str]:
     # 判定归 http_headers 唯一权威：畸形 Host（[::1]evil /
     # localhost:bad / 坏端口）回 ("", "") fail-closed。
@@ -1559,6 +1570,12 @@ def _docker_gateway_peer_allowed(peer: str, request: Request) -> bool:
 
 def local_session_allowed(request: Request) -> bool:
     """本机会话来源判定（见上方安全边界）；任何一项不过即拒绝。"""
+    # 中继手机请求不是本机直达：relay 头在场一律拒绝，手机
+    # 借中继回环对端 + 伪造回环 XFF 不得换本机会话（xff-check）。
+    from src.common.http_headers import relay_identity_present
+
+    if relay_identity_present(request.headers.get):
+        return False
     peer = str(getattr(request.client, "host", "") or "") if request.client else ""
     if peer.strip().lower() == "testclient":
         return False
@@ -1580,6 +1597,8 @@ def local_session_allowed(request: Request) -> bool:
     # 其中之一时远程来源不得被判本机；值按单跳与 XFF 同口径，
     # 回环才放行。
     from src.common.http_headers import (
+        FORWARDED_IDENTITY_HEADERS,
+        RELAY_IDENTITY_HEADERS,
         forwarded_identity_values,
         scope_header_conflicts,
     )
@@ -1587,11 +1606,13 @@ def local_session_allowed(request: Request) -> bool:
     for _name, value in forwarded_identity_values(request.headers.get):
         if not _loopback_host_value(value):
             return False
-    # 重复安全头冲突 fail-closed（Headers.get 先写胜出不算数）。
+    # 重复安全头冲突 fail-closed（Headers.get 先写胜出不算数；
+    # 转发身份/中继头同查，第二值不得被先写回环值吞掉）。
     scope = getattr(request, "scope", None) or {}
     if scope_header_conflicts(
         scope.get("headers"),
-        ("host", "origin", "x-forwarded-for", "forwarded"),
+        ("host", "origin", "x-forwarded-for", "forwarded")
+        + FORWARDED_IDENTITY_HEADERS + RELAY_IDENTITY_HEADERS,
     ):
         return False
     origin = str(request.headers.get("origin") or "").strip()

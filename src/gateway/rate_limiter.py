@@ -9,7 +9,6 @@ Token Bucket algorithm implementation with:
 """
 
 import asyncio
-import ipaddress
 import logging
 import math
 import os
@@ -260,44 +259,15 @@ def _parse_trusted_proxies(values) -> Tuple:
 
 def resolve_client_ip(peer_host: str, forwarded_for: Optional[str],
                       trusted_proxies) -> str:
-    """Return the effective client address, honouring ``X-Forwarded-For`` only
-    when the *direct peer* is an explicitly configured trusted proxy.
+    """Effective client address; judgement sole authority proxy_value.
 
-    Without this, any caller can spoof ``X-Forwarded-For`` and either frame
-    another IP or dodge per-IP throttling. A malformed hop anywhere in
-    the chain voids the whole header (proxy-check: skipping a garbage
-    right-most hop and trusting the next one leftwards let a spoofed
-    hop through); IPv4-mapped peers/hops coerce to IPv4.
+    XFF is honoured only when the direct peer is an explicitly
+    configured trusted proxy; malformed chains void the header.
     """
-    peer = peer_host.strip() if isinstance(peer_host, str) \
-        and peer_host.strip() else "unknown"
-    networks = _parse_trusted_proxies(trusted_proxies)
-    if not networks:
-        return peer
-    from src.common.proxy_value import ip_in_networks
+    from src.common.proxy_value import forwarded_client_ip
 
-    if not ip_in_networks(peer, networks):
-        return peer
-    if not isinstance(forwarded_for, str):
-        return peer
-    hops = [h.strip() for h in forwarded_for.split(",") if h.strip()]
-    if not hops or len(hops) > 32:
-        return peer
-    parsed = []
-    for hop in hops:
-        try:
-            addr = ipaddress.ip_address(hop)
-        except ValueError:
-            return peer
-        if isinstance(addr, ipaddress.IPv6Address) \
-                and addr.ipv4_mapped is not None:
-            addr = addr.ipv4_mapped
-        parsed.append(addr)
-    # Walk right-to-left: the right-most untrusted hop is the client.
-    for addr in reversed(parsed):
-        if not ip_in_networks(addr, networks):
-            return str(addr)
-    return str(parsed[0])
+    return forwarded_client_ip(peer_host, forwarded_for, trusted_proxies)
+
 
 class TokenBucket:
     """限流计数壳（trigger 分片A）：判定唯一权威 limits。
@@ -479,6 +449,15 @@ class RateLimiter:
         # Fall back to IP address (XFF trusted only behind a configured proxy)
         client_host = request.client.host if request.client else "unknown"
         forwarded = request.headers.get("x-forwarded-for")
+        # Duplicate conflicting XFF: Headers.get first-wins must not
+        # pick the spoofed chain (HostGuard rejects earlier in the
+        # full stack; this surface stays fail-closed on its own).
+        from src.common.http_headers import scope_header_conflicts
+
+        scope = getattr(request, "scope", None) or {}
+        if scope_header_conflicts(scope.get("headers"),
+                                  ("x-forwarded-for",)):
+            forwarded = None
         return f"ip:{resolve_client_ip(client_host, forwarded, trusted_proxies)}", None
 
     def _get_key_id(self, request: Request, trusted_proxies: Iterable[str] = ()) -> str:

@@ -117,6 +117,7 @@ def _is_loopback_client(host: str) -> bool:
 
     return loopback_client_value(host)
 
+
 def request_is_local(request: Request) -> bool:
     """请求是否来自本机。
 
@@ -124,6 +125,11 @@ def request_is_local(request: Request) -> bool:
     时才参与判定，且整条转发链都必须是回环 —— 远程直连者无法伪造出回环对端，
     所以不会被冒充成本机。
     """
+    # 中继手机请求不是本机直达（xff-check，与 auth 同口径）。
+    from ..common.http_headers import relay_identity_present
+
+    if relay_identity_present(request.headers.get):
+        return False
     client = getattr(request, "client", None)
     peer = str(getattr(client, "host", "") or "") if client else ""
     if not _is_loopback_client(peer):
@@ -139,6 +145,8 @@ def request_is_local(request: Request) -> bool:
     if request.headers.get("forwarded"):
         return False
     from ..common.http_headers import (
+        FORWARDED_IDENTITY_HEADERS,
+        RELAY_IDENTITY_HEADERS,
         forwarded_identity_values,
         scope_header_conflicts,
     )
@@ -149,7 +157,8 @@ def request_is_local(request: Request) -> bool:
     scope = getattr(request, "scope", None) or {}
     if scope_header_conflicts(
         scope.get("headers"),
-        ("host", "origin", "x-forwarded-for", "forwarded"),
+        ("host", "origin", "x-forwarded-for", "forwarded")
+        + FORWARDED_IDENTITY_HEADERS + RELAY_IDENTITY_HEADERS,
     ):
         return False
     return True

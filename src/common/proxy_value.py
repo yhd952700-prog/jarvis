@@ -191,12 +191,23 @@ def trusted_networks(values: Any) -> Tuple:
         if not isinstance(raw, str):
             continue
         value = raw.strip()
-        if not value:
+        if not value or "%" in value:
             continue
         try:
-            network = ipaddress.ip_network(value, strict=False)
+            # strict: host bits set (127.0.0.1/8) must not silently
+            # widen to the whole /8 the operator never wrote
+            # (xff-check); a bare address is its own /32 or /128.
+            network = ipaddress.ip_network(value, strict=True)
         except ValueError:
             continue
+        # IPv4-mapped IPv6 networks normalize to IPv4 so they match
+        # the coerced peers/hops ip_in_networks compares.
+        if isinstance(network, ipaddress.IPv6Network) \
+                and network.prefixlen >= 96 \
+                and network.network_address.ipv4_mapped is not None:
+            network = ipaddress.IPv4Network(
+                (network.network_address.ipv4_mapped,
+                 network.prefixlen - 96))
         if network.prefixlen == 0:
             continue
         networks.append(network)
@@ -214,3 +225,83 @@ def ip_in_networks(addr: Any, networks: Iterable) -> bool:
         return False
     return any(addr.version == net.version and addr in net
                for net in networks)
+
+
+MAX_FORWARDED_FOR = 4096
+MAX_FORWARDED_HOPS = 32
+
+
+def canonical_ip_or_none(value: Any) -> Optional[str]:
+    """Canonical IP literal text or None (mapped coerced, zone refused)."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text or len(text) > 64 or "%" in text:
+        return None
+    addr = _coerce_ip(text)
+    return str(addr) if addr is not None else None
+
+
+def peer_bucket_or_unknown(value: Any) -> str:
+    """Rate-limit bucket identity for a direct peer.
+
+    Real peers are IP literals and canonicalize (mapped/expanded
+    forms share one bucket). A short single-line token (testclient)
+    is kept; garbage -- newlines, oversized, containers -- reads
+    ``unknown`` instead of riding verbatim into bucket keys.
+    """
+    canonical = canonical_ip_or_none(value)
+    if canonical is not None:
+        return canonical
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text and len(text) <= 64 and all(
+                ch.isalnum() or ch in "._-" for ch in text):
+            return text
+    return "unknown"
+
+
+def parse_forwarded_for(value: Any) -> Optional[Tuple]:
+    """X-Forwarded-For chain as coerced addresses, or None if malformed.
+
+    Any malformed hop voids the whole header: empty segments,
+    zone ids, host:port / bracket forms, oversized headers and
+    over-long chains are never skipped-and-trusted (xff-check).
+    """
+    if not isinstance(value, str) or len(value) > MAX_FORWARDED_FOR:
+        return None
+    if not value.strip():
+        return None
+    hops = value.split(",")
+    if len(hops) > MAX_FORWARDED_HOPS:
+        return None
+    parsed = []
+    for hop in hops:
+        text = hop.strip()
+        if not text or "%" in text:
+            return None
+        addr = _coerce_ip(text)
+        if addr is None:
+            return None
+        parsed.append(addr)
+    return tuple(parsed)
+
+
+def forwarded_client_ip(peer_host: Any, forwarded_for: Any,
+                        trusted_proxies: Any) -> str:
+    """Effective client IP, honouring XFF only behind a trusted peer.
+
+    The right-most untrusted hop is the client; a malformed chain
+    or untrusted peer reads the canonical peer bucket identity.
+    """
+    peer = peer_bucket_or_unknown(peer_host)
+    networks = trusted_networks(trusted_proxies)
+    if not networks or not ip_in_networks(peer, networks):
+        return peer
+    parsed = parse_forwarded_for(forwarded_for)
+    if not parsed:
+        return peer
+    for addr in reversed(parsed):
+        if not ip_in_networks(addr, networks):
+            return str(addr)
+    return str(parsed[0])
