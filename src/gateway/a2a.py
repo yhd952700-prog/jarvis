@@ -65,7 +65,10 @@ from src.common.markdown_structure import categorized_bullet_items
 from src.common.token_value import (
     invite_role_or_raise, invite_row_clean, invite_ttl_days_or_raise,
     subject_or_none, token_text_or_none)
-from src.common.queue_value import judged_queue_path, judged_queue_timeout
+from src.common.queue_value import (
+    clean_queue_audience, judged_queue_id, judged_queue_maxsize,
+    judged_queue_path, judged_queue_space_ids, judged_queue_text,
+    judged_queue_timeout)
 from src.common.dispatch_value import (
     clean_dispatch_item, clean_overflow, judged_cap,
     judged_dispatch_id, judged_now)
@@ -835,7 +838,9 @@ class PushHub:
 
     def __init__(self, maxsize: int = PUSH_QUEUE_MAXSIZE,
                  bus: Any = None) -> None:
-        self._maxsize = max(1, int(maxsize))
+        # 上限判定归 queue_value 唯一权威：垃圾读默认 100，
+        # 10^9 钳 10000，绝不崩构造/无界积压。
+        self._maxsize = judged_queue_maxsize(maxsize)
         # 注入 bus（测试隔离）固定用注入的；默认 hub 不在 import 时
         # 绑死当时的全局 bus——网关 lifespan shutdown 会停掉内核
         # 单例、重启后 get_event_bus() 是新实例，绑死旧实例的 hub
@@ -867,16 +872,19 @@ class PushHub:
         不限域；其余按受众标记 + space_guard 单权威判定，判定
         故障 fail-closed。成员资格每次现查：连接期间被移出
         Space 后，排队中的旧事件发送时复核同样被拦。"""
-        if viewer is None or getattr(viewer, "is_root", False):
-            return True
-        audience = event.get("_audience")
-        if not isinstance(audience, dict) or not audience:
+        if not isinstance(event, dict):
             return False
-        owner = str(audience.get("owner") or "")
-        space_ids = [str(s) for s in (audience.get("space_ids") or [])
-                     if str(s or "")]
-        bot_id = str(audience.get("bot_id") or "")
-        principal = str(getattr(viewer, "principal", "") or "")
+        if viewer is None or getattr(viewer, "is_root", False) is True:
+            return True
+        # 受众清洗归 queue_value：容器身份绝不 repr、裸串
+        # space_ids 绝不逐字拆，篡改受众 fail-closed。
+        audience = clean_queue_audience(event.get("_audience"))
+        owner = audience["owner"]
+        space_ids = audience["space_ids"]
+        bot_id = audience["bot_id"]
+        if not owner and not space_ids and not bot_id:
+            return False
+        principal = judged_queue_id(getattr(viewer, "principal", ""))
         if not principal:
             return False
         try:
@@ -918,21 +926,26 @@ class PushHub:
     @staticmethod
     def _to_push_event(bus_event: Any) -> Optional[Dict[str, Any]]:
         """Kernel Event -> push dict; non-push channel events -> None."""
-        metadata = getattr(bus_event, "metadata", None) or {}
-        push_type = str(metadata.get("push_type") or "")
+        metadata = getattr(bus_event, "metadata", None)
+        if not isinstance(metadata, dict):
+            return None
+        push_type = judged_queue_text(metadata.get("push_type"), 128)
         if not push_type:
             return None
+        data = getattr(bus_event, "data", None)
         event: Dict[str, Any] = {
             "type": push_type,
-            "at": str(metadata.get("push_at") or ""),
-            "data": bus_event.data if isinstance(bus_event.data, dict) else {},
+            "at": judged_queue_text(metadata.get("push_at"), 64),
+            "data": data if isinstance(data, dict) else {},
         }
-        audience = metadata.get("audience")
-        if isinstance(audience, dict) and audience:
+        audience = clean_queue_audience(metadata.get("audience"))
+        if audience["owner"] or audience["space_ids"] or audience["bot_id"]:
             event["_audience"] = audience
         return event
 
     def subscribe(self, viewer: Any = None) -> "queue.Queue[Dict[str, Any]]":
+        # 篡改后的上限订阅时复判，NaN 绝不解绑队列。
+        self._maxsize = judged_queue_maxsize(self._maxsize)
         q: queue.Queue[Dict[str, Any]] = queue.Queue(maxsize=self._maxsize)
 
         def _handler(bus_event: Any) -> None:
@@ -962,8 +975,19 @@ class PushHub:
         # 重放按订阅者受众过滤且每类只给最新可见一份（与轮询同
         # 口径），他人快照不进本连接队列，root 也不收全部分槽。
         for event in self._last_visible(viewer).values():
-            if str(event.get("type", "")).endswith(".snapshot"):
-                q.put_nowait(event)
+            if judged_queue_text(event.get("type"), 128).endswith(".snapshot"):
+                # 重放同样有界：满了丢最旧保最新，绝不 Full 崩订阅。
+                try:
+                    q.put_nowait(event)
+                except queue.Full:
+                    try:
+                        q.get_nowait()
+                    except queue.Empty:
+                        pass
+                    try:
+                        q.put_nowait(event)
+                    except queue.Full:
+                        pass
         return q
 
     def unsubscribe(self, q: "queue.Queue[Dict[str, Any]]") -> None:
@@ -971,32 +995,43 @@ class PushHub:
             entry = self._subs.pop(id(q), None)
         if entry is not None:
             # 在订阅发生的那个 bus 上退订（默认 hub 跨重启换单例后
-            # 当前 bus 上没有这条订阅）。
-            entry[2].unsubscribe(entry[1])
+            # 当前 bus 上没有这条订阅）。篡改条目退订失败不崩调用方。
+            try:
+                entry[2].unsubscribe(entry[1])
+            except Exception:  # noqa: BLE001 - 退订 best-effort
+                pass
 
     def publish(self, event_type: str, data: Dict[str, Any],
                 audience: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         from src.kernels.event import Event
 
-        event: Dict[str, Any] = {"type": event_type, "at": _now_iso(),
-                                 "data": data}
-        if audience:
-            event["_audience"] = audience
+        # 形状判定归 queue_value：容器 type/data/audience 绝不
+        # repr 进总线/快照槽，垃圾 type 读中性事件名。
+        clean_type = judged_queue_text(event_type, 128) or "event"
+        clean_data = data if isinstance(data, dict) else {}
+        clean_audience = clean_queue_audience(audience)
+        has_audience = bool(clean_audience["owner"]
+                            or clean_audience["space_ids"]
+                            or clean_audience["bot_id"])
+        event: Dict[str, Any] = {"type": clean_type, "at": _now_iso(),
+                                 "data": clean_data}
+        if has_audience:
+            event["_audience"] = clean_audience
         bus_event = Event(
-            type=f"push.{event_type}",
+            type=f"push.{clean_type}",
             source="gateway.push",
-            data=data,
+            data=clean_data,
             metadata={
-                "push_type": event_type,
+                "push_type": clean_type,
                 "push_at": event["at"],
-                "audience": dict(audience) if audience else {},
+                "audience": clean_audience if has_audience else {},
             },
         )
         # Pin before publish: a subscriber created mid-publish replays
         # the snapshot instead of missing it. Slot key keeps the old
         # (type, owner) separation on the bus itself.
-        owner_key = str((audience or {}).get("owner") or "")
-        self._bus.pin_event(f"push\x00{event_type}\x00{owner_key}", bus_event)
+        owner_key = clean_audience["owner"] if has_audience else ""
+        self._bus.pin_event(f"push\x00{clean_type}\x00{owner_key}", bus_event)
         self._bus.publish(bus_event)
         return self._stripped(event)
 
@@ -1027,11 +1062,15 @@ def _push_audience(data: Dict[str, Any], *, owner: str = "",
     """受众标记：显式参数优先，缺省从生产者 payload 的
     owner/space_id/bot_id 字段取（notice/budget/task 事件自带）；
     全空即无标记事件（只给 root/进程内）。"""
-    resolved_owner = str(owner or data.get("owner") or "")
-    resolved_spaces = [str(s) for s in (space_ids or []) if str(s or "")]
-    if not resolved_spaces and str(data.get("space_id") or ""):
-        resolved_spaces = [str(data["space_id"])]
-    resolved_bot = str(bot_id or data.get("bot_id") or "")
+    clean_data = data if isinstance(data, dict) else {}
+    resolved_owner = (judged_queue_id(owner)
+                      or judged_queue_id(clean_data.get("owner")))
+    resolved_spaces = judged_queue_space_ids(space_ids)
+    if not resolved_spaces and isinstance(clean_data.get("space_id"), str):
+        # payload 单个 space_id 只认文本，容器绝不拆成名单。
+        resolved_spaces = judged_queue_space_ids(clean_data.get("space_id"))
+    resolved_bot = (judged_queue_id(bot_id)
+                    or judged_queue_id(clean_data.get("bot_id")))
     if not resolved_owner and not resolved_spaces and not resolved_bot:
         return None
     return {"owner": resolved_owner, "space_ids": resolved_spaces,
@@ -1043,13 +1082,15 @@ def publish_push(event_type: str, event: Optional[Dict[str, Any]] = None,
                  owner: str = "",
                  space_ids: Optional[Sequence[str]] = None,
                  bot_id: str = "") -> Dict[str, Any]:
-    if event is not None and data is None:
-        payload = dict(event.get("data") or {})
+    if isinstance(event, dict) and data is None:
+        raw_payload = event.get("data")
+        payload = raw_payload if isinstance(raw_payload, dict) else {}
         return _HUB.publish(
-            str(event.get("type") or event_type), payload,
+            judged_queue_text(event.get("type"), 128) or event_type,
+            payload,
             audience=_push_audience(payload, owner=owner,
                                     space_ids=space_ids, bot_id=bot_id))
-    payload = data or {}
+    payload = data if isinstance(data, dict) else {}
     return _HUB.publish(
         event_type, payload,
         audience=_push_audience(payload, owner=owner,

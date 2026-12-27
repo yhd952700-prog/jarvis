@@ -18,7 +18,9 @@ from src.common.duration_value import clamped_duration
 from src.common.memory_value import clean_context
 
 __all__ = [
-    "clean_queue_mapping", "judged_queue_cap", "judged_queue_count",
+    "clean_queue_audience", "clean_queue_mapping", "judged_queue_cap",
+    "judged_queue_count", "judged_queue_maxsize",
+    "judged_queue_space_ids",
     "judged_queue_flag", "judged_queue_id", "judged_queue_path",
     "judged_queue_text", "judged_queue_timeout",
 ]
@@ -69,3 +71,49 @@ def clean_queue_mapping(value: Any) -> Optional[Dict[str, Any]]:
     if not isinstance(value, dict):
         return None
     return clean_context(value)
+
+
+def judged_queue_maxsize(value: Any, default: int = 100) -> int:
+    """订阅队列上限：只认真整数钳 [1, 10000]，垃圾读默认。
+
+    NaN/容器/字符串绝不崩构造，10^9 绝不无界积压，
+    bool/float 绝不冒充上限。
+    """
+    return judged_queue_cap(value, default=default, high=10000)
+
+
+def judged_queue_space_ids(value: Any) -> list:
+    """Space 名单判定：裸串读单个 Space，绝不逐字拆。
+
+    只认真文本条目，去空白/去重/封顶 64，容器条目绝不
+    repr 成 Space 身份。
+    """
+    if isinstance(value, str):
+        items = [value]
+    elif isinstance(value, (list, tuple)):
+        items = list(value)
+    else:
+        return []
+    out: list = []
+    for item in items:
+        space_id = judged_queue_id(item)
+        if space_id and space_id not in out:
+            out.append(space_id)
+        if len(out) >= 64:
+            break
+    return out
+
+
+def clean_queue_audience(value: Any) -> Dict[str, Any]:
+    """推送受众清洗：非 dict 读空受众，身份绝不 repr 骑行。
+
+    owner/bot_id 只认真文本，space_ids 走名单判定；全空
+    即无标记受众（调用方据此 fail-closed 或不打标记）。
+    """
+    if not isinstance(value, dict):
+        return {"owner": "", "space_ids": [], "bot_id": ""}
+    return {
+        "owner": judged_queue_id(value.get("owner")),
+        "space_ids": judged_queue_space_ids(value.get("space_ids")),
+        "bot_id": judged_queue_id(value.get("bot_id")),
+    }
