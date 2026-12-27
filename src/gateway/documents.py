@@ -34,6 +34,9 @@ logger = logging.getLogger(__name__)
 
 
 def _validated_space_id(context: AccountContext, space_id: str) -> str:
+    # 容器 space 绝不 repr 成 id、更绝不静默降全局绕隔离。
+    if space_id is not None and not isinstance(space_id, str):
+        raise ValueError("space_id 必须是文本")
     space = str(space_id or "").strip()
     if not space or space == "global":
         return ""
@@ -45,7 +48,7 @@ def _filename(title: str, ext: str) -> str:
     from src.common.filename_value import cap_filename
     from src.common.sanitize_value import judged_text, windows_reserved
 
-    if not re.fullmatch(r"[a-z0-9]{1,10}", ext or ""):
+    if not isinstance(ext, str) or not re.fullmatch(r"[a-z0-9]{1,10}", ext):
         raise ValueError("文档扩展名不合法")
     base = re.sub(
         r"[^A-Za-z0-9._-]+", "-", judged_text(title) or "").strip("-.")

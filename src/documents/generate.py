@@ -31,6 +31,12 @@ import io
 import re
 from typing import Any, List, Optional, Sequence
 
+from src.common.document_value import (
+    judged_document_cell,
+    judged_document_sequence,
+    judged_document_text,
+    judged_document_title,
+)
 from src.common.engines import EngineUnavailableError
 from src.dual_engine import document_limits as _limits
 
@@ -103,7 +109,9 @@ def _extract(fn, errors: dict, key: tuple, default):
 
 
 def _title_fact(title: Any) -> str:
-    return str(title or "").strip()
+    # 形状判定归 document_value：容器绝不 repr、非法字符判坏；
+    # 提取错误仍走标记回放，限额先后序归 TS 核心不变。
+    return judged_document_title(title)
 
 
 def generate_pdf(
@@ -116,10 +124,13 @@ def generate_pdf(
     title, title_error = _extract(
         lambda: _title_fact(title), errors, ("title", -1, -1), "")
     items, para_error = _extract(
-        lambda: [str(p) for p in (paragraphs or [])],
+        lambda: [judged_document_text(p) for p in
+                 judged_document_sequence(paragraphs, "段落")],
         errors, ("paragraphs", -1, -1), [])
     rows, table_error = _extract(
-        lambda: [[str(c) for c in row] for row in (table or [])],
+        lambda: [[judged_document_text(c) for c in
+                  judged_document_sequence(row, "表格行")]
+                 for row in judged_document_sequence(table, "表格")],
         errors, ("table", -1, -1), [])
     _judge("pdf", {
         "title_error": title_error,
@@ -201,7 +212,7 @@ def _sheet_rows_facts(rows: list) -> tuple:
     errors = {}
     for index, row in enumerate(rows):
         try:
-            cells = list(row or [])
+            cells = judged_document_sequence(row, "工作表行")
         except Exception as exc:  # noqa: BLE001 - 提取错误标记回放
             facts.append({"row_error": True})
             cleaned_rows.append([])
@@ -211,19 +222,16 @@ def _sheet_rows_facts(rows: list) -> tuple:
         pre_error_max = 0
         has_error = False
         for cell in cells:
-            if cell is None or isinstance(cell, (int, float, bool)):
-                cleaned.append(cell)
-                continue
             try:
-                text = str(cell)
+                judged = judged_document_cell(cell)
             except Exception as exc:  # noqa: BLE001 - 提取错误标记回放
                 has_error = True
                 errors.setdefault(index, exc)
                 cleaned.append("")
                 continue
-            if not has_error:
-                pre_error_max = max(pre_error_max, len(text))
-            cleaned.append(text)
+            if not has_error and isinstance(judged, str):
+                pre_error_max = max(pre_error_max, len(judged))
+            cleaned.append(judged)
         facts.append({
             "cols": len(cells),
             "pre_error_max_len": pre_error_max,
@@ -240,6 +248,8 @@ def generate_xlsx(sheets: Sequence[dict]) -> bytes:
     cell 为数字/布尔/空/文本，文本以 ``=`` 开头即公式（如
     ``=SUM(A1:A3)``），打开时由表格软件计算。
     """
+    if sheets is not None and not isinstance(sheets, (list, tuple)):
+        raise ValueError("每张工作表必须是 {name, rows} 对象。")
     items = list(sheets or [])
     _judge("xlsx_count", {"count": len(items)})
     _require("openpyxl")
@@ -262,7 +272,8 @@ def generate_xlsx(sheets: Sequence[dict]) -> bytes:
             errors, ("name", index, -1), "") if is_dict else ("", False)
         default_name = f"Sheet{index + 1}"
         raw_rows, rows_error = _extract(
-            lambda sheet=sheet: list(sheet.get("rows") or []),
+            lambda sheet=sheet: judged_document_sequence(
+                sheet.get("rows"), "工作表行"),
             errors, ("rows", index, -1), []) if is_dict else ([], False)
         row_facts, cleaned_rows, row_errors = _sheet_rows_facts(raw_rows)
         for row_index, exc in row_errors.items():
@@ -336,7 +347,9 @@ def generate_pptx(title: str, slides: Sequence[dict] = ()) -> bytes:
             lambda item=item: _title_fact(item.get("title")),
             errors, ("slide_title", index, -1), "") if is_dict else ("", False)
         bullets, bullets_error = _extract(
-            lambda item=item: [str(b) for b in (item.get("bullets") or [])],
+            lambda item=item: [judged_document_text(b) for b in
+                           judged_document_sequence(
+                               item.get("bullets"), "要点")],
             errors, ("bullets", index, -1), []) if is_dict else ([], False)
         facts.append({
             "is_dict": is_dict,

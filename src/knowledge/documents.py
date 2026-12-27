@@ -36,6 +36,7 @@ from ..common.pagination import clamp_limit, clamp_offset
 from src.common.ingest_value import (
     clean_ingest_mapping, judged_ingest_count, judged_ingest_pages,
     judged_ingest_text, judged_ingest_vectors)
+from src.common.document_value import clean_document_chunk, clean_document_row, judged_document_count, judged_document_id
 from src.common.knowledge_value import clean_metadata, judged_owners, judged_page, judged_scope_flag, judged_scope_text, scope_text_or_raise
 from .vector_store import get_vector_store
 
@@ -907,7 +908,7 @@ class KnowledgeDocumentService:
             unassigned_documents.append(
                 {
                     "document_id": document_id,
-                    "chunks": int(document.get("chunks") or 0),
+                    "chunks": judged_document_count(document.get("chunks")),
                     "display_name": display,
                     "filename": str(document.get("filename") or ""),
                     "reason": "missing_owner_metadata",
@@ -960,7 +961,7 @@ class KnowledgeDocumentService:
                     "old_id": old_id,
                     "new_id": new_id,
                     "owner": owner,
-                    "chunks": int(document.get("chunks") or 0),
+                    "chunks": judged_document_count(document.get("chunks")),
                     "display_name": display,
                 }
             )
@@ -1223,9 +1224,18 @@ class KnowledgeDocumentService:
         offset = clamp_offset(offset)
         store = self._store()
         store_filter = scope.store_kwargs() if scope is not None else {}
-        documents, total = store.list_documents(
+        raw_documents, raw_total = store.list_documents(
             limit=limit, offset=offset, **store_filter
         )
+        # 垃圾行/敏感键/容器文本绝不骑行；total 判定，坏读本页数。
+        documents = [
+            row for row in (
+                clean_document_row(item)
+                for item in (raw_documents
+                             if isinstance(raw_documents, (list, tuple))
+                             else [])
+            ) if row is not None
+        ]
         for document in documents:
             for key in ("source", "title"):
                 value = document.get(key)
@@ -1233,7 +1243,7 @@ class KnowledgeDocumentService:
                     document[key] = redact_for_output(value)
         return {
             "documents": documents,
-            "total": total,
+            "total": judged_document_count(raw_total, len(documents)),
             "limit": limit,
             "offset": offset,
         }
@@ -1250,24 +1260,37 @@ class KnowledgeDocumentService:
         """
         limit = clamp_limit(limit, max_limit=200)
         offset = clamp_offset(offset)
-        preview_chars = max(0, min(10000, int(preview_chars or 0)))
+        preview_chars = max(0, min(10000, judged_document_count(preview_chars, 240)))
         store = self._store()
         # owners=() 只取无归属文档：不读取任何账号的私有文档，隔离语义不变。
+        raw = store.raw_documents(owners=(), include_unowned=True)
         documents = [
-            document
-            for document in store.raw_documents(owners=(), include_unowned=True)
-            if not str(document.get("owner") or "")
+            row for row in (
+                clean_document_row(item)
+                for item in (raw if isinstance(raw, (list, tuple)) else [])
+            )
+            if row is not None and not row.get("owner")
         ]
         total = len(documents)
         page = documents[offset:offset + limit + 1]
         has_more = len(page) > limit
         items: List[Dict[str, Any]] = []
         for document in page[:limit]:
-            document_id = str(document["document_id"])
+            document_id = document["document_id"]
+            filename = document.get("filename")
             display = (
-                str(document.get("filename") or "").strip() or document_id
+                filename.strip() if isinstance(filename, str)
+                and filename.strip() else document_id
             )
-            chunks = store.get_document_chunks(document_id)
+            raw_chunks = store.get_document_chunks(document_id)
+            chunks = [
+                chunk for chunk in (
+                    clean_document_chunk(item)
+                    for item in (raw_chunks
+                                 if isinstance(raw_chunks, (list, tuple))
+                                 else [])
+                ) if chunk is not None
+            ]
             preview = ""
             if chunks:
                 first = chunks[0]
@@ -1280,7 +1303,7 @@ class KnowledgeDocumentService:
                     "document_id": document_id,
                     "owner": "",
                     "display_name": display,
-                    "chunks": int(document.get("chunks") or 0),
+                    "chunks": judged_document_count(document.get("chunks")),
                     "reason": "missing_owner_metadata",
                     "detail": (
                         "缺少 owner_account_id，旧 id 也无法反推原始账号；"
@@ -1311,10 +1334,20 @@ class KnowledgeDocumentService:
         self, document_id: str, field: str
     ) -> Optional[str]:
         """文档首块字段读唯一判定（backend-five24）：不存在回 None。"""
-        chunks = self._store().get_document_chunks(document_id)
+        judged_id = judged_document_id(document_id)
+        if judged_id is None:
+            return None
+        raw = self._store().get_document_chunks(judged_id)
+        chunks = [
+            chunk for chunk in (
+                clean_document_chunk(item)
+                for item in (raw if isinstance(raw, (list, tuple)) else [])
+            ) if chunk is not None
+        ]
         if not chunks:
             return None
-        return str(chunks[0].get(field) or "").strip()
+        value = chunks[0].get(field)
+        return value.strip() if isinstance(value, str) else ""
 
     def document_owner(self, document_id: str) -> Optional[str]:
         """文档归属账号；``None`` 表示文档不存在，``""`` 表示无归属历史数据。"""
@@ -1328,7 +1361,17 @@ class KnowledgeDocumentService:
     def document_chunks(
         self, document_id: str, scope: Optional[KnowledgeScope] = None
     ) -> Dict[str, Any]:
-        chunks = self._store().get_document_chunks(document_id)
+        judged_id = judged_document_id(document_id)
+        if judged_id is None:
+            return {"document_id": "", "chunks": [], "count": 0}
+        document_id = judged_id
+        raw = self._store().get_document_chunks(document_id)
+        chunks = [
+            chunk for chunk in (
+                clean_document_chunk(item)
+                for item in (raw if isinstance(raw, (list, tuple)) else [])
+            ) if chunk is not None
+        ]
         if scope is not None:
             chunks = [
                 chunk
@@ -1344,8 +1387,7 @@ class KnowledgeDocumentService:
                 "context_header": redact_for_output(chunk.get("context_header")),
                 "heading_path": [
                     redact_for_output(item)
-                    for item in (chunk.get("heading_path") or [])
-                    if isinstance(item, str)
+                    for item in chunk.get("heading_path") or []
                 ],
             }
             for chunk in chunks
@@ -1359,6 +1401,15 @@ class KnowledgeDocumentService:
     def delete_document(
         self, document_id: str, scope: Optional[KnowledgeScope] = None
     ) -> Dict[str, Any]:
+        judged_id = judged_document_id(document_id)
+        if judged_id is None:
+            return {
+                "document_id": "",
+                "deleted": False,
+                "chunks_removed": 0,
+                "not_found": True,
+            }
+        document_id = judged_id
         owner = self.document_owner(document_id)
         space = self.document_space(document_id)
         if scope is not None and (
@@ -1374,16 +1425,19 @@ class KnowledgeDocumentService:
                 "not_found": True,
             }
         outcome = self._store().delete_document(document_id)
+        if not isinstance(outcome, dict):
+            outcome = {}
+        # deleted="false" 绝不真值读已删；计数判定绝不崩。
+        deleted = outcome.get("deleted") is True
+        removed = judged_document_count(outcome.get("chunks_removed"))
         logger.info(
             "knowledge delete: document=%s deleted=%s chunks_removed=%s",
-            document_id,
-            outcome.get("deleted"),
-            outcome.get("chunks_removed"),
+            document_id, deleted, removed,
         )
         return {
             "document_id": document_id,
-            "deleted": bool(outcome.get("deleted")),
-            "chunks_removed": int(outcome.get("chunks_removed") or 0),
+            "deleted": deleted,
+            "chunks_removed": removed,
         }
 
 
