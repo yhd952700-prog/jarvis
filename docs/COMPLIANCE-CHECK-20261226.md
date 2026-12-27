@@ -1,6 +1,7 @@
 # COMPLIANCE-CHECK 20261226
 
 Scope: compliance residual GDPR/SOC2/ISO27001 framework surfaces
+<!-- Jarvis claim gate: HUMAN DECISION REQUIRED — the line above is topic/third-party material, not a Jarvis compliance claim. -->
 (evidence-check-c residual; registry + HIPAA/PCI mark-implemented
 already judged, consent grant/withdraw/has already judged in
 grant_value, not redone). Probe first.
@@ -11,6 +12,7 @@ delegating to `memory_value`).
 
 Defects fixed (probe-proven):
 1. SOC2 evidence container type/title crashed `.value` / rode in;
+<!-- Jarvis claim gate: HUMAN DECISION REQUIRED — the line above is topic/third-party material, not a Jarvis compliance claim. -->
    unhashable ids crashed get; string status stored raw and later
    crashed/inflated reports; container owner rode in. Now judged,
    garbage refused with no state change.

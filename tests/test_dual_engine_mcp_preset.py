@@ -24,7 +24,7 @@ def test_contract_methods_and_envelope():
 
 
 def test_status_judgement_through_ts_core():
-    preset = presets.PRESETS[-1]  # github, requires credential
+    preset = next(p for p in presets.PRESETS if p["id"] == "github")
     servers = [{"name": "other", "enabled": True},
                {"name": "github", "enabled": True},
                {"name": "github", "enabled": False}]
@@ -36,7 +36,7 @@ def test_status_judgement_through_ts_core():
     assert item["enabled"] is True
     assert item["discovered_tools"] == ["search", "issues"]
     assert item["credential_configured"] is False
-    assert item["command_line"].startswith("npx -y ")
+    assert item["command_line"].startswith("docker run ")
     item = presets.preset_status(preset, servers, discovered, None)
     assert item["credential_configured"] is None
     item = presets.preset_status(

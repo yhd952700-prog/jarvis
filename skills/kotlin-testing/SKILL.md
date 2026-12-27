@@ -235,3 +235,15 @@ class UserValidatorTest : DescribeSpec({
 
 
 Continued in references/overflow.md.
+
+## kover coverage
+
+> Extracted-skill note: the upstream section behind this anchor was not included in the extracted skill package; treat the referring link as a pointer to the upstream document, not as content present here.
+
+## ktor testapplication testing
+
+> Extracted-skill note: the upstream section behind this anchor was not included in the extracted skill package; treat the referring link as a pointer to the upstream document, not as content present here.
+
+## mockk
+
+> Extracted-skill note: the upstream section behind this anchor was not included in the extracted skill package; treat the referring link as a pointer to the upstream document, not as content present here.

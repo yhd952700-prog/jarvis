@@ -42,3 +42,7 @@ Paths are relative to this skill's directory. Everything else is plain Python, `
 
 
 See references/overflow.md for the remaining sections.
+
+## structured decks
+
+> Extracted-skill note: the upstream section behind this anchor was not included in the extracted skill package; treat the referring link as a pointer to the upstream document, not as content present here.

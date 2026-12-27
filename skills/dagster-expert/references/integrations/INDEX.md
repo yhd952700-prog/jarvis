@@ -47,6 +47,7 @@ uv run dg scaffold defs <ComponentType> <instance_name>
 ```
 
 **NEVER skip this workflow.** Do not write Pythonic integration code (e.g. `FivetranWorkspace`, `@dbt_assets`, `CensusResource`) when a component is available. The `dg list components` command is the authoritative source for what components exist — do not guess or assume from memory.
+<!-- Jarvis claim gate: UNVERIFIED — the line above describes a third-party/topic source, not a Jarvis audit-integrity claim. -->
 
 ### Custom Integration Workflow (no library exists)
 

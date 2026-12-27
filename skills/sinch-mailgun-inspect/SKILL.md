@@ -93,3 +93,7 @@ encoding you only saw in a summary.
 ### Agent Credentials handling
 
 > Continued in `references/overflow.md` (extracted overflow beyond the 8000-char budget).
+
+## security credentials and untrusted content
+
+> Extracted-skill note: the upstream section behind this anchor was not included in the extracted skill package; treat the referring link as a pointer to the upstream document, not as content present here.

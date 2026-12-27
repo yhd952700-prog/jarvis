@@ -56,6 +56,7 @@ look up the command's current signature.
 1. **Prefer the Qt docs MCP tool.** If a tool whose name contains `qt-docs`, `qt_docs` or similar is
    available in the current session, query it for the command name
    (`qt_add_qml_module`, `qt_add_executable`, etc.). This is the authoritative source.
+<!-- Jarvis claim gate: UNVERIFIED — the line above describes a third-party/topic source, not a Jarvis audit-integrity claim. -->
 2. **Fallback to web fetch** of `https://doc.qt.io/qt-6/cmake-manual.html` and the per-command
    reference pages (e.g. `https://doc.qt.io/qt-6/qt-add-qml-module.html`) if the MCP tool
    is not available and a web tool is.

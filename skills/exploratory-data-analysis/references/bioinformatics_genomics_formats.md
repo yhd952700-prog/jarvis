@@ -175,6 +175,7 @@ Biopython also depends on NumPy for parts of its API; lock the complete
 environment for a study.
 
 ## Authoritative sources
+<!-- Jarvis claim gate: UNVERIFIED — the line above describes a third-party/topic source, not a Jarvis audit-integrity claim. -->
 
 Current parser APIs and format guidance reviewed 2026-09-30. Historical
 methodology citations are retained as source context.

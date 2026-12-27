@@ -235,6 +235,7 @@ NumPy 2.5.3 requires Python 3.12+. These are direct-package snapshots, not a
 transitive lock; record a lockfile for a real analysis.
 
 ## Authoritative sources
+<!-- Jarvis claim gate: UNVERIFIED — the line above describes a third-party/topic source, not a Jarvis audit-integrity claim. -->
 
 Current parser APIs and format guidance reviewed 2026-09-30. Historical
 methodology citations are retained as source context.

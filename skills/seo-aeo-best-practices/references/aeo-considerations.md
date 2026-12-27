@@ -102,6 +102,7 @@ AI systems increasingly check author authority.
 
 ### Citations and Sources
 Linking to authoritative sources increases trust.
+<!-- Jarvis claim gate: UNVERIFIED — the line above describes a third-party/topic source, not a Jarvis audit-integrity claim. -->
 
 - Cite primary sources
 - Link to studies, documentation, official sources

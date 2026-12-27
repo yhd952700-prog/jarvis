@@ -229,6 +229,7 @@ DTO/枚举/ORM 行/私有类，职责域内自洽）。本批处置权威类六�
   →`HardeningCheckResult`。
 - ControlStatus/EvidenceRecord 唯一
   `src/compliance/registry`（包导出）；SOC2
+<!-- Jarvis claim gate: HUMAN DECISION REQUIRED — the line above is topic/third-party material, not a Jarvis compliance claim. -->
   →`Soc2ControlStatus/Soc2EvidenceRecord`。
 - Finding 唯一 `src/selfmod/generator`；技能守卫
   →`SkillsGuardFinding`。

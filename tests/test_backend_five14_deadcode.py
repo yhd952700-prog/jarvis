@@ -205,7 +205,7 @@ def test_package_store_singletons_single_authority():
     import src.plugins.sandbox.store as sandbox_store
 
     pairs = [
-        (audit_pkg, audit_store, ["get_audit_store", "emit", "emit_simple"]),
+        (audit_pkg, audit_store, ["get_legacy_json_audit_store", "emit", "emit_simple"]),
         (
             obs_pkg,
             obs_store,

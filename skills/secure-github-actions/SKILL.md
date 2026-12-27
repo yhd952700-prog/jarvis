@@ -162,6 +162,7 @@ gh api repos/{owner}/{repo}/git/ref/heads/{branch} --jq '.object.sha'
 
 **Why:** Tags and branches are mutable. A compromised upstream repo can point `@v1` to
 malicious code. SHAs are immutable — the only tamper-proof reference.
+<!-- Jarvis claim gate: UNVERIFIED — the line above describes a third-party/topic source, not a Jarvis audit-integrity claim. -->
 
 ### Rule 4: Trusted actions only
 

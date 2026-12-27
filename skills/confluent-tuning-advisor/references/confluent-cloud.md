@@ -31,6 +31,7 @@ already applies the durability-safe default and move on — don't present it as 
 tuning semantics. Note `compression.type` on Cloud is a **producer** setting only — it is not a
 settable topic config on Confluent Cloud, so recommend it on the client, never as a topic override.
 Confluent's per-goal value tables for Cloud clients are the authoritative source — see
+<!-- Jarvis claim gate: UNVERIFIED — the line above describes a third-party/topic source, not a Jarvis audit-integrity claim. -->
 [Optimize and Tune Confluent Cloud Clients](https://docs.confluent.io/cloud/current/client-apps/optimizing/overview.md).
 
 ## Capacity limits replace some broker-level throughput levers

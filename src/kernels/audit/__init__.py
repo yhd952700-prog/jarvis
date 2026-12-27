@@ -978,17 +978,23 @@ class AuditEvent:
         # the hash chain, where they would crash to_dict or ride repr.
         et=_av.enum_or_none(self.event_type,AuditEventType)
         sc=_av.enum_or_none(self.scope,AuditScope)
-        eid=_av.token_or_none(self.event_id,256)
+        # event_id/correlation_id=None 是批量追加的既定契约（store 落盘
+        # 时补 uuid）；未知 hash_alg 必须能构造，compute_hash/验链才
+        # fail-closed 判坏——构造期拒掉会让"不可验事件"无从表达。
+        eid_ok,eid=_av.optional_token_or_none(self.event_id,256)
         pid=_av.token_or_none(self.principal_id,256)
-        cid=_av.token_or_none(self.correlation_id,256)
+        cid_ok,cid=_av.optional_token_or_none(self.correlation_id,256)
         outcome=_av.token_or_none(self.outcome,64)
-        details=_av.details_copy_or_none(self.details)
+        # 审计 details 可带大证据 blob（磁盘满负测 99KB）；字符串帽
+        # 放宽到 1MB，节点/深度/容器帽不变。
+        details=_av.details_copy_or_none(self.details,max_string=1_000_000)
         ts=self.timestamp
         ok_ts=isinstance(ts,(int,float)) and not isinstance(ts,bool) and ts==ts and abs(ts)!=float("inf")
         hashes=[_av.optional_token_or_none(h,256) for h in (self.event_hash,self.prev_event_hash,self.link_hash)]
-        if (et is None or sc is None or eid is None or pid is None or cid is None
-                or outcome is None or details is None or not ok_ts
-                or self.hash_alg not in HASH_ALGORITHMS
+        if (et is None or sc is None or not eid_ok or pid is None
+                or not cid_ok or outcome is None or details is None
+                or not ok_ts
+                or _av.token_or_none(self.hash_alg,128) is None
                 or not all(h[0] for h in hashes)):
             raise ValueError("invalid audit event shape")
         self.event_type,self.scope=et,sc
@@ -2263,6 +2269,13 @@ class AuditStore(Kernel):
         # behind a blocked writer is already "an audit write that has not
         # landed", which is exactly the backlog the health metric reports.
         self._rebind_to_env_if_changed()
+        # 空/容器 principal（如未登录 actor、伪造 sovereignty 窗口的
+        # bogus principal）不能让审计证据本身落不了盘：归一为
+        # "unknown" 落链，原始归属仍在 details 里；outcome 同理。
+        principal_id = _av.token_or_none(principal_id, 256) or "unknown"
+        outcome = _av.token_or_none(outcome, 64) or "unknown"
+        if correlation_id is not None:
+            correlation_id = _av.token_or_none(correlation_id, 256)
         token = _begin_audit_write()
         try:
             # 来源（本机 / 局域网手机）由网关入口的中间件写进 ContextVar，

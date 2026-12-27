@@ -86,7 +86,8 @@ def single_line_text(value: Any, cap: int) -> str:
     return cleaned.strip()[:cap]
 
 
-def bounded_value_ok(value: Any, _depth: int = 0, _budget=None) -> bool:
+def bounded_value_ok(value: Any, _depth: int = 0, _budget=None,
+                     max_string: int = 4096) -> bool:
     """JSON-like condition/metadata value within sane bounds.
 
     A rule condition value or metadata blob is copied on every
@@ -107,14 +108,15 @@ def bounded_value_ok(value: Any, _depth: int = 0, _budget=None) -> bool:
     if isinstance(value, float):
         return value == value and abs(value) != float("inf")
     if isinstance(value, str):
-        return len(value) <= 4096
+        return len(value) <= max_string
     if isinstance(value, (list, tuple, set, frozenset)):
         return len(value) <= 1000 and all(
-            bounded_value_ok(v, _depth + 1, _budget) for v in value)
+            bounded_value_ok(v, _depth + 1, _budget, max_string)
+            for v in value)
     if isinstance(value, dict):
         return len(value) <= 256 and all(
             isinstance(k, str) and len(k) <= 256
-            and bounded_value_ok(v, _depth + 1, _budget)
+            and bounded_value_ok(v, _depth + 1, _budget, max_string)
             for k, v in value.items())
     return False
 

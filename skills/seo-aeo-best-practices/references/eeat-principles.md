@@ -27,6 +27,7 @@ Knowledge and skill in the subject area.
 - Depth of content coverage
 - Technical accuracy
 - Citations to authoritative sources
+<!-- Jarvis claim gate: UNVERIFIED — the line above describes a third-party/topic source, not a Jarvis audit-integrity claim. -->
 
 **Implementation:**
 - Display author credentials

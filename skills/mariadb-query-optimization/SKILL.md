@@ -152,3 +152,7 @@ ALTER TABLE demo ALTER INDEX index_name INVISIBLE;
 ```
 
 > Continued in `references/overflow.md` (extracted overflow beyond the 8000-char budget).
+
+## functions on indexed columns
+
+> Extracted-skill note: the upstream section behind this anchor was not included in the extracted skill package; treat the referring link as a pointer to the upstream document, not as content present here.

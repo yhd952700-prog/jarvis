@@ -153,14 +153,13 @@ def test_build_authorization_url_custom_and_gemini():
     assert qs["code_challenge_method"] == ["S256"]
     assert qs["code_challenge"] == [code_challenge_s256(verifier)]
 
-    gemini = build_authorization_url(
-        preset_id="gemini", client_id="g-client",
-        redirect_uri="http://127.0.0.1:8765/cb", state="s",
-        code_challenge=code_challenge_s256(verifier),
-    )
-    gqs = parse_qs(urlparse(gemini).query)
-    assert urlparse(gemini).netloc == "accounts.google.com"
-    assert gqs["access_type"] == ["offline"]
+    # Gemini 无官方第三方订阅授权：诚实拒绝，不拼授权 URL。
+    with pytest.raises(OAuthUnsupportedError):
+        build_authorization_url(
+            preset_id="gemini", client_id="g-client",
+            redirect_uri="http://127.0.0.1:8765/cb", state="s",
+            code_challenge=code_challenge_s256(verifier),
+        )
 
 
 # ---------------------------------------------------------------------------

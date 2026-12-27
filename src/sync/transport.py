@@ -70,6 +70,9 @@ def verify_proof(token_hashes, method: str, path: str, ts: Any,
                  nonce: str, client_pub_b64: str, proof: str,
                  *, now: float | None = None) -> None:
     """验发起方证明；任一不合格抛 TransportError（不区分细节给对端）。"""
+    # HTTP 头恒为字符串：十进制整数字符串与 int 同判，余形拒绝。
+    if isinstance(ts, str) and ts.strip().isdigit():
+        ts = int(ts.strip())
     if not isinstance(ts, int) or isinstance(ts, bool):
         raise TransportError("同步证明时间戳不合格")
     ts_int = ts

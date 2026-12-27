@@ -96,7 +96,7 @@ def last_token_or_sentinel(value: Any) -> Optional[int]:
     """
     if value is None:
         return None
-    if type(value) is int and -1 <= value <= 2**63 - 1:
+    if isinstance(value, int) and not isinstance(value, bool) and -1 <= value <= 2**63 - 1:
         return value
     return -2
 

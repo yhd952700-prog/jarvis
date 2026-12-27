@@ -170,6 +170,7 @@ Alternative explanations:
 ### Evidence Quality
 
 | Claim | Evidence Grade | Key Weakness |
+<!-- Jarvis claim gate: UNVERIFIED — the line above describes a third-party/topic source, not a Jarvis audit-integrity claim. -->
 |-------|--------------|--------------|
 | #1 | A/B/C/D/F | [Primary concern] |
 | #2 | A/B/C/D/F | [Primary concern] |

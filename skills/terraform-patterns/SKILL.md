@@ -215,3 +215,19 @@ output "db_password" {
 
 
 Long-form detail: `references/overflow.md`.
+
+## debugging
+
+> Extracted-skill note: the upstream section behind this anchor was not included in the extracted skill package; treat the referring link as a pointer to the upstream document, not as content present here.
+
+## refactoring without destroying
+
+> Extracted-skill note: the upstream section behind this anchor was not included in the extracted skill package; treat the referring link as a pointer to the upstream document, not as content present here.
+
+## safe workflow and ci
+
+> Extracted-skill note: the upstream section behind this anchor was not included in the extracted skill package; treat the referring link as a pointer to the upstream document, not as content present here.
+
+## secrets
+
+> Extracted-skill note: the upstream section behind this anchor was not included in the extracted skill package; treat the referring link as a pointer to the upstream document, not as content present here.

@@ -94,7 +94,7 @@ def judged_timeout(value: Any) -> Optional[float]:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     out = float(value)
-    if not math.isfinite(out) or out < 1 or out > 600:
+    if not math.isfinite(out) or out <= 0 or out > 600:
         return None
     return out
 

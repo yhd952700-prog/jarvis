@@ -394,7 +394,7 @@ class TeamService:
     def _acquire_member(self, role: Role, *, reserve: bool) -> Optional[Agent]:
         """挑一名可用队员；全忙且未达上限则动态扩编增派。
 
-        reserve=True（立即执行）：锁内即标 RUNNING，并发派活不会挑到同一人；
+        reserve=True（立即执行）：锁内即标 BUSY（预留占人；RUNNING 是 execute 自标，预标会让 lifecycle 门拒绝执行），并发派活不会挑到同一人；
         执行被登记面拒绝时由 _start_orchestrated 释放回 IDLE。
         reserve=False（挂起等批）：只确认有人可接，不占人。
         达上限仍全忙返回 None（调用方按 no available 拒绝，不抢占）。
@@ -410,12 +410,12 @@ class TeamService:
             for agent in candidates:
                 if agent.status in _AVAILABLE:
                     if reserve:
-                        agent.status = AgentStatus.RUNNING
+                        agent.status = AgentStatus.BUSY
                     return agent
             if len(candidates) < cap:
                 agent = self._spawn_member(role)
                 if reserve:
-                    agent.status = AgentStatus.RUNNING
+                    agent.status = AgentStatus.BUSY
                 return agent
             return None
 
@@ -434,7 +434,7 @@ class TeamService:
                 roles[role.value] = {
                     "members": len(members),
                     "running": sum(1 for m in members
-                                   if m.status == AgentStatus.RUNNING),
+                                   if m.status in (AgentStatus.RUNNING, AgentStatus.BUSY)),
                     "cap": cap,
                     "agent_ids": [m.id for m in members],
                 }
@@ -487,7 +487,7 @@ class TeamService:
         step_total = step_clean
         timeout_clean = judged_timeout(timeout)
         if timeout_clean is None:
-            raise ValueError("超时秒数要在 1–600 秒之间")
+            raise ValueError("超时秒数要在 0–600 秒之间（不含 0）")
         timeout = timeout_clean
         approval_required = judged_approval_required(approval_required)
         plan_id = judged_delegate_id(plan_id)
@@ -635,7 +635,7 @@ class TeamService:
 
         # 派发瞬间即标忙：异步线程还没跑到 execute() 之前，第二通派活
         # 不能再挑到同一个人（409 语义，不并行抢占）。
-        target.status = AgentStatus.RUNNING
+        target.status = AgentStatus.BUSY
         task_id = existing_task_id
         if not task_id:
             record = create_record()
@@ -734,7 +734,7 @@ class TeamService:
                     "（后台如仍在跑，结果不再采用）"
                 )
                 if attempt == 1:
-                    target.status = AgentStatus.RUNNING
+                    target.status = AgentStatus.BUSY
                     _record_retry(f"第 1 次执行超时，重试 1 次（{last_error}）")
                     continue
                 target.status = AgentStatus.FAILED

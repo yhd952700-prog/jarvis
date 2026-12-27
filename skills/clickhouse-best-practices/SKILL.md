@@ -27,6 +27,7 @@ Comprehensive guidance for ClickHouse covering schema design, query optimization
 
 1. **Check for applicable rules** in the `rules/` directory
 2. **If rules exist:** Apply rules that match the deployed ClickHouse version and cite them using "Per `rule-name`...". Verify evolving features against version-specific official documentation; do not override newer authoritative evidence with an older rule.
+<!-- Jarvis claim gate: UNVERIFIED — the line above describes a third-party/topic source, not a Jarvis audit-integrity claim. -->
 3. **If no rule exists:** Use the LLM's ClickHouse knowledge or search documentation
 4. **If uncertain:** Use web search for current best practices
 5. **Always cite your source:** rule name, "general ClickHouse guidance", or URL

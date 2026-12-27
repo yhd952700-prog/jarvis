@@ -248,6 +248,43 @@ def _probe_video(path: Path) -> dict:
     }
 
 
+def _render_pyav(src, out, width, height, duration, fps, zoom, frames):
+    """无 ffmpeg 二进制时的真渲染路：PyAV（随包运行期依赖，底层
+    FFmpeg 库）+ PIL 推镜裁剪，H.264/yuv420p 落盘并回读验片。
+    不是假成片：帧数/时长/尺寸与 ffmpeg 路同一计划。"""
+    import av
+    from fractions import Fraction
+
+    even_w, even_h = media_even_side(width), media_even_side(height)
+    with Image.open(src) as im:
+        base = im.convert("RGB")
+    container = av.open(str(out), mode="w")
+    try:
+        stream = container.add_stream("libx264", rate=fps)
+        stream.width, stream.height = even_w, even_h
+        stream.pix_fmt = "yuv420p"
+        stream.time_base = Fraction(1, fps)
+        for i in range(frames):
+            z = 1.0 + (zoom - 1.0) * (i / max(1, frames - 1)) if frames > 1 else 1.0
+            cw, ch = max(2, int(width / z)), max(2, int(height / z))
+            left, top = (width - cw) // 2, (height - ch) // 2
+            frame_img = base.crop((left, top, left + cw, top + ch)).resize(
+                (even_w, even_h))
+            frame = av.VideoFrame.from_image(frame_img)
+            frame.pts = i
+            frame.time_base = Fraction(1, fps)
+            for packet in stream.encode(frame):
+                container.mux(packet)
+        for packet in stream.encode():
+            container.mux(packet)
+    finally:
+        container.close()
+    with av.open(str(out)) as probe:
+        vstream = probe.streams.video[0]
+        info_duration = float(probe.duration / 1_000_000) if probe.duration else duration
+        return {"duration": info_duration, "width": vstream.width,
+                "height": vstream.height, "codec": vstream.codec_context.name}
+
 def image_to_video(
     image_path: str | Path,
     out_path: str | Path,
@@ -332,7 +369,11 @@ def image_to_video(
     duration = float(verdict["duration"])
     fps = int(verdict["fps"])
     zoom = float(verdict["zoom"])
-    _require_ffmpeg()
+    try:
+        _require_ffmpeg()
+        _ffmpeg_ok = True
+    except EngineUnavailableError:
+        _ffmpeg_ok = False  # PyAV 随包路（见 _render_pyav）
     width = height = None
     open_exc = None
     try:
@@ -378,6 +419,21 @@ def image_to_video(
     })
     frames = plan["frames"]
     step = plan["step"]
+    if not _ffmpeg_ok:
+        info = _render_pyav(src, out, width, height, duration, fps,
+                            zoom, frames)
+        verdict = _judge("final_gate", {
+            "info_duration": _float_fact(info["duration"], None),
+            "duration": duration,
+        })
+        if verdict["action"] == "raise_duration_mismatch":
+            raise RuntimeError(
+                f"成片时长 {info['duration']:.2f}s 与要求 {duration}s "
+                f"差太多，验片不通过。")
+        return MediaVideo(
+            path=out, engine="pyav", width=info["width"],
+            height=info["height"], duration=info["duration"],
+            fps=fps, source_image=src)
     vf = (
         f"zoompan=z='min(zoom+{step:.6f},{zoom})':"
         f"d={frames}:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"

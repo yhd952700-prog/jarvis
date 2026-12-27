@@ -110,12 +110,12 @@ def test_delegation_register_container_ids_not_repr(monkeypatch):
     monkeypatch.setattr(dr, "_register_verdict", lambda facts: {
         "decision": "accept", "space_source": "declared"})
     reg = dr.DelegationRegistry()
-    rec = reg.register(parent_agent_id={"token": "t"}, child_agent_id=["c"],
-                       space_id={"s": 1}, goal={"g": 1}, task_id=["t"],
-                       chain="root")
-    assert rec.parent_agent_id == "" and rec.child_agent_id == ""
-    assert rec.space_id == "" and rec.goal == "" and rec.task_id == ""
-    assert rec.chain == ("root", "", "")
+    # 容器 id 绝不 repr 进记录；缺归属 fail-closed 拒绝登记。
+    with pytest.raises(dr.DelegationRejected):
+        reg.register(parent_agent_id={"token": "t"}, child_agent_id=["c"],
+                     space_id={"s": 1}, goal={"g": 1}, task_id=["t"],
+                     chain="root")
+    assert reg.list_recent() == []
     rec2 = reg.register(parent_agent_id=" p ", child_agent_id="c",
                         space_id="s1", goal="g", task_id="t1",
                         chain=["root", {"x": 1}])

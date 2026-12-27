@@ -299,6 +299,8 @@ EGRESS_REGISTRY: Dict[str, EgressEntry] = {
     "loinc.org": EgressEntry(feature="FHIR LOINC 编码系统标识 URI（非请求）", trigger="健康摘要导出时写入 coding.system 标识字符串", fields="无", personal_data="否", default_state="仅标识", disclosed_in=_RESEARCH_DISCLOSURE, egress=False),
     "liuhaoglobal.com": EgressEntry(feature="RSS User-Agent 联系标识（非请求）", trigger="RSS 抓取请求头标识字符串", fields="User-Agent 中的标识 URL", personal_data="否", default_state="仅标识", disclosed_in=_RESEARCH_DISCLOSURE, egress=False),
     "nodejs.org": EgressEntry(feature="Node 运行时下载（双引擎）", trigger="用户显式安装/更新 Node 运行时", fields="版本号路径", personal_data="否", default_state="关闭", disclosed_in=_RESEARCH_DISCLOSURE),
+    "nominatim.openstreetmap.org": EgressEntry(feature="地图地点搜索（OpenStreetMap Nominatim）", trigger="助手调用 map_osm_search 工具时", fields="q=地点查询词、format、limit；User-Agent", personal_data="视配置（查询词可能含地点名）", default_state="关闭（工具默认关）", disclosed_in=_RESEARCH_DISCLOSURE),
+    "www.openstreetmap.org": EgressEntry(feature="地图结果链接（仅展示）", trigger="地点搜索结果 map_url 展示，本进程不请求", fields="无", personal_data="否", default_state="仅链接", disclosed_in=_RESEARCH_DISCLOSURE, egress=False),
     # ── 运维可选功能（默认全部关闭） ─────────────────────────────────────
     "api.osv.dev": EgressEntry(
         feature="依赖漏洞情报（OSV）",

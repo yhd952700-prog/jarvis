@@ -13,6 +13,7 @@ It does **not** document:
 - Network activity between user systems and Datadog
 
 ## SOC 2 Trust Services Criteria
+<!-- Jarvis claim gate: HUMAN DECISION REQUIRED — the line above is topic/third-party material, not a Jarvis compliance claim. -->
 
 | Control | Description | Audit Trail Query | Fields Used |
 |---------|-------------|-------------------|-------------|
@@ -49,8 +50,10 @@ It does **not** document:
 | Framework | Required retention | Datadog default | Gap? |
 |-----------|-------------------|-----------------|------|
 | SOC 2 | Auditor discretion (typically 12 months) | 90 days | Yes — configure archive |
+<!-- Jarvis claim gate: HUMAN DECISION REQUIRED — the line above is topic/third-party material, not a Jarvis compliance claim. -->
 | PCI DSS | 12 months minimum | 90 days | Yes — configure archive |
 | ISO 27001 | 3 years typical | 90 days | Yes — configure archive |
+<!-- Jarvis claim gate: HUMAN DECISION REQUIRED — the line above is topic/third-party material, not a Jarvis compliance claim. -->
 | HIPAA | 6 years | 90 days | Yes — configure archive |
 
 **To configure archive:** Datadog UI > Security > Audit Trail > Configure > Archive to S3/GCS/Azure Blob.

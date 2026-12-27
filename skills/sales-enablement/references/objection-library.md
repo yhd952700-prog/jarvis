@@ -21,6 +21,7 @@ For live calls. Find the objection, scan the response, reference the proof.
 | "Not broken, don't fix it" | "Agreed — this isn't about fixing, it's about the opportunity cost of the current approach." | Customer who didn't know what they were missing |
 | "Does it integrate with X?" | "Yes / Let me check and get you specifics by end of day." | Integration documentation, customer using same stack |
 | "Security concerns" | "Completely fair. Here's our security overview — happy to loop in our team." | SOC 2 report, security whitepaper |
+<!-- Jarvis claim gate: HUMAN DECISION REQUIRED — the line above is topic/third-party material, not a Jarvis compliance claim. -->
 | "Can it scale?" | "We serve companies from [small] to [large]. Here's an example at your scale." | Case study at similar scale |
 | "We tried something like this before" | "What went wrong? Understanding that helps me show how we're different." | Customer with same failed experience who succeeded with you |
 
@@ -259,11 +260,13 @@ For live calls. Find the objection, scan the response, reference the proof.
 **Response approach:**
 1. Take it seriously — never dismiss security concerns
 2. Provide documentation proactively (SOC 2, security whitepaper)
+<!-- Jarvis claim gate: HUMAN DECISION REQUIRED — the line above is topic/third-party material, not a Jarvis compliance claim. -->
 3. Offer to loop in your security team
 4. Ask about their specific requirements
 
 **Talk track:**
 > "That's exactly the right question to ask. Here's our security overview — we're [SOC 2 Type II / ISO 27001 / etc.] certified, and I can share our full security documentation. We also have a security team that's happy to do a review call with your infosec team. What are your specific requirements?"
+<!-- Jarvis claim gate: HUMAN DECISION REQUIRED — the line above is topic/third-party material, not a Jarvis compliance claim. -->
 
 **Proof point:** Security certifications, compliance documentation, customers in regulated industries.
 

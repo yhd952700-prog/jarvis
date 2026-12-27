@@ -49,7 +49,7 @@ EXPECTED = {
     "runtime": ("src.ai.agent_runtime", "AgentRuntime"),
     "sandbox": ("src.ai.ada", "ComputeEngine"),
     "security": ("src.kernels.security", "SecurityEngine"),
-    "task": ("src.ai.employee", "Task"),
+    "task": ("src.ai.employee", "EmployeeTask"),
     "tools": ("src.ai.tool_registry", "ToolRegistry"),
     "trust": ("src.kernels.trust", "TrustManager"),
     "verification": ("src.ai.verification", "VerificationEngine"),

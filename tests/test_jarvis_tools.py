@@ -138,6 +138,10 @@ def test_make_tools_full_set_is_exact_with_disabled_included():
         # 能力阶段（宪章决定 ④ 第七项）新增：DeepSearch 多轮研究（B 档默认关 1 个；
         # 拆子问题 → 多轮搜 + 深读 → 带来源引用的报告；X 实时未提供）。
         "deep_research",
+        # OSS 工具批（B 档默认关）：OCR/媒体转换/下载/地图/TTS/图表/日历/离线翻译。
+        "ocr_tesseract", "media_convert_ffmpeg", "media_download_ytdlp",
+        "map_osm_search", "tts_piper", "chart_echarts_spec",
+        "caldav_calendar_sync", "translate_argos",
     }
     assert {t.name for t in tools} == expected
 

@@ -177,7 +177,9 @@ def vault_kek_entry(value: Any) -> Any:
     if len(text) != 44:
         return None
     try:
-        kek = base64.b64decode(text, validate=True)
+        from src.common.base64_codec import b64_decode
+
+        kek = b64_decode(text)
     except (binascii.Error, ValueError):
         return None
     if len(kek) != 32 or base64.b64encode(kek).decode("ascii") != text:

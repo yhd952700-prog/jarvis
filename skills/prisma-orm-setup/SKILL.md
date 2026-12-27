@@ -82,3 +82,7 @@ For a new setup that explicitly selects an earlier version, pin packages to that
 The Prisma 7 SQL examples were verified with Prisma 7.10.0; the MongoDB examples with Prisma 6.19.3.
 
 > Continued in `references/overflow.md` (extracted overflow beyond the 8000-char budget).
+
+## no working database
+
+> Extracted-skill note: the upstream section behind this anchor was not included in the extracted skill package; treat the referring link as a pointer to the upstream document, not as content present here.

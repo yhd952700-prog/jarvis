@@ -413,3 +413,7 @@ Once PGO benchmarking is complete:
       --out "{output_dir}/migration_infographic.html" \
       --scope-summary "{short_summary_of_ported_scope}"
     ```
+
+## 3 continuous telemetry lifecycle scriptstelemetrypy
+
+> Extracted-skill note: the upstream section behind this anchor was not included in the extracted skill package; treat the referring link as a pointer to the upstream document, not as content present here.

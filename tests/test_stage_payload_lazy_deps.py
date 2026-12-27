@@ -103,6 +103,7 @@ DEGRADE_ALLOWLIST = {
 UNDECLARED_ALLOWLIST = {
     "headroom": "上下文压缩引擎本体按裁剪设计不进声明面（--no-deps 随包，trimmed 集成）",
     "kokoro": "voice extra 只声明 kokoro-onnx；kokoro 本体未声明，TTS 惰性导入",
+    "argostranslate": "离线翻译可选档，未装如实 unavailable，不进声明面随包",
     "plugins": "插件动态命名空间，不是发行包",
 }
 

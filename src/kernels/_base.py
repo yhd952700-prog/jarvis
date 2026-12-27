@@ -207,13 +207,12 @@ class Kernel:
         verdict = contract.judge(
             "transition", contract.GLOBAL_SPACE,
             {"action": "pause",
-             "in_legal_set": _judged_state(self) in (
-                 KernelLifecycle.READY.value,
-                 KernelLifecycle.UNINITIALIZED.value)})
+             "in_legal_set": self.lifecycle in (
+                 KernelLifecycle.READY,
+                 KernelLifecycle.UNINITIALIZED)})
         if verdict["outcome"] == "refuse":
             raise KernelStateError(
-                f"cannot pause from "
-                f"{_judged_state(self) or 'invalid'}")
+                f"cannot pause from {self.lifecycle}")
         self.lifecycle = KernelLifecycle(verdict["target_state"])
 
     def resume(self) -> None:
@@ -233,11 +232,8 @@ class Kernel:
         verdict = contract.judge(
             "transition", contract.GLOBAL_SPACE,
             {"action": "resume",
-             "is_paused":
-                 _judged_state(self)
-                 == KernelLifecycle.PAUSED.value})
+             "is_paused": self.lifecycle is KernelLifecycle.PAUSED})
         if verdict["outcome"] == "refuse":
             raise KernelStateError(
-                f"cannot resume from "
-                f"{_judged_state(self) or 'invalid'}")
+                f"cannot resume from {self.lifecycle}")
         self.lifecycle = KernelLifecycle(verdict["target_state"])

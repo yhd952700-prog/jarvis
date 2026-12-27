@@ -160,3 +160,7 @@ Pass an object to map types to CSS classes. Works on `enter`, `exit`, **and** `s
 `enter` and `exit` don't have to be symmetric. For example, fade in but slide out directionally:
 
 Continued in [references/overflow.md](references/overflow.md).
+
+## composing shared elements with list identity
+
+> Extracted-skill note: the upstream section behind this anchor was not included in the extracted skill package; treat the referring link as a pointer to the upstream document, not as content present here.

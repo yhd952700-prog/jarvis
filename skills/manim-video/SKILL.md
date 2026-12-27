@@ -65,6 +65,7 @@ For social-graph and network-optimization explainers:
 - distinguish low-signal follow clutter from high-signal bridges
 - highlight warm-path nodes and target clusters
 - if useful, add a final scene showing the self-improvement lineage that informed the skill
+<!-- Jarvis claim gate: NOT_IMPLEMENTED in Jarvis — the line above names an external/deferred topic, not a Jarvis capability. -->
 
 ## Render Conventions
 

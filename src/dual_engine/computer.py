@@ -34,6 +34,9 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from src.dual_engine.client import SidecarUnavailable as _ClientUnavailable
+from src.dual_engine.protocol import ErrorCode as _ErrorCode
+
 LEASE_METHODS = frozenset(
     {
         "lease_acquire",
@@ -1127,12 +1130,28 @@ class SidecarRefused(RuntimeError):
         super().__init__(reason)
 
 
-class ComputerSidecarUnavailable(RuntimeError):
-    """Sidecar cannot answer; caller must fail closed (refuse)."""
+
+
+class ComputerSidecarUnavailable(SidecarUnavailableError,
+                                 _ClientUnavailable):
+    """Sidecar cannot answer; caller must fail closed (refuse).
+
+    One exception, both public faces: contract callers catch
+    ``SidecarUnavailableError``, supervisor/facade callers catch
+    ``src.dual_engine.SidecarUnavailable`` (a ``SidecarError`` with
+    code/message/retryable).  A separate RuntimeError twin made
+    every fail-closed refusal escape both handlers.
+    """
 
     def __init__(self, reason: str = "sidecar_unavailable", message: str = ""):
         self.reason = reason
-        super().__init__(message or reason)
+        text = message or reason
+        # SidecarError.__init__ sets code/message/retryable/status.
+        Exception.__init__(self, text)
+        self.code = _ErrorCode.SIDECAR_UNAVAILABLE
+        self.message = text
+        self.retryable = True
+        self.status = None
 
 
 class ComputerSidecarClient:

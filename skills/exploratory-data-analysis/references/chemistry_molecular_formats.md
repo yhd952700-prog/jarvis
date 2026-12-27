@@ -165,6 +165,7 @@ Check each parser's current format table and release notes. Never pass untrusted
 property text to shell commands or dynamic evaluation.
 
 ## Authoritative sources
+<!-- Jarvis claim gate: UNVERIFIED — the line above describes a third-party/topic source, not a Jarvis audit-integrity claim. -->
 
 Current parser APIs and format guidance reviewed 2026-09-30. Historical
 methodology citations are retained as source context.

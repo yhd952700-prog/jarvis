@@ -1,6 +1,7 @@
 ---
 name: dd-audit-compliance-report
 description: "Generate auditor-ready compliance evidence from Datadog Audit Trail for SOC 2 and PCI DSS. Maps framework controls to specific query patterns and produces formatted output."
+<!-- Jarvis claim gate: HUMAN DECISION REQUIRED — the line above is topic/third-party material, not a Jarvis compliance claim. -->
 version: 1.0.0
 author: Datadog
 license: MIT
@@ -20,6 +21,7 @@ metadata:
 # Audit Trail: Compliance Evidence Report
 
 Generate auditor-ready evidence from Datadog Audit Trail for SOC 2 and PCI DSS control requirements.
+<!-- Jarvis claim gate: HUMAN DECISION REQUIRED — the line above is topic/third-party material, not a Jarvis compliance claim. -->
 
 ## Prerequisites
 
@@ -51,6 +53,7 @@ If the requested time window exceeds 90 days and no archive is confirmed, surfac
 ## Workflow
 
 1. Confirm: framework (SOC 2 / PCI DSS), time window, org scope
+<!-- Jarvis claim gate: HUMAN DECISION REQUIRED — the line above is topic/third-party material, not a Jarvis compliance claim. -->
 2. Run retention check
 3. Run each relevant control query
 4. Format output using the Evidence Report template
@@ -58,6 +61,7 @@ If the requested time window exceeds 90 days and no archive is confirmed, surfac
 ---
 
 ## SOC 2 Queries
+<!-- Jarvis claim gate: HUMAN DECISION REQUIRED — the line above is topic/third-party material, not a Jarvis compliance claim. -->
 
 ### CC6.2 — User Provisioning / Deprovisioning
 
@@ -194,6 +198,7 @@ pup audit-logs search \
 ```
 # Datadog Audit Trail — Compliance Evidence Report
 Framework: [SOC 2 / PCI DSS]
+<!-- Jarvis claim gate: HUMAN DECISION REQUIRED — the line above is topic/third-party material, not a Jarvis compliance claim. -->
 Organization: [org name]
 Period: [start] to [end]
 Generated: [date]
@@ -232,3 +237,4 @@ Datadog Audit Trail covers the **Datadog platform** as the system being audited.
 - [Audit Trail events reference](https://docs.datadoghq.com/account_management/audit_trail/events/)
 - [PCI DSS Requirement 10](https://www.pcisecuritystandards.org/document_library/)
 - [SOC 2 Trust Services Criteria](https://us.aicpa.org/interestareas/frc/assuranceadvisoryservices/aicpasoc2report)
+<!-- Jarvis claim gate: HUMAN DECISION REQUIRED — the line above is topic/third-party material, not a Jarvis compliance claim. -->

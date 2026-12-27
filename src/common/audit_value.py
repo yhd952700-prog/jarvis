@@ -134,7 +134,7 @@ def _normalize_json(value: Any) -> Any:
     return value
 
 
-def details_copy_or_none(value: Any) -> Optional[dict]:
+def details_copy_or_none(value: Any, max_string: int = 4096) -> Optional[dict]:
     """Bounded JSON-like details dict, deep-copied, else None.
 
     ``None`` reads unset ``{}``.  Enum values normalize to their
@@ -147,7 +147,7 @@ def details_copy_or_none(value: Any) -> Optional[dict]:
     if not isinstance(value, dict):
         return None
     normalized = _normalize_json(value)
-    if not bounded_value_ok(normalized):
+    if not bounded_value_ok(normalized, max_string=max_string):
         return None
     return copy.deepcopy(normalized)
 

@@ -55,6 +55,7 @@ Read docs before proceeding when any of these are true:
 ## What Counts As Docs
 
 Use the most authoritative source available:
+<!-- Jarvis claim gate: UNVERIFIED — the line above describes a third-party/topic source, not a Jarvis audit-integrity claim. -->
 
 - Local repo docs, specs, ADRs, schemas, generated types, package READMEs, and
   tests for project-specific behavior.

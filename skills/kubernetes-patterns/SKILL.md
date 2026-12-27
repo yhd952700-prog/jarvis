@@ -172,3 +172,7 @@ spec:
 
 
 Long-form detail: `references/overflow.md`.
+
+## probes  liveness readiness startup
+
+> Extracted-skill note: the upstream section behind this anchor was not included in the extracted skill package; treat the referring link as a pointer to the upstream document, not as content present here.

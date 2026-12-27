@@ -213,6 +213,9 @@ class DelegationRegistry:
         parent_space = judged_id(parent_space_id)
         child_space = judged_id(child_space_id)
         base_chain = judged_chain_ids(chain) if chain is not None else current_chain()
+        if not parent or not child:
+            # 容器/空 id 绝不 repr 进记录，缺归属 fail-closed。
+            raise DelegationRejected("委派登记缺 parent/child 归属，拒绝派活。")
         # 准入判定唯一权威在 TS 核；锁内判定+入表保暂停原子性。
         with self._lock:
             verdict = _register_verdict({

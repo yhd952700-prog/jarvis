@@ -178,6 +178,7 @@ tifffile 2026.9.20 was released 2026-09-21 and requires Python 3.12+.
 Imagecodecs is not installed or invoked by the metadata-only inspector.
 
 ## Authoritative sources
+<!-- Jarvis claim gate: UNVERIFIED — the line above describes a third-party/topic source, not a Jarvis audit-integrity claim. -->
 
 Current parser APIs and format guidance reviewed 2026-09-30. Historical
 methodology citations are retained as source context.

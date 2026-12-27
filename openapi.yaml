@@ -72,26 +72,6 @@ components:
           type: string
       title: AckRequest
       type: object
-    DesktopActionRequest:
-      properties:
-        approval_id:
-          default: ''
-          maxLength: 100
-          title: Approval Id
-          type: string
-        kind:
-          maxLength: 40
-          minLength: 1
-          title: Kind
-          type: string
-        params:
-          additionalProperties: true
-          title: Params
-          type: object
-      required:
-      - kind
-      title: DesktopActionRequest
-      type: object
     ActionRequestBody:
       properties:
         action:
@@ -372,6 +352,121 @@ components:
       - program
       title: AllowlistAddIn
       type: object
+    AllowlistEntryIn:
+      additionalProperties: false
+      description: 一条白名单条目（写接口输入；字段含义见 allowlist.py）。
+      properties:
+        adapter:
+          anyOf:
+          - maxLength: 64
+            type: string
+          - type: 'null'
+          description: 限定 adapter
+          title: Adapter
+        allow_shell:
+          default: false
+          description: 是否允许 use_shell
+          title: Allow Shell
+          type: boolean
+        allowed_cwds:
+          anyOf:
+          - items:
+              type: string
+            maxItems: 32
+            type: array
+          - type: 'null'
+          description: 允许的 cwd 根目录
+          title: Allowed Cwds
+        arg_patterns:
+          anyOf:
+          - items:
+              type: string
+            maxItems: 64
+            type: array
+          - type: 'null'
+          description: 逐位参数形状；空为不许带尾随参数
+          title: Arg Patterns
+        capability_id:
+          description: 条目 id，如 git-status
+          maxLength: 128
+          title: Capability Id
+          type: string
+        command_glob:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 已退役的整串 fnmatch，出现即报错
+          title: Command Glob
+        description:
+          default: ''
+          description: 这条是干什么的
+          maxLength: 1000
+          title: Description
+          type: string
+        forbidden_args:
+          anyOf:
+          - items:
+              type: string
+            maxItems: 128
+            type: array
+          - type: 'null'
+          description: 禁用的危险开关，如 [-f, --force]
+          title: Forbidden Args
+        max_seconds:
+          anyOf:
+          - exclusiveMinimum: 0.0
+            maximum: 3600.0
+            type: number
+          - type: 'null'
+          description: 最长跑多久（秒）
+          title: Max Seconds
+        program:
+          description: 程序名，如 git / notepad
+          maxLength: 128
+          title: Program
+          type: string
+        require_shell:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          description: 是否必须用 shell
+          title: Require Shell
+        requires_approval:
+          default: false
+          description: 即使匹配也要先批后执行
+          title: Requires Approval
+          type: boolean
+        subcommands:
+          anyOf:
+          - items:
+              type: string
+            maxItems: 64
+            type: array
+          - type: 'null'
+          description: 允许的子命令，如 [status, pull]；空为任意
+          title: Subcommands
+      required:
+      - capability_id
+      - program
+      title: AllowlistEntryIn
+      type: object
+    AllowlistReplaceIn:
+      additionalProperties: false
+      description: 整表替换（写接口输入）+ 二次确认。
+      properties:
+        confirm:
+          default: false
+          description: 二次确认：点了确认框才为 true
+          title: Confirm
+          type: boolean
+        entries:
+          items:
+            $ref: '#/components/schemas/AllowlistEntryIn'
+          maxItems: 50
+          title: Entries
+          type: array
+      title: AllowlistReplaceIn
+      type: object
     AllowlistRollbackIn:
       additionalProperties: false
       description: 回滚到某一旧版本 + 二次确认。
@@ -633,62 +728,6 @@ components:
       required:
       - pending_id
       title: ApprovalRejection
-      type: object
-    PolicyApprovalRequest:
-      description: '审批凭据签发请求。
-
-
-        注意：**没有** ``principal`` 字段 —— 主体只能来自身份令牌。
-
-
-        ``target`` 是**必填**的：授权的最小单位是 (principal, action, target)，
-
-        缺省 target 不能解释成"任意 target"，否则一份只为一台资源签发的批准会
-
-        静默覆盖全部资源。要授权全部 target，必须显式传 ``target="*"`` **并且**
-
-        ``confirm_wildcard=True``（二次确认）。'
-      properties:
-        actions:
-          description: 被授权的内核动作名（HIGH/CRITICAL）
-          items:
-            type: string
-          minItems: 1
-          title: Actions
-          type: array
-        confirm_wildcard:
-          default: false
-          description: 把 target 设为 '*' 时的二次确认。仅为全目标授权时需要；默认 false，此时通配会被拒绝。
-          title: Confirm Wildcard
-          type: boolean
-        pending_id:
-          default: ''
-          description: 可选的待处理条目 id（pending:<seq>）。审批中心带上它，同一张卡片重复点击只会得到同一条凭据，不会因为多点一次而叠加第二份授权。
-          maxLength: 64
-          title: Pending Id
-          type: string
-        reason:
-          default: ''
-          description: 授权理由（记入审计）
-          maxLength: 500
-          title: Reason
-          type: string
-        target:
-          description: 被授权的具体 target（资源标识）。必填；授权仅对该 target 生效。授权全部 target 需显式写 '*' 并同时置 confirm_wildcard=true。
-          minLength: 1
-          title: Target
-          type: string
-        ttl_seconds:
-          default: 300.0
-          description: 有效期秒数，上限 3600
-          exclusiveMinimum: 0.0
-          maximum: 3600.0
-          title: Ttl Seconds
-          type: number
-      required:
-      - actions
-      - target
-      title: PolicyApprovalRequest
       type: object
     ApprovalRequestCreate:
       properties:
@@ -3309,6 +3348,35 @@ components:
           type: boolean
       title: DeleteMyDataRequest
       type: object
+    DesktopActionRequest:
+      properties:
+        approval_id:
+          default: ''
+          maxLength: 100
+          title: Approval Id
+          type: string
+        kind:
+          maxLength: 40
+          minLength: 1
+          title: Kind
+          type: string
+        params:
+          additionalProperties: true
+          title: Params
+          type: object
+      required:
+      - kind
+      title: DesktopActionRequest
+      type: object
+    DesktopPauseRequest:
+      properties:
+        reason:
+          default: manual
+          maxLength: 500
+          title: Reason
+          type: string
+      title: DesktopPauseRequest
+      type: object
     DeviceLoginRequest:
       properties:
         device_id:
@@ -3786,6 +3854,16 @@ components:
       - enabled
       title: EnableIn
       type: object
+    EnableRequest:
+      properties:
+        enabled:
+          description: true=启用，false=停用（停用后不能再启动新运行）
+          title: Enabled
+          type: boolean
+      required:
+      - enabled
+      title: EnableRequest
+      type: object
     EnabledRequest:
       properties:
         enabled:
@@ -3804,6 +3882,47 @@ components:
           title: Reason
           type: string
       title: EndSessionRequest
+      type: object
+    EnterpriseKnowledgeSearchRequest:
+      properties:
+        category_id:
+          default: ''
+          maxLength: 128
+          title: Category Id
+          type: string
+        include_expired:
+          default: false
+          title: Include Expired
+          type: boolean
+        include_subcategories:
+          default: true
+          title: Include Subcategories
+          type: boolean
+        min_score:
+          default: 0.0
+          maximum: 1.0
+          minimum: -1.0
+          title: Min Score
+          type: number
+        project_id:
+          default: ''
+          maxLength: 200
+          title: Project Id
+          type: string
+        query:
+          maxLength: 8000
+          minLength: 1
+          title: Query
+          type: string
+        top_k:
+          default: 8
+          maximum: 50.0
+          minimum: 1.0
+          title: Top K
+          type: integer
+      required:
+      - query
+      title: EnterpriseKnowledgeSearchRequest
       type: object
     EstopRequest:
       properties:
@@ -4306,6 +4425,20 @@ components:
           - type: 'null'
           title: Length
       title: GeneratePasswordRequest
+      type: object
+    GlobalDefaultPut:
+      properties:
+        fallback_model_pk:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Fallback Model Pk
+        model_pk:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Model Pk
+      title: GlobalDefaultPut
       type: object
     GlobalLegacyClaimRequest:
       description: '认领一条 global_legacy 到指定 Space（认领后恢复可见）。
@@ -5018,6 +5151,16 @@ components:
       - config
       title: ImportRequest
       type: object
+    InboxRunBody:
+      properties:
+        space_id:
+          anyOf:
+          - maxLength: 200
+            type: string
+          - type: 'null'
+          title: Space Id
+      title: InboxRunBody
+      type: object
     IngestJobRequest:
       description: '异步入库请求：字段/校验与 IngestRequest 逐字相同，继承单权威
 
@@ -5158,6 +5301,7 @@ components:
           items:
             additionalProperties: true
             type: object
+          maxItems: 10000
           title: Documents
           type: array
       title: KnowledgeImportRequest
@@ -5180,6 +5324,14 @@ components:
       - detail
       title: KnowledgeNeutralNotFound
       type: object
+    LanAccessEnableRequest:
+      properties:
+        confirm_risk:
+          default: false
+          title: Confirm Risk
+          type: boolean
+      title: LanAccessEnableRequest
+      type: object
     LeadRequest:
       properties:
         subject_agent_id:
@@ -5200,6 +5352,64 @@ components:
           title: Title
           type: string
       title: LeadRequest
+      type: object
+    LifeOfferIn:
+      properties:
+        currency:
+          default: CNY
+          maxLength: 3
+          minLength: 3
+          title: Currency
+          type: string
+        item:
+          maxLength: 200
+          minLength: 1
+          title: Item
+          type: string
+        merchant:
+          maxLength: 200
+          minLength: 1
+          title: Merchant
+          type: string
+        price:
+          maxLength: 32
+          minLength: 1
+          title: Price
+          type: string
+        qty:
+          default: 1
+          maximum: 100000.0
+          minimum: 1.0
+          title: Qty
+          type: integer
+        recorded_at:
+          maxLength: 10
+          minLength: 10
+          title: Recorded At
+          type: string
+        shipping:
+          default: '0'
+          maxLength: 32
+          title: Shipping
+          type: string
+        source:
+          maxLength: 200
+          minLength: 1
+          title: Source
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+      required:
+      - space_id
+      - item
+      - merchant
+      - price
+      - source
+      - recorded_at
+      title: LifeOfferIn
       type: object
     LlmEvalScoreBody:
       description: LLM 评估打分入参（本地启发式指标，无凭证字段）。
@@ -6137,6 +6347,15 @@ components:
       - semitones
       title: MidiTransposeIn
       type: object
+    MigrateRequest:
+      properties:
+        force:
+          default: false
+          description: 源指纹未变也重跑一次
+          title: Force
+          type: boolean
+      title: MigrateRequest
+      type: object
     MinutesAlignIn:
       properties:
         date:
@@ -6461,6 +6680,43 @@ components:
       - currency
       title: MoneyTimeIn
       type: object
+    NetGuardAllowlistEntryIn:
+      description: 一条 Owner 白名单条目（写接口输入）。
+      properties:
+        expires_at:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 到期时间（YYYY-MM-DD 或 ISO 时间），空为永不过期
+          title: Expires At
+        host:
+          description: 单个主机名，如 api.example-vendor.com
+          title: Host
+          type: string
+        label:
+          description: 这是什么端点
+          title: Label
+          type: string
+        reason:
+          description: 为什么要加
+          title: Reason
+          type: string
+      required:
+      - host
+      - label
+      - reason
+      title: NetGuardAllowlistEntryIn
+      type: object
+    NetGuardAllowlistReplaceIn:
+      description: 整表替换（写接口输入）。
+      properties:
+        entries:
+          items:
+            $ref: '#/components/schemas/NetGuardAllowlistEntryIn'
+          title: Entries
+          type: array
+      title: NetGuardAllowlistReplaceIn
+      type: object
     NeutralNotFound:
       description: 越权与"不存在"同形的 404 实体（不暴露资源是否存在）。
       properties:
@@ -6723,6 +6979,57 @@ components:
           type: string
       title: ObserveRequest
       type: object
+    OfferIn:
+      properties:
+        currency:
+          default: USD
+          maxLength: 3
+          title: Currency
+          type: string
+        freight_per_unit:
+          default: '0'
+          maxLength: 32
+          title: Freight Per Unit
+          type: string
+        lead_days:
+          default: 0
+          maximum: 3650.0
+          minimum: 0.0
+          title: Lead Days
+          type: integer
+        moq:
+          default: 1
+          maximum: 10000000.0
+          minimum: 1.0
+          title: Moq
+          type: integer
+        sku:
+          maxLength: 200
+          minLength: 1
+          title: Sku
+          type: string
+        space_id:
+          maxLength: 128
+          minLength: 1
+          title: Space Id
+          type: string
+        supplier:
+          maxLength: 200
+          minLength: 1
+          title: Supplier
+          type: string
+        unit_cost:
+          maxLength: 32
+          minLength: 1
+          title: Unit Cost
+          type: string
+      required:
+      - space_id
+      - sku
+      - supplier
+      - unit_cost
+      title: OfferIn
+      type: object
     OfficeLayoutUpdate:
       properties:
         expected_version:
@@ -6979,6 +7286,25 @@ components:
       - paused
       title: PauseAllRequest
       type: object
+    PauseRequest:
+      properties:
+        reason:
+          default: ''
+          maxLength: 500
+          title: Reason
+          type: string
+        scope:
+          default: all
+          maxLength: 20
+          title: Scope
+          type: string
+        target:
+          default: ''
+          maxLength: 200
+          title: Target
+          type: string
+      title: PauseRequest
+      type: object
     PdfRequest:
       properties:
         paragraphs:
@@ -7031,6 +7357,32 @@ components:
       - base_url
       - token
       title: PeerIn
+      type: object
+    PermissionGlobalDefaultPut:
+      properties:
+        approval_mode:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Approval Mode
+        approval_rules:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Approval Rules
+        approval_tier:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Approval Tier
+        permission_grants:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Permission Grants
+      title: PermissionGlobalDefaultPut
       type: object
     PersonIn:
       properties:
@@ -7242,6 +7594,62 @@ components:
       - space_id
       - name
       title: PlaylistIn
+      type: object
+    PolicyApprovalRequest:
+      description: '审批凭据签发请求。
+
+
+        注意：**没有** ``principal`` 字段 —— 主体只能来自身份令牌。
+
+
+        ``target`` 是**必填**的：授权的最小单位是 (principal, action, target)，
+
+        缺省 target 不能解释成"任意 target"，否则一份只为一台资源签发的批准会
+
+        静默覆盖全部资源。要授权全部 target，必须显式传 ``target="*"`` **并且**
+
+        ``confirm_wildcard=True``（二次确认）。'
+      properties:
+        actions:
+          description: 被授权的内核动作名（HIGH/CRITICAL）
+          items:
+            type: string
+          minItems: 1
+          title: Actions
+          type: array
+        confirm_wildcard:
+          default: false
+          description: 把 target 设为 '*' 时的二次确认。仅为全目标授权时需要；默认 false，此时通配会被拒绝。
+          title: Confirm Wildcard
+          type: boolean
+        pending_id:
+          default: ''
+          description: 可选的待处理条目 id（pending:<seq>）。审批中心带上它，同一张卡片重复点击只会得到同一条凭据，不会因为多点一次而叠加第二份授权。
+          maxLength: 64
+          title: Pending Id
+          type: string
+        reason:
+          default: ''
+          description: 授权理由（记入审计）
+          maxLength: 500
+          title: Reason
+          type: string
+        target:
+          description: 被授权的具体 target（资源标识）。必填；授权仅对该 target 生效。授权全部 target 需显式写 '*' 并同时置 confirm_wildcard=true。
+          minLength: 1
+          title: Target
+          type: string
+        ttl_seconds:
+          default: 300.0
+          description: 有效期秒数，上限 3600
+          exclusiveMinimum: 0.0
+          maximum: 3600.0
+          title: Ttl Seconds
+          type: number
+      required:
+      - actions
+      - target
+      title: PolicyApprovalRequest
       type: object
     PolicyCreate:
       properties:
@@ -8188,6 +8596,21 @@ components:
       - reason
       title: ReviewVote
       type: object
+    RollbackRequest:
+      properties:
+        backup_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 可选；不传时回滚到最近一次成功升级前的备份。
+          title: Backup Id
+        confirm:
+          default: false
+          description: 必须为 true；缺少时返回 400，防止误触回滚。
+          title: Confirm
+          type: boolean
+      title: RollbackRequest
+      type: object
     RoutineCreateRequest:
       properties:
         action_kind:
@@ -8404,6 +8827,21 @@ components:
           title: Window Start
       title: RoutineUpdateRequest
       type: object
+    RunBody:
+      properties:
+        agent_id:
+          default: ''
+          title: Agent Id
+          type: string
+        outputs:
+          anyOf:
+          - additionalProperties:
+              type: string
+            type: object
+          - type: 'null'
+          title: Outputs
+      title: RunBody
+      type: object
     RunCreate:
       properties:
         claims:
@@ -8561,6 +8999,30 @@ components:
       required:
       - space_id
       title: ScoreOptionsIn
+      type: object
+    SearchRequest:
+      properties:
+        query:
+          maxLength: 8000
+          minLength: 1
+          title: Query
+          type: string
+        threshold:
+          anyOf:
+          - maximum: 1.0
+            minimum: -1.0
+            type: number
+          - type: 'null'
+          title: Threshold
+        top_k:
+          default: 4
+          maximum: 20.0
+          minimum: 1.0
+          title: Top K
+          type: integer
+      required:
+      - query
+      title: SearchRequest
       type: object
     SendBody:
       properties:
@@ -9479,6 +9941,16 @@ components:
           title: Reason
       title: TakeoverRequest
       type: object
+    TaskMigrationRollbackRequest:
+      properties:
+        migration_id:
+          minLength: 1
+          title: Migration Id
+          type: string
+      required:
+      - migration_id
+      title: TaskMigrationRollbackRequest
+      type: object
     TeamDelegateRequest:
       properties:
         approval_required:
@@ -10041,6 +10513,32 @@ components:
       - space_id
       - title
       title: TrackIn
+      type: object
+    TranslateRequest:
+      description: 翻译请求体（R5-16 / R3 翻译 UI 入口）。
+      properties:
+        source_language:
+          anyOf:
+          - maxLength: 50
+            type: string
+          - type: 'null'
+          description: 源语种；不填则自动检测
+          title: Source Language
+        target_language:
+          description: 目标语种，如 zh-CN / en / ja
+          maxLength: 50
+          title: Target Language
+          type: string
+        text:
+          description: 待翻译文本
+          maxLength: 5000
+          minLength: 1
+          title: Text
+          type: string
+      required:
+      - text
+      - target_language
+      title: TranslateRequest
       type: object
     TransmissionPreviewRequest:
       properties:
@@ -10754,6 +11252,38 @@ components:
       - min_silence_duration_ms
       title: VoiceSettingsUpdate
       type: object
+    VoiceTranslateRequest:
+      properties:
+        agent_id:
+          default: ''
+          maxLength: 200
+          title: Agent Id
+          type: string
+        source_language:
+          default: auto
+          maxLength: 50
+          title: Source Language
+          type: string
+        space_id:
+          default: ''
+          maxLength: 200
+          title: Space Id
+          type: string
+        target_language:
+          maxLength: 50
+          minLength: 1
+          title: Target Language
+          type: string
+        text:
+          maxLength: 5000
+          minLength: 1
+          title: Text
+          type: string
+      required:
+      - text
+      - target_language
+      title: VoiceTranslateRequest
+      type: object
     WakeListeningBody:
       properties:
         enabled:
@@ -10947,6 +11477,28 @@ components:
       - username
       - app_password
       title: WordPressAccountConnectIn
+      type: object
+    WorkbenchMigrateRequest:
+      properties:
+        bots:
+          items:
+            additionalProperties: true
+            type: object
+          title: Bots
+          type: array
+        group_chats:
+          items:
+            additionalProperties: true
+            type: object
+          title: Group Chats
+          type: array
+        groups:
+          items:
+            additionalProperties: true
+            type: object
+          title: Groups
+          type: array
+      title: WorkbenchMigrateRequest
       type: object
     WorkspaceNameUpdate:
       properties:
@@ -11247,554 +11799,6 @@ components:
       - loop_stall_threshold_seconds
       - status
       title: _WatchdogMetrics
-      type: object
-    src__api__routes__knowledge__SearchRequest:
-      properties:
-        query:
-          maxLength: 8000
-          minLength: 1
-          title: Query
-          type: string
-        threshold:
-          anyOf:
-          - maximum: 1.0
-            minimum: -1.0
-            type: number
-          - type: 'null'
-          title: Threshold
-        top_k:
-          default: 4
-          maximum: 20.0
-          minimum: 1.0
-          title: Top K
-          type: integer
-      required:
-      - query
-      title: SearchRequest
-      type: object
-    OfferIn:
-      properties:
-        currency:
-          default: USD
-          maxLength: 3
-          title: Currency
-          type: string
-        freight_per_unit:
-          default: '0'
-          maxLength: 32
-          title: Freight Per Unit
-          type: string
-        lead_days:
-          default: 0
-          maximum: 3650.0
-          minimum: 0.0
-          title: Lead Days
-          type: integer
-        moq:
-          default: 1
-          maximum: 10000000.0
-          minimum: 1.0
-          title: Moq
-          type: integer
-        sku:
-          maxLength: 200
-          minLength: 1
-          title: Sku
-          type: string
-        space_id:
-          maxLength: 128
-          minLength: 1
-          title: Space Id
-          type: string
-        supplier:
-          maxLength: 200
-          minLength: 1
-          title: Supplier
-          type: string
-        unit_cost:
-          maxLength: 32
-          minLength: 1
-          title: Unit Cost
-          type: string
-      required:
-      - space_id
-      - sku
-      - supplier
-      - unit_cost
-      title: OfferIn
-      type: object
-    DesktopPauseRequest:
-      properties:
-        reason:
-          default: manual
-          maxLength: 500
-          title: Reason
-          type: string
-      title: DesktopPauseRequest
-      type: object
-    src__gateway__golden_api__RunBody:
-      properties:
-        agent_id:
-          default: ''
-          title: Agent Id
-          type: string
-        outputs:
-          anyOf:
-          - additionalProperties:
-              type: string
-            type: object
-          - type: 'null'
-          title: Outputs
-      title: RunBody
-      type: object
-    PauseRequest:
-      properties:
-        reason:
-          default: ''
-          maxLength: 500
-          title: Reason
-          type: string
-        scope:
-          default: all
-          maxLength: 20
-          title: Scope
-          type: string
-        target:
-          default: ''
-          maxLength: 200
-          title: Target
-          type: string
-      title: PauseRequest
-      type: object
-    AllowlistEntryIn:
-      additionalProperties: false
-      description: 一条白名单条目（写接口输入；字段含义见 allowlist.py）。
-      properties:
-        adapter:
-          anyOf:
-          - maxLength: 64
-            type: string
-          - type: 'null'
-          description: 限定 adapter
-          title: Adapter
-        allow_shell:
-          default: false
-          description: 是否允许 use_shell
-          title: Allow Shell
-          type: boolean
-        allowed_cwds:
-          anyOf:
-          - items:
-              type: string
-            maxItems: 32
-            type: array
-          - type: 'null'
-          description: 允许的 cwd 根目录
-          title: Allowed Cwds
-        arg_patterns:
-          anyOf:
-          - items:
-              type: string
-            maxItems: 64
-            type: array
-          - type: 'null'
-          description: 逐位参数形状；空为不许带尾随参数
-          title: Arg Patterns
-        capability_id:
-          description: 条目 id，如 git-status
-          maxLength: 128
-          title: Capability Id
-          type: string
-        command_glob:
-          anyOf:
-          - type: string
-          - type: 'null'
-          description: 已退役的整串 fnmatch，出现即报错
-          title: Command Glob
-        description:
-          default: ''
-          description: 这条是干什么的
-          maxLength: 1000
-          title: Description
-          type: string
-        forbidden_args:
-          anyOf:
-          - items:
-              type: string
-            maxItems: 128
-            type: array
-          - type: 'null'
-          description: 禁用的危险开关，如 [-f, --force]
-          title: Forbidden Args
-        max_seconds:
-          anyOf:
-          - exclusiveMinimum: 0.0
-            maximum: 3600.0
-            type: number
-          - type: 'null'
-          description: 最长跑多久（秒）
-          title: Max Seconds
-        program:
-          description: 程序名，如 git / notepad
-          maxLength: 128
-          title: Program
-          type: string
-        require_shell:
-          anyOf:
-          - type: boolean
-          - type: 'null'
-          description: 是否必须用 shell
-          title: Require Shell
-        requires_approval:
-          default: false
-          description: 即使匹配也要先批后执行
-          title: Requires Approval
-          type: boolean
-        subcommands:
-          anyOf:
-          - items:
-              type: string
-            maxItems: 64
-            type: array
-          - type: 'null'
-          description: 允许的子命令，如 [status, pull]；空为任意
-          title: Subcommands
-      required:
-      - capability_id
-      - program
-      title: AllowlistEntryIn
-      type: object
-    AllowlistReplaceIn:
-      additionalProperties: false
-      description: 整表替换（写接口输入）+ 二次确认。
-      properties:
-        confirm:
-          default: false
-          description: 二次确认：点了确认框才为 true
-          title: Confirm
-          type: boolean
-        entries:
-          items:
-            $ref: '#/components/schemas/AllowlistEntryIn'
-          maxItems: 50
-          title: Entries
-          type: array
-      title: AllowlistReplaceIn
-      type: object
-    src__gateway__inbox_triage__InboxRunBody:
-      properties:
-        space_id:
-          anyOf:
-          - maxLength: 200
-            type: string
-          - type: 'null'
-          title: Space Id
-      title: InboxRunBody
-      type: object
-    src__gateway__knowledge_enterprise__EnterpriseKnowledgeSearchRequest:
-      properties:
-        category_id:
-          default: ''
-          maxLength: 128
-          title: Category Id
-          type: string
-        include_expired:
-          default: false
-          title: Include Expired
-          type: boolean
-        include_subcategories:
-          default: true
-          title: Include Subcategories
-          type: boolean
-        min_score:
-          default: 0.0
-          maximum: 1.0
-          minimum: -1.0
-          title: Min Score
-          type: number
-        project_id:
-          default: ''
-          maxLength: 200
-          title: Project Id
-          type: string
-        query:
-          maxLength: 8000
-          minLength: 1
-          title: Query
-          type: string
-        top_k:
-          default: 8
-          maximum: 50.0
-          minimum: 1.0
-          title: Top K
-          type: integer
-      required:
-      - query
-      title: EnterpriseKnowledgeSearchRequest
-      type: object
-    LanAccessEnableRequest:
-      properties:
-        confirm_risk:
-          default: false
-          title: Confirm Risk
-          type: boolean
-      title: LanAccessEnableRequest
-      type: object
-    LifeOfferIn:
-      properties:
-        currency:
-          default: CNY
-          maxLength: 3
-          minLength: 3
-          title: Currency
-          type: string
-        item:
-          maxLength: 200
-          minLength: 1
-          title: Item
-          type: string
-        merchant:
-          maxLength: 200
-          minLength: 1
-          title: Merchant
-          type: string
-        price:
-          maxLength: 32
-          minLength: 1
-          title: Price
-          type: string
-        qty:
-          default: 1
-          maximum: 100000.0
-          minimum: 1.0
-          title: Qty
-          type: integer
-        recorded_at:
-          maxLength: 10
-          minLength: 10
-          title: Recorded At
-          type: string
-        shipping:
-          default: '0'
-          maxLength: 32
-          title: Shipping
-          type: string
-        source:
-          maxLength: 200
-          minLength: 1
-          title: Source
-          type: string
-        space_id:
-          maxLength: 128
-          minLength: 1
-          title: Space Id
-          type: string
-      required:
-      - space_id
-      - item
-      - merchant
-      - price
-      - source
-      - recorded_at
-      title: LifeOfferIn
-      type: object
-    GlobalDefaultPut:
-      properties:
-        fallback_model_pk:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Fallback Model Pk
-        model_pk:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Model Pk
-      title: GlobalDefaultPut
-      type: object
-    NetGuardAllowlistEntryIn:
-      description: 一条 Owner 白名单条目（写接口输入）。
-      properties:
-        expires_at:
-          anyOf:
-          - type: string
-          - type: 'null'
-          description: 到期时间（YYYY-MM-DD 或 ISO 时间），空为永不过期
-          title: Expires At
-        host:
-          description: 单个主机名，如 api.example-vendor.com
-          title: Host
-          type: string
-        label:
-          description: 这是什么端点
-          title: Label
-          type: string
-        reason:
-          description: 为什么要加
-          title: Reason
-          type: string
-      required:
-      - host
-      - label
-      - reason
-      title: NetGuardAllowlistEntryIn
-      type: object
-    NetGuardAllowlistReplaceIn:
-      description: 整表替换（写接口输入）。
-      properties:
-        entries:
-          items:
-            $ref: '#/components/schemas/NetGuardAllowlistEntryIn'
-          title: Entries
-          type: array
-      title: NetGuardAllowlistReplaceIn
-      type: object
-    PermissionGlobalDefaultPut:
-      properties:
-        approval_mode:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Approval Mode
-        approval_rules:
-          anyOf:
-          - additionalProperties: true
-            type: object
-          - type: 'null'
-          title: Approval Rules
-        approval_tier:
-          anyOf:
-          - type: string
-          - type: 'null'
-          title: Approval Tier
-        permission_grants:
-          anyOf:
-          - additionalProperties: true
-            type: object
-          - type: 'null'
-          title: Permission Grants
-      title: PermissionGlobalDefaultPut
-      type: object
-    src__gateway__plugins__TranslateRequest:
-      description: 翻译请求体（R5-16 / R3 翻译 UI 入口）。
-      properties:
-        source_language:
-          anyOf:
-          - type: string
-          - type: 'null'
-          description: 源语种；不填则自动检测
-          title: Source Language
-        target_language:
-          description: 目标语种，如 zh-CN / en / ja
-          title: Target Language
-          type: string
-        text:
-          description: 待翻译文本
-          minLength: 1
-          title: Text
-          type: string
-      required:
-      - text
-      - target_language
-      title: TranslateRequest
-      type: object
-    MigrateRequest:
-      properties:
-        force:
-          default: false
-          description: 源指纹未变也重跑一次
-          title: Force
-          type: boolean
-      title: MigrateRequest
-      type: object
-    TaskMigrationRollbackRequest:
-      properties:
-        migration_id:
-          minLength: 1
-          title: Migration Id
-          type: string
-      required:
-      - migration_id
-      title: TaskMigrationRollbackRequest
-      type: object
-    src__gateway__voice__VoiceTranslateRequest:
-      properties:
-        agent_id:
-          default: ''
-          maxLength: 200
-          title: Agent Id
-          type: string
-        source_language:
-          default: auto
-          maxLength: 50
-          title: Source Language
-          type: string
-        space_id:
-          default: ''
-          maxLength: 200
-          title: Space Id
-          type: string
-        target_language:
-          maxLength: 50
-          minLength: 1
-          title: Target Language
-          type: string
-        text:
-          maxLength: 5000
-          minLength: 1
-          title: Text
-          type: string
-      required:
-      - text
-      - target_language
-      title: VoiceTranslateRequest
-      type: object
-    WorkbenchMigrateRequest:
-      properties:
-        bots:
-          items:
-            additionalProperties: true
-            type: object
-          title: Bots
-          type: array
-        group_chats:
-          items:
-            additionalProperties: true
-            type: object
-          title: Group Chats
-          type: array
-        groups:
-          items:
-            additionalProperties: true
-            type: object
-          title: Groups
-          type: array
-      title: WorkbenchMigrateRequest
-      type: object
-    EnableRequest:
-      properties:
-        enabled:
-          description: true=启用，false=停用（停用后不能再启动新运行）
-          title: Enabled
-          type: boolean
-      required:
-      - enabled
-      title: EnableRequest
-      type: object
-    RollbackRequest:
-      properties:
-        backup_id:
-          anyOf:
-          - type: string
-          - type: 'null'
-          description: 可选；不传时回滚到最近一次成功升级前的备份。
-          title: Backup Id
-        confirm:
-          default: false
-          description: 必须为 true；缺少时返回 400，防止误触回滚。
-          title: Confirm
-          type: boolean
-      title: RollbackRequest
       type: object
 info:
   description: "GENERATED SNAPSHOT of the REAL runtime contract, exported from\n`src.gateway.main.get_app().openapi()`\
@@ -37043,7 +37047,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/src__gateway__golden_api__RunBody'
+              $ref: '#/components/schemas/RunBody'
         required: true
       responses:
         '200':
@@ -38246,7 +38250,7 @@ paths:
           application/json:
             schema:
               anyOf:
-              - $ref: '#/components/schemas/src__gateway__inbox_triage__InboxRunBody'
+              - $ref: '#/components/schemas/InboxRunBody'
               - type: 'null'
               title: Body
       responses:
@@ -41173,7 +41177,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/src__gateway__knowledge_enterprise__EnterpriseKnowledgeSearchRequest'
+              $ref: '#/components/schemas/EnterpriseKnowledgeSearchRequest'
         required: true
       responses:
         '200':
@@ -41916,7 +41920,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/src__api__routes__knowledge__SearchRequest'
+              $ref: '#/components/schemas/SearchRequest'
         required: true
       responses:
         '200':
@@ -41978,7 +41982,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/src__api__routes__knowledge__SearchRequest'
+              $ref: '#/components/schemas/SearchRequest'
         required: true
       responses:
         '200':
@@ -53610,7 +53614,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/src__gateway__plugins__TranslateRequest'
+              $ref: '#/components/schemas/TranslateRequest'
         required: true
       responses:
         '200':
@@ -70149,7 +70153,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/src__gateway__voice__VoiceTranslateRequest'
+              $ref: '#/components/schemas/VoiceTranslateRequest'
         required: true
       responses:
         '200':

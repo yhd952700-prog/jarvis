@@ -153,3 +153,7 @@ Keep supported project-specific knowledge that can help another Task. Narrow or
 remove claims that the audit disproved. Keep the current Task's exact request,
 focal state, expected result, hidden truth, and scoring criteria in its Task
 directory. Show the final World Skill changes with the audit results.
+
+## finish with reusable knowledge
+
+> Extracted-skill note: the upstream section behind this anchor was not included in the extracted skill package; treat the referring link as a pointer to the upstream document, not as content present here.

@@ -60,7 +60,7 @@ def epoch_seconds_or_none(value: Any) -> Optional[float]:
 
 def fence_or_none(value: Any) -> Optional[int]:
     """Non-negative fencing counter (real int only), or None."""
-    if type(value) is int and 0 <= value <= 2**63 - 1:
+    if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 2**63 - 1:
         return value
     return None
 

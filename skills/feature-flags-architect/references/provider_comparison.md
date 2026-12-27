@@ -7,6 +7,7 @@ Five mainstream providers + DIY. Pick based on flag count, targeting needs, comp
 | Provider | Flag count sweet spot | Targeting | A/B testing | Audit log | Self-host | OSS | Pricing model |
 |---|---|---|---|---|---|---|---|
 | **LaunchDarkly** | 100+ | Best-in-class | Yes (Galaxy) | Full SOC2 audit trail | Edge SDK only | No | Per-MAU, expensive |
+<!-- Jarvis claim gate: HUMAN DECISION REQUIRED — the line above is topic/third-party material, not a Jarvis compliance claim. -->
 | **GrowthBook** | 20-500 | Good | Yes (built-in) | Yes | Yes (Docker/k8s) | Yes (MIT) | Free OSS + Cloud per-MAU |
 | **Statsig** | 50-500 | Good | Best-in-class | Yes (paid) | No | No | Free tier (1M events), then per-MAU |
 | **Unleash** | 10-200 | Good | Limited | Yes (Enterprise) | Yes (Docker/k8s) | Yes (Apache 2) | Free OSS + Hosted/Enterprise |
@@ -20,6 +21,7 @@ Five mainstream providers + DIY. Pick based on flag count, targeting needs, comp
 Choose if:
 - Enterprise team with 100+ flags across many services
 - Compliance requires SOC2 / ISO 27001 / FedRAMP audit logs
+<!-- Jarvis claim gate: HUMAN DECISION REQUIRED — the line above is topic/third-party material, not a Jarvis compliance claim. -->
 - Need fine-grained targeting (cohorts, custom attributes, percentages by attribute)
 - Need experimentation + targeting + audit in one platform
 - Budget for enterprise tooling ($20-100k/year typical)
@@ -156,4 +158,5 @@ Before signing a contract:
 - [ ] Check edge latency (p99 < 50ms for prod)
 - [ ] Verify failure mode if provider is unreachable (default-to-safe)
 - [ ] Confirm SOC2 / data residency if needed
+<!-- Jarvis claim gate: HUMAN DECISION REQUIRED — the line above is topic/third-party material, not a Jarvis compliance claim. -->
 - [ ] Run a 30-day proof-of-concept; measure actual cost at projected MAU

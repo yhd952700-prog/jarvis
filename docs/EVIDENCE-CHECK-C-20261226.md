@@ -39,6 +39,7 @@ Defects fixed (probe-proven):
 
 Residuals: stored bad rows are skipped on read, not rewritten
 (deletion needs Hughes approval); GDPR/SOC2/ISO framework
+<!-- Jarvis claim gate: HUMAN DECISION REQUIRED — the line above is topic/third-party material, not a Jarvis compliance claim. -->
 evidence surfaces not in this batch.
 Unverified: CI terminal, full conftest, resident old tree,
 real compliance audit. `test_security_compliance` 4 red

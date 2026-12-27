@@ -78,7 +78,8 @@ def test_import_bounds_and_tag_caps(isolated):
         ).fetchone()
     tags = json.loads(row["tags"])
     assert len(tags) == 50 and all(len(t) == 256 for t in tags)
-    assert len(row["created_at"]) == 64
+    # 垃圾 created_at 不截断落盘：严格判定后回落导入时刻（合法 ISO）。
+    assert len(row["created_at"]) <= 64 and "x" not in row["created_at"]
 
 
 def test_import_too_many_rejected(isolated):

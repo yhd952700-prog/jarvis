@@ -123,6 +123,7 @@ Decision rules:
 - <50 flags + no targeting → DIY with config file or env vars
 - Need analytics + experimentation → Statsig or GrowthBook
 - Compliance/SOC2 audit logs required → LaunchDarkly
+<!-- Jarvis claim gate: HUMAN DECISION REQUIRED — the line above is topic/third-party material, not a Jarvis compliance claim. -->
 - Self-hosting required (data residency / air-gapped) → Unleash or Flipt
 - See `references/provider_comparison.md` for detail.
 
@@ -163,6 +164,7 @@ Decision rules:
    - Targeting rules (user, account, geo, %)?
    - A/B testing + stats?
    - Audit log / SOC2?
+<!-- Jarvis claim gate: HUMAN DECISION REQUIRED — the line above is topic/third-party material, not a Jarvis compliance claim. -->
    - Self-hosting / data residency?
 3. Pricing budget (MAU * cost-per-MAU)
 4. See provider_comparison.md decision tree

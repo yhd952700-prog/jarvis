@@ -19,6 +19,8 @@ import math
 import unicodedata
 from typing import Any, Dict, List, Optional
 
+from src.company_space.roles import SPACE_ROLES as INVITE_ROLES
+
 MAX_TOKEN_CHARS = 16384
 MAX_SUBJECT_CHARS = 256
 MAX_CLAIM_ITEMS = 64
@@ -262,7 +264,6 @@ def hash_hex_or_none(value: Any) -> Optional[str]:
     return text
 
 
-INVITE_ROLES = ("owner", "admin", "member", "viewer")
 _INVITE_ROW_FIELDS = ("principal", "role", "created_by", "created_at",
                       "expires_at", "used", "used_at")
 

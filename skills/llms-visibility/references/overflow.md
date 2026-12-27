@@ -151,6 +151,7 @@ Treat any other "for AI" file or meta tag the same way until an AI provider docu
 ## Content beats infrastructure
 
 Beyond infrastructure, recommend changes to the visible text (direct quotations, statistics, cited authoritative sources), not more metadata.
+<!-- Jarvis claim gate: UNVERIFIED — the line above describes a third-party/topic source, not a Jarvis audit-integrity claim. -->
 
 ## Final check
 

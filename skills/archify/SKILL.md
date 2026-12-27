@@ -49,3 +49,15 @@ Use `guide --draft <type>` to check native fields, component roles, Workflow exi
 ## Existing candidate handoff
 
 Continued in references/overflow.md.
+
+## native diagram authoring
+
+> Extracted-skill note: the upstream section behind this anchor was not included in the extracted skill package; treat the referring link as a pointer to the upstream document, not as content present here.
+
+## output
+
+> Extracted-skill note: the upstream section behind this anchor was not included in the extracted skill package; treat the referring link as a pointer to the upstream document, not as content present here.
+
+## type router
+
+> Extracted-skill note: the upstream section behind this anchor was not included in the extracted skill package; treat the referring link as a pointer to the upstream document, not as content present here.

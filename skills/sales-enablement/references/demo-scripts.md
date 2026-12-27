@@ -209,6 +209,7 @@ Show something they can't do today and can't get from competitors.
 
 **Cover:**
 - Certifications (SOC 2, ISO 27001, HIPAA, etc.)
+<!-- Jarvis claim gate: HUMAN DECISION REQUIRED — the line above is topic/third-party material, not a Jarvis compliance claim. -->
 - Data encryption (at rest, in transit)
 - Access controls and authentication (SSO, RBAC)
 - Audit logging

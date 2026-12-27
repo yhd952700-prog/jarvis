@@ -331,6 +331,12 @@ def validate_server(raw: Dict[str, Any], *, existing_names: Optional[set] = None
         # --token:xxx 这类敏感赋值必须改走 env 的 vault:<引用>，
         # 绝不明文存进 servers.json。
         for index, arg in enumerate(args):
+            # docker -e NAME 只传变量名不传值：裸环境变量名不是明文凭证
+            # （值由执行面从保险库解析进环境）。
+            if index > 0 and args[index - 1] in ("-e", "--env") \
+                    and arg.replace("_", "").isalnum() \
+                    and arg.upper() == arg and not arg[0].isdigit():
+                continue
             stripped = arg.lstrip("-")
             key, sep, _ = stripped.partition("=")
             if not sep:

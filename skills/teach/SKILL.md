@@ -61,3 +61,7 @@ A lesson is the main thing you produce: the unit in which knowledge and skills r
 A lesson should be **beautiful**, with clean, readable typography and layout, since the user will return to these later to review. Think Tufte.
 
 Continued in [references/overflow.md](references/overflow.md).
+
+## assets
+
+> Extracted-skill note: the upstream section behind this anchor was not included in the extracted skill package; treat the referring link as a pointer to the upstream document, not as content present here.
