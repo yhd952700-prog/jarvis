@@ -33,9 +33,12 @@
 | 技能页模板库独立区 | ✓ | ✓ | ✓ | ✓ | b11：组织/办公室/流程/权限模板，未连接诚实标注 |
 | 设置页实验入口 | ✓ | ✓ | ✓ | ✓ | b11：新建/基准/批准部署/回滚演练/回放历史，未连接诚实标注 |
 | 全审核七问+细项 | ✓ | ✓ | ✓ | ✓ | b12：桌面9页+手机量数 overflow0 pageerror0，字号令牌统一、控件高44为主、无<32px（组织页 React Flow 署名11px 第三方除外）；渠道卡死键修为禁用按钮；深色+英文打开 overflow0、Tab 焦点可见；创建员工高级设置六组逐项（补工具/花费上限说明） |
+| 技能目录自动追平守卫 | ✓ | ✓ | ✓ | ✓ | b14：scripts/generate_skill_catalog.py 唯一生成器+--check 守卫，目录与 skills 源逐件对账，空/折叠描述清零 |
 | 连后端真数据/慢网断网/多标签/键盘/手势/打印导出/通知/长开/权限/时区 | ☐ | ☐ | ☐ | ☐ | 需连后端与真机，逐项排 |
 
 NO-VISUAL-CHANGE: beauty6-b11 sections/catalog only, shape unchanged.
 NO-VISUAL-CHANGE: beauty6-b10 rename/channels/catalog logic only, shape unchanged, dual-end screenshots in journal.
 
 NO-VISUAL-CHANGE: beauty6-b12 full-audit measurement/hints only, shape unchanged.
+
+NO-VISUAL-CHANGE: beauty6-b14 skill catalog generator/guard + catalog data only, shape unchanged.
