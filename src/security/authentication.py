@@ -138,7 +138,13 @@ class Session:
 
 @dataclass
 class LoginAttempt:
-    """Tracks a login attempt for rate limiting / lockout."""
+    """Tracks a login attempt for rate limiting / lockout.
+
+    Shape judged at construction (tracker check 2026-12-27):
+    container ids, ``success="false"`` and inf/NaN timestamps
+    previously landed verbatim.  Judgement delegates to
+    ``src.common.tracker_value`` (sole tracker authority).
+    """
 
     user_id: Optional[str]
     ip_address: str
@@ -146,6 +152,28 @@ class LoginAttempt:
     timestamp: float
     method: AuthMethod
     reason: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        from src.common.tracker_value import (
+            tracker_epoch_or_none, tracker_ip_or_none,
+            tracker_principal_or_none, tracker_reason_clean)
+
+        if self.user_id is not None:
+            user = tracker_principal_or_none(self.user_id)
+            if user is None:
+                raise ValueError("invalid user_id")
+            self.user_id = user
+        ip = tracker_ip_or_none(self.ip_address)
+        if ip is None:
+            raise ValueError("invalid ip_address")
+        self.ip_address = ip
+        if not isinstance(self.success, bool):
+            raise ValueError("invalid success")
+        if tracker_epoch_or_none(self.timestamp) is None:
+            raise ValueError("invalid timestamp")
+        if not isinstance(self.method, AuthMethod):
+            raise ValueError("invalid method")
+        self.reason = tracker_reason_clean(self.reason) or None
 
 
 @dataclass
@@ -770,9 +798,19 @@ class LoginAttemptTracker:
             lockout_duration: Lockout duration in seconds.
             window_seconds: Time window for counting attempts.
         """
-        self._max_attempts = max_attempts
-        self._lockout_duration = lockout_duration
-        self._window = window_seconds
+        from src.common.tracker_value import (
+            LOCKOUT_DURATION_CAP, MAX_ATTEMPTS_CAP, WINDOW_CAP,
+            tracker_count_or_none, tracker_seconds_or_none)
+
+        judged_max = tracker_count_or_none(max_attempts, MAX_ATTEMPTS_CAP)
+        judged_lock = tracker_seconds_or_none(
+            lockout_duration, LOCKOUT_DURATION_CAP)
+        judged_window = tracker_seconds_or_none(window_seconds, WINDOW_CAP)
+        if judged_max is None or judged_lock is None or judged_window is None:
+            raise ValueError("invalid tracker configuration")
+        self._max_attempts = judged_max
+        self._lockout_duration = judged_lock
+        self._window = judged_window
 
         self._user_attempts: dict[str, list[LoginAttempt]] = {}
         self._ip_attempts: dict[str, list[LoginAttempt]] = {}
@@ -792,6 +830,18 @@ class LoginAttemptTracker:
         Returns:
             AuthResult indicating success or lockout status.
         """
+        from src.common.tracker_value import (
+            tracker_ip_or_none, tracker_principal_or_none,
+            tracker_reason_clean)
+
+        # Only a real True is success; "false"/1/containers fail
+        # closed and still count toward lockout.
+        success = success is True
+        user_id = tracker_principal_or_none(user_id)
+        ip_address = tracker_ip_or_none(ip_address) or "unknown"
+        if not isinstance(method, AuthMethod):
+            method = AuthMethod.PASSWORD
+        reason = tracker_reason_clean(reason) or None
         now = time.time()
         attempt = LoginAttempt(
             user_id=user_id,
@@ -839,65 +889,67 @@ class LoginAttemptTracker:
             method=method,
         )
 
+    def _failed_in_window(self, rows: Any) -> int:
+        from src.common.tracker_value import tracker_attempt_failed
+
+        if not isinstance(rows, list):
+            return 0
+        now = time.time()
+        return sum(1 for a in rows
+                   if tracker_attempt_failed(a, now, self._window))
+
     def _check_user_lockout(self, user_id: str) -> bool:
         """Check if a user has exceeded the attempt threshold."""
-        now = time.time()
-        attempts = [
-            a
-            for a in self._user_attempts.get(user_id, [])
-            if not a.success and (now - a.timestamp) <= self._window
-        ]
-        return len(attempts) >= self._max_attempts
+        return self._failed_in_window(
+            self._user_attempts.get(user_id, [])) >= self._max_attempts
 
     def _check_ip_lockout(self, ip_address: str) -> bool:
         """Check if an IP has exceeded the attempt threshold."""
-        now = time.time()
-        attempts = [
-            a
-            for a in self._ip_attempts.get(ip_address, [])
-            if not a.success and (now - a.timestamp) <= self._window
-        ]
-        return len(attempts) >= self._max_attempts
+        return self._failed_in_window(
+            self._ip_attempts.get(ip_address, [])) >= self._max_attempts
 
     def is_locked_out(self, user_id: Optional[str] = None, ip_address: Optional[str] = None) -> bool:
         """Check if a user or IP is currently locked out."""
+        from src.common.tracker_value import (
+            tracker_ip_or_none, tracker_lockout_active,
+            tracker_principal_or_none)
+
         now = time.time()
+        user_id = tracker_principal_or_none(user_id)
+        ip_address = tracker_ip_or_none(ip_address)
         if user_id and user_id in self._user_lockouts:
-            if now < self._user_lockouts[user_id]:
+            if tracker_lockout_active(self._user_lockouts[user_id], now):
                 return True
-            # Lockout expired
             del self._user_lockouts[user_id]
         if ip_address and ip_address in self._ip_lockouts:
-            if now < self._ip_lockouts[ip_address]:
+            if tracker_lockout_active(self._ip_lockouts[ip_address], now):
                 return True
             del self._ip_lockouts[ip_address]
         return False
 
     def get_remaining_attempts(self, user_id: Optional[str] = None, ip_address: Optional[str] = None) -> int:
         """Get the number of remaining attempts before lockout."""
-        now = time.time()
+        from src.common.tracker_value import (
+            tracker_ip_or_none, tracker_principal_or_none)
+
+        user_id = tracker_principal_or_none(user_id)
+        ip_address = tracker_ip_or_none(ip_address)
         failed = 0
-
         if user_id:
-            user_failed = [
-                a
-                for a in self._user_attempts.get(user_id, [])
-                if not a.success and (now - a.timestamp) <= self._window
-            ]
-            failed = max(failed, len(user_failed))
-
+            failed = max(failed, self._failed_in_window(
+                self._user_attempts.get(user_id, [])))
         if ip_address:
-            ip_failed = [
-                a
-                for a in self._ip_attempts.get(ip_address, [])
-                if not a.success and (now - a.timestamp) <= self._window
-            ]
-            failed = max(failed, len(ip_failed))
-
+            failed = max(failed, self._failed_in_window(
+                self._ip_attempts.get(ip_address, [])))
         return max(0, self._max_attempts - failed)
 
     def reset_attempts(self, user_id: Optional[str] = None, ip_address: Optional[str] = None) -> None:
         """Reset login attempts for a user and/or IP."""
+        from src.common.tracker_value import (
+            tracker_ip_or_none, tracker_principal_or_none)
+
+        user_id = tracker_principal_or_none(user_id)
+        ip_address = tracker_ip_or_none(ip_address)
         if user_id and user_id in self._user_attempts:
             self._user_attempts[user_id] = []
             self._user_lockouts.pop(user_id, None)
@@ -914,29 +966,40 @@ class LoginAttemptTracker:
         cutoff = now - self._window * 2
         cleaned = 0
 
+        from src.common.tracker_value import (
+            tracker_epoch_or_none, tracker_lockout_active)
+
+        def _fresh(rows: Any) -> list:
+            if not isinstance(rows, list):
+                return []
+            kept = []
+            for a in rows:
+                ts = tracker_epoch_or_none(getattr(a, "timestamp", None))
+                if ts is not None and ts > cutoff:
+                    kept.append(a)
+            return kept
+
         for user_id in list(self._user_attempts.keys()):
-            self._user_attempts[user_id] = [
-                a for a in self._user_attempts[user_id] if a.timestamp > cutoff
-            ]
+            self._user_attempts[user_id] = _fresh(
+                self._user_attempts[user_id])
             if not self._user_attempts[user_id]:
                 del self._user_attempts[user_id]
                 cleaned += 1
 
         for ip in list(self._ip_attempts.keys()):
-            self._ip_attempts[ip] = [
-                a for a in self._ip_attempts[ip] if a.timestamp > cutoff
-            ]
+            self._ip_attempts[ip] = _fresh(self._ip_attempts[ip])
             if not self._ip_attempts[ip]:
                 del self._ip_attempts[ip]
                 cleaned += 1
 
-        # Clean expired lockouts
+        # Clean expired/garbage lockouts (never permanent)
         for user_id in list(self._user_lockouts.keys()):
-            if now >= self._user_lockouts[user_id]:
+            if not tracker_lockout_active(
+                    self._user_lockouts[user_id], now):
                 del self._user_lockouts[user_id]
                 cleaned += 1
         for ip in list(self._ip_lockouts.keys()):
-            if now >= self._ip_lockouts[ip]:
+            if not tracker_lockout_active(self._ip_lockouts[ip], now):
                 del self._ip_lockouts[ip]
                 cleaned += 1
 
