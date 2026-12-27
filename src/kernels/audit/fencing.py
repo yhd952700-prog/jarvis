@@ -26,6 +26,45 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Optional
 
+from src.common.expiry_value import positive_ttl_or_none
+from src.common.fence_value import (
+    boot_gen_or_none,
+    counter_or_none,
+    epoch_seconds_or_none,
+    identity_or_none,
+    last_token_or_sentinel,
+    token_or_none,
+)
+
+
+def _judged_ttl(ttl_sec):
+    judged = positive_ttl_or_none(ttl_sec)
+    if judged is None:
+        raise ValueError('ttl_sec must be a positive finite number')
+    return judged
+
+
+def _judged_owner(owner):
+    judged = identity_or_none(owner)
+    if judged is None:
+        raise ValueError('owner must be a non-empty string')
+    return judged
+
+
+def _judged_writer(writer_id, boot_gen, my_last_token):
+    judged_writer = None
+    if writer_id is not None:
+        judged_writer = identity_or_none(writer_id)
+        if judged_writer is None:
+            raise ValueError('writer_id must be a non-empty string')
+    boot = boot_gen_or_none(boot_gen)
+    if boot == -1:
+        raise ValueError('boot_gen must be a non-negative integer or None')
+    last = last_token_or_sentinel(my_last_token)
+    if last == -2:
+        raise ValueError('my_last_token must be an integer or None')
+    return judged_writer, boot, last
+
 
 def _owner_pid(owner: Optional[str]) -> Optional[int]:
     """Best-effort parse of a process id from a lease ``owner`` string.
@@ -34,14 +73,14 @@ def _owner_pid(owner: Optional[str]) -> Optional[int]:
     ``AuditStore._lease_owner``); other owners parse to ``None`` so we never
     *assume* liveness we cannot establish.
     """
-    if not owner or ":" not in owner:
+    if not isinstance(owner, str) or ":" not in owner:
         return None
-    tail = owner.rsplit(":", 1)[1]
-    try:
-        pid = int(tail)
-    except ValueError:
+    tail = owner.rsplit(":", 1)[1].strip()
+    if not tail.isdigit():
         return None
-    return pid if pid > 0 else None
+    pid = int(tail)
+    # Beyond any real pid namespace: garbage, never probe it (OverflowError).
+    return pid if 0 < pid <= 2**31 - 1 else None
 
 
 def _is_process_alive(pid: int) -> Optional[bool]:
@@ -65,6 +104,8 @@ def _is_process_alive(pid: int) -> Optional[bool]:
       other failure (e.g. ``ERROR_INVALID_PARAMETER``/87) means the pid does not
       exist -> dead.
     """
+    if type(pid) is not int or not 0 < pid <= 2**31 - 1:
+        return None
     if sys.platform == "win32":
         return _is_process_alive_win32(pid)
     try:
@@ -72,7 +113,7 @@ def _is_process_alive(pid: int) -> Optional[bool]:
         return True
     except ProcessLookupError:
         return False
-    except OSError:
+    except (OSError, OverflowError):
         # PermissionError (alive but unprivileged) or any other OSError: we
         # cannot *confirm* death, so report "unknown" and let the caller fall
         # back to the TTL check rather than stealing an unconfirmed-orphan lease.
@@ -253,9 +294,9 @@ class FencedWriterError(StaleWriterError):
         token: Optional[int] = None,
     ) -> None:
         super().__init__(message)
-        self.fenced_epoch = fenced_epoch
-        self.fenced_holder = holder
-        self.fenced_token = token
+        self.fenced_epoch = counter_or_none(fenced_epoch)
+        self.fenced_holder = identity_or_none(holder)
+        self.fenced_token = token_or_none(token)
 
 
 @dataclass
@@ -268,6 +309,17 @@ class AuditLeaseView:
     writer_epoch: Optional[int] = None
     boot_gen: Optional[int] = None
     released_at: Optional[float] = None
+
+    def __post_init__(self):
+        self.token = token_or_none(self.token)
+        self.owner = identity_or_none(self.owner)
+        self.acquired_at = epoch_seconds_or_none(self.acquired_at)
+        self.expires_at = epoch_seconds_or_none(self.expires_at)
+        self.writer_id = identity_or_none(self.writer_id)
+        self.writer_epoch = counter_or_none(self.writer_epoch)
+        boot = boot_gen_or_none(self.boot_gen)
+        self.boot_gen = boot if boot != -1 else None
+        self.released_at = epoch_seconds_or_none(self.released_at)
 
 
 class WriterLease(ABC):
@@ -297,7 +349,7 @@ class WriterLease(ABC):
 
 def require_writer_lease(lease: WriterLease, token: int) -> None:
     """Raise :class:`StaleWriterError` unless ``token`` is the live, unexpired lease."""
-    if lease.is_stale(token) or not lease.validate(token):
+    if lease.is_stale(token) is not False or lease.validate(token) is not True:
         raise StaleWriterError(
             f"writer token={token} is not the current valid lease; "
             f"current={lease.current()}"
@@ -314,8 +366,11 @@ class InMemoryWriterLease(WriterLease):
         self._expires_at: Optional[float] = None
 
     def acquire(self, owner: str, ttl_sec: float = 30.0) -> int:
+        owner = _judged_owner(owner)
+        ttl_sec = _judged_ttl(ttl_sec)
         now = time.time()
-        if self._token and self._expires_at and self._expires_at > now:
+        expires = epoch_seconds_or_none(self._expires_at)
+        if token_or_none(self._token) and expires is not None and expires > now:
             if self._owner == owner:
                 # FIX (U38, self-fence): same writer renewing the lease it already
                 # holds -- legitimate renewal, not a competing writer. See the
@@ -335,12 +390,14 @@ class InMemoryWriterLease(WriterLease):
 
     def validate(self, token: int) -> bool:
         now = time.time()
-        if self._owner is None:  # released or never acquired
+        if identity_or_none(self._owner) is None:
             return False
+        expires = epoch_seconds_or_none(self._expires_at)
         return (
-            self._token == token
-            and self._expires_at is not None
-            and self._expires_at > now
+            token_or_none(self._token) is not None
+            and token_or_none(self._token) == token_or_none(token)
+            and expires is not None
+            and expires > now
         )
 
     def is_stale(self, token: int) -> bool:
@@ -349,7 +406,8 @@ class InMemoryWriterLease(WriterLease):
 
     def release(self, token: int) -> bool:
         # Keep the token counter monotonic; only invalidate the active holder.
-        if token == self._token:
+        if token_or_none(token) is not None \
+                and token_or_none(token) == token_or_none(self._token):
             self._owner = None
             self._acquired_at = None
             self._expires_at = None
@@ -402,6 +460,10 @@ class SqliteWriterLease(WriterLease):
         # one. The previous code unconditionally executed BEGIN IMMEDIATE, which
         # raised "cannot start a transaction within a transaction" for any caller
         # (e.g. a future heartbeat) that already held one.
+        owner = _judged_owner(owner)
+        ttl_sec = _judged_ttl(ttl_sec)
+        writer_id, boot_gen, my_last_token = _judged_writer(
+            writer_id, boot_gen, my_last_token)
         if self._conn.in_transaction:
             raise sqlite3.OperationalError(
                 "cannot start a transaction within a transaction")
@@ -444,6 +506,10 @@ class SqliteWriterLease(WriterLease):
         (ADR-audit-writer-lease-identity §4). Otherwise the legacy owner/PID model
         is used exactly as before; pid mode is the default for this release.
         """
+        owner = _judged_owner(owner)
+        ttl_sec = _judged_ttl(ttl_sec)
+        writer_id, boot_gen, my_last_token = _judged_writer(
+            writer_id, boot_gen, my_last_token)
         if writer_id is not None and _lease_identity_mode() == "uuid":
             return self._acquire_within_uuid(
                 owner, ttl_sec, writer_id, boot_gen, my_last_token)
@@ -457,6 +523,10 @@ class SqliteWriterLease(WriterLease):
         ).fetchone()
         if row is not None:
             cur_token, cur_owner, cur_exp = row
+            cur_token = token_or_none(cur_token)
+            if cur_token is None:
+                raise StaleWriterError("writer lease row is corrupt")
+            cur_exp = epoch_seconds_or_none(cur_exp)
             if cur_exp is not None and cur_exp > now:
                 if cur_owner == owner:
                     # Same writer renewing its own live lease (U38).
@@ -472,7 +542,7 @@ class SqliteWriterLease(WriterLease):
                         f"lease held by {cur_owner!r} (alive={alive}) until {cur_exp}"
                     )
                 # alive is False -> owner process exited; take over.
-            new_token = (cur_token or 0) + 1
+            new_token = cur_token + 1
         else:
             new_token = 1
         self._conn.execute(
@@ -506,6 +576,15 @@ class SqliteWriterLease(WriterLease):
             return self._install_lease(
                 1, 0, writer_id, boot_gen, owner, now, ttl_sec)
         cur_token, holder, cur_epoch, cur_exp, cur_boot, _rel = row
+        cur_token = token_or_none(cur_token)
+        cur_epoch = counter_or_none(cur_epoch)
+        if cur_token is None or cur_epoch is None:
+            raise StaleWriterError("writer lease row is corrupt")
+        holder = identity_or_none(holder)
+        cur_exp = epoch_seconds_or_none(cur_exp)
+        cur_boot = boot_gen_or_none(cur_boot)
+        if cur_boot == -1:
+            cur_boot = None
         if holder is not None and holder == writer_id:
             # Same writer. If the row token is HIGHER than the token we last
             # held, someone took our token out from under us -> we were fenced.
@@ -522,7 +601,7 @@ class SqliteWriterLease(WriterLease):
                 )
             # Still ours (released/expired, nobody stole it) -> renew, no epoch bump.
             return self._renew_lease(
-                cur_token, (cur_epoch or 0), writer_id, boot_gen, owner,
+                cur_token, cur_epoch, writer_id, boot_gen, owner,
                 now, ttl_sec)
         # Different writer (or a legacy NULL-holder row).
         if self._lease_is_live(cur_exp, cur_boot, now, boot_gen):
@@ -534,7 +613,7 @@ class SqliteWriterLease(WriterLease):
         # that proves a fence happened (ADR §4.5), so it is counted.
         _fence_metric().inc()
         return self._install_lease(
-            (cur_token or 0) + 1, (cur_epoch or 0) + 1,
+            cur_token + 1, cur_epoch + 1,
             writer_id, boot_gen, owner, now, ttl_sec)
 
     def _lease_is_live(self, expires_at, row_boot_gen, now, my_boot_gen):
@@ -543,8 +622,13 @@ class SqliteWriterLease(WriterLease):
         Returns True (live -> refuse takeover / fail closed) unless staleness is
         PROVEN. Every ambiguous branch returns True.
         """
+        expires_at = epoch_seconds_or_none(expires_at)
         if expires_at is not None and expires_at <= now - _SKEW_BUDGET_SEC:
             return False  # plainly expired (with skew budget) -> not live
+        row_boot_gen = boot_gen_or_none(row_boot_gen)
+        my_boot_gen = boot_gen_or_none(my_boot_gen)
+        if row_boot_gen == -1 or my_boot_gen == -1:
+            return True  # garbage boot gen -> REFUSE (fail closed)
         if row_boot_gen is None or my_boot_gen is None:
             return True  # unknown boot gen -> REFUSE (never steal on ambiguity)
         if row_boot_gen > my_boot_gen + _BOOT_TOL_MS:
@@ -589,10 +673,13 @@ class SqliteWriterLease(WriterLease):
         bump the epoch once per append, destroying its meaning (ADR §4.5). Only
         the live markers are cleared, and ``released_at`` records the yield.
         """
+        token = token_or_none(token)
+        if token is None:
+            return False
         row = self._conn.execute(
             "SELECT token FROM writer_lease WHERE id = 1"
         ).fetchone()
-        if row is not None and row[0] == token:
+        if row is not None and token_or_none(row[0]) == token:
             self._conn.execute(
                 "UPDATE writer_lease SET owner = NULL, expires_at = 0, "
                 "released_at = ? WHERE id = 1",
@@ -602,24 +689,32 @@ class SqliteWriterLease(WriterLease):
         return False
 
     def validate(self, token: int) -> bool:
+        token = token_or_none(token)
+        if token is None:
+            return False
         now = time.time()
         row = self._conn.execute(
             "SELECT token, owner, expires_at FROM writer_lease WHERE id = 1"
         ).fetchone()
-        if row is None or row[1] is None:  # no lease / released
+        if row is None or identity_or_none(row[1]) is None:
             return False
         cur_token, _owner, cur_exp = row
-        return cur_token == token and (cur_exp is None or cur_exp > now)
+        expires = epoch_seconds_or_none(cur_exp)
+        return token_or_none(cur_token) == token \
+            and expires is not None and expires > now
 
     def is_stale(self, token: int) -> bool:
         # A token is stale iff it is not the current, valid lease.
         return not self.validate(token)
 
     def release(self, token: int) -> bool:
+        token = token_or_none(token)
+        if token is None:
+            return False
         row = self._conn.execute(
             "SELECT token FROM writer_lease WHERE id = 1"
         ).fetchone()
-        if row is not None and row[0] == token:
+        if row is not None and token_or_none(row[0]) == token:
             # Keep token / writer_id / writer_epoch; record the yield.
             self._conn.execute(
                 "UPDATE writer_lease SET owner = NULL, expires_at = 0, "

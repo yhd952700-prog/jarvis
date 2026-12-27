@@ -58,6 +58,9 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import portalocker
 
 from src.common.expiry import epoch_expired
+from src.common.fence_value import (
+    boot_gen_or_none, correlation_or_none, identity_or_none,
+    last_token_or_sentinel, token_or_none)
 from src.common.lease_value import (
     capabilities_or_none, era_or_none, id_or_none, ttl_seconds_or_none)
 from src.common.http_client import httpx_client
@@ -1918,8 +1921,15 @@ class DistributedExecutorLease(ExecutorLease):
             def lease_factory(nm: str) -> DistributedLease:
                 return get_distributed_lease(nm)
 
+        judged_heartbeat = ttl_seconds_or_none(heartbeat_timeout)
+        judged_admission = ttl_seconds_or_none(admission_ttl)
+        judged_era = identity_or_none(era_name)
+        if judged_heartbeat is None or judged_admission is None \
+                or judged_era is None or not callable(lease_factory):
+            raise ValueError("malformed distributed executor fence config")
+        era_name = judged_era
         self._factory = lease_factory
-        self._heartbeat_timeout = float(heartbeat_timeout)
+        self._heartbeat_timeout = judged_heartbeat
         # P0-3(b)：N+1 上限要么**跨进程成立**，要么明确声明是进程内口径。这里选
         # 前者：把 count+acquire 包进一个全局准入临界区，使它成为原子操作。
         from src.common.limit_value import clamped_limit
@@ -1927,7 +1937,7 @@ class DistributedExecutorLease(ExecutorLease):
             clamped_limit(max_executors, default=1, high=10000)
             if max_executors is not None else None
         )
-        self._admission_ttl = float(admission_ttl)
+        self._admission_ttl = judged_admission
         self._admission_thread_lock = threading.RLock()
         self._admission: Optional[DistributedLease] = None
         self._holder = process_holder_id()
@@ -2037,6 +2047,18 @@ class DistributedExecutorLease(ExecutorLease):
         boot_gen,
         my_last_token,
     ) -> int:
+        executor_id = identity_or_none(executor_id)
+        owner = identity_or_none(owner) if owner is not None else executor_id
+        caps = capabilities_or_none(granted_capabilities)
+        boot = boot_gen_or_none(boot_gen)
+        last_judged = last_token_or_sentinel(my_last_token)
+        if executor_id is None or owner is None or caps is None \
+                or boot == -1 or last_judged == -2 \
+                or ttl_seconds_or_none(ttl_sec) is None:
+            raise ValueError("malformed executor fence acquire")
+        granted_capabilities = caps
+        boot_gen = boot
+        my_last_token = last_judged
         lease = self._lease_for(executor_id)
         before = lease.current()
         era = self._era()
@@ -2049,7 +2071,11 @@ class DistributedExecutorLease(ExecutorLease):
         # 留下一条"我持有但其实我已经被拒绝"的租约。
         remembered = (self._meta.get(executor_id) or {}).get("token")
         raw_last = my_last_token if my_last_token is not None else remembered
-        last = -1 if raw_last is None else int(raw_last)
+        last = last_token_or_sentinel(raw_last)
+        if last is None:
+            last = -1
+        elif last == -2:
+            raise ValueError("malformed last token")
         if before.state == "held" and before.token is not None and int(before.token) > last:
             raise FencedExecutorError(
                 f"executor {executor_id!r} was fenced: token {int(before.token)} "
@@ -2057,7 +2083,7 @@ class DistributedExecutorLease(ExecutorLease):
             )
         with self._admission_check(executor_id, before):
             ok, token = lease.acquire(
-                self._holder, ttl_sec, list(granted_capabilities or ()), era
+                self._holder, ttl_sec, list(granted_capabilities), era
             )
         if not ok or token is None:
             raise StaleExecutorError(
@@ -2068,7 +2094,7 @@ class DistributedExecutorLease(ExecutorLease):
         with self._lock:
             self._meta[executor_id] = {
                 "owner": owner,
-                "capabilities": tuple(granted_capabilities or ()),
+                "capabilities": tuple(granted_capabilities),
                 # boot_gen 只做记录；绝不参与存活性判定（跨主机无意义）。
                 "boot_gen": boot_gen,
                 "token": int(token),
@@ -2104,9 +2130,17 @@ class DistributedExecutorLease(ExecutorLease):
         )
 
     def _validate(self, executor_id, token, capabilities) -> bool:
+        executor_id = identity_or_none(executor_id)
+        if executor_id is None or token_or_none(token) is None:
+            return False
         want = parse_token(token)
         if want is None:
             return False
+        want_caps = None
+        if capabilities is not None:
+            want_caps = capabilities_or_none(capabilities)
+            if want_caps is None:
+                return False
         view = self._lease_for(executor_id).current()
         if view.state != "held":
             return False
@@ -2117,10 +2151,10 @@ class DistributedExecutorLease(ExecutorLease):
             return False
         if view.era != self._era():
             return False  # 纪元被 force_new_era 推进
-        if capabilities is not None and not set(capabilities).issubset(
-            set(view.granted_capabilities or ())
-        ):
-            return False
+        if want_caps is not None:
+            granted = capabilities_or_none(view.granted_capabilities)
+            if granted is None or not set(want_caps).issubset(set(granted)):
+                return False
         return True
 
     def is_stale(self, executor_id, token):
@@ -2132,8 +2166,9 @@ class DistributedExecutorLease(ExecutorLease):
         旧实现无论成功失败都返回 ``None``，并吞掉 ``renew()`` 抛出的
         ``StaleExecutorError``，调用方无法察觉心跳已经失效。
         """
-        want = parse_token(token)
-        if want is None:
+        executor_id = identity_or_none(executor_id)
+        want = parse_token(token) if token_or_none(token) is not None else None
+        if executor_id is None or want is None:
             self._heartbeat_failures += 1
             raise StaleExecutorError(f"heartbeat with an invalid token for {executor_id!r}")
         new = self._guarded(
@@ -2150,8 +2185,10 @@ class DistributedExecutorLease(ExecutorLease):
         return int(new)
 
     def renew(self, executor_id, token, ttl_sec):
-        want = parse_token(token)
-        if want is None:
+        executor_id = identity_or_none(executor_id)
+        want = parse_token(token) if token_or_none(token) is not None else None
+        if executor_id is None or want is None \
+                or ttl_seconds_or_none(ttl_sec) is None:
             raise StaleExecutorError(f"cannot renew: invalid token for {executor_id!r}")
         new = self._guarded(
             "executor fence renew",
@@ -2167,17 +2204,18 @@ class DistributedExecutorLease(ExecutorLease):
         return int(new)
 
     def release(self, executor_id, token):
-        want = parse_token(token)
-        if want is None:
+        executor_id = identity_or_none(executor_id)
+        want = parse_token(token) if token_or_none(token) is not None else None
+        if executor_id is None or want is None:
             return False
         released = self._guarded(
             "executor fence release",
             lambda: self._lease_for(executor_id).release(self._holder, want),
         )
-        if released:
+        if released is True:
             with self._lock:
                 self._meta.pop(executor_id, None)
-        return bool(released)
+        return released is True
 
     def consume_token(self, executor_id, token, correlation_id):
         # P0-1：consume 也在围栏边界内 —— 后端在这里挂掉同样必须是"拒绝"，
@@ -2189,8 +2227,10 @@ class DistributedExecutorLease(ExecutorLease):
         )
 
     def _consume_token(self, executor_id, token, correlation_id):
-        want = parse_token(token)
-        if want is None:
+        executor_id = identity_or_none(executor_id)
+        correlation_id = correlation_or_none(correlation_id)
+        want = parse_token(token) if token_or_none(token) is not None else None
+        if executor_id is None or correlation_id is None or want is None:
             raise ReplayDetectedError(f"cannot consume an invalid token for {executor_id!r}")
         lease = self._lease_for(executor_id)
         # 每个后端都必须自己实现跨节点/跨进程的 replay 去重（见
@@ -2215,6 +2255,10 @@ class DistributedExecutorLease(ExecutorLease):
         return self._guarded("executor fence force_new_era", self._era_lease.force_new_era)
 
     def current(self, executor_id):
+        if identity_or_none(executor_id) is None:
+            return ExecutorLeaseView(
+                None, None, None, None, None, None, None, None, (), None,
+                "unknown")
         return self._guarded("executor fence current", lambda: self._current(executor_id))
 
     def _current(self, executor_id) -> ExecutorLeaseView:
@@ -2230,7 +2274,8 @@ class DistributedExecutorLease(ExecutorLease):
             state = "stale"
         elif view.era is not None and view.era != self._era():
             state = "stale"
-        caps = tuple(view.granted_capabilities or ()) or tuple(meta.get("capabilities") or ())
+        caps = capabilities_or_none(view.granted_capabilities) or \
+            capabilities_or_none(meta.get("capabilities")) or ()
         return ExecutorLeaseView(
             executor_id,
             view.token,
@@ -2254,6 +2299,8 @@ class DistributedExecutorLease(ExecutorLease):
         )
 
     def known_executor(self, executor_id):
+        if identity_or_none(executor_id) is None:
+            return False
         return self._guarded(
             "executor fence known_executor",
             lambda: self._lease_for(executor_id).current().holder is not None,

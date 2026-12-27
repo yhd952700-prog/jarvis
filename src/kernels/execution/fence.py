@@ -43,6 +43,18 @@ from typing import Any, Callable, Optional, Sequence, Tuple
 import contextvars  # noqa: E402  (placed late only for readability; imported at module load)
 
 from src.common.expiry_value import positive_ttl_or_none
+from src.common.fence_value import (
+    boot_gen_or_none,
+    capabilities_or_none,
+    correlation_or_none,
+    counter_or_none,
+    epoch_seconds_or_none,
+    identity_or_none,
+    last_token_or_sentinel,
+    stored_capabilities,
+    token_or_none,
+    true_flag,
+)
 
 
 def _judged_ttl(ttl_sec):
@@ -57,6 +69,33 @@ def _judged_heartbeat(timeout):
     if judged is None:
         raise ValueError('heartbeat_timeout must be positive finite')
     return judged
+
+
+def _judged_acquire(executor_id, owner, granted_capabilities, boot_gen,
+                    my_last_token):
+    """(executor_id, owner, caps, boot_gen, last) judged, or ValueError.
+
+    Shape judgement delegates to ``fence_value`` (fence-check): a
+    container identity must refuse, never crash/repr; bare-string
+    capabilities are ONE grant, never per-character; a garbage
+    last-token must refuse, never compare False past fence detection.
+    """
+    eid = identity_or_none(executor_id)
+    if eid is None:
+        raise ValueError('executor_id must be a non-empty string')
+    judged_owner = identity_or_none(owner) if owner is not None else eid
+    if judged_owner is None:
+        raise ValueError('owner must be a non-empty string')
+    caps = capabilities_or_none(granted_capabilities)
+    if caps is None:
+        raise ValueError('granted_capabilities must be capability names')
+    boot = boot_gen_or_none(boot_gen)
+    if boot == -1:
+        raise ValueError('boot_gen must be a non-negative integer or None')
+    last = last_token_or_sentinel(my_last_token)
+    if last == -2:
+        raise ValueError('my_last_token must be an integer or None')
+    return eid, judged_owner, caps, boot, last
 
 
 # Fence (denial) event counter -- fail-closed observability.
@@ -235,6 +274,21 @@ class FenceContext:
     granted_capabilities: Tuple[str, ...] = ()
     boot_gen: Optional[int] = None
 
+    def __post_init__(self):
+        eid = identity_or_none(self.executor_id)
+        token = token_or_none(self.token)
+        epoch = counter_or_none(self.epoch)
+        caps = capabilities_or_none(self.granted_capabilities)
+        boot = boot_gen_or_none(self.boot_gen)
+        if eid is None or token is None or epoch is None or caps is None \
+                or boot == -1:
+            raise ValueError('malformed fence context')
+        self.executor_id = eid
+        self.token = token
+        self.epoch = epoch
+        self.granted_capabilities = caps
+        self.boot_gen = boot
+
 
 @dataclass
 class ExecutorLeaseView:
@@ -249,6 +303,25 @@ class ExecutorLeaseView:
     granted_capabilities: Tuple[str, ...]
     released_at: Optional[float]
     state: str  # "held" | "stale" | "released" | "unknown"
+
+    def __post_init__(self):
+        # Read face: stored/mutated garbage cleans to None/empty, the
+        # view itself never crashes or rides a repr (fence-check).
+        self.executor_id = identity_or_none(self.executor_id)
+        self.token = token_or_none(self.token)
+        self.epoch = counter_or_none(self.epoch)
+        self.owner = identity_or_none(self.owner)
+        self.acquired_at = epoch_seconds_or_none(self.acquired_at)
+        self.expires_at = epoch_seconds_or_none(self.expires_at)
+        self.last_heartbeat_at = epoch_seconds_or_none(
+            self.last_heartbeat_at)
+        boot = boot_gen_or_none(self.boot_gen)
+        self.boot_gen = boot if boot != -1 else None
+        caps = capabilities_or_none(self.granted_capabilities)
+        self.granted_capabilities = caps if caps is not None else ()
+        self.released_at = epoch_seconds_or_none(self.released_at)
+        if self.state not in ("held", "stale", "released", "unknown"):
+            self.state = "unknown"
 
 
 # --------------------------------------------------------------------------- #
@@ -340,41 +413,51 @@ class InMemoryExecutorLease(ExecutorLease):
 
     def acquire(self, executor_id, owner, ttl_sec, granted_capabilities, boot_gen=None, my_last_token=None):
         ttl_sec = _judged_ttl(ttl_sec)
+        judged = _judged_acquire(
+            executor_id, owner, granted_capabilities, boot_gen, my_last_token)
         with self._lock:
             return self._acquire_locked(
-                executor_id, owner, ttl_sec, granted_capabilities, boot_gen, my_last_token
+                judged[0], judged[1], ttl_sec, judged[2], judged[3], judged[4]
             )
 
     def acquire_within(self, executor_id, owner, ttl_sec, granted_capabilities, boot_gen=None, my_last_token=None):
         ttl_sec = _judged_ttl(ttl_sec)
+        judged = _judged_acquire(
+            executor_id, owner, granted_capabilities, boot_gen, my_last_token)
         with self._lock:
             return self._acquire_locked(
-                executor_id, owner, ttl_sec, granted_capabilities, boot_gen, my_last_token
+                judged[0], judged[1], ttl_sec, judged[2], judged[3], judged[4]
             )
 
     def _acquire_locked(self, executor_id, owner, ttl_sec, granted_capabilities, boot_gen, my_last_token):
         now = time.time()
         row = self._leases.get(executor_id)
-        if row is None or row["released_at"] is not None:
+        if row is not None and not isinstance(row, dict):
+            row = None
+        if row is None or epoch_seconds_or_none(row.get("released_at")) is not None:
             # No live lease (nonexistent OR explicitly released). A release +
             # re-acquire yields a brand-new token (concern 4: the old token is
             # invalidated) but is the same executor reclaiming, so no epoch bump.
             return self._install(executor_id, owner, now, ttl_sec, granted_capabilities, boot_gen)
         if row["executor_id"] == executor_id:
-            if my_last_token is not None and row["token"] > my_last_token:
+            row_token = token_or_none(row.get("token"))
+            if row_token is None:
+                raise FencedExecutorError(
+                    f"executor {executor_id!r} lease row is corrupt")
+            if my_last_token is not None and row_token > my_last_token:
                 raise FencedExecutorError(
                     f"executor {executor_id!r} was fenced: token "
-                    f"{row['token']} > my last {my_last_token}"
+                    f"{row_token} > my last {my_last_token}"
                 )
             same_boot = (row["boot_gen"] is None and boot_gen is None) or (
                 row["boot_gen"] == boot_gen
             )
-            same_era = row["epoch"] == self._global_epoch
+            same_era = counter_or_none(row.get("epoch")) == self._global_epoch
             if same_boot and same_era:
                 # Same executor, same process, same era: self-renew, keep token + epoch.
                 row["expires_at"] = now + ttl_sec
                 row["last_heartbeat_at"] = now
-                return row["token"]
+                return row_token
             # boot_gen changed, or a new era started (force_new_era / takeover):
             # forced takeover. Bump the epoch (the fence event, concern 8/14).
             self._global_epoch += 1
@@ -398,46 +481,64 @@ class InMemoryExecutorLease(ExecutorLease):
             "expires_at": now + ttl_sec,
             "last_heartbeat_at": now,
             "boot_gen": boot_gen,
-            "granted_capabilities": tuple(granted_capabilities or ()),
+            "granted_capabilities": tuple(granted_capabilities),
             "released_at": None,
         }
         return self._global_token
 
     def _is_live(self, row, now, my_boot_gen):
-        if row.get("last_heartbeat_at") is not None and (
-            now - row["last_heartbeat_at"]
-        ) > self._heartbeat_timeout:
+        if not isinstance(row, dict):
+            return False
+        hb = epoch_seconds_or_none(row.get("last_heartbeat_at"))
+        if hb is not None and (now - hb) > self._heartbeat_timeout:
             return False  # concern 6: missing heartbeat => stale
-        if row["released_at"] is not None:
+        if epoch_seconds_or_none(row.get("released_at")) is not None:
             return False
-        if row["expires_at"] is not None and row["expires_at"] <= now - _SKEW_BUDGET_SEC:
+        expires = epoch_seconds_or_none(row.get("expires_at"))
+        if expires is None or expires <= now - _SKEW_BUDGET_SEC:
             return False
-        rb = row.get("boot_gen")
+        rb = boot_gen_or_none(row.get("boot_gen"))
+        if rb == -1:
+            return False
         if rb is None or my_boot_gen is None:
             return True  # unknown boot gen -> refuse takeover (fail-closed)
         if rb > (my_boot_gen or 0) + _BOOT_TOL_MS:
             return True
         if rb < (my_boot_gen or 0) - _BOOT_TOL_MS:
             return False
-        return row["expires_at"] is not None and row["expires_at"] > now - _SKEW_BUDGET_SEC
+        return expires > now - _SKEW_BUDGET_SEC
 
     def validate(self, executor_id, token, capabilities=None):
+        eid = identity_or_none(executor_id)
+        judged_token = token_or_none(token)
+        if eid is None or judged_token is None:
+            return False
+        want = None
+        if capabilities is not None:
+            want = capabilities_or_none(capabilities)
+            if want is None:
+                return False
         with self._lock:
-            row = self._leases.get(executor_id)
-            if row is None or row["released_at"] is not None:
+            row = self._leases.get(eid)
+            if not isinstance(row, dict):
+                return False
+            if epoch_seconds_or_none(row.get("released_at")) is not None:
                 return False
             now = time.time()
-            if row["token"] != token:
+            if token_or_none(row.get("token")) != judged_token:
                 return False
-            if row["expires_at"] is not None and row["expires_at"] <= now:
+            expires = epoch_seconds_or_none(row.get("expires_at"))
+            if expires is None or expires <= now:
                 return False
             my_boot = _process_boot_gen()
             if self._is_live(row, now, my_boot) is False:
                 return False
-            if row["epoch"] != self._global_epoch:
+            if counter_or_none(row.get("epoch")) != self._global_epoch:
                 return False
-            if capabilities is not None:
-                if not set(capabilities).issubset(set(row["granted_capabilities"])):
+            if want is not None:
+                granted = capabilities_or_none(
+                    row.get("granted_capabilities"))
+                if granted is None or not set(want).issubset(set(granted)):
                     return False
             return True
 
@@ -445,37 +546,64 @@ class InMemoryExecutorLease(ExecutorLease):
         return not self.validate(executor_id, token)
 
     def heartbeat(self, executor_id, token):
+        eid = identity_or_none(executor_id)
+        judged_token = token_or_none(token)
+        if eid is None or judged_token is None:
+            return
         with self._lock:
-            row = self._leases.get(executor_id)
-            if row is not None and row["token"] == token:
+            row = self._leases.get(eid)
+            if isinstance(row, dict) \
+                    and token_or_none(row.get("token")) == judged_token \
+                    and epoch_seconds_or_none(row.get("released_at")) is None:
                 row["last_heartbeat_at"] = time.time()
 
     def renew(self, executor_id, token, ttl_sec):
         ttl_sec = _judged_ttl(ttl_sec)
+        eid = identity_or_none(executor_id)
+        judged_token = token_or_none(token)
         with self._lock:
-            row = self._leases.get(executor_id)
-            if row is not None and row["token"] == token:
+            row = self._leases.get(eid) if eid is not None else None
+            if isinstance(row, dict) and judged_token is not None \
+                    and token_or_none(row.get("token")) == judged_token \
+                    and epoch_seconds_or_none(row.get("released_at")) is None:
                 row["expires_at"] = time.time() + ttl_sec
                 row["last_heartbeat_at"] = time.time()
-                return token
-            raise StaleExecutorError(f"cannot renew: no live lease for {executor_id!r}")
+                return judged_token
+            raise StaleExecutorError(f"cannot renew: no live lease for {eid!r}")
 
     def release(self, executor_id, token):
+        eid = identity_or_none(executor_id)
+        judged_token = token_or_none(token)
+        if eid is None or judged_token is None:
+            return False
         with self._lock:
-            row = self._leases.get(executor_id)
-            if row is not None and row["token"] == token:
+            row = self._leases.get(eid)
+            if isinstance(row, dict) \
+                    and token_or_none(row.get("token")) == judged_token \
+                    and epoch_seconds_or_none(row.get("released_at")) is None:
                 row["released_at"] = time.time()
                 row["owner"] = None
                 return True
             return False
 
     def consume_token(self, executor_id, token, correlation_id):
+        eid = identity_or_none(executor_id)
+        judged_token = token_or_none(token)
+        corr = correlation_or_none(correlation_id)
+        if eid is None or judged_token is None or corr is None:
+            raise ReplayDetectedError("cannot consume a malformed token")
         with self._lock:
-            key = (executor_id, token, correlation_id)
+            row = self._leases.get(eid)
+            if not isinstance(row, dict) \
+                    or token_or_none(row.get("token")) != judged_token \
+                    or epoch_seconds_or_none(row.get("released_at")) is not None:
+                raise ReplayDetectedError(
+                    f"cannot consume unknown token for {eid!r}")
+            key = (eid, judged_token, corr)
             if key in self._consumed:
                 raise ReplayDetectedError(
-                    f"replay of (executor={executor_id}, token={token}, "
-                    f"corr={correlation_id})"
+                    f"replay of (executor={eid}, token={judged_token}, "
+                    f"corr={corr})"
                 )
             self._consumed.add(key)
 
@@ -485,38 +613,50 @@ class InMemoryExecutorLease(ExecutorLease):
             return self._global_epoch
 
     def current(self, executor_id):
+        eid = identity_or_none(executor_id)
+        if eid is None:
+            return ExecutorLeaseView(None, None, None, None, None, None, None, None, (), None, "unknown")
         with self._lock:
-            row = self._leases.get(executor_id)
-            if row is None:
+            row = self._leases.get(eid)
+            if not isinstance(row, dict):
                 return ExecutorLeaseView(None, None, None, None, None, None, None, None, (), None, "unknown")
             now = time.time()
-            if row["released_at"] is not None:
+            expires = epoch_seconds_or_none(row.get("expires_at"))
+            if epoch_seconds_or_none(row.get("released_at")) is not None:
                 state = "released"
-            elif row["expires_at"] is not None and row["expires_at"] <= now:
+            elif expires is None or expires <= now:
                 state = "stale"
             elif self._is_live(row, now, row.get("boot_gen")) is False:
                 state = "stale"
             else:
                 state = "held"
             return ExecutorLeaseView(
-                row["executor_id"], row["token"], row["epoch"], row["owner"],
-                row["acquired_at"], row["expires_at"], row["last_heartbeat_at"],
-                row["boot_gen"], row["granted_capabilities"], row["released_at"], state,
+                row.get("executor_id"), row.get("token"), row.get("epoch"),
+                row.get("owner"), row.get("acquired_at"),
+                row.get("expires_at"), row.get("last_heartbeat_at"),
+                row.get("boot_gen"), row.get("granted_capabilities"),
+                row.get("released_at"), state,
             )
 
     def count_active(self, now=None):
+        judged_now = epoch_seconds_or_none(now)
+        if judged_now is None:
+            judged_now = time.time()
         with self._lock:
-            now = now or time.time()
             return sum(
                 1 for r in self._leases.values()
-                if r["released_at"] is None
-                and r["expires_at"] is not None and r["expires_at"] > now
-                and self._is_live(r, now, r.get("boot_gen")) is not False
+                if isinstance(r, dict)
+                and epoch_seconds_or_none(r.get("released_at")) is None
+                and (epoch_seconds_or_none(r.get("expires_at")) or 0) > judged_now
+                and self._is_live(r, judged_now, r.get("boot_gen")) is not False
             )
 
     def known_executor(self, executor_id):
+        eid = identity_or_none(executor_id)
+        if eid is None:
+            return False
         with self._lock:
-            return executor_id in self._leases
+            return eid in self._leases
 
 
 class SqliteExecutorLease(ExecutorLease):
@@ -534,6 +674,9 @@ class SqliteExecutorLease(ExecutorLease):
 
     def acquire(self, executor_id, owner, ttl_sec, granted_capabilities, boot_gen=None, my_last_token=None):
         ttl_sec = _judged_ttl(ttl_sec)
+        executor_id, owner, granted_capabilities, boot_gen, my_last_token = \
+            _judged_acquire(executor_id, owner, granted_capabilities,
+                            boot_gen, my_last_token)
         if self._conn.in_transaction:
             raise sqlite3.OperationalError("cannot start a transaction within a transaction")
         self._conn.execute("BEGIN IMMEDIATE")
@@ -549,6 +692,9 @@ class SqliteExecutorLease(ExecutorLease):
 
     def acquire_within(self, executor_id, owner, ttl_sec, granted_capabilities, boot_gen=None, my_last_token=None):
         ttl_sec = _judged_ttl(ttl_sec)
+        executor_id, owner, granted_capabilities, boot_gen, my_last_token = \
+            _judged_acquire(executor_id, owner, granted_capabilities,
+                            boot_gen, my_last_token)
         # Caller holds the write transaction (e.g. the audit append's BEGIN IMMEDIATE).
         return self._acquire_within_locked(
             executor_id, owner, ttl_sec, granted_capabilities, boot_gen, my_last_token
@@ -558,7 +704,8 @@ class SqliteExecutorLease(ExecutorLease):
         ep = self._conn.execute(
             "SELECT global_epoch FROM fence_epoch WHERE id = 1"
         ).fetchone()
-        return ep[0] if ep else 0
+        judged = counter_or_none(ep[0]) if ep else 0
+        return judged if judged is not None else -1
 
     def _acquire_within_locked(self, executor_id, owner, ttl_sec, granted_capabilities, boot_gen, my_last_token):
         now = time.time()
@@ -569,10 +716,18 @@ class SqliteExecutorLease(ExecutorLease):
             (executor_id,),
         ).fetchone()
         last = my_last_token if my_last_token is not None else -1
-        if row is None or row[6] is not None:
+        if row is None or epoch_seconds_or_none(row[6]) is not None:
             # No live lease (nonexistent OR released): fresh grant -> new token.
             return self._install(executor_id, owner, now, ttl_sec, granted_capabilities, boot_gen)
         cur_token, cur_eid, cur_epoch, cur_exp, cur_boot, cur_hb, rel = row
+        cur_token = token_or_none(cur_token)
+        if cur_token is None:
+            raise FencedExecutorError(
+                f"executor {executor_id!r} lease row is corrupt")
+        cur_exp = epoch_seconds_or_none(cur_exp)
+        cur_boot = boot_gen_or_none(cur_boot)
+        if cur_boot == -1:
+            cur_boot = None
         if cur_eid == executor_id:
             # Only treat a newer token as a fence signal while the current lease
             # is still LIVE (has not reached its expires_at). An EXPIRED lease's
@@ -581,14 +736,14 @@ class SqliteExecutorLease(ExecutorLease):
             # crashed/restarted executor whose row was never released would be
             # locked out forever. Note: we use STRICT expiry (expires_at <= now),
             # matching validate(), not _is_live()'s clock-skew grace budget.
-            expired = cur_exp is not None and cur_exp <= now
+            expired = cur_exp is None or cur_exp <= now
             if last is not None and cur_token > last and not expired:
                 raise FencedExecutorError(
                     f"executor {executor_id!r} was fenced: token "
                     f"{cur_token} > my last {last}"
                 )
             same_boot = (cur_boot is None and boot_gen is None) or (cur_boot == boot_gen)
-            same_era = cur_epoch == self._global_epoch_value()
+            same_era = counter_or_none(cur_epoch) == self._global_epoch_value()
             if same_boot and same_era:
                 self._conn.execute(
                     "UPDATE executor_fence SET expires_at = ?, last_heartbeat_at = ?, "
@@ -608,8 +763,12 @@ class SqliteExecutorLease(ExecutorLease):
         ep = self._conn.execute(
             "SELECT global_token_seq, global_epoch FROM fence_epoch WHERE id = 1"
         ).fetchone()
-        seq = (ep[0] if ep else 0) + 1
-        epoch = (ep[1] if ep else 0) + (1 if bump_epoch else 0)
+        seq_base = counter_or_none(ep[0]) if ep else 0
+        epoch_base = counter_or_none(ep[1]) if ep else 0
+        if seq_base is None or epoch_base is None:
+            raise FencedExecutorError("fence epoch row is corrupt")
+        seq = seq_base + 1
+        epoch = epoch_base + (1 if bump_epoch else 0)
         self._conn.execute(
             "INSERT INTO fence_epoch (id, global_token_seq, global_epoch) VALUES (1, ?, ?) "
             "ON CONFLICT(id) DO UPDATE SET global_token_seq = excluded.global_token_seq, "
@@ -630,17 +789,21 @@ class SqliteExecutorLease(ExecutorLease):
             "released_at = excluded.released_at",
             (
                 executor_id, seq, epoch, owner, now, now + ttl_sec, now, boot_gen,
-                json.dumps(list(granted_capabilities or ())),
+                json.dumps(list(granted_capabilities)),
             ),
         )
         return seq
 
     def _is_live(self, expires_at, last_heartbeat_at, row_boot_gen, now, my_boot_gen):
-        if last_heartbeat_at is not None and (
-            now - last_heartbeat_at
-        ) > self._heartbeat_timeout:
+        hb = epoch_seconds_or_none(last_heartbeat_at)
+        if hb is not None and (now - hb) > self._heartbeat_timeout:
             return False  # concern 6: missing heartbeat => stale
-        if expires_at is not None and expires_at <= now - _SKEW_BUDGET_SEC:
+        expires_at = epoch_seconds_or_none(expires_at)
+        if expires_at is None or expires_at <= now - _SKEW_BUDGET_SEC:
+            return False
+        row_boot_gen = boot_gen_or_none(row_boot_gen)
+        my_boot_gen = boot_gen_or_none(my_boot_gen)
+        if row_boot_gen == -1 or my_boot_gen == -1:
             return False
         if row_boot_gen is None or my_boot_gen is None:
             return True
@@ -648,9 +811,18 @@ class SqliteExecutorLease(ExecutorLease):
             return True
         if row_boot_gen < (my_boot_gen or 0) - _BOOT_TOL_MS:
             return False
-        return expires_at is not None and expires_at > now - _SKEW_BUDGET_SEC
+        return expires_at > now - _SKEW_BUDGET_SEC
 
     def validate(self, executor_id, token, capabilities=None):
+        executor_id = identity_or_none(executor_id)
+        token = token_or_none(token)
+        if executor_id is None or token is None:
+            return False
+        want = None
+        if capabilities is not None:
+            want = capabilities_or_none(capabilities)
+            if want is None:
+                return False
         now = time.time()
         row = self._conn.execute(
             "SELECT token, epoch, expires_at, boot_gen, released_at, "
@@ -658,24 +830,21 @@ class SqliteExecutorLease(ExecutorLease):
             "FROM executor_fence WHERE executor_id = ?",
             (executor_id,),
         ).fetchone()
-        if row is None or row[4] is not None:
+        if row is None or epoch_seconds_or_none(row[4]) is not None:
             return False
         cur_token, cur_epoch, cur_exp, cur_boot, _rel, caps_json, cur_hb = row
-        ep = self._conn.execute(
-            "SELECT global_epoch FROM fence_epoch WHERE id = 1"
-        ).fetchone()
-        global_epoch = ep[0] if ep else 0
-        if cur_token != token:
+        global_epoch = self._global_epoch_value()
+        if token_or_none(cur_token) != token:
             return False
-        if cur_exp is not None and cur_exp <= now:
+        cur_exp = epoch_seconds_or_none(cur_exp)
+        if cur_exp is None or cur_exp <= now:
             return False
         if self._is_live(cur_exp, cur_hb, cur_boot, now, _process_boot_gen()) is False:
             return False
-        if cur_epoch != global_epoch:
+        if counter_or_none(cur_epoch) != global_epoch:
             return False
-        if capabilities is not None:
-            granted = set(json.loads(caps_json or "[]"))
-            if not set(capabilities).issubset(granted):
+        if want is not None:
+            if not set(want).issubset(set(stored_capabilities(caps_json))):
                 return False
         return True
 
@@ -683,6 +852,10 @@ class SqliteExecutorLease(ExecutorLease):
         return not self.validate(executor_id, token)
 
     def heartbeat(self, executor_id, token):
+        executor_id = identity_or_none(executor_id)
+        token = token_or_none(token)
+        if executor_id is None or token is None:
+            return
         # Self-commit when not already inside a caller's transaction (mirrors
         # consume_token); fold into the caller's BEGIN IMMEDIATE otherwise so the
         # write is durable and the audit-atomicity guarantee is preserved.
@@ -704,6 +877,10 @@ class SqliteExecutorLease(ExecutorLease):
 
     def renew(self, executor_id, token, ttl_sec):
         ttl_sec = _judged_ttl(ttl_sec)
+        executor_id = identity_or_none(executor_id)
+        token = token_or_none(token)
+        if executor_id is None or token is None:
+            raise StaleExecutorError("cannot renew: malformed lease identity")
         own = not self._conn.in_transaction
         try:
             if own:
@@ -712,7 +889,7 @@ class SqliteExecutorLease(ExecutorLease):
                 "SELECT token FROM executor_fence WHERE executor_id = ? AND released_at IS NULL",
                 (executor_id,),
             ).fetchone()
-            if cur is None or cur[0] != token:
+            if cur is None or token_or_none(cur[0]) != token:
                 raise StaleExecutorError(f"cannot renew: no live lease for {executor_id!r}")
             self._conn.execute(
                 "UPDATE executor_fence SET expires_at = ?, last_heartbeat_at = ? "
@@ -728,6 +905,10 @@ class SqliteExecutorLease(ExecutorLease):
         return token
 
     def release(self, executor_id, token):
+        executor_id = identity_or_none(executor_id)
+        token = token_or_none(token)
+        if executor_id is None or token is None:
+            return False
         own = not self._conn.in_transaction
         released = False
         try:
@@ -737,7 +918,7 @@ class SqliteExecutorLease(ExecutorLease):
                 "SELECT token FROM executor_fence WHERE executor_id = ? AND released_at IS NULL",
                 (executor_id,),
             ).fetchone()
-            if cur is not None and cur[0] == token:
+            if cur is not None and token_or_none(cur[0]) == token:
                 self._conn.execute(
                     "UPDATE executor_fence SET owner = NULL, released_at = ? "
                     "WHERE executor_id = ? AND token = ?",
@@ -759,15 +940,31 @@ class SqliteExecutorLease(ExecutorLease):
         # and a later conn.close() rolls the write back). When we are ALREADY
         # inside a caller's write transaction (e.g. the audit append's
         # BEGIN IMMEDIATE) we fold into it and let the outer commit flush us.
+        executor_id = identity_or_none(executor_id)
+        token = token_or_none(token)
+        correlation_id = correlation_or_none(correlation_id)
+        if executor_id is None or token is None or correlation_id is None:
+            raise ReplayDetectedError("cannot consume a malformed token")
         own_txn = not self._conn.in_transaction
         try:
             if own_txn:
                 self._conn.execute("BEGIN IMMEDIATE")
+            cur = self._conn.execute(
+                "SELECT token, released_at FROM executor_fence "
+                "WHERE executor_id = ?", (executor_id,)).fetchone()
+            if cur is None or token_or_none(cur[0]) != token \
+                    or epoch_seconds_or_none(cur[1]) is not None:
+                raise ReplayDetectedError(
+                    f"cannot consume unknown token for {executor_id!r}")
             self._conn.execute(
                 "INSERT INTO executor_fence_consumed "
                 "(executor_id, token, correlation_id) VALUES (?, ?, ?)",
                 (executor_id, token, correlation_id),
             )
+        except ReplayDetectedError:
+            if own_txn and self._conn.in_transaction:
+                self._conn.rollback()
+            raise
         except sqlite3.IntegrityError:
             if own_txn and self._conn.in_transaction:
                 self._conn.rollback()
@@ -785,11 +982,18 @@ class SqliteExecutorLease(ExecutorLease):
             if own:
                 self._conn.execute("BEGIN IMMEDIATE")
             ep = self._conn.execute(
-                "SELECT global_epoch FROM fence_epoch WHERE id = 1"
+                "SELECT global_token_seq, global_epoch FROM fence_epoch WHERE id = 1"
             ).fetchone()
-            new_epoch = (ep[0] if ep else 0) + 1
+            seq_base = counter_or_none(ep[0]) if ep else 0
+            epoch_base = counter_or_none(ep[1]) if ep else 0
+            if seq_base is None or epoch_base is None:
+                raise FencedExecutorError("fence epoch row is corrupt")
+            new_epoch = epoch_base + 1
             self._conn.execute(
-                "UPDATE fence_epoch SET global_epoch = ? WHERE id = 1", (new_epoch,)
+                "INSERT INTO fence_epoch (id, global_token_seq, global_epoch) "
+                "VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET "
+                "global_epoch = excluded.global_epoch",
+                (seq_base, new_epoch),
             )
         except Exception:
             if own and self._conn.in_transaction:
@@ -800,6 +1004,9 @@ class SqliteExecutorLease(ExecutorLease):
         return new_epoch
 
     def current(self, executor_id):
+        executor_id = identity_or_none(executor_id)
+        if executor_id is None:
+            return ExecutorLeaseView(None, None, None, None, None, None, None, None, (), None, "unknown")
         now = time.time()
         row = self._conn.execute(
             "SELECT executor_id, token, epoch, owner, acquired_at, expires_at, "
@@ -810,9 +1017,10 @@ class SqliteExecutorLease(ExecutorLease):
         if row is None:
             return ExecutorLeaseView(None, None, None, None, None, None, None, None, (), None, "unknown")
         eid, tok, ep, owner, acq, exp, hb, boot, caps_json, rel = row
-        if rel is not None:
+        exp_judged = epoch_seconds_or_none(exp)
+        if epoch_seconds_or_none(rel) is not None:
             state = "released"
-        elif exp is not None and exp <= now:
+        elif exp_judged is None or exp_judged <= now:
             state = "stale"
         elif self._is_live(exp, hb, boot, now, boot) is False:
             state = "stale"
@@ -820,11 +1028,13 @@ class SqliteExecutorLease(ExecutorLease):
             state = "held"
         return ExecutorLeaseView(
             eid, tok, ep, owner, acq, exp, hb, boot,
-            tuple(json.loads(caps_json or "[]")), rel, state,
+            stored_capabilities(caps_json), rel, state,
         )
 
     def count_active(self, now=None):
-        now = now or time.time()
+        now = epoch_seconds_or_none(now)
+        if now is None:
+            now = time.time()
         rows = self._conn.execute(
             "SELECT executor_id, expires_at, boot_gen, last_heartbeat_at, released_at "
             "FROM executor_fence",
@@ -832,9 +1042,10 @@ class SqliteExecutorLease(ExecutorLease):
         ).fetchall()
         active = 0
         for eid, exp, boot, hb, rel in rows:
-            if rel is not None:
+            if epoch_seconds_or_none(rel) is not None:
                 continue
-            if exp is not None and exp <= now:
+            exp = epoch_seconds_or_none(exp)
+            if exp is None or exp <= now:
                 continue
             if self._is_live(exp, hb, boot, now, boot) is False:
                 continue
@@ -842,6 +1053,9 @@ class SqliteExecutorLease(ExecutorLease):
         return active
 
     def known_executor(self, executor_id):
+        executor_id = identity_or_none(executor_id)
+        if executor_id is None:
+            return False
         row = self._conn.execute(
             "SELECT 1 FROM executor_fence WHERE executor_id = ?", (executor_id,)
         ).fetchone()
@@ -892,7 +1106,7 @@ class ExecutorFence:
         self.lease = lease
         self.registry = registry
         self.audit_available = audit_available
-        self.heartbeat_timeout = heartbeat_timeout
+        self.heartbeat_timeout = _judged_heartbeat(heartbeat_timeout)
         from src.common.limit_value import clamped_limit
         self.max_executors = (
             clamped_limit(max_executors, default=1, high=10000)
@@ -903,6 +1117,9 @@ class ExecutorFence:
     ) -> FenceContext:
         """Acquire (or renew) a lease and return a usable FenceContext."""
         boot_gen = _process_boot_gen()
+        executor_id, owner, capabilities, boot_gen, _last = _judged_acquire(
+            executor_id, owner, capabilities, boot_gen, None)
+        ttl_sec = _judged_ttl(ttl_sec)
         # Concern 11: N+1 cap. Only a BRAND-NEW executor (an executor_id with no
         # currently-held lease) counts; renewals of an existing lease are exempt.
         if self.max_executors is not None and self.lease.current(executor_id).state != "held":
@@ -923,11 +1140,16 @@ class ExecutorFence:
             if reason == "ExecutorFenceBackendError":
                 _record_fence_backend_error()
             raise
-        epoch = self.lease.current(executor_id).epoch or 0
-        return FenceContext(
-            executor_id=executor_id, token=token, epoch=epoch,
-            granted_capabilities=tuple(capabilities), boot_gen=boot_gen,
-        )
+        epoch = counter_or_none(self.lease.current(executor_id).epoch)
+        try:
+            return FenceContext(
+                executor_id=executor_id, token=token,
+                epoch=epoch if epoch is not None else 0,
+                granted_capabilities=capabilities, boot_gen=boot_gen,
+            )
+        except ValueError as exc:
+            raise ExecutorUnknownError(
+                "lease backend returned a malformed token") from exc
 
     def enforce(
         self,
@@ -967,12 +1189,37 @@ class ExecutorFence:
         required_capabilities: Sequence[str],
         correlation_id: Optional[str],
     ) -> None:
-        if ctx is None:
+        if not isinstance(ctx, FenceContext):
             raise ExecutorUnknownError("no executor identity bound (anonymous action)")
+        try:
+            # Re-judge: a mutated context must not ride garbage fields.
+            ctx = FenceContext(ctx.executor_id, ctx.token, ctx.epoch,
+                               ctx.granted_capabilities, ctx.boot_gen)
+        except (ValueError, AttributeError) as exc:
+            raise ExecutorUnknownError("malformed executor identity") from exc
+        judged_action = correlation_or_none(action)
+        if judged_action is None:
+            raise ExecutorUnknownError("malformed action label")
+        action = judged_action
+        required = capabilities_or_none(required_capabilities)
+        if required is None:
+            raise CapabilityEscalationError("malformed required capabilities")
+        required_capabilities = required
+        if correlation_id is not None:
+            correlation_id = correlation_or_none(correlation_id)
+            if correlation_id is None:
+                raise ReplayDetectedError("malformed correlation id")
         # Concern 16 / audit fail-closed: if the audit channel is required and
         # down, refuse rather than risk an unrecorded autonomous action.
-        if self.audit_available is not None and not self.audit_available():
-            raise FenceAuditUnavailableError("audit channel unavailable; refusing execution")
+        if self.audit_available is not None:
+            try:
+                available = self.audit_available()
+            except Exception as exc:  # noqa: BLE001 - fail closed
+                raise FenceAuditUnavailableError(
+                    "audit channel unavailable; refusing execution") from exc
+            if not true_flag(available):
+                raise FenceAuditUnavailableError(
+                    "audit channel unavailable; refusing execution")
         # Concern 9/11: unknown executor (no lease row at all).
         view = self.lease.current(ctx.executor_id)
         if view.executor_id is None:
@@ -981,7 +1228,7 @@ class ExecutorFence:
         # boot_gen, epoch). Capability scope is NOT checked here -- that is a
         # separate concern (12) decided below -- so a wider capability request
         # surfaces as CapabilityEscalationError, never as a mislabeled stale.
-        if not self.lease.validate(ctx.executor_id, ctx.token):
+        if self.lease.validate(ctx.executor_id, ctx.token) is not True:
             if view.released_at is not None:
                 raise StaleExecutorError(f"executor {ctx.executor_id!r} lease released")
             if view.expires_at is not None and view.expires_at <= time.time():
@@ -995,13 +1242,25 @@ class ExecutorFence:
                 f"grants {set(ctx.granted_capabilities)}"
             )
         # Concern 16: authorization freshness -- live registry recheck.
-        if self.registry is not None and not self.registry.is_known(ctx.executor_id):
-            raise ExecutorUnknownError(f"executor {ctx.executor_id!r} no longer authorized")
+        if self.registry is not None:
+            try:
+                known = self.registry.is_known(ctx.executor_id)
+            except Exception as exc:  # noqa: BLE001 - fail closed
+                raise ExecutorUnknownError(
+                    f"executor {ctx.executor_id!r} no longer authorized") from exc
+            if not true_flag(known):
+                raise ExecutorUnknownError(
+                    f"executor {ctx.executor_id!r} no longer authorized")
         # Concern 10: replay -- mark this exact action attempt consumed.
         cid = correlation_id or uuid.uuid4().hex
         self.lease.consume_token(ctx.executor_id, ctx.token, f"{action}:{cid}")
 
     def heartbeat(self, ctx: FenceContext) -> None:
+        if not isinstance(ctx, FenceContext) \
+                or identity_or_none(ctx.executor_id) is None \
+                or token_or_none(ctx.token) is None:
+            _record_fence_heartbeat_failure()
+            raise StaleExecutorError("heartbeat with a malformed identity")
         try:
             self.lease.heartbeat(ctx.executor_id, ctx.token)
         except ExecutorFenceDenied as exc:
@@ -1015,7 +1274,9 @@ class ExecutorFence:
             raise
 
     def release(self, ctx: FenceContext) -> bool:
-        return self.lease.release(ctx.executor_id, ctx.token)
+        if not isinstance(ctx, FenceContext):
+            return False
+        return self.lease.release(ctx.executor_id, ctx.token) is True
 
     def force_new_era(self) -> int:
         return self.lease.force_new_era()
@@ -1048,6 +1309,8 @@ def get_executor_fence() -> ExecutorFence:
 
 def set_executor_fence(fence: ExecutorFence) -> None:
     """Install a production fence (e.g. Sqlite-backed, sharing the audit conn)."""
+    if not isinstance(fence, ExecutorFence):
+        raise ValueError("fence must be an ExecutorFence")
     global _DEFAULT_FENCE
     with _FENCE_LOCK:
         _DEFAULT_FENCE = fence
@@ -1177,6 +1440,10 @@ def attach_default_executor_fence(
             except ValueError:
                 max_executors = 1  # bad env cap: fail-closed, never unlimited
 
+    if backend is not None and not isinstance(backend, str):
+        raise ValueError(f"Unsupported executor-fence backend: {backend!r}")
+    if lease_dir is not None and not isinstance(lease_dir, str):
+        raise ValueError("lease_dir must be a string path")
     backend = (
         backend
         or os.environ.get("JARVIS_DISTRIBUTED_LEASE_BACKEND")
@@ -1268,6 +1535,11 @@ _FENCE_CONTEXT_VAR: contextvars.ContextVar = contextvars.ContextVar(
 
 def bind_executor_fence(ctx: Optional[FenceContext]) -> contextvars.Token:
     """Bind an executor fence context for the duration of the call stack."""
+    if ctx is not None:
+        if not isinstance(ctx, FenceContext):
+            raise ValueError("ctx must be a FenceContext or None")
+        ctx = FenceContext(ctx.executor_id, ctx.token, ctx.epoch,
+                           ctx.granted_capabilities, ctx.boot_gen)
     return _FENCE_CONTEXT_VAR.set(ctx)
 
 
@@ -1353,9 +1625,10 @@ def reset_process_executor_lease_for_testing() -> None:
 
 #: Process-lifetime lease TTL. A single process holds ONE executor lease for its
 #: whole life; a long TTL (renewed only by shutdown) keeps in-process actions
-#: valid against the fence gate without per-call renewal churn. Bounded so it
-#: never overflows a sensible `expires_at`.
-PROCESS_LEASE_TTL_SECONDS = 10 * 365 * 24 * 3600
+#: valid against the fence gate without per-call renewal churn. Bounded by the
+#: judged TTL ceiling (expiry_value, one year) -- a longer constant made every
+#: process-lease acquire refuse (fence-check).
+PROCESS_LEASE_TTL_SECONDS = 364 * 24 * 3600  # within judged TTL ceiling
 
 
 def establish_process_executor_lease(
