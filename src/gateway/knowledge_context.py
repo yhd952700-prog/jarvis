@@ -47,6 +47,12 @@ from contextlib import contextmanager
 from typing import Any, Dict, List, Optional
 
 from ..ai.context_budget import estimate_tokens
+from src.common.knowledge_value import (
+    clean_knowledge_source, clean_metadata, judged_count_or_zero,
+    judged_identity_or_empty, judged_qualified_indices,
+    judged_text_or_empty,
+)
+from src.common.upgrade_value import judged_flag
 
 logger = logging.getLogger("jarvis.gateway.knowledge_context")
 
@@ -89,8 +95,9 @@ def _codepoints(text: str) -> list:
 
 
 def _text_fact(value: Any) -> dict[str, Any]:
-    """状态/原因字段的 typed fact：``str(value or "")`` 的码点序列。"""
-    return {"kind": "str", "codepoints": _codepoints(str(value or ""))}
+    """状态/原因 typed fact：只认真文本，容器绝不 repr 进 IPC。"""
+    return {"kind": "str",
+            "codepoints": _codepoints(judged_text_or_empty(value)[:256])}
 
 
 def _value_fact(value: Any) -> dict[str, Any]:
@@ -123,7 +130,10 @@ def _value_fact(value: Any) -> dict[str, Any]:
 def _decode_float(fact: Any) -> float:
     if isinstance(fact, dict):
         return {"nan": float("nan"), "inf": float("inf"),
-                "-inf": float("-inf"), "-0": -0.0}[str(fact.get("special"))]
+                "-inf": float("-inf"), "-0": -0.0}.get(
+                    fact.get("special"), float("nan"))
+    if isinstance(fact, bool) or not isinstance(fact, (int, float)):
+        return float("nan")
     return float(fact)
 
 
@@ -135,14 +145,25 @@ def _decode_value(fact: Any, original: Any) -> Any:
     if kind == "none":
         return None
     if kind == "bool":
-        return bool(fact.get("value"))
+        return fact.get("value") is True
     if kind == "int":
-        return int(str(fact.get("value")))
+        value = fact.get("value")
+        if isinstance(value, str) and len(value) <= 20:
+            try:
+                return int(value)
+            except ValueError:
+                return None
+        return None
     if kind == "float":
         return _decode_float(fact.get("value"))
     if kind == "str":
-        return "".join(chr(cp) for cp in fact.get("codepoints") or [])
-    return original
+        points = fact.get("codepoints")
+        if not isinstance(points, list) or len(points) > 4096:
+            return ""
+        return "".join(chr(cp) for cp in points
+                       if type(cp) is int and 0 <= cp <= 0x10FFFF)
+    return original if isinstance(original, (int, float)) \
+        and not isinstance(original, bool) else None
 
 
 def _env_fact(name: str) -> Any:
@@ -218,7 +239,8 @@ def _gate_verdict(
             "reason": (
                 {"kind": "none"} if raw_reason is None
                 else {"kind": "str",
-                      "codepoints": _codepoints(str(raw_reason))}
+                      "codepoints": _codepoints(
+                          judged_text_or_empty(raw_reason)[:256])}
             ),
             "top_score": _value_fact(retrieval.get("top_score")),
             "runner_up_score": _value_fact(retrieval.get("runner_up_score")),
@@ -257,17 +279,8 @@ def _truncate_to_tokens(text: str, limit: int) -> str:
 
 
 def _source_of(hit: Dict[str, Any]) -> Dict[str, Any]:
-    """把一条检索命中投影成稳定的引用结构（不发整段原文）。"""
-    metadata = hit.get("metadata") if isinstance(hit.get("metadata"), dict) else {}
-    chunk_id = str(hit.get("doc_id") or "")
-    document_id = str(metadata.get("document_id") or chunk_id.split("#", 1)[0])
-    return {
-        "document_id": document_id,
-        "chunk_id": chunk_id,
-        "chunk_index": metadata.get("chunk_index"),
-        "score": hit.get("score"),
-        "snippet": _truncate(str(hit.get("text") or ""), _CITATION_PREVIEW_CHARS),
-    }
+    """引用投影判定唯一权威 clean_knowledge_source。"""
+    return clean_knowledge_source(hit, _CITATION_PREVIEW_CHARS)
 
 
 def _not_used(
@@ -328,7 +341,9 @@ def _scope_for_principal(
     """
     from src.knowledge.documents import KnowledgeScope
 
-    cleaned_space = None if space_id is None else str(space_id).strip()
+    cleaned_space = None if space_id is None else \
+        judged_identity_or_empty(space_id)
+    principal = judged_identity_or_empty(principal)
     if not principal:
         return KnowledgeScope(
             principal="",
@@ -389,7 +404,7 @@ def build_knowledge_context(
     ``space_id`` 为聊天入口已校验的 Space 上下文。任何失败都返回
     ``used=False`` 并说明原因，不抛异常、不影响普通对话。
     """
-    if enabled is False:
+    if enabled is not None and not judged_flag(enabled):
         return _not_used("disabled_by_user", "用户已关闭本次检索")
 
     try:
@@ -401,8 +416,10 @@ def build_knowledge_context(
         logger.warning("knowledge_context: status unavailable: %s", exc, exc_info=True)
         return _not_used("unavailable", "知识库暂时不可用，本次没有参考它。")
 
-    if not status.get("enabled"):
-        reason = str(status.get("reason") or "知识库不可用")
+    if not isinstance(status, dict) or not judged_flag(status.get("enabled")):
+        reason = judged_text_or_empty(
+            status.get("reason"))[:500] if isinstance(status, dict) else ""
+        reason = reason or "知识库不可用"
         logger.info("knowledge_context: not enabled: %s", reason)
         # MEM-020：不能只说"不可用"。把服务端真实原因（未配置 / 维度或模型
         # 错配 / 向量库故障）原样带给用户，否则"没查"会被误当成"查了没找到"。
@@ -437,14 +454,16 @@ def build_knowledge_context(
         logger.warning("knowledge_context: retrieval failed: %s", exc, exc_info=True)
         return _not_used("error", "检索暂时失败，本次没有参考知识库。")
 
+    if not isinstance(result, dict):
+        return _not_used("error", "检索暂时失败，本次没有参考知识库。")
     retrieval = _retrieval_info(result)
     raw_hits = result.get("hits")
     if raw_hits is None and retrieval is not None:
         # 契约里的 ``retrieval.hits`` 与顶层 ``hits`` 是同一份列表。
         raw_hits = retrieval.get("hits")
     hits: List[Dict[str, Any]] = [
-        hit for hit in (raw_hits or []) if isinstance(hit, dict)
-    ]
+        hit for hit in raw_hits if isinstance(hit, dict)
+    ] if isinstance(raw_hits, list) else []
     try:
         verdict = _gate_verdict(result, retrieval, hits)
     except OverflowError:
@@ -469,10 +488,13 @@ def build_knowledge_context(
             "runner_up_score": _decode_value(
                 verdict.get("runner_up_score"),
                 retrieval.get("runner_up_score") if retrieval else None),
-            "thresholds": dict(thresholds) if isinstance(thresholds, dict) else {},
+            "thresholds": clean_metadata(thresholds)
+            if isinstance(thresholds, dict) else {},
         }
         if outcome == "authoritative_no_relevant":
-            reason = str(verdict.get("reason") or "below_threshold")
+            reason = verdict.get("reason")
+            if reason not in _ABSTAIN_MESSAGES:
+                reason = "below_threshold"
             logger.info(
                 "knowledge injection skipped: gate=knowledge reason=%s "
                 "top_score=%s runner_up=%s candidates=%d",
@@ -498,7 +520,8 @@ def build_knowledge_context(
             return _not_used(
                 "score_anomaly", "检索结果的相关度分数缺失或异常", diagnostics
             )
-        qualified = [hits[i] for i in verdict.get("qualified_indices") or []]
+        qualified = [hits[i] for i in judged_qualified_indices(
+            verdict.get("qualified_indices"), len(hits))]
         score_diagnostics = diagnostics
     else:
         # ---- 兼容旧实现：没有权威 status，才启用网关自己的门槛 ----
@@ -550,7 +573,8 @@ def build_knowledge_context(
             return _abstained(decision, human_reason, score_diagnostics)
 
         # 通过保险后只注入 TS 核判定的合格下标，绝不拿低分片段凑数。
-        qualified = [hits[i] for i in verdict.get("qualified_indices") or []]
+        qualified = [hits[i] for i in judged_qualified_indices(
+            verdict.get("qualified_indices"), len(hits))]
 
     # 按 token 预算拼装：与裁剪/配额/账本共用 ``estimate_tokens``。固定外壳
     # 与片段分隔符也占预算，先预留出来，保证最终 context_tokens 不超上限。
@@ -576,7 +600,9 @@ def build_knowledge_context(
     sources: List[Dict[str, Any]] = []
     used_tokens = 0
     for hit in qualified:
-        text = _truncate(str(hit.get("text") or ""), _MAX_SNIPPET_CHARS)
+        raw_text = hit.get("text")
+        text = _truncate(raw_text if isinstance(raw_text, str) else "",
+                         _MAX_SNIPPET_CHARS)
         if not text:
             continue
         # 引用标签必须与 sources 的下标一一对应（len(blocks) + 1）：跳过空
@@ -696,14 +722,22 @@ def knowledge_prompt(assistant: Any, knowledge: Dict[str, Any]):
 
 def public_metadata(knowledge: Dict[str, Any]) -> Dict[str, Any]:
     """响应中可见的知识库元信息（始终存在，说明本次是否使用）。"""
+    if not isinstance(knowledge, dict):
+        knowledge = {}
+    sources = knowledge.get("sources")
+    diagnostics = knowledge.get("diagnostics")
     return {
-        "used": bool(knowledge.get("used")),
-        "reason": str(knowledge.get("reason") or ""),
-        "decision": str(knowledge.get("decision") or ""),
-        "message": str(knowledge.get("message") or ""),
-        "context_tokens": int(knowledge.get("context_tokens") or 0),
-        "hits": int(knowledge.get("hits") or 0),
-        "sources": list(knowledge.get("sources") or []),
+        "used": judged_flag(knowledge.get("used")),
+        "reason": judged_text_or_empty(knowledge.get("reason"))[:256],
+        "decision": judged_text_or_empty(knowledge.get("decision"))[:256],
+        "message": judged_text_or_empty(knowledge.get("message"))[:1000],
+        "context_tokens": judged_count_or_zero(
+            knowledge.get("context_tokens")),
+        "hits": judged_count_or_zero(knowledge.get("hits")),
+        "sources": [clean_knowledge_source(src)
+                    for src in sources[:100] if isinstance(src, dict)]
+        if isinstance(sources, list) else [],
         # 排查“为什么这次没引用”的依据：候选数、最高分/次高/门槛/分差。
-        "diagnostics": dict(knowledge.get("diagnostics") or {}),
+        "diagnostics": clean_metadata(diagnostics)
+        if isinstance(diagnostics, dict) else {},
     }

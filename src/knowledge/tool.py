@@ -13,6 +13,12 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, Optional
 
+from src.common.knowledge_value import (
+    clean_knowledge_hit, judged_count_or_zero, judged_identity_or_empty,
+    judged_text_or_empty,
+)
+from src.common.upgrade_value import judged_flag
+
 from .documents import KnowledgeScope, get_knowledge_service
 from .embedding import EmbeddingUnavailableError
 
@@ -29,8 +35,8 @@ def _tool_scope(
     服务端校验）；只给 Space 时看该 Space 内共享条目。绑定
     runtime/memory Space 上下文时以绑定为准（见 _resolve_context）。
     """
-    owner = str(owner_account_id or "").strip()
-    space = None if space_id is None else str(space_id).strip()
+    owner = judged_identity_or_empty(owner_account_id)
+    space = None if space_id is None else judged_identity_or_empty(space_id)
     if owner:
         return KnowledgeScope(
             principal=owner,
@@ -69,7 +75,7 @@ def _resolve_context(
     actor 是 Principal 时 owner 以其为准。无绑定时显式参数口径
     不变（直接调用方须已在上游校验）。
     """
-    owner = str(owner_account_id or "").strip() or None
+    owner = judged_identity_or_empty(owner_account_id) or None
     try:
         from src.ai.runtime_scope import GLOBAL_SPACE, Principal, current_scope
 
@@ -86,12 +92,13 @@ def _resolve_context(
     try:
         from src.kernels.memory import current_memory_space_id
 
-        memory_space = str(current_memory_space_id() or "").strip()
+        memory_space = judged_identity_or_empty(current_memory_space_id())
     except Exception:  # noqa: BLE001
         memory_space = ""
     if memory_space:
         return owner, memory_space
-    return owner, space_id
+    return owner, (None if space_id is None
+                   else judged_identity_or_empty(space_id))
 
 
 class KnowledgeSearchUnavailable(RuntimeError):
@@ -112,14 +119,17 @@ def knowledge_ingest_text(
     When embeddings are not configured the result is ``available=False``
     with the honest reason -- nothing is silently dropped or faked.
     """
-    clean_text = (text or "").strip()
+    if not isinstance(text, str):
+        raise ValueError("knowledge_ingest_text requires non-empty text")
+    clean_text = text.strip()
     if not clean_text:
         raise ValueError("knowledge_ingest_text requires non-empty text")
     # 上限对齐 HTTP IngestRequest（knowledge sweep2）：工具面此前无界，
     # 模型一次调用可把任意大文本送进分块/嵌入。
     if len(clean_text) > 200_000:
         raise ValueError("knowledge_ingest_text text exceeds 200000 characters")
-    if title is not None and len(str(title)) > 128:
+    if title is not None and (not isinstance(title, str)
+                              or len(title) > 128):
         raise ValueError("knowledge_ingest_text title exceeds 128 characters")
 
     service = get_knowledge_service()
@@ -139,17 +149,20 @@ def knowledge_ingest_text(
     except EmbeddingUnavailableError as exc:
         return {
             "available": False,
-            "reason": str(exc),
+            "reason": judged_text_or_empty(str(exc))[:500],
             "document_id": None,
             "chunks": 0,
         }
+    if not isinstance(outcome, dict):
+        outcome = {}
     return {
         "available": True,
         "reason": None,
-        "document_id": outcome.get("document_id"),
-        "chunks": outcome.get("chunks"),
-        "vectors": outcome.get("vectors"),
-        "deduplicated": bool(outcome.get("deduplicated")),
+        "document_id": judged_identity_or_empty(
+            outcome.get("document_id")) or None,
+        "chunks": judged_count_or_zero(outcome.get("chunks")),
+        "vectors": judged_count_or_zero(outcome.get("vectors")),
+        "deduplicated": judged_flag(outcome.get("deduplicated")),
     }
 
 
@@ -166,7 +179,9 @@ def knowledge_search(
     and ``results``. When embeddings are not configured, ``available`` is
     ``False`` and ``results`` is empty -- never simulated content.
     """
-    clean_query = (query or "").strip()
+    if not isinstance(query, str):
+        raise ValueError("knowledge_search requires a non-empty query")
+    clean_query = query.strip()
     if not clean_query:
         raise ValueError("knowledge_search requires a non-empty query")
     if len(clean_query) > 8000:
@@ -191,29 +206,23 @@ def knowledge_search(
     except EmbeddingUnavailableError as exc:
         return {
             "available": False,
-            "reason": str(exc),
+            "reason": judged_text_or_empty(str(exc))[:500],
             "query": clean_query,
             "results": [],
             "count": 0,
         }
 
+    if not isinstance(found, dict):
+        found = {}
+    raw_hits = found.get("hits")
+    results = [clean_knowledge_hit(hit) for hit in raw_hits[:100]
+               if isinstance(hit, dict)] if isinstance(raw_hits, list) else []
     return {
         "available": True,
         "reason": None,
         "query": clean_query,
-        "results": [
-            {
-                "chunk_id": hit.get("doc_id"),
-                "document_id": (hit.get("metadata") or {}).get(
-                    "document_id", hit.get("doc_id")
-                ),
-                "score": hit.get("score"),
-                "text": hit.get("text"),
-                "metadata": hit.get("metadata", {}),
-            }
-            for hit in found.get("hits", [])
-        ],
-        "count": found.get("count", 0),
+        "results": results,
+        "count": judged_count_or_zero(found.get("count")) or len(results),
     }
 
 

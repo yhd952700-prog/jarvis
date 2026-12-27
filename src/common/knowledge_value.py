@@ -26,6 +26,12 @@ __all__ = [
     "judged_text_or_empty",
     "judged_confidence",
     "judged_db_flag",
+    "judged_identity_or_empty",
+    "judged_score_or_none",
+    "judged_count_or_zero",
+    "judged_qualified_indices",
+    "clean_knowledge_source",
+    "clean_knowledge_hit",
 ]
 _SENSITIVE = {
     "token",
@@ -172,3 +178,73 @@ def judged_confidence(value: Any) -> float:
 def judged_db_flag(value: Any) -> bool:
     """DB 旗标只认真 True 或整数 1；"false"/"true"/2/容器 False。"""
     return value is True or (type(value) is int and value == 1)
+
+
+def judged_identity_or_empty(value: Any, cap: int = 256) -> str:
+    """身份/空间只认真文本有界，容器/数字读空（不铸 repr 命名空间）。"""
+    text = judged_text_or_empty(value)
+    return text[:cap] if len(text) <= cap else ""
+
+
+def judged_score_or_none(value: Any) -> Optional[float]:
+    """分数只认真有限数，bool/NaN/inf/串/容器读 None。"""
+    import math
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
+def judged_count_or_zero(value: Any, cap: int = 1000000) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 0
+    return value if 0 <= value <= cap else 0
+
+
+def judged_qualified_indices(value: Any, total: int) -> list:
+    """合格下标只认 list 真 int 且在界内；负数/越界/bool/裸串丢弃。"""
+    if not isinstance(value, list):
+        return []
+    out = []
+    for item in value[:100]:
+        if type(item) is int and 0 <= item < total and item not in out:
+            out.append(item)
+    return out
+
+
+def clean_knowledge_source(hit: Any, preview_chars: int = 200) -> dict:
+    """引用投影判定：容器 id/文本/score/index 绝不 repr 骑行。"""
+    if not isinstance(hit, dict):
+        hit = {}
+    metadata = hit.get("metadata") if isinstance(hit.get("metadata"), dict) else {}
+    chunk_id = judged_identity_or_empty(hit.get("doc_id")) or judged_identity_or_empty(hit.get("chunk_id"))
+    document_id = judged_identity_or_empty(metadata.get("document_id")) or judged_identity_or_empty(hit.get("document_id")) \
+        or chunk_id.split("#", 1)[0]
+    index = metadata.get("chunk_index", hit.get("chunk_index"))
+    text = hit.get("text") if isinstance(hit.get("text"), str) else (hit.get("snippet") if isinstance(hit.get("snippet"), str) else "")
+    snippet = text if len(text) <= preview_chars else \
+        text[:preview_chars].rstrip() + "…"
+    return {
+        "document_id": document_id,
+        "chunk_id": chunk_id,
+        "chunk_index": index if type(index) is int and 0 <= index <= 1000000 else None,
+        "score": judged_score_or_none(hit.get("score")),
+        "snippet": snippet,
+    }
+
+
+def clean_knowledge_hit(hit: Any) -> dict:
+    """工具面命中判定：文本/id/score 真形，metadata 敏感键剥离。"""
+    if not isinstance(hit, dict):
+        return {}
+    metadata = hit.get("metadata")
+    clean_meta = clean_metadata(metadata) if isinstance(metadata, dict) else {}
+    doc_id = judged_identity_or_empty(hit.get("doc_id")) or None
+    return {
+        "chunk_id": doc_id,
+        "document_id": judged_identity_or_empty(
+            clean_meta.get("document_id")) or doc_id,
+        "score": judged_score_or_none(hit.get("score")),
+        "text": hit.get("text") if isinstance(hit.get("text"), str) else "",
+        "metadata": clean_meta,
+    }
