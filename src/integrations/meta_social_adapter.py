@@ -176,7 +176,7 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
 
     def _request(self, method: str, path: str,
                  data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        import httpx
+        from src.common.http_client import httpx_client
 
         # 先解 token：未接通时让本适配器的人话报错（指路保管箱）先于
         # 中央凭据预检的通用文案触发。
@@ -190,7 +190,7 @@ class MetaSocialAdapter(BaseIntegrationAdapter):
         kwargs: Dict[str, Any] = {"timeout": float(self.config.timeout), "trust_env": False}
         if self._transport is not None:
             kwargs["transport"] = self._transport
-        with httpx.Client(**kwargs) as client:
+        with httpx_client(kwargs.pop('transport', None), **kwargs) as client:
             resp = client.request(method, url, data=payload)
         self._log_response(method, url, resp.status_code, resp.text[:500])
         try:

@@ -768,7 +768,7 @@ def fetch_telegram_updates(
     tok = token if token is not None else _env("JARVIS_TELEGRAM_BOT_TOKEN")
     if not tok:
         raise ChannelNotConfiguredError("Telegram Bot Token 还没配，无法拉取更新。")
-    import httpx
+    from src.common.http_client import httpx_client
 
     payload: dict[str, Any] = {"timeout": int(timeout), "limit": int(limit)}
     if offset is not None:
@@ -776,7 +776,7 @@ def fetch_telegram_updates(
     if allowed_updates:
         payload["allowed_updates"] = list(allowed_updates)
     url = f"https://api.telegram.org/bot{quote_segment(tok)}/getUpdates"
-    with httpx.Client(timeout=float(timeout) + 15.0) as client:
+    with httpx_client(timeout=float(timeout) + 15.0) as client:
         resp = client.post(url, json=payload)
     resp.raise_for_status()
     data = resp.json()
@@ -1066,10 +1066,10 @@ class TelegramBotSender:
             raise ChannelNotConfiguredError("Telegram Bot Token 还没配，无法发消息。")
 
     def _post(self, method: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-        import httpx
+        from src.common.http_client import httpx_client
 
         url = f"https://api.telegram.org/bot{quote_segment(self._token)}/{quote_segment(method)}"
-        with httpx.Client(timeout=15.0) as client:
+        with httpx_client(timeout=15.0) as client:
             resp = client.post(url, json=payload)
         resp.raise_for_status()
         data = resp.json()
@@ -1132,13 +1132,13 @@ class TwilioWhatsAppSender:
             raise ChannelNotConfiguredError("Twilio 账号信息还没配齐，无法发消息。")
 
     def _post_message(self, data: Dict[str, Any]) -> Dict[str, Any]:
-        import httpx
+        from src.common.http_client import httpx_client
 
         url = f"https://api.twilio.com/2010-04-01/Accounts/{quote_segment(self._sid)}/Messages.json"
         # post 必须在 with 内：client 关闭后 post 必抛 RuntimeError
         # （旧缩进错位把 post 放在 with 外，WhatsApp 外发全线必崩，
         # FakeClient 不查关闭态所以测绿掩盖，2026-12-26 负测实证）。
-        with httpx.Client(timeout=15.0, auth=(self._sid, self._token)) as client:
+        with httpx_client(timeout=15.0, auth=(self._sid, self._token)) as client:
             resp = client.post(url, data=data)
         resp.raise_for_status()
         return resp.json()

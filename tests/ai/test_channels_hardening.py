@@ -437,8 +437,9 @@ class _FakeHTTPXClient:
 
     instances = []
 
-    def __init__(self, timeout=None):
+    def __init__(self, timeout=None, **kwargs):
         self.timeout = timeout
+        self.kwargs = kwargs
         self.posts = []
         _FakeHTTPXClient.instances.append(self)
 

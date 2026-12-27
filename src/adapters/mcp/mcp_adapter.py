@@ -485,7 +485,10 @@ class MCPAdapter:
             return None
         timeout = min(float(config.timeout or 30.0), 5.0)
         try:
-            response = httpx.get(
+            from src.common.http_client import http_request
+
+            response = http_request(
+                "GET",
                 config.url,
                 headers=config.headers,
                 timeout=timeout,
@@ -497,7 +500,8 @@ class MCPAdapter:
             # 与目标服务无关；探针只读状态码，改直连（trust_env=False）再试一次。
             # 注意 InvalidURL 不是 HTTPError 的子类，下面两个 except 接不住它。
             try:
-                response = httpx.get(
+                response = http_request(
+                    "GET",
                     config.url,
                     headers=config.headers,
                     timeout=timeout,

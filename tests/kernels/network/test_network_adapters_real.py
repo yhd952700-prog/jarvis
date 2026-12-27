@@ -42,9 +42,10 @@ def _direct_http_no_proxy(monkeypatch):
     """
     _orig = httpx.Client
 
-    def _client(*args, **kwargs):
-        kwargs.setdefault("trust_env", False)
-        return _orig(*args, **kwargs)
+    class _client(_orig):
+        def __init__(self, *args, **kwargs):
+            kwargs.setdefault("trust_env", False)
+            super().__init__(*args, **kwargs)
 
     monkeypatch.setattr(httpx, "Client", _client)
 

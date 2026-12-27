@@ -27,7 +27,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-import httpx
 from PIL import Image, ImageDraw, ImageFont
 
 from src.common.engines import data_dir
@@ -141,7 +140,10 @@ def _pollinations_image(
     resp = None
     request_exc = None
     try:
-        resp = httpx.get(
+        from src.common.http_client import http_request
+
+        resp = http_request(
+            "GET",
             POLLINATIONS_URL.format(prompt=urllib.parse.quote(prompt, safe="")),
             params=params,
             timeout=POLLINATIONS_TIMEOUT,

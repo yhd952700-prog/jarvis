@@ -453,9 +453,11 @@ class WebhookDeliveryStore:
             url, context="Webhook 投递",
             has_credential=any(
                 "signature" in str(name).lower() for name in headers))
-        import httpx
-        return httpx.post(url, content=content, headers=headers,
-                          timeout=10.0, follow_redirects=False)
+        from src.common.http_client import http_request
+
+        return http_request("POST", url, content=content,
+                            headers=headers, timeout=10.0,
+                            follow_redirects=False)
 
     def _mark(self, delivery_id: int, status: str, attempts: int,
               error: str) -> None:

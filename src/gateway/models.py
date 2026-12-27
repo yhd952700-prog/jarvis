@@ -896,13 +896,15 @@ def _guard_probe_target(cfg: Dict[str, Any]) -> None:
         return
     before = _resolve_addresses(url)
     try:
-        import httpx
+        import httpx  # noqa: F401  (availability probe)
     except ImportError:  # pragma: no cover - httpx is an openai dependency
         logger.warning("httpx unavailable; redirect/DNS preflight skipped for %s", url)
         return
     try:
-        with httpx.Client(
-            timeout=httpx.Timeout(5.0),
+        from src.common.http_client import httpx_client
+
+        with httpx_client(
+            timeout=5.0,
             follow_redirects=False,
             trust_env=False,
         ) as client:

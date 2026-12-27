@@ -230,10 +230,12 @@ class XClient:
     def _get(self, path: str, params: Dict[str, str]) -> Dict[str, Any]:
         headers = {"Authorization": f"Bearer {self._token}"}
         try:
-            with httpx.Client(
+            from src.common.http_client import httpx_client
+
+            with httpx_client(
+                self._transport,
                 base_url=API_BASE,
                 headers=headers,
-                transport=self._transport,
                 timeout=self._timeout,
             ) as client:
                 response = client.get(path, params=params)

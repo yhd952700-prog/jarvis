@@ -285,7 +285,13 @@ class HTTPAdapter(ProtocolAdapter):
     def __init__(self, config: AdapterConfig):
         super().__init__(config)
         # Timeout is configurable via config.config["timeout"] (seconds).
-        self._timeout = float(config.config.get("timeout", 5.0))
+        from src.common.http_value import http_timeout_or_raise
+
+        try:
+            self._timeout = http_timeout_or_raise(
+                config.config.get("timeout", 5.0))
+        except (ValueError, TypeError):
+            self._timeout = 5.0
         # ``httpx`` is imported lazily and the client is built on first send.
         # A top-level ``import httpx`` made *the whole kernel* unimportable
         # when the dependency was missing, even for callers that only ever
@@ -298,13 +304,15 @@ class HTTPAdapter(ProtocolAdapter):
         """Build (once) and return the underlying httpx client."""
         if self._client is None:
             try:
-                import httpx  # noqa: PLC0415  (lazy by design, see above)
+                import httpx  # noqa: F401,PLC0415  (availability probe, lazy by design)
             except ImportError as exc:  # pragma: no cover - env dependent
                 raise RuntimeError(
                     "HTTPAdapter requires the 'httpx' package (declared in "
                     "requirements.txt); install it or route over another adapter"
                 ) from exc
-            self._client = httpx.Client(timeout=self._timeout)
+            from src.common.http_client import httpx_client
+
+            self._client = httpx_client(timeout=self._timeout)
         return self._client
 
     def send(self, message: Message) -> bool:

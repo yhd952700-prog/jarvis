@@ -83,18 +83,37 @@ def httpx_client(
     timeout: float = 20.0,
     follow_redirects: bool = False,
     trust_env: bool = True,
+    base_url: Any = None,
+    headers: Any = None,
+    auth: Any = None,
 ):
     import httpx
 
+    from src.common.http_value import (
+        http_auth_or_raise,
+        http_headers_or_raise,
+        http_timeout_or_raise,
+        http_transport_or_raise,
+        http_url_or_raise,
+    )
+
     kwargs: Dict[str, Any] = {
-        "timeout": timeout,
+        # 超时形状判定归 http_value：None 无限挂、NaN/负数/bool
+        # 此前照收（httpx-check 实证）。
+        "timeout": http_timeout_or_raise(timeout),
         # 旗标只认真 True：「false」真值此前照样跟随重定向/读
         # 环境代理（redirect-check-b 实证）。
         "follow_redirects": follow_redirects is True,
         "trust_env": trust_env is True,
     }
     if transport is not None:
-        kwargs["transport"] = transport
+        kwargs["transport"] = http_transport_or_raise(transport)
+    if base_url is not None:
+        kwargs["base_url"] = http_url_or_raise(base_url)
+    if headers is not None:
+        kwargs["headers"] = http_headers_or_raise(headers)
+    if auth is not None:
+        kwargs["auth"] = http_auth_or_raise(auth)
     try:
         return _credential_safe_client_class()(**kwargs)
     except httpx.InvalidURL:
@@ -109,11 +128,16 @@ def httpx_client(
 
 
 def _request_kwargs(headers, params, json, data, files, content):
+    from src.common.http_value import (
+        http_headers_or_raise,
+        http_params_or_raise,
+    )
+
     kwargs: Dict[str, Any] = {}
     if headers:
-        kwargs["headers"] = headers
+        kwargs["headers"] = http_headers_or_raise(headers)
     if params is not None:
-        kwargs["params"] = params
+        kwargs["params"] = http_params_or_raise(params)
     if json is not None:
         kwargs["json"] = json
     if data is not None:
@@ -121,8 +145,31 @@ def _request_kwargs(headers, params, json, data, files, content):
     if files is not None:
         kwargs["files"] = files
     if content is not None:
+        if not isinstance(content, (bytes, bytearray, str)):
+            raise TypeError("invalid http content")
         kwargs["content"] = content
+    if data is not None and not isinstance(
+            data, (dict, list, tuple, str, bytes, bytearray)):
+        raise TypeError("invalid http data")
+    if json is not None:
+        _reject_nonfinite_json(json)
     return kwargs
+
+
+def _reject_nonfinite_json(value, _depth=0):
+    """json 载荷 NaN/inf 预判（httpx 迟抛且文案含载荷面）。"""
+    import math
+
+    if _depth > 100:
+        raise ValueError("http json payload too deep")
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError("http json payload must be finite")
+    if isinstance(value, dict):
+        for item in value.values():
+            _reject_nonfinite_json(item, _depth + 1)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            _reject_nonfinite_json(item, _depth + 1)
 
 
 def http_request(
@@ -149,6 +196,13 @@ def http_request(
     ``raise_for_status()`` 或查 ``status_code``；传输失败原样
     抛出，由调用方 fail-closed 翻译。
     """
+    from src.common.http_value import (
+        http_method_or_raise,
+        http_url_or_raise,
+    )
+
+    method = http_method_or_raise(method)
+    url = http_url_or_raise(url)
     kwargs = _request_kwargs(headers, params, json, data, files, content)
     with httpx_client(
         transport,
@@ -246,6 +300,13 @@ def http_stream(
     产出；调用方必须 ``close()``（或用上下文管理器），连接确定性
     归还。传输失败在打开时原样抛出，由调用方 fail-closed 翻译。
     """
+    from src.common.http_value import (
+        http_method_or_raise,
+        http_url_or_raise,
+    )
+
+    method = http_method_or_raise(method)
+    url = http_url_or_raise(url)
     kwargs = _request_kwargs(headers, params, json, data, files, content)
     client = httpx_client(
         transport,
