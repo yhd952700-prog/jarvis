@@ -55,6 +55,7 @@ from src.common.identity_value import (
     account_row_text_or_default, identity_text_or_empty,
     permissions_or_empty)
 from src.common.key_value import judged_integrity_key
+from src.common.migration_value import superior_flag
 from src.common.invite_value import (
     account_count_or_zero, activation_attempts_stored,
     activation_expires_or_none, activation_hash_or_empty,
@@ -344,7 +345,7 @@ CREATE TABLE IF NOT EXISTS account_tree (
     depth                    INTEGER NOT NULL DEFAULT 0,
     root_id                  TEXT NOT NULL DEFAULT '',
     permissions              TEXT NOT NULL DEFAULT '[]',
-    allow_superior_key_use   INTEGER NOT NULL DEFAULT 1,
+    allow_superior_key_use   INTEGER NOT NULL DEFAULT 0,
     key_auth_source          TEXT NOT NULL DEFAULT '',
     status                   TEXT NOT NULL DEFAULT 'active',
     security_epoch           INTEGER NOT NULL DEFAULT 0,
@@ -404,8 +405,8 @@ def _judged_status(value: Any) -> str:
 
 
 def _coerce_bool_int(raw: Any) -> int:
-    # Only a real True / integer 1 is on; "false" must not read on.
-    return 1 if raw is True or (type(raw) is int and raw == 1) else 0
+    # shadow-check: delegate to the sole authority (migration_value).
+    return 1 if superior_flag(raw) else 0
 
 
 def _canonical_account(record: Dict[str, Any]) -> str:
@@ -429,7 +430,7 @@ def _canonical_account(record: Dict[str, Any]) -> str:
             permissions_or_empty(record.get(FIELD_PERMISSIONS))
         ),
         FIELD_ALLOW_SUPERIOR_KEY_USE: bool(_coerce_bool_int(
-            record.get(FIELD_ALLOW_SUPERIOR_KEY_USE, True))),
+            record.get(FIELD_ALLOW_SUPERIOR_KEY_USE))),
         FIELD_KEY_AUTH_SOURCE: account_row_text_or_default(
             record.get(FIELD_KEY_AUTH_SOURCE)),
         FIELD_ACCOUNT_STATUS: _judged_status(
@@ -694,7 +695,7 @@ def _normalize_account_record(record: Dict[str, Any]) -> Dict[str, Any]:
             permissions_or_empty(record.get(FIELD_PERMISSIONS))
         ),
         FIELD_ALLOW_SUPERIOR_KEY_USE: bool(_coerce_bool_int(
-            record.get(FIELD_ALLOW_SUPERIOR_KEY_USE, True))),
+            record.get(FIELD_ALLOW_SUPERIOR_KEY_USE))),
         FIELD_KEY_AUTH_SOURCE: account_row_text_or_default(
             record.get(FIELD_KEY_AUTH_SOURCE), "created_default"),
         FIELD_ACCOUNT_STATUS: _judged_status(
@@ -1524,7 +1525,9 @@ class SqliteHumanIdentityStore:
                     FIELD_DEPTH: row["depth"],
                     FIELD_ROOT_ID: row["root_id"],
                     FIELD_PERMISSIONS: _decode_permissions(row["permissions"]),
-                    FIELD_ALLOW_SUPERIOR_KEY_USE: bool(row["allow_superior_key_use"]),
+                    # shadow-check: raw cell to judged normalize; bool() flipped
+                    # stored 'false' text to True before judging.
+                    FIELD_ALLOW_SUPERIOR_KEY_USE: row["allow_superior_key_use"],
                     FIELD_KEY_AUTH_SOURCE: row["key_auth_source"],
                     FIELD_ACCOUNT_STATUS: row["status"],
                     FIELD_SECURITY_EPOCH: row["security_epoch"],

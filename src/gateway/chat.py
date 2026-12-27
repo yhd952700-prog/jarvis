@@ -424,16 +424,30 @@ def _history_principal_candidates(
     """历史主体候选：规范新键优先，存量影子键次之，根主体再回落旧键。
 
     principal 归一后拼键 (sweep3); 影子键 jarvis-human:{principal}-*
-    是归一前异拼写落盘行, 择优沿用不丢上下文, 新写不再产生."""
-    canonical = normalize_principal(principal)
+    是归一前异拼写落盘行, 择优沿用不丢上下文, 新写不再产生.
+
+    shadow-check: shapes judged like _session_key -- garbage session
+    minted repr keys (secret riding, evil hooks crashing), and a
+    garbage/blank principal fell back to the legacy global key,
+    reading root history. Only principal=None is the global view;
+    garbage yields no candidates (fail-closed)."""
+    from src.common.mutex_value import clean_key_part
+    judged_session = clean_key_part(session_id)
+    if not judged_session:
+        return []
+    if principal is None:
+        return [f"jarvis-{judged_session}"]
+    if type(principal) is not str:
+        return []
+    canonical = clean_key_part(normalize_principal(principal))
     if not canonical:
-        return [f"jarvis-{session_id}"]
-    primary = f"jarvis-{canonical}-{session_id}"
-    shadow = f"jarvis-{HUMAN_ID_PREFIX}{canonical}-{session_id}"
+        return []
+    primary = f"jarvis-{canonical}-{judged_session}"
+    shadow = f"jarvis-{HUMAN_ID_PREFIX}{canonical}-{judged_session}"
     candidates = [primary, shadow]
     if not _legacy_history_allowed(canonical):
         return candidates
-    legacy = f"jarvis-{session_id}"
+    legacy = f"jarvis-{judged_session}"
     if legacy not in candidates:
         candidates.append(legacy)
     return candidates
@@ -441,8 +455,10 @@ def _history_principal_candidates(
 
 def _resolve_history_principal(principal: Optional[str], session_id: str) -> str:
     """择优：已有旧数据时继续沿用它，避免升级后"接着聊"丢上下文。"""
-    store = get_conversation_store()
     candidates = _history_principal_candidates(principal, session_id)
+    if not candidates:
+        raise ValueError("invalid session id")
+    store = get_conversation_store()
     for candidate in candidates:
         if store.has_rows(candidate):
             return candidate
