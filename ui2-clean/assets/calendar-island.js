@@ -12894,9 +12894,11 @@ function pS({ snap: t, bridge: e }) {
     "input",
     {
       className: "set-sel jc-mw220 jc-ctl-h",
-      type: d || "text",
+      type: "text",
+      inputMode: d === "datetime-local" ? "numeric" : void 0,
+      lang: document.documentElement.lang || "zh-CN",
       "aria-label": f,
-      placeholder: f,
+      placeholder: d === "datetime-local" ? "2026-12-27 09:00" : f,
       value: s(u),
       onChange: (h) => o(u, h.target.value)
     }
@@ -12927,8 +12929,8 @@ function pS({ snap: t, bridge: e }) {
             onClick: () => e.onAct(
               "calCreate",
               s("title"),
-              s("start"),
-              s("end"),
+              s("start").trim().replace(" ", "T"),
+              s("end").trim().replace(" ", "T"),
               s("location")
             ),
             children: "新建日程"

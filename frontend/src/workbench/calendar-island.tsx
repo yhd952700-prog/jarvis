@@ -63,9 +63,12 @@ function CalendarControls({ snap, bridge }:
   const set = (k: string, value: string) => setVals({ ...vals, [k]: value });
   const inp = (k: string, ph: string, type?: string) => (
     <input className="set-sel jc-mw220 jc-ctl-h"
-      type={type || "text"} aria-label={ph} placeholder={ph} value={v(k)}
+      type="text" inputMode={type === "datetime-local" ? "numeric" : undefined}
+      lang={document.documentElement.lang || "zh-CN"} aria-label={ph}
+      placeholder={type === "datetime-local" ? "2026-12-27 09:00" : ph} value={v(k)}
       onChange={(e) => set(k, e.target.value)} />
   );
+  const normDt = (x: string) => x.trim().replace(" ", "T");
   const rows = (list: CalendarRow[] | undefined, empty: string,
     acts: (r: CalendarRow) => React.ReactNode) => (
     list && list.length ? list.map((r) => (
@@ -87,8 +90,8 @@ function CalendarControls({ snap, bridge }:
           {inp("end", "结束时间（可空）", "datetime-local")}
           {inp("location", "地点（可空）")}
           <button className="chip" disabled={!v("title").trim() || !v("start")}
-            onClick={() => bridge.onAct("calCreate", v("title"), v("start"),
-              v("end"), v("location"))}>
+            onClick={() => bridge.onAct("calCreate", v("title"), normDt(v("start")),
+              normDt(v("end")), v("location"))}>
             新建日程
           </button>
         </span>

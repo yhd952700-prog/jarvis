@@ -1989,6 +1989,16 @@ body.no-emp:has(#view-work.on) .roster-empty-note p,body.no-emp:has(#view-org.on
 .org-empty-chain span{padding:var(--sp-2) var(--sp-5);font-size:var(--fs-15)}
 .org-empty-guide p{margin:0;font-size:var(--fs-15)}
 .org-empty-guide .btn-p{min-height:var(--ctl-lg);padding:0 var(--sp-8)}
+/*beauty6-b95 dedup roster/work/calendar-lang*/
+body.no-emp:not(.mobile):has(.view.on:not(#view-chat)) .roster-empty-note{min-height:0;padding:var(--sp-4);justify-content:flex-start}
+body.no-emp:not(.mobile):has(.view.on:not(#view-chat)) .roster-empty-note .roster-empty-brand{display:none}
+body.no-emp:not(.mobile):has(.view.on:not(#view-chat)) .roster-empty-note p{display:none}
+body.no-emp:not(.mobile):has(.view.on:not(#view-chat)) .roster-empty-note b{margin:0}
+#workTasksIsland:has(.empty-state)>p.sub{display:none}
+#phWorkTasksIsland:has(.empty-state)>p.sub{display:none}
+#workTasksIsland:has(.empty-state) .work-form{display:none}
+#phWorkTasksIsland:has(.empty-state) .work-form{display:none}
+body.no-emp:not(.mobile):has(#view-work.on) .roster-empty-note,body.no-emp:not(.mobile):has(#view-org.on) .roster-empty-note{display:none}
 </style><script>
 /*__JARVIS_ISLANDS_START__
 __JARVIS_ISLANDS_END__*/
