@@ -43,8 +43,8 @@ from .policy import admin_claim_ok, require_bearer_payload, require_human_princi
 from .space_guard import require_space_context
 from src.kernels._crosscutting import bind_request_principal
 from src.common.plugin_value import (
-    capabilities_or_empty, label_or_empty, scope_or_none,
-    text_or_empty, true_flag,
+    capabilities_or_empty, label_or_empty, plugin_list_plan_or_none,
+    scope_or_none, text_or_empty, true_flag,
 )
 from src.kernels.plugin import PluginStatus, get_plugin_registry
 
@@ -131,11 +131,17 @@ def list_plugins(
             ],
         },
     )
+    judged_plan = plugin_list_plan_or_none(plan, len(all_plugins))
+    if judged_plan is None:
+        raise HTTPException(
+            status_code=503,
+            detail="插件列表判定不可用，本次操作没有完成。请稍后重试。")
     return {
-        "total": plan["total"],
-        "active": plan["active"],
-        "plugins": [all_plugins[i] for i in plan["visible_indices"]],
-        "hidden": plan["hidden"],
+        "total": judged_plan["total"],
+        "active": judged_plan["active"],
+        "plugins": [all_plugins[i]
+                    for i in judged_plan["visible_indices"]],
+        "hidden": judged_plan["hidden"],
     }
 
 

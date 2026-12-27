@@ -182,3 +182,65 @@ def vault_ref_or_none(value: Any) -> Optional[Any]:
         refs = [_one(item) for item in list(value)[:8]]
         return refs if all(ref is not None for ref in refs) else None
     return None
+
+
+# --- plugin list dual-engine adapter judgement (plugin-check-d) ---
+# Envelope/build/unwrap/client/sidecar/judge shapes for the
+# plugin-list visibility core; delegates failure_value, no copy.
+
+def judged_plugin_space(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_plugin_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_plugin_params(value: Any) -> Optional[dict]:
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def plugin_error_parts(error: Any, fallback: str) -> dict:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = fallback
+    return parts
+
+
+def plugin_list_plan_or_none(value: Any, count: Any) -> Optional[dict]:
+    """TS plugin-list verdict refill judgement; garbage reads None.
+
+    Only the shape the TS core really emits crosses: visible
+    indices are true ints in range, unique, total is their count,
+    hidden is the remainder, active is a true count within total.
+    A negative index must never wrap, counts must never lie.
+    """
+    if not isinstance(value, dict):
+        return None
+    if not isinstance(count, int) or isinstance(count, bool) \
+            or count < 0:
+        return None
+    indices = value.get("visible_indices")
+    if not isinstance(indices, list) or len(indices) > count:
+        return None
+    seen = set()
+    for index in indices:
+        if not isinstance(index, int) or isinstance(index, bool) \
+                or index < 0 or index >= count or index in seen:
+            return None
+        seen.add(index)
+    total = value.get("total")
+    active = value.get("active")
+    hidden = value.get("hidden")
+    for number in (total, active, hidden):
+        if not isinstance(number, int) or isinstance(number, bool):
+            return None
+    if total != len(indices) or hidden != count - len(indices) \
+            or active < 0 or active > total:
+        return None
+    return {"visible_indices": list(indices), "total": total,
+            "active": active, "hidden": hidden}
