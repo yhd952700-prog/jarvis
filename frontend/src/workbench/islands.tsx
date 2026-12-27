@@ -112,6 +112,7 @@ function Roster({ snap, bridge }: { snap: RosterSnapshot; bridge: Bridge }) {
     if (!snap.total && !snap.query)
       return (
         <div className="roster-empty-note">
+          <div className="roster-empty-welcome"><b>欢迎来到贾维斯</b></div>
           <BrandAnchor className="roster-empty-brand" />
           <b>还没有员工</b>
           <p>创建第一位员工后，他会出现在这里。</p>

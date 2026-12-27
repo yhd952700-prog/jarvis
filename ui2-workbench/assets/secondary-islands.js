@@ -26432,7 +26432,8 @@ function CA({ snap: e, bridge: t }) {
         /* @__PURE__ */ i.jsxs("div", { className: "jc-connect-actions", children: [
           /* @__PURE__ */ i.jsx("button", { className: "chip disc-btn", disabled: s || !b.type, title: b.type ? void 0 : "先选供应商", onClick: () => void j(), children: n === "discovering" ? "正在查询可用模型…" : "获取可用模型" }),
           /* @__PURE__ */ i.jsx("button", { className: "btn-p jc-connect-go", disabled: s || !b.type, title: b.type ? void 0 : "先选供应商", onClick: () => void M(), children: n === "submitting" ? "连接中…" : "连接" })
-        ] })
+        ] }),
+        !b.type && /* @__PURE__ */ i.jsx("div", { className: "field-hint jc-connect-hint", children: "先选供应商，再粘贴 Key，按钮就能点了。" })
       ] }),
       S && /* @__PURE__ */ i.jsx("div", { className: "jc-connect-disc", children: S.error ? /* @__PURE__ */ i.jsx("div", { className: "mh-err", role: "alert", children: S.error }) : S.note ? /* @__PURE__ */ i.jsx("div", { className: "mh-note", children: S.note }) : S.models.map((A) => /* @__PURE__ */ i.jsx(
         "button",

@@ -550,22 +550,7 @@
   }
 
 
-  /* ===== Rakazo 前端移植（2026-12-19，Hughes 五家前端移植令）=====
-     来源：Rakazo commit 1cf4ae3349e602973d8212eb30edb941a26698b3，
-     Apache License 2.0（上游 LICENSE / NOTICE；归属见仓库 NOTICE.md）。
-     移植三件自包含逻辑，替换 JARVIS 手搓实现，保留 JARVIS 外观/吉祥物：
-     ① textDirection ← packages/chat-ui/src/text-direction.ts
-        （逻辑逐字，仅剥 TS 类型；气泡原无 dir，RTL 多数脚本被 LTR 排版）
-     ② copyText ← packages/ui-web/src/copy-text.ts 的 writeClipboard /
-        copyBySelection（剥 React useCopyText hook 与 Rakazo 桌面桥——
-        JARVIS 无此桥；原两处裸 navigator.clipboard 在 http/file://
-        无 Clipboard API 时静默失败甚至误报已复制）
-     ③ tableCsv ← packages/chat-ui/src/table-utils.ts 的 tableToCsv /
-        neutralizeFormula（原用量 CSV 手拼 join(",") 只转义 name 一列、
-        无公式注入中和；cell 增加 String(value ?? "") 适配数字/布尔列，
-        其余逐字。hast 提取/排序/列宽未移植：JARVIS 无 markdown 表格渲染）
-     React 组件（chat-ui markdown.web / ui-web shadcn / page-kit /
-     apps/mobile RN）不硬塞单文件，见移植报告「只学形态」清单。 */
+  /* Rakazo 移植 1cf4ae33 Apache-2.0 NOTICE.md: textDirection/copyText/tableCsv */
 
   /* ① text-direction.ts：Hebrew, Arabic and the other right-to-left
      scripts, with their presentation forms. */
@@ -673,19 +658,7 @@
     })).join("\n");
   }
 
-  /* ── OpenMausBot 移植组件逻辑（Apache-2.0）──────────────────────
-     来源：OpenMausBot（github.com/milind-soni/OpenMausBot）commit
-     a6a2b8b4fdf373ea6032f90d59f5c62b00feaa11，LICENSE 为 Apache
-     License 2.0，Copyright 2026 Milind Soni and OpenMausBot
-     contributors；enterprise/ 目录未读未用（其为专有许可，禁区）。
-     本节由上游 TypeScript 逐函数适配为本文件 JS（去类型、去 React
-     hook 包装），算法与常量保持上游原值；JARVIS 外观/吉祥物不变。
-     上游文件：src/lib/picker-placement.ts（锚点菜单定位）、
-     src/lib/menu-keys.ts（菜单打字跳转）、src/lib/bottom-follow.ts
-     （聊天贴底跟随，React 的 useBottomFollowResize 未移植——本页
-     全量重渲无独立 transcript 节点可观察，改由重渲前后捕获跟随态）、
-     src/lib/bot-unread.ts（未读计数/标题徽标）。
-     许可证全文见仓库 NOTICE.md 的 OpenMausBot 条目。 */
+  /* OpenMausBot 移植 a6a2b8b4 Apache-2.0 (c)2026 Milind Soni; enterprise/ 未用 */
 
   /* picker-placement：锚点菜单定位——按锚点所在半屏选左右对齐边、
      下方放不下且上方更宽敞时翻到上方、宽高钳进视口并给 maxHeight。 */

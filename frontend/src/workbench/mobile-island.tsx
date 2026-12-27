@@ -74,12 +74,12 @@ export function MobileFootView({ snap, bridge }: { snap: MobileSnapshot; bridge:
       </button>
       <button type="button" className="jc-bell" aria-label="通知" title="通知"
         onClick={(e) => { e.stopPropagation(); bridge.onBell(); }}>
-        <BellIcon />
+        <BellIcon /><span className="foot-lb">通知</span>
         <span className={"bdg" + (snap.unread > 0 ? " on" : "")}>
           {snap.unread > 99 ? "99+" : String(snap.unread)}</span>
       </button>
       <button type="button" className="apps-grid" aria-label="连接应用、技能、工具与聊天渠道" title="连接应用"
-        onClick={(e) => bridge.onApps(e.currentTarget)}><GridIcon /></button>
+        onClick={(e) => bridge.onApps(e.currentTarget)}><GridIcon /><span className="foot-lb">应用</span></button>
     </>
   );
 }

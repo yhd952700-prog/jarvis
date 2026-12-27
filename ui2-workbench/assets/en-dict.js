@@ -1436,6 +1436,7 @@ const e = {
   "先选一个空间再用生活工具。": "Select a Space first, then use life tools.",
   "先选一个空间再用这个工具。": "Select a Space first, then use this tool.",
   先选供应商: "Choose a provider first",
+  "先选供应商，再粘贴 Key，按钮就能点了。": "Choose a provider, paste your Key, then the button lights up.",
   先选择: "Select first",
   先选择一个空间: "Select a space first",
   先选择分享包文件: "Select share package file first",

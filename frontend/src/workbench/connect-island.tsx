@@ -545,6 +545,7 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
               {phase === "submitting" ? "连接中…" : "连接"}
             </button>
           </div>
+          {!key.type && <div className="field-hint jc-connect-hint">先选供应商，再粘贴 Key，按钮就能点了。</div>}
         </div>
         {disc && (
           <div className="jc-connect-disc">

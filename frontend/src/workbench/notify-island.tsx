@@ -61,7 +61,7 @@ export function NotifyBellView({ unread, bridge }: { unread: number; bridge: Not
   return (
     <button className="jc-bell" type="button" aria-label="通知" title="通知"
       onClick={(e) => { e.stopPropagation(); bridge.onBell(); }}>
-      <BellIcon />
+      <BellIcon /><span className="foot-lb">通知</span>
       <span className={"bdg" + (unread > 0 ? " on" : "")}>{unread > 99 ? "99+" : String(unread)}</span>
     </button>
   );
