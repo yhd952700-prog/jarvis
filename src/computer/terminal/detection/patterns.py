@@ -906,6 +906,45 @@ DANGEROUS_PATTERNS = [
     (_CMDPOS + r'yarn\s+' + _PKG_OPTS + r'(?:global\s+)?(?:uninstall|remove)\b', "package manager uninstall"),
     (_CMDPOS + r'pip(?:3)?\s+' + _PKG_OPTS + r'uninstall\b', "package manager uninstall"),
     (_CMDPOS + r'brew\s+' + _PKG_OPTS + r'(?:uninstall|remove|rm)\b', "package manager uninstall"),
+    # Linux system package managers: same uninstall-only philosophy as above
+    # (installs/updates/listings stay ungated); removing system software is
+    # state destruction outside the project (linux-check 2026-12-26).
+    (_CMDPOS + r'(?:apt|apt-get)\s+' + _PKG_OPTS + r'(?:remove|purge|autoremove)\b', "package manager uninstall (apt)"),
+    (_CMDPOS + r'(?:dnf|yum)\s+' + _PKG_OPTS + r'(?:remove|erase|autoremove)\b', "package manager uninstall (dnf/yum)"),
+    (_CMDPOS + r'zypper\s+' + _PKG_OPTS + r'(?:remove|rm)\b', "package manager uninstall (zypper)"),
+    (_CMDPOS + r'apk\s+' + _PKG_OPTS + r'del\b', "package manager uninstall (apk)"),
+    (_CMDPOS + r'snap\s+' + _PKG_OPTS + r'remove\b', "package manager uninstall (snap)"),
+    (_CMDPOS + r'flatpak\s+' + _PKG_OPTS + r'uninstall\b', "package manager uninstall (flatpak)"),
+    (_CMDPOS + r'dpkg\s+(?:[^;|&\n]*\s)?(?-i:-[a-zA-Z]*[rP][a-zA-Z]*\b)|dpkg\s+--(?:remove|purge)\b', "package manager uninstall (dpkg)"),
+    (_CMDPOS + r'pacman\s+(?:[^;|&\n]*\s)?(?-i:-[a-zA-Z]*R[a-zA-Z]*\b)', "package manager uninstall (pacman)"),
+    # Linux service/session administration analogues of the systemctl
+    # stop/restart rule above: `service x stop`, loginctl power/session
+    # kills, and raw D-Bus systemd Manager calls bypass the systemctl verb.
+    (_CMDPOS + r'service\s+\S+\s+(?:stop|restart)\b', "stop/restart system service (service)"),
+    (_CMDPOS + r'loginctl\s+(?:terminate-user|kill-user|terminate-session|kill-session|poweroff|reboot|halt|suspend|hibernate)\b', "loginctl session/power administration"),
+    (r'\b(?:dbus-send|busctl)\b[^;|&\n]*\b(?:StartUnit|StopUnit|RestartUnit|KillUnit|PowerOff|Reboot|Halt)\b', "systemd unit control via D-Bus"),
+    (_CMDPOS + r'journalctl\b[^;|&\n]*--(?:vacuum[\w-]*|rotate)\b', "delete/rotate system journal"),
+    (_CMDPOS + r'crontab\s+(?:[^;|&\n]*\s)?-r\b', "delete crontab"),
+    # Firewall/network/kernel state changes; read-only listings stay ungated.
+    (_CMDPOS + r'ip6?tables\b[^;|&\n]*\s(?-i:-[a-zA-Z]*[FADIPX][a-zA-Z]*\b)', "firewall rule change (iptables)"),
+    (_CMDPOS + r'nft\s+(?:flush|add|delete|insert|replace)\b', "firewall rule change (nft)"),
+    (_CMDPOS + r'ufw\s+(?:disable|allow|deny|reject|delete|reset)\b', "firewall change (ufw)"),
+    (_CMDPOS + r'firewall-cmd\b[^;|&\n]*--(?:add|remove|set|panic)-?[\w-]*\b|firewall-cmd\b[^;|&\n]*--reload\b', "firewall change (firewalld)"),
+    (_CMDPOS + r'mount\s+\S', "mount filesystem"),
+    (_CMDPOS + r'umount\s+\S', "unmount filesystem"),
+    (_CMDPOS + r'(?:modprobe|rmmod|insmod)\b', "kernel module load/unload"),
+    (_CMDPOS + r'sysctl\s+(?:-w\b|--write\b|[^;|&\n]*\b[\w.]+\s*=)', "write kernel parameter (sysctl)"),
+    (_CMDPOS + r'(?:swapoff|mkswap)\b', "disable/format swap"),
+    (_CMDPOS + r'ip\s+link\s+set\b[^;|&\n]*\bdown\b', "network link down"),
+    (_CMDPOS + r'ip\s+(?:addr|address|route|rule)\s+(?:add|del|delete|replace|flush)\b', "network address/route change"),
+    (_CMDPOS + r'nmcli\s+(?:con|connection)\s+(?:down|delete|modify|add)\b|nmcli\s+device\s+disconnect\b|nmcli\s+radio\s+(?:wifi\s+)?off\b', "network connection change (nmcli)"),
+    (_CMDPOS + r'(?:setenforce|aa-disable)\b|semanage\s+permissive\b', "disable mandatory access control"),
+    (_CMDPOS + r'setcap\b', "set file capabilities"),
+    # ln planting a pointer INTO system config (cron/systemd persistence);
+    # linking out of /etc stays safe, so the /etc operand must end the command.
+    (_CMDPOS + r'ln\s[^;|&\n]*\s["\']?(?:/etc/|/private/etc/)[^\s"\']*["\']?\s*(?:$|[;&|#\n])', "link a file into system config path"),
+    (_CMDPOS + r'kill\s+-(?:9|KILL|SIGKILL)\s+1\b', "force kill init (pid 1)"),
+    (_CMDPOS + r'killall\b', "kill processes by name (killall)"),
     # The hardline floor guards this machine only; powering off another one over ssh prompts. Not compiled:
     # SshRemotePowerMatcher (approval/detection/remote_power.py) runs the local power rules on the remote command.
     (r'ssh host poweroff', _SSH_REMOTE_POWER_DESCRIPTION),

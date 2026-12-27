@@ -29,8 +29,18 @@ import platformdirs
 
 
 def user_data_base() -> Path:
-    """当前平台用户数据基目录（不含应用名子目录）。"""
-    return Path(platformdirs.user_data_dir())
+    """当前平台用户数据基目录（不含应用名子目录）。
+
+    相对结果一律不采用：XDG 规范要求相对 ``XDG_DATA_HOME`` 忽略，
+    但旧版 platformdirs 会原样返回相对路径，数据落点随 cwd 漂移
+    （linux-check 2026-12-26 本机 4.2.0 实测）。非绝对结果在
+    Linux/POSIX 回退 ``~/.local/share``，其余平台回退 home 下
+    ``.local/share`` 同口径，绝不把相对路径交出去。
+    """
+    base = Path(platformdirs.user_data_dir())
+    if base.is_absolute():
+        return base
+    return Path.home() / ".local" / "share"
 
 
 def legacy_user_data_bases() -> Tuple[Path, ...]:

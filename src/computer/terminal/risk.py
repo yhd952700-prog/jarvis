@@ -51,7 +51,7 @@ _SENSITIVE_RES = (
                 r"(?:^|[\s'\"=])\.env(?:\.[\w-]+)?(?:\s|$|['\"])",
                 re.IGNORECASE),
      "credential/secret file access"),
-    (re.compile(r"\b(?:passwd|useradd|usermod|visudo)\b", re.IGNORECASE),
+    (re.compile(r"\b(?:passwd|useradd|usermod|userdel|groupadd|groupmod|groupdel|visudo)\b", re.IGNORECASE),
      "account/privilege administration"),
 )
 _SENSITIVE_WORDS = (
