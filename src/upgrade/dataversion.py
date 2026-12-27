@@ -26,6 +26,9 @@ from typing import Any, Dict, Optional
 from packaging.version import InvalidVersion, Version
 
 from src.common.atomic_write import atomic_write_text
+from src.common.version_value import (
+    judged_flag, judged_marker_text, judged_required_text,
+    judged_schema_version)
 
 from .errors import DataSchemaError
 
@@ -46,6 +49,16 @@ class DataSchemaState:
     version: int
     written_by: str
     updated_at: str
+
+    def __post_init__(self) -> None:
+        # 直构同判定：垃圾标记绝不照存（version_value 唯一权威）。
+        if self.schema not in _ACCEPTED_SCHEMA_NAMES:
+            raise ValueError(f"schema 无效：{self.schema!r}")
+        if judged_schema_version(self.version) is None:
+            raise ValueError(f"version 无效：{self.version!r}")
+        for name in ("written_by", "updated_at"):
+            if judged_marker_text(getattr(self, name)) is None:
+                raise ValueError(f"{name} 必须是文本")
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -82,14 +95,21 @@ def read_data_schema(data_dir: str | Path) -> Optional[DataSchemaState]:
             f"数据版本标记格式不正确（{path}）：schema 必须是 {_SCHEMA_NAME}"
             f"（或改名前旧名 {_LEGACY_SCHEMA_NAME}），实际为 {actual!r}"
         )
-    version = raw.get("version")
-    if not isinstance(version, int) or isinstance(version, bool) or version < 1:
-        raise DataSchemaError(f"数据版本标记中的 version 无效（{path}）：{version!r}")
+    version = judged_schema_version(raw.get("version"))
+    if version is None:
+        raise DataSchemaError(
+            f"数据版本标记中的 version 无效（{path}）：{raw.get('version')!r}")
+    written_by = judged_marker_text(raw.get("written_by"))
+    updated_at = judged_marker_text(raw.get("updated_at"))
+    if written_by is None or updated_at is None:
+        raise DataSchemaError(
+            f"数据版本标记字段格式不正确（{path}）："
+            "written_by/updated_at 必须是文本")
     return DataSchemaState(
         schema=_SCHEMA_NAME,
         version=version,
-        written_by=str(raw.get("written_by") or ""),
-        updated_at=str(raw.get("updated_at") or ""),
+        written_by=written_by,
+        updated_at=updated_at,
     )
 
 
@@ -100,12 +120,18 @@ def stamp_data_schema(
     schema_version: int = DATA_SCHEMA_VERSION,
 ) -> DataSchemaState:
     """升级成功后打标；版本号只增不减。"""
+    judged = judged_schema_version(schema_version)
+    writer = judged_required_text(app_version)
+    if judged is None or writer is None:
+        raise DataSchemaError(
+            f"数据版本标记参数无效：schema_version={schema_version!r}，"
+            f"app_version={app_version!r}")
     current = read_data_schema(data_dir)
-    version = max(current.version if current else 0, int(schema_version))
+    version = max(current.version if current else 0, judged)
     state = DataSchemaState(
         schema=_SCHEMA_NAME,
         version=version,
-        written_by=str(app_version),
+        written_by=writer,
         updated_at=datetime.now(timezone.utc)
         .replace(microsecond=0)
         .isoformat()
@@ -131,7 +157,14 @@ def target_data_schema(
     降级到这种旧包时保守按 schema 1 处理（守卫之前的数据格式）。
     """
     if release_schema is not None:
-        return int(release_schema)
+        judged = judged_schema_version(release_schema)
+        if judged is None:
+            raise DataSchemaError(
+                f"目标版本声明的数据 schema 版本无效：{release_schema!r}")
+        return judged
+    if not isinstance(current_version, str) or not isinstance(
+            release_version, str):
+        return 1
     try:
         if Version(current_version) > Version(release_version):
             return 1
@@ -147,15 +180,18 @@ def ensure_data_readable(
     allow_downgrade: bool = False,
 ) -> Optional[DataSchemaState]:
     """目标版本能否读取现有数据；不能则抛出需要显式确认的错误。"""
+    judged_target = judged_schema_version(target_schema)
+    if judged_target is None:
+        raise DataSchemaError(f"目标 schema 版本无效：{target_schema!r}")
     state = read_data_schema(data_dir)
-    if state is None or state.version <= target_schema:
+    if state is None or state.version <= judged_target:
         return state
-    if allow_downgrade:
+    if judged_flag(allow_downgrade):
         return state
     writer = state.written_by or "更高版本"
     raise DataSchemaError(
         f"数据目录已由更高版本写入（schema v{state.version}，写入者 {writer}），"
-        f"目标版本只支持 schema v{target_schema}。继续会让旧代码静默读取新数据"
+        f"目标版本只支持 schema v{judged_target}。继续会让旧代码静默读取新数据"
         "（典型表现：会话列表为空、新字段不可见），已拒绝升级。"
         "确认要降级请加 --allow-data-downgrade，并先备份数据目录。"
     )
