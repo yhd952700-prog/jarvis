@@ -177,8 +177,15 @@ def read_key_format_marker_strict(
         return None
     clean = _clean_marker(payload) if status == "ok" else None
     if clean is None:
+        schema = ""
+        if status == "ok" and type(payload) is dict:
+            raw_schema = payload.get("schema")
+            if isinstance(raw_schema, str) and raw_schema:
+                schema = "，标记 schema=" + "".join(
+                    ch for ch in raw_schema[:80]
+                    if ch.isprintable() and ch not in "\r\n")
         raise KeyFormatError(
-            f"数据格式标记存在但无法读取或解析（{path}）。"
+            f"数据格式标记存在但无法读取或解析（{path}{schema}）。"
             "请先恢复数据目录备份，或人工确认该文件后删除。")
     return clean
 

@@ -100,6 +100,7 @@ def spend_error_fact_message(exc: BaseException) -> str:
             return prefix
     return "conversion failed"
 
+
 def _count(value: Any) -> Optional[int]:
     if isinstance(value, bool) or not isinstance(value, int):
         return None

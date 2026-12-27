@@ -233,10 +233,10 @@ def _analyze(path: str) -> Dict[str, Any]:
                 hard_imports.add(mod)
     stdlib = getattr(sys, "stdlib_module_names", set())
     third_party = sorted(
-        {m for m in hard_imports if m not in stdlib and m not in ("plugins", "plugin_base")}
+        {m for m in hard_imports if m not in stdlib and m not in ("plugins", "plugin_base", "src")}
     )
     optional_imports = sorted(
-        {m for m in imports if m not in stdlib and m not in ("plugins", "plugin_base")}
+        {m for m in imports if m not in stdlib and m not in ("plugins", "plugin_base", "src")}
         - set(third_party)
     )
     network = sorted({m for m in imports if m in _NETWORK_MODULES})

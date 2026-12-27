@@ -2905,7 +2905,7 @@ def _resolve_output(out_path: str | Path | None) -> Path:
     return candidate
 
 
-_SUMMARY_SOURCE_RE = re.compile(r"^#\s*结论来源：(\S+)\s*$", re.MULTILINE)
+_SUMMARY_SOURCE_RE = re.compile(r"^#\s*结论来源[:：](\S+)\s*$", re.MULTILINE)
 
 #: 本机绝对路径（``C:\...`` / ``D:/...``）。前面紧贴字母时不算（排除 ``http://``）。
 _ABS_DRIVE_PATH_RE = re.compile(r"(?<![\w/])[A-Za-z]:[\\/][^\s\"'，,；;）)\]]*")

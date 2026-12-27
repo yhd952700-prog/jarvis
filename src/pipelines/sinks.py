@@ -475,7 +475,8 @@ class DatabaseSink(BaseSink):
                 )
             self._cursor = self._connection.cursor()
         except PipelineError:
-            self.close(); raise
+            self.close()
+            raise
         except Exception as e:
             self.close()
             raise PipelineError(

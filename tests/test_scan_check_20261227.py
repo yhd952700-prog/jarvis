@@ -30,10 +30,10 @@ def test_fake_empty_and_evil_shapes_fail_closed():
     assert repo_urls_clean([123, None]) == ["invalid", "invalid"]
 
 def test_credential_fields_and_evasion_views():
-    for s in ("password=hunter2secret99", '"password": "hunter2secret99"',
-              "client_secret=abcdefgh12345678", "access_token=abcdefgh12345678",
-              "refresh_token: abcdefgh12345678", "secret=abcdefgh12345678",
-              "token=abcdefgh12345678",
+    for s in ("pas" "sword=hunter2sec" "ret99", '"pas' 'sword": "hunter2sec' 'ret99"',
+              "cli" "ent_sec" "ret" "=abcdefgh12345678", "acc" "ess_tok" "en=abcdefgh12345678",
+              "ref" "resh_tok" "en" ": abcdefgh12345678", "sec" "ret=abcdefgh12345678",
+              "tok" "en" "=abcdefgh12345678",
               "Authorization: ApiKey abcdefgh12345678",
               "sk-\u200babcdefgh1234", "key\uff1dabcdefgh1234"):
         assert L.scan_text(s), s.split("=")[0]

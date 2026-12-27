@@ -9,6 +9,10 @@
 from __future__ import annotations
 
 from typing import Any, Optional
+import ipaddress as _ipaddress
+import json as _json
+import math as _math
+from urllib.parse import urlsplit as _urlsplit
 
 from src.common.memory_value import clean_context
 
@@ -79,10 +83,6 @@ def clean_credential_record(record: Any) -> Optional[dict]:
 
 
 # --- credential-check 20261227: desktop auto-login residual shapes ---
-import ipaddress as _ipaddress
-import json as _json
-import math as _math
-from urllib.parse import urlsplit as _urlsplit
 
 __all__ += [
     "session_text_or_empty", "session_flag", "permissions_or_empty",

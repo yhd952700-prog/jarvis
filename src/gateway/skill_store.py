@@ -258,6 +258,7 @@ def normalize_name(value: Any) -> str:
 
 def normalize_description(value: Any) -> str:
     facts = _SkillStoreFacts()
+
     def _desc() -> str:
         body = skill_body_or_none(value, 100_000)
         if value is not None and body is None:
@@ -745,6 +746,7 @@ class SkillStore(JsonDocumentStoreMixin):
                     fact["present"] = True
                     params["dependencies"] = fact
                     local["dependencies"] = rows
+
                 def _pkg_desc() -> str:
                     body = skill_body_or_none(description, 100_000)
                     if body is None:

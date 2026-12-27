@@ -251,7 +251,7 @@ def shorten_units_or_none(verdict: Any, text_len: int) -> Optional[list]:
     if not isinstance(verdict, dict) or "units" not in verdict:
         return None
     if verdict.get("error") not in (None, "limit_compare",
-                                     "slice_type"):
+                                    "slice_type"):
         return None
     units = verdict["units"]
     if not isinstance(units, list) or len(units) > text_len + 1:

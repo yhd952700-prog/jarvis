@@ -581,7 +581,8 @@ def calibrate(principal: str) -> Dict[str, Any]:
 
 def delete_enrollment(principal: str) -> bool:
     """删除自己的声纹注册：记录与密文一起删，真没了（没有回收站）。"""
-    return _delete_record(principal_or_empty(principal))
+    judged = principal_or_empty(principal)
+    return _delete_record(judged) if judged else False
 
 
 # --------------------------------------------------------------------------- #

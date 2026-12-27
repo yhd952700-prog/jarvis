@@ -528,7 +528,8 @@ class PipelineBuilder:
         # must not leave a half-built builder behind.
         stages = [cls._create_stage_from_config(stage_type, params)
                   for stage_type, params in stage_configs]
-        for stage in stages:            builder.stage(stage)
+        for stage in stages:
+            builder.stage(stage)
         return builder
 
     @classmethod

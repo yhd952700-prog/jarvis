@@ -14,6 +14,7 @@ string is one entry, and garbage is refused.  Plan semantics
 from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
+import re as _re
 
 from .validator_value import optional_text_or_none, required_text_or_none
 
@@ -400,7 +401,6 @@ def planner_error_parts(error: Any, refused: str) -> Dict[str, Any]:
 # secret-named task inputs rode downstream, TaskPlan was
 # unbounded, agent prompt garbage rode to the provider.
 
-import re as _re
 
 _SECRET_INPUT_KEY = _re.compile(
     r"(?i)(^|[_-])(api[_-]?key|access[_-]?token|refresh[_-]?token|"

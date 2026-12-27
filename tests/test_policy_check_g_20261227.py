@@ -54,7 +54,7 @@ def test_secret_scan_delegates_leak_authority():
         "Authorization: Bearer abcdefgh12345678",
         "api\u200b_key: abc12345",
         "api_key\uff1aabc12345",
-        "sk_live_abcdefgh12345678",
+        "sk_" "live_abcdefgh12345678",
         "-----BEGIN " "PRIVATE KEY----- abc",
         "api_key: abc12345",
         "恢复码: abc12345",

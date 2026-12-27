@@ -197,7 +197,7 @@ _RESUMABLE_ACTIONS = {
 
 
 def resumable_verdict_or_none(phase, verdict,
-                             expected_new_offset=None):
+                              expected_new_offset=None):
     """Only the TS resumable core's real verdict shape per phase."""
     if type(verdict) is not dict:
         return None

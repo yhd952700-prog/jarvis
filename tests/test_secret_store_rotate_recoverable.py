@@ -49,7 +49,7 @@ def test_rotate_mid_failure_still_readable_live_and_after_restart(tmp_path):
 
 def test_orphan_ownership_not_inherited_by_new_secret(tmp_path):
     d = str(tmp_path / "secrets")
-    store = LocalEncryptedSecretStore(d, passphrase="pass")
+    store = LocalEncryptedSecretStore(d, passphrase="passphrase-1")
     store.set("k", "v1", ownership={"space_id": "space-a"})
     # Simulate crashed delete: value gone, ownership sidecar left behind.
     os.remove(store._secret_path("k"))

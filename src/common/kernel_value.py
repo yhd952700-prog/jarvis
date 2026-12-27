@@ -102,6 +102,7 @@ def safe_text(value: Any, cap: int = 200) -> str:
     cleaned = "".join(ch if ch.isprintable() else " " for ch in text)
     return cleaned.strip()[:cap]
 
+
 #: Risk tier values (mirrors RiskTier values; plain strings so this
 #: module never imports the kernel layer).
 RISK_TIER_VALUES = ("LOW", "MEDIUM", "HIGH", "CRITICAL")

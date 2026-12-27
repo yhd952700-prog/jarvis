@@ -257,7 +257,7 @@ class BudgetEngine:
             raise RuntimeError(
                 "economy billing core verdict malformed")
         count = verdict.get("reserved_count")
-        if isinstance(count, bool)                 or not isinstance(count, int)                 or count != reserved_count:
+        if isinstance(count, bool) or not isinstance(count, int) or count != reserved_count:
             raise RuntimeError(
                 "economy billing core verdict malformed")
         judged = {}
@@ -278,7 +278,7 @@ class BudgetEngine:
                     "economy billing core verdict malformed")
             judged[field] = value
         blocked = verdict.get("blocked")
-        if blocked not in (0.0, 1.0)                 or isinstance(blocked, bool):
+        if blocked not in (0.0, 1.0) or isinstance(blocked, bool):
             raise RuntimeError(
                 "economy billing core verdict malformed")
         judged["reserved_count"] = count

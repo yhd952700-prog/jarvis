@@ -307,7 +307,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "registry stays in memory, so every issued key is lost on restart "
             "in a container deployment"
         ),
-        "refs": ("src/security/api_keys.py:539",),
+        "refs": ("src/security/api_keys.py::get_api_key_manager",),  # symbol 锚（行锚漂移，ci25）
     },
     {
         "var": "JARVIS_ALLOW_SIMULATED_EXECUTION",
@@ -358,7 +358,7 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
             "the mounted volume and vanish on rebuild"
         ),
         "refs": (
-            "src/common/data_paths.py:36",
+            "src/common/data_paths.py::WORKSPACE_ROOT_ENV",  # symbol 锚（ci25）
             # symbol 锚（非行号）：格式/空行修正移行不再漂移（O片根治，
             # 原 :290 已漂到 _recovery_http_scope 体内读点）。
             "src/gateway/owner_data.py::_recovery_http_scope",
@@ -387,6 +387,20 @@ SEED_GATES: Tuple[Dict[str, object], ...] = (
 # say what the unset branch does, not just "it is fine".
 # --------------------------------------------------------------------------- #
 ALLOWLIST: Dict[str, str] = {
+    "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY": (
+        "registry row authentication key "
+        "(src/kernels/identity/_persistence.py integrity_key). Unset is "
+        "fail-closed: the store refuses every human-registry row and "
+        "readiness reports degraded_unverified; absence never admits "
+        "unverified rows (CI 52175933416 Guardrails Extended)."
+    ),
+    "OLLAMA_HOST": (
+        "optional local Ollama address override "
+        "(src/ai/net_guard.py local_ollama_urls). Unset keeps only the "
+        "default loopback URLs in the local-ollama allowlist; absence "
+        "narrows, never widens, what counts as local "
+        "(CI 52175933416 Guardrails Extended)."
+    ),
     "JARVIS_AGENT_DESKTOP_BIN": (
         "optional explicit path override for the agent-desktop binary "
         "(src/computer/backends/agent_desktop.py:72). Unset falls back to "

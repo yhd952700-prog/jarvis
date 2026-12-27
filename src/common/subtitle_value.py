@@ -42,6 +42,7 @@ def space_or_global(value: Any, global_space: str) -> str:
     """真文本 space 去空白；容器/垃圾读全局桶不 repr。"""
     return space_id_or_empty(value) or global_space
 
+
 def _strip_ass_overrides(value: str) -> str:
     """Brace-balanced ASS override strip (caption-check).
 

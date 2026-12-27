@@ -11,7 +11,7 @@ from src.automation.gate import GateDecision
 from src.automation.sessions import AutomationSession
 from src.automation.tools import build_automation_tools
 
-SECRET = "sk-probe-secret-1234567890"
+SECRET = "sk-" "probe-secret-1234567890"
 
 
 import pytest

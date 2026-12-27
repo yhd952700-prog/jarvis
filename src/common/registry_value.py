@@ -12,6 +12,8 @@ MigrationGateError），读面垃圾行跳过 fail-closed。
 from __future__ import annotations
 
 import math
+import ipaddress as _ipaddress
+import re as _re
 from typing import Any, Optional
 
 from packaging.version import InvalidVersion, Version
@@ -147,8 +149,6 @@ def registry_error_parts(error: Any) -> dict:
 # shape itself is judged, so lookalikes such as 127.evil.com can never
 # read as loopback and slip past the unregistered-egress scan gate.
 
-import ipaddress as _ipaddress
-import re as _re
 
 _HOST_LABEL = _re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 _EGRESS_UNSPECIFIED = frozenset({"0.0.0.0", "::"})

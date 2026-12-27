@@ -241,11 +241,11 @@ def _activepieces_status(context: AccountContext,
         connect_activepieces_verdict_or_none)
     verdict = connect_activepieces_verdict_or_none(
         _core.judge_or_python_error("activepieces", {
-        "accounts": [{
-            "status": _core.status_fact(a["status"]),
-            "updated_at": _core.stamp_fact(a["updated_at"]),
-        } for a in accounts],
-        "probe_ok": bool(probe_ok)}))
+            "accounts": [{
+                "status": _core.status_fact(a["status"]),
+                "updated_at": _core.stamp_fact(a["updated_at"]),
+            } for a in accounts],
+            "probe_ok": bool(probe_ok)}))
     if verdict is None:
         raise _core.ConnectAppsSummaryContractError(
             "connect apps summary core refused: malformed verdict")

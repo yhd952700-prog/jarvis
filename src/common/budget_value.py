@@ -430,7 +430,7 @@ def judged_release_row(row: Any) -> Optional[Dict[str, Any]]:
             return 0.0
         return min(max(number, 0.0), cap)
 
-    return {
+    judged = {
         "extra_cost": _extra("extra_cost", MAX_BUDGET_COST),
         "extra_calls": int(_extra("extra_calls", MAX_BUDGET_CALLS)),
         "extra_tokens": int(_extra("extra_tokens", MAX_BUDGET_TOKENS)),
@@ -438,3 +438,7 @@ def judged_release_row(row: Any) -> Optional[Dict[str, Any]]:
         "granted_at": text_or_empty(row.get("granted_at"), 64),
         "expires_at": expires,
     }
+    row_id = text_or_empty(row.get("id"), 128)
+    if row_id:
+        judged["id"] = row_id
+    return judged

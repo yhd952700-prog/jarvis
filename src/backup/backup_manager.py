@@ -1850,7 +1850,7 @@ class BackupManager:
                 return RestoreResult(
                     success=False,
                     backup_id=backup_id,
-                    error_message="backup decrypt failed",
+                    error_message="backup decrypt failed: encryption_key missing or wrong; provide the correct encryption_key to restore",
                     duration_seconds=time.time() - start_time,
                     status=RestoreStatus.FAILED,
                 )

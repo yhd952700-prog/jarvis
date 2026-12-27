@@ -31,7 +31,7 @@ core unchanged):
    unknown error KeyError, container code crashed,
    dedupe indices -1 wrapped to the last node, bool /
    duplicate / out-of-range / bare-string indices, extra
-   secret keys, `include_counts="false"`, fake node/link
+   secret-named keys, `include_counts` as "false", fake node/link
    counts, unknown build outcome. Now
    `graph_verdict_or_none` only accepts the TS core's
    emitted shape consistent with probe facts (error must

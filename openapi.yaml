@@ -7258,6 +7258,7 @@ components:
       properties:
         password:
           default: ''
+          maxLength: 4096
           title: Password
           type: string
       title: PasswordStrengthRequest
@@ -7316,6 +7317,7 @@ components:
       properties:
         paragraphs:
           items:
+            maxLength: 5000
             type: string
           maxItems: 200
           title: Paragraphs
@@ -7328,7 +7330,9 @@ components:
         table:
           items:
             items:
+              maxLength: 5000
               type: string
+            maxItems: 32
             type: array
           maxItems: 500
           title: Table
@@ -9210,7 +9214,9 @@ components:
       properties:
         bot_names:
           items:
+            maxLength: 120
             type: string
+          maxItems: 1000
           title: Bot Names
           type: array
         title:

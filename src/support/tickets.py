@@ -101,7 +101,6 @@ def _save(tickets: List[Any]) -> None:
     )
 
 
-
 def create_ticket(
     *,
     subject: str,

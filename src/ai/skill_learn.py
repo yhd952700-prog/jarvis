@@ -171,6 +171,7 @@ def submit_draft(
     draft: Dict[str, Any],
     *,
     extra_metadata: Optional[Dict[str, Any]] = None,
+    trusted_metadata: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """草稿进技能库：来源 learned、默认关、状态 draft（聊天里调不到）。
 
@@ -210,6 +211,9 @@ def submit_draft(
         fmt="agentskills",
         metadata={
             **clean_extra_metadata(extra_metadata),
+            # 链自身状态键（risk_findings/default_available 等保留键）
+            # 只走可信通道：外部 extra 仍剥保留键，防伪造审批状态。
+            **clean_extra_metadata(trusted_metadata, allow_reserved=True),
             "origin": "skill_learn",
             "status": "draft",
             "grade": grade,

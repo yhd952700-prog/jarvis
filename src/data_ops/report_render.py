@@ -318,7 +318,6 @@ def _num_fact(value: Any) -> dict[str, Any]:
     return {"kind": "other", "value": None, "special": None}
 
 
-
 def _summary(envelope: str, rows: list[dict[str, Any]],
              columns: list[str]) -> dict[str, Any]:
     out: dict[str, Any] = {}

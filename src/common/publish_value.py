@@ -18,6 +18,7 @@ from src.common.social_value import (
     soc_id_value, soc_text_or_raise, soc_text_value,
     soc_url_or_raise,
 )
+from src.common.social_value import soc_id_or_raise
 
 __all__ = [
     "pub_count", "pub_data_dict", "pub_data_list",
@@ -135,7 +136,6 @@ def pub_extra(data: Any, fields: Any) -> Dict[str, Any]:
 
 
 # --- medium-check 20261227 残留面 ---
-from src.common.social_value import soc_id_or_raise
 
 _IMAGE_TYPES = ("image/png", "image/jpeg", "image/gif",
                 "image/webp", "image/svg+xml")

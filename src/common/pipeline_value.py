@@ -164,7 +164,6 @@ def pipeline_config_or_none(value: Any):
     return name, judged
 
 
-
 _MAX_BATCH = 100000
 _MAX_RECORDS = 1000000
 

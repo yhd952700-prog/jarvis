@@ -334,8 +334,8 @@ def submit_chain_draft(
     record = submit_draft(
         store,
         draft,
-        extra_metadata={
-            **(extra_metadata or {}),
+        extra_metadata=dict(extra_metadata or {}),
+        trusted_metadata={
             "chain": "on",
             "validation_status": verdict["validation_status"],
             "risk_findings": verdict["risk_findings"],

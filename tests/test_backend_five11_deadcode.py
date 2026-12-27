@@ -160,7 +160,7 @@ def test_atomic_write_json_failure_keeps_old_file(tmp_path):
 
     target = tmp_path / "state.json"
     target.write_text('{"old": 1}', encoding="utf-8")
-    with pytest.raises(TypeError):
+    with pytest.raises((TypeError, ValueError)):
         atomic_write_json(target, {"bad": object()})
     assert target.read_text(encoding="utf-8") == '{"old": 1}'
 

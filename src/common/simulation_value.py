@@ -12,6 +12,7 @@ payloads.  This module only judges shapes, fail-closed.
 from __future__ import annotations
 
 import math
+from types import MappingProxyType as _MappingProxyType
 from typing import Any, List, Optional
 
 MAX_MESSAGES = 256
@@ -92,7 +93,6 @@ def capability_ok(value: Any) -> bool:
 # envelope judgement delegates failure_value, verdicts only accept
 # the shape the TS core emits and that agrees with the facts sent.
 # Garbage fails closed.
-from types import MappingProxyType as _MappingProxyType
 
 _CHAOS_REASONS = frozenset({
     "space_mismatch", "space_missing", "unknown_method"})

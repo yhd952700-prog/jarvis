@@ -1928,12 +1928,12 @@ class ConnectAppsService(SqlitePathConnectMixin):
             connect_exceptions_verdict_or_none)
         verdict = connect_exceptions_verdict_or_none(
             _core.judge_or_python_error("exceptions", {
-            "statuses": [_core.status_fact(a["status"])
-                         for a in accounts],
-            "incidents": [{
-                "status": _core.status_fact(i["status"]),
-                "visible": i["account_id"] in visible_ids,
-            } for i in incidents]}), len(accounts), len(incidents))
+                "statuses": [_core.status_fact(a["status"])
+                             for a in accounts],
+                "incidents": [{
+                    "status": _core.status_fact(i["status"]),
+                    "visible": i["account_id"] in visible_ids,
+                } for i in incidents]}), len(accounts), len(incidents))
         if verdict is None:
             raise _core.ConnectAppsSummaryContractError(
                 "connect apps summary core refused: "

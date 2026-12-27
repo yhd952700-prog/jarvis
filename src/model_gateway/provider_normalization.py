@@ -116,7 +116,7 @@ PROVIDER_ID_ALIASES: Dict[str, str] = {
     "selfhost": "self_host",
 }
 
-_SEPARATORS = re.compile(r"[\s\-.]+" )
+_SEPARATORS = re.compile(r"[\s\-.]+")
 
 # Provider-check 20261227: private snapshots — tampering with the
 # public tables must not remap identity (mock -> openai) or widen

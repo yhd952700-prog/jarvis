@@ -125,7 +125,7 @@ def _correction_rules_block(agent: "Agent") -> str:
         bot_key = ""
         if isinstance(getattr(agent, "metadata", None), dict):
             bot_key = employee_name_or_none(
-            agent.metadata.get("bot_key")) or ""
+                agent.metadata.get("bot_key")) or ""
         return correction_rules_block(bot_key)
     except Exception:  # noqa: BLE001 - 规矩注入失败不打断执行（模块内已记日志）
         return ""

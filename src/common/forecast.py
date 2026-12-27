@@ -40,7 +40,6 @@ from src.common.descriptive_stats import (
 __all__ = ["ForecastError", "ForecastResult", "forecast_series"]
 
 
-
 class ForecastError(ValueError):
     """预测契约非法（fail-closed）。"""
 

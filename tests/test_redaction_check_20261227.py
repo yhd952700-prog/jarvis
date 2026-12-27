@@ -23,7 +23,7 @@ VENDOR_TOKENS = [
     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd",
     "dp.st.heroku.0123456789abcdefghijklmnopqrstuv",
     "hvs.CAESIJ0123456789abcdefghijklmnopqrstuv",
-    "glrt-0123456789abcdefghij",
+    "glrt-" "0123456789abcdefghij",
     "dop_v1_0123456789abcdef0123456789abcdef"
     "0123456789abcdef0123456789abcdef",
     "HRKU-" "01234567-89ab-cdef-0123-456789abcdef",

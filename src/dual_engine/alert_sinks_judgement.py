@@ -106,7 +106,6 @@ class AlertSinksRefusalError(AlertSinksContractError):
         super().__init__(message or reason)
 
 
-
 def envelope_space_id(space_id: Any) -> str:
     """Envelope Space: judged explicit space, else global bucket."""
     return judged_alert_space(space_id) or GLOBAL_SPACE

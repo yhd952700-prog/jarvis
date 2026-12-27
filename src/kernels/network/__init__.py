@@ -143,8 +143,10 @@ class Message:
         """Serialize to dictionary (tampered fields never crash/ride)."""
         def _enum(v, cls):
             return v.value if isinstance(v, cls) else "invalid"
+
         def _ts(v):
             return v.isoformat() if isinstance(v, datetime) else None
+
         def _s(v):
             return v if isinstance(v, str) else ""
         return {

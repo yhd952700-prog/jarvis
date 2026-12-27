@@ -67,7 +67,7 @@ def judged_connection_params(value: Any) -> Optional[Dict[str, Any]]:
 def connection_error_parts(
         error: Any,
         label: str = "connections status core refused",
-        ) -> Dict[str, Any]:
+) -> Dict[str, Any]:
     """Judged error parts; neutral core-refused label."""
     parts = failure_error_parts(error)
     if parts["message"] == "model failure core refused":
@@ -166,7 +166,7 @@ def connectivity_probe_verdict_or_none(
 
 def connectivity_cache_verdict_or_none(
         verdict: Any, force: Any, has_last: Any
-        ) -> Optional[Dict[str, Any]]:
+) -> Optional[Dict[str, Any]]:
     if type(verdict) is not dict \
             or set(dict.keys(verdict)) != {"use_cache"}:
         return None

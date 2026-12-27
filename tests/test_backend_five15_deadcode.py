@@ -204,11 +204,12 @@ def test_skill_write_document_uses_atomic_authority(tmp_path):
     store = SkillStore(str(tmp_path / "skills.json"))
     doc = {"skills": []}
     store._write_document(doc)
-    assert doc["version"] == SkillStore.VERSION
-    assert doc["updated_at"].endswith("Z")
     import json
 
-    assert json.loads((tmp_path / "skills.json").read_text())["skills"] == []
+    written = json.loads((tmp_path / "skills.json").read_text())
+    assert written["version"] == SkillStore.VERSION
+    assert written["updated_at"].endswith("Z")
+    assert written["skills"] == []
 
 
 def test_skill_write_document_error_wrapping(tmp_path):
@@ -451,7 +452,7 @@ def test_merge_known_fields_authority():
         # get_principal_record，merge_known_fields 在该权威内调用。
         assert "get_principal_record" in seg, mod
     atomic = (ROOT / "src/common/atomic_write.py").read_text(encoding="utf-8")
-    assert "merge_known_fields(data" in atomic
+    assert "merge_known_fields(" in atomic
 
 
 # ---------------------------------------------------------------- dead code

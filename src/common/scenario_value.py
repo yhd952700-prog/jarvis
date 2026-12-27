@@ -11,6 +11,9 @@ never ride into gateway JSON.
 from __future__ import annotations
 
 import unicodedata
+import math as _math
+import re as _re
+from types import MappingProxyType as _MappingProxyType
 from typing import Any, Optional
 
 from .policy_value import strict_int
@@ -138,9 +141,6 @@ def kept_indices_or_none(value: Any, row_count: int) -> Optional[list]:
 # TS cores stay the authorities; envelope judgement delegates
 # failure_value, verdicts only accept the shape the TS core emits
 # and that agrees with the facts sent. Garbage fails closed.
-import math as _math
-import re as _re
-from types import MappingProxyType as _MappingProxyType
 
 _VALIDATION_INVALID_CODES = frozenset({
     "trials_invalid", "seed_invalid", "options_not_sequence",

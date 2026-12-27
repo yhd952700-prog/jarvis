@@ -109,6 +109,7 @@ class PrivacyBudget:
         budget._spent = spent
         return budget
 
+
 def dp_count(count: Any, *, epsilon: float, budget: PrivacyBudget,
              space_id: str, seed: Optional[int] = None,
              min_cell: int = 5) -> dict[str, Any]:

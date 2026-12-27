@@ -108,7 +108,9 @@ def test_delegation_register_container_ids_not_repr(monkeypatch):
     import src.ai.delegation_registry as dr
 
     monkeypatch.setattr(dr, "_register_verdict", lambda facts: {
-        "decision": "accept", "space_source": "declared"})
+        "decision": "accept", "reason": None,
+        "space_source": "declared",
+        "depth": facts["chain_length"] + 1})
     reg = dr.DelegationRegistry()
     # 容器 id 绝不 repr 进记录；缺归属 fail-closed 拒绝登记。
     with pytest.raises(dr.DelegationRejected):

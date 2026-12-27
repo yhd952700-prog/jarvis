@@ -41,7 +41,7 @@
 | 清单 | 路径 | 规模 |
 |---|---|---|
 | 直接声明 | [pyproject.toml](../../pyproject.toml#L14-L248) | 48 个运行期依赖；extras：tests(3)、deploy-closure(2)、ops(1)、security(3)、google(1)、migrations(1)、taskiq-redis(1)、dbos(1) |
-| 核心库声明 | [libs/jarvis-core/pyproject.toml](../../libs/jarvis-core/pyproject.toml) | tenacity、pybreaker、prometheus-client、structlog、pydantic-settings（其中 tenacity/pybreaker 未进入根锁） |
+| 核心库声明 | `libs/jarvis-core/pyproject.toml`（已移除，历史审计记录） | tenacity、pybreaker、prometheus-client、structlog、pydantic-settings（其中 tenacity/pybreaker 未进入根锁） |
 | 锁定（实际使用） | [requirements.txt](../../requirements.txt) | 210 个 `==` pin，由 `uv pip compile pyproject.toml` 生成（文件头第 1-2 行） |
 | 锁定（已失效） | [uv.lock](../../uv.lock) | 223 条 entry / 221 个唯一名；缺 `pywebview`、`bcrypt`、`lxml`、`pycron`、`pypdf`、`python-docx`、`taskiq`、`taskiq-dependencies`，以及 9 个未进 requirements 的 extras（fakeredis/lupa/pytest-timeout/playwright/selenium/argon2-cffi/pyotp/taskiq-redis/dbos）；本机未安装 `uv` |
 | 开发环境实测 | `.venv` | 271 个分发 |

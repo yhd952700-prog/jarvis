@@ -15,6 +15,13 @@ import unicodedata
 from typing import Any, Optional, Tuple
 
 from src.common.chain_value import judged_chain_ids, judged_id, judged_text
+from src.common.failure_value import (
+    failure_error_parts as _failure_error_parts,
+    failure_method_or_none as _failure_method_or_none,
+    failure_params_or_none as _failure_params_or_none,
+    failure_space_or_none as _failure_space_or_none,
+    failure_text_or_empty as _failure_text_or_empty,
+)
 from src.common.sanitize_value import judged_text as _raw_text
 from src.common.upgrade_value import judged_flag
 
@@ -156,13 +163,6 @@ def judged_space_id(value: Any) -> str:
 
 
 # --- delegate-check-c: dual adapter envelope + verdict refill ---
-from src.common.failure_value import (
-    failure_error_parts as _failure_error_parts,
-    failure_method_or_none as _failure_method_or_none,
-    failure_params_or_none as _failure_params_or_none,
-    failure_space_or_none as _failure_space_or_none,
-    failure_text_or_empty as _failure_text_or_empty,
-)
 
 __all__ += [
     "delegate_envelope_space", "delegate_error_parts",
@@ -242,7 +242,7 @@ def delegate_verdict_or_none(verdict: Any, facts: Any) -> Optional[dict]:
     if type(verdict) is not dict or type(facts) is not dict:
         return None
     if set(dict.keys(verdict)) != {"decision", "reason",
-                                    "space_source", "depth"}:
+                                   "space_source", "depth"}:
         return None
     if set(dict.keys(facts)) != set(_FACT_BOOLS) | {
             "chain_length", "max_depth"}:

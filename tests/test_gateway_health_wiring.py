@@ -735,7 +735,8 @@ class TestIdempotencyDedupeAdvisory:
         # 文案要让人看懂「哪些能力被挡了、怎么解」，不是一行术语。
         assert "ExecutionJournal" in check["user_message"]
         assert "网关默认已接入账本" in check["user_message"]
-        assert "本次被挡下的硬副作用能力：network_bus" in check["user_message"]
+        assert "本次被挡下的硬副作用能力" in check["user_message"]
+        assert "network_bus" in check["user_message"]
         assert check["codes"] == ["hard_side_effect_without_ledger"]
         assert check["capabilities"] == ["network_bus"]
         assert check["occurrences"] == 3

@@ -145,6 +145,19 @@ def plan_mounts(binds: Sequence[str], *,
     return _mounts(result.get("mounts") if isinstance(result, Mapping) else None)
 
 
+def _blocked_with_dropped(env, allowed, blocked):
+    """Env keys stripped before the TS core (secret-named envelope
+    judgement) never enter allowed; report them as blocked so the
+    caller sees every refused name, not a silent disappearance."""
+    out = list(blocked)
+    if isinstance(env, Mapping):
+        for key in env:
+            if isinstance(key, str) and key not in allowed \
+                    and key not in out:
+                out.append(key)
+    return out
+
+
 def sanitize_env_vars(env: Mapping[str, Optional[str]], *,
                       space_id: str,
                       strict: bool = False) -> EnvSanitization:
@@ -166,7 +179,8 @@ def sanitize_env_vars(env: Mapping[str, Optional[str]], *,
         raise SandboxPolicyError("invalid_verdict")
     return EnvSanitization(
         allowed=allowed,
-        blocked=str_list(result.get("blocked"), max_len=512),
+        blocked=_blocked_with_dropped(
+            env, allowed, str_list(result.get("blocked"), max_len=512)),
         warnings=str_list(result.get("warnings"), max_len=512),
     )
 
@@ -224,7 +238,9 @@ def validate_sandbox_security(config: Mapping[str, object], *,
     return {
         "mounts": _mounts(result.get("mounts")),
         "env": env,
-        "blocked_env": str_list(result.get("blocked_env"), max_len=512),
+        "blocked_env": _blocked_with_dropped(
+            cfg.get("env"), env,
+            str_list(result.get("blocked_env"), max_len=512)),
         "env_warnings": str_list(result.get("env_warnings"), max_len=512),
     }
 

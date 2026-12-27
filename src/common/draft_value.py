@@ -131,7 +131,7 @@ def record_metadata(record: Any) -> dict:
     return metadata if isinstance(metadata, dict) else {}
 
 
-def clean_extra_metadata(value: Any) -> dict:
+def clean_extra_metadata(value: Any, *, allow_reserved: bool = False) -> dict:
     """Bounded extra metadata: reserved/secret keys dropped.
 
     Values keep only bounded JSON-ish shapes (str/int/float/bool/
@@ -144,7 +144,7 @@ def clean_extra_metadata(value: Any) -> dict:
     for key, item in list(value.items())[:50]:
         if not isinstance(key, str) or not key or len(key) > 100:
             continue
-        if key in SKILL_DRAFT_RESERVED:
+        if key in SKILL_DRAFT_RESERVED and not allow_reserved:
             continue
         if key not in ("auto_source_key", "review_evidence_key") and any(
                 part in key.lower() for part in _SECRET_KEY_PARTS):

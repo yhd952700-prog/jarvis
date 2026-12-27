@@ -475,6 +475,7 @@ class Evaluator(Kernel):
                 and type(actual) in (list, tuple, set, frozenset):
             if len(expected) > 10000 or len(actual) > 10000:
                 return False, 0.0
+
             def _scalars(items):
                 out = set()
                 for item in items:

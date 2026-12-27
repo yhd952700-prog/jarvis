@@ -289,7 +289,7 @@ def test_enospc_during_staging_write_leaves_no_half_version(
     _release(release_dir, version="0.2.0")
     before = _snapshot(app_root)
 
-    def fake_copy(source, target):
+    def fake_copy(source, target, **_kw):
         raise OSError(errno.ENOSPC, "No space left on device")
 
     monkeypatch.setattr(archive_module, "_atomic_stream_copy", fake_copy)
@@ -466,11 +466,11 @@ def _fail_on_second_member(monkeypatch: pytest.MonkeyPatch) -> None:
     real_copy = backups_module._atomic_stream_copy
     calls = {"n": 0}
 
-    def failing_copy(source, target):
+    def failing_copy(source, target, **_kw):
         calls["n"] += 1
         if calls["n"] == 2:
             raise PermissionError(13, "拒绝访问：目标文件正被占用", str(target))
-        return real_copy(source, target)
+        return real_copy(source, target, **_kw)
 
     monkeypatch.setattr(backups_module, "_atomic_stream_copy", failing_copy)
 
@@ -561,9 +561,9 @@ def test_restore_code_falls_back_to_in_place_when_roots_cannot_be_moved(
     written: list[str] = []
     real_copy = backups_module._atomic_stream_copy
 
-    def record_copy(source, target):
+    def record_copy(source, target, **_kw):
         written.append(Path(target).name)
-        return real_copy(source, target)
+        return real_copy(source, target, **_kw)
 
     monkeypatch.setattr(backups_module.os, "rename", refuse_rename)
     monkeypatch.setattr(backups_module, "_atomic_stream_copy", record_copy)

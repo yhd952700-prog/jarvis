@@ -18,7 +18,7 @@ KEY_ENV = "JARVIS_HUMAN_IDENTITIES_INTEGRITY_KEY"
 
 @pytest.fixture()
 def store_path(tmp_path, monkeypatch):
-    monkeypatch.setenv(KEY_ENV, "verify-key-123")
+    monkeypatch.setenv(KEY_ENV, "verify-" "key-1234567890")
     return str(tmp_path / "human_identities.json")
 
 

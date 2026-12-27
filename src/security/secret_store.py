@@ -1246,11 +1246,13 @@ class VaultSecretStore(SecretStore):
                     names.append(rel_base + rel)
 
         walk(self._PREFIX, "", 0)
-        seen = set(); out = []
+        seen = set()
+        out = []
         for n in names:
             if n not in seen and secret_name(n) is not None \
                     and self._check_visible(n, space_id):
-                seen.add(n); out.append(n)
+                seen.add(n)
+                out.append(n)
         return out
 
     def health(self) -> bool:

@@ -33,22 +33,22 @@ def test_stale_instance_cannot_write_after_passphrase_rotation(tmp_path):
 
 def test_same_passphrase_rotation_stale_instance_refreshes(tmp_path):
     d = str(tmp_path / "secrets")
-    a = LocalEncryptedSecretStore(d, passphrase="pass")
+    a = LocalEncryptedSecretStore(d, passphrase="passphrase-1")
     a.set("k", "v1")
-    stale = LocalEncryptedSecretStore(d, passphrase="pass")
-    a.rotate(new_passphrase="pass")  # DEK rotates, passphrase same
+    stale = LocalEncryptedSecretStore(d, passphrase="passphrase-1")
+    a.rotate(new_passphrase="passphrase-1")  # DEK rotates, passphrase same
     stale.set("k2", "v2")  # must refresh DEK, not write under old DEK
-    fresh = LocalEncryptedSecretStore(d, passphrase="pass")
+    fresh = LocalEncryptedSecretStore(d, passphrase="passphrase-1")
     assert fresh.get("k2") == "v2"
     assert stale.get("k") == "v1"
 
 
 def test_concurrent_set_during_rotate_not_lost(tmp_path):
     d = str(tmp_path / "secrets")
-    a = LocalEncryptedSecretStore(d, passphrase="pass")
+    a = LocalEncryptedSecretStore(d, passphrase="passphrase-1")
     for i in range(5):
         a.set(f"k{i}", f"v{i}")
-    b = LocalEncryptedSecretStore(d, passphrase="pass")
+    b = LocalEncryptedSecretStore(d, passphrase="passphrase-1")
     errors = []
 
     def writer():
@@ -58,11 +58,11 @@ def test_concurrent_set_during_rotate_not_lost(tmp_path):
             errors.append(exc)
 
     t = threading.Thread(target=writer)
-    a.rotate(new_passphrase="pass")
+    a.rotate(new_passphrase="passphrase-1")
     t.start()
     t.join(timeout=30)
     assert not errors
-    fresh = LocalEncryptedSecretStore(d, passphrase="pass")
+    fresh = LocalEncryptedSecretStore(d, passphrase="passphrase-1")
     assert fresh.get("k0") == "updated"
 
 
@@ -127,7 +127,7 @@ def test_vault_ownership_suffix_name_rejected():
 
 def test_local_bind_ownership_before_value(tmp_path, monkeypatch):
     d = str(tmp_path / "secrets")
-    store = LocalEncryptedSecretStore(d, passphrase="pass")
+    store = LocalEncryptedSecretStore(d, passphrase="passphrase-1")
     store.set("k", "v1")  # legacy global
     real_write = store._write_ownership
     seen = {}

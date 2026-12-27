@@ -151,7 +151,7 @@ HTTP 面是 `src/gateway/chat.py`；未配置模型时回落演示 Provider，
 **设计意图**：能力以工具/内核的形式注册，经授权后才可执行。
 
 **当前实现**：
-- 工具基类与执行器：[`src/ai/tools/base.py`](src/ai/tools/base.py)、[`src/ai/tools/executor.py`](src/ai/tools/executor.py)
+- 工具基类与执行器：[`src/ai/tools/base.py`](src/ai/tools/base.py)、[`src/ai/tools/builtin.py`](src/ai/tools/builtin.py)
 - 内核工具：[`src/ai/tools/kernel_tools.py`](src/ai/tools/kernel_tools.py)
 - 注册与激活：[`src/ai/tool_registry.py`](src/ai/tool_registry.py)
 - 能力内核：[`src/kernels/capability/`](src/kernels/capability/)
