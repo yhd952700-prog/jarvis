@@ -18,9 +18,12 @@ from src.common.delegate_value import (
 from src.common.memory_value import clean_context
 
 __all__ = [
-    "clean_dispatch_item", "clean_overflow", "judged_approval_state",
-    "judged_cap", "judged_dispatch_flag", "judged_dispatch_id",
-    "judged_dispatch_text", "judged_now",
+    "clean_dispatch_item", "clean_overflow", "dispatch_error_parts",
+    "judged_approval_state", "judged_cap", "judged_dispatch_count",
+    "judged_dispatch_flag", "judged_dispatch_id",
+    "judged_dispatch_method", "judged_dispatch_params",
+    "judged_dispatch_space", "judged_dispatch_status_code",
+    "judged_dispatch_text", "judged_now", "judged_view_text",
 ]
 
 
@@ -78,3 +81,61 @@ def clean_overflow(value: Any) -> List[Dict[str, Any]]:
         cleaned["id"] = item_id
         out.append(cleaned)
     return out
+
+
+# ── dispatch-check-b 20261227: governance contract + views ──
+# Residual faces: governance dispatch envelope/build/unwrap/
+# transport echoed container reprs (secrets included), crashed
+# on unhashable method / bare params / non-mapping response or
+# sidecar outcome, and DispatchError + wake/claim views rode
+# tampered rows straight out (int() crash on garbage counts).
+# Judgement delegates to failure_value; no second copy.
+
+def judged_dispatch_space(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_dispatch_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_dispatch_params(value: Any) -> Optional[Dict[str, Any]]:
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def dispatch_error_parts(error: Any) -> Dict[str, Any]:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = "governance dispatch core refused"
+    return parts
+
+
+def judged_dispatch_count(value: Any) -> int:
+    """Tampered-row count: real int only, clamped, else 0."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 0
+    return min(1000000000, max(0, value))
+
+
+def judged_dispatch_status_code(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 500
+    return value if 100 <= value <= 599 else 500
+
+
+def judged_view_text(value: Any, cap: int = 2000) -> Optional[str]:
+    """Stock-row text for views: bounded real text, garbage None.
+
+    A repr-looking stock string (``{'api_key': ...}``) is a
+    tampered row, never echoed to the frontend.
+    """
+    if value is None:
+        return None
+    text = judged_dispatch_text(value, cap)
+    if not text or text[0] in "{[":
+        return None
+    return text

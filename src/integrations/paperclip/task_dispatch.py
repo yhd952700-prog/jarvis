@@ -121,10 +121,12 @@ class DispatchError(Exception):
     """Stable dispatch error (API layer translates to HTTP)."""
 
     def __init__(self, status_code: int, code: str, message: str) -> None:
-        super().__init__(message)
-        self.status_code = status_code
-        self.code = code
-        self.message = message
+        from src.common.dispatch_value import (
+            judged_dispatch_status_code, judged_dispatch_text)
+        self.status_code = judged_dispatch_status_code(status_code)
+        self.code = judged_dispatch_text(code, 128) or "dispatch_error"
+        self.message = judged_dispatch_text(message) or "dispatch error"
+        super().__init__(self.message)
 
     def detail(self) -> Dict[str, str]:
         return {"code": self.code, "message": self.message}
@@ -251,31 +253,48 @@ class TaskDispatchStore:
 
     @staticmethod
     def _wake_view(row: sqlite3.Row) -> Dict[str, Any]:
+        # Tampered stock rows: judged text/count, repr rows never echo.
+        from src.common.dispatch_value import (
+            judged_dispatch_count, judged_view_text)
         return {
-            "wake_id": row["wake_id"], "space_id": row["space_id"],
-            "agent_id": row["agent_id"], "task_id": row["task_id"],
-            "source": row["source"], "reason": row["reason"],
-            "idempotency_key": row["idempotency_key"],
-            "status": row["status"],
-            "coalesced_count": int(row["coalesced_count"] or 0),
-            "run_id": row["run_id"], "actor": row["actor"],
-            "error": row["error"], "requested_at": row["requested_at"],
+            "wake_id": judged_view_text(row["wake_id"], 128) or "",
+            "space_id": judged_view_text(row["space_id"], 128) or "",
+            "agent_id": judged_view_text(row["agent_id"], 128) or "",
+            "task_id": judged_view_text(row["task_id"], 128) or "",
+            "source": judged_view_text(row["source"]) or "",
+            "reason": judged_view_text(row["reason"]) or "",
+            "idempotency_key": judged_view_text(
+                row["idempotency_key"], 512),
+            "status": judged_view_text(row["status"], 64) or "",
+            "coalesced_count": judged_dispatch_count(
+                row["coalesced_count"]),
+            "run_id": judged_view_text(row["run_id"], 128),
+            "actor": judged_view_text(row["actor"]) or "",
+            "error": judged_view_text(row["error"]),
+            "requested_at": row["requested_at"],
             "claimed_at": row["claimed_at"],
             "finished_at": row["finished_at"],
         }
 
     @staticmethod
     def _claim_view(row: sqlite3.Row) -> Dict[str, Any]:
+        from src.common.dispatch_value import (
+            judged_dispatch_count, judged_view_text)
         return {
-            "claim_id": row["claim_id"], "space_id": row["space_id"],
-            "task_id": row["task_id"], "wake_id": row["wake_id"],
-            "run_id": row["run_id"], "agent_id": row["agent_id"],
-            "attempt": int(row["attempt"]),
+            "claim_id": judged_view_text(row["claim_id"], 128) or "",
+            "space_id": judged_view_text(row["space_id"], 128) or "",
+            "task_id": judged_view_text(row["task_id"], 128) or "",
+            "wake_id": judged_view_text(row["wake_id"], 128),
+            "run_id": judged_view_text(row["run_id"], 128) or "",
+            "agent_id": judged_view_text(row["agent_id"], 128) or "",
+            "attempt": judged_dispatch_count(row["attempt"]),
             "claimed_at": row["claimed_at"],
             "heartbeat_at": row["heartbeat_at"],
             "lease_expires_at": row["lease_expires_at"],
-            "settled_at": row["settled_at"], "outcome": row["outcome"],
-            "error": row["error"], "live": row["settled_at"] is None,
+            "settled_at": row["settled_at"],
+            "outcome": judged_view_text(row["outcome"], 64),
+            "error": judged_view_text(row["error"]),
+            "live": row["settled_at"] is None,
         }
 
     # ── wake queue ────────────────────────────────────────────
@@ -626,6 +645,7 @@ class TaskDispatchStore:
         reported untouched; nothing is killed, the slot is freed
         and one wake is requeued so the task can dispatch again.
         """
+        from src.common.dispatch_value import judged_dispatch_count
         ts = _now(now)
         expired: List[Dict[str, Any]] = []
         with self._lock:
@@ -659,7 +679,7 @@ class TaskDispatchStore:
                         "space_id": row["space_id"],
                         "task_id": row["task_id"], "run_id": row["run_id"],
                         "agent_id": row["agent_id"],
-                        "attempt": int(row["attempt"]),
+                        "attempt": judged_dispatch_count(row["attempt"]),
                         "wake_requeued": requeued})
                 conn.execute("COMMIT")
             except BaseException:
