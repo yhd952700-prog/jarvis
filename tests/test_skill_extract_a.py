@@ -225,6 +225,17 @@ EXTRACTED = {
     "swift-actor-persistence": "MIT",
     "swift-concurrency-6-2": "MIT",
     "swift-protocol-di-testing": "MIT",
+    # 2026-12-26 skills-connect-k: ECC remaining suitable batch.
+    "android-clean-architecture": "MIT",
+    "clickhouse-io": "MIT",
+    "compose-multiplatform-patterns": "MIT",
+    "data-throughput-accelerator": "MIT",
+    "godot-patterns": "MIT",
+    "godot-testing": "MIT",
+    "latency-critical-systems": "MIT",
+    "ml-adoption-playbook": "MIT",
+    "mle-workflow": "MIT",
+    "tinystruct-patterns": "MIT",
 }
 
 SUPERPOWERS = {
