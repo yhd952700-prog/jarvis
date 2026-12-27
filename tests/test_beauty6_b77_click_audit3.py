@@ -19,3 +19,5 @@ def test_nav_highlight_from_view_var():
     h=HOST.read_text(encoding="utf-8")
     seg=h.split("function renderNav",1)[1][:500]
     assert "beauty6-b77" in seg and "view===" in seg
+def test_page_header_compact_nine_pages():
+    c=_b77(); assert ".page{padding:var(--sp-4) var(--sp-6)" in c and ".page h2{font-size:22px" in c
