@@ -222,7 +222,28 @@ class WindowsObserver:
         max_elements: int = DEFAULT_MAX_ELEMENTS,
         clock: Callable[[], float] = time.time,
     ) -> None:
-        self._api = backend or PyWin32Backend()
+        if backend is not None:
+            required = ("enum_windows", "foreground_window",
+                        "window_title", "window_pid", "window_rect",
+                        "monitor_rect", "is_visible", "is_minimized",
+                        "enum_children", "class_name", "control_id",
+                        "is_enabled", "process_info")
+            try:
+                shaped = all(callable(getattr(backend, name, None))
+                             for name in required)
+            except Exception:
+                shaped = False
+            if not shaped:
+                # An honestly-unavailable backend needs no
+                # methods; observe() reports it neutrally.
+                try:
+                    available = getattr(backend, "available", True)
+                except Exception:
+                    available = False
+                if available is True:
+                    raise TypeError(
+                        "windows observer backend shape invalid")
+        self._api = backend if backend is not None else PyWin32Backend()
         from src.common.limit_value import clamped_limit
         self._max_windows = clamped_limit(max_windows, default=DEFAULT_MAX_WINDOWS, high=1000)
         self._max_elements = clamped_limit(max_elements, default=DEFAULT_MAX_ELEMENTS, low=0, high=100000)
@@ -239,10 +260,14 @@ class WindowsObserver:
             raise AutomationError(
                 "observation_failed", "观察范围形状无效")
         scope = judged_scope
-        if getattr(self._api, "available", True) is not True:
+        try:
+            available = getattr(self._api, "available", True)
+        except Exception:
+            available = False
+        if available is not True:
             raise AutomationError(
                 "observation_backend_unavailable",
-                _text(getattr(self._api, "unavailable_reason", ""), 512)
+                _text(_safe_attr(self._api, "unavailable_reason"), 512)
                 or "窗口 API 不可用",
             )
         try:
@@ -513,6 +538,13 @@ class WindowsObserver:
         except Exception:  # noqa: BLE001 - 单个窗口读失败不影响整体观察
             read_errors[0] += 1
             return default
+
+
+def _safe_attr(obj: Any, name: str) -> Any:
+    try:
+        return getattr(obj, name, "")
+    except Exception:
+        return ""
 
 
 def _covers(bounds: Rect, monitor: Rect) -> bool:

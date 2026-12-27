@@ -39,6 +39,8 @@ from src.common.clock_value import (
 from src.common.duration_value import bounded_duration
 from src.common.limit_value import bounded_limit
 from src.common.window_value import (
+    observation_backend_text, observation_flag,
+    observation_rows, observation_scope_or_none,
     window_bounds_or_none, window_elements_or_empty,
     window_row_data, window_rows_or_empty,
     window_summary_or_empty, window_text_or_empty)
@@ -63,8 +65,14 @@ _policy: Optional["ObservationPolicy"] = None
 def observation_enabled(env: Optional[Mapping[str, str]] = None) -> bool:
     """只读观察是否启用。默认开启；只有显式假值才关闭。"""
 
-    value = env.get(OBSERVE_ENV) if env is not None else os.environ.get(OBSERVE_ENV)
-    return parse_bool(value, True)
+    # Garbage/evil env shapes read the default; hooks never
+    # crash startup and container values never open/close it.
+    try:
+        value = env.get(OBSERVE_ENV) if env is not None \
+            else os.environ.get(OBSERVE_ENV)
+    except Exception:
+        return True
+    return parse_bool(value, True) if type(value) is str else True
 
 
 def get_observation_policy() -> "ObservationPolicy":
@@ -123,31 +131,63 @@ class ObservationPolicy:
     def configured_enabled(self) -> bool:
         """进程启动时的管理员级开关（环境变量/构造参数）。"""
 
-        return self._configured_enabled
+        return observation_flag(self._configured_enabled)
 
     @property
     def enabled(self) -> bool:
         """当前运行时开关（可被 :meth:`disable` 一键关闭）。"""
 
         with self._lock:
+            self._sanitize_locked()
             return self._enabled
 
     @property
     def disabled_reason(self) -> str:
         with self._lock:
+            self._sanitize_locked()
             return self._disabled_reason
 
     def disable(self, reason: str = "user_disabled") -> Dict[str, Any]:
         with self._lock:
+            self._sanitize_locked()
             self._enabled = False
             self._disabled_reason = clean_label(reason) or "user_disabled"
             self._events.clear()
         return self.snapshot()
 
+    def _sanitize_locked(self) -> None:
+        # Tampered state reads fail-closed, never crashes and
+        # never rides: only real True is on, events are finite
+        # exact numbers, limits fall back to factory bounds.
+        self._configured_enabled = observation_flag(
+            self._configured_enabled)
+        self._enabled = observation_flag(self._enabled) \
+            and self._configured_enabled
+        judged_max = bounded_limit(self._max_per_window,
+                                   low=1, high=1000000)
+        self._max_per_window = judged_max \
+            if judged_max is not None \
+            and type(self._max_per_window) is int \
+            else OBSERVATION_RATE_LIMIT_MAX
+        judged_window = bounded_duration(
+            self._window_seconds, low=0.0, high=86400.0)
+        self._window_seconds = judged_window \
+            if judged_window is not None and judged_window > 0 \
+            else OBSERVATION_RATE_LIMIT_WINDOW_SECONDS
+        events = self._events if type(self._events) is list else []
+        self._events = [v for v in events[-100000:]
+                        if type(v) in (int, float)
+                        and v == v and abs(v) != float("inf")]
+        self._disabled_reason = clean_label(self._disabled_reason)
+
     def enable(self) -> Dict[str, Any]:
         with self._lock:
-            self._enabled = True
-            self._disabled_reason = ""
+            self._sanitize_locked()
+            # Admin hard switch: configured-off can never be
+            # re-enabled at runtime (observation-check).
+            self._enabled = self._configured_enabled
+            self._disabled_reason = "" if self._enabled \
+                else "disabled_by_config"
             self._events.clear()
         return self.snapshot()
 
@@ -165,6 +205,7 @@ class ObservationPolicy:
                 raise AutomationError("clock_invalid")
             current = judged
         with self._lock:
+            self._sanitize_locked()
             if not self._enabled:
                 raise AutomationError(
                     "observation_disabled",
@@ -189,6 +230,7 @@ class ObservationPolicy:
             # Garbage explicit now counts every event (conservative).
             current = judged if judged is not None else float("-inf")
         with self._lock:
+            self._sanitize_locked()
             cutoff = current - self._window_seconds
             used = len([value for value in self._events if value >= cutoff])
             return {
@@ -230,12 +272,18 @@ class ObservationGateDecision:
     principal_kind: str
 
     def as_dict(self) -> Dict[str, Any]:
+        # Tampered decision fields never ride and "false"
+        # never reads allowed (observation-check).
+        enabled = observation_flag(self.enabled)
+        principal_open = observation_flag(self.principal_open)
         return {
-            "allowed": self.allowed,
-            "reason": self.reason,
-            "enabled": self.enabled,
-            "principal_open": self.principal_open,
-            "principal_kind": self.principal_kind,
+            "allowed": observation_flag(self.allowed)
+            and enabled and principal_open,
+            "reason": clean_label(self.reason) or "core_unavailable",
+            "enabled": enabled,
+            "principal_open": principal_open,
+            "principal_kind": clean_label(self.principal_kind)
+            or "unknown",
         }
 
 
@@ -253,6 +301,12 @@ class ObservationGate:
         *,
         principal_kind_resolver: Optional[Callable[[str], Optional[str]]] = None,
     ) -> None:
+        if policy is not None and not isinstance(
+                policy, ObservationPolicy):
+            raise TypeError("observation policy shape invalid")
+        if principal_kind_resolver is not None and not callable(
+                principal_kind_resolver):
+            raise TypeError("principal resolver shape invalid")
         self._policy = policy or get_observation_policy()
         self._resolver = principal_kind_resolver
 
@@ -322,10 +376,12 @@ class ObservationService:
         max_windows: int = DEFAULT_MAX_WINDOWS,
         max_elements: int = DEFAULT_MAX_ELEMENTS,
     ) -> None:
-        if max_windows < 1:
-            raise ValueError("max_windows 必须 >= 1")
-        if max_elements < 0:
-            raise ValueError("max_elements 必须 >= 0")
+        if observer is None or not callable(
+                getattr(observer, "observe", None)):
+            raise TypeError("observer shape invalid")
+        if policy is not None and not isinstance(
+                policy, ObservationPolicy):
+            raise TypeError("observation policy shape invalid")
         self._observer = observer
         self._policy = policy or get_observation_policy()
         self._audit = audit
@@ -343,8 +399,13 @@ class ObservationService:
     ) -> Observation:
         """采集一次。关闭/超限/后端不可用都抛 ``AutomationError``。"""
 
+        judged_scope = observation_scope_or_none(scope, TargetScope)
+        if judged_scope is None:
+            raise AutomationError("invalid_scope", "观察范围形状无效")
         self._policy.acquire(now)
-        observation = self._observer.observe(scope, include_elements=include_elements)
+        observation = self._observer.observe(
+            judged_scope,
+            include_elements=observation_flag(include_elements))
         if not isinstance(observation, Observation):
             raise AutomationError(
                 "observation_invalid",
@@ -356,29 +417,48 @@ class ObservationService:
         return observation
 
     def _truncate(self, observation: Observation) -> Observation:
-        windows = tuple(observation.windows)
-        elements = tuple(observation.elements)
-        truncated = bool(observation.truncated)
-        if len(windows) > self._max_windows:
-            windows = windows[: self._max_windows]
-            truncated = True
-        if len(elements) > self._max_elements:
-            elements = elements[: self._max_elements]
-            truncated = True
-        if len(windows) == len(observation.windows) and len(elements) == len(
-            observation.elements
-        ):
-            return observation
-        return replace(
-            observation,
+        # Rebuild from judged fields: a tampered Observation
+        # (bare-string windows, None elements, secret summary,
+        # "false" truncated) never crashes or rides.
+        from .contracts import ElementInfo as _ElementInfo
+        windows = observation_rows(
+            observation.windows, WindowInfo, self._max_windows)
+        elements = observation_rows(
+            observation.elements, _ElementInfo, self._max_elements)
+        truncated = observation_flag(observation.truncated) or \
+            len(observation_rows(observation.windows, WindowInfo)) \
+            > self._max_windows or \
+            len(observation_rows(observation.elements, _ElementInfo)) \
+            > self._max_elements
+        foreground = observation.foreground \
+            if isinstance(observation.foreground, WindowInfo) else None
+        # Rebuild rows so tampered row fields re-clean.
+        windows = tuple(replace(item) for item in windows)
+        elements = tuple(replace(item) for item in elements)
+        if foreground is not None:
+            foreground = replace(foreground)
+        return Observation(
+            focus=observation.focus,
+            scope=observation.scope,
+            captured_at=observation.captured_at,
+            summary=window_summary_or_empty(observation.summary),
+            backend=observation_backend_text(observation.backend),
+            foreground=foreground,
             windows=windows,
             elements=elements,
+            elements_supported=observation_flag(
+                observation.elements_supported),
+            elements_reason=window_text_or_empty(
+                observation.elements_reason),
             truncated=truncated,
         )
 
     @property
     def backend(self) -> str:
-        return str(self._observer.backend)
+        try:
+            return observation_backend_text(self._observer.backend)
+        except Exception:
+            return ""
 
 
 class FakeWindowObserver:
@@ -435,6 +515,9 @@ class FakeWindowObserver:
         include_elements: bool = True,
     ) -> Observation:
         self.calls += 1
+        scope = observation_scope_or_none(scope, TargetScope) \
+            or TargetScope.WINDOW
+        include_elements = observation_flag(include_elements)
         foreground = self._resolve_foreground()
         if foreground is not None:
             foreground = self._with_element_state(foreground, include_elements)
@@ -605,7 +688,7 @@ def build_observation_tools(
     )
 
     def _json(payload: Dict[str, Any]) -> str:
-        return json.dumps(payload, ensure_ascii=False, default=str)
+        return json.dumps(payload, ensure_ascii=False)
 
     def capture(
         scope: str = TargetScope.WINDOW.value,
@@ -613,39 +696,47 @@ def build_observation_tools(
         **kwargs: Any,
     ) -> str:
         """读取前台窗口标题、进程名、可执行路径、全屏状态与元素清单。"""
-        try:
-            resolved = TargetScope(str(scope or kwargs.get("scope") or "window"))
-        except ValueError:
+        raw_scope = scope if scope is not None else kwargs.get("scope")
+        if raw_scope is None or raw_scope == "":
+            raw_scope = "window"
+        resolved = observation_scope_or_none(raw_scope, TargetScope)
+        if resolved is None:
             return _json(
                 {
                     "status": "error",
                     "error": "invalid_scope",
-                    "message": f"未知范围: {scope}",
+                    "message": "未知范围",
                 }
             )
         try:
             observation = service.observe(
                 principal=principal,
                 scope=resolved,
-                include_elements=bool(include_elements),
+                include_elements=observation_flag(include_elements),
             )
         except AutomationError as exc:
             return _json(
-                {"status": "error", "error": exc.reason, "message": str(exc)}
+                {"status": "error",
+                 "error": clean_label(exc.reason) or "observation_failed",
+                 "message": clean_label(str(exc)) or "观察失败"}
             )
-        except Exception as exc:  # noqa: BLE001 - 失败要如实回显，不伪造结果
+        except Exception as exc:  # noqa: BLE001 - 如实报类型，不回吐原文
             return _json(
                 {
                     "status": "error",
                     "error": "observation_failed",
-                    "message": f"{type(exc).__name__}: {exc}"[:200],
+                    "message": type(exc).__name__,
                 }
             )
         return _json({"status": "ok", "observation": observation.to_dict()})
 
     def disable(reason: str = "user_disabled", **kwargs: Any) -> str:
         """一键关闭只读观察（本进程内立即生效）。"""
-        snapshot = policy.disable(str(reason or kwargs.get("reason") or "user_disabled"))
+        raw_reason = reason if type(reason) is str and reason \
+            else kwargs.get("reason")
+        snapshot = policy.disable(
+            raw_reason if type(raw_reason) is str and raw_reason
+            else "user_disabled")
         return _json({"status": "ok", "observation_policy": snapshot})
 
     def enable() -> str:

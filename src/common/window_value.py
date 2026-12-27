@@ -153,3 +153,43 @@ def window_summary_or_empty(value: Any) -> dict:
     from src.common.action_value import clean_summary
     judged = judged_window_params(value)
     return clean_summary(judged) if judged is not None else {}
+
+
+def observation_flag(value: Any) -> bool:
+    """Only a real True opens/reads; "false"/1/containers never do."""
+    return value is True
+
+
+def observation_scope_or_none(value: Any, enum_cls: Any) -> Any:
+    """Exact enum member or exact value text; subclasses/garbage None."""
+    try:
+        members = list(enum_cls)
+    except Exception:
+        return None
+    for member in members:
+        if value is member:
+            return member
+    if type(value) is str:
+        for member in members:
+            if value == member.value:
+                return member
+    return None
+
+
+def observation_rows(value: Any, row_type: Any, cap: int = 100000) -> tuple:
+    """Exact list/tuple of exact row type, capped; else empty.
+
+    A bare string never splits into rows and a tampered
+    container never crashes truncation or rides to_dict.
+    """
+    if type(value) not in (list, tuple):
+        return ()
+    return tuple(item for item in value[:cap]
+                 if isinstance(item, row_type))
+
+
+def observation_backend_text(value: Any) -> str:
+    """Bounded exact backend label; containers read empty."""
+    text = window_text_or_empty(value)
+    return text[:128] if text and not any(
+        ord(c) < 32 for c in text) else ""
