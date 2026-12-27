@@ -57,7 +57,15 @@ from .computer import (
     node_oneshot_transport,
     require_space_id,
 )
-from src.common.bool_value import parse_bool
+from src.common.evidence_value import (
+    evidence_envelope_space,
+    evidence_error_parts,
+    evidence_facts_or_none,
+    evidence_method_or_none,
+    evidence_params_or_none,
+    evidence_verdict_or_none,
+)
+from src.common.failure_value import failure_space_or_none
 
 #: Envelope bucket for explicitly unbound calls; mirrors
 #: src.ai.runtime_scope.GLOBAL_SPACE without importing the AI layer.
@@ -81,14 +89,15 @@ class EvidenceChainRefusalError(EvidenceChainContractError):
     """The TS evidence chain core refused; ``reason`` is readable."""
 
     def __init__(self, reason: str, message: str):
-        self.reason = reason
-        super().__init__(message or reason)
+        parts = evidence_error_parts(
+            {"reason": reason, "message": message})
+        self.reason = parts["reason"] or "unknown_method"
+        super().__init__(parts["message"])
 
 
 def envelope_space_id(space_id: Any) -> str:
     """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    return evidence_envelope_space(space_id)
 
 
 def build_request(
@@ -97,26 +106,33 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    judged_method = evidence_method_or_none(method, METHODS)
+    if judged_method is None:
         raise EvidenceChainContractError(
-            f"unknown evidence chain method: {method}")
+            "unknown evidence chain method")
+    judged_params = evidence_params_or_none(params)
+    if judged_params is None:
+        raise EvidenceChainContractError(
+            "evidence chain params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": require_space_id(failure_space_or_none(space_id)),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise EvidenceChainContractError(
+            "evidence chain core returned a malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "evidence chain core refused")
-    reason = error.get("reason")
-    if name == "EvidenceChainCoreError" and isinstance(reason, str) and reason:
-        raise EvidenceChainRefusalError(reason, message)
-    raise EvidenceChainContractError(f"{name}: {message}")
+    parts = evidence_error_parts(response.get("error"))
+    if parts["name"] == "EvidenceChainCoreError" and parts["reason"]:
+        raise EvidenceChainRefusalError(
+            parts["reason"], parts["message"])
+    raise EvidenceChainContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class EvidenceChainClient:
@@ -130,13 +146,17 @@ class EvidenceChainClient:
         self, method: str, space_id: str, params: Mapping[str, Any] | None = None
     ) -> Any:
         request = build_request(method, space_id, params)
+        if not callable(self._transport):
+            raise SidecarUnavailableError(
+                "evidence chain sidecar unavailable: no transport")
         try:
             response = self._transport(request)
         except ComputerContractError:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"evidence chain sidecar unavailable: {exc}") from exc
+                "evidence chain sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -148,23 +168,35 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        if not isinstance(request, Mapping):
+            raise SidecarUnavailableError(
+                "evidence chain op has no IPC envelope without a Space"
+            )
+        space_id = failure_space_or_none(request.get("space_id"))
         if not space_id:
             raise SidecarUnavailableError(
                 "evidence chain op has no IPC envelope without a Space"
             )
+        judged_method = evidence_method_or_none(
+            request.get("method"), METHODS)
+        judged_params = evidence_params_or_none(request.get("params"))
+        if judged_method is None or judged_params is None:
+            raise SidecarUnavailableError(
+                "evidence chain op is malformed")
         try:
             outcome = sidecar.call(
                 "evidence.chain",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": judged_method,
+                    "payload": judged_params,
                 },
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
+            raw_message = getattr(exc, "message", exc)
+            message = raw_message if isinstance(raw_message, str) \
+                else type(exc).__name__
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
             if match and match.group(1) == "EvidenceChainCoreError":
                 return {"ok": False, "error": {
@@ -172,7 +204,11 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "reason": match.group(2),
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
-                f"evidence chain sidecar unavailable: {message}") from exc
+                "evidence chain sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "evidence chain sidecar returned a malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -239,6 +275,11 @@ def judge_evidence(
     conflicts / counts / run_status decode topic and value
     back to those identity strings.
     """
+    facts = evidence_facts_or_none(sources, claims)
+    if facts is None:
+        raise EvidenceChainContractError(
+            "evidence chain facts are malformed")
+    sources, claims = facts
     topics: list[str] = []
     topic_codes: dict[str, int] = {}
     values: list[str] = []
@@ -252,41 +293,40 @@ def judge_evidence(
 
     encoded_claims: list[dict[str, Any]] = []
     for claim in claims:
-        value = str(claim.get("value") or "")
+        value = claim["value"]
         encoded_claims.append({
-            "topic_code": code_of(
-                topic_codes, topics, str(claim.get("topic") or "")),
+            "topic_code": code_of(topic_codes, topics, claim["topic"]),
             "has_value": bool(value),
             "value_code": code_of(value_codes, values, value) if value else -1,
             "value_rank": 0,
             "sources": [
                 {
-                    "valid": parse_bool(source.get("valid")),
-                    "stance": str(source.get("stance") or ""),
-                    "excerpt_contains_value": bool(
-                        source.get("excerpt_contains_value")),
+                    "valid": source["valid"],
+                    "stance": source["stance"],
+                    "excerpt_contains_value":
+                        source["excerpt_contains_value"],
                 }
-                for source in claim.get("sources") or []
+                for source in claim["sources"]
             ],
         })
     # Conflict values sort by normalized value string order.
     rank = {name: i for i, name in enumerate(sorted(values))}
     for encoded, claim in zip(encoded_claims, claims, strict=True):
-        value = str(claim.get("value") or "")
-        if value:
-            encoded["value_rank"] = rank[value]
-    verdict = default_client().call(
-        "judge", envelope_space_id(space_id), {
-            "sources": [
-                {"host": str(s.get("host") or ""),
-                 "provider": str(s.get("provider") or "")}
-                for s in sources
-            ],
-            "claims": encoded_claims,
-        })
+        if claim["value"]:
+            encoded["value_rank"] = rank[claim["value"]]
+    verdict = evidence_verdict_or_none(
+        default_client().call(
+            "judge", envelope_space_id(space_id), {
+                "sources": sources,
+                "claims": encoded_claims,
+            }),
+        sources, claims, topics, values)
+    if verdict is None:
+        raise EvidenceChainContractError(
+            "evidence chain core returned a malformed verdict")
     return {
-        "tiers": list(verdict.get("tiers") or []),
-        "claims": list(verdict.get("claims") or []),
+        "tiers": list(verdict["tiers"]),
+        "claims": [dict(row) for row in verdict["claims"]],
         "conflicts": [
             {
                 "topic": topics[group["topic_code"]],
@@ -296,9 +336,9 @@ def judge_evidence(
                     for entry in group["values"]
                 ],
             }
-            for group in verdict.get("conflicts") or []
+            for group in verdict["conflicts"]
         ],
-        "counts": dict(verdict.get("counts") or {}),
-        "run_status": verdict.get("run_status"),
-        "run_reason": verdict.get("run_reason") or "",
+        "counts": dict(verdict["counts"]),
+        "run_status": verdict["run_status"],
+        "run_reason": verdict["run_reason"],
     }
