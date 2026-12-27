@@ -45,10 +45,13 @@ class BrowserComputerBackend:
         self._session.close()
 
     def navigate(self, url: str) -> None:
-        if text_or_none(url, 8192) is None or not url.strip():
+        from ...common.navigation_value import navigate_url_or_none
+
+        judged = navigate_url_or_none(url)
+        if judged is None:
             from ...ai.tools.browser_tools import BrowserError
-            raise BrowserError("navigate url must be bounded text")
-        self._session.navigate(url)
+            raise BrowserError("navigate url must be http(s)")
+        self._session.navigate(judged)
 
     def click(self, selector: str) -> None:
         if not label_or_empty(selector, 2048):

@@ -401,16 +401,23 @@ class DesktopController:
 
     # ---- browser actions (via BrowserBackend = Playwright; never via simulated mouse on browser UI) ----
     def browser_navigate(self, url):
-        p = {"url": url}
+        from src.common.navigation_value import (
+            navigate_url_or_none, navigation_state_or_none)
+
+        judged = navigate_url_or_none(url)
+        # Audit/gate only ever see the judged URL (or empty):
+        # container/secret shapes never ride.
+        p = {"url": judged or ""}
         self._gate("browser_navigate", p)
         self._invalidate_observation()
         try:
-            guard.check_url(url)
+            guard.check_url(judged)
         except BlockedError as e:
-            self.pause(e.reason, origin="safety")
+            if e.reason != "invalid_url":
+                self.pause(e.reason, origin="safety")
             self._log("browser_navigate", p, False, False, e.reason)
             raise
-        self._browser.navigate(url)
+        self._browser.navigate(judged)
         st = self._browser.state()
         try:
             guard.check_page_state(st)
@@ -418,9 +425,10 @@ class DesktopController:
             self.pause(e.reason, origin="safety")
             self._log("browser_navigate", p, False, False, e.reason)
             raise
-        if st.get("url") != url:
-            self._fail_verify("browser_navigate", p, f"url {st.get('url')!r} != {url!r}")
-        return self._done("browser_navigate", p, {"url": st.get("url"), "title": st.get("title")})
+        detail = navigation_state_or_none(st, judged)
+        if detail is None:
+            self._fail_verify("browser_navigate", p, "url mismatch")
+        return self._done("browser_navigate", p, detail)
 
     def browser_click(self, selector):
         p = {"selector": selector}

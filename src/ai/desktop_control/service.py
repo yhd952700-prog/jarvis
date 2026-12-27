@@ -161,6 +161,11 @@ def _default_backends():
     return default_desktop_backends()
 
 
+def _exact_or_empty(value, max_chars=8192):
+    from src.common.navigation_value import exact_text_or_empty
+    return exact_text_or_empty(value, max_chars)
+
+
 class DesktopSessionService(WorkflowStoreLazyMixin):
     def __init__(
         self,
@@ -497,9 +502,9 @@ class DesktopSessionService(WorkflowStoreLazyMixin):
         "key_text": lambda c, p: c.key_text(str(p.get("text") or "")),
         "wait": lambda c, p: c.wait(p.get("seconds") or 0),
         "screenshot": lambda c, p: c.capture_screenshot(),
-        "browser_navigate": lambda c, p: c.browser_navigate(str(p.get("url") or "")),
-        "browser_click": lambda c, p: c.browser_click(str(p.get("selector") or "")),
-        "browser_type": lambda c, p: c.browser_type(str(p.get("selector") or ""), str(p.get("text") or "")),
+        "browser_navigate": lambda c, p: c.browser_navigate(_exact_or_empty(p.get("url"))),
+        "browser_click": lambda c, p: c.browser_click(_exact_or_empty(p.get("selector"), 4096)),
+        "browser_type": lambda c, p: c.browser_type(_exact_or_empty(p.get("selector"), 4096), _exact_or_empty(p.get("text"), 100000)),
         "browser_state": lambda c, p: _browser_state_result(c),
     }
 

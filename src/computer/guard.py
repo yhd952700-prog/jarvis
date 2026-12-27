@@ -604,11 +604,12 @@ _ALWAYS_ASK_PARAM_MARKERS = (
 def check_page_state(state: dict) -> None:
     from ..ai.desktop_control.models import BlockedError
 
-    if not isinstance(state, dict):
+    from ..common.navigation_value import page_state_text
+
+    hay = page_state_text(state)
+    if hay is None:
         raise BlockedError("page_state_unavailable",
                            "stop and report to owner")
-    hay = " ".join(state[k] for k in ("url", "title", "text")
-                   if isinstance(state.get(k), str)).lower()
     if any(m in hay for m in _CAPTCHA_MARKERS):
         raise BlockedError("captcha_detected",
                            "stop and report to owner; bypass is forbidden")
@@ -622,9 +623,12 @@ _FORBIDDEN_URL = _re.compile(r"(captcha|recaptcha|challenge-platform)", _re.I)
 def check_url(url: str) -> None:
     from ..ai.desktop_control.models import BlockedError
 
-    if not isinstance(url, str) or not url.strip():
+    from ..common.navigation_value import navigate_url_or_none
+
+    judged = navigate_url_or_none(url)
+    if judged is None:
         raise BlockedError("invalid_url", "stop and report to owner")
-    if _FORBIDDEN_URL.search(url):
+    if _FORBIDDEN_URL.search(judged):
         # Never echo the URL: it may carry tokens in the query.
         raise BlockedError("captcha_url", "stop and report to owner")
 

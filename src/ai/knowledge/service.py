@@ -346,14 +346,9 @@ def _descendant_ids(
 
 
 def _breadcrumb(categories: Dict[str, Dict[str, Any]], category_id: Optional[str]) -> List[str]:
-    names: List[str] = []
-    current = categories.get(category_id or "")
-    guard = 0
-    while current is not None and guard < 20:
-        names.append(current["name"])
-        current = categories.get(current.get("parent_id") or "")
-        guard += 1
-    return list(reversed(names))
+    from src.common.navigation_value import breadcrumb_names
+
+    return breadcrumb_names(categories, category_id)
 
 
 def _can_manage_category(viewer: Viewer, category: Dict[str, Any]) -> bool:

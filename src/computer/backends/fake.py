@@ -141,15 +141,25 @@ class FakeComputerBackend:
 
     # -- BrowserBackend ---------------------------------------------------
     def navigate(self, url):
-        if text_or_none(url, 8192) is None or not url.strip():
+        from ...common.navigation_value import exact_text_or_empty
+
+        judged = exact_text_or_empty(url, 8192)
+        if not judged.strip():
             raise ValueError("navigate url must be bounded text")
-        self.log.append({"op": "navigate", "url": url})
-        page = self.pages.get(url, {})
-        self.url = url
-        self.title = page.get("title", "")
-        self.text = page.get("text", "")
-        self.elements = {k: dict(v)
-                         for k, v in page.get("elements", {}).items()}
+        self.log.append({"op": "navigate", "url": judged})
+        pages = self.pages if type(self.pages) is dict else {}
+        page = dict.get(pages, judged)
+        if type(page) is not dict:
+            page = {}
+        self.url = judged
+        self.title = exact_text_or_empty(dict.get(page, "title"), 512)
+        self.text = exact_text_or_empty(dict.get(page, "text"), 100000)
+        elements = dict.get(page, "elements")
+        self.elements = {
+            exact_text_or_empty(k, 2048): dict(v)
+            for k, v in list(elements.items())[:200]
+            if exact_text_or_empty(k, 2048) and type(v) is dict
+        } if type(elements) is dict else {}
 
     def click(self, selector):
         if not label_or_empty(selector, 2048):
