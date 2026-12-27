@@ -17,6 +17,16 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from .engine_value import (
+    engine_error_text,
+    engine_hello,
+    engine_method,
+    engine_params,
+    engine_response,
+    engine_space_id,
+    engine_status_hello,
+)
+
 _PROTOCOL = 1
 _lock = threading.Lock()
 _proc: subprocess.Popen | None = None
@@ -65,10 +75,17 @@ def _spawn() -> subprocess.Popen:
 def call(method: str, params: dict[str, Any], *, space_id: str = "system") -> Any:
     """One JSON-RPC round trip; Space envelope always present."""
     global _next_id, _hello
+    judged_method = engine_method(method)
+    judged_params = engine_params(params)
+    judged_space = engine_space_id(space_id)
+    if judged_method is None or judged_params is None or judged_space is None:
+        raise GoEngineUnavailable("Go 引擎请求形状不合法，fail-closed。")
     with _lock:
         proc = _proc if (_proc is not None and _proc.poll() is None) else _spawn()
         _next_id += 1
-        req = {"id": _next_id, "method": method, "space_id": space_id, "params": params}
+        req_id = _next_id
+        req = {"id": req_id, "method": judged_method,
+               "space_id": judged_space, "params": judged_params}
         try:
             assert proc.stdin is not None and proc.stdout is not None
             proc.stdin.write(json.dumps(req) + "\n")
@@ -78,14 +95,21 @@ def call(method: str, params: dict[str, Any], *, space_id: str = "system") -> An
             raise GoEngineUnavailable(f"Go 引擎通信失败：{exc}") from exc
         if not line:
             raise GoEngineUnavailable("Go 引擎无响应（进程已退出），fail-closed。")
-        resp = json.loads(line)
-        if resp.get("error"):
-            raise GoEngineUnavailable(f"Go 引擎拒绝：{resp['error']}")
+        resp = engine_response(line, req_id)
+        if resp is None:
+            raise GoEngineUnavailable("Go 引擎响应形状不合法，fail-closed。")
+        if resp.get("error") is not None:
+            text = engine_error_text(resp.get("error"))
+            raise GoEngineUnavailable(
+                f"Go 引擎拒绝：{text}" if text else "Go 引擎拒绝，fail-closed。"
+            )
         result = resp.get("result")
-        if method == "engine.hello":
-            if not isinstance(result, dict) or result.get("protocol") != _PROTOCOL:
+        if judged_method == "engine.hello":
+            judged_hello = engine_hello(result, _PROTOCOL)
+            if judged_hello is None:
                 raise GoEngineUnavailable("Go 引擎协议版本不符，fail-closed。")
-            _hello = result
+            _hello = judged_hello
+            return judged_hello
         return result
 
 
@@ -93,10 +117,11 @@ def status() -> dict[str, Any]:
     """Health surface snapshot; never spawns just to report."""
     binary = _binary()
     running = _proc is not None and _proc.poll() is None
+    go_version, methods = engine_status_hello(_hello)
     return {
         "engine": "go",
         "available": binary is not None,
         "running": running,
-        "go_version": (_hello or {}).get("go_version"),
-        "methods": (_hello or {}).get("methods", []),
+        "go_version": go_version,
+        "methods": methods,
     }

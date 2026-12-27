@@ -11,13 +11,19 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .go_engine import call
+from .engine_value import engine_sha256
+from .go_engine import GoEngineUnavailable, call
 
 
 def sha256_file(path: str | Path, *, space_id: str = "system") -> str:
+    if not isinstance(path, (str, Path)) or not str(path).strip():
+        raise GoEngineUnavailable("文件路径形状不合法，fail-closed。")
     result = call(
         "file.sha256",
         {"path": str(Path(path).resolve())},
         space_id=space_id,
     )
-    return str(result["sha256"])
+    digest = engine_sha256(result)
+    if digest is None:
+        raise GoEngineUnavailable("Go 引擎哈希结果形状不合法，fail-closed。")
+    return digest

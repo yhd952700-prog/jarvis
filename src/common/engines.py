@@ -8,6 +8,7 @@ caldav）都是**可选依赖**：没装、模型文件没下载时，调用方�
 
 from __future__ import annotations
 
+from .engine_value import engine_detail, engine_hint
 from .env_compat import platform_data_dir
 
 
@@ -24,6 +25,10 @@ class EngineUnavailableError(RuntimeError):
     """
 
     def __init__(self, detail: str, install_hint: str = "") -> None:
-        super().__init__(detail)
-        self.detail = detail
-        self.install_hint = install_hint
+        judged_detail = engine_detail(detail)
+        judged_hint = engine_hint(install_hint)
+        if judged_detail is None or judged_hint is None:
+            raise ValueError("engine unavailable detail/hint must be text")
+        super().__init__(judged_detail)
+        self.detail = judged_detail
+        self.install_hint = judged_hint
