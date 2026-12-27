@@ -59,12 +59,27 @@ from datetime import date as _date
 from pathlib import Path
 from typing import Any
 
+from src.common.spend_value import (
+    judged_spend_key,
+    judged_spend_method,
+    judged_spend_params,
+    judged_spend_space,
+    raise_spend_verdict_error,
+    spend_bucket_or_none,
+    spend_employee_rows_or_none,
+    spend_error_fact_message,
+    spend_error_parts,
+    spend_grouped_or_none,
+    spend_model_rows_or_none,
+    spend_rows_or_raise,
+)
+
 from .computer import (
     ComputerContractError,
+    MissingSpaceError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -90,15 +105,20 @@ class UsageSpendRefusalError(UsageSpendContractError):
     """The TS usage spend core refused; ``reason``
     is readable."""
 
-    def __init__(self, reason: str, message: str):
+    def __init__(self, reason: str, message: str,
+                 params: Mapping[str, Any] | None = None):
         self.reason = reason
+        self.params = judged_spend_params(params) or {}
         super().__init__(message or reason)
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: judged explicit space, else global bucket.
+
+    spend-check: a container space stringified (secret
+    fields included) into the envelope and a huge space
+    rode; garbage now reads the global bucket."""
+    return judged_spend_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -106,29 +126,42 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    """Structural contract validation only; semantics are the TS core's.
+
+    spend-check: unhashable method crashed, unknown
+    method echoed, bare-string params crashed, secret
+    params rode. All judged fail-closed, nothing echoes."""
+    judged_method = judged_spend_method(method, METHODS)
+    if judged_method is None:
         raise UsageSpendContractError(
-            f"unknown usage spend method: {method}")
+            "unknown usage spend method")
+    judged_space = judged_spend_space(space_id)
+    if judged_space is None:
+        raise MissingSpaceError("space_id is required")
+    judged_params = judged_spend_params(params)
+    if judged_params is None:
+        raise UsageSpendContractError(
+            "usage spend params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": judged_space,
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise UsageSpendContractError(
+            "usage spend core refused: malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(
-        error.get("message") or "usage spend core refused")
-    reason = error.get("reason")
-    if name == "UsageSpendCoreError" \
-            and isinstance(reason, str) and reason:
-        raise UsageSpendRefusalError(reason, message)
-    raise UsageSpendContractError(f"{name}: {message}")
+    parts = spend_error_parts(
+        response.get("error"), "usage spend")
+    if parts["name"] == "UsageSpendCoreError" and parts["reason"]:
+        raise UsageSpendRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise UsageSpendContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class UsageSpendClient:
@@ -149,8 +182,8 @@ class UsageSpendClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"usage spend sidecar unavailable: {exc}"
-            ) from exc
+                "usage spend sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -162,19 +195,30 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        # spend-check: garbage envelope fields rode IPC
+        # (secret included), a non-mapping outcome crashed,
+        # sidecar exceptions echoed raw. Garbage raises
+        # before the call (zero sidecar touch); exceptions
+        # keep only the type name, typed TS refusal maps
+        # to envelope.
+        if not isinstance(request, Mapping):
             raise SidecarUnavailableError(
                 "usage spend op has no IPC envelope "
-                "without a Space"
-            )
+                "without a Space")
+        space_id = judged_spend_space(request.get("space_id"))
+        method = judged_spend_method(request.get("method"), METHODS)
+        params = judged_spend_params(request.get("params"))
+        if space_id is None or method is None or params is None:
+            raise SidecarUnavailableError(
+                "usage spend op has no IPC envelope "
+                "without a Space")
         try:
             outcome = sidecar.call(
                 "metrics.usage_spend",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -190,7 +234,11 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 "usage spend sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "usage spend sidecar unavailable: malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -295,28 +343,13 @@ def resident_test_client() -> UsageSpendClient:
     return _resident_client
 
 
-_ERROR_CLASSES = {
-    "ValueError": ValueError,
-    "TypeError": TypeError,
-    "OverflowError": OverflowError,
-    "AttributeError": AttributeError,
-    "ZeroDivisionError": ZeroDivisionError,
-    "IndexError": IndexError,
-    "KeyError": KeyError,
-}
-
-
-def _raise_verdict_error(verdict: dict[str, Any]) -> None:
-    error = verdict.get("error")
-    if error:
-        raise _ERROR_CLASSES.get(error, ValueError)(
-            verdict.get("message")
-            or f"usage spend failed: {error}")
+def _raise_verdict_error(verdict: Any) -> dict:
+    return raise_spend_verdict_error(verdict)
 
 
 def _error_fact(exc: Exception) -> dict[str, Any]:
     return {"t": "error", "class": type(exc).__name__,
-            "message": str(exc)}
+            "message": spend_error_fact_message(exc)}
 
 
 def _float_fact(value: float) -> Any:
@@ -354,17 +387,19 @@ def _row_fact(row: Any) -> dict[str, Any]:
     return fact
 
 
-def _decode_bucket(verdict: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "calls": verdict["calls"],
-        "tokens_in": int(verdict["tokens_in"]),
-        "tokens_out": int(verdict["tokens_out"]),
-        "cost_known_part": float(verdict["cost_known_part"]),
-        "cost": (None if verdict["cost"] is None
-                 else float(verdict["cost"])),
-        "cost_complete": verdict["cost_complete"],
-        "unpriced_rows": verdict["unpriced_rows"],
-    }
+def _decode_bucket(verdict: Any) -> dict[str, Any]:
+    bucket = spend_bucket_or_none(verdict)
+    if bucket is None:
+        raise RuntimeError("usage spend verdict malformed")
+    return bucket
+
+
+def _safe_key(row: Any, key: str) -> str:
+    """Judged refill key from a plain row; garbage reads empty
+    (the row fact still captures the conversion refusal)."""
+    if type(row) is not dict:
+        return ""
+    return judged_spend_key(row.get(key))
 
 
 def _is_iterator(value: Any) -> bool:
@@ -397,21 +432,25 @@ def _index_rank(keys: list[str]) -> tuple[list[str], list[int], list[int]]:
 
 def judge_bucket(rows: Any) -> dict[str, Any]:
     """Spend-bucket verdict from the TS core. Fail closed."""
+    rows = spend_rows_or_raise(rows, "rows")
     facts = [_row_fact(row) for row in rows]
     params: dict[str, Any] = {"rows": facts}
     len_error = _len_error(rows)
     if len_error is not None:
         params["len_error"] = len_error
-    verdict = default_client().call("bucket", GLOBAL_SPACE, params)
-    _raise_verdict_error(verdict)
+    verdict = _raise_verdict_error(
+        default_client().call("bucket", GLOBAL_SPACE, params))
     return _decode_bucket(verdict)
 
 
 def judge_spend(events: Any) -> dict[str, Any]:
     """Usage-spend verdict from the TS core. Fail closed.
     Day extraction mirrors the deleted _event_day: the
-    first ten characters of the stringified created_at
-    parsed as an ISO date, unparseable rows counted."""
+    first ten characters of the created_at text parsed as
+    an ISO date, unparseable rows counted. spend-check: a
+    bare-string/dict input char/keys-iterated and crashed,
+    a container created_at stringified; both judged."""
+    events = spend_rows_or_raise(events, "events")
     iterator = _is_iterator(events)
     rows = []
     day_keys: list[str | None] = []
@@ -419,7 +458,7 @@ def judge_spend(events: Any) -> dict[str, Any]:
     month_keys: list[str | None] = []
     for event in events:
         rows.append(event)
-        raw = str(event.get("created_at") or "")[:10]
+        raw = _safe_key(event, "created_at")[:10]
         try:
             day = _date.fromisoformat(raw)
         except ValueError:
@@ -464,31 +503,42 @@ def judge_spend(events: Any) -> dict[str, Any]:
     len_error = _len_error(events)
     if len_error is not None:
         params["total_len_error"] = len_error
-    verdict = default_client().call("spend", GLOBAL_SPACE, params)
-    _raise_verdict_error(verdict)
+    verdict = _raise_verdict_error(
+        default_client().call("spend", GLOBAL_SPACE, params))
+    daily = spend_grouped_or_none(verdict.get("daily"), day_names)
+    weekly = spend_grouped_or_none(verdict.get("weekly"), week_names)
+    monthly = spend_grouped_or_none(verdict.get("monthly"), month_names)
+    no_date = verdict.get("rows_without_date")
+    if daily is None or weekly is None or monthly is None \
+            or isinstance(no_date, bool) \
+            or not isinstance(no_date, int) \
+            or not 0 <= no_date <= len(rows):
+        raise RuntimeError("usage spend verdict malformed")
     return {
-        "daily": [{"date": day_names[row["index"]],
-                   **_decode_bucket(row)} for row in verdict["daily"]],
-        "weekly": [{"week": week_names[row["index"]],
-                    **_decode_bucket(row)} for row in verdict["weekly"]],
-        "monthly": [{"month": month_names[row["index"]],
-                     **_decode_bucket(row)}
-                    for row in verdict["monthly"]],
-        "rows_without_date": verdict["rows_without_date"],
-        "total": _decode_bucket(verdict["total"]),
+        "daily": [{"date": day_names[index], **bucket}
+                  for index, bucket in daily],
+        "weekly": [{"week": week_names[index], **bucket}
+                   for index, bucket in weekly],
+        "monthly": [{"month": month_names[index], **bucket}
+                    for index, bucket in monthly],
+        "rows_without_date": no_date,
+        "total": _decode_bucket(verdict.get("total")),
     }
 
 
 def judge_model_share(events: Any) -> list[dict[str, Any]]:
     """Model cost-share verdict from the TS core. Fail
     closed. Model grouping keys extract first, in event
-    order, exactly as the deleted grouping loop."""
+    order, exactly as the deleted grouping loop.
+    spend-check: a container model stringified (secret
+    included) into the refill; judged keys only."""
+    events = spend_rows_or_raise(events, "events")
     iterator = _is_iterator(events)
     rows = []
     model_keys = []
     for event in events:
         rows.append(event)
-        model_keys.append(str(event.get("model") or ""))
+        model_keys.append(_safe_key(event, "model"))
     model_names, model_idx, model_rank = _index_rank(model_keys)
     facts = []
     for i, event in enumerate(rows):
@@ -501,16 +551,18 @@ def judge_model_share(events: Any) -> list[dict[str, Any]]:
         # Deleted total-known sum re-iterated the
         # exhausted iterator: the empty sum.
         params["total_empty"] = True
-    verdict = default_client().call(
-        "model_share", GLOBAL_SPACE, params)
-    _raise_verdict_error(verdict)
+    verdict = _raise_verdict_error(default_client().call(
+        "model_share", GLOBAL_SPACE, params))
+    models = spend_model_rows_or_none(
+        verdict.get("models"), model_names)
+    if models is None:
+        raise RuntimeError("usage spend verdict malformed")
     return [{
-        "model": model_names[row["index"]],
-        **_decode_bucket(row),
-        "share_pct": (None if row["share_pct"] is None
-                      else float(row["share_pct"])),
-        "pricing_status": row["pricing_status"],
-    } for row in verdict["models"]]
+        "model": model_names[index],
+        **bucket,
+        "share_pct": share,
+        "pricing_status": status,
+    } for index, bucket, share, status in models]
 
 
 def judge_employee_load(tasks: Any, events: Any, assignee_id: Any,
@@ -521,17 +573,32 @@ def judge_employee_load(tasks: Any, events: Any, assignee_id: Any,
     before status, as the deleted loop), bot attribution
     comes from the usage.grouping authority, and an
     iterator events input is exhausted by that call so
-    no usage rows attach, exactly as the deleted zip."""
+    no usage rows attach, exactly as the deleted zip.
+    spend-check: container assignee/status crashed or
+    stringified, a bare-string open_set substring-matched;
+    all judged."""
+    tasks = spend_rows_or_raise(tasks, "tasks")
+    events = spend_rows_or_raise(events, "events")
+    open_statuses = {judged_spend_key(item) for item in open_set} \
+        if isinstance(open_set, (set, frozenset, list, tuple)) \
+        else set()
+    completed_key = judged_spend_key(completed)
+    failed_key = judged_spend_key(failed)
     task_keys: list[str] = []
     task_flags: list[dict[str, Any]] = []
     for task in tasks:
-        task_keys.append(assignee_id(task))
-        status = str(task.get("status") or "")
+        try:
+            raw_key = assignee_id(task)
+        except Exception:
+            raw_key = None
+        task_keys.append(judged_spend_key(raw_key) or "unassigned")
+        status = _safe_key(task, "status")
         task_flags.append({
-            "open": status in open_set,
+            "open": status in open_statuses,
             "running": status == "running",
-            "completed": status == completed,
-            "failed": status == failed,
+            "completed": bool(completed_key)
+            and status == completed_key,
+            "failed": bool(failed_key) and status == failed_key,
         })
     from src.dual_engine.usage_grouping import judge_bot_ids
 
@@ -541,7 +608,11 @@ def judge_employee_load(tasks: Any, events: Any, assignee_id: Any,
     if iterator:
         event_rows = []
         bot_ids = []
-    bot_keys = [bot_id or "unassigned" for bot_id in bot_ids]
+    if not isinstance(bot_ids, (list, tuple)) \
+            or len(bot_ids) != len(event_rows):
+        raise RuntimeError("usage spend verdict malformed")
+    bot_keys = [judged_spend_key(bot_id) or "unassigned"
+                for bot_id in bot_ids]
     names, _, _ = _index_rank(task_keys + bot_keys)
     index_of = {name: i for i, name in enumerate(names)}
     rank_of = {name: rank for rank, name in enumerate(sorted(names))}
@@ -556,18 +627,21 @@ def judge_employee_load(tasks: Any, events: Any, assignee_id: Any,
         fact.update({"bot_index": index_of[key],
                      "bot_rank": rank_of[key]})
         event_facts.append(fact)
-    verdict = default_client().call("employee_load", GLOBAL_SPACE, {
-        "tasks": task_facts, "events": event_facts})
-    _raise_verdict_error(verdict)
+    verdict = _raise_verdict_error(default_client().call(
+        "employee_load", GLOBAL_SPACE, {
+            "tasks": task_facts, "events": event_facts}))
+    rows = spend_employee_rows_or_none(verdict.get("rows"), names)
+    if rows is None:
+        raise RuntimeError("usage spend verdict malformed")
     return [{
-        "assignee_id": names[row["index"]],
-        "open": row["open"],
-        "running": row["running"],
-        "completed": row["completed"],
-        "failed": row["failed"],
-        "total_tasks": row["total_tasks"],
-        "usage_calls": row["usage_calls"],
-        "usage_tokens": int(row["usage_tokens"]),
-        "usage_cost_known_part": float(row["usage_cost_known_part"]),
-        "usage_unpriced_rows": row["usage_unpriced_rows"],
-    } for row in verdict["rows"]]
+        "assignee_id": names[index],
+        "open": counts["open"],
+        "running": counts["running"],
+        "completed": counts["completed"],
+        "failed": counts["failed"],
+        "total_tasks": counts["total_tasks"],
+        "usage_calls": counts["usage_calls"],
+        "usage_tokens": tokens,
+        "usage_cost_known_part": known,
+        "usage_unpriced_rows": counts["usage_unpriced_rows"],
+    } for index, counts, tokens, known in rows]
