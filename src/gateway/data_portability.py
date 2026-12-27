@@ -45,6 +45,17 @@ from functools import partial
 from src.common.safe_name import safe_file_name
 from src._time import utc_now_iso as _now_iso
 from src.common.csv_guard import csv_safe_cell as _csv_cell
+from src.common.import_value import (
+    MAX_KNOWLEDGE_IMPORT_DOCUMENTS,
+    MAX_KNOWLEDGE_IMPORT_TEXT,
+    judged_created_at,
+    judged_import_rows,
+    judged_import_text,
+    judged_label_or,
+    judged_outcome_deduplicated,
+    judged_service_enabled,
+    judged_tags,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -683,7 +694,8 @@ def _knowledge_markdown(doc: Dict[str, Any]) -> str:
 
 
 class KnowledgeImportRequest(BaseModel):
-    documents: List[Dict[str, Any]] = Field(default_factory=list)
+    documents: List[Dict[str, Any]] = Field(
+        default_factory=list, max_length=MAX_KNOWLEDGE_IMPORT_DOCUMENTS)
 
 
 def import_knowledge(
@@ -694,19 +706,27 @@ def import_knowledge(
     """把导出 JSON 里的文档重新 ingest 到**当前账号**，按内容去重。"""
     from src.knowledge.embedding import EmbeddingUnavailableError
 
-    if not documents:
+    rows = judged_import_rows(documents)
+    if rows is None:
+        raise deny(400, "KNOWLEDGE_IMPORT_INVALID", "导入文档格式不对")
+    if not rows:
         raise deny(400, "KNOWLEDGE_IMPORT_EMPTY", "没有可导入的文档")
+    if len(rows) > MAX_KNOWLEDGE_IMPORT_DOCUMENTS:
+        raise deny(400, "KNOWLEDGE_IMPORT_TOO_MANY",
+                   f"一次最多导入 {MAX_KNOWLEDGE_IMPORT_DOCUMENTS} 篇文档，请分批")
+    documents = rows
     if service is None:
         from src.knowledge.documents import get_knowledge_service
 
         service = get_knowledge_service()
     status = service.status()
-    if not status.get("enabled"):
+    if not judged_service_enabled(status):
         # 原因由知识库服务给出（如"没有可用的 embedding provider，请启动
         # Ollama…"），是照着做就能恢复的运维文案；安全闸仍会兜住路径/SQL。
+        reason = status.get("reason") if isinstance(status, dict) else None
         raise UserReadableHTTPException(
             status_code=503,
-            detail=f"{status.get('reason') or '知识库不可用'}",
+            detail=f"{judged_label_or(reason, '知识库不可用')}",
         )
     scope = _knowledge_scope(context)
     imported = 0
@@ -717,18 +737,20 @@ def import_knowledge(
         if not isinstance(doc, dict):
             skipped += 1
             continue
-        text = str(doc.get("text") or "").strip()
-        if not text:
+        text = judged_import_text(doc.get("text"), MAX_KNOWLEDGE_IMPORT_TEXT)
+        if text is None:
             skipped += 1
             continue
-        doc_id = str(doc.get("document_id") or f"import-{index + 1}")
+        doc_id = judged_label_or(doc.get("document_id"),
+                                 f"import-{index + 1}", cap=256)
         try:
             outcome = service.ingest(
                 text,
                 doc_id=_strip_owner_prefix(doc_id, context.principal),
                 metadata={
-                    "source": str(doc.get("source") or "import"),
-                    "title": str(doc.get("title") or ""),
+                    "source": judged_label_or(doc.get("source"), "import",
+                                              cap=256),
+                    "title": judged_label_or(doc.get("title"), "", cap=512),
                     "imported_from": "jarvis.knowledge.export.v1",
                 },
                 owner_account_id=scope.write_owner,
@@ -744,7 +766,11 @@ def import_knowledge(
             errors.append(f"{doc_id}: 导入失败")
             skipped += 1
             continue
-        if outcome.get("deduplicated"):
+        dedup = judged_outcome_deduplicated(outcome)
+        if dedup is None:
+            errors.append(f"{doc_id}: 导入失败")
+            skipped += 1
+        elif dedup:
             deduplicated += 1
         else:
             imported += 1
@@ -799,8 +825,12 @@ def import_memories(context: AccountContext, entries: List[Dict[str, Any]]) -> D
     from .account_memory import _connect
     from .space_guard import entity_space_member_ok
 
-    if not entries:
+    rows = judged_import_rows(entries)
+    if rows is None:
+        raise deny(400, "MEMORY_IMPORT_INVALID", "导入记忆格式不对")
+    if not rows:
         raise deny(400, "MEMORY_IMPORT_EMPTY", "没有可导入的记忆")
+    entries = rows
     if len(entries) > MAX_MEMORY_IMPORT_ENTRIES:
         raise deny(400, "MEMORY_IMPORT_TOO_MANY",
                    f"一次最多导入 {MAX_MEMORY_IMPORT_ENTRIES} 条记忆，请分批")
@@ -812,14 +842,13 @@ def import_memories(context: AccountContext, entries: List[Dict[str, Any]]) -> D
             if not isinstance(row, dict):
                 skipped += 1
                 continue
-            text = str(row.get("text") or "").strip()
-            if not text or len(text) > MAX_MEMORY_IMPORT_TEXT:
+            text = judged_import_text(row.get("text"), MAX_MEMORY_IMPORT_TEXT)
+            if text is None:
                 skipped += 1
                 continue
-            source = str(row.get("source") or "import")[:64]
-            created_at = str(row.get("created_at") or "").strip()[:64] \
-                or _now_iso()
-            claimed_space = str(row.get("space_id") or "").strip()[:128]
+            source = judged_label_or(row.get("source"), "import", cap=64)
+            created_at = judged_created_at(row.get("created_at")) or _now_iso()
+            claimed_space = judged_label_or(row.get("space_id"), "", cap=128)
             space_id = claimed_space
             if claimed_space and not entity_space_member_ok(
                     context.principal, claimed_space,
@@ -835,10 +864,7 @@ def import_memories(context: AccountContext, entries: List[Dict[str, Any]]) -> D
             if existing is not None:
                 skipped += 1
                 continue
-            raw_tags = row.get("tags") if isinstance(
-                row.get("tags"), list) else []
-            tags = [str(tag)[:256] for tag in raw_tags[:50]
-                    if str(tag).strip()]
+            tags = judged_tags(row.get("tags"))
             connection.execute(
                 "INSERT INTO account_memory_entries "
                 "(id, owner, text, source, tags, created_at, space_id,"
