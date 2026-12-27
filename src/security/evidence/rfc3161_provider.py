@@ -59,6 +59,7 @@ from .errors import TimestampVerificationError
 from .interfaces import TimestampProvider, TimestampToken, TrustAnchor, artifact_digest
 from . import rfc3161_cms as _cms
 from src.common.base64_codec import b64_decode
+from src.common import security_evidence_value as _sev
 
 
 # DER 编解码唯一权威：src.common.asn1_der（pyasn1，全球扩展第二十六批
@@ -143,6 +144,9 @@ class Rfc3161TimestampProvider(TimestampProvider):
     # -- issuer -------------------------------------------------------------
 
     def timestamp(self, data: bytes) -> TimestampToken:
+        data = _sev.bytes_judged(data)
+        if data is None:
+            raise TimestampVerificationError("cannot timestamp non-bytes data")
         """Issue a real CMS TimeStampToken (offline).
 
         The token is ``self_attested`` iff no real TSA URL is configured. The
@@ -174,9 +178,14 @@ class Rfc3161TimestampProvider(TimestampProvider):
         self-attested). Any malformed CMS / bad signature / digest mismatch /
         missing nonce returns False — never a silent pass.
         """
+        data = _sev.bytes_judged(data)
+        if data is None or not isinstance(token, TimestampToken):
+            return False
         if token.source != self.source_name:
             return False
         if token.alg != self.alg:
+            return False
+        if not _sev.token_or_empty(token.token):
             return False
         try:
             cms_der = b64_decode(token.token)
@@ -186,7 +195,7 @@ class Rfc3161TimestampProvider(TimestampProvider):
         if anchor is not None:
             try:
                 anchor_cert_der = _pem_cert_to_der(anchor.verifying_pem)
-            except ValueError:
+            except (ValueError, TypeError, AttributeError):
                 return False
         try:
             _cms.verify_timestamp_token(cms_der, data, anchor_cert_der=anchor_cert_der)

@@ -14,6 +14,8 @@ from __future__ import annotations
 import os
 from typing import Dict, Optional
 
+from src.common import security_evidence_value as _sev
+
 from .errors import UnknownProviderError
 from .interfaces import KeyLifecycle, Signer, TimestampProvider, Verifier
 from .local_provider import LocalRfc3161LikeProvider
@@ -39,7 +41,9 @@ LOCAL_IS_PRODUCTION_GRADE = False
 
 
 def get_timestamp_provider(name: Optional[str] = None) -> TimestampProvider:
-    name = name or os.environ.get(DEFAULT_PROVIDER_ENV, DEFAULT_PROVIDER)
+    if name is None or (isinstance(name, str) and not name.strip()):
+        name = os.environ.get(DEFAULT_PROVIDER_ENV, DEFAULT_PROVIDER)
+    name = _sev.provider_name_judged(name)
     cls = PROVIDERS.get(name)
     if cls is None:
         raise UnknownProviderError(

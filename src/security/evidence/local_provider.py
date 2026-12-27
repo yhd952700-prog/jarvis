@@ -30,6 +30,7 @@ cross-run stability. This module is independent of ``jwt_handler`` /
 """
 from __future__ import annotations
 from src.common.base64_codec import b64_decode as _unb64_local, b64_encode as _b64_local
+from src.common import security_evidence_value as _sev
 
 import hashlib
 import os
@@ -80,7 +81,7 @@ class LocalRfc3161LikeProvider(Signer, TimestampProvider, KeyLifecycle):
 
     def __init__(self, private_key_pem: Optional[str] = None, key_file: Optional[str] = None,
                  authority: str = LOCAL_AUTHORITY):
-        self._authority = authority
+        self._authority = _sev.field_or_empty(authority) or LOCAL_AUTHORITY
         self._private_key: Optional[rsa.RSAPrivateKey] = None
         self._public_key: Optional[rsa.RSAPublicKey] = None
         pem = private_key_pem or os.environ.get(LOCAL_TSA_KEY_ENV)
@@ -114,6 +115,8 @@ class LocalRfc3161LikeProvider(Signer, TimestampProvider, KeyLifecycle):
         ).decode("utf-8")
 
     def load(self, pem: str) -> None:
+        if not isinstance(pem, str) or not pem.strip() or len(pem) > _sev.MAX_PEM:
+            raise KeyLifecycleError("cannot load key PEM: shape invalid")
         try:
             key = serialization.load_pem_private_key(pem.encode("utf-8"), password=None)
         except ValueError:
@@ -142,6 +145,9 @@ class LocalRfc3161LikeProvider(Signer, TimestampProvider, KeyLifecycle):
         return _b64_local(sig)
 
     def sign(self, data: bytes) -> SignatureToken:
+        data = _sev.bytes_judged(data)
+        if data is None:
+            raise KeyLifecycleError("cannot sign non-bytes data")
         token = self._sign_bytes(data)
         return SignatureToken(alg=ALG, source=self.source_name, token=token,
                               pubkey_id=self.public_key_id())
@@ -156,6 +162,9 @@ class LocalRfc3161LikeProvider(Signer, TimestampProvider, KeyLifecycle):
         ``self_attested`` flag (set by :meth:`timestamp`) is the source of truth
         for whether the proof is independently verified (it is not).
         """
+        data = _sev.bytes_judged(data)
+        if data is None:
+            return False
         if isinstance(token, TimestampToken):
             return self._verify_timestamp(data, token)
         if isinstance(token, SignatureToken):
@@ -163,6 +172,8 @@ class LocalRfc3161LikeProvider(Signer, TimestampProvider, KeyLifecycle):
         return False
 
     def _verify_signature(self, data: bytes, token: SignatureToken) -> bool:
+        if not _sev.token_or_empty(token.token):
+            return False
         if token.alg != ALG:
             # Unknown / unsupported algorithm: fail-closed, never default.
             return False
@@ -198,6 +209,9 @@ class LocalRfc3161LikeProvider(Signer, TimestampProvider, KeyLifecycle):
         return self._public_key
 
     def timestamp(self, data: bytes) -> TimestampToken:
+        data = _sev.bytes_judged(data)
+        if data is None:
+            raise KeyLifecycleError("cannot timestamp non-bytes data")
         digest = artifact_digest(data)
         ts = _now_utc()
         # RFC 3161 binds (messageImprint, genTime); we sign that binding.
@@ -225,6 +239,10 @@ class LocalRfc3161LikeProvider(Signer, TimestampProvider, KeyLifecycle):
             return False
         pub = self._resolve_pubkey(token.pubkey_id)
         if pub is None:
+            return False
+        if not (_sev.digest_or_empty(token.digest)
+                and _sev.stamp_or_empty(token.ts)
+                and _sev.token_or_empty(token.token)):
             return False
         bind = token.digest.encode("utf-8") + b"|" + token.ts.encode("utf-8")
         try:

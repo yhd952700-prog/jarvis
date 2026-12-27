@@ -45,6 +45,7 @@ verified with a default. This keeps every token self-describing five years later
 from __future__ import annotations
 from src.common.base64_codec import b64_decode as _unb64  # noqa: F401
 from src.common.base64_codec import b64_encode as _b64  # noqa: F401
+from src.common import security_evidence_value as _sev
 
 import abc
 import hashlib
@@ -77,6 +78,14 @@ class SignatureToken:
     token: str
     pubkey_id: Optional[str] = None
 
+    def __post_init__(self) -> None:
+        self.alg = _sev.name_or_empty(self.alg)
+        self.source = _sev.name_or_empty(self.source)
+        self.token = _sev.token_or_empty(self.token)
+        self.pubkey_id = _sev.pubkey_id_or_none(self.pubkey_id)
+        if not (self.alg and self.source and self.token):
+            raise ValueError("signature token shape invalid")
+
     def to_dict(self) -> Dict[str, Any]:
         d: Dict[str, Any] = {"alg": self.alg, "source": self.source,
                              "token": self.token}
@@ -86,8 +95,10 @@ class SignatureToken:
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "SignatureToken":
-        return cls(alg=d["alg"], source=d["source"], token=d["token"],
-                   pubkey_id=d.get("pubkey_id"))
+        if not isinstance(d, dict):
+            raise ValueError("signature token shape invalid")
+        return cls(alg=d.get("alg"), source=d.get("source"),
+                   token=d.get("token"), pubkey_id=d.get("pubkey_id"))
 
 
 @dataclass
@@ -112,7 +123,22 @@ class TimestampToken:
     token: str
     pubkey_id: Optional[str] = None
     authority: str = ""
-    self_attested: bool = False
+    # Missing/garbage reads self-attested (see __post_init__); only an
+    # explicit False is independently attested.
+    self_attested: bool = True
+
+    def __post_init__(self) -> None:
+        self.source = _sev.name_or_empty(self.source)
+        self.alg = _sev.name_or_empty(self.alg)
+        self.ts = _sev.stamp_or_empty(self.ts)
+        self.digest = _sev.digest_or_empty(self.digest)
+        self.token = _sev.token_or_empty(self.token)
+        self.pubkey_id = _sev.pubkey_id_or_none(self.pubkey_id)
+        self.authority = _sev.field_or_empty(self.authority)
+        self.self_attested = _sev.self_attested_judged(self.self_attested)
+        if not (self.source and self.alg and self.ts and self.digest
+                and self.token):
+            raise ValueError("timestamp token shape invalid")
 
     def to_dict(self) -> Dict[str, Any]:
         d: Dict[str, Any] = {
@@ -130,11 +156,14 @@ class TimestampToken:
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "TimestampToken":
+        if not isinstance(d, dict):
+            raise ValueError("timestamp token shape invalid")
         return cls(
-            source=d["source"], alg=d["alg"], ts=d["ts"], digest=d["digest"],
-            token=d["token"], pubkey_id=d.get("pubkey_id"),
+            source=d.get("source"), alg=d.get("alg"), ts=d.get("ts"),
+            digest=d.get("digest"), token=d.get("token"),
+            pubkey_id=d.get("pubkey_id"),
             authority=d.get("authority", d.get("source", "")),
-            self_attested=bool(d.get("self_attested", False)),
+            self_attested=d.get("self_attested", True),
         )
 
 
@@ -154,8 +183,18 @@ class TrustAnchor:
 
     authority: str
     verifying_pem: str
-    self_attested: bool = False
+    self_attested: bool = True
     source: str = "local"
+
+    def __post_init__(self) -> None:
+        self.authority = _sev.field_or_empty(self.authority)
+        pem = self.verifying_pem
+        self.verifying_pem = (pem.strip() if isinstance(pem, str)
+                              and len(pem) <= _sev.MAX_PEM else "")
+        self.self_attested = _sev.self_attested_judged(self.self_attested)
+        self.source = _sev.name_or_empty(self.source) or "local"
+        if not (self.authority and self.verifying_pem):
+            raise ValueError("trust anchor shape invalid")
 
     def load_public_key(self):
         """Return the :class:`cryptography` public key for this anchor."""
@@ -194,6 +233,20 @@ class EvidenceBundle:
     timestamp: TimestampToken
     signature: Optional[SignatureToken] = None
 
+    def __post_init__(self) -> None:
+        manifest = _sev.manifest_judged(self.manifest)
+        if manifest is None:
+            raise ValueError("evidence bundle manifest shape invalid")
+        self.manifest = manifest
+        self.artifact_digest = _sev.digest_or_empty(self.artifact_digest)
+        if not self.artifact_digest:
+            raise ValueError("evidence bundle digest shape invalid")
+        if not isinstance(self.timestamp, TimestampToken):
+            raise ValueError("evidence bundle timestamp shape invalid")
+        if self.signature is not None and not isinstance(
+                self.signature, SignatureToken):
+            raise ValueError("evidence bundle signature shape invalid")
+
     def serialize(self) -> bytes:
         return json.dumps(self.to_dict(), sort_keys=True, indent=2).encode("utf-8")
 
@@ -209,17 +262,22 @@ class EvidenceBundle:
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "EvidenceBundle":
+        if not isinstance(d, dict):
+            raise ValueError("evidence bundle shape invalid")
         return cls(
-            manifest=d["manifest"],
-            artifact_digest=d["artifact_digest"],
-            timestamp=TimestampToken.from_dict(d["timestamp"]),
+            manifest=d.get("manifest"),
+            artifact_digest=d.get("artifact_digest"),
+            timestamp=TimestampToken.from_dict(d.get("timestamp")),
             signature=(SignatureToken.from_dict(d["signature"])
                        if d.get("signature") is not None else None),
         )
 
     @classmethod
     def deserialize(cls, data: bytes) -> "EvidenceBundle":
-        return cls.from_dict(json.loads(data.decode("utf-8")))
+        raw = _sev.bytes_judged(data)
+        if raw is None:
+            raise ValueError("evidence bundle shape invalid")
+        return cls.from_dict(json.loads(raw.decode("utf-8")))
 
 
 @dataclass
@@ -238,6 +296,13 @@ class VerificationResult:
     checked: list = field(default_factory=list)
     failures: list = field(default_factory=list)
     self_attested: bool = False
+
+    def __post_init__(self) -> None:
+        self.checked = _sev.text_list_judged(self.checked)
+        self.failures = _sev.text_list_judged(self.failures)
+        self.self_attested = self.self_attested is True
+        # ok only when exactly True and no recorded failure.
+        self.ok = self.ok is True and not self.failures
 
     def with_check(self, name: str) -> "VerificationResult":
         self.checked.append(name)

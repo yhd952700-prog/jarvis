@@ -12,6 +12,7 @@ false basis.
 """
 from __future__ import annotations
 from src.common.hash_chain import canonical_bytes as _canonical
+from src.common import security_evidence_value as _sev
 
 import json
 from typing import Optional, Tuple
@@ -33,14 +34,21 @@ class ManifestEvidenceAdapter(EvidenceAdapter):
         self._signer = signer
 
     def seal(self, manifest_bytes: bytes) -> EvidenceBundle:
+        raw = _sev.bytes_judged(manifest_bytes)
+        if raw is None:
+            from .errors import AdapterError
+            raise AdapterError("manifest is not bytes")
         try:
-            manifest = json.loads(manifest_bytes.decode("utf-8"))
+            manifest = json.loads(raw.decode("utf-8"))
         except (ValueError, UnicodeDecodeError) as exc:
             from .errors import AdapterError
             raise AdapterError(f"manifest is not valid JSON: {exc}") from exc
         # Timestamp and digest the CANONICAL form, so verification is independent
         # of how the manifest was originally serialized (matches :meth:`open` and
         # :class:`EvidenceVerifier`). The raw bytes are never bound on their own.
+        if _sev.manifest_judged(manifest) is None:
+            from .errors import AdapterError
+            raise AdapterError("manifest is not a JSON object")
         canonical = _canonical(manifest)
         token = self._provider.timestamp(canonical)
         bundle = EvidenceBundle(
@@ -53,14 +61,24 @@ class ManifestEvidenceAdapter(EvidenceAdapter):
         return bundle
 
     def open(self, bundle: EvidenceBundle) -> Tuple[bytes, bool]:
-        canonical = _canonical(bundle.manifest)
+        if not isinstance(bundle, EvidenceBundle):
+            return b"", False
+        try:
+            canonical = _canonical(bundle.manifest)
+        except (ValueError, TypeError, UnicodeDecodeError):
+            return b"", False
         digest_ok = artifact_digest(canonical) == bundle.artifact_digest
         try:
-            ts_ok = self._provider.verify(canonical, bundle.timestamp)
+            ts_ok = _sev.verified_judged(
+                self._provider.verify(canonical, bundle.timestamp))
         except Exception:
             ts_ok = False
         sig_ok = True
         if bundle.signature is not None:
-            sig_ok = self._signer is not None and self._signer.verify(canonical, bundle.signature)
+            try:
+                sig_ok = self._signer is not None and _sev.verified_judged(
+                    self._signer.verify(canonical, bundle.signature))
+            except Exception:
+                sig_ok = False
         verified = bool(digest_ok and ts_ok and sig_ok)
         return canonical, verified

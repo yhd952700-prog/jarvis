@@ -1,0 +1,119 @@
+"""Security-evidence shape sole authority (evidence-check-b 20261226).
+
+Covers the HD-05 security/evidence bundle/token/result shapes and
+provider verify-result judgement. Evidence-chain source/claim shapes
+stay in evidence_value; receipt shapes stay in receipt_value.
+
+Fail-closed rules: a provider/signer result counts as verified only
+when it is exactly True (the string "false" is truthy and must never
+verify a bundle); a timestamp counts as independently attested only
+when self_attested is exactly False (missing/garbage reads
+self-attested, never independent); garbage token/bundle shapes are
+refused, never str()-ified into evidence.
+"""
+from __future__ import annotations
+
+import re
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+
+MAX_FIELD = 256
+MAX_TOKEN = 65536
+MAX_PEM = 65536
+MAX_MANIFEST_KEYS = 1000
+_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]*$")
+
+
+def _has_control(value: str) -> bool:
+    return any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
+
+
+def field_or_empty(value: Any, max_len: int = MAX_FIELD) -> str:
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    if not text or len(text) > max_len or _has_control(text):
+        return ""
+    return text
+
+
+def name_or_empty(value: Any) -> str:
+    text = field_or_empty(value, 128)
+    return text if text and _NAME_RE.match(text) else ""
+
+
+def token_or_empty(value: Any) -> str:
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    if not text or len(text) > MAX_TOKEN or _has_control(text):
+        return ""
+    return text
+
+
+def digest_or_empty(value: Any) -> str:
+    if not isinstance(value, str):
+        return ""
+    text = value.strip().lower()
+    return text if _HEX64_RE.match(text) else ""
+
+
+def stamp_or_empty(value: Any) -> str:
+    text = field_or_empty(value, 64)
+    if not text:
+        return ""
+    candidate = text[:-1] + "+00:00" if text.endswith(("Z", "z")) else text
+    try:
+        datetime.fromisoformat(candidate)
+    except ValueError:
+        return ""
+    return text
+
+
+def pubkey_id_or_none(value: Any) -> Optional[str]:
+    if value is None:
+        return None
+    return name_or_empty(value) or None
+
+
+def self_attested_judged(value: Any) -> bool:
+    """Only an explicit False is independently attested; missing or
+    garbage (including the string "false") reads self-attested."""
+    return value is not False
+
+
+def verified_judged(value: Any) -> bool:
+    """A verify result counts only when it is exactly True."""
+    return value is True
+
+
+def bytes_judged(value: Any) -> Optional[bytes]:
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value)
+    return None
+
+
+def manifest_judged(value: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(value, dict) or len(value) > MAX_MANIFEST_KEYS:
+        return None
+    if any(not isinstance(k, str) for k in value):
+        return None
+    return value
+
+
+def text_list_judged(value: Any, max_items: int = 100) -> List[str]:
+    if not isinstance(value, (list, tuple)):
+        return []
+    out: List[str] = []
+    for item in value[:max_items]:
+        text = field_or_empty(item, 512)
+        if text:
+            out.append(text)
+    return out
+
+
+def provider_name_judged(value: Any) -> str:
+    if not isinstance(value, str):
+        return ""
+    return value.strip().lower()[:64]

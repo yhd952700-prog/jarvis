@@ -7,6 +7,7 @@ exception during verification) is recorded as a failure and ``ok`` becomes False
 """
 from __future__ import annotations
 from src.common.hash_chain import canonical_bytes as _canonical
+from src.common import security_evidence_value as _sev
 
 from typing import Optional
 
@@ -39,6 +40,8 @@ class EvidenceVerifier(Verifier):
     def verify_bundle(self, bundle: EvidenceBundle,
                       anchor: Optional[TrustAnchor] = None) -> VerificationResult:
         res = VerificationResult(ok=True)
+        if not isinstance(bundle, EvidenceBundle):
+            return res.with_failure("evidence bundle shape invalid")
         canonical = None
         try:
             canonical = _canonical(bundle.manifest)
@@ -51,13 +54,14 @@ class EvidenceVerifier(Verifier):
 
         res.with_check("timestamp")
         try:
-            if not self._provider.verify(canonical, bundle.timestamp, anchor=anchor):
+            if not _sev.verified_judged(self._provider.verify(
+                    canonical, bundle.timestamp, anchor=anchor)):
                 res.with_failure("timestamp token invalid for this artifact")
         except Exception as exc:  # fail-closed: never let a verify error look like success
             res.with_failure(f"timestamp verification error: {exc}")
 
         # Honesty flag: a self-attested timestamp is verified, but not independent.
-        if bundle.timestamp.self_attested:
+        if bundle.timestamp.self_attested is not False:
             res.self_attested = True
             res.with_check(
                 "timestamp.self_attested=True (issuer==verifier; not independently "
@@ -68,7 +72,16 @@ class EvidenceVerifier(Verifier):
             res.with_check("signature")
             if self._signer is None:
                 res.with_failure("bundle carries a signature but no signer is configured")
-            elif not self._signer.verify(canonical, bundle.signature):
-                res.with_failure("signature invalid for this artifact")
+            else:
+                try:
+                    sig_ok = _sev.verified_judged(
+                        self._signer.verify(canonical, bundle.signature))
+                except Exception as exc:  # fail-closed
+                    sig_ok = False
+                    res.with_failure(f"signature verification error: {exc}")
+                if not sig_ok and not any(
+                        "signature verification error" in f
+                        for f in res.failures):
+                    res.with_failure("signature invalid for this artifact")
 
         return res
