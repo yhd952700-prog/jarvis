@@ -1690,10 +1690,7 @@ body.mobile #appsExtra .grid2,body.mobile #phAppsExtra .grid2{grid-template-colu
 #jcLiving3D:has(#jcL3Cards[style*="block"]){background:var(--surface-chip)}
 #jcL3Cards{position:relative;z-index:var(--z-l1)}
 
-/* beauty6-b71 first-echelon sitewide (Hughes nodded 2026-12-27 06:11 PST):
-   001 buttons / 002 font tiers / 003 cards / 004 capsules / 005 avatars /
-   006 scrollbar. Position/layout/shape/names unchanged; tokens only so
-   light/dark both follow. Equal height keeps --ctl touch height. */
+/* beauty6-b71 first-echelon sitewide (Hughes nodded 2026-12-27 06:11 PST): */
 .btn-p,.btn-g,.set-btn,.chip{min-height:var(--ctl);border-radius:var(--rd-12);text-align:center;transition:background-color var(--dur-fast) var(--ease-out),border-color var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out),transform 80ms var(--ease-out),box-shadow var(--dur-fast) var(--ease-out)}
 .chip{border-radius:var(--rd-pill)}
 .btn-g:not(:disabled):hover,.set-btn:not(:disabled):hover,.chip:not(:disabled):hover{background:var(--surface-hover);border-color:var(--amber2)}
@@ -1713,12 +1710,7 @@ h2{font-size:var(--fs-18);font-weight:var(--fw-bold);line-height:var(--lh-snug)}
 :where(.stream,.roster,.page,.ph-stream,.ph-list,.ph-view,.comp,.modal,.scrim,.org-scroll,.jc-table-scroll,.jf-search-list,.jc-npanel,.jc-queue-panel,.jc-create-scroll,.jc-sp-msgs,.set-nav){scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}
 :where(.stream,.roster,.page,.ph-stream,.ph-list,.ph-view,.comp,.modal,.scrim,.org-scroll,.jc-table-scroll,.jf-search-list,.jc-npanel,.jc-queue-panel,.jc-create-scroll,.jc-sp-msgs,.set-nav)::-webkit-scrollbar{width:6px;height:6px}
 @media(prefers-reduced-motion:reduce){.btn-p,.btn-g,.set-btn,.chip,.jc-switch::before,.jc-switch span{transition:none}.btn-p:not(:disabled):active,.btn-g:not(:disabled):active,.set-btn:not(:disabled):active,.chip:not(:disabled):active{transform:none}}
-/* beauty6-b72 rename + work-page sample + back ghost key.
-   Hughes screenshot 2026-12-27: work page bg beige-grey, capsule
-   brown heavy/inconsistent, filter rows crowded, empty box hollow
-   with no create entry, approval card off-style, dropdown full-row
-   wide, more-tools lonely, weak hierarchy; back key oversized
-   covering breadcrumb. Shape/entries unchanged, tokens only. */
+/* beauty6-b72 rename + work-page sample + back ghost key. */
 .jc-crumb{gap:var(--sp-2);flex-wrap:nowrap;min-height:32px}
 .jc-crumb-back{min-height:32px;padding:0 var(--sp-2);border:none;background:transparent;color:var(--ink2);font-size:var(--fs-13);font-weight:var(--fw-med);border-radius:var(--rd-8);flex:none}
 .jc-crumb-back:hover{background:var(--surface-hover);color:var(--ink)}
@@ -1739,11 +1731,7 @@ h2{font-size:var(--fs-18);font-weight:var(--fw-bold);line-height:var(--lh-snug)}
 #view-work details>summary,#phWorkWrap details>summary{display:inline-flex;align-items:center;min-height:var(--ctl);padding:0 var(--sp-4);border:1px solid var(--line);border-radius:var(--rd-pill);background:var(--raised);color:var(--ink2);font-size:var(--fs-13);font-weight:var(--fw-med);cursor:pointer;margin:var(--sp-2) 0}
 #view-work .work-row b,#phWorkWrap .work-row b{font-size:var(--fs-15)}
 
-/* b72 notify popup + apps page (Hughes screenshots, taste spec):
-   close X small ghost not beige block, popup sits above bottom bar
-   with clear gap, empty icon/text breathing, bottom labels never
-   covered; apps pills one calm row, cards contrast, list rows
-   compact, advanced card same family, custom connector soft. */
+/* b72 notify popup + apps page (Hughes screenshots, taste spec): */
 .jc-npanel{bottom:calc(var(--ctl-lg) + var(--sp-6));background:color-mix(in srgb,var(--paper) 30%,var(--raised));border-radius:var(--rd-16);padding:var(--sp-4)}
 .jc-npanel .hd button{min-width:32px;width:32px;height:32px;min-height:32px;padding:0;border:none;background:transparent;color:var(--ink3);font-size:var(--fs-15);border-radius:var(--rd-8)}
 .jc-npanel .hd button:hover{background:var(--surface-hover);color:var(--ink)}
@@ -1773,9 +1761,7 @@ body.mobile .jc-npanel{bottom:calc(var(--ctl-lg) + var(--sp-8));left:var(--sp-3)
 .jc-skill-cats .chip.chip-ok{background:var(--surface-selected);border-color:var(--amber2);color:var(--amber)}
 .jc-comp-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--sp-4);text-align:center;padding:var(--sp-8) var(--sp-4);min-height:280px}.jc-comp-empty-line{color:var(--ink2);font-size:var(--fs-14);line-height:var(--lh-relaxed);margin:0}
 
-/* beauty6-b74 no-employee right zone collapse (Hughes nodded
-   2026-12-27 06:37 PST): whole computer zone gone, centre centred;
-   with employees it expands, screen fills, tabs below. */
+/* beauty6-b74 no-employee right zone collapse (Hughes nodded */
 body.no-emp .comp{display:none}
 body.no-emp #view-chat.on{grid-template-columns:minmax(0,1fr)}
 body.no-emp .empty-create{margin-inline:auto;text-align:center}
@@ -1783,12 +1769,7 @@ body.no-emp .empty-create{margin-inline:auto;text-align:center}
 .comp .screen{flex:1;min-height:0}
 @media(prefers-reduced-motion:reduce){.jc-crumb-back{transition:none}}
 
-/* beauty6-b75 right-zone height + position spacing (Hughes
-   screenshot defect + nodded spacing, entries unchanged):
-   grid was auto/1fr so shorter team tab shrank row 1, composer
-   jumped up, lower half white. Single row, both columns full
-   height, comp scrolls inside; tabs equal height, no jump.
-   Spacing one rhythm: cards sp-4, chip rows sp-2, sections sp-6. */
+/* beauty6-b75 right-zone height + position spacing (Hughes */
 #view-chat.on{grid-template-rows:minmax(0,1fr);height:100%}
 #view-chat .chat,#view-chat .comp{min-height:0;height:100%}
 .comp{overflow-y:auto}
@@ -1801,12 +1782,7 @@ body.no-emp .empty-create{margin-inline:auto;text-align:center}
 .page h2{margin-bottom:var(--sp-4)}
 .comp{gap:var(--sp-3)}
 
-/* beauty6-b76 layout/shape/destination sitewide (Hughes nodded all
-   three comparisons 2026-12-27 06:51-52 PST; three zones + four
-   entries unchanged): centre leads, hierarchy title-large desc-
-   small-faint, card grid even; one shape family radius/shadow/
-   avatar; destination current highlighted, breadcrumb parent
-   faint current bold. Nav moved to main bundle (nav-island). */
+/* beauty6-b76 layout/shape/destination sitewide (Hughes nodded all */
 .app{grid-template-columns:248px minmax(0,1fr)}
 #view-chat.on{grid-template-columns:minmax(0,1fr) 320px}
 body.comp-expanded #view-chat.on{grid-template-columns:minmax(0,1fr) 380px}
@@ -3149,12 +3125,12 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
 </script>
 <script>
 /* adapter.js 内嵌（单文件交付零失败请求；?live=1 接Step1真API） */
-/* JARVIS 2.0 第1步前端适配层（单接缝）： 页面代码（index.html）零 fetch、零后端路径字符串；全部网络请求、 路径拼接、后端字段映射只在本文件。页面只调用 window.JarvisAdapter。 模式：URL 带 ?live=1 才接真实后端；无参数 = 未连接，本文件不发任何请求。 可选 ?api=http://127.0.0. */
+/* JARVIS 2.0 第1步前端适配层（单接缝）： 页面代码（index.html）零 fetch、零后端路径字符串；全部网络请求、 路径拼接、后 */
 (function () {
   "use strict";
   var hasLocation = typeof location !== "undefined" && !!location;
   var qs = new URLSearchParams(hasLocation ? location.search || "" : "");
-  /* 同源判定（单接缝，判定只在此处）：standalone 单文件预览永不自动 live（静态托管同源无后端，误连会让点击全报 Failed to fetch）； 真网关同源服务（回环主机，或网关路径 / 与 /ui2*）自动 live， 不要求记得带 ?live=1；?live=0 显式关回演示，?live=1 显式开； file:// 保持演示。OAuth  */
+  /* 同源判定（单接缝，判定只在此处）：standalone 单文件预览永不自动 live（静态托管同源无后端，误连会让点击全报 Failed to f */
   var standalone = !!window.__JARVIS_STANDALONE__;
   var oauthReturn = !!(qs.get("code") || qs.get("error"));
   function isLoopbackHost(host) {
@@ -3715,11 +3691,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     p.then(clearPending, clearPending);
     return p;
   }
-  /* 带鉴权 JSON 请求；令牌过期（401）时重新换本地会话并重试一次
-     （401 重试复用同一 Idempotency-Key）。创建类 POST 经
-     idempotentSubmit：双击合并、失败留键、成功换新键。调用方已
-     显式给 Idempotency-Key 头时以该键为 explicitKey（不另生成，
-     仍享双击合并/失败留键；非 ui2- 键不落盘）。 */
+  /* 带鉴权 JSON 请求；令牌过期（401）时重新换本地会话并重试一次 */
   function request(path, opts) {
     opts = opts || {};
     var method = String(opts.method || "GET").toUpperCase();
@@ -3846,7 +3818,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
       return { employees: employees, archived: archived, jarvisBotId: jarvisBotId, count: employees.length };
     });
   }
-  /* ③ 创建员工：POST /v1/workbench/bots 真落库，返回后端行映射。 avatar_id/parent_agent_id/department/fallback_model_id/memory_scope/ provider_id 为 Registry 增量字段：后端列落地前会被忽略（不报错）， 落地后同请求直接持久化。memory_sco */
+  /* ③ 创建员工：POST /v1/workbench/bots 真落库，返回后端行映射。 avatar_id/parent_agent_id/dep */
   function createEmployee(form, opts) {
     opts = opts || {};
     var scope = ["private", "department", "global"].indexOf(form.memoryScope) >= 0 ? form.memoryScope : "private";
@@ -3882,9 +3854,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     if (!epochSec) return "";
     return window.JarvisFormat.formatTime(epochSec);
   }
-  /* ⑤ 历史：GET /v1/chat/history?session_id=workbench-{bot_id}&limit=200
-     响应 {history:[{turn,role,content,created_at,status}],total,has_more}，
-     条目已按时间升序（最新 200 条）。无历史时后端回空数组，不报错。 */
+  /* ⑤ 历史：GET /v1/chat/history?session_id=workbench-{bot_id}&limit=200 */
   function chatSpaceQs(spaceId, sep) {
     return spaceId ? ((sep || "?") + "space_id=" + encodeURIComponent(spaceId)) : "";
   }
@@ -3927,7 +3897,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
       return mapHistoryPage(data, botId, sid);
     });
   }
-  /* ④ 聊天流式：POST /v1/chat/stream（SSE，data: {json} 逐帧） 帧型 token{content} / tool{name,args,output} / error{code,message} / done{status,turn,session_id,correlation_id,error?,reason?,trunca */
+  /* ④ 聊天流式：POST /v1/chat/stream（SSE，data: {json} 逐帧） 帧型 token{content} / tool */
   function chatStream(opts) {
     var sid = sessionIdFor(opts.botId);
     var body = {
@@ -3992,7 +3962,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
       throw e;
     });
   }
-  /* ⑥ 公司/Space：GET /v1/companies → {companies:[{company_id,space_id,name,owner,created_at}],count} POST /v1/companies {name} → 201 {company:{...}}，建公司同事务自动建唯一 Space； 同名 409 company_nam */
+  /* ⑥ 公司/Space：GET /v1/companies → {companies:[{company_id,space_id,name,owne */
   function mapCompany(c) {
     if (!c || !c.company_id) return null;
     return { id: String(c.company_id), companyId: String(c.company_id),
@@ -4494,9 +4464,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
         throw e; });
     });
   }
-  /* ⑪ Living:GET /v1/avatar-state/snapshot + /stream(SSE)。
-     流用 fetch+Authorization 头解析,令牌不进 URL;首帧 snapshot 全量对齐,
-     后 avatar_state.changed/avatar.changed 增量。无真实事件后端呈 offline。 */
+  /* ⑪ Living:GET /v1/avatar-state/snapshot + /stream(SSE)。 */
   function mapAvatarItem(it) {
     var x = it;
     if (!it || !(it.bot_id || it.employee_id || it.agent_id)) return null;
@@ -6884,7 +6852,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
                  claimed: (d && d.claimed) || null };
       });
   }
-  /* ifaceC 知识/文件/日历簇（2026-12-23）：CSV 586 未完成 59 条中 本簇 58 条补接（755 ack 既有）。页面只调下列方法，零后端路径； Space 口径：知识 scope 与 barcode/pdf/google 会议带当前 space_id 由服务端验成员，企业/文档创建类 body 带 space_id， 日历/会议为账 */
+  /* ifaceC 知识/文件/日历簇（2026-12-23）：CSV 586 未完成 59 条中 本簇 58 条补接（755 ack 既有）。页面只调 */
   function fdOf(file, fields) {
     var fd = new FormData();
     fd.append("file", file);
@@ -7799,10 +7767,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     unbindDeviceEmployee: unbindDeviceEmployee,
     supplyMaterial: supplyMaterial,
     searchAllFiles: searchAllFiles,
-    /* 接口338 F簇真接（2026-12-23）：网络设备/本地模型/简报雷达/记忆/工具MCP/任务台账
-       未接面60条。方法只做路径拼接与诚实上抛；权限/Space/审批由后端裁定。
-       UI 入口：设置权限组（网络+记忆）、连接模型（本地）、工作任务（简报+台账）、
-       工具页（工具MCP）管理面板，经宿主 jcFActionDispatch 显式分发到此处。 */
+    /* 接口338 F簇真接（2026-12-23）：网络设备/本地模型/简报雷达/记忆/工具MCP/任务台账 */
     registerLocalWeight: function (p) { p = p || {}; return request("/api/v2/model-hub/local-weights/register", { method: "POST", body: p.body || {} }); },
     listOfflineLocalModels: function (p) { p = p || {}; return request("/v1/offline/local-models"); },
     generateOfflineLocal: function (p) { p = p || {}; return request("/v1/offline/local-models/generate", { method: "POST", body: p.body || {} }); },
@@ -7863,10 +7828,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     deleteSubtaskF: function (p) { p = p || {}; return request("/v1/tasks/" + enc(needId(p.taskId, "taskId")) + "/subtasks/" + enc(needId(p.stepKey, "stepKey")) + qsOf([["space_id",p.spaceId]]), { method: "DELETE" }); },
     updateSubtaskF: function (p) { p = p || {}; return request("/v1/tasks/" + enc(needId(p.taskId, "taskId")) + "/subtasks/" + enc(needId(p.stepKey, "stepKey")) + qsOf([["space_id",p.spaceId]]), { method: "PATCH", body: p.body || {} }); },
     takeoverTaskF: function (p) { p = p || {}; return request("/v1/tasks/" + enc(needId(p.taskId, "taskId")) + "/takeover" + qsOf([["space_id",p.spaceId]]), { method: "POST", body: p.body || {} }); },
-    /* 接口338 G簇真接（2026-12-23）：技能库/审批中心/右区电脑未接面29条
-       （簇内其余28条存量已真接，不重复建入口）。方法只做路径拼接与
-       诚实上抛；权限/Space/审批由后端裁定。UI 入口：技能页、工作中
-       审批中心、右区电脑管理面板，经宿主 jcGActionDispatch 显式分发。 */
+    /* 接口338 G簇真接（2026-12-23）：技能库/审批中心/右区电脑未接面29条 */
     inspectSkillPackage: function (p) { p = p || {}; if (!p.file) throw err("validation_error", "先选择技能包文件"); var fd = new FormData(); fd.append("file", p.file); return request("/v1/skills/inspect", { method: "POST", body: fd, formData: true, timeoutMs: 60000 }); },
     installLocalSkill: function (p) { p = p || {}; return request("/v1/skills/install/local", { method: "POST", body: p.body || {}, timeoutMs: 60000 }); },
     importSkillSharePackage: function (p) { p = p || {}; if (!p.file) throw err("validation_error", "先选择分享包文件"); var fd = new FormData(); fd.append("file", p.file); fd.append("space_id", needId(p.spaceId, "空间 ID")); if (p.trustedFingerprint) fd.append("trusted_fingerprint", String(p.trustedFingerprint)); fd.append("confirm_permissions", p.confirmPermissions ? "true" : "false"); return request("/v1/skills/share/import", { method: "POST", body: fd, formData: true, timeoutMs: 60000 }); },
@@ -7896,10 +7858,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     getBotTerminalSession: function (p) { p = p || {}; return request("/v1/desktop-control/bots/" + enc(needId(p.botKey, "员工标识")) + "/terminal/sessions/" + enc(needId(p.sessionId, "终端会话 ID"))); },
     runDesktopSessionAction: function (p) { p = p || {}; return request("/v1/desktop-control/sessions/" + enc(needId(p.sessionId, "桌面会话 ID")) + "/actions", { method: "POST", body: p.body || {}, timeoutMs: 45000 }); },
     getDesktopSessionAudit: function (p) { p = p || {}; return request("/v1/desktop-control/sessions/" + enc(needId(p.sessionId, "桌面会话 ID")) + "/audit"); },
-    /* 接口338 H簇真接（2026-12-23）：计划目标/项目/证据验证/全局权限策略/
-       聊天扩展/收件箱未接面37条。方法只做路径拼接与诚实上抛；权限/Space/
-       审批由后端裁定。UI 入口：工作任务管理面板（计划/项目/证据）与设置
-       权限组管理面板（策略/聊天/收件箱），经宿主 jcHActionDispatch 分发。 */
+    /* 接口338 H簇真接（2026-12-23）：计划目标/项目/证据验证/全局权限策略/ */
     createPlanH: function (p) { p = p || {}; return request("/v1/plans", { method: "POST", body: p.body || {} }); },
     listPlansH: function (p) { p = p || {}; return request("/v1/plans" + qsOf([["status",p.status],["limit",p.limit],["offset",p.offset]])); },
     getPlanH: function (p) { p = p || {}; return request("/v1/plans/" + enc(needId(p.planId, "计划 ID"))); },
@@ -7937,11 +7896,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     getChatStatsH: function (p) { p = p || {}; return request("/v1/chat/stats" + qsOf([["session_id",p.sessionId]])); },
     openViewByChatH: function (p) { p = p || {}; return request("/v1/chat-nav/open-view", { method: "POST", body: p.body || {} }); },
     syncInboxGmailH: function (p) { p = p || {}; return request("/v1/inbox/sync/gmail" + qsOf([["space_id",p.spaceId]]), { method: "POST", body: p.body || {} }); },
-    /* 接口338 I簇真接（2026-12-23）：升级许可/备份恢复/通知/代码图谱/
-       示教/对外请求/公司办公室未接面。存量方法（opsUpgradeStatus 等）
-       不重复造，宿主分发直接复用；此处只补缺失方法。方法只做路径
-       拼接与诚实上抛；权限/Space/审批由后端裁定。UI 入口：设置权限组、
-       工作任务、组织架构管理面板，经宿主 jcIActionDispatch 分发。 */
+    /* 接口338 I簇真接（2026-12-23）：升级许可/备份恢复/通知/代码图谱/ */
     getLicenseStatusI: function (p) { return request("/v1/license/status"); },
     verifyLicenseI: function (p) { p = p || {}; return request("/v1/license/verify", { method: "POST", body: p.body || {} }); },
     applyUpgradeI: function (p) { p = p || {}; return request("/v1/upgrade/apply", { method: "POST", body: p.body || {} }); },
@@ -7966,10 +7921,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     ensureCompanyOfficeI: function (p) { p = p || {}; return request("/v1/companies/" + enc(needId(p.companyId, "companyId")) + "/office/ensure", { method: "POST", body: p.body || {} }); },
     updateOfficeLayoutI: function (p) { p = p || {}; return request("/v1/companies/" + enc(needId(p.companyId, "companyId")) + "/office/layout", { method: "PUT", body: p.body || {} }); },
     listOfficeTemplatesI: function (p) { return request("/v1/office-templates"); },
-    /* 接口586 A组织簇真接（2026-12-23）：公司/Space、组织节点/模板/版本、
-       员工档案/权限档案未接面。方法只做路径拼接与诚实上抛；Space 可见性
-       由后端裁定，前端不做过滤。UI 入口：组织架构页管理面板（org island）
-       与员工资料管理组（profile island），经宿主 bridge 显式分发到此处。 */
+    /* 接口586 A组织簇真接（2026-12-23）：公司/Space、组织节点/模板/版本、 */
     listAgentPermissions: function (p) { p = p || {}; return request("/api/v2/permissions/agent-permissions" + qsOf([["space_id",p.spaceId]])); },
     listPermissionAudit: function (p) { p = p || {}; return request("/api/v2/permissions/audit" + qsOf([["agent_id",p.agentId],["limit",p.limit]])); },
     listPermissionPolicies: function (p) { p = p || {}; return request("/api/v2/permissions/policies"); },
@@ -8317,10 +8269,7 @@ if(LIVE)state={employees:[],chats:{},archived:[],_schemaVersion:2}; /* live 不�
 let sel="",view="chat",phView="chat";
 const JARVIS_ID="jarvis";
 function uuid(){return (crypto.randomUUID?crypto.randomUUID():"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,c=>{const r=crypto.getRandomValues(new Uint8Array(1))[0]&15;return(c==="x"?r:(r&3|8)).toString(16)}))}
-/* E 线状态规格（Hughes 2026-12-15 定版 11 状态，C/E 共用命名）：
-   键 = 运行环境 状态名（snake_case），n = 中文显示名（与 E 线 Living Mascots 一致），
-   en = 规格英文名；awaiting_approval/error 为锁定态，completed 为瞬态回落 idle。
-   E 原型旧名经 STATE_ALIASES 迁移，不再产生新数据。 */
+/* E 线状态规格（Hughes 2026-12-15 定版 11 状态，C/E 共用命名）： */
 const STATES={
  idle:{n:"待命",en:"Idle",c:"var(--green)"},
  listening:{n:"聆听",en:"Listening",c:"var(--blue)"},
@@ -9090,10 +9039,7 @@ function renderComp(e){
 /* Paperclip ui/src/lib/utils.ts 移植（MIT，Copyright (c) 2025 Paperclip AI，
    上游 76e93e69032b5e95ea6023fbfba7c8f02b5ffb77，许可证见 NOTICE.md）：
    金额/Token 唯一格式化权威，用量模块 money() 与预算模块 fmt() 共用。 */
-/* 日期/时间/字节/数字：平台 Intl 单权威（selfdev-b 2026-12-19 真替换手搓
-   padStart 拼接与三套字节格式化；date-fns/dayjs/pretty-bytes/bytes 均需
-   新增依赖且标签形态变，Intl 0 体积逐字对版，核查见比较表 selfdev-b 节）。
-   formatter 实例缓存复用，不逐次新建。 */
+/* 日期/时间/字节/数字：平台 Intl 单权威（selfdev-b 2026-12-19 真替换手搓 */
 const _jcFmtTime=new Intl.DateTimeFormat("zh-CN",
  {hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 const _jcFmtDateTime=new Intl.DateTimeFormat("en-CA",
@@ -9303,7 +9249,7 @@ function jcOpenModule(mod,v,mob){var m=window[mod];if(m&&m.open){m.open();return
    if(wrap&&(mob?phView:view)===v)
     wrap.replaceChildren(emptyState("连接应用没打开","请点下面重试。",true))}},200)}
 function show(v){if(!window.__jcNavLock&&["work-tasks","calendar","org","models","settings"].includes(v))window.__jcNavCur=v;/*beauty6-b77 nav highlight sole source=clicked entry*/if(v==="calendar"){if(window.JarvisWork&&JarvisWork.openTab)return JarvisWork.openTab("calendar");v="work-tasks"}if(v==="work-tasks"&&window.JarvisWork&&JarvisWork.openTab&&!window.__jcWorkNav){window.__jcWorkNav=1;try{return JarvisWork.openTab("tasks")}finally{window.__jcWorkNav=0}}if(v==="work")v="chat";if(v==="work-tasks")v="work";view=v;jcClosePops();toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));renderNav();if(v==="org")renderOrg();if(v==="models"){renderModels();if(window.mhSyncLive)mhSyncLive()}if(v==="space"&&window.renderSpacePage)renderSpacePage();if(v==="settings"&&window.renderSettings)renderSettings();if(v==="vault"&&window.JarvisVault)JarvisVault.open();if(v==="apps")jcOpenModule("JarvisApps","apps",false);if(v==="skills"&&window.JarvisSkills)JarvisSkills.openTab("skills");if(v==="tools"&&window.JarvisSkills)JarvisSkills.openTab("tools");if(v==="usage"){if(document.body.classList.contains("mobile"))phShow("settings");else show("settings");if(window.setGroup)setGroup("usage");return}if(v==="work"&&window.JarvisWork)JarvisWork.open();if(v==="space"&&window.renderSpacePage)renderSpacePage();JarvisClean.runRenderHooks("show",v);JarvisClean.runEnhancers()}
-/* D 线 Model Hub 连接面板并入 UI8（未真实连接档）： 连接状态机对齐 D 线规格 not_connected→testing→connected/failed（+disabled）， 但原型绝不置 connected：形状校验通过只置 simulated_prototype 并明示未真实连接。 凭证 write-only：API Key 只读一 */
+/* D 线 Model Hub 连接面板并入 UI8（未真实连接档）： 连接状态机对齐 D 线规格 not_connected→testing→con */
 const MH_KEY="jarvis-ui8-modelhub-v1";
 const PROVIDER_TYPES=[["openai","OpenAI"],["anthropic","Anthropic"],["gemini","Gemini"],["openrouter","OpenRouter"],["deepseek","DeepSeek"],["nvidia","NVIDIA"],["ollama","Ollama（本地）"],["lmstudio","LM Studio（本地）"],["vllm","vLLM"],["openai_compatible","OpenAI 兼容"],["custom","自定义接口地址"]];
 const LOCAL_TYPES=new Set(["ollama","lmstudio","vllm"]);
@@ -9367,10 +9313,7 @@ function mhSnapshot(){
     ownershipScope:own.scope,spaceId:own.spaceId||""};
   })};
 }
-/* beauty6-b65: provider-card acts had no in-flight guard island or host;
-   double-click re-fired mutations (duplicate models, double delete,
-   toggle/default races). Host sole authority: drop re-entry per
-   act+target, release on settle. */
+/* beauty6-b65: provider-card acts had no in-flight guard island or host; */
 var mhInFlight={};
 function mhBusy(key){if(mhInFlight[key]){toast("上一条模型操作还在处理，请稍候，不要重复点。");return true}return false}
 function mhOnce(key,fn){if(mhInFlight[key]){toast("上一条模型操作还在处理，请稍候，不要重复点。");return null}
@@ -9605,11 +9548,7 @@ function removeProvider(id){/* beauty6-b65: confirm first, like model delete; dr
   .catch(e=>toast("删除失败："+JarvisAdapter.errorText(e))));return}
  providers=providers.filter(x=>x.provider_id!==id);saveProviders();renderModels();toast("供应商已删除（本地数据）")}
 var __toastQ=[],__toastBusy=false;
-/* beauty6-b69: undoable toast (186 logic 073/059). Archive only showed
-   text, so undo meant hunting the archived list; local delete dropped
-   employee+chat with no way back. A toast may carry one action button
-   (8s window); live delete stays permanent behind its confirm wording,
-   no fake undo. Shape/layout unchanged. */
+/* beauty6-b69: undoable toast (186 logic 073/059). Archive only showed */
 function toast(t,act){t=String(t);if(t.indexOf("还没连上")>=0&&(document.getElementById("liveBanner")||{}).textContent&&document.getElementById("liveBanner").textContent.indexOf("未连接真实后端")>=0)return;var dup=__toastQ.filter(function(q){return q.text===t})[0];if(dup){dup.count++;if(act)dup.act=act;__toastNext();return}__toastQ.push({text:t,count:1,act:act||null});if(__toastQ.length>5){var over=__toastQ.splice(0,__toastQ.length-5);if(window.jcNotifyToast)over.forEach(function(q){jcNotifyToast({title:q.text,level:"info"})})}__toastNext()}
 function __toastNext(){if(__toastBusy||!__toastQ.length)return;__toastBusy=true;const el=$("#toast");const q=__toastQ.shift();const t=q.text+(q.count>1?"（×"+q.count+"）":"");const bad=/失败|错误|未连接|拒绝/.test(t);el.setAttribute("role",bad?"alert":"status");el.setAttribute("aria-live",bad?"assertive":"polite");el.replaceChildren(document.createTextNode(t));if(q.act){const b=document.createElement("button");b.type="button";b.textContent=q.act.label;b.style.cssText="margin-left:10px;pointer-events:auto;cursor:pointer;font:inherit;color:inherit;background:none;border:none;text-decoration:underline;padding:0";b.onclick=function(){clearTimeout(el._t);el.classList.remove("on");__toastBusy=false;try{q.act.fn()}catch(e){}setTimeout(__toastNext,180)};el.appendChild(b)}el.classList.add("on");clearTimeout(el._t);el._t=setTimeout(()=>{el.classList.remove("on");__toastBusy=false;setTimeout(__toastNext,180)},q.act?8000:bad?12000:2600)}
 function setMobile(m){if(document.body.classList.contains("mobile")===!!m&&window.__jcMobileInit){JarvisClean.runEnhancers();return;}window.__jcMobileInit=true;document.body.classList.toggle("mobile",!!m);const _mw=$(m?"#models":"#phModels");if(_mw&&_mw.firstChild)_mw.replaceChildren();renderAll();if((typeof view!=="undefined"&&view==="models")||(typeof phView!=="undefined"&&phView==="models"))renderModels();if((typeof view!=="undefined"&&view==="apps")||(typeof phView!=="undefined"&&phView==="apps")){if(window.JarvisApps)JarvisApps.open()}if((typeof view!=="undefined"&&view==="skills")||(typeof phView!=="undefined"&&phView==="skills")){if(window.JarvisSkills)JarvisSkills.open()}if((typeof view!=="undefined"&&view==="settings")||(typeof phView!=="undefined"&&phView==="settings")){if(window.renderSettings)renderSettings()}JarvisClean.runEnhancers()}
@@ -9804,10 +9743,7 @@ const APPROVAL_OPEN="全部开放（不逐项审批；付款 / 购买 / 合同 /
 const ALL_SKILLS=["市场调研","文案写作","数据分析","开发编程","客户沟通","财务核算","项目统筹","日常运营"];
 function hasApiModels(){return (typeof providers!=="undefined"?providers:[]).some(x=>x.model_id)}
 function modelDisplay(v){if(!v||v==="inherit"||v==="inherit_global")return "继承全局默认";return v}
-/* 员工资料 island 宿主桥：资料/编辑唯一走 React profile-island
-   （frontend/src/workbench/profile-island.tsx）；业务状态与后端契约仍归
-   adapter/store，island 只收结构化快照、发意图。live 分区（记忆精选/
-   权限/预算）按员工自身 Space 读取，禁跨空间、禁假数据。 */
+/* 员工资料 island 宿主桥：资料/编辑唯一走 React profile-island */
 var __profileUnmount=null;
 function unmountProfile(){if(__profileUnmount){try{__profileUnmount()}catch(_){}__profileUnmount=null}}
 function modelOptionGroups(currents){
@@ -9976,7 +9912,7 @@ function doDelete(id){if(LIVE){JarvisAdapter.deleteEmployee(id).then(function(){
  closeModal();renderAll();toast(`已删除「${e.name}」`,{label:"撤销",fn:function(){state.employees.splice(Math.min(i,state.employees.length),0,__jcDelSnap.e);if(__jcDelSnap.chat)state.chats[id]=__jcDelSnap.chat;if(typeof save==="function")save();renderAll();toast(`已撤销删除「${e.name}」`)}})}
 /* ===== live 适配钩子实现（页面只调 JarvisAdapter，不直接发请求） ===== */
 let liveHistLoaded={},liveSending={};
-/* 第九批片C 七对象按钮缺口真接（A类）：停止生成 + 加载更早历史。 停止=abort chatStream fetch，后端客户端断开按用户中断收口 （gateway/chat.py cancel_token）；更早历史=adapter loadOlderHistory（GET /v1/chat/history page_size/before/ olde */
+/* 第九批片C 七对象按钮缺口真接（A类）：停止生成 + 加载更早历史。 停止=abort chatStream fetch，后端客户端断开按用户中断 */
 let liveAbort={},liveHistCursor={},liveHistOlderBusy={};
 /* fe10/buttons 排队：发送中再发按员工入队（附件随条保存），当前轮
    结束（完成/停止/失败）后顺序经同一 adapter chatStream 真发；
@@ -9994,7 +9930,7 @@ window.jcClearLiveQueue=function(){
  toast(q.length?"已清空排队（"+q.length+" 条未发送）":"没有排队消息");
  if(window.jcRenderSending)jcRenderSending()};
 window.jcQueueCount=function(agentId){return (liveQueue[agentId]||[]).length};
-/* fe11/buttons steer: queue list snapshot for the composer island; promote = move to head (next after current turn), steer = promote + stop current turn so the existing drain sends i */
+/* fe11/buttons steer: queue list snapshot for the composer island; promote */
 window.jcQueueItems=function(agentId){return (liveQueue[agentId]||[]).map(function(q){return{text:q.text,attachments:(q.attachments||[]).length}})};
 window.jcPromoteQueued=function(i){const q=liveQueue[sel]||[];if(i<=0||i>=q.length)return;
  q.unshift(q.splice(i,1)[0]);toast("已移到队首，当前回复结束后先发这条");
@@ -10008,10 +9944,7 @@ window.jcSteerQueued=function(i){const q=liveQueue[sel]||[];if(i<0||i>=q.length)
 window.jcRemoveQueued=function(i){const q=liveQueue[sel]||[];if(i<0||i>=q.length)return;
  q.splice(i,1);toast("已删除这条排队消息（剩 "+q.length+" 条）");
  if(window.jcRenderSending)jcRenderSending()};
-/* fe13/teach-retry 聊天 retry-last 非破坏真实现：provider 无原地重试
-   契约，undo+重发是破坏性的不冒充；这里保留原轮不动，以同一文字
-   经同一 adapter chatStream 新发一轮（新 requestId，附件不随重发），
-   语义在按钮 title 明示。发送中不显示（排队/改向已覆盖）。 */
+/* fe13/teach-retry 聊天 retry-last 非破坏真实现：provider 无原地重试 */
 window.jcRetryLastText=function(agentId){
  if(!LIVE||liveSending[agentId])return "";
  const msgs=state.chats[agentId]||[];
@@ -10137,7 +10070,7 @@ let p35dState={busy:"",text:"",kind:""};const P35DSTATE_LABEL={timezone:"时区�
 let p35eState={busy:"",text:"",lists:{},forms:{}};
 let p35fLockText=""; /* 操作台锁状态真读文案（不含任何密码） */
 let p35fHealthTimer=null,p35fHealthText="尚未读取（连接后端后每 30 秒自动刷新）";
-/* pages35 卡（2026-12-18 第二批 D 组）：旧 ui2-workbench 实现移植， 挂设置·通用组；全部经 JarvisAdapter 单接缝，未连接时明示， 危险动作页内二次确认，失败诚实报错。依赖助手同批移植： inlineConfirm（页内确认框，替代原生 confirm）、lsLoadJSON/ lsSaveJSON/_isOb */
+/* pages35 卡（2026-12-18 第二批 D 组）：旧 ui2-workbench 实现移植， 挂设置·通用组；全部经 JarvisAda */
 window.inlineConfirm=function(msg){/* beauty6-b67: single-instance confirm; double-click stacked two dialogs that could both confirm into duplicate mutating acts */
  return new Promise(function(resolve){
   if(window.__icOpen){resolve(false);return}
@@ -10182,10 +10115,7 @@ window.p35Action=function(group,kind,value){
  if(group==="b")return p35bLoad(kind);
  if(group==="c")return p35cLoad(kind);
  if(group==="d")return p35dLoad(kind,value)};
-/* pages35e 可操作卡：把 pages35/b/c/d 只接 adapter 未在页面触发的写动作做成真操作。
-   全部经 adapter 单接缝（本文件零后端路径）；危险动作（删除/撤销/恢复/急停/关闭）
-   二次确认，急停与恢复备份双确认；失败诚实报错不假成功；未连接时明示。
-   无后端契约项不在此造假：E6 本机偏好、桌面下载外链仍在上一卡明示。 */
+/* pages35e 可操作卡：把 pages35/b/c/d 只接 adapter 未在页面触发的写动作做成真操作。 */
 /* secret-space-ui 归属 helpers（保险库/连接模型/连接中心共用，桌面+手机同源）：
    旧无归属一律明示 global_legacy 未隔离，绝不冒充已隔离；选择器默认当前
    空间（全部空间视图默认不限空间，须显式选空间才绑）。只存/传 id，
@@ -10356,7 +10286,7 @@ async function p35fDo(kind){
   else if(kind==="backup-bundle"){const pw=p35fSecret("bundlePass");if(!need(pw,"导出迁移包失败：先填迁移包口令（只发后端，不在此留存）。"))return;if(await p35eConfirm("导出迁移包（口令加密口径以 Bundle 为准）？")&&await p35eRun("导出迁移包",async A=>{const d=await A.backupExportBundle(pw,"all");p35fSaveBlob(new Blob([JSON.stringify(d,null,2)],{type:"application/json"}),"jarvis-migration-bundle.json");return d},"迁移包已下载（后端已确认）。")){}p35fClearSecrets()}
   else if(kind==="global-search"){const q=p35eVal("globalQ");if(!need(q,"全局搜索失败：先填搜索词。"))return;const s=p35fSearchStore();s.history=[q,...s.history.filter(x=>x!==q)].slice(0,8);p35fSearchSave(s);await p35eRun("全局搜索",A=>A.globalSearch(q,10,curSpaceId()),d=>{const errs=Object.keys(d.errors||{});return "全局搜索「"+q+"」：员工 "+d.bots.length+"、会话 "+d.sessions.length+"、文件 "+d.files.length+"、记忆 "+d.memory.length+(errs.length?"；没查成的来源（不是没结果）："+errs.join("、"):"")+"。历史/收藏只存本机。"})}
 }
-/* p35e/f 可操作卡 island 化（第五批片A）：旧 HTML 字符串卡渲染整删，settings-island 结构化快照+意图桥唯一渲染面； 动作逻辑仍 p35eLoad/Act/Do + p35fLoad/Act/Do 经 JarvisAdapter 单 接缝（双引擎 sidecar 只接同一 adapter 契约，不另建通道；Space 归属选 */
+/* p35e/f 可操作卡 island 化（第五批片A）：旧 HTML 字符串卡渲染整删，settings-island 结构化快照+意图桥唯一渲染 */
 window.p35OpsSnapshot=function(){
  const L=p35eState.lists;
  const rows=(items,labelFn)=>!items?null:items.slice(0,8).map(r=>({label:labelFn(r),
@@ -10750,10 +10680,7 @@ function curEmp(){return (typeof sel!=="undefined"&&window.emp)?emp(sel):null}
 function curSpace(){var e=curEmp();return (e&&e.spaceId)||""}
 function curName2(){var e=curEmp();return e?e.name:"AI 员工"}
 window.jcTakeAttachments=function(){var a=pendingAttach.slice(0,10);pendingAttach=[];jcRenderChips();return a};
-/* 附件/@提及 island（composer-island.tsx，第六批片B）：attach 按钮、
-   chips、mention 候选由 island 结构化渲染；pendingAttach 状态权威仍
-   在宿主，上传走既有单 adapter 通道。旧 walkfix attach 增强器 +
-   document change/input 拦截 + HTML 字符串/属性动作渲染整删。 */
+/* 附件/@提及 island（composer-island.tsx，第六批片B）：attach 按钮、 */
 var __composerIslands=[];
 function jcRenderChips(){
  var names=pendingAttach.map(function(a){return a.name});
@@ -11050,12 +10977,7 @@ if(window.JarvisClean&&JarvisClean.register){
   sessions:function(){return chatLive()?"live":"demo"}});
 }
 })();
-/* ===== Living 吉祥物性能分级（fe-suggest-d 分片C，唯一判定） =====
-   分级只动帧率/粒子/阴影/backdrop：14 款形象、13 状态与真实事件不变。
-   判定顺序：减少动画（系统 prefers-reduced-motion 或设置手动开关）
-   > 手动强制全动态（设置开关，持久化）> 自动分级（核数/内存/移动端/
-   省流量/帧率实测打分）。强制全动态不覆盖减少动画——系统无障碍优先。
-   页面隐藏暂停动画（perf-hidden 类 + rig 循环读 document.hidden）。 */
+/* ===== Living 吉祥物性能分级（fe-suggest-d 分片C，唯一判定） ===== */
 (function(){
 "use strict";
 var MODE_KEY="jarvis-perf-mode",REDUCE_KEY="jarvis-reduce-motion";
@@ -14409,12 +14331,7 @@ function lifeRun(label,fn,ok){/* beauty6-b63: drop re-entry while a cluster act 
   lf.msg=label+"失败："+JarvisAdapter.errorText(e)+"（未假装成功）";
   render()})}
 function lifeDetail(d){st.life.detail=JSON.stringify(d,null,2).slice(0,4000)}
-/* 前16经营/创作/音乐宿主卡（2026-12-24）：不新增一级入口，
-   经营进工作页任务内页、创作与音乐进文件与成果内页；全经
-   JarvisAdapter 真调后端，当前空间由服务端验成员。未连接时
-   入口与登记面照常可见并如实标注，按钮只报未执行、不显示
-   假数据；后端入口未接通（404）同样如实显示未连接。发送/
-   发布/下单恒走审批门。未建四项只有登记行、无按钮。 */
+/* 前16经营/创作/音乐宿主卡（2026-12-24）：不新增一级入口， */
 function f16Head(card,key,title){
  if(!live())card.appendChild(wkEl("p","sub",
   "还没连接后端，下面这些工具还没读取、不显示假数据。"));
@@ -14815,11 +14732,7 @@ function stock16Body(){
   "已经能在设置的系统状态里看，这里不重复放。");
  f16Detail(card,"stock16");
  return card}
-/* 智能簇宿主卡（2026-12-23）：只进任务与记忆/员工内页，不新增
-   一级入口；全经 JarvisAdapter 真调 /v1/intelligence/*，当前空间
-   由服务端验成员。决策/评分/推荐只建议不自动执行，记忆整理只
-   dry-run 不真改，经验只进候选台账不生效（auto_applied 恒
-   False），确定性薄层不假装模型能力。 */
+/* 智能簇宿主卡（2026-12-23）：只进任务与记忆/员工内页，不新增 */
 function intelTa(attr,ph,label,rows){
  var ta=document.createElement("textarea");ta.setAttribute(attr,"");
  ta.setAttribute("aria-label",label);ta.placeholder=ph;ta.rows=rows||3;
@@ -14905,12 +14818,7 @@ function intelJson(attr){
  var raw=intelVal(attr);
  if(!raw)throw new Error("先填 JSON 输入");
  return JSON.parse(raw)}
-/* 主人失败卡：失败原因 + 重试/接管/详情一处看清，不手填 ID；
-   数据只读台账列表真字段（outcome.error/human_hold），动作走既有
-   retry/takeover 端点，未连接不显假卡。human_hold 分支保留不删：
-   接管后任务虽移待执行，后端若仍回 failed+human_hold（接管落账
-   与状态迁移不一致），此卡须显已接管且不再给重试/接管键，删之
-   会误导主人重复处置，故不作死分支处置。 */
+/* 主人失败卡：失败原因 + 重试/接管/详情一处看清，不手填 ID； */
 function failedTaskCards(){
  if(!live())return null;
  var failed=(st.tasks||[]).filter(function(t){return t.status==="failed"});
@@ -16003,11 +15911,7 @@ window.JarvisWork=api;
 })();
 </script>
 <script>
-/* 宿主设置模块懒加载桩（host-modular 2026-12-20）：设置面非首屏，
-   真身在 assets/host-settings.js（唯一权威），首次调用任一导出时
-   dynamic import 并按序重放排队调用；加载失败诚实 toast 并允许
-   下次调用重试，绝不假装已渲染。指点聊天快捷键在真身载入前由
-   本桩同口径监听，载入后让位真身监听。 */
+/* 宿主设置模块懒加载桩（host-modular 2026-12-20）：设置面非首屏， */
 (function(){
 var loaded=false,loading=null,queue=[];
 var NAMES=["apprTierLoad","apprTierRetry","apprTierSet","opsHook","pluginRetry","pluginToggle","pointChatOpen","renderSettings","setClearLocal","setExport","setGo","setGroup","setImport","setMotion","setPerfFull","setPointPref","setToggle"];
@@ -16047,11 +15951,7 @@ JarvisClean.on(document,"keydown",function(e){
 })();
 </script>
 <script>
-/* 右键/长按 Bot 菜单 + 底部连接应用/工具/技能弹层（第六批片A
-   island 化）：menus-island.tsx 结构化渲染，宿主只组快照/转发意图，
-   业务状态仍 adapter/store、动作回既有单 adapter 通道；旧 HTML
-   字符串菜单与重复 keydown 监听整删，
-   外部点击走 JarvisClean.onClick 单通道。 */
+/* 右键/长按 Bot 菜单 + 底部连接应用/工具/技能弹层（第六批片A */
 (function(){
 "use strict";
 var KEY="jarvis-bot-prefs-v1";
@@ -16233,7 +16133,7 @@ function load(quiet){
   firstLoad=false;badge();render();
  }).catch(function(e){if(!quiet)toast("通知读取失败："+JarvisAdapter.errorText(e))});
 }
-/* 已响提醒轮询（后端契约：操作台每 30 秒轮询 /v1/reminders/pending，到点弹通知）。复用既有 adapter pendingReminders/ackReminderDelivery 单通道与通知 toast 单通道，不另起通知面；同一投递本会话只弹一次，点「稍后」 只关 toast、待确认状态留在后端与提醒卡里，点「知道了」 才走 a */
+/* 已响提醒轮询（后端契约：操作台每 30 秒轮询 /v1/reminders/pending，到点弹通知）。复用既有 adapter pending */
 var reminderSeen={};
 function pollPendingReminder(){
  if(!live()||document.hidden)return Promise.resolve();
@@ -16668,11 +16568,7 @@ if(window.JarvisClean&&JarvisClean.register)
 })();
 </script>
 <script>
-/* 命令面板懒加载桩（ci-e1 2026-12-21，host-modular 同模式）：命令面板
-   非首屏，真身在 assets/global-search.js（唯一权威），首次调用
-   jcGlobalSearch/jcShortcuts 时 dynamic import 并按序重放排队调用；
-   加载失败诚实 toast 并允许下次重试。Ctrl+K/? 监听、搜索入口钮、
-   globalsearch 注册在本桩单权威。 */
+/* 命令面板懒加载桩（ci-e1 2026-12-21，host-modular 同模式）：命令面板 */
 (function(){
 var loaded=false,loading=null,queue=[];
 var NAMES=["jcGlobalSearch","jcShortcuts"];
@@ -18354,7 +18250,7 @@ window.pairUnbind=pairUnbind;
 })();
 </script>
 <script>
-/* PWA 安装/离线/更新唯一权威（fe-suggest2-c，建议#11）：安装提示 捕获、online/offline 判断、SW 更新检测、全局离线横幅只在此一处； pair 同步等消费方经 JarvisPwa.isOnline()/onChange 订阅，不再各自 监听或自读在线状态。SW 注册仍在 head 单点（Workbox 产物， 单文件构建剥 */
+/* PWA 安装/离线/更新唯一权威（fe-suggest2-c，建议#11）：安装提示 捕获、online/offline 判断、SW 更新检测、全 */
 (function(){"use strict";
  var deferredPrompt=null,installed=false,updateReady=false;
  var online=(typeof navigator==="undefined"||navigator.onLine!==false);
@@ -18532,7 +18428,7 @@ window.pairUnbind=pairUnbind;
  setTimeout(apply,1500);
 })();
 </script><script>
-/* 分屏对比+打印导出宿主桥（建议9/10，split-print-island.tsx）： 状态权威仍 store，数据只经 adapter 单通道真读后端——每列 loadHistoryBySession(该员工 sessionId, 该员工 spaceId) 空间门 照旧 + listBotTasks；打印会话复用既有 exportChat，不造第二 导出 */
+/* 分屏对比+打印导出宿主桥（建议9/10，split-print-island.tsx）： 状态权威仍 store，数据只经 adapter 单通道 */
 (function(){
 "use strict";
 var root=null,isl=null,opener=null;
@@ -18691,12 +18587,7 @@ var e='<h3 class="jc-sec-h">实验</h3><p class="sub">新想法先小范围试�
 [["templatesWrap",t],["phTemplatesWrap",t],["experimentsWrap",e],["phExperimentsWrap",e]].forEach(function(x){var el=document.getElementById(x[0]);if(el)el.innerHTML=x[1]})})();</script>
 
 <script>
-/* beauty6-b40 owner-eye: unified back + breadcrumb + Esc.
-   Menu pages (work/org/calendar/models/settings) and app/skill/
-   tool/channel detail surfaces all get 返回上一级; Esc closes menu
-   first, then modal (existing handlers), else goes back. Scroll
-   position per view is saved and restored on back; filters live in
-   island state and are untouched by navigation. */
+/* beauty6-b40 owner-eye: unified back + breadcrumb + Esc. */
 (function(){
 var LABELS={chat:"聊天",work:"工作","work-tasks":"工作",calendar:"日历",
  org:"组织架构",models:"连接模型",settings:"设置",apps:"连接应用",
@@ -18768,10 +18659,7 @@ JarvisClean.onReady(paint);
 </script>
 
 <script>
-/* Away lock (Hughes 2026-12-27 privacy): optional, default OFF,
-   no login wall. PIN hash only in localStorage; idle auto-lock;
-   while locked the overlay covers everything and the tab title
-   only says there are new messages, never their content. */
+/* Away lock (Hughes 2026-12-27 privacy): optional, default OFF, */
 (function(){
   var KEY="jarvis-away-lock";
   function cfg(){try{return JSON.parse(localStorage.getItem(KEY)||"{}")}catch(e){return{}}}
