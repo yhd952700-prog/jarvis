@@ -150,7 +150,12 @@ class SimulatedStubProvider(LLMProvider):
         """Chat completion -- labelled simulated echo, or fail closed."""
         if not simulation_opted_in():
             raise self._not_configured("chat")
-        content = messages[-1].get("content", "") if messages else ""
+        from src.common.simulation_value import (
+            last_content_or_none, max_tokens_ok, temperature_ok)
+        content = last_content_or_none(messages)
+        if content is None or not temperature_ok(temperature) \
+                or not max_tokens_ok(max_tokens):
+            raise ValueError("simulated chat request shape invalid")
         return {
             "choices": [{"message": {"role": "assistant", "content": content}}],
             "model": self._stub_model,
@@ -167,6 +172,9 @@ class SimulatedStubProvider(LLMProvider):
         """Single-prompt generation -- labelled simulated echo, or fail closed."""
         if not simulation_opted_in():
             raise self._not_configured("generate")
+        from src.common.simulation_value import prompt_or_none
+        if prompt_or_none(prompt) is None:
+            raise ValueError("simulated generate prompt shape invalid")
         return {
             "choices": [{"message": {"role": "assistant", "content": prompt}}],
             "model": self._stub_model,
@@ -185,9 +193,16 @@ class SimulatedStubProvider(LLMProvider):
         """Embeddings -- labelled simulated zero vectors, or fail closed."""
         if not simulation_opted_in():
             raise self._not_configured("embeddings")
-        dim = kwargs.get("dimension", 1536)
+        from src.common.simulation_value import (
+            dimension_or_none, texts_or_none)
+        clean_texts = texts_or_none(texts)
+        dim = dimension_or_none(kwargs.get("dimension", 1536))
+        if clean_texts is None or dim is None:
+            raise ValueError("simulated embeddings request shape invalid")
         return {
-            "data": [{"embedding": [0.0] * dim, "index": 0, "object": "embedding"}],
+            "data": [{"embedding": [0.0] * dim, "index": i,
+                      "object": "embedding"}
+                     for i in range(len(clean_texts))],
             "model": self._stub_model,
             "provider": self._provider_name,
             "simulated": True,
@@ -196,7 +211,8 @@ class SimulatedStubProvider(LLMProvider):
 
     def supports(self, capability: str) -> bool:
         """Check capability support."""
-        return capability in {"chat", "generate", "embeddings", "streaming"}
+        from src.common.simulation_value import capability_ok
+        return capability_ok(capability)
 
     def health_check(self) -> dict[str, Any]:
         """Report that this adapter cannot serve real requests."""
