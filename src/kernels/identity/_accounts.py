@@ -47,6 +47,7 @@ from src._time import utc_now
 from src.common.coded_error import CodedError
 from src.common import semaphore_value as _sv
 from src.common.identity_value import permissions_or_empty, permissions_or_none
+from src.common.ttl_value import env_ttl_seconds, judged_ttl
 from src.common.invite_value import (
     activation_attempts_stored,
     activation_expires_or_none,
@@ -473,13 +474,11 @@ def max_depth() -> int:
 
 
 def activation_ttl_seconds() -> int:
-    raw = (os.environ.get(ACTIVATION_TTL_ENV) or "").strip()
-    if not raw:
-        return DEFAULT_ACTIVATION_TTL_SECONDS
-    try:
-        return max(60, min(30 * 24 * 3600, int(float(raw))))
-    except (TypeError, ValueError):
-        return DEFAULT_ACTIVATION_TTL_SECONDS
+    # ttl-check: env inf previously crashed int(float()); judged
+    # env TTL clamps into [60s, 30d], garbage -> default.
+    return int(env_ttl_seconds(
+        ACTIVATION_TTL_ENV, DEFAULT_ACTIVATION_TTL_SECONDS,
+        low=60.0, high=30 * 24 * 3600.0))
 
 
 def resolve_role(role: Optional[str], permissions: Optional[Iterable[str]]) -> frozenset:
@@ -537,7 +536,12 @@ def code_matches(code: str, stored: str, key: str = "") -> bool:
 
 
 def expires_at(seconds: Optional[int] = None) -> str:
-    ttl = activation_ttl_seconds() if seconds is None else int(seconds)
+    if seconds is None:
+        ttl = activation_ttl_seconds()
+    else:
+        judged = judged_ttl(seconds, high=30 * 24 * 3600.0)
+        ttl = int(judged) if judged is not None and judged >= 60 \
+            else activation_ttl_seconds()
     return (utc_now() + timedelta(seconds=ttl)).isoformat()
 
 

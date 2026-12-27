@@ -25,7 +25,8 @@ import os
 import pickle
 import threading
 import time
-from src.common.expiry import epoch_expired, finite_ttl
+from src.common.expiry import epoch_expired
+from src.common.ttl_value import ttl_or_raise
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -186,7 +187,10 @@ class MemoryCache:
         self._max_size_bytes = clamped_size(
             max_size_bytes, default=100 * 1024 * 1024,
             low=1, high=16 * 1024 * 1024 * 1024)
-        self._default_ttl = default_ttl_seconds
+        # ttl-check: garbage default TTL must not become permanent
+        # (0 = documented no-expiry, judged).
+        self._default_ttl = ttl_or_raise(
+            default_ttl_seconds, "default_ttl_seconds", allow_zero=True)
         self._strategy = invalidation_strategy
         self._stats = PromptCacheStats()
         self._lock = threading.Lock()
@@ -234,9 +238,11 @@ class MemoryCache:
             metadata: Additional metadata
         """
         with self._lock:
-            ttl = ttl_seconds if ttl_seconds is not None else self._default_ttl
-            expires_at = (time.time() + ttl
-                          if finite_ttl(ttl) and ttl > 0 else 0.0)
+            ttl = ttl_or_raise(
+                ttl_seconds if ttl_seconds is not None
+                else self._default_ttl,
+                "ttl_seconds", allow_zero=True)
+            expires_at = time.time() + ttl if ttl > 0 else 0.0
 
             try:
                 size_bytes = len(pickle.dumps(value))
@@ -405,7 +411,8 @@ class PromptDiskCache:
         self._max_size_bytes = clamped_size(
             max_size_bytes, default=1024 * 1024 * 1024,
             low=1, high=64 * 1024 * 1024 * 1024)
-        self._default_ttl = default_ttl_seconds
+        self._default_ttl = ttl_or_raise(
+            default_ttl_seconds, "default_ttl_seconds", allow_zero=True)
         self._stats = PromptCacheStats()
         self._lock = threading.Lock()
 
@@ -469,9 +476,10 @@ class PromptDiskCache:
             metadata: Additional metadata
         """
         filepath = self._get_filepath(key)
-        ttl = ttl_seconds if ttl_seconds is not None else self._default_ttl
-        expires_at = (time.time() + ttl
-                      if finite_ttl(ttl) and ttl > 0 else 0.0)
+        ttl = ttl_or_raise(
+            ttl_seconds if ttl_seconds is not None else self._default_ttl,
+            "ttl_seconds", allow_zero=True)
+        expires_at = time.time() + ttl if ttl > 0 else 0.0
 
         try:
             size_bytes = len(pickle.dumps(value))
@@ -814,6 +822,8 @@ class PromptCache:
             enable_semantic: Whether to enable semantic caching
             embedding_fn: Custom embedding function
         """
+        default_ttl_seconds = ttl_or_raise(
+            default_ttl_seconds, "default_ttl_seconds", allow_zero=True)
         self._memory_cache = MemoryCache(
             max_entries=memory_max_entries,
             max_size_bytes=memory_max_size_mb * 1024 * 1024,

@@ -31,6 +31,7 @@ from ..common.windows_acl import (
 )
 from ..kernels.identity import _accounts, _persistence
 from src.common.base64_codec import b64_decode
+from src.common.ttl_value import env_ttl_seconds
 
 logger = logging.getLogger(__name__)
 
@@ -149,11 +150,11 @@ def _iso(moment: datetime) -> str:
 
 
 def _fallback_ttl_seconds() -> int:
-    raw = (os.environ.get(FALLBACK_TTL_ENV) or "").strip()
-    try:
-        return int(raw) if raw else DEFAULT_FALLBACK_TTL_SECONDS
-    except ValueError:
-        return DEFAULT_FALLBACK_TTL_SECONDS
+    # ttl-check: short-TTL env clamped [0, 1h]; huge values
+    # previously crashed timedelta, negative wrote expired files.
+    return int(env_ttl_seconds(
+        FALLBACK_TTL_ENV, DEFAULT_FALLBACK_TTL_SECONDS,
+        low=0.0, high=3600.0))
 
 
 def _remove(path: Path) -> None:

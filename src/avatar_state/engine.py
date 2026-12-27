@@ -69,6 +69,7 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
+from src.common.clock_value import wall_reading
 from src.common.duration_value import bounded_duration
 from src.common.mascot_value import (
     activity_or_none,
@@ -537,16 +538,21 @@ class AvatarStateEngine:
         event_ttl_seconds: Optional[float] = None,
         event_sink: Callable[[AvatarEvent, AvatarApplyResult], None] | None = None,
     ) -> None:
-        if bounded_duration(completed_ttl_seconds, low=0.0) is None:
+        completed_ttl = bounded_duration(completed_ttl_seconds, low=0.0)
+        if completed_ttl is None:
             raise ValueError(
                 "completed_ttl_seconds must be finite and >= 0")
-        if event_ttl_seconds is not None and bounded_duration(
-                event_ttl_seconds, low=0.0) is None:
-            raise ValueError(
-                "event_ttl_seconds must be finite and >= 0 or None")
+        event_ttl = None
+        if event_ttl_seconds is not None:
+            event_ttl = bounded_duration(event_ttl_seconds, low=0.0)
+            if event_ttl is None:
+                raise ValueError(
+                    "event_ttl_seconds must be finite and >= 0 or None")
         self._clock = clock or time.time
-        self._completed_ttl = float(completed_ttl_seconds)
-        self._event_ttl = event_ttl_seconds
+        # ttl-check: store judged numbers (numeric-string TTL
+        # previously crashed the expiry comparison).
+        self._completed_ttl = completed_ttl
+        self._event_ttl = event_ttl
         self._event_sink = event_sink
         self._lock = threading.RLock()
         self._agents: Dict[str, _Agent] = {}
@@ -622,7 +628,7 @@ class AvatarStateEngine:
         if not isinstance(event, AvatarEvent):
             raise TypeError("event must be an AvatarEvent")
         with self._lock:
-            now = float(self._clock())
+            now = wall_reading(self._clock)
             notifications: List[_Notification] = []
             self._expire_all_locked(now, notifications)
             result = self._apply_locked(event, now, notifications)
@@ -959,7 +965,7 @@ class AvatarStateEngine:
                 return self._idle_snapshot(agent_id)
             notifications: List[_Notification] = []
             changed = self._expire_agent_locked(
-                agent_id, agent, float(self._clock())
+                agent_id, agent, wall_reading(self._clock)
             )
             if changed is not None:
                 notifications.append((changed, None))
@@ -973,7 +979,7 @@ class AvatarStateEngine:
         """全员工快照（断线重连对齐用），key 为 agent_id。"""
         with self._lock:
             notifications: List[_Notification] = []
-            self._expire_all_locked(float(self._clock()), notifications)
+            self._expire_all_locked(wall_reading(self._clock), notifications)
             result = {
                 agent_id: self._snapshot_locked(agent_id, agent)
                 for agent_id, agent in self._agents.items()

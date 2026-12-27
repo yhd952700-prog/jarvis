@@ -13,6 +13,7 @@ from pathlib import Path
 import json
 from src.common.atomic_write import atomic_write_text
 from src.common.expiry import epoch_expired, finite_ttl
+from src.common.ttl_value import judged_ttl, ttl_or_raise
 from src.common.hash_chain import DEFAULT_HASH_ALG, HashChainStoreMixin
 import time
 
@@ -48,7 +49,7 @@ class StorageEntry:
         """Check if entry has expired based on TTL."""
         if self.ttl is None:
             return False
-        ttl = finite_ttl(self.ttl)
+        ttl = judged_ttl(self.ttl)
         if ttl is None:
             return True
         created = finite_ttl(self.created_at)
@@ -244,22 +245,17 @@ class JSONFileBackend(HashChainStoreMixin, StorageBackend[StorageEntry]):
 
     def put(self, key: str, value: StorageEntry, ttl: Optional[float] = None) -> None:
         """Put an entry."""
-        if ttl is not None:
-            entry = StorageEntry(
-                key=key,
-                value=value.value,
-                created_at=time.time(),
-                updated_at=time.time(),
-                ttl=ttl,
-            )
-        else:
-            entry = StorageEntry(
-                key=key,
-                value=value.value if isinstance(value, StorageEntry) else value,
-                created_at=time.time(),
-                updated_at=time.time(),
-                ttl=value.ttl if isinstance(value, StorageEntry) else None,
-            )
+        # ttl-check: garbage TTL rejected before save, never stored.
+        raw_ttl = ttl if ttl is not None else (
+            value.ttl if isinstance(value, StorageEntry) else None)
+        judged = ttl_or_raise(raw_ttl, "ttl") if raw_ttl is not None else None
+        entry = StorageEntry(
+            key=key,
+            value=value.value if isinstance(value, StorageEntry) else value,
+            created_at=time.time(),
+            updated_at=time.time(),
+            ttl=judged,
+        )
         # Update value storage
         self._entries[key] = entry
         self._save()
@@ -331,15 +327,22 @@ class StorageInMemoryBackend(StorageBackend[Any]):
         )
 
     def _is_expired(self, entry: Any) -> bool:
-        """Check if an entry is expired (simple implementation)."""
-        # In-memory backend doesn't enforce TTL by default
-        return False
+        """TTL wrapper expiry (ttl-check: get/stats enforce it too)."""
+        return isinstance(entry, dict) and "expiry" in entry \
+            and epoch_expired(entry["expiry"])
 
     def get(self, key: str) -> Optional[Any]:
-        """Get a value by key."""
+        """Get a value by key (expired == absent, unwrapped)."""
         if key in self._entries:
+            entry = self._entries[key]
+            if self._is_expired(entry):
+                del self._entries[key]
+                self._miss_count += 1
+                return None
             self._hit_count += 1
-            return self._entries[key]
+            if isinstance(entry, dict) and entry.get("__ttl_wrapper__"):
+                return entry["value"]
+            return entry
         self._miss_count += 1
         return None
 
@@ -347,12 +350,10 @@ class StorageInMemoryBackend(StorageBackend[Any]):
         """Put a value."""
         # Store TTL info if provided
         if ttl is not None:
-            checked = finite_ttl(ttl)
-            if checked is None:
-                raise ValueError(f"ttl must be finite seconds, got {ttl!r}")
+            checked = ttl_or_raise(ttl, "ttl")
             expiry = time.time() + checked
-            # We'll use a wrapper approach
-            self._entries[key] = {"value": value, "expiry": expiry}
+            self._entries[key] = {
+                "__ttl_wrapper__": True, "value": value, "expiry": expiry}
         else:
             self._entries[key] = value
 

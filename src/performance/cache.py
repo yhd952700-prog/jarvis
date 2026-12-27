@@ -34,18 +34,18 @@ from typing import Any, Dict, List, Optional
 from cachetools import Cache as _CachetoolsCache
 from cachetools import LRUCache as _CachetoolsLRUCache
 
-from src.common.expiry import epoch_expired, finite_epoch, finite_ttl
+from src.common.expiry import epoch_expired, finite_epoch
+from src.common.ttl_value import judged_ttl, ttl_or_raise
 
 from .cache_models import CacheEntry, CacheStats, CacheTier
 
 
 def _checked_ttl(ttl: Optional[float]) -> Optional[float]:
+    # ttl-check: negative/huge/container TTL rejected (value never
+    # rides into the error); ttl=0 is judged immediate expiry.
     if ttl is None:
         return None
-    checked = finite_ttl(ttl)
-    if checked is None:
-        raise ValueError(f"ttl must be finite seconds, got {ttl!r}")
-    return checked
+    return ttl_or_raise(ttl, "ttl")
 
 
 class CacheTierUnavailableError(RuntimeError):
@@ -221,7 +221,7 @@ class DiskCache:
     def __init__(self, directory: str, default_ttl: Optional[int] = None):
         self.directory = os.path.abspath(directory)
         os.makedirs(self.directory, exist_ok=True)
-        self.default_ttl = default_ttl
+        self.default_ttl = _checked_ttl(default_ttl)
         self._lock = threading.Lock()
         self.stats = CacheStats()
 
@@ -255,7 +255,7 @@ class DiskCache:
             "key": key,
             "value": value,
             "created_at": now,
-            "expiry": (now + ttl) if ttl else None,
+            "expiry": (now + ttl) if ttl is not None else None,
             "ttl": ttl,
         }
         try:
@@ -434,10 +434,16 @@ class RedisCacheTier:
                 f"value for key {key!r} is not JSON-serialisable, so the redis "
                 f"tier cannot store it: {exc}"
             ) from exc
-        if ttl:
-            self._require_client().setex(self._k(key), int(ttl), blob)
-        else:
+        if ttl is None:
             self._require_client().set(self._k(key), blob)
+        elif ttl == 0:
+            # Immediate expiry: never store as permanent.
+            self._require_client().delete(self._k(key))
+        else:
+            import math
+
+            self._require_client().setex(
+                self._k(key), max(1, math.ceil(ttl)), blob)
 
     def get(self, key: str) -> Optional[Any]:
         self.stats.total_requests += 1
@@ -454,7 +460,8 @@ class RedisCacheTier:
             remaining = self._require_client().ttl(self._k(key))
         except Exception:  # noqa: BLE001 - TTL is advisory
             return None
-        if isinstance(remaining, int) and remaining >= 0:
+        if isinstance(remaining, int) and not isinstance(remaining, bool) \
+                and remaining >= 0:
             return remaining
         return None
 
@@ -540,7 +547,11 @@ class MultiTierCache:
             try:
                 ttl = ttl_fn(key)
             except Exception:  # noqa: BLE001 - promotion is best-effort
-                ttl = None
+                return
+            if ttl is not None:
+                ttl = judged_ttl(ttl)
+                if ttl is None:
+                    return  # garbage remaining TTL: do not promote
         self.memory_cache.put(key, value, ttl)
 
     # -- cascade -----------------------------------------------------------

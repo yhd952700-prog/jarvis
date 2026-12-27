@@ -35,6 +35,7 @@ from ..common.local_proof_ipc import (  # noqa: F401  re-export: src/gateway/own
     TRUSTED_LAUNCH_ENV,
     channel_name,
 )
+from ..common.ttl_value import env_ttl_seconds
 from ..common.windows_acl import (
     current_user_sid_string,
     dacl_entries,
@@ -207,13 +208,10 @@ _brokers: Dict[str, "_Broker"] = {}
 # --------------------------------------------------------------------------- #
 
 def ttl_seconds() -> int:
-    raw = (os.environ.get(PROOF_TTL_ENV) or "").strip()
-    if raw:
-        try:
-            return max(0, int(raw))
-        except ValueError:
-            pass
-    return DEFAULT_PROOF_TTL_SECONDS
+    # ttl-check: env TTL clamped [0, 1h]; garbage -> default.
+    # Huge env values previously minted near-permanent tokens.
+    return int(env_ttl_seconds(
+        PROOF_TTL_ENV, DEFAULT_PROOF_TTL_SECONDS, low=0.0, high=3600.0))
 
 
 def _digest(raw: str) -> str:
