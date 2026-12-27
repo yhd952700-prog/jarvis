@@ -26,8 +26,10 @@ from typing import Any, Dict, Optional
 from packaging.version import InvalidVersion, Version
 
 from src.common.atomic_write import atomic_write_text
+from src.common.compat_value import judged_dir_path
+from src.common.upgrade_value import read_marker_json_file
 from src.common.version_value import (
-    judged_flag, judged_marker_text, judged_required_text,
+    judged_flag, judged_marker_text,
     judged_schema_version)
 
 from .errors import DataSchemaError
@@ -52,10 +54,11 @@ class DataSchemaState:
 
     def __post_init__(self) -> None:
         # 直构同判定：垃圾标记绝不照存（version_value 唯一权威）。
-        if self.schema not in _ACCEPTED_SCHEMA_NAMES:
-            raise ValueError(f"schema 无效：{self.schema!r}")
+        if type(self.schema) is not str or \
+                self.schema not in _ACCEPTED_SCHEMA_NAMES:
+            raise ValueError("schema 无效")
         if judged_schema_version(self.version) is None:
-            raise ValueError(f"version 无效：{self.version!r}")
+            raise ValueError("version 无效")
         for name in ("written_by", "updated_at"):
             if judged_marker_text(getattr(self, name)) is None:
                 raise ValueError(f"{name} 必须是文本")
@@ -79,26 +82,24 @@ def read_data_schema(data_dir: str | Path) -> Optional[DataSchemaState]:
     标记损坏时不静默放行：损坏本身可能是写到一半或被人为改动，继续升级会
     把问题带进备份，所以直接报错让用户先处理数据目录。
     """
-    path = marker_path(data_dir)
-    if not path.is_file():
+    directory = judged_dir_path(data_dir)
+    if directory is None:
+        raise DataSchemaError("数据目录路径形状无效，拒绝读取数据版本标记。")
+    path = directory / DATA_SCHEMA_FILENAME
+    status, raw = read_marker_json_file(path)
+    if status == "missing":
         return None
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+    if status != "ok" or raw is None:
         raise DataSchemaError(
-            f"数据版本标记无法读取或解析（{path}）：{exc}。"
-            "请先恢复数据目录备份，或人工确认该文件后删除。"
-        ) from exc
-    if not isinstance(raw, dict) or raw.get("schema") not in _ACCEPTED_SCHEMA_NAMES:
-        actual = raw.get("schema") if isinstance(raw, dict) else type(raw).__name__
+            f"数据版本标记无法读取或解析（{path}）。"
+            "请先恢复数据目录备份，或人工确认该文件后删除。")
+    if raw.get("schema") not in _ACCEPTED_SCHEMA_NAMES:
         raise DataSchemaError(
             f"数据版本标记格式不正确（{path}）：schema 必须是 {_SCHEMA_NAME}"
-            f"（或改名前旧名 {_LEGACY_SCHEMA_NAME}），实际为 {actual!r}"
-        )
+            f"（或改名前旧名 {_LEGACY_SCHEMA_NAME}）。")
     version = judged_schema_version(raw.get("version"))
     if version is None:
-        raise DataSchemaError(
-            f"数据版本标记中的 version 无效（{path}）：{raw.get('version')!r}")
+        raise DataSchemaError(f"数据版本标记中的 version 无效（{path}）。")
     written_by = judged_marker_text(raw.get("written_by"))
     updated_at = judged_marker_text(raw.get("updated_at"))
     if written_by is None or updated_at is None:
@@ -121,11 +122,11 @@ def stamp_data_schema(
 ) -> DataSchemaState:
     """升级成功后打标；版本号只增不减。"""
     judged = judged_schema_version(schema_version)
-    writer = judged_required_text(app_version)
+    writer = judged_marker_text(app_version)
+    if writer is not None and not writer.strip():
+        writer = None
     if judged is None or writer is None:
-        raise DataSchemaError(
-            f"数据版本标记参数无效：schema_version={schema_version!r}，"
-            f"app_version={app_version!r}")
+        raise DataSchemaError("数据版本标记参数无效。")
     current = read_data_schema(data_dir)
     version = max(current.version if current else 0, judged)
     state = DataSchemaState(
@@ -159,8 +160,7 @@ def target_data_schema(
     if release_schema is not None:
         judged = judged_schema_version(release_schema)
         if judged is None:
-            raise DataSchemaError(
-                f"目标版本声明的数据 schema 版本无效：{release_schema!r}")
+            raise DataSchemaError("目标版本声明的数据 schema 版本无效。")
         return judged
     if not isinstance(current_version, str) or not isinstance(
             release_version, str):
@@ -182,7 +182,7 @@ def ensure_data_readable(
     """目标版本能否读取现有数据；不能则抛出需要显式确认的错误。"""
     judged_target = judged_schema_version(target_schema)
     if judged_target is None:
-        raise DataSchemaError(f"目标 schema 版本无效：{target_schema!r}")
+        raise DataSchemaError("目标 schema 版本无效。")
     state = read_data_schema(data_dir)
     if state is None or state.version <= judged_target:
         return state

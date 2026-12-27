@@ -127,6 +127,7 @@ __all__ = [
     "clean_check_state", "clean_notify_results", "clean_backup_migration",
     "judged_bounded_text", "judged_optional_bounded_text",
     "clean_api_check", "clean_operation_record", "clean_member_backup",
+    "judged_marker_field", "parse_marker_json", "read_marker_json_file",
 ]
 
 
@@ -507,3 +508,87 @@ def clean_member_backup(data: Any) -> dict:
         "last_backup_id": judged_optional_bounded_text(
             src.get("last_backup_id")),
     }
+
+
+_MARKER_CAP = 64 * 1024
+_MARKER_FIELD_CAP = 256
+
+
+def judged_marker_field(value: Any) -> Optional[str]:
+    """标记文本字段：None 读空串；真文本有界单行，容器/控制/双向读 None。"""
+    if value is None:
+        return ""
+    if type(value) is not str or len(value) > _MARKER_FIELD_CAP:
+        return None
+    for ch in value:
+        code = ord(ch)
+        if code < 0x20 or code == 0x7F or 0xD800 <= code <= 0xDFFF:
+            return None
+        if code in (0x2028, 0x2029, 0x202A, 0x202B, 0x202C, 0x202D,
+                    0x202E, 0x2066, 0x2067, 0x2068, 0x2069, 0xFEFF):
+            return None
+    return value
+
+
+def parse_marker_json(raw: Any) -> Optional[dict]:
+    """标记 JSON：有界、重复键拒绝、NaN/Infinity 拒绝、只认 dict。"""
+    import json as _json
+    if type(raw) is bytes:
+        if len(raw) > _MARKER_CAP:
+            return None
+        try:
+            raw = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+    if type(raw) is not str or len(raw) > _MARKER_CAP:
+        return None
+
+    def _pairs(pairs):
+        out = {}
+        for key, item in pairs:
+            if key in out:
+                raise ValueError("duplicate key")
+            out[key] = item
+        return out
+
+    def _constant(_value):
+        raise ValueError("non-finite constant")
+
+    try:
+        parsed = _json.loads(raw, object_pairs_hook=_pairs,
+                             parse_constant=_constant)
+    except (ValueError, RecursionError):
+        return None
+    return parsed if type(parsed) is dict else None
+
+
+def read_marker_json_file(path: Any) -> tuple:
+    """读标记文件：返回 (missing|unreadable|ok, dict|None)。
+
+    符号链接/非普通文件/超界一律 unreadable，绝不跟随、绝不无界读。
+    """
+    import os as _os
+    import stat as _stat
+    text = judged_path_text(path)
+    if text is None:
+        return ("unreadable", None)
+    try:
+        info = _os.lstat(text)
+    except FileNotFoundError:
+        return ("missing", None)
+    except OSError:
+        return ("unreadable", None)
+    if _stat.S_ISLNK(info.st_mode) or not _stat.S_ISREG(info.st_mode):
+        return ("unreadable", None)
+    if info.st_size > _MARKER_CAP:
+        return ("unreadable", None)
+    try:
+        fd = _os.open(text, _os.O_RDONLY | getattr(_os, "O_NOFOLLOW", 0))
+        try:
+            raw = _os.read(fd, _MARKER_CAP + 1)
+        finally:
+            _os.close(fd)
+    except OSError:
+        return ("unreadable", None)
+    parsed = parse_marker_json(raw)
+    return ("ok", parsed) if parsed is not None else ("unreadable", None)

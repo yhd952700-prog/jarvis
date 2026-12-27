@@ -17,8 +17,8 @@ from typing import Any, Optional
 
 from packaging.version import InvalidVersion, Version
 
-from src.common.sanitize_value import judged_text
-from src.common.upgrade_value import judged_flag, judged_required_text
+from src.common.upgrade_value import (
+    judged_flag, judged_marker_field, judged_required_text)
 
 _SCHEMA_CAP = 10**9
 _VERSION_TEXT_CAP = 128
@@ -37,10 +37,11 @@ def judged_schema_version(value: Any) -> Optional[int]:
 
 
 def judged_marker_text(value: Any) -> Optional[str]:
-    """标记文本字段：None 读空串，文本原样，其余读 None（损坏）。"""
-    if value is None:
-        return ""
-    return judged_text(value)
+    """标记文本字段：None 读空串；有界单行真文本，垃圾读 None（损坏）。
+
+    判定委托 upgrade_value.judged_marker_field 唯一权威，十万字/
+    换行伪造标记绝不骑行进启动诊断。"""
+    return judged_marker_field(value)
 
 
 def judged_version_text(value: Any) -> Optional[str]:

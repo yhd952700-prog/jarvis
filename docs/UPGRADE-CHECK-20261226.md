@@ -117,3 +117,35 @@ clean_operation_record/clean_member_backup），探针先实证。
 终态以 CI 为准）；ruff F,E9 净。残留：存量坏行读面清洗
 不回写（删数据 Hughes 已批，须备份+清单+CI 绿轮）；
 真升级/真签名/Windows 真机未验。
+
+## 续批 e（启动门/数据与密钥格式标记残留面）
+判定扩唯一权威 `src/common/upgrade_value.py`
+（judged_marker_field/parse_marker_json/read_marker_json_file，
+version_value.judged_marker_text 委托之不另立副本），探针只
+临时目录先实证。
+1. **降级假值串放行**：`allow_downgrade="false"`/容器 bool()
+   真值读成显式降级，高 schema 数据照启动。现只有真 True，
+   数据目录/app_root 路径判定，垃圾 fail-closed 不崩。
+2. **gate 直构骑行**：ok="false"/容器 action/supported/version/
+   written_by/message 原样进 to_dict。现直构全判定。
+3. **标记重复键后者胜**：data-schema version 99 后写 1 读成
+   可读、data-format integrity_key 重复后者胜。现标记 JSON
+   有界 64KiB、重复键/NaN/Infinity 拒绝、符号链接不跟随、
+   非普通文件拒绝。
+4. **标记字段无界/错误回吐**：written_by 十万字+换行伪造进
+   启动诊断，schema/version/integrity_key 容器 repr（含
+   secret）进错误。现字段有界单行判定，错误中性零回吐，
+   密钥标记白名单清洗额外键不骑行。
+5. **min_version 垃圾 fail-open**：wrapped 标记 min_version=
+   banana/篡改 0.0.1 时旧版照启动、app_version 容器读放行。
+   现地板首个可读版 0.1.2，版本读不懂拒绝不放行。
+6. **报告/打标垃圾崩骑行**：needs_downgrade 非 dict/容器/
+   "false"/负数 rows_signed 崩或真值，stamp_key_format 容器
+   app_version repr 落盘，detect 无界整读密钥文件，登记表
+   无界读。现全判定，detect 只读文件头，登记表有界。
+
+验证：守卫先红 5 后绿 5；upgrade a/b/c/d/e+startup_guard+
+key_format_rollback+compat 守卫 62 passed，version 守卫
+11 passed（--noconftest 高载如实，终态以 CI 为准）；
+ruff F,E9 净。残留：存量坏行读面清洗不回写不删（Hughes
+已批，须备份+清单+CI 绿轮）；真升级/Windows 真机未验。

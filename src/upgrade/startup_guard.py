@@ -29,6 +29,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Union
 
+from src.common.compat_value import judged_dir_path
+from src.common.upgrade_value import judged_flag, judged_marker_field
+from src.common.version_value import judged_schema_version
+
 from ..version import APP_VERSION
 from .compat import check_startup_compat
 from .dataversion import (
@@ -62,6 +66,24 @@ class StartupDataGate:
     #: 给人看的诊断/告警；``ok=False`` 时是完整的拒绝说明。
     message: str = ""
 
+    def __post_init__(self) -> None:
+        # 直构同判定：假值 ok/容器 action 绝不骑行进日志与判定。
+        if type(self.ok) is not bool:
+            raise ValueError("ok 必须是 bool")
+        if self.action not in (
+                "ok", "missing", "unreadable", "allowed", "blocked",
+                "marker_unreadable", "key_format_blocked", "format_blocked"):
+            raise ValueError("action 无效")
+        if judged_schema_version(self.supported) is None:
+            raise ValueError("supported 无效")
+        if self.version is not None and \
+                judged_schema_version(self.version) is None:
+            raise ValueError("version 无效")
+        if judged_marker_field(self.written_by) is None:
+            raise ValueError("written_by 必须是文本")
+        if type(self.message) is not str or len(self.message) > 16384:
+            raise ValueError("message 必须是文本")
+
     def to_dict(self) -> dict:
         return {
             "ok": self.ok,
@@ -77,6 +99,8 @@ class StartupDataBlocked(RuntimeError):
     """数据 schema 高于本二进制：拒绝启动（携带完整中文说明）。"""
 
     def __init__(self, gate: StartupDataGate) -> None:
+        if not isinstance(gate, StartupDataGate):
+            raise ValueError("gate 无效")
         super().__init__(gate.message)
         self.gate = gate
         self.message = gate.message
@@ -89,7 +113,8 @@ def allow_downgrade_requested() -> bool:
 
 def _launch_command(app_root: Optional[Union[str, Path]]) -> str:
     """给用户的启动命令；有安装目录时用绝对路径，避免"在哪个目录双击"的歧义。"""
-    root = Path(app_root) if app_root else Path(__file__).resolve().parents[2]
+    judged = judged_dir_path(app_root) if app_root is not None else None
+    root = judged if judged is not None else Path(__file__).resolve().parents[2]
     bat = root / "Jarvis.bat"
     return f'"{bat}"' if bat.is_file() else '"Jarvis.bat"'
 
@@ -132,7 +157,14 @@ def check_startup_data(
 
     ``allow_downgrade=None`` 时读环境变量 :data:`ALLOW_ENV`。
     """
-    directory = Path(data_dir)
+    directory = judged_dir_path(data_dir)
+    if directory is None:
+        return StartupDataGate(
+            ok=False,
+            action="marker_unreadable",
+            supported=DATA_SCHEMA_VERSION,
+            message="[FAIL] 数据目录路径形状无效，已拒绝启动。",
+        )
     # 标记缺失 = 从未打过标的 0.1.0/0.1.1 老库：必须放行，否则老用户全被拦。
     # 标记存在但读不懂 = 损坏/写到一半/被人改过：必须拒绝。此时无法判断
     # 数据是否已被更高版本写过，继续启动等于赌「没有」。
@@ -170,7 +202,7 @@ def check_startup_data(
     allowed_now = (
         allow_downgrade_requested()
         if allow_downgrade is None
-        else bool(allow_downgrade)
+        else judged_flag(allow_downgrade)
     )
     compat_block = check_startup_compat(directory, APP_VERSION)
     if compat_block and not allowed_now:
@@ -205,7 +237,7 @@ def check_startup_data(
             supported=DATA_SCHEMA_VERSION,
             message=(
                 "[warn] 检查数据版本标记时出错，按兼容处理继续启动；"
-                f"若数据异常请先备份 {directory}。原因：{type(exc).__name__}: {exc}"
+                f"若数据异常请先备份 {directory}。原因：{type(exc).__name__}"
             ),
         )
 
@@ -225,7 +257,7 @@ def check_startup_data(
     allowed = (
         allow_downgrade_requested()
         if allow_downgrade is None
-        else bool(allow_downgrade)
+        else judged_flag(allow_downgrade)
     )
     if allowed:
         writer = state.written_by or "更新版本"
@@ -264,6 +296,6 @@ def enforce_startup_data(
     gate = check_startup_data(
         data_dir, allow_downgrade=allow_downgrade, app_root=app_root
     )
-    if not gate.ok:
+    if gate.ok is not True:
         raise StartupDataBlocked(gate)
     return gate

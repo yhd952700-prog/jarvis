@@ -47,9 +47,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional, Union
 
-from packaging.version import InvalidVersion, Version
-
 from src.common.atomic_write import atomic_write_text
+from src.common.compat_value import judged_dir_path
+from src.common.upgrade_value import (
+    judged_count, judged_marker_field, parse_marker_json,
+    read_marker_json_file)
+from src.common.version_value import judged_version_text, version_ge
 from src.common.semver import target_is_legacy as _target_is_legacy_for
 from src.common.fs_permissions import restrict_to_current_user
 from src.common.integrity_key import (
@@ -102,13 +105,40 @@ def marker_path(data_dir: Union[str, Path]) -> Path:
     return Path(data_dir) / KEY_FORMAT_FILENAME
 
 
+def _clean_marker(payload: Any) -> Optional[Dict[str, Any]]:
+    """标记白名单清洗：schema/格式精确、字段有界，额外键不骑行。"""
+    if type(payload) is not dict:
+        return None
+    if payload.get("schema") not in _ACCEPTED_KEY_FORMAT_SCHEMAS:
+        return None
+    if payload.get("integrity_key") not in (
+            KEY_FORMAT_WRAPPED, KEY_FORMAT_PLAINTEXT):
+        return None
+    out: Dict[str, Any] = {
+        "schema": KEY_FORMAT_SCHEMA,
+        "integrity_key": payload["integrity_key"],
+    }
+    min_version = judged_version_text(payload.get("min_version"))
+    if min_version is not None:
+        out["min_version"] = min_version
+    for key in ("written_by", "updated_at"):
+        value = judged_marker_field(payload.get(key))
+        if value:
+            out[key] = value
+    return out
+
+
 def detect_key_format(data_dir: Union[str, Path]) -> str:
     """按文件内容判断当前密钥格式：``wrapped-v1`` / ``plaintext-v0`` / ``missing``。"""
-    path = _key_path(data_dir)
-    if not path.is_file():
-        return "missing"
+    directory = judged_dir_path(data_dir)
+    if directory is None:
+        return "unreadable"
+    path = _key_path(directory)
     try:
-        raw = path.read_bytes()
+        with open(path, "rb") as handle:
+            raw = handle.read(64 * 1024)
+    except FileNotFoundError:
+        return "missing"
     except OSError:
         return "unreadable"
     text = raw.decode("utf-8", "ignore").lstrip("\ufeff").strip()
@@ -119,16 +149,13 @@ def detect_key_format(data_dir: Union[str, Path]) -> str:
 
 def read_key_format_marker(data_dir: Union[str, Path]) -> Optional[Dict[str, Any]]:
     """读取 ``data-format.json``；缺失或损坏一律返回 ``None``（兼容优先）。"""
-    path = marker_path(data_dir)
-    if not path.is_file():
+    directory = judged_dir_path(data_dir)
+    if directory is None:
         return None
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+    status, payload = read_marker_json_file(marker_path(directory))
+    if status != "ok":
         return None
-    if not isinstance(payload, dict) or payload.get("schema") not in _ACCEPTED_KEY_FORMAT_SCHEMAS:
-        return None
-    return payload
+    return _clean_marker(payload)
 
 
 def read_key_format_marker_strict(
@@ -141,27 +168,19 @@ def read_key_format_marker_strict(
     :class:`KeyFormatError`。门禁必须区分这两者——把损坏当成缺失，就等于
     把「数据可能已被更高版本写过」判断成「这是老数据，放行」。
     """
-    path = marker_path(data_dir)
-    if not path.is_file():
+    directory = judged_dir_path(data_dir)
+    if directory is None:
+        raise KeyFormatError("数据目录路径形状无效，拒绝读取数据格式标记。")
+    path = marker_path(directory)
+    status, payload = read_marker_json_file(path)
+    if status == "missing":
         return None
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+    clean = _clean_marker(payload) if status == "ok" else None
+    if clean is None:
         raise KeyFormatError(
-            f"数据格式标记存在但无法读取或解析（{path}）：{exc}"
-        ) from exc
-    if not isinstance(payload, dict) or payload.get("schema") not in _ACCEPTED_KEY_FORMAT_SCHEMAS:
-        actual = payload.get("schema") if isinstance(payload, dict) else type(payload).__name__
-        raise KeyFormatError(
-            f"数据格式标记格式不正确（{path}）：schema 必须是 {KEY_FORMAT_SCHEMA}"
-            f"（或改名前旧名 {LEGACY_KEY_FORMAT_SCHEMA}），实际为 {actual!r}"
-        )
-    value = payload.get("integrity_key")
-    if value not in (KEY_FORMAT_WRAPPED, KEY_FORMAT_PLAINTEXT):
-        raise KeyFormatError(
-            f"数据格式标记中的 integrity_key 无效（{path}）：{value!r}"
-        )
-    return payload
+            f"数据格式标记存在但无法读取或解析（{path}）。"
+            "请先恢复数据目录备份，或人工确认该文件后删除。")
+    return clean
 
 
 def stamp_key_format(
@@ -172,20 +191,24 @@ def stamp_key_format(
     物理格式优先于已有标记：即使标记缺失（老数据第一次升级），只要密钥已是
     包裹格式，也写成 ``wrapped-v1`` / ``min_version=0.1.2``。
     """
-    fmt = detect_key_format(data_dir)
+    directory = judged_dir_path(data_dir)
+    writer = judged_marker_field(app_version)
+    if directory is None or not writer or not writer.strip():
+        return None
+    fmt = detect_key_format(directory)
     if fmt not in (KEY_FORMAT_WRAPPED, KEY_FORMAT_PLAINTEXT):
         return None
     payload: Dict[str, Any] = {
         "schema": KEY_FORMAT_SCHEMA,
         "integrity_key": fmt,
         "min_version": KEY_FORMAT_MIN_BUILD if fmt == KEY_FORMAT_WRAPPED else "0.0.0",
-        "written_by": str(app_version),
+        "written_by": writer,
         "updated_at": datetime.now(timezone.utc)
         .replace(microsecond=0)
         .isoformat()
         .replace("+00:00", "Z"),
     }
-    path = marker_path(data_dir)
+    path = marker_path(directory)
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
     return payload
@@ -193,17 +216,34 @@ def stamp_key_format(
 
 def _load_rows(data_dir: Union[str, Path]) -> Optional[list]:
     """读取身份登记表的行；文件缺失/损坏返回 ``None``（不猜、不补签）。"""
-    path = _registry_path(data_dir)
-    if not path.is_file():
+    directory = judged_dir_path(data_dir)
+    if directory is None:
         return None
+    path = _registry_path(directory)
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        if path.is_symlink() or not path.is_file() or \
+                path.stat().st_size > 16 * 1024 * 1024:
+            return None
+        raw = path.read_bytes()
+    except OSError:
         return None
-    entries = payload.get("humans") if isinstance(payload, dict) else payload
-    if not isinstance(entries, list):
+    # parse_marker_json 只认 dict 顶层；登记表也可能是裸 list，
+    # 裸 list 走同一有界/重复键判定后单独收敛。
+    payload = parse_marker_json(raw)
+    if payload is None:
+        # 只有裸 list 顶层才回落；dict 重复键/NaN 绝不借回落绕过判定。
+        if not raw.lstrip().startswith(b"["):
+            return None
+        try:
+            parsed = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            return None
+        entries = parsed if type(parsed) is list else None
+    else:
+        entries = payload.get("humans")
+    if type(entries) is not list or len(entries) > 100000:
         return None
-    return [row for row in entries if isinstance(row, dict)]
+    return [row for row in entries if type(row) is dict]
 
 
 def assess_key_visibility(data_dir: Union[str, Path]) -> Dict[str, Any]:
@@ -217,7 +257,15 @@ def assess_key_visibility(data_dir: Union[str, Path]) -> Dict[str, Any]:
     """
     from src.kernels.identity._persistence import tag_matches
 
-    directory = Path(data_dir)
+    directory = judged_dir_path(data_dir)
+    if directory is None:
+        return {
+            "key_format": "unreadable", "key_state": "missing",
+            "key_path": "", "registry_present": False,
+            "registry_path": "", "rows_total": 0, "rows_signed": 0,
+            "rows_visible_wrapped": 0, "rows_visible_legacy": 0,
+            "legacy_would_lock_out": False,
+        }
     fmt = detect_key_format(directory)
     key_path = _key_path(directory)
     if key_path.is_file():
@@ -227,14 +275,16 @@ def assess_key_visibility(data_dir: Union[str, Path]) -> Dict[str, Any]:
     legacy_key = ""
     if key_path.is_file():
         try:
-            legacy_key = key_path.read_text(encoding="utf-8").strip()
+            if key_path.stat().st_size <= 1024 * 1024:
+                legacy_key = key_path.read_text(encoding="utf-8").strip()
         except OSError:
             legacy_key = ""
     rows = _load_rows(directory)
     signed = [
         row
         for row in (rows or [])
-        if isinstance(row, dict) and str(row.get("integrity") or "").strip()
+        if type(row) is dict and type(row.get("integrity")) is str
+        and row["integrity"].strip() and len(row["integrity"]) <= 4096
     ]
     visible_wrapped = (
         sum(1 for row in signed if tag_matches(row, wrapped_key, row.get("integrity")))
@@ -271,9 +321,11 @@ def key_format_needs_downgrade(
     report: Dict[str, Any], target_version: Optional[str]
 ) -> bool:
     """回滚到 ``target_version`` 前，是否需要把密钥降级。"""
+    if type(report) is not dict:
+        return False
     if report.get("key_format") != KEY_FORMAT_WRAPPED:
         return False
-    if not int(report.get("rows_signed") or 0):
+    if not judged_count(report.get("rows_signed")):
         return False
     return _target_is_legacy(target_version)
 
@@ -314,7 +366,9 @@ def downgrade_key_for_legacy(
     以明文落盘（见模块文档）。调用方必须在成功后重算
     :func:`assess_key_visibility`，确认 ``rows_visible_legacy`` 真的恢复。
     """
-    directory = Path(data_dir)
+    directory = judged_dir_path(data_dir)
+    if directory is None:
+        raise KeyFormatError("数据目录路径形状无效，拒绝降级密钥格式。")
     key_path = _key_path(directory)
     fmt = detect_key_format(directory)
     if fmt == "missing":
@@ -368,7 +422,10 @@ def required_min_build(data_dir: Union[str, Path]) -> Optional[str]:
         return KEY_FORMAT_MIN_BUILD
     marker = read_key_format_marker(data_dir)
     if marker and marker.get("integrity_key") == KEY_FORMAT_WRAPPED:
-        value = str(marker.get("min_version") or KEY_FORMAT_MIN_BUILD)
+        # 垃圾/篡改低的 min_version 绝不放行旧版：地板是首个可读版。
+        value = judged_version_text(marker.get("min_version"))
+        if value is None or not version_ge(value, KEY_FORMAT_MIN_BUILD):
+            return KEY_FORMAT_MIN_BUILD
         return value
     return None
 
@@ -384,13 +441,13 @@ def check_startup_key_format(
     required = required_min_build(data_dir)
     if not required:
         return None
-    try:
-        if Version(str(app_version)) >= Version(required):
-            return None
-    except InvalidVersion:
+    judged_app = judged_version_text(app_version)
+    if judged_app is not None and version_ge(judged_app, required):
         return None
+    # 版本读不懂绝不 fail-open（与 compat 门同口径）。
+    app_version = judged_app if judged_app is not None else "未知"
     marker = read_key_format_marker(data_dir) or {}
-    writer = str(marker.get("written_by") or "更新版本")
+    writer = judged_marker_field(marker.get("written_by")) or "更新版本"
     return (
         "[FAIL] 数据目录里的身份签名密钥已升级为新格式，已拒绝启动。\n"
         f"       密钥格式：机器绑定包裹（{KEY_FORMAT_WRAPPED}，写入者 {writer}）；"
