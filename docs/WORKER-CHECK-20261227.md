@@ -1,0 +1,17 @@
+# WORKER-CHECK 2026-12-27
+
+范围：工人残留面 `src/workers/runner.py` + `scheduler.py` + `_support.py`（process_supervisor 已 supervisor-check 覆盖，不重做）。探针先实证，新唯一权威 `src/common/worker_value.py`（时长委托 supervisor_value）。
+
+## 真缺陷与修复
+1. 假启用：`enabled="false"`/`with_local_scheduler="false"` 真值照启动本地排程器（探针实证真去抢锁启动）。现只有真 True。
+2. 轮询垃圾：`--poll-interval nan/inf/1e400` 过 `<=0` 检查照收（NaN 立即超时忙转、Inf 永不复查崩溃的排程器）；宿主 poll 容器裸 TypeError、负数忙转。现有限正数封顶 3600，CLI parser 人话报错，宿主/_run 入口 ValueError。
+3. 审计伪造/骑行：details 的 `action` 覆盖真 action 进审计；容器 action/outcome/correlation 原样骑行；非 dict details 裸 TypeError。现判定归一、details action 剥掉调用方胜出、垃圾 ValueError 不落账。
+4. 空白审计库：`AUDIT_DB_PATH="  "` 照过 fail-closed 门。现空白拒绝。
+5. 启动扫描崩/骑行：存量 execution_id 容器在 join 处崩整个 worker 启动（只读扫描本不该阻断）；checkpoints 无界、verify/checkpoint 错误原文（含密钥）进审计。现 id 判定跳垃圾、报告封顶 20、错误只报类型、checkpoint 非 dict 判定。
+6. 信号宿主垃圾 loop 照收待信号时崩。现入口判定 ValueError。
+
+## 验证
+- 守卫 `tests/test_worker_check_guards.py` 先红 6 后绿 6。
+- 回归 workers supervisor/death_report/supervisor 守卫（--noconftest 高载标注，终态以 CI 为准）。
+
+如实未验：CI 终态、全量 conftest、常驻旧树、真账号、Windows 真机。存量坏行只跳过不回写（删数据待 Hughes 批）。

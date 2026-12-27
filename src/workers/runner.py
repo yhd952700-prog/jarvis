@@ -14,6 +14,8 @@ import asyncio
 import logging
 import sys
 
+from src.common.worker_value import (
+    MAX_SCAN_REPORT, clean_execution_id, clean_flag, error_label)
 from src.tasks.journal import get_execution_journal
 from src.tasks.local_scheduler import local_scheduler_enabled
 from src.workers._support import (
@@ -32,35 +34,43 @@ def _startup_execution_scan() -> int:
     """
     try:
         journal = get_execution_journal()
-        scanned = journal.incomplete_executions()
+        raw = journal.incomplete_executions()
+        scanned = []
+        for item in raw if isinstance(raw, (list, tuple)) else []:
+            judged = clean_execution_id(getattr(item, "execution_id", None))
+            if judged is not None:
+                scanned.append(judged)
         checkpoints = []
-        for item in scanned:
-            entry: dict = {"execution_id": item.execution_id}
+        for execution_id in scanned[:MAX_SCAN_REPORT]:
+            entry: dict = {"execution_id": execution_id}
             try:
-                cp = journal.latest_checkpoint(item.execution_id)
+                cp = journal.latest_checkpoint(execution_id)
                 if cp is None:
                     entry["checkpoint"] = None
                 else:
-                    entry["checkpoint"] = cp.to_dict()
+                    rendered = cp.to_dict()
+                    if not isinstance(rendered, dict):
+                        raise TypeError("checkpoint is not a mapping")
+                    entry["checkpoint"] = rendered
                     try:
-                        journal.verify_checkpoint(item.execution_id, cp)
+                        journal.verify_checkpoint(execution_id, cp)
                         entry["verified"] = True
                     except Exception as exc:  # noqa: BLE001 - 只读上报，不阻断启动
                         entry["verified"] = False
-                        entry["verify_error"] = str(exc)
+                        entry["verify_error"] = error_label(exc)
             except Exception as exc:  # noqa: BLE001 - 只读上报，不阻断启动
-                entry["checkpoint_error"] = str(exc)
+                entry["checkpoint_error"] = error_label(exc)
             checkpoints.append(entry)
     except Exception as exc:
-        logger.exception("startup execution scan failed")
-        audit("worker.startup_scan", "failure", {"error": str(exc)})
+        logger.error("startup execution scan failed: %s", error_label(exc))
+        audit("worker.startup_scan", "failure", {"error": error_label(exc)})
         return -1
     audit(
         "worker.startup_scan",
         "success" if not scanned else "attention",
         {
             "count": len(scanned),
-            "executions": [item.execution_id for item in scanned][:20],
+            "executions": scanned[:MAX_SCAN_REPORT],
             "checkpoints": checkpoints,
         },
     )
@@ -68,12 +78,13 @@ def _startup_execution_scan() -> int:
         logger.warning(
             "startup scan found %d unfinished execution(s): %s",
             len(scanned),
-            ", ".join(item.execution_id for item in scanned[:20]),
+            ", ".join(scanned[:MAX_SCAN_REPORT]),
         )
     return len(scanned)
 
 
 async def _run(*, with_local_scheduler: bool = True) -> int:
+    with_local_scheduler = clean_flag(with_local_scheduler)
     require_audit_env()
     found = _startup_execution_scan()
     audit("worker.start", "started",

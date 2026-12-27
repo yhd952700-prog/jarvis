@@ -16,6 +16,7 @@ import asyncio
 import logging
 import sys
 
+from src.common.worker_value import clean_flag, clean_poll_interval
 from src.tasks.local_scheduler import local_scheduler_enabled
 from src.workers._support import (
     audit, require_audit_env, run_local_scheduler_host)
@@ -24,12 +25,16 @@ logger = logging.getLogger("jarvis.worker")
 
 
 async def _run(poll_interval: float, *, with_local_scheduler: bool = True) -> int:
+    judged_poll = clean_poll_interval(poll_interval)
+    if judged_poll is None:
+        raise ValueError("invalid poll_interval")
+    with_local_scheduler = clean_flag(with_local_scheduler)
     require_audit_env()
     audit("scheduler.start", "started",
           {"system_jobs_backend": "local",
            "local_scheduler": with_local_scheduler})
     rc = await run_local_scheduler_host(
-        enabled=with_local_scheduler, poll_interval=poll_interval)
+        enabled=with_local_scheduler, poll_interval=judged_poll)
     audit("scheduler.stop", "failure" if rc else "success", {"rc": rc})
     return rc
 
@@ -43,8 +48,8 @@ def main(argv: list[str] | None = None) -> int:
         "--no-local-scheduler", action="store_true",
         help="do not start the in-process local scheduler (default: start it)")
     args = parser.parse_args(argv)
-    if args.poll_interval <= 0:
-        parser.error("--poll-interval must be > 0")
+    if clean_poll_interval(args.poll_interval) is None:
+        parser.error("--poll-interval must be a finite number > 0")
     logging.basicConfig(level=logging.INFO)
     with_local_scheduler = local_scheduler_enabled() and not args.no_local_scheduler
     return asyncio.run(_run(args.poll_interval,

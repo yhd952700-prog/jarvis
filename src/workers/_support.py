@@ -8,6 +8,8 @@ import os
 import signal
 from typing import Any, Dict, Optional
 
+from src.common.worker_value import (
+    clean_details, clean_flag, clean_label, clean_poll_interval)
 from src.kernels.audit import AuditEventType, AuditScope, log_event
 
 logger = logging.getLogger("jarvis.worker")
@@ -22,7 +24,7 @@ def require_audit_env() -> None:
     would silently pollute the frozen evidence store). We surface that
     requirement at process start instead of at the first task.
     """
-    if not os.environ.get("AUDIT_DB_PATH"):
+    if not (os.environ.get("AUDIT_DB_PATH") or "").strip():
         raise RuntimeError(
             "AUDIT_DB_PATH is not set. Workers refuse to run without an audit "
             "store; point AUDIT_DB_PATH at the AuditStore sqlite file."
@@ -35,14 +37,24 @@ def audit(
     details: Dict[str, Any],
     correlation_id: Optional[str] = None,
 ) -> None:
-    # 审计失败 = 进程级失败：绝不吞掉。
+    judged_action = clean_label(action)
+    judged_outcome = clean_label(outcome)
+    judged_details = clean_details(details)
+    judged_correlation = (
+        None if correlation_id is None else clean_label(correlation_id))
+    if (judged_action is None or judged_outcome is None
+            or judged_details is None
+            or (correlation_id is not None and judged_correlation is None)):
+        raise ValueError("invalid audit action/outcome/details")
+    # 审计失败 = 进程级失败：绝不吞掉。details 的 action 已剥，
+    # 调用方 action 胜出，绝不被伪造。
     log_event(
         AuditEventType.STATE_CHANGE,
         PRINCIPAL,
         AuditScope.L1,
-        outcome,
-        details={"action": action, **details},
-        correlation_id=correlation_id,
+        judged_outcome,
+        details={"action": judged_action, **judged_details},
+        correlation_id=judged_correlation,
     )
 
 
@@ -52,6 +64,8 @@ def install_stop_handlers(loop: asyncio.AbstractEventLoop) -> asyncio.Event:
     Windows 的 ProactorEventLoop 不支持 `loop.add_signal_handler`，所以用
     `signal.signal` + `call_soon_threadsafe`。
     """
+    if not callable(getattr(loop, "call_soon_threadsafe", None)):
+        raise ValueError("invalid event loop")
     stop = asyncio.Event()
 
     def _handle(signum, _frame) -> None:
@@ -85,6 +99,11 @@ async def run_local_scheduler_host(
     from src.tasks.local_handlers import build_local_scheduler
     from src.tasks.local_scheduler import LocalScheduler
 
+    judged_poll = clean_poll_interval(poll_interval)
+    if judged_poll is None:
+        raise ValueError("invalid poll_interval")
+    poll_interval = judged_poll
+    enabled = clean_flag(enabled)
     loop = asyncio.get_running_loop()
     stop = install_stop_handlers(loop)
     local: Optional[LocalScheduler] = None
