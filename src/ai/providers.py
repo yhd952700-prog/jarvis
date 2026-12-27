@@ -11,6 +11,7 @@ Usage:
 """
 
 from src.common import failover_value as _fv
+from src.common import multimodal_value as _mmv
 from src.common import provider_value as _pv
 from src.common import validator_value as _vv
 from src.common.duration_value import clamped_duration
@@ -1379,56 +1380,23 @@ def _compress_prompt_for_retry(prompt: str) -> Optional[str]:
 # 这里把"取文本"统一成一处，所有 provider/流式/非流式共用。
 
 def _coerce_content_text(content: Any) -> str:
-    """把 ``str | None | list[part]`` 统一成纯文本，绝不返回非字符串。
+    """``str | None | part | list[part]`` -> reply text (text parts only).
 
-    * ``str`` 原样返回；
-    * ``None`` → ``""``；
-    * list → 只拼接 text part（``{"type": "text", "text": ...}`` /
-      ``{"text": ...}`` / SDK 对象 ``.text``），跳过 image/tool/thinking；
-    * 其他类型保守转成字符串（避免把整个 payload 当回复上屏的旧行为）。
+    Judgement lives in ``src.common.multimodal_value``: image /
+    thinking / tool parts never contribute their ``text`` field,
+    container content never reprs into the reply.
     """
-    if content is None:
-        return ""
-    if isinstance(content, str):
-        return content
-    if isinstance(content, (list, tuple)):
-        parts: list[str] = []
-        for part in content:
-            if isinstance(part, str):
-                parts.append(part)
-                continue
-            if isinstance(part, dict):
-                text = part.get("text")
-                if isinstance(text, str):
-                    parts.append(text)
-                continue
-            text = getattr(part, "text", None)
-            if isinstance(text, str):
-                parts.append(text)
-        return "".join(parts)
-    return str(content)
+    return _mmv.content_text(content)
 
 
 def _extract_openai_message_text(message: Any) -> str:
     """取 OpenAI ``message`` 的文本（``content`` 可能是 list）。"""
-    if message is None:
-        return ""
-    if isinstance(message, dict):
-        return _coerce_content_text(message.get("content"))
-    return _coerce_content_text(getattr(message, "content", None))
+    return _mmv.message_text(message)
 
 
 def _extract_openai_payload_text(payload: Any) -> str:
     """取 OpenAI 非流式 payload 的文本；空 ``choices``/缺 ``message`` → ``""``。"""
-    if not isinstance(payload, dict):
-        return ""
-    choices = payload.get("choices")
-    if not isinstance(choices, list) or not choices:
-        return ""
-    first = choices[0]
-    if not isinstance(first, dict):
-        return ""
-    return _extract_openai_message_text(first.get("message"))
+    return _mmv.payload_text(payload)
 
 
 def _openai_finish_reason(payload: Any) -> str:
@@ -1569,9 +1537,10 @@ def _require_nonempty_text(label: str, text: str, detail: str = "模型返回为
     """
     from error_types import ProviderEmptyResponseError
 
-    if text is None or not str(text).strip():
+    judged = _mmv.nonempty_text(text)
+    if judged is None:
         raise ProviderEmptyResponseError(label, detail=detail)
-    return text
+    return judged
 
 
 def _usage_field(usage: Any, *names: str) -> int:
@@ -3732,18 +3701,10 @@ class OpenAIProvider(BaseProvider):
                     logger.info("%s returned HTML instead of JSON", label)
                 _raise_invalid_response(label, exc)
             return self._response_text(payload, label)
-        if isinstance(response, (dict, list)):
-            error_payload = _embedded_error(response)
-            if error_payload:
-                _raise_embedded_upstream_error(label, error_payload, status=200)
-            return _extract_openai_payload_text(response)
         error_payload = _embedded_error(response)
         if error_payload:
             _raise_embedded_upstream_error(label, error_payload, status=200)
-        choices = getattr(response, "choices", None)
-        if not isinstance(choices, list) or not choices:
-            return ""
-        return _extract_openai_message_text(getattr(choices[0], "message", None))
+        return _extract_openai_payload_text(response)
 
     def _max_tokens_param(self, kwargs: dict) -> Optional[int]:
         """``max_tokens`` 的真实上限：显式配置 > 环境变量 > 不传（交给模型）。
@@ -4082,15 +4043,11 @@ class AnthropicProvider(BaseProvider):
         self._close_cached_client()
 
     def _response_text(self, response: Any) -> str:
-        """从 Anthropic ``content`` 中提取文本，跳过 thinking / tool_use。
+        """从 Anthropic ``content`` 中提取文本，只取 text 块。
 
-        ``content[0]`` 不一定是文本：Anthropic 可能先返回 ``thinking`` 或
-        ``tool_use`` block，旧实现 ``response.content[0].text`` 会抛
-        ``AttributeError``（被重试 4 次）；空 ``content`` 会 ``IndexError``；
-        ``text=None`` 会返回 ``None``。这里逐块筛选：
-        * 只取 ``type == "text"``（或没有 type 但有字符串 text）的块；
-        * ``thinking`` / ``tool_use`` / ``tool_result`` / ``image`` 跳过；
-        * ``text`` 不是字符串（``None``）时跳过。
+        thinking / tool_use / image / server_tool_use 等非文本块
+        即使带 ``text`` 字段也不进回复；判定归
+        ``src.common.multimodal_value``。
         """
         error_payload = _embedded_error(response)
         if error_payload:
@@ -4098,21 +4055,7 @@ class AnthropicProvider(BaseProvider):
         content = response.get("content") if isinstance(response, dict) else getattr(
             response, "content", None
         )
-        if not isinstance(content, (list, tuple)):
-            return ""
-        parts: list[str] = []
-        for block in content:
-            if isinstance(block, dict):
-                block_type = block.get("type")
-                text = block.get("text")
-            else:
-                block_type = getattr(block, "type", None)
-                text = getattr(block, "text", None)
-            if block_type in ("thinking", "tool_use", "tool_result", "image"):
-                continue
-            if isinstance(text, str) and text:
-                parts.append(text)
-        return "".join(parts)
+        return _mmv.content_text(content)
 
     def generate(self, prompt: str, **kwargs) -> str:
         """Generate response via Anthropic API."""
