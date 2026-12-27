@@ -731,11 +731,9 @@ class LLMTaskDecomposer:
                 max_retries=item.get("max_retries", 3),
             )
             employee = roster.get(str(item.get("assigned_employee") or ""))
-            agent_id = (
-                employee["agent_ids"][0]
-                if employee is not None
-                else item.get("assigned_agent")
-            )
+            # Employee gone from current roster: drop the stale claim
+            # instead of assigning to a nonexistent agent.
+            agent_id = employee["agent_ids"][0] if employee is not None else None
             if agent_id:
                 task.assigned_agent = agent_id
                 task.agent_claimed = True

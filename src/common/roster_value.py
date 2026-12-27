@@ -20,7 +20,11 @@ MAX_COUNT = 10_000_000
 def judged_text(value: Any, limit: int = MAX_TEXT) -> Optional[str]:
     if not isinstance(value, str):
         return None
-    text = value.strip()
+    # Control chars (incl. newlines) collapse to spaces: a roster name
+    # must never break lines / inject fake roster entries downstream.
+    text = " ".join(
+        "".join(ch if ord(ch) >= 32 and ord(ch) != 127 else " " for ch in value).split()
+    )
     return text[:limit] if text else None
 
 
@@ -38,9 +42,14 @@ def clean_agent_rows(value: Any) -> List[Dict[str, Any]]:
     if not isinstance(value, (list, tuple)):
         return []
     rows = []
+    seen = set()
     for agent in value:
         if not isinstance(agent, dict):
             continue
+        agent_id = judged_text(agent.get("id"))
+        if agent_id is None or agent_id in seen:
+            continue
+        seen.add(agent_id)
         rows.append(
             {
                 "id": judged_text(agent.get("id")),
@@ -55,12 +64,14 @@ def clean_employee_rows(value: Any) -> List[Dict[str, Any]]:
     if not isinstance(value, (list, tuple)):
         return []
     rows = []
+    seen_names = set()
     for row in value:
         if not isinstance(row, dict):
             continue
         name = judged_text(row.get("name")) or judged_text(row.get("id"))
-        if not name:
+        if not name or name in seen_names:
             continue
+        seen_names.add(name)
         agents = clean_agent_rows(row.get("agents"))
         emp_id = text_or_empty(row.get("employee_id") or row.get("agent_id"))
         rows.append(
@@ -72,9 +83,9 @@ def clean_employee_rows(value: Any) -> List[Dict[str, Any]]:
                 "role_description": text_or_empty(row.get("role_description"), 2000),
                 "owner_account_id": text_or_empty(row.get("owner_account_id"), 256),
                 "model": judged_text(row.get("model")),
-                "agent_count": judged_count(row.get("agent_count"))
-                if "agent_count" in row
-                else len(agents),
+                # Count must match the agents actually shown; a stored
+                # count claiming 999 with no agents is a fake roster.
+                "agent_count": len(agents) if "agents" in row else judged_count(row.get("agent_count")),
                 "agents": agents,
                 "total_tasks_submitted": judged_count(row.get("total_tasks_submitted")),
                 "total_tasks_completed": judged_count(row.get("total_tasks_completed")),
@@ -87,4 +98,4 @@ def clean_employee_rows(value: Any) -> List[Dict[str, Any]]:
 def clean_registry_row(row: Any, keys) -> Optional[Dict[str, Any]]:
     if not isinstance(row, dict):
         return None
-    return {k: judged_text(row.get(k)) if k != "test_count" else row.get(k) for k in keys}
+    return {k: judged_text(row.get(k)) if k != "test_count" else judged_count(row.get(k)) for k in keys}
