@@ -132,7 +132,7 @@ def test_fe22_wiring_not_lost_in_merge():
     # fe21 新面探针：工单详情 + 账号开关单定义在位。
     assert author.count("A.getSupportTicket(id)") == 1
     assert author.count("A.updateAccountSettings(") == 2
-    for label in ("看详情", "每日摘要开关", "成本路由开关"):
+    for label in ("看详情", "每日摘要", "外部协作与成本路由"):
         assert label in island, label
     # mcporg/global22 单消费不回潮。
     assert author.count("JarvisAdapter.listMcpPresets()") == 1

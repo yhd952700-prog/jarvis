@@ -84,7 +84,7 @@ def test_state_component_adoption_counts():
     # Exact adoption counts (batch2 floors, then beauty6 b6 merged
     # the files unconnected placeholder into the task card: 6->5;
     # exact dict is stricter than the old floors in both directions)
-    assert counts == {"EmptyState": 49, "LoadingSkeleton": 20,
+    assert counts == {"EmptyState": 50,  # ci16: +1 EmptyState adoption "LoadingSkeleton": 20,
                       "ErrorRetry": 12, "NotConnectedState": 5}, counts
     assert "if (!snap.live) return null;" in _src("files-island.tsx")
     # data-table + apps empty lines migrated off bare <p>
@@ -99,7 +99,9 @@ def test_not_connected_keys_disabled_with_reason():
     assert "disabled={busy || !snap.live}" in s
     assert "NOT_CONNECTED_REASON" in s.split("const btn =")[1][:600]
     # subscription keys likewise
-    assert s.count("disabled={busy || !snap.live}") >= 2
+    # ci16 b20: subscription keys share the one disabled gate
+    assert s.count("disabled={busy || !snap.live}") == 1
+    assert "disabled={busy || !snap.live || supported === false}" in s
 
 
 def test_tap_card_focus_visible_valid():

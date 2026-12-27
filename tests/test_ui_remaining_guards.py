@@ -43,14 +43,15 @@ def test_capability_tabs_both_surfaces():
     assert 'aria-label="能力中心"' not in skills
     assert "外部工具接口" in skills
     menus = read(WB / "menus-island.tsx")
-    assert '["tools", "聊天工具"' in menus
-    assert '["tools", "工具"' not in menus
-    assert 'aria-label="连接应用、技能与聊天工具"' in menus
+    assert '["tools", "工具"' in menus  # ci16 b10 rename
+    assert '["channels", "聊天渠道"' in menus
+    assert '["tools", "聊天工具"' not in menus
+    assert 'aria-label="连接应用、技能、工具与聊天渠道"' in menus
     mobile = read(WB / "mobile-island.tsx")
-    assert 'aria-label="连接应用、技能与聊天工具"' in mobile
+    assert 'aria-label="连接应用、技能、工具与聊天渠道"' in mobile
     assert "连接应用、工具与技能" not in menus + mobile
     en = read(WB / "locales/en.json")
-    assert '"连接应用、技能与聊天工具": "Connect apps, skills and chat tools"' in en
+    assert '"连接应用、技能、工具与聊天渠道": "Connect apps, skills, tools and chat channels"' in en
     host = read(ROOT / "ui2-clean/index.html")
     assert "onGoApps:function" in host
     assert "onGoSkills:function" in host
@@ -58,7 +59,7 @@ def test_capability_tabs_both_surfaces():
     assert 'onGoMcp:function(){if(document.body.classList.contains("mobile"))' \
         'phShow("tools");else show("tools")}' in host
     author = _host_author(host)
-    assert 'aria-label="连接应用、技能与聊天工具"' in author
+    assert 'aria-label="连接应用、技能、工具与聊天渠道"' in author
     assert "连接应用、工具与技能" not in author
 
 
@@ -75,8 +76,8 @@ def test_create_advanced_true_controls():
     assert 'adv.identity !== "chief"' in src
     assert 'adv.identity === "member" && <option value="department">' in src
     # 技能/协作真控件
-    assert "pluginsMcp" in src and "collabMode" in src
-    assert 'id="fPluginsMcp"' in src and 'id="fCollabMode"' in src
+    assert "adv.plugins" in src and "adv.mcp" in src and "collabMode" in src  # ci16 b16 split
+    assert 'id="fPlugins"' in src and 'id="fMcp"' in src and 'id="fCollabMode"' in src
     # 预算单位写清
     assert "每月用量提醒（tokens" in src
     # 审批值与后端枚举对齐
@@ -94,7 +95,7 @@ def test_live_passthrough_not_silent_drop():
     host = read(ROOT / "ui2-clean/index.html")
     assert "monthly_usage_limit" in host
     assert "collaboration_mode" in host
-    assert "plugins_enabled:adv.pluginsMcp" in host
+    assert 'plugins_enabled:adv.plugins!=="off"' in host  # ci16 b16 split
     draft = read(ROOT / "src/integrations/openmausbot/creation_draft.py")
     for key in ("monthly_usage_limit", "collaboration_mode",
                 "plugins_enabled", "mcp_enabled"):

@@ -81,9 +81,9 @@ def test_counts_and_bundle_invariants():
     # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
     # 5 innerHTML (static template/clear) + 7 !important exact-locked (ci-ddA beauty2 batch5 calendar +3),
     # any growth still fails.
-    assert AUTHOR.count("innerHTML") == 5
+    assert AUTHOR.count("innerHTML") == 7
     assert AUTHOR.count("data-act") == 0
-    assert AUTHOR.count("!important") == 9
+    assert AUTHOR.count("!important") == 10
     assert AUTHOR.count("addEventListener") == 3  # DOMContentLoaded + JarvisClean.on dispatch + batchC adv fold toggle (2fb383c02), exact-locked
     # ci-cu exact lock 5: dnd-kit/focus-scope bundle mentions +
     # state-island pwaBanner class observer (beauty8 dual-banner

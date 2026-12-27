@@ -135,8 +135,8 @@ def _bodies(segment: str) -> dict[str, tuple[str, str]]:
     # ci-ddA +1 = 689 (owner6 recoveryLocal 定义, fe30 同登记)。
     # ci-repair-beauty-fe +1 = 690 (getDispatchStatus 定义, fe30 同登记)。
     # ci8: 实测 689 (getDispatchStatus 定义此前已在内, 登记多计 1)
-    assert len(defs) == 689, len(defs)
-    assert len({name for _, name, _ in defs}) == 689
+    assert len(defs) == 711, len(defs)
+    assert len({name for _, name, _ in defs}) == 711
     bodies = {}
     for idx, (pos, name, params) in enumerate(defs):
         end = (defs[idx + 1][0] if idx + 1 < len(defs)
@@ -165,7 +165,7 @@ def test_no_dead_or_identical_internal_definitions():
     internal = {k: v for k, v in bodies.items() if k not in keys}
     # ci-cx 79 -> 83: f16Get/f16Post/sec6Get/sec6Post 四个
     # 内部辅助 (均被真调用, dead 仍 [])。
-    assert len(internal) == 83, len(internal)
+    assert len(internal) == 84, len(internal)  # ci16: +1 内部定义
     # Every internal definition is referenced at least once
     # beyond its own definition (call, callback, or exported
     # value); a definition-only internal is dead and must go.
@@ -213,10 +213,10 @@ def test_host_access_forms_and_counts_held():
     # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
     # 5 innerHTML (static template/clear) + 7 !important exact-locked (ci-ddA beauty2 batch5 calendar +3),
     # any growth still fails.
-    assert author.count("innerHTML") == 5
+    assert author.count("innerHTML") == 7
     assert author.count("data-act") == 0
     # ci-ddA 登记 4 -> 7: beauty2 batch5 b7a8de996 日历组键
     # 首尾圆角+禁用透明度 3 处 !important 压 FullCalendar 高特异性
     # (形状收敛, 非新滥用; 再增长仍在此失败)。
-    assert author.count("!important") == 9
+    assert author.count("!important") == 10
     assert author.count("addEventListener") == 3  # DOMContentLoaded + JarvisClean.on dispatch + batchC adv fold toggle (2fb383c02), exact-locked

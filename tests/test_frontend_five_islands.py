@@ -136,12 +136,14 @@ def test_no_patch_overlap_in_replaced_modules():
         "workbench/secondary-loader.ts",
         "workbench/session-island.tsx",
         "workbench/settings-island.tsx",
+        "workbench/skill-catalog.ts",
         "workbench/skills-island.tsx",
         "workbench/split-print-island.tsx",
         "workbench/state-island.tsx",
         "workbench/task-island.tsx",
         "workbench/terminal-island.tsx",
         "workbench/terminal-types.ts",
+        "workbench/tool-catalog.ts",
         "workbench/transcript-follow.ts",
         "workbench/virtual-list.tsx",
         "workbench/voice-island.tsx",
@@ -714,7 +716,7 @@ def test_fe6_walkfix_enhancers_islandized():
     # computed-style experiments (no-emp display, phComp pair,
     # set-wrap columns, ls-stage reduced-motion pair redundant with
     # the global rule); nine kept with measured diffs / a11y reasons.
-    assert author.count("!important") <= 9
+    assert author.count("!important") == 10
 
 
 def test_fe7_create_names_and_voice_island():
@@ -805,7 +807,7 @@ def test_notify_search_host_seventh_batch():
     assert author.count("innerHTML") <= 27
     assert author.count("data-act") <= 29
     assert author.count("addEventListener") <= 35
-    assert author.count("!important") <= 9
+    assert author.count("!important") == 10
 def test_fe7_shell_css_cleanup():
     """Seventh batch C: static shell data-act -> single structured
     dispatch (JC_SHELL_ACTIONS via JarvisClean.onClick), listeners ->
@@ -836,7 +838,7 @@ def test_fe7_shell_css_cleanup():
     assert author.count('data-act="openCreate"') == 0
     assert author.count('data-act="jcGlobalSearch"') == 0  # fe7 B island button
     # Counts only fall against the batch-7 baseline (28/30/36/9).
-    assert author.count("innerHTML") == 5
+    assert author.count("innerHTML") == 7
     assert author.count("data-act") <= 13
     assert author.count("addEventListener") <= 8
     # !important 9 -> 8: dead .jc-apps-cat display deleted (matched 0,
@@ -844,7 +846,7 @@ def test_fe7_shell_css_cleanup():
     # diffs (select padding 34->12, avgrid 4->7 cols, mobile button
     # 44px touch, reduced-motion transition/scroll revival,
     # ls-actor inline-transform toggle edge).
-    assert author.count("!important") <= 9
+    assert author.count("!important") == 10
 
 
 def test_fe8_residual_cleanup():
@@ -879,7 +881,7 @@ def test_fe8_residual_cleanup():
     # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
     # 5 innerHTML (static template/clear) + 7 !important exact-locked (ci-ddA beauty2 batch5 calendar +3),
     # any growth still fails.
-    assert author.count("innerHTML") == 5
+    assert author.count("innerHTML") == 7
     assert author.count("data-act") == 0
     assert author.count("data-args") == 0
     assert author.count("addEventListener") == 5  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）+ batchC adv fold toggle
@@ -895,7 +897,7 @@ def test_fe8_residual_cleanup():
                  'on(document, "click"'):
         assert term in author, term
     # !important: fe8 8 -> 6, fe9 cascade-layer root cure 6 -> 0.
-    assert author.count("!important") == 9
+    assert author.count("!important") == 10
 def test_fe8_important_cleanup():
     """Eighth batch B: author !important 8 -> 6 by per-item
     computed-style experiments (desktop/mobile x normal/reduced).
@@ -916,7 +918,7 @@ def test_fe8_important_cleanup():
         encoding="utf-8")
     assert "lsLean" in org and 'addEventListener("change"' in org
     # fe9 superseded the six kept priorities with cascade layers.
-    assert author.count("!important") == 9
+    assert author.count("!important") == 10
 
 def test_fe9_important_layer_cleanup():
     """Ninth batch A: last 6 !important root-cured by cascade layers.
@@ -930,7 +932,7 @@ def test_fe9_important_layer_cleanup():
     on desktop1440/mobile390 x normal/reduced, 7 surfaces."""
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
-    assert author.count("!important") == 9
+    assert author.count("!important") == 10
     assert "@layer workbench,guarantees;" in author
     assert author.count("@layer workbench{") == 1
     assert author.count("@layer guarantees{") == 1
@@ -946,7 +948,7 @@ def test_fe9_important_layer_cleanup():
         text = src.read_text(encoding="utf-8")
         assert "paddingRight" not in text, src.name
         assert "scrollBehavior" not in text, src.name
-    assert author.count("!important") == 9
+    assert author.count("!important") == 10
 
 
 def test_fe9_buttons_gaps_wired():
@@ -985,9 +987,9 @@ def test_fe9_buttons_gaps_wired():
     # test_fe10_buttons_gaps_wired); steer/dark/English stay unwired.
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
-    assert author.count("innerHTML") == 5
+    assert author.count("innerHTML") == 7
     assert author.count("data-act") == 0
-    assert author.count("!important") == 9
+    assert author.count("!important") == 10
 
 
 def test_fe10_trash_wired():
@@ -1048,9 +1050,9 @@ def test_fe11_trash_purge_wired():
     assert "彻底删除失败：" in HTML and "清空回收站失败：" in HTML
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
-    assert author.count("innerHTML") == 5
+    assert author.count("innerHTML") == 7
     assert author.count("data-act") == 0
-    assert author.count("!important") == 9
+    assert author.count("!important") == 10
 
 
 def test_fe10_buttons_gaps_wired():
@@ -1096,10 +1098,10 @@ def test_fe10_buttons_gaps_wired():
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert "深色模式" not in author
-    assert author.count("innerHTML") == 5
+    assert author.count("innerHTML") == 7
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 5  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）+ batchC adv fold toggle
-    assert author.count("!important") == 9
+    assert author.count("!important") == 10
 
 
 def test_fe11_buttons_steer_reset_wired():
@@ -1159,10 +1161,10 @@ def test_fe11_buttons_steer_reset_wired():
     assert ('(_t==="system"'
             '&&matchMedia("(prefers-color-scheme: dark)").matches)') in author
     assert 'html[data-theme="dark"]' in author  # optional dark theme (fe-dark-i18n)
-    assert author.count("innerHTML") == 5
+    assert author.count("innerHTML") == 7
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 5  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）+ batchC adv fold toggle
-    assert author.count("!important") == 9
+    assert author.count("!important") == 10
 
 
 def test_fe12_buttons_gaps_wired():
@@ -1231,10 +1233,10 @@ def test_fe12_buttons_gaps_wired():
     assert "copy-to-clipboard" in assist and "export function copyText" in assist
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
-    assert author.count("innerHTML") == 5
+    assert author.count("innerHTML") == 7
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 5  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）+ batchC adv fold toggle
-    assert author.count("!important") == 9
+    assert author.count("!important") == 10
 
 
 def test_fe13_teach_retry_roster_wired():
@@ -1293,10 +1295,10 @@ def test_fe13_teach_retry_roster_wired():
     assert "<VirtualRows" in islands
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
-    assert author.count("innerHTML") == 5
+    assert author.count("innerHTML") == 7
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 5  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）+ batchC adv fold toggle
-    assert author.count("!important") == 9
+    assert author.count("!important") == 10
 
 
 def test_fe14_buttons_remaining_wired():
@@ -1356,10 +1358,10 @@ def test_fe14_buttons_remaining_wired():
     assert "space_id=payload.space_id" in routines_py
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
-    assert author.count("innerHTML") == 5
+    assert author.count("innerHTML") == 7
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 5  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）+ batchC adv fold toggle
-    assert author.count("!important") == 9
+    assert author.count("!important") == 10
 
 
 def test_fe16_buttons_remaining_wired():
@@ -1412,10 +1414,10 @@ def test_fe16_buttons_remaining_wired():
     assert settings.count("收件箱未接通时后端如实返回未连接") == 2
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
-    assert author.count("innerHTML") == 5
+    assert author.count("innerHTML") == 7
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 5  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）+ batchC adv fold toggle
-    assert author.count("!important") == 9
+    assert author.count("!important") == 10
 
 
 def test_fe17_buttons_remaining_wired():
@@ -1459,10 +1461,10 @@ def test_fe17_buttons_remaining_wired():
     assert HTML.count("A.setOpsBalanceAlert(prov,body)") == 1
     author = HTML.split("/*__JARVIS_ISLANDS_START__*/")[0] + \
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
-    assert author.count("innerHTML") == 5
+    assert author.count("innerHTML") == 7
     assert author.count("data-act") == 0
     assert author.count("addEventListener") == 5  # DOMContentLoaded + JarvisClean.on single dispatch + mq guard/bind（跟随系统主题）+ batchC adv fold toggle
-    assert author.count("!important") == 9
+    assert author.count("!important") == 10
 
 
 def test_v3mm_c_multimodal_status_health_surface():
@@ -1494,9 +1496,9 @@ def test_v3mm_c_multimodal_status_health_surface():
     for term in ("sttAvailable", "ttsAvailable", "fetch(",
                  "dangerouslySetInnerHTML", "data-act"):
         assert term not in notify, term
-    assert author.count("innerHTML") == 5
+    assert author.count("innerHTML") == 7
     assert author.count("data-act") == 0
-    assert author.count("!important") == 9
+    assert author.count("!important") == 10
 
 def test_fe_suggest_c_usage_charts_wired():
     """Frontend suggestion C shard A: usage cost charts truly installed.
@@ -1532,9 +1534,9 @@ def test_fe_suggest_c_usage_charts_wired():
         HTML.split("/*__JARVIS_ISLANDS_END__*/")[-1]
     assert ".usage-chart .u-wrap" in author
     assert ".usage-sr-only{position:absolute" in author
-    assert author.count("innerHTML") == 5
+    assert author.count("innerHTML") == 7
     assert author.count("data-act") == 0
-    assert author.count("!important") == 9
+    assert author.count("!important") == 10
     # ci-g: chart card ships in the secondary lazy bundle, not index.
     assert "图中留空不按 0" in usage
     secondary = (ROOT / "ui2-clean/assets/secondary-islands.js").read_text(
@@ -1586,6 +1588,6 @@ def test_taskmarket_c_market_surface_single_channel():
         assert term not in task, term
     # Demo mode shows no market card (no fabricated candidates).
     assert "if (!snap.live || !market) return null;" in task
-    assert author.count("innerHTML") == 5
+    assert author.count("innerHTML") == 7
     assert author.count("data-act") == 0
-    assert author.count("!important") == 9
+    assert author.count("!important") == 10

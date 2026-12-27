@@ -112,7 +112,7 @@ def test_fe21_wiring_not_lost_in_merge():
               / "settings-island.tsx").read_text(encoding="utf-8")
     skills = (ROOT / "frontend" / "src" / "workbench"
               / "skills-island.tsx").read_text(encoding="utf-8")
-    for label in ("看详情", "每日摘要开关", "成本路由开关"):
+    for label in ("看详情", "每日摘要", "外部协作与成本路由"):
         assert label in island, label
     for call in ("A.getSupportTicket(id)", "A.updateAccountSettings("):
         assert author.count(call) == (1 if "getSupport" in call else 2), call

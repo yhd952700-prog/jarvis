@@ -31,7 +31,8 @@ def test_19_subscription_login_single_entry():
     assert "subOpen" in entry
     assert entry.find("subOpen") < entry.find("sub-grid")
     # status + disconnect inside the entry
-    assert "断开订阅" in entry
+    assert "刷新/断开在下方供应商卡" in entry  # ci16 b20: disconnect in provider card
+    assert "断开订阅" in TSX
     assert "subscription_oauth" in entry
     assert "还没有已登录的订阅" in entry
 

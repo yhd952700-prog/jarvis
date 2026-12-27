@@ -30,7 +30,8 @@ def test_3_collab_default_fits_ceo_and_no_space():
 
 
 def test_4_member_plugins_default_off():
-    assert 'pluginsMcp: first ? "on" : "off"' in ISLAND
+    assert 'plugins: first ? "on" : "off"' in ISLAND  # ci16 b16 split
+    assert 'mcp: first ? "on" : "off"' in ISLAND
 
 
 def test_5_single_model_option_has_hint():

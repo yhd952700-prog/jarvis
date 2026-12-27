@@ -34,7 +34,7 @@ def test_8_search_one_create_no_unusable_actions():
 def test_21_apps_popover_order_matches_page():
     pop = MENUS.split("mountAppsPop")[1]
     assert pop.index('"连接应用"') < pop.index('"技能"') \
-        < pop.index('"聊天工具"')
+        < pop.index('"工具"') < pop.index('"聊天渠道"')  # ci16 b10 rename
 
 
 def test_15_routine_one_entry_settings_reminders_only():

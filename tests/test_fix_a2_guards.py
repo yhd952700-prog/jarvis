@@ -35,8 +35,9 @@ def test_22_builtin_cards_honest_when_unconnected():
     assert "live={snap.live}" in SKILLS
     # fix J (32) section note; beauty6 b6 noise cut: unconnected
     # cards show no status chip at all (never claim enabled)
-    assert "连接后端后可开关；现在只看本机内置目录。" in SKILLS
-    assert ('{live ? <span className="chip">'
-            '{it.on ? it.onLabel : "已停用"}</span> : null}') in SKILLS
+    assert "连接后端后可开关；现在只看常用能力目录，连接后才能开关。" in SKILLS
+    assert ('{live ? <span className={"chip " + (it.on ? "chip-ok" : "chip-off")}>'
+            '{it.on ? it.onLabel : "已停用"}</span> : '
+            '<span className="chip chip-warn">未连接后端</span>}') in SKILLS
     assert '<span className="chip">{!live ? "未启用"' not in SKILLS
     assert "disabled={!live}" in SKILLS

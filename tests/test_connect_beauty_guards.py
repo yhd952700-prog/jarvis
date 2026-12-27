@@ -50,7 +50,7 @@ def test_subscription_name_and_dot_only_one_note():
     assert "原型模式未连接后端，订阅" not in TSX
     assert "未接通后端：订阅授权" not in TSX
     # 诚实标注仍在：灰点说明 + aria 状态 + 官方授权回本页
-    assert "灰点表示后端还没提供入口" in PANEL
+    assert "暂无官方订阅授权，先用 API Key" in PANEL  # ci16 b20 honest presets
     assert "官方授权 · 授权后自动回本页" in PANEL
     assert "subStatus(supported, note)" in PANEL
     dot = rule(".jc-sub-dot")

@@ -40,7 +40,7 @@ def test_32_right_zone_permission_lines_not_stacked():
 
 def test_32_builtin_cards_one_section_note_not_per_card():
     assert '<span className="chip">{!live ? "未连接后端"' not in SKILLS
-    assert "连接后端后可开关；现在只看本机内置目录。" in SKILLS
+    assert "连接后端后可开关；现在只看常用能力目录，连接后才能开关。" in SKILLS
     # session/task surfaces keep consequence, drop the prefix
     assert "未连接后端：会话只存本机" not in SESSION
     assert "会话只存本机；连接后显示后端会话" in SESSION

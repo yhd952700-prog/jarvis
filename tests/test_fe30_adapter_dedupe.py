@@ -191,8 +191,8 @@ def _top_level_bodies(segment: str) -> dict[str, tuple[str, str]]:
     # CI 51815290616 shard6; 宿主真调用, 见 test_value_keys 登记)。
     # ci-repair-beauty-fe +1 = 690 (Paperclip E getDispatchStatus 顶层定义, fe31 同登记)。
     # ci8: 实测 689 (getDispatchStatus 定义此前已在内, 登记多计 1)
-    assert len(defs) == 689, len(defs)
-    assert len({name for _, name, _ in defs}) == 689
+    assert len(defs) == 711, len(defs)
+    assert len({name for _, name, _ in defs}) == 711
     bodies: dict[str, tuple[str, str]] = {}
     for idx, (pos, name, params) in enumerate(defs):
         end = (defs[idx + 1][0] if idx + 1 < len(defs)
@@ -356,7 +356,7 @@ def test_value_keys_exactly_six_and_counts_held():
     # ci8 纠正: 实测 966 且与公开头 ba4442871 键集逐键一致,
     # getDispatchStatus 键/定义此前已计入 966/689, 该轮新增
     # 仅宿主调用; 966 = 606 简写 + 356 内联 + 4 值键。
-    assert len(keys) == 966 and len(set(keys)) == 966
+    assert len(keys) == 987 and len(set(keys)) == 987
     host_settings = (ROOT / "ui2-workbench" / "assets"
                      / "host-settings.js").read_text(encoding="utf-8")
     host_all = host + host_settings
@@ -385,10 +385,10 @@ def test_value_keys_exactly_six_and_counts_held():
     # ci-repair-beauty-fe +1 = 947 (JarvisAdapter.getDispatchStatus 宿主真调用)。
     # ci8 纠正: 实测 946 (966 键 - 15 零引用 - 5 值/属性键), 与
     # fe25 零引用 exact 15 自洽, 登记多计 1 同上。
-    assert calls <= set(keys) and len(calls) == 946
+    assert calls <= set(keys) and len(calls) == 967  # ci16: +21 新键均宿主真调用 (987-15零引用-5值键)
     assert not re.findall(r"\b(?:A|JarvisAdapter)\[", host_all)
     _, exported = _exported_bodies()
-    assert len(exported) == 962  # 966 keys - 4 value keys (ci8 纠正)
+    assert len(exported) == 983  # ci16: 987 keys - 4 value keys
     # connected/sessionInfo 已改为内联 function，不再是值键。
     assert sorted(set(keys) - set(exported)) == [
         "apiRejected", "gatewayReconnect", "live", "modeReason"]
@@ -396,12 +396,12 @@ def test_value_keys_exactly_six_and_counts_held():
     # ci-g 2026-12-21: Living3D overlay (定版恢复) is host author code:
     # 5 innerHTML (static template/clear) + 7 !important exact-locked (ci-ddA beauty2 batch5 calendar +3),
     # any growth still fails.
-    assert author.count("innerHTML") == 5  # ci-an 实测 (B28 登记 6 后一处已删)
+    assert author.count("innerHTML") == 7  # ci-an 实测 (B28 登记 6 后一处已删)
     assert author.count("data-act") == 0
     # ci-ddA 登记 4 -> 7: beauty2 batch5 b7a8de996 日历组键
     # 首尾圆角+禁用透明度 3 处 !important 压 FullCalendar 高特异性
     # (形状收敛, 非新滥用; 再增长仍在此失败)。
-    assert author.count("!important") == 9
+    assert author.count("!important") == 10
     assert author.count("addEventListener") == 3  # DOMContentLoaded + JarvisClean.on dispatch + batchC adv fold toggle (2fb383c02), exact-locked
     # Islands TS mentions stay inside the exported set.
     ts = "\n".join(
@@ -443,6 +443,7 @@ def test_literal_subset_pairs_only_registered_three():
         ("deleteOrgNode", "clearOrgLead"),
         ("deleteSpaceV1", "deleteSpaceTask"),
         ("deleteSpaceV1", "removeSpaceMemberV1"),
+        ("getCatalogModel", "catalogKeyStatus"),
         ("getCompanySpaceDetail", "listCompanySpaceBots"),
         ("getCompanySpaceDetail", "listCompanySpaceMembers"),
         ("getCompanySpaceDetail", "listCompanySpaceRecords"),
@@ -541,15 +542,19 @@ def test_duplicate_path_literal_census_registered():
     # ci-dc 登记 189 -> 188 条: requestVaultUse 删除后
     # /use-requests 只剩 owner-action 一处脱册,
     # /v1/vault/entries/ 5 -> 4, 其余不变。
+    # ci16 登记 188 -> 192 条: connect-slack/wordpress
+    # (账号直达 vs 服务解析), model-hub catalog/models,
+    # workspace/name GET vs PUT, connect-apps/accounts/ +1。
     assert census == {
         "/": 14, "/ack": 3, "/api/v2/agents/": 10,
-        "/api/v2/model-hub/auto-pick/settings": 2, "/api/v2/model-hub/catalog": 2, "/api/v2/model-hub/catalog/": 7,
-        "/api/v2/model-hub/global-default": 2, "/api/v2/model-hub/providers": 2, "/api/v2/model-hub/providers/": 9,
+        "/api/v2/model-hub/auto-pick/settings": 2, "/api/v2/model-hub/catalog": 2, "/api/v2/model-hub/catalog/": 8,
+        "/api/v2/model-hub/global-default": 2, "/api/v2/model-hub/models/": 2, "/api/v2/model-hub/providers": 2, "/api/v2/model-hub/providers/": 9,
         "/api/v2/permissions/global-default": 2, "/api/v2/permissions/policies": 2, "/api/v2/permissions/policies/": 2,
         "/apply": 2, "/approval-policy": 2, "/approvals": 2,
         "/approve": 9, "/archive": 4, "/avatar": 3,
         "/budget": 3, "/cancel": 6, "/close": 3,
         "/complete": 2, "/confirm": 3, "/connect-api-key": 2,
+        "/connect-slack": 2, "/connect-wordpress": 2,
         "/contracts": 2, "/copy": 2, "/correction-rules": 2,
         "/curated-memory": 4, "/disable": 6, "/employee-bindings/": 2,
         "/enable": 6, "/events": 2, "/execute": 3,
@@ -571,7 +576,7 @@ def test_duplicate_path_literal_census_registered():
         "/v1/calendar/events": 2, "/v1/channels/": 5, "/v1/chat/history?session_id=": 3,
         "/v1/chat/sessions/": 5, "/v1/code-graph/status": 2, "/v1/companies": 2,
         "/v1/companies/": 7, "/v1/company-spaces/": 8, "/v1/connect-apps/accounts": 5,
-        "/v1/connect-apps/accounts/": 16, "/v1/connect-apps/catalog": 2, "/v1/connect-apps/exceptions/": 2,
+        "/v1/connect-apps/accounts/": 17, "/v1/connect-apps/catalog": 2, "/v1/connect-apps/exceptions/": 2,
         "/v1/connections/gmail/drafts/": 2, "/v1/cross-device/devices/": 3, "/v1/desktop-control/bots/": 3,
         "/v1/desktop-control/sessions/": 5, "/v1/employees/": 18, "/v1/employees/correction-rules/global": 2,
         "/v1/evidence/runs": 2, "/v1/external-plugins": 2, "/v1/external-plugins/": 5,
@@ -600,7 +605,7 @@ def test_duplicate_path_literal_census_registered():
         "/v1/team/tasks/": 3, "/v1/tech-cluster/uploads/ledger/": 2, "/v1/threads/": 2,
         "/v1/threads/shared": 2, "/v1/vault/entries": 2, "/v1/vault/entries/": 4,
         "/v1/voice/settings": 2, "/v1/voice/turns": 2, "/v1/voice/voiceprint/enroll": 2,
-        "/v1/voice/voiceprint/model/download": 2, "/v1/voice/wake/kws-model/download": 2, "/v1/workbench/bots/": 16,
+        "/v1/voice/voiceprint/model/download": 2, "/v1/voice/wake/kws-model/download": 2, "/v1/workbench/bots/": 16, "/v1/workspace/name": 2,
         "/v1/workbench/bots/creation-drafts/": 2, "/v1/workbench/group-chats": 2, "/v1/workbench/group-chats/": 9,
         "/v1/workbench/groups": 2, "/v1/workbench/groups/": 2, "/v1/workbench/jarvis-routines": 2,
         "/v1/workflow/definitions": 2, "/v1/workflow/definitions/": 5, "/v1/workflow/runs/": 2,

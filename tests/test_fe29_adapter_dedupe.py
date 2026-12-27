@@ -167,8 +167,8 @@ def test_host_properties_exactly_equal_exported_keys():
     # ci8: 实测 966 且与公开头 ba4442871 键集逐键一致,
     # ci-repair-beauty-fe 登记 967 多计 1 (getDispatchStatus 键
     # 此前已在 966 内, 该轮新增的是宿主调用); exact 锁改 966。
-    assert len(keys) == 966, len(keys)
-    assert len(set(keys)) == 966
+    assert len(keys) == 987, len(keys)
+    assert len(set(keys)) == 987
     host_all = host + (ROOT / "ui2-workbench" / "assets"
                        / "host-settings.js").read_text(encoding="utf-8")
     props = set(re.findall(r"\bA\.([A-Za-z_$][\w$]*)", host_all))
@@ -244,6 +244,12 @@ def test_same_signature_groups_only_registered_three():
             ["revokeAppAccount", "revokeConnection"],
         (("POST",), ("/v1/accounts/delete-my-data",)):
             ["deleteMyDataConfirm", "deleteMyDataPreview"],
+        # ci16: connectApp* 账号 id 直达 vs connect* 服务解析+
+        # 字段校验 (wordpress/slack), 非别名重复。
+        (("GET?",), ("/connect-slack",)):
+            ["connectAppSlack", "connectSlack"],
+        (("GET?",), ("/connect-wordpress",)):
+            ["connectAppWordpress", "connectWordpress"],
     }, dup
 
 
