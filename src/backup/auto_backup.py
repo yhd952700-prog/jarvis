@@ -42,6 +42,10 @@ from src.backup.backup_manager import (
     RetentionPolicy,
     RetentionPolicyType,
 )
+from src.common.backup_value import (
+    clean_backup_metadata, judged_flag, judged_size, judged_text_or_empty,
+    judged_timestamp,
+)
 from src.security.encryption import (
     MachineBoundKeyError,
     unwrap_machine_bound,
@@ -79,9 +83,12 @@ def format_backup_time(timestamp: float) -> str:
     前端只认字符串时间戳：直接把 float epoch 交给它会显示成“还没备份过”。
     转不成时返回空串，不编一个时间。
     """
+    judged = judged_timestamp(timestamp)
+    if judged is None:
+        return ""
     try:
-        return datetime.fromtimestamp(float(timestamp)).strftime("%Y-%m-%d %H:%M")
-    except (TypeError, ValueError, OSError, OverflowError):
+        return datetime.fromtimestamp(judged).strftime("%Y-%m-%d %H:%M")
+    except (ValueError, OSError, OverflowError):
         return ""
 
 
@@ -216,7 +223,8 @@ def run_daily_auto_backup(
     """
     data_dir = Path(data_dir)
     compression_level = 6
-    if respect_resource_pressure:
+    # 只有真 True 才让路；"false" 假值串不推迟机主的手动备份
+    if judged_flag(respect_resource_pressure):
         decision = _resource_throttle_decision()
         if decision == "defer":
             logger.warning(
@@ -293,16 +301,19 @@ def run_pre_restore_snapshot(
 def _backup_item(meta: BackupMetadata) -> dict:
     """备份列表里一项的真实字段：时间给 epoch 与本地时间文本两份，
     前端按文本显示，epoch 留给以后排序/判断用，不编假时间。"""
+    encrypted = judged_flag(meta.encrypted)
+    metadata = clean_backup_metadata(meta.metadata)
+    status = meta.status.value if isinstance(meta.status, BackupStatus) else "failed"
     return {
-        "backup_id": meta.backup_id,
-        "timestamp": meta.timestamp,
+        "backup_id": meta.backup_id if isinstance(meta.backup_id, str) else "",
+        "timestamp": judged_timestamp(meta.timestamp) or 0.0,
         "timestamp_text": format_backup_time(meta.timestamp),
-        "size_bytes": meta.size_bytes,
-        "encrypted": meta.encrypted,
-        "encryption_format": (meta.metadata or {}).get(
-            "encryption_format", "legacy-lhbak" if meta.encrypted else "plain"),
-        "description": meta.description,
-        "status": meta.status.value,
+        "size_bytes": judged_size(meta.size_bytes) or 0,
+        "encrypted": encrypted,
+        "encryption_format": metadata.get(
+            "encryption_format", "legacy-lhbak" if encrypted else "plain"),
+        "description": judged_text_or_empty(meta.description),
+        "status": status,
     }
 
 
@@ -359,12 +370,12 @@ def auto_backup_status(data_dir: Path | str) -> dict:
         "latest": None
         if latest is None
         else {
-            "backup_id": latest.backup_id,
-            "timestamp": latest.timestamp,
+            "backup_id": latest.backup_id if isinstance(latest.backup_id, str) else "",
+            "timestamp": judged_timestamp(latest.timestamp) or 0.0,
             "timestamp_text": format_backup_time(latest.timestamp),
-            "size_bytes": latest.size_bytes,
-            "encrypted": latest.encrypted,
-            "file_path": latest.file_path,
+            "size_bytes": judged_size(latest.size_bytes) or 0,
+            "encrypted": judged_flag(latest.encrypted),
+            "file_path": latest.file_path if isinstance(latest.file_path, str) else None,
         },
     }
 
@@ -391,7 +402,7 @@ def run_temp_restore_drill(data_dir: Path | str) -> dict:
     restore_manager = BackupManager(
         backup_dir=data_dir / "backups" / AUTO_BACKUP_SUBDIR,
         source_paths=auto_backup_source_paths(data_dir),
-        encryption_enabled=bool(latest.encrypted),
+        encryption_enabled=judged_flag(latest.encrypted),
         encryption_key=key,
         exclude_names=AUTO_BACKUP_EXCLUDE_NAMES,
     )
@@ -411,8 +422,9 @@ def run_temp_restore_drill(data_dir: Path | str) -> dict:
         return {
             "ok": bool(ok),
             "backup_id": latest.backup_id,
-            "encryption_format": (latest.metadata or {}).get(
-                "encryption_format", "legacy-lhbak" if latest.encrypted else "plain"),
+            "encryption_format": clean_backup_metadata(latest.metadata).get(
+                "encryption_format",
+                "legacy-lhbak" if judged_flag(latest.encrypted) else "plain"),
             "restored_files": result.total_files_restored,
             "restored_bytes": result.total_bytes_restored,
             "disk_files": len(restored_files),

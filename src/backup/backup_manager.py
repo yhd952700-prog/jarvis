@@ -50,6 +50,22 @@ from src.common.env_file import parse_env_line
 from src.common.pagination import clamp_limit
 from src.kernels.audit.durability import vacuum_into
 from src.common.base64_codec import b64_decode
+from src.common.backup_value import (
+    clean_backup_metadata,
+    judged_backup_id,
+    judged_bool,
+    judged_checksum,
+    judged_count,
+    judged_enum,
+    judged_exclude_names,
+    judged_flag,
+    judged_optional_id,
+    judged_optional_path_text,
+    judged_size,
+    judged_sources,
+    judged_text_or_empty,
+    judged_timestamp,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -492,6 +508,20 @@ class RetentionPolicy:
     max_age_days: int = 7
     always_keep_full: bool = True
 
+    def __post_init__(self) -> None:
+        policy_type = judged_enum(self.policy_type, RetentionPolicyType)
+        max_backups = judged_count(self.max_backups)
+        max_age_days = judged_count(self.max_age_days)
+        always_keep_full = judged_bool(self.always_keep_full)
+        # 0 合法：条数/天数上限 0 = 全删（always_keep_full 仍保最新全量）
+        if (policy_type is None or max_backups is None
+                or max_age_days is None or always_keep_full is None):
+            raise ValueError("invalid retention policy shape")
+        self.policy_type = policy_type
+        self.max_backups = max_backups
+        self.max_age_days = max_age_days
+        self.always_keep_full = always_keep_full
+
 
 @dataclass
 class BackupMetadata:
@@ -527,6 +557,39 @@ class BackupMetadata:
     description: str = ""
     metadata: Dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        backup_id = judged_backup_id(self.backup_id)
+        backup_type = judged_enum(self.backup_type, BackupType)
+        sources = judged_sources(self.sources, BackupSource)
+        timestamp = judged_timestamp(self.timestamp)
+        size_bytes = judged_size(self.size_bytes)
+        checksum = judged_checksum(self.checksum)
+        compressed = judged_bool(self.compressed)
+        encrypted = judged_bool(self.encrypted)
+        status = judged_enum(self.status, BackupStatus)
+        file_path = judged_optional_path_text(self.file_path)
+        parent_backup_id = judged_optional_id(self.parent_backup_id)
+        if (backup_id is None or backup_type is None or sources is None
+                or timestamp is None or size_bytes is None
+                or checksum is None or compressed is None
+                or encrypted is None or status is None
+                or file_path is False or parent_backup_id is False
+                or not isinstance(self.metadata, dict)):
+            raise ValueError("invalid backup metadata shape")
+        self.backup_id = backup_id
+        self.backup_type = backup_type
+        self.sources = sources
+        self.timestamp = timestamp
+        self.size_bytes = size_bytes
+        self.checksum = checksum
+        self.compressed = compressed
+        self.encrypted = encrypted
+        self.status = status
+        self.file_path = file_path
+        self.parent_backup_id = parent_backup_id
+        self.description = judged_text_or_empty(self.description)
+        self.metadata = clean_backup_metadata(self.metadata)
+
     @property
     def datetime(self) -> datetime:
         """Return the timestamp as a datetime object."""
@@ -541,21 +604,27 @@ class BackupMetadata:
             return "未知"
 
     def to_dict(self) -> Dict[str, Any]:
-        """Convert to a serialisable dictionary."""
+        """Convert to a serialisable dictionary（变异后垃圾清洗不骑行）。"""
+        backup_type = judged_enum(self.backup_type, BackupType)
+        sources = judged_sources(self.sources, BackupSource)
+        status = judged_enum(self.status, BackupStatus)
+        file_path = judged_optional_path_text(self.file_path)
+        parent_backup_id = judged_optional_id(self.parent_backup_id)
         return {
-            "backup_id": self.backup_id,
-            "backup_type": self.backup_type.value,
-            "sources": [s.value for s in self.sources],
-            "timestamp": self.timestamp,
-            "size_bytes": self.size_bytes,
-            "checksum": self.checksum,
-            "compressed": self.compressed,
-            "encrypted": self.encrypted,
-            "status": self.status.value,
-            "file_path": self.file_path,
-            "parent_backup_id": self.parent_backup_id,
-            "description": self.description,
-            "metadata": self.metadata,
+            "backup_id": judged_backup_id(self.backup_id) or "",
+            "backup_type": backup_type.value if backup_type else BackupType.FULL.value,
+            "sources": [s.value for s in sources] if sources is not None else [],
+            "timestamp": judged_timestamp(self.timestamp) or 0.0,
+            "size_bytes": judged_size(self.size_bytes) or 0,
+            "checksum": judged_checksum(self.checksum) or "",
+            "compressed": judged_flag(self.compressed),
+            "encrypted": judged_flag(self.encrypted),
+            "status": status.value if status else BackupStatus.FAILED.value,
+            "file_path": file_path if file_path is not False else None,
+            "parent_backup_id": (
+                parent_backup_id if parent_backup_id is not False else None),
+            "description": judged_text_or_empty(self.description),
+            "metadata": clean_backup_metadata(self.metadata),
         }
 
     @classmethod
@@ -565,21 +634,29 @@ class BackupMetadata:
         缺字段时按默认值补；``backup_id`` 缺失时直接报错 —— 没有 ID 的
         sidecar 没法认领，不猜。
         """
+        if not isinstance(data, dict) or not isinstance(
+                data.get("metadata", {}), dict):
+            raise ValueError("invalid backup metadata shape")
+        file_path = judged_optional_path_text(data.get("file_path"))
+        parent_backup_id = judged_optional_id(data.get("parent_backup_id"))
         return cls(
-            backup_id=str(data["backup_id"]),
-            backup_type=BackupType(data.get("backup_type", BackupType.FULL.value)),
-            sources=[BackupSource(s) for s in data.get("sources", [])],
-            timestamp=float(data.get("timestamp", 0.0)),
+            backup_id=data["backup_id"],
+            backup_type=data.get("backup_type", BackupType.FULL.value),
+            sources=data.get("sources", []),
+            timestamp=data.get("timestamp", 0.0),
             # 存量坏尺寸（负/bool/inf/垃圾）归 0，不崩不毒化统计
             size_bytes=size_or_default(data.get("size_bytes"), 0),
-            checksum=str(data.get("checksum", "")),
-            compressed=bool(data.get("compressed", False)),
-            encrypted=bool(data.get("encrypted", False)),
-            status=BackupStatus(data.get("status", BackupStatus.COMPLETED.value)),
-            file_path=data.get("file_path"),
-            parent_backup_id=data.get("parent_backup_id"),
-            description=str(data.get("description", "")),
-            metadata=dict(data.get("metadata") or {}),
+            # 坏 checksum 归空：校验必失败，绝不假装校验得过
+            checksum=judged_checksum(data.get("checksum", "")) or "",
+            # 假值串绝不真值读：只有真 True 才是已压缩/已加密
+            compressed=judged_flag(data.get("compressed", False)),
+            encrypted=judged_flag(data.get("encrypted", False)),
+            status=data.get("status", BackupStatus.COMPLETED.value),
+            file_path=file_path if file_path is not False else None,
+            parent_backup_id=(
+                parent_backup_id if parent_backup_id is not False else None),
+            description=judged_text_or_empty(data.get("description", "")),
+            metadata=data.get("metadata") or {},
         )
 
 
@@ -596,17 +673,45 @@ class RestoreResult:
     duration_seconds: float = 0.0
     status: RestoreStatus = RestoreStatus.COMPLETED
 
+    def __post_init__(self) -> None:
+        success = judged_bool(self.success)
+        # 失败结果允许空 id（垃圾 id 查找面）；成功必须有真 id
+        backup_id = judged_backup_id(self.backup_id)
+        if backup_id is None and not (success is False and self.backup_id == ""):
+            raise ValueError("invalid restore result shape")
+        restored_sources = judged_sources(self.restored_sources, BackupSource)
+        total_files = judged_size(self.total_files_restored)
+        total_bytes = judged_size(self.total_bytes_restored)
+        duration = judged_timestamp(self.duration_seconds)
+        status = judged_enum(self.status, RestoreStatus)
+        if (success is None or restored_sources is None
+                or total_files is None or total_bytes is None
+                or duration is None or status is None
+                or (self.error_message is not None
+                    and not isinstance(self.error_message, str))):
+            raise ValueError("invalid restore result shape")
+        self.success = success
+        self.backup_id = backup_id or ""
+        self.restored_sources = restored_sources
+        self.total_files_restored = total_files
+        self.total_bytes_restored = total_bytes
+        self.duration_seconds = duration
+        self.status = status
+
     def to_dict(self) -> Dict[str, Any]:
-        """Convert to a serialisable dictionary."""
+        """Convert to a serialisable dictionary（变异后垃圾清洗不骑行）。"""
+        sources = judged_sources(self.restored_sources, BackupSource)
+        status = judged_enum(self.status, RestoreStatus)
         return {
-            "success": self.success,
-            "backup_id": self.backup_id,
-            "restored_sources": [s.value for s in self.restored_sources],
-            "total_files_restored": self.total_files_restored,
-            "total_bytes_restored": self.total_bytes_restored,
-            "error_message": self.error_message,
-            "duration_seconds": self.duration_seconds,
-            "status": self.status.value,
+            "success": judged_flag(self.success),
+            "backup_id": judged_backup_id(self.backup_id) or "",
+            "restored_sources": [s.value for s in sources] if sources else [],
+            "total_files_restored": judged_size(self.total_files_restored) or 0,
+            "total_bytes_restored": judged_size(self.total_bytes_restored) or 0,
+            "error_message": (
+                self.error_message if isinstance(self.error_message, str) else None),
+            "duration_seconds": judged_timestamp(self.duration_seconds) or 0.0,
+            "status": status.value if status else RestoreStatus.FAILED.value,
         }
 
 
@@ -624,6 +729,23 @@ class BackupStatistics:
     oldest_backup_timestamp: Optional[float] = None
     newest_backup_timestamp: Optional[float] = None
 
+    def __post_init__(self) -> None:
+        for name in ("total_backups", "total_size_bytes", "full_backups",
+                     "incremental_backups", "differential_backups",
+                     "successful_backups", "failed_backups"):
+            judged = judged_size(getattr(self, name))
+            if judged is None:
+                raise ValueError("invalid backup statistics shape")
+            setattr(self, name, judged)
+        for name in ("oldest_backup_timestamp", "newest_backup_timestamp"):
+            value = getattr(self, name)
+            if value is None:
+                continue
+            judged_ts = judged_timestamp(value)
+            if judged_ts is None:
+                raise ValueError("invalid backup statistics shape")
+            setattr(self, name, judged_ts)
+
     @property
     def total_size_human(self) -> str:
         """Return human-readable total size（唯一权威 byte_format/rich）。"""
@@ -633,18 +755,20 @@ class BackupStatistics:
             return "未知"
 
     def to_dict(self) -> Dict[str, Any]:
-        """Convert to a serialisable dictionary."""
+        """Convert to a serialisable dictionary（变异后垃圾清洗不骑行）。"""
         return {
-            "total_backups": self.total_backups,
-            "total_size_bytes": self.total_size_bytes,
+            "total_backups": judged_size(self.total_backups) or 0,
+            "total_size_bytes": judged_size(self.total_size_bytes) or 0,
             "total_size_human": self.total_size_human,
-            "full_backups": self.full_backups,
-            "incremental_backups": self.incremental_backups,
-            "differential_backups": self.differential_backups,
-            "successful_backups": self.successful_backups,
-            "failed_backups": self.failed_backups,
-            "oldest_backup_timestamp": self.oldest_backup_timestamp,
-            "newest_backup_timestamp": self.newest_backup_timestamp,
+            "full_backups": judged_size(self.full_backups) or 0,
+            "incremental_backups": judged_size(self.incremental_backups) or 0,
+            "differential_backups": judged_size(self.differential_backups) or 0,
+            "successful_backups": judged_size(self.successful_backups) or 0,
+            "failed_backups": judged_size(self.failed_backups) or 0,
+            "oldest_backup_timestamp": judged_timestamp(
+                self.oldest_backup_timestamp),
+            "newest_backup_timestamp": judged_timestamp(
+                self.newest_backup_timestamp),
         }
 
 
@@ -706,13 +830,42 @@ class BackupManager:
         return decrypt_backup_bytes(raw, key)
 
     def __post_init__(self) -> None:
-        self.backup_dir = Path(self.backup_dir)
+        backup_dir = judged_optional_path_text(self.backup_dir)
+        if backup_dir is False or backup_dir is None:
+            raise ValueError("invalid backup manager shape")
+        if not isinstance(self.source_paths, dict):
+            raise ValueError("invalid backup manager shape")
+        source_paths: Dict[BackupSource, Path] = {}
+        for key, value in self.source_paths.items():
+            source = judged_enum(key, BackupSource)
+            path_text = judged_optional_path_text(value)
+            if source is None or path_text is False or path_text is None:
+                raise ValueError("invalid backup manager shape")
+            source_paths[source] = Path(path_text)
+        if not isinstance(self.backups, dict):
+            raise ValueError("invalid backup manager shape")
+        if not isinstance(self.retention_policy, RetentionPolicy):
+            raise ValueError("invalid backup manager shape")
+        compression_level = judged_count(self.compression_level)
+        if compression_level is None or not 1 <= compression_level <= 9:
+            raise ValueError("invalid backup manager shape")
+        encryption_enabled = judged_bool(self.encryption_enabled)
+        if encryption_enabled is None:
+            raise ValueError("invalid backup manager shape")
+        if self.encryption_key is not None and not isinstance(
+                self.encryption_key, (bytes, bytearray)):
+            raise ValueError("invalid backup manager shape")
+        exclude_names = judged_exclude_names(self.exclude_names)
+        if exclude_names is None:
+            raise ValueError("invalid backup manager shape")
+        self.backup_dir = Path(backup_dir)
         self.backup_dir.mkdir(parents=True, exist_ok=True)
-        # Ensure source paths are Path objects
-        self.source_paths = {
-            k: Path(v) for k, v in self.source_paths.items()
-        }
-        self.exclude_names = frozenset(self.exclude_names)
+        self.source_paths = source_paths
+        self.compression_level = compression_level
+        self.encryption_enabled = encryption_enabled
+        if isinstance(self.encryption_key, bytearray):
+            self.encryption_key = bytes(self.encryption_key)
+        self.exclude_names = exclude_names
         # 本次备份跳过的模型 Key 文件数（``_NEVER_ARCHIVE_BASENAMES``）；
         # 每次 ``create_backup`` 开始时清零，供 CLI 回执如实上报。
         self._excluded_key_files = 0
@@ -779,8 +932,17 @@ class BackupManager:
         """
         # 本次跳过的模型 Key 文件数从 0 开始计。
         self._excluded_key_files = 0
+        judged_type = judged_enum(backup_type, BackupType)
+        if judged_type is None or judged_bool(compress) is None:
+            raise ValueError("invalid backup creation shape")
+        backup_type = judged_type
         if sources is None:
             sources = list(self.source_paths.keys())
+        else:
+            judged = judged_sources(sources, BackupSource)
+            if judged is None:
+                raise ValueError("invalid backup creation shape")
+            sources = judged
 
         # 加密是真实落盘的 age，不是只改元数据的 flag：缺密钥或
         # 密钥长度不对时直接拒绝，绝不写出"标称已加密的明文"。
@@ -898,7 +1060,7 @@ class BackupManager:
                     backup_type=str(backup_type.value),
                     size_bytes=int(meta.size_bytes or 0),
                     compressed=bool(compress),
-                    encrypted=bool(self.encryption_enabled),
+                    encrypted=judged_flag(self.encryption_enabled),
                 )
             except Exception:  # noqa: BLE001 - 事件失败不掩盖备份成功
                 pass
@@ -1483,14 +1645,21 @@ class BackupManager:
         Returns:
             List of ``BackupMetadata`` objects, newest first.
         """
-        results = list(self.backups.values())
-
-        if backup_type is not None:
-            results = [b for b in results if b.backup_type == backup_type]
-        if status is not None:
-            results = [b for b in results if b.status == status]
-
-        results.sort(key=lambda b: b.timestamp, reverse=True)
+        judged_type = (judged_enum(backup_type, BackupType)
+                       if backup_type is not None else None)
+        judged_status = (judged_enum(status, BackupStatus)
+                         if status is not None else None)
+        if (backup_type is not None and judged_type is None) or (
+                status is not None and judged_status is None):
+            raise ValueError("invalid backup list filter")
+        results = [b for b in self.backups.values()
+                   if isinstance(b, BackupMetadata)]
+        if judged_type is not None:
+            results = [b for b in results if b.backup_type == judged_type]
+        if judged_status is not None:
+            results = [b for b in results if b.status == judged_status]
+        results.sort(
+            key=lambda b: judged_timestamp(b.timestamp) or 0.0, reverse=True)
 
         if limit is not None:
             results = results[:clamp_limit(limit, max_limit=10000)]
@@ -1498,8 +1667,9 @@ class BackupManager:
         return results
 
     def get_backup(self, backup_id: str) -> Optional[BackupMetadata]:
-        """Get a backup by ID."""
-        return self.backups.get(backup_id)
+        """Get a backup by ID（垃圾 id 读 None 不崩）。"""
+        judged = judged_backup_id(backup_id)
+        return self.backups.get(judged) if judged is not None else None
 
     def latest_backup(
         self,
@@ -1531,8 +1701,8 @@ class BackupManager:
         Returns:
             True if verification passes, False otherwise.
         """
-        meta = self.backups.get(backup_id)
-        if meta is None or meta.file_path is None:
+        meta = self.get_backup(backup_id)
+        if meta is None or not isinstance(meta.file_path, str):
             return False
 
         filepath = Path(meta.file_path)
@@ -1579,15 +1749,28 @@ class BackupManager:
             A ``RestoreResult`` describing the outcome.
         """
         start_time = time.time()
-        meta = self.backups.get(backup_id)
+        judged_id = judged_backup_id(backup_id)
+        if sources is not None and judged_sources(sources, BackupSource) is None:
+            return RestoreResult(
+                success=False, backup_id=judged_id or "",
+                error_message="invalid restore sources",
+                status=RestoreStatus.FAILED)
+        if target_dir is not None and judged_optional_path_text(
+                target_dir) in (False, None):
+            return RestoreResult(
+                success=False, backup_id=judged_id or "",
+                error_message="invalid restore target",
+                status=RestoreStatus.FAILED)
+        meta = self.get_backup(backup_id)
 
         if meta is None:
             return RestoreResult(
                 success=False,
-                backup_id=backup_id,
-                error_message=f"Backup '{backup_id}' not found",
+                backup_id=judged_id or "",
+                error_message=f"Backup '{judged_id or ''}' not found",
                 status=RestoreStatus.FAILED,
             )
+        backup_id = meta.backup_id
 
         if meta.file_path is None:
             return RestoreResult(
@@ -1918,7 +2101,7 @@ class BackupManager:
                 "policy_type": contract.enum_fact(policy.policy_type),
                 "max_backups": contract.numeric_fact(policy.max_backups),
                 "max_age_days": contract.numeric_fact(policy.max_age_days),
-                "always_keep_full": bool(policy.always_keep_full),
+                "always_keep_full": judged_flag(policy.always_keep_full),
                 "now": contract.numeric_fact(time.time()),
             },
         )
@@ -1930,11 +2113,12 @@ class BackupManager:
 
     def _delete_backup(self, backup_id: str) -> bool:
         """Delete a backup and its file.  Returns False if not found."""
-        meta = self.backups.get(backup_id)
+        meta = self.get_backup(backup_id)
         if meta is None:
             return False
+        backup_id = meta.backup_id
 
-        if meta.file_path:
+        if isinstance(meta.file_path, str) and meta.file_path:
             filepath = Path(meta.file_path)
             if filepath.exists():
                 filepath.unlink()
@@ -1973,7 +2157,9 @@ class BackupManager:
         completed_times: List[float] = []
 
         for meta in self.backups.values():
-            stats.total_size_bytes += meta.size_bytes
+            if not isinstance(meta, BackupMetadata):
+                continue
+            stats.total_size_bytes += judged_size(meta.size_bytes) or 0
 
             if meta.backup_type == BackupType.FULL:
                 stats.full_backups += 1
@@ -1984,7 +2170,9 @@ class BackupManager:
 
             if meta.status in (BackupStatus.COMPLETED, BackupStatus.VERIFIED):
                 stats.successful_backups += 1
-                completed_times.append(meta.timestamp)
+                judged_ts = judged_timestamp(meta.timestamp)
+                if judged_ts is not None:
+                    completed_times.append(judged_ts)
             elif meta.status == BackupStatus.FAILED:
                 stats.failed_backups += 1
 
@@ -2010,14 +2198,19 @@ class BackupManager:
         return {
             "statistics": stats.to_dict(),
             "retention_policy": {
-                "type": self.retention_policy.policy_type.value,
-                "max_backups": self.retention_policy.max_backups,
-                "max_age_days": self.retention_policy.max_age_days,
-                "always_keep_full": self.retention_policy.always_keep_full,
+                "type": (judged_enum(self.retention_policy.policy_type,
+                                     RetentionPolicyType)
+                         or RetentionPolicyType.BOTH).value,
+                "max_backups": judged_count(
+                    self.retention_policy.max_backups) or 0,
+                "max_age_days": judged_count(
+                    self.retention_policy.max_age_days) or 0,
+                "always_keep_full": judged_flag(
+                    self.retention_policy.always_keep_full),
             },
-            "compression_level": self.compression_level,
-            "encryption_enabled": self.encryption_enabled,
+            "compression_level": judged_count(self.compression_level) or 0,
+            "encryption_enabled": judged_flag(self.encryption_enabled),
             "backup_dir": str(self.backup_dir),
             "recent_backups": [b.to_dict() for b in recent],
-            "sources_configured": [s.value for s in self.source_paths.keys()],
+            "sources_configured": [s.value for s in self.source_paths.keys() if isinstance(s, BackupSource)],
         }

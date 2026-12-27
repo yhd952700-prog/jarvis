@@ -384,19 +384,22 @@ class BackupManager:
                 if path.suffix == ".gz":
                     raw = gzip.decompress(raw)
                 payload = json.loads(raw.decode("utf-8"))
+            if not isinstance(payload, dict):
+                return None
+            # 原样传判定：容器 repr、假值串旗标、裸串来源一律拒绝认领
             return BackupMetadata(
-                backup_id=str(payload["backup_id"]),
-                backup_type=_FileBackupType(payload["backup_type"]),
-                sources=[_FileBackupSource(s) for s in payload.get("sources", [])],
-                timestamp=float(payload["timestamp"]),
+                backup_id=payload["backup_id"],
+                backup_type=payload["backup_type"],
+                sources=payload.get("sources", []),
+                timestamp=payload["timestamp"],
                 size_bytes=path.stat().st_size,
                 checksum=_sha256_file(path),
-                compressed=bool(payload.get("compressed", True)),
-                encrypted=bool(payload.get("encrypted", False)),
+                compressed=payload.get("compressed", True),
+                encrypted=payload.get("encrypted", False),
                 status=_FileBackupStatus.COMPLETED,
                 file_path=str(path),
                 parent_backup_id=payload.get("parent_backup_id"),
-                description=str(payload.get("description", "")),
+                description=payload.get("description", ""),
             )
         except (OSError, ValueError, KeyError, json.JSONDecodeError):
             return None
