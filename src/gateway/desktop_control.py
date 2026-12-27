@@ -35,6 +35,8 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
+from src.common.interval_value import interval_ms_or_default
+
 
 class SessionStartRequest(BaseModel):
     bot_key: str = Field(default="", max_length=200)
@@ -356,7 +358,8 @@ def build_router(viewer_dependency: Optional[Callable[..., Any]] = None,
         import base64
         import json as _json
 
-        interval = min(max(int(interval_ms), 200), 10000) / 1000.0
+        interval = interval_ms_or_default(
+            interval_ms, 1000, low=200, high=10000) / 1000.0
         frames = min(max(int(max_frames), 1), 600)
         for seq in range(frames):
             try:

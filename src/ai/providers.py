@@ -16,6 +16,7 @@ from src.common import multimodal_value as _mmv
 from src.common import provider_value as _pv
 from src.common import validator_value as _vv
 from src.common.duration_value import clamped_duration
+from src.common.interval_value import interval_seconds_or_default
 from src.common.env_parse import env_int
 from functools import partial
 import hashlib
@@ -1708,7 +1709,9 @@ def _coalesce_stream(tokens, *, interval: Optional[float] = None):
     """
     import time
 
-    window = float(STREAM_COALESCE_SECONDS if interval is None else interval)
+    window = interval_seconds_or_default(
+        STREAM_COALESCE_SECONDS if interval is None else interval,
+        STREAM_COALESCE_SECONDS, low=0.001, high=60.0, allow_zero=True)
     if window <= 0:
         yield from tokens
         return

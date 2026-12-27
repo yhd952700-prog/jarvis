@@ -18,6 +18,8 @@ import os
 import threading
 from typing import Any, Callable
 
+from src.common.interval_value import interval_seconds_or_default
+
 PARENT_PID_ENV = "JARVIS_PARENT_PID"
 
 
@@ -32,6 +34,7 @@ def watch_parent(
 
     返回线程（便于测试等待）；没有可看护的父进程时返回 ``None``。
     """
+    interval = interval_seconds_or_default(interval, 2.0, low=0.05)
     pid = parent_pid
     if pid is None:
         raw = (os.environ.get(PARENT_PID_ENV) or "").strip()

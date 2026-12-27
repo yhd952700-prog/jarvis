@@ -42,6 +42,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, Optional, Tuple
 
+from ..common.interval_value import interval_seconds_or_default
 from ..common.redaction import redact_text
 
 # Failure kinds surfaced to the user and the ledger.
@@ -644,7 +645,8 @@ def run_startup_check(
                 time.monotonic() + max(1.0, float(config.health_probe_budget_seconds)),
             )
             request_timeout = max(0.2, float(config.health_timeout_seconds))
-            probe_interval = max(0.05, float(config.health_probe_interval_seconds))
+            probe_interval = interval_seconds_or_default(
+                config.health_probe_interval_seconds, 0.25, low=0.05, high=60.0)
             health_path = ""
             http_status = 0
             health_body: Dict[str, object] = {}

@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Sequence, Tuple
 
 from src.common.atomic_write import atomic_write_json as _atomic_write_json
+from src.common.interval_value import interval_seconds_or_default
 from src.common.upgrade_value import (
     clean_commit_marker, clean_journal_data, clean_request,
     judged_path_text, judged_port, judged_required_text,
@@ -515,6 +516,7 @@ def wait_for_lock_release(
 
     只 ``open`` 不读不会触发 ``msvcrt`` 的字节锁；必须 ``read(1)``。
     """
+    interval = interval_seconds_or_default(interval, 0.25, low=0.01, high=60.0)
     lock = Path(data_dir).expanduser().resolve() / "run" / "instance.lock"
     deadline = time.monotonic() + max(1.0, timeout)
     attempts = 0
@@ -731,6 +733,8 @@ def probe_gateway_health(
     """只接受 ``/v1/health`` 返回的、含 ``status`` 的 JSON 对象。"""
     from .startup_probe import _probe_health
 
+    interval = interval_seconds_or_default(
+        interval, HEALTH_INTERVAL_SECONDS, low=0.01, high=60.0)
     deadline = time.monotonic() + max(1.0, timeout)
     rounds = 0
     last: Dict[str, Any] = {}
