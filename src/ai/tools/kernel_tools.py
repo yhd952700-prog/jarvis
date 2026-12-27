@@ -787,7 +787,13 @@ def make_tools(
 
         account = _account()
         try:
-            verb = str(action or "").strip().lower()
+            from src.common.upgrade_value import judged_required_text
+
+            def _txt(v):
+                t = judged_required_text(v)
+                return t.strip() if t else ""
+
+            verb = _txt(action).lower()
             from src.gateway.space_guard import principal_is_root
 
             _is_root = principal_is_root(account)
@@ -810,7 +816,7 @@ def make_tools(
                     "retention": _cb.effective_retention(),
                 })
             if verb == "create":
-                if not str(passphrase or ""):
+                if not _txt(passphrase):
                     return _serialize({
                         "status": "needs_passphrase",
                         "error": (
@@ -822,15 +828,15 @@ def make_tools(
                 manager = get_identity_manager()
                 node = manager.get_account(account)
                 is_root = bool(node and node.is_root)
-                wanted_scope = str(scope or "").strip().lower() or (
+                wanted_scope = _txt(scope).lower() or (
                     "all" if is_root else "self"
                 )
                 result = _cb.create_snapshot(
                     actor=account,
                     scope=wanted_scope,
-                    passphrase=str(passphrase),
+                    passphrase=passphrase,
                     is_root=is_root,
-                    label=str(label or ""),
+                    label=_txt(label),
                 )
                 snap = result["snapshot"]
                 return _serialize({
@@ -856,12 +862,12 @@ def make_tools(
                             "再带 confirm=true 调用。"
                         ),
                     })
-                if not str(passphrase or ""):
+                if not _txt(passphrase):
                     return _serialize({
                         "status": "needs_passphrase",
                         "error": "恢复需要这份快照的备份口令，请用户亲口给出；口令不会保存。",
                     })
-                target = str(snapshot_id or "").strip()
+                target = _txt(snapshot_id)
                 if target in ("", "latest", "最新"):
                     metas = _cb.list_snapshots(
                         actor=account, is_root=_is_root)
@@ -898,7 +904,7 @@ def make_tools(
                         ),
                     })
                 result = _cb.delete_snapshot(
-                    actor=account, snapshot_id=str(snapshot_id or "")
+                    actor=account, snapshot_id=_txt(snapshot_id)
                 )
                 return _serialize({"status": "ok", **result})
             return _serialize({

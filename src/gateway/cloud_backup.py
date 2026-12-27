@@ -120,6 +120,9 @@ def _read_settings() -> Dict[str, Any]:
 
 
 def _write_settings(settings: Dict[str, Any]) -> None:
+    from src.common.cloud_value import clean_settings
+
+    settings = clean_settings(settings)
     directory = snapshots_dir()
     directory.mkdir(parents=True, exist_ok=True)
     target = _settings_path()
@@ -291,6 +294,23 @@ def create_snapshot(
     """
     import tempfile
 
+    from src.common.cloud_value import (
+        judged_actor, judged_label, judged_passphrase, judged_scope,
+    )
+    from src.common.upgrade_value import judged_flag
+
+    actor_text = judged_actor(actor)
+    scope_text = judged_scope(scope)
+    passphrase_text = judged_passphrase(passphrase)
+    label_text = judged_label(label)
+    if (actor_text is None or scope_text is None
+            or passphrase_text is None or label_text is None
+            or not isinstance(is_root, bool)):
+        raise _error(400, "CLOUD_BACKUP_CREATE_INVALID",
+                     "快照参数无效")
+    actor, scope, passphrase, label = (
+        actor_text, scope_text, passphrase_text, label_text)
+    is_root = judged_flag(is_root)
     manager = get_identity_manager()
     subtree = manager.subtree_principals(actor)
     with tempfile.TemporaryDirectory(prefix="jarvis_snapshot_") as tmp:
@@ -387,6 +407,12 @@ def _prune_locked() -> List[str]:
 def delete_snapshot(*, actor: str, snapshot_id: str) -> Dict[str, Any]:
     """删一份快照（包体 + 清单）。他人快照中性 404 零副作用
     （backend-five22；root 不限）。"""
+    from src.common.cloud_value import judged_actor
+
+    actor_text = judged_actor(actor)
+    if actor_text is None:
+        raise _error(404, "CLOUD_BACKUP_SNAPSHOT_NOT_FOUND", "没有这份快照")
+    actor = actor_text
     snapshot_id = _check_snapshot_id(snapshot_id)
     meta = _read_meta(snapshot_id)  # 不存在直接 404
     from .space_guard import principal_is_root
@@ -522,8 +548,22 @@ def upload_snapshot(snapshot_id: str, *, provider: Any = None) -> Dict[str, Any]
             "snapshot_id": snapshot_id,
             "message": "云端上传已开启，但还没有接通任何云盘，暂时传不了；快照仍在本机。",
         }
-    result = provider.upload(_bundle_path(snapshot_id), meta)
-    return {"ok": True, "status": "uploaded", "snapshot_id": snapshot_id, "result": result}
+    from src.common.cloud_value import clean_upload_meta, clean_upload_result
+
+    try:
+        raw_result = provider.upload(
+            _bundle_path(snapshot_id), clean_upload_meta(meta))
+    except Exception:  # noqa: BLE001 - provider 失败如实回，不泄细节
+        return {"ok": False, "status": "failed",
+                "snapshot_id": snapshot_id,
+                "message": "云端上传失败，快照仍在本机。"}
+    result = clean_upload_result(raw_result)
+    if result is None:
+        return {"ok": False, "status": "failed",
+                "snapshot_id": snapshot_id,
+                "message": "云端上传没有确认成功，快照仍在本机。"}
+    return {"ok": True, "status": "uploaded",
+            "snapshot_id": snapshot_id, "result": result}
 
 
 # --------------------------------------------------------------------------- #
