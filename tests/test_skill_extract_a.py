@@ -511,6 +511,16 @@ EXTRACTED = {
     "render-debug": "MIT",
     "render-monitor": "MIT",
     "render-scaling": "MIT",
+    "citation-management": "MIT",
+    "experimental-design": "MIT",
+    "exploratory-data-analysis": "MIT",
+    "analytical-method-validation": "MIT",
+    "email-best-practices": "MIT",
+    "react-email": "MIT",
+    "chaos-engineering": "MIT",
+    "feature-flags-architect": "MIT",
+    "data-quality-auditor": "MIT",
+    "commit-craft": "MIT",
 }
 
 SUPERPOWERS = {

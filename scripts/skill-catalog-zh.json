@@ -79,6 +79,10 @@
   "Algolia 升级迁移",
   "把现有 Algolia 接口客户端代码迁移到更新的大版本。"
  ],
+ "analytical-method-validation": [
+  "分析方法验证",
+  "按标准设计准确度、精密度和检测限验证，不编测量值。"
+ ],
  "android-clean-architecture": [
   "安卓整洁架构",
   "为安卓和 Kotlin 多平台项目规划模块结构与依赖关系。"
@@ -243,6 +247,14 @@
   "混沌工程",
   "设计故障注入实验和演练日，检验系统抗故障能力。"
  ],
+ "chaos-engineering": [
+  "混沌工程",
+  "先写假设和影响范围，真实注入故障须批准并备回滚。"
+ ],
+ "citation-management": [
+  "引用管理",
+  "查论文核元数据、验引用、生成规范 BibTeX，不编论文和 DOI。"
+ ],
  "cli-creator": [
   "命令行工具生成",
   "根据接口文档或示例，为 Jarvis 搭建可组合的命令行工具。"
@@ -282,6 +294,10 @@
  "coding-standards": [
   "编码规范",
   "统一各项目的命名、可读性和代码质量等基本约定。"
+ ],
+ "commit-craft": [
+  "提交信息打磨",
+  "按真实差异写提交信息，不编范围，推送须批准。"
  ],
  "competitive-platform-analysis": [
   "竞品平台分析",
@@ -454,6 +470,10 @@
  "data-analysis-discipline": [
   "数据分析规范",
   "在分析表格、漏斗或数据涨跌前，先按统一标准判断。"
+ ],
+ "data-quality-auditor": [
+  "数据质量审计",
+  "只读审计授权数据质量，不编分数，修删活数据须批准。"
  ],
  "data-throughput-accelerator": [
   "数据搬运加速",
@@ -643,6 +663,10 @@
   "搜索相关性优化",
   "提升 Elasticsearch 内容与目录索引的搜索相关性，可置顶推广结果。"
  ],
+ "email-best-practices": [
+  "邮件最佳实践",
+  "送达、认证、合规和无障碍的邮件做法，发送须批准。"
+ ],
  "email-ops": [
   "邮件运营",
   "以证据为准整理邮箱、起草邮件并核实发送与跟进。"
@@ -667,6 +691,14 @@
   "证据对账",
   "多份报告冲突时追独立观察，分清已证和未决。"
  ],
+ "experimental-design": [
+  "实验设计",
+  "设计对照、随机、区组和析因实验，先写清假设不编结果。"
+ ],
+ "exploratory-data-analysis": [
+  "探索性数据分析",
+  "先摸清数据分布、缺失和泄漏，再决定怎么分析。"
+ ],
  "expo-data-fetching": [
   "Expo 数据请求",
   "在 Expo 应用中实现或排查接口请求与数据获取。"
@@ -682,6 +714,10 @@
  "fastapi-patterns": [
   "FastAPI 写法",
   "FastAPI 的项目结构、数据校验、依赖注入与异步写法。"
+ ],
+ "feature-flags-architect": [
+  "功能开关设计",
+  "设计和盘点功能开关，删开关改活配置须测试绿加批准。"
  ],
  "feature-forge": [
   "功能需求打磨",
@@ -1410,6 +1446,10 @@
  "ralphinho-rfc-pipeline": [
   "RFC 多智能体流水线",
   "把一份 RFC 拆成多智能体执行图，含依赖与验收标准。"
+ ],
+ "react-email": [
+  "React 邮件模板",
+  "用 React 组件写邮件模板，本地草稿先行、发送须批准。"
  ],
  "react-native-patterns": [
   "React Native 写法",
