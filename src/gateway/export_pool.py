@@ -31,6 +31,8 @@ import queue
 import threading
 from typing import Any, Callable
 
+from src.common import semaphore_value as _sv
+
 logger = logging.getLogger(__name__)
 
 
@@ -81,12 +83,13 @@ class ExportPool:
         max_tasks_per_thread: int = DEFAULT_MAX_TASKS_PER_THREAD,
         max_queue: int | None = None,
     ) -> None:
-        if max_workers < 1:
-            raise ValueError("max_workers must be >= 1")
-        if max_tasks_per_thread < 1:
-            raise ValueError("max_tasks_per_thread must be >= 1")
-        if max_queue is not None and max_queue < 0:
-            raise ValueError("max_queue must be >= 0 or None")
+        max_workers = _sv.count_or_raise(
+            max_workers, "max_workers", minimum=1,
+            maximum=_sv.MAX_WORKERS)
+        max_tasks_per_thread = _sv.count_or_raise(
+            max_tasks_per_thread, "max_tasks_per_thread", minimum=1,
+            maximum=_sv.MAX_TASKS_PER_THREAD)
+        max_queue = _sv.queue_bound_or_raise(max_queue)
         self._max_workers = max_workers
         self._max_tasks = max_tasks_per_thread
         #: 有界队列上限（None = 无界，旧行为）；满时 submit 显性拒绝。
@@ -114,6 +117,16 @@ class ExportPool:
         有界队列（``max_queue``）满时显性抛 ``ExportPoolFull``，
         绝不静默排队、绝不静默丢任务。
         """
+        if not callable(fn):
+            raise ValueError("export pool task must be callable")
+        # Mutated bounds re-judged: NaN must never unbound the queue.
+        self._max_workers = _sv.count_or_raise(
+            self._max_workers, "max_workers", minimum=1,
+            maximum=_sv.MAX_WORKERS)
+        self._max_tasks = _sv.count_or_raise(
+            self._max_tasks, "max_tasks_per_thread", minimum=1,
+            maximum=_sv.MAX_TASKS_PER_THREAD)
+        self._max_queue = _sv.queue_bound_or_raise(self._max_queue)
         future: concurrent.futures.Future = concurrent.futures.Future()
         with self._lock:
             if self._shutdown:
@@ -140,6 +153,7 @@ class ExportPool:
         未开始的任务尽力 cancel；已在跑的导出线程杀不掉，其结果丢弃。
         None = 旧行为（等到完成，调用方自担）。
         """
+        timeout = _sv.timeout_or_raise(timeout)
         future = self.submit(fn, *args, **kwargs)
         try:
             return future.result(timeout=timeout)
@@ -218,7 +232,7 @@ class ExportPool:
             workers = list(self._workers)
             for _ in workers:
                 self._tasks.put(_SHUTDOWN)
-        if wait:
+        if wait is True:
             for thread in workers:
                 thread.join(timeout=10)
 

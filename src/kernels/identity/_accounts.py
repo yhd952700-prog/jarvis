@@ -45,6 +45,7 @@ from typing import Dict, Iterable, List, Optional, Set, Tuple
 
 from src._time import utc_now
 from src.common.coded_error import CodedError
+from src.common import semaphore_value as _sv
 from src.common.identity_value import permissions_or_empty, permissions_or_none
 from src.common.invite_value import (
     activation_attempts_stored,
@@ -568,30 +569,58 @@ class AttemptLimiter:
 
     只防"在进程生命周期内的暴力尝试"，不承诺跨重启。跨重启的防重放由
     凭据包 id 的持久化回执负责（见 ``_persistence`` 的 import receipts）。
+    垃圾 key/limit/window fail-closed（429），事件与 key 数有界。
     """
+
+    _MAX_EVENTS_PER_KEY = 10000
+    _MAX_KEYS = 10000
 
     def __init__(self):
         self._lock = threading.Lock()
         self._events: Dict[str, List[float]] = {}
 
     def check(self, key: str, *, limit: int, window: int) -> None:
+        judged_key = _sv.scope_id_or_none(key)
+        params = _sv.attempt_params_or_none(limit, window)
+        if judged_key is None or params is None:
+            raise AccountError(
+                429, "ACCOUNT_RATE_LIMITED", "尝试次数过多，请稍后重试")
+        limit, window = params
         now = time.monotonic()
         with self._lock:
-            events = [t for t in self._events.get(key, []) if now - t < window]
-            self._events[key] = events
+            rows = self._events.get(judged_key, [])
+            if not isinstance(rows, list):
+                rows = []
+            events = [t for t in (_sv.timestamp_or_none(r) for r in rows)
+                      if t is not None and now - t < window]
+            self._events[judged_key] = events
             if len(events) >= limit:
                 raise AccountError(
-                    429, "ACCOUNT_RATE_LIMITED", "尝试次数过多，请稍后重试"
-                )
+                    429, "ACCOUNT_RATE_LIMITED", "尝试次数过多，请稍后重试")
 
     def register(self, key: str) -> None:
+        judged_key = _sv.scope_id_or_none(key)
+        if judged_key is None:
+            return
         now = time.monotonic()
         with self._lock:
-            self._events.setdefault(key, []).append(now)
+            if judged_key not in self._events:
+                while len(self._events) >= self._MAX_KEYS:
+                    self._events.pop(next(iter(self._events)), None)
+                self._events[judged_key] = []
+            rows = self._events[judged_key]
+            if not isinstance(rows, list):
+                rows = self._events[judged_key] = []
+            rows.append(now)
+            if len(rows) > self._MAX_EVENTS_PER_KEY:
+                del rows[:len(rows) - self._MAX_EVENTS_PER_KEY]
 
     def reset(self, key: str) -> None:
+        judged_key = _sv.scope_id_or_none(key)
+        if judged_key is None:
+            return
         with self._lock:
-            self._events.pop(key, None)
+            self._events.pop(judged_key, None)
 
 
 #: 进程内共享的限次器（激活、恢复、导入各自使用不同的 key 前缀）。

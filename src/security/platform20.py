@@ -12,6 +12,7 @@ import posixpath
 from typing import Any
 from urllib.parse import urlparse
 
+from src.common import semaphore_value as _sv
 from src.security.rate_limit import MemoryRateLimitBackend, TokenBucketLimiter
 
 
@@ -53,25 +54,29 @@ class TieredRateLimiter:
     """S19：存量TokenBucketLimiter之上的分级键面（Space/Bot/工具隔离）。"""
 
     def __init__(self, tiers: dict[str, dict[str, int]]) -> None:
-        self._tiers = tiers or {}
+        # Judged snapshot: external mutation must not widen a live tier.
+        self._tiers = _sv.tiers_snapshot(tiers)
         self._limiter = TokenBucketLimiter(MemoryRateLimitBackend())
 
     def check(self, space_id: str, bot_id: str, tier: str,
               tool: str) -> dict[str, Any]:
-        if not space_id or not bot_id or tier not in self._tiers:
+        space_id = _sv.scope_id_or_none(space_id)
+        bot_id = _sv.scope_id_or_none(bot_id)
+        tier = _sv.scope_id_or_none(tier)
+        tool = _sv.scope_id_or_none(tool)
+        tiers = _sv.tiers_snapshot(self._tiers)
+        if space_id is None or bot_id is None or tool is None \
+                or tier not in tiers:
             return {"allowed": False, "reason": "unknown_tier_or_scope"}
-        cfg = self._tiers[tier]
-        limit, window = cfg.get("limit"), cfg.get("window")
-        if not isinstance(limit, int) or not isinstance(window, int) \
-                or limit <= 0 or window <= 0:
-            return {"allowed": False, "reason": "bad_tier_config"}
+        cfg = tiers[tier]
+        limit, window = cfg["limit"], cfg["window"]
         key = f"{space_id}:{bot_id}:{tier}:{tool}"
         try:
             result = self._limiter.check(key, limit, window)
         except Exception:
             return {"allowed": False, "tier": tier,
                     "reason": "backend_unavailable"}
-        allowed = bool(getattr(result, "allowed", False))
+        allowed = getattr(result, "allowed", False) is True
         return {"allowed": allowed, "tier": tier,
                 "reason": "ok" if allowed else "rate_limited"}
 
