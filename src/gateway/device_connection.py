@@ -41,8 +41,14 @@ from __future__ import annotations
 import logging
 import os
 import threading
-import time
 from typing import Any, Dict, List, Optional
+
+from src.common.heartbeat_value import (
+    device_timeout_seconds,
+    heartbeat_text,
+    last_seen_or_none,
+    now_or_default,
+)
 
 from . import device_registry
 
@@ -51,8 +57,7 @@ logger = logging.getLogger(__name__)
 #: 心跳超时阈值（秒）：relay 在线口径是 60 秒内有请求或有打开
 #: 连接；吉祥物 offline 不宜因手机熄屏一分钟就翻转，取 300 秒
 #: 宽限。可用环境变量调，但不低于 relay 在线口径 60 秒。
-_DEFAULT_TIMEOUT_SECONDS = 300.0
-_MIN_TIMEOUT_SECONDS = 60.0
+# 默认/下限/上限判定归 src.common.heartbeat_value 唯一权威。
 
 _stats_lock = threading.Lock()
 _stats: Dict[str, int] = {
@@ -83,29 +88,31 @@ def reset_device_connection_stats() -> None:
 
 
 def heartbeat_timeout_seconds() -> float:
-    raw = (os.environ.get("JARVIS_DEVICE_HEARTBEAT_TIMEOUT_SECONDS")
-           or "").strip()
-    try:
-        value = float(raw) if raw else _DEFAULT_TIMEOUT_SECONDS
-    except ValueError:
-        value = _DEFAULT_TIMEOUT_SECONDS
-    return max(_MIN_TIMEOUT_SECONDS, value)
+    # 判定归 heartbeat_value：inf/天文 env 不得关掉超时检测。
+    return device_timeout_seconds(
+        os.environ.get("JARVIS_DEVICE_HEARTBEAT_TIMEOUT_SECONDS"))
 
 
 def bindings_of(device: Dict[str, Any]) -> List[Dict[str, Any]]:
     """规范化设备上的员工绑定列表（旧记录无字段 -> 空）。"""
     out: List[Dict[str, Any]] = []
-    for entry in device.get("employee_bindings") or []:
+    if not isinstance(device, dict):
+        return out
+    raw_bindings = device.get("employee_bindings")
+    if not isinstance(raw_bindings, (list, tuple)):
+        return out
+    for entry in raw_bindings:
         if not isinstance(entry, dict):
             continue
-        agent_id = str(entry.get("agent_id") or "").strip()
+        # 容器身份绝不 repr 骑行（heartbeat_value 判定）。
+        agent_id = heartbeat_text(entry.get("agent_id"))
         if not agent_id:
             continue
         out.append({
             "agent_id": agent_id,
-            "space_id": str(entry.get("space_id") or ""),
+            "space_id": heartbeat_text(entry.get("space_id")),
             "bound_at": entry.get("bound_at"),
-            "bound_by": str(entry.get("bound_by") or ""),
+            "bound_by": heartbeat_text(entry.get("bound_by")),
         })
     return out
 
@@ -133,24 +140,34 @@ def validate_binding(agent_id: str, space_id: str) -> bool:
 def _effective_last_seen(device: Dict[str, Any],
                          relay_last_seen: Dict[str, float]) -> Optional[float]:
     candidates = []
-    own = device.get("last_seen_at")
-    if isinstance(own, (int, float)):
-        candidates.append(float(own))
-    relay_id = str(device.get("relay_device_id") or "")
+    own = last_seen_or_none(device.get("last_seen_at"))
+    if own is not None:
+        candidates.append(own)
+    relay_id = heartbeat_text(device.get("relay_device_id"))
     if relay_id and relay_id in relay_last_seen:
-        candidates.append(relay_last_seen[relay_id])
+        relay_seen = last_seen_or_none(relay_last_seen[relay_id])
+        if relay_seen is not None:
+            candidates.append(relay_seen)
     return max(candidates) if candidates else None
 
 
 def _relay_last_seen_map() -> Dict[str, float]:
     out: Dict[str, float] = {}
     try:
-        for entry in device_registry.relay_store_devices():
-            last = entry.get("last_seen_at")
-            if isinstance(last, (int, float)):
-                out[str(entry["relay_device_id"])] = float(last)
+        entries = device_registry.relay_store_devices()
     except Exception:  # noqa: BLE001 - relay 表不可读按无信号处理
         logger.warning("relay last_seen read failed", exc_info=True)
+        return out
+    if not isinstance(entries, (list, tuple)):
+        return out
+    for entry in entries:
+        # 单条坏行只跳过自己，不拖垮整表信号。
+        if not isinstance(entry, dict):
+            continue
+        relay_id = heartbeat_text(entry.get("relay_device_id"))
+        last = last_seen_or_none(entry.get("last_seen_at"))
+        if relay_id and last is not None:
+            out[relay_id] = last
     return out
 
 
@@ -178,7 +195,7 @@ def _other_device_online(data: Dict[str, Any], device: Dict[str, Any],
             continue
         if not any(b["agent_id"] == agent_id for b in bindings_of(other)):
             continue
-        relay_id = str(other.get("relay_device_id") or "")
+        relay_id = heartbeat_text(other.get("relay_device_id"))
         if relay_id and relay_id in online_ids:
             return True
         if str(other.get("connection_state") or "") != "connected":
@@ -275,7 +292,7 @@ def _record_notified(device_id: str, notified: List[str]) -> None:
 def note_device_disconnected(device_id: str, *, reason: str,
                              now: Optional[float] = None) -> Dict[str, Any]:
     """真实断连信号（撤销）后的生产者入口。永不抛异常。"""
-    now = time.time() if now is None else now
+    now = now_or_default(now)
     result: Dict[str, Any] = {"transitioned": False, "notified": []}
     try:
         # 只读预检：已 disconnected 不重复落盘/通知。
@@ -319,7 +336,7 @@ def note_device_connected(device_id: str, *, source: str,
     本次断连通知过、当前 offline 的绑定员工发（不踩 working /
     锁定态）。已撤销设备不恢复。永不抛异常。
     """
-    now = time.time() if now is None else now
+    now = now_or_default(now)
     result: Dict[str, Any] = {"transitioned": False, "restored": []}
     try:
         # 只读预检：已 connected 的高频信号（换令牌/verify）不
@@ -425,7 +442,7 @@ def evaluate_heartbeat_timeouts(
     在线的设备跳过。无 last_seen 信号的设备不猜、不跃迁。
     永不抛异常。
     """
-    now = time.time() if now is None else now
+    now = now_or_default(now)
     result: Dict[str, Any] = {"timed_out": [], "notified": []}
     try:
         relay_last_seen = _relay_last_seen_map()
@@ -438,7 +455,7 @@ def evaluate_heartbeat_timeouts(
             if device.get("revoked_at") or str(
                     device.get("connection_state") or "") == "disconnected":
                 continue
-            relay_id = str(device.get("relay_device_id") or "")
+            relay_id = heartbeat_text(device.get("relay_device_id"))
             if relay_id and relay_id in online_ids:
                 continue
             last = _effective_last_seen(device, relay_last_seen)
@@ -456,7 +473,7 @@ def evaluate_heartbeat_timeouts(
                 if str(device.get("connection_state") or "") == (
                         "disconnected"):
                     continue
-                relay_id = str(device.get("relay_device_id") or "")
+                relay_id = heartbeat_text(device.get("relay_device_id"))
                 if relay_id and relay_id in online_ids:
                     continue
                 last = _effective_last_seen(device, relay_last_seen)

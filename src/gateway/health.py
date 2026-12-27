@@ -1105,16 +1105,26 @@ def _routine_fire_readiness(scheduler_host: Any, wired: bool) -> tuple:
     from src.tasks.routines import ROUTINE_FIRE_HEARTBEAT
 
     check: Dict[str, Any] = {"display_name": "例程定时触发"}
-    last_fire_at = ROUTINE_FIRE_HEARTBEAT.get("last_fire_at")
-    fired_count = ROUTINE_FIRE_HEARTBEAT.get("fired_count")
-    if isinstance(fired_count, int):
-        check["fired_count"] = fired_count
-    if isinstance(last_fire_at, (int, float)):
+    # 读面判定归 heartbeat_value：篡改 NaN/inf/bool/容器不骑行
+    # 就绪探针、不冒充已触发。
+    from src.common.heartbeat_value import (
+        heartbeat_count,
+        heartbeat_text,
+        last_seen_or_none,
+    )
+
+    last_fire_at = last_seen_or_none(
+        ROUTINE_FIRE_HEARTBEAT.get("last_fire_at"))
+    check["fired_count"] = heartbeat_count(
+        ROUTINE_FIRE_HEARTBEAT.get("fired_count"))
+    if last_fire_at is not None:
         check["last_fire_at"] = last_fire_at
-        last_status = str(ROUTINE_FIRE_HEARTBEAT.get("last_status") or "").strip()
+        last_status = heartbeat_text(
+            ROUTINE_FIRE_HEARTBEAT.get("last_status"), limit=64)
         if last_status:
             check["last_status"] = last_status
-        last_routine = str(ROUTINE_FIRE_HEARTBEAT.get("last_routine_id") or "").strip()
+        last_routine = heartbeat_text(
+            ROUTINE_FIRE_HEARTBEAT.get("last_routine_id"))
         if last_routine:
             check["last_routine_id"] = last_routine
         check.update(

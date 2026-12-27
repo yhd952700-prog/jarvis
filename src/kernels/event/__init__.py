@@ -37,7 +37,6 @@ from src._time import utc_now
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Set
 from collections import defaultdict
-import math
 import uuid
 import threading
 
@@ -65,14 +64,14 @@ def stream_cursor_seq(stream_id, raw):
 
 
 def stream_heartbeat_ms(configured):
-    """Heartbeat ms within Node's 1..2^31-1 timer range, else 15000."""
-    try:
-        ms = float(configured)
-    except (TypeError, ValueError):
-        return 15000
-    if math.isfinite(ms) and 1 <= ms <= 2147483647:
-        return math.floor(ms)
-    return 15000
+    """Heartbeat ms within Node's 1..2^31-1 timer range, else 15000.
+
+    Shape judgement delegates to heartbeat_value (bool is not
+    1ms, astronomical int does not crash float()).
+    """
+    from src.common.heartbeat_value import stream_heartbeat_ms_value
+
+    return stream_heartbeat_ms_value(configured)
 
 
 class EventScope(str, Enum):

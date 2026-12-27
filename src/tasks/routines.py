@@ -57,6 +57,11 @@ from src.common.ids import prefixed_id as _new_id
 from src.common.principal_names import HUMAN_ID_PREFIX, normalize_principal
 from ..common.sqlite_no_mmap import apply_no_mmap
 from src.common.coded_error import CodedError
+from src.common.heartbeat_value import (
+    heartbeat_count,
+    heartbeat_text,
+    now_or_default,
+)
 from src.common.sqlite_store import SqliteCloseMixin
 from src.common.json_codec import dumps_json as _dumps
 from src.common.json_codec import loads_or as _loads
@@ -353,15 +358,18 @@ ROUTINE_FIRE_HEARTBEAT: Dict[str, Any] = {
 
 def record_routine_fire_heartbeat(routine_id: str, status: str,
                                   moment: Optional[float] = None) -> None:
-    """记一次例程触发（任何终态：执行/跳过/待审批都算触发已发生）。"""
-    ROUTINE_FIRE_HEARTBEAT["last_fire_at"] = float(
-        moment if moment is not None else time.time()
+    """记一次例程触发（任何终态：执行/跳过/待审批都算触发已发生）。
+
+    形状判定归 heartbeat_value：垃圾 moment 读墙钟、容器
+    id/status 读空串、篡改计数读 0，绝不毒化就绪探针/崩记录。
+    """
+    ROUTINE_FIRE_HEARTBEAT["last_fire_at"] = now_or_default(moment)
+    ROUTINE_FIRE_HEARTBEAT["last_routine_id"] = heartbeat_text(routine_id)
+    ROUTINE_FIRE_HEARTBEAT["last_status"] = heartbeat_text(status, limit=64)
+    ROUTINE_FIRE_HEARTBEAT["fired_count"] = min(
+        heartbeat_count(ROUTINE_FIRE_HEARTBEAT.get("fired_count")) + 1,
+        10 ** 12,
     )
-    ROUTINE_FIRE_HEARTBEAT["last_routine_id"] = str(routine_id)
-    ROUTINE_FIRE_HEARTBEAT["last_status"] = str(status)
-    ROUTINE_FIRE_HEARTBEAT["fired_count"] = int(
-        ROUTINE_FIRE_HEARTBEAT.get("fired_count") or 0
-    ) + 1
 
 
 PLAN_ROLES = ("captain", "researcher", "organizer", "reminder", "coder")
