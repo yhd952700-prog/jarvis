@@ -53,3 +53,52 @@ Residual: stored bad rows skipped not rewritten (deletion needs
 Hughes approval); CI terminal / full conftest / resident old
 tree / real accounts (Hughes connects after installing)
 unverified.
+
+## 续批 b (20261227): health_check monitoring residual
+
+Scope: `src/health/health_check.py` (opinion/mlops first batch,
+rss/poll, connectivity/fallback, watchdog/watch, observability
+already covered, not redone). Probe first. Judgement extended in
+the same sole authority `src/common/monitor_value.py`
+(health_name/message, judged_bool, health_timeout, nonneg_finite,
+history_size, limit_or).
+
+True defects fixed:
+
+1. **Result/aggregate garbage crashed/ rode**: container
+   name/message/details (token fields), string status/check_type,
+   NaN/inf duration/timestamp crashed `to_dict` or rode; tampered
+   fields after construction crashed reads. `__post_init__` +
+   `to_dict` re-judging; exact enum value text accepted, garbage
+   status reads UNKNOWN, details redacted via `details()`.
+2. **`is_worse_than` garbage** raised KeyError; garbage other
+   reads False.
+3. **Aggregate counts caller garbage** ("3"/-1/True) and non-dict
+   checks crashed/rode. Counts are derived from judged checks.
+4. **Check ctor garbage**: container name crashed register
+   (unhashable), NaN timeout, `critical="false"` truthy made
+   non-critical failures overall UNHEALTHY. Name/type/timeout
+   judged (timeout default 5s, cap 3600), critical real bool
+   only, garbage reads default True (fail-closed).
+5. **Function check returns**: container message str()-ified
+   (token repr), exact "HEALTHY" text read UNKNOWN, bare string
+   return posed as HEALTHY, non-callable posed as unhealthy
+   result. Message judged, exact status text accepted, bare
+   string reads UNKNOWN, non-callable is TypeError at wiring.
+6. **Execute tampered/exception**: dict result crashed
+   AttributeError, exception text (secrets) rode message/details.
+   Non-result reads UNKNOWN, exception surface is type name only.
+7. **Registry garbage**: history_size str/-1 crashed register,
+   1e9 unbounded; get_history limit 0 returned all, negative/
+   string crashed or mis-sliced; container names crashed
+   unregister/get_check; garbage check_type silently matched
+   nothing; tampered history rows crashed trend. All judged:
+   history cap 10000, limit 0 = empty, garbage limit/type reads
+   default, tampered rows skipped.
+
+Verification: guard `tests/test_monitor_check_20261227.py` red 8
+-> green 8; regression health comprehensive + monitor guards
+54 passed (`--noconftest` under load; CI terminal is final).
+Residual: stored bad rows skipped not rewritten (Hughes approval
+to delete); CI terminal / full conftest / resident old tree /
+Windows real machine unverified.

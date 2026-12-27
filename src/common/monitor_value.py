@@ -4,7 +4,9 @@ Covers residual monitor surfaces not judged by observability /
 metrics / tracing / latency / sla checks: ``src.ai.opinion_monitor``
 (space identity, stored watch rules, surge counts, entry evidence)
 and ``src.mlops.monitoring`` (drift statistics, baseline samples,
-drift/alert result shapes, anomaly/alert reads). Text/finite/count
+drift/alert result shapes, anomaly/alert reads), plus (续批 b
+20261227) ``src.health.health_check`` (check/result/aggregate/
+registry/history shapes). Text/finite/count
 judgements delegate to ``latency_value``; detail/metadata maps
 delegate to ``tracing_value.attributes`` (sensitive values redacted,
 containers never repr). TS opinion judgement (space gate, rule
@@ -125,3 +127,54 @@ def threshold_or(value: Any, default: float) -> float:
     if judged is None or judged < 0 or not math.isfinite(judged):
         return default
     return judged
+
+
+# --- health monitoring shapes (monitor-check 续批 b 20261227) ---
+# src.health.health_check residual surface: check/result/aggregate/
+# registry shapes. Same sole authority; garbage is fail-closed or
+# neutral, never str()-ified into a name/message, never a crash.
+
+MAX_HISTORY = 10000
+
+
+def health_name(value: Any) -> str:
+    return clean_text_or_none(value) or "unknown"
+
+
+def health_message(value: Any) -> str:
+    return clean_text_or_none(value, 2048) or ""
+
+
+def judged_bool(value: Any, default: bool) -> bool:
+    """Real bool only; garbage (incl. "false") reads the default."""
+    return value if isinstance(value, bool) else default
+
+
+def health_timeout(value: Any, default: float = 5.0) -> float:
+    judged = _lv.finite_or_none(value)
+    if judged is None or judged <= 0:
+        return default
+    return min(judged, 3600.0)
+
+
+def nonneg_finite(value: Any) -> float:
+    judged = _lv.finite_or_none(value)
+    if judged is None or judged < 0:
+        return 0.0
+    return judged
+
+
+def history_size(value: Any, default: int = 100) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return default
+    if value < 0:
+        return default
+    return min(value, MAX_HISTORY)
+
+
+def limit_or(value: Any, default: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return default
+    if value < 0:
+        return default
+    return min(value, MAX_HISTORY)

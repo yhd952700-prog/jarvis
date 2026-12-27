@@ -23,6 +23,8 @@ from enum import Enum
 from typing import Callable, Any, Optional, Dict, List
 from collections import deque
 
+from src.common import monitor_value as _mv
+
 
 class HealthStatus(Enum):
     """Health status enumeration.
@@ -53,6 +55,9 @@ class HealthStatus(Enum):
             HealthStatus.UNHEALTHY: 2,
             HealthStatus.UNKNOWN: 3,
         }
+        other = _mv.enum_or(other, HealthStatus, None)
+        if other is None or not isinstance(self, HealthStatus):
+            return False
         return order[self] > order[other]
 
 
@@ -90,20 +95,36 @@ class HealthCheckResult:
     timestamp: float = 0.0
     check_type: CheckType = CheckType.READINESS
 
+    def __post_init__(self) -> None:
+        # monitor-check: garbage shapes judged fail-closed/neutral,
+        # containers never ride name/message/details.
+        self.name = _mv.health_name(self.name)
+        self.status = _mv.enum_or(self.status, HealthStatus,
+                                  HealthStatus.UNKNOWN)
+        self.message = _mv.health_message(self.message)
+        self.details = _mv.details(self.details)
+        self.duration_seconds = _mv.nonneg_finite(self.duration_seconds)
+        self.timestamp = _mv.nonneg_finite(self.timestamp)
+        self.check_type = _mv.enum_or(self.check_type, CheckType,
+                                      CheckType.READINESS)
+
     def to_dict(self) -> dict:
-        """Convert to dictionary.
+        """Convert to dictionary (re-judged: tampered fields never
+        crash or ride).
 
         Returns:
             Dictionary representation.
         """
         return {
-            "name": self.name,
-            "status": self.status.value,
-            "message": self.message,
-            "details": self.details,
-            "duration_seconds": self.duration_seconds,
-            "timestamp": self.timestamp,
-            "check_type": self.check_type.value,
+            "name": _mv.health_name(self.name),
+            "status": _mv.enum_or(self.status, HealthStatus,
+                                  HealthStatus.UNKNOWN).value,
+            "message": _mv.health_message(self.message),
+            "details": _mv.details(self.details),
+            "duration_seconds": _mv.nonneg_finite(self.duration_seconds),
+            "timestamp": _mv.nonneg_finite(self.timestamp),
+            "check_type": _mv.enum_or(self.check_type, CheckType,
+                                      CheckType.READINESS).value,
         }
 
 
@@ -117,6 +138,12 @@ class HealthCheckHistoryEntry:
     """
     result: HealthCheckResult
     timestamp: float
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.result, HealthCheckResult):
+            self.result = HealthCheckResult(
+                name="unknown", status=HealthStatus.UNKNOWN)
+        self.timestamp = _mv.nonneg_finite(self.timestamp)
 
 
 @dataclass
@@ -144,22 +171,57 @@ class AggregatedHealthResult:
     duration_seconds: float = 0.0
     timestamp: float = 0.0
 
+    def _judged_checks(self) -> Dict[str, HealthCheckResult]:
+        if not isinstance(self.checks, dict):
+            return {}
+        out: Dict[str, HealthCheckResult] = {}
+        for name, result in self.checks.items():
+            judged_name = _mv.clean_text_or_none(name)
+            if judged_name is None or not isinstance(
+                    result, HealthCheckResult):
+                continue
+            out[judged_name] = result
+        return out
+
+    def __post_init__(self) -> None:
+        self.status = _mv.enum_or(self.status, HealthStatus,
+                                  HealthStatus.UNKNOWN)
+        self.checks = self._judged_checks()
+        # Counts are derived truth from judged checks, never caller
+        # garbage ("3"/-1/True) riding the aggregate.
+        statuses = [_mv.enum_or(r.status, HealthStatus,
+                                HealthStatus.UNKNOWN)
+                    for r in self.checks.values()]
+        self.total_checks = len(statuses)
+        self.healthy_count = statuses.count(HealthStatus.HEALTHY)
+        self.degraded_count = statuses.count(HealthStatus.DEGRADED)
+        self.unhealthy_count = statuses.count(HealthStatus.UNHEALTHY)
+        self.unknown_count = statuses.count(HealthStatus.UNKNOWN)
+        self.duration_seconds = _mv.nonneg_finite(self.duration_seconds)
+        self.timestamp = _mv.nonneg_finite(self.timestamp)
+
     def to_dict(self) -> dict:
-        """Convert to dictionary.
+        """Convert to dictionary (re-judged against tampering).
 
         Returns:
             Dictionary representation.
         """
+        checks = self._judged_checks()
+        statuses = [_mv.enum_or(r.status, HealthStatus,
+                                HealthStatus.UNKNOWN)
+                    for r in checks.values()]
         return {
-            "status": self.status.value,
-            "checks": {name: result.to_dict() for name, result in self.checks.items()},
-            "total_checks": self.total_checks,
-            "healthy_count": self.healthy_count,
-            "degraded_count": self.degraded_count,
-            "unhealthy_count": self.unhealthy_count,
-            "unknown_count": self.unknown_count,
-            "duration_seconds": self.duration_seconds,
-            "timestamp": self.timestamp,
+            "status": _mv.enum_or(self.status, HealthStatus,
+                                  HealthStatus.UNKNOWN).value,
+            "checks": {name: result.to_dict()
+                       for name, result in checks.items()},
+            "total_checks": len(statuses),
+            "healthy_count": statuses.count(HealthStatus.HEALTHY),
+            "degraded_count": statuses.count(HealthStatus.DEGRADED),
+            "unhealthy_count": statuses.count(HealthStatus.UNHEALTHY),
+            "unknown_count": statuses.count(HealthStatus.UNKNOWN),
+            "duration_seconds": _mv.nonneg_finite(self.duration_seconds),
+            "timestamp": _mv.nonneg_finite(self.timestamp),
         }
 
 
@@ -191,10 +253,11 @@ class HealthCheck:
             timeout: Maximum execution time in seconds.
             critical: Whether failure makes the overall status UNHEALTHY.
         """
-        self.name = name
-        self.check_type = check_type
-        self.timeout = timeout
-        self.critical = critical
+        self.name = _mv.health_name(name)
+        self.check_type = _mv.enum_or(check_type, CheckType,
+                                      CheckType.READINESS)
+        self.timeout = _mv.health_timeout(timeout)
+        self.critical = _mv.judged_bool(critical, True)
 
     def check(self) -> HealthCheckResult:
         """Perform the health check.
@@ -217,21 +280,32 @@ class HealthCheck:
             result = self.check()
         except Exception as exc:
             duration = time.monotonic() - start_time
-            status = HealthStatus.UNHEALTHY if self.critical else HealthStatus.DEGRADED
+            critical = _mv.judged_bool(
+                getattr(self, "critical", True), True)
+            status = HealthStatus.UNHEALTHY if critical else HealthStatus.DEGRADED
+            # Exception text may carry secrets: type name only.
             return HealthCheckResult(
-                name=self.name,
+                name=getattr(self, "name", "unknown"),
                 status=status,
-                message=f"Check raised exception: {exc}",
-                details={"exception_type": type(exc).__name__, "exception_msg": str(exc)},
+                message=f"Check raised exception: {type(exc).__name__}",
+                details={"exception_type": type(exc).__name__},
                 duration_seconds=duration,
                 timestamp=time.time(),
-                check_type=self.check_type,
+                check_type=getattr(self, "check_type",
+                                   CheckType.READINESS),
             )
 
+        if not isinstance(result, HealthCheckResult):
+            result = HealthCheckResult(
+                name=getattr(self, "name", "unknown"),
+                status=HealthStatus.UNKNOWN)
+        result.__post_init__()
         result.duration_seconds = time.monotonic() - start_time
         if result.timestamp == 0:
             result.timestamp = time.time()
-        result.check_type = self.check_type
+        result.check_type = _mv.enum_or(
+            getattr(self, "check_type", CheckType.READINESS),
+            CheckType, CheckType.READINESS)
         return result
 
 
@@ -272,6 +346,8 @@ class FunctionHealthCheck(HealthCheck):
             critical: Whether failure is critical.
         """
         super().__init__(name, check_type, timeout, critical)
+        if not callable(func):
+            raise TypeError("health check func must be callable")
         self._func = func
 
     def check(self) -> HealthCheckResult:
@@ -292,9 +368,10 @@ class FunctionHealthCheck(HealthCheck):
 
         if isinstance(result, tuple):
             if len(result) >= 1:
-                status = result[0] if isinstance(result[0], HealthStatus) else HealthStatus.UNKNOWN
+                status = _mv.enum_or(result[0], HealthStatus,
+                                     HealthStatus.UNKNOWN)
             if len(result) >= 2:
-                message = str(result[1])
+                message = _mv.health_message(result[1])
             if len(result) >= 3 and isinstance(result[2], dict):
                 details = result[2]
         elif isinstance(result, HealthStatus):
@@ -302,8 +379,9 @@ class FunctionHealthCheck(HealthCheck):
         elif isinstance(result, bool):
             status = HealthStatus.HEALTHY if result else HealthStatus.UNHEALTHY
         elif isinstance(result, str):
-            message = result
-            status = HealthStatus.HEALTHY
+            # A bare message is not proof of health.
+            message = _mv.health_message(result)
+            status = HealthStatus.UNKNOWN
 
         return HealthCheckResult(
             name=self.name,
@@ -338,7 +416,7 @@ class HealthCheckRegistry:
         """
         self._checks: Dict[str, HealthCheck] = {}
         self._history: Dict[str, deque] = {}
-        self._history_size = history_size
+        self._history_size = _mv.history_size(history_size)
         self._lock = threading.Lock()
 
     def register(self, check: HealthCheck) -> None:
@@ -350,6 +428,12 @@ class HealthCheckRegistry:
         Raises:
             ValueError: If a check with the same name already exists.
         """
+        if not isinstance(check, HealthCheck):
+            raise TypeError("health check must be a HealthCheck")
+        check.name = _mv.health_name(check.name)
+        check.check_type = _mv.enum_or(check.check_type, CheckType,
+                                       CheckType.READINESS)
+        check.critical = _mv.judged_bool(check.critical, True)
         with self._lock:
             if check.name in self._checks:
                 raise ValueError(f"Health check '{check.name}' already registered")
@@ -365,6 +449,9 @@ class HealthCheckRegistry:
         Returns:
             True if the check was found and removed.
         """
+        name = _mv.clean_text_or_none(name)
+        if name is None:
+            return False
         with self._lock:
             if name in self._checks:
                 del self._checks[name]
@@ -381,6 +468,9 @@ class HealthCheckRegistry:
         Returns:
             The HealthCheck instance, or None if not found.
         """
+        name = _mv.clean_text_or_none(name)
+        if name is None:
+            return None
         with self._lock:
             return self._checks.get(name)
 
@@ -393,12 +483,16 @@ class HealthCheckRegistry:
         Returns:
             List of check names.
         """
+        judged_type = (None if check_type is None else _mv.enum_or(
+            check_type, CheckType, CheckType.READINESS))
         with self._lock:
-            if check_type is None:
+            if judged_type is None:
                 return list(self._checks.keys())
             return [
                 name for name, check in self._checks.items()
-                if check.check_type == check_type
+                if _mv.enum_or(getattr(check, "check_type", None),
+                               CheckType, CheckType.READINESS)
+                == judged_type
             ]
 
     def check_one(self, name: str) -> Optional[HealthCheckResult]:
@@ -441,10 +535,14 @@ class HealthCheckRegistry:
         results: Dict[str, HealthCheckResult] = {}
         overall_status = HealthStatus.HEALTHY
 
+        judged_type = (None if check_type is None else _mv.enum_or(
+            check_type, CheckType, CheckType.READINESS))
         with self._lock:
             checks_to_run = {
                 name: check for name, check in self._checks.items()
-                if check_type is None or check.check_type == check_type
+                if judged_type is None or _mv.enum_or(
+                    getattr(check, "check_type", None), CheckType,
+                    CheckType.READINESS) == judged_type
             }
 
         for name, check in checks_to_run.items():
@@ -459,25 +557,28 @@ class HealthCheckRegistry:
                         timestamp=time.time(),
                     ))
 
+            result_status = _mv.enum_or(result.status, HealthStatus,
+                                        HealthStatus.UNKNOWN)
             # Determine overall status
-            if result.status.is_worse_than(overall_status):
+            if result_status.is_worse_than(overall_status):
                 # Non-critical degraded checks don't make overall unhealthy
                 if (
-                    result.status == HealthStatus.UNHEALTHY
-                    and not check.critical
+                    result_status == HealthStatus.UNHEALTHY
+                    and not _mv.judged_bool(
+                        getattr(check, "critical", True), True)
                 ):
                     if overall_status != HealthStatus.UNHEALTHY:
                         overall_status = HealthStatus.DEGRADED
                 else:
-                    overall_status = result.status
+                    overall_status = result_status
 
         duration = time.monotonic() - start_time
 
         # Count statuses
-        healthy_count = sum(1 for r in results.values() if r.status == HealthStatus.HEALTHY)
-        degraded_count = sum(1 for r in results.values() if r.status == HealthStatus.DEGRADED)
-        unhealthy_count = sum(1 for r in results.values() if r.status == HealthStatus.UNHEALTHY)
-        unknown_count = sum(1 for r in results.values() if r.status == HealthStatus.UNKNOWN)
+        healthy_count = sum(1 for r in results.values() if _mv.enum_or(r.status, HealthStatus, HealthStatus.UNKNOWN) == HealthStatus.HEALTHY)
+        degraded_count = sum(1 for r in results.values() if _mv.enum_or(r.status, HealthStatus, HealthStatus.UNKNOWN) == HealthStatus.DEGRADED)
+        unhealthy_count = sum(1 for r in results.values() if _mv.enum_or(r.status, HealthStatus, HealthStatus.UNKNOWN) == HealthStatus.UNHEALTHY)
+        unknown_count = sum(1 for r in results.values() if _mv.enum_or(r.status, HealthStatus, HealthStatus.UNKNOWN) == HealthStatus.UNKNOWN)
 
         return AggregatedHealthResult(
             status=overall_status,
@@ -501,11 +602,17 @@ class HealthCheckRegistry:
         Returns:
             List of history entries (most recent last).
         """
+        name = _mv.clean_text_or_none(name)
+        judged_limit = _mv.limit_or(limit, 10)
+        if name is None or judged_limit == 0:
+            return []
         with self._lock:
             if name not in self._history:
                 return []
-            entries = list(self._history[name])
-            return entries[-limit:]
+            entries = [e for e in self._history[name]
+                       if isinstance(e, HealthCheckHistoryEntry)
+                       and isinstance(e.result, HealthCheckResult)]
+            return entries[-judged_limit:]
 
     def get_trend(self, name: str, window: int = 5) -> Dict[str, Any]:
         """Get trend information for a health check.
@@ -521,7 +628,9 @@ class HealthCheckRegistry:
         if not history:
             return {"available": False, "message": "No history available"}
 
-        statuses = [entry.result.status for entry in history]
+        statuses = [_mv.enum_or(entry.result.status, HealthStatus,
+                                HealthStatus.UNKNOWN)
+                    for entry in history]
         healthy_count = statuses.count(HealthStatus.HEALTHY)
         total = len(statuses)
         current_status = statuses[-1] if statuses else HealthStatus.UNKNOWN
@@ -533,7 +642,8 @@ class HealthCheckRegistry:
                 transitions += 1
 
         # Average duration
-        durations = [entry.result.duration_seconds for entry in history]
+        durations = [_mv.nonneg_finite(entry.result.duration_seconds)
+                     for entry in history]
         avg_duration = sum(durations) / len(durations) if durations else 0
 
         return {
@@ -551,10 +661,12 @@ class HealthCheckRegistry:
         Args:
             name: Specific check to clear, or None for all.
         """
+        judged_name = (None if name is None
+                       else _mv.clean_text_or_none(name))
         with self._lock:
             if name is not None:
-                if name in self._history:
-                    self._history[name].clear()
+                if judged_name in self._history:
+                    self._history[judged_name].clear()
             else:
                 for history in self._history.values():
                     history.clear()
