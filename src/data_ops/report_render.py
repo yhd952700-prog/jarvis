@@ -47,6 +47,17 @@ import math
 from typing import Any
 
 
+from src.common.report_value import (
+    judged_csv_prefixes,
+    judged_report_columns,
+    judged_report_fmt,
+    judged_report_space,
+    judged_report_title,
+    judged_report_verdict,
+    judged_summary_agg,
+)
+
+
 class ReportError(ValueError):
     """报表非法请求（fail-closed）。"""
 
@@ -55,14 +66,16 @@ def _judge(envelope: str, params: dict[str, Any],
            errors: dict[str, BaseException]) -> dict[str, Any]:
     from src.dual_engine.data_report_judgement import judge
 
-    verdict = judge("render_report", envelope, params)
+    verdict = judged_report_verdict(
+        judge("render_report", envelope, params))
+    if verdict is None:
+        raise ReportError("data report verdict malformed")
     if verdict.get("action") == "raise":
-        source = str(verdict.get("source"))
+        source = verdict.get("source")
         if source in errors:
             raise errors[source]
         raise TypeError(
-            f"data report probe {source} failed "
-            "without a captured error")
+            "data report probe failed without a captured error")
     return verdict
 
 
@@ -73,16 +86,11 @@ def _space_gate(space_id: Any) -> tuple[str, Any]:
     from src.dual_engine.data_report_judgement import GLOBAL_SPACE
 
     errors: dict[str, BaseException] = {}
-    space: Any = ""
-    kind = "blank"
-    try:
-        space = str(space_id or "").strip()
-        kind = "ok" if space else "blank"
-    except BaseException as exc:  # noqa: BLE001 - TS selects
-        errors["space_probe"] = exc
-    envelope = (str.__str__(space)
-                if kind == "ok" and isinstance(space, str)
-                else GLOBAL_SPACE)
+    # Judged (report-check-c): container space str()-ified its
+    # repr (secrets included) into the returned report.
+    space = judged_report_space(space_id) or ""
+    kind = "ok" if space else "blank"
+    envelope = space if kind == "ok" else GLOBAL_SPACE
     verdict = _judge(
         envelope,
         {"phase": "space", "space_kind": kind,
@@ -99,26 +107,22 @@ def _fmt_gate(envelope: str, fmt: Any) -> str:
     the TS core owns the whitelist verdict and the
     render-format selection."""
     errors: dict[str, BaseException] = {}
-    member = False
-    fmt_class = "other"
-    try:
-        member = fmt in ("markdown", "csv", "html")
-        if isinstance(fmt, str) \
-                and str.__str__(fmt) in ("markdown", "csv", "html"):
-            fmt_class = str.__str__(fmt)
-    except BaseException as exc:  # noqa: BLE001 - TS selects
-        errors["fmt_probe"] = exc
+    judged_fmt = judged_report_fmt(fmt)
+    member = judged_fmt is not None
+    fmt_class = judged_fmt or "other"
     verdict = _judge(
         envelope,
         {"phase": "fmt", "member": bool(member),
          "fmt_class": fmt_class,
          "error_source": "fmt_probe" if errors else None},
         errors)
-    if verdict.get("action") == "refuse_fmt":
+    if verdict.get("action") == "refuse_fmt" or not member:
         raise ReportError(
-            f"不支持的报表格式: {fmt!r}（PDF 待 Typst/"
+            "不支持的报表格式（PDF 待 Typst/"
             "WeasyPrint 子件触发，不假做）")
-    return str(verdict.get("fmt_class"))
+    if verdict.get("fmt_class") != judged_fmt:
+        raise ReportError("data report verdict malformed")
+    return judged_fmt
 
 
 def _columns_gate(envelope: str, columns: Any) -> None:
@@ -196,11 +200,7 @@ def _title_gate(envelope: str, title: Any) -> str:
     the TS core selects the local default label
     for a blank title."""
     errors: dict[str, BaseException] = {}
-    text: Any = ""
-    try:
-        text = str(title or "").strip()
-    except BaseException as exc:  # noqa: BLE001 - TS selects
-        errors["title_probe"] = exc
+    text = judged_report_title(title)
     verdict = _judge(
         envelope,
         {"phase": "title", "empty": not text,
@@ -270,7 +270,11 @@ def _csv(envelope: str, rows: list[dict[str, Any]],
         {"phase": "csv_cells", "classes": classes,
          "error_source": None},
         {})
-    prefixes = iter(verdict.get("prefixes") or [])
+    judged = judged_csv_prefixes(
+        verdict.get("prefixes"), len(classes))
+    if judged is None:
+        raise ReportError("data report verdict malformed")
+    prefixes = iter(judged)
     writer.writerow(
         [("'" + text) if next(prefixes) else text
          for text in header])
@@ -314,17 +318,6 @@ def _num_fact(value: Any) -> dict[str, Any]:
     return {"kind": "other", "value": None, "special": None}
 
 
-def _float_value(fact: dict[str, Any]) -> float:
-    if fact["special"] == "nan":
-        return float("nan")
-    if fact["special"] == "inf":
-        return float("inf")
-    if fact["special"] == "-inf":
-        return float("-inf")
-    if fact["special"] == "negzero":
-        return -0.0
-    return float(fact["value"])
-
 
 def _summary(envelope: str, rows: list[dict[str, Any]],
              columns: list[str]) -> dict[str, Any]:
@@ -346,14 +339,11 @@ def _summary(envelope: str, rows: list[dict[str, Any]],
             raise OverflowError(
                 "int too large to convert to float")
         if verdict.get("action") == "summary":
-            agg = verdict["summary"]
-            out[col] = {
-                "count": agg["count"],
-                "sum": _float_value(agg["sum"]),
-                "avg": _float_value(agg["avg"]),
-                "min": _float_value(agg["min"]),
-                "max": _float_value(agg["max"]),
-            }
+            agg = judged_summary_agg(
+                verdict.get("summary"), len(rows))
+            if agg is None:
+                raise ReportError("data report verdict malformed")
+            out[col] = agg
     return out
 
 
@@ -364,8 +354,14 @@ def render_report(*, space_id: str, title: str,
     """渲染报表；rows 须为调用方已按 Space/权限过滤的行。"""
     envelope, space = _space_gate(space_id)
     fmt_class = _fmt_gate(envelope, fmt)
+    judged_columns = judged_report_columns(columns)
+    if judged_columns is None:
+        raise ReportError("columns 不能为空且不超过上限")
+    columns = judged_columns
     _columns_gate(envelope, columns)
     _rows_gate(envelope, rows)
+    if any(type(row) is not dict for row in rows):
+        raise ReportError("rows 每行须为 dict")
     for row in rows:
         _row_gate(envelope, row, columns)
     label = _title_gate(envelope, title)
@@ -375,12 +371,8 @@ def render_report(*, space_id: str, title: str,
         content = _csv(envelope, rows, columns)
     elif fmt_class == "html":
         content = _html(label, rows, columns)
-    else:
-        # Membership was claimed by equality only;
-        # the legacy render lookup raises here.
-        content = {"markdown": _markdown,
-                   "csv": lambda t, r, c: _csv(envelope, r, c),
-                   "html": _html}[fmt](label, rows, columns)
+    else:  # unreachable: fmt_class is whitelisted above
+        raise ReportError("不支持的报表格式")
     return {
         "space_id": space, "title": label, "format": fmt,
         "row_count": len(rows), "columns": list(columns),

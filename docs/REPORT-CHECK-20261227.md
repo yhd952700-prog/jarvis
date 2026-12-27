@@ -36,3 +36,10 @@ rewritten (deletion awaits Hughes approval).
 修复: 判定扩唯一权威 src/common/report_value.py judged_report_space/method/params/report_error_parts 委托 failure_value; 四契约 envelope/build/unwrap/client/sidecar 全判定 fail-closed, 垃圾零触达 sidecar, typed refusal 不变; eval 异常只留类型名、sidecar method/params 判定.
 验证: 守卫 tests/test_report_check_b_20261227.py 先红 17 后绿 17 (--noconftest 高载标注); dual report 回归稀疏树缺 src.ai/src.intel/sidecar 既有环境红, 终态 CI 为准.
 残留: 存量坏行不回写不删(Hughes 已批删, 备份+清单+CI 绿轮). 未验: CI 终态/全量 conftest/常驻旧树/真 sidecar/Windows 真机.
+
+## 续批 c (20261227)
+范围: data report_render 入参（space/title/fmt/columns/rows）与 verdict 回填（action/source/fmt_class/prefixes/summary）；首批 KPI/SEO、b 双引擎信封已判定不重做, 探针只临时目录.
+真缺陷: 容器 title/space str() repr(含 secret)进报表、fmt/column 容器崩、title 换行注入标题、space 换行照收; verdict 非 dict 崩、容器 action/source secret 回吐、fmt_class 容器静默跌穿、prefixes 短崩 StopIteration/裸串逐字全前缀、summary 容器 count 骑行/容器 fact 崩.
+修复: 判定扩唯一权威 src/common/report_value.py judged_report_title/columns/fmt/verdict、judged_csv_prefixes、judged_summary_agg; 入参 exact 判定 fail-closed, verdict 只认 TS 真 action 形状, prefixes exact bool 等长, summary count 与行数一致且 fact 有限/特殊值真形状; 死代码 _float_value 删除.
+验证: 守卫 tests/test_report_check_c_20261227.py 先红 6 后绿 7; 回归 report a/b/c+csv 37 passed、data_ops report 3 passed (--noconftest 高载标注, 终态 CI 为准); ruff F,E9 净.
+残留: 存量坏行不回写不删(Hughes 已批删, 备份+清单+CI 绿轮). 未验: CI 终态/全量 conftest/常驻旧树/真 sidecar/Windows 真机/真账号.

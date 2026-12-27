@@ -21,7 +21,10 @@ __all__ = [
     "report_rate", "report_avg_latency", "report_mapping",
     "clean_seo_report_row", "judged_report_space",
     "judged_report_method", "judged_report_params",
-    "report_error_parts",
+    "report_error_parts", "judged_report_title",
+    "judged_report_columns", "judged_report_fmt",
+    "judged_report_verdict", "judged_csv_prefixes",
+    "judged_summary_agg",
 ]
 
 _MAX_COUNT = 10 ** 12
@@ -154,3 +157,108 @@ def report_error_parts(error: Any, fallback: str) -> dict:
     if parts["message"] == "model failure core refused":
         parts["message"] = fallback
     return parts
+
+
+_RENDER_FMTS = ("markdown", "csv", "html")
+_VERDICT_ACTIONS = frozenset({
+    "proceed", "refuse_space", "refuse_fmt", "refuse_columns",
+    "refuse_rows", "refuse_row_dict", "refuse_unknown",
+    "use_default_title", "use_title", "csv_prefixes",
+    "summary", "no_summary", "raise_overflow", "raise",
+})
+
+
+def judged_report_title(value: Any) -> str:
+    """Exact bounded single-line title; garbage reads blank.
+
+    Container titles previously str()-ified their repr (secrets
+    included) into the report; newlines injected headings.
+    """
+    if type(value) is not str:
+        return ""
+    folded = "".join(
+        ch if ch.isprintable() else " " for ch in value)
+    return folded.strip()[:500]
+
+
+def judged_report_columns(value: Any) -> Optional[list]:
+    """Exact bounded single-line column names; garbage None."""
+    if type(value) not in (list, tuple) or not value:
+        return None
+    out = []
+    for item in value:
+        if type(item) is not str or len(item) > 200 or any(
+                not ch.isprintable() for ch in item):
+            return None
+        out.append(item)
+    return out
+
+
+def judged_report_fmt(value: Any) -> Optional[str]:
+    """Whitelisted exact format only; garbage reads None."""
+    return value if type(value) is str and value in _RENDER_FMTS else None
+
+
+def judged_report_verdict(value: Any) -> Optional[dict]:
+    """Plain-dict TS verdict with a known action; else None.
+
+    Non-dict verdicts crashed unwrap in the adapter and a
+    container action/source rode repr into the raise.
+    """
+    if type(value) is not dict:
+        return None
+    action = value.get("action")
+    if type(action) is not str or action not in _VERDICT_ACTIONS:
+        return None
+    if action == "raise" and type(value.get("source")) is not str:
+        return None
+    return value
+
+
+def judged_csv_prefixes(value: Any, expected: int) -> Optional[list]:
+    """Exact bool list of exactly ``expected``; else None.
+
+    A short list crashed with StopIteration and a bare string
+    was iterated character by character (every cell prefixed).
+    """
+    if type(value) is not list or len(value) != expected:
+        return None
+    if any(type(item) is not bool for item in value):
+        return None
+    return list(value)
+
+
+def _summary_fact(value: Any) -> Optional[float]:
+    if type(value) is not dict:
+        return None
+    special = value.get("special")
+    if special in ("nan", "inf", "-inf", "negzero"):
+        return {"nan": float("nan"), "inf": float("inf"),
+                "-inf": float("-inf"), "negzero": -0.0}[special]
+    if special is not None:
+        return None
+    number = value.get("value")
+    if type(number) not in (int, float):
+        return None
+    result = float(number)
+    return result if math.isfinite(result) else None
+
+
+def judged_summary_agg(value: Any, row_count: int) -> Optional[dict]:
+    """TS summary aggregate in its true shape; else None.
+
+    Container counts rode into the report and container fact
+    values crashed float() with the garbage in the message.
+    """
+    if type(value) is not dict:
+        return None
+    count = value.get("count")
+    if type(count) is not int or count != row_count or count < 1:
+        return None
+    out = {"count": count}
+    for key in ("sum", "avg", "min", "max"):
+        fact = _summary_fact(value.get(key))
+        if fact is None:
+            return None
+        out[key] = fact
+    return out
