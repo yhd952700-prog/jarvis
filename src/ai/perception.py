@@ -529,8 +529,23 @@ class VideoPerceiver(Perceiver):
 
 
 def _extract_video_frames(data: bytes, max_frames: int):
-    """PyAV 解码抽帧 -> [(秒, PNG字节)]，均匀采样含首帧。"""
+    """PyAV 解码抽帧 -> [(秒, PNG字节)]，均匀采样含首帧。
+
+    形状判定归 media_value/vision_value 唯一权威：data 须真字节
+    （64MB 封顶）、max_frames 须真整数（钳 1..60，0/负/bool/
+    浮点/字符串拒绝，不再 ZeroDivision/截断）、帧像素封顶。
+    解码中途损坏（InvalidData/DecoderNotFound 等 PyAV 异常）
+    统一读 ValueError「视频解不开」，不裸崩 perceive、不回吐
+    底层错误原文。
+    """
     import io as _io
+    from src.common.media_value import video_frame_ok, video_max_frames
+    raw = _vv.bytes_or_none(data)
+    if raw is None:
+        raise ValueError("视频输入须为字节。")
+    budget = video_max_frames(max_frames)
+    if budget is None:
+        raise ValueError("max_frames 须为正整数。")
     try:
         import av
     except Exception as exc:
@@ -538,7 +553,7 @@ def _extract_video_frames(data: bytes, max_frames: int):
         raise EngineUnavailableError(
             "视频解码还没装好（PyAV），无法理解视频。") from exc
     try:
-        container = av.open(_io.BytesIO(data))
+        container = av.open(_io.BytesIO(raw))
     except Exception as exc:
         raise ValueError("视频解不开。") from exc
     try:
@@ -546,12 +561,15 @@ def _extract_video_frames(data: bytes, max_frames: int):
             (s for s in container.streams if s.type == "video"), None)
         if stream is None:
             raise ValueError("视频里没有画面轨。")
-        duration = (float(container.duration / 1_000_000)
-                    if container.duration else 0.0)
+        try:
+            duration = (float(container.duration / 1_000_000)
+                        if container.duration else 0.0)
+        except Exception:
+            duration = 0.0
         if duration != duration or duration in (
                 float("inf"), float("-inf")) or duration < 0:
             duration = 0.0
-        interval = duration / max_frames if duration > 0 else 1.0
+        interval = duration / budget if duration > 0 else 1.0
         frames = []
         next_at = 0.0
         for frame in container.decode(stream):
@@ -560,19 +578,27 @@ def _extract_video_frames(data: bytes, max_frames: int):
                 continue
             if ts + 1e-6 < next_at and frames:
                 continue
+            if not video_frame_ok(frame.width, frame.height):
+                raise ValueError("视频画面尺寸不合法或像素太多。")
             img = frame.to_image()
             buf = _io.BytesIO()
             img.save(buf, format="PNG")
             frames.append((round(ts, 3), buf.getvalue()))
             next_at = ts + interval
-            if len(frames) >= max_frames:
+            if len(frames) >= budget:
                 break
+    except ValueError:
+        raise
+    except Exception as exc:
+        raise ValueError("视频解不开。") from exc
     finally:
-        container.close()
+        try:
+            container.close()
+        except Exception:
+            pass
     if not frames:
         raise ValueError("视频解不出画面帧。")
     return frames
-
 
 _PERCEIVERS = {
     "text": TextPerceiver, "image": ImagePerceiver,

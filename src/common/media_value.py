@@ -25,12 +25,17 @@ _NUM_RE = re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?\Z")
 
 __all__ = [
     "MAX_PIXELS",
+    "MAX_VIDEO_FRAMES",
     "media_even_side",
     "media_fps",
     "media_number",
     "media_out_path",
     "media_path",
+    "video_frame_ok",
+    "video_max_frames",
 ]
+
+MAX_VIDEO_FRAMES = 60
 
 
 def media_path(value: Any) -> Optional[Path]:
@@ -75,3 +80,26 @@ def media_fps(value: Any) -> Optional[int]:
 def media_even_side(value: int) -> int:
     """Even side for yuv420p encoding (127 -> 126)."""
     return value - (value % 2)
+
+
+def video_max_frames(value: Any) -> Optional[int]:
+    """True-int frame budget clamped 1..60; bool/float/str never.
+
+    Direct ``_extract_video_frames`` callers bypassed the
+    VideoPerceiver constructor clamp: 0 divided by zero, True
+    read one frame, 2.9 truncated, "3" crashed, 99999 unbounded.
+    """
+    if type(value) is not int:
+        return None
+    return max(1, min(MAX_VIDEO_FRAMES, value)) if value > 0 else None
+
+
+def video_frame_ok(width: Any, height: Any) -> bool:
+    """Decoded frame sides: true positive ints within pixel cap.
+
+    An 8000x8000 frame previously decoded and PNG-encoded whole
+    (64M pixels) with no cap.
+    """
+    if type(width) is not int or type(height) is not int:
+        return False
+    return width > 0 and height > 0 and width * height <= MAX_PIXELS

@@ -78,7 +78,7 @@ def media_convert_ffmpeg(input_path: str = "", out_format: str = "mp3",
     """音视频/图片格式转换（本机 FFmpeg 外部进程，LGPL 构建）。"""
     if not isinstance(input_path, str) or not input_path.strip():
         return _fail("failed", "给一个源文件路径才能转换。")
-    fmt = out_format.lower().lstrip(".") if isinstance(out_format, str) else ""
+    fmt = out_format.strip().lower().lstrip(".") if isinstance(out_format, str) else ""
     if fmt not in _FORMATS:
         return _fail("failed", f"只支持这些格式：{', '.join(sorted(_FORMATS))}。")
     exe = shutil.which("ffmpeg")
@@ -102,7 +102,17 @@ def media_convert_ffmpeg(input_path: str = "", out_format: str = "mp3",
     else:
         stamp = time.strftime("%Y%m%d-%H%M%S")
         target = media_out_dir("converted") / f"converted-{stamp}.{fmt}"
-    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.is_dir():
+        return _fail("failed", "输出路径是目录，不是文件。")
+    try:
+        if src.resolve() == target.resolve():
+            return _fail("failed", "输出不能与源文件相同。")
+    except OSError:
+        return _fail("failed", "输出路径不合法。")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return _fail("failed", "输出目录建不了（父路径不是目录）。")
     try:
         proc = subprocess.run(
             [exe, "-nostdin", "-y", "-i", str(src), str(target)],
@@ -110,6 +120,8 @@ def media_convert_ffmpeg(input_path: str = "", out_format: str = "mp3",
             errors="replace", timeout=_TIMEOUT)
     except subprocess.TimeoutExpired:
         return _fail("failed", "FFmpeg 转换超时。")
+    except OSError:
+        return _fail("failed", "FFmpeg 启动失败。")
     if proc.returncode != 0 or not target.is_file():
         return _fail("failed", (proc.stderr or "FFmpeg 失败")[-300:])
     return _ok({"status": "ok", "engine": "ffmpeg", "format": fmt,
