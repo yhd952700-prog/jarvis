@@ -81,3 +81,16 @@ MCP 预设），本批核 Composio / Pipedream / MCP 社区服务器，
   归既有工具权威、浏览器归 Playwright）；AGPL 搜索件
   （agent-web-search）特殊许可证拒；OpenSERP 需另起服务
   延后；Desktop Commander/Serena 与终端/编码面重复延后。
+
+## 续批 d（2026-12-26 晚）：社区免费本机件逐件审抽
+- 新抽三件入预设 12→15，默认停用、无账号无 Key、本机 stdio：
+  blazickjp arXiv MCP（Apache-2.0，uvx arxiv-mcp-server，
+  搜/下/读论文，论文存本机；同名 npm 包无关不用）；
+  Wikipedia MCP（MIT，uvx wikipedia-mcp，维基公开 API
+  无 Key 只读条目）；githejie Calculator MCP（MIT，
+  uvx mcp-server-calculator，AST 精确计算不 eval）。
+  NOTICE 同轮登记；配套修 c 批漏改计数断言 9→15。
+- 拒/延：AntV Chart MCP（MIT）默认图表数据发 AntV 公开
+  渲染服务、非纯本机，自托管渲染后端未接前不预置；
+  需账号/Key 件（天气/地图付费面等）归连接应用既有权威；
+  代码执行类 MCP 与终端面重复且风险高不预置。

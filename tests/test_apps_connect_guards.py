@@ -19,7 +19,7 @@ def test_no_composio_or_pipedream_preset():
     ids = {p["id"] for p in PRESETS}
     assert "composio" not in ids
     assert "pipedream" not in ids
-    assert len(PRESETS) == 9
+    assert len(PRESETS) == 15
 
 
 def test_audit_doc_and_notice_registered():
@@ -50,4 +50,4 @@ def test_chrome_devtools_preset_no_usage_statistics():
     assert preset["command"] == "npx"
     assert "chrome-devtools-mcp@latest" in preset["args"]
     assert "--no-usage-statistics" in preset["args"]
-    assert len(PRESETS) == 9
+    assert len(PRESETS) == 15

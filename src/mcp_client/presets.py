@@ -1,4 +1,4 @@
-"""MCP 预置服务目录（常用服务 12 卡）：后端唯一真源。
+"""MCP 预置服务目录（常用服务 15 卡）：后端唯一真源。
 
 此前 6 卡只活在侧聊固定名 HTML 的前端硬编码里，integration 无此
 目录——前端硬编码与后端注册面两套真相。本模块把目录收回后端：
@@ -201,6 +201,45 @@ PRESETS: List[Dict[str, Any]] = [
         "transport": "stdio",
         "command": "uvx",
         "args": ["duckduckgo-mcp-server"],
+        "env": None,
+        "requires_credential": False,
+        "credential_env": "",
+        "credential_ref": "",
+    },
+    {
+        "id": "arxiv",
+        "name": "arxiv",
+        "title": "arXiv 论文",
+        "description": "社区 arXiv MCP（Apache-2.0），本机搜/下/读论文；添加后默认停用。",
+        "transport": "stdio",
+        "command": "uvx",
+        "args": ["arxiv-mcp-server"],
+        "env": None,
+        "requires_credential": False,
+        "credential_env": "",
+        "credential_ref": "",
+    },
+    {
+        "id": "wikipedia",
+        "name": "wikipedia",
+        "title": "维基百科",
+        "description": "社区 Wikipedia MCP（MIT），无账号无 Key 查维基条目；添加后默认停用。",
+        "transport": "stdio",
+        "command": "uvx",
+        "args": ["wikipedia-mcp"],
+        "env": None,
+        "requires_credential": False,
+        "credential_env": "",
+        "credential_ref": "",
+    },
+    {
+        "id": "calculator",
+        "name": "calculator",
+        "title": "计算器",
+        "description": "社区 Calculator MCP（MIT），本机精确数值计算；添加后默认停用。",
+        "transport": "stdio",
+        "command": "uvx",
+        "args": ["mcp-server-calculator"],
         "env": None,
         "requires_credential": False,
         "credential_env": "",

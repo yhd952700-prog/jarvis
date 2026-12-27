@@ -106,10 +106,21 @@ def test_vendor_preset_shapes():
 
 def test_free_local_mcp_presets_c():
     ids = [p["id"] for p in mp.PRESETS]
-    assert len(ids) == 12 and len(set(ids)) == 12
+    assert len(ids) == 15 and len(set(ids)) == 15
     for pid in ("markitdown", "excel", "duckduckgo"):
         preset = mp.get_preset(pid)
         assert preset["command"] == "uvx"
         assert preset["requires_credential"] is False
         assert preset["env"] is None
     assert "--allow-dir" in mp.get_preset("excel")["args"]
+
+
+def test_free_local_mcp_presets_d():
+    for pid, arg in (("arxiv", "arxiv-mcp-server"),
+                     ("wikipedia", "wikipedia-mcp"),
+                     ("calculator", "mcp-server-calculator")):
+        preset = mp.get_preset(pid)
+        assert preset["command"] == "uvx"
+        assert preset["args"] == [arg]
+        assert preset["requires_credential"] is False
+        assert preset["env"] is None

@@ -465,3 +465,9 @@ Microsoft MarkItDown MCP (markitdown-mcp, MIT), Excel MCP Server
 (nickclyde/duckduckgo-mcp-server, MIT): optional MCP presets
 invoked via uvx on the user's own machine when the owner adds
 and enables them; not bundled or redistributed.
+
+arXiv MCP Server (blazickjp/arxiv-mcp-server, Apache License 2.0),
+Wikipedia MCP Server (wikipedia-mcp, MIT), Calculator MCP Server
+(githejie/mcp-server-calculator, MIT): optional MCP presets
+invoked via uvx on the user's own machine when the owner adds
+and enables them; not bundled or redistributed.
