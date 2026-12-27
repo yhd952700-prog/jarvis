@@ -349,17 +349,14 @@ def mean_aggregation(values: List[float]) -> Tuple[float, float]:
 class HumanEvaluationManager:
     """Manager for human evaluation workflows.
 
-    Handles task creation, assignment, quality control,
-    and adjudication workflows.
-
-    Usage:
-        manager = HumanEvaluationManager()
-        manager.create_tasks(items=[...], criteria=["quality", "accuracy"])
-        manager.assign_task(task_id, annotator_id)
+    Evaluator-check 20261227: every shape judged fail-closed via
+    src.common.evaluator_value (sole authority); duplicate
+    registration never overwrites, ghost annotators cannot
+    submit, one submission per annotator per task, tampered
+    stored rows are skipped on read, never crash or ride.
     """
 
     def __init__(self) -> None:
-        """Initialize the human evaluation manager."""
         self._tasks: Dict[str, AnnotationTask] = {}
         self._annotators: Dict[str, AnnotatorProfile] = {}
         self._guidelines: Dict[str, AnnotationGuidelines] = {}
@@ -367,546 +364,460 @@ class HumanEvaluationManager:
         self._gold_standards: Dict[str, Dict[str, Any]] = {}
         self._quality_checks: Dict[str, Dict[str, Any]] = {}
 
-    # ------------------------------------------------------------------
-    # Annotator management
-    # ------------------------------------------------------------------
+    # -- judged row helpers -------------------------------------------
+    @staticmethod
+    def _profile_or_none(profile: Any) -> Optional[AnnotatorProfile]:
+        from src.common.evaluator_value import judged_id, judged_text
+        if type(profile) is not AnnotatorProfile:
+            return None
+        annotator_id = judged_id(profile.annotator_id)
+        name = judged_text(profile.name, 512)
+        email = judged_text(profile.email, 512)
+        status = judged_id(profile.status)
+        joined = judged_text(profile.joined_at, 128)
+        if None in (annotator_id, name, email, status, joined):
+            return None
+        expertise = profile.expertise
+        if type(expertise) not in (list, tuple) or len(expertise) > 64 \
+                or any(judged_id(e) is None for e in expertise):
+            return None
+        counts = (profile.tasks_completed, profile.tasks_assigned)
+        if any(type(c) is not int or not 0 <= c <= 10 ** 9 for c in counts):
+            return None
+        scores = (profile.avg_time_per_task, profile.agreement_score,
+                  profile.quality_score)
+        if any(type(s) not in (int, float) or s != s
+               or s in (float("inf"), float("-inf")) or s < 0
+               for s in scores):
+            return None
+        return AnnotatorProfile(
+            annotator_id=annotator_id, name=name, email=email,
+            expertise=list(expertise), tasks_completed=counts[0],
+            tasks_assigned=counts[1],
+            avg_time_per_task=float(scores[0]),
+            agreement_score=float(scores[1]),
+            quality_score=float(scores[2]), status=status,
+            joined_at=joined)
 
+    @staticmethod
+    def _task_or_none(task: Any) -> Optional[AnnotationTask]:
+        from src.common.evaluator_value import judged_criteria, judged_id
+        if type(task) is not AnnotationTask:
+            return None
+        if judged_id(task.task_id) is None \
+                or judged_id(task.item_id) is None \
+                or judged_criteria(task.criteria) is None \
+                or type(task.status) is not AnnotationStatus \
+                or type(task.priority) is not AnnotationPriority \
+                or type(task.annotations) is not list \
+                or type(task.metadata) is not dict \
+                or type(task.item_data) is not dict:
+            return None
+        return task
+
+    def _live_task(self, task_id: Any) -> Optional[AnnotationTask]:
+        from src.common.evaluator_value import lookup_id
+        key = lookup_id(task_id)
+        if key is None or type(self._tasks) is not dict:
+            return None
+        return self._task_or_none(self._tasks.get(key))
+
+    def _live_annotator(self, annotator_id: Any) -> Optional[AnnotatorProfile]:
+        from src.common.evaluator_value import lookup_id
+        key = lookup_id(annotator_id)
+        if key is None or type(self._annotators) is not dict:
+            return None
+        return self._profile_or_none(self._annotators.get(key))
+
+    def _judged_tasks(self) -> List[AnnotationTask]:
+        if type(self._tasks) is not dict:
+            return []
+        return [t for t in (self._task_or_none(v)
+                            for v in list(self._tasks.values()))
+                if t is not None]
+
+    # -- annotators ----------------------------------------------------
     def register_annotator(self, profile: AnnotatorProfile) -> None:
-        """Register an annotator.
-
-        Args:
-            profile: Annotator profile
-        """
-        self._annotators[profile.annotator_id] = profile
+        judged = self._profile_or_none(profile)
+        if judged is None:
+            raise ValueError("invalid annotator profile")
+        if judged.annotator_id not in self._annotators:
+            self._annotators[judged.annotator_id] = judged
 
     def get_annotator(self, annotator_id: str) -> Optional[AnnotatorProfile]:
-        """Get an annotator profile.
-
-        Args:
-            annotator_id: Annotator identifier
-
-        Returns:
-            Profile if found, None otherwise
-        """
-        return self._annotators.get(annotator_id)
+        found = self._live_annotator(annotator_id)
+        return self._profile_or_none(found) if found else None
 
     def list_annotators(self) -> List[AnnotatorProfile]:
-        """List all annotators.
+        if type(self._annotators) is not dict:
+            return []
+        return [p for p in (self._profile_or_none(v)
+                            for v in list(self._annotators.values()))
+                if p is not None]
 
-        Returns:
-            List of annotator profiles
-        """
-        return list(self._annotators.values())
-
-    # ------------------------------------------------------------------
-    # Guidelines management
-    # ------------------------------------------------------------------
-
+    # -- guidelines ------------------------------------------------------
     def add_guidelines(self, guidelines: AnnotationGuidelines) -> None:
-        """Add annotation guidelines.
-
-        Args:
-            guidelines: Guidelines document
-        """
-        self._guidelines[guidelines.guideline_id] = guidelines
+        from src.common.evaluator_value import (
+            clean_item_data, judged_criteria, judged_id, judged_text)
+        if type(guidelines) is not AnnotationGuidelines:
+            raise ValueError("invalid guidelines")
+        gid = judged_id(guidelines.guideline_id)
+        title = judged_text(guidelines.title, 512)
+        content = judged_text(guidelines.content, 100000)
+        version = judged_text(guidelines.version, 64)
+        criteria = judged_criteria(guidelines.criteria) \
+            if guidelines.criteria else []
+        examples = guidelines.examples
+        if None in (gid, title, content, version) or criteria is None \
+                or type(examples) not in (list, tuple) \
+                or len(examples) > 128:
+            raise ValueError("invalid guidelines")
+        cleaned = []
+        for example in examples:
+            row = clean_item_data(example)
+            if row is None:
+                raise ValueError("invalid guidelines")
+            cleaned.append(row)
+        if gid not in self._guidelines:
+            self._guidelines[gid] = AnnotationGuidelines(
+                guideline_id=gid, title=title, content=content,
+                criteria=criteria, examples=cleaned, version=version,
+                created_at=judged_text(guidelines.created_at, 128) or "",
+                updated_at=judged_text(guidelines.updated_at, 128) or "")
 
     def get_guidelines(self, guideline_id: str) -> Optional[AnnotationGuidelines]:
-        """Get guidelines by ID.
+        from src.common.evaluator_value import lookup_id
+        key = lookup_id(guideline_id)
+        if key is None or type(self._guidelines) is not dict:
+            return None
+        found = self._guidelines.get(key)
+        return found if type(found) is AnnotationGuidelines else None
 
-        Args:
-            guideline_id: Guideline identifier
-
-        Returns:
-            Guidelines if found, None otherwise
-        """
-        return self._guidelines.get(guideline_id)
-
-    # ------------------------------------------------------------------
-    # Task management
-    # ------------------------------------------------------------------
-
+    # -- tasks -----------------------------------------------------------
     def create_task(
-        self,
-        item_id: str,
-        item_data: Dict[str, Any],
-        *,
-        criteria: List[str],
-        evaluation_id: str = "",
+        self, item_id: str, item_data: Dict[str, Any], *,
+        criteria: List[str], evaluation_id: str = "",
         priority: AnnotationPriority = AnnotationPriority.MEDIUM,
     ) -> AnnotationTask:
-        """Create a new annotation task.
-
-        Args:
-            item_id: Item identifier
-            item_data: Data for the item
-            criteria: List of evaluation criteria
-            evaluation_id: Parent evaluation ID
-            priority: Task priority
-
-        Returns:
-            Created annotation task
-        """
+        from src.common.evaluator_value import (
+            clean_item_data, judged_criteria, judged_id)
+        judged_item = judged_id(item_id)
+        cleaned = clean_item_data(item_data)
+        judged_crit = judged_criteria(criteria)
+        judged_eval = judged_id(evaluation_id) if evaluation_id else ""
+        if judged_item is None or cleaned is None or judged_crit is None \
+                or judged_eval is None \
+                or type(priority) is not AnnotationPriority:
+            raise ValueError("invalid annotation task")
         task = AnnotationTask(
-            evaluation_id=evaluation_id,
-            item_id=item_id,
-            item_data=item_data,
-            criteria=criteria,
-            priority=priority,
-        )
+            evaluation_id=judged_eval, item_id=judged_item,
+            item_data=cleaned, criteria=judged_crit, priority=priority)
         self._tasks[task.task_id] = task
         return task
 
     def create_tasks(
-        self,
-        items: List[Dict[str, Any]],
-        *,
-        criteria: List[str],
-        evaluation_id: str = "",
-        item_id_key: str = "id",
+        self, items: List[Dict[str, Any]], *, criteria: List[str],
+        evaluation_id: str = "", item_id_key: str = "id",
     ) -> List[AnnotationTask]:
-        """Create multiple annotation tasks.
-
-        Args:
-            items: List of items to annotate
-            criteria: Evaluation criteria
-            evaluation_id: Parent evaluation ID
-            item_id_key: Key to use for item ID
-
-        Returns:
-            List of created tasks
-        """
+        from src.common.evaluator_value import judged_id
+        if type(items) not in (list, tuple) or len(items) > 10000 \
+                or judged_id(item_id_key) is None:
+            raise ValueError("invalid annotation tasks")
         tasks = []
         for item in items:
-            item_id = str(item.get(item_id_key, str(uuid4())))
-            task = self.create_task(
-                item_id=item_id,
-                item_data=item,
-                criteria=criteria,
-                evaluation_id=evaluation_id,
-            )
-            tasks.append(task)
+            if type(item) is not dict:
+                continue
+            raw_id = item.get(item_id_key)
+            item_id = judged_id(raw_id) if raw_id is not None \
+                else str(uuid4())
+            if item_id is None:
+                continue
+            tasks.append(self.create_task(
+                item_id=item_id, item_data=item, criteria=criteria,
+                evaluation_id=evaluation_id))
         return tasks
 
     def assign_task(
         self, task_id: str, annotator_id: str
     ) -> Optional[AnnotationTask]:
-        """Assign a task to an annotator.
-
-        Args:
-            task_id: Task identifier
-            annotator_id: Annotator identifier
-
-        Returns:
-            Updated task if successful, None otherwise
-        """
-        task = self._tasks.get(task_id)
-        annotator = self._annotators.get(annotator_id)
-
-        if not task or not annotator:
+        task = self._live_task(task_id)
+        annotator = self._live_annotator(annotator_id)
+        if task is None or annotator is None \
+                or annotator.status != "active":
             return None
-
-        task.assigned_to = annotator_id
-        task.status = AnnotationStatus.ASSIGNED
-        annotator.tasks_assigned += 1
-
+        assignees = task.metadata.get("assignees")
+        if type(assignees) is not list:
+            assignees = []
+            task.metadata["assignees"] = assignees
+        if annotator.annotator_id not in assignees:
+            assignees.append(annotator.annotator_id)
+            stored = self._annotators[annotator.annotator_id]
+            stored.tasks_assigned += 1
+        task.assigned_to = annotator.annotator_id
+        if task.status == AnnotationStatus.PENDING:
+            task.status = AnnotationStatus.ASSIGNED
         return task
 
     def assign_tasks_auto(
-        self,
-        task_ids: List[str],
-        *,
-        num_annotators_per_task: int = 2,
+        self, task_ids: List[str], *, num_annotators_per_task: int = 2,
     ) -> Dict[str, List[str]]:
-        """Auto-assign tasks to annotators.
-
-        Distributes tasks evenly across active annotators.
-
-        Args:
-            task_ids: List of task IDs to assign
-            num_annotators_per_task: Number of annotators per task
-
-        Returns:
-            Dictionary of task_id -> list of assigned annotator_ids
-        """
-        active_annotators = [
-            a.annotator_id
-            for a in self._annotators.values()
-            if a.status == "active"
-        ]
-
-        if not active_annotators:
+        from src.common.evaluator_value import lookup_id, positive_count
+        count = positive_count(num_annotators_per_task)
+        if count is None or type(task_ids) not in (list, tuple) \
+                or len(task_ids) > 10000:
             return {}
-
+        active = [a.annotator_id for a in self.list_annotators()
+                  if a.status == "active"]
+        if not active:
+            return {}
         assignments: Dict[str, List[str]] = {}
-        annotator_idx = 0
-
-        for task_id in task_ids:
-            task_assignments = []
-            for _ in range(min(num_annotators_per_task, len(active_annotators))):
-                annotator_id = active_annotators[
-                    annotator_idx % len(active_annotators)
-                ]
-                task_assignments.append(annotator_id)
-                self.assign_task(task_id, annotator_id)
-                annotator_idx += 1
-            assignments[task_id] = task_assignments
-
+        idx = 0
+        for raw_id in task_ids:
+            task_id = lookup_id(raw_id)
+            if task_id is None or self._live_task(task_id) is None:
+                continue
+            chosen = []
+            for _ in range(min(count, len(active))):
+                annotator_id = active[idx % len(active)]
+                idx += 1
+                if self.assign_task(task_id, annotator_id) is not None:
+                    chosen.append(annotator_id)
+            assignments[task_id] = chosen
         return assignments
 
-    # ------------------------------------------------------------------
-    # Annotation submission
-    # ------------------------------------------------------------------
-
+    # -- submission --------------------------------------------------------
     def submit_annotation(
-        self,
-        task_id: str,
-        annotator_id: str,
-        ratings: Dict[str, float],
-        *,
-        comments: str = "",
+        self, task_id: str, annotator_id: str,
+        ratings: Dict[str, float], *, comments: str = "",
         flags: Optional[List[str]] = None,
         time_spent_seconds: float = 0.0,
     ) -> Optional[Annotation]:
-        """Submit an annotation for a task.
-
-        Args:
-            task_id: Task identifier
-            annotator_id: Annotator identifier
-            ratings: Dictionary of criterion -> rating
-            comments: Free-text comments
-            flags: List of flagged issues
-            time_spent_seconds: Time spent
-
-        Returns:
-            Created annotation if successful, None otherwise
-        """
-        task = self._tasks.get(task_id)
-        if not task:
+        from src.common.evaluator_value import (
+            judged_criteria, judged_ratings, judged_text, nonneg_number)
+        task = self._live_task(task_id)
+        annotator = self._live_annotator(annotator_id)
+        judged = judged_ratings(ratings)
+        judged_comments = judged_text(comments)
+        judged_flags = judged_criteria(flags) if flags else []
+        judged_time = nonneg_number(time_spent_seconds)
+        if task is None or annotator is None or judged is None \
+                or judged_comments is None or judged_flags is None \
+                or judged_time is None:
             return None
-
+        if not set(judged) <= set(task.criteria):
+            return None
+        from src.common.evaluator_value import annotation_row_or_none
+        for row in task.annotations:
+            existing = annotation_row_or_none(row)
+            if existing and existing["annotator_id"] == annotator.annotator_id:
+                return None
         annotation = Annotation(
-            task_id=task_id,
-            annotator_id=annotator_id,
-            ratings=dict(ratings),
-            comments=comments,
-            flags=flags or [],
-            time_spent_seconds=time_spent_seconds,
-        )
-
-        task.annotations.append(
-            {
-                "annotation_id": annotation.annotation_id,
-                "annotator_id": annotator_id,
-                "ratings": dict(ratings),
-                "comments": comments,
-                "flags": flags or [],
-                "time_spent_seconds": time_spent_seconds,
-                "submitted_at": annotation.submitted_at,
-            }
-        )
-
-        # Update task status
-        if task.status in (AnnotationStatus.ASSIGNED, AnnotationStatus.IN_PROGRESS):
+            task_id=task.task_id, annotator_id=annotator.annotator_id,
+            ratings=dict(judged), comments=judged_comments,
+            flags=list(judged_flags), time_spent_seconds=judged_time)
+        task.annotations.append({
+            "annotation_id": annotation.annotation_id,
+            "annotator_id": annotator.annotator_id,
+            "ratings": dict(judged), "comments": judged_comments,
+            "flags": list(judged_flags),
+            "time_spent_seconds": judged_time,
+            "submitted_at": annotation.submitted_at,
+        })
+        if task.status in (AnnotationStatus.PENDING,
+                           AnnotationStatus.ASSIGNED,
+                           AnnotationStatus.IN_PROGRESS):
             task.status = AnnotationStatus.SUBMITTED
             task.submitted_at = datetime.now(timezone.utc).isoformat()
-
-        # Update annotator stats
-        annotator = self._annotators.get(annotator_id)
-        if annotator:
-            annotator.tasks_completed += 1
-            if annotator.tasks_completed == 1:
-                annotator.avg_time_per_task = time_spent_seconds
-            else:
-                annotator.avg_time_per_task = (
-                    annotator.avg_time_per_task * (annotator.tasks_completed - 1)
-                    + time_spent_seconds
-                ) / annotator.tasks_completed
-
+        stored = self._annotators[annotator.annotator_id]
+        stored.tasks_completed += 1
+        if stored.tasks_completed == 1:
+            stored.avg_time_per_task = judged_time
+        else:
+            stored.avg_time_per_task = (
+                stored.avg_time_per_task * (stored.tasks_completed - 1)
+                + judged_time) / stored.tasks_completed
         return annotation
 
-    # ------------------------------------------------------------------
-    # Quality control
-    # ------------------------------------------------------------------
-
+    # -- quality -----------------------------------------------------------
     def add_gold_standard(
-        self,
-        item_id: str,
-        gold_ratings: Dict[str, float],
-        *,
+        self, item_id: str, gold_ratings: Dict[str, float], *,
         explanation: str = "",
     ) -> None:
-        """Add a gold standard annotation for quality control.
+        from src.common.evaluator_value import (
+            judged_id, judged_ratings, judged_text)
+        judged_item = judged_id(item_id)
+        judged = judged_ratings(gold_ratings)
+        judged_expl = judged_text(explanation)
+        if judged_item is None or judged is None or judged_expl is None:
+            raise ValueError("invalid gold standard")
+        self._gold_standards[judged_item] = {
+            "ratings": judged, "explanation": judged_expl}
 
-        Args:
-            item_id: Item identifier
-            gold_ratings: Gold standard ratings
-            explanation: Explanation of the gold standard
-        """
-        self._gold_standards[item_id] = {
-            "ratings": gold_ratings,
-            "explanation": explanation,
-        }
-
-    def check_annotator_quality(
-        self, annotator_id: str
-    ) -> Dict[str, Any]:
-        """Check annotator quality against gold standards.
-
-        Args:
-            annotator_id: Annotator identifier
-
-        Returns:
-            Quality check results
-        """
-        gold_matches = 0
-        gold_total = 0
+    def check_annotator_quality(self, annotator_id: str) -> Dict[str, Any]:
+        from src.common.evaluator_value import (
+            annotation_row_or_none, judged_ratings, lookup_id)
+        key = lookup_id(annotator_id)
+        gold_matches = gold_total = 0
         total_deviation = 0.0
-
-        for task in self._tasks.values():
-            for ann in task.annotations:
-                if ann["annotator_id"] != annotator_id:
+        if key is not None and type(self._gold_standards) is dict:
+            for task in self._judged_tasks():
+                gold_row = self._gold_standards.get(task.item_id)
+                gold = judged_ratings(gold_row.get("ratings")) \
+                    if type(gold_row) is dict else None
+                if gold is None:
                     continue
-                if task.item_id in self._gold_standards:
+                for raw in task.annotations:
+                    row = annotation_row_or_none(raw)
+                    if row is None or row["annotator_id"] != key:
+                        continue
+                    deviations = [abs(row["ratings"][c] - v)
+                                  for c, v in gold.items()
+                                  if c in row["ratings"]]
+                    if not deviations:
+                        continue
                     gold_total += 1
-                    gold = self._gold_standards[task.item_id]["ratings"]
-                    # Compute average deviation across criteria
-                    deviations = []
-                    for criterion, gold_val in gold.items():
-                        ann_val = ann["ratings"].get(criterion, 0.0)
-                        deviations.append(abs(ann_val - gold_val))
-                    if deviations:
-                        avg_dev = sum(deviations) / len(deviations)
-                        total_deviation += avg_dev
-                        if avg_dev < 0.5:  # Within 0.5 points = match
-                            gold_matches += 1
-
-        accuracy = gold_matches / gold_total if gold_total > 0 else 0.0
-        avg_deviation = total_deviation / gold_total if gold_total > 0 else 0.0
-
+                    avg_dev = sum(deviations) / len(deviations)
+                    total_deviation += avg_dev
+                    if avg_dev < 0.5:
+                        gold_matches += 1
+        accuracy = gold_matches / gold_total if gold_total else 0.0
+        avg_deviation = total_deviation / gold_total if gold_total else 0.0
         return {
-            "annotator_id": annotator_id,
+            "annotator_id": key or "",
             "gold_standard_accuracy": accuracy,
             "avg_deviation": avg_deviation,
             "gold_items_evaluated": gold_total,
-            "quality_score": max(0.0, 1.0 - avg_deviation / 5.0),  # Assuming 0-5 scale
+            "quality_score": max(0.0, 1.0 - avg_deviation / 5.0),
         }
 
-    # ------------------------------------------------------------------
-    # Adjudication
-    # ------------------------------------------------------------------
-
-    def get_consensus(
-        self, task_id: str
-    ) -> Dict[str, Dict[str, Any]]:
-        """Get consensus annotations for a task.
-
-        Args:
-            task_id: Task identifier
-
-        Returns:
-            Dictionary of criterion -> consensus data
-        """
-        task = self._tasks.get(task_id)
-        if not task or not task.annotations:
+    # -- consensus / adjudication -------------------------------------------
+    def get_consensus(self, task_id: str) -> Dict[str, Dict[str, Any]]:
+        from src.common.evaluator_value import annotation_row_or_none
+        task = self._live_task(task_id)
+        if task is None:
             return {}
-
-        consensus: Dict[str, Dict[str, Any]] = {}
-
-        # Group ratings by criterion
         criterion_values: Dict[str, List[float]] = defaultdict(list)
-        for ann in task.annotations:
-            for criterion, rating in ann["ratings"].items():
+        for raw in task.annotations:
+            row = annotation_row_or_none(raw)
+            if row is None:
+                continue
+            for criterion, rating in row["ratings"].items():
                 criterion_values[criterion].append(rating)
-
-        # Compute consensus for each criterion
+        consensus: Dict[str, Dict[str, Any]] = {}
         for criterion, values in criterion_values.items():
             mean_val, std_val = mean_aggregation(values)
             consensus[criterion] = {
-                "mean": mean_val,
-                "std_dev": std_val,
+                "mean": mean_val, "std_dev": std_val,
                 "num_annotations": len(values),
-                "agreement": max(0.0, 1.0 - std_val / 5.0),  # Normalized agreement
-                "values": values,
+                "agreement": max(0.0, 1.0 - std_val / 5.0),
+                "values": list(values),
             }
-
         return consensus
 
     def get_disagreements(
-        self,
-        *,
-        threshold: float = 1.0,
+        self, *, threshold: float = 1.0,
     ) -> List[Dict[str, Any]]:
-        """Find tasks with high annotator disagreement.
-
-        Args:
-            threshold: Std dev threshold for flagging disagreement
-
-        Returns:
-            List of tasks with high disagreement
-        """
+        from src.common.evaluator_value import (
+            annotation_row_or_none, nonneg_number)
+        judged = nonneg_number(threshold)
+        if judged is None:
+            return []
         disagreements = []
-
-        for task_id, task in self._tasks.items():
-            if len(task.annotations) < 2:
+        for task in self._judged_tasks():
+            rows = [r for r in (annotation_row_or_none(a)
+                                for a in task.annotations) if r]
+            if len(rows) < 2:
                 continue
-
-            consensus = self.get_consensus(task_id)
-            max_disagreement = 0.0
-            for criterion, data in consensus.items():
-                if data["std_dev"] > max_disagreement:
-                    max_disagreement = data["std_dev"]
-
-            if max_disagreement >= threshold:
-                disagreements.append(
-                    {
-                        "task_id": task_id,
-                        "item_id": task.item_id,
-                        "max_disagreement": max_disagreement,
-                        "num_annotations": len(task.annotations),
-                        "consensus": consensus,
-                    }
-                )
-
-        disagreements.sort(key=lambda x: x["max_disagreement"], reverse=True)
+            consensus = self.get_consensus(task.task_id)
+            max_disagreement = max(
+                (d["std_dev"] for d in consensus.values()), default=0.0)
+            if max_disagreement >= judged:
+                disagreements.append({
+                    "task_id": task.task_id, "item_id": task.item_id,
+                    "max_disagreement": max_disagreement,
+                    "num_annotations": len(rows),
+                    "consensus": consensus,
+                })
+        disagreements.sort(key=lambda x: x["max_disagreement"],
+                           reverse=True)
         return disagreements
 
     def adjudicate(
-        self,
-        task_id: str,
-        final_ratings: Dict[str, float],
-        *,
-        adjudicator_id: str,
-        comments: str = "",
+        self, task_id: str, final_ratings: Dict[str, float], *,
+        adjudicator_id: str, comments: str = "",
     ) -> Optional[AnnotationTask]:
-        """Adjudicate a task with final ratings.
-
-        Args:
-            task_id: Task identifier
-            final_ratings: Final adjudicated ratings
-            adjudicator_id: Adjudicator identifier
-            comments: Adjudication comments
-
-        Returns:
-            Updated task if successful, None otherwise
-        """
-        task = self._tasks.get(task_id)
-        if not task:
+        from src.common.evaluator_value import (
+            judged_id, judged_ratings, judged_text)
+        task = self._live_task(task_id)
+        judged = judged_ratings(final_ratings)
+        adjudicator = judged_id(adjudicator_id)
+        judged_comments = judged_text(comments)
+        if task is None or judged is None or adjudicator is None \
+                or judged_comments is None \
+                or not set(judged) <= set(task.criteria):
             return None
-
         task.status = AnnotationStatus.ADJUDICATED
         task.metadata["adjudication"] = {
-            "final_ratings": final_ratings,
-            "adjudicator_id": adjudicator_id,
-            "comments": comments,
+            "final_ratings": judged, "adjudicator_id": adjudicator,
+            "comments": judged_comments,
             "adjudicated_at": datetime.now(timezone.utc).isoformat(),
         }
-
         return task
 
-    # ------------------------------------------------------------------
-    # Agreement computation
-    # ------------------------------------------------------------------
-
     def compute_inter_annotator_agreement(
-        self,
-        *,
-        criterion: Optional[str] = None,
+        self, *, criterion: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Compute inter-annotator agreement across all tasks.
-
-        Args:
-            criterion: Specific criterion to evaluate (None for all)
-
-        Returns:
-            Agreement statistics
-        """
-        # Collect annotations per task per criterion
-        task_criterion_annotations: Dict[str, Dict[str, List[float]]] = defaultdict(
-            lambda: defaultdict(list)
-        )
-
-        for task_id, task in self._tasks.items():
-            for ann in task.annotations:
-                for crit, rating in ann["ratings"].items():
-                    if criterion and crit != criterion:
+        from src.common.evaluator_value import (
+            annotation_row_or_none, judged_id)
+        judged_crit = judged_id(criterion) if criterion is not None else None
+        if criterion is not None and judged_crit is None:
+            return {}
+        per_criterion: Dict[str, List[List[float]]] = defaultdict(list)
+        for task in self._judged_tasks():
+            by_crit: Dict[str, List[float]] = defaultdict(list)
+            for raw in task.annotations:
+                row = annotation_row_or_none(raw)
+                if row is None:
+                    continue
+                for crit, rating in row["ratings"].items():
+                    if judged_crit and crit != judged_crit:
                         continue
-                    task_criterion_annotations[task_id][crit].append(rating)
-
-        # Compute agreement for each criterion
+                    by_crit[crit].append(rating)
+            for crit, values in by_crit.items():
+                if len(values) >= 2:
+                    per_criterion[crit].append(values)
         results: Dict[str, Any] = {}
-
-        for crit in set(
-            c
-            for task_data in task_criterion_annotations.values()
-            for c in task_data.keys()
-        ):
-            # Collect all annotations for this criterion
-            all_annotations: List[List[float]] = []
-            for task_data in task_criterion_annotations.values():
-                if crit in task_data and len(task_data[crit]) >= 2:
-                    all_annotations.append(task_data[crit])
-
-            if not all_annotations:
-                continue
-
-            # For numerical ratings, compute Krippendorff's alpha
-            # Convert to the expected format
-            data_matrix = []
-            for annotation_row in all_annotations:
-                data_matrix.append(annotation_row)
-
-            alpha = krippendorffs_alpha([
-                [v if i < len(row) else None for i, v in enumerate(row)]
-                for row in data_matrix
-            ])
-
-            # Also compute average pairwise agreement
-            pairwise_agreements = []
-            for annotation_row in all_annotations:
-                if len(annotation_row) >= 2:
-                    # Use mean absolute deviation as inverse agreement
-                    mean_val = sum(annotation_row) / len(annotation_row)
-                    mad = sum(abs(v - mean_val) for v in annotation_row) / len(annotation_row)
-                    agreement = max(0.0, 1.0 - mad / 5.0)
-                    pairwise_agreements.append(agreement)
-
+        for crit, rows in per_criterion.items():
+            alpha = krippendorffs_alpha(rows)
+            pairwise = []
+            for row in rows:
+                mean_val = sum(row) / len(row)
+                mad = sum(abs(v - mean_val) for v in row) / len(row)
+                pairwise.append(max(0.0, 1.0 - mad / 5.0))
             results[crit] = {
                 "krippendorffs_alpha": alpha,
-                "avg_agreement": (
-                    sum(pairwise_agreements) / len(pairwise_agreements)
-                    if pairwise_agreements
-                    else 0.0
-                ),
-                "num_tasks": len(all_annotations),
+                "avg_agreement": sum(pairwise) / len(pairwise)
+                if pairwise else 0.0,
+                "num_tasks": len(rows),
             }
-
         return results
 
-    # ------------------------------------------------------------------
-    # Statistics
-    # ------------------------------------------------------------------
-
     def get_stats(self) -> Dict[str, Any]:
-        """Get manager statistics.
-
-        Returns:
-            Dictionary of statistics
-        """
-        status_counts = Counter(task.status.value for task in self._tasks.values())
-
+        tasks = self._judged_tasks()
+        annotators = self.list_annotators()
+        status_counts = Counter(task.status.value for task in tasks)
         return {
-            "total_tasks": len(self._tasks),
+            "total_tasks": len(tasks),
             "tasks_by_status": dict(status_counts),
-            "total_annotators": len(self._annotators),
+            "total_annotators": len(annotators),
             "active_annotators": sum(
-                1 for a in self._annotators.values() if a.status == "active"
-            ),
-            "gold_standards": len(self._gold_standards),
-            "guidelines": len(self._guidelines),
+                1 for a in annotators if a.status == "active"),
+            "gold_standards": len(self._gold_standards)
+            if type(self._gold_standards) is dict else 0,
+            "guidelines": len(self._guidelines)
+            if type(self._guidelines) is dict else 0,
         }
 
     def __repr__(self) -> str:
-        return (
-            f"HumanEvaluationManager(tasks={len(self._tasks)}, "
-            f"annotators={len(self._annotators)})"
-        )
+        return (f"HumanEvaluationManager(tasks={len(self._judged_tasks())}, "
+                f"annotators={len(self.list_annotators())})")
