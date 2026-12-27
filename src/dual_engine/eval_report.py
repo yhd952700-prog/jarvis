@@ -47,6 +47,14 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.quality_value import (
+    error_parts,
+    method_or_none,
+    outcome_or_none,
+    params_or_none,
+    space_or_none,
+)
+
 from .computer import (
     ComputerContractError,
     SidecarUnavailableError,
@@ -82,9 +90,15 @@ class EvalReportRefusalError(EvalReportContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: explicit space, else global bucket.
+
+    Garbage space shapes fail closed (quality_value): a container
+    never repr-rides into the envelope and never widens to global.
+    """
+    space = space_or_none(space_id, GLOBAL_SPACE)
+    if space is None:
+        raise EvalReportContractError("invalid eval report space")
+    return space
 
 
 def build_request(
@@ -93,27 +107,27 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
-        raise EvalReportContractError(
-            f"unknown eval report method: {method}")
+    judged = method_or_none(method, METHODS)
+    judged_params = params_or_none(params)
+    if judged is None or judged_params is None:
+        raise EvalReportContractError("unknown eval report method or params")
     return {
-        "method": method,
+        "method": judged,
         "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
-        return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "eval report core refused")
-    reason = error.get("reason")
-    if name == "EvalReportCoreError" and isinstance(reason, str) and reason:
+    parts = error_parts(response)
+    if parts is None:
+        if isinstance(response, Mapping) and response.get("ok") is True:
+            return response.get("result")
+        raise EvalReportContractError("invalid eval report response")
+    name, message, reason, _params = parts
+    if name == "EvalReportCoreError" and reason:
         raise EvalReportRefusalError(reason, message)
     raise EvalReportContractError(f"{name}: {message}")
-
 
 class EvalReportClient:
     """Typed-ish facade over the contract; every call is one dispatch."""
@@ -144,7 +158,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        space_id = space_or_none(
+            request.get("space_id")
+            if isinstance(request, Mapping) else None,
+            "") or ""
         if not space_id:
             raise SidecarUnavailableError(
                 "eval report op has no IPC envelope without a Space"
@@ -169,7 +186,13 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 f"eval report sidecar unavailable: {message}") from exc
-        return {"ok": True, "result": outcome["outcome"]}
+        judged = outcome_or_none(outcome)
+        if judged is None and not (
+                isinstance(outcome, Mapping)
+                and outcome.get("outcome") is None):
+            raise SidecarUnavailableError(
+                "eval report sidecar returned invalid outcome")
+        return {"ok": True, "result": judged}
 
     return transport
 

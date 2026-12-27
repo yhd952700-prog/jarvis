@@ -647,9 +647,11 @@ def _quality_for(
         return base
 
     pattern = f"{like_escape(name)}-a%"
-    ids = [str(i).strip() for i in (stable_id, *(agent_ids or ()))
-           if str(i or "").strip()]
-    ids = list(dict.fromkeys(ids))
+    # Bare-string agent_ids is ONE id, never widened to characters;
+    # container ids never repr-match (quality_value).
+    from src.common.quality_value import employee_ids
+
+    ids = employee_ids(stable_id, agent_ids)
     id_clause = ""
     id_params: List[Any] = []
     if ids:
@@ -703,12 +705,13 @@ def _quality_for(
     # detail_json 原文不进 IPC。核心不可用 fail-closed
     # 上抛，不编造质量结论；台账缺失/查询失败的 fail-soft
     # 空面在上方返回，不调核心。
+    from src.common.quality_value import identity_text as _status_text
     from src.dual_engine import employee_quality as contract
 
     verdict = contract.judge_or_python_error("quality", {
         "rows": [
             {
-                "status": str(row["status"] or ""),
+                "status": _status_text(row["status"]),
                 "attempt": contract.attempt_fact(row["attempt_count"]),
                 "created": contract.stamp_fact(row["created_at"]),
                 "started": contract.stamp_fact(row["started_at"]),
@@ -722,46 +725,68 @@ def _quality_for(
         ],
         "retry_count": len(retry_rows),
     })
-    last_task = verdict["last_task_at"]
+    # Tampered verdict shapes fail closed, never crash raw or
+    # fabricate counts (quality_value).
+    from collections.abc import Mapping as _Mapping
+
+    from src.common.quality_value import (
+        identity_text as _identity_text,
+        verdict_int as _verdict_int,
+        verdict_rate as _verdict_rate,
+    )
+
+    if not isinstance(verdict, _Mapping):
+        raise ValueError("quality verdict shape invalid")
+    last_task = verdict.get("last_task_at")
+    if not isinstance(last_task, _Mapping):
+        raise ValueError("quality verdict shape invalid")
+    status_counts = {}
+    raw_counts = verdict.get("status_counts")
+    if not isinstance(raw_counts, list):
+        raise ValueError("quality verdict shape invalid")
+    for entry in raw_counts:
+        if not isinstance(entry, _Mapping):
+            raise ValueError("quality verdict shape invalid")
+        status_counts[_identity_text(entry.get("status"))] = \
+            _verdict_int(entry.get("count"))
+    raw_notes = verdict.get("notes")
+    if not isinstance(raw_notes, list):
+        raise ValueError("quality verdict shape invalid")
+    last_value = _verdict_rate(last_task.get("value")) \
+        if last_task.get("present") is True else None
     base.update(
         {
-            "available": verdict["available"],
-            "sample": verdict["sample"],
-            "status_counts": {
-                entry["status"]: entry["count"]
-                for entry in verdict["status_counts"]
-            },
-            "completed": verdict["completed"],
-            "failed": verdict["failed"],
-            "cancelled": verdict["cancelled"],
-            "in_progress": verdict["in_progress"],
-            "terminal": verdict["terminal"],
-            "completion_rate": (
-                float(verdict["completion_rate"])
-                if verdict["completion_rate"] is not None else None
-            ),
-            "failure_rate": (
-                float(verdict["failure_rate"])
-                if verdict["failure_rate"] is not None else None
-            ),
-            "avg_duration_seconds": (
-                float(verdict["avg_duration_seconds"])
-                if verdict["avg_duration_seconds"] is not None else None
-            ),
-            "duration_sample": verdict["duration_sample"],
-            "duration_missing": verdict["duration_missing"],
-            "manual_rework_count": verdict["manual_rework_count"],
-            "manual_retry_count": verdict["manual_retry_count"],
-            "takeover_count": verdict["takeover_count"],
-            "handed_off_count": verdict["handed_off_count"],
-            "auto_retry_attempts": int(verdict["auto_retry_attempts"]),
+            "available": verdict.get("available") is True,
+            "sample": _verdict_int(verdict.get("sample")),
+            "status_counts": status_counts,
+            "completed": _verdict_int(verdict.get("completed")),
+            "failed": _verdict_int(verdict.get("failed")),
+            "cancelled": _verdict_int(verdict.get("cancelled")),
+            "in_progress": _verdict_int(verdict.get("in_progress")),
+            "terminal": _verdict_int(verdict.get("terminal")),
+            "completion_rate": _verdict_rate(
+                verdict.get("completion_rate")),
+            "failure_rate": _verdict_rate(verdict.get("failure_rate")),
+            "avg_duration_seconds": _verdict_rate(
+                verdict.get("avg_duration_seconds")),
+            "duration_sample": _verdict_int(
+                verdict.get("duration_sample")),
+            "duration_missing": _verdict_int(
+                verdict.get("duration_missing")),
+            "manual_rework_count": verdict.get("manual_rework_count"),
+            "manual_retry_count": verdict.get("manual_retry_count"),
+            "takeover_count": verdict.get("takeover_count"),
+            "handed_off_count": verdict.get("handed_off_count"),
+            "auto_retry_attempts": _verdict_int(
+                verdict.get("auto_retry_attempts")),
             "last_task_at": (
                 datetime.fromtimestamp(
-                    float(last_task["value"]), timezone.utc).isoformat()
-                if last_task["present"]
+                    last_value, timezone.utc).isoformat()
+                if last_value is not None
                 else None
             ),
-            "notes": list(verdict["notes"]),
+            "notes": [_identity_text(n) for n in raw_notes
+                      if _identity_text(n)],
         }
     )
     return base

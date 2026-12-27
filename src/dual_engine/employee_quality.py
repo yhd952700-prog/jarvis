@@ -56,6 +56,15 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.quality_value import (
+    error_parts,
+    method_or_none,
+    outcome_or_none,
+    identity_text,
+    params_or_none,
+    space_or_none,
+)
+
 from .computer import (
     ComputerContractError,
     SidecarUnavailableError,
@@ -93,9 +102,15 @@ class EmployeeQualityRefusalError(EmployeeQualityContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: explicit space, else global bucket.
+
+    Garbage space shapes fail closed (quality_value): a container
+    never repr-rides into the envelope and never widens to global.
+    """
+    space = space_or_none(space_id, GLOBAL_SPACE)
+    if space is None:
+        raise EmployeeQualityContractError("invalid employee quality space")
+    return space
 
 
 def build_request(
@@ -104,28 +119,27 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
-        raise EmployeeQualityContractError(
-            f"unknown employee quality method: {method}")
+    judged = method_or_none(method, METHODS)
+    judged_params = params_or_none(params)
+    if judged is None or judged_params is None:
+        raise EmployeeQualityContractError("unknown employee quality method or params")
     return {
-        "method": method,
+        "method": judged,
         "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
-        return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "employee quality core refused")
-    reason = error.get("reason")
-    if name == "EmployeeQualityCoreError" \
-            and isinstance(reason, str) and reason:
-        raise EmployeeQualityRefusalError(reason, message, error.get("params"))
+    parts = error_parts(response)
+    if parts is None:
+        if isinstance(response, Mapping) and response.get("ok") is True:
+            return response.get("result")
+        raise EmployeeQualityContractError("invalid employee quality response")
+    name, message, reason, params = parts
+    if name == "EmployeeQualityCoreError" and reason:
+        raise EmployeeQualityRefusalError(reason, message, params)
     raise EmployeeQualityContractError(f"{name}: {message}")
-
 
 class EmployeeQualityClient:
     """Typed-ish facade over the contract; every call is one dispatch."""
@@ -158,7 +172,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        space_id = space_or_none(
+            request.get("space_id")
+            if isinstance(request, Mapping) else None,
+            "") or ""
         if not space_id:
             raise SidecarUnavailableError(
                 "employee quality op has no IPC envelope "
@@ -187,7 +204,13 @@ def sidecar_transport(sidecar: Any) -> Transport:
             raise SidecarUnavailableError(
                 "employee quality sidecar unavailable: "
                 f"{message}") from exc
-        return {"ok": True, "result": outcome["outcome"]}
+        judged = outcome_or_none(outcome)
+        if judged is None and not (
+                isinstance(outcome, Mapping)
+                and outcome.get("outcome") is None):
+            raise SidecarUnavailableError(
+                "employee quality sidecar returned invalid outcome")
+        return {"ok": True, "result": judged}
 
     return transport
 
@@ -298,8 +321,12 @@ def judge(
 ) -> dict[str, Any]:
     """One judgement call to the TS core. Fail closed;
     no verdict is fabricated locally."""
+    judged_params = params_or_none(params)
+    if judged_params is None:
+        raise EmployeeQualityContractError(
+            "unknown employee quality method or params")
     return default_client().call(
-        method, envelope_space_id(space_id), dict(params or {}))
+        method, envelope_space_id(space_id), judged_params)
 
 
 def _error_fact(exc: Exception) -> dict[str, Any]:
@@ -350,14 +377,18 @@ def takeover_fact(detail_json: Any, name: str) -> dict[str, Any]:
         detail = json.loads(detail_json or "{}")
     except (TypeError, ValueError):
         return {"kind": "skip"}
-    try:
-        previous = (detail or {}).get("previous_assignee") or {}
-        prev_name = str(previous.get("name") or "").strip()
-        prev_id = str(previous.get("id") or "").strip()
-    except Exception as exc:  # attribute outcome fact
-        return _error_fact(exc)
+    if not isinstance(detail, Mapping):
+        return {"kind": "skip"}
+    previous = detail.get("previous_assignee")
+    if not isinstance(previous, Mapping):
+        return {"kind": "match", "matched": False}
+    # Container name/id never match by repr (quality_value).
+    prev_name = identity_text(previous.get("name"))
+    prev_id = identity_text(previous.get("id"))
+    judged_name = identity_text(name)
     return {"kind": "match",
-            "matched": prev_name == name or prev_id == name}
+            "matched": bool(judged_name) and (
+                prev_name == judged_name or prev_id == judged_name)}
 
 
 _PYTHON_ERROR_TYPES = {

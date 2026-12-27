@@ -24,12 +24,19 @@ we emit a plain metric dict plus markdown. See
 """
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from src._time import utc_now
+from src.common.quality_value import (
+    MAX_LIMIT,
+    MAX_TOP_N,
+    bounded_count,
+    finite_metric,
+    markdown_line,
+    score_or_raise,
+)
 from src.kernels.evaluation import (
     EvaluationOutcome,
     EvaluationResult,
@@ -86,14 +93,32 @@ class EvaluationReport:
 
 
 def _encode(values: List[Any]) -> tuple[Dict[Any, int], List[Any]]:
-    """Identity-encode values to codes in first-appearance order."""
+    """Identity-encode values to codes in first-appearance order.
+
+    Unhashable garbage values get their own code by identity and
+    decode back as-is; they never crash the report or repr-ride.
+    """
     codes: Dict[Any, int] = {}
     decoded: List[Any] = []
     for value in values:
-        if value not in codes:
-            codes[value] = len(decoded)
+        try:
+            key = ("v", value)
+            hash(key)
+        except TypeError:
+            key = ("id", id(value))
+        if key not in codes:
+            codes[key] = len(decoded)
             decoded.append(value)
     return codes, decoded
+
+
+def _code(codes: Dict[Any, int], value: Any) -> int:
+    try:
+        key = ("v", value)
+        hash(key)
+    except TypeError:
+        key = ("id", id(value))
+    return codes[key]
 
 
 def build_evaluation_report(
@@ -110,42 +135,47 @@ def build_evaluation_report(
         default_client,
     )
 
-    if isinstance(top_n, bool):
-        top_n = int(top_n)
-    elif not isinstance(top_n, int):
-        raise TypeError("top_n must be an integer")
+    if not isinstance(results, (list, tuple)):
+        raise TypeError("results must be a list")
+    results = list(results)
+    top_n = bounded_count(top_n, maximum=MAX_TOP_N, name="top_n")
     since_dt, until_dt = _as_dt(since), _as_dt(until)
 
     outcome_codes, outcome_values = _encode(
-        [r.outcome.value for r in results])
+        [getattr(r.outcome, "value", None) if isinstance(
+        getattr(r.outcome, "value", None), str) else ""
+     for r in results])
     feedback_type_codes, feedback_type_values = _encode(
-        [getattr(r.feedback_type, "value", str(r.feedback_type))
-         for r in results])
+        [getattr(r.feedback_type, "value", None) if isinstance(
+        getattr(r.feedback_type, "value", None), str) else ""
+     for r in results])
     goal_codes, goal_values = _encode([r.goal_id for r in results])
     feedback_codes, feedback_values = _encode(
         [r.feedback for r in results])
 
     rows = []
     for r in results:
-        if not math.isfinite(float(r.overall_score)):
-            raise ValueError("score must be a finite number")
+        score = score_or_raise(r.overall_score)
         ts = _as_dt(getattr(r, "evaluated_at", None))
         rows.append({
-            "outcome": outcome_codes[r.outcome.value],
-            "score": float(r.overall_score),
-            "feedback": feedback_codes[r.feedback],
-            "feedback_type": feedback_type_codes[
-                getattr(r.feedback_type, "value", str(r.feedback_type))],
-            "goal": goal_codes[r.goal_id],
+            "outcome": _code(outcome_codes, getattr(
+                r.outcome, "value", None) if isinstance(
+                getattr(r.outcome, "value", None), str) else ""),
+            "score": score,
+            "feedback": _code(feedback_codes, r.feedback),
+            "feedback_type": _code(feedback_type_codes, getattr(
+                r.feedback_type, "value", None) if isinstance(
+                getattr(r.feedback_type, "value", None), str) else ""),
+            "goal": _code(goal_codes, r.goal_id),
             "ts": ts.timestamp() if ts is not None else None,
-            "replan": bool(r.replan_triggered),
-            "escalation": bool(r.escalation_required),
-            "human": bool(r.human_checkpoint),
+            "replan": r.replan_triggered is True,
+            "escalation": r.escalation_required is True,
+            "human": r.human_checkpoint is True,
         })
     params = {
         "rows": rows,
         "success_outcome": outcome_codes.get(
-            EvaluationOutcome.SUCCESS.value, -1),
+            ("v", EvaluationOutcome.SUCCESS.value), -1),
         "since": since_dt.timestamp() if since_dt is not None else None,
         "until": until_dt.timestamp() if until_dt is not None else None,
         "top_n": top_n,
@@ -200,7 +230,8 @@ def generate_report(
     top_n: int = 5,
 ) -> EvaluationReport:
     """Build a report from the (process-wide or injected) evaluator history."""
-    ev = evaluator or get_evaluator()
+    limit = bounded_count(limit, maximum=MAX_LIMIT, name="limit")
+    ev = evaluator if evaluator is not None else get_evaluator()
     results = ev.get_evaluation_history(limit=limit)
     return build_evaluation_report(results, since=since, until=until, top_n=top_n)
 
@@ -208,12 +239,13 @@ def generate_report(
 def to_metrics(report: EvaluationReport) -> Dict[str, float]:
     """Flatten a report into gauge-friendly metrics (Phase 7 wires these to Prometheus)."""
     return {
-        "evaluation_total": float(report.total),
-        "evaluation_success_rate": report.success_rate,
-        "evaluation_avg_score": report.avg_score,
-        "evaluation_replan_rate": report.replan_rate,
-        "evaluation_escalation_rate": report.escalation_rate,
-        "evaluation_human_checkpoint_rate": report.human_checkpoint_rate,
+        "evaluation_total": finite_metric(report.total),
+        "evaluation_success_rate": finite_metric(report.success_rate),
+        "evaluation_avg_score": finite_metric(report.avg_score),
+        "evaluation_replan_rate": finite_metric(report.replan_rate),
+        "evaluation_escalation_rate": finite_metric(report.escalation_rate),
+        "evaluation_human_checkpoint_rate": finite_metric(
+            report.human_checkpoint_rate),
     }
 
 
@@ -222,26 +254,29 @@ def render_report_markdown(report: EvaluationReport) -> str:
     lines = [
         "# Evaluation Report",
         "",
-        f"- generated_at: {report.generated_at}",
-        f"- window: {report.since or '(all)'} → {report.until or '(now)'}",
+        f"- generated_at: {markdown_line(report.generated_at)}",
+        f"- window: {markdown_line(report.since) or '(all)'}"
+        f" → {markdown_line(report.until) or '(now)'}",
         f"- total: {report.total}",
-        f"- success_rate: {report.success_rate:.1%}",
-        f"- avg_score: {report.avg_score:.3f}",
-        f"- replan_rate: {report.replan_rate:.1%}  escalation_rate: {report.escalation_rate:.1%}"
-        f"  human_checkpoint_rate: {report.human_checkpoint_rate:.1%}",
+        f"- success_rate: {finite_metric(report.success_rate):.1%}",
+        f"- avg_score: {finite_metric(report.avg_score):.3f}",
+        f"- replan_rate: {finite_metric(report.replan_rate):.1%}  escalation_rate: {finite_metric(report.escalation_rate):.1%}"
+        f"  human_checkpoint_rate: {finite_metric(report.human_checkpoint_rate):.1%}",
         f"- healthy: {report.is_healthy}",
         "",
         "## Outcomes",
     ]
     if report.outcome_distribution:
         for k, v in sorted(report.outcome_distribution.items()):
-            lines.append(f"- {k}: {v}")
+            lines.append(f"- {markdown_line(k)}: {finite_metric(v):.0f}")
     else:
         lines.append("- (none)")
     lines += ["", "## Top failures"]
     if report.top_failures:
         for f in report.top_failures:
-            lines.append(f"- [{f['count']}] {f['feedback']}")
+            lines.append(
+                f"- [{finite_metric(f.get('count')):.0f}] "
+                f"{markdown_line(f.get('feedback'))}")
     else:
         lines.append("- (none)")
     return "\n".join(lines)
