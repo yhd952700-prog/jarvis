@@ -2219,10 +2219,12 @@ class IdentityManager(Kernel):
         """校验激活码但不消费；失败计数落库（限次）。"""
         principal = normalize_principal(principal)
         key = f"activate:{principal}"
-        _accounts.limiter.check(
-            key, limit=_accounts.MAX_ACTIVATION_ATTEMPTS, window=3600
-        )
         with self._lock:
+            # Check inside the lock: outside, parallel guesses all
+            # passed the limiter before any registered (invite-c).
+            _accounts.limiter.check(
+                key, limit=_accounts.MAX_ACTIVATION_ATTEMPTS, window=3600
+            )
             node = self._accounts.get(principal)
             if (
                 node is None
@@ -2258,8 +2260,13 @@ class IdentityManager(Kernel):
                     activation_attempts=attempts + 1
                 )
                 self._accounts[principal] = updated
-                self._persist_account(updated)
+                persisted = self._persist_account(updated)
                 _accounts.limiter.register(key)
+                if not persisted:
+                    # Count kept in memory so this process keeps
+                    # limiting, but never report a plain invalid
+                    # code when a restart would reset the count.
+                    raise self._persist_failed()
                 self._audit_denial(
                     action="account.activate", actor=principal, target=principal,
                     code="ACTIVATION_CODE_INVALID",

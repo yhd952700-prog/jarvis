@@ -55,7 +55,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 
 from src.common.data_paths import data_dir_or_default as _data_dir
 
@@ -1222,6 +1222,13 @@ FILE_WRITE_QUEUE = FileWriteQueue()
 # 第 9 项：邀请链接（有效期＋一次性）
 # ---------------------------------------------------------------------------
 
+# Invite create/status/redeem are load-modify-save over one state
+# file; without one lock concurrent redeems of a one-time link all
+# succeeded and concurrent creates lost most invites (invite-c).
+_invite_lock = threading.RLock()
+_MAX_INVITES = 10000
+
+
 def _invite_digest(token: str) -> str:
     """邀请 token 落盘只存 sha256 摘要（与 cross_device 配对码/
     device_secret 同口径：明文永不落盘，状态文件泄露也换不回链接）。"""
@@ -1257,6 +1264,36 @@ def _find_invite(state: Dict[str, Any], token: str) -> Optional[Dict[str, Any]]:
     return cleaned
 
 
+
+def _invite_expiry_ts(invite: Dict[str, Any]) -> Optional[float]:
+    try:
+        parsed = datetime.fromisoformat(str(invite["expires_at"]))
+        if parsed.tzinfo is None:
+            return None
+        return parsed.timestamp()
+    except (ValueError, KeyError, TypeError, OverflowError, OSError):
+        return None
+
+
+def _invite_verdict(invite: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """One judgement for status and redeem, from one loaded row."""
+    if invite is None:
+        return {"ok": False, "state": "not_found",
+                "message": "这个邀请链接不存在，可能是链接复制错了，请让 Owner 重新发一个。"}
+    if invite.get("used"):
+        return {"ok": False, "state": "used",
+                "message": "这个邀请链接已经用过了，用一次就失效，请让 Owner 重新发一个。"}
+    expires = _invite_expiry_ts(invite)
+    if expires is None:
+        return {"ok": False, "state": "invalid",
+                "message": "这个邀请链接坏了，请让 Owner 重新发一个。"}
+    if time.time() > expires:
+        return {"ok": False, "state": "expired",
+                "message": "这个邀请链接已经过期了，请让 Owner 重新发一个。"}
+    return {"ok": True, "state": "valid", "invite": invite,
+            "message": "邀请链接有效，可以继续。", "expires_at": invite["expires_at"]}
+
+
 def create_invite(principal: str, *, created_by: str, ttl_days: int = DEFAULT_INVITE_TTL_DAYS,
                   role: str = "viewer") -> Dict[str, Any]:
     """建一条邀请链接记录：默认 7 天有效，可配；用过即失效。
@@ -1281,11 +1318,24 @@ def create_invite(principal: str, *, created_by: str, ttl_days: int = DEFAULT_IN
         "used": False,
         "used_at": None,
     }
-    state = load_state()
-    if not isinstance(state.get("invites"), dict):
-        state["invites"] = {}
-    state["invites"][_invite_digest(token)] = invite
-    save_state(state)
+    with _invite_lock:
+        state = load_state()
+        if not isinstance(state.get("invites"), dict):
+            state["invites"] = {}
+        invites = state["invites"]
+        # Expired rows never become valid again; prune on create so
+        # the table cannot grow without bound.  Garbage rows stay
+        # (read faces fail closed; deletion is a listed batch).
+        for key in list(invites):
+            row = invite_row_clean(invites.get(key))
+            if row is not None:
+                expires = _invite_expiry_ts(row)
+                if expires is not None and now > expires:
+                    invites.pop(key, None)
+        if len(invites) >= _MAX_INVITES:
+            raise ValueError("too many outstanding invites")
+        invites[_invite_digest(token)] = invite
+        save_state(state)
     return {**invite, "token": token}
 
 
@@ -1294,26 +1344,8 @@ def invite_status(token: str) -> Dict[str, Any]:
 
     返回的 invite 不回吐 token（出示者本就持有，凭证不二次外发）。
     """
-    invite = _find_invite(load_state(), token)
-    if invite is None:
-        return {"ok": False, "state": "not_found",
-                "message": "这个邀请链接不存在，可能是链接复制错了，请让 Owner 重新发一个。"}
-    if invite.get("used"):
-        return {"ok": False, "state": "used",
-                "message": "这个邀请链接已经用过了，用一次就失效，请让 Owner 重新发一个。"}
-    try:
-        parsed = datetime.fromisoformat(str(invite["expires_at"]))
-        if parsed.tzinfo is None:
-            raise ValueError("naive expires_at")
-        expires = parsed.timestamp()
-    except (ValueError, KeyError, TypeError):
-        return {"ok": False, "state": "invalid",
-                "message": "这个邀请链接坏了，请让 Owner 重新发一个。"}
-    if time.time() > expires:
-        return {"ok": False, "state": "expired",
-                "message": "这个邀请链接已经过期了，请让 Owner 重新发一个。"}
-    return {"ok": True, "state": "valid", "invite": invite,
-            "message": "邀请链接有效，可以继续。", "expires_at": invite["expires_at"]}
+    with _invite_lock:
+        return _invite_verdict(_find_invite(load_state(), token))
 
 
 def redeem_invite(token: str) -> Dict[str, Any]:
@@ -1321,24 +1353,23 @@ def redeem_invite(token: str) -> Dict[str, Any]:
 
     注意：核销只管“链接本身一次性”，账号创建仍走 Owner 邀请
     （``owner_invite``）的激活码流程，不在这里另写一份认证。
+    判定与标记在同一把锁、同一份载入状态里完成：并发核销只有
+    一个成功，旧实现先查后载入，20 并发 8 个都报成功。
     """
-    status = invite_status(token)
-    if not status["ok"]:
-        return status
-    state = load_state()
-    invite = _find_invite(state, token)
-    if invite is None:  # 并发下被删了也按“不存在”老实说
-        return {"ok": False, "state": "not_found",
-                "message": "这个邀请链接不存在，可能是链接复制错了，请让 Owner 重新发一个。"}
-    invite["used"] = True
-    invite["used_at"] = _now_iso()
-    invites = state.get("invites")
-    if isinstance(invites, dict):
-        invites[_invite_digest(token_text_or_none(token) or "")] = invite
-    save_state(state)
-    return {"ok": True, "state": "redeemed", "invite": invite,
-            "message": "邀请链接已核销（用过即失效）；接下来请 Owner 用激活码给你开账号。"}
-
+    with _invite_lock:
+        state = load_state()
+        invite = _find_invite(state, token)
+        verdict = _invite_verdict(invite)
+        if not verdict["ok"]:
+            return verdict
+        invite["used"] = True
+        invite["used_at"] = _now_iso()
+        invites = state.get("invites")
+        if isinstance(invites, dict):
+            invites[_invite_digest(token_text_or_none(token) or "")] = invite
+        save_state(state)
+        return {"ok": True, "state": "redeemed", "invite": invite,
+                "message": "邀请链接已核销（用过即失效）；接下来请 Owner 用激活码给你开账号。"}
 
 # ---------------------------------------------------------------------------
 # 第 10 项：模型 fallback＋用量统计＋每月上限
@@ -2471,7 +2502,7 @@ class MemoryImportJsonBody(BaseModel):
 
 class InviteBody(BaseModel):
     principal: str = Field(..., min_length=1, max_length=64)
-    ttl_days: int = DEFAULT_INVITE_TTL_DAYS
+    ttl_days: StrictInt = DEFAULT_INVITE_TTL_DAYS
     role: str = "viewer"
 
 

@@ -269,7 +269,8 @@ _INVITE_ROW_FIELDS = ("principal", "role", "created_by", "created_at",
 
 
 def invite_role_or_raise(value: Any) -> str:
-    if value not in INVITE_ROLES:
+    # Exact str only: an evil-eq subclass must not impersonate a role.
+    if type(value) is not str or value not in INVITE_ROLES:
         raise ValueError("invite role must be a known role")
     return value
 
@@ -294,7 +295,8 @@ def invite_row_clean(value: Any) -> Optional[Dict[str, Any]]:
     principal = subject_or_none(value.get("principal"))
     created_by = subject_or_none(value.get("created_by"))
     role = value.get("role")
-    if principal is None or created_by is None or role not in INVITE_ROLES:
+    if principal is None or created_by is None \
+            or type(role) is not str or role not in INVITE_ROLES:
         return None
     if not isinstance(value.get("used"), bool):
         return None
@@ -302,8 +304,12 @@ def invite_row_clean(value: Any) -> Optional[Dict[str, Any]]:
     for field in _INVITE_ROW_FIELDS:
         item = value.get(field)
         if field in ("created_at", "expires_at", "used_at"):
-            if item is not None and not isinstance(item, str):
-                return None
+            # Bounded single-line timestamps only; a huge/garbage
+            # stamp must not ride back out or read as a live invite.
+            if item is not None:
+                item = _single_line(item, 64)
+                if item is None:
+                    return None
         row[field] = item
     row["principal"] = principal
     row["created_by"] = created_by
