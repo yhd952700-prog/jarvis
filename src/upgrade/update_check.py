@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from src.common.atomic_write import atomic_write_text
+from src.common.upgrade_value import clean_notify_row, judged_delay, judged_interval
 from src.tasks.local_scheduler import ACTIVE_STATUSES, LocalScheduler
 from src.tasks.reminder_notify import build_default_notifier
 
@@ -63,15 +64,11 @@ def update_check_interval_seconds() -> float:
     raw = os.environ.get("JARVIS_UPDATE_CHECK_INTERVAL")
     if not raw:
         return float(DEFAULT_INTERVAL_SECONDS)
-    try:
-        value = float(raw)
-    except ValueError as exc:
+    value = judged_interval(raw)
+    if value is None:
         raise ValueError(
-            f"JARVIS_UPDATE_CHECK_INTERVAL must be a number, got {raw!r}"
-        ) from exc
-    if value < MIN_INTERVAL_SECONDS:
-        raise ValueError(
-            f"JARVIS_UPDATE_CHECK_INTERVAL must be >= {MIN_INTERVAL_SECONDS:g}s"
+            "JARVIS_UPDATE_CHECK_INTERVAL must be a finite number "
+            f">= {MIN_INTERVAL_SECONDS:g}s within cap"
         )
     return value
 
@@ -155,20 +152,16 @@ def build_manager_from_env() -> UpgradeManager:
 
 
 def _notify_result_dicts(results: Any) -> List[Dict[str, Any]]:
+    if not isinstance(results, (list, tuple)):
+        return []
     output: List[Dict[str, Any]] = []
-    for result in results or []:
+    for result in results:
         if hasattr(result, "as_dict"):
-            output.append(result.as_dict())
-        elif isinstance(result, dict):
-            output.append(result)
-        else:
-            output.append(
-                {
-                    "channel": getattr(result, "channel", "unknown"),
-                    "ok": bool(getattr(result, "ok", False)),
-                    "detail": str(getattr(result, "detail", "")),
-                }
-            )
+            try:
+                result = result.as_dict()
+            except Exception:  # noqa: BLE001 - garbage row reads not-ok
+                result = None
+        output.append(clean_notify_row(result))
     return output
 
 
@@ -207,13 +200,20 @@ def make_update_check_handler(
 ) -> Callable[..., Any]:
     """Build the async job handler. Tests inject ``manager_factory``/notifier."""
     base_interval = (
-        update_check_interval_seconds() if interval_seconds is None else float(interval_seconds)
+        update_check_interval_seconds()
+        if interval_seconds is None else judged_interval(interval_seconds)
     )
-    if base_interval < MIN_INTERVAL_SECONDS:
-        raise ValueError(f"interval_seconds must be >= {MIN_INTERVAL_SECONDS:g}")
+    if base_interval is None:
+        raise ValueError(
+            f"interval_seconds must be finite >= {MIN_INTERVAL_SECONDS:g} within cap")
 
     async def handler(interval_seconds: Optional[float] = None) -> Dict[str, Any]:  # noqa: A002
-        current_interval = float(interval_seconds or base_interval)
+        current_interval = (
+            base_interval if interval_seconds is None
+            else judged_interval(interval_seconds)
+        )
+        if current_interval is None:
+            raise ValueError("interval_seconds must be finite within cap")
         next_run = scheduler.now() + timedelta(seconds=current_interval)
         next_check_at = next_run.isoformat()
         manager: Optional[UpgradeManager] = None
@@ -255,7 +255,7 @@ def make_update_check_handler(
                 notifier = (notifier_factory or build_default_notifier)()
                 results = await asyncio.to_thread(notifier.notify, title, body)
                 dicts = _notify_result_dicts(results)
-                notified = any(item.get("ok") for item in dicts)
+                notified = any(item.get("ok") is True for item in dicts)
                 manager.annotate_last_check(
                     notified=notified,
                     notify_results=dicts,
@@ -333,7 +333,7 @@ def seed_update_check_job(
     initial_delay_seconds: float = 0.0,
 ) -> Optional[int]:
     """Queue the first check once per active cycle (idempotent across restarts)."""
-    configured = force or manager_factory is not None or source_configured()
+    configured = force is True or manager_factory is not None or source_configured()
     if not configured:
         return None
     for job in scheduler.list_jobs(limit=200):
@@ -343,9 +343,15 @@ def seed_update_check_job(
         ):
             return None
     interval = (
-        update_check_interval_seconds() if interval_seconds is None else float(interval_seconds)
+        update_check_interval_seconds()
+        if interval_seconds is None else judged_interval(interval_seconds)
     )
-    run_at = scheduler.now() + timedelta(seconds=max(0.0, initial_delay_seconds))
+    if interval is None:
+        raise ValueError("interval_seconds must be finite within cap")
+    delay = judged_delay(initial_delay_seconds)
+    if delay is None:
+        raise ValueError("initial_delay_seconds must be finite >= 0 within cap")
+    run_at = scheduler.now() + timedelta(seconds=delay)
     return scheduler.enqueue(
         UPDATE_CHECK_JOB,
         run_at=run_at,

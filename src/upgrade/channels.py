@@ -71,7 +71,7 @@ def normalize_channel(value: Any, *, context: str = "更新通道") -> str:
 
 def is_prerelease(version: str) -> bool:
     result = _call("is_prerelease", {"version_text": str(version)})
-    return bool(result["is_prerelease"])
+    return result["is_prerelease"] is True
 
 
 def infer_channel(version: str, explicit: Any = None) -> str:
@@ -93,17 +93,20 @@ def eligible_releases(releases: Iterable[Any], channel: str) -> list[Any]:
         "items": [
             {
                 "channel": (
-                    _encode(raw)
-                    if (raw := getattr(item, "channel", None))
-                    else None
+                    None
+                    if (raw := getattr(item, "channel", None)) is None
+                    else _encode(raw)
                 ),
-                "version_text": str(getattr(item, "version", "")),
+                "version_text": (
+                    version if isinstance(
+                        version := getattr(item, "version", ""), str) else ""
+                ),
             }
             for item in items
         ],
     })
     verdicts = result["eligible"]
-    return [item for item, ok in zip(items, verdicts, strict=True) if ok]
+    return [item for item, ok in zip(items, verdicts, strict=True) if ok is True]
 
 
 def release_eligible(release: Any, channel: str) -> bool:

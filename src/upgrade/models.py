@@ -6,7 +6,41 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 
+from src.common.upgrade_value import (
+    judged_channel, judged_count, judged_flag, judged_optional_text,
+    judged_path_tuple, judged_release_size, judged_required_text,
+    judged_sha256, judged_signature,
+)
+
 from .filemanifest import FileEntry, manifest_digest
+
+
+def _req(value, name):
+    out = judged_required_text(value)
+    if out is None:
+        raise ValueError(f"{name} must be non-empty text")
+    return out
+
+
+def _opt(value, name):
+    out = judged_optional_text(value)
+    if out is False:
+        raise ValueError(f"{name} must be text or None")
+    return out
+
+
+def _count(value, name):
+    out = judged_count(value)
+    if out is None:
+        raise ValueError(f"{name} must be a non-negative int")
+    return out
+
+
+def _channel(value):
+    out = judged_channel(value)
+    if out is None:
+        raise ValueError("channel must be stable or testing")
+    return out
 
 
 class CheckStatus(str, Enum):
@@ -75,15 +109,43 @@ class ReleaseInfo:
     #: sources 按预发布与否推断（见 channels.infer_channel）。
     channel: str = "stable"
 
+    def __post_init__(self) -> None:
+        set_ = object.__setattr__
+        set_(self, "version", _req(self.version, "version"))
+        set_(self, "artifact", _req(self.artifact, "artifact"))
+        # sha256/size/signature/algorithm 垃圾原样保留，下载层按既有
+        # 口径拒绝（download-check 守卫契约）；to_dict 清洗不骑行。
+        sha = judged_sha256(self.sha256)
+        if sha is not None:
+            set_(self, "sha256", sha)
+        notes = judged_optional_text(self.notes)
+        if notes is False or notes is None:
+            raise ValueError("notes must be text")
+        set_(self, "notes", notes)
+        set_(self, "released_at", _opt(self.released_at, "released_at"))
+        if self.files is not None:
+            if not isinstance(self.files, (tuple, list)) or not all(
+                    isinstance(f, FileEntry) for f in self.files):
+                raise ValueError("files must be FileEntry items or None")
+            set_(self, "files", tuple(self.files))
+        if self.data_schema_version is not None:
+            set_(self, "data_schema_version",
+                 _count(self.data_schema_version, "data_schema_version"))
+        set_(self, "channel", _channel(self.channel))
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             "version": self.version,
             "channel": self.channel,
             "artifact": self.artifact,
-            "sha256": self.sha256,
-            "size": self.size,
-            "signature": bool(self.signature),
-            "signature_algorithm": self.signature_algorithm,
+            "sha256": judged_sha256(self.sha256) or "",
+            "size": (size if (size := judged_release_size(self.size)) != -1
+                     else None),
+            "signature": bool(judged_signature(self.signature)),
+            "signature_algorithm": (
+                alg if isinstance(
+                    alg := judged_optional_text(self.signature_algorithm), str)
+                else None),
             "notes": self.notes,
             "released_at": self.released_at,
             "files_count": len(self.files) if self.files else 0,
@@ -106,6 +168,27 @@ class CheckResult:
     checked_at: str = ""
     #: 本次查版所用通道（stable / testing）。
     channel: str = "stable"
+
+    def __post_init__(self) -> None:
+        if isinstance(self.status, str) and not isinstance(self.status, CheckStatus):
+            try:
+                self.status = CheckStatus(self.status)
+            except ValueError:
+                raise ValueError("status must be a CheckStatus") from None
+        if not isinstance(self.status, CheckStatus):
+            raise ValueError("status must be a CheckStatus")
+        if judged_optional_text(self.message) is False or self.message is None:
+            raise ValueError("message must be text")
+        self.current_version = _opt(self.current_version, "current_version")
+        self.latest_version = _opt(self.latest_version, "latest_version")
+        if self.release is not None and not isinstance(self.release, ReleaseInfo):
+            raise ValueError("release must be ReleaseInfo or None")
+        if judged_optional_text(self.source) is False or self.source is None:
+            raise ValueError("source must be text")
+        self.offline = judged_flag(self.offline)
+        if judged_optional_text(self.checked_at) is False or self.checked_at is None:
+            raise ValueError("checked_at must be text")
+        self.channel = _channel(self.channel)
 
     @property
     def update_available(self) -> bool:
@@ -135,6 +218,20 @@ class DownloadResult:
     signature_note: str
     temporary: bool = False
 
+    def __post_init__(self) -> None:
+        self.path = _req(self.path, "path")
+        sha = judged_sha256(self.sha256)
+        if sha is None:
+            raise ValueError("sha256 must be 64 hex chars")
+        self.sha256 = sha
+        self.size = _count(self.size, "size")
+        if not isinstance(self.release, ReleaseInfo):
+            raise ValueError("release must be ReleaseInfo")
+        self.signature_verified = judged_flag(self.signature_verified)
+        if judged_optional_text(self.signature_note) is False or self.signature_note is None:
+            raise ValueError("signature_note must be text")
+        self.temporary = judged_flag(self.temporary)
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             "path": self.path,
@@ -163,6 +260,23 @@ class ApplyResult:
     #: 保留了但已不在新包清单里的文件：用户自建内容与暂不清理的旧文件。
     kept_stale_files: Tuple[str, ...] = ()
 
+    def __post_init__(self) -> None:
+        self.record_id = _req(self.record_id, "record_id")
+        self.backup_id = _req(self.backup_id, "backup_id")
+        self.from_version = _req(self.from_version, "from_version")
+        self.to_version = _req(self.to_version, "to_version")
+        self.installed_files = _count(self.installed_files, "installed_files")
+        self.data_checked_files = _count(self.data_checked_files, "data_checked_files")
+        if judged_optional_text(self.message) is False or self.message is None:
+            raise ValueError("message must be text")
+        self.self_check_passed = judged_flag(self.self_check_passed)
+        self.self_check_issues = _count(self.self_check_issues, "self_check_issues")
+        for name in ("pruned_files", "kept_stale_files"):
+            out = judged_path_tuple(getattr(self, name))
+            if out is None:
+                raise ValueError(f"{name} must be a tuple of paths")
+            setattr(self, name, out)
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             "record_id": self.record_id,
@@ -188,6 +302,15 @@ class RollbackResult:
     restored_files: int
     message: str = "已回滚到升级前版本"
 
+    def __post_init__(self) -> None:
+        self.record_id = _req(self.record_id, "record_id")
+        self.backup_id = _req(self.backup_id, "backup_id")
+        self.from_version = _req(self.from_version, "from_version")
+        self.to_version = _req(self.to_version, "to_version")
+        self.restored_files = _count(self.restored_files, "restored_files")
+        if judged_optional_text(self.message) is False or self.message is None:
+            raise ValueError("message must be text")
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             "record_id": self.record_id,
@@ -205,6 +328,12 @@ class DataGuardIssue:
     kind: str
     detail: str
 
+    def __post_init__(self) -> None:
+        self.path = _req(self.path, "path")
+        self.kind = _req(self.kind, "kind")
+        if judged_optional_text(self.detail) is False or self.detail is None:
+            raise ValueError("detail must be text")
+
     def to_dict(self) -> Dict[str, str]:
         return {"path": self.path, "kind": self.kind, "detail": self.detail}
 
@@ -218,6 +347,19 @@ class DataGuardReport:
     yaml_checked: int = 0
     issues: List[DataGuardIssue] = field(default_factory=list)
     checked_at: str = ""
+
+    def __post_init__(self) -> None:
+        self.ok = judged_flag(self.ok)
+        self.files_checked = _count(self.files_checked, "files_checked")
+        self.sqlite_checked = _count(self.sqlite_checked, "sqlite_checked")
+        self.json_checked = _count(self.json_checked, "json_checked")
+        self.yaml_checked = _count(self.yaml_checked, "yaml_checked")
+        if not isinstance(self.issues, (list, tuple)) or not all(
+                isinstance(i, DataGuardIssue) for i in self.issues):
+            raise ValueError("issues must be DataGuardIssue items")
+        self.issues = list(self.issues)
+        if judged_optional_text(self.checked_at) is False or self.checked_at is None:
+            raise ValueError("checked_at must be text")
 
     def to_dict(self) -> Dict[str, Any]:
         return {

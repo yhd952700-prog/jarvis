@@ -34,6 +34,8 @@ from __future__ import annotations
 import os
 from typing import Any, Callable, Dict, Optional
 
+from src.common.upgrade_value import judged_flag
+
 from .channels import CHANNEL_TEXT, normalize_channel
 from .downloader import cleanup_download
 
@@ -161,7 +163,7 @@ def run_auto_update(
         result["download"] = {
             "sha256": download.sha256,
             "size": download.size,
-            "signature_verified": download.signature_verified,
+            "signature_verified": judged_flag(download.signature_verified),
             "signature_note": download.signature_note,
         }
         result["stages"].append(
@@ -169,13 +171,13 @@ def run_auto_update(
                 "stage": "download_verify",
                 "status": "ok",
                 "sha256": download.sha256,
-                "signature_verified": download.signature_verified,
+                "signature_verified": judged_flag(download.signature_verified),
                 "signature_note": download.signature_note,
             }
         )
         post_download = _decide(
             effective_policy, "post_download",
-            signature_verified=bool(download.signature_verified),
+            signature_verified=judged_flag(download.signature_verified),
             allow_unsigned=effective_allow_unsigned)
         if post_download == "refused_unsigned":
             result["action"] = "refused_unsigned"
