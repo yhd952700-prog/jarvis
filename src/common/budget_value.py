@@ -345,3 +345,24 @@ def decoded_number_or_none(fact: Any) -> Optional[float]:
         return float(value)
     except OverflowError:
         return None
+
+
+def judged_budget_params(value: Any):
+    """Real mapping params, secret-named keys dropped; else None.
+
+    Budget judgement adapters took bare-string params
+    (crash), secret-named params (rode IPC) and container
+    spaces (repr into envelope) straight through
+    (budget-check-d probes); judgement delegates to
+    ``failure_value``.
+    """
+    from src.common.failure_value import failure_params_or_none
+
+    return failure_params_or_none(value)
+
+
+def budget_verdict_or_none(value: Any):
+    """Real mapping verdict only; garbage reads None."""
+    if not isinstance(value, dict):
+        return None
+    return dict(value)
