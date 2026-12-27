@@ -787,7 +787,9 @@ def contains_internal_copy(text: Any) -> bool:
 
 def sanitize_user_copy(text: Any) -> str:
     """把内部术语替换成人话；不改变句子里的业务含义。"""
-    raw = str(text or "")
+    from src.common.sanitize_value import judged_text
+
+    raw = judged_text(text) or ""
     if not raw:
         return ""
     out = _SCRIPT_PATH_RE.sub("相关说明", raw)
@@ -810,7 +812,9 @@ def public_error_text(text: Any, status_code: int = 400) -> str:
     :func:`sanitize_user_copy` 剥路径与内部术语。领域校验文案
     （中文可照做）原样保留，不因统一脱敏吃掉可行动信息。
     """
-    raw = str(text or "").strip()
+    from src.common.sanitize_value import judged_text
+
+    raw = (judged_text(text) or "").strip()
     if not raw:
         return _neutral_fallback(status_code)
     return _sanitize_string(raw, status_code)
@@ -841,22 +845,28 @@ def _sanitize_string(text: str, status_code: int) -> str:
 
 
 def user_facing_detail(detail: Any, status_code: int = 400) -> Any:
-    """HTTP ``detail`` 的边界脱敏；结构与机器字段（如 ``code``）保持不变。"""
+    """HTTP ``detail`` 的边界脱敏；结构与机器字段（如 ``code``）保持不变。
+
+    嵌套 dict/list/tuple 递归清洗 message/detail/error/technical_detail，
+    容器形状的文案字段不 repr 骑行（sanitize-check 20261226）。
+    """
     if isinstance(detail, str):
         return _sanitize_string(detail, status_code)
     if isinstance(detail, dict):
-        out = dict(detail)
-        for key in ("message", "detail", "error"):
-            value = out.get(key)
-            if isinstance(value, str):
+        out = {}
+        for key, value in detail.items():
+            if key in ("message", "detail", "error") and isinstance(value, str):
                 out[key] = _sanitize_string(value, status_code)
-        technical = out.get("technical_detail")
-        if isinstance(technical, str):
-            out["technical_detail"] = scrub_technical_detail(technical)
+            elif key == "technical_detail" and isinstance(value, str):
+                out[key] = scrub_technical_detail(value)
+            elif key in ("message", "detail", "error", "technical_detail"):
+                # 容器/标量文案字段：递归清洗，绝不原样带出内部路径。
+                out[key] = user_facing_detail(value, status_code) \
+                    if isinstance(value, (dict, list, tuple)) else value
+            else:
+                out[key] = user_facing_detail(value, status_code) \
+                    if isinstance(value, (dict, list, tuple)) else value
         return out
     if isinstance(detail, (list, tuple)):
-        return [
-            _sanitize_string(item, status_code) if isinstance(item, str) else item
-            for item in detail
-        ]
+        return [user_facing_detail(item, status_code) for item in detail]
     return detail

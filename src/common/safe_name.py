@@ -51,7 +51,21 @@ def _facts(text: str) -> tuple[list[int], list[int]]:
 
 def safe_file_name(value: Any, fallback: str = "item", *,
                    guard_windows_reserved: bool = False) -> str:
-    text = str(value or "")
+    from src.common.sanitize_value import judged_text, only_true
+
+    guard = only_true(guard_windows_reserved)
+    text = judged_text(value, allow_int=True)
+    if text is None:
+        text = ""
+    if not text.strip(" .-"):
+        # fallback 同样清洗：穿越/容器/空 fallback 绝不原样返回。
+        fb = judged_text(fallback)
+        if fb and fb.strip(" .-") and fb != text:
+            return safe_file_name(fb, "item", guard_windows_reserved=guard)
+        if fb and fb.strip(" .-"):
+            text = fb
+        else:
+            return "item"
     classes, symbols = _facts(text)
     from src.dual_engine import safe_name as _core
 
@@ -62,20 +76,30 @@ def safe_file_name(value: Any, fallback: str = "item", *,
             {
                 "classes": classes,
                 "symbols": symbols,
-                "guard_windows_reserved": bool(guard_windows_reserved),
+                "guard_windows_reserved": guard,
             },
         )
     except Exception as exc:
         raise RuntimeError(
             f"safe name core unavailable: {exc}") from exc
-    if not isinstance(verdict, dict) or "units" not in verdict:
+    units = verdict.get("units") if isinstance(verdict, dict) else None
+    if not isinstance(units, list) or any(
+        not isinstance(u, int) or isinstance(u, bool)
+        or u < -1 or u >= len(text) for u in units
+    ):
         raise RuntimeError("safe name core unavailable: bad verdict")
-    if verdict.get("use_fallback"):
-        return fallback
-    name = "".join(
-        "-" if unit == -1 else text[unit] for unit in verdict["units"]
-    )
-    if verdict.get("prefix_underscore"):
+    if verdict.get("use_fallback") is True:
+        fb = judged_text(fallback)
+        if fb and fb.strip(" .-"):
+            return safe_file_name(fb, "item", guard_windows_reserved=guard)
+        return "item"
+    name = "".join("-" if unit == -1 else text[unit] for unit in units)
+    if not name:
+        fb = judged_text(fallback)
+        if fb and fb.strip(" .-"):
+            return safe_file_name(fb, "item", guard_windows_reserved=guard)
+        return "item"
+    if verdict.get("prefix_underscore") is True:
         name = f"_{name}"
     return name
 

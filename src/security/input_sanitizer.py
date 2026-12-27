@@ -19,6 +19,7 @@ from typing import Any, Optional
 from email_validator import EmailNotValidError
 from email_validator import validate_email as validate_email_address
 
+from src.common.sanitize_value import judged_text, windows_reserved
 from src.common.url_parse import UrlParseError, parse_absolute_url
 
 
@@ -127,9 +128,12 @@ class SqlInjectionGuard:
 
         Returns a list of detected pattern names.
         """
-        if not input_str:
+        text = judged_text(input_str)
+        if text is None:
+            return ["invalid_type"]
+        if not text:
             return []
-
+        input_str = text
         detected = []
         for name, pattern in self._compiled_patterns:
             if pattern.search(input_str):
@@ -146,10 +150,10 @@ class SqlInjectionGuard:
         This is NOT a substitute for parameterized queries.
         Use only as a defense-in-depth measure.
         """
-        if not input_str:
-            return input_str
-
-        sanitized = input_str
+        text = judged_text(input_str)
+        if not text:
+            return ""
+        sanitized = text
         # Remove SQL comments
         sanitized = re.sub(r"/\*.*?\*/", "", sanitized, flags=re.DOTALL)
         sanitized = re.sub(r"--.*?$", "", sanitized, flags=re.MULTILINE)
@@ -249,9 +253,12 @@ class XssGuard:
 
         Returns a list of detected issue types.
         """
-        if not input_str:
+        text = judged_text(input_str)
+        if text is None:
+            return ["invalid_type"]
+        if not text:
             return []
-
+        input_str = text
         detected = []
         lowered = input_str.lower()
 
@@ -296,8 +303,15 @@ class XssGuard:
         LENIENT 纯文本转义。nh3 缺失 fail-closed 抛
         HtmlSanitizeError，不回落手写。
         """
-        if not input_str:
-            return input_str
+        text = judged_text(input_str)
+        if not text:
+            return ""
+        input_str = text
+        if isinstance(level, str) and not isinstance(level, SanitizationLevel):
+            level = next((m for m in SanitizationLevel if m.value == level),
+                         SanitizationLevel.STRICT)
+        elif not isinstance(level, SanitizationLevel):
+            level = SanitizationLevel.STRICT
         from src.common.html_sanitize import (
             clean_html_fragment,
             escape_html_text,
@@ -316,7 +330,7 @@ class XssGuard:
         This is the primary defense against XSS for data displayed
         in HTML context.
         """
-        return html.escape(input_str, quote=True)
+        return html.escape(judged_text(input_str) or "", quote=True)
 
     def encode_for_attribute(self, input_str: str) -> str:
         """Encode a string for safe inclusion in HTML attributes.
@@ -331,7 +345,7 @@ class XssGuard:
         Encodes non-alphanumeric characters as \\xHH or \\uHHHH.
         """
         result = []
-        for char in input_str:
+        for char in judged_text(input_str) or "":
             code = ord(char)
             if char.isalnum() or char in ("_", "-", "."):
                 result.append(char)
@@ -343,7 +357,7 @@ class XssGuard:
 
     def encode_for_url(self, input_str: str) -> str:
         """Encode a string for safe inclusion in URL parameters."""
-        return urllib.parse.quote(input_str, safe="")
+        return urllib.parse.quote(judged_text(input_str) or "", safe="")
 
 
 # ---------------------------------------------------------------------------
@@ -383,9 +397,12 @@ class CommandInjectionGuard:
 
         Returns a list of detected pattern descriptions.
         """
-        if not input_str:
+        text = judged_text(input_str)
+        if text is None:
+            return ["invalid_type"]
+        if not text:
             return []
-
+        input_str = text
         detected = []
         for pattern in self._compiled_patterns:
             if pattern.search(input_str):
@@ -402,7 +419,10 @@ class CommandInjectionGuard:
         Safe filenames contain only alphanumeric chars, underscores,
         hyphens, and dots. No path separators or special characters.
         """
+        filename = judged_text(filename)
         if not filename:
+            return False
+        if windows_reserved(filename):
             return False
         # Block path traversal
         if ".." in filename or "/" in filename or "\\" in filename:
@@ -415,6 +435,7 @@ class CommandInjectionGuard:
 
     def sanitize_filename(self, filename: str) -> str:
         """Sanitize a filename by removing dangerous characters."""
+        filename = judged_text(filename)
         if not filename:
             return "unnamed"
 
@@ -431,6 +452,9 @@ class CommandInjectionGuard:
                 filename = name[: 255 - len(ext) - 1] + "." + ext
             else:
                 filename = filename[:255]
+        filename = filename.rstrip(". ")
+        if filename and windows_reserved(filename):
+            filename = "_" + filename
         return filename or "unnamed"
 
     def validate_shell_argument(self, arg: str) -> ValidationResult:
@@ -504,9 +528,12 @@ class PathTraversalGuard:
 
     def detect(self, path: str) -> list[str]:
         """Detect path traversal patterns."""
-        if not path:
+        text = judged_text(path)
+        if text is None:
+            return ["invalid_type"]
+        if not text:
             return []
-
+        path = text
         detected = []
         for pattern in self._compiled_patterns:
             if pattern.search(path):
@@ -519,8 +546,9 @@ class PathTraversalGuard:
 
     def sanitize(self, path: str) -> str:
         """Sanitize a path by removing traversal sequences."""
+        path = judged_text(path)
         if not path:
-            return path
+            return ""
 
         # Decode URL encoding first
         decoded = urllib.parse.unquote(path)
@@ -551,6 +579,10 @@ class PathTraversalGuard:
         import os
 
         # Join all paths
+        if not judged_text(base_dir):
+            return None
+        if any(judged_text(p) is None for p in paths):
+            return None
         joined = base_dir
         for p in paths:
             joined = os.path.join(joined, p)
