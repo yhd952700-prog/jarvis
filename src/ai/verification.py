@@ -159,15 +159,26 @@ class VerificationEngine:
         Judgement rules are the TS core's (dual-engine 72A);
         this adapter supplies typed facts and renders reasons.
         """
+        from src.common.verification_value import (
+            judged_criteria,
+            judged_flag,
+            judged_label,
+        )
+
+        if criteria is not None and judged_criteria(criteria) is None:
+            return {"verdict": Verdict.UNKNOWN, "score": 0.0,
+                    "reasons": ["criteria shape invalid -> UNKNOWN"]}
+        if criteria is not None and not criteria:
+            criteria = None
         is_dict = isinstance(result, dict)
+        success = judged_flag(result.get("success")) if is_dict else None
+        failed = judged_flag(result.get("failed")) if is_dict else None
         precheck = _verdict_call("precheck", {
             "is_dict": is_dict,
             "has_success": is_dict and "success" in result,
-            "success_truthy": bool(result["success"])
-            if is_dict and "success" in result else False,
+            "success_truthy": success is True,
             "has_failed": is_dict and "failed" in result,
-            "failed_truthy": bool(result["failed"])
-            if is_dict and "failed" in result else False,
+            "failed_truthy": failed is True,
             "has_criteria": bool(criteria),
         })
         if precheck.get("action") != "match":
@@ -205,10 +216,12 @@ class VerificationEngine:
             f"criteria matched {int(verdict['matched_count'])}/"
             f"{len(criteria)} (score={score:.2f}) -> {outcome.value}"
         ]
-        if vresult.details:
-            for key, detail in vresult.details.items():
-                if detail != "match":
-                    reasons.append(f"{key}: {detail}")
+        if isinstance(getattr(vresult, "details", None), dict):
+            for key, detail in list(vresult.details.items())[:50]:
+                key_label = judged_label(key, 100)
+                detail_label = judged_label(detail, 200)
+                if detail_label and detail_label != "match" and key_label:
+                    reasons.append(f"{key_label}: {detail_label}")
         return {"verdict": outcome, "score": score, "reasons": reasons}
 
 
@@ -229,28 +242,48 @@ class ExperienceEntry:
 
     def to_payload(self) -> Dict[str, Any]:
         """Serialize to a JSON-friendly dict for the memory kernel."""
+        from src.common.verification_value import (
+            judged_context,
+            judged_created_at,
+            judged_label,
+            judged_tags,
+        )
+
+        verdict = self.verdict.value if isinstance(
+            self.verdict, Verdict) else judged_label(self.verdict, 100)
         return {
             "__type__": "experience",
-            "id": self.id,
-            "summary": self.summary,
-            "verdict": self.verdict,
-            "context": self.context,
-            "tags": list(self.tags),
-            "owner": self.owner,
-            "created_at": self.created_at.isoformat(),
+            "id": judged_label(self.id, 100) or "exp-unknown",
+            "summary": judged_label(self.summary, 2000) or "",
+            "verdict": verdict or Verdict.UNKNOWN.value,
+            "context": judged_context(self.context),
+            "tags": judged_tags(self.tags),
+            "owner": judged_label(self.owner, 100) or "system",
+            "created_at": judged_created_at(self.created_at).isoformat(),
         }
 
     @classmethod
     def from_payload(cls, payload: Dict[str, Any]) -> "ExperienceEntry":
-        """Reconstruct an ExperienceEntry from a memory-kernel payload."""
+        """Reconstruct an ExperienceEntry; tampered rows fail closed."""
+        from src.common.verification_value import (
+            judged_context,
+            judged_created_at,
+            judged_label,
+            judged_tags,
+        )
+
+        data = payload if isinstance(payload, dict) else {}
+        verdict = data.get("verdict")
+        if isinstance(verdict, Verdict):
+            verdict = verdict.value
         return cls(
-            id=payload["id"],
-            summary=payload["summary"],
-            verdict=payload["verdict"],
-            context=payload.get("context", {}),
-            tags=list(payload.get("tags", [])),
-            created_at=datetime.fromisoformat(payload["created_at"]),
-            owner=payload.get("owner", "system"),
+            id=judged_label(data.get("id"), 100) or "exp-unknown",
+            summary=judged_label(data.get("summary"), 2000) or "",
+            verdict=judged_label(verdict, 100) or Verdict.UNKNOWN.value,
+            context=judged_context(data.get("context")),
+            tags=judged_tags(data.get("tags")),
+            created_at=judged_created_at(data.get("created_at")),
+            owner=judged_label(data.get("owner"), 100) or "system",
         )
 
 
@@ -271,25 +304,37 @@ class ExperienceEngine:
         # the actual MemoryKernel implementation (never a fake dict).
         self._memory = memory_kernel or get_memory_kernel()
         #: B-11：经验记忆所属 Space；空 = global_legacy 桶。
-        self._space_id = str(space_id or "").strip()
+        from src.common.verification_value import judged_space
+
+        self._space_id = judged_space(space_id)
 
     @observe("experience.extract")
     def extract(
         self, verdict_result: Dict[str, Any], context: Dict[str, Any]
     ) -> ExperienceEntry:
         """Extract an ExperienceEntry from a verification result + context."""
-        verdict = verdict_result.get("verdict")
+        from src.common.verification_value import (
+            judged_context,
+            judged_label,
+            judged_tags,
+        )
+
+        result = verdict_result if isinstance(verdict_result, dict) else {}
+        ctx = judged_context(context)
+        verdict = result.get("verdict")
         if isinstance(verdict, Verdict):
             verdict = verdict.value
-        summary = context.get("summary") or f"verdict={verdict}"
+        verdict = judged_label(verdict, 100) or Verdict.UNKNOWN.value
+        summary = judged_label(ctx.get("summary"), 2000) or f"verdict={verdict}"
         return ExperienceEntry(
-            id=context.get("id") or f"exp-{uuid.uuid4().hex[:12]}",
+            id=judged_label(ctx.get("id"), 100)
+            or f"exp-{uuid.uuid4().hex[:12]}",
             summary=summary,
-            verdict=verdict if verdict is not None else Verdict.UNKNOWN.value,
-            context=context,
-            tags=list(context.get("tags", [])),
+            verdict=verdict,
+            context=ctx,
+            tags=judged_tags(ctx.get("tags")),
             created_at=datetime.now(timezone.utc),
-            owner=context.get("owner", "system"),
+            owner=judged_label(ctx.get("owner"), 100) or "system",
         )
 
     @observe("experience.store")
@@ -299,10 +344,14 @@ class ExperienceEngine:
         The entry is tagged with its own tags plus a derived ``owner:<name>``
         tag and the ``experience`` type tag. Returns True on successful store.
         """
-        owner = owner or entry.owner or "system"
-        merged_tags = set(entry.tags)
-        if tags:
-            merged_tags.update(tags)
+        from src.common.verification_value import judged_label, judged_tags
+
+        if not isinstance(entry, ExperienceEntry):
+            return False
+        owner = (judged_label(owner, 100)
+                 or judged_label(entry.owner, 100) or "system")
+        merged_tags = set(judged_tags(entry.tags))
+        merged_tags.update(judged_tags(tags))
         merged_tags.add(self._TYPE_TAG)
         merged_tags.add(f"owner:{owner}")
 
@@ -310,15 +359,16 @@ class ExperienceEngine:
         # a later retrieve() reconstructs the complete tag set, not just the
         # entry's own tags.
         entry.tags = sorted(merged_tags)
-        self._memory.store(
-            key=f"experience:{entry.id}",
-            value=entry.to_payload(),
+        payload = entry.to_payload()
+        stored = self._memory.store(
+            key=f"experience:{payload['id']}",
+            value=payload,
             tier=MemoryTier.LONG_TERM,
             scope=MemoryScope.L1,
             tags=merged_tags,
             space_id=self._space_id or None,
         )
-        return True
+        return bool(stored)
 
     def retrieve(self, tags: Optional[List[str]] = None) -> List[ExperienceEntry]:
         """Retrieve experiences, optionally filtered by tag (subset match).
@@ -327,16 +377,25 @@ class ExperienceEngine:
         deserializes every entry tagged as an experience. When ``tags`` are
         supplied, only entries whose tags are a superset are returned.
         """
-        wanted = set(tags) if tags else set()
+        from src.common.verification_value import judged_tags
+
+        if tags is not None and not isinstance(
+                tags, (list, tuple, set, frozenset)):
+            return []
+        wanted = set(judged_tags(tags))
+        if tags and not wanted:
+            return []
         entries = self._memory.scope_filter(
             MemoryScope.L0, space_id=self._space_id or None
         )
         results: List[ExperienceEntry] = []
-        for entry in entries:
-            value = entry.value
+        for entry in entries if isinstance(
+                entries, (list, tuple)) else []:
+            value = getattr(entry, "value", None)
             if not isinstance(value, dict) or value.get("__type__") != "experience":
                 continue
-            if wanted and not wanted.issubset(entry.tags):
+            if wanted and not wanted.issubset(
+                    set(judged_tags(getattr(entry, "tags", None)))):
                 continue
             results.append(ExperienceEntry.from_payload(value))
         # Newest first.
