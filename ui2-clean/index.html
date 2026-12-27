@@ -3979,7 +3979,7 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
                            custom: "custom_endpoint" };
   var PROTOCOL_MAP = { "openai-compatible": "openai_chat",
     openai: "openai_chat", anthropic: "anthropic_messages",
-    gemini: "gemini_generate", ollama: "ollama" };
+    gemini: "gemini_generate", ollama: "ollama", custom: "custom" };
   function createProvider(form) {
     form = form || {};
     var type = String(form.adapterType || form.type || "openai_compatible");
@@ -4036,6 +4036,20 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
   }
   /* 全局默认+全局备用单通道：fallback 省略=保持原备用，null=清除
      （后端 model_fields_set 区分）；备用与默认同模型后端明确拒绝。 */
+  function patchModel(modelPk, patch, spaceId) {
+    return request("/api/v2/model-hub/models/" +
+      encodeURIComponent(needId(modelPk, "模型 ID")) + spaceQs(spaceId),
+      { method: "PATCH", body: patch || {} });
+  }
+  function deleteModel(modelPk, spaceId) {
+    return request("/api/v2/model-hub/models/" +
+      encodeURIComponent(needId(modelPk, "模型 ID")) + spaceQs(spaceId),
+      { method: "DELETE" });
+  }
+  function catalogKeyStatus(modelId) {
+    return request("/api/v2/model-hub/catalog/" +
+      encodeURIComponent(needId(modelId, "目录模型 ID")) + "/key-status");
+  }
   function setGlobalDefault(modelPk, fallbackPk) {
     var body = { model_pk: modelPk || null };
     if (fallbackPk !== undefined) body.fallback_model_pk = fallbackPk || null;
@@ -7395,7 +7409,8 @@ JarvisClean.register("copy",Object.freeze({"unconnected":"未连接","spaceOnlyH
     createProvider: createProvider,
     patchProvider: patchProvider, deleteProvider: deleteProvider,
     discoverPreview: discoverPreview,
-    createModel: createModel,
+    createModel: createModel, patchModel: patchModel,
+    deleteModel: deleteModel, catalogKeyStatus: catalogKeyStatus,
     setGlobalDefault: setGlobalDefault,
     listModelBindings: listModelBindings,
     getAgentModelBinding: getAgentModelBinding,
@@ -9117,7 +9132,7 @@ function show(v){if(v==="calendar"){if(window.JarvisWork&&JarvisWork.openTab)ret
    凭证 write-only：API Key 只读一次判 present 后立即清空输入，永不写 localStorage/日志/DOM；
    持久化仅 credential:{present,updated_at}。正式版 Key 只进后端加密存储。 */
 const MH_KEY="jarvis-ui8-modelhub-v1";
-const PROVIDER_TYPES=[["openai","OpenAI"],["anthropic","Anthropic"],["gemini","Gemini"],["openrouter","OpenRouter"],["ollama","Ollama（本地）"],["lmstudio","LM Studio（本地）"],["vllm","vLLM"],["openai_compatible","OpenAI 兼容"],["custom","自定义接口地址"]];
+const PROVIDER_TYPES=[["openai","OpenAI"],["anthropic","Anthropic"],["gemini","Gemini"],["openrouter","OpenRouter"],["deepseek","DeepSeek"],["nvidia","NVIDIA"],["ollama","Ollama（本地）"],["lmstudio","LM Studio（本地）"],["vllm","vLLM"],["openai_compatible","OpenAI 兼容"],["custom","自定义接口地址"]];
 const LOCAL_TYPES=new Set(["ollama","lmstudio","vllm"]);
 const CONN_STATES={not_connected:{n:"未连接",c:"var(--conn-neutral)"},testing:{n:"测试中…",c:"var(--conn-testing)"},connected:{n:"已连接",c:"var(--green)"},failed:{n:"连接失败",c:"var(--err-ink)"},disabled:{n:"已停用",c:"var(--conn-neutral)"},simulated_prototype:{n:"未真实连接 · 未真实连接",c:"var(--note-ink)"},unverified:{n:"未验证",c:"var(--conn-neutral)"}};
 let providers=[];
@@ -9151,8 +9166,11 @@ function mhSnapshot(){
    modelOptions:providers.flatMap(p=>(p.models||[])
     .filter(m=>m&&typeof m==="object"&&m.model_pk)
     .map(m=>({pk:m.model_pk,label:(p.display_name||p.provider_type)+" · "+(m.upstream_model_id||m.model_pk)}))),
-  subs:["ChatGPT","Claude","Gemini"].map(name=>{const hit=live?mhPresetFor(name):null;
-   return {name:name,supported:hit===null?null:!!hit}}),
+  subs:(()=>{const presets=(live&&window.__mhPresets&&window.__mhPresets.length)?window.__mhPresets:null;
+   if(presets)return presets.map(x=>({name:x.displayName||x.id,supported:!!x.supported,
+    note:x.note||x.message||""}));
+   return ["ChatGPT","Claude","Gemini","Grok","Copilot","Qwen","Kimi","GLM"]
+    .map(name=>({name:name,supported:live?null:false}));})(),
   notice:(typeof liveOAuthNotice!=="undefined"&&liveOAuthNotice)?{kind:liveOAuthNotice.kind,text:liveOAuthNotice.text}:null,
   providerTypes:PROVIDER_TYPES,spaces:sp.spaces,defaultSpaceId:sp.defaultSpaceId,
   providers:providers.map(p=>{
@@ -9164,7 +9182,8 @@ function mhSnapshot(){
     models:(p.models||[]).map(m=>typeof m==="string"?{id:m,pk:"",isGlobal:false,isFallback:false}
      :{id:m.upstream_model_id||"",pk:m.model_pk||"",
        isGlobal:!!(live&&m.model_pk&&m.model_pk===window.__mhGlobalPk),
-       isFallback:!!(live&&m.model_pk&&m.model_pk===window.__mhFallbackPk)}),
+       isFallback:!!(live&&m.model_pk&&m.model_pk===window.__mhFallbackPk),
+       enabled:m.enabled!==false}),
     state:p.connection_state,stateLabel:st.n,stateColor:st.c,
     credentialPresent:!!(p.credential&&p.credential.present),isMock:!!p.is_mock,
     authKind:p.auth_kind||"",modelPk:p.model_pk||"",
@@ -9244,6 +9263,32 @@ function mhBridge(){
   onRemove(id){removeProvider(id)},
   onSaveOwnership(id,spaceId){
    if(typeof liveSetProviderOwnership==="function")liveSetProviderOwnership(id,spaceId)},
+  onEditProvider(id,form){
+   if(!(typeof LIVE!=="undefined"&&LIVE)){toast("还没连接后端，供应商修改没保存");return}
+   const patch={display_name:form.name.trim(),base_url:form.baseUrl.trim()||null,
+    protocol:form.protocol};
+   if(form.apiKey&&form.apiKey.trim())patch.api_key=form.apiKey.trim();
+   JarvisAdapter.patchProvider(id,patch).then(()=>mhSyncLive())
+   .then(()=>toast("供应商已修改（后端已记录），改过地址/协议/Key 请重新测试连接"))
+   .catch(e=>toast("修改失败："+JarvisAdapter.errorText(e)))},
+  onAddModel(id,modelId){
+   if(!(typeof LIVE!=="undefined"&&LIVE)){toast("还没连接后端，模型没添加");return}
+   JarvisAdapter.createModel(id,modelId).then(()=>mhSyncLive())
+   .then(()=>toast("模型已添加（后端已记录，未验证）"))
+   .catch(e=>toast("添加模型失败："+JarvisAdapter.errorText(e)))},
+  onToggleModel(id,pk,enabled){
+   if(!(typeof LIVE!=="undefined"&&LIVE))return;
+   const sp=typeof curSpaceId==="function"?curSpaceId():undefined;
+   JarvisAdapter.patchModel(pk,{enabled:!!enabled},sp).then(()=>mhSyncLive())
+   .then(()=>toast(enabled?"模型已启用（后端已记录）":"模型已停用（后端已记录）"))
+   .catch(e=>toast("操作失败："+JarvisAdapter.errorText(e)))},
+  onRemoveModel(id,pk){
+   if(!(typeof LIVE!=="undefined"&&LIVE))return;
+   if(!confirm("删除这个模型？绑定它的员工将无法用它。"))return;
+   const sp=typeof curSpaceId==="function"?curSpaceId():undefined;
+   JarvisAdapter.deleteModel(pk,sp).then(()=>mhSyncLive())
+   .then(()=>toast("模型已删除（后端已记录）"))
+   .catch(e=>toast("删除模型失败："+JarvisAdapter.errorText(e)))},
    async onModelExtra(action,form){
     if(!(typeof LIVE!=="undefined"&&LIVE))
      return "未连接后端：目录/绑定操作连接后可用，未显示任何假结果。";
@@ -9269,7 +9314,8 @@ function mhBridge(){
        await A.putAgentModelBinding(form.agentId,{
         mode:form.modelPk?"independent":"inherit_global",
         default_model_pk:form.modelPk||null,
-        fallback_model_pk:form.fallbackPk||null},sp));
+        fallback_model_pk:form.fallbackPk||null,
+        fallback_policy:form.fallbackPolicy||"on_error"},sp));
       case "bindingResolve":{const d=await A.resolveAgentModel(form.agentId,form.taskType.trim(),sp);
        return d&&d.resolved===false
         ?"未解析到模型："+(d.message||"尚未连接/绑定模型（未连接态）")
@@ -9278,7 +9324,7 @@ function mhBridge(){
       case "autoToggle":return show("自动选开关已保存（后端记录）",
        await A.putAutoPickSettings(form.autoEnabled==="true"));
       case "autoPick":return show("自动选试算（未调用模型）",
-       await A.autoPickModel(form.autoTask.trim(),""));
+       await A.autoPickModel(form.autoTask.trim(),(form.autoContext||"").trim()));
       case "presets":return show("厂商预设",await A.listModelPresets());
       case "presetCustom":return show("预设已注册（后端记录）",
        await A.createCustomPreset({id:form.presetId.trim(),label:form.presetLabel.trim(),
@@ -9324,6 +9370,8 @@ function mhBridge(){
        await A.deleteCatalogModel(form.catalogId.trim()));
       case "catalogDefault":return show("已设为目录默认（后端记录）",
        await A.setCatalogDefault(form.catalogId.trim()));
+      case "catalogKeyStatus":return show("目录 Key 状态",
+       await A.catalogKeyStatus(form.catalogId.trim()));
       case "catalogLimits":{const b={};
        if(form.spendCap.trim())b.spend_cap=Number(form.spendCap);
        if(form.periodDays.trim())b.period_days=Number(form.periodDays);

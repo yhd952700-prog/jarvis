@@ -52,7 +52,7 @@ def test_subscription_name_and_dot_only_one_note():
     # 诚实标注仍在：灰点说明 + aria 状态 + 官方授权回本页
     assert "灰点表示后端还没提供入口" in PANEL
     assert "官方授权 · 授权后自动回本页" in PANEL
-    assert "subStatus(supported)" in PANEL
+    assert "subStatus(supported, note)" in PANEL
     dot = rule(".jc-sub-dot")
     assert "border-radius:50%" in dot
     assert "var(--green)" in rule(".jc-sub-dot.on")

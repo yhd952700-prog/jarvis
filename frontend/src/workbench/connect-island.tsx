@@ -20,6 +20,7 @@ import { NOT_CONNECTED_REASON } from "./state-island";
 
 export interface ConnectModel {
   id: string; pk: string; isGlobal: boolean; isFallback: boolean;
+  enabled?: boolean;
 }
 export interface ConnectProvider {
   id: string; name: string; type: string; protocol: string;
@@ -36,7 +37,7 @@ export interface ConnectSnapshot {
   // loading, false when the backend offers no entry for that provider
   // (no usable Client ID) — the button must say so, never imply OAuth
   // will start.
-  subs: { name: string; supported: boolean | null }[];
+  subs: { name: string; supported: boolean | null; note?: string }[];
   notice: { kind: string; text: string } | null;
   providers: ConnectProvider[];
   providerTypes: [string, string][];
@@ -75,6 +76,10 @@ export interface ConnectBridge {
   onToggle(id: string): void;
   onRemove(id: string): void;
   onSaveOwnership(id: string, spaceId: string): void;
+  onEditProvider?(id: string, form: { name: string; baseUrl: string; protocol: string; apiKey: string }): void;
+  onAddModel?(id: string, modelId: string): void;
+  onToggleModel?(id: string, modelPk: string, enabled: boolean): void;
+  onRemoveModel?(id: string, modelPk: string): void;
   // Advanced model catalog/binding actions. Returns honest result text
   // (backend state verbatim, secrets redacted by host); keys in the form
   // are memory-only and cleared by the island after each action.
@@ -136,6 +141,8 @@ function ProviderCard({ p, snap, bridge }: {
   p: ConnectProvider; snap: ConnectSnapshot; bridge: ConnectBridge;
 }) {
   const [spaceId, setSpaceId] = useState(p.spaceId);
+  const [edit, setEdit] = useState({ name: p.name, baseUrl: p.baseUrl, protocol: p.protocol, apiKey: "" });
+  const [newModel, setNewModel] = useState("");
   return (
     <div className="card" data-provider={p.id}>
       <div className="jc-provider-head">
@@ -194,9 +201,64 @@ function ProviderCard({ p, snap, bridge }: {
               {snap.live && m.pk && m.isFallback && (
                 <button className="chip" onClick={() => bridge.onSetFallback(p.id, "")}>清除备用</button>
               )}
+              {snap.live && m.enabled === false && <span>已停用</span>}
+              {snap.live && m.pk && bridge.onToggleModel && (
+                <button className="chip" onClick={() => bridge.onToggleModel!(p.id, m.pk, m.enabled === false)}>
+                  {m.enabled === false ? "启用模型" : "停用模型"}</button>
+              )}
+              {snap.live && m.pk && bridge.onRemoveModel && (
+                <button className="chip chip-danger" onClick={() => bridge.onRemoveModel!(p.id, m.pk)}>删除模型</button>
+              )}
             </div>
           ))}
         </div>
+      )}
+      {snap.live && bridge.onAddModel && (
+        <div className="grid2">
+          <div>
+            <label>手动添加模型</label>
+            <input aria-label="手动添加模型" placeholder="填模型名，例如 deepseek-chat"
+              value={newModel} onChange={(e) => setNewModel(e.target.value)} />
+          </div>
+          <div>
+            <label>&nbsp;</label>
+            <button className="chip" disabled={!newModel.trim()}
+              title={!newModel.trim() ? "先填模型名" : undefined}
+              onClick={() => { bridge.onAddModel!(p.id, newModel.trim()); setNewModel(""); }}>添加模型</button>
+          </div>
+        </div>
+      )}
+      {snap.live && bridge.onEditProvider && (
+        <details className="adv-group">
+          <summary>编辑供应商（名称 / 地址 / 协议 / Key）</summary>
+          <div className="grid2">
+            <div><label>显示名称</label>
+              <input aria-label="供应商显示名称" value={edit.name}
+                onChange={(e) => setEdit((s) => ({ ...s, name: e.target.value }))} /></div>
+            <div><label>接口地址（留空用默认）</label>
+              <input aria-label="供应商接口地址" placeholder="https://api.example.com/v1" value={edit.baseUrl}
+                onChange={(e) => setEdit((s) => ({ ...s, baseUrl: e.target.value }))} /></div>
+            <div><label>接口协议</label>
+              <FormSelect value={edit.protocol} aria-label="供应商协议"
+                onValueChange={(v) => setEdit((s) => ({ ...s, protocol: v }))}>
+                <option value="openai_chat">OpenAI 兼容</option>
+                <option value="anthropic_messages">Anthropic</option>
+                <option value="gemini_generate">Gemini</option>
+                <option value="ollama">Ollama</option>
+                <option value="custom">自定义</option>
+              </FormSelect></div>
+            <div><label>新 API Key（不改就留空）</label>
+              <input aria-label="新 API Key" type="password" autoComplete="off" placeholder="保存后不回显"
+                value={edit.apiKey} onChange={(e) => setEdit((s) => ({ ...s, apiKey: e.target.value }))} /></div>
+          </div>
+          <p className="sub jc-card-sub">改地址、协议或 Key 后要重新测试连接才算已验证。</p>
+          <div className="mh-actions">
+            <button className="chip" onClick={() => {
+              bridge.onEditProvider!(p.id, { ...edit });
+              setEdit((s) => ({ ...s, apiKey: "" }));
+            }}>保存供应商修改</button>
+          </div>
+        </details>
       )}
       <div className="mh-actions">
         <button className="chip" onClick={() => bridge.onTest(p.id)}>测试连接</button>
@@ -217,7 +279,8 @@ function ProviderCard({ p, snap, bridge }: {
 function ModelExtraCard({ snap, bridge }: { snap: ConnectSnapshot; bridge: ConnectBridge }) {
   const [f, setF] = useState<Record<string, string>>({
     agentId: snap.employees?.[0]?.id ?? "", modelPk: "", fallbackPk: "",
-    taskType: "", autoTask: "", autoEnabled: "true",
+    taskType: "", autoTask: "", autoContext: "", autoEnabled: "true",
+    fallbackPolicy: "on_error",
     presetId: "", presetLabel: "", presetBaseUrl: "", presetModel: "",
     providerId: snap.providers[0]?.id ?? "", accountLabel: "", accountKey: "",
     catName: "", catProvider: "openai", catModel: "", catBaseUrl: "",
@@ -288,7 +351,15 @@ function ModelExtraCard({ snap, bridge }: { snap: ConnectSnapshot; bridge: Conne
               {(snap.modelOptions ?? []).map((m) => <option key={m.pk} value={m.pk}>{m.label}</option>)}
             </FormSelect></div>
           {field("任务类型（解析用，可选）", "taskType", "例如：chat / coding")}
+          <div><label>备用触发（保存绑定时生效）</label>
+            <FormSelect value={f.fallbackPolicy} onValueChange={(v) => setF((s) => ({ ...s, fallbackPolicy: v }))}
+              aria-label="备用触发">
+              <option value="on_error">出错时用备用</option>
+              <option value="on_rate_limit">限流时用备用</option>
+              <option value="never">不用备用</option>
+            </FormSelect></div>
           {field("自动选模型试算：任务描述", "autoTask", "描述要做的任务，只试算不调用模型")}
+          {field("自动选试算：补充背景（可选）", "autoContext", "例如：长文档 / 要看图")}
           <div><label>自动选模型开关</label>
             <FormSelect value={f.autoEnabled} onValueChange={(v) => setF((s) => ({ ...s, autoEnabled: v }))}
               aria-label="自动选模型开关">
@@ -352,7 +423,8 @@ function ModelExtraCard({ snap, bridge }: { snap: ConnectSnapshot; bridge: Conne
           {btn("catalogDiscover", "发现目录模型")}{btn("catalogOnboard", "一键接入（验活后落盘）")}
           {btn("catalogTest", "测试目录连接")}{btn("catalogDetail", "目录详情")}
           {btn("catalogUpdate", "更新目录模型")}{btn("catalogDefault", "设为目录默认")}
-          {btn("catalogTestSaved", "测试已存模型")}{btn("catalogLimits", "保存 Key 限额")}
+          {btn("catalogTestSaved", "测试已存模型")}{btn("catalogKeyStatus", "Key 状态")}
+          {btn("catalogLimits", "保存 Key 限额")}
           {btn("catalogRevoke", "吊销目录 Key", true)}{btn("catalogDelete", "删除目录模型", true)}
         </div>
       </details>
@@ -426,13 +498,13 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
     } catch { /* bridge toasted */ }
   }
 
-  const subStatus = (supported: boolean | null) => !snap.live
+  const subStatus = (supported: boolean | null, note?: string) => !snap.live
     ? "还没连接后端，暂时不能用"
     : supported === null
       ? "正在读取订阅入口"
       : supported
         ? "官方授权 · 授权后自动回本页"
-        : "后端还没提供入口，先用 API Key";
+        : (note || "暂无官方订阅授权，先用 API Key");
   return (
     <>
       {snap.notice && (
@@ -515,7 +587,7 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
               <label>接口协议</label>
               <FormSelect value={key.protocol} onValueChange={(v) => setKey((k) => ({ ...k, protocol: v }))} aria-label="协议">
                 <option>openai-compatible</option><option>anthropic</option>
-                <option>gemini</option><option>ollama</option>
+                <option>gemini</option><option>ollama</option><option>custom</option>
               </FormSelect>
             </div>
           </div>
@@ -532,13 +604,13 @@ function ConnectPanel({ snap, bridge }: { snap: ConnectSnapshot; bridge: Connect
           ? "选一家走官方授权登录，授权后自动回本页；灰点表示后端还没提供入口。凭证只进后端加密存储。"
           : "还没连接后端，订阅登录暂时不能用。"}</p>
         <div className="sub-grid">
-          {snap.subs.map(({ name, supported }) => (
+          {snap.subs.map(({ name, supported, note }) => (
             <button key={name} className="sub-btn"
               disabled={busy || !snap.live}
               aria-label={name + "：" + (!snap.live
-                ? NOT_CONNECTED_REASON : subStatus(supported))}
+                ? NOT_CONNECTED_REASON : subStatus(supported, note))}
               title={!snap.live ? NOT_CONNECTED_REASON
-                : subStatus(supported)}
+                : subStatus(supported, note)}
               onClick={() => {
                 go("oauth");
                 bridge.onSubConnect(name, {
