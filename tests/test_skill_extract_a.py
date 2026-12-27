@@ -379,6 +379,17 @@ EXTRACTED = {
     "elasticsearch-query-optimization": "Apache-2.0",
     "langchain-eval-engineering": "MIT",
     "data-analysis-discipline": "MIT",
+    # 2026-12-26 skills-connect-z: ffmpeg/banner/google/knowledge-work suitable batch.
+    "ffmpeg-skill": "MIT",
+    "banner-design": "MIT",
+    "migrate-to-rust": "Apache-2.0",
+    "dpop-adoption": "Apache-2.0",
+    "statistical-analysis": "Apache-2.0",
+    "validate-data": "Apache-2.0",
+    "design-critique": "Apache-2.0",
+    "design-handoff": "Apache-2.0",
+    "ux-copy": "Apache-2.0",
+    "tech-debt": "Apache-2.0",
 }
 
 SUPERPOWERS = {
