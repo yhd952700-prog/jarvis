@@ -44,6 +44,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from src._time import stable_utc_now
+from src.common.telemetry_value import telemetry_module_enabled
 
 
 def utc_now() -> datetime:
@@ -183,13 +184,20 @@ class TemporalFactGraph:
             return self._driver
         # 遥测开关在 Graphiti 导入期定格，导入前强制关（零出站）。
         os.environ["GRAPHITI_TELEMETRY_ENABLED"] = "false"
+        # 已被他人预导入且遥测定格为开：pin 已太晚，拒绝打开。
+        if telemetry_module_enabled(
+                ("graphiti_core.telemetry", "graphiti_core.utils.telemetry")):
+            self._open_error = "TelemetryEnabledError"
+            raise GraphBackendUnavailableError(
+                "时序图谱后端遥测已被预导入开启，拒绝打开"
+                "（零出站口径）。本次事实未保存，已有记忆保持不变。")
         try:
             from graphiti_core.driver.relate_driver import RelateDriver
         except ImportError as exc:
-            self._open_error = f"{type(exc).__name__}: {exc}"
+            self._open_error = type(exc).__name__
             raise GraphBackendUnavailableError(
                 "时序图谱后端未安装：需要 graphiti-core[relate]（含 "
-                f"relate-db 嵌入驱动）。原始错误：{exc}"
+                "relate-db 嵌入驱动）。"
             ) from exc
         try:
             if self._db_path != ":memory:":
@@ -198,9 +206,9 @@ class TemporalFactGraph:
             driver = RelateDriver(database=self._db_path)
             await driver.graph_ops.build_indices_and_constraints(driver)
         except Exception as exc:
-            self._open_error = f"{type(exc).__name__}: {exc}"
+            self._open_error = type(exc).__name__
             raise GraphBackendUnavailableError(
-                f"无法打开时序图谱库 {self._db_path}：{exc}。"
+                "无法打开时序图谱库。"
                 "本次事实未保存，已有记忆保持不变。"
             ) from exc
         self._driver = driver

@@ -64,6 +64,9 @@ from typing import Any, Callable, Dict, List, Optional
 
 from src.common.env_parse import env_int
 from src.common.expiry import epoch_expired, finite_epoch
+from src.common.telemetry_value import (
+    is_forbidden_module, judged_lossless, judged_min_chars,
+    judged_reverted, judged_token_count, only_real_true)
 
 logger = logging.getLogger("jarvis.ai.context_compression")
 
@@ -186,8 +189,10 @@ class _TrimFinder(importlib.abc.MetaPathFinder):
     """禁止子包只给 stub spec，import 图里永不出现真模块。"""
 
     def find_spec(self, fullname, path=None, target=None):
-        if fullname.startswith(tuple(s + "." for s in FORBIDDEN_SUBPACKAGES)) \
-                or "copilot" in fullname:
+        # 精确包名也 stub（旧版只 stub 子模块，stub 被逐出后
+        # headroom.telemetry 本体落真 loader）；段判定见
+        # telemetry_value，不误伤 telemetry_evil/mycopilotx。
+        if is_forbidden_module(fullname, FORBIDDEN_SUBPACKAGES):
             return importlib.machinery.ModuleSpec(
                 fullname, _TrimLoader(), is_package=True)
         return None
@@ -217,7 +222,7 @@ def forbidden_real_modules() -> List[str]:
     """已加载的禁止面真模块（stub 不算）；裁剪审/状态面用。"""
     bad = []
     for name, module in list(sys.modules.items()):
-        if name.startswith(FORBIDDEN_SUBPACKAGES) or "copilot" in name:
+        if is_forbidden_module(name, FORBIDDEN_SUBPACKAGES):
             if not getattr(module, "__jarvis_stub__", False):
                 bad.append(name)
     return sorted(bad)
@@ -266,12 +271,20 @@ class HeadroomEngine:
             try:
                 _force_offline_env()
                 _install_trim()
+                # 真禁止模块在 trim 前已加载 = 遥测面已活，拒绝
+                # 压缩（fail-closed），不带病运行。
+                if forbidden_real_modules():
+                    raise RuntimeError("forbidden headroom module loaded")
                 import headroom as module  # 受保护导入：未装诚实不可用
+                if forbidden_real_modules():
+                    raise RuntimeError("forbidden headroom module loaded")
                 self._compress = module.compress
                 self._config_cls = module.CompressConfig
                 return True
             except Exception as exc:  # noqa: BLE001 - 未装/装坏诚实不可用
-                self._load_error = f"{type(exc).__name__}: {exc}"
+                # 错误面只留类型名，异常原文（含路径/秘密）不骑行
+                # status/日志。
+                self._load_error = type(exc).__name__
                 logger.warning(
                     "evt=context_compression.engine.unavailable error=%s",
                     self._load_error)
@@ -282,7 +295,12 @@ class HeadroomEngine:
             return True
         if self._load_error is not None:
             return False
-        return importlib.util.find_spec("headroom") is not None
+        if forbidden_real_modules():
+            return False
+        try:
+            return importlib.util.find_spec("headroom") is not None
+        except Exception:  # noqa: BLE001 - 探针坏即不可用
+            return False
 
     def status(self) -> Dict[str, Any]:
         version = None
@@ -316,16 +334,21 @@ class HeadroomEngine:
             {"role": "tool", "tool_call_id": "c1", "content": text},
         ]
         result = self._compress(messages, model="gpt-4o", config=config)
-        out = result.messages[-1].get("content")
+        msgs = getattr(result, "messages", None)
+        last = msgs[-1] if isinstance(msgs, (list, tuple)) and msgs \
+            else None
+        out = last.get("content") if isinstance(last, dict) else None
         if not isinstance(out, str):
             raise RuntimeError("headroom returned non-text tool content")
         return EngineResult(
             text=out,
-            lossless=getattr(result, "lossless", None),
-            tokens_before=getattr(result, "tokens_before", None),
-            tokens_after=getattr(result, "tokens_after", None),
-            reverted_messages=int(
-                getattr(result, "reverted_messages", 0) or 0),
+            lossless=judged_lossless(getattr(result, "lossless", None)),
+            tokens_before=judged_token_count(
+                getattr(result, "tokens_before", None)),
+            tokens_after=judged_token_count(
+                getattr(result, "tokens_after", None)),
+            reverted_messages=judged_reverted(
+                getattr(result, "reverted_messages", 0)),
         )
 
 
@@ -416,11 +439,16 @@ class SpaceOriginalStore:
         self._lock = threading.Lock()
 
     def _path(self, space_id: str, token: str) -> Path:
-        if not re.fullmatch(r"[0-9a-f]{32}", token or ""):
+        if not isinstance(space_id, str) or not space_id.strip() \
+                or not isinstance(token, str) \
+                or not re.fullmatch(r"[0-9a-f]{32}", token):
             raise ValueError("invalid retrieve token")
         return _space_dir(space_id, self._base) / f"{token}.json"
 
     def put(self, space_id: str, text: str) -> str:
+        if not isinstance(space_id, str) or not space_id.strip() \
+                or not isinstance(text, str):
+            raise ValueError("invalid original entry")
         token = retrieve_token(space_id, text)
         now = time.time()
         with self._lock:
@@ -453,6 +481,9 @@ class SpaceOriginalStore:
             except Exception:  # noqa: BLE001 - 坏条目直接清
                 path.unlink(missing_ok=True)
                 continue
+            if not isinstance(data, dict):
+                path.unlink(missing_ok=True)
+                continue
             if epoch_expired(data.get("expires_at") or 0, now=now):
                 path.unlink(missing_ok=True)
                 continue
@@ -479,7 +510,8 @@ class SpaceOriginalStore:
                 data = json.loads(path.read_text(encoding="utf-8"))
             except Exception:  # noqa: BLE001 - 坏条目中立失败
                 return None
-            if data.get("space_id") != space_id:
+            if not isinstance(data, dict) \
+                    or data.get("space_id") != space_id:
                 return None
             if epoch_expired(data.get("expires_at") or 0):
                 path.unlink(missing_ok=True)
@@ -494,9 +526,19 @@ _default_store = SpaceOriginalStore()
 def _default_membership_checker(space_id: str, principal_id: str) -> bool:
     try:
         from src.company_space.store import is_space_member
-        return bool(is_space_member(space_id, principal_id))
+        return only_real_true(is_space_member(space_id, principal_id))
     except Exception:  # noqa: BLE001 - 成员门故障 fail-closed
         return False
+
+
+def _safe_audit(audit: Any, event: str, details: Dict[str, Any]) -> None:
+    """注入审计垃圾/抛错绝不打断主路径（成功不因审计变失败）。"""
+    fn = audit if callable(audit) else _default_audit
+    try:
+        fn(event, details)
+    except Exception:  # noqa: BLE001 - 审计故障不阻断
+        logger.warning("evt=context_compression.audit.failed event=%s",
+                       event)
 
 
 def _default_audit(event: str, details: Dict[str, Any]) -> None:
@@ -561,19 +603,20 @@ def compress_tool_output(
     ``engine``/``store``/``audit`` 可注入（测试 fake）；生产默认
     headroom 引擎 + Space 隔离存储 + 审计内核。
     """
-    audit = audit or _default_audit
     if not isinstance(text, str):
-        return CompressionOutcome(str(text), KIND_OTHER, False,
+        return CompressionOutcome("", KIND_OTHER, False,
                                   "non_text", 0, 0)
     kind = classify(text)
-    threshold = min_chars if min_chars is not None else min_compress_chars()
+    threshold = judged_min_chars(min_chars, min_compress_chars()) \
+        if min_chars is not None else min_compress_chars()
     if kind == KIND_OTHER:
         return CompressionOutcome(text, kind, False, "not_compressible",
                                   len(text), len(text))
     if len(text) < threshold:
         return CompressionOutcome(text, kind, False, "below_threshold",
                                   len(text), len(text))
-    if kind == KIND_LOG and not str(space_id or "").strip():
+    if kind == KIND_LOG and not (isinstance(space_id, str)
+                                 and space_id.strip()):
         # 有损日志压缩必须有 Space 归属存原文；无 Space 不压。
         return CompressionOutcome(text, kind, False, "no_space_context",
                                   len(text), len(text))
@@ -586,34 +629,46 @@ def compress_tool_output(
         result = engine.compress_text(text, kind)
     except Exception as exc:  # noqa: BLE001 - 引擎失败回退原文
         logger.warning(
-            "evt=context_compression.failed kind=%s tool=%s error=%s",
-            kind, tool_name, exc)
+            "evt=context_compression.failed kind=%s error=%s",
+            kind, type(exc).__name__)
         return CompressionOutcome(text, kind, False, "engine_failed",
                                   len(text), len(text))
-    if kind == KIND_JSON and result.lossless is not True:
+    # 注入引擎回包同样判定：垃圾字段不崩、不骑行 outcome/审计。
+    r_text = getattr(result, "text", None)
+    r_lossless = judged_lossless(getattr(result, "lossless", None))
+    r_before = judged_token_count(getattr(result, "tokens_before", None))
+    r_after = judged_token_count(getattr(result, "tokens_after", None))
+    r_reverted = judged_reverted(
+        getattr(result, "reverted_messages", 0))
+    if not isinstance(r_text, str):
+        return CompressionOutcome(text, kind, False, "engine_failed",
+                                  len(text), len(text),
+                                  r_before, r_after, r_lossless)
+    if kind == KIND_JSON and r_lossless is not True:
         return CompressionOutcome(text, kind, False, "not_lossless",
                                   len(text), len(text),
-                                  result.tokens_before,
-                                  result.tokens_after, result.lossless)
-    if result.reverted_messages:
+                                  r_before, r_after, r_lossless)
+    if r_reverted:
         return CompressionOutcome(text, kind, False, "engine_reverted",
                                   len(text), len(text),
-                                  result.tokens_before,
-                                  result.tokens_after, result.lossless)
-    compressed = _strip_headroom_markers(result.text)
+                                  r_before, r_after, r_lossless)
+    compressed = _strip_headroom_markers(r_text)
     if not compressed or len(compressed) >= len(text):
         return CompressionOutcome(text, kind, False, "no_saving",
                                   len(text), len(text),
-                                  result.tokens_before,
-                                  result.tokens_after, result.lossless)
+                                  r_before, r_after, r_lossless)
     token = None
     if kind == KIND_LOG:
         try:
             token = (store or _default_store).put(space_id, text)
         except Exception as exc:  # noqa: BLE001 - 原文存不下就不有损压
             logger.warning(
-                "evt=context_compression.store.failed tool=%s error=%s",
-                tool_name, exc)
+                "evt=context_compression.store.failed error=%s",
+                type(exc).__name__)
+            return CompressionOutcome(text, kind, False, "store_failed",
+                                      len(text), len(text))
+        if not isinstance(token, str) \
+                or not re.fullmatch(r"[0-9a-f]{32}", token):
             return CompressionOutcome(text, kind, False, "store_failed",
                                       len(text), len(text))
         compressed = (
@@ -624,12 +679,13 @@ def compress_tool_output(
                                       len(text), len(text))
     outcome = CompressionOutcome(
         compressed, kind, True, "compressed", len(text), len(compressed),
-        result.tokens_before, result.tokens_after, result.lossless, token)
-    audit("compressed", {
+        r_before, r_after, r_lossless, token)
+    _safe_audit(audit, "compressed", {
         "kind": kind,
-        "tool_name": tool_name,
-        "space_id": space_id,
-        "principal_id": principal_id,
+        "tool_name": tool_name if isinstance(tool_name, str) else "",
+        "space_id": space_id if isinstance(space_id, str) else "",
+        "principal_id": principal_id
+        if isinstance(principal_id, str) else "",
         "chars_before": outcome.chars_before,
         "chars_after": outcome.chars_after,
         "tokens_before": outcome.tokens_before,
@@ -650,22 +706,33 @@ def retrieve_original(
     audit: Optional[Callable[[str, Dict[str, Any]], None]] = None,
 ) -> Optional[str]:
     """按 Space 成员门取回日志原文；非成员/不存在/过期中立失败 None。"""
-    audit = audit or _default_audit
-    checker = membership_checker or _default_membership_checker
+    checker = membership_checker if callable(membership_checker) \
+        else _default_membership_checker
+    ids_ok = isinstance(space_id, str) and bool(space_id.strip()) \
+        and isinstance(principal_id, str) and bool(principal_id.strip()) \
+        and isinstance(token, str) \
+        and re.fullmatch(r"[0-9a-f]{32}", token) is not None
     allowed = False
-    try:
-        allowed = bool(space_id and principal_id
-                       and checker(space_id, principal_id))
-    except Exception:  # noqa: BLE001 - 成员门故障 fail-closed
-        allowed = False
+    if ids_ok:
+        try:
+            allowed = only_real_true(checker(space_id, principal_id))
+        except Exception:  # noqa: BLE001 - 成员门故障 fail-closed
+            allowed = False
+    details = {
+        "space_id": space_id if isinstance(space_id, str) else "",
+        "principal_id": principal_id
+        if isinstance(principal_id, str) else "",
+        "retrieve_token": token if isinstance(token, str) else ""}
     if not allowed:
-        audit("retrieve_denied", {
-            "space_id": space_id, "principal_id": principal_id,
-            "retrieve_token": token})
+        _safe_audit(audit, "retrieve_denied", details)
         return None
-    text = (store or _default_store).get(space_id, token)
-    audit("retrieved" if text is not None else "retrieve_miss", {
-        "space_id": space_id, "principal_id": principal_id,
-        "retrieve_token": token,
-        "chars": len(text) if text is not None else 0})
+    try:
+        text = (store or _default_store).get(space_id, token)
+    except Exception:  # noqa: BLE001 - 存储故障中立失败
+        text = None
+    if not isinstance(text, str):
+        text = None
+    _safe_audit(audit, "retrieved" if text is not None
+                else "retrieve_miss",
+                {**details, "chars": len(text) if text else 0})
     return text

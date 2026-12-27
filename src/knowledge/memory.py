@@ -18,6 +18,7 @@ from abc import ABC, abstractmethod
 
 from ..common.search_value import (
     search_identity_or_none, search_limit, search_query_or_none)
+from ..common.telemetry_value import telemetry_module_enabled
 
 
 #: mem0（及其传递依赖 openai / qdrant_client）**按需**导入，绝不在模块导入期拉起。
@@ -51,6 +52,13 @@ def _mem0() -> Any:
         if _mem0_probed:
             return _mem0_class
         _disable_mem0_telemetry()
+        # mem0 若在 pin 前已被他人导入且遥测常量定格为开，env
+        # 写死已太晚：拒绝交出后端（fail-closed），不带遥测运行。
+        if telemetry_module_enabled(
+                ("mem0.memory.telemetry", "mem0.telemetry")):
+            _mem0_class = None
+            _mem0_probed = True
+            return _mem0_class
         try:
             from mem0 import Memory as _Memory
         except ImportError:

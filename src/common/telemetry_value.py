@@ -1,0 +1,121 @@
+"""Telemetry-off shape judgement sole authority (telemetry-check 20261227).
+
+Third-party telemetry must stay off by construction, not by trust:
+the headroom trim finder stubbed only submodules (the exact
+``headroom.telemetry`` package fell through to the real loader once
+its stub was evicted) and a real forbidden module imported before
+the trim stayed live while the engine compressed anyway; mem0
+pre-imported with its telemetry constant frozen on was handed out
+as usable. Garbage shapes around those gates crashed or rode:
+membership ``"false"`` opened the Space original store, engine
+result containers escaped the never-raises compression contract,
+garbage audit callables broke successful outcomes, non-dict store
+rows crashed reads, and container env values rode into the jcode
+subprocess env. New telemetry gates judge here, never re-implemented.
+"""
+from __future__ import annotations
+
+import sys
+from typing import Any, Iterable, Optional
+
+__all__ = [
+    "is_forbidden_module",
+    "judged_env_text",
+    "judged_lossless",
+    "judged_min_chars",
+    "judged_reverted",
+    "judged_token_count",
+    "only_real_true",
+    "telemetry_module_enabled",
+]
+
+_MAX_TOKENS = 10 ** 12
+
+
+def is_forbidden_module(name: Any, forbidden: Iterable[str]) -> bool:
+    """Exact forbidden package, its submodules, or a copilot segment.
+
+    ``headroom.telemetry_evil`` and ``mycopilotx`` are not forbidden:
+    prefix/substring matching both leaked the exact package and
+    stubbed unrelated modules.
+    """
+    if not isinstance(name, str) or not name:
+        return False
+    for pkg in forbidden:
+        if name == pkg or name.startswith(pkg + "."):
+            return True
+    for segment in name.split("."):
+        if segment == "copilot" or segment.startswith("copilot_") \
+                or segment.endswith("_copilot"):
+            return True
+    return False
+
+
+def only_real_true(value: Any) -> bool:
+    """Membership/flag gates: only a real True counts."""
+    return value is True
+
+
+def judged_token_count(value: Any) -> Optional[int]:
+    """Real non-negative int token count, capped; garbage is None."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    if value < 0 or value > _MAX_TOKENS:
+        return None
+    return value
+
+
+def judged_lossless(value: Any) -> Optional[bool]:
+    """Only a real bool; ``"false"`` is unknown, never truthy."""
+    return value if isinstance(value, bool) else None
+
+
+def judged_reverted(value: Any) -> int:
+    """Reverted-message count; garbage reads as reverted (fail-closed
+    to the original text), never as zero."""
+    count = judged_token_count(value)
+    return count if count is not None else 1
+
+
+def judged_min_chars(value: Any, default: int) -> int:
+    """Injected threshold: real int in range, else the default.
+    NaN/str/bool thresholds crashed or silently disabled the gate."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return default
+    if value < 1 or value > 1_000_000:
+        return default
+    return value
+
+
+def judged_env_text(value: Any, default: Optional[str] = None,
+                    *, max_len: int = 8192) -> Optional[str]:
+    """Bounded single-line env text; containers/control chars are
+    garbage and read as the default, never ride into a subprocess."""
+    if not isinstance(value, str) or not value or len(value) > max_len:
+        return default
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+        return default
+    return value
+
+
+def telemetry_module_enabled(module_names: Iterable[str]) -> bool:
+    """Positive evidence a pre-imported library froze telemetry on.
+
+    Scans already-loaded telemetry submodules for a telemetry-named
+    constant holding a truthy on-value. Absence of evidence is not
+    proof of off (callers still pin the env before first import);
+    presence is proof the env pin arrived too late.
+    """
+    for name in module_names:
+        module = sys.modules.get(name)
+        if module is None:
+            continue
+        for attr, value in list(vars(module).items()):
+            if "TELEMETRY" not in attr.upper():
+                continue
+            if value is True:
+                return True
+            if isinstance(value, str) and value.strip().lower() in (
+                    "true", "1", "on", "yes", "enabled"):
+                return True
+    return False

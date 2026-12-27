@@ -36,6 +36,7 @@ from typing import Any, Callable, Dict, Mapping, Optional, Sequence
 
 from src.common.exit_value import judged_exit_code
 from src.common.protocol_value import parse_ndjson_event_lines
+from src.common.telemetry_value import judged_env_text
 
 #: 钉版与按需下载校验（linux-x86_64 tar.gz，POC SHA256SUMS 实测）。
 JCODE_VERSION = "1.11.7"
@@ -107,27 +108,38 @@ def build_env(*, home: Path, workdir: Path, api_key: str,
               provider_key_var: str = "DEEPSEEK_API_KEY",
               parent_env: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
     """隔离 env：只透传 proxy/SSL/PATH，遥测/更新/codemode 写死关。"""
-    if not _KEY_VAR_RE.match(provider_key_var):
-        raise ValueError(
-            f"provider_key_var must match *_API_KEY: {provider_key_var!r}")
+    if not isinstance(provider_key_var, str) \
+            or not _KEY_VAR_RE.match(provider_key_var):
+        raise ValueError("provider_key_var must match *_API_KEY")
+    if not isinstance(home, (str, Path)) \
+            or not isinstance(workdir, (str, Path)) \
+            or not str(home) or not str(workdir) \
+            or "\x00" in str(home) or "\x00" in str(workdir):
+        raise ValueError("invalid home/workdir")
+    home, workdir = Path(home), Path(workdir)
     parent = os.environ if parent_env is None else parent_env
+    if not isinstance(parent, Mapping):
+        parent = {}
     env: Dict[str, str] = {
-        "PATH": parent.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
+        "PATH": judged_env_text(parent.get("PATH"),
+                                "/usr/local/bin:/usr/bin:/bin"),
         "HOME": str(home),
         "XDG_CONFIG_HOME": str(home / ".config"),
         "XDG_DATA_HOME": str(home / ".local" / "share"),
         "XDG_CACHE_HOME": str(home / ".cache"),
         "TMPDIR": str(workdir / "tmp"),
         "TERM": "xterm",
-        "LANG": parent.get("LANG", "C.UTF-8"),
+        "LANG": judged_env_text(parent.get("LANG"), "C.UTF-8"),
         "JCODE_NO_TELEMETRY": "1",
         "JCODE_CODEMODE": "0",
     }
     for name in _PROXY_VARS:
-        if parent.get(name):
-            env[name] = parent[name]
-    if api_key:
-        env[provider_key_var] = api_key  # 只经 env，不落盘不进 argv
+        value = judged_env_text(parent.get(name))
+        if value:
+            env[name] = value
+    key = judged_env_text(api_key, max_len=8192)
+    if key:
+        env[provider_key_var] = key  # 只经 env，不落盘不进 argv
     return env
 
 
