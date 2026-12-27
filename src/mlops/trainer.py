@@ -9,6 +9,8 @@ class Trainer:
 
     def train(self, experiment: MlopsExperiment) -> Dict[str, Any]:
         """Run the training job for the given experiment."""
+        if not isinstance(experiment, MlopsExperiment):
+            raise TypeError("experiment must be a MlopsExperiment")
         job = TrainingJob(experiment)
         result = job.run()
         return {

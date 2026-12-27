@@ -4,6 +4,8 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 from uuid import uuid4
 
+from src.common import mlops_value as mv
+
 
 @dataclass
 class MlopsExperiment:
@@ -15,15 +17,24 @@ class MlopsExperiment:
     created_at: Optional[str] = None
 
     def __post_init__(self):
-        if self.created_at is None:
+        self.experiment_id = mv.identity_or_raise(
+            self.experiment_id, "experiment_id")
+        self.name = mv.text(self.name)
+        self.description = mv.text(self.description)
+        self.version = mv.identity(self.version) or "v1"
+        if not mv.text(self.created_at):
             from datetime import datetime, timezone
             self.created_at = datetime.now(timezone.utc).isoformat()
+        else:
+            self.created_at = mv.text(self.created_at)
 
 
 class TrainingJob:
     """Simulated training job that returns a completed training marker."""
 
     def __init__(self, experiment: MlopsExperiment):
+        if not isinstance(experiment, MlopsExperiment):
+            raise TypeError("experiment must be a MlopsExperiment")
         self.experiment = experiment
         self.status = "pending"
 

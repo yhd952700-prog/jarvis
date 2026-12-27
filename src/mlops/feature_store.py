@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from src.common.iso_time import parse_iso_datetime
+from src.common import mlops_value as mv
 
 
 class FeatureType(str, Enum):
@@ -95,6 +96,33 @@ class FeatureDefinition:
     ttl_seconds: int = 3600
     entity_keys: List[str] = field(default_factory=list)
 
+    def __post_init__(self):
+        self.feature_name = mv.identity_or_raise(
+            self.feature_name, "feature name")
+        self.feature_type = mv.enum_or(
+            self.feature_type, FeatureType, FeatureType.NUMERIC)
+        self.source = mv.enum_or(
+            self.source, FeatureSource, FeatureSource.RAW)
+        self.description = mv.text(self.description)
+        self.dtype = mv.identity(self.dtype) or "float32"
+        self.shape = mv.shape_list(self.shape)
+        cleaned = mv.clean_value(self.default_value)
+        self.default_value = None if cleaned is mv._DROP else cleaned
+        self.valid_range = mv.valid_range(self.valid_range)
+        categories = mv.text_list(self.valid_categories)
+        self.valid_categories = categories or None
+        self.tags = mv.text_list(self.tags)
+        self.version = mv.identity(self.version) or "1.0.0"
+        now = datetime.now(timezone.utc).isoformat()
+        self.created_at = mv.text(self.created_at, now)
+        self.updated_at = mv.text(self.updated_at, now)
+        self.owners = mv.text_list(self.owners)
+        self.serving_mode = mv.enum_or(
+            self.serving_mode, ServingMode, ServingMode.BOTH)
+        self.ttl_seconds = mv.count_or(
+            self.ttl_seconds, 3600, maximum=10 * 366 * 86400)
+        self.entity_keys = mv.text_list(self.entity_keys)
+
     def validate(self, value: Any) -> Tuple[bool, List[str]]:
         """Validate a feature value.
 
@@ -113,27 +141,27 @@ class FeatureDefinition:
             errors.append("Value is None and no default")
             return False, errors
 
-        # Range validation for numeric
-        if self.feature_type == FeatureType.NUMERIC and self.valid_range:
-            try:
-                val = float(value)
-                min_val, max_val = self.valid_range
-                if val < min_val or val > max_val:
+        feature_type = mv.enum_or(
+            self.feature_type, FeatureType, FeatureType.NUMERIC)
+        if feature_type == FeatureType.NUMERIC:
+            val = mv.finite_or_none(value)
+            if val is None:
+                errors.append("Value is not a finite number")
+            else:
+                judged_range = mv.valid_range(self.valid_range)
+                if judged_range and not (
+                        judged_range[0] <= val <= judged_range[1]):
                     errors.append(
-                        f"Value {val} outside valid range [{min_val}, {max_val}]"
-                    )
-            except (ValueError, TypeError):
-                errors.append(f"Cannot convert value to numeric: {value}")
+                        f"Value {val} outside valid range "
+                        f"[{judged_range[0]}, {judged_range[1]}]")
 
-        # Category validation
-        if self.feature_type == FeatureType.CATEGORICAL and self.valid_categories:
-            if value not in self.valid_categories:
-                errors.append(
-                    f"Value '{value}' not in valid categories: {self.valid_categories}"
-                )
+        if feature_type == FeatureType.CATEGORICAL:
+            categories = mv.text_list(self.valid_categories)
+            if categories and mv.identity(value) not in categories:
+                errors.append("Value not in valid categories")
 
         # Type check
-        if self.feature_type == FeatureType.BOOLEAN:
+        if feature_type == FeatureType.BOOLEAN:
             if not isinstance(value, bool):
                 errors.append(f"Expected boolean, got {type(value).__name__}")
 
@@ -166,6 +194,21 @@ class FeatureValue:
     is_valid: bool = True
     validation_errors: List[str] = field(default_factory=list)
 
+    def __post_init__(self):
+        self.feature_name = mv.identity(self.feature_name)
+        self.entity_key = mv.identity(self.entity_key)
+        cleaned = mv.clean_value(self.value)
+        self.value = None if cleaned is mv._DROP else cleaned
+        self.version = mv.identity(self.version) or "1.0.0"
+        self.computed_at = mv.text(
+            self.computed_at, datetime.now(timezone.utc).isoformat())
+        self.expires_at = mv.text(self.expires_at) or (
+            "1970-01-01T00:00:00+00:00"
+            if self.expires_at is not None else None)
+        self.source = mv.identity(self.source) or "computed"
+        self.is_valid = self.is_valid is True
+        self.validation_errors = mv.text_list(self.validation_errors)
+
 
 @dataclass
 class FeatureView:
@@ -187,6 +230,15 @@ class FeatureView:
     tags: List[str] = field(default_factory=list)
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
+    def __post_init__(self):
+        self.view_name = mv.identity(self.view_name)
+        self.feature_names = mv.text_list(self.feature_names)
+        self.entity_key = mv.identity(self.entity_key)
+        self.description = mv.text(self.description)
+        self.tags = mv.text_list(self.tags)
+        self.created_at = mv.text(
+            self.created_at, datetime.now(timezone.utc).isoformat())
+
 
 @dataclass
 class FeatureLineage:
@@ -207,6 +259,14 @@ class FeatureLineage:
     data_sources: List[str] = field(default_factory=list)
     transformations: List[str] = field(default_factory=list)
     computed_by: str = ""
+
+    def __post_init__(self):
+        self.feature_name = mv.identity(self.feature_name)
+        self.input_features = mv.text_list(self.input_features)
+        self.output_features = mv.text_list(self.output_features)
+        self.data_sources = mv.text_list(self.data_sources)
+        self.transformations = mv.text_list(self.transformations)
+        self.computed_by = mv.identity(self.computed_by)
 
 
 class FeatureStore:
@@ -239,8 +299,12 @@ class FeatureStore:
         self._computers: Dict[str, Callable[[str, Dict[str, Any]], Any]] = {}
 
         # Online store (entity_key:feature_name -> FeatureValue)
-        self._online_store: Dict[str, FeatureValue] = online_store or {}
-        self._cache_max_entries = cache_max_entries
+        self._online_store: Dict[str, FeatureValue] = {
+            k: v for k, v in online_store.items()
+            if isinstance(k, str) and isinstance(v, FeatureValue)
+        } if isinstance(online_store, dict) else {}
+        self._cache_max_entries = mv.count_or(
+            cache_max_entries, 10000, maximum=10 ** 7)
 
         # Offline store metadata (just tracks what's available)
         self._offline_store: Dict[str, Set[str]] = {}  # feature_name -> set of entity_keys
@@ -269,6 +333,11 @@ class FeatureStore:
             computer: Function to compute the feature (entity_key, context) -> value
             input_features: Features this one depends on (for lineage)
         """
+        if not isinstance(definition, FeatureDefinition):
+            raise TypeError("definition must be a FeatureDefinition")
+        if computer is not None and not callable(computer):
+            raise TypeError("computer must be callable")
+        input_features = mv.text_list(input_features)
         self._features[definition.feature_name] = definition
 
         if computer:
@@ -277,8 +346,8 @@ class FeatureStore:
         # Set up lineage
         lineage = FeatureLineage(
             feature_name=definition.feature_name,
-            input_features=input_features or [],
-            computed_by=computer.__name__ if computer else "",
+            input_features=input_features,
+            computed_by=getattr(computer, "__name__", "") if computer else "",
         )
         self._lineage[definition.feature_name] = lineage
 
@@ -305,7 +374,8 @@ class FeatureStore:
         Returns:
             Feature definition if found, None otherwise
         """
-        return self._features.get(feature_name)
+        key = mv.lookup_key(feature_name)
+        return self._features.get(key) if key else None
 
     def list_features(
         self,
@@ -324,13 +394,18 @@ class FeatureStore:
         """
         features = list(self._features.values())
 
-        if feature_type:
-            features = [f for f in features if f.feature_type == feature_type]
+        if feature_type is not None:
+            judged_type = mv.enum_or(feature_type, FeatureType, None)
+            features = [f for f in features if judged_type is not None
+                        and mv.enum_or(f.feature_type, FeatureType, None)
+                        is judged_type]
 
-        if tags:
-            features = [
-                f for f in features if all(t in f.tags for t in tags)
-            ]
+        judged_tags = mv.text_list(tags)
+        if tags and not judged_tags:
+            return []
+        if judged_tags:
+            features = [f for f in features if all(
+                t in mv.text_list(f.tags) for t in judged_tags)]
 
         return features
 
@@ -352,12 +427,17 @@ class FeatureStore:
             computer: Computation function (entity_key, context) -> value
             input_features: Dependencies
         """
-        self._computers[feature_name] = computer
+        name = mv.identity_or_raise(feature_name, "feature name")
+        if not callable(computer):
+            raise TypeError("computer must be callable")
+        self._computers[name] = computer
 
-        if feature_name in self._lineage:
-            self._lineage[feature_name].computed_by = computer.__name__
-            if input_features:
-                self._lineage[feature_name].input_features = input_features
+        if name in self._lineage:
+            self._lineage[name].computed_by = getattr(
+                computer, "__name__", "")
+            if input_features is not None:
+                self._lineage[name].input_features = mv.text_list(
+                    input_features)
 
     def compute_feature(
         self,
@@ -376,16 +456,19 @@ class FeatureStore:
         Returns:
             Computed feature value
         """
-        definition = self._features.get(feature_name)
-        if not definition:
+        name = mv.identity(feature_name)
+        entity = mv.identity(entity_key)
+        definition = self._features.get(name) if name else None
+        if not definition or not entity:
             return FeatureValue(
-                feature_name=feature_name,
-                entity_key=entity_key,
+                feature_name=name,
+                entity_key=entity,
                 value=None,
                 is_valid=False,
-                validation_errors=[f"Feature {feature_name} not defined"],
+                validation_errors=["Feature not defined"],
                 source="error",
             )
+        feature_name, entity_key = name, entity
 
         computer = self._computers.get(feature_name)
         if not computer:
@@ -394,7 +477,9 @@ class FeatureStore:
             source = "default"
         else:
             try:
-                value = computer(entity_key, context or {})
+                value = computer(
+                    entity_key,
+                    context if isinstance(context, dict) else {})
                 source = "computed"
                 self._total_computations += 1
             except Exception as e:
@@ -407,7 +492,8 @@ class FeatureStore:
                     version=definition.version,
                     source=source,
                     is_valid=False,
-                    validation_errors=[f"Computation failed: {str(e)}"],
+                    validation_errors=[
+                        f"Computation failed: {type(e).__name__}"],
                 )
 
         # Validate
@@ -417,8 +503,10 @@ class FeatureStore:
 
         # Compute expiration
         expires_at = None
-        if definition.ttl_seconds > 0:
-            exp_time = time.time() + definition.ttl_seconds
+        ttl = mv.count_or(definition.ttl_seconds, 0,
+                          maximum=10 * 366 * 86400)
+        if ttl > 0:
+            exp_time = time.time() + ttl
             expires_at = datetime.fromtimestamp(exp_time, tz=timezone.utc).isoformat()
 
         feature_value = FeatureValue(
@@ -457,31 +545,37 @@ class FeatureStore:
         Returns:
             Feature value, or None if not available
         """
+        name = mv.identity(feature_name)
+        entity = mv.identity(entity_key)
+        if not name or not entity:
+            return None
+        feature_name, entity_key = name, entity
         cache_key = f"{entity_key}:{feature_name}"
 
-        # Check cache
         cached = self._online_store.get(cache_key)
+        if cached is not None and not isinstance(cached, FeatureValue):
+            del self._online_store[cache_key]
+            cached = None
         if cached:
-            # Check expiration
+            expired = False
             if cached.expires_at:
-                exp_time = parse_iso_datetime(cached.expires_at)
-                if exp_time.tzinfo is None:
-                    # naive 存量戳按 UTC（本仓口径）；aware/naive
-                    # 直接比会抛 TypeError 拖垮整个取特征面。
-                    exp_time = exp_time.replace(tzinfo=timezone.utc)
-                if datetime.now(timezone.utc) > exp_time:
-                    # Expired
-                    del self._online_store[cache_key]
+                try:
+                    exp_time = parse_iso_datetime(cached.expires_at)
+                except Exception:
+                    expired = True
                 else:
-                    self._cache_hits += 1
-                    return cached
+                    if exp_time.tzinfo is None:
+                        exp_time = exp_time.replace(tzinfo=timezone.utc)
+                    expired = datetime.now(timezone.utc) > exp_time
+            if expired:
+                del self._online_store[cache_key]
             else:
-                self._cache_hits += 1
+                self._cache_hits = mv.count_or(self._cache_hits, 0) + 1
                 return cached
 
-        self._cache_misses += 1
+        self._cache_misses = mv.count_or(self._cache_misses, 0) + 1
 
-        if not compute_if_missing:
+        if compute_if_missing is not True:
             return None
 
         # Compute the feature
@@ -512,7 +606,7 @@ class FeatureStore:
             Dictionary of feature_name -> FeatureValue
         """
         results: Dict[str, Optional[FeatureValue]] = {}
-        for name in feature_names:
+        for name in mv.text_list(feature_names):
             results[name] = self.get_feature(
                 name, entity_key, context=context
             )
@@ -535,7 +629,8 @@ class FeatureStore:
         Returns:
             Dictionary of feature_name -> FeatureValue
         """
-        view = self._views.get(view_name)
+        key = mv.lookup_key(view_name)
+        view = self._views.get(key) if key else None
         if not view:
             return {}
 
@@ -564,12 +659,12 @@ class FeatureStore:
         """
         results: Dict[str, Dict[str, Any]] = {}
 
-        for entity_key in entity_keys:
+        for entity_key in mv.text_list(entity_keys):
             entity_results: Dict[str, Any] = {}
-            for feature_name in feature_names:
+            for feature_name in mv.text_list(feature_names):
                 cache_key = f"{entity_key}:{feature_name}"
                 cached = self._online_store.get(cache_key)
-                if cached:
+                if isinstance(cached, FeatureValue):
                     entity_results[feature_name] = cached.value
                 else:
                     entity_results[feature_name] = None
@@ -591,10 +686,15 @@ class FeatureStore:
         Returns:
             Number of features written
         """
+        if not isinstance(feature_data, dict):
+            raise TypeError("feature_data must be a mapping")
         count = 0
 
-        for entity_key, features in feature_data.items():
-            for feature_name in feature_names:
+        for raw_entity, features in feature_data.items():
+            entity_key = mv.identity(raw_entity)
+            if not entity_key or not isinstance(features, dict):
+                continue
+            for feature_name in mv.text_list(feature_names):
                 if feature_name not in features:
                     continue
 
@@ -604,6 +704,8 @@ class FeatureStore:
 
                 value = features[feature_name]
                 is_valid, _ = definition.validate(value)
+                if not is_valid:
+                    continue
 
                 cache_key = f"{entity_key}:{feature_name}"
                 self._online_store[cache_key] = FeatureValue(
@@ -649,13 +751,13 @@ class FeatureStore:
             Created feature view
         """
         view = FeatureView(
-            view_name=view_name,
-            feature_names=list(feature_names),
-            entity_key=entity_key,
-            description=description,
-            tags=tags or [],
+            view_name=mv.identity_or_raise(view_name, "view name"),
+            feature_names=mv.text_list(feature_names),
+            entity_key=mv.identity(entity_key),
+            description=mv.text(description),
+            tags=mv.text_list(tags),
         )
-        self._views[view_name] = view
+        self._views[view.view_name] = view
         return view
 
     def get_feature_view(self, view_name: str) -> Optional[FeatureView]:
@@ -667,7 +769,8 @@ class FeatureStore:
         Returns:
             Feature view if found, None otherwise
         """
-        return self._views.get(view_name)
+        key = mv.lookup_key(view_name)
+        return self._views.get(key) if key else None
 
     # ------------------------------------------------------------------
     # Feature validation
@@ -685,12 +788,17 @@ class FeatureStore:
         Returns:
             Dictionary of feature_name -> (is_valid, errors)
         """
+        if not isinstance(features, dict):
+            raise TypeError("features must be a mapping")
         results: Dict[str, Tuple[bool, List[str]]] = {}
 
-        for name, value in features.items():
+        for raw_name, value in features.items():
+            name = mv.identity(raw_name)
+            if not name:
+                continue
             definition = self._features.get(name)
             if not definition:
-                results[name] = (False, [f"Feature {name} not defined"])
+                results[name] = (False, ["Feature not defined"])
                 continue
 
             is_valid, errors = definition.validate(value)
@@ -711,7 +819,8 @@ class FeatureStore:
         Returns:
             Lineage information, or None if not found
         """
-        return self._lineage.get(feature_name)
+        key = mv.lookup_key(feature_name)
+        return self._lineage.get(key) if key else None
 
     def get_lineage_graph(self, feature_name: str) -> Dict[str, Any]:
         """Get full lineage graph for a feature.
@@ -722,7 +831,8 @@ class FeatureStore:
         Returns:
             Nested lineage graph
         """
-        if feature_name not in self._lineage:
+        feature_name = mv.identity(feature_name)
+        if not feature_name or feature_name not in self._lineage:
             return {}
 
         def build_graph(name: str, visited: Set[str]) -> Dict[str, Any]:
@@ -735,14 +845,14 @@ class FeatureStore:
                 return {"feature_name": name, "not_found": True}
 
             parents = []
-            for parent in lineage.input_features:
+            for parent in mv.text_list(lineage.input_features):
                 parents.append(build_graph(parent, visited.copy()))
 
             return {
                 "feature_name": name,
-                "computed_by": lineage.computed_by,
+                "computed_by": mv.identity(lineage.computed_by),
                 "parents": parents,
-                "num_children": len(lineage.output_features),
+                "num_children": len(mv.text_list(lineage.output_features)),
             }
 
         return build_graph(feature_name, set())
@@ -753,14 +863,16 @@ class FeatureStore:
 
     def _evict_if_needed(self) -> None:
         """Evict oldest entries if cache is full."""
-        if len(self._online_store) <= self._cache_max_entries:
+        maximum = mv.count_or(self._cache_max_entries, 10000,
+                              maximum=10 ** 7)
+        if len(self._online_store) <= maximum:
             return
 
         # Simple eviction: remove oldest entries
         # Sort by computed_at and remove oldest 10%
         sorted_items = sorted(
             self._online_store.items(),
-            key=lambda x: x[1].computed_at,
+            key=lambda x: mv.text(getattr(x[1], "computed_at", "")),
         )
 
         to_remove = max(1, len(sorted_items) // 10)
@@ -780,9 +892,12 @@ class FeatureStore:
         Returns:
             Number of entries invalidated
         """
+        name = mv.identity(feature_name)
+        if not name:
+            return 0
         keys_to_remove = [
             k for k in self._online_store
-            if k.endswith(f":{feature_name}")
+            if isinstance(k, str) and k.endswith(f":{name}")
         ]
         for key in keys_to_remove:
             del self._online_store[key]
@@ -797,9 +912,12 @@ class FeatureStore:
         Returns:
             Number of entries invalidated
         """
+        entity = mv.identity(entity_key)
+        if not entity:
+            return 0
         keys_to_remove = [
             k for k in self._online_store
-            if k.startswith(f"{entity_key}:")
+            if isinstance(k, str) and k.startswith(f"{entity}:")
         ]
         for key in keys_to_remove:
             del self._online_store[key]
@@ -815,20 +933,21 @@ class FeatureStore:
         Returns:
             Dictionary of statistics
         """
-        total_requests = self._cache_hits + self._cache_misses
-        hit_rate = (
-            self._cache_hits / total_requests if total_requests > 0 else 0.0
-        )
+        hits = mv.count_or(self._cache_hits, 0)
+        misses = mv.count_or(self._cache_misses, 0)
+        total_requests = hits + misses
+        hit_rate = hits / total_requests if total_requests > 0 else 0.0
 
         return {
             "features_defined": len(self._features),
             "feature_views": len(self._views),
             "online_cache_size": len(self._online_store),
-            "cache_hits": self._cache_hits,
-            "cache_misses": self._cache_misses,
+            "cache_hits": hits,
+            "cache_misses": misses,
             "cache_hit_rate": hit_rate,
-            "total_computations": self._total_computations,
-            "validation_failures": self._validation_failures,
+            "total_computations": mv.count_or(self._total_computations, 0),
+            "validation_failures": mv.count_or(
+                self._validation_failures, 0),
             "computers_registered": len(self._computers),
             "features_with_lineage": len(self._lineage),
         }
