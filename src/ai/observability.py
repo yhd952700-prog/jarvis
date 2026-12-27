@@ -31,6 +31,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Callable, List, Optional
 
+from ..common import tracing_value as _tv
+
 # ----------------------------------------------------------------------------
 # 1. 调用链上下文（跨调用透传 trace_id / correlation_id）
 # ----------------------------------------------------------------------------
@@ -58,7 +60,8 @@ class TraceContext:
                 trace_id = current_trace_id()
             except Exception:  # noqa: BLE001 - 可观测性不得打断业务
                 trace_id = None
-        return cls(trace_id=trace_id, correlation_id=_correlation_id.get())
+        return cls(trace_id=_tv.trace_id_or_none(trace_id),
+                   correlation_id=_tv.trace_id_or_none(_correlation_id.get()))
 
     @classmethod
     def set(
@@ -66,10 +69,13 @@ class TraceContext:
         trace_id: Optional[str] = None,
         correlation_id: Optional[str] = None,
     ) -> None:
-        if trace_id is not None:
-            _trace_id.set(trace_id)
-        if correlation_id is not None:
-            _correlation_id.set(correlation_id)
+        # 垃圾 id（容器/CRLF/超长）忽略不入上下文，绝不日志伪造。
+        judged_trace = _tv.trace_id_or_none(trace_id)
+        if judged_trace is not None:
+            _trace_id.set(judged_trace)
+        judged_corr = _tv.trace_id_or_none(correlation_id)
+        if judged_corr is not None:
+            _correlation_id.set(judged_corr)
 
     @classmethod
     def new_trace_id(cls) -> str:
@@ -131,7 +137,7 @@ def _ensure_configured() -> None:
 def get_logger(name: str) -> logging.Logger:
     """返回 ``jarvis.<name>`` 下的 logger，已挂 trace 注入 filter。"""
     _ensure_configured()
-    logger = logging.getLogger(f"{_ROOT_NAME}.{name}")
+    logger = logging.getLogger(f"{_ROOT_NAME}.{_tv.logger_name(name)}")
     if not any(isinstance(f, _TraceFilter) for f in logger.filters):
         logger.addFilter(_TraceFilter())
     logger.propagate = True
@@ -157,13 +163,19 @@ _recent_lock = threading.Lock()
 
 def recent_traces(limit: int = 50) -> List[TraceRecord]:
     """返回最近 ``limit`` 条能力层调用记录（按时间升序）。"""
+    judged = _tv.limit_clamp(limit, default=50, maximum=_MAX_RECENT)
+    if judged == 0:
+        return []
     with _recent_lock:
-        return list(_recent[-limit:])
+        return list(_recent[-judged:])
 
 
 def _record(phase: str, outcome: str, elapsed_ms: float, trace_id: str) -> None:
     with _recent_lock:
-        _recent.append(TraceRecord(time.time(), phase, outcome, elapsed_ms, trace_id))
+        _recent.append(TraceRecord(
+            time.time(), _tv.name(phase), _tv.name(outcome, "unknown"),
+            _tv.duration_ms_or_none(elapsed_ms) or 0.0,
+            _tv.trace_id_or_none(trace_id) or "-"))
         if len(_recent) > _MAX_RECENT:
             del _recent[: len(_recent) - _MAX_RECENT]
 
@@ -171,34 +183,13 @@ def _record(phase: str, outcome: str, elapsed_ms: float, trace_id: str) -> None:
 # ----------------------------------------------------------------------------
 # 4. observe 装饰器
 # ----------------------------------------------------------------------------
-_SENSITIVE_KEY_PARTS = (
-    "password", "passwd", "secret", "token", "api_key", "apikey",
-    "credential", "private_key", "authorization",
-)
-
-
 def _redact_for_repr(value: Any, depth: int = 0) -> Any:
-    """日志 repr 前按敏感键名脱敏（保险库注入明文等绝不进日志）。
+    """日志 repr 前按敏感键名脱敏（判定权威 tracing_value）。
 
-    SecretStr 等自带掩码 repr 的值原样保留（其 repr 已掩码）；
-    普通字符串在敏感键下整值替换。深度上限防自引用结构。
+    敏感键下整值掩码（list/int/嵌套 dict 同样），深度溢出读占位，
+    绝不把深层秘密原样返回。
     """
-    if depth > 4:
-        return value
-    if isinstance(value, dict):
-        out = {}
-        for k, v in value.items():
-            key = str(k).lower()
-            if isinstance(v, str) and type(v) is str and any(
-                    part in key for part in _SENSITIVE_KEY_PARTS):
-                out[k] = "••••••••"
-            else:
-                out[k] = _redact_for_repr(v, depth + 1)
-        return out
-    if isinstance(value, (list, tuple)):
-        return type(value)(
-            _redact_for_repr(v, depth + 1) for v in value)
-    return value
+    return _tv.redact_for_repr(value, depth)
 
 
 def _safe_repr(args: tuple, kwargs: dict, limit: int = 160) -> str:
@@ -214,7 +205,7 @@ def _outcome_of(result: Any) -> str:
     if isinstance(result, dict):
         st = result.get("status")
         if st is not None:
-            return str(st)
+            return _tv.name(st, "unknown")
     # 结果对象/字典带显式 success 时与它对齐（R2 安全轨修复二）：
     # ActionResult.success=False（如未知工具被拒）此前因「非 None」
     # 被记成 ok=ok，日志口径与结果口径不一致。只认 bool 型 success，
@@ -231,6 +222,9 @@ def observe(phase: str, level: int = logging.INFO) -> Callable:
     不用于生成器函数（生成器语义下 trace 上下文会提前重置）。
     """
 
+    judged_phase = _tv.name(phase)
+    judged_level = _tv.level_or_default(level, logging.INFO)
+
     def decorator(fn: Callable) -> Callable:
         @functools.wraps(fn)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
@@ -239,19 +233,19 @@ def observe(phase: str, level: int = logging.INFO) -> Callable:
             trace_id = ctx.trace_id or TraceContext.new_trace_id()
             token = _trace_id.set(trace_id)
             start = time.perf_counter()
-            logger.debug("ENTER %s %s", phase, _safe_repr(args, kwargs))
+            logger.debug("ENTER %s %s", judged_phase, _safe_repr(args, kwargs))
             try:
                 result = fn(*args, **kwargs)
                 elapsed = (time.perf_counter() - start) * 1000
                 outcome = _outcome_of(result)
-                logger.log(level, "EXIT  %s ok=%s elapsed_ms=%.1f", phase, outcome, elapsed)
-                _record(phase, outcome, elapsed, trace_id)
+                logger.log(judged_level, "EXIT  %s ok=%s elapsed_ms=%.1f", judged_phase, outcome, elapsed)
+                _record(judged_phase, outcome, elapsed, trace_id)
                 return result
             except Exception as exc:  # 原样抛出，仅补一条 ERROR 日志
                 elapsed = (time.perf_counter() - start) * 1000
                 logger.log(logging.ERROR, "ERROR %s exc=%s elapsed_ms=%.1f",
-                           phase, type(exc).__name__, elapsed)
-                _record(phase, f"error:{type(exc).__name__}", elapsed, trace_id)
+                           judged_phase, type(exc).__name__, elapsed)
+                _record(judged_phase, f"error:{type(exc).__name__}", elapsed, trace_id)
                 raise
             finally:
                 _trace_id.reset(token)

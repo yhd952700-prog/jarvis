@@ -31,6 +31,8 @@ import weakref
 from typing import Any, Dict, Optional
 from urllib.parse import urlparse
 
+from ..common import tracing_value as _tv
+
 logger = logging.getLogger(__name__)
 
 # Try to import OpenTelemetry components gracefully.
@@ -99,13 +101,21 @@ def create_span(name: str, scope: Optional[str] = None, **kwargs):
     current context，子 span 自动挂父），也可沿用既有契约
     ``span = create_span(...); ...; end_span(span[, error=e])``。
     """
+    # 形状判定（tracing-check）：垃圾名/scope/属性/未知 kwargs 绝不
+    # repr 进 span、绝不崩业务路径；属性敏感值打码、容器/NaN 丢弃。
+    judged_name = _tv.name(name, "span")
+    judged_attrs = _tv.attributes(kwargs.get("attributes"))
     if not _OTEL_AVAILABLE:
         logger.debug("OpenTelemetry not available, returning no-op span context")
-        return _NoopSpanContextmanager(name, kwargs.get("attributes", {}))
+        return _NoopSpanContextmanager(judged_name, judged_attrs)
     # instrumentation scope 是模块名，不是 span 名（此前 get_tracer(name)
     # 把每个 span 名都注册成一个 scope）。
-    tracer = get_tracer(scope or _DEFAULT_SERVICE_NAME)
-    span = tracer.start_span(name, **kwargs)
+    try:
+        tracer = get_tracer(_tv.name(scope, _DEFAULT_SERVICE_NAME))
+        span = tracer.start_span(judged_name, attributes=judged_attrs)
+    except Exception:  # noqa: BLE001 - 可观测性不得打断业务
+        logger.debug("span creation failed, returning no-op", exc_info=True)
+        return _NoopSpanContextmanager(judged_name, judged_attrs)
     return _SpanContextmanager(span)
 
 
@@ -128,7 +138,7 @@ def end_span(span_context, error: Optional[BaseException] = None):
     """
     if span_context is None:
         return
-    if error is not None:
+    if isinstance(error, BaseException):
         try:
             _record_error(span_context, error)
         except Exception:  # noqa: BLE001 - 可观测性不得抛
@@ -159,10 +169,10 @@ def _record_error(span_context, error: BaseException) -> None:
     setter = getattr(target, "set_attribute", None)
     if callable(setter):
         setter("error.type", type(error).__name__)
-        setter("error.message", str(error))
+        setter("error.message", _tv.error_text(error))
     set_status = getattr(target, "set_status", None)
     if callable(set_status) and _OTEL_AVAILABLE:
-        set_status(Status(StatusCode.ERROR, str(error)))
+        set_status(Status(StatusCode.ERROR, _tv.error_text(error)))
 
 
 class _SpanContextmanager:
@@ -217,8 +227,8 @@ class _NoopSpanContextmanager:
     """
 
     def __init__(self, name: str, attributes: Dict[str, Any]):
-        self.name = name
-        self.attributes = attributes
+        self.name = _tv.name(name, "span")
+        self.attributes = _tv.attributes(attributes)
         self.span = self
         self._error_recorded = False
 
@@ -229,10 +239,11 @@ class _NoopSpanContextmanager:
         return False
 
     def set_attribute(self, key, value):
-        self.attributes[key] = value
+        self.attributes.update(_tv.attributes({key: value})
+                               if isinstance(key, str) else {})
 
     def set_attributes(self, attributes):
-        self.attributes.update(attributes or {})
+        self.attributes.update(_tv.attributes(attributes))
 
     def add_event(self, *args, **kwargs):
         pass
@@ -274,7 +285,7 @@ class AISpanAttributes:
     AGENT_TASK = "agent_task"
 
     def __init__(self, **kwargs):
-        self.__dict__.update(kwargs)
+        self.__dict__.update(_tv.attributes(kwargs))
 
 
 def get_AISpanInstance(**kwargs):
@@ -299,26 +310,26 @@ def track_ai_operation(operation_type: str, model: Optional[str] = None,
         logger.debug(f"OTel not available, skipping AI operation tracking: {operation_type}")
         return
 
-    meter = get_meter(_DEFAULT_SERVICE_NAME)
-    if meter is None:
-        return
-
-    # Record model call count
-    model_count = meter.create_counter(
-        "jarvis_model_calls_total",
-        description="模型调用计数",
-        unit="1",
-    )
-    model_count.add(1, {"operation": operation_type, "model": model or "unknown"})
-
-    # Record latency if provided
-    if duration_ms is not None:
-        model_latency = meter.create_histogram(
-            "jarvis_model_call_latency_ms",
-            description="模型调用延迟 (ms)",
-            unit="ms",
-        )
-        model_latency.record(duration_ms, {"operation": operation_type, "model": model or "unknown"})
+    labels = {"operation": _tv.name(operation_type),
+              "model": _tv.name(model)}
+    judged_duration = _tv.duration_ms_or_none(duration_ms)
+    try:
+        meter = get_meter(_DEFAULT_SERVICE_NAME)
+        if meter is None:
+            return
+        meter.create_counter(
+            "jarvis_model_calls_total",
+            description="模型调用计数",
+            unit="1",
+        ).add(1, labels)
+        if judged_duration is not None:
+            meter.create_histogram(
+                "jarvis_model_call_latency_ms",
+                description="模型调用延迟 (ms)",
+                unit="ms",
+            ).record(judged_duration, labels)
+    except Exception:  # noqa: BLE001 - 可观测性不得打断业务
+        logger.debug("AI operation tracking failed", exc_info=True)
 
 
 # --- Tracer / Meter / Setup (graceful degradation) ---------------------------
@@ -330,10 +341,10 @@ class _NoopTracer:
     """No-op tracer used when OpenTelemetry is unavailable."""
 
     def start_span(self, name, *args, **kwargs):
-        return _NoopSpanContextmanager(name, kwargs.get("attributes", {}))
+        return _NoopSpanContextmanager(name, kwargs.get("attributes"))
 
     def start_as_current_span(self, name, *args, **kwargs):
-        return _NoopSpanContextmanager(name, kwargs.get("attributes", {}))
+        return _NoopSpanContextmanager(name, kwargs.get("attributes"))
 
 
 def _otlp_exporter(kind: str, endpoint: str):
@@ -372,10 +383,12 @@ def _otlp_exporter(kind: str, endpoint: str):
 
 def _env_endpoint() -> str | None:
     """环境配置的 OTLP 端点；未设或 OTEL_SDK_DISABLED 时为 None（不出网）。"""
-    if os.environ.get("OTEL_SDK_DISABLED", "").strip().lower() in ("1", "true", "yes"):
+    if os.environ.get("OTEL_SDK_DISABLED", "").strip().lower() in (
+            "1", "true", "yes", "on"):
         return None
-    endpoint = os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT", "").strip()
-    return endpoint or None
+    # 凭证端点/异 scheme/垃圾端点读无端点：不出网、不骑 exporter。
+    return _tv.endpoint_or_none(
+        os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT", ""))
 
 
 def setup_tracing(
@@ -396,6 +409,13 @@ def setup_tracing(
     if not _OTEL_AVAILABLE:
         logger.debug("OpenTelemetry not available, skipping tracing setup")
         return None
+    service_name = _tv.name(service_name, _DEFAULT_SERVICE_NAME)
+    if span_processor is None and span_exporter is None:
+        judged_endpoint = _tv.endpoint_or_none(otlp_endpoint)
+        if judged_endpoint is None:
+            logger.warning("Tracing setup refused: invalid OTLP endpoint")
+            return None
+        otlp_endpoint = judged_endpoint
     try:
         provider = TracerProvider(
             resource=Resource.create({"service.name": service_name})
@@ -444,6 +464,13 @@ def setup_metrics(
     if not _OTEL_AVAILABLE:
         logger.debug("OpenTelemetry not available, skipping metrics setup")
         return None
+    service_name = _tv.name(service_name, _DEFAULT_SERVICE_NAME)
+    if metric_reader is None:
+        judged_endpoint = _tv.endpoint_or_none(otlp_endpoint)
+        if judged_endpoint is None:
+            logger.warning("Metrics setup refused: invalid OTLP endpoint")
+            return None
+        otlp_endpoint = judged_endpoint
     try:
         if metric_reader is None:
             from opentelemetry.sdk.metrics.export import (
@@ -489,7 +516,7 @@ def _maybe_setup_from_env(signal: str) -> None:
     endpoint = _env_endpoint()
     if endpoint is None:
         return
-    service_name = os.environ.get("OTEL_SERVICE_NAME", "").strip() or _DEFAULT_SERVICE_NAME
+    service_name = _tv.name(os.environ.get("OTEL_SERVICE_NAME", ""), _DEFAULT_SERVICE_NAME)
     with _setup_lock:
         if signal == "traces" and _tracer_provider is None and not _env_tracing_attempted:
             _env_tracing_attempted = True
@@ -505,9 +532,10 @@ def get_tracer(name: str = _DEFAULT_SERVICE_NAME):
         logger.debug("OpenTelemetry not available, returning no-op tracer")
         return _NoopTracer()
     _maybe_setup_from_env("traces")
+    judged = _tv.name(name, _DEFAULT_SERVICE_NAME)
     if _tracer_provider is not None:
-        return _tracer_provider.get_tracer(name)
-    return trace.get_tracer(name)
+        return _tracer_provider.get_tracer(judged)
+    return trace.get_tracer(judged)
 
 
 def get_meter(name: str = _DEFAULT_SERVICE_NAME):
@@ -516,9 +544,10 @@ def get_meter(name: str = _DEFAULT_SERVICE_NAME):
         logger.debug("OpenTelemetry not available, returning no meter")
         return None
     _maybe_setup_from_env("metrics")
+    judged = _tv.name(name, _DEFAULT_SERVICE_NAME)
     if _meter_provider is not None:
-        return _meter_provider.get_meter(name)
-    return metrics.get_meter(name)
+        return _meter_provider.get_meter(judged)
+    return metrics.get_meter(judged)
 
 
 def current_trace_id() -> Optional[str]:
@@ -552,9 +581,9 @@ def tracing_status() -> Dict[str, Any]:
         "provider_type": type(_tracer_provider).__name__ if _tracer_provider else None,
         "endpoint_configured": _env_endpoint() is not None,
         "sdk_disabled": os.environ.get("OTEL_SDK_DISABLED", "").strip().lower()
-        in ("1", "true", "yes"),
-        "service_name": os.environ.get("OTEL_SERVICE_NAME", "").strip()
-        or _DEFAULT_SERVICE_NAME,
+        in ("1", "true", "yes", "on"),
+        "service_name": _tv.name(
+            os.environ.get("OTEL_SERVICE_NAME", ""), _DEFAULT_SERVICE_NAME),
         "http_instrumented_apps": len(_instrumented_apps),
     }
     if _OTEL_AVAILABLE:
@@ -600,56 +629,12 @@ def shutdown_tracing() -> None:
 # （AWSAccessKeyId/Signature/sig/X-Goog-Signature），?token=/?api_key=
 # 等凭证会原样进 http.url。hook 里再 scrub 一遍：敏感参数值打码、
 # userinfo 去掉，其余参数保留（排障仍可见非敏感查询）。
-_SENSITIVE_QUERY_MARKERS = (
-    "token",
-    "key",
-    "secret",
-    "password",
-    "passwd",
-    "auth",
-    "signature",
-    "credential",
-    "session",
-)
 _URL_SPAN_ATTRIBUTES = ("http.url", "url.full", "http.target", "url.query")
 
 
 def _scrub_url_value(value: str) -> str:
-    """打码 URL/查询串里的敏感参数值并去掉 userinfo（容错原样返回）。"""
-    try:
-        from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
-
-        if "://" in value or value.startswith("/"):
-            parts = urlsplit(value)
-            netloc = parts.hostname or ""
-            if parts.port:
-                netloc = f"{netloc}:{parts.port}"
-            query = urlencode(
-                [
-                    (
-                        k,
-                        "REDACTED"
-                        if any(m in k.lower() for m in _SENSITIVE_QUERY_MARKERS)
-                        else v,
-                    )
-                    for k, v in parse_qsl(parts.query, keep_blank_values=True)
-                ]
-            )
-            return urlunsplit((parts.scheme, netloc, parts.path, query, ""))
-        # 裸查询串（url.query 属性）
-        return urlencode(
-            [
-                (
-                    k,
-                    "REDACTED"
-                    if any(m in k.lower() for m in _SENSITIVE_QUERY_MARKERS)
-                    else v,
-                )
-                for k, v in parse_qsl(value, keep_blank_values=True)
-            ]
-        )
-    except Exception:  # noqa: BLE001 - 可观测性不得抛
-        return value
+    """打码 URL/查询串敏感参数并去 userinfo（判定权威 tracing_value）。"""
+    return _tv.scrub_url(value)
 
 
 def _server_request_hook(span, scope) -> None:
@@ -736,6 +721,14 @@ def instrument_fastapi_app(
     重复调用幂等：已埋点直接返回 True，不叠中间件、每请求恰一 span。
     失败（依赖缺失/埋点异常）返回 False 并告警，绝不抛进业务启动。
     """
+    # 垃圾 app（list/None/int）先判：WeakSet 含不可哈希/不可弱引用
+    # 对象会崩进业务启动，判定后诚实 False。
+    try:
+        hash(app)
+        weakref.ref(app)
+    except Exception:  # noqa: BLE001
+        logger.warning("FastAPI instrumentation refused: invalid app")
+        return False
     if not _OTEL_AVAILABLE:
         logger.debug("OpenTelemetry not available, skipping FastAPI instrumentation")
         return False
@@ -748,9 +741,9 @@ def instrument_fastapi_app(
         provider = _tracer_provider
         if provider is None:
             provider = setup_tracing(
-                service_name=service_name
-                or os.environ.get("OTEL_SERVICE_NAME", "").strip()
-                or _DEFAULT_SERVICE_NAME,
+                service_name=_tv.name(
+                    service_name or os.environ.get("OTEL_SERVICE_NAME", ""),
+                    _DEFAULT_SERVICE_NAME),
                 otlp_endpoint=otlp_endpoint
                 or _env_endpoint()
                 or "http://localhost:4317",
