@@ -46,6 +46,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 from src.common import fallback_value as _fv
+from src.common import localmodel_value as _lmv
 from src.common import offline_value as _ov
 
 #: Env var carrying the GGUF model file for the llama_cpp backend.
@@ -123,19 +124,19 @@ class LocalModelHarness:
             state = probe.state.value
             probe_state = state if isinstance(state, str) else None
             models = getattr(probe, "models", None)
-            probe_has_models = bool(models)
-            probe_first_model = models[0] if models else None
+            probe_first_model = _lmv.probe_first_model(models)
+            probe_has_models = probe_first_model is not None
             probe_message = _fv.detail(probe.message)
         except Exception as exc:  # noqa: BLE001 - probe failure is unavailability
             probe_ok = False
             probe_error = _fv.detail(exc)
-        verdict = _local_model_call("assess", {
+        verdict = _lmv.assess_verdict(_local_model_call("assess", {
             "llama_spec_present": spec is not None,
             "llama_model_file_present": model_file_present,
             "ollama_probe_ok": probe_ok,
             "ollama_state": probe_state,
             "ollama_has_models": probe_has_models,
-        })
+        }))
         model_by_source = {
             "stub_echo": "stub-echo",
             "llama_path": self._model_path,
@@ -215,7 +216,13 @@ class LocalModelHarness:
                     f"(set {MODEL_PATH_ENV} to a local .gguf file)",
                     code="model_missing",
                 )
-            self._llm = Llama(model_path=self._model_path, n_ctx=2048, verbose=False)
+            try:
+                self._llm = Llama(
+                    model_path=self._model_path, n_ctx=2048, verbose=False)
+            except Exception as exc:
+                raise LocalModelError(
+                    f"local llama_cpp load failed: {_fv.detail(exc)}",
+                    code="llama_cpp_failed") from exc
             self._loaded_backend = "llama_cpp"
             self._loaded_model = self._model_path
             return {"backend": "llama_cpp", "model": self._loaded_model,
@@ -241,17 +248,17 @@ class LocalModelHarness:
         """One local Q&A. Never silently substitutes the stub for a real model."""
         text = _fv.prompt(prompt)
         max_tokens = _fv.max_tokens(max_tokens)
-        route = _local_model_call("route", {
+        route = _lmv.route_verdict(_local_model_call("route", {
             "prompt_empty": not text,
             "requested_backend": backend if isinstance(backend, str) else None,
             "requested_non_string": bool(backend)
             and not isinstance(backend, str),
             "pick_computed": False,
             "pick_backend": None,
-        })
+        }))
         if route["needs_pick"]:
             pick = self._assess()[0]["pick"]
-            route = _local_model_call("route", {
+            route = _lmv.route_verdict(_local_model_call("route", {
                 "prompt_empty": not text,
                 "requested_backend": (
                     backend if isinstance(backend, str) else None),
@@ -259,7 +266,7 @@ class LocalModelHarness:
                 and not isinstance(backend, str),
                 "pick_computed": True,
                 "pick_backend": pick,
-            })
+            }))
         if route["error_code"] == "empty_prompt":
             raise LocalModelError("prompt is empty", code="empty_prompt")
         if route["error_code"] == "no_local_model":
@@ -331,10 +338,16 @@ class LocalModelHarness:
     ) -> Dict[str, Any]:
         if self._llm is None:
             self.load("llama_cpp")
-        llm = self._llm
         try:
-            out = llm(prompt, max_tokens=int(max_tokens), stop=["\n\n"])
+            with self._lock:
+                llm = self._llm
+                if llm is None:
+                    raise LocalModelError(
+                        "local model was unloaded", code="no_local_model")
+                out = llm(prompt, max_tokens=int(max_tokens), stop=["\n\n"])
             text = _ov.model_text(out["choices"][0]["text"]) or ""
+        except LocalModelError:
+            raise
         except Exception as exc:
             raise LocalModelError(
                 f"local llama_cpp generation failed: {_fv.detail(exc)}",

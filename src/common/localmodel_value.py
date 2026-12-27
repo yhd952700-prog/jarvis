@@ -1,0 +1,104 @@
+"""Local-model verdict shape judgement (localmodel-check 20261226).
+
+Sole authority for cleaning the TS local-model core verdicts on the
+Python adapter side: assess rows / ready / status tier / pick and
+route chosen / error_code / needs_pick. Judgement itself stays in
+the TS core; this module only refuses garbage shapes fail-closed —
+a "false" string never reads ready, unknown backends/tiers/codes
+never ride through, and a garbage ``chosen`` never falls through
+to the llama_cpp load path. Probe model names are cleaned here so
+container reprs never reach the status surface.
+"""
+from __future__ import annotations
+
+from typing import Any, Optional
+
+BACKENDS = ("stub", "ollama", "llama_cpp")
+REAL_BACKENDS = ("ollama", "llama_cpp")
+TIERS = ("test_double", "engine_missing", "model_missing", "available",
+         "daemon_unreachable", "no_model_pulled", "daemon_not_running")
+STATUS_TIERS = ("available", "installed_no_model", "engine_missing")
+MODEL_SOURCES = ("stub_echo", "llama_path", "probe_first", "configured",
+                 "none")
+DETAIL_KINDS = ("stub_detail", "llama_engine_missing",
+                "llama_model_missing", "llama_available",
+                "ollama_probe_message", "ollama_probe_failed")
+ERROR_CODES = ("empty_prompt", "no_local_model", "unknown_backend")
+
+
+def _clean_row(row: Any) -> Optional[dict[str, Any]]:
+    if not isinstance(row, dict):
+        return None
+    backend = row.get("backend")
+    tier = row.get("tier")
+    source = row.get("model_source")
+    detail = row.get("detail_kind")
+    if backend not in BACKENDS or tier not in TIERS \
+            or source not in MODEL_SOURCES or detail not in DETAIL_KINDS:
+        return None
+    return {
+        "backend": backend,
+        "tier": tier,
+        "available": row.get("available") is True,
+        "model_source": source,
+        "detail_kind": detail,
+    }
+
+
+def assess_verdict(raw: Any) -> dict[str, Any]:
+    """Clean an assess verdict; garbage reads not-ready, never crashes."""
+    if not isinstance(raw, dict):
+        raw = {}
+    rows = []
+    seen = set()
+    backends = raw.get("backends")
+    if isinstance(backends, list):
+        for row in backends:
+            cleaned = _clean_row(row)
+            if cleaned and cleaned["backend"] not in seen:
+                seen.add(cleaned["backend"])
+                rows.append(cleaned)
+    ready = raw.get("ready") is True and any(
+        r["backend"] in REAL_BACKENDS and r["available"] for r in rows)
+    tier = raw.get("status_tier")
+    if tier not in STATUS_TIERS or (tier == "available") != ready:
+        tier = "available" if ready else "engine_missing"
+    pick = raw.get("pick")
+    if pick not in REAL_BACKENDS or not any(
+            r["backend"] == pick and r["available"] for r in rows):
+        pick = None
+    return {"backends": rows, "ready": ready,
+            "status_tier": tier, "pick": pick}
+
+
+def route_verdict(raw: Any) -> dict[str, Any]:
+    """Clean a route verdict; garbage fails closed as unknown_backend."""
+    if not isinstance(raw, dict):
+        raw = {}
+    error = raw.get("error_code")
+    chosen = raw.get("chosen")
+    needs_pick = raw.get("needs_pick") is True
+    if error is not None and error not in ERROR_CODES:
+        error, chosen, needs_pick = "unknown_backend", None, False
+    if error is None and not needs_pick and chosen not in BACKENDS:
+        error, chosen = "unknown_backend", None
+    return {"chosen": chosen if error is None else None,
+            "error_code": error, "needs_pick": needs_pick and error is None}
+
+
+def probe_first_model(models: Any) -> Optional[str]:
+    """First probed model name, only a bounded single-line string."""
+    if not isinstance(models, list) or not models:
+        return None
+    first = models[0]
+    if not isinstance(first, str):
+        return None
+    cleaned = first.strip()
+    if not cleaned or len(cleaned) > 200 or any(
+            ord(ch) < 32 or ord(ch) == 127 for ch in cleaned):
+        return None
+    return cleaned
+
+
+__all__ = ["assess_verdict", "route_verdict", "probe_first_model",
+           "BACKENDS", "REAL_BACKENDS"]
