@@ -60,6 +60,10 @@ from pathlib import Path
 from typing import Callable
 
 from ..logging_config import log_event
+from .watch_value import (judged_confirm, judged_count, judged_error_text,
+                          judged_flag_true, judged_interval_s,
+                          judged_min_free, judged_ts_or_none,
+                          judged_watch_dir)
 from .env_parse import env_flag
 from .env_parse import env_float as _env_float
 from .env_parse import env_int as _env_int
@@ -206,7 +210,10 @@ def probe_write(probe_dir: str | Path, *, min_free_bytes: int = 0) -> None:
     ``shutil.disk_usage``，余量不足即抛 ``OSError(ENOSPC)``——但它看不到
     用户配额，永远只是附加项，写探针才是权威判定。
     """
-    probe_dir = Path(probe_dir)
+    if not isinstance(probe_dir, (str, Path)) or not str(probe_dir).strip():
+        raise ValueError("invalid probe dir")
+    probe_dir = judged_watch_dir(probe_dir, Path("data"))
+    min_free_bytes = judged_min_free(min_free_bytes)
     if min_free_bytes > 0:
         try:
             free = shutil.disk_usage(str(probe_dir)).free
@@ -248,28 +255,27 @@ class DiskPressureMonitor(StoppableThreadMixin):
         on_degraded: Callable[[str], None] | None = None,
         on_recovered: Callable[[], None] | None = None,
     ) -> None:
-        self.probe_dir = Path(
-            probe_dir
-            if probe_dir is not None
-            else (os.environ.get(PROBE_DIR_ENV) or _default_probe_dir())
-        )
-        self.min_free_bytes = (
-            min_free_bytes
-            if min_free_bytes is not None
-            else _env_int(MIN_FREE_MB_ENV, 0) * 1024 * 1024
-        )
-        self.interval_s = (
-            interval_s
-            if interval_s is not None
-            else _env_float(INTERVAL_ENV, DEFAULT_INTERVAL_S)
-        )
-        self.confirm_failures = max(1, confirm_failures)
-        self.confirm_successes = max(1, confirm_successes)
-        self._probe_fn = probe_fn or (
-            lambda: probe_write(self.probe_dir, min_free_bytes=self.min_free_bytes)
-        )
-        self._on_degraded = on_degraded
-        self._on_recovered = on_recovered
+        self.probe_dir = judged_watch_dir(
+            probe_dir if probe_dir is not None
+            else (os.environ.get(PROBE_DIR_ENV) or _default_probe_dir()),
+            _default_probe_dir())
+        self.min_free_bytes = judged_min_free(
+            min_free_bytes if min_free_bytes is not None
+            else _env_int(MIN_FREE_MB_ENV, 0) * 1024 * 1024)
+        self.interval_s = judged_interval_s(
+            interval_s if interval_s is not None
+            else _env_float(INTERVAL_ENV, DEFAULT_INTERVAL_S),
+            DEFAULT_INTERVAL_S)
+        self.confirm_failures = judged_confirm(
+            confirm_failures, CONFIRM_FAILURES)
+        self.confirm_successes = judged_confirm(
+            confirm_successes, CONFIRM_SUCCESSES)
+        self._probe_fn = probe_fn if callable(probe_fn) else (
+            lambda: probe_write(
+                judged_watch_dir(self.probe_dir, _default_probe_dir()),
+                min_free_bytes=judged_min_free(self.min_free_bytes)))
+        self._on_degraded = on_degraded if callable(on_degraded) else None
+        self._on_recovered = on_recovered if callable(on_recovered) else None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
@@ -291,7 +297,7 @@ class DiskPressureMonitor(StoppableThreadMixin):
     def degraded(self) -> bool:
         """当前是否处于磁盘压力降级态（线程安全读）。"""
         with self._lock:
-            return self._degraded
+            return judged_flag_true(self._degraded)
 
     def note_disk_full_error(self, exc: BaseException) -> bool:
         """真实写盘方遇到磁盘满错误时调：立即置降级，不等探针确认。
@@ -302,14 +308,17 @@ class DiskPressureMonitor(StoppableThreadMixin):
         if not is_disk_full_error(exc):
             return False
         with self._lock:
-            if self._degraded:
+            if judged_flag_true(self._degraded):
                 return False
             self._degraded = True
+            self.confirm_failures = judged_confirm(
+                self.confirm_failures, CONFIRM_FAILURES)
             self._fail_streak = self.confirm_failures
             self._ok_streak = 0
             self.last_degraded_ts = time.time()
-            self.last_probe_error = str(exc)
-            self.degraded_transitions += 1
+            self.last_probe_error = judged_error_text(str(exc))
+            self.degraded_transitions = judged_count(
+                self.degraded_transitions) + 1
         logger.critical(
             "DISK PRESSURE DEGRADED (write failure): %s; non-critical writes "
             "paused, critical writes will fail closed (503, no state change)",
@@ -339,21 +348,26 @@ class DiskPressureMonitor(StoppableThreadMixin):
         recovered。
         """
         now = time.time()
+        if not callable(self._probe_fn):
+            return "ok"
         try:
             self._probe_fn()
         except Exception as exc:  # noqa: BLE001 - 探针失败本身就是信号
             self.last_probe_ok = False
-            self.last_probe_error = str(exc)
+            self.last_probe_error = judged_error_text(str(exc))
             self.last_probe_ts = now
             with self._lock:
                 self._ok_streak = 0
-                self._fail_streak += 1
-                if self._degraded:
+                self._fail_streak = judged_count(self._fail_streak) + 1
+                self.confirm_failures = judged_confirm(
+                    self.confirm_failures, CONFIRM_FAILURES)
+                if judged_flag_true(self._degraded):
                     return "degraded"
                 if self._fail_streak >= self.confirm_failures:
                     self._degraded = True
                     self.last_degraded_ts = now
-                    self.degraded_transitions += 1
+                    self.degraded_transitions = judged_count(
+                        self.degraded_transitions) + 1
                     degraded = True
                 else:
                     return "degraded-confirming"
@@ -387,13 +401,16 @@ class DiskPressureMonitor(StoppableThreadMixin):
         self.last_probe_ts = now
         with self._lock:
             self._fail_streak = 0
-            self._ok_streak += 1
-            if not self._degraded:
+            self._ok_streak = judged_count(self._ok_streak) + 1
+            self.confirm_successes = judged_confirm(
+                self.confirm_successes, CONFIRM_SUCCESSES)
+            if not judged_flag_true(self._degraded):
                 return "ok"
             if self._ok_streak >= self.confirm_successes:
                 self._degraded = False
                 self.last_recovered_ts = now
-                self.recovered_transitions += 1
+                self.recovered_transitions = judged_count(
+                    self.recovered_transitions) + 1
                 recovered = True
             else:
                 return "recovering"
@@ -432,22 +449,24 @@ class DiskPressureMonitor(StoppableThreadMixin):
             log=logger,
         ):
             return
+        self.interval_s = judged_interval_s(self.interval_s, DEFAULT_INTERVAL_S)
+        self.min_free_bytes = judged_min_free(self.min_free_bytes)
         logger.info(
             "Disk pressure monitor started (probe_dir=%s, min_free_mb=%.1f, "
             "interval %.0fs, confirm %d failures / %d successes)",
-            self.probe_dir,
+            judged_watch_dir(self.probe_dir, _default_probe_dir()),
             self.min_free_bytes / 1024 / 1024,
             self.interval_s,
-            self.confirm_failures,
-            self.confirm_successes,
+            judged_confirm(self.confirm_failures, CONFIRM_FAILURES),
+            judged_confirm(self.confirm_successes, CONFIRM_SUCCESSES),
         )
 
     def status(self) -> dict:
         """当前状态（诊断/健康接口用；不含任何敏感信息）。"""
         with self._lock:
-            degraded = self._degraded
-            fail_streak = self._fail_streak
-            ok_streak = self._ok_streak
+            degraded = judged_flag_true(self._degraded)
+            fail_streak = judged_count(self._fail_streak)
+            ok_streak = judged_count(self._ok_streak)
         return {
             "enabled": True,
             "degraded": degraded,
@@ -455,19 +474,26 @@ class DiskPressureMonitor(StoppableThreadMixin):
             "display_status": (
                 "磁盘压力降级：非关键写盘已暂停" if degraded else "磁盘写盘正常"
             ),
-            "probe_dir": str(self.probe_dir),
-            "min_free_mb": round(self.min_free_bytes / 1024 / 1024, 1),
-            "interval_s": self.interval_s,
-            "last_probe_ok": self.last_probe_ok,
-            "last_probe_error": self.last_probe_error,
-            "last_probe_ts": self.last_probe_ts,
+            "probe_dir": str(judged_watch_dir(
+                self.probe_dir, _default_probe_dir())),
+            "min_free_mb": round(
+                judged_min_free(self.min_free_bytes) / 1024 / 1024, 1),
+            "interval_s": judged_interval_s(
+                self.interval_s, DEFAULT_INTERVAL_S),
+            "last_probe_ok": (self.last_probe_ok
+                              if isinstance(self.last_probe_ok, bool)
+                              else None),
+            "last_probe_error": judged_error_text(self.last_probe_error),
+            "last_probe_ts": judged_ts_or_none(self.last_probe_ts),
             "fail_streak": fail_streak,
             "ok_streak": ok_streak,
-            "last_degraded_ts": self.last_degraded_ts,
-            "last_recovered_ts": self.last_recovered_ts,
-            "degraded_transitions": self.degraded_transitions,
-            "recovered_transitions": self.recovered_transitions,
-            "alive": self._thread.is_alive() if self._thread else False,
+            "last_degraded_ts": judged_ts_or_none(self.last_degraded_ts),
+            "last_recovered_ts": judged_ts_or_none(self.last_recovered_ts),
+            "degraded_transitions": judged_count(self.degraded_transitions),
+            "recovered_transitions": judged_count(self.recovered_transitions),
+            "alive": (self._thread.is_alive()
+                      if isinstance(self._thread, threading.Thread)
+                      else False),
         }
 
 
@@ -491,11 +517,13 @@ def set_disk_monitor(monitor: DiskPressureMonitor) -> None:
     同一个，否则就绪检查读到的是一个从未探针过的空单例、永远报健康。
     旧单例（如有）先停掉，避免两个探针线程并存。
     """
+    if not isinstance(monitor, DiskPressureMonitor):
+        return
     global _monitor
     with _monitor_lock:
         old = _monitor
         _monitor = monitor
-    if old is not None and old is not monitor:
+    if isinstance(old, DiskPressureMonitor) and old is not monitor:
         old.stop()
 
 
@@ -505,7 +533,7 @@ def reset_disk_monitor() -> None:
     with _monitor_lock:
         old = _monitor
         _monitor = None
-    if old is not None:
+    if isinstance(old, DiskPressureMonitor):
         old.stop()
 
 

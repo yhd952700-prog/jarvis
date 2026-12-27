@@ -38,6 +38,9 @@ from ..common.env_parse import env_float as _env_float
 from ..common.env_parse import env_int as _env_mb
 from ..common.memory_value import judged_bytes, judged_interval, judged_timestamp
 from ..common.thread_stop import StoppableThreadMixin
+from ..common.watch_value import (judged_action, judged_count,
+                                  judged_flag_true, judged_interval_s,
+                                  judged_threshold)
 
 logger = logging.getLogger(__name__)
 
@@ -208,12 +211,13 @@ class MemoryWatchdog(StoppableThreadMixin):
             self.last_action = "ok"
             return "ok"
         if rss > self.restart_bytes:
-            self._restart_samples += 1
+            self._restart_samples = judged_count(self._restart_samples) + 1
             if self._restart_samples >= RESTART_CONFIRM_SAMPLES:
-                if not self._restarted:
+                if not judged_flag_true(self._restarted):
                     self._restarted = True
                     self.last_action = "restart"
-                    self._on_restart(rss)
+                    if callable(self._on_restart):
+                        self._on_restart(rss)
                     return "restart"
                 self.last_action = "restart-pending"
                 return "restart-pending"
@@ -221,7 +225,13 @@ class MemoryWatchdog(StoppableThreadMixin):
             return "restart-confirming"
         self._restart_samples = 0
         if rss > self.flush_bytes:
-            if now - self._last_flush_at >= FLUSH_COOLDOWN_S:
+            last_flush = self._last_flush_at
+            if not isinstance(last_flush, (int, float)) or \
+                    isinstance(last_flush, bool) or \
+                    last_flush != last_flush or last_flush in (
+                        float("inf"), float("-inf")):
+                last_flush = 0.0
+            if now - last_flush >= FLUSH_COOLDOWN_S:
                 self._last_flush_at = now
                 self.last_action = "flush"
                 logger.warning(
@@ -239,7 +249,8 @@ class MemoryWatchdog(StoppableThreadMixin):
                     rss_mb=round(rss / 1024 / 1024, 1),
                     threshold_mb=round(self.flush_bytes / 1024 / 1024, 1),
                 )
-                self._on_flush(rss)
+                if callable(self._on_flush):
+                    self._on_flush(rss)
                 return "flush"
             self.last_action = "flush-cooldown"
             return "flush-cooldown"
@@ -273,12 +284,17 @@ class MemoryWatchdog(StoppableThreadMixin):
             log=logger,
         ):
             return
+        self.interval_s = judged_interval_s(self.interval_s, DEFAULT_INTERVAL_S)
         logger.info(
             "Memory watchdog started (warn >%.0fMB, flush >%.0fMB, "
             "restart >%.0fMB, interval %.0fs)",
-            self.warn_bytes / 1024 / 1024,
-            self.flush_bytes / 1024 / 1024,
-            self.restart_bytes / 1024 / 1024,
+            judged_threshold(self.warn_bytes, DEFAULT_WARN_MB * 1024 * 1024)
+            / 1024 / 1024,
+            judged_threshold(self.flush_bytes, DEFAULT_FLUSH_MB * 1024 * 1024)
+            / 1024 / 1024,
+            judged_threshold(
+                self.restart_bytes, DEFAULT_RESTART_MB * 1024 * 1024)
+            / 1024 / 1024,
             self.interval_s,
         )
 
@@ -286,12 +302,22 @@ class MemoryWatchdog(StoppableThreadMixin):
         """当前状态（诊断用；不含任何敏感信息）。"""
         return {
             "enabled": True,
-            "warn_mb": round(self.warn_bytes / 1024 / 1024, 1),
-            "flush_mb": round(self.flush_bytes / 1024 / 1024, 1),
-            "restart_mb": round(self.restart_bytes / 1024 / 1024, 1),
-            "interval_s": self.interval_s,
-            "last_rss_mb": round(self.last_rss_bytes / 1024 / 1024, 1),
-            "last_action": self.last_action,
-            "restarted": self._restarted,
-            "alive": self._thread.is_alive() if self._thread else False,
+            "warn_mb": round(judged_threshold(
+                self.warn_bytes, DEFAULT_WARN_MB * 1024 * 1024)
+                / 1024 / 1024, 1),
+            "flush_mb": round(judged_threshold(
+                self.flush_bytes, DEFAULT_FLUSH_MB * 1024 * 1024)
+                / 1024 / 1024, 1),
+            "restart_mb": round(judged_threshold(
+                self.restart_bytes, DEFAULT_RESTART_MB * 1024 * 1024)
+                / 1024 / 1024, 1),
+            "interval_s": judged_interval_s(
+                self.interval_s, DEFAULT_INTERVAL_S),
+            "last_rss_mb": round(
+                judged_count(self.last_rss_bytes) / 1024 / 1024, 1),
+            "last_action": judged_action(self.last_action),
+            "restarted": judged_flag_true(self._restarted),
+            "alive": (self._thread.is_alive()
+                      if isinstance(self._thread, threading.Thread)
+                      else False),
         }

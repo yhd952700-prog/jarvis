@@ -13,6 +13,8 @@ import logging
 import threading
 from typing import Callable, Optional
 
+from src.common.interval_value import interval_seconds_or_default
+
 
 class StoppableThreadMixin:
     """持 ``_stop`` 事件 + ``_thread`` 的后台线程（探针另持 interval_s）。"""
@@ -26,10 +28,12 @@ class StoppableThreadMixin:
 
     def stop(self) -> None:
         """停探针线程（关停半段调用；最多等一个间隔）。"""
-        self._stop.set()
+        if isinstance(self._stop, threading.Event):
+            self._stop.set()
         thread = self._thread
-        if thread is not None and thread.is_alive():
-            thread.join(timeout=self.interval_s + 1)
+        if isinstance(thread, threading.Thread) and thread.is_alive():
+            thread.join(timeout=interval_seconds_or_default(
+                getattr(self, "interval_s", None), 1.0, low=0.001) + 1)
 
     def _spawn_thread(
         self, name: str, target: Callable[[], None], *, clear_stop: bool = False
@@ -40,8 +44,11 @@ class StoppableThreadMixin:
         disk/memory 同口径）：stop 置位后 start 不清事件，线程
         起了立刻退出、start 却报成功，是假运行（close-reopen2）。
         """
-        if self._thread is not None and self._thread.is_alive():
+        if isinstance(self._thread, threading.Thread) \
+                and self._thread.is_alive():
             return False
+        if not isinstance(self._stop, threading.Event):
+            self._stop = threading.Event()
         if clear_stop:
             self._stop.clear()
         self._thread = threading.Thread(target=target, name=name, daemon=True)
@@ -50,12 +57,14 @@ class StoppableThreadMixin:
 
     def _probe_loop(self, failure_message: str, log: logging.Logger) -> None:
         """探针循环唯一判定：check_once 异常只记日志，永不杀网关。"""
-        while not self._stop.is_set():
+        while isinstance(self._stop, threading.Event) \
+                and not self._stop.is_set():
             try:
                 self.check_once()
             except Exception:  # noqa: BLE001 - 探针永不杀网关
                 log.warning(failure_message, exc_info=True)
-            self._stop.wait(self.interval_s)
+            self._stop.wait(interval_seconds_or_default(
+                getattr(self, "interval_s", None), 1.0, low=0.001))
 
     def _start_probe(
         self, *, name: str, failure_message: str, log: logging.Logger
