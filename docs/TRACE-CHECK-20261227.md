@@ -31,3 +31,38 @@ react/chain/display/traceability tests in tree.
 Residual: stock bad rows cleaned on read, not rewritten
 (deletion needs Hughes approval). Unverified: CI terminal,
 full conftest, resident old tree, Windows real machine.
+
+## 续批 b (trace-check-b)
+
+Scope: dual-engine chain-of-thought contract residual shapes
+(envelope/build/unwrap/transport/sidecar/judge, incl. trace_plan);
+first-batch react/chain/traceability faces not redone, probe first.
+
+True defects fixed (judgement extended in sole authority
+src/common/trace_value.py, delegating to failure_value):
+1. Container space_id stringified repr (secrets included) into the
+   IPC envelope, astronomical length accepted. Now bounded token
+   only, garbage reads global_legacy.
+2. Unhashable method crashed build, bare-string params crashed,
+   secret-named params rode into the request. Now judged
+   fail-closed, secret keys dropped.
+3. Non-mapping response crashed unwrap; container error
+   name/message repr rode into the raised error; refusal params
+   secret keys rode. Now neutral judged parts.
+4. Transport/sidecar exceptions echoed raw text (secrets
+   included), non-callable transport echoed, non-mapping sidecar
+   outcome crashed, container space/method/params rode into the
+   sidecar call. Now type name only, malformed fail-closed,
+   garbage envelope never reaches sidecar.
+
+Verification: guards red 5 -> green 5, + first batch 10 passed
+(tests/test_trace_check_b_20261227.py, --noconftest under load,
+final state per CI); ruff F,E9 clean. Dual-engine reasoning
+regression 6 failed/1 passed in this sparse worktree because
+sidecar/src/server.ts is absent (pre-existing environment,
+not this batch).
+
+Residual: stock bad rows cleaned on read, not rewritten/deleted
+(Hughes approved deletion; backup + list + CI-green round).
+Unverified: CI terminal, full conftest, resident old tree,
+true sidecar judgement, Windows real machine.

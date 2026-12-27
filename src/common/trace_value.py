@@ -115,3 +115,30 @@ def judged_action_input(value: Any) -> Optional[dict]:
         return None
     cleaned = judged_jsonable(value)
     return cleaned if isinstance(cleaned, dict) and cleaned else None
+
+
+# --- trace-check-b: dual-engine chain-of-thought contract shapes ---
+# Envelope/method/params/error judgement delegates to failure_value
+# (the contract-shape sole authority); no second copy here.
+
+def judged_trace_space(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_trace_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_trace_params(value: Any) -> Optional[dict]:
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def trace_error_parts(error: Any, fallback: str) -> dict:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = fallback
+    return parts
