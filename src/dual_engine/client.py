@@ -10,13 +10,18 @@ result schema is verified before the result reaches callers.
 
 from __future__ import annotations
 
-import math
 import select
 import socket
 import threading
 import time
 from typing import Any
 
+from src.common.dual_engine_value import (
+    clean_loopback_host,
+    clean_port,
+    clean_timeout_s,
+    clean_token,
+)
 from src.common.http11_framing import Http11Exchange, Http11FramingError
 
 from .protocol import (
@@ -26,7 +31,6 @@ from .protocol import (
     ErrorCode,
     SidecarError,
     build_request,
-    is_loopback_host,
     parse_response,
 )
 
@@ -59,28 +63,31 @@ class SidecarClient:
         *,
         default_timeout_s: float = 5.0,
     ) -> None:
-        if not is_loopback_host(host):
+        # 形状判定（dual-engine-check）：int host/bool port/bytes
+        # token/天文超时不读合法，错误不回吐垃圾值。
+        judged_host = clean_loopback_host(host)
+        if judged_host is None:
             raise SidecarError(
                 ErrorCode.NETWORK_NON_LOOPBACK,
-                f"sidecar host must be a literal loopback IP, got {host!r}",
+                "sidecar host must be a literal loopback IP",
             )
-        if not (1 <= port <= 65535):
-            raise ValueError(f"invalid sidecar port {port!r}")
-        if len(token) < 32:
+        judged_port = clean_port(port)
+        if judged_port is None:
+            raise ValueError("invalid sidecar port")
+        judged_token = clean_token(token)
+        if judged_token is None:
             raise SidecarError(
                 ErrorCode.AUTH_TOKEN_MISSING,
                 "sidecar token must be at least 32 characters",
             )
-        if isinstance(default_timeout_s, bool) \
-                or not isinstance(default_timeout_s, (int, float)) \
-                or not math.isfinite(default_timeout_s) \
-                or default_timeout_s <= 0:
+        judged_timeout = clean_timeout_s(default_timeout_s)
+        if judged_timeout is None:
             raise ValueError(
                 "default_timeout_s must be positive and finite")
-        self._host = host
-        self._port = port
-        self._token = token
-        self._default_timeout_s = default_timeout_s
+        self._host = judged_host
+        self._port = judged_port
+        self._token = judged_token
+        self._default_timeout_s = judged_timeout
 
     @property
     def host(self) -> str:
@@ -103,14 +110,17 @@ class SidecarClient:
         space_id: str | None = None,
     ) -> dict[str, Any]:
         """Call one RPC method with deadline and cooperative cancellation."""
-        timeout = self._default_timeout_s if timeout_s is None else timeout_s
-        if isinstance(timeout, bool) \
-                or not isinstance(timeout, (int, float)) \
-                or not math.isfinite(timeout) or timeout <= 0:
+        raw_timeout = (
+            self._default_timeout_s if timeout_s is None else timeout_s)
+        timeout = clean_timeout_s(raw_timeout)
+        if timeout is None:
             # NaN passed ``<= 0`` and leaked a raw socket
             # ValueError; inf hung past the hard deadline.
             raise ValueError(
                 "timeout_s must be positive and finite")
+        if cancel_event is not None and not callable(
+                getattr(cancel_event, "is_set", None)):
+            raise ValueError("cancel_event must be a threading.Event")
         deadline = time.monotonic() + timeout
         signed = build_request(method, params, self._token, space_id=space_id)
 

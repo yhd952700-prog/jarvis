@@ -36,6 +36,17 @@ pass.
 """
 
 from __future__ import annotations
+from src.common.dual_engine_value import (
+    clean_body,
+    clean_loopback_host,
+    clean_message,
+    clean_node_version,
+    clean_nonce,
+    clean_request_id,
+    clean_status,
+    clean_timestamp_ms,
+    clean_token,
+)
 from src.common.hash_chain import canonical_bytes
 from src.common.schema_value import json_schema_or_none
 from functools import partial
@@ -44,9 +55,7 @@ import copy
 import hashlib
 import hmac
 import math
-import ipaddress
 import json
-import re
 import secrets
 import time
 import uuid
@@ -108,11 +117,25 @@ class SidecarError(Exception):
         retryable: bool = False,
         status: int | None = None,
     ) -> None:
-        super().__init__(message)
-        self.code = ErrorCode(code)
-        self.message = message
+        # 形状判定（dual-engine-check）：垃圾 code/message/retryable/
+        # status 不骑行进错误面（含敏感字段的容器 repr），人话拒绝。
+        try:
+            judged_code = ErrorCode(code)
+        except (ValueError, TypeError):
+            raise ValueError("invalid sidecar error code") from None
+        judged_message = clean_message(message)
+        if judged_message is None:
+            raise ValueError("invalid sidecar error message")
+        if not isinstance(retryable, bool):
+            raise ValueError("invalid sidecar error retryable flag")
+        judged_status = clean_status(status)
+        if judged_status == -1:
+            raise ValueError("invalid sidecar error status")
+        super().__init__(judged_message)
+        self.code = judged_code
+        self.message = judged_message
         self.retryable = retryable
-        self.status = status
+        self.status = judged_status
 
     def __repr__(self) -> str:  # never includes secrets by construction
         return (
@@ -829,20 +852,30 @@ canonical_json = partial(canonical_bytes, ensure_ascii=False)
 
 
 def _hmac_hex(token: str, message: bytes) -> str:
-    if not isinstance(token, str) or not token:
+    judged = clean_token(token)
+    if judged is None or clean_body(message) is None:
         raise SidecarError(
             ErrorCode.AUTH_TOKEN_MISSING, "sidecar token is missing"
         )
-    return hmac.new(token.encode("utf-8"), message, hashlib.sha256).hexdigest()
+    return hmac.new(
+        judged.encode("utf-8"), message, hashlib.sha256).hexdigest()
 
 
 def sign_request(token: str, body: bytes, timestamp_ms: int, nonce: str) -> str:
+    if clean_body(body) is None \
+            or clean_timestamp_ms(timestamp_ms) is None \
+            or clean_nonce(nonce) is None:
+        raise SidecarError(
+            ErrorCode.CONTRACT_INVALID, "invalid request signing input")
     digest = hashlib.sha256(body).hexdigest()
     message = f"POST\n{RPC_PATH}\n{timestamp_ms}\n{nonce}\n{digest}".encode()
     return SIGNATURE_PREFIX + _hmac_hex(token, message)
 
 
 def sign_response(token: str, request_id: str, body: bytes) -> str:
+    if clean_body(body) is None or clean_request_id(request_id) is None:
+        raise SidecarError(
+            ErrorCode.CONTRACT_INVALID, "invalid response signing input")
     digest = hashlib.sha256(body).hexdigest()
     message = f"RESPONSE\n{request_id}\n{digest}".encode()
     return SIGNATURE_PREFIX + _hmac_hex(token, message)
@@ -851,8 +884,11 @@ def sign_response(token: str, request_id: str, body: bytes) -> str:
 def verify_response_signature(
     token: str, request_id: str, body: bytes, header_value: str | None
 ) -> bool:
-    if not header_value or not isinstance(header_value, str) \
-            or not isinstance(token, str) or not token:
+    if not isinstance(header_value, str) or not header_value \
+            or len(header_value) > 256 \
+            or clean_token(token) is None \
+            or clean_request_id(request_id) is None \
+            or clean_body(body) is None:
         return False
     expected = sign_response(token, request_id, body)
     return hmac.compare_digest(expected, header_value.strip())
@@ -918,6 +954,12 @@ def parse_response(
     method: str,
 ) -> dict[str, Any]:
     """Verify signature + envelope, return the validated result object."""
+    if clean_status(status) == -1 or status is None \
+            or clean_request_id(expected_id) is None \
+            or clean_body(body) is None \
+            or not isinstance(method, str):
+        raise SidecarError(
+            ErrorCode.CONTRACT_INVALID, "invalid response envelope input")
     if not verify_response_signature(token, expected_id, body, signature_header):
         raise SidecarError(
             ErrorCode.AUTH_SIGNATURE_INVALID,
@@ -946,7 +988,8 @@ def parse_response(
             "sidecar response envelope has unknown or missing fields",
             status=status,
         )
-    if envelope["protocol"] != PROTOCOL_VERSION:
+    if type(envelope["protocol"]) is not int \
+            or envelope["protocol"] != PROTOCOL_VERSION:
         raise SidecarError(
             ErrorCode.CONTRACT_VERSION_MISMATCH,
             "sidecar protocol version mismatch",
@@ -994,25 +1037,19 @@ def parse_response(
 
 def is_loopback_host(host: str) -> bool:
     """True only for literal loopback IPs (no DNS names, by design)."""
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
-
-
-_NODE_VERSION_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+    return clean_loopback_host(host) is not None
 
 
 def parse_node_version(text: str) -> tuple[int, int, int]:
-    match = _NODE_VERSION_RE.match(text.strip())
-    if not match:
+    version = clean_node_version(text)
+    if version is None:
         # No echo of the untrusted text: on the spawn path it is a
         # ready-line field from the child that knows the token.
         raise SidecarError(
             ErrorCode.NODE_VERSION_UNSUPPORTED,
             "cannot parse Node version from sidecar/runtime output",
         )
-    return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+    return version
 
 
 def require_supported_node(text: str) -> tuple[int, int, int]:
