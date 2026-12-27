@@ -47,6 +47,10 @@
   "智能体工程",
   "以先评测、拆任务和控制模型成本的方式开展智能体工程工作。"
  ],
+ "agora-rtc": [
+  "Agora 实时音视频",
+  "接入 Agora 语音视频通话与对话式 AI。"
+ ],
  "ai-first-engineering": [
   "AI优先工程",
   "为大量代码由智能体生成的团队，制定工程运作方式。"
@@ -1827,6 +1831,18 @@
   "代码库简化审计",
   "找出没必要的复杂代码，给出有证据的简化办法。"
  ],
+ "sinch-mailgun-inspect": [
+  "Mailgun 邮件检查",
+  "发送前检查邮件质量与客户端呈现。"
+ ],
+ "sinch-mailgun-validate": [
+  "Mailgun 邮箱验证",
+  "验证邮箱地址并做名单卫生检查。"
+ ],
+ "sinch-number-lookup-api": [
+  "Sinch 号码查询",
+  "查询电话号码运营商与线路类型。"
+ ],
  "skill-comply": [
   "技能遵循度测量",
   "测量技能、规则和智能体定义是否真的被照着执行。"
@@ -1922,6 +1938,18 @@
  "swift-protocol-di-testing": [
   "Swift 可测性注入",
   "用协议做依赖注入，让 Swift 代码可模拟文件与网络来测试。"
+ ],
+ "symfony-security-advisory": [
+  "Symfony 安全公告",
+  "起草 Symfony 安全公告与 CVE/GHSA 内容。"
+ ],
+ "symfony-security-triage": [
+  "Symfony 安全分诊",
+  "判断安全报告是漏洞、加固还是非安全问题并定级。"
+ ],
+ "symfony-security-variant-analysis": [
+  "Symfony 安全变体分析",
+  "查找已知漏洞模式在代码库中的其他变体。"
  ],
  "systematic-code-development": [
   "系统化代码开发",
@@ -2166,6 +2194,18 @@
  "windows-desktop-e2e": [
   "Windows桌面端到端测试",
   "用pywinauto等对Windows桌面应用做端到端测试。"
+ ],
+ "wix-design-system": [
+  "Wix 设计系统",
+  "用 Wix 设计系统组件搭建界面。"
+ ],
+ "wix-docs": [
+  "Wix 文档查询",
+  "查 Wix 接口文档确认端点与请求响应形状。"
+ ],
+ "wix-headless": [
+  "Wix 无头站点",
+  "把 Wix 业务服务接到自有前端站点。"
  ],
  "workers-best-practices": [
   "Workers 最佳实践",

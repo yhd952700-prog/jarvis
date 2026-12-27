@@ -587,6 +587,17 @@ EXTRACTED = {
     "secure-github-actions": "MIT",
     "langfuse": "MIT",
     "box-compare-documents": "MIT",
+    # 2026-12-26 skills-connect-as: symfony/wix/sinch/agora suitable batch.
+    "symfony-security-triage": "MIT",
+    "symfony-security-variant-analysis": "MIT",
+    "symfony-security-advisory": "MIT",
+    "wix-docs": "MIT",
+    "wix-headless": "MIT",
+    "wix-design-system": "MIT",
+    "sinch-mailgun-validate": "Apache-2.0",
+    "sinch-mailgun-inspect": "Apache-2.0",
+    "sinch-number-lookup-api": "Apache-2.0",
+    "agora-rtc": "MIT",
 }
 
 SUPERPOWERS = {
