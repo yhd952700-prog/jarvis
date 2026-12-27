@@ -12,6 +12,9 @@ import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout, as_completed
 
 from ..common.pool_bounds import bounded_workers
+from ..common.agent_value import (agent_count_judged, bounded_text,
+    employee_name_or_none, entries_or_empty, epoch_judged,
+    last_activity_clean, priority_judged, prompts_clean)
 from .providers import BaseProvider, get_provider
 
 # 重依赖一律按需导入 —— 本模块会被 ``EmployeeStore`` 拉进名册读取路径，而名册
@@ -418,26 +421,30 @@ class Employee:
             model: 该员工专用的模型配置 id（B11 每 Bot 模型）；None = 未设置，
                 聊天时回落全局默认模型。只存 id，不存 Key。
         """
-        self.name = name
+        judged_name = employee_name_or_none(name)
+        if judged_name is None:
+            raise ValueError("invalid employee name")
+        self.name = judged_name
         # 稳定 id 与名字解耦：改名不会让历史记忆/关联断线。老数据没有这个字段，
         # 由 ``stable_id()`` 退回名字（行为与以前一致）。
-        self.employee_id = employee_id or ""
-        self.last_activity: Dict[str, Any] = dict(last_activity or {})
+        self.employee_id = employee_name_or_none(employee_id) or ""
+        self.last_activity: Dict[str, Any] = last_activity_clean(last_activity)
         self.provider = provider or get_provider()
         # 未显式注入 provider 时，执行期按当前模型配置重新解析：控制台改 Key /
         # 改默认模型后无需重启，也不会长期持有一个构建时的旧实例。
         self._provider_resolver: Optional[Callable[[], BaseProvider]] = (
             None if provider is not None else get_provider
         )
-        self.agent_count = agent_count
-        self.agent_types = agent_types or ["general"] * agent_count
-        self.system_prompts = system_prompts or {}
-        self.enable_observability = enable_observability
+        self.agent_count = agent_count_judged(agent_count)
+        judged_types = entries_or_empty(agent_types)
+        self.agent_types = judged_types or ["general"] * self.agent_count
+        self.system_prompts = prompts_clean(system_prompts)
+        self.enable_observability = enable_observability is True
         # 员工实体字段（不只是"agent 池"）：职责、默认能力、归属账号、在职状态。
         # 这些字段全部持久化，因此重启后仍是同一个"员工"，不是重新生成的编号。
-        self.role_description = role_description or ""
-        self.default_capabilities = list(default_capabilities or [])
-        self.owner_account_id = owner_account_id or ""
+        self.role_description = bounded_text(role_description)
+        self.default_capabilities = entries_or_empty(default_capabilities)
+        self.owner_account_id = employee_name_or_none(owner_account_id) or ""
         self.employment_status = (
             employment_status
             if employment_status in (self.ACTIVE, self.DISABLED)
@@ -449,12 +456,12 @@ class Employee:
             dict(probation) if isinstance(probation, dict) else None
         )
         # 每 Bot 模型（B11）：该员工专用的模型配置 id；None = 用全局默认。
-        self.model: Optional[str] = str(model) if model else None
+        self.model: Optional[str] = employee_name_or_none(model)
 
         # Validate agent_types length
-        if len(self.agent_types) < agent_count:
+        if len(self.agent_types) < self.agent_count:
             # Repeat the last type
-            self.agent_types = self.agent_types + [self.agent_types[-1]] * (agent_count - len(self.agent_types))
+            self.agent_types = self.agent_types + [self.agent_types[-1]] * (self.agent_count - len(self.agent_types))
 
         # Create agents
         self.agents: Dict[str, Agent] = {}
@@ -539,9 +546,9 @@ class Employee:
     ) -> None:
         """记录"最后一次做了什么、什么时候、结果如何"（人可读，不含内部 id）。"""
         self.last_activity = {
-            "description": str(description or "")[:500],
-            "outcome": str(outcome or ""),
-            "at": float(when if when is not None else time.time()),
+            "description": bounded_text(description, 500),
+            "outcome": bounded_text(outcome, 64),
+            "at": epoch_judged(when) if when is not None else time.time(),
         }
 
     def current_status(self) -> str:
@@ -570,10 +577,10 @@ class Employee:
         task_id = f"task_{len(self.tasks)}"
         task = EmployeeTask(
             id=task_id,
-            description=description,
-            task_type=task_type,
-            priority=priority,
-            depends_on=depends_on or [],
+            description=bounded_text(description),
+            task_type=employee_name_or_none(task_type) or "general",
+            priority=priority_judged(priority),
+            depends_on=entries_or_empty(depends_on),
         )
         self.tasks[task_id] = task
         self.task_queue.append(task_id)
@@ -601,8 +608,9 @@ class Employee:
 
     def record_goal_submitted(self, goal_id: str) -> None:
         """Register a goal as submitted (counted once per goal_id)."""
-        if goal_id not in self.goals:
-            self.goals.append(goal_id)
+        judged = employee_name_or_none(goal_id)
+        if judged and judged not in self.goals:
+            self.goals.append(judged)
             self.total_goals_submitted += 1
 
     def record_goal_finished(self, goal_id: str, state: str) -> None:
@@ -611,16 +619,28 @@ class Employee:
         ``state`` is the AgentRunState value ("completed" / "failed" /
         "cancelled"). A cancelled goal counts as failed for KPI purposes.
         """
-        self.record_goal_submitted(goal_id)
+        judged = employee_name_or_none(goal_id)
+        if judged is None:
+            return
+        finished = getattr(self, "_finished_goals", None)
+        if finished is None:
+            finished = set(); self._finished_goals = finished
+        if judged in finished:
+            return
+        self.record_goal_submitted(judged)
         if state == "completed":
             self.total_goals_completed += 1
+            finished.add(judged)
         elif state in ("failed", "cancelled"):
             self.total_goals_failed += 1
+            finished.add(judged)
 
     def add_tasks(self, tasks: List[Dict[str, Any]]) -> List[str]:
         """Add multiple tasks at once."""
         task_ids = []
-        for task_data in tasks:
+        for task_data in tasks if isinstance(tasks, (list, tuple)) else []:
+            if not isinstance(task_data, dict):
+                continue
             task_id = self.add_task(
                 description=task_data.get("description", ""),
                 task_type=task_data.get("type", "general"),
@@ -652,8 +672,10 @@ class Employee:
         ]
 
         agent_idx = 0
-        for task_id in tasks:
-            task = self.tasks[task_id]
+        for task_id in tasks if isinstance(tasks, (list, tuple)) else []:
+            task = self.tasks.get(task_id) if isinstance(task_id, str) else None
+            if task is None:
+                continue
 
             # Check dependencies：未满足是真实受阻，发带归属的
             # dependency.blocked（原因+等待对象），不再静默跳过
@@ -1047,7 +1069,10 @@ class AgentPool:
     """Manages a pool of employees for large-scale coordination."""
 
     def __init__(self, name: str):
-        self.name = name
+        judged_name = employee_name_or_none(name)
+        if judged_name is None:
+            raise ValueError("invalid employee name")
+        self.name = judged_name
         self.employees: Dict[str, Employee] = {}
 
     def add_employee(self, employee: Employee) -> None:

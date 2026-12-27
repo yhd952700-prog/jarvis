@@ -135,3 +135,66 @@ def token_count_or_none(value: Any) -> Optional[int]:
     if value < 0 or value > MAX_TOKEN_COUNT:
         return None
     return value
+
+
+# --- employee residual shapes (agent-check 20261227) ---
+import math as _math
+import time as _time
+
+MAX_AGENT_COUNT = 64
+MAX_TEXT_CHARS = 2000
+
+
+def employee_name_or_none(value: Any) -> Optional[str]:
+    return judge_single_line(value, MAX_AGENT_ID_CHARS) or None
+
+
+def bounded_text(value: Any, limit: int = MAX_TEXT_CHARS) -> str:
+    if not isinstance(value, str):
+        return ""
+    return value[:limit]
+
+
+def agent_count_judged(value: Any) -> int:
+    if type(value) is not int:
+        return 3
+    return max(1, min(MAX_AGENT_COUNT, value))
+
+
+def priority_judged(value: Any) -> int:
+    if type(value) is not int:
+        return 0
+    return max(-1000, min(1000, value))
+
+
+def epoch_judged(value: Any) -> float:
+    if type(value) in (int, float) and _math.isfinite(value) and 0 <= value <= 4102444800:
+        return float(value)
+    return _time.time()
+
+
+def last_activity_clean(value: Any) -> dict:
+    if not isinstance(value, dict):
+        return {}
+    out = {}
+    desc = bounded_text(value.get("description"), 500)
+    outcome = judge_single_line(value.get("outcome"), 64)
+    if desc:
+        out["description"] = desc
+    if outcome:
+        out["outcome"] = outcome
+    at = value.get("at")
+    if type(at) in (int, float) and _math.isfinite(at) and 0 <= at <= 4102444800:
+        out["at"] = float(at)
+    return out
+
+
+def prompts_clean(value: Any) -> dict:
+    if not isinstance(value, dict):
+        return {}
+    out = {}
+    for k, v in list(value.items())[:MAX_ENTRIES]:
+        key = judge_single_line(k, MAX_ENTRY_CHARS)
+        if key and isinstance(v, str):
+            out[key] = v[:20000]
+    return out
