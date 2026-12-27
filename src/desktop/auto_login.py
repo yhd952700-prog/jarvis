@@ -24,15 +24,28 @@ import ctypes
 import json
 import logging
 import os
+import secrets as _secrets
 import threading
 import time
 from ctypes import wintypes
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
 from urllib.request import Request
 
+from src.common.credential_value import (
+    auto_login_payload_or_none,
+    data_dir_or_none,
+    json_object_no_dup_or_none,
+    login_timeout_or_none,
+    loopback_base_or_empty,
+    permissions_or_empty,
+    plain_body_or_empty,
+    principal_or_empty,
+    secret_or_empty,
+    session_flag,
+    session_text_or_empty,
+)
 from src.common.grant_value import consent_flag_or_none
 from src.common.redirect_guard import credential_safe_urlopen as urlopen
 
@@ -151,6 +164,32 @@ def _current_sid() -> str:
         return ""
 
 
+def _read_bounded(path: Path, cap: int) -> bytes | None:
+    try:
+        with path.open("rb") as fh:
+            data = fh.read(cap + 1)
+    except OSError:
+        return None
+    return data if len(data) <= cap else None
+
+
+def _atomic_write(path: Path, data: bytes) -> None:
+    """随机名 O_EXCL 临时文件 + replace：预埋符号链接不被跟随覆盖。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + "." + _secrets.token_hex(8) + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
+
+
 def session_from_login(body: dict[str, Any]) -> dict[str, Any]:
     """把 ``/v1/auth/local-session`` 的响应转成前端 ``Session`` 结构。
 
@@ -158,10 +197,9 @@ def session_from_login(body: dict[str, Any]) -> dict[str, Any]:
     零账号不读此结构，console 退役步7 证据见退役登记）；
     ``client`` 固定为 ``desktop``（不信任响应里回显的其它值）。
     """
-    token = str(body.get("access_token") or body.get("token") or "")
-    permissions = body.get("permissions")
-    if not isinstance(permissions, list):
-        permissions = []
+    body = plain_body_or_empty(body)
+    token = session_text_or_empty(
+        body.get("access_token") or body.get("token"), 8192)
     from src.common.expiry_value import (
         epoch_or_numeric_text_or_none)
     # inf/NaN/garbage-string/bool/huge expiry used to ride
@@ -170,16 +208,18 @@ def session_from_login(body: dict[str, Any]) -> dict[str, Any]:
     # face, never refreshing); garbage reads 0 = unknown.
     expires_at = epoch_or_numeric_text_or_none(
         body.get("expires_at")) or 0.0
+    principal = session_text_or_empty(body.get("principal"))
     return {
         "token": token,
-        "principal": str(body.get("principal") or ""),
-        "displayName": str(body.get("display_name") or body.get("principal") or ""),
-        "scope": str(body.get("scope") or ""),
-        "permissions": [str(item) for item in permissions],
+        "principal": principal,
+        "displayName": session_text_or_empty(
+            body.get("display_name")) or principal,
+        "scope": session_text_or_empty(body.get("scope")),
+        "permissions": permissions_or_empty(body.get("permissions")),
         "expiresAt": expires_at,
         "client": LOGIN_CLIENT,
-        "isRoot": bool(body.get("is_root")),
-        "canRotateRecovery": bool(body.get("can_rotate_recovery")),
+        "isRoot": session_flag(body.get("is_root")),
+        "canRotateRecovery": session_flag(body.get("can_rotate_recovery")),
     }
 
 
@@ -187,7 +227,10 @@ class AutoLogin:
     """本机免密凭据的读写与登录；所有方法都可从任意线程调用。"""
 
     def __init__(self, data_dir: Path | str) -> None:
-        desktop = Path(data_dir) / "desktop"
+        judged_dir = data_dir_or_none(data_dir)
+        if judged_dir is None:
+            raise ValueError("data_dir must be a path")
+        desktop = Path(judged_dir) / "desktop"
         self.credential_path = desktop / CREDENTIAL_FILE
         self.consent_path = desktop / CONSENT_FILE
         self._lock = threading.Lock()
@@ -203,11 +246,16 @@ class AutoLogin:
 
     def consent(self) -> str | None:
         """返回 ``"granted"`` / ``"denied"`` / ``None``（尚未问过）。"""
-        try:
-            payload = json.loads(self.consent_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        raw = _read_bounded(self.consent_path, 65536)
+        if raw is None:
             return None
-        value = str(payload.get("consent") or "") if isinstance(payload, dict) else ""
+        try:
+            payload = json_object_no_dup_or_none(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            return None
+        if payload is None:
+            return None
+        value = payload.get("consent")
         return value if value in ("granted", "denied") else None
 
     def record_consent(self, granted: bool) -> None:
@@ -221,14 +269,13 @@ class AutoLogin:
         if judged is None:
             raise ValueError("consent decision must be a boolean")
         granted = judged
-        self.consent_path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "consent": "granted" if granted else "denied",
             "decided_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         }
-        tmp = self.consent_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, self.consent_path)
+        _atomic_write(
+            self.consent_path,
+            json.dumps(payload, ensure_ascii=False).encode("utf-8"))
         logger.info("evt=autologin.consent consent=%s", payload["consent"])
 
     # ------------------------------------------------------------------ #
@@ -239,10 +286,12 @@ class AutoLogin:
         # 同意门先于平台判断：未获同意时任何平台都不得写盘，且错误类型一致。
         if self.consent() != "granted":
             raise PermissionError("未获得本机免密同意，拒绝保存凭据")
-        if not self.supported():
-            raise OSError("本机免密仅支持 Windows")
+        principal = principal_or_empty(principal)
+        secret = secret_or_empty(secret)
         if not principal or not secret:
             raise ValueError("账号或密码为空")
+        if not self.supported():
+            raise OSError("本机免密仅支持 Windows")
         payload = {
             "version": CREDENTIAL_VERSION,
             "sid": _current_sid(),
@@ -255,33 +304,31 @@ class AutoLogin:
             json.dumps(payload, ensure_ascii=False).encode("utf-8"), protect=True
         )
         with self._lock:
-            self.credential_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.credential_path.with_suffix(".tmp")
-            tmp.write_bytes(encrypted)
-            self._restrict(tmp)
-            os.replace(tmp, self.credential_path)
+            _atomic_write(self.credential_path, encrypted)
+            self._restrict(self.credential_path)
         logger.info("evt=autologin.saved")
         return True
 
     def load(self) -> dict[str, Any] | None:
         """解密并返回凭据；任何失败都返回 ``None``（日志不含明文）。"""
-        try:
-            encrypted = self.credential_path.read_bytes()
-        except OSError:
+        encrypted = _read_bounded(self.credential_path, 1048576)
+        if encrypted is None:
             return None
         try:
-            payload = json.loads(_crypt(encrypted, protect=False).decode("utf-8"))
+            decoded = _crypt(encrypted, protect=False)
+            if type(decoded) is not bytes or len(decoded) > 1048576:
+                return None
+            raw_payload = json_object_no_dup_or_none(decoded.decode("utf-8"))
         except (OSError, ValueError):
             logger.warning("evt=autologin.unreadable 凭据无法解密（换用户/密文损坏）")
             return None
-        if not isinstance(payload, dict) or int(payload.get("version") or 0) != CREDENTIAL_VERSION:
+        payload = auto_login_payload_or_none(raw_payload, CREDENTIAL_VERSION)
+        if payload is None:
             logger.warning("evt=autologin.unreadable 凭据版本不匹配")
             return None
-        recorded_sid = str(payload.get("sid") or "")
+        recorded_sid = payload["sid"]
         if recorded_sid and _current_sid() and recorded_sid != _current_sid():
             logger.warning("evt=autologin.foreign_user 凭据不属于当前 Windows 用户")
-            return None
-        if not payload.get("principal") or not payload.get("secret"):
             return None
         return payload
 
@@ -323,11 +370,13 @@ class AutoLogin:
 
         地址必须是回环：口令只允许发给这台电脑上的网关。
         """
-        if not _is_loopback(base_url):
+        judged_url = loopback_base_or_empty(base_url)
+        judged_timeout = login_timeout_or_none(timeout)
+        if not judged_url or judged_timeout is None:
             logger.warning("evt=autologin.refused reason=non_loopback")
             return None
         request = Request(
-            base_url.rstrip("/") + "/v1/auth/local-session",
+            judged_url + "/v1/auth/local-session",
             data=json.dumps(
                 {"client": LOGIN_CLIENT}
             ).encode("utf-8"),
@@ -335,9 +384,12 @@ class AutoLogin:
             method="POST",
         )
         try:
-            with urlopen(request, timeout=timeout,
+            with urlopen(request, timeout=judged_timeout,
                          same_origin_only=True) as response:  # noqa: S310 - 回环地址
-                body = json.loads(response.read().decode("utf-8"))
+                raw = response.read(1048577)
+                if len(raw) > 1048576:
+                    return None
+                body = json_object_no_dup_or_none(raw.decode("utf-8"))
         except HTTPError as exc:
             # 只记录状态码：响应体可能回显账号信息，不写日志。
             logger.warning("evt=autologin.login_failed status=%s", exc.code)
@@ -345,7 +397,7 @@ class AutoLogin:
         except (URLError, OSError, ValueError) as exc:
             logger.warning("evt=autologin.login_failed error=%s", type(exc).__name__)
             return None
-        if not isinstance(body, dict):
+        if body is None:
             logger.warning("evt=autologin.login_failed reason=bad_response")
             return None
         session = session_from_login(body)
@@ -368,8 +420,7 @@ class AutoLogin:
 
 
 def _is_loopback(base_url: str) -> bool:
-    host = (urlsplit(base_url or "").hostname or "").lower()
-    return host in ("127.0.0.1", "localhost", "::1")
+    return bool(loopback_base_or_empty(base_url))
 
 
 __all__ = [
