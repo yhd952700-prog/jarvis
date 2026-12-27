@@ -183,3 +183,88 @@ def cost_or_zero(value: Any) -> float:
         return 0.0
     number = float(value)
     return number if math.isfinite(number) and number >= 0 else 0.0
+
+
+# --- gateway voice residual (voice-check-c 2026-12-27) ---
+# HTTP 面结果/状态形状：容器 space 原 str() repr 进 membership
+# 校验、篡改 pipeline/settings 崩 status 或 "false" 假 ready、
+# 篡改转写/翻译结果容器骑行、合成头 CRLF/容器崩与 NaN 成本、
+# 预算异常篡改字段原样回吐、字幕段容器文本崩、分离轮次
+# unhashable speaker 崩、深状态非映射崩、轮次计时 bool/NaN
+# 强转存入。判定委托 failure_value/voice_value，不另立副本。
+from collections.abc import Mapping as _Mapping
+
+from src.common.failure_value import (
+    failure_multiline_text_or_empty,
+    failure_space_or_none,
+    failure_text_or_empty,
+)
+
+
+def gateway_space_or_none(value: Any) -> str | None:
+    """Space 归属：空/global 读未绑 ""，有界单 token 原样，
+    容器/巨型/带空白读 None（调用方中性 404，不泄漏）。"""
+    if value is None or value == "" or value == "global":
+        return ""
+    return failure_space_or_none(value)
+
+
+def result_text_or_empty(value: Any) -> str:
+    """转写/翻译正文须有界真文本（可多行）；容器读空。"""
+    return failure_multiline_text_or_empty(value, 20000)
+
+
+def label_or_empty(value: Any) -> str:
+    """语言/引擎/模型/档位标签须有界单行真文本；垃圾读空。"""
+    return failure_text_or_empty(value, 256)
+
+
+def header_label_or_unknown(value: Any) -> str:
+    """响应头标签须有界单行（防 CRLF 注入）；垃圾读 unknown。"""
+    return failure_text_or_empty(value, 128) or "unknown"
+
+
+def chars_or_zero(value: Any) -> int:
+    """字数须真整数有界；bool/容器/负数读 0。"""
+    if type(value) is int and 0 <= value <= 10_000_000:
+        return value
+    return 0
+
+
+def error_text_or_neutral(value: Any, neutral: str) -> str:
+    """引擎人话错误只认有界单行真文本；巨型/多行读中性句。"""
+    return failure_text_or_empty(value, 500) or neutral
+
+
+def providers_or_empty(value: Any) -> dict:
+    """provider 表只认映射且值有界真文本；篡改行丢弃。"""
+    if not isinstance(value, _Mapping):
+        return {}
+    out = {}
+    for key, item in value.items():
+        label = failure_text_or_empty(key, 64)
+        provider = failure_text_or_empty(item, 64)
+        if label and provider:
+            out[label] = provider
+    return out
+
+
+def status_section_or_empty(value: Any) -> dict:
+    """状态分节只认映射；非映射读空节不崩不骑行。"""
+    return dict(value) if isinstance(value, _Mapping) else {}
+
+
+def interrupt_ms_or_default(value: Any, default: int) -> int:
+    """打断阈值须真整数有界；篡改读默认不骑行。"""
+    if type(value) is int and 0 <= value <= 60_000:
+        return value
+    return default
+
+
+def timing_input_or_none(value: Any) -> float | None:
+    """轮次计时输入委托 voice_value 唯一权威；bool/NaN 读无。"""
+    if type(value) is bool or not isinstance(value, (int, float)):
+        return None
+    from src.common.voice_value import timing_ms_or_none
+
+    return timing_ms_or_none(value)

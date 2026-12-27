@@ -19,6 +19,24 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from src.common.engines import EngineUnavailableError
+from src.common.voice_shape_value import (
+    chars_or_zero,
+    cost_or_zero,
+    error_text_or_neutral,
+    gateway_space_or_none,
+    header_label_or_unknown,
+    interrupt_ms_or_default,
+    label_or_empty,
+    listening_flag,
+    providers_or_empty,
+    result_text_or_empty,
+    segment_shape_or_raise,
+    segments_container_or_raise,
+    speaker_index_or_none,
+    status_section_or_empty,
+    timing_input_or_none,
+    turn_bounds_or_raise,
+)
 from src.voice.settings import (
     DEFAULT_INTERRUPT_COOLDOWN_MS,
     DEFAULT_INTERRUPT_MIN_MS,
@@ -84,8 +102,10 @@ def _require_self(context: AccountContext) -> str:
 def _validated_voice_space_id(context: AccountContext, space_id: str) -> str:
     """Space 后加层：带 space_id 必须服务端验 membership（非成员中性
     404，不泄漏存在性，绝不静默降全局）；空/global 归一未绑。"""
-    space = str(space_id or "").strip()
-    if not space or space == "global":
+    space = gateway_space_or_none(space_id)
+    if space is None:
+        raise deny(404, "SPACE_NOT_FOUND", "未找到该空间")
+    if not space:
         return ""
     require_space_context(context, space)
     return space
@@ -122,24 +142,29 @@ def voice_status(
 ) -> Dict[str, Any]:
     # 大升级 U3：状态走 provider 抽象（本机默认 / 云端显式配置），
     # note 按实际 provider 说实话——配了云端就不许再写"不送上云"。
-    pipeline = voice_pipeline_status(
+    pipeline = status_section_or_empty(voice_pipeline_status(
         space_id=_validated_voice_space_id(context, space_id)
-    )
-    cloud = any(value == "openai" for value in pipeline["providers"].values())
-    settings = load_voice_settings()
+    ))
+    providers = providers_or_empty(pipeline.get("providers"))
+    cloud = any(value == "openai" for value in providers.values())
+    settings = status_section_or_empty(load_voice_settings())
     return {
-        "stt": pipeline["stt"],
-        "tts": pipeline["tts"],
-        "wake": pipeline["wake"],
-        "providers": pipeline["providers"],
-        "session": pipeline.get("session"),
-        "ready": pipeline["ready"],
+        "stt": status_section_or_empty(pipeline.get("stt")),
+        "tts": status_section_or_empty(pipeline.get("tts")),
+        "wake": status_section_or_empty(pipeline.get("wake")),
+        "providers": providers,
+        "session": status_section_or_empty(pipeline.get("session")),
+        "ready": listening_flag(pipeline.get("ready")),
         # 全双工打断消费面（下一档 B）：打断阈值唯一权威
         # src/voice/settings.py，经 status 单通道给前端真显，
         # 不另起第二状态面；语音核心归全球新缺口线，本线不双做。
         "interrupt": {
-            "interrupt_min_ms": settings["interrupt_min_ms"],
-            "interrupt_cooldown_ms": settings["interrupt_cooldown_ms"],
+            "interrupt_min_ms": interrupt_ms_or_default(
+                settings.get("interrupt_min_ms"),
+                DEFAULT_INTERRUPT_MIN_MS),
+            "interrupt_cooldown_ms": interrupt_ms_or_default(
+                settings.get("interrupt_cooldown_ms"),
+                DEFAULT_INTERRUPT_COOLDOWN_MS),
         },
         "note": (
             "已配置云端语音引擎：录音/文字会发到所配置的云端服务。"
@@ -166,7 +191,8 @@ async def voice_transcribe(
             detail={"message": exc.detail, "install_hint": exc.install_hint},
         ) from exc
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=error_text_or_neutral(
+            str(exc), "这段录音读不出来，请重新录一段再试。")) from exc
     except RuntimeError as exc:
         # 原始异常只进日志，用户面只给人话（验收 D3）。
         logger.warning("voice transcribe failed: %s", exc, exc_info=True)
@@ -176,10 +202,10 @@ async def voice_transcribe(
             "反复失败请检查语音模型是否已下载完整。",
         ) from exc
     return {
-        "text": result.text,
-        "language": result.language,
-        "engine": result.engine,
-        "model": result.model,
+        "text": result_text_or_empty(getattr(result, "text", None)),
+        "language": label_or_empty(getattr(result, "language", None)),
+        "engine": label_or_empty(getattr(result, "engine", None)),
+        "model": label_or_empty(getattr(result, "model", None)),
     }
 
 
@@ -205,14 +231,15 @@ async def voice_speak(
         raise HTTPException(
             status_code=429,
             detail={
-                "message": str(exc),
-                "estimated_cost_usd": exc.estimated_cost_usd,
-                "chars": exc.chars,
-                "model": exc.model,
-                "daily_spent_usd": exc.daily_spent_usd,
-                "daily_cap_usd": exc.daily_cap_usd,
-                "monthly_spent_usd": exc.monthly_spent_usd,
-                "monthly_cap_usd": exc.monthly_cap_usd,
+                "message": error_text_or_neutral(
+                    str(exc), "云端语音合成已超成本上限，本次未调用、未花钱。"),
+                "estimated_cost_usd": cost_or_zero(exc.estimated_cost_usd),
+                "chars": chars_or_zero(exc.chars),
+                "model": label_or_empty(exc.model),
+                "daily_spent_usd": cost_or_zero(exc.daily_spent_usd),
+                "daily_cap_usd": cost_or_zero(exc.daily_cap_usd),
+                "monthly_spent_usd": cost_or_zero(exc.monthly_spent_usd),
+                "monthly_cap_usd": cost_or_zero(exc.monthly_cap_usd),
             },
         ) from exc
     except EngineUnavailableError as exc:
@@ -221,7 +248,8 @@ async def voice_speak(
             detail={"message": exc.detail, "install_hint": exc.install_hint},
         ) from exc
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail=error_text_or_neutral(
+            str(exc), "这段文字读不出来，请改短一点再试。")) from exc
     except RuntimeError as exc:
         logger.warning("voice speak failed: %s", exc, exc_info=True)
         raise HTTPException(
@@ -229,21 +257,30 @@ async def voice_speak(
             detail="语音合成失败：没能把文字读出来，请稍后再试；"
             "反复失败请检查语音模型是否已下载完整。",
         ) from exc
+    wav_bytes = getattr(result, "wav_bytes", None)
+    if not isinstance(wav_bytes, (bytes, bytearray)):
+        raise HTTPException(
+            status_code=502,
+            detail="语音合成失败：没能把文字读出来，请稍后再试。")
     headers = {
         "Content-Disposition": 'attachment; filename="reply.wav"',
-        "X-Voice": result.voice,
-        "X-Engine": result.engine,
+        "X-Voice": header_label_or_unknown(getattr(result, "voice", None)),
+        "X-Engine": header_label_or_unknown(getattr(result, "engine", None)),
         # 每调用预估成本（USD；本机引擎为 0.0）+ 云端当日/本月已花：
         # wav 响应体里塞不进 JSON，成本字段走响应头，不藏账。
-        "X-Estimated-Cost-USD": f"{result.estimated_cost_usd:.6f}",
-        "X-TTS-Chars": str(result.chars),
+        "X-Estimated-Cost-USD": (
+            f"{cost_or_zero(getattr(result, 'estimated_cost_usd', None)):.6f}"),
+        "X-TTS-Chars": str(chars_or_zero(getattr(result, "chars", None))),
     }
-    if result.engine == "openai-audio":
-        budget = tts_cloud_budget_status(space_id=space_id)
-        headers["X-TTS-Daily-Spent-USD"] = f"{budget['spent_today_usd']:.6f}"
-        headers["X-TTS-Monthly-Spent-USD"] = f"{budget['spent_this_month_usd']:.6f}"
+    if getattr(result, "engine", None) == "openai-audio":
+        budget = status_section_or_empty(
+            tts_cloud_budget_status(space_id=space_id))
+        headers["X-TTS-Daily-Spent-USD"] = (
+            f"{cost_or_zero(budget.get('spent_today_usd')):.6f}")
+        headers["X-TTS-Monthly-Spent-USD"] = (
+            f"{cost_or_zero(budget.get('spent_this_month_usd')):.6f}")
     return Response(
-        content=result.wav_bytes,
+        content=bytes(wav_bytes),
         media_type="audio/wav",
         headers=headers,
     )
@@ -290,10 +327,9 @@ def report_voice_turn(
         )
     for key, value in (body.timings_ms or {}).items():
         if key in ("speech_end_to_transcribe", "transcribe", "first_token", "first_audio"):
-            try:
-                note_timing(turn_id, key, float(value))
-            except (TypeError, ValueError):
-                continue
+            judged = timing_input_or_none(value)
+            if judged is not None:
+                note_timing(turn_id, key, judged)
     return {"turn": finished}
 
 
@@ -560,7 +596,8 @@ def _voice_deep_error(exc: Exception) -> HTTPException:
             detail={"message": exc.detail, "install_hint": exc.install_hint},
         )
     if isinstance(exc, ValueError):
-        return HTTPException(status_code=400, detail=str(exc))
+        return HTTPException(status_code=400, detail=error_text_or_neutral(
+            str(exc), "语音处理失败，请重新录一段再试。"))
     logger.warning("voice deep failed: %s", exc, exc_info=True)
     return HTTPException(
         status_code=502, detail="语音处理失败，请重新录一段再试。"
@@ -575,11 +612,11 @@ def voice_deep_status(
     from src.voice.diarization import diarization_status
     from src.voice.stt import stt_status
 
-    stt = stt_status()
+    stt = status_section_or_empty(stt_status())
     return {
-        "diarization": diarization_status(),
+        "diarization": status_section_or_empty(diarization_status()),
         "subtitles": {
-            "available": bool(stt.get("faster_whisper_installed")),
+            "available": listening_flag(stt.get("faster_whisper_installed")),
             "engine": "faster-whisper+pysubs2",
             "note": "字幕段来自 faster-whisper 真实段界，SRT/VTT 由 pysubs2 生成。",
         },
@@ -607,23 +644,27 @@ async def voice_transcribe_segments(
         result = await asyncio.to_thread(
             transcribe_segments, data, file.filename or "recording.webm", language
         )
-        segments = result.segments
+        segments = segments_container_or_raise(
+            getattr(result, "segments", None))
         if diarize:
             turns = await asyncio.to_thread(diarize_audio, data)
-            segments = await asyncio.to_thread(
-                assign_speakers, segments, turns)
+            segments = segments_container_or_raise(
+                await asyncio.to_thread(assign_speakers, segments, turns))
+        judged_segments = []
+        for seg in segments:
+            segment_shape_or_raise(seg)
+            start, end = turn_bounds_or_raise(seg.start, seg.end)
+            judged_segments.append({
+                "start": start, "end": end, "text": seg.text.strip(),
+                "speaker": speaker_index_or_none(
+                    getattr(seg, "speaker", None)),
+            })
         return {
-            "text": result.text,
-            "language": result.language,
-            "engine": result.engine,
-            "model": result.model,
-            "segments": [
-                {
-                    "start": seg.start, "end": seg.end, "text": seg.text.strip(),
-                    "speaker": seg.speaker,
-                }
-                for seg in segments
-            ],
+            "text": result_text_or_empty(getattr(result, "text", None)),
+            "language": label_or_empty(getattr(result, "language", None)),
+            "engine": label_or_empty(getattr(result, "engine", None)),
+            "model": label_or_empty(getattr(result, "model", None)),
+            "segments": judged_segments,
             "srt": segments_to_srt(segments),
             "vtt": segments_to_vtt(segments),
         }
@@ -645,13 +686,27 @@ async def voice_diarize(
         turns = await asyncio.to_thread(diarize_audio, data, num_speakers)
     except Exception as exc:  # noqa: BLE001
         raise _voice_deep_error(exc) from exc
+    judged_turns = []
+    try:
+        raw_turns = segments_container_or_raise(turns)
+    except Exception as exc:  # noqa: BLE001
+        raise _voice_deep_error(exc) from exc
+    for t in raw_turns:
+        try:
+            start, end = turn_bounds_or_raise(
+                getattr(t, "start", None), getattr(t, "end", None))
+        except Exception as exc:  # noqa: BLE001
+            raise _voice_deep_error(exc) from exc
+        speaker = speaker_index_or_none(getattr(t, "speaker", None))
+        if speaker is None:
+            raise HTTPException(
+                status_code=502, detail="语音处理失败，请重新录一段再试。")
+        judged_turns.append(
+            {"start": start, "end": end, "speaker": speaker})
     return {
         "engine": "sherpa-onnx",
-        "turns": [
-            {"start": t.start, "end": t.end, "speaker": t.speaker}
-            for t in turns
-        ],
-        "speaker_count": len({t.speaker for t in turns}),
+        "turns": judged_turns,
+        "speaker_count": len({t["speaker"] for t in judged_turns}),
     }
 
 
@@ -680,9 +735,11 @@ async def voice_translate(
     except Exception as exc:  # noqa: BLE001
         raise _voice_deep_error(exc) from exc
     return {
-        "text": result.text,
-        "source_language": result.source_language,
-        "target_language": result.target_language,
-        "tier": result.tier,
-        "model": result.model,
+        "text": result_text_or_empty(getattr(result, "text", None)),
+        "source_language": label_or_empty(
+            getattr(result, "source_language", None)),
+        "target_language": label_or_empty(
+            getattr(result, "target_language", None)),
+        "tier": label_or_empty(getattr(result, "tier", None)),
+        "model": label_or_empty(getattr(result, "model", None)),
     }
