@@ -31,6 +31,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..common import validator_value as _vv
 from pydantic import (
     AliasChoices,
     BaseModel,
@@ -57,11 +58,12 @@ class StructuredOutputUnavailableError(RuntimeError):
 
 
 def _check_scope_value(field: str, value: Any, expected: str) -> None:
-    text = str(value or "").strip()
-    if text and text != expected:
+    if value is None:
+        return
+    text = value.strip() if isinstance(value, str) else None
+    if text is None or (text and text != expected):
         raise ValueError(
-            f"计划携带跨 Space 参数 {field}={text!r}，与当前 Space "
-            f"{expected!r} 不符，拒绝"
+            f"计划携带跨 Space 参数 {field}，与当前 Space 不符，拒绝"
         )
 
 
@@ -107,49 +109,63 @@ class PlanTaskSpec(BaseModel):
     @field_validator("name", "capability", mode="before")
     @classmethod
     def _required_text(cls, value: Any, info: ValidationInfo) -> str:
-        text = str(value or "").strip()
-        if not text:
+        # Containers/numbers are never str()-ified into a task name
+        # ("['evil']" / "True" / "1" rode through before).
+        text = _vv.required_text_or_none(value)
+        if text is None:
             raise ValueError(f"任务缺少 {info.field_name}")
         return text
 
-    @field_validator("description", "assign_to", "assign_reason", mode="before")
+    @field_validator("description", mode="before")
+    @classmethod
+    def _description_text(cls, value: Any) -> str:
+        text = _vv.optional_text_or_none(value, multiline=True)
+        if text is None:
+            raise ValueError("任务 description 不是有界文本")
+        return text
+
+    @field_validator("assign_to", "assign_reason", mode="before")
     @classmethod
     def _optional_text(cls, value: Any) -> str:
-        return str(value or "").strip()
+        text = _vv.optional_text_or_none(value, cap=_vv.MAX_NAME)
+        if text is None:
+            raise ValueError("任务指派字段不是有界单行文本")
+        return text
 
     @field_validator("inputs", mode="before")
     @classmethod
     def _inputs_object(cls, value: Any) -> dict[str, Any]:
-        if value is None:
-            return {}
-        if not isinstance(value, dict):
-            raise ValueError("任务 inputs 不是对象")
-        return dict(value)
+        inputs = _vv.inputs_or_none(value)
+        if inputs is None:
+            raise ValueError("任务 inputs 不是有界 JSON 对象")
+        return inputs
 
     @field_validator("depends_on", mode="before")
     @classmethod
     def _depends_list(cls, value: Any) -> list[str | int]:
-        if value is None:
-            return []
-        if isinstance(value, (str, int)):
-            return [value]
-        if not isinstance(value, list):
-            raise ValueError("任务 depends_on 不是数组")
-        return list(value)
+        depends = _vv.depends_or_none(value)
+        if depends is None:
+            raise ValueError("任务 depends_on 不是有界依赖数组")
+        return depends
 
     @model_validator(mode="after")
     def _scope_and_description(self, info: ValidationInfo) -> PlanTaskSpec:
         expected = ""
         if info.context:
-            expected = str(info.context.get("expected_space_id") or "").strip()
+            judged = _vv.expected_space_or_none(
+                info.context.get("expected_space_id"))
+            if judged is None:
+                raise ValueError("期望 Space 形状不合法，拒绝")
+            expected = judged
         for field in SCOPE_FIELDS:
             _check_scope_value(field, getattr(self, field), expected)
-            if field in self.inputs:
-                _check_scope_value(
-                    f"inputs.{field}", self.inputs[field], expected
-                )
-                # 与期望一致也不传播：执行器不需要、也不该自带归属。
-                del self.inputs[field]
+        # Nested inputs.x.space_id is the same cross-Space claim;
+        # matching fields are stripped at any depth, never propagated.
+        bad = _vv.strip_scope_fields(self.inputs, SCOPE_FIELDS, expected)
+        if bad:
+            raise ValueError(
+                f"计划携带跨 Space 参数 {bad}，与当前 Space 不符，拒绝"
+            )
         self._description_from_model = bool(self.description)
         if not self.description:
             self.description = self.name
@@ -187,17 +203,25 @@ def validate_plan_payload(
     超出 ``max_tasks`` 的尾部截断（与原手写 normalize 行为一致）。
     畸形输出 / 跨 Space 参数抛 ``PlanValidationError``。
     """
+    cap = _vv.max_tasks_or_none(max_tasks)
+    if cap is None:
+        raise PlanValidationError("max_tasks 不是有界正整数")
+    expected = _vv.expected_space_or_none(expected_space_id)
+    if expected is None:
+        raise PlanValidationError("expected_space_id 形状不合法")
     if isinstance(payload, dict):
         for key in ("tasks", "subtasks", "plan", "steps"):
-            if isinstance(payload.get(key), list):
+            if key in payload:
+                if not isinstance(payload[key], list):
+                    raise PlanValidationError("模型输出不是任务数组")
                 payload = payload[key]
                 break
     if not isinstance(payload, list):
         raise PlanValidationError("模型输出不是任务数组")
     try:
         return _PLAN_ADAPTER.validate_python(
-            payload[: max(1, int(max_tasks))],
-            context={"expected_space_id": str(expected_space_id or "").strip()},
+            payload[:cap],
+            context={"expected_space_id": expected},
         )
     except ValidationError as exc:
         raise PlanValidationError(
@@ -207,10 +231,14 @@ def validate_plan_payload(
 
 def classify_model(model: Any) -> str:
     """如实标注模型种类：Mock 替身绝不冒充真外部模型。"""
+    if model is None:
+        return "none"
+    # A same-named local class must not spoof the mock label.
+    module = type(model).__module__ or ""
     name = type(model).__name__
-    if name == "FunctionModel":
+    if module.startswith("pydantic_ai") and name == "FunctionModel":
         return "mock:function"
-    if name == "TestModel":
+    if module.startswith("pydantic_ai") and name == "TestModel":
         return "mock:test"
     return "external:caller-supplied"
 

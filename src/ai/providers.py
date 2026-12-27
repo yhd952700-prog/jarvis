@@ -12,6 +12,7 @@ Usage:
 
 from src.common import failover_value as _fv
 from src.common import provider_value as _pv
+from src.common import validator_value as _vv
 from src.common.duration_value import clamped_duration
 from src.common.env_parse import env_int
 from functools import partial
@@ -5162,88 +5163,35 @@ def reset_provider() -> None:
 def apply_structured_output(provider_name: str, schema: dict, response_text: str) -> dict:
     """Apply structured output validation to LLM response text.
 
-    Maps Pydantic/JSON schemas to provider-specific structured output formats.
-    Supports OpenAI response_format with json_schema, Anthropic structured outputs,
-    and falls back to json_object with prompt-level JSON parsing.
-
-    Args:
-        provider_name: Name of the provider (openai, anthropic, google, etc.)
-        schema: Pydantic model or JSON Schema dict to validate against
-        response_text: Raw text response from LLM
-
-    Returns:
-        Parsed and validated dictionary, or raises ValueError if validation fails
-
-    Example:
-        >>> from pydantic import BaseModel
-        >>> class SearchResult(BaseModel):
-        >>>     keywords: list[str]
-        >>>     summary: str
-        >>>
-        >>> result = apply_structured_output(
-        ...     "openai",
-        ...     SearchModel.model_json_schema(),
-        ...     llm_response_text
-        ... )
+    Shape judgement is the sole authority in
+    ``src.common.validator_value`` (validator-check 20261226):
+    strict JSON (NaN/Infinity refused), parsed payload must be an
+    object, schema properties must be judged dicts with known
+    types, and bool is never integer/number.  A payload that does
+    not validate returns the documented ``raw_response``/``error``
+    dict -- never a fake validated result, never a crash on
+    garbage provider/schema/text shapes.
     """
-    # Try OpenAI response_format approach first
-    if provider_name == "openai":
-        try:
-            parsed = json.loads(response_text)
-            # Basic validation - check required keys exist
-            if isinstance(schema, dict) and "properties" in schema:
-                properties = schema.get("properties", {})
-                for prop_name, prop_schema in properties.items():
-                    if prop_name not in parsed:
-                        raise ValueError(f"Missing required field: {prop_name}")
-                    # Type checking basics
-                    expected_type = prop_schema.get("type", "string")
-                    if expected_type == "integer" and not isinstance(parsed[prop_name], int):
-                        raise ValueError(f"Field {prop_name} should be integer, got {type(parsed[prop_name])}")
-                    elif expected_type == "number" and not isinstance(parsed[prop_name], (int, float)):
-                        raise ValueError(f"Field {prop_name} should be number, got {type(parsed[prop_name])}")
-                    elif expected_type == "string" and not isinstance(parsed[prop_name], str):
-                        raise ValueError(f"Field {prop_name} should be string, got {type(parsed[prop_name])}")
-            return parsed
-        except (json.JSONDecodeError, ValueError):
-            pass
-
-    # Fallback: parse JSON from text (handle markdown fences, etc.)
-    try:
-        # Remove markdown code fences if present
-        cleaned = response_text.strip()
-        if cleaned.startswith("```"):
-            lines = cleaned.split("\n")
-            # Find first non-fence line
-            start_idx = 0
-            if lines[0].strip() == "```":
-                start_idx = 1
-            if lines[-1].strip() == "```":
-                end_idx = len(lines) - 1
-            cleaned = "\n".join(lines[start_idx:end_idx]).strip()
-
-        # Remove leading/trailing text before first {
-        brace_idx = cleaned.find("{")
-        if brace_idx >= 0:
-            cleaned = cleaned[brace_idx:]
-
-        # Try to find closing }
-        last_brace = cleaned.rfind("}")
-        if last_brace >= 0:
-            cleaned = cleaned[:last_brace + 1]
-
-        parsed = json.loads(cleaned)
-
-        # Basic schema validation
-        if isinstance(schema, dict) and "properties" in schema:
-            properties = schema.get("properties", {})
-            for prop_name in properties:
-                if prop_name not in parsed:
-                    raise ValueError(f"Missing required field: {prop_name}")
-        return parsed
-    except (json.JSONDecodeError, ValueError) as e:
-        # Last resort: return raw text wrapped in dict
-        return {"raw_response": response_text, "error": str(e)}
+    raw = response_text if isinstance(response_text, str) else ""
+    provider = _vv.required_text_or_none(provider_name)
+    properties = _vv.schema_properties_or_none(schema)
+    if provider is None or properties is None:
+        return {"raw_response": raw[:_vv.MAX_RESPONSE_TEXT],
+                "error": "invalid provider or schema shape"}
+    parsed = _vv.parse_json_object(response_text)
+    if parsed is None:
+        return {"raw_response": raw[:_vv.MAX_RESPONSE_TEXT],
+                "error": "response is not a strict JSON object"}
+    for prop_name, prop_schema in properties.items():
+        if prop_name not in parsed:
+            return {"raw_response": raw[:_vv.MAX_RESPONSE_TEXT],
+                    "error": f"Missing required field: {prop_name}"}
+        if not _vv.value_matches_json_type(
+                parsed[prop_name], prop_schema.get("type")):
+            return {"raw_response": raw[:_vv.MAX_RESPONSE_TEXT],
+                    "error": f"Field {prop_name} should be "
+                             f"{prop_schema.get('type')}"}
+    return parsed
 
 # Convenience functions for external framework usage
 
