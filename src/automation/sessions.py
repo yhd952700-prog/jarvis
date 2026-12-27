@@ -128,10 +128,18 @@ class AutomationSession:
             self.freeze_reason = session_reason_clean(reason)
             return True
 
-    def freeze(self, reason: str) -> None:
+    def freeze(self, reason: str) -> bool:
+        """Freeze once; closed/already-frozen sessions are immutable.
+
+        Returns True only when this call newly froze the session, so
+        freeze_all/estop counts never recount already-frozen sessions.
+        """
         with self._lock:
+            if self._closed or self._frozen:
+                return False
             self._frozen = True
             self.freeze_reason = session_reason_clean(reason)
+            return True
 
     # ---------------------------------------------------------------- 计划
     def plan(
@@ -735,12 +743,7 @@ class AutomationSessionRegistry:
     def freeze_all(self, reason: str) -> int:
         with self._lock:
             targets = list(self._sessions.values())
-        frozen = 0
-        for session in targets:
-            if session.status is not SessionStatus.CLOSED:
-                session.freeze(reason)
-                frozen += 1
-        return frozen
+        return sum(1 for session in targets if session.freeze(reason))
 
     def status(self, *, principal: str) -> Dict[str, object]:
         canonical = session_principal_or_none(principal)

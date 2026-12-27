@@ -193,6 +193,40 @@ def _normalise_dist(name: str) -> str:
     return name.strip().lower().replace("_", "-")
 
 
+def _valid_count(value: Any) -> Optional[int]:
+    """Counts are real positive ints; True/"80"/0 are garbage, not 1/80."""
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        return None
+    return value
+
+
+def _measure_imports(code: str) -> set:
+    """Real imports in measure code (AST), never comments/strings/lookalikes.
+
+    ``# import openai``, ``x = 'import httpx'`` and ``import openaix``
+    must not satisfy a required-import gate.
+    """
+    found = set()
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return found
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                found.add(alias.name)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            found.add(node.module)
+            for alias in node.names:
+                found.add(f"{node.module}.{alias.name}")
+    return found
+
+
+def _import_satisfied(required: str, found: set) -> bool:
+    return any(name == required or name.startswith(required + ".")
+               for name in found)
+
+
 # --------------------------------------------------------------------------- deps
 def _load_measure_code(repo: Path, stage: Path) -> str:
     source = (repo / stage).read_text(encoding="utf-8-sig")
@@ -210,15 +244,19 @@ def _load_measure_code(repo: Path, stage: Path) -> str:
             target, value = node.target, node.value
         if not isinstance(target, ast.Name):
             continue
-        if target.id == "_MEASURE_CODE" and isinstance(value, ast.Constant):
-            measure = str(value.value)
+        if target.id == "_MEASURE_CODE" and isinstance(value, ast.Constant) \
+                and isinstance(value.value, str):
+            measure = value.value
         if target.id == "PSEUDO_MODULES" and isinstance(value, (ast.Set, ast.Tuple, ast.List)):
             for item in value.elts:
                 if isinstance(item, ast.Constant) and isinstance(item.value, str):
                     pseudo.append(item.value)
     if measure is None:
         raise SystemExit("[gate-deps] FAIL: packaging/stage_payload.py 里找不到 _MEASURE_CODE 字符串")
-    return measure % {"pseudo": sorted(pseudo)}
+    try:
+        return measure % {"pseudo": sorted(pseudo)}
+    except (TypeError, ValueError, KeyError) as exc:
+        raise SystemExit(f"[gate-deps] FAIL: _MEASURE_CODE 模板无法展开：{exc}")
 
 
 def _run_measure(repo: Path, python: str, code: str) -> Dict[str, Any]:
@@ -240,7 +278,13 @@ def _run_measure(repo: Path, python: str, code: str) -> Dict[str, Any]:
         )
     for line in proc.stdout.splitlines():
         if line.startswith("RESULT:"):
-            return json.loads(line[len("RESULT:"):])
+            try:
+                payload = json.loads(line[len("RESULT:"):])
+            except json.JSONDecodeError as exc:
+                raise SystemExit(f"[gate-deps] FAIL: 依赖测量 RESULT 不是合法 JSON：{exc}")
+            if not isinstance(payload, dict):
+                raise SystemExit("[gate-deps] FAIL: 依赖测量 RESULT 不是对象")
+            return payload
     raise SystemExit(f"[gate-deps] FAIL: 依赖测量没有输出 RESULT 行\n{proc.stdout}\n{proc.stderr}")
 
 
@@ -257,7 +301,8 @@ def _load_stage_tuple(repo: Path, name: str, stage: Path) -> List[str]:
         if isinstance(target, ast.Name) and target.id == name and isinstance(
             value, (ast.Tuple, ast.List, ast.Set)
         ):
-            return [item.value for item in value.elts if isinstance(item, ast.Constant)]
+            return [item.value for item in value.elts
+                    if isinstance(item, ast.Constant) and isinstance(item.value, str)]
     return []
 
 
@@ -266,9 +311,10 @@ def check_deps(repo: Path, python: str, stage: Optional[Path] = None) -> int:
     stage_file = stage or STAGE_PAYLOAD
     code = _load_measure_code(repo, stage_file)
 
+    found_imports = _measure_imports(code)
     missing_imports = [
         module for module in REQUIRED_MODULE_IMPORTS
-        if f"import {module}" not in code
+        if not _import_satisfied(module, found_imports)
     ]
     if missing_imports:
         return _fail(
@@ -279,8 +325,17 @@ def check_deps(repo: Path, python: str, stage: Optional[Path] = None) -> int:
         )
 
     payload = _run_measure(repo, python, code)
-    dists = {_normalise_dist(name): version for name, version in (payload.get("dists") or {}).items()}
-    unmapped = payload.get("unmapped") or []
+    raw_dists = payload.get("dists")
+    raw_unmapped = payload.get("unmapped")
+    if not isinstance(raw_dists, dict) or not all(
+            isinstance(k, str) and isinstance(v, (str, int, float))
+            and not isinstance(v, bool) for k, v in raw_dists.items()):
+        return _fail(tag, "依赖测量 dists 形状非法（须为名称→版本对象）")
+    if not isinstance(raw_unmapped, list) or not all(
+            isinstance(name, str) for name in raw_unmapped):
+        return _fail(tag, "依赖测量 unmapped 形状非法（须为字符串列表）")
+    dists = {_normalise_dist(name): version for name, version in raw_dists.items()}
+    unmapped = raw_unmapped
 
     print(f"[{tag}] 测量环境：{python}")
     print(f"[{tag}] import 图解析发行包：{len(dists)} 个")
@@ -400,11 +455,13 @@ def check_env(repo: Path) -> int:
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
             name = node.targets[0].id
             if name == "_ISOLATED_PREFIXES" and isinstance(node.value, (ast.Tuple, ast.List)):
-                prefixes = [e.value for e in node.value.elts if isinstance(e, ast.Constant)]
+                prefixes = [e.value for e in node.value.elts
+                                if isinstance(e, ast.Constant) and isinstance(e.value, str)]
             if name == "_ISOLATED_EXACT" and isinstance(node.value, (ast.Call, ast.Set, ast.Tuple, ast.List)):
                 target = node.value.args[0] if isinstance(node.value, ast.Call) else node.value
                 if isinstance(target, (ast.Set, ast.Tuple, ast.List)):
-                    exact = [e.value for e in target.elts if isinstance(e, ast.Constant)]
+                    exact = [e.value for e in target.elts
+                             if isinstance(e, ast.Constant) and isinstance(e.value, str)]
     if "JARVIS_" not in prefixes:
         return _fail(tag, "smoke_payload._ISOLATED_PREFIXES 不再包含 'JARVIS_'：冒烟会被机器级变量污染（历史故障：登录 403）。")
     missing_exact = [name for name in REQUIRED_SMOKE_EXACT if name not in exact]
@@ -429,9 +486,10 @@ def _load_baseline() -> Dict[str, Any]:
     if not path.is_file():
         return {}
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return {}
+    return payload if isinstance(payload, dict) else {}
 
 
 #: ui2 作者源（唯一前端权威）：ui2-clean 作者源 + frontend islands
@@ -471,6 +529,8 @@ def check_frontend_source(repo: Path, module_count: Optional[int], capture: bool
     if ui2_state["file_count"] == 0:
         return _fail(tag, "ui2 作者源为空：ui2-clean 与 frontend/src 下没有文件"
                           "（旧工作树/浅检出？）")
+    if module_count is not None and _valid_count(module_count) is None:
+        return _fail(tag, f"模块数非法：{module_count!r}（须为正整数）")
     baseline = _load_baseline()
     print(f"[{tag}] ui2 作者源：{ui2_state['file_count']} 个文件，"
           f"指纹 {ui2_state['fingerprint'][:16]}…")
@@ -478,7 +538,8 @@ def check_frontend_source(repo: Path, module_count: Optional[int], capture: bool
           f"模块数 {baseline.get('module_count', '（未记录）')}"
           f"（来源 {baseline.get('captured_from', '—')}）")
 
-    captured_ui2_fp = str(baseline.get("ui2_source_fingerprint") or "")
+    _fp = baseline.get("ui2_source_fingerprint")
+    captured_ui2_fp = _fp if isinstance(_fp, str) else ""
     if captured_ui2_fp and captured_ui2_fp != ui2_state["fingerprint"]:
         if not capture:
             return _fail(
@@ -492,13 +553,9 @@ def check_frontend_source(repo: Path, module_count: Optional[int], capture: bool
     if not captured_ui2_fp:
         _warn(tag, "尚未采集 ui2 作者源基线：首次冻结构建会写入（之后每次构建都会比对）。")
 
-    baseline_count = baseline.get("module_count")
+    baseline_count = _valid_count(baseline.get("module_count"))
     if module_count is not None:
-        if (
-            isinstance(baseline_count, int)
-            and baseline_count > 0
-            and module_count != baseline_count
-        ):
+        if baseline_count is not None and module_count != baseline_count:
             if not capture:
                 return _fail(
                     tag,
@@ -507,7 +564,7 @@ def check_frontend_source(repo: Path, module_count: Optional[int], capture: bool
                     "确认后用 -AcceptFrontendBaseline 更新基线。",
                 )
             _warn(tag, f"模块数 {baseline_count} → {module_count}，按 -AcceptFrontendBaseline 更新基线。")
-        if not isinstance(baseline_count, int) or baseline_count <= 0:
+        if baseline_count is None:
             _warn(tag, f"基线未记录模块数，本次构建实测 {module_count}（将写入基线）。")
         print(f"[{tag}] 本次构建模块数：{module_count}（基线 {baseline_count}）")
 
@@ -525,7 +582,7 @@ def check_frontend_source(repo: Path, module_count: Optional[int], capture: bool
         target.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(f"[{tag}] 基线已写入 {target}")
 
-    if isinstance(baseline_count, int) and baseline_count > 0 and module_count is None:
+    if baseline_count is not None and module_count is None:
         print(f"[{tag}] 待本次构建确认模块数是否仍为 {baseline_count}")
         return 0
     if not captured_ui2_fp and not capture:
@@ -577,8 +634,11 @@ def check_frontend_payload(repo: Path, app_dir: Path, version: str) -> int:
         stamp = json.loads(contract_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         return _fail(tag, f"契约签章无法解析：{exc}")
+    if not isinstance(stamp, dict):
+        return _fail(tag, "契约签章不是对象，无法确认前端与后端同源。")
 
-    if str(stamp.get("frontend_version") or "") != str(version):
+    if not isinstance(stamp.get("frontend_version"), str) \
+            or stamp.get("frontend_version") != version:
         return _fail(
             tag,
             f"payload 前端版本 {stamp.get('frontend_version')!r} ≠ 本次版本 {version!r}："
@@ -621,11 +681,15 @@ def check_frontend_payload(repo: Path, app_dir: Path, version: str) -> int:
             "删掉旧 OutRoot 后重新打包，不要复用 payload。",
         )
     # 签章 ui2 指纹与 console_contract 同算法（_set_fingerprint 同构）。
+    if "ui2_files" in stamp and _valid_count(stamp.get("ui2_files")) is None:
+        return _fail(tag, "契约签章 ui2_files 非法（须为正整数）。")
     if stamp.get("ui2_fingerprint"):
+        if not isinstance(stamp.get("ui2_fingerprint"), str):
+            return _fail(tag, "契约签章 ui2_fingerprint 非法（须为字符串）。")
         ui2_fp = _set_fingerprint(sorted(ui2_payload.items()))
-        if ui2_fp != str(stamp.get("ui2_fingerprint")):
+        if ui2_fp != stamp.get("ui2_fingerprint"):
             return _fail(tag, "payload ui2 指纹与契约签章不一致。")
-        if int(stamp.get("ui2_files") or 0) != len(ui2_payload):
+        if stamp.get("ui2_files") != len(ui2_payload):
             return _fail(tag, "payload ui2 文件数量与契约签章不一致。")
 
     # 旧 console 在位才查（present-only）。
@@ -732,19 +796,32 @@ def check_log_leak(
         )
 
     try:
-        payload: Dict[str, Any] = json.loads(completed.stdout or "{}")
+        payload = json.loads(completed.stdout or "{}")
     except json.JSONDecodeError:
         return _fail("日志明文凭据", "扫描器输出不是合法 JSON，无法判定")
+    if not isinstance(payload, dict) \
+            or not isinstance(payload.get("files"), list) \
+            or not all(isinstance(item, dict) for item in payload["files"]):
+        return _fail("日志明文凭据", "扫描器输出形状非法，无法判定")
+    total_hits = payload.get("total_plaintext_hits")
+    if total_hits is not None and (
+            isinstance(total_hits, bool) or not isinstance(total_hits, int)
+            or total_hits < 0):
+        return _fail("日志明文凭据", "扫描器命中计数非法，无法判定")
+    leaked = [item for item in payload["files"] if item.get("hits")]
 
     if completed.returncode == 0:
+        if leaked or (total_hits or 0) > 0:
+            return _fail(
+                "日志明文凭据",
+                f"扫描器退出 0 却报告命中 {total_hits} 处，按命中处理")
         return _ok(
             "日志明文凭据",
-            f"{len(payload.get('files', []))} 个对象未发现明文凭据",
+            f"{len(payload['files'])} 个对象未发现明文凭据",
         )
-
-    leaked = [item for item in payload.get("files", []) if item.get("hits")]
     detail = "；".join(
-        f"{Path(str(item.get('path'))).name}={item.get('hits')}" for item in leaked
+        f"{Path(item['path']).name if isinstance(item.get('path'), str) else '?'}"
+        f"={item.get('hits')}" for item in leaked
     )
     return _fail(
         "日志明文凭据",
