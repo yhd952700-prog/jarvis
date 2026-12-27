@@ -57389,3 +57389,180 @@ def test_successor_restart_known_check_spawning_held(monkeypatch):
         for sup in sups:
             with contextlib.suppress(Exception):
                 sup.stop()
+
+
+def test_tick_confirm_known_check_spawning_held(monkeypatch):
+    # 344B: manual-start owner tick / probe-health reap
+    # tick confirm verdicts judged only the confirm
+    # read; a live ownerless _spawning_child registering
+    # during that confirm verdict was never judged and
+    # the tick finished (343B successor/restart twins).
+    # Late outside held-plus-confirm known set judged;
+    # dead late doubts nothing.
+    import contextlib
+    import subprocess
+    import sys
+    import threading
+
+    from src.dual_engine.supervisor import _Child
+
+    if os.name != "posix":
+        pytest.skip("POSIX only")
+    procs: list = []
+    sups: list = []
+
+    def spawn():
+        proc = subprocess.Popen(
+            [sys.executable, "-c",
+             "import time; time.sleep(60)"],
+            start_new_session=True)
+        procs.append(proc)
+        SidecarSupervisor._pin_root_identity(proc)
+        return proc
+
+    def dead_child():
+        proc = spawn()
+        proc.kill()
+        assert proc.wait(timeout=5) == -signal.SIGKILL
+        return _Child(proc=proc, token="")
+
+    def live_child():
+        return _Child(proc=spawn(), token="")
+
+    class SnapshotLock:
+        def __init__(self, land_at):
+            self._real = threading.RLock()
+            self._releases = 0
+            self._land_at = land_at
+            self.script = None
+
+        def __enter__(self):
+            self._real.acquire()
+            return self
+
+        def __exit__(self, *exc):
+            self._real.release()
+            self._releases += 1
+            if (self._releases == self._land_at
+                    and self.script):
+                script, self.script = self.script, None
+                script()
+            return False
+
+    def arm(sup, confirm_dead, late):
+        # confirm_dead lands after the gate snapshot so
+        # confirm judges it; registering the late
+        # spawning during that confirm judgement is
+        # after the confirm read.
+        def land():
+            with sup._lock:
+                sup._survivors.append(confirm_dead)
+
+        sup._lock.script = land
+        real = sup._survivor_standing
+        fired = {"done": False}
+
+        def hooked(candidate):
+            if (candidate is confirm_dead
+                    and not fired["done"]):
+                fired["done"] = True
+                with sup._lock:
+                    sup._spawning_child = late
+                    sup._spawning_owner = None
+            return real(candidate)
+
+        monkeypatch.setattr(
+            sup, "_survivor_standing", hooked)
+        return fired
+
+    class HealthStub:
+        def health(self, timeout_s=None):
+            time.sleep(0.4)
+            return {}
+
+    def make_manual_sup():
+        sup = SidecarSupervisor(FAST)
+        sups.append(sup)
+        serving = live_child()
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.STARTING
+            sup._child = serving
+            sup._survivors = []
+            sup._spawning_child = None
+            sup._spawning_owner = None
+            sup._monitor = None
+            generation = sup._generation
+        sup._capture_supervised_trees = lambda: None
+        sup._lock = SnapshotLock(1)
+        return sup, serving, generation
+
+    def make_probe_sup():
+        sup = SidecarSupervisor(SidecarConfig(
+            startup_timeout_s=0.01, shutdown_grace_s=0.01,
+            request_timeout_s=5.0, max_restarts=5,
+            restart_window_s=30.0, backoff_base_s=0.1,
+            backoff_max_s=1.0,
+            health_probe_interval_s=5.0,
+            health_probe_timeout_s=2.0))
+        sups.append(sup)
+        serving = _Child(
+            proc=spawn(), token="", client=HealthStub())
+        with sup._lock:
+            sup._ever_started = True
+            sup._state = SupervisorState.RUNNING
+            sup._child = serving
+            sup._survivors = []
+            sup._spawning_child = None
+            sup._spawning_owner = None
+            sup._monitor = None
+            sup._recovery_blocked_by_survivor = False
+            generation = sup._generation
+        sup._capture_supervised_trees = lambda: None
+        sup._lock = SnapshotLock(2)
+        return sup, serving, generation
+
+    try:
+        # Manual tick, live late: reaped same tick,
+        # serving untouched.
+        sup, serving, generation = make_manual_sup()
+        late = live_child()
+        arm(sup, dead_child(), late)
+        with sup._manual_start_owner_tick(generation):
+            tick = sup._spawn_stop_local.manual_start_owner_tick
+            tick()
+        assert wait_until(
+            lambda: late.proc.poll() is not None,
+            timeout_s=5.0), (
+            "manual tick left late spawning unreaped")
+        assert serving.proc.poll() is None
+        # Manual tick, dead late: doubts nothing.
+        sup, serving, generation = make_manual_sup()
+        arm(sup, dead_child(), dead_child())
+        with sup._manual_start_owner_tick(generation):
+            tick = sup._spawn_stop_local.manual_start_owner_tick
+            tick()
+        assert serving.proc.poll() is None
+        # Probe tick, live late: reaped same tick.
+        sup, serving, generation = make_probe_sup()
+        late = live_child()
+        arm(sup, dead_child(), late)
+        assert sup._probe_health(serving, generation) is False
+        assert wait_until(
+            lambda: late.proc.poll() is not None,
+            timeout_s=5.0), (
+            "probe tick left late spawning unreaped")
+        assert serving.proc.poll() is None
+        # Probe tick, dead late: doubts nothing.
+        sup, serving, generation = make_probe_sup()
+        arm(sup, dead_child(), dead_child())
+        assert sup._probe_health(serving, generation) is False
+        assert serving.proc.poll() is None
+    finally:
+        monkeypatch.undo()
+        for proc in procs:
+            with contextlib.suppress(Exception):
+                proc.kill()
+        for sup in sups:
+            with contextlib.suppress(Exception):
+                sup.stop()

@@ -13695,6 +13695,33 @@ class SidecarSupervisor:
                     and candidate is not self._child]
             if self._any_survivor_standing(confirm):
                 self._reap_orphans(generation)
+                return
+            # Spawning held (344B): confirm verdict
+            # judged only the confirm read; a live
+            # ownerless spawning registering during it
+            # was never judged and the tick finished
+            # (343B successor/restart twins). Late
+            # outside held-plus-confirm known set
+            # judged here on the same terms (fence
+            # re-checked, serving excluded); dead
+            # late doubts nothing.
+            known = {id(c) for c in held if c} | {
+                id(c) for c in confirm if c}
+            with self._lock:
+                if (generation != self._generation
+                        or self._state
+                        is SupervisorState.STOPPING):
+                    return
+                late = [
+                    candidate
+                    for candidate in (
+                        self._spawning_child,
+                        *self._survivors)
+                    if candidate is not None
+                    and id(candidate) not in known
+                    and candidate is not self._child]
+            if self._any_survivor_standing(late):
+                self._reap_orphans(generation)
 
         def owner_tick() -> None:
             # Serialized (151B): the STARTING-notify aux
@@ -17251,6 +17278,34 @@ class SidecarSupervisor:
                     if candidate is not None
                     and candidate is not self._child]
             if self._any_survivor_standing(confirm):
+                self._reap_orphans(generation)
+                return
+            # Spawning held (344B): confirm verdict
+            # judged only the confirm read; a live
+            # ownerless spawning registering during it
+            # was never judged and the tick finished
+            # (343B successor/restart twins). Late
+            # outside held-plus-confirm known set
+            # judged here on the same terms (fence
+            # re-checked, serving excluded); dead
+            # late doubts nothing.
+            known = {id(c) for c in held if c} | {
+                id(c) for c in confirm if c}
+            with self._lock:
+                if (generation != self._generation
+                        or self._recovery_blocked_by_survivor
+                        or self._state
+                        is SupervisorState.STOPPING):
+                    return
+                late = [
+                    candidate
+                    for candidate in (
+                        self._spawning_child,
+                        *self._survivors)
+                    if candidate is not None
+                    and id(candidate) not in known
+                    and candidate is not self._child]
+            if self._any_survivor_standing(late):
                 self._reap_orphans(generation)
 
         try:
