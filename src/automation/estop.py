@@ -9,6 +9,7 @@ from __future__ import annotations
 import threading
 import time
 from src.common.automation_value import clean_hotkeys, clean_label, verdict_flag
+from src.common.hotkey_value import clean_attempts, combo_label, timeout_or_none
 from dataclasses import dataclass
 from typing import Callable, Dict, Iterable, List, Optional, Protocol, Sequence, Tuple
 
@@ -43,6 +44,14 @@ class HotkeyRegistration:
     combo: Optional[str] = None
     attempts: Tuple[Dict[str, object], ...] = ()
     reason: str = ""
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "registered", verdict_flag(self.registered))
+        label = combo_label(self.combo.split("+")) if isinstance(
+            self.combo, str) else None
+        object.__setattr__(self, "combo", label if self.registered else None)
+        object.__setattr__(self, "attempts", clean_attempts(self.attempts))
+        object.__setattr__(self, "reason", clean_label(self.reason, 200))
 
 
 class HotkeyRegistrar(Protocol):
@@ -219,11 +228,16 @@ class EmergencyStop:
     def wait(self, timeout: Optional[float] = None) -> bool:
         """阻塞等待急停触发（可被取消令牌复用）。"""
 
-        return self._event.wait(timeout)
+        if timeout is None:
+            return self._event.wait()
+        judged = timeout_or_none(timeout, 0.0, 86400.0)
+        if judged is None:
+            raise ValueError("invalid_wait_timeout")
+        return self._event.wait(judged)
 
     # ---------------------------------------------------------------- 修饰键
     def clear_modifiers(self) -> Dict[str, object]:
-        if self._releaser is None:
+        if not callable(self._releaser):
             return {
                 "supported": False,
                 "released": [],

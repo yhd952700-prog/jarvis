@@ -14,6 +14,10 @@ from __future__ import annotations
 
 import os
 import threading
+from src.common.hotkey_value import (
+    combo_label, combo_tokens, env_flag, hotkey_id_or_none,
+    message_hotkey_id, timeout_or_none,
+)
 import time
 from typing import Dict, Optional, Sequence, Tuple
 
@@ -64,15 +68,16 @@ def hotkey_enabled(env: Optional[Dict[str, str]] = None) -> bool:
     """默认关闭：只有显式真值才返回 True。"""
 
     source = os.environ if env is None else env
-    return str(source.get(HOTKEY_ENV, "")).strip().lower() in _TRUE_VALUES
+    return env_flag(source, HOTKEY_ENV)
 
 
 def parse_combo(combo: Sequence[str]) -> Tuple[int, int]:
     """把 ``("ctrl", "alt", "esc")`` 解析成 ``(modifiers, virtual_key)``。"""
 
-    tokens = [str(token).strip().lower() for token in combo if str(token).strip()]
-    if not tokens:
-        raise ValueError("empty_hotkey_combo")
+    judged = combo_tokens(combo)
+    if judged is None:
+        raise ValueError("invalid_hotkey_combo")
+    tokens = list(judged)
     modifiers = 0
     keys: list[str] = []
     for token in tokens:
@@ -81,15 +86,15 @@ def parse_combo(combo: Sequence[str]) -> Tuple[int, int]:
         else:
             keys.append(token)
     if len(keys) != 1:
-        raise ValueError(f"hotkey_combo_requires_exactly_one_key:{'+'.join(tokens)}")
+        raise ValueError("hotkey_combo_requires_exactly_one_key")
     if modifiers == 0:
-        raise ValueError(f"hotkey_requires_modifier:{'+'.join(tokens)}")
+        raise ValueError("hotkey_requires_modifier")
     key = keys[0]
     if key in _SPECIAL_KEYS:
         return modifiers, _SPECIAL_KEYS[key]
     if len(key) == 1 and key.isalnum() and key.isascii():
         return modifiers, ord(key.upper())
-    raise ValueError(f"unsupported_hotkey_key:{key}")
+    raise ValueError("unsupported_hotkey_key")
 
 
 class Win32HotkeyBackend:
@@ -130,11 +135,22 @@ class WindowsHotkeyRegistrar:
         ready_timeout: float = 3.0,
         poll_interval: float = 0.02,
     ) -> None:
+        if on_trigger is not None and not callable(on_trigger):
+            raise ValueError("invalid_hotkey_trigger")
+        if backend is not None and not all(
+                callable(getattr(backend, name, None))
+                for name in ("register", "unregister", "peek")):
+            raise ValueError("invalid_hotkey_backend")
+        judged_id = hotkey_id_or_none(hotkey_id)
+        judged_ready = timeout_or_none(ready_timeout, 0.05, 60.0)
+        judged_poll = timeout_or_none(poll_interval, 0.001, 5.0)
+        if judged_id is None or judged_ready is None or judged_poll is None:
+            raise ValueError("invalid_hotkey_registrar_config")
         self._on_trigger = on_trigger
         self._backend = backend
-        self._hotkey_id = int(hotkey_id)
-        self._ready_timeout = float(ready_timeout)
-        self._poll_interval = float(poll_interval)
+        self._hotkey_id = judged_id
+        self._ready_timeout = judged_ready
+        self._poll_interval = judged_poll
         self._lock = threading.Lock()
         self._thread: Optional[threading.Thread] = None
         self._stop: Optional[threading.Event] = None
@@ -147,9 +163,13 @@ class WindowsHotkeyRegistrar:
 
     # ---------------------------------------------------------------- 接口
     def register(self, combo: Sequence[str]) -> bool:
+        label = combo_label(combo)
         with self._lock:
             if self._registered:
-                return True
+                if label is not None and label == self._combo:
+                    return True
+                self._error = "hotkey_already_registered_different_combo"
+                return False
             if self._thread is not None and self._thread.is_alive():
                 self._error = "hotkey_registration_in_progress"
                 return False
@@ -166,7 +186,7 @@ class WindowsHotkeyRegistrar:
         with self._lock:
             self._stop = stop
             self._ready = ready
-            self._combo = "+".join(str(token).strip().lower() for token in combo)
+            self._combo = label or ""
             self._error = ""
             self._unregister_error = ""
             self._trigger_error = ""
@@ -243,12 +263,11 @@ class WindowsHotkeyRegistrar:
             ready.set()
             while not stop.is_set():
                 message = backend.peek()
-                if message is None:
-                    time.sleep(self._poll_interval)
-                    continue
-                msg_id = message[1] if len(message) > 1 else None
-                if msg_id == WM_HOTKEY:
+                if message_hotkey_id(message, WM_HOTKEY) == self._hotkey_id \
+                        and message is not None:
                     self._fire()
+                    continue
+                time.sleep(self._poll_interval)
         except Exception as exc:  # noqa: BLE001 - 注册失败必须原样上报
             with self._lock:
                 self._error = f"{type(exc).__name__}: {exc}"[:200]
@@ -292,11 +311,17 @@ def configure_from_env(
         return None
     from .estop import get_emergency_stop
 
-    target = estop or get_emergency_stop()
+    target = estop if estop is not None else get_emergency_stop()
+    if not callable(getattr(target, "set_registrar", None)) or not callable(
+            getattr(target, "register", None)) or not callable(
+            getattr(target, "trigger", None)):
+        return None
     existing = getattr(target, "registration", None)
-    if existing is not None and existing.registered:
+    if existing is not None and getattr(existing, "registered", None) is True:
         return existing
     registrar = WindowsHotkeyRegistrar(on_trigger=lambda: target.trigger("hotkey"))
-    if not target.set_registrar(registrar):
-        return target.registration
-    return target.register()
+    if target.set_registrar(registrar) is not True:
+        return getattr(target, "registration", None)
+    result = target.register()
+    return result if hasattr(result, "registered") else getattr(
+        target, "registration", None)
