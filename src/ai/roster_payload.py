@@ -140,6 +140,8 @@ def load_registry() -> dict[str, Any]:
 
         raw = yaml.safe_load(REGISTRY_PATH.read_text(encoding="utf-8"))
         block = raw["capability-registry"]
+        if not isinstance(block, dict):
+            raise ValueError("capability-registry block is not a mapping")
     except Exception as exc:  # 解析失败不编造名册
         logger.warning("capability registry parse failed: %s", exc, exc_info=True)
         return {
@@ -161,7 +163,8 @@ def load_registry() -> dict[str, Any]:
 
     for index, entry in enumerate(block.get("capabilities") or []):
         try:
-            kernel = str(entry.get("kernel") or "")
+            from src.common.roster_value import judged_text as _jt2
+            kernel = _jt2(entry.get("kernel")) or ""
             kernel_facts.append({"kernel": kernel})
             kernel_rows.append(
                 {
@@ -302,15 +305,16 @@ def provider_status() -> dict[str, Any]:
     active: dict[str, Any] = {
         "type": active_type,
         # 这两个字段是"前端能不能如实告知真人"的前提，不是可选装饰。
-        "mode": honesty.get("mode"),
-        "simulated": honesty.get("simulated"),
+        "mode": honesty.get("mode") if isinstance(honesty.get("mode"), str) else None,
+        "simulated": honesty.get("simulated") if isinstance(honesty.get("simulated"), bool) else None,
         "model": None,
         "name": None,
     }
     try:
         instance = get_provider()
-        active["model"] = getattr(instance, "model", None)
-        active["name"] = getattr(instance, "name", None)
+        from src.common.roster_value import judged_text as _jt
+        active["model"] = _jt(getattr(instance, "model", None))
+        active["name"] = _jt(getattr(instance, "name", None))
         active["type"] = active_type
     except Exception as exc:
         logger.warning("active provider status failed: %s", exc, exc_info=True)
@@ -385,8 +389,8 @@ def provider_status() -> dict[str, Any]:
         "items": items,
         # 顶层再放一份，供只想问"现在整个系统是不是假的"的调用方一次取到，
         # 免得为了这一个布尔去翻 providers.active。
-        "mode": honesty.get("mode"),
-        "simulated": honesty.get("simulated"),
+        "mode": honesty.get("mode") if isinstance(honesty.get("mode"), str) else None,
+        "simulated": honesty.get("simulated") if isinstance(honesty.get("simulated"), bool) else None,
     }
 
 
@@ -430,7 +434,8 @@ def _build_real_employees() -> list[dict[str, Any]]:
     try:
         # 只读摘要：直接读 JSON，不构造 Employee/Agent —— 后者会在
         # ``enable_observability=True`` 时导入 knowledge.memory（mem0 链）。
-        return store.list_summaries()
+        from src.common.roster_value import clean_employee_rows
+        return clean_employee_rows(store.list_summaries())
     except Exception as exc:
         logger.warning("list_summaries failed, real_employees=[]: %s", exc)
         return []

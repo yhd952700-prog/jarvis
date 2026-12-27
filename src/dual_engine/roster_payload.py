@@ -85,8 +85,8 @@ class RosterPayloadRefusalError(RosterPayloadContractError):
 
 def envelope_space_id(space_id: Any) -> str:
     """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    from src.common.roster_value import judged_text
+    return judged_text(space_id, 256) or GLOBAL_SPACE
 
 
 def build_request(
@@ -96,8 +96,9 @@ def build_request(
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
     if method not in METHODS:
-        raise RosterPayloadContractError(
-            f"unknown roster payload method: {method}")
+        raise RosterPayloadContractError("unknown roster payload method")
+    if params is not None and not isinstance(params, Mapping):
+        raise RosterPayloadContractError("roster payload params must be a mapping")
     return {
         "method": method,
         "space_id": require_space_id(space_id),
@@ -106,11 +107,16 @@ def build_request(
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    from src.common.roster_value import judged_text
+    if not isinstance(response, Mapping):
+        raise RosterPayloadContractError("roster payload core refused")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "roster payload core refused")
+    error = response.get("error")
+    if not isinstance(error, Mapping):
+        error = {}
+    name = judged_text(error.get("name"), 128) or "Error"
+    message = judged_text(error.get("message"), 512) or "roster payload core refused"
     reason = error.get("reason")
     if name == "RosterPayloadCoreError" and isinstance(reason, str) and reason:
         raise RosterPayloadRefusalError(reason, message)
@@ -134,7 +140,7 @@ class RosterPayloadClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"roster payload sidecar unavailable: {exc}") from exc
+                f"roster payload sidecar unavailable: {type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -162,7 +168,8 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
+            from src.common.roster_value import judged_text as _jt
+            message = _jt(getattr(exc, "message", None), 512) or type(exc).__name__
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
             if match and match.group(1) == "RosterPayloadCoreError":
                 return {"ok": False, "error": {
@@ -170,7 +177,9 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "reason": match.group(2),
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
-                f"roster payload sidecar unavailable: {message}") from exc
+                "roster payload sidecar unavailable") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError("roster payload sidecar unavailable")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport

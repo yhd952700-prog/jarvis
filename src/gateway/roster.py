@@ -63,8 +63,11 @@ def dashboard_roster(
     不按账号切分。
     """
     payload = build_roster_payload()
-    visible = set(context.subtree)
-    employees = payload.get("real_employees") or []
+    if not isinstance(payload, dict):
+        payload = {}
+    visible = {x for x in (context.subtree or []) if isinstance(x, str)}
+    from ..common.roster_value import clean_employee_rows
+    employees = clean_employee_rows(payload.get("real_employees"))
     # 十六批实体成员门：绑了 Space 的员工非 root 调用者须本人是
     # 成员——祖先借下属 owner、被移出成员 owner 本人不绕门
     # （space_guard.agent_space_member_ok 单权威）；未绑员工沿
@@ -73,14 +76,14 @@ def dashboard_roster(
 
     kept = [
         e for e in employees
-        if ((str(e.get("owner_account_id") or "") in visible)
-            or (context.is_root
-                and not str(e.get("owner_account_id") or "")))
+        if ((e["owner_account_id"] in visible)
+            or (context.is_root and not e["owner_account_id"]))
         and agent_space_member_ok(
-            context.principal,
-            e.get("employee_id") or e.get("agent_id"),
-            is_root=context.is_root)
+            context.principal, e["employee_id"], is_root=context.is_root)
     ]
     payload["real_employees"] = kept
-    payload["totals"]["employees"] = len(kept)
+    totals = payload.get("totals")
+    if not isinstance(totals, dict):
+        totals = payload["totals"] = {}
+    totals["employees"] = len(kept)
     return payload

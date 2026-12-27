@@ -981,41 +981,18 @@ class EmployeeStore:
         读文件失败或结构损坏时沿用 ``_load_store`` 的既有降级：返回空列表。
         """
         store = self._load_store()
-        rows: List[Dict[str, Any]] = []
-        for key, data in (store.get("employees") or {}).items():
-            if not isinstance(data, dict):
-                continue
-            name = str(data.get("name") or key)
-            agents = [
-                {
-                    "id": agent.get("id"),
-                    "agent_type": agent.get("agent_type"),
-                    "status": agent.get("status"),
-                }
-                for agent in (data.get("agents") or [])
-                if isinstance(agent, dict)
-            ]
-            rows.append(
-                {
-                    "id": name,
-                    "name": name,
-                    # 不可变员工 id（旧数据可空，靠回填补齐）；"id"
-                    # 仍是名字键兼容旧调用方，新代码用 employee_id。
-                    "employee_id": str(data.get("employee_id") or ""),
-                    # 跨体系统一名：不可变 Agent ID（同 employee_id）。
-                    "agent_id": str(data.get("employee_id") or ""),
-                    "role_description": str(data.get("role_description") or ""),
-                    # 归属账号（2026-11-12 名册过滤用）：空串 = 旧数据，默认归根。
-                    "owner_account_id": str(data.get("owner_account_id") or ""),
-                    "model": str(data.get("model") or "") or None,
-                    "agent_count": int(data.get("agent_count", len(agents)) or 0),
-                    "agents": agents,
-                    "total_tasks_submitted": int(data.get("total_tasks_submitted") or 0),
-                    "total_tasks_completed": int(data.get("total_tasks_completed") or 0),
-                    "total_tasks_failed": int(data.get("total_tasks_failed") or 0),
-                }
-            )
-        return rows
+        from src.common.roster_value import clean_employee_rows
+        employees = store.get("employees") if isinstance(store, dict) else None
+        if not isinstance(employees, dict):
+            return []
+        raw = []
+        for key, data in employees.items():
+            if isinstance(data, dict):
+                row = dict(data)
+                if not row.get("name"):
+                    row["name"] = key
+                raw.append(row)
+        return clean_employee_rows(raw)
 
     # ------------------------------------------------------------------ #
     # 备份导出 / 导入（整实体：agent 池、任务、计数器、归属）
