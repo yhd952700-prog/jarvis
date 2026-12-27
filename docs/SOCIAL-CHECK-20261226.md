@@ -85,3 +85,19 @@ under host load, CI terminal is the proof):
 Residuals unchanged: stored bad rows not rewritten/deleted
 (Hughes approval), per-platform posters beyond Meta refuse
 honestly, real accounts unverified until Hughes authorizes.
+
+## Residual batch c (2026-12-27)
+Guard tests/test_social_check_c_20261227.py red 6 green 6;
+regression social 18 + Meta 9 passed (--noconftest, CI
+terminal is proof). Sole authority social_value extended,
+contract shapes delegate failure_value. Fixed: envelope
+container repr/secret + unbounded space; build unhashable
+method/bare params crash + secret params into IPC; unwrap
+non-mapping crash + container error repr + refusal params
+crash; transport/sidecar exception echo, non-callable and
+malformed outcome crash; soc_url bad-IPv6 bare ValueError;
+soc_error_code huge-digit crash; registry order unbounded.
+Residuals: stored bad rows not deleted (Hughes approved,
+backup+list+CI-green round), posters beyond Meta refuse
+honestly, real accounts/CI/full conftest/resident/Windows/
+real sidecar unverified.

@@ -77,9 +77,15 @@ METHODS = frozenset({"social_queue"})
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space: judged bounded token, else global bucket.
+
+    social-check-c: container space stringified its repr
+    (secret fields included) into IPC and unbounded text
+    rode through; garbage reads the global bucket.
+    """
+    from src.common.social_value import soc_contract_space
+
+    return soc_contract_space(space_id) or GLOBAL_SPACE
 
 
 CORE_PATH = (
@@ -109,28 +115,46 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    """Structural contract validation only; semantics are the TS core's.
+
+    social-check-c: unhashable method crashed, bare-string
+    params crashed, secret-named params rode into IPC.
+    Garbage fails closed without echoing the input.
+    """
+    from src.common.social_value import (
+        soc_contract_method, soc_contract_params)
+
+    judged_method = soc_contract_method(method, METHODS)
+    if judged_method is None:
         raise SocialQueueContractError(
-            f"unknown social queue method: {method}")
+            "unknown social queue method")
+    judged_params = soc_contract_params(params)
+    if judged_params is None:
+        raise SocialQueueContractError(
+            "invalid social queue params")
     return {
-        "method": method,
+        "method": judged_method,
         "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
+    # social-check-c: non-mapping response/error crashed and
+    # container name/message rode repr into the raised error.
+    from src.common.social_value import soc_contract_error_parts
+
+    if isinstance(response, Mapping) \
+            and response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "social queue core refused")
-    reason = error.get("reason")
-    if name == "SocialQueueCoreError" \
-            and isinstance(reason, str) and reason:
-        raise SocialQueueRefusalError(reason, message, error.get("params"))
-    raise SocialQueueContractError(f"{name}: {message}")
+    error = response.get("error") \
+        if isinstance(response, Mapping) else None
+    parts = soc_contract_error_parts(error)
+    if parts["name"] == "SocialQueueCoreError" and parts["reason"]:
+        raise SocialQueueRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise SocialQueueContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class SocialQueueClient:
@@ -145,14 +169,19 @@ class SocialQueueClient:
         params: Mapping[str, Any] | None = None,
     ) -> Any:
         request = build_request(method, space_id, params)
+        if not callable(self._transport):
+            raise SidecarUnavailableError(
+                "social queue sidecar unavailable: "
+                "transport not callable")
         try:
             response = self._transport(request)
         except ComputerContractError:
             raise
-        except Exception as exc:  # transport boundary: fail closed, typed
+        except Exception as exc:  # fail closed; raw text may
+            # carry secrets, keep only the type name.
             raise SidecarUnavailableError(
-                f"social queue sidecar unavailable: {exc}"
-            ) from exc
+                "social queue sidecar unavailable: "
+                f"{type(exc).__name__}") from None
         return unwrap_response(response)
 
 
@@ -164,7 +193,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        from src.common.social_value import (
+            soc_contract_params, soc_contract_space)
+
+        space_id = soc_contract_space(request.get("space_id")) or ""
         if not space_id:
             raise SidecarUnavailableError(
                 "social queue op has no IPC envelope "
@@ -176,7 +208,8 @@ def sidecar_transport(sidecar: Any) -> Transport:
                 {
                     "space_id": space_id,
                     "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "payload": soc_contract_params(
+                        request.get("params")) or {},
                 },
                 space_id=space_id,
             )
@@ -192,7 +225,12 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 "social queue sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from None
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "social queue sidecar unavailable: "
+                "malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport

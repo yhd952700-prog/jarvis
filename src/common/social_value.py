@@ -25,6 +25,8 @@ __all__ = [
     "soc_secret_dict", "soc_space_value",
     "soc_text_or_raise", "soc_text_value",
     "soc_token_value", "soc_url_or_raise",
+    "soc_contract_error_parts", "soc_contract_method",
+    "soc_contract_params", "soc_contract_space",
 ]
 
 
@@ -124,7 +126,10 @@ def soc_url_or_raise(value: Any, what: str = "url",
     text = _clean(value, 2048)
     if text is None or any(ch.isspace() for ch in text):
         raise ValueError(f"invalid social {what}")
-    parts = urlsplit(text)
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        raise ValueError(f"invalid social {what}") from None
     schemes = ("https",) if https_only else ("http", "https")
     try:
         port = parts.port
@@ -143,8 +148,9 @@ def soc_error_code(value: Any) -> Optional[int]:
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
-        return value
-    if isinstance(value, str) and value.strip().isdigit():
+        return value if -1000000 <= value <= 1000000 else None
+    if isinstance(value, str) and value.strip().isdigit() \
+            and len(value.strip()) <= 7:
         return int(value.strip())
     return None
 
@@ -163,7 +169,8 @@ def soc_platform_row(value: Any) -> Optional[Dict[str, Any]]:
     if not pid:
         return None
     order = value.get("order")
-    if isinstance(order, bool) or not isinstance(order, int):
+    if isinstance(order, bool) or not isinstance(order, int) \
+            or not 0 <= order <= 99:
         order = 99
     token_env = value.get("token_env")
     if not isinstance(token_env, str) or not token_env.strip() \
@@ -213,3 +220,33 @@ def soc_draft_rows(value: Any) -> list:
         return []
     return [soc_draft_row(d) for d in value
             if isinstance(d, dict)]
+
+
+# ── social-check-c 20261227: dual-engine contract residual ──
+# Envelope/build/unwrap/transport echoed container reprs
+# (secrets included), crashed on unhashable method / bare
+# params / non-mapping response or sidecar outcome, and
+# secret-named params rode into IPC. Judgement delegates to
+# failure_value; no second copy.
+
+def soc_contract_space(value: Any) -> Optional[str]:
+    from src.common.failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def soc_contract_method(value: Any, methods: Any) -> Optional[str]:
+    from src.common.failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def soc_contract_params(value: Any) -> Optional[Dict[str, Any]]:
+    from src.common.failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def soc_contract_error_parts(error: Any) -> Dict[str, Any]:
+    from src.common.failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = "social queue core refused"
+    return parts
