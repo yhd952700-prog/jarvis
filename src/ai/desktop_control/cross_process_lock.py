@@ -127,11 +127,13 @@ class DesktopCrossProcessLock:
         judged_actor = "" if actor == "" else single_line_or_none(actor, 256)
         if judged_task is None or judged_actor is None:
             raise ValueError("invalid desktop lock task/actor")
-        if self._depth > 0 and self._lock.held:
+        if self._lock.held:
             # Same-instance reentry is refcounted: an inner acquire/exit
-            # must never release the outer holder's OS mutex.
-            self._depth += 1
-            return {"reclaimed_stale": None, "holder": dict(self._holder_info)}
+            # must never release the outer holder's OS mutex. A tampered
+            # depth is garbage, never a crash or a stranded lock.
+            depth = self._depth if type(self._depth) is int and 1 <= self._depth <= 1000 else 1
+            self._depth = depth + 1
+            return {"reclaimed_stale": None, "holder": holder_or_empty(self._holder_info)}
         previous = self.read_holder()
         try:
             self._lock.acquire()
@@ -160,12 +162,13 @@ class DesktopCrossProcessLock:
         return {"reclaimed_stale": reclaimed, "holder": dict(info)}
 
     def release(self) -> None:
-        if self._depth <= 0 or not self._lock.held:
+        if not self._lock.held:
             # Not held by this instance: releasing must not clear another
             # holder's metadata or touch its OS mutex.
             self._depth = 0
             return
-        self._depth -= 1
+        depth = self._depth if type(self._depth) is int and 1 <= self._depth <= 1000 else 1
+        self._depth = depth - 1
         if self._depth > 0:
             return
         self._lock.clear_metadata()
@@ -173,7 +176,7 @@ class DesktopCrossProcessLock:
         self._holder_info = {}
 
     def __enter__(self) -> "DesktopCrossProcessLock":
-        self.acquire(self._holder_info.get("task_id") or "task")
+        self.acquire(holder_or_empty(self._holder_info).get("task_id") or "task")
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:

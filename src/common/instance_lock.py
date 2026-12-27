@@ -23,7 +23,9 @@
 from __future__ import annotations
 
 import json
+import math
 import os
+import secrets
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -77,8 +79,8 @@ class InstanceLockBusy(Exception):
         url = single_line_or_none(holder.get("url"))
         started = single_line_or_none(holder.get("started_at")) or (
             holder.get("started_at")
-            if isinstance(holder.get("started_at"), (int, float))
-            and not isinstance(holder.get("started_at"), bool)
+            if type(holder.get("started_at")) in (int, float)
+            and math.isfinite(float(holder.get("started_at")))
             else None
         )
         bits = []
@@ -132,11 +134,17 @@ class InstanceLock:
         """非阻塞获取；被占用抛 :class:`InstanceLockBusy`，目录不可用抛
         :class:`InstanceGuardUnavailable`。
         """
-        if self._fd is not None:
+        if self.held:
             return
+        self._fd = None
         try:
             self._dir.mkdir(parents=True, exist_ok=True)
-            fd = os.open(self._lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+            if self._dir.is_symlink() or self._lock_path.is_symlink():
+                raise InstanceGuardUnavailable(
+                    "单实例锁路径是符号链接，已拒绝启动，避免锁住/写坏链接目标。"
+                )
+            flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+            fd = os.open(self._lock_path, flags, 0o600)
         except OSError as exc:
             raise InstanceGuardUnavailable(
                 f"无法创建单实例锁文件 {self._lock_path}（{exc}）。"
@@ -162,7 +170,7 @@ class InstanceLock:
 
     def release(self) -> None:
         fd, self._fd = self._fd, None
-        if fd is None:
+        if type(fd) is not int or fd < 0:
             return
         try:
             portalocker.unlock(fd)
@@ -182,7 +190,7 @@ class InstanceLock:
 
     @property
     def held(self) -> bool:
-        return self._fd is not None
+        return type(self._fd) is int and self._fd >= 0
 
     # ------------------------------------------------------------------
     # 元信息（仅用于提示）
@@ -192,15 +200,37 @@ class InstanceLock:
         payload = holder_or_empty(
             {k: v for k, v in info.items() if v is not None}
         )
+        tmp = None
         try:
             self._dir.mkdir(parents=True, exist_ok=True)
-            tmp = self._meta_path.with_suffix(".json.tmp")
-            tmp.write_text(
-                json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8"
-            )
+            if self._dir.is_symlink():
+                return
+            data = json.dumps(
+                payload, ensure_ascii=False, indent=2, allow_nan=False
+            ).encode("utf-8")
+            # Random O_EXCL tmp: a predictable name lets a planted
+            # symlink redirect the write onto a victim file.
+            for _ in range(8):
+                tmp = self._dir / f".{self._meta_path.name}.{secrets.token_hex(8)}.tmp"
+                try:
+                    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                    break
+                except FileExistsError:
+                    continue
+            else:
+                return
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(data)
             os.replace(tmp, self._meta_path)
+            tmp = None
         except (OSError, ValueError):
             pass
+        finally:
+            if tmp is not None:
+                try:
+                    tmp.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     def clear_metadata(self) -> None:
         try:
@@ -209,11 +239,32 @@ class InstanceLock:
             pass
 
     def read_holder(self) -> Dict[str, Any]:
+        def _no_dup(pairs):
+            out = {}
+            for key, value in pairs:
+                if key in out:
+                    raise ValueError("duplicate holder key")
+                out[key] = value
+            return out
+
+        def _no_const(_value):
+            raise ValueError("non-finite holder constant")
+
         try:
+            if self._meta_path.is_symlink():
+                return {}
+            with open(self._meta_path, "rb") as fh:
+                raw = fh.read(65_537)
+            if len(raw) > 65_536:
+                return {}
             return holder_or_empty(
-                json.loads(self._meta_path.read_text(encoding="utf-8"))
+                json.loads(
+                    raw.decode("utf-8"),
+                    object_pairs_hook=_no_dup,
+                    parse_constant=_no_const,
+                )
             )
-        except (OSError, ValueError):
+        except (OSError, ValueError, UnicodeDecodeError):
             return {}
 
     def probe(self) -> Optional[Dict[str, Any]]:

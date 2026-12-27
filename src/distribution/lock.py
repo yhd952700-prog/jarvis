@@ -99,7 +99,7 @@ class DistributedLock:
             or judged_delay is None or judged_backend is None
             or (directory is not None and judged_directory is None)
             or isinstance(retry_count, bool)
-            or not isinstance(retry_count, int) or retry_count < 0
+            or type(retry_count) is not int or not 0 <= retry_count <= 100
         ):
             raise ValueError("invalid distributed lock configuration")
         self.node_addrs = judged_addrs
@@ -208,16 +208,31 @@ class DistributedLock:
         return True, self._status(view)
 
     def _status(self, view: LeaseView) -> Dict[str, Any]:
+        # A tampered view must not crash status or echo garbage/secret
+        # shapes; every field is judged, garbage reads None/0.
+        import math
+
+        def _epoch(value):
+            if type(value) not in (int, float):
+                return None
+            number = float(value)
+            return number if math.isfinite(number) and 0 <= number <= 253_402_300_799 else None
+
         now = time.time()
-        expires_at = view.expires_at or now
+        expires_at = _epoch(getattr(view, "expires_at", None))
+        token = parse_token(getattr(view, "token", None))
+        epoch = getattr(view, "epoch", None)
+        remaining = 0
+        if expires_at is not None:
+            remaining = max(0, min(86_400_000, int((expires_at - now) * 1000)))
         return {
             "is_held": True,
-            "holder": view.holder,
-            "token": int(view.token) if view.token is not None else None,
-            "acquired_at": view.acquired_at,
-            "expires_at": view.expires_at,
-            "epoch": view.epoch,
-            "time_remaining_ms": max(0, int((expires_at - now) * 1000)),
+            "holder": single_line_or_none(getattr(view, "holder", None), 256),
+            "token": int(token) if token is not None else None,
+            "acquired_at": _epoch(getattr(view, "acquired_at", None)),
+            "expires_at": expires_at,
+            "epoch": epoch if type(epoch) is int and 0 <= epoch <= 10**12 else None,
+            "time_remaining_ms": remaining,
         }
 
     def get_stats(self) -> Dict[str, Any]:

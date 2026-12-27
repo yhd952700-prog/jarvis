@@ -73,3 +73,28 @@ exclusive_file_lock）、mutex/lease/semaphore 已覆盖面未重做；本批查
 （--noconftest 高载，CI 终态为准）。
 残留：存量坏行只清洗不回写（删数据待 Hughes 批）。
 未验：CI 终态、全量 conftest、常驻旧树、Windows 真机。
+
+## 续批 d：锁残留形状（2026-12-27）
+范围：lock a/b/c、mutex/lease/semaphore、atomic 已覆盖面未重做；
+本批查 InstanceLock 符号链接/holder 读面、lock_value evil 子类、
+桌面锁篡改 depth、DistributedLock 构造/状态视图，探针只临时目录。
+判定扩唯一权威 `src/common/lock_value.py`（精确类型、有界 holder）。
+1. evil str/dict 子类钩子崩 lock 判定且 secret 外抛；holder 嵌套
+   secret 变体/十万字 pad 骑行。现精确类型、secret 键归一剥离、
+   字符串/键数/深度/总预算有界（token_count 等普通键保活）。
+2. InstanceLock 跟随预埋 lock 文件符号链接锁住/写链接目标；
+   publish 可预测 tmp 符号链接覆盖任意可写文件。现 lock/dir
+   符号链接拒绝 + O_NOFOLLOW，publish 随机名 O_EXCL 原子写。
+3. holder 元数据无界读、重复键后者胜、NaN 常量照收、meta
+   符号链接跟随。现 64KiB 有界、重复键/非有限常量整份拒绝、
+   meta 链接读空。
+4. 桌面锁篡改 _depth 字符串 acquire 崩、篡改后 release 搁浅
+   OS 锁；InstanceLock 篡改 _fd 字符串读 held。现 depth/fd
+   精确判定，垃圾不崩不搁浅。
+5. DistributedLock retry_count/节点表无界照收；篡改 lease 视图
+   status 崩且 holder secret 骑行。现构造封顶、视图逐字段判定。
+守卫 tests/test_lock_check_d_20261227.py 先红 6 后绿 6；
+回归 lock b/c/d+mutex+single-instance+atomic 39 passed
+（--noconftest 高载标注，终态以 CI 为准）。
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。
+未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。
