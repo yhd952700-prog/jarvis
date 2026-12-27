@@ -38,6 +38,7 @@ scheduler; channels themselves stay closed until Hughes opens them.
 
 from __future__ import annotations
 
+from src.common import router_value as _rtv
 from src.common.env_parse import env_flag
 import time
 import uuid
@@ -82,9 +83,25 @@ def _require_enabled() -> None:
 
 
 def _require_text(value: Any, field_name: str) -> str:
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"{field_name} is required")
-    return value.strip()
+    return _rtv.route_id(value, field_name)
+
+
+def _dedupe_key(channel_id: Any, channel_account_id: Any,
+                external_message_id: Any):
+    """去重键读面判定：垃圾读 None（不崩），空白与写面同归一。"""
+    parts = [_rtv.route_id_or_none(v) for v in
+             (channel_id, channel_account_id, external_message_id)]
+    return tuple(parts) if all(parts) else None
+
+
+def _entry_ok(entry: Any) -> bool:
+    return (isinstance(entry, list) and len(entry) == 4
+            and isinstance(entry[0], NormalizedInbound)
+            and isinstance(entry[1], bool)
+            and isinstance(entry[2], (int, float))
+            and not isinstance(entry[2], bool)
+            and (entry[3] is None or (isinstance(entry[3], (int, float))
+                                      and not isinstance(entry[3], bool))))
 
 
 @dataclass(frozen=True)
@@ -103,6 +120,24 @@ class NormalizedInbound:
     conversation_id: str = ""
     space_id: str = ""
 
+    def __post_init__(self) -> None:
+        # router-check-b: 直构同判定，容器不 repr 成身份、
+        # duplicate="false" 不读真、裸串附件是一个。
+        for name in ("employee_id", "session_id", "request_id",
+                     "channel_id", "external_message_id"):
+            object.__setattr__(self, name,
+                               _rtv.route_id(getattr(self, name), name))
+        object.__setattr__(self, "text", _rtv.message_text(self.text))
+        object.__setattr__(self, "attachment_refs",
+                           _rtv.attachment_refs(self.attachment_refs))
+        if not isinstance(self.duplicate, bool):
+            raise ValueError("duplicate must be a boolean")
+        object.__setattr__(self, "conversation_id",
+                           _rtv.route_id_or_empty(self.conversation_id,
+                                                  "conversation_id"))
+        object.__setattr__(self, "space_id",
+                           _rtv.route_id_or_empty(self.space_id, "space_id"))
+
 
 @dataclass(frozen=True)
 class OutboundEnvelope:
@@ -112,6 +147,15 @@ class OutboundEnvelope:
     channel_id: str
     text: str
     attachment_refs: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        for name in ("employee_id", "session_id", "request_id",
+                     "channel_id"):
+            object.__setattr__(self, name,
+                               _rtv.route_id(getattr(self, name), name))
+        object.__setattr__(self, "text", _rtv.message_text(self.text))
+        object.__setattr__(self, "attachment_refs",
+                           _rtv.attachment_refs(self.attachment_refs))
 
 
 @dataclass
@@ -136,12 +180,15 @@ class ChannelRouter:
     _seen: OrderedDict = field(default_factory=OrderedDict)
     _delivery: dict[str, str] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        self.max_seen = _rtv.max_seen(self.max_seen)
+
     def _evict_completed(self) -> None:
         if self.max_seen <= 0:
             return
         while len(self._seen) > self.max_seen:
             for key, entry in self._seen.items():
-                if entry[1]:
+                if _entry_ok(entry) and entry[1]:
                     del self._seen[key]
                     break
             else:
@@ -156,9 +203,10 @@ class ChannelRouter:
     ) -> bool:
         """Mark a claimed id handled; only completed ids evict."""
         _require_enabled()
-        entry = self._seen.get(
-            (channel_id, channel_account_id, external_message_id))
-        if entry is None:
+        key = _dedupe_key(channel_id, channel_account_id,
+                          external_message_id)
+        entry = self._seen.get(key) if key else None
+        if not _entry_ok(entry):
             return False
         entry[1] = True
         entry[2] = time.time()
@@ -175,9 +223,10 @@ class ChannelRouter:
         message stays a duplicate.
         """
         _require_enabled()
-        key = (channel_id, channel_account_id, external_message_id)
-        entry = self._seen.get(key)
-        if entry is None or entry[1]:
+        key = _dedupe_key(channel_id, channel_account_id,
+                          external_message_id)
+        entry = self._seen.get(key) if key else None
+        if not _entry_ok(entry) or entry[1]:
             return False
         del self._seen[key]
         return True
@@ -200,11 +249,11 @@ class ChannelRouter:
         key = (
             _require_text(channel_id, "channel_id"),
             _require_text(channel_account_id, "channel_account_id"),
-            str(conversation_id or "").strip(),
+            _rtv.route_id_or_empty(conversation_id, "conversation_id"),
             _require_text(external_sender_key, "external_sender_key"),
         )
         employee_id = _require_text(employee_id, "employee_id")
-        space_id = str(space_id or "").strip()
+        space_id = _rtv.route_id_or_empty(space_id, "space_id")
         existing = self._routes.get(key)
         if existing is not None and (
             existing[0] != employee_id or existing[3] != space_id
@@ -240,11 +289,15 @@ class ChannelRouter:
         now: float | None = None,
     ) -> NormalizedInbound:
         _require_enabled()
-        if metadata:
+        if metadata is not None:
+            if not isinstance(metadata, Mapping):
+                raise ValueError("metadata must be a mapping")
             for key in metadata:
-                if any(marker in str(key).lower() for marker in _SECRET_MARKERS):
+                if not isinstance(key, str):
+                    raise ValueError("metadata keys must be text")
+                if any(marker in key.lower() for marker in _SECRET_MARKERS):
                     raise ValueError(
-                        f"metadata key {key!r} looks like a secret; channel "
+                        "metadata key looks like a secret; channel "
                         "envelopes never carry secret material"
                     )
         channel_id = _require_text(channel_id, "channel_id")
@@ -255,11 +308,23 @@ class ChannelRouter:
         external_sender_key = _require_text(
             external_sender_key, "external_sender_key"
         )
-        if not isinstance(text, str) or (not text.strip() and not attachment_refs):
+        attachment_refs = _rtv.attachment_refs(attachment_refs)
+        text = _rtv.message_text(text)
+        if not text and not attachment_refs:
             raise ValueError("inbound message needs text or an attachment")
-        conversation_id = str(conversation_id or "").strip()
+        conversation_id = _rtv.route_id_or_empty(
+            conversation_id, "conversation_id")
+        ttl_seconds = _rtv.ttl_or_none(ttl_seconds)
+        now = _rtv.epoch_or_none(now)
         dedupe_key = (channel_id, channel_account_id, external_message_id)
         seen_entry = self._seen.get(dedupe_key)
+        if seen_entry is not None and not _entry_ok(seen_entry):
+            # 存量垃圾行 fail-closed 当重复，不重触发不崩。
+            return NormalizedInbound(
+                employee_id="unknown", session_id="unknown",
+                request_id="req-corrupt", channel_id=channel_id,
+                external_message_id=external_message_id, text="",
+                duplicate=True, conversation_id=conversation_id)
         if (
             seen_entry is not None and seen_entry[1]
             and seen_entry[3] is not None
@@ -298,6 +363,11 @@ class ChannelRouter:
                 "external sender is not bound to an employee session; "
                 "register for audit only, do not execute"
             )
+        if not (isinstance(route, tuple) and len(route) == 4
+                and all(isinstance(v, str) for v in route)):
+            raise UnboundRouteError(
+                "external sender is not bound to an employee session; "
+                "register for audit only, do not execute")
         employee_id, session_id = route[0], route[1]
         normalized = NormalizedInbound(
             employee_id=employee_id,
@@ -305,8 +375,8 @@ class ChannelRouter:
             request_id=f"req-{uuid.uuid4().hex}",
             channel_id=channel_id,
             external_message_id=external_message_id,
-            text=text.strip(),
-            attachment_refs=tuple(attachment_refs),
+            text=text,
+            attachment_refs=attachment_refs,
             conversation_id=conversation_id,
             space_id=route[3],
         )
@@ -327,16 +397,20 @@ class ChannelRouter:
         empty, so redelivery short-circuits before execution.
         """
         _require_enabled()
-        key = (channel_id, channel_account_id, external_message_id)
+        key = (_require_text(channel_id, "channel_id"),
+               _require_text(channel_account_id, "channel_account_id"),
+               _require_text(external_message_id, "external_message_id"))
         if key in self._seen:
             return
+        completed = (_rtv.epoch(completed_at, "completed_at")
+                     if completed_at else time.time())
         self._seen[key] = [
             NormalizedInbound(
                 employee_id=employee_id, session_id=session_id,
-                request_id="req-warmup", channel_id=channel_id,
-                external_message_id=external_message_id, text="",
+                request_id="req-warmup", channel_id=key[0],
+                external_message_id=key[2], text="",
                 conversation_id=conversation_id, space_id=space_id),
-            True, completed_at or time.time(), ttl_seconds]
+            True, completed, _rtv.ttl_or_none(ttl_seconds)]
         self._evict_completed()
 
     def build_outbound(
@@ -350,23 +424,22 @@ class ChannelRouter:
         attachment_refs: tuple[str, ...] = (),
     ) -> OutboundEnvelope:
         _require_enabled()
-        if not isinstance(text, str) or (not text.strip() and not attachment_refs):
+        attachment_refs = _rtv.attachment_refs(attachment_refs)
+        text = _rtv.message_text(text)
+        if not text and not attachment_refs:
             raise ValueError("outbound message needs text or an attachment")
         return OutboundEnvelope(
-            employee_id=_require_text(employee_id, "employee_id"),
-            session_id=_require_text(session_id, "session_id"),
-            request_id=_require_text(request_id, "request_id"),
-            channel_id=_require_text(channel_id, "channel_id"),
-            text=text.strip(),
-            attachment_refs=tuple(attachment_refs),
+            employee_id=employee_id, session_id=session_id,
+            request_id=request_id, channel_id=channel_id,
+            text=text, attachment_refs=attachment_refs,
         )
 
     def record_delivery(self, request_id: str, status: str) -> str:
         """Record a delivery receipt; confirmed requires a prior submit."""
         _require_enabled()
         request_id = _require_text(request_id, "request_id")
-        if status not in _DELIVERY_STATES:
-            raise ValueError(f"unknown delivery status: {status!r}")
+        if not isinstance(status, str) or status not in _DELIVERY_STATES:
+            raise ValueError("unknown delivery status")
         current = self._delivery.get(request_id)
         if status == DELIVERY_CONFIRMED and current != DELIVERY_SUBMITTED:
             raise ValueError(
@@ -383,7 +456,11 @@ class ChannelRouter:
     def delivery_status(self, request_id: str) -> str:
         """No receipt means unknown -- never reported as delivered."""
         _require_enabled()
-        return self._delivery.get(request_id, DELIVERY_UNKNOWN)
+        cleaned = _rtv.route_id_or_none(request_id)
+        if cleaned is None:
+            return DELIVERY_UNKNOWN
+        status = self._delivery.get(cleaned, DELIVERY_UNKNOWN)
+        return status if status in _DELIVERY_STATES else DELIVERY_UNKNOWN
 
 
 def check_reply_lock(
@@ -395,8 +472,13 @@ def check_reply_lock(
     audited, never filed into the currently open chat.
     """
     _require_enabled()
-    if tuple(expected) != tuple(actual):
+
+    def _triple(value: Any):
+        if not isinstance(value, (list, tuple)) or len(value) != 3:
+            return None
+        parts = [_rtv.route_id_or_none(v) for v in value]
+        return tuple(parts) if all(parts) else None
+
+    if _triple(expected) is None or _triple(expected) != _triple(actual):
         raise LockMismatchError(
-            "reply lock mismatch: expected employee/session/request "
-            f"{tuple(expected)!r}, got {tuple(actual)!r}"
-        )
+            "reply lock mismatch: employee/session/request do not match")

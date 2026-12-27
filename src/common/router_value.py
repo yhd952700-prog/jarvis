@@ -142,3 +142,75 @@ def metadata(value: Any, field: str = "metadata") -> dict:
 def flag_true(value: Any) -> bool:
     """裁定面旗标：只有真 True 开闸，\"false\" 永不读开。"""
     return value is True
+
+
+# --- router-check 续批 b: channel route / dedupe / delivery shapes ---
+MAX_ROUTE_ID = 512
+MAX_ATTACHMENTS = 64
+MAX_TTL_SECONDS = 10 * 365 * 86400.0
+MAX_EPOCH = 4102444800.0  # 2100-01-01
+
+
+def route_id(value: Any, field: str) -> str:
+    """渠道路由身份：单行有界标签，容器绝不 repr 成身份。"""
+    cleaned = label_or_none(value, MAX_ROUTE_ID)
+    if cleaned is None:
+        raise ValueError(f"{field} is required")
+    return cleaned
+
+
+def route_id_or_empty(value: Any, field: str) -> str:
+    """可选路由身份：None/空读空，垃圾拒绝不 repr。"""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return ""
+    return route_id(value, field)
+
+
+def route_id_or_none(value: Any) -> Optional[str]:
+    """读面路由身份：垃圾读 None 不崩不 repr。"""
+    return label_or_none(value, MAX_ROUTE_ID)
+
+
+def attachment_refs(value: Any) -> tuple:
+    """附件引用：裸串是一个（不逐字拆），逐个判定封顶。"""
+    if value is None:
+        return ()
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple)) \
+            or len(value) > MAX_ATTACHMENTS:
+        raise ValueError("attachment_refs must be a bounded list of refs")
+    return tuple(route_id(item, "attachment_ref") for item in value)
+
+
+def message_text(value: Any, field: str = "text") -> str:
+    if not isinstance(value, str):
+        raise ValueError(f"{field} must be text")
+    text = value.strip()
+    if any(0xD800 <= ord(ch) <= 0xDFFF for ch in text):
+        raise ValueError(f"{field} must not contain surrogate characters")
+    return text
+
+
+def ttl_or_none(value: Any, field: str = "ttl_seconds") -> Optional[float]:
+    if value is None:
+        return None
+    return _rv.number(value, field, lo=0.0, hi=MAX_TTL_SECONDS)
+
+
+def epoch(value: Any, field: str) -> float:
+    return _rv.number(value, field, lo=0.0, hi=MAX_EPOCH)
+
+
+def epoch_or_none(value: Any, field: str = "now") -> Optional[float]:
+    if value is None:
+        return None
+    return epoch(value, field)
+
+
+def max_seen(value: Any) -> int:
+    """去重表上限：真整数，<=0 无界（既有契约），垃圾拒绝。"""
+    if isinstance(value, bool) or not isinstance(value, int) \
+            or value < -1 or value > 1_000_000:
+        raise ValueError("max_seen must be a bounded integer")
+    return value

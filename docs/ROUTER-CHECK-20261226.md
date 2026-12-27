@@ -50,3 +50,34 @@ ai model_router 21 passed，gateway deep+mlops+guard 182 passed
 残留：存量坏行不回写（删数据待 Hughes 批）；ToolRouter/
 ChannelRouter 已有判定未重做；成本上限单位口径
 （max_cost_per_token 对 cost_per_1k_tokens）既有契约未动。
+
+## 续批 b（ChannelRouter 残留面）
+
+前批登记 ToolRouter/ChannelRouter「已有判定」——复探 ChannelRouter
+仍有真缺陷，判定扩唯一权威 `src/common/router_value.py`
+（route_id/attachment_refs/message_text/ttl/epoch/max_seen）：
+
+1. **路由身份 repr**：conversation_id/space_id 容器 `str()` 成
+   身份（`['g']`/`{'x': 1}` 照绑照路由）。现单行判定拒绝。
+2. **去重键口径分裂**：normalize 写面 strip，complete/release/
+   seed 不判定——带空格 complete 永远 False（claim 永不完成、
+   LRU 淘汰卡死），容器键 unhashable 崩，seed 垃圾身份/时间/
+   TTL 照存。现三面同判定，读面垃圾读 False 不崩。
+3. **附件逐字拆**：attachment_refs 裸串拆单字、容器/数字照收；
+   metadata 非 mapping 静默跳过密钥检查、非文本键 str() 判。
+   现裸串是一个、逐个判定，metadata 形状+密钥键判定，
+   错误文案不回吐键。
+4. **TTL/now 垃圾**：NaN/inf/负/字符串 TTL 与 now 照存迟崩
+   过期比较。现有限有界判定。
+5. **直构垃圾骑行**：NormalizedInbound/OutboundEnvelope 容器
+   身份、duplicate="false"、max_seen 字符串迟崩。现构造判定。
+6. **投递/回复锁**：record_delivery 列表 status unhashable 崩、
+   delivery_status 容器崩、check_reply_lock 裸串三字冒充三元组
+   且错误回吐 repr。现判定，垃圾读 unknown/锁不匹配。
+
+验证：守卫先红 5 后绿 5，见
+`tests/test_router_check_b_20261226.py`；回归 router 前批+
+openclaw ports/default-on/risk-fusion2 共 68 passed
+（`--noconftest` 高载如实标注，终态以 CI 为准）。
+残留：存量坏行不回写（删数据待 Hughes 批）；ToolRouter
+执行包面未重做。
