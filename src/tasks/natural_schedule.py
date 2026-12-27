@@ -64,12 +64,18 @@ def parse_natural_schedule(
         envelope_space_id,
     )
 
+    if client is not None:
+        from src.common.scheduler_value import callable_attr_or_none
+
+        if callable_attr_or_none(client, "call") is None:
+            raise NaturalScheduleUnavailable(
+                "例程时间核心不可用，无法构造 cron（fail-closed）")
     core = client if client is not None else default_client()
     try:
         outcome = core.call(
             "parse_natural_schedule",
             envelope_space_id(space_id),
-            {"text": text if isinstance(text, str) else ""},
+            {"text": text[:500] if type(text) is str else ""},
         )
     except NaturalScheduleRefusalError as exc:
         if exc.reason == "bad_schedule_text":

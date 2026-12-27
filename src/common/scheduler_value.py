@@ -244,3 +244,77 @@ def schedule_error_parts(error: Any, fallback: str) -> dict:
     if parts["message"] == "model failure core refused":
         parts["message"] = fallback
     return parts
+
+
+# --- schedule-check-c: office/intel/natural caller shapes ---
+# Garbage numeric/event/label/datetime shapes fail closed
+# neutral; container repr never rides results or errors.
+
+MAX_BUFFER_MINUTES = 10080.0
+MAX_DURATION_MINUTES = 525600.0
+MAX_SLOT_LIMIT = 1000
+MAX_EVENTS = 10000
+
+
+def minutes_or_none(value: Any, *, maximum: float,
+                    allow_zero: bool) -> Optional[float]:
+    """Minutes: real finite int/float in bounds; bool/str/
+    NaN/Inf/container/huge read None."""
+    if type(value) not in (int, float):
+        return None
+    judged = float(value)
+    if judged != judged or judged in (float("inf"), float("-inf")):
+        return None
+    if judged < 0 or judged > maximum:
+        return None
+    if judged == 0 and not allow_zero:
+        return None
+    return judged
+
+
+def slot_limit_or_none(value: Any) -> Optional[int]:
+    if type(value) is not int or not 1 <= value <= MAX_SLOT_LIMIT:
+        return None
+    return value
+
+
+def events_or_none(value: Any) -> Optional[list]:
+    """Events: list/tuple only (bare str/dict never iterates
+    into phantom events), bounded."""
+    if value is None:
+        return []
+    if type(value) not in (list, tuple) or len(value) > MAX_EVENTS:
+        return None
+    return list(value)
+
+
+def event_title_or_empty(value: Any) -> str:
+    if type(value) is not str:
+        return ""
+    return value[:500]
+
+
+def event_id_or_none(value: Any) -> Any:
+    if type(value) is str:
+        return value[:200] if value else None
+    if type(value) is int:
+        return value
+    return None
+
+
+def datetime_or_none(value: Any) -> Any:
+    from datetime import datetime
+
+    return value if type(value) is datetime else None
+
+
+def job_id_or_none(value: Any) -> Any:
+    return event_id_or_none(value)
+
+
+def callable_attr_or_none(obj: Any, name: str) -> Any:
+    try:
+        attr = getattr(obj, name, None)
+    except Exception:  # noqa: BLE001 - judged shape
+        return None
+    return attr if callable(attr) else None

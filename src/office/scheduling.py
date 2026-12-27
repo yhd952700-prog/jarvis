@@ -221,6 +221,19 @@ def find_conflicts(events, start, end, *, space_id,
                    buffer_minutes: int = 0) -> list[dict]:
     """候选时段（加前后缓冲）与同 Space 事件的重叠清单。"""
     method = "find_conflicts"
+    from src.common.scheduler_value import (
+        MAX_BUFFER_MINUTES, event_id_or_none, event_title_or_empty,
+        events_or_none, minutes_or_none)
+
+    judged_buffer = minutes_or_none(
+        buffer_minutes, maximum=MAX_BUFFER_MINUTES, allow_zero=True)
+    if judged_buffer is None:
+        raise OfficeError("buffer_minutes 必须为有界非负分钟数")
+    buffer_minutes = judged_buffer
+    judged_events = events_or_none(events)
+    if judged_events is None:
+        raise OfficeError("events 必须是事件列表")
+    events = judged_events
     envelope, space = _space_gate(method, space_id)
     start, end = _window(method, envelope, start, end)
     errors: dict[str, BaseException] = {}
@@ -334,7 +347,8 @@ def find_conflicts(events, start, end, *, space_id,
             errors["label_probe"] = exc
         if errors:
             _raise_phase(method, envelope, errors)
-        out.append({"id": event_id, "title": title,
+        out.append({"id": event_id_or_none(event_id),
+                    "title": event_title_or_empty(title),
                     "start": ev_start, "end": ev_end})
         start_values.append(ev_start)
     starts: list[dict[str, Any]] = []
@@ -365,6 +379,28 @@ def find_free_slots(events, window_start, window_end, *, space_id,
                     step_minutes: int = 15, limit: int = 20):
     """窗口内按步长找无冲突时段（对外预约链接不在一期范围）。"""
     method = "find_free_slots"
+    from src.common.scheduler_value import (
+        MAX_BUFFER_MINUTES, MAX_DURATION_MINUTES, events_or_none,
+        minutes_or_none, slot_limit_or_none)
+
+    judged_duration = minutes_or_none(
+        duration_minutes, maximum=MAX_DURATION_MINUTES,
+        allow_zero=False)
+    judged_step = minutes_or_none(
+        step_minutes, maximum=MAX_DURATION_MINUTES, allow_zero=False)
+    judged_buffer = minutes_or_none(
+        buffer_minutes, maximum=MAX_BUFFER_MINUTES, allow_zero=True)
+    if judged_duration is None or judged_step is None \
+            or judged_buffer is None \
+            or slot_limit_or_none(limit) is None:
+        raise OfficeError("duration/step/limit 必须为正")
+    duration_minutes = judged_duration
+    step_minutes = judged_step
+    buffer_minutes = judged_buffer
+    judged_events = events_or_none(events)
+    if judged_events is None:
+        raise OfficeError("events 必须是事件列表")
+    events = judged_events
     envelope, space = _space_gate(method, space_id)
     window_start, window_end = _window(
         method, envelope, window_start, window_end)

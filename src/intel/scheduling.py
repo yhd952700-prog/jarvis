@@ -115,8 +115,13 @@ def default_scan_context(budget: ScanBudget, allow_network: bool) -> ScanContext
 
 
 def next_weekly_run(now: datetime) -> datetime:
+    from src.common.scheduler_value import datetime_or_none
+
+    judged = datetime_or_none(now)
+    if judged is None:
+        raise ValueError("now must be a datetime")
     verdict = _weekly_judge("next_run", {})
-    return now + timedelta(days=verdict["days"])
+    return judged + timedelta(days=verdict["days"])
 
 
 def weekly_job_key(run_at: datetime) -> str:
@@ -127,6 +132,10 @@ def weekly_job_key(run_at: datetime) -> str:
     判定（前缀、年/周格式）在 TS 核心；isocalendar/年/周探针留本地，
     按旧求值序提取、异常按 TS 选定来源重抛。
     """
+    from src.common.scheduler_value import datetime_or_none
+
+    if datetime_or_none(run_at) is None:
+        raise ValueError("run_at must be a datetime")
     iso_exc = year_exc = week_exc = None
     year_fact = week_fact = None
     try:
@@ -165,8 +174,15 @@ def register_weekly_jobs(scheduler: Any) -> list[str]:
         # 扫描是阻塞 I/O；放到线程里，避免卡住排程器的心跳和租约刷新。
         return await asyncio.to_thread(execute_weekly_scan, scheduler, **payload)
 
-    scheduler.register(WEEKLY_SCAN_JOB, handler)
-    return scheduler.registered_jobs()
+    from src.common.scheduler_value import (
+        callable_attr_or_none, name_list)
+
+    register = callable_attr_or_none(scheduler, "register")
+    registered = callable_attr_or_none(scheduler, "registered_jobs")
+    if register is None or registered is None:
+        raise ValueError("scheduler must provide register/registered_jobs")
+    register(WEEKLY_SCAN_JOB, handler)
+    return name_list(registered())
 
 
 def seed_weekly_jobs(
@@ -175,13 +191,19 @@ def seed_weekly_jobs(
     now: datetime | None = None,
 ) -> int:
     """预约下一周的一次扫描（不是立刻跑）；同一周重复调用幂等。"""
+    from src.common.scheduler_value import (
+        callable_attr_or_none, job_id_or_none)
+
+    enqueue = callable_attr_or_none(scheduler, "enqueue")
+    if enqueue is None:
+        raise ValueError("scheduler must provide enqueue")
     run_at = next_weekly_run(_resolve_now(now, scheduler))
-    return scheduler.enqueue(
+    return job_id_or_none(enqueue(
         WEEKLY_SCAN_JOB,
         run_at=run_at,
         job_key=weekly_job_key(run_at),
         payload={},
-    )
+    ))
 
 
 def _resolve_now(now: Any, scheduler: Any) -> datetime:
@@ -198,9 +220,17 @@ def _resolve_now(now: Any, scheduler: Any) -> datetime:
         "now_truthy": truthy,
     })
     _raise_verdict(verdict, {"bool": bool_exc})
+    from src.common.scheduler_value import datetime_or_none
+
     if verdict["action"] == "given":
-        return now
-    return scheduler_now(scheduler)
+        judged = datetime_or_none(now)
+        if judged is None:
+            raise ValueError("now must be a datetime")
+        return judged
+    judged = datetime_or_none(scheduler_now(scheduler))
+    if judged is None:
+        raise ValueError("scheduler clock must return a datetime")
+    return judged
 
 
 def scheduler_now(scheduler: Any) -> datetime:

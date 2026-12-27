@@ -139,3 +139,9 @@ ruff F,E9 净；premerge 见 journal。
 残留：存量坏行不回写不删（Hughes 已批删，须备份+
 清单+CI 绿轮，本线未删数据）。未验：CI 终态、全量
 conftest、常驻旧树、Windows 真机、真 sidecar 判定。
+
+## 续批 c（schedule-check-c 2026-12-27）
+范围：office 排期调用方入参、intel 周排程 register/seed/next/job_key、natural 解析 client 形状；scheduler a/b/c 双引擎、cron/calendar 已判定面未重做，探针先实证。
+真缺陷：buffer/duration/step 串/NaN/Inf 裸崩、bool 读 1 分钟、天文缓冲照收、limit 串/bool/天文照收、裸串/dict events 静默读空、容器 id/title repr 骑行冲突结果、十万字标题照收；intel register 垃圾 scheduler 裸崩、registered 容器行照回、seed/next/job_key 垃圾 now 裸崩、enqueue 容器 job_id 照回；natural 垃圾 client 裸崩、文本无界。判定扩唯一权威 `src/common/scheduler_value.py`（minutes/slot_limit/events/event 标签/datetime/job_id/callable 形状），垃圾中性 OfficeError/ValueError/503 零回吐。
+验证：守卫先红 4 后绿 4；回归 schedule b/c+office+intel+natural+scheduler a/b 52 passed（--noconftest 高载标注，终态 CI 为准）；ruff F,E9 净。
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮）。未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号日历。
