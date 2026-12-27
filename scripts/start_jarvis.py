@@ -101,9 +101,15 @@ def _port_in_use(host: str, port: int) -> bool:
     ``0.0.0.0`` 的占用者（Windows 上通配与具体地址可以共存），于是启动器
     以为空闲、网关却在绑定阶段失败。判定口径统一到 ``port_is_free``。
     """
+    from src.common.launch_value import judged_port
     from src.desktop.probe import port_is_free
 
-    return not port_is_free(int(port), host=host or "127.0.0.1")
+    if isinstance(port, int) and not isinstance(port, bool) and port == 0:
+        return False  # bind(0) never "in use"
+    judged = judged_port(port, default=0)
+    if not judged or not isinstance(host, str):
+        return True  # garbage reads occupied: fail-closed, never fake-free
+    return not port_is_free(judged, host=host or "127.0.0.1")
 
 
 class PortUnavailable(RuntimeError):
@@ -144,6 +150,10 @@ def _write_current_url(port: int, url: str) -> Path | None:
     只在安装版（``JARVIS_DATA_DIR`` 已设置）落盘：开发态不往仓库里写文件。
     用户/支持人员据此确认"这一版到底在哪个地址上"，不必去翻窗口输出。
     """
+    from src.common.launch_value import judged_port
+
+    if not judged_port(port, default=0) or not isinstance(url, str) or not url.strip():
+        return None
     raw = (os.environ.get("JARVIS_DATA_DIR") or "").strip()
     if not raw:
         return None
@@ -171,13 +181,13 @@ def _require_available_port(host: str, requested: int, label: str, flag: str) ->
     用户手里留着一个连不上的旧地址）。端口冲突属于需要人知道的事，因此
     这里 fail-fast，并把占用者一起报出来。
     """
-    if requested == 0:
+    if isinstance(requested, int) and not isinstance(requested, bool) and requested == 0:
         return requested  # 0 = 交给系统挑（测试/显式要求）
     if not _port_in_use(host, requested):
         return requested
     owner = _describe_port_owner(requested)
     detail = f"（占用者：{owner}）" if owner else ""
-    suggested = requested + 1
+    suggested = requested + 1 if isinstance(requested,int) and not isinstance(requested,bool) else 8081
     raise PortUnavailable(
         f"{label}端口 {requested} 已被占用{detail}。\n"
         f"       为避免地址变化导致书签 / 旧标签 / PWA 失联，启动器不会自动换端口。\n"
@@ -417,6 +427,9 @@ def _no_proxy_opener():
 
 
 def _wait_http_ok(url: str, timeout: float, label: str, hint: str = "") -> bool:
+    from src.common.launch_value import judged_wait_timeout
+
+    timeout = judged_wait_timeout(timeout)
     opener = _no_proxy_opener()
     deadline = time.monotonic() + timeout
     waited = 0.0
@@ -472,7 +485,9 @@ def _wait_gateway_ready(
         stage = snapshot.get("last_stage") or (
             "等待端口监听" if not snapshot.get("reachable") else "等待核心就绪"
         )
-        elapsed = float(snapshot.get("elapsed") or 0.0)
+        from src.common.launch_value import judged_elapsed
+
+        elapsed = judged_elapsed(snapshot.get("elapsed"))
         # 阶段变化立刻打印；同一阶段每 5 秒报一次进度，避免刷屏。
         if stage != state["stage"] or elapsed - state["elapsed"] >= 5.0:
             print(f"       {stage}（已 {elapsed:.1f}s）", flush=True)
@@ -531,6 +546,13 @@ def _child_output():
 
 
 def _spawn(cmd: list[str], cwd: Path, label: str, env: dict | None = None) -> subprocess.Popen:
+    from src.common.launch_value import judged_command, judged_cwd, judged_env
+
+    judged_cmd = judged_command(cmd)
+    judged_dir = judged_cwd(cwd)
+    if judged_cmd is None or judged_dir is None:
+        raise ValueError("拉起命令或工作目录形状无效，已拒绝拉起")
+    cmd, cwd, env = judged_cmd, judged_dir, judged_env(env)
     print(f"  [$] ({cwd.name}) {' '.join(cmd)}")
     extra: dict = {}
     if _headless():
@@ -550,6 +572,9 @@ def _wait_https_ok(url: str, timeout: float, label: str) -> bool:
     """同 _wait_http_ok，但走 TLS 且容忍自签证书（不校验主机名/链）。"""
     import ssl
 
+    from src.common.launch_value import judged_wait_timeout
+
+    timeout = judged_wait_timeout(timeout)
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE

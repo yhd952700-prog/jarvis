@@ -938,21 +938,14 @@ def main(argv: list[str] | None = None) -> int:
 
 def _arg_api_port(args: list[str]) -> int:
     """从转交参数里取 ``--api-port``，让首启预检用真实端口而不是硬编码 8080。"""
+    from src.common.launch_value import judged_port
+
     for index, item in enumerate(args):
         if item == "--api-port" and index + 1 < len(args):
-            try:
-                return int(args[index + 1])
-            except ValueError:
-                break
+            return judged_port(args[index + 1])
         if item.startswith("--api-port="):
-            try:
-                return int(item.split("=", 1)[1])
-            except ValueError:
-                break
-    try:
-        return int((os.environ.get("JARVIS_API_PORT") or "").strip() or 8080)
-    except ValueError:
-        return 8080
+            return judged_port(item.split("=", 1)[1])
+    return judged_port((os.environ.get("JARVIS_API_PORT") or "").strip() or 8080)
 
 
 def _forwarded_with_port(args: list[str], port: int) -> list[str]:
