@@ -37,6 +37,22 @@ class BackupRecord:
     resource_snapshot: Dict[str, Any] = field(default_factory=dict)
     integrity_hash: str = ""
 
+    def __post_init__(self) -> None:
+        from src.common.backup_value import (
+            judged_backup_id, judged_json_object, judged_timestamp)
+
+        if judged_backup_id(self.backup_id) is None:
+            raise ValueError("backup_id is invalid")
+        if judged_timestamp(self.timestamp) is None:
+            raise ValueError("timestamp is invalid")
+        if judged_json_object(self.payload) is None or \
+                judged_json_object(self.resource_snapshot) is None:
+            raise ValueError("payload/resource_snapshot must be JSON objects")
+        if not isinstance(self.integrity_hash, str) or (
+                self.integrity_hash
+                and not _is_hex_digest(self.integrity_hash)):
+            raise ValueError("integrity_hash is invalid")
+
 
 def compute_integrity_hash(
     payload: Any, resource_snapshot: Any
@@ -48,10 +64,17 @@ def compute_integrity_hash(
     (or, worse, every restore is skipped).
     """
     import hashlib
+
+    from src.common.backup_value import judged_json_object
+
+    if judged_json_object(payload) is None or \
+            judged_json_object(resource_snapshot) is None:
+        raise ValueError(
+            "payload/resource_snapshot must be JSON objects")
     content = json.dumps({
         "payload": payload,
         "resource_snapshot": resource_snapshot,
-    }, sort_keys=True)
+    }, sort_keys=True, allow_nan=False)
     return hashlib.sha256(content.encode()).hexdigest()[:16]
 
 
@@ -75,8 +98,20 @@ class DisasterBackupManager:
 
     backup_dir: str = "./backups"
 
+    def __post_init__(self) -> None:
+        from src.common.backup_value import judged_backup_path
+
+        judged = judged_backup_path(self.backup_dir)
+        if judged is None:
+            raise ValueError("backup_dir is invalid")
+        self.backup_dir = str(judged)
+
     def create_backup(self, payload: Dict[str, Any], resource_snapshot: Dict[str, Any]) -> BackupRecord:
         """Create a backup record."""
+        from src.common.backup_value import judged_backup_path
+
+        if judged_backup_path(self.backup_dir) is None:
+            raise ValueError("backup_dir is invalid")
         record = BackupRecord(
             payload=payload,
             resource_snapshot=resource_snapshot,
@@ -106,6 +141,23 @@ class DisasterBackupManager:
 
 @dataclass
 class RecoveryRecord:
+    def __post_init__(self) -> None:
+        from src.common.backup_value import (
+            judged_backup_id, judged_json_object, judged_timestamp)
+
+        if self.backup_id != "" and \
+                judged_backup_id(self.backup_id) is None:
+            raise ValueError("backup_id is invalid")
+        if judged_timestamp(self.restored_at) is None:
+            raise ValueError("restored_at is invalid")
+        if not isinstance(self.success, bool):
+            raise ValueError("success must be a bool")
+        if self.error is not None and not isinstance(self.error, str):
+            raise ValueError("error must be text")
+        for value in (self.payload, self.resource_snapshot):
+            if value is not None and judged_json_object(value) is None:
+                raise ValueError("restored data must be JSON objects")
+
     """A recovery record.
 
     ``success`` must mean *the data came back and it was the data we wrote*.
@@ -128,8 +180,31 @@ class RecoveryManager:
 
     backup_dir: str = "./backups"
 
+    def __post_init__(self) -> None:
+        from src.common.backup_value import judged_backup_path
+
+        judged = judged_backup_path(self.backup_dir)
+        if judged is None:
+            raise ValueError("backup_dir is invalid")
+        self.backup_dir = str(judged)
+
     def restore(self, backup_id: str) -> RecoveryRecord:
         """Restore from a backup record, verifying it on the way in."""
+        from src.common.backup_value import (
+            judged_backup_id, judged_backup_path, judged_json_object)
+
+        # Mutated-after-construction garbage fails closed too, and a
+        # traversal/container id never becomes a path or rides the error.
+        if judged_backup_path(self.backup_dir) is None:
+            return RecoveryRecord(
+                backup_id="", success=False,
+                error="Backup directory is invalid; refusing to restore")
+        judged_id = judged_backup_id(backup_id)
+        if judged_id is None:
+            return RecoveryRecord(
+                backup_id="", success=False,
+                error="Backup id is invalid; refusing to restore")
+        backup_id = judged_id
         backup_path = os.path.join(self.backup_dir, f"backup_{backup_id}.json")
 
         if not os.path.exists(backup_path):
@@ -161,7 +236,19 @@ class RecoveryManager:
 
         payload = data.get("payload")
         snapshot = data.get("resource_snapshot")
-        declared = str(data.get("integrity_hash") or "")
+        raw_declared = data.get("integrity_hash")
+        declared = raw_declared if isinstance(raw_declared, str) else ""
+        if judged_json_object(payload) is None or \
+                judged_json_object(snapshot) is None:
+            return RecoveryRecord(
+                backup_id=backup_id,
+                success=False,
+                error=(
+                    "Backup payload/resource_snapshot is not a JSON "
+                    "object; refusing to report an empty restore "
+                    "as success"
+                ),
+            )
         expected = compute_integrity_hash(payload, snapshot)
 
         if not declared:
@@ -182,7 +269,7 @@ class RecoveryManager:
                 backup_id=backup_id,
                 success=False,
                 error=(
-                    f"Backup declares a malformed integrity hash ({declared!r}); "
+                    "Backup declares a malformed integrity hash; "
                     "it is not a hash this system wrote, so the file is corrupt "
                     "or was edited. Refusing to restore it; find an earlier "
                     "backup and treat this as an incident."
@@ -203,6 +290,6 @@ class RecoveryManager:
             backup_id=backup_id,
             success=True,
             restored_at=datetime.now(timezone.utc).timestamp(),
-            payload=payload if isinstance(payload, dict) else {},
-            resource_snapshot=snapshot if isinstance(snapshot, dict) else {},
+            payload=payload,
+            resource_snapshot=snapshot,
         )

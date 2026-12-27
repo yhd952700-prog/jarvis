@@ -17,7 +17,7 @@ Why this module exists
       "format": "jarvis.account.bundle.v1",
       "bundle_id": "...",
       "issued_at": "...",
-      "kdf": {"algo": "pbkdf2-sha256", "iterations": 200000, "salt": "<b64>"},
+      "kdf": {"algo": "pbkdf2-sha256", "iterations": 600000, "salt": "<b64>"},
       "cipher": "aes-256-gcm",
       "nonce": "<b64>",
       "payload": "<b64 密文>"
@@ -45,7 +45,7 @@ from src._time import utc_now
 
 BUNDLE_FORMAT = "jarvis.account.bundle.v1"
 KDF_ALGO = "pbkdf2-sha256"
-KDF_ITERATIONS = 200_000
+KDF_ITERATIONS = 600_000
 CIPHER = "aes-256-gcm"
 MAX_BUNDLE_BYTES = 256 * 1024 * 1024  # 256MB：防止一次导入打爆内存
 _PLAINTEXT_CHUNK = 256 * 1024  # 256KB：流式加密单次读块
@@ -70,14 +70,34 @@ def _unb64(text: Any) -> bytes:
         raise BundleError("BUNDLE_INVALID", "凭据包无效或口令错误") from exc
 
 
-def _derive(password: str, salt: bytes) -> bytes:
+def _derive(password: str, salt: bytes,
+            iterations: int | None = None) -> bytes:
     kdf = PBKDF2HMAC(
         algorithm=hashes.SHA256(),
         length=32,
         salt=salt,
-        iterations=KDF_ITERATIONS,
+        iterations=KDF_ITERATIONS if iterations is None else iterations,
     )
     return kdf.derive(password.encode("utf-8"))
+
+
+def _judged_password(password: Any) -> str:
+    from src.common.backup_value import judged_passphrase
+
+    text = judged_passphrase(password)
+    if text is None or len(text) < 8:
+        raise BundleError("BUNDLE_PASSPHRASE_WEAK", "口令至少需要 8 个字符")
+    return text
+
+
+def _judged_payload_file(payload_json_path: Any) -> str:
+    from src.common.backup_value import judged_backup_path
+
+    judged = judged_backup_path(payload_json_path)
+    if judged is None or not judged.is_file() or judged.stat().st_size == 0:
+        # 空文件封出的包解密后 json.loads 必失败，永不可导入
+        raise BundleError("BUNDLE_INVALID", "凭据包无效或口令错误")
+    return str(judged)
 
 
 def _seal(plaintext: bytes, password: str) -> dict[str, Any]:
@@ -87,9 +107,7 @@ def _seal(plaintext: bytes, password: str) -> dict[str, Any]:
     dict 还是磁盘文件。口令校验与 KDF/随机盐/nonce 均在此一处，两种入口
     的包格式与解密路径完全一致。
     """
-    text = str(password or "").strip()
-    if len(text) < 8:
-        raise BundleError("BUNDLE_PASSPHRASE_WEAK", "口令至少需要 8 个字符")
+    text = _judged_password(password)
     salt = os.urandom(16)
     nonce = os.urandom(12)
     key = _derive(text, salt)
@@ -112,9 +130,12 @@ def _seal(plaintext: bytes, password: str) -> dict[str, Any]:
 
 def encrypt_bundle(payload: Dict[str, Any], password: str) -> Dict[str, Any]:
     """把 payload 加密成可导出 JSON。``password`` 不保存、不写日志。"""
-    if not isinstance(payload, dict):
+    from src.common.backup_value import judged_json_object
+
+    if judged_json_object(payload) is None:
         raise BundleError("BUNDLE_INVALID", "凭据包内容必须是对象")
-    plaintext = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+    plaintext = json.dumps(
+        payload, ensure_ascii=False, allow_nan=False).encode("utf-8")
     return _seal(plaintext, password)
 
 
@@ -128,9 +149,8 @@ def _seal_streaming(payload_json_path: str, password: str) -> dict[str, Any]:
     base64 按 3 字节对齐分块写（余 0–2 字节留到下一块，末尾与 16 字节
     GCM tag 一起收尾，padding 只出现在最后）。
     """
-    text = str(password or "").strip()
-    if len(text) < 8:
-        raise BundleError("BUNDLE_PASSPHRASE_WEAK", "口令至少需要 8 个字符")
+    text = _judged_password(password)
+    payload_json_path = _judged_payload_file(payload_json_path)
     salt = os.urandom(16)
     nonce = os.urandom(12)
     key = _derive(text, salt)
@@ -203,9 +223,17 @@ def seal_bundle_to_file(
     payload）。改动一处加密逻辑时，两处须同步（见测试
     test_seal_bundle_to_file_matches_seal_streaming）。
     """
-    text = str(password or "").strip()
-    if len(text) < 8:
-        raise BundleError("BUNDLE_PASSPHRASE_WEAK", "口令至少需要 8 个字符")
+    text = _judged_password(password)
+    payload_json_path = _judged_payload_file(payload_json_path)
+    from src.common.backup_value import judged_backup_path
+
+    judged_out = judged_backup_path(out_path)
+    if judged_out is None:
+        raise BundleError("BUNDLE_INVALID", "凭据包无效或口令错误")
+    if os.path.realpath(payload_json_path) == os.path.realpath(judged_out):
+        # 先开 out 会截断明文源，封出永不可导入的包
+        raise BundleError("BUNDLE_INVALID", "凭据包无效或口令错误")
+    out_path = str(judged_out)
     salt = os.urandom(16)
     nonce = os.urandom(12)
     key = _derive(text, salt)
@@ -274,21 +302,25 @@ def decrypt_bundle(bundle: Dict[str, Any], password: str) -> Dict[str, Any]:
     kdf = bundle.get("kdf") or {}
     if not isinstance(kdf, dict) or kdf.get("algo") != KDF_ALGO:
         raise BundleError("BUNDLE_INVALID", "凭据包无效或口令错误")
-    try:
-        iterations = int(kdf.get("iterations") or 0)
-    except (TypeError, ValueError):
-        raise BundleError("BUNDLE_INVALID", "凭据包无效或口令错误")
-    if iterations < 100_000 or iterations > 1_000_000:
+    from src.common.backup_value import (
+        judged_json_object, judged_kdf_iterations, judged_passphrase)
+
+    # 头部 iterations 必须真 int 且按头部派生（旧 200k 包兼容）；
+    # 忽略头部会让篡改降强照样解密、抬常量又打不开旧包
+    iterations = judged_kdf_iterations(kdf.get("iterations"))
+    if iterations is None:
         raise BundleError("BUNDLE_INVALID", "凭据包无效或口令错误")
     salt = _unb64(kdf.get("salt"))
     nonce = _unb64(bundle.get("nonce"))
     ciphertext = _unb64(bundle.get("payload"))
+    if len(salt) != 16 or len(nonce) != 12 or len(ciphertext) < 16:
+        raise BundleError("BUNDLE_INVALID", "凭据包无效或口令错误")
     if len(ciphertext) > MAX_BUNDLE_BYTES:
         raise BundleError("BUNDLE_TOO_LARGE", "凭据包过大，无法导入", 413)
-    text = str(password or "").strip()
-    if not text:
+    text = judged_passphrase(password)
+    if text is None:
         raise BundleError("BUNDLE_INVALID", "凭据包无效或口令错误")
-    key = _derive(text, salt)
+    key = _derive(text, salt, iterations)
     try:
         plaintext = AESGCM(key).decrypt(
             nonce, ciphertext, BUNDLE_FORMAT.encode("utf-8")
@@ -299,13 +331,17 @@ def decrypt_bundle(bundle: Dict[str, Any], password: str) -> Dict[str, Any]:
         payload = json.loads(plaintext.decode("utf-8"))
     except Exception as exc:  # noqa: BLE001
         raise BundleError("BUNDLE_INVALID", "凭据包无效或口令错误") from exc
-    if not isinstance(payload, dict):
+    if judged_json_object(payload) is None:
         raise BundleError("BUNDLE_INVALID", "凭据包无效或口令错误")
     return payload
 
 
 def bundle_id_of(bundle: Dict[str, Any]) -> str:
-    value = str((bundle or {}).get("bundle_id") or "").strip()
-    if not value:
+    from src.common.backup_value import judged_backup_id
+
+    if not isinstance(bundle, dict):
+        raise BundleError("BUNDLE_INVALID", "凭据包无效或口令错误")
+    value = judged_backup_id(bundle.get("bundle_id"))
+    if value is None:
         raise BundleError("BUNDLE_INVALID", "凭据包无效或口令错误")
     return value

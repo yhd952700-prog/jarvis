@@ -43,7 +43,7 @@ def restic_binary() -> str | None:
     系统版版本不受控，只作开发机兜底。
     """
     env = os.environ.get("JARVIS_RESTIC_BIN", "").strip()
-    if env and Path(env).exists():
+    if env and Path(env).is_file():
         return env
     for candidate in _bundled_candidates():
         if candidate.is_file():
@@ -84,17 +84,25 @@ def _run(binary: str, repo: Path, seed: bytes, args: list[str]) -> subprocess.Co
 
 def restic_backup(repo: Path, seed: bytes, sources: list[Path]) -> dict:
     """增量备份一次，返回 snapshot_id 进 JARVIS 清单。"""
+    from src.common.backup_value import (
+        judged_backup_path, judged_backup_sources)
+
+    judged_repo = judged_backup_path(repo)
+    judged_sources = judged_backup_sources(sources)
+    if judged_repo is None or judged_sources is None:
+        raise ValueError("restic repo/sources 无效")
     binary = restic_binary()
     if binary is None:
         raise RuntimeError("restic 二进制未安装，增量备份未启用")
-    repo = Path(repo)
+    repo = judged_repo
     repo.mkdir(parents=True, exist_ok=True)
     if not (repo / "config").exists():
         init = _run(binary, repo, seed, ["init", "--json"])
         if init.returncode != 0:
             raise RuntimeError(f"restic init 失败：{init.stderr.strip()[-300:]}")
     proc = _run(binary, repo, seed,
-                ["backup", "--json", *[str(s) for s in sources]])
+                ["backup", "--json",
+                 *[str(s) for s in judged_sources]])
     if proc.returncode != 0:
         raise RuntimeError(f"restic backup 失败：{proc.stderr.strip()[-300:]}")
     snapshot_id = None
@@ -116,33 +124,45 @@ def restic_backup(repo: Path, seed: bytes, sources: list[Path]) -> dict:
 def restic_restore_verify(repo: Path, seed: bytes, snapshot_id: str,
                           target: Path, manifest: dict[str, str]) -> dict:
     """恢复并逐文件 SHA-256 对账；对不上如实 ok=False。"""
+    from src.common.backup_value import (
+        judged_backup_manifest, judged_backup_path)
     from src.common.upgrade_value import judged_required_text
 
     if judged_required_text(snapshot_id) is None \
             or snapshot_id.strip() != snapshot_id \
             or snapshot_id.startswith("-"):
         raise ValueError("restic snapshot_id 无效")
-    if not isinstance(manifest, dict) or any(
-            judged_required_text(k) is None
-            or judged_required_text(v) is None
-            for k, v in manifest.items()):
-        raise ValueError("restic manifest 无效")
+    # 空清单对账必假过、穿越/绝对键会读 target 外文件冒充对账
+    judged_manifest = judged_backup_manifest(manifest)
+    judged_repo = judged_backup_path(repo)
+    judged_target = judged_backup_path(target)
+    if judged_manifest is None or judged_repo is None \
+            or judged_target is None:
+        raise ValueError("restic manifest/repo/target 无效")
     binary = restic_binary()
     if binary is None:
         raise RuntimeError("restic 二进制未安装，无法恢复增量快照")
-    target = Path(target)
+    target = judged_target
     target.mkdir(parents=True, exist_ok=True)
-    proc = _run(binary, Path(repo), seed,
+    proc = _run(binary, judged_repo, seed,
                 ["restore", snapshot_id, "--target", str(target)])
     mismatched: list[str] = []
     missing: list[str] = []
-    for rel, expected in manifest.items():
+    target_root = target.resolve()
+    for rel, expected in judged_manifest.items():
         candidate = target / rel
         if not candidate.exists():
-            # restic 恢复保留源绝对路径层级，退到 basename 查找
-            hits = list(target.rglob(Path(rel).name))
+            # restic 恢复保留源绝对路径层级，退到 basename 查找；
+            # 多个同名命中无法证明是哪一份，不猜第一份
+            hits = [hit for hit in target.rglob(Path(rel).name)
+                    if hit.is_file()
+                    and hit.resolve().is_relative_to(target_root)]
+            if len(hits) > 1:
+                mismatched.append(rel)
+                continue
             candidate = hits[0] if hits else candidate
-        if not candidate.exists():
+        if not candidate.exists() or not candidate.is_file() \
+                or not candidate.resolve().is_relative_to(target_root):
             missing.append(rel)
             continue
         digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
@@ -150,7 +170,7 @@ def restic_restore_verify(repo: Path, seed: bytes, snapshot_id: str,
             mismatched.append(rel)
     ok = proc.returncode == 0 and not missing and not mismatched
     return {"ok": ok, "snapshot_id": snapshot_id,
-            "checked": len(manifest), "missing": missing,
+            "checked": len(judged_manifest), "missing": missing,
             "mismatched": mismatched,
             "message": ("恢复对账通过：逐文件哈希一致。" if ok else
                         "恢复对账未通过：缺失/哈希不一致文件见清单，不算成功。")}

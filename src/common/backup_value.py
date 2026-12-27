@@ -23,7 +23,9 @@ __all__ = [
     "judged_checksum", "judged_enum", "judged_exclude_names",
     "judged_flag", "judged_optional_id", "judged_optional_path_text", "judged_size",
     "judged_sources", "judged_text_or_empty", "judged_timestamp",
-    "judged_count",
+    "judged_count", "judged_backup_path", "judged_backup_sources",
+    "judged_backup_manifest", "judged_passphrase",
+    "judged_json_object", "judged_kdf_iterations",
 ]
 
 _TIMESTAMP_CAP = 4102444800.0  # 2100-01-01 UTC
@@ -185,3 +187,121 @@ def clean_backup_metadata(value: Any, _depth: int = 0) -> dict:
         if cleaned is not None or item is None:
             out[key] = cleaned
     return out
+
+
+def _clean_path_text(value: Any) -> Optional[str]:
+    """真文本路径：容器/bytes/空/控制/代理字符一律 None，不 repr。"""
+    if isinstance(value, Path):
+        value = str(value)
+    text = judged_required_text(value)
+    if text is None or "\x00" in text:
+        return None
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return text
+
+
+def judged_backup_path(value: Any) -> Optional[Path]:
+    """备份仓/目标/文件路径：只认 str/Path 真文本，其余 None。"""
+    text = _clean_path_text(value)
+    return Path(text) if text is not None else None
+
+
+def judged_backup_sources(value: Any) -> Optional[list]:
+    """restic 来源：裸串/Path 是一个来源（绝不逐字拆）；表须全为
+    真路径且非空，去重保序。"""
+    if isinstance(value, (str, Path)):
+        items: Any = [value]
+    elif isinstance(value, (list, tuple)):
+        items = list(value)
+    else:
+        return None
+    out: list = []
+    for item in items:
+        path = judged_backup_path(item)
+        if path is None:
+            return None
+        if path not in out:
+            out.append(path)
+    return out or None
+
+
+def judged_backup_manifest(value: Any) -> Optional[dict]:
+    """恢复对账清单：非空 dict，键为相对路径（绝不绝对/穿越/盘符），
+    值为真 sha256 十六进制（归一小写）。空清单对账必假过，拒绝。"""
+    if not isinstance(value, dict) or not value:
+        return None
+    out: dict = {}
+    for rel, digest in value.items():
+        text = _clean_path_text(rel)
+        if text is None:
+            return None
+        normalized = text.replace("\\", "/")
+        parts = normalized.split("/")
+        if (normalized.startswith("/") or ":" in parts[0]
+                or any(part in ("", ".", "..") for part in parts)):
+            return None
+        hashed = judged_required_text(digest)
+        if (hashed is None or len(hashed) != 64
+                or any(c not in "0123456789abcdefABCDEF"
+                       for c in hashed)):
+            return None
+        out[normalized] = hashed.lower()
+    return out
+
+
+def judged_passphrase(value: Any) -> Optional[str]:
+    """口令只认真 str（容器绝不 repr 成口令）；沿既有 strip 口径。"""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return text or None
+
+
+def judged_json_object(value: Any, _depth: int = 0) -> Optional[dict]:
+    """真 JSON 对象：dict 且键全 str、值递归为 JSON 值（有限数）。
+
+    非 dict payload 恢复时读成 {} 是假成功；object()/NaN 经
+    default=str 骑行成 repr 文本是静默损坏，一律拒绝。
+    """
+    if not isinstance(value, dict) or _depth > 100:
+        return None
+    for key, item in value.items():
+        if not isinstance(key, str) or not _is_json_value(item, _depth + 1):
+            return None
+    return value
+
+
+def _is_json_value(value: Any, depth: int) -> bool:
+    if depth > 100:
+        return False
+    if value is None or isinstance(value, (bool, str)):
+        if isinstance(value, str):
+            try:
+                value.encode("utf-8")
+            except UnicodeEncodeError:
+                return False
+        return True
+    if isinstance(value, int):
+        return True
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, (list, tuple)):
+        return all(_is_json_value(item, depth + 1) for item in value)
+    if isinstance(value, dict):
+        return judged_json_object(value, depth) is not None
+    return False
+
+
+def judged_kdf_iterations(value: Any) -> Optional[int]:
+    """KDF 迭代只认真 int（bool/float/字符串不截断冒充），
+    100k..1M 有界防篡改降强与 DoS。"""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 100_000 <= value <= 1_000_000 else None
