@@ -133,3 +133,27 @@ def sla_status(metric: Any, current: float, target: float,
 
 def sla_compliant(metric: Any, value: float, target: float) -> bool:
     return value <= target if is_latency_metric(metric) else value >= target
+
+
+MAX_FUTURE_SKEW_SECONDS = 300
+MAX_VIOLATIONS = 1000
+
+
+def parse_timestamp(value: Any):
+    """Real ISO timestamp only (naive read as UTC); garbage is None,
+    never a fabricated time. Stored legacy rows with unparseable
+    stamps stay readable by callers, new entries are judged."""
+    from datetime import datetime, timezone
+
+    judged = text(value)
+    if not judged:
+        return None
+    candidate = judged[:-1] + "+00:00" if judged.endswith(("Z", "z")) \
+        else judged
+    try:
+        parsed = datetime.fromisoformat(candidate)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)

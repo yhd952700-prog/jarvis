@@ -447,6 +447,7 @@ class ModelMonitor:
         # SLA tracking
         self._slas: Dict[str, SLAConfig] = {}
         self._sla_violations: Dict[str, List[str]] = {}
+        self._sla_breached: set = set()
 
         # Anomaly detection state
         self._anomaly_thresholds: Dict[str, Dict[str, float]] = {}
@@ -561,10 +562,25 @@ class ModelMonitor:
         judged_value = _lv.finite_or_none(value)
         if judged_value is None:
             raise ValueError("metric value must be a finite number")
-        if judged_name not in self._metric_history:
+        # Explicit string stamps are judged (sla-check): garbage or
+        # far-future stamps never enter history as fake current data.
+        # Non-string stamps keep the latency-check contract (now).
+        now = datetime.now(timezone.utc)
+        if isinstance(timestamp, str) and timestamp.strip():
+            parsed = _lv.parse_timestamp(timestamp)
+            if parsed is None:
+                raise ValueError("timestamp must be a real ISO time")
+            if (parsed - now).total_seconds() > \
+                    _lv.MAX_FUTURE_SKEW_SECONDS:
+                raise ValueError("timestamp must not be in the future")
+            ts = parsed.isoformat()
+        else:
+            ts = now.isoformat()
+        if not isinstance(self._metric_history, dict):
+            self._metric_history = {}
+        if judged_name not in self._metric_history or not isinstance(
+                self._metric_history[judged_name], list):
             self._metric_history[judged_name] = []
-        ts = _lv.text(
-            timestamp, datetime.now(timezone.utc).isoformat())
         self._metric_history[judged_name].append((ts, judged_value))
         metric_name = judged_name
 
@@ -892,45 +908,65 @@ class ModelMonitor:
         if not isinstance(sla, SLAConfig):
             raise TypeError("sla must be an SLAConfig")
         sla.__post_init__()  # re-judge post-construction mutation
+        if not sla.metric:
+            raise ValueError("sla metric must be real text")
+        if sla.model_id and self.model_id != "unknown" and \
+                sla.model_id != self.model_id:
+            raise ValueError("sla model_id does not match this monitor")
+        if not isinstance(self._slas, dict):
+            self._slas = {}
+        if not isinstance(self._sla_violations, dict):
+            self._sla_violations = {}
         self._slas[sla.sla_id] = sla
-        self._sla_violations[sla.sla_id] = []
+        # Re-adding an id updates the config, never erases history.
+        if not isinstance(self._sla_violations.get(sla.sla_id), list):
+            self._sla_violations[sla.sla_id] = []
 
     def evaluate_sla(self, sla_id: str) -> Optional[SLAResult]:
-        """Evaluate an SLA.
+        """Evaluate an SLA over its period window.
 
-        Args:
-            sla_id: SLA identifier
-
-        Returns:
-            SLA evaluation result, or None if not found
+        Only samples inside [now - period, now + skew] count; stale
+        or future samples never pose as current. Current value is
+        the latest by timestamp, not append order. Stored legacy
+        rows with unparseable stamps stay readable (oldest), new
+        entries are judged at record time.
         """
         judged_id = _lv.text(sla_id)
-        sla = self._slas.get(judged_id) if judged_id else None
-        if not sla:
+        if not judged_id or not isinstance(self._slas, dict):
+            return None
+        sla = self._slas.get(judged_id)
+        if not isinstance(sla, SLAConfig):
             return None
         sla.__post_init__()
         sla_id = judged_id
-        history = self._metric_history.get(sla.metric, [])
-        if not isinstance(history, list):
-            history = []
-        if not history:
-            return SLAResult(
-                sla_id=sla_id,
-                metric=sla.metric,
-                current_value=0.0,
-                target=sla.target,
-                status="no_data",
-                compliance_ratio=0.0,
-                period=sla.period,
-            )
-
-        recent = []
-        for entry in history[-1000:]:
-            if isinstance(entry, (list, tuple)) and len(entry) == 2:
-                judged = _lv.finite_or_none(entry[1])
-                if judged is not None:
-                    recent.append(judged)
+        history = []
+        if isinstance(self._metric_history, dict):
+            raw = self._metric_history.get(sla.metric, [])
+            if isinstance(raw, list):
+                history = raw
+        now = datetime.now(timezone.utc)
+        window_start = now.timestamp() - sla.period
+        window_end = now.timestamp() + _lv.MAX_FUTURE_SKEW_SECONDS
+        dated = []   # (epoch, seq, value)
+        legacy = []  # unparseable stored stamps, append order
+        for seq, entry in enumerate(history):
+            if not (isinstance(entry, (list, tuple))
+                    and len(entry) == 2):
+                continue
+            judged = _lv.finite_or_none(entry[1])
+            if judged is None:
+                continue
+            parsed = _lv.parse_timestamp(entry[0])
+            if parsed is None:
+                legacy.append(judged)
+            elif window_start <= parsed.timestamp() <= window_end:
+                dated.append((parsed.timestamp(), seq, judged))
+        dated.sort()
+        recent = [v for _, _, v in dated][-1000:]
+        if not recent and legacy:
+            recent = legacy[-1000:]
         if not recent:
+            self._note_sla_status(sla_id, "no_data")
             return SLAResult(
                 sla_id=sla_id,
                 metric=sla.metric,
@@ -940,21 +976,14 @@ class ModelMonitor:
                 compliance_ratio=0.0,
                 period=sla.period,
             )
-
         current_value = recent[-1]
-
         compliant = sum(
             1 for v in recent
             if _lv.sla_compliant(sla.metric, v, sla.target))
-        compliance_ratio = compliant / len(recent) if recent else 0.0
+        compliance_ratio = compliant / len(recent)
         status = _lv.sla_status(
             sla.metric, current_value, sla.target, sla.threshold)
-        if status == "breached":
-            violations = self._sla_violations.get(sla_id)
-            if not isinstance(violations, list):
-                violations = self._sla_violations[sla_id] = []
-            violations.append(datetime.now(timezone.utc).isoformat())
-
+        self._note_sla_status(sla_id, status)
         return SLAResult(
             sla_id=sla_id,
             metric=sla.metric,
@@ -964,6 +993,26 @@ class ModelMonitor:
             compliance_ratio=compliance_ratio,
             period=sla.period,
         )
+
+    def _note_sla_status(self, sla_id: str, status: str) -> None:
+        """One violation per breach episode, list capped; evaluate
+        is a read and must not grow state without bound."""
+        if not isinstance(getattr(self, "_sla_breached", None), set):
+            self._sla_breached = set()
+        if status != "breached":
+            self._sla_breached.discard(sla_id)
+            return
+        if sla_id in self._sla_breached:
+            return
+        self._sla_breached.add(sla_id)
+        if not isinstance(self._sla_violations, dict):
+            self._sla_violations = {}
+        violations = self._sla_violations.get(sla_id)
+        if not isinstance(violations, list):
+            violations = self._sla_violations[sla_id] = []
+        violations.append(datetime.now(timezone.utc).isoformat())
+        if len(violations) > _lv.MAX_VIOLATIONS:
+            del violations[:-_lv.MAX_VIOLATIONS]
 
     # ------------------------------------------------------------------
     # Alerting
