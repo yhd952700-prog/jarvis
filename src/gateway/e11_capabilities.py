@@ -57,12 +57,9 @@ class RestoreItemsRequest(BaseModel):
 
 
 def _in_window(created_at: Any, since: str, until: str) -> bool:
-    stamp = str(created_at or "").strip()
-    if since and (not stamp or stamp < since):
-        return False
-    if until and (not stamp or stamp > until):
-        return False
-    return True
+    from src.common.restore_value import in_window
+
+    return in_window(created_at, since, until)
 
 
 def restore_items(
@@ -73,6 +70,17 @@ def restore_items(
     只恢复记忆/知识库/决定规则三类可回导数据；会话/目标/员工/Bot
     是只读归档，如实列在 not_restorable，不假装能恢复。
     """
+    from src.common.restore_value import (
+        judged_dry_run, judged_item_id, judged_row_text, judged_window,
+    )
+
+    window = judged_window(payload.since, payload.until)
+    if window is None:
+        raise deny(
+            400, "RESTORE_WINDOW_INVALID",
+            "恢复时间范围不对：起止时间须是有效日期且开始不晚于结束。",
+        )
+    dry_run = judged_dry_run(payload.dry_run)
     categories = set(payload.categories) or {"memories", "knowledge", "decisions"}
     unknown = categories - {"memories", "knowledge", "decisions"}
     if unknown:
@@ -95,9 +103,7 @@ def restore_items(
         for row in rows:
             if not isinstance(row, dict):
                 continue
-            item_id = str(
-                row.get("id") or row.get("document_id") or row.get("decision_id") or ""
-            )
+            item_id = judged_item_id(row)
             if wanted_ids and item_id not in wanted_ids:
                 continue
             if not _in_window(row.get("created_at"), payload.since, payload.until):
@@ -106,7 +112,7 @@ def restore_items(
         selected[category] = picked
 
     preview = {k: len(v) for k, v in selected.items()}
-    if payload.dry_run:
+    if dry_run:
         return {"ok": True, "dry_run": True, "selected": preview,
                 "not_restorable": ["conversations", "goals", "employees", "bots"]}
 
@@ -123,19 +129,20 @@ def restore_items(
         from .account_memory import list_decisions, record_decision
 
         existing = {
-            (str(d.get("trigger") or ""), str(d.get("action") or ""))
+            (judged_row_text(d, "trigger"), judged_row_text(d, "action"))
             for d in list_decisions(context.principal)
         }
         imported = skipped = 0
         for row in selected["decisions"]:
-            trigger = str(row.get("trigger") or "").strip()
-            action = str(row.get("action") or row.get("decision") or "").strip()
+            trigger = judged_row_text(row, "trigger")
+            action = judged_row_text(row, "action") or judged_row_text(
+                row, "decision")
             if not trigger or not action or (trigger, action) in existing:
                 skipped += 1
                 continue
             record_decision(
                 context.principal, trigger=trigger, action=action,
-                bot_id=str(row.get("bot_id") or ""),
+                bot_id=judged_row_text(row, "bot_id"),
             )
             imported += 1
         result["decisions"] = {"imported": imported, "skipped": skipped}

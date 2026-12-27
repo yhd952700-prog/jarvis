@@ -1918,7 +1918,7 @@ def _restore_with_snapshot(data_dir: Path, *, manager, backup_id: str,
                 "message": f"恢复前给当前数据备一份没备成（{exc}），没敢动手，现有数据没动。"}
     # 3. 动手恢复。
     result = manager.restore_backup(backup_id)
-    if getattr(result, "success", False):
+    if getattr(result, "success", False) is True:
         detail = result.to_dict() if hasattr(result, "to_dict") else {}
         files = detail.get("total_files_restored") or 0
         return {"ok": True, "backup_id": backup_id,
@@ -1940,7 +1940,7 @@ def _restore_with_snapshot(data_dir: Path, *, manager, backup_id: str,
             data_dir, subdir=PRE_RESTORE_SUBDIR, backup_id=snapshot.backup_id
         )
         rollback = snap_manager.restore_backup(snapshot.backup_id)
-        rolled_back = bool(getattr(rollback, "success", False))
+        rolled_back = getattr(rollback, "success", False) is True
     except Exception:  # noqa: BLE001 - 回滚失败也要如实报，不吞掉
         rolled_back = False
     if rolled_back:
@@ -1975,6 +1975,9 @@ def restore_latest_backup(*, dry_run: bool = False) -> Dict[str, Any]:
     """
     from ..backup.auto_backup import AUTO_BACKUP_SUBDIR
 
+    from src.common.restore_value import judged_dry_run
+
+    dry_run = judged_dry_run(dry_run)
     data_dir = _data_dir()
     latest = _latest_usable_backup(_light_manager(AUTO_BACKUP_SUBDIR))
     if latest is None:
@@ -1999,10 +2002,13 @@ def restore_backup_by_id(backup_id: str, *, collection: str = "auto") -> Dict[st
     """
     from ..backup.auto_backup import AUTO_BACKUP_SUBDIR, PRE_RESTORE_SUBDIR
 
-    cleaned = str(backup_id or "").strip()
+    from src.common.backup_value import judged_backup_id
+    from src.common.restore_value import judged_collection
+
+    cleaned = judged_backup_id(backup_id)
     if not cleaned:
         return {"ok": False, "message": "请先选一份备份。"}
-    if collection not in ("auto", "pre-restore"):
+    if judged_collection(collection) is None:
         return {"ok": False, "message": "恢复来源不对：只能从本机自动备份或恢复前快照里选。"}
     subdir = PRE_RESTORE_SUBDIR if collection == "pre-restore" else AUTO_BACKUP_SUBDIR
     if _light_manager(subdir).get_backup(cleaned) is None:
@@ -2019,13 +2025,10 @@ def run_restore_drill() -> Dict[str, Any]:
     """恢复演练：真恢复最近备份到临时目录并对账，跑通/跑不通都如实记一条。"""
     from ..backup.auto_backup import run_temp_restore_drill
 
+    from src.common.restore_value import clean_drill_record
+
     outcome = run_temp_restore_drill(_data_dir())
-    record = {"at": _now_iso(), "ok": bool(outcome.get("ok")),
-              "backup_id": outcome.get("backup_id"),
-              "encryption_format": outcome.get("encryption_format"),
-              "restored_files": outcome.get("restored_files"),
-              "restored_bytes": outcome.get("restored_bytes"),
-              "message": outcome.get("message", "")}
+    record = clean_drill_record(outcome, at=_now_iso())
     state = load_state()
     state.setdefault("drills", []).append(record)
     save_state(state)

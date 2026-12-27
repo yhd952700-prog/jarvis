@@ -181,7 +181,10 @@ def _bundle_path(snapshot_id: str) -> Path:
 
 
 def _check_snapshot_id(snapshot_id: str) -> str:
-    text = str(snapshot_id or "").strip()
+    from src.common.upgrade_value import judged_required_text
+
+    judged = judged_required_text(snapshot_id)
+    text = judged.strip() if judged else ""
     if not _SNAPSHOT_ID_RE.match(text):
         raise _error(400, "CLOUD_BACKUP_SNAPSHOT_INVALID", "快照编号无效")
     return text
@@ -455,6 +458,14 @@ def restore_snapshot(
 
     防重放沿用凭据包口径：同一份快照在同一实例只能成功恢复一次。
     """
+    from src.common.upgrade_value import judged_required_text
+
+    if judged_required_text(passphrase) is None or len(passphrase) < 8:
+        raise _error(400, "CLOUD_BACKUP_PASSPHRASE_INVALID", "恢复口令无效")
+    if actor is not None and judged_required_text(actor) is None:
+        raise _error(400, "CLOUD_BACKUP_ACTOR_REQUIRED",
+                     "本机已有账号，合并恢复需要先登录")
+    snapshot_id = _check_snapshot_id(snapshot_id)
     bundle = load_snapshot_bundle(snapshot_id)
     manager = get_identity_manager()
     if manager.account_root() is None:
