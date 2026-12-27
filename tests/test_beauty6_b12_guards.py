@@ -4,7 +4,11 @@ ROOT=Path(__file__).resolve().parents[1]
 HOST=(ROOT/"ui2-clean/index.html").read_text(encoding="utf-8")
 CREATE=(ROOT/"frontend/src/workbench/create-island.tsx").read_text(encoding="utf-8")
 def test_b12_channel_cards_not_dead():
-    assert 'disabled aria-label="\'+x[0]+\'未连接，连接后端并授权后可用">未连接</button>' in HOST
+    # ci17/b39: channel cards now carry a real connect button (not dead
+    # disabled) + status dot; pin exact new shape
+    assert '<span class="jc-builtin-status"><span class="jc-builtin-dot warn" aria-hidden="true"></span>未连接</span>' in HOST
+    assert 'class="chip jc-chan-conn" aria-label="连接 ' in HOST
+    assert 'jcChannelConnect(' in HOST
 def test_b12_create_advanced_itemised():
     for g in ("职位与空间","模型与记忆","技能与插件","安全与审批","协作","用量提醒"):
         assert g in CREATE, g

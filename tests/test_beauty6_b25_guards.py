@@ -27,7 +27,9 @@ def test_b25_work_menu_goes_to_work_page_not_create():
 
 
 def test_b25_calendar_empty_state_not_huge_box():
-    assert "jc-cal-empty" in CAL
+    # ci17/b39: real month grid always; empty day uses jc-empty-line
+    assert "jc-empty-line" in CAL
+    assert "这一天没有日程。点下面新建日程，它会标到月历格里。" in CAL
     assert "新建日程" in CAL
     # duplicate offline note removed: only the header note remains
     assert CAL.count("还没连接后端") == 1
