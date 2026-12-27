@@ -35,11 +35,23 @@ __all__ = [
     "judged_media_params",
     "judged_media_space",
     "media_error_parts",
+    "video_dimension",
+    "video_extract_max",
+    "video_flag",
+    "video_frame_format",
     "video_frame_ok",
+    "video_interval",
     "video_max_frames",
+    "video_out_file",
+    "video_source_path",
+    "video_timestamp",
+    "video_track_index",
+    "MAX_EXTRACT_FRAMES",
 ]
 
 MAX_VIDEO_FRAMES = 60
+MAX_EXTRACT_FRAMES = 10000
+_FRAME_FORMATS = {"jpg", "jpeg", "png", "bmp", "webp"}
 
 
 def media_path(value: Any) -> Optional[Path]:
@@ -135,3 +147,88 @@ def video_frame_ok(width: Any, height: Any) -> bool:
     if type(width) is not int or type(height) is not int:
         return False
     return width > 0 and height > 0 and width * height <= MAX_PIXELS
+
+
+# video-check 2026-12-27: VideoPlugin residual shapes.  Probe-proven:
+# subtitles read a pre-existing arbitrary file as success, frame
+# writes reported True on failure, max_frames=0 meant unlimited,
+# interval=0 looped forever, directories/text read as fake info.
+def video_flag(value: Any) -> bool:
+    """Only a true True counts (tampered "false" is not available)."""
+    return value is True
+
+
+def video_source_path(value: Any) -> Optional[Path]:
+    """Existing regular file source; dirs/containers read None."""
+    path = media_path(value)
+    if path is None:
+        return None
+    try:
+        return path if path.is_file() else None
+    except OSError:
+        return None
+
+
+def video_out_file(value: Any, source: Any = None) -> Optional[Path]:
+    """Output file path, never the source file itself."""
+    path = media_out_path(value)
+    if path is None:
+        return None
+    src = media_path(source) if source is not None else None
+    if src is not None:
+        try:
+            if path.resolve() == src.resolve():
+                return None
+        except OSError:
+            return None
+    return path
+
+
+def video_timestamp(value: Any) -> Optional[float]:
+    """Finite non-negative timestamp; bool/NaN/inf/str-garbage never."""
+    number = media_number(value)
+    if number is None or number < 0 or number > 10_000_000:
+        return None
+    return number
+
+
+def video_interval(value: Any) -> Optional[float]:
+    """Finite positive frame interval (0 looped forever)."""
+    number = media_number(value)
+    if number is None or number <= 0 or number > 10_000_000:
+        return None
+    return number
+
+
+def video_dimension(value: Any) -> Optional[int]:
+    """True-int thumbnail side 1..16384; float/bool never truncate."""
+    if type(value) is not int or not 1 <= value <= 16384:
+        return None
+    return value
+
+
+def video_track_index(value: Any) -> Optional[int]:
+    """True-int subtitle track index (-1 read a pre-existing file)."""
+    if type(value) is not int or not 0 <= value <= 1024:
+        return None
+    return value
+
+
+def video_frame_format(value: Any) -> Optional[str]:
+    """Allowlisted frame image format; traversal shapes never."""
+    if not isinstance(value, str):
+        return None
+    fmt = value.strip().lower().lstrip(".")
+    return fmt if fmt in _FRAME_FORMATS else None
+
+
+def video_extract_max(value: Any) -> Optional[int]:
+    """Extraction cap: None reads the hard cap, 0 means none.
+
+    max_frames=0 previously meant unlimited (falsy check).
+    """
+    if value is None:
+        return MAX_EXTRACT_FRAMES
+    if type(value) is not int or not 0 <= value <= MAX_EXTRACT_FRAMES:
+        return None
+    return value

@@ -16,7 +16,7 @@ Capabilities:
 import os
 import struct
 from typing import Dict, Any, Optional, List, Tuple
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 from ..plugin_base import (
@@ -25,6 +25,22 @@ from ..plugin_base import (
     PluginStatus,
     PluginExecutionError,
 )
+from src.common.media_value import (
+    media_number,
+    media_path,
+    video_dimension,
+    video_extract_max,
+    video_flag,
+    video_frame_format,
+    video_frame_ok,
+    video_interval,
+    video_out_file,
+    video_source_path,
+    video_timestamp,
+    video_track_index,
+)
+
+_MAX_SUBTITLE_BYTES = 16 * 1024 * 1024
 
 
 @dataclass
@@ -97,9 +113,12 @@ class VideoPlugin(BasePlugin):
 
     def initialize(self, config: Optional[Dict[str, Any]] = None) -> bool:
         """Initialize the video plugin."""
+        if config is not None and type(config) is not dict:
+            self._set_error("Initialization failed: invalid config")
+            return False
         try:
             try:
-                import cv2
+                import cv2  # noqa: F401  (availability probe)
                 self._has_opencv = True
             except ImportError:
                 self._has_opencv = False
@@ -110,7 +129,7 @@ class VideoPlugin(BasePlugin):
             self._set_status(PluginStatus.INITIALIZED)
             return True
         except Exception as e:
-            self._set_error(f"Initialization failed: {e}")
+            self._set_error(f"Initialization failed: {type(e).__name__}")
             return False
 
     def activate(self) -> bool:
@@ -119,7 +138,7 @@ class VideoPlugin(BasePlugin):
             self._set_status(PluginStatus.ACTIVE)
             return True
         except Exception as e:
-            self._set_error(f"Activation failed: {e}")
+            self._set_error(f"Activation failed: {type(e).__name__}")
             return False
 
     def deactivate(self) -> bool:
@@ -128,7 +147,7 @@ class VideoPlugin(BasePlugin):
             self._set_status(PluginStatus.INACTIVE)
             return True
         except Exception as e:
-            self._set_error(str(e))
+            self._set_error(type(e).__name__)
             return False
 
     def shutdown(self) -> bool:
@@ -137,7 +156,7 @@ class VideoPlugin(BasePlugin):
             self._set_status(PluginStatus.SHUTDOWN)
             return True
         except Exception as e:
-            self._set_error(str(e))
+            self._set_error(type(e).__name__)
             return False
 
     def get_capabilities(self) -> List[str]:
@@ -156,7 +175,7 @@ class VideoPlugin(BasePlugin):
 
     def is_available(self) -> bool:
         """Check if video processing is available."""
-        return self._has_opencv or self._has_ffmpeg
+        return video_flag(self._has_opencv) or video_flag(self._has_ffmpeg)
 
     def get_info(self, video_path: str) -> VideoInfo:
         """Get information about a video file.
@@ -170,16 +189,20 @@ class VideoPlugin(BasePlugin):
         self._ensure_active()
         self._increment_call_count()
 
-        path = Path(video_path)
-        if not path.exists():
-            raise FileNotFoundError(f"Video file not found: {video_path}")
-
-        file_size = path.stat().st_size
+        path = video_source_path(video_path)
+        if path is None:
+            if media_path(video_path) is not None and not Path(
+                    str(video_path)).exists():
+                raise FileNotFoundError("Video file not found")
+            raise PluginExecutionError("Invalid video path")
         ext = path.suffix.lower().lstrip(".")
+        if ext not in self.SUPPORTED_FORMATS:
+            raise PluginExecutionError("Unsupported video format")
+        file_size = path.stat().st_size
 
-        if self._has_opencv:
+        if video_flag(self._has_opencv):
             return self._get_info_opencv(path, ext, file_size)
-        elif self._has_ffmpeg:
+        elif video_flag(self._has_ffmpeg):
             return self._get_info_ffmpeg(path, ext, file_size)
         else:
             # Basic info from file header
@@ -203,28 +226,37 @@ class VideoPlugin(BasePlugin):
         """
         self._ensure_active()
         self._increment_call_count()
-
-        if not self._has_opencv:
+        src = video_source_path(video_path)
+        out = video_out_file(output_path, src)
+        ts = video_timestamp(timestamp_seconds)
+        if src is None or out is None or ts is None:
+            raise PluginExecutionError("Invalid frame extraction request")
+        if not video_flag(self._has_opencv):
             raise PluginExecutionError(
                 "OpenCV is required for frame extraction"
             )
-
         import cv2
 
-        cap = cv2.VideoCapture(video_path)
+        cap = cv2.VideoCapture(str(src))
         if not cap.isOpened():
-            raise PluginExecutionError(f"Could not open video: {video_path}")
-
+            raise PluginExecutionError("Could not open video")
         try:
-            fps = cap.get(cv2.CAP_PROP_FPS)
-            if fps > 0:
-                frame_num = int(timestamp_seconds * fps)
-                cap.set(cv2.CAP_PROP_POS_FRAMES, frame_num)
-
+            fps = media_number(cap.get(cv2.CAP_PROP_FPS))
+            if fps is not None and fps > 0:
+                cap.set(cv2.CAP_PROP_POS_FRAMES, int(ts * fps))
+            else:
+                cap.set(cv2.CAP_PROP_POS_MSEC, ts * 1000)
             ret, frame = cap.read()
-            if ret:
-                cv2.imwrite(output_path, frame)
-                return True
+            if ret is not True or frame is None:
+                return False
+            shape = getattr(frame, "shape", None)
+            if shape is not None and len(shape) >= 2 and not video_frame_ok(
+                    int(shape[1]), int(shape[0])):
+                return False
+            return cv2.imwrite(str(out), frame) is True
+        except PluginExecutionError:
+            raise
+        except Exception:
             return False
         finally:
             cap.release()
@@ -255,57 +287,61 @@ class VideoPlugin(BasePlugin):
         """
         self._ensure_active()
         self._increment_call_count()
-
-        if not self._has_opencv:
+        src = video_source_path(video_path)
+        out_dir = media_path(output_dir)
+        interval = video_interval(interval_seconds)
+        cap_max = video_extract_max(max_frames)
+        start_s = video_timestamp(start_seconds)
+        end_s = None if end_seconds is None else video_timestamp(end_seconds)
+        fmt = video_frame_format(output_format)
+        if (src is None or out_dir is None or interval is None
+                or cap_max is None or start_s is None or fmt is None
+                or (end_seconds is not None and end_s is None)
+                or (end_s is not None and end_s < start_s)):
+            raise PluginExecutionError("Invalid frame extraction request")
+        try:
+            if out_dir.exists() and not out_dir.is_dir():
+                raise PluginExecutionError("Invalid output directory")
+            out_dir.mkdir(parents=True, exist_ok=True)
+        except PluginExecutionError:
+            raise
+        except OSError:
+            raise PluginExecutionError("Invalid output directory") from None
+        if not video_flag(self._has_opencv):
             raise PluginExecutionError("OpenCV is required for frame extraction")
-
         import cv2
 
-        output_path = Path(output_dir)
-        output_path.mkdir(parents=True, exist_ok=True)
-
-        cap = cv2.VideoCapture(video_path)
+        cap = cv2.VideoCapture(str(src))
         if not cap.isOpened():
-            raise PluginExecutionError(f"Could not open video: {video_path}")
-
+            raise PluginExecutionError("Could not open video")
         try:
-            fps = cap.get(cv2.CAP_PROP_FPS)
-            total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-            duration = total_frames / fps if fps > 0 else 0
-
-            if end_seconds is None:
-                end_seconds = duration
-
+            fps = media_number(cap.get(cv2.CAP_PROP_FPS))
+            total = media_number(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+            duration = (total / fps if fps and fps > 0 and total
+                        and total > 0 else 0)
+            if end_s is None:
+                end_s = duration
             frame_files: List[str] = []
             timestamps: List[float] = []
-            count = 0
-
-            current_time = start_seconds
-            while current_time <= end_seconds:
-                if max_frames and count >= max_frames:
-                    break
-
-                frame_num = int(current_time * fps)
-                cap.set(cv2.CAP_PROP_POS_FRAMES, frame_num)
-
+            current = start_s
+            while current <= end_s and len(frame_files) < cap_max:
+                if fps and fps > 0:
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, int(current * fps))
+                else:
+                    cap.set(cv2.CAP_PROP_POS_MSEC, current * 1000)
                 ret, frame = cap.read()
-                if not ret:
+                if ret is not True or frame is None:
                     break
-
-                frame_filename = f"frame_{count:06d}.{output_format}"
-                frame_filepath = output_path / frame_filename
-                cv2.imwrite(str(frame_filepath), frame)
-
-                frame_files.append(str(frame_filepath))
-                timestamps.append(round(current_time, 3))
-                count += 1
-
-                current_time += interval_seconds
-
+                target = out_dir / f"frame_{len(frame_files):06d}.{fmt}"
+                if cv2.imwrite(str(target), frame) is not True:
+                    break
+                frame_files.append(str(target))
+                timestamps.append(round(current, 3))
+                current += interval
             return FrameExtractionResult(
-                video_path=video_path,
-                output_dir=str(output_path),
-                frames_extracted=count,
+                video_path=str(src),
+                output_dir=str(out_dir),
+                frames_extracted=len(frame_files),
                 frame_files=frame_files,
                 timestamps=timestamps,
             )
@@ -334,50 +370,58 @@ class VideoPlugin(BasePlugin):
         """
         self._ensure_active()
         self._increment_call_count()
-
-        if not self._has_opencv:
+        src = video_source_path(video_path)
+        out = video_out_file(output_path, src)
+        ts = (None if timestamp_seconds is None
+              else video_timestamp(timestamp_seconds))
+        width_j = None if width is None else video_dimension(width)
+        height_j = None if height is None else video_dimension(height)
+        if (src is None or out is None
+                or (timestamp_seconds is not None and ts is None)
+                or (width is not None and width_j is None)
+                or (height is not None and height_j is None)):
+            raise PluginExecutionError("Invalid thumbnail request")
+        if not video_flag(self._has_opencv):
             raise PluginExecutionError("OpenCV is required for thumbnail generation")
-
         import cv2
 
-        cap = cv2.VideoCapture(video_path)
+        cap = cv2.VideoCapture(str(src))
         if not cap.isOpened():
-            raise PluginExecutionError(f"Could not open video: {video_path}")
-
+            raise PluginExecutionError("Could not open video")
         try:
-            fps = cap.get(cv2.CAP_PROP_FPS)
-            total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-            duration = total_frames / fps if fps > 0 else 0
-
-            # Default to 10% of duration
-            if timestamp_seconds is None:
-                timestamp_seconds = duration * 0.1
-
-            frame_num = int(timestamp_seconds * fps)
-            cap.set(cv2.CAP_PROP_POS_FRAMES, frame_num)
-
+            fps = media_number(cap.get(cv2.CAP_PROP_FPS))
+            total = media_number(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+            duration = (total / fps if fps and fps > 0 and total
+                        and total > 0 else 0)
+            if ts is None:
+                ts = duration * 0.1
+            if fps and fps > 0:
+                cap.set(cv2.CAP_PROP_POS_FRAMES, int(ts * fps))
+            else:
+                cap.set(cv2.CAP_PROP_POS_MSEC, ts * 1000)
             ret, frame = cap.read()
-            if not ret:
-                # Try middle frame
-                cap.set(cv2.CAP_PROP_POS_FRAMES, total_frames // 2)
-                ret, frame = cap.read()
-
-            if ret:
-                # Resize if requested
-                if width or height:
-                    h, w = frame.shape[:2]
-                    if width and height:
-                        new_size = (width, height)
-                    elif width:
-                        ratio = width / w
-                        new_size = (width, int(h * ratio))
-                    else:
-                        ratio = height / h
-                        new_size = (int(w * ratio), height)
-                    frame = cv2.resize(frame, new_size, interpolation=cv2.INTER_AREA)
-
-                cv2.imwrite(output_path, frame)
-                return True
+            if ret is not True or frame is None:
+                if total and total > 0:
+                    cap.set(cv2.CAP_PROP_POS_FRAMES, int(total) // 2)
+                    ret, frame = cap.read()
+            if ret is not True or frame is None:
+                return False
+            if width_j or height_j:
+                h, w = int(frame.shape[0]), int(frame.shape[1])
+                if width_j and height_j:
+                    new_size = (width_j, height_j)
+                elif width_j:
+                    new_size = (width_j, max(1, int(h * width_j / w)))
+                else:
+                    new_size = (max(1, int(w * height_j / h)), height_j)
+                if not video_frame_ok(new_size[0], new_size[1]):
+                    return False
+                frame = cv2.resize(frame, new_size,
+                                   interpolation=cv2.INTER_AREA)
+            return cv2.imwrite(str(out), frame) is True
+        except PluginExecutionError:
+            raise
+        except Exception:
             return False
         finally:
             cap.release()
@@ -400,11 +444,6 @@ class VideoPlugin(BasePlugin):
         """
         self._ensure_active()
         self._increment_call_count()
-
-        path = Path(video_path)
-        if not path.exists():
-            raise FileNotFoundError(f"Video file not found: {video_path}")
-
         result = {
             "success": False,
             "track_count": 0,
@@ -413,47 +452,80 @@ class VideoPlugin(BasePlugin):
             "format": "",
             "error": None,
         }
+        path = video_source_path(video_path)
+        track = video_track_index(track_index)
+        if path is None or track is None:
+            result["error"] = "Invalid subtitle request"
+            return result
+        if output_path is None:
+            out = path.with_suffix(".srt")
+            if video_out_file(out, path) is None:
+                result["error"] = "Invalid subtitle request"
+                return result
+        else:
+            out = video_out_file(output_path, path)
+            if out is None:
+                result["error"] = "Invalid subtitle request"
+                return result
+        if out.exists() or out.is_symlink():
+            result["error"] = "Subtitle output already exists"
+            return result
+        if not video_flag(self._has_ffmpeg):
+            result["error"] = "ffmpeg is required for subtitle extraction"
+            return result
+        tmp = None
+        try:
+            import json
+            import subprocess
 
-        if self._has_ffmpeg:
+            probe = subprocess.run(
+                ["ffprobe", "-v", "quiet", "-print_format", "json",
+                 "-show_streams", "-select_streams", "s", str(path)],
+                capture_output=True, text=True, timeout=60)
+            if probe.returncode != 0:
+                result["error"] = "Subtitle probe failed"
+                return result
+            info = json.loads(probe.stdout or "{}")
+            streams = info.get("streams") if type(info) is dict else None
+            if type(streams) is not list:
+                result["error"] = "Subtitle probe failed"
+                return result
+            result["track_count"] = len(streams)
+            if track >= len(streams):
+                result["error"] = "Subtitle track not found"
+                return result
+            tmp = out.with_name(f".{out.stem}.tmp-{os.getpid()}.srt")
+            if tmp.exists():
+                result["error"] = "Subtitle extraction failed"
+                return result
+            extract = subprocess.run(
+                ["ffmpeg", "-y", "-i", str(path), "-map",
+                 f"0:s:{track}", str(tmp)],
+                capture_output=True, timeout=120)
+            if (extract.returncode != 0 or not tmp.is_file()
+                    or tmp.stat().st_size > _MAX_SUBTITLE_BYTES):
+                result["error"] = "Subtitle extraction failed"
+                return result
+            text = tmp.read_bytes().decode("utf-8", errors="replace")
             try:
-                import subprocess
-
-                # Get subtitle tracks
-                probe_cmd = [
-                    "ffprobe", "-v", "quiet",
-                    "-print_format", "json",
-                    "-show_streams",
-                    "-select_streams", "s",
-                    str(path),
-                ]
-                probe = subprocess.run(probe_cmd, capture_output=True, text=True)
-                import json
-                streams_info = json.loads(probe.stdout)
-                streams = streams_info.get("streams", [])
-                result["track_count"] = len(streams)
-
-                if streams and track_index < len(streams):
-                    # Extract subtitle
-                    if output_path is None:
-                        output_path = str(path.with_suffix(".srt"))
-
-                    extract_cmd = [
-                        "ffmpeg", "-y", "-i", str(path),
-                        "-map", f"0:s:{track_index}",
-                        output_path,
-                    ]
-                    subprocess.run(extract_cmd, capture_output=True)
-
-                    if Path(output_path).exists():
-                        with open(output_path, "r", encoding="utf-8", errors="replace") as f:
-                            result["subtitle_text"] = f.read()
-
-                        result["success"] = True
-                        result["output_file"] = output_path
-                        result["format"] = "srt"
-            except Exception as e:
-                result["error"] = str(e)
-
+                os.link(tmp, out)
+            except FileExistsError:
+                result["error"] = "Subtitle output already exists"
+                return result
+            tmp.unlink()
+            tmp = None
+            result["success"] = True
+            result["subtitle_text"] = text
+            result["output_file"] = str(out)
+            result["format"] = "srt"
+        except Exception as exc:
+            result["error"] = type(exc).__name__
+        finally:
+            if tmp is not None:
+                try:
+                    tmp.unlink(missing_ok=True)
+                except OSError:
+                    pass
         return result
 
     def get_supported_formats(self) -> List[str]:
@@ -482,15 +554,20 @@ class VideoPlugin(BasePlugin):
         cap = cv2.VideoCapture(str(path))
 
         try:
-            fps = cap.get(cv2.CAP_PROP_FPS)
-            frame_count = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-            width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
-            height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-
+            if not cap.isOpened():
+                return self._get_info_basic(path, ext, file_size)
+            fps = media_number(cap.get(cv2.CAP_PROP_FPS)) or 0.0
+            frame_count = int(media_number(
+                cap.get(cv2.CAP_PROP_FRAME_COUNT)) or 0)
+            width = int(media_number(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) or 0)
+            height = int(media_number(
+                cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) or 0)
+            if width <= 0 or height <= 0 or frame_count < 0 or fps < 0:
+                return self._get_info_basic(path, ext, file_size)
             duration = frame_count / fps if fps > 0 else 0
             bitrate = int((file_size * 8) / max(duration, 1))
 
-            codec_int = int(cap.get(cv2.CAP_PROP_FOURCC))
+            codec_int = int(media_number(cap.get(cv2.CAP_PROP_FOURCC)) or 0)
             codec = "".join([
                 chr((codec_int >> 8 * i) & 0xFF)
                 for i in range(4)
@@ -526,21 +603,30 @@ class VideoPlugin(BasePlugin):
                 "-show_format", "-show_streams",
                 str(path),
             ]
-            result = subprocess.run(cmd, capture_output=True, text=True)
-            info = json.loads(result.stdout)
+            result = subprocess.run(cmd, capture_output=True, text=True,
+                                    timeout=60)
+            if result.returncode != 0:
+                return self._get_info_basic(path, ext, file_size)
+            info = json.loads(result.stdout or "{}")
+            if type(info) is not dict:
+                return self._get_info_basic(path, ext, file_size)
 
             video_stream = None
             audio_stream = None
 
-            for stream in info.get("streams", []):
+            streams = info.get("streams")
+            for stream in streams if type(streams) is list else []:
+                if type(stream) is not dict:
+                    continue
                 if stream.get("codec_type") == "video" and video_stream is None:
                     video_stream = stream
                 elif stream.get("codec_type") == "audio" and audio_stream is None:
                     audio_stream = stream
 
-            fmt = info.get("format", {})
-            duration = float(fmt.get("duration", 0))
-            bitrate = int(fmt.get("bit_rate", 0))
+            fmt = info.get("format")
+            fmt = fmt if type(fmt) is dict else {}
+            duration = max(0.0, media_number(fmt.get("duration")) or 0.0)
+            bitrate = max(0, int(media_number(fmt.get("bit_rate")) or 0))
 
             width = 0
             height = 0
@@ -549,18 +635,22 @@ class VideoPlugin(BasePlugin):
             frame_count = 0
 
             if video_stream:
-                width = int(video_stream.get("width", 0))
-                height = int(video_stream.get("height", 0))
-                codec = video_stream.get("codec_name", "")
-
-                # Parse FPS from r_frame_rate
-                fps_str = video_stream.get("r_frame_rate", "0/1")
-                if "/" in fps_str:
-                    num, den = fps_str.split("/")
-                    if int(den) > 0:
-                        fps = float(num) / float(den)
-
-                frame_count = int(video_stream.get("nb_frames", 0))
+                width = max(0, int(media_number(
+                    video_stream.get("width")) or 0))
+                height = max(0, int(media_number(
+                    video_stream.get("height")) or 0))
+                raw_codec = video_stream.get("codec_name")
+                codec = (raw_codec[:64] if isinstance(raw_codec, str)
+                         and raw_codec.isprintable() else "")
+                fps_str = video_stream.get("r_frame_rate")
+                if isinstance(fps_str, str) and "/" in fps_str:
+                    num_s, _, den_s = fps_str.partition("/")
+                    num = media_number(num_s)
+                    den = media_number(den_s)
+                    if num is not None and den and den > 0 and num >= 0:
+                        fps = num / den
+                frame_count = max(0, int(media_number(
+                    video_stream.get("nb_frames")) or 0))
                 if frame_count == 0 and fps > 0:
                     frame_count = int(duration * fps)
 
@@ -568,9 +658,13 @@ class VideoPlugin(BasePlugin):
             audio_channels = 0
             audio_sample_rate = 0
             if audio_stream:
-                audio_codec = audio_stream.get("codec_name", "")
-                audio_channels = int(audio_stream.get("channels", 0))
-                audio_sample_rate = int(audio_stream.get("sample_rate", 0))
+                raw_audio = audio_stream.get("codec_name")
+                audio_codec = (raw_audio[:64] if isinstance(raw_audio, str)
+                               and raw_audio.isprintable() else "")
+                audio_channels = max(0, int(media_number(
+                    audio_stream.get("channels")) or 0))
+                audio_sample_rate = max(0, int(media_number(
+                    audio_stream.get("sample_rate")) or 0))
 
             return VideoInfo(
                 file_path=str(path),
@@ -604,6 +698,11 @@ class VideoPlugin(BasePlugin):
         except Exception:
             pass
 
+        if type(width) is not int or width < 0:
+            width = 0
+        if type(height) is not int or height < 0:
+            height = 0
+        duration = max(0.0, media_number(duration) or 0.0)
         return VideoInfo(
             file_path=str(path),
             file_size=file_size,
