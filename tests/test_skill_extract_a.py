@@ -489,6 +489,17 @@ EXTRACTED = {
     "upstash-qstash-js": "MIT",
     "upstash-ratelimit-js": "MIT",
     "upstash-workflow-js": "MIT",
+    # 2026-12-26 skills-connect-aj: context-engineering/janestreet/gamedev suitable batch.
+    "context-fundamentals": "MIT",
+    "context-compression": "MIT",
+    "context-degradation": "MIT",
+    "memory-systems": "MIT",
+    "tool-design": "MIT",
+    "evidence-reconciliation": "MIT",
+    "socratic-tutor": "MIT",
+    "game-feel": "Apache-2.0",
+    "level-design": "Apache-2.0",
+    "save-systems": "Apache-2.0",
 }
 
 SUPERPOWERS = {
