@@ -4,19 +4,19 @@
 @layer workbench,guarantees;
 @layer workbench{
 :root{
---paper:#eae1cd;--panel:#fffdf7;--raised:#ffffff;
---surface-selected:#f7ead2;--surface-chip:#efe6d2;--bubble-me:#e6d7b4;--on-ink:#f7ead2;--on-accent:#ffffff;
---ink:#26231c;--ink2:#4f4a3c;--ink3:#5a5342;--line:#ddd0b4;--border-strong:#c4b28a;
+--paper:#f4f6f8;--panel:#ffffff;--raised:#ffffff;
+--surface-selected:#e8eef5;--surface-chip:#eef1f4;--bubble-me:#dbe7f3;--on-ink:#eef1f4;--on-accent:#ffffff;
+--ink:#1d232b;--ink2:#46505c;--ink3:#5b6672;--line:#dde3e8;--border-strong:#b9c4ce;
 --amber:#955416;--focus-ring:#a65210;--amber2:#e8a04c;--green:#1c7144;--blue:#2b6396;--red:#a93226;
---status-neutral:#c9c2ae;--status-tool:#7a6fd0;
+--status-neutral:#c3ccd4;--status-tool:#7a6fd0;
 --kind-approval-bg:#fff7e8;--kind-error-bg:#fdf0ee;--kind-result-bg:#effaf2;
---comp-bg:#fffdf7;--comp-ink:#26231c;
---comp-screen-a:#faf6ea;--comp-screen-b:#efe6d2;--comp-danger:#b23a2e;
+--comp-bg:#ffffff;--comp-ink:#1d232b;
+--comp-screen-a:#f7f9fb;--comp-screen-b:#eef1f4;--comp-danger:#b23a2e;
 --comp-overlay:rgba(38,35,28,.06);--comp-overlay-soft:rgba(38,35,28,.04);
 --comp-overlay-strong:rgba(38,35,28,.07);--comp-line:rgba(38,35,28,.08);
 --err-ink:#b53427;--note-ink:#7a5fd0;
 --conn-neutral:#8a8f98;--conn-testing:#d98a1f;
---panel-glass:rgba(255,253,247,.94);
+--panel-glass:rgba(255,255,255,.94);
 --scrim:rgba(38,35,28,.45);
 --shadow-float:0 18px 50px rgba(80,60,20,.16);--shadow-card:0 8px 24px rgba(80,60,20,.07);--shadow-fade:0 -8px 16px var(--raised);--veil-0:rgba(255,255,255,.5);--veil-1:rgba(0,0,0,.5);--veil-3:rgba(120,72,20,.18);
 --sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-5:20px;--sp-6:24px;--sp-8:32px;--sp-10:40px;
@@ -25,7 +25,7 @@
 --rd-8:8px;--rd-12:12px;--rd-16:16px;--rd-24:24px;--rd-pill:99px;
 --dur-fast:120ms;--dur-slow:240ms;--dur-drawer:200ms;--ease-out:cubic-bezier(.22,1,.36,1);--ease-in-out:cubic-bezier(.42,0,.58,1);/* beauty4批2滚动条令牌:引用border-strong/ink3,浅深两套值随主题令牌解析,不另写色值 */ /*beauty4批1动效令牌归拢:ambient常用时长/曲线归令牌(原值不*/
 /* fe-suggest-d B（详见 programme 日志） */
---surface-hover:#f3ead9;--amber-strong:#8a5a12;--danger-bright:#d33;--err-tint-04:rgba(192,57,43,.04);--err-tint-08:rgba(192,57,43,.08);--err-tint-25:rgba(192,57,43,.25);--spx-1:1px;--spx-2:2px;--fs-14:14px;--pure-white:#fff;--near-black:#1c1a17;--print-line:#ddd;--print-muted:#666;/* 设计系统收敛档位（2026-12-24）：控件高/窗口宽/阴影/z层/图标/字重命名档，变体数守卫只许减 */--ctl-sm:36px;--ctl:44px;--ctl-modal:48px;--ctl-lg:52px;--win-sm:420px;--win-md:560px;--win-lg:720px;--z-base:1;--z-raised:20;--z-sticky:50;--z-pop:90;--z-overlay:200;--z-modal:400;--z-toast:500;--fw-normal:400;--fw-med:650;--fw-bold:700;--layout-roster-inset:182px;--ls-tight:-.02em;--ls-fold:.04em;--ls-label:.08em;--ls-sec:.12em;--ls-brand:.14em;--ls-wide:.2em;--ls-logo:.35em;--op-shadow:.35;--op-faint:.45;--op-disabled:.55;--op-dim:.75;--op-soft:.85;--z-l1:2;--z-l2:4;--z-l3:6;--z-l4:8;--z-living:9000;--z-boot:9999;}
+--surface-hover:#edf1f5;--amber-strong:#8a5a12;--danger-bright:#d33;--err-tint-04:rgba(192,57,43,.04);--err-tint-08:rgba(192,57,43,.08);--err-tint-25:rgba(192,57,43,.25);--spx-1:1px;--spx-2:2px;--fs-14:14px;--pure-white:#fff;--near-black:#1c1a17;--print-line:#ddd;--print-muted:#666;/* 设计系统收敛档位（2026-12-24）：控件高/窗口宽/阴影/z层/图标/字重命名档，变体数守卫只许减 */--ctl-sm:36px;--ctl:44px;--ctl-modal:48px;--ctl-lg:52px;--win-sm:420px;--win-md:560px;--win-lg:720px;--z-base:1;--z-raised:20;--z-sticky:50;--z-pop:90;--z-overlay:200;--z-modal:400;--z-toast:500;--fw-normal:400;--fw-med:650;--fw-bold:700;--layout-roster-inset:182px;--ls-tight:-.02em;--ls-fold:.04em;--ls-label:.08em;--ls-sec:.12em;--ls-brand:.14em;--ls-wide:.2em;--ls-logo:.35em;--op-shadow:.35;--op-faint:.45;--op-disabled:.55;--op-dim:.75;--op-soft:.85;--z-l1:2;--z-l2:4;--z-l3:6;--z-l4:8;--z-living:9000;--z-boot:9999;}
 html{color-scheme:light}
 html[data-theme="dark"]{color-scheme:dark;
 --paper:#171410;--panel:#211d17;--raised:#2a251e;
@@ -1825,6 +1825,18 @@ body.comp-expanded #view-chat.on{grid-template-columns:minmax(0,1fr) 380px}
 .side-foot button{height:auto;min-height:52px}
 @media(prefers-reduced-motion:reduce){.app{transition:none}}
 
+
+/*beauty6-b77 click-audit round3 checker defects*/
+.side-head{gap:6px;padding-left:var(--sp-3);padding-right:var(--sp-3)}
+.side-head .space-sel{min-width:104px;flex:1 1 104px}
+.side-head .jc-search-btn,.side-head #rosterCollapseBtn,.side-head .iconbtn,.side-head .create-plus{width:36px;min-width:36px;flex:none}
+#experimentsWrap .cards,#templatesWrap .cards,#phExperimentsWrap .cards,#phTemplatesWrap .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:var(--sp-3)}
+#experimentsWrap .app-card,#templatesWrap .app-card,#phExperimentsWrap .app-card,#phTemplatesWrap .app-card{display:flex;flex-direction:column;align-items:flex-start;gap:var(--sp-2);height:100%}
+#experimentsWrap .app-card p,#templatesWrap .app-card p{margin:0;color:var(--ink2);line-height:var(--lh-normal)}
+#experimentsWrap .jc-builtin-status,#templatesWrap .jc-builtin-status{white-space:nowrap;margin-top:auto}
+body.mobile .roster-empty-note::before{content:"欢迎来到贾维斯";font-size:var(--fs-20);font-weight:var(--fw-bold);color:var(--ink);margin-bottom:var(--sp-3)}
+html[lang=en] body.mobile .roster-empty-note::before{content:"Welcome to Jarvis"}
+body.mobile .roster-empty-note p{display:none}
 </style><script>
 /*__JARVIS_ISLANDS_START__
 __JARVIS_ISLANDS_END__*/
@@ -9194,7 +9206,7 @@ window.jcDateFmt=function(){var v=localStorage.getItem("jarvis-datefmt");return 
 let __navIsland=null;
 function renderNav(){if(!__navIsland){if(!window.JarvisIslandsBoot||!JarvisIslandsBoot.mountNavIsland)return false;
  __navIsland=JarvisIslandsBoot.mountNavIsland({onShow:v=>show(v)})}
- const cur=(((document.querySelector(".view.on")||{}).id||"").replace("view-","")||view);
+ const cur=window.__jcNavCur||(view==="work"?"work-tasks":view);/*beauty6-b77 highlight=clicked entry*/
  return __navIsland.renderNav("nav",{current:cur})}
 /* 手机 Companion island（mobile-island.tsx，Rakazo mobile 信息架构
    Apache-2.0 学形态）：顶左设置、顶右单橙＋、底左连接应用/工具/技能、
@@ -9232,7 +9244,7 @@ function jcClosePops(except){if(except!=="menu"){const m=$("#menuPop");if(m)m.cl
  if(except!=="apps"&&window.jcCloseAppsPop)jcCloseAppsPop();
  if(except!=="notify"){if(window.JarvisClean&&JarvisClean.notify&&JarvisClean.notify.open)JarvisClean.notify.open(false);
   else{const n=document.getElementById("jcNPanel");if(n)n.classList.remove("on")}}}
-function toggleMenu(force){const m=$("#menuPop");const on=force!==undefined?force:!m.classList.contains("on");if(on){jcClosePops("menu");renderNav()}m.classList.toggle("on",on);const mb=$("#menuBtn");if(mb)mb.setAttribute("aria-expanded",String(on))}
+window.renderNav=renderNav;function toggleMenu(force){const m=$("#menuPop");const on=force!==undefined?force:!m.classList.contains("on");if(on){jcClosePops("menu");renderNav()}m.classList.toggle("on",on);const mb=$("#menuBtn");if(mb)mb.setAttribute("aria-expanded",String(on))}
 JarvisClean.on($("#menuPop"),"keydown",e=>{const items=Array.from(e.currentTarget.querySelectorAll("button:not([disabled])"));if(!items.length)return;const cur=items.indexOf(document.activeElement);if(e.key==="ArrowDown"||e.key==="ArrowUp"){e.preventDefault();items[(cur+(e.key==="ArrowDown"?1:-1)+items.length)%items.length].focus()}else if(e.key==="Home"){e.preventDefault();items[0].focus()}else if(e.key==="End"){e.preventDefault();items[items.length-1].focus()}else if(e.key==="Tab"){toggleMenu(false)}});
 function toggleRoster(collapse){document.querySelector(".app").classList.toggle("roster-off",!!collapse);toggleMenu(false)}
 function jcCompSync(){const off=document.body.classList.contains("comp-off");const b=$("#compToggleBtn")||window.__compToggleBtn;if(b){b.setAttribute("aria-expanded",String(!off));b.setAttribute("aria-label",off?"展开右区":"收起右区");b.title=off?"展开右区":"收起右区";const lb=b.querySelector(".comp-toggle-lb");if(lb)lb.textContent=off?"展开右区":"收起右区";const f=b.querySelector(".comp-toggle-fill");if(f)f.setAttribute("fill-opacity",off?"0.18":"1")}}
@@ -9276,7 +9288,7 @@ function jcOpenModule(mod,v,mob){var m=window[mod];if(m&&m.open){m.open();return
   if(n>50){clearInterval(t);
    if(wrap&&(mob?phView:view)===v)
     wrap.replaceChildren(emptyState("连接应用没打开","请点下面重试。",true))}},200)}
-function show(v){if(v==="calendar"){if(window.JarvisWork&&JarvisWork.openTab)return JarvisWork.openTab("calendar");v="work-tasks"}if(v==="work-tasks"&&window.JarvisWork&&JarvisWork.openTab&&!window.__jcWorkNav){window.__jcWorkNav=1;try{return JarvisWork.openTab("tasks")}finally{window.__jcWorkNav=0}}if(v==="work")v="chat";if(v==="work-tasks")v="work";view=v;jcClosePops();toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));renderNav();if(v==="org")renderOrg();if(v==="models"){renderModels();if(window.mhSyncLive)mhSyncLive()}if(v==="space"&&window.renderSpacePage)renderSpacePage();if(v==="settings"&&window.renderSettings)renderSettings();if(v==="vault"&&window.JarvisVault)JarvisVault.open();if(v==="apps")jcOpenModule("JarvisApps","apps",false);if(v==="skills"&&window.JarvisSkills)JarvisSkills.openTab("skills");if(v==="tools"&&window.JarvisSkills)JarvisSkills.openTab("tools");if(v==="usage"){if(document.body.classList.contains("mobile"))phShow("settings");else show("settings");if(window.setGroup)setGroup("usage");return}if(v==="work"&&window.JarvisWork)JarvisWork.open();if(v==="space"&&window.renderSpacePage)renderSpacePage();JarvisClean.runRenderHooks("show",v);JarvisClean.runEnhancers()}
+function show(v){if(["work-tasks","calendar","org","models","settings"].includes(v))window.__jcNavCur=v;/*beauty6-b77 nav highlight sole source=clicked entry*/if(v==="calendar"){if(window.JarvisWork&&JarvisWork.openTab)return JarvisWork.openTab("calendar");v="work-tasks"}if(v==="work-tasks"&&window.JarvisWork&&JarvisWork.openTab&&!window.__jcWorkNav){window.__jcWorkNav=1;try{return JarvisWork.openTab("tasks")}finally{window.__jcWorkNav=0}}if(v==="work")v="chat";if(v==="work-tasks")v="work";view=v;jcClosePops();toggleMenu(false);document.querySelectorAll(".view").forEach(x=>x.classList.toggle("on",x.id==="view-"+v));renderNav();if(v==="org")renderOrg();if(v==="models"){renderModels();if(window.mhSyncLive)mhSyncLive()}if(v==="space"&&window.renderSpacePage)renderSpacePage();if(v==="settings"&&window.renderSettings)renderSettings();if(v==="vault"&&window.JarvisVault)JarvisVault.open();if(v==="apps")jcOpenModule("JarvisApps","apps",false);if(v==="skills"&&window.JarvisSkills)JarvisSkills.openTab("skills");if(v==="tools"&&window.JarvisSkills)JarvisSkills.openTab("tools");if(v==="usage"){if(document.body.classList.contains("mobile"))phShow("settings");else show("settings");if(window.setGroup)setGroup("usage");return}if(v==="work"&&window.JarvisWork)JarvisWork.open();if(v==="space"&&window.renderSpacePage)renderSpacePage();JarvisClean.runRenderHooks("show",v);JarvisClean.runEnhancers()}
 /* D 线 Model Hub 连接面板并入 UI8（未真实连接档）： 连接状态机对齐 D 线规格 not_connected→testing→connected/failed（+disabled）， 但原型绝不置 connected：形状校验通过只置 simulated_prototype 并明示未真实连接。 凭证 write-only：API Key 只读一 */
 const MH_KEY="jarvis-ui8-modelhub-v1";
 const PROVIDER_TYPES=[["openai","OpenAI"],["anthropic","Anthropic"],["gemini","Gemini"],["openrouter","OpenRouter"],["deepseek","DeepSeek"],["nvidia","NVIDIA"],["ollama","Ollama（本地）"],["lmstudio","LM Studio（本地）"],["vllm","vLLM"],["openai_compatible","OpenAI 兼容"],["custom","自定义接口地址"]];
@@ -15960,7 +15972,7 @@ function goWorkPage(){
  if(document.body.classList.contains("mobile")){if(window.phShow)phShow("work-tasks")}
  else if(window.show)show("work-tasks");}
 api.openTab=function(tab){if(["tasks","calendar","routines","memory","knowledge","files"].indexOf(tab)<0)return false;
- goWorkPage();
+ goWorkPage();window.__jcNavCur=(tab==="calendar"?"calendar":"work-tasks");if(window.renderNav)renderNav();/*beauty6-b77 highlight follows work tab*/
  st.tab=tab;st.q="";load();return true};
 /* 主人汇总直达：任务页签 + 状态筛选（failed/running/completed） */
 api.openTasks=function(status){
