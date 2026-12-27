@@ -28,7 +28,8 @@ from typing import List, Optional
 
 from src.common.office_value import (
     ESIGN_TRANSITIONS, LIST_LIMIT, document_digest_or_none,
-    esign_row_or_none, exact_text, row_id_or_none,
+    esign_row_or_none, esign_store_path_or_none, exact_text,
+    row_id_or_none,
     space_id_or_none, verdict_action)
 
 from . import OfficeError
@@ -116,9 +117,10 @@ def _text_gate(method, envelope, value, field, max_len):
 
 class ESignStore:
     def __init__(self, path=None) -> None:
-        if path is not None and not (type(path) is str or isinstance(path, Path)):
+        judged = esign_store_path_or_none(path)
+        if judged == "":
             raise OfficeError("esign store path shape refused")
-        self.path = Path(path) if path else _default_path()
+        self.path = judged if judged is not None else _default_path()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._conn() as conn:
             conn.execute(

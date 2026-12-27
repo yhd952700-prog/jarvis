@@ -8,6 +8,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.failure_value import (
+    failure_error_parts, failure_method_or_none,
+    failure_params_or_none, failure_space_or_none,
+    failure_text_or_empty)
+
 from .computer import (
     ComputerContractError,
     SidecarUnavailableError,
@@ -39,9 +44,12 @@ class OfficeEsignRefusalError(OfficeEsignContractError):
 
     def __init__(self, reason: str, message: str,
                  params: Mapping[str, Any] | None = None):
-        self.reason = reason
-        self.params = dict(params or {})
-        super().__init__(message or reason)
+        parts = failure_error_parts(
+            {"reason": reason, "message": message,
+             "params": params})
+        self.reason = parts["reason"] or "unknown_method"
+        self.params = parts["params"]
+        super().__init__(parts["message"])
 
 
 def envelope_space_id(space_id: Any) -> str:
@@ -51,33 +59,57 @@ def envelope_space_id(space_id: Any) -> str:
     return space_id_or_none(space_id) or GLOBAL_SPACE
 
 
+def _judged_params(params):
+    """Exact params or None; cleaning that drops/truncates
+    staged facts (secret keys, huge text) refuses whole."""
+    judged = failure_params_or_none(params)
+    if judged is None:
+        return None
+    if params:
+        try:
+            plain = dict(dict.items(params)) \
+                if isinstance(params, dict) else dict(params)
+        except Exception:
+            return None
+        if judged != plain:
+            return None
+    return judged
+
+
 def build_request(
     method: str,
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    judged_method = failure_method_or_none(method, METHODS)
+    if judged_method is None:
         raise OfficeEsignContractError(
-            f"unknown office esign method: {method}")
+            "unknown office esign method")
+    judged_params = _judged_params(params)
+    if judged_params is None:
+        raise OfficeEsignContractError(
+            "office esign params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": require_space_id(
+            failure_space_or_none(space_id)),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    if not isinstance(response, Mapping):
+        raise OfficeEsignContractError(
+            "office esign core returned a malformed response")
     if response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "office esign core refused")
-    reason = error.get("reason")
-    if name == "OfficeEsignCoreError" \
-            and isinstance(reason, str) and reason:
-        raise OfficeEsignRefusalError(reason, message, error.get("params"))
-    raise OfficeEsignContractError(f"{name}: {message}")
+    parts = failure_error_parts(response.get("error"))
+    if parts["name"] == "OfficeEsignCoreError" and parts["reason"]:
+        raise OfficeEsignRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise OfficeEsignContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class OfficeEsignClient:
@@ -92,14 +124,17 @@ class OfficeEsignClient:
         params: Mapping[str, Any] | None = None,
     ) -> Any:
         request = build_request(method, space_id, params)
+        if not callable(self._transport):
+            raise SidecarUnavailableError(
+                "office esign sidecar unavailable: no transport")
         try:
             response = self._transport(request)
         except ComputerContractError:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"office esign sidecar unavailable: {exc}"
-            ) from exc
+                "office esign sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -111,35 +146,52 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
+        if not isinstance(request, Mapping):
+            raise SidecarUnavailableError(
+                "office esign op has no IPC envelope "
+                "without a Space")
+        space_id = failure_space_or_none(request.get("space_id"))
         if not space_id:
             raise SidecarUnavailableError(
                 "office esign op has no IPC envelope "
-                "without a Space"
-            )
+                "without a Space")
+        judged_method = failure_method_or_none(
+            request.get("method"), METHODS)
+        judged_params = _judged_params(request.get("params"))
+        if judged_method is None or judged_params is None:
+            raise SidecarUnavailableError(
+                "office esign op is malformed")
         try:
             outcome = sidecar.call(
                 "office.esign",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": judged_method,
+                    "payload": judged_params,
                 },
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
+            raw_message = getattr(exc, "message", exc)
+            message = raw_message if type(raw_message) is str \
+                else type(exc).__name__
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$",
                              message, re.S)
             if match and match.group(1) == \
                     "OfficeEsignCoreError":
                 return {"ok": False, "error": {
                     "name": "OfficeEsignCoreError",
-                    "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "reason": failure_text_or_empty(
+                        match.group(2), 128) or None,
+                    "message": failure_text_or_empty(
+                        match.group(3)) or "office esign core refused"}}
             raise SidecarUnavailableError(
                 "office esign sidecar unavailable: "
-                f"{message}") from exc
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "office esign sidecar returned a malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport
@@ -254,5 +306,4 @@ def judge(
     for an invalid Space claim the core must
     refuse). Fail closed; no verdict is fabricated
     locally."""
-    return default_client().call(
-        method, space_id, dict(params or {}))
+    return default_client().call(method, space_id, params)

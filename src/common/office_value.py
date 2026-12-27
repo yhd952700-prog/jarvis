@@ -64,15 +64,41 @@ def document_digest_or_none(document_bytes, document_sha256):
     """
     import hashlib
 
-    has_bytes = type(document_bytes) in (bytes, bytearray)
+    # Empty bytes are not a signable document; both given but
+    # disagreeing never silently picks one document identity.
+    has_bytes = type(document_bytes) in (bytes, bytearray) \
+        and len(document_bytes) > 0
     sha = document_sha256.lower() if type(document_sha256) is str else ""
     sha_valid = bool(_SHA256.match(sha))
     digest = ""
     if has_bytes:
-        digest = hashlib.sha256(bytes(document_bytes)).hexdigest()
+        computed = hashlib.sha256(bytes(document_bytes)).hexdigest()
+        if not sha_valid or sha == computed:
+            digest = computed
     elif sha_valid:
         digest = sha
     return has_bytes, sha_valid, digest
+
+
+def esign_store_path_or_none(path):
+    """Judged explicit store path or None (None = default).
+
+    An empty/garbage explicit path never silently redirects
+    to the default store; hooks never run.
+    """
+    from pathlib import Path
+
+    if path is None:
+        return None
+    if type(path) is str:
+        text = path
+    elif type(path) in (Path, type(Path())):
+        text = str(path)
+    else:
+        return ""
+    if not text.strip() or len(text) > 4096 or "\x00" in text:
+        return ""
+    return Path(text)
 
 
 def verdict_action(verdict, allowed):
