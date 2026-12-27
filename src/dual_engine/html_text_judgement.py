@@ -59,12 +59,19 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.encoding_value import (
+    encoding_error_parts,
+    encoding_html_verdict_or_none,
+    encoding_method_or_none,
+    encoding_params_or_none,
+    encoding_space_or_none,
+)
+
 from .computer import (
     ComputerContractError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -101,27 +108,33 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
-        raise HtmlTextContractError(
-            f"unknown html text method: {method}")
+    judged_method = encoding_method_or_none(method, METHODS)
+    if judged_method is None:
+        raise HtmlTextContractError("unknown html text method")
+    judged_space = GLOBAL_SPACE if space_id is None \
+        else encoding_space_or_none(space_id)
+    if judged_space is None:
+        raise HtmlTextContractError("html text space is invalid")
+    judged_params = encoding_params_or_none(params, "html")
+    if judged_params is None:
+        raise HtmlTextContractError("html text params are invalid")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": judged_space,
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
-        return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "html text core refused")
-    reason = error.get("reason")
-    if name == "HtmlTextCoreError" \
-            and isinstance(reason, str) and reason:
-        raise HtmlTextRefusalError(reason, message, error.get("params"))
-    raise HtmlTextContractError(f"{name}: {message}")
+    if type(response) is dict and dict.get(response, "ok") is True:
+        return dict.get(response, "result")
+    error = dict.get(response, "error") \
+        if type(response) is dict else None
+    parts = encoding_error_parts(error, "html")
+    if parts["name"] == "HtmlTextCoreError" and parts["reason"]:
+        raise HtmlTextRefusalError(
+            parts["reason"], parts["message"], parts["params"])
+    raise HtmlTextContractError(parts["message"])
 
 
 class HtmlTextClient:
@@ -140,11 +153,17 @@ class HtmlTextClient:
             response = self._transport(request)
         except ComputerContractError:
             raise
-        except Exception as exc:  # transport boundary: fail closed, typed
+        except Exception as exc:  # transport boundary: fail closed
             raise SidecarUnavailableError(
-                f"html text sidecar unavailable: {exc}"
-            ) from exc
-        return unwrap_response(response)
+                "html text sidecar unavailable: "
+                f"{type(exc).__name__}") from None
+        verdict = unwrap_response(response)
+        judged = encoding_html_verdict_or_none(
+            request["params"], verdict)
+        if judged is None:
+            raise HtmlTextContractError(
+                "html text verdict is invalid")
+        return judged
 
 
 def sidecar_transport(sidecar: Any) -> Transport:
@@ -155,24 +174,24 @@ def sidecar_transport(sidecar: Any) -> Transport:
     local decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
-            raise SidecarUnavailableError(
-                "html text op has no IPC envelope "
-                "without a Space"
-            )
+        judged = build_request(
+            request.get("method") if type(request) is dict else None,
+            request.get("space_id") if type(request) is dict else None,
+            request.get("params") if type(request) is dict else None)
+        space_id = judged["space_id"]
         try:
             outcome = sidecar.call(
                 "html.text",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": judged["method"],
+                    "payload": judged["params"],
                 },
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
+            raw = getattr(exc, "message", exc)
+            message = raw if type(raw) is str else ""
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$",
                              message, re.S)
             if match and match.group(1) == \
@@ -183,8 +202,13 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
                 "html text sidecar unavailable: "
-                f"{message}") from exc
-        return {"ok": True, "result": outcome["outcome"]}
+                f"{type(exc).__name__}") from None
+        result = dict.get(outcome, "outcome") \
+            if type(outcome) is dict else None
+        if result is None:
+            raise SidecarUnavailableError(
+                "html text sidecar unavailable: bad outcome")
+        return {"ok": True, "result": result}
 
     return transport
 

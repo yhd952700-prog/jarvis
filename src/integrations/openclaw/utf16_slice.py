@@ -134,7 +134,8 @@ def _judge(mode: str, text: Any, **extra: Any) -> dict[str, Any]:
         )
     except Exception as exc:
         raise RuntimeError(
-            f"utf16 slice core unavailable: {exc}") from exc
+            "utf16 slice core unavailable: "
+            f"{type(exc).__name__}") from None
     if not isinstance(result, dict):
         raise RuntimeError("utf16 slice core unavailable: bad verdict")
     return result
@@ -203,7 +204,7 @@ def _raise_for(plan: dict[str, Any], text: Any, values: dict[str, Any]) -> None:
             f"'{type(values['max_len']).__name__}' and "
             f"'{type(values['reserve']).__name__}'"
         )
-    raise RuntimeError(f"utf16 slice core refused: {code}")
+    raise RuntimeError("utf16 slice core refused")
 
 
 def avoid_trailing_high_surrogate_break(text: str, start: int, end: int) -> int:

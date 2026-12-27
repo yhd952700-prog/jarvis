@@ -48,12 +48,20 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from src.common.encoding_value import (
+    encoding_envelope_space,
+    encoding_error_parts,
+    encoding_method_or_none,
+    encoding_params_or_none,
+    encoding_space_or_none,
+    encoding_utf16_verdict_or_none,
+)
+
 from .computer import (
     ComputerContractError,
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -82,10 +90,9 @@ class Utf16SliceRefusalError(Utf16SliceContractError):
         super().__init__(message or reason)
 
 
-def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+def envelope_space_id(space_id: Any = None) -> str:
+    """Envelope Space: bounded single token, else global bucket."""
+    return encoding_envelope_space(space_id)
 
 
 def build_request(
@@ -94,28 +101,32 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
-        raise Utf16SliceContractError(
-            f"unknown utf16 slice method: {method}")
+    judged_method = encoding_method_or_none(method, METHODS)
+    if judged_method is None:
+        raise Utf16SliceContractError("unknown utf16 slice method")
+    judged_space = GLOBAL_SPACE if space_id is None \
+        else encoding_space_or_none(space_id)
+    if judged_space is None:
+        raise Utf16SliceContractError("utf16 slice space is invalid")
+    judged_params = encoding_params_or_none(params, "utf16")
+    if judged_params is None:
+        raise Utf16SliceContractError("utf16 slice params are invalid")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": judged_space,
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
-        return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(
-        error.get("message") or "utf16 slice core refused")
-    reason = error.get("reason")
-    if name == "Utf16SliceCoreError" \
-            and isinstance(reason, str) and reason:
-        raise Utf16SliceRefusalError(reason, message)
-    raise Utf16SliceContractError(f"{name}: {message}")
+    if type(response) is dict and dict.get(response, "ok") is True:
+        return dict.get(response, "result")
+    error = dict.get(response, "error") \
+        if type(response) is dict else None
+    parts = encoding_error_parts(error, "utf16")
+    if parts["name"] == "Utf16SliceCoreError" and parts["reason"]:
+        raise Utf16SliceRefusalError(parts["reason"], parts["message"])
+    raise Utf16SliceContractError(parts["message"])
 
 
 class Utf16SliceClient:
@@ -134,10 +145,17 @@ class Utf16SliceClient:
             response = self._transport(request)
         except ComputerContractError:
             raise
-        except Exception as exc:  # transport boundary: fail closed, typed
+        except Exception as exc:  # transport boundary: fail closed
             raise SidecarUnavailableError(
-                f"utf16 slice sidecar unavailable: {exc}") from exc
-        return unwrap_response(response)
+                "utf16 slice sidecar unavailable: "
+                f"{type(exc).__name__}") from None
+        verdict = unwrap_response(response)
+        judged = encoding_utf16_verdict_or_none(
+            request["params"], verdict)
+        if judged is None:
+            raise Utf16SliceContractError(
+                "utf16 slice verdict is invalid")
+        return judged
 
 
 def sidecar_transport(sidecar: Any) -> Transport:
@@ -148,23 +166,24 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
-            raise SidecarUnavailableError(
-                "utf16 slice op has no IPC envelope without a Space"
-            )
+        judged = build_request(
+            request.get("method") if type(request) is dict else None,
+            request.get("space_id") if type(request) is dict else None,
+            request.get("params") if type(request) is dict else None)
+        space_id = judged["space_id"]
         try:
             outcome = sidecar.call(
                 "utf16.slice",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": judged["method"],
+                    "payload": judged["params"],
                 },
                 space_id=space_id,
             )
         except Exception as exc:  # map typed refusal back to envelope
-            message = str(getattr(exc, "message", exc))
+            raw = getattr(exc, "message", exc)
+            message = raw if type(raw) is str else ""
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
             if match and match.group(1) == "Utf16SliceCoreError":
                 return {"ok": False, "error": {
@@ -172,8 +191,14 @@ def sidecar_transport(sidecar: Any) -> Transport:
                     "reason": match.group(2),
                     "message": match.group(3)}}
             raise SidecarUnavailableError(
-                f"utf16 slice sidecar unavailable: {message}") from exc
-        return {"ok": True, "result": outcome["outcome"]}
+                "utf16 slice sidecar unavailable: "
+                f"{type(exc).__name__}") from None
+        result = dict.get(outcome, "outcome") \
+            if type(outcome) is dict else None
+        if result is None:
+            raise SidecarUnavailableError(
+                "utf16 slice sidecar unavailable: bad outcome")
+        return {"ok": True, "result": result}
 
     return transport
 
