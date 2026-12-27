@@ -94,9 +94,12 @@ class PerceptionRefusalError(PerceptionContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space for a call: explicit space, else global bucket.
+
+    Non-string space ids never repr-ride into the envelope."""
+    if not isinstance(space_id, str):
+        return GLOBAL_SPACE
+    return space_id.strip() or GLOBAL_SPACE
 
 
 def build_request(
@@ -105,9 +108,10 @@ def build_request(
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
-        raise PerceptionContractError(
-            f"unknown perception method: {method}")
+    if not isinstance(method, str) or method not in METHODS:
+        raise PerceptionContractError("unknown perception method")
+    if params is not None and not isinstance(params, Mapping):
+        raise PerceptionContractError("perception params not an object")
     return {
         "method": method,
         "space_id": require_space_id(space_id),
@@ -116,15 +120,29 @@ def build_request(
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
+    from src.common.perception_value import error_text
+
+    if not isinstance(response, Mapping):
+        raise PerceptionContractError("perception response not an object")
     if response.get("ok") is True:
-        return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "perception core refused")
+        result = response.get("result")
+        if not isinstance(result, Mapping):
+            raise PerceptionContractError(
+                "perception result not an object")
+        return dict(result)
+    error = response.get("error")
+    if not isinstance(error, Mapping):
+        raise PerceptionContractError("perception core refused")
+    name = error_text(error.get("name"), 64) or "Error"
+    message = error_text(error.get("message")) \
+        or "perception core refused"
     reason = error.get("reason")
     if name == "PerceptionCoreError" \
             and isinstance(reason, str) and reason:
-        raise PerceptionRefusalError(reason, message, error.get("params"))
+        params = error.get("params")
+        raise PerceptionRefusalError(
+            error_text(reason, 64), message,
+            params if isinstance(params, Mapping) else None)
     raise PerceptionContractError(f"{name}: {message}")
 
 
@@ -188,6 +206,10 @@ def sidecar_transport(sidecar: Any) -> Transport:
             raise SidecarUnavailableError(
                 "perception sidecar unavailable: "
                 f"{message}") from exc
+        if not isinstance(outcome, Mapping) \
+                or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "perception sidecar outcome malformed")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport

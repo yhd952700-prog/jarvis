@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional
 
 from .observability import observe
 from .audit import audited
+from src.common import perception_value as _pv
 from src.common import vision_value as _vv
 
 
@@ -98,13 +99,12 @@ class Observation:
         # relations / provenance are bounded deep copies.
         self.id = _vv.label_or_empty(self.id) or str(uuid.uuid4())
         self.source = _vv.modality_or_none(self.source) or "unknown"
-        if not isinstance(self.timestamp, datetime):
-            self.timestamp = datetime.now(timezone.utc)
+        self.timestamp = _pv.timestamp_or_now(self.timestamp)
         entity = _vv.label_or_empty(self.entity)
         self.entity = entity or None
         self.attributes = _vv.dict_or_empty(self.attributes)
         self.relations = _vv.relations_or_empty(self.relations)
-        self.state = _vv.label_or_empty(self.state, 64) or "NEW"
+        self.state = _pv.state_or_new(self.state)
         self.confidence = _vv.confidence_or_zero(self.confidence)
         self.provenance = _vv.dict_or_empty(self.provenance)
 
@@ -170,17 +170,17 @@ class TextPerceiver(Perceiver):
         # Entity/state/confidence judgement: TS core
         # (first hit keyword wins, else generic "text"
         # tag; empty input means nothing understood).
-        verdict = _judge("text", {
+        verdict = _pv.verdict_or_raise(_judge("text", {
             "word_count": word_count,
             "keyword_hits": [keyword_hits[kw] for kw in self.keywords],
-        })
-        entity_index = verdict["entity_index"]
+        }), ("entity_index", "state", "confidence"))
+        entity_index = _pv.verdict_index(verdict["entity_index"])
         entity = (self.keywords[entity_index]
                   if isinstance(entity_index, int)
                   and 0 <= entity_index < len(self.keywords)
                   else "text")
-        state = verdict["state"]
-        confidence = float(verdict["confidence"])
+        state = _pv.verdict_state(verdict["state"])
+        confidence = _pv.verdict_confidence(verdict["confidence"])
 
         return Observation(
             id=str(uuid.uuid4()),
@@ -213,16 +213,18 @@ class StubPerceiver(Perceiver):
 
     @observe("stub_perceiver.perceive")
     def perceive(self, data: Any) -> Observation:
-        verdict = _judge("stub", {})
+        verdict = _pv.verdict_or_raise(_judge("stub", {}),
+                                       ("entity_kind", "state",
+                                        "confidence"))
         return Observation(
             id=str(uuid.uuid4()),
             source=self.modality,
             timestamp=datetime.now(timezone.utc),
-            entity=verdict["entity_kind"],
+            entity=_vv.label_or_empty(verdict["entity_kind"]) or None,
             attributes={},
             relations=[],
-            state=verdict["state"],
-            confidence=float(verdict["confidence"]),
+            state=_pv.verdict_state(verdict["state"]),
+            confidence=_pv.verdict_confidence(verdict["confidence"]),
             provenance={
                 "modality": self.modality,
                 "perceiver": "StubPerceiver",
@@ -262,12 +264,18 @@ class WorldModel:
             del self._events[:len(self._events) - _vv.MAX_EVENTS]
 
         if entity is not None:
-            ent = self._entities.setdefault(
-                entity,
-                {"id": entity, "attributes": {}, "last_seen": None},
-            )
+            ent = self._entities.pop(entity, None)
+            if ent is None:
+                ent = {"id": entity, "attributes": {},
+                       "last_seen": None}
             ent["attributes"].update(attributes)
-            ent["last_seen"] = last_seen
+            if last_seen is not None and (
+                    ent["last_seen"] is None
+                    or last_seen > ent["last_seen"]):
+                ent["last_seen"] = last_seen
+            self._entities[entity] = ent
+            while len(self._entities) > _vv.MAX_EVENTS:
+                self._entities.pop(next(iter(self._entities)))
 
         for rel in relations:
             recorded = rel
@@ -286,7 +294,16 @@ class WorldModel:
         return [_vv.deep_copy(r) for r in self._relationships]
 
     def events(self) -> List[Observation]:
-        return list(self._events)
+        # Copies: mutating a returned event never rewrites
+        # the model's own log.
+        return [Observation(
+            id=obs.id, source=obs.source, timestamp=obs.timestamp,
+            entity=obs.entity,
+            attributes=_vv.deep_copy(obs.attributes),
+            relations=_vv.deep_copy(obs.relations),
+            state=obs.state, confidence=obs.confidence,
+            provenance=_vv.deep_copy(obs.provenance))
+            for obs in self._events]
 
     def state(self) -> Dict[str, Any]:
         return {
@@ -330,22 +347,25 @@ def _ocr_observation(modality: str, perceiver: str, data: bytes,
     lines = [{"text": ln.text, "confidence": ln.confidence,
               "box": list(ln.box) if ln.box else None}
              for ln in result.lines]
-    verdict = _judge("ocr", {
+    verdict = _pv.verdict_or_raise(_judge("ocr", {
         "has_text": bool(result.text),
         "confidences": [_num_fact(ln.confidence)
                         for ln in result.lines],
-    })
+    }), ("entity_kind", "state", "confidence"))
     return Observation(
         id=str(uuid.uuid4()), source=modality,
         timestamp=datetime.now(timezone.utc),
-        entity=verdict["entity_kind"],
+        entity=_vv.label_or_empty(verdict["entity_kind"]) or None,
         attributes={"text": result.text, "lines": lines,
                     "line_count": len(lines), "engine": result.engine,
                     "needs_review": result.needs_review,
                     "privacy": result.privacy},
         relations=[],
-        state=verdict["state"],
-        confidence=_fact_number(verdict["confidence"]),
+        state=_pv.verdict_state(verdict["state"]),
+        confidence=_pv.verdict_confidence(
+            _fact_number(verdict["confidence"])
+            if isinstance(verdict["confidence"], dict)
+            else verdict["confidence"]),
         provenance={"modality": modality, "perceiver": perceiver,
                     "engine": result.engine})
 
@@ -402,16 +422,18 @@ class AudioPerceiver(Perceiver):
                                       self.language)
         except (EngineUnavailableError, ValueError) as exc:
             return _unavailable("audio", "AudioPerceiver", exc)
-        verdict = _judge("audio", {"has_text": bool(result.text)})
+        verdict = _pv.verdict_or_raise(
+            _judge("audio", {"has_text": bool(result.text)}),
+            ("entity_kind", "state", "confidence"))
         return Observation(
             id=str(uuid.uuid4()), source="audio",
             timestamp=datetime.now(timezone.utc),
-            entity=verdict["entity_kind"],
+            entity=_vv.label_or_empty(verdict["entity_kind"]) or None,
             attributes={"text": result.text, "language": result.language,
                         "engine": result.engine, "model": result.model},
             relations=[],
-            state=verdict["state"],
-            confidence=float(verdict["confidence"]),
+            state=_pv.verdict_state(verdict["state"]),
+            confidence=_pv.verdict_confidence(verdict["confidence"]),
             provenance={"modality": "audio", "perceiver": "AudioPerceiver",
                         "engine": result.engine, "model": result.model})
 
@@ -429,9 +451,9 @@ class VideoPerceiver(Perceiver):
         # (True read 1 frame, 2.9 truncated, "12" accepted).
         if type(max_frames) is not int:
             raise ValueError("max_frames 须为整数")
-        verdict = _judge("video_clamp", {
-            "error": False, "value": max_frames})
-        self.max_frames = int(verdict["max_frames"])
+        verdict = _pv.verdict_or_raise(_judge("video_clamp", {
+            "error": False, "value": max_frames}), ("max_frames",))
+        self.max_frames = _pv.verdict_count(verdict["max_frames"])
         self.filename = _vv.filename_or_default(filename, "video.mp4")
 
     @observe("video_perceiver.perceive")
@@ -466,21 +488,25 @@ class VideoPerceiver(Perceiver):
                     group_texts.append(text)
                 groups.append(group_ids[text])
             frame_facts.append({"at": _num_fact(ts), "groups": groups})
-        verdict = _judge("video", {"frames": frame_facts})
+        verdict = _pv.verdict_or_raise(
+            _judge("video", {"frames": frame_facts}),
+            ("timeline", "entity_kind", "frame_count", "state",
+             "confidence"))
         timeline = [{"text": group_texts[row["group"]],
                      "first_seen_seconds": _fact_number(row["first_seen"])}
                     for row in verdict["timeline"]]
         return Observation(
             id=str(uuid.uuid4()), source="video",
             timestamp=datetime.now(timezone.utc),
-            entity=verdict["entity_kind"],
+            entity=_vv.label_or_empty(verdict["entity_kind"]) or None,
             attributes={"text": "\n".join(t["text"] for t in timeline),
                         "timeline": timeline, "frames": frame_rows,
-                        "frame_count": verdict["frame_count"],
+                        "frame_count": _pv.verdict_count(
+                            verdict["frame_count"]),
                         "engine": "pyav+rapidocr", "needs_review": True},
             relations=[],
-            state=verdict["state"],
-            confidence=float(verdict["confidence"]),
+            state=_pv.verdict_state(verdict["state"]),
+            confidence=_pv.verdict_confidence(verdict["confidence"]),
             provenance={"modality": "video", "perceiver": "VideoPerceiver",
                         "engine": "pyav+rapidocr"})
 
@@ -540,14 +566,14 @@ _PERCEIVERS = {
 
 def _perceiver_verdict(modality: str,
                        has_filename: bool) -> dict[str, Any]:
-    return _judge("perceiver", {
+    return _pv.verdict_or_raise(_judge("perceiver", {
         "is_text": modality == "text",
         "is_image": modality == "image",
         "is_screen": modality == "screen",
         "is_audio": modality == "audio",
         "is_video": modality == "video",
         "has_filename": has_filename,
-    })
+    }), ("kind", "audio_filename_override"))
 
 
 def get_perceiver(modality: str) -> Perceiver:
@@ -586,11 +612,12 @@ def perceive_many(items: List[Dict[str, Any]]) -> Dict[str, Any]:
         if modality == "text" and not text:
             text = _vv.text_or_empty(item.get("data"))
         rows.append((modality, obs, text))
-    combine = _judge("combine", {"items": [
+    combine = _pv.verdict_or_raise(_judge("combine", {"items": [
         {"is_understood": obs.state == "UNDERSTOOD",
          "is_engine_unavailable": obs.state == "ENGINE_UNAVAILABLE",
          "has_text": bool(text)}
-        for _modality, obs, text in rows]})
+        for _modality, obs, text in rows]}),
+        ("parts", "understood_count", "total_count", "state"))
     parts = []
     for (modality, _obs, text), part in zip(rows, combine["parts"], strict=True):
         if part == "text":
@@ -600,9 +627,11 @@ def perceive_many(items: List[Dict[str, Any]]) -> Dict[str, Any]:
     return {
         "observations": [o.to_dict() for o in observations],
         "combined_text": "\n".join(parts),
-        "understood_count": combine["understood_count"],
-        "total_count": combine["total_count"],
-        "state": combine["state"],
+        "understood_count": _pv.verdict_count(
+            combine["understood_count"]),
+        "total_count": _pv.verdict_count(combine["total_count"]),
+        "state": _pv.verdict_state(
+            combine["state"], frozenset({"PARTIAL"})),
     }
 
 
@@ -619,27 +648,38 @@ def multimodal_status() -> Dict[str, Any]:
     stt = stt_status()
     ocr = ocr if isinstance(ocr, dict) else {}
     stt = stt if isinstance(stt, dict) else {}
-    verdict = _judge("status", {
+    verdict = _pv.verdict_or_raise(_judge("status", {
         # Only real True is available; "false" never bool()-reads on.
         "ocr_available": ocr.get("available") is True,
         "stt_available": stt.get("available") is True,
         "stt_model_ready": stt.get("model_ready") is True,
         "video_decoder_available": video_ok,
-    })
+    }), ("image", "screen", "audio", "video", "text",
+         "ready_count", "total_count"))
+
+    def _avail(key: str) -> bool:
+        row = verdict.get(key)
+        return isinstance(row, dict) and row.get("available") is True
+
+    audio_row = verdict.get("audio")
+    video_row = verdict.get("video")
     modalities = {
-        "image": {"available": verdict["image"]["available"],
+        "image": {"available": _avail("image"),
                   "engine": _vv.label_or_empty(ocr.get("engine")) or None},
-        "screen": {"available": verdict["screen"]["available"],
+        "screen": {"available": _avail("screen"),
                    "engine": _vv.label_or_empty(ocr.get("engine")) or None},
-        "audio": {"available": verdict["audio"]["available"],
+        "audio": {"available": _avail("audio"),
                   "engine": _vv.label_or_empty(stt.get("engine")) or None,
-                  "model_ready": verdict["audio"]["model_ready"]},
-        "video": {"available": verdict["video"]["available"],
-                  "engine": verdict["video"]["engine_kind"]},
-        "text": {"available": verdict["text"]["available"],
+                  "model_ready": isinstance(audio_row, dict)
+                  and audio_row.get("model_ready") is True},
+        "video": {"available": _avail("video"),
+                  "engine": _vv.label_or_empty(
+                      video_row.get("engine_kind"))
+                  if isinstance(video_row, dict) else ""},
+        "text": {"available": _avail("text"),
                  "engine": "deterministic"},
     }
     return {"modalities": modalities,
-            "ready_count": verdict["ready_count"],
-            "total_count": verdict["total_count"],
+            "ready_count": _pv.verdict_count(verdict["ready_count"]),
+            "total_count": _pv.verdict_count(verdict["total_count"]),
             "note": "本机识别不送上云；识别结果请核对（needs_review）。"}

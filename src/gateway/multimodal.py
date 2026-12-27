@@ -18,6 +18,8 @@ from typing import Any, Dict, List
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
 from src.ai.perception import multimodal_status, perceive_many
+from src.common.perception_value import MAX_NOTE_CHARS, error_text
+from src.common.vision_value import filename_or_default, modality_or_none
 
 router = APIRouter(prefix="/v1/multimodal", tags=["multimodal"])
 
@@ -43,20 +45,29 @@ async def multimodal_perceive(
     if not files or len(files) > _MAX_FILES:
         raise HTTPException(status_code=400,
                             detail=f"一次提交 1-{_MAX_FILES} 个文件")
+    if len(note) > MAX_NOTE_CHARS:
+        raise HTTPException(status_code=400,
+                            detail=f"文本说明上限 {MAX_NOTE_CHARS} 字")
     items: List[Dict[str, Any]] = []
     for upload, modality in zip(files, modalities):
-        if modality not in _ALLOWED:
-            raise HTTPException(status_code=400,
-                                detail=f"不支持的模态：{modality}")
+        # Same normalisation as every other perception surface:
+        # " IMAGE " is image, garbage echo is bounded.
+        clean = modality_or_none(modality)
+        if clean not in _ALLOWED:
+            raise HTTPException(
+                status_code=400,
+                detail=f"不支持的模态：{error_text(modality, 64)}")
         data = await upload.read(_MAX_FILE_BYTES + 1)
         if len(data) > _MAX_FILE_BYTES:
             raise HTTPException(status_code=400,
                                 detail="单文件上限 64MB")
-        items.append({"modality": modality, "data": data,
-                      "filename": upload.filename or ""})
+        items.append({"modality": clean, "data": data,
+                      "filename": filename_or_default(
+                          upload.filename, "")})
     if note.strip():
         items.append({"modality": "text", "data": note.strip()})
     try:
         return await asyncio.to_thread(perceive_many, items)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400,
+                            detail=error_text(str(exc))) from exc
