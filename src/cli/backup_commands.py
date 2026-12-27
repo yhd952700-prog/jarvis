@@ -52,6 +52,18 @@ from src.backup.backup_manager import (
     safe_join,
 )
 from src.upgrade.backups import is_protected_state_file
+from src.common.cli_value import (
+    bool_or_raise,
+    command_label,
+    dict_or_raise,
+    enum_or_raise,
+    int_or_raise,
+    namespace_or_raise,
+    optional_text_or_raise,
+    path_text_or_raise,
+    text_list_or_raise,
+    text_or_raise,
+)
 
 
 class CliBackupType(str, Enum):
@@ -92,6 +104,19 @@ class CliBackupRecord:
     encrypted: bool = False
     compressed: bool = True
     description: str = ""
+
+    def __post_init__(self) -> None:
+        text_or_raise(self.backup_id, "backup_id")
+        enum_or_raise(self.backup_type, "backup_type", CliBackupType)
+        text_list_or_raise(self.sources, "sources")
+        enum_or_raise(self.status, "status", CliBackupStatus)
+        int_or_raise(self.size_bytes, "size_bytes", minimum=0)
+        text_or_raise(self.checksum, "checksum", allow_empty=True)
+        text_or_raise(self.created_at, "created_at")
+        optional_text_or_raise(self.completed_at, "completed_at")
+        bool_or_raise(self.encrypted, "encrypted")
+        bool_or_raise(self.compressed, "compressed")
+        text_or_raise(self.description, "description", allow_empty=True)
 
 
 def _default_data_dir() -> Path:
@@ -318,9 +343,12 @@ class BackupCommandManager:
         source_paths: Optional[Dict[Any, Path]] = None,
         data_dir: Optional[str] = None,
     ) -> None:
-        self._data_dir = Path(data_dir) if data_dir else _default_data_dir()
+        self._data_dir = (
+            Path(path_text_or_raise(data_dir, "data_dir"))
+            if data_dir else _default_data_dir())
         self._backup_dir = (
-            Path(backup_dir) if backup_dir else _default_backup_dir(self._data_dir)
+            Path(path_text_or_raise(backup_dir, "backup_dir"))
+            if backup_dir else _default_backup_dir(self._data_dir)
         )
         self._source_paths = self._normalise_source_paths(source_paths)
         self._manager: Optional[_FileBackupManager] = None
@@ -333,10 +361,16 @@ class BackupCommandManager:
         self, source_paths: Optional[Dict[Any, Path]]
     ) -> Dict[_FileBackupSource, Path]:
         if source_paths:
+            dict_or_raise(source_paths, "source_paths")
             result: Dict[_FileBackupSource, Path] = {}
             for key, value in source_paths.items():
-                source = key if isinstance(key, _FileBackupSource) else _FileBackupSource(key)
-                result[source] = Path(value)
+                if isinstance(key, _FileBackupSource):
+                    source = key
+                else:
+                    source = _FileBackupSource(
+                        text_or_raise(key, "source_paths key"))
+                result[source] = Path(
+                    path_text_or_raise(value, "source_paths value"))
             return result
         return {
             _FileBackupSource.CONFIG: self._data_dir / "config",
@@ -1255,6 +1289,7 @@ def handle_backup_command(
 ) -> int:
     """Dispatch a backup CLI command to the appropriate handler."""
     try:
+        namespace_or_raise(args)
         if args.backup_command == "create":
             result = manager.create_backup(
                 backup_type=args.type,
@@ -1321,7 +1356,7 @@ def handle_backup_command(
                     overwrite=bool(getattr(args, "overwrite", False)),
                 )
         else:
-            print(f"Unknown backup command: {args.backup_command}")
+            print(f"Unknown backup command: {command_label(args.backup_command)}")
             return 1
 
         print(json.dumps(result, indent=2, ensure_ascii=False))

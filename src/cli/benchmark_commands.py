@@ -15,6 +15,17 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
+from src.common.cli_value import (
+    bool_or_raise,
+    command_label,
+    dict_or_raise,
+    enum_or_raise,
+    finite_number_or_raise,
+    namespace_or_raise,
+    optional_text_or_raise,
+    text_or_raise,
+)
+
 # Benchmark judgement (list filtering/order/pagination,
 # compare best/fastest/winner, report aggregation,
 # baseline presence) is the TypeScript core's sole
@@ -96,6 +107,21 @@ class BenchmarkRun:
     completed_at: Optional[str] = None
     baseline: bool = False
     description: str = ""
+
+    def __post_init__(self) -> None:
+        text_or_raise(self.run_id, "run_id")
+        text_or_raise(self.name, "name")
+        enum_or_raise(self.benchmark_type, "benchmark_type", BenchmarkType)
+        enum_or_raise(self.status, "status", BenchmarkStatus)
+        self.duration_ms = finite_number_or_raise(
+            self.duration_ms, "duration_ms", minimum=float("-inf"))
+        self.score = finite_number_or_raise(
+            self.score, "score", minimum=float("-inf"))
+        dict_or_raise(self.metrics, "metrics")
+        optional_text_or_raise(self.started_at, "started_at")
+        optional_text_or_raise(self.completed_at, "completed_at")
+        bool_or_raise(self.baseline, "baseline")
+        text_or_raise(self.description, "description", allow_empty=True)
 
 
 class BenchmarkManager:
@@ -444,6 +470,7 @@ def handle_benchmark_command(
         Exit code (0 for success, 1 for error).
     """
     try:
+        namespace_or_raise(args)
         if args.benchmark_command == "run":
             result = manager.run_benchmark(
                 name=args.name,
@@ -475,10 +502,10 @@ def handle_benchmark_command(
             elif getattr(args, "baseline_command", None) == "set":
                 result = manager.set_baseline(getattr(args, "run_id", ""))
             else:
-                print(f"Unknown baseline command: {getattr(args, 'baseline_command', None)}")
+                print(f"Unknown baseline command: {command_label(getattr(args, 'baseline_command', None))}")
                 return 1
         else:
-            print(f"Unknown benchmark command: {args.benchmark_command}")
+            print(f"Unknown benchmark command: {command_label(args.benchmark_command)}")
             return 1
 
         print(json.dumps(result, indent=2, ensure_ascii=False))

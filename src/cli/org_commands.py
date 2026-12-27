@@ -18,6 +18,16 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 from src.common.env_parse import demo_seed_enabled as _demo_seed_enabled
+from src.common.cli_value import (
+    bool_or_raise,
+    command_label,
+    enum_or_raise,
+    finite_number_or_raise,
+    namespace_or_raise,
+    optional_text_or_raise,
+    text_list_or_raise,
+    text_or_raise,
+)
 
 
 class OrgRole(str, Enum):
@@ -40,6 +50,14 @@ class Team:
     manager_id: Optional[str] = None
     member_ids: List[str] = field(default_factory=list)
 
+    def __post_init__(self) -> None:
+        text_or_raise(self.team_id, "team_id")
+        text_or_raise(self.name, "name")
+        optional_text_or_raise(self.parent_id, "parent_id")
+        text_or_raise(self.description, "description", allow_empty=True)
+        optional_text_or_raise(self.manager_id, "manager_id")
+        text_list_or_raise(self.member_ids, "member_ids")
+
 
 @dataclass
 class Member:
@@ -52,6 +70,17 @@ class Member:
     is_agent: bool = False
     capacity_pct: float = 100.0
     joined_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
+
+    def __post_init__(self) -> None:
+        text_or_raise(self.member_id, "member_id")
+        text_or_raise(self.name, "name")
+        enum_or_raise(self.role, "role", OrgRole)
+        text_or_raise(self.email, "email", allow_empty=True)
+        optional_text_or_raise(self.team_id, "team_id")
+        bool_or_raise(self.is_agent, "is_agent")
+        self.capacity_pct = finite_number_or_raise(
+            self.capacity_pct, "capacity_pct", minimum=float("-inf"))
+        text_or_raise(self.joined_at, "joined_at")
 
 
 # Dual-engine 152A: OrgManager judgement sole authority
@@ -690,6 +719,7 @@ def handle_org_command(
         Exit code (0 for success, 1 for error).
     """
     try:
+        namespace_or_raise(args)
         if args.org_command == "tree":
             result = manager.get_org_tree(root=args.root)
         elif args.org_command == "teams":
@@ -720,7 +750,7 @@ def handle_org_command(
         elif args.org_command == "performance":
             result = manager.get_performance(team_id=args.team)
         else:
-            print(f"Unknown org command: {args.org_command}")
+            print(f"Unknown org command: {command_label(args.org_command)}")
             return 1
 
         print(json.dumps(result, indent=2, ensure_ascii=False))

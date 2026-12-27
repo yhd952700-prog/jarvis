@@ -22,6 +22,19 @@ from datetime import datetime
 from enum import Enum
 from typing import Any
 
+from src.common.cli_value import (
+    command_label,
+    dict_or_raise,
+    enum_or_raise,
+    finite_number_or_raise,
+    int_or_raise,
+    namespace_or_raise,
+    optional_text_or_raise,
+    path_text_or_raise,
+    text_list_or_raise,
+    text_or_raise,
+)
+
 
 class CliMemoryType(str, Enum):
     """Types of memory entries."""
@@ -45,6 +58,19 @@ class CliMemoryEntry:
     last_accessed: str | None = None
     access_count: int = 0
     metadata: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        text_or_raise(self.memory_id, "memory_id")
+        text_or_raise(self.content, "content", allow_empty=True)
+        enum_or_raise(self.memory_type, "memory_type", CliMemoryType)
+        text_or_raise(self.category, "category", allow_empty=True)
+        text_list_or_raise(self.tags, "tags")
+        self.importance = finite_number_or_raise(
+            self.importance, "importance", minimum=float("-inf"))
+        text_or_raise(self.created_at, "created_at")
+        optional_text_or_raise(self.last_accessed, "last_accessed")
+        int_or_raise(self.access_count, "access_count", minimum=0)
+        dict_or_raise(self.metadata, "metadata")
 
 
 class MemoryCommandManager:
@@ -529,8 +555,10 @@ def handle_memory_command(
         Exit code (0 for success, 1 for error).
     """
     try:
+        namespace_or_raise(args)
         if args.memory_command == "add":
-            metadata = json.loads(args.metadata) if args.metadata else None
+            metadata = (json.loads(text_or_raise(args.metadata, "metadata"))
+                        if args.metadata else None)
             result = manager.add_memory(
                 content=args.content,
                 memory_type=args.type,
@@ -573,15 +601,16 @@ def handle_memory_command(
                 category=args.category,
             )
             if getattr(args, "output", None):
-                with open(args.output, "w", encoding="utf-8") as f:
+                output = path_text_or_raise(args.output, "output")
+                with open(output, "w", encoding="utf-8") as f:
                     json.dump(result, f, indent=2, ensure_ascii=False)
-                result = {"status": "exported", "file": args.output, "count": result["count"]}
+                result = {"status": "exported", "file": output, "count": result["count"]}
         elif args.memory_command == "import":
-            with open(args.file, "r", encoding="utf-8") as f:
+            with open(path_text_or_raise(args.file, "file"), "r", encoding="utf-8") as f:
                 data = json.load(f)
             result = manager.import_memory(data)
         else:
-            print(f"Unknown memory command: {args.memory_command}")
+            print(f"Unknown memory command: {command_label(args.memory_command)}")
             return 1
 
         print(json.dumps(result, indent=2, ensure_ascii=False))

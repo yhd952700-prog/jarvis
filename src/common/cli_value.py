@@ -7,6 +7,7 @@ errors, headers or paths, and bare strings never split per character.
 from __future__ import annotations
 
 import math
+import os
 from typing import Any
 from urllib.parse import urlparse
 
@@ -99,4 +100,55 @@ def token_or_raise(value: Any) -> str | None:
     text = text_or_raise(value, "token")
     if any(ch.isspace() for ch in text):
         raise ValueError("token must be a single value")
+    return text
+
+
+def bool_or_raise(value: Any, field: str) -> bool:
+    if not isinstance(value, bool):
+        raise ValueError(f"{field} must be a boolean")
+    return value
+
+
+def text_list_or_raise(value: Any, field: str) -> list[str]:
+    """Bare strings never split per character; items must be text."""
+    if not isinstance(value, list) or len(value) > _MAX_ARGV:
+        raise ValueError(f"{field} must be a list of strings")
+    for item in value:
+        if _clean_text(item, allow_empty=True) is None:
+            raise ValueError(f"{field} must be a list of strings")
+    return value
+
+
+def enum_or_raise(value: Any, field: str, enum_type: type) -> Any:
+    if not isinstance(value, enum_type):
+        raise ValueError(f"{field} must be a {enum_type.__name__}")
+    return value
+
+
+def path_text_or_raise(value: Any, field: str) -> str:
+    """str / PathLike path text; containers never repr-ride into paths."""
+    if isinstance(value, (str, os.PathLike)):
+        try:
+            text = os.fspath(value)
+        except (TypeError, ValueError):
+            text = None
+        if isinstance(text, str) and _clean_text(text) is not None:
+            return text
+    raise ValueError(f"{field} must be a path")
+
+
+def namespace_or_raise(args: Any) -> Any:
+    """Argparse namespace shape; containers fail closed, no repr echo."""
+    if isinstance(args, (dict, list, tuple, set, str, bytes)) or not hasattr(
+        args, "__dict__"
+    ):
+        raise ValueError("args must be a namespace")
+    return args
+
+
+def command_label(value: Any) -> str:
+    """Single-line command label for unknown-command output."""
+    text = _clean_text(value)
+    if text is None or any(ch.isspace() for ch in text):
+        return "<invalid>"
     return text

@@ -32,6 +32,14 @@ from enum import Enum
 from typing import Any
 
 from src.common.env_parse import demo_seed_enabled as _demo_seed_enabled
+from src.common.cli_value import (
+    bool_or_raise,
+    command_label,
+    finite_number_or_raise,
+    namespace_or_raise,
+    optional_text_or_raise,
+    text_or_raise,
+)
 
 
 class CliCostCategory(str, Enum):
@@ -51,6 +59,13 @@ class BudgetAlert:
     triggered: bool = False
     triggered_at: str | None = None
 
+    def __post_init__(self) -> None:
+        text_or_raise(self.name, "name")
+        self.threshold_pct = finite_number_or_raise(
+            self.threshold_pct, "threshold_pct", minimum=float("-inf"))
+        bool_or_raise(self.triggered, "triggered")
+        optional_text_or_raise(self.triggered_at, "triggered_at")
+
 
 @dataclass
 class CliBudget:
@@ -62,6 +77,19 @@ class CliBudget:
     spent: float = 0.0
     alerts: list[BudgetAlert] = field(default_factory=list)
     created_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
+
+    def __post_init__(self) -> None:
+        text_or_raise(self.name, "name")
+        self.amount = finite_number_or_raise(
+            self.amount, "amount", minimum=float("-inf"))
+        text_or_raise(self.period, "period")
+        optional_text_or_raise(self.category, "category")
+        self.spent = finite_number_or_raise(
+            self.spent, "spent", minimum=float("-inf"))
+        if not isinstance(self.alerts, list) or not all(
+                isinstance(a, BudgetAlert) for a in self.alerts):
+            raise ValueError("alerts must be a list of BudgetAlert")
+        text_or_raise(self.created_at, "created_at")
 
 
 def _amount_fact(value: Any) -> dict[str, Any]:
@@ -631,6 +659,7 @@ def handle_cost_command(
         Exit code (0 for success, 1 for error).
     """
     try:
+        namespace_or_raise(args)
         if args.cost_command == "overview":
             result = manager.get_overview()
         elif args.cost_command == "breakdown":
@@ -654,7 +683,7 @@ def handle_cost_command(
                     category=args.category,
                 )
             else:
-                print(f"Unknown budget command: {args.budget_command}")
+                print(f"Unknown budget command: {command_label(args.budget_command)}")
                 return 1
         elif args.cost_command == "alerts":
             if args.alerts_command == "list":
@@ -666,12 +695,12 @@ def handle_cost_command(
                     threshold_pct=args.threshold,
                 )
             else:
-                print(f"Unknown alerts command: {args.alerts_command}")
+                print(f"Unknown alerts command: {command_label(args.alerts_command)}")
                 return 1
         elif args.cost_command == "forecast":
             result = manager.get_forecast(days=args.days)
         else:
-            print(f"Unknown cost command: {args.cost_command}")
+            print(f"Unknown cost command: {command_label(args.cost_command)}")
             return 1
 
         print(json.dumps(result, indent=2, ensure_ascii=False))

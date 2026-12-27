@@ -16,6 +16,16 @@ from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
+from src.common.cli_value import (
+    command_label,
+    dict_or_raise,
+    enum_or_raise,
+    namespace_or_raise,
+    optional_text_or_raise,
+    text_list_or_raise,
+    text_or_raise,
+)
+
 from src.common.env_parse import demo_seed_enabled as _demo_seed_enabled
 
 
@@ -168,6 +178,19 @@ class SolutionTemplate:
     config_schema: Dict[str, Any] = field(default_factory=dict)
     created_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
 
+    def __post_init__(self) -> None:
+        text_or_raise(self.solution_id, "solution_id")
+        text_or_raise(self.name, "name")
+        text_or_raise(self.description, "description", allow_empty=True)
+        text_or_raise(self.category, "category", allow_empty=True)
+        text_or_raise(self.version, "version", allow_empty=True)
+        text_or_raise(self.author, "author", allow_empty=True)
+        text_list_or_raise(self.tags, "tags")
+        text_list_or_raise(self.required_agents, "required_agents")
+        text_list_or_raise(self.required_plugins, "required_plugins")
+        dict_or_raise(self.config_schema, "config_schema")
+        text_or_raise(self.created_at, "created_at")
+
 
 @dataclass
 class SolutionDeployment:
@@ -180,6 +203,16 @@ class SolutionDeployment:
     deployed_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
     last_updated: Optional[str] = None
     metrics: Dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        text_or_raise(self.deployment_id, "deployment_id")
+        text_or_raise(self.solution_id, "solution_id")
+        text_or_raise(self.name, "name")
+        enum_or_raise(self.status, "status", SolutionStatus)
+        dict_or_raise(self.config, "config")
+        text_or_raise(self.deployed_at, "deployed_at")
+        optional_text_or_raise(self.last_updated, "last_updated")
+        dict_or_raise(self.metrics, "metrics")
 
 
 class SolutionManager:
@@ -630,6 +663,7 @@ def handle_solution_command(
         Exit code (0 for success, 1 for error).
     """
     try:
+        namespace_or_raise(args)
         if args.solution_command == "list":
             result = manager.list_solutions(
                 category=args.category,
@@ -640,19 +674,20 @@ def handle_solution_command(
         elif args.solution_command == "info":
             result = manager.get_solution_info(args.solution_id)
         elif args.solution_command == "deploy":
-            config = json.loads(args.config) if args.config else None
+            config = (json.loads(text_or_raise(args.config, "config"))
+                      if args.config else None)
             result = manager.deploy_solution(
                 args.solution_id, name=args.name, config=config
             )
         elif args.solution_command == "status":
             result = manager.get_deployment_status(args.deployment_id)
         elif args.solution_command == "configure":
-            config = json.loads(args.config)
+            config = json.loads(text_or_raise(args.config, "config"))
             result = manager.configure_solution(args.deployment_id, config)
         elif args.solution_command == "metrics":
             result = manager.get_solution_metrics(args.deployment_id)
         else:
-            print(f"Unknown solution command: {args.solution_command}")
+            print(f"Unknown solution command: {command_label(args.solution_command)}")
             return 1
 
         print(json.dumps(result, indent=2, ensure_ascii=False))
