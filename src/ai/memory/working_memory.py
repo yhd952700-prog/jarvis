@@ -39,6 +39,8 @@ from typing import Any, Dict, List, Optional
 import time
 import uuid
 
+from src.common.capacity_value import capacity_or_none
+
 
 class MemoryPriority(str, Enum):
     """Priority levels for working memory items."""
@@ -143,9 +145,24 @@ class WorkingMemory:
         decay_interval_ms: float = 30000,  # Decay every 30 seconds
         min_activation: float = 0.1,       # Drop below this = removed
     ):
-        self.capacity = capacity
-        self.decay_interval_ms = decay_interval_ms
-        self.min_activation = min_activation
+        # Capacity judgement (capacity-check): garbage
+        # capacity/decay/threshold stored raw and a
+        # container capacity rode into tool output.
+        from src.common.capacity_value import (
+            activation_or_none,
+            capacity_or_none,
+            decay_or_none,
+        )
+
+        judged_capacity = capacity_or_none(capacity)
+        judged_decay = decay_or_none(decay_interval_ms)
+        judged_min = activation_or_none(min_activation)
+        if judged_capacity is None or judged_decay is None \
+                or judged_min is None:
+            raise ValueError("working memory capacity shape invalid")
+        self.capacity = judged_capacity
+        self.decay_interval_ms = judged_decay
+        self.min_activation = judged_min
 
         self._items: Dict[str, WorkingMemoryItem] = {}
         self._last_decay: float = time.time()
@@ -632,7 +649,7 @@ class WorkingMemory:
             _raise_refusal(verdict, "stats")
         return {
             "item_count": int(verdict["item_count"]),
-            "capacity": self.capacity,
+            "capacity": capacity_or_none(self.capacity) or 0,
             "is_full": bool(verdict["is_full"]),
             "utilization": float(verdict["utilization"]),
             "avg_activation": float(verdict["avg_activation"]),

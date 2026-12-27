@@ -817,7 +817,7 @@ class MemoryTool(BaseTool):
                 "operation": "list",
                 "items": items,
                 "count": len(items),
-                "total_capacity": self._memory.capacity,
+                "total_capacity": __import__("src.common.capacity_value", fromlist=["capacity_or_none"]).capacity_or_none(getattr(self._memory, "capacity", None)) or 0,
             }
 
         if action == "remove":
