@@ -130,13 +130,21 @@ class AuditPolicyEntry:
             ok_hash, judged_hash = True, ""
         else:
             ok_hash, judged_hash = optional_token_or_none(self.hash, 256)
+        # hash_alg/canon_version judged too (policy-check-d): a
+        # container alg crashed compute_hash unhashable, a
+        # container/oversized canon rode the chain verbatim.
+        judged_alg = token_or_none(self.hash_alg, 64)
+        judged_canon = token_or_none(self.canon_version, 64)
         if judged_type is None or judged_id is None \
                 or judged_principal is None or judged_scope is None \
                 or judged_result is None or judged_reason is None \
                 or judged_corr is None or judged_metadata is None \
                 or not ok_perm or not ok_prev or not ok_hash \
+                or judged_alg not in _CHAIN_HASH_ALGORITHMS \
+                or judged_canon is None \
                 or not isinstance(self.timestamp, datetime):
             raise ValueError("audit entry shape invalid")
+        self.hash_alg, self.canon_version = judged_alg, judged_canon
         self.event_type, self.id = judged_type, judged_id
         self.principal_id, self.scope = judged_principal, judged_scope
         self.result, self.reason = judged_result, judged_reason
@@ -171,12 +179,12 @@ class AuditPolicyEntry:
         chain_string = json.dumps(chain_data, sort_keys=True, separators=(",", ":"))
         # P0-8c: dispatch on the entry's DECLARED algorithm. An unknown
         # declaration fails closed (raises) -- never a silent sha256 fallback.
-        fn = _CHAIN_HASH_ALGORITHMS.get(self.hash_alg)
+        fn = (_CHAIN_HASH_ALGORITHMS.get(self.hash_alg)
+              if isinstance(self.hash_alg, str) else None)
         if fn is None:
-            raise ValueError(
-                f"unknown hash algorithm {self.hash_alg!r}; this build can "
-                f"verify {sorted(_CHAIN_HASH_ALGORITHMS)}"
-            )
+            # Never echo the declared alg (policy-check-d): a
+            # tampered container/secret value stays out of errors.
+            raise ValueError("unknown hash algorithm")
         return fn(chain_string.encode("utf-8"))
 
     def set_hash(self) -> None:

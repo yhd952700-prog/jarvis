@@ -735,9 +735,10 @@ def create_approval(
         # 不叠加第二份授权（界面双击、网络重试都不会放大权限）。
         wanted = set(req.actions)
         for existing in list_grants():
-            if str(existing.principal) != principal:
+            if text_or_empty(getattr(existing, "principal", None)) != principal:
                 continue
-            if set(existing.actions) != wanted or str(existing.target) != req.target:
+            if set(str_entries(getattr(existing, "actions", None))) != wanted \
+                    or text_or_empty(getattr(existing, "target", None)) != req.target:
                 continue
             return {
                 "approved": True,
@@ -784,11 +785,18 @@ def _approval_scope(payload) -> tuple[Any, Optional[List[str]], str]:
 
 
 def _approval_read_scope(context, principals, mode) -> Dict[str, Any]:
+    # Judged shapes only (policy-check-d): is_root="false" is not
+    # a root view, a bare-string principals is ONE principal
+    # (never its characters), garbage mode reads "all".
+    judged_mode = single_line_text(mode, 64) or "all"
     return {
-        "mode": mode,
-        "principals": principals if principals is not None else "all",
+        "mode": judged_mode,
+        "principals": (str_entries(principals)
+                       if principals is not None else "all"),
         "root_view": bool(
-            context is not None and context.is_root and mode == "subtree"
+            context is not None
+            and true_bool(getattr(context, "is_root", None))
+            and judged_mode == "subtree"
         ),
     }
 
@@ -806,8 +814,9 @@ def list_approvals(
         include_expired=include_expired, include_revoked=include_revoked
     )
     if principals is not None:
-        visible = set(principals)
-        grants = [g for g in grants if str(g.principal) in visible]
+        visible = set(str_entries(principals))
+        grants = [g for g in grants
+                  if text_or_empty(getattr(g, "principal", None)) in visible]
     return {
         "count": len(grants),
         "grants": [g.to_dict() for g in grants],
@@ -1045,7 +1054,8 @@ def get_approval(
             status_code=404,
             detail="没有找到这条授权，可能已经撤销。请刷新审批列表后重试。",
         )
-    if principals is not None and str(grant.principal) not in set(principals):
+    if principals is not None and text_or_empty(
+            getattr(grant, "principal", None)) not in set(str_entries(principals)):
         # 存在但不在你的子树里 —— 与"不存在"同一个 404，不泄露存在性。
         raise HTTPException(
             status_code=404,
@@ -1072,7 +1082,8 @@ def revoke_approval(
     _, principals, _mode = _approval_scope(payload)
     grant = get_grant(grant_id)
     if grant is not None and principals is not None:
-        if str(grant.principal) not in set(principals):
+        if text_or_empty(getattr(grant, "principal", None)) \
+                not in set(str_entries(principals)):
             raise HTTPException(
                 status_code=404,
                 detail="这条授权不存在或已经撤销，本次操作没有完成。"
@@ -1154,7 +1165,10 @@ def set_authority_mode(
         # （与 auth._account_is_root 同口径）。
         from .auth import _account_is_root
 
-        if not bool(_account_is_root(principal).get("is_root")):
+        # Judged flag only (policy-check-d): is_root="false" or a
+        # garbage account verdict is never the Owner.
+        if not true_bool(mapping_or_empty(
+                _account_is_root(principal)).get("is_root")):
             raise HTTPException(
                 status_code=403,
                 detail={

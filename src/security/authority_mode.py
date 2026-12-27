@@ -66,8 +66,13 @@ _snapshot_source: str = "default"
 
 
 def parse_mode(value: str | None) -> str:
-    """把任意输入归一化为合法模式；非法/空值 → ``standard``（fail-safe）。"""
-    text = (value or "").strip().lower()
+    """把任意输入归一化为合法模式；非法/空值 → ``standard``（fail-safe）。
+
+    Judged shapes only (policy-check-d): a container mode reads
+    standard, never crashes on .strip and never reprs."""
+    if not isinstance(value, str):
+        return MODE_STANDARD
+    text = value.strip().lower()
     return text if text in _VALID_MODES else MODE_STANDARD
 
 
@@ -91,7 +96,7 @@ def stored_mode() -> str:
         return MODE_STANDARD
     if not isinstance(payload, dict):
         return MODE_STANDARD
-    return parse_mode(str(payload.get("mode") or ""))
+    return parse_mode(payload.get("mode"))
 
 
 def set_stored_mode(mode: str, *, updated_by: str = "") -> dict[str, Any]:
@@ -104,17 +109,16 @@ def set_stored_mode(mode: str, *, updated_by: str = "") -> dict[str, Any]:
 
     target = parse_mode(mode)
     path = _settings_path()
+    # Judged rewrite only (policy-check-d): stored garbage keys
+    # (secret-named or oversized) never ride a rewrite, and a
+    # container updated_by never reprs into the settings file.
+    from ..common.policy_value import single_line_text
     payload: dict[str, Any] = {}
-    try:
-        loaded = json.loads(read_text_with_retry(path))
-        if isinstance(loaded, dict):
-            payload = loaded
-    except (FileNotFoundError, OSError, ValueError):
-        payload = {}
     payload["mode"] = target
     payload["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
-    if updated_by:
-        payload["updated_by"] = updated_by
+    judged_by = single_line_text(updated_by, 256)
+    if judged_by:
+        payload["updated_by"] = judged_by
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_text(path, json.dumps(payload, ensure_ascii=False, indent=2))
     return describe()
@@ -180,7 +184,9 @@ def revoke_now(reason: str = "") -> None:
     with _lock:
         _snapshot = MODE_STANDARD
         _snapshot_source = "kill-switch"
-    logger.warning("full authority revoked at runtime (%s)", reason or "no reason given")
+    from ..common.policy_value import single_line_text
+    logger.warning("full authority revoked at runtime (%s)",
+                   single_line_text(reason, 256) or "no reason given")
 
 
 def describe() -> dict[str, Any]:
@@ -191,7 +197,8 @@ def describe() -> dict[str, Any]:
     return {
         "mode": effective,
         "mode_label": "完全授权" if effective == MODE_FULL else "标准",
-        "source": _snapshot_source,
+        "source": _snapshot_source if _snapshot_source in (
+            "env", "file", "default", "kill-switch") else "default",
         "stored_mode": stored_mode(),
         "next_mode": pending,
         "next_source": pending_source,

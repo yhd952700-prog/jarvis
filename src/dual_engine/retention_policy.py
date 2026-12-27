@@ -54,7 +54,6 @@ from .computer import (
     SidecarUnavailableError,
     Transport,
     node_oneshot_transport,
-    require_space_id,
 )
 
 #: Envelope bucket for explicitly unbound calls; mirrors
@@ -84,9 +83,12 @@ class RetentionPolicyRefusalError(RetentionPolicyContractError):
 
 
 def envelope_space_id(space_id: Any) -> str:
-    """Envelope Space for a call: explicit space, else global bucket."""
-    space = str(space_id or "").strip()
-    return space or GLOBAL_SPACE
+    """Envelope Space for a call: explicit space, else global bucket.
+
+    Judged shapes only (policy-check-d): a container/oversized
+    space reads the global bucket, never a repr bucket name."""
+    from src.common.policy_value import judged_policy_space
+    return judged_policy_space(space_id) or GLOBAL_SPACE
 
 
 def build_request(
@@ -94,27 +96,38 @@ def build_request(
     space_id: str,
     params: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Structural contract validation only; semantics are the TS core's."""
-    if method not in METHODS:
+    """Structural contract validation only; semantics are the TS core's.
+
+    Shapes judged by policy_value (policy-check-d): garbage
+    method/params refuse before IPC without echo, secret-named
+    params drop, garbage space reads the global bucket."""
+    from src.common.policy_value import (
+        judged_policy_method, judged_policy_params)
+    judged_method = judged_policy_method(method, METHODS)
+    if judged_method is None:
         raise RetentionPolicyContractError(
-            f"unknown retention policy method: {method}")
+            "unknown retention policy method")
+    judged_params = judged_policy_params(params)
+    if judged_params is None:
+        raise RetentionPolicyContractError(
+            "retention policy params must be a mapping")
     return {
-        "method": method,
-        "space_id": require_space_id(space_id),
-        "params": dict(params or {}),
+        "method": judged_method,
+        "space_id": envelope_space_id(space_id),
+        "params": judged_params,
     }
 
 
 def unwrap_response(response: Mapping[str, Any]) -> Any:
-    if response.get("ok") is True:
+    from src.common.policy_value import policy_error_parts
+    if isinstance(response, Mapping) and response.get("ok") is True:
         return response.get("result")
-    error = response.get("error") or {}
-    name = str(error.get("name") or "Error")
-    message = str(error.get("message") or "retention policy core refused")
-    reason = error.get("reason")
-    if name == "RetentionPolicyCoreError" and isinstance(reason, str) and reason:
-        raise RetentionPolicyRefusalError(reason, message)
-    raise RetentionPolicyContractError(f"{name}: {message}")
+    error = response.get("error") if isinstance(response, Mapping) else None
+    parts = policy_error_parts(error)
+    if parts["name"] == "RetentionPolicyCoreError" and parts["reason"]:
+        raise RetentionPolicyRefusalError(parts["reason"], parts["message"])
+    raise RetentionPolicyContractError(
+        f"{parts['name']}: {parts['message']}")
 
 
 class RetentionPolicyClient:
@@ -134,7 +147,8 @@ class RetentionPolicyClient:
             raise
         except Exception as exc:  # transport boundary: fail closed, typed
             raise SidecarUnavailableError(
-                f"retention policy sidecar unavailable: {exc}") from exc
+                "retention policy sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
         return unwrap_response(response)
 
 
@@ -146,18 +160,23 @@ def sidecar_transport(sidecar: Any) -> Transport:
     decision."""
 
     def transport(request: dict[str, Any]) -> dict[str, Any]:
-        space_id = str(request.get("space_id") or "")
-        if not space_id:
+        from src.common.policy_value import (
+            judged_policy_method, judged_policy_params,
+            policy_error_parts)
+        req = request if isinstance(request, Mapping) else {}
+        space_id = envelope_space_id(req.get("space_id"))
+        method = judged_policy_method(req.get("method"), METHODS)
+        params = judged_policy_params(req.get("params"))
+        if method is None or params is None:
             raise SidecarUnavailableError(
-                "retention policy op has no IPC envelope without a Space"
-            )
+                "retention policy op has no IPC envelope for a garbage request")
         try:
             outcome = sidecar.call(
                 "retention.policy",
                 {
                     "space_id": space_id,
-                    "op": request["method"],
-                    "payload": dict(request.get("params") or {}),
+                    "op": method,
+                    "payload": params,
                 },
                 space_id=space_id,
             )
@@ -165,12 +184,16 @@ def sidecar_transport(sidecar: Any) -> Transport:
             message = str(getattr(exc, "message", exc))
             match = re.match(r"^(\w+)(?:\[([^\]]+)\])?: (.*)$", message, re.S)
             if match and match.group(1) == "RetentionPolicyCoreError":
-                return {"ok": False, "error": {
+                return {"ok": False, "error": policy_error_parts({
                     "name": "RetentionPolicyCoreError",
                     "reason": match.group(2),
-                    "message": match.group(3)}}
+                    "message": match.group(3)})}
             raise SidecarUnavailableError(
-                f"retention policy sidecar unavailable: {message}") from exc
+                "retention policy sidecar unavailable: "
+                f"{type(exc).__name__}") from exc
+        if not isinstance(outcome, Mapping) or "outcome" not in outcome:
+            raise SidecarUnavailableError(
+                "retention policy sidecar unavailable: malformed outcome")
         return {"ok": True, "result": outcome["outcome"]}
 
     return transport

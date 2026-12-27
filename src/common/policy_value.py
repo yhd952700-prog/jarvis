@@ -210,3 +210,35 @@ def pending_seq_or_none(value: Any):
     if seq is None or seq < 0:
         return None
     return seq
+
+
+# --- dual-engine retention policy contract shapes (policy-check-d) ---
+
+def judged_policy_space(value: Any) -> Optional[str]:
+    """Bounded single-token Space id only; garbage reads None.
+
+    Retention callers travel under global_legacy: a container
+    space must never repr (secret fields included) into the
+    envelope bucket name."""
+    from .failure_value import failure_space_or_none
+    return failure_space_or_none(value)
+
+
+def judged_policy_method(value: Any, methods: Any) -> Optional[str]:
+    from .failure_value import failure_method_or_none
+    return failure_method_or_none(value, methods)
+
+
+def judged_policy_params(value: Any) -> Optional[dict]:
+    """Real mapping params, secret-named keys dropped; else None."""
+    from .failure_value import failure_params_or_none
+    return failure_params_or_none(value)
+
+
+def policy_error_parts(error: Any) -> dict:
+    """Judged error envelope parts; garbage reads neutral defaults."""
+    from .failure_value import failure_error_parts
+    parts = failure_error_parts(error)
+    if parts["message"] == "model failure core refused":
+        parts["message"] = "retention policy core refused"
+    return parts
