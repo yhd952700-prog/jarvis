@@ -1,4 +1,4 @@
-"""MCP 预置服务目录（常用服务 6 卡）：后端唯一真源。
+"""MCP 预置服务目录（常用服务 8 卡）：后端唯一真源。
 
 此前 6 卡只活在侧聊固定名 HTML 的前端硬编码里，integration 无此
 目录——前端硬编码与后端注册面两套真相。本模块把目录收回后端：
@@ -133,6 +133,19 @@ PRESETS: List[Dict[str, Any]] = [
         "requires_credential": True,
         "credential_env": GITHUB_TOKEN_ENV,
         "credential_ref": GITHUB_TOKEN_REF,
+    },
+    {
+        "id": "playwright",
+        "name": "playwright",
+        "title": "浏览器操作",
+        "description": "微软官方 Playwright MCP（Apache-2.0），驱动本机浏览器；添加后默认停用。",
+        "transport": "stdio",
+        "command": "npx",
+        "args": ["-y", "@playwright/mcp@latest"],
+        "env": None,
+        "requires_credential": False,
+        "credential_env": "",
+        "credential_ref": "",
     },
 ]
 

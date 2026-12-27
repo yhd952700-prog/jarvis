@@ -1,0 +1,47 @@
+# 连接应用热门开源核查（2026-12-26，Hughes 18:50 PST 问）
+
+问题：连接应用页热门开源代码给到贾维斯了？结论：骨干已给
+（官方接口直连、聊天 16 个、社媒、Activepieces 正式包门控、
+MCP 预设），本批核 Composio / Pipedream / MCP 社区服务器，
+适合的抽，不适合的如实拒，不整仓搬、不假连接。
+
+## Composio：不作核心，可选托管连接待 Hughes 批
+- SDK（ComposioHQ/composio）MIT；但执行平台、工具目录、
+  托管 OAuth、凭证保险库是闭源托管服务，凭证存 Composio 云，
+  无免费自托管（自托管/私有云为 Enterprise）。
+- 收费（2026-08-15 起价目，多源核对）：Hobby 免费
+  100,000 tool calls/月硬停；Pro $29/月含 $29 用量额度，
+  超量 $0.0003/call、trigger $0.003/个；托管 OAuth 应用更贵。
+- 裁定：与贾维斯「凭证进本机保险库、本地优先」冲突，
+  不抽作连接应用核心。若 Hughes 愿把部分账号凭证放其云并
+  接受超量收费，可作可选托管连接器单批接（花钱+凭证决策
+  归 Hughes），未批不接、不预置假入口。
+
+## Pipedream：拒
+- 组件仓为 Pipedream Source Available License，非 OSI 开源，
+  禁竞争性商业/托管用途；平台云端独占、不可自托管。
+- 收费：开发免费，生产 Startup $99/月（年付）或 $150/月，
+  含 100 external users + 10,000 credits，超量 $2/user、
+  $0.012/credit；Workflows 2027-03-31 关停。
+- 裁定：许可证+收费+不可自托管三重不合，拒；不抽组件代码。
+
+## MCP 社区/官方服务器：逐个审，适合抽单件
+- 官方 reference servers（modelcontextprotocol/servers，
+  新代码 Apache-2.0、旧代码 MIT）：已预置 filesystem /
+  memory / fetch / time / sequential-thinking / git / github
+  共 7 件，走既有 store/审批门，添加默认停用。
+- 本批新抽：Microsoft Playwright MCP（@playwright/mcp，
+  Apache-2.0，免费本机运行）入预设 7→8，NOTICE 同轮登记；
+  与既有 Playwright 浏览器引擎同源，不引第二浏览器引擎。
+- GitHub 官方 MCP server（github/github-mcp-server，MIT，
+  免费）：现预设 github 走已归档 reference 包；换官方包
+  需 Docker/二进制形态与令牌面同批核，登记下一批，不假换。
+- Brave Search MCP（@brave/brave-search-mcp-server，MIT）：
+  服务器免费但 API 按量收费（Search $5/1,000 次、每月 $5
+  免费额度、需绑卡），花钱决策归 Hughes，未批不预置。
+- 其余社区服务器：官方 Registry 逐个核许可证+安全+维护后
+  抽单件，社区服务器官方明示 untested、自担风险，不整仓搬。
+
+## 如实未验
+真账号授权（Hughes 本人点击）、Playwright MCP 真启动发现
+工具、CI 终态。预置添加默认停用，启用与授权是机主下一步。
