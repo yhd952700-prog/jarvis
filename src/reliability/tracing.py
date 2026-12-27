@@ -3,7 +3,7 @@
 2026-12-19 全球开源扩展融合分片 B：此前本模块手写第二套 span（结构化日志
 + histogram，无真 span、无父子关系、不进 OTel 导出），与
 ``src.observability.tracing``（OTel 权威）双权威。现删除手写实现：
-``Span``/``Tracer``/``get_tracer`` 公开 API 不变，但每个 span 真创建于
+``TracingSpan``/``Tracer``/``get_tracer`` 公开 API 不变，但每个 span 真创建于
 OTel 权威（``create_span``），真入 current context、真导出；适配层只保留
 既有 ``jarvis_span_duration_seconds`` histogram 与结构化日志语义，不另建
 span 真相。OTel 依赖真缺失时权威层降级 no-op，业务调用不崩。
@@ -47,7 +47,7 @@ def _otel_attributes(attributes: Dict[str, object]) -> Dict[str, object]:
     return out
 
 
-class Span:
+class TracingSpan:
     """一个真 OTel span 的兼容外壳，可作上下文管理器。
 
     ``__enter__`` 返回本对象（既有契约：``span.name``/``span.attributes``）；
@@ -70,7 +70,7 @@ class Span:
         self.otel_span = None
         self._cm = None
 
-    def __enter__(self) -> "Span":
+    def __enter__(self) -> "TracingSpan":
         self.start = time.perf_counter()
         self._cm = _otel.create_span(
             self.name,
@@ -134,8 +134,8 @@ class Tracer:
     def __init__(self, name: str = "jarvis.reliability") -> None:
         self.name = name
 
-    def span(self, name: str, attributes: Optional[Dict[str, object]] = None) -> Span:
-        return Span(self, name, attributes)
+    def span(self, name: str, attributes: Optional[Dict[str, object]] = None) -> TracingSpan:
+        return TracingSpan(self, name, attributes)
 
 
 _TRACER = Tracer()

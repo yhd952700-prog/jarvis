@@ -14,7 +14,7 @@ import time
 import pytest
 
 import src.ai.employee as employee_mod
-from src.ai.employee import AgentPool, Employee, TaskStatus
+from src.ai.employee import AgentPool, Employee, EmployeeTaskStatus
 
 
 class _FastProvider:
@@ -56,7 +56,7 @@ def test_execute_tasks_wave_timeout_marks_failed_and_returns():
     assert time.monotonic() - start < 10
     assert results[task_id]["status"] == "failed"
     assert "timeout" in results[task_id]["error"].lower() or "超时" in results[task_id]["error"]
-    assert emp.tasks[task_id].status == TaskStatus.FAILED
+    assert emp.tasks[task_id].status == EmployeeTaskStatus.FAILED
 
 
 def test_run_workflow_more_tasks_than_agents_progresses():

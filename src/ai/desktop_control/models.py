@@ -42,7 +42,7 @@ class BlockedError(DesktopControlError):
 
 
 @dataclass
-class ActionResult:
+class DesktopActionResult:
     kind: str
     ok: bool
     verified: bool = False

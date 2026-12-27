@@ -55,7 +55,7 @@ class Severity:
     CRITICAL = "critical"
 
 
-class AuditEvent:
+class AuditLogEvent:
     """Standard audit event data model."""
 
     def __init__(self, event_id: str, event_type: str, timestamp: float,
@@ -126,7 +126,7 @@ class AuditEvent:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "AuditEvent":
+    def from_dict(cls, data: Dict[str, Any]) -> "AuditLogEvent":
         """Create from dictionary; garbage shapes raise ValueError."""
         if not isinstance(data, dict):
             raise ValueError("audit event shape invalid")
@@ -148,13 +148,13 @@ class AuditEvent:
 
 # Convenience functions
 def auth_event(event_type: str, user_id: str, success: bool,
-               source: str = "auth_module", **kwargs) -> AuditEvent:
+               source: str = "auth_module", **kwargs) -> AuditLogEvent:
     """Create an authentication/authorization event."""
     if not isinstance(success, bool):
         # success="false" previously read as a successful
         # low-severity event.
         raise ValueError("audit event shape invalid: success must be bool")
-    return AuditEvent(
+    return AuditLogEvent(
         event_id=str(uuid.uuid4()),
         event_type=event_type,
         timestamp=time.time(),
@@ -170,9 +170,9 @@ def auth_event(event_type: str, user_id: str, success: bool,
 
 
 def system_event(event_type: str, source: str, severity: str = "medium",
-                 status: str = "success", **kwargs) -> AuditEvent:
+                 status: str = "success", **kwargs) -> AuditLogEvent:
     """Create a system-level event."""
-    return AuditEvent(
+    return AuditLogEvent(
         event_id=str(uuid.uuid4()),
         event_type=event_type,
         timestamp=time.time(),
@@ -189,9 +189,9 @@ def system_event(event_type: str, source: str, severity: str = "medium",
 
 
 def security_violation_event(event_type: str, user_id: str, detail: str,
-                             **kwargs) -> AuditEvent:
+                             **kwargs) -> AuditLogEvent:
     """Create a security violation event."""
-    return AuditEvent(
+    return AuditLogEvent(
         event_id=str(uuid.uuid4()),
         event_type=event_type,
         timestamp=time.time(),

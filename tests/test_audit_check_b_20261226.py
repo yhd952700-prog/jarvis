@@ -12,14 +12,14 @@ import json
 import pytest
 
 from src.audit.export import export_jsonl
-from src.audit.models import AuditEvent, auth_event
+from src.audit.models import AuditLogEvent, auth_event
 from src.audit.store import LegacyJsonAuditStore
 from src.security.audit_logger import CryptoAuditLogger, CryptoOperation
-from src.security.audit_policy import AuditEventType as PolicyType
+from src.security.audit_policy import AuditPolicyEventType as PolicyType
 from src.security.audit_policy import AuditKernel
 from src.security.audit_trail import (
-    AuditEvent as TrailEvent,
-    AuditEventType,
+    AuditTrailEvent as TrailEvent,
+    AuditTrailEventType,
     AuditSeverity,
     HashChainAuditor,
     InMemoryAuditStore,
@@ -27,7 +27,7 @@ from src.security.audit_trail import (
 
 
 def _legacy(eid="evt-1", **kw):
-    return AuditEvent(eid, "authentication", 1000.0, "src", **kw)
+    return AuditLogEvent(eid, "authentication", 1000.0, "src", **kw)
 
 
 def test_legacy_event_shape_and_success_flag():
@@ -35,15 +35,15 @@ def test_legacy_event_shape_and_success_flag():
         auth_event("authentication", "u1", success="false")
     assert auth_event("authentication", "u1", success=False).status == "failure"
     for bad in (
-        lambda: AuditEvent(["x"], "t", 1.0, "src"),
-        lambda: AuditEvent("e", "t\nforged", 1.0, "src"),
-        lambda: AuditEvent("e", "t", float("nan"), "src"),
-        lambda: AuditEvent("e", "t", "soon", "src"),
-        lambda: AuditEvent("e", "t", 1.0, "src", severity="bogus"),
-        lambda: AuditEvent("e", "t", 1.0, "src", status="ok"),
-        lambda: AuditEvent("e", "t", 1.0, "src", details=["a"]),
-        lambda: AuditEvent.from_dict(["x"]),
-        lambda: AuditEvent.from_dict({"event_id": "e", "details": ["a"]}),
+        lambda: AuditLogEvent(["x"], "t", 1.0, "src"),
+        lambda: AuditLogEvent("e", "t\nforged", 1.0, "src"),
+        lambda: AuditLogEvent("e", "t", float("nan"), "src"),
+        lambda: AuditLogEvent("e", "t", "soon", "src"),
+        lambda: AuditLogEvent("e", "t", 1.0, "src", severity="bogus"),
+        lambda: AuditLogEvent("e", "t", 1.0, "src", status="ok"),
+        lambda: AuditLogEvent("e", "t", 1.0, "src", details=["a"]),
+        lambda: AuditLogEvent.from_dict(["x"]),
+        lambda: AuditLogEvent.from_dict({"event_id": "e", "details": ["a"]}),
     ):
         with pytest.raises(ValueError):
             bad()
@@ -103,7 +103,7 @@ def _trail(eid="e1", **kw):
     base = dict(actor_id="alice", actor_type="user", resource="/admin",
                 ip_address="1.2.3.4", user_agent="UA", status="success")
     base.update(kw)
-    return TrailEvent(eid, AuditEventType.LOGIN, AuditSeverity.LOW,
+    return TrailEvent(eid, AuditTrailEventType.LOGIN, AuditSeverity.LOW,
                       1000.0, **base)
 
 

@@ -15,7 +15,7 @@ Design mirrors the existing planner persistence in
   * An unserializable ``result`` falls back to
     ``{"__unserializable__": str(result)}`` so the dump never raises mid
     restart-recovery.
-  * Enums (``AgentStatus`` / ``TaskStatus``) are stored by their ``.value``
+  * Enums (``AgentStatus`` / ``EmployeeTaskStatus``) are stored by their ``.value``
     string and reconstructed from it.
 
 The store holds a dict of employees keyed by name in one file, so
@@ -45,7 +45,7 @@ from src.common.data_paths import (
     workspace_store_path,
 )
 
-from .employee import Agent, AgentStatus, Employee, Task, TaskStatus
+from .employee import Agent, AgentStatus, Employee, EmployeeTask, EmployeeTaskStatus
 from .providers import BaseProvider
 from src.common.bool_value import parse_bool
 
@@ -426,7 +426,7 @@ class EmployeeStore:
             "current_task": agent.current_task,
         }
 
-    def _serialize_task(self, task: Task) -> Dict[str, Any]:
+    def _serialize_task(self, task: EmployeeTask) -> Dict[str, Any]:
         return {
             "id": task.id,
             "description": task.description,
@@ -538,13 +538,13 @@ class EmployeeStore:
         # Reconstruct tasks.
         emp.tasks = {}
         for td in data.get("tasks", []):
-            task = Task(
+            task = EmployeeTask(
                 id=td["id"],
                 description=td.get("description", ""),
                 task_type=td.get("task_type", "general"),
                 priority=int(td.get("priority", 0)),
                 depends_on=list(td.get("depends_on", []) or []),
-                status=TaskStatus(td["status"]),
+                status=EmployeeTaskStatus(td["status"]),
                 assigned_agent=td.get("assigned_agent"),
                 result=td.get("result"),
                 created_at=td.get("created_at", time.time()),
@@ -552,7 +552,7 @@ class EmployeeStore:
                 completed_at=td.get("completed_at"),
             )
             # ``error`` / ``metadata`` exist on the planner's TaskNode but not on
-            # the Employee Task dataclass; restore them as ad-hoc attributes so
+            # the Employee EmployeeTask dataclass; restore them as ad-hoc attributes so
             # the serialized shape round-trips without altering the dataclass.
             task.error = td.get("error")
             task.metadata = td.get("metadata", {}) or {}

@@ -244,12 +244,12 @@ def test_goal_graph_terminal_task_status_cannot_regress(tmp_path):
     完成的任务回退成 PENDING。终态单调合并必须拦住这条路，同时仍允许
     PENDING → COMPLETED 的正常推进。
     """
-    from src.ai.goal_task_graph import TaskStatus
+    from src.ai.goal_task_graph import GraphTaskStatus
 
     path = os.path.join(str(tmp_path), "planner_state.json")
 
     completed = TaskNode(id="task-1", description="first")
-    completed.status = TaskStatus.COMPLETED
+    completed.status = GraphTaskStatus.COMPLETED
     _graph(tasks=[completed]).save_state(path)
 
     stale = TaskNode(id="task-1", description="first")  # 默认 PENDING

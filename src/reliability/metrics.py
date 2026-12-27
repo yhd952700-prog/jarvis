@@ -60,7 +60,7 @@ def _finite_number(value, what: str) -> float:
     return number
 
 
-class Metric:
+class ReliabilityMetric:
     """既有 API 外壳基类；真指标对象在 ``self._metric``（prometheus_client）。"""
 
     _TYPE = "untyped"
@@ -100,7 +100,7 @@ class Metric:
         return text.splitlines()
 
 
-class Counter(Metric):
+class Counter(ReliabilityMetric):
     """Monotonic counter（只增；set 只许单调绝对值同步）。"""
 
     _TYPE = "counter"
@@ -131,7 +131,7 @@ class Counter(Metric):
         return self._sample_named(sample_name)
 
 
-class Gauge(Metric):
+class Gauge(ReliabilityMetric):
     """Gauge（可增可减；非有限值 fail-closed 不污染）。"""
 
     _TYPE = "gauge"
@@ -154,7 +154,7 @@ class Gauge(Metric):
         return self._sample_named(self.name)
 
 
-class Histogram(Metric):
+class Histogram(ReliabilityMetric):
     """Histogram（桶计数/累计/暴露全归 prometheus_client）。"""
 
     _TYPE = "histogram"
@@ -196,10 +196,10 @@ class MetricRegistry:
     """Thread-safe registry of named metrics（去重/类型冲突语义不变）。"""
 
     def __init__(self) -> None:
-        self._metrics: Dict[str, Metric] = {}
+        self._metrics: Dict[str, ReliabilityMetric] = {}
         self._lock = threading.Lock()
 
-    def register(self, metric: Metric) -> Metric:
+    def register(self, metric: ReliabilityMetric) -> ReliabilityMetric:
         with self._lock:
             existing = self._metrics.get(metric.name)
             if existing is not None:
@@ -212,7 +212,7 @@ class MetricRegistry:
             self._metrics[metric.name] = metric
             return metric
 
-    def get(self, name: str) -> Optional[Metric]:
+    def get(self, name: str) -> Optional[ReliabilityMetric]:
         with self._lock:
             return self._metrics.get(name)
 

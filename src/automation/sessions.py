@@ -16,7 +16,7 @@ from .confirm import SqliteConfirmationBroker
 from .contracts import (
     ActionCapability,
     ActionRequest,
-    ActionResult,
+    AutomationActionResult,
     AutomationError,
     ConfirmationTicket,
     Observation,
@@ -95,7 +95,7 @@ class AutomationSession:
         self._frozen = False
         self._lock = threading.RLock()
         # 已执行步骤 → (计划, 结果)，仅用于回滚校验。
-        self._executed: Dict[int, Tuple[ActionRequest, ActionResult]] = {}
+        self._executed: Dict[int, Tuple[ActionRequest, AutomationActionResult]] = {}
         self._rolled_back: set = set()
 
     # ---------------------------------------------------------------- 状态
@@ -246,7 +246,7 @@ class AutomationSession:
         return self._capability(plan).to_dict()
 
     # ---------------------------------------------------------------- 执行
-    def execute(self, plan: ActionRequest, ticket: ConfirmationTicket) -> ActionResult:
+    def execute(self, plan: ActionRequest, ticket: ConfirmationTicket) -> AutomationActionResult:
         self._validate_plan(plan)
         with self._lock:
             if plan.session_id != self.session_id:
@@ -298,13 +298,13 @@ class AutomationSession:
             try:
                 result = self.backend.execute(plan)
             except Exception as exc:  # noqa: BLE001 - honest failure
-                result = ActionResult(
+                result = AutomationActionResult(
                     status="failed", action=plan.action, ok=False,
                     error=f"backend_exception:{type(exc).__name__}")
-            if not isinstance(result, ActionResult):
+            if not isinstance(result, AutomationActionResult):
                 # Garbage backend result (ok="false", None, a string)
                 # is unconfirmed, never bool()-read as success.
-                result = ActionResult(
+                result = AutomationActionResult(
                     status="failed", action=plan.action, ok=False,
                     error="invalid_backend_result")
             if result.ok is True:
@@ -340,7 +340,7 @@ class AutomationSession:
                 result.detail["irreversible_reason"] = capability.reason
             return result
 
-    def verify(self, plan: ActionRequest, result: ActionResult) -> bool:
+    def verify(self, plan: ActionRequest, result: AutomationActionResult) -> bool:
         """执行后校验：结果必须成功且焦点符合预期。"""
 
         # Only a true True is success: "false"/1 from a garbage
@@ -360,7 +360,7 @@ class AutomationSession:
     def request_rollback_confirmation(
         self,
         plan: ActionRequest,
-        result: ActionResult,
+        result: AutomationActionResult,
         *,
         preview: Optional[str] = None,
         ttl_seconds: float = 30.0,
@@ -389,9 +389,9 @@ class AutomationSession:
     def rollback(
         self,
         plan: ActionRequest,
-        result: ActionResult,
+        result: AutomationActionResult,
         ticket: ConfirmationTicket,
-    ) -> ActionResult:
+    ) -> AutomationActionResult:
         """执行回滚。失败时如实在 ``detail`` 报"回滚未完成"，绝不吞掉。"""
 
         with self._lock:
@@ -491,7 +491,7 @@ class AutomationSession:
                 )
 
             self._rolled_back.add(plan.step_no)
-            return ActionResult(
+            return AutomationActionResult(
                 status="executed",
                 action=rollback_plan.action,
                 ok=True,
@@ -531,7 +531,7 @@ class AutomationSession:
     def _rollback_plan(
         self,
         plan: ActionRequest,
-        result: ActionResult,
+        result: AutomationActionResult,
     ) -> ActionRequest:
         """校验回滚前置条件，返回用于票据绑定的回滚请求。"""
 
@@ -580,7 +580,7 @@ class AutomationSession:
         plan: ActionRequest,
         reason: str,
         message: str,
-    ) -> ActionResult:
+    ) -> AutomationActionResult:
         self.audit.record_action(
             principal=self.principal,
             session_id=self.session_id,
@@ -595,7 +595,7 @@ class AutomationSession:
             stage="rollback_intent",
             error=reason,
         )
-        return ActionResult(
+        return AutomationActionResult(
             status="rejected",
             action=f"rollback:{plan.action}",
             ok=False,
@@ -615,8 +615,8 @@ class AutomationSession:
         reason: str,
         message: str,
         observation: Optional[Observation] = None,
-    ) -> ActionResult:
-        return ActionResult(
+    ) -> AutomationActionResult:
+        return AutomationActionResult(
             status="failed",
             action=rollback_plan.action,
             ok=False,
@@ -637,7 +637,7 @@ class AutomationSession:
         *,
         message: str = "",
         detail: Optional[Dict[str, object]] = None,
-    ) -> ActionResult:
+    ) -> AutomationActionResult:
         self.audit.record_action(
             principal=self.principal,
             session_id=self.session_id,
@@ -657,7 +657,7 @@ class AutomationSession:
             payload["message"] = message
         if detail:
             payload.update(detail)
-        return ActionResult(
+        return AutomationActionResult(
             status="rejected",
             action=plan.action,
             ok=False,

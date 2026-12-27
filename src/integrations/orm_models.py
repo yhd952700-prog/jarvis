@@ -374,7 +374,7 @@ class AuditLog(Base):
 
 # --- Observability Models ---
 
-class Span(Base):
+class OrmSpan(Base):
     __tablename__ = "spans"
     span_id = Column(String(36), primary_key=True, default=gen_uuid)
     trace_id = Column(String(36), nullable=False, index=True)
@@ -394,7 +394,7 @@ class Span(Base):
     created_at = Column(DateTime, nullable=False, default=utc_now)
 
 
-class Metric(Base):
+class OrmMetric(Base):
     __tablename__ = "metrics"
     id = Column(String(36), primary_key=True, default=gen_uuid)
     name = Column(String(255), nullable=False, unique=True, index=True)
@@ -539,7 +539,7 @@ class OrmGoal(Base):
     updated_at = Column(DateTime, nullable=False, default=utc_now, onupdate=utc_now)
 
 
-class Task(Base):
+class OrmTask(Base):
     __tablename__ = "tasks"
     id = Column(String(36), primary_key=True, default=gen_uuid)
     goal_id = Column(String(36), ForeignKey("goals.id", ondelete="CASCADE"), nullable=False, index=True)
@@ -704,7 +704,7 @@ class Deployment(Base):
     meta_data = Column("metadata", JSON, nullable=False, default="{}")
 
 
-class Budget(Base):
+class OrmBudget(Base):
     __tablename__ = "budgets"
     id = Column(String(36), primary_key=True, default=gen_uuid)
     user_id = Column(String(36), nullable=False, index=True)
@@ -991,13 +991,13 @@ SessionLocal = get_session
 ALL_MODELS = [
     OrmAPIKey, JWTToken, OrmRBACRole, RBACPermission, RBACRolePermission,
     RBACUser, RBACUserRole, AuditLog,
-    Span, Metric, OrmAlert,
+    OrmSpan, OrmMetric, OrmAlert,
     OrmPlugin, PluginVersion, SandboxExecution, OrmSandboxResult,
     PluginDependency, PluginConflict,
-    OrmGoal, Task, WorkflowExecution,
+    OrmGoal, OrmTask, WorkflowExecution,
     OrmMemoryItem, OrmStorageEntry, DeploymentConfig, DeploymentRelease,
     AIModel, CostTracking, DeviceAdapter, ConfigSnapshot,
-    Deployment, Budget,
+    Deployment, OrmBudget,
     # Tables defined by migrations 003-005
     PluginCategory, PluginConfiguration, WorkflowDefinition, WorkflowExecutionLog,
     AgentSession, AgentTaskQueue, WorkflowStepExecution, AgentCapability,
@@ -1029,8 +1029,8 @@ __all__ = [
     "RBACUser",
     "RBACUserRole",
     "AuditLog",
-    "Span",
-    "Metric",
+    "OrmSpan",
+    "OrmMetric",
     "OrmAlert",
     "OrmPlugin",
     "PluginVersion",
@@ -1039,7 +1039,7 @@ __all__ = [
     "PluginDependency",
     "PluginConflict",
     "OrmGoal",
-    "Task",
+    "OrmTask",
     "WorkflowExecution",
     "OrmMemoryItem",
     "OrmStorageEntry",
@@ -1050,7 +1050,7 @@ __all__ = [
     "DeviceAdapter",
     "ConfigSnapshot",
     "Deployment",
-    "Budget",
+    "OrmBudget",
     # Tables defined by migrations 003-005
     "PluginCategory", "PluginConfiguration", "WorkflowDefinition", "WorkflowExecutionLog",
     "AgentSession", "AgentTaskQueue", "WorkflowStepExecution", "AgentCapability",

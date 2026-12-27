@@ -23,8 +23,8 @@ import logging
 
 from src.integrations.orm_models import (
     BaseModel, get_session, AIModel, OrmAPIKey, RBACUser, OrmRBACRole, RBACPermission,
-    RBACUserRole, RBACRolePermission, OrmPlugin, OrmGoal, Task, Span,
-    OrmMemoryItem, Metric, AuditLog,
+    RBACUserRole, RBACRolePermission, OrmPlugin, OrmGoal, OrmTask, OrmSpan,
+    OrmMemoryItem, OrmMetric, AuditLog,
 )
 
 logger = logging.getLogger(__name__)
@@ -311,15 +311,15 @@ class StorageManager:
         )
         return self._session.execute(stmt).scalar_one_or_none()
 
-    # --- OrmGoal/Task Management ---
+    # --- OrmGoal/OrmTask Management ---
 
     @property
     def goals(self) -> OrmRepository[OrmGoal]:
         return self.get_repository(OrmGoal)
 
     @property
-    def tasks(self) -> OrmRepository[Task]:
-        return self.get_repository(Task)
+    def tasks(self) -> OrmRepository[OrmTask]:
+        return self.get_repository(OrmTask)
 
     def get_user_goals(self, user_id: str) -> List[OrmGoal]:
         """Get all goals for a user."""
@@ -329,22 +329,22 @@ class StorageManager:
     # --- Observability ---
 
     @property
-    def spans(self) -> OrmRepository[Span]:
-        return self.get_repository(Span)
+    def spans(self) -> OrmRepository[OrmSpan]:
+        return self.get_repository(OrmSpan)
 
     @property
-    def metrics(self) -> OrmRepository[Metric]:
-        return self.get_repository(Metric)
+    def metrics(self) -> OrmRepository[OrmMetric]:
+        return self.get_repository(OrmMetric)
 
     @property
     def audit_logs(self) -> OrmRepository[AuditLog]:
         return self.get_repository(AuditLog)
 
-    def list_recent_spans(self, limit: int = 100) -> List[Span]:
+    def list_recent_spans(self, limit: int = 100) -> List[OrmSpan]:
         """Get recent spans ordered by start time."""
         stmt = (
-            select(Span)
-            .order_by(desc(Span.start_time))
+            select(OrmSpan)
+            .order_by(desc(OrmSpan.start_time))
             .limit(limit)
         )
         return self._session.execute(stmt).scalars().all()

@@ -26,7 +26,7 @@ from typing import Any, Callable, Dict, Optional
 from src.computer import guard
 from src.common.owner_value import owner_actor_or_empty, owner_flag
 from .backend import BrowserBackend, DesktopBackend
-from .models import (RECORD_KINDS, ActionResult, DesktopAuditEntry, BlockedError,
+from .models import (RECORD_KINDS, DesktopActionResult, DesktopAuditEntry, BlockedError,
                      DesktopPausedError, LockBusyError,
                      VerificationFailedError, make_record_event)
 
@@ -199,7 +199,7 @@ class DesktopController:
     def _done(self, kind, params, detail=None):
         self._log(kind, params, True, True)
         self._emit(kind, params)
-        return ActionResult(kind=kind, ok=True, verified=True, detail=detail or {})
+        return DesktopActionResult(kind=kind, ok=True, verified=True, detail=detail or {})
 
     # ---- backend identity (H1: UI must know real vs fake, never guess) ----
     @property
@@ -233,7 +233,7 @@ class DesktopController:
         return bytes(data or b"")
 
     # ---- desktop actions ----
-    def capture_screenshot(self) -> ActionResult:
+    def capture_screenshot(self) -> DesktopActionResult:
         self._gate("wait", {})  # screenshot is read-only; gated only by pause
         data = self._desktop.screenshot()
         digest = hashlib.sha256(data).hexdigest()
@@ -241,7 +241,7 @@ class DesktopController:
         self._observation = {"epoch": self._observation_epoch,
                              "sha256": digest,
                              "issued_at": self._clock()}
-        # 371 retest: a screenshot used to return ActionResult(kind="wait")
+        # 371 retest: a screenshot used to return DesktopActionResult(kind="wait")
         # without logging anything, so the session audit trail had no
         # record of the read. Log it as its own kind via _done. The
         # returned epoch+sha256 is the observation token a later

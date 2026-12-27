@@ -14,13 +14,13 @@ from src.integrations.orm_models import (
     Base, get_engine, get_session, ALL_MODELS, gen_uuid,
     OrmAPIKey, JWTToken, OrmRBACRole, RBACPermission,
     RBACUser, RBACRolePermission, RBACUserRole,
-    AuditLog, Span, Metric, OrmAlert,
+    AuditLog, OrmSpan, OrmMetric, OrmAlert,
     OrmPlugin, PluginVersion, SandboxExecution, OrmSandboxResult,
     PluginDependency, PluginConflict,
-    OrmGoal, Task, WorkflowExecution,
+    OrmGoal, OrmTask, WorkflowExecution,
     OrmMemoryItem, OrmStorageEntry, DeploymentConfig, DeploymentRelease,
     AIModel, CostTracking, DeviceAdapter, ConfigSnapshot,
-    Deployment, Budget,
+    Deployment, OrmBudget,
 )
 from src.integrations.storage import get_storage, StorageManager, OrmRepository, reset_storage
 
@@ -115,8 +115,8 @@ class TestModelsImport:
         assert "priority" in OrmGoal.__table__.columns
         assert "status" in OrmGoal.__table__.columns
 
-        assert "trace_id" in Span.__table__.columns
-        assert "name" in Span.__table__.columns
+        assert "trace_id" in OrmSpan.__table__.columns
+        assert "name" in OrmSpan.__table__.columns
 
 
 class TestUUIDGenerator:
@@ -358,7 +358,7 @@ class TestCRUDOperations:
         assert retrieved.name == "test-plugin"
 
     def test_goal_and_task_crud(self, storage):
-        """OrmGoal and Task CRUD with FK relationship."""
+        """OrmGoal and OrmTask CRUD with FK relationship."""
         goal = storage.goals.create(
             description="Test goal", priority="high", status="pending"
         )
@@ -389,7 +389,7 @@ class TestCRUDOperations:
         assert retrieved.event_type == "test_event"
 
     def test_metric_crud(self, storage):
-        """Metric CRUD."""
+        """OrmMetric CRUD."""
         metric = storage.metrics.create(
             name="test_metric", description="A test metric",
             unit="count", kind="gauge",
@@ -398,8 +398,8 @@ class TestCRUDOperations:
         assert retrieved.name == "test_metric"
 
     def test_span_crud(self, storage):
-        """Span (tracing) CRUD."""
-        span = storage.spans.repository = storage.get_repository(Span)
+        """OrmSpan (tracing) CRUD."""
+        span = storage.spans.repository = storage.get_repository(OrmSpan)
         entry = span.create(
             trace_id="trace-123", name="test_span", kind="internal",
             start_time="1000", end_time="2000",

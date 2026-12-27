@@ -11,7 +11,7 @@ import time
 
 import pytest
 
-from src.ai.goal_task_graph import GoalDefinition, GoalTaskGraph, TaskNode, TaskStatus
+from src.ai.goal_task_graph import GoalDefinition, GoalTaskGraph, TaskNode, GraphTaskStatus
 from src.ai.orchestration import (
     MemberCapReached,
     TeamOrchestrator,
@@ -77,12 +77,12 @@ def test_engine_timeout_fails_task_and_discards_late_result():
     assert elapsed < 2.5, "整图不许陪等超时任务（3 秒的活、0.5 秒收尾）"
     assert out["status"] == "failed"
     task = graph.tasks["task_1"]
-    assert task.status == TaskStatus.FAILED
+    assert task.status == GraphTaskStatus.FAILED
     assert "超时" in (task.error or "")
     # 等迟到线程真正跑完，再断言它的结果被丢弃、状态没被改写
     assert worker_done.wait(timeout=10), "迟到线程应已自然结束"
     time.sleep(0.2)
-    assert task.status == TaskStatus.FAILED
+    assert task.status == GraphTaskStatus.FAILED
     assert task.result is None
     assert "超时" in (task.error or "")
 

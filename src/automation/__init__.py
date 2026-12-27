@@ -10,7 +10,7 @@ from .confirm import SqliteConfirmationBroker
 from .contracts import (
     ActionCapability,
     ActionRequest,
-    ActionResult,
+    AutomationActionResult,
     AutomationBackend,
     AutomationError,
     BackendKind,
@@ -47,7 +47,7 @@ __all__ = [
     "ActionCapability",
     "ActionRequest",
     "ActionRule",
-    "ActionResult",
+    "AutomationActionResult",
     "AuditReplay",
     "AutomationAudit",
     "AutomationAuditError",

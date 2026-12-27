@@ -14,7 +14,7 @@ path so the frozen HC-01 evidence is never touched.
 
 import os
 
-from src.ai.employee import AgentStatus, Employee, TaskStatus
+from src.ai.employee import AgentStatus, Employee, EmployeeTaskStatus
 from src.ai.employee_store import EmployeeStore
 
 
@@ -29,7 +29,7 @@ def _build_employee_with_history(store: EmployeeStore) -> Employee:
     # Add + complete a real task so task-status + completion counters persist.
     task_id = emp.add_task("write the quarterly report", task_type="file_write", priority=1)
     task = emp.tasks[task_id]
-    task.status = TaskStatus.COMPLETED
+    task.status = EmployeeTaskStatus.COMPLETED
     task.assigned_agent = emp.agents["durab-alice-a0"].id
     task.completed_at = task.created_at + 1.0
     emp.completed_tasks.append(task_id)
@@ -60,7 +60,7 @@ def test_employee_persists_across_restart(tmp_path):
     assert reloaded.agents["durab-alice-a0"].status == AgentStatus.IDLE
     # Task survives with the right terminal status + assignment.
     assert "task_0" in reloaded.tasks
-    assert reloaded.tasks["task_0"].status == TaskStatus.COMPLETED
+    assert reloaded.tasks["task_0"].status == EmployeeTaskStatus.COMPLETED
     assert reloaded.tasks["task_0"].assigned_agent == "durab-alice-a0"
     # Aggregate counters survive.
     assert reloaded.completed_tasks == ["task_0"]

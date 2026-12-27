@@ -18,7 +18,7 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 from src.security.audit_logger import CryptoAuditLogger, CryptoOperation  # noqa: E402
-from src.security.audit_policy import AuditKernel, AuditEventType  # noqa: E402
+from src.security.audit_policy import AuditKernel, AuditPolicyEventType  # noqa: E402
 from src.security.persistence_health import (  # noqa: E402
     PersistenceHealth,
     resolve_persistence_health,
@@ -99,7 +99,7 @@ def test_hwm_file_is_counter_only_and_fail_open(tmp_path) -> None:
 # ---------------------------------------------------------------------------
 def test_audit_kernel_ring_eviction_counts_dropped() -> None:
     kernel = AuditKernel(hwm_path=None)
-    etype = next(iter(AuditEventType))
+    etype = next(iter(AuditPolicyEventType))
     for _ in range(10001):
         kernel.log(etype, "p", result="ok")
     assert kernel.dropped_count == 1
@@ -109,7 +109,7 @@ def test_audit_kernel_ring_eviction_counts_dropped() -> None:
 def test_audit_kernel_high_water_mark_survives_restart(tmp_path) -> None:
     hwm = str(tmp_path / "ak_hwm.json")
     k1 = AuditKernel(hwm_path=hwm)
-    etype = next(iter(AuditEventType))
+    etype = next(iter(AuditPolicyEventType))
     for _ in range(12):
         k1.log(etype, "p", result="ok")
     assert k1.high_water_mark == 12
@@ -222,7 +222,7 @@ class TestRestartDoesNotFalselyAlert:
 
     def test_rewriting_the_same_entries_after_restart_is_healthy(self, tmp_path):
         hwm = tmp_path / "hwm.json"
-        etype = AuditEventType.ACCESS_DECISION
+        etype = AuditPolicyEventType.ACCESS_DECISION
 
         first = AuditKernel(hwm_path=str(hwm))
         for _ in range(5):
@@ -247,7 +247,7 @@ class TestRestartDoesNotFalselyAlert:
         hwm = tmp_path / "hwm.json"
         first = AuditKernel(hwm_path=str(hwm))
         for _ in range(5):
-            first.log(AuditEventType.ACCESS_DECISION, "p", result="ok")
+            first.log(AuditPolicyEventType.ACCESS_DECISION, "p", result="ok")
 
         second = AuditKernel(hwm_path=str(hwm))
         assert second.persistence_health() is PersistenceHealth.DESTROYED
@@ -257,7 +257,7 @@ class TestRestartDoesNotFalselyAlert:
         inside this process is still TRUNCATED."""
         kernel = AuditKernel(hwm_path=str(tmp_path / "hwm.json"))
         for _ in range(10):
-            kernel.log(AuditEventType.ACCESS_DECISION, "p", result="ok")
+            kernel.log(AuditPolicyEventType.ACCESS_DECISION, "p", result="ok")
         # Simulate a removal that does NOT go through the ring's eviction path.
         kernel._entries.popleft()
         assert kernel.persistence_health() is PersistenceHealth.TRUNCATED
@@ -342,7 +342,7 @@ class TestAuditKernelPersistenceHealth:
     def test_healthy_kernel_is_not_an_alert(self) -> None:
         """CONTROL."""
         kernel = AuditKernel(hwm_path=None)
-        etype = next(iter(AuditEventType))
+        etype = next(iter(AuditPolicyEventType))
         for _ in range(4):
             kernel.log(etype, "p", result="ok")
         assert kernel.persistence_health() is PersistenceHealth.EXPECTED_EVICTION
@@ -350,7 +350,7 @@ class TestAuditKernelPersistenceHealth:
     def test_eviction_is_accounted(self) -> None:
         """CONTROL."""
         kernel = AuditKernel(hwm_path=None)
-        etype = next(iter(AuditEventType))
+        etype = next(iter(AuditPolicyEventType))
         for _ in range(10001):
             kernel.log(etype, "p", result="ok")
         assert kernel.dropped_count == 1
@@ -358,7 +358,7 @@ class TestAuditKernelPersistenceHealth:
 
     def test_silent_removal_is_truncated(self) -> None:
         kernel = AuditKernel(hwm_path=None)
-        etype = next(iter(AuditEventType))
+        etype = next(iter(AuditPolicyEventType))
         for _ in range(5):
             kernel.log(etype, "p", result="ok")
         kernel._entries.popleft()
@@ -366,7 +366,7 @@ class TestAuditKernelPersistenceHealth:
 
     def test_stats_carries_the_verdict(self) -> None:
         kernel = AuditKernel(hwm_path=None)
-        etype = next(iter(AuditEventType))
+        etype = next(iter(AuditPolicyEventType))
         kernel.log(etype, "p", result="ok")
         stats = kernel.stats()
         assert stats["persistence_health"] == (

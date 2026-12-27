@@ -42,7 +42,7 @@ except Exception:  # pragma: no cover - metrics backend optional at import time
     def track_task_execution(*_args, **_kwargs):
         return None
 from ..observability.tracing import create_span, end_span, AISpanAttributes
-from ..knowledge.memory import create_memory_manager, MemoryTier
+from ..knowledge.memory import create_memory_manager, KnowledgeMemoryTier
 from .observability import observe
 # The kernel layer is audited via @kernel_action (Policy Controlled + Audited +
 # Observable). Importing it here follows the existing src/ai -> src/kernels
@@ -73,7 +73,7 @@ class GoalStatus(Enum):
     FAILED = "failed"
 
 
-class TaskStatus(Enum):
+class GraphTaskStatus(Enum):
     """Task execution status."""
     PENDING = "pending"
     READY = "ready"           # Dependencies met, waiting for execution
@@ -106,7 +106,7 @@ class TaskNode:
     description: str
     task_type: str = "general"
     depends_on: List[str] = field(default_factory=list)  # Task IDs this task depends on
-    status: TaskStatus = TaskStatus.PENDING
+    status: GraphTaskStatus = GraphTaskStatus.PENDING
     assigned_agent: Optional[str] = None
     result: Optional[Any] = None
     error: Optional[str] = None
@@ -292,7 +292,7 @@ Example output format:
             if self.enable_observability and self._memory:
                 self._memory.remember(
                     content=f"Goal decomposed: {self.goal.description}",
-                    tier=MemoryTier.SEMANTIC,
+                    tier=KnowledgeMemoryTier.SEMANTIC,
                     importance=0.9,
                     tags=["goal", "decomposition"],
                     metadata={"goal_id": self.goal.id, "task_count": len(task_nodes)}
@@ -407,7 +407,7 @@ Example output format:
 
         ready = []
         for task in tasks:
-            if task.status != TaskStatus.PENDING:
+            if task.status != GraphTaskStatus.PENDING:
                 continue
 
             # Check if all dependencies are completed
@@ -417,7 +417,7 @@ Example output format:
             )
 
             if deps_met:
-                task.status = TaskStatus.READY
+                task.status = GraphTaskStatus.READY
                 ready.append(task)
 
         return ready
@@ -474,7 +474,7 @@ Example output format:
         # 已超时定案 → 不做 RUNNING 迁移（执行器照常跑完、回写处丢弃）；
         # 已终态（COMPLETED/FAILED/SKIPPED，非超时）→ 不可逆，原样返回不重跑。
         with self._state_lock():
-            if task.status in (TaskStatus.COMPLETED, TaskStatus.FAILED, TaskStatus.SKIPPED) and not task.metadata.get("_timed_out"):
+            if task.status in (GraphTaskStatus.COMPLETED, GraphTaskStatus.FAILED, GraphTaskStatus.SKIPPED) and not task.metadata.get("_timed_out"):
                 return {
                     "task_id": task_id,
                     "status": task.status.value,
@@ -483,7 +483,7 @@ Example output format:
                     "terminal": True,
                 }
             if not task.metadata.get("_timed_out"):
-                task.status = TaskStatus.RUNNING
+                task.status = GraphTaskStatus.RUNNING
                 task.started_at = time.time()
             # 已超时定案才进入函数体时：不写 RUNNING/started_at（终态全程
             # 不被触碰），执行器照常跑完（其线程本已派发、杀不掉），产出
@@ -517,7 +517,7 @@ Example output format:
             # 即使状态曾被任何路径改动，终态也不可逆。
             with self._state_lock():
                 if task.metadata.get("_timed_out"):
-                    task.status = TaskStatus.FAILED
+                    task.status = GraphTaskStatus.FAILED
                     return {
                         "task_id": task_id,
                         "status": "failed",
@@ -526,7 +526,7 @@ Example output format:
                     }
 
                 task.result = result
-                task.status = TaskStatus.COMPLETED
+                task.status = GraphTaskStatus.COMPLETED
                 task.completed_at = time.time()
                 self.completed_tasks.add(task_id)
 
@@ -538,7 +538,7 @@ Example output format:
             if self.enable_observability and self._memory:
                 self._memory.remember(
                     content=f"Task executed: {task.description}",
-                    tier=MemoryTier.EPISODIC,
+                    tier=KnowledgeMemoryTier.EPISODIC,
                     importance=0.7,
                     tags=["task", task.task_type, "completed"],
                     metadata={"task_id": task_id, "result": str(result)[:500]}
@@ -559,7 +559,7 @@ Example output format:
             # R2：同成功路径，锁内复核 + 迟到分支重申 FAILED 终态。
             with self._state_lock():
                 if task.metadata.get("_timed_out"):
-                    task.status = TaskStatus.FAILED
+                    task.status = GraphTaskStatus.FAILED
                     return {
                         "task_id": task_id,
                         "status": "failed",
@@ -567,7 +567,7 @@ Example output format:
                         "late_result_discarded": True,
                     }
                 task.error = str(e)
-                task.status = TaskStatus.FAILED
+                task.status = GraphTaskStatus.FAILED
                 task.completed_at = time.time()
                 self.failed_tasks.add(task_id)
 
@@ -579,7 +579,7 @@ Example output format:
             if self.enable_observability and self._memory:
                 self._memory.remember(
                     content=f"Task failed: {task.description}",
-                    tier=MemoryTier.EPISODIC,
+                    tier=KnowledgeMemoryTier.EPISODIC,
                     importance=0.8,
                     tags=["task", task.task_type, "failed"],
                     metadata={"task_id": task_id, "error": str(e)}
@@ -767,7 +767,7 @@ Example output format:
         # 杜绝「定案与 RUNNING 迁移交错」的残余窗口。
         with self._state_lock():
             task.metadata["_timed_out"] = True
-            task.status = TaskStatus.FAILED
+            task.status = GraphTaskStatus.FAILED
             task.error = (
                 f"任务超时（超过 {limit} 秒未完成），已按失败收尾；"
                 "迟到的结果会被丢弃，不计入汇总。"
@@ -804,7 +804,7 @@ Example output format:
                 error = "Circular dependency detected"
             else:
                 error = self._describe_block(tid)
-            task.status = TaskStatus.FAILED
+            task.status = GraphTaskStatus.FAILED
             task.error = error
             task.completed_at = time.time()
             self.failed_tasks.add(tid)
@@ -821,7 +821,7 @@ Example output format:
             dep_task = self.tasks.get(dep)
             if dep_task is None:
                 return f"Blocked: dependency '{dep}' does not exist"
-            if dep_task.status not in (TaskStatus.COMPLETED,):
+            if dep_task.status not in (GraphTaskStatus.COMPLETED,):
                 return (
                     f"Blocked: dependency '{dep}' is "
                     f"{dep_task.status.value}, never completed"
@@ -831,7 +831,7 @@ Example output format:
     def _is_ready(self, task_id: str) -> bool:
         """Check if task is ready to execute."""
         task = self.tasks.get(task_id)
-        if not task or task.status != TaskStatus.PENDING:
+        if not task or task.status != GraphTaskStatus.PENDING:
             return False
         return all(dep_id in self.completed_tasks for dep_id in task.depends_on)
 
@@ -856,7 +856,7 @@ Example output format:
             "execution_order": [t.id for t in self.get_execution_order(tasks)],
             "completed": len([t for t in tasks if t.id in self.completed_tasks]),
             "failed": len([t for t in tasks if t.id in self.failed_tasks]),
-            "pending": len([t for t in tasks if t.status == TaskStatus.PENDING]),
+            "pending": len([t for t in tasks if t.status == GraphTaskStatus.PENDING]),
             # 目标的步骤记录：目标本身没有独立的 steps 表，步骤就是分解出的
             # TaskNode（B组第二轮透出）。每一步含状态/优先级/负责人/依赖，
             # 调用方不用再拼 get_tasks_for_goal 才能看到步骤明细。
@@ -977,9 +977,9 @@ Example output format:
             return memory
 
         terminal_task = {
-            TaskStatus.COMPLETED.value,
-            TaskStatus.FAILED.value,
-            TaskStatus.SKIPPED.value,
+            GraphTaskStatus.COMPLETED.value,
+            GraphTaskStatus.FAILED.value,
+            GraphTaskStatus.SKIPPED.value,
         }
         tasks: Dict[str, Dict[str, Any]] = {}
         for item in disk.get("tasks") or []:
@@ -1088,7 +1088,7 @@ Example output format:
                 description=td.get("description", ""),
                 task_type=td.get("task_type", "general"),
                 depends_on=list(td.get("depends_on", []) or []),
-                status=TaskStatus(td.get("status", "pending")),
+                status=GraphTaskStatus(td.get("status", "pending")),
                 assigned_agent=td.get("assigned_agent"),
                 result=td.get("result"),
                 error=td.get("error"),
@@ -1103,9 +1103,9 @@ Example output format:
                 graph.goal_tasks[graph.goal.id].append(task.id)
                 for dep in task.depends_on:
                     graph.task_dependencies[dep].add(task.id)
-            if task.status == TaskStatus.COMPLETED:
+            if task.status == GraphTaskStatus.COMPLETED:
                 graph.completed_tasks.add(task.id)
-            elif task.status == TaskStatus.FAILED:
+            elif task.status == GraphTaskStatus.FAILED:
                 graph.failed_tasks.add(task.id)
         return graph
 

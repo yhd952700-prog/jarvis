@@ -7,7 +7,7 @@ import pytest
 from src.audit.export import export_jsonl, retention_due
 from src.kernels.retention.legal_hold import LegalHold, LegalHoldRegistry
 from src.security.audit_trail import (
-    AuditEventType,
+    AuditTrailEventType,
     AuditRetentionPolicy,
     AuditSeverity,
     AuditTrailManager,
@@ -76,7 +76,7 @@ def test_retention_due_garbage_never_due_and_hold_flag_strict():
 def test_audit_policy_legal_hold_actually_blocks_apply_retention():
     mgr = AuditTrailManager(retention_policy=AuditRetentionPolicy(
         name="hold", retention_days=0, legal_hold=True))
-    mgr.log_event(AuditEventType.LOGIN, AuditSeverity.LOW, actor_id="a")
+    mgr.log_event(AuditTrailEventType.LOGIN, AuditSeverity.LOW, actor_id="a")
     mgr._store._event_list[0].timestamp = time.time() - 10 * 86400
     assert mgr.apply_retention() == 0
     assert mgr.count_events() == 1
@@ -108,7 +108,7 @@ def test_audit_policy_shape_judged_and_garbage_policy_refused():
     with pytest.raises(ValueError):
         AuditTrailManager(retention_policy="garbage")
     # Mutated-after-construction garbage fails closed at apply time.
-    mgr.log_event(AuditEventType.LOGIN, AuditSeverity.LOW)
+    mgr.log_event(AuditTrailEventType.LOGIN, AuditSeverity.LOW)
     mgr._retention_policies[0].retention_days = -365
     assert mgr.apply_retention() == 0
     assert mgr.count_events() == 1

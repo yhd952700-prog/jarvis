@@ -13,7 +13,7 @@ Modules
 metrics         Counter / Gauge / Histogram API shell over prometheus_client (sole exposition authority).
 audit_metrics   Audit-chain signals wired to ``src.kernels.audit`` public API (read-only).
 structured_log  JSON structured-logging helpers (own namespace, non-intrusive).
-tracing         Span API delegating to the OTel authority in src.observability.tracing
+tracing         TracingSpan API delegating to the OTel authority in src.observability.tracing
                 (adapter keeps the duration histogram + structured logs only).
 
 Hard boundary honoured: no subsystem here modifies kernel logic; every module
@@ -27,7 +27,7 @@ from .metrics import (
     Counter,
     Gauge,
     Histogram,
-    Metric,
+    ReliabilityMetric,
     MetricRegistry,
     REGISTRY,
     collect_prometheus_text,
@@ -45,7 +45,7 @@ from .audit_metrics import (
     refresh_audit_metrics,
 )
 from .structured_log import StructuredLogger, get_struct_logger
-from .tracing import Span, Tracer, get_tracer
+from .tracing import TracingSpan, Tracer, get_tracer
 from .checkpointer import (
     BackgroundVerifier,
     CheckpointStats,
@@ -59,7 +59,7 @@ __all__ = [
     "Counter",
     "Gauge",
     "Histogram",
-    "Metric",
+    "ReliabilityMetric",
     "MetricRegistry",
     "REGISTRY",
     "collect_prometheus_text",
@@ -75,7 +75,7 @@ __all__ = [
     "refresh_audit_metrics",
     "StructuredLogger",
     "get_struct_logger",
-    "Span",
+    "TracingSpan",
     "Tracer",
     "get_tracer",
     "BackgroundVerifier",

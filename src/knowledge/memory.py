@@ -78,7 +78,7 @@ except ImportError:
 # agent 运行记忆唯一权威为 kernels/memory（B-11）。
 
 
-class MemoryTier(Enum):
+class KnowledgeMemoryTier(Enum):
     """10-layer memory architecture tiers"""
     WORKING = "working"           # L1: Immediate context (seconds-minutes)
     EPISODIC = "episodic"         # L2: Session episodes (hours-days)
@@ -97,7 +97,7 @@ class MemoryItem:
     """Unified memory item across all tiers"""
     id: str = field(default_factory=lambda: str(uuid.uuid4()))
     content: str = ""
-    tier: MemoryTier = MemoryTier.SEMANTIC
+    tier: KnowledgeMemoryTier = KnowledgeMemoryTier.SEMANTIC
     metadata: Dict[str, Any] = field(default_factory=dict)
     embedding: Optional[List[float]] = None
     created_at: datetime = field(default_factory=datetime.now)
@@ -139,7 +139,7 @@ class MemoryItem:
         return cls(
             id=result.get("id", str(uuid.uuid4())),
             content=result.get("memory", ""),
-            tier=MemoryTier(meta.get("tier", "semantic")),
+            tier=KnowledgeMemoryTier(meta.get("tier", "semantic")),
             metadata={k: v for k, v in meta.items() if k not in (
                 "tier", "importance", "tags", "user_id", "session_id", "agent_id",
                 "space_id", "created_at", "updated_at", "access_count"
@@ -169,7 +169,7 @@ class MemoryBackend(ABC):
         query: str,
         user_id: str = "default",
         limit: int = 10,
-        tier: Optional[MemoryTier] = None,
+        tier: Optional[KnowledgeMemoryTier] = None,
         filters: Optional[Dict[str, Any]] = None,
         space_id: Optional[str] = None
     ) -> List[MemoryItem]:
@@ -193,7 +193,7 @@ class MemoryBackend(ABC):
     def get_all(
         self,
         user_id: str = "default",
-        tier: Optional[MemoryTier] = None,
+        tier: Optional[KnowledgeMemoryTier] = None,
         limit: int = 100,
         space_id: Optional[str] = None
     ) -> List[MemoryItem]:
@@ -349,7 +349,7 @@ class Mem0Backend(MemoryBackend):
         query: str,
         user_id: str = "default",
         limit: int = 10,
-        tier: Optional[MemoryTier] = None,
+        tier: Optional[KnowledgeMemoryTier] = None,
         filters: Optional[Dict[str, Any]] = None,
         space_id: Optional[str] = None
     ) -> List[MemoryItem]:
@@ -425,7 +425,7 @@ class Mem0Backend(MemoryBackend):
     def get_all(
         self,
         user_id: str = "default",
-        tier: Optional[MemoryTier] = None,
+        tier: Optional[KnowledgeMemoryTier] = None,
         limit: int = 100,
         space_id: Optional[str] = None
     ) -> List[MemoryItem]:
@@ -464,7 +464,7 @@ class InMemoryBackend(MemoryBackend):
         query: str,
         user_id: str = "default",
         limit: int = 10,
-        tier: Optional[MemoryTier] = None,
+        tier: Optional[KnowledgeMemoryTier] = None,
         filters: Optional[Dict[str, Any]] = None,
         space_id: Optional[str] = None
     ) -> List[MemoryItem]:
@@ -571,7 +571,7 @@ class InMemoryBackend(MemoryBackend):
                     item = MemoryItem(
                         id=item_data.get('id', str(uuid.uuid4())),
                         content=item_data.get('content', ''),
-                        tier=MemoryTier(item_data.get('tier', 'semantic')),
+                        tier=KnowledgeMemoryTier(item_data.get('tier', 'semantic')),
                         metadata=item_data.get('metadata', {}),
                         embedding=item_data.get('embedding'),
                         created_at=datetime.fromisoformat(item_data.get('created_at', datetime.now().isoformat())) if item_data.get('created_at') else datetime.now(),
@@ -597,7 +597,7 @@ class InMemoryBackend(MemoryBackend):
     def get_all(
         self,
         user_id: str = "default",
-        tier: Optional[MemoryTier] = None,
+        tier: Optional[KnowledgeMemoryTier] = None,
         limit: int = 100,
         space_id: Optional[str] = None
     ) -> List[MemoryItem]:
@@ -647,23 +647,23 @@ class MemoryManager:
 
         # Tier-specific configurations
         self.tier_configs = {
-            MemoryTier.WORKING: {"ttl_hours": 1, "max_items": 50},
-            MemoryTier.EPISODIC: {"ttl_hours": 72, "max_items": 200},
-            MemoryTier.SEMANTIC: {"ttl_hours": 8760, "max_items": 5000},
-            MemoryTier.PROCEDURAL: {"ttl_hours": 87600, "max_items": 1000},
-            MemoryTier.AUTOBIOGRAPHICAL: {"ttl_hours": 876000, "max_items": 2000},
-            MemoryTier.SOCIAL: {"ttl_hours": 876000, "max_items": 500},
-            MemoryTier.CULTURAL: {"ttl_hours": 876000, "max_items": 10000},
-            MemoryTier.META: {"ttl_hours": 876000, "max_items": 1000},
-            MemoryTier.ARCHIVAL: {"ttl_hours": 8760000, "max_items": 50000},
-            MemoryTier.COLLECTIVE: {"ttl_hours": 8760000, "max_items": 100000},
+            KnowledgeMemoryTier.WORKING: {"ttl_hours": 1, "max_items": 50},
+            KnowledgeMemoryTier.EPISODIC: {"ttl_hours": 72, "max_items": 200},
+            KnowledgeMemoryTier.SEMANTIC: {"ttl_hours": 8760, "max_items": 5000},
+            KnowledgeMemoryTier.PROCEDURAL: {"ttl_hours": 87600, "max_items": 1000},
+            KnowledgeMemoryTier.AUTOBIOGRAPHICAL: {"ttl_hours": 876000, "max_items": 2000},
+            KnowledgeMemoryTier.SOCIAL: {"ttl_hours": 876000, "max_items": 500},
+            KnowledgeMemoryTier.CULTURAL: {"ttl_hours": 876000, "max_items": 10000},
+            KnowledgeMemoryTier.META: {"ttl_hours": 876000, "max_items": 1000},
+            KnowledgeMemoryTier.ARCHIVAL: {"ttl_hours": 8760000, "max_items": 50000},
+            KnowledgeMemoryTier.COLLECTIVE: {"ttl_hours": 8760000, "max_items": 100000},
         }
 
     @observe("memory.remember")
     def remember(
         self,
         content: str,
-        tier: MemoryTier = MemoryTier.SEMANTIC,
+        tier: KnowledgeMemoryTier = KnowledgeMemoryTier.SEMANTIC,
         importance: float = 0.5,
         tags: Optional[List[str]] = None,
         metadata: Optional[Dict[str, Any]] = None,
@@ -672,9 +672,9 @@ class MemoryManager:
         space_id: Optional[str] = None
     ) -> str:
         """Store a memory item"""
-        # Convert string tier to MemoryTier enum if needed
+        # Convert string tier to KnowledgeMemoryTier enum if needed
         if isinstance(tier, str):
-            tier = MemoryTier(tier)
+            tier = KnowledgeMemoryTier(tier)
 
         item = MemoryItem(
             content=content,
@@ -693,7 +693,7 @@ class MemoryManager:
     def recall(
         self,
         query: str,
-        tier: Optional[MemoryTier] = None,
+        tier: Optional[KnowledgeMemoryTier] = None,
         limit: int = 10,
         filters: Optional[Dict[str, Any]] = None,
         space_id: Optional[str] = None
@@ -722,7 +722,7 @@ class MemoryManager:
 
     def get_tier_memories(
         self,
-        tier: MemoryTier,
+        tier: KnowledgeMemoryTier,
         limit: int = 100
     ) -> List[MemoryItem]:
         """Get all memories for a specific tier"""
@@ -732,16 +732,16 @@ class MemoryManager:
     def get_stats(self) -> Dict[str, Any]:
         """Get memory statistics across tiers"""
         stats = {"total": 0, "by_tier": {}}
-        for tier in MemoryTier:
+        for tier in KnowledgeMemoryTier:
             items = self.get_tier_memories(tier, limit=10000)
             stats["by_tier"][tier.value] = len(items)
             stats["total"] += len(items)
         return stats
 
-    def export_memories(self, tier: Optional[MemoryTier] = None) -> List[Dict[str, Any]]:
+    def export_memories(self, tier: Optional[KnowledgeMemoryTier] = None) -> List[Dict[str, Any]]:
         """Export memories for backup/migration"""
         items = []
-        tiers = [tier] if tier else list(MemoryTier)
+        tiers = [tier] if tier else list(KnowledgeMemoryTier)
         for t in tiers:
             for item in self.get_tier_memories(t):
                 items.append({
@@ -792,19 +792,19 @@ if __name__ == "__main__":
     # Store some memories
     id1 = mm.remember(
         "User prefers Chinese responses",
-        tier=MemoryTier.SEMANTIC,
+        tier=KnowledgeMemoryTier.SEMANTIC,
         importance=0.9,
         tags=["preference", "language"]
     )
     id2 = mm.remember(
         "Current project: Jarvis Y1 implementation",
-        tier=MemoryTier.EPISODIC,
+        tier=KnowledgeMemoryTier.EPISODIC,
         importance=0.8,
         tags=["project", "status"]
     )
     id3 = mm.remember(
         "Working on Mem0 integration for memory layer",
-        tier=MemoryTier.WORKING,
+        tier=KnowledgeMemoryTier.WORKING,
         importance=0.7,
         tags=["task", "mem0"]
     )

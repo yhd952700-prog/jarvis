@@ -16,7 +16,7 @@ from typing import Any, Dict, Optional
 from ...automation.contracts import (
     ActionCapability,
     ActionRequest,
-    ActionResult,
+    AutomationActionResult,
     AutomationBackend,
     AutomationError,
     BackendKind,
@@ -283,7 +283,7 @@ class WindowsComputerBackend(AutomationBackend):
         )
 
     # ------------------------------------------------------------------ 做
-    def execute(self, request: ActionRequest) -> ActionResult:
+    def execute(self, request: ActionRequest) -> AutomationActionResult:
         self._require_windows()
         action = str(request.action or "").strip().lower()
         if action not in ALLOWED_ACTIONS:
@@ -310,7 +310,7 @@ class WindowsComputerBackend(AutomationBackend):
                 return self._close_window(request)
             return self._failed(request, "unsupported_action")
 
-    def _open(self, request: ActionRequest) -> ActionResult:
+    def _open(self, request: ActionRequest) -> AutomationActionResult:
         app = str(request.params.get("app") or request.target_ref or "").strip().lower()
         spec = self._allowed_apps.get(app)
         if spec is None:
@@ -342,7 +342,7 @@ class WindowsComputerBackend(AutomationBackend):
             ) from exc
         return Application
 
-    def _focus_window(self, request: ActionRequest) -> ActionResult:
+    def _focus_window(self, request: ActionRequest) -> AutomationActionResult:
         title = str(request.params.get("window_title") or request.target_ref or "").strip()
         if not title:
             return self._failed(request, "focus_target_missing")
@@ -358,7 +358,7 @@ class WindowsComputerBackend(AutomationBackend):
         self._focus = title
         return self._executed(request, "focus_applied", self._observe_best_effort())
 
-    def _close_window(self, request: ActionRequest) -> ActionResult:
+    def _close_window(self, request: ActionRequest) -> AutomationActionResult:
         title = str(request.params.get("window_title") or request.target_ref or "").strip()
         if not title:
             return self._failed(request, "close_target_missing")
@@ -374,7 +374,7 @@ class WindowsComputerBackend(AutomationBackend):
         self._focus = None
         return self._executed(request, "window_closed", self._observe_best_effort())
 
-    def rollback(self, *, request: ActionRequest, result: ActionResult) -> ActionResult:
+    def rollback(self, *, request: ActionRequest, result: AutomationActionResult) -> AutomationActionResult:
         """只恢复焦点（focus/foreground）；open/close 不可逆，如实拒绝。"""
         self._require_windows()
         with self._lock:
@@ -474,9 +474,9 @@ class WindowsComputerBackend(AutomationBackend):
 
     def _executed(
         self, request: ActionRequest, detail: str, observation: Optional[Observation] = None
-    ) -> ActionResult:
+    ) -> AutomationActionResult:
         self._revision += 1
-        return ActionResult(
+        return AutomationActionResult(
             status="executed",
             action=request.action,
             ok=True,
@@ -484,8 +484,8 @@ class WindowsComputerBackend(AutomationBackend):
             detail={"detail": detail, "revision": self._revision, "backend": "native"},
         )
 
-    def _failed(self, request: ActionRequest, error: str) -> ActionResult:
-        return ActionResult(
+    def _failed(self, request: ActionRequest, error: str) -> AutomationActionResult:
+        return AutomationActionResult(
             status="failed",
             action=request.action,
             ok=False,

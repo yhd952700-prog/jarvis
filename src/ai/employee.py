@@ -95,7 +95,7 @@ class AgentStatus(Enum):
     RECOVERING = "recovering"  # restoring state from a checkpoint
 
 
-class TaskStatus(Enum):
+class EmployeeTaskStatus(Enum):
     """Task execution status."""
     PENDING = "pending"
     ASSIGNED = "assigned"
@@ -347,14 +347,14 @@ class Agent:
 
 
 @dataclass
-class Task:
+class EmployeeTask:
     """Represents a task to be executed by agents."""
     id: str
     description: str
     task_type: str = "general"
     priority: int = 0
     depends_on: List[str] = field(default_factory=list)
-    status: TaskStatus = TaskStatus.PENDING
+    status: EmployeeTaskStatus = EmployeeTaskStatus.PENDING
     assigned_agent: Optional[str] = None
     result: Optional[Dict[str, Any]] = None
     created_at: float = field(default_factory=time.time)
@@ -368,7 +368,7 @@ class Employee:
 
     Features:
     - Agent pool management with different agent types
-    - Task distribution with dependency resolution
+    - EmployeeTask distribution with dependency resolution
     - Result aggregation
     - KPI reporting
     - Observability integration (metrics, tracing, memory)
@@ -460,8 +460,8 @@ class Employee:
         self.agents: Dict[str, Agent] = {}
         self._create_agents()
 
-        # Task management
-        self.tasks: Dict[str, Task] = {}
+        # EmployeeTask management
+        self.tasks: Dict[str, EmployeeTask] = {}
         self.task_queue: List[str] = []
         # 已发过 dependency.blocked 的任务（去重：分派轮询不重复刷事件；
         # 依赖满足分派时发同 task_id 的 dependency.resolved 解除锁定）。
@@ -568,7 +568,7 @@ class Employee:
                  priority: int = 0, depends_on: Optional[List[str]] = None) -> str:
         """Add a task to the queue."""
         task_id = f"task_{len(self.tasks)}"
-        task = Task(
+        task = EmployeeTask(
             id=task_id,
             description=description,
             task_type=task_type,
@@ -641,7 +641,7 @@ class Employee:
             Mapping of agent_id -> task_id
         """
         if tasks is None:
-            tasks = [t for t in self.task_queue if self.tasks[t].status == TaskStatus.PENDING]
+            tasks = [t for t in self.task_queue if self.tasks[t].status == EmployeeTaskStatus.PENDING]
 
         distribution = {}
         # COMPLETED/FAILED 是上一任务的终态、不是不可用：只认 IDLE 时
@@ -668,19 +668,19 @@ class Employee:
             agent_idx += 1
             self._notify_task_unblocked(task)
 
-            task.status = TaskStatus.ASSIGNED
+            task.status = EmployeeTaskStatus.ASSIGNED
             task.assigned_agent = agent.id
             agent.current_task = task_id
             distribution[agent.id] = task_id
 
         return distribution
 
-    def _dependencies_met(self, task: Task) -> bool:
+    def _dependencies_met(self, task: EmployeeTask) -> bool:
         """Check if all task dependencies are completed."""
         for dep_id in task.depends_on:
             if dep_id not in self.tasks:
                 return False
-            if self.tasks[dep_id].status != TaskStatus.COMPLETED:
+            if self.tasks[dep_id].status != EmployeeTaskStatus.COMPLETED:
                 return False
         return True
 
@@ -695,20 +695,20 @@ class Employee:
             self._avatar_blocked_tasks = blocked
         return blocked
 
-    def _unmet_dependencies(self, task: Task) -> List[str]:
+    def _unmet_dependencies(self, task: EmployeeTask) -> List[str]:
         """未满足的前置任务的人话清单（描述优先，缺失/失败写明）。"""
         unmet = []
         for dep_id in task.depends_on:
             dep = self.tasks.get(dep_id)
             if dep is None:
                 unmet.append(f"不存在的前置任务 {dep_id}")
-            elif dep.status == TaskStatus.FAILED:
+            elif dep.status == EmployeeTaskStatus.FAILED:
                 unmet.append(f"已失败的前置任务「{dep.description}」")
-            elif dep.status != TaskStatus.COMPLETED:
+            elif dep.status != EmployeeTaskStatus.COMPLETED:
                 unmet.append(f"前置任务「{dep.description}」")
         return unmet
 
-    def _notify_task_blocked(self, task: Task) -> None:
+    def _notify_task_blocked(self, task: EmployeeTask) -> None:
         blocked = self._blocked_set()
         if task.id in blocked:
             return
@@ -728,7 +728,7 @@ class Employee:
         except Exception:  # noqa: BLE001 - 状态面不拖垮分派
             pass
 
-    def _notify_task_unblocked(self, task: Task) -> None:
+    def _notify_task_unblocked(self, task: EmployeeTask) -> None:
         blocked = self._blocked_set()
         if task.id not in blocked:
             return
@@ -750,7 +750,7 @@ class Employee:
         Execute distributed tasks in parallel.
 
         Args:
-            tasks: Task IDs to execute (defaults to all assigned)
+            tasks: EmployeeTask IDs to execute (defaults to all assigned)
             max_workers: Maximum parallel workers
             timeout_seconds: 本波墙钟上限（默认 3600s）；超时未归任务按
                 failed 收尾（迟到结果丢弃、整波不陪等）。None = 不启用。
@@ -759,7 +759,7 @@ class Employee:
             Aggregated results
         """
         if tasks is None:
-            tasks = [t for t in self.task_queue if self.tasks[t].status == TaskStatus.ASSIGNED]
+            tasks = [t for t in self.task_queue if self.tasks[t].status == EmployeeTaskStatus.ASSIGNED]
 
         max_workers = bounded_workers(max_workers, default=len(self.agents) or 1)
         results = {}
@@ -774,14 +774,14 @@ class Employee:
 
             for task_id in tasks:
                 task = self.tasks[task_id]
-                if task.status != TaskStatus.ASSIGNED:
+                if task.status != EmployeeTaskStatus.ASSIGNED:
                     continue
 
                 agent = self.agents.get(task.assigned_agent)
                 if not agent:
                     continue
 
-                task.status = TaskStatus.RUNNING
+                task.status = EmployeeTaskStatus.RUNNING
                 task.started_at = time.time()
 
                 future = executor.submit(agent.execute, task.description)
@@ -800,10 +800,10 @@ class Employee:
                         result = future.result()
                         task = self.tasks[task_id]
                         task.result = result
-                        task.status = TaskStatus.COMPLETED if result["status"] == "completed" else TaskStatus.FAILED
+                        task.status = EmployeeTaskStatus.COMPLETED if result["status"] == "completed" else EmployeeTaskStatus.FAILED
                         task.completed_at = time.time()
 
-                        if task.status == TaskStatus.COMPLETED:
+                        if task.status == EmployeeTaskStatus.COMPLETED:
                             self.completed_tasks.append(task_id)
                             self.total_tasks_completed += 1
                         else:
@@ -814,11 +814,11 @@ class Employee:
 
                         # Persist to memory
                         if self.enable_observability and self._memory:
-                            from ..knowledge.memory import MemoryTier
+                            from ..knowledge.memory import KnowledgeMemoryTier
 
                             self._memory.remember(
                                 content=f"Task {task_id}: {task.description}",
-                                tier=MemoryTier.EPISODIC,
+                                tier=KnowledgeMemoryTier.EPISODIC,
                                 importance=0.7,
                                 tags=["task", task.status.value],
                                 metadata={"task_id": task_id, "result": str(result)[:500]}
@@ -826,7 +826,7 @@ class Employee:
 
                     except Exception as e:
                         task = self.tasks[task_id]
-                        task.status = TaskStatus.FAILED
+                        task.status = EmployeeTaskStatus.FAILED
                         task.completed_at = time.time()
                         self.failed_tasks.append(task_id)
                         self.total_tasks_failed += 1
@@ -843,7 +843,7 @@ class Employee:
                         continue
                     future.cancel()
                     task = self.tasks[task_id]
-                    task.status = TaskStatus.FAILED
+                    task.status = EmployeeTaskStatus.FAILED
                     task.completed_at = time.time()
                     self.failed_tasks.append(task_id)
                     self.total_tasks_failed += 1
@@ -920,8 +920,8 @@ class Employee:
             "failed_tasks": self.total_tasks_failed,
             "success_rate": success_rate,
             "agent_stats": agent_stats,
-            "pending_tasks": len([t for t in self.tasks.values() if t.status == TaskStatus.PENDING]),
-            "running_tasks": len([t for t in self.tasks.values() if t.status == TaskStatus.RUNNING]),
+            "pending_tasks": len([t for t in self.tasks.values() if t.status == EmployeeTaskStatus.PENDING]),
+            "running_tasks": len([t for t in self.tasks.values() if t.status == EmployeeTaskStatus.RUNNING]),
         }
 
     def get_agent_status(self) -> Dict[str, Any]:

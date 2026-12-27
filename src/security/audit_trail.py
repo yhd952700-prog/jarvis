@@ -41,7 +41,7 @@ from src.common.retention_value import (
 # ---------------------------------------------------------------------------
 
 
-class AuditEventType(str, Enum):
+class AuditTrailEventType(str, Enum):
     """Types of security audit events."""
 
     LOGIN = "login"
@@ -89,11 +89,11 @@ class AuditLogStatus(str, Enum):
 
 
 @dataclass
-class AuditEvent:
+class AuditTrailEvent:
     """Represents a single security audit event."""
 
     event_id: str
-    event_type: AuditEventType
+    event_type: AuditTrailEventType
     severity: AuditSeverity
     timestamp: float
     actor_id: Optional[str] = None  # Who performed the action
@@ -115,8 +115,8 @@ class AuditEvent:
         # details rode into the hash canonical form via
         # default=str repr.
         judged_id = token_or_none(self.event_id, MAX_ID)
-        judged_type = enum_or_none(self.event_type, AuditEventType) \
-            if isinstance(self.event_type, AuditEventType) else None
+        judged_type = enum_or_none(self.event_type, AuditTrailEventType) \
+            if isinstance(self.event_type, AuditTrailEventType) else None
         judged_severity = enum_or_none(self.severity, AuditSeverity) \
             if isinstance(self.severity, AuditSeverity) else None
         from src.common.retention_value import epoch_or_none
@@ -171,12 +171,12 @@ class AuditEvent:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "AuditEvent":
+    def from_dict(cls, data: dict[str, Any]) -> "AuditTrailEvent":
         """Deserialize event; garbage shapes raise ValueError."""
         if not isinstance(data, dict):
             raise ValueError("audit event shape invalid")
         try:
-            event_type = AuditEventType(data["event_type"])
+            event_type = AuditTrailEventType(data["event_type"])
             severity = AuditSeverity(data["severity"])
             return cls(
                 event_id=data["event_id"],
@@ -207,7 +207,7 @@ class AuditRetentionPolicy:
     retention_days: int  # How many days to keep logs
     description: str = ""
     min_severity: AuditSeverity = AuditSeverity.LOW
-    event_types: Optional[list[AuditEventType]] = None  # None = all
+    event_types: Optional[list[AuditTrailEventType]] = None  # None = all
     archive_after_days: Optional[int] = None  # Move to archive after N days
     legal_hold: bool = False  # If true, never delete
 
@@ -222,7 +222,7 @@ class AuditRetentionPolicy:
         archive = (None if self.archive_after_days is None
                    else retention_days_or_none(self.archive_after_days))
         types = self.event_types
-        if isinstance(types, AuditEventType):
+        if isinstance(types, AuditTrailEventType):
             types = [types]
         if name is None or days is None or description is None \
                 or not isinstance(self.legal_hold, bool) \
@@ -231,7 +231,7 @@ class AuditRetentionPolicy:
                 or (types is not None and (
                     not isinstance(types, (list, tuple))
                     or len(types) > 100
-                    or any(not isinstance(t, AuditEventType) for t in types))):
+                    or any(not isinstance(t, AuditTrailEventType) for t in types))):
             raise ValueError("audit retention policy shape invalid")
         self.name, self.retention_days = name, days
         self.description = description
@@ -250,7 +250,7 @@ class AuditTrailComplianceReport:
     total_events: int
     events_by_type: dict[str, int] = field(default_factory=dict)
     events_by_severity: dict[str, int] = field(default_factory=dict)
-    high_severity_events: list[AuditEvent] = field(default_factory=list)
+    high_severity_events: list[AuditTrailEvent] = field(default_factory=list)
     failed_logins: int = 0
     permission_changes: int = 0
     security_alerts: int = 0
@@ -268,19 +268,19 @@ class AuditTrailStore(ABC):
     """Abstract base class for audit log storage backends."""
 
     @abstractmethod
-    def append(self, event: AuditEvent) -> None:
+    def append(self, event: AuditTrailEvent) -> None:
         """Append an event to the audit log."""
         ...
 
     @abstractmethod
-    def get_event(self, event_id: str) -> Optional[AuditEvent]:
+    def get_event(self, event_id: str) -> Optional[AuditTrailEvent]:
         """Get a single event by ID."""
         ...
 
     @abstractmethod
     def query(
         self,
-        event_type: Optional[AuditEventType] = None,
+        event_type: Optional[AuditTrailEventType] = None,
         severity: Optional[AuditSeverity] = None,
         actor_id: Optional[str] = None,
         target_id: Optional[str] = None,
@@ -290,14 +290,14 @@ class AuditTrailStore(ABC):
         status: Optional[str] = None,
         limit: int = 100,
         offset: int = 0,
-    ) -> list[AuditEvent]:
+    ) -> list[AuditTrailEvent]:
         """Query audit events with filters."""
         ...
 
     @abstractmethod
     def count(
         self,
-        event_type: Optional[AuditEventType] = None,
+        event_type: Optional[AuditTrailEventType] = None,
         severity: Optional[AuditSeverity] = None,
         start_time: Optional[float] = None,
         end_time: Optional[float] = None,
@@ -313,7 +313,7 @@ class AuditTrailStore(ABC):
     @abstractmethod
     def get_events_in_range(
         self, start_time: float, end_time: float
-    ) -> list[AuditEvent]:
+    ) -> list[AuditTrailEvent]:
         """Get all events within a time range."""
         ...
 
@@ -337,13 +337,13 @@ class InMemoryAuditStore(AuditTrailStore):
         judged = count_cap_or_none(max_events)
         if judged is None:
             raise ValueError("audit store shape invalid: max_events")
-        self._events: dict[str, AuditEvent] = {}
-        self._event_list: list[AuditEvent] = []
+        self._events: dict[str, AuditTrailEvent] = {}
+        self._event_list: list[AuditTrailEvent] = []
         self._max_events = judged
         self._latest_hash: Optional[str] = None
 
-    def append(self, event: AuditEvent) -> None:
-        if not isinstance(event, AuditEvent):
+    def append(self, event: AuditTrailEvent) -> None:
+        if not isinstance(event, AuditTrailEvent):
             raise ValueError("audit event shape invalid")
         if event.event_id in self._events:
             # Duplicate ids previously overwrote the dict entry
@@ -358,13 +358,13 @@ class InMemoryAuditStore(AuditTrailStore):
             if self._events.get(removed.event_id) is removed:
                 self._events.pop(removed.event_id, None)
 
-    def get_event(self, event_id: str) -> Optional[AuditEvent]:
+    def get_event(self, event_id: str) -> Optional[AuditTrailEvent]:
         judged = token_or_none(event_id, MAX_ID)
         return self._events.get(judged) if judged is not None else None
 
     def query(
         self,
-        event_type: Optional[AuditEventType] = None,
+        event_type: Optional[AuditTrailEventType] = None,
         severity: Optional[AuditSeverity] = None,
         actor_id: Optional[str] = None,
         target_id: Optional[str] = None,
@@ -374,11 +374,11 @@ class InMemoryAuditStore(AuditTrailStore):
         status: Optional[str] = None,
         limit: int = 100,
         offset: int = 0,
-    ) -> list[AuditEvent]:
+    ) -> list[AuditTrailEvent]:
         # Filter judgement (audit-check-b): None means no
         # filter; a present empty string / 0 is a real filter.
         # Previously falsy filters matched everything.
-        if event_type is not None and not isinstance(event_type, AuditEventType):
+        if event_type is not None and not isinstance(event_type, AuditTrailEventType):
             raise ValueError("audit query shape invalid")
         if severity is not None and not isinstance(severity, AuditSeverity):
             raise ValueError("audit query shape invalid")
@@ -413,12 +413,12 @@ class InMemoryAuditStore(AuditTrailStore):
 
     def count(
         self,
-        event_type: Optional[AuditEventType] = None,
+        event_type: Optional[AuditTrailEventType] = None,
         severity: Optional[AuditSeverity] = None,
         start_time: Optional[float] = None,
         end_time: Optional[float] = None,
     ) -> int:
-        if event_type is not None and not isinstance(event_type, AuditEventType):
+        if event_type is not None and not isinstance(event_type, AuditTrailEventType):
             raise ValueError("audit query shape invalid")
         if severity is not None and not isinstance(severity, AuditSeverity):
             raise ValueError("audit query shape invalid")
@@ -444,7 +444,7 @@ class InMemoryAuditStore(AuditTrailStore):
 
     def get_events_in_range(
         self, start_time: float, end_time: float
-    ) -> list[AuditEvent]:
+    ) -> list[AuditTrailEvent]:
         from src.common.retention_value import epoch_or_none
         start = epoch_or_none(start_time)
         end = epoch_or_none(end_time)
@@ -508,7 +508,7 @@ class HashChainAuditor:
         self._store = store
         self._secret_key = bytes(secret_key) if secret_key is not None else None
 
-    def compute_hash(self, event: AuditEvent, previous_hash: Optional[str]) -> str:
+    def compute_hash(self, event: AuditTrailEvent, previous_hash: Optional[str]) -> str:
         """Compute the hash for an event.
 
         Includes the previous hash to form a chain.
@@ -518,7 +518,7 @@ class HashChainAuditor:
         # (audit-check-b): actor_type/resource/ip_address/
         # user_agent were excluded, so tampering them still
         # verified.  Details are judged JSON, never default=str.
-        if not isinstance(event, AuditEvent):
+        if not isinstance(event, AuditTrailEvent):
             raise ValueError("audit event shape invalid")
         details = details_copy_or_none(event.details)
         if details is None:
@@ -550,12 +550,12 @@ class HashChainAuditor:
             message = (previous_hash or "") + canonical
             return hashlib.sha256(message.encode("utf-8")).hexdigest()
 
-    def record_event(self, event: AuditEvent) -> AuditEvent:
+    def record_event(self, event: AuditTrailEvent) -> AuditTrailEvent:
         """Record an event with hash chain integrity.
 
         Sets previous_hash and event_hash on the event before storing.
         """
-        if not isinstance(event, AuditEvent):
+        if not isinstance(event, AuditTrailEvent):
             raise ValueError("audit event shape invalid")
         get_event = getattr(self._store, "get_event", None)
         if callable(get_event) and get_event(event.event_id) is not None:
@@ -641,13 +641,13 @@ class SuspiciousActivityDetector:
         self._failed_login_window = window
         self._unusual_hours = tuple(hours)
 
-    def analyze_events(self, events: list[AuditEvent]) -> list[dict[str, Any]]:
+    def analyze_events(self, events: list[AuditTrailEvent]) -> list[dict[str, Any]]:
         """Analyze audit events for suspicious activity patterns.
 
         Returns a list of detected alerts.
         """
         if not isinstance(events, (list, tuple)) or any(
-                not isinstance(e, AuditEvent) for e in events):
+                not isinstance(e, AuditTrailEvent) for e in events):
             raise ValueError("audit detector shape invalid")
         events = list(events)
         alerts: list[dict[str, Any]] = []
@@ -660,14 +660,14 @@ class SuspiciousActivityDetector:
 
         return alerts
 
-    def _detect_brute_force(self, events: list[AuditEvent]) -> list[dict[str, Any]]:
+    def _detect_brute_force(self, events: list[AuditTrailEvent]) -> list[dict[str, Any]]:
         """Detect brute force login patterns."""
         alerts: list[dict[str, Any]] = []
 
         # Group failed logins by IP
-        failed_by_ip: dict[str, list[AuditEvent]] = {}
+        failed_by_ip: dict[str, list[AuditTrailEvent]] = {}
         for event in events:
-            if event.event_type == AuditEventType.LOGIN_FAILED and event.ip_address:
+            if event.event_type == AuditTrailEventType.LOGIN_FAILED and event.ip_address:
                 if event.ip_address not in failed_by_ip:
                     failed_by_ip[event.ip_address] = []
                 failed_by_ip[event.ip_address].append(event)
@@ -694,21 +694,21 @@ class SuspiciousActivityDetector:
 
         return alerts
 
-    def _detect_unusual_access_times(self, events: list[AuditEvent]) -> list[dict[str, Any]]:
+    def _detect_unusual_access_times(self, events: list[AuditTrailEvent]) -> list[dict[str, Any]]:
         """Detect access during unusual hours."""
         alerts: list[dict[str, Any]] = []
         start_hour, end_hour = self._unusual_hours
 
         unusual_events = []
         for event in events:
-            if event.event_type not in (AuditEventType.LOGIN, AuditEventType.DATA_ACCESS):
+            if event.event_type not in (AuditTrailEventType.LOGIN, AuditTrailEventType.DATA_ACCESS):
                 continue
             hour = time.localtime(event.timestamp).tm_hour
             if start_hour <= hour < end_hour:
                 unusual_events.append(event)
 
         if unusual_events:
-            by_actor: dict[str, list[AuditEvent]] = {}
+            by_actor: dict[str, list[AuditTrailEvent]] = {}
             for e in unusual_events:
                 if e.actor_id:
                     if e.actor_id not in by_actor:
@@ -727,14 +727,14 @@ class SuspiciousActivityDetector:
 
         return alerts
 
-    def _detect_privilege_escalation(self, events: list[AuditEvent]) -> list[dict[str, Any]]:
+    def _detect_privilege_escalation(self, events: list[AuditTrailEvent]) -> list[dict[str, Any]]:
         """Detect potential privilege escalation patterns."""
         alerts: list[dict[str, Any]] = []
 
         # Look for permission/role changes followed by sensitive access
         permission_changes = [
             e for e in events
-            if e.event_type in (AuditEventType.PERMISSION_CHANGE, AuditEventType.ROLE_CHANGE)
+            if e.event_type in (AuditTrailEventType.PERMISSION_CHANGE, AuditTrailEventType.ROLE_CHANGE)
         ]
 
         for change in permission_changes:
@@ -745,7 +745,7 @@ class SuspiciousActivityDetector:
                 if e.timestamp > post_change_time
                 and e.timestamp < post_change_time + 3600  # Within 1 hour
                 and e.actor_id == change.actor_id
-                and e.event_type in (AuditEventType.DATA_EXPORT, AuditEventType.SYSTEM_ACCESS)
+                and e.event_type in (AuditTrailEventType.DATA_EXPORT, AuditTrailEventType.SYSTEM_ACCESS)
             ]
             if elevated_access:
                 alerts.append({
@@ -759,14 +759,14 @@ class SuspiciousActivityDetector:
 
         return alerts
 
-    def _detect_data_exfiltration(self, events: list[AuditEvent]) -> list[dict[str, Any]]:
+    def _detect_data_exfiltration(self, events: list[AuditTrailEvent]) -> list[dict[str, Any]]:
         """Detect potential data exfiltration patterns."""
         alerts: list[dict[str, Any]] = []
 
         # Multiple data exports in short time
-        exports_by_actor: dict[str, list[AuditEvent]] = {}
+        exports_by_actor: dict[str, list[AuditTrailEvent]] = {}
         for event in events:
-            if event.event_type == AuditEventType.DATA_EXPORT and event.actor_id:
+            if event.event_type == AuditTrailEventType.DATA_EXPORT and event.actor_id:
                 if event.actor_id not in exports_by_actor:
                     exports_by_actor[event.actor_id] = []
                 exports_by_actor[event.actor_id].append(event)
@@ -787,13 +787,13 @@ class SuspiciousActivityDetector:
 
         return alerts
 
-    def _detect_rapid_access(self, events: list[AuditEvent]) -> list[dict[str, Any]]:
+    def _detect_rapid_access(self, events: list[AuditTrailEvent]) -> list[dict[str, Any]]:
         """Detect unusually rapid access patterns (possible automation)."""
         alerts: list[dict[str, Any]] = []
 
-        access_by_actor: dict[str, list[AuditEvent]] = {}
+        access_by_actor: dict[str, list[AuditTrailEvent]] = {}
         for event in events:
-            if event.event_type == AuditEventType.DATA_ACCESS and event.actor_id:
+            if event.event_type == AuditTrailEventType.DATA_ACCESS and event.actor_id:
                 if event.actor_id not in access_by_actor:
                     access_by_actor[event.actor_id] = []
                 access_by_actor[event.actor_id].append(event)
@@ -865,7 +865,7 @@ class AuditTrailManager:
 
     def log_event(
         self,
-        event_type: AuditEventType,
+        event_type: AuditTrailEventType,
         severity: AuditSeverity,
         actor_id: Optional[str] = None,
         actor_type: Optional[str] = None,
@@ -877,7 +877,7 @@ class AuditTrailManager:
         user_agent: Optional[str] = None,
         status: Optional[str] = None,
         details: Optional[dict[str, Any]] = None,
-    ) -> AuditEvent:
+    ) -> AuditTrailEvent:
         """Log a security event to the audit trail.
 
         Args:
@@ -895,9 +895,9 @@ class AuditTrailManager:
             details: Additional event details.
 
         Returns:
-            The recorded AuditEvent.
+            The recorded AuditTrailEvent.
         """
-        event = AuditEvent(
+        event = AuditTrailEvent(
             event_id=str(uuid.uuid4()),
             event_type=event_type,
             severity=severity,
@@ -920,11 +920,11 @@ class AuditTrailManager:
 
     def log_login(
         self, user_id: str, success: bool, ip_address: Optional[str] = None, **kwargs: Any
-    ) -> AuditEvent:
+    ) -> AuditTrailEvent:
         """Log a login event."""
         if success:
             return self.log_event(
-                AuditEventType.LOGIN,
+                AuditTrailEventType.LOGIN,
                 AuditSeverity.LOW,
                 actor_id=user_id,
                 actor_type="user",
@@ -934,7 +934,7 @@ class AuditTrailManager:
             )
         else:
             return self.log_event(
-                AuditEventType.LOGIN_FAILED,
+                AuditTrailEventType.LOGIN_FAILED,
                 AuditSeverity.MEDIUM,
                 actor_id=user_id,
                 actor_type="user",
@@ -950,10 +950,10 @@ class AuditTrailManager:
         action: str,
         ip_address: Optional[str] = None,
         **kwargs: Any,
-    ) -> AuditEvent:
+    ) -> AuditTrailEvent:
         """Log a permission change event."""
         return self.log_event(
-            AuditEventType.PERMISSION_CHANGE,
+            AuditTrailEventType.PERMISSION_CHANGE,
             AuditSeverity.HIGH,
             actor_id=actor_id,
             actor_type="user",
@@ -970,10 +970,10 @@ class AuditTrailManager:
         alert_type: str,
         severity: AuditSeverity = AuditSeverity.HIGH,
         **kwargs: Any,
-    ) -> AuditEvent:
+    ) -> AuditTrailEvent:
         """Log a security alert."""
         return self.log_event(
-            AuditEventType.SECURITY_ALERT,
+            AuditTrailEventType.SECURITY_ALERT,
             severity,
             action=alert_type,
             details=kwargs,
@@ -984,7 +984,7 @@ class AuditTrailManager:
     def search(
         self,
         query: Optional[str] = None,
-        event_type: Optional[AuditEventType] = None,
+        event_type: Optional[AuditTrailEventType] = None,
         severity: Optional[AuditSeverity] = None,
         actor_id: Optional[str] = None,
         target_id: Optional[str] = None,
@@ -993,7 +993,7 @@ class AuditTrailManager:
         ip_address: Optional[str] = None,
         limit: int = 100,
         offset: int = 0,
-    ) -> list[AuditEvent]:
+    ) -> list[AuditTrailEvent]:
         """Search audit events with filters.
 
         Args:
@@ -1035,13 +1035,13 @@ class AuditTrailManager:
 
         return events
 
-    def get_event(self, event_id: str) -> Optional[AuditEvent]:
+    def get_event(self, event_id: str) -> Optional[AuditTrailEvent]:
         """Get a specific event by ID."""
         return self._store.get_event(event_id)
 
     def count_events(
         self,
-        event_type: Optional[AuditEventType] = None,
+        event_type: Optional[AuditTrailEventType] = None,
         severity: Optional[AuditSeverity] = None,
         start_time: Optional[float] = None,
         end_time: Optional[float] = None,
@@ -1129,7 +1129,7 @@ class AuditTrailManager:
         permission_changes = 0
         security_alerts = 0
         suspicious_activities = 0
-        high_severity_events: list[AuditEvent] = []
+        high_severity_events: list[AuditTrailEvent] = []
 
         for event in events:
             # By type
@@ -1141,13 +1141,13 @@ class AuditTrailManager:
             events_by_severity[sev_name] = events_by_severity.get(sev_name, 0) + 1
 
             # Specific counts
-            if event.event_type == AuditEventType.LOGIN_FAILED:
+            if event.event_type == AuditTrailEventType.LOGIN_FAILED:
                 failed_logins += 1
-            if event.event_type in (AuditEventType.PERMISSION_CHANGE, AuditEventType.ROLE_CHANGE):
+            if event.event_type in (AuditTrailEventType.PERMISSION_CHANGE, AuditTrailEventType.ROLE_CHANGE):
                 permission_changes += 1
-            if event.event_type == AuditEventType.SECURITY_ALERT:
+            if event.event_type == AuditTrailEventType.SECURITY_ALERT:
                 security_alerts += 1
-            if event.event_type == AuditEventType.SUSPICIOUS_ACTIVITY:
+            if event.event_type == AuditTrailEventType.SUSPICIOUS_ACTIVITY:
                 suspicious_activities += 1
             if event.severity in (AuditSeverity.HIGH, AuditSeverity.CRITICAL):
                 high_severity_events.append(event)

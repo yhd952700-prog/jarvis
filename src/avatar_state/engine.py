@@ -50,7 +50,7 @@ connection.* 被锁定拦截，审批未决须由审批队列重发 approval.req
   sink_errors，不拖垮状态面。completed 截止与 updated_at 以事件时间戳
   为准（emit 时即服务端 now），使日志重放确定性复现。重启恢复策略见
   expire_transient_on_restore：锁定态保留，瞬时执行态过期回 idle。
-- 任务状态独立层 TaskStatus（queued/running/blocked/completed/failed/
+- 任务状态独立层 AvatarTaskStatus（queued/running/blocked/completed/failed/
   cancelled）：queued 不是员工状态，task.queued 不改变员工状态。
 - Collaborating 是 Working 的活动类型（snapshot.activity），不是第 14
   状态：collaboration.started/step/ended 维护协作员工/任务/步骤。
@@ -83,7 +83,7 @@ from src.common.mascot_value import (
 
 __all__ = [
     "AvatarState",
-    "TaskStatus",
+    "AvatarTaskStatus",
     "TaskSnapshot",
     "EVENT_ALIASES",
     "USER_INPUT_REQUIRED",
@@ -211,7 +211,7 @@ EVENT_ALIASES: Dict[str, str] = {
 }
 
 
-class TaskStatus(str, Enum):
+class AvatarTaskStatus(str, Enum):
     """任务状态独立层（与员工 13 状态正交；queued 不是员工状态）。"""
 
     QUEUED = "queued"
@@ -267,28 +267,28 @@ MAX_SEEN_EVENT_IDS = 10000
 MAX_RETAINED_ERRORS = 100
 
 #: 事件 -> 任务层状态（带 task_id 时生效；未列出者不改变任务层）。
-_TASK_STATUS_BY_EVENT: Dict[str, TaskStatus] = {
-    "task.queued": TaskStatus.QUEUED,
-    "task.accepted": TaskStatus.RUNNING,
-    "task.started": TaskStatus.RUNNING,
-    "msg.sent": TaskStatus.RUNNING,
-    "plan.started": TaskStatus.RUNNING,
-    "plan.done": TaskStatus.RUNNING,
-    "tool.start": TaskStatus.RUNNING,
-    "tool.end": TaskStatus.RUNNING,
-    "approval.requested": TaskStatus.RUNNING,
-    "approval.granted": TaskStatus.RUNNING,
-    "user_input.required": TaskStatus.RUNNING,  # 等待输入，任务未终结
-    "user_input.received": TaskStatus.RUNNING,
-    "dependency.blocked": TaskStatus.BLOCKED,
-    "dependency.resolved": TaskStatus.RUNNING,
-    "collaboration.started": TaskStatus.RUNNING,
-    "task.done": TaskStatus.COMPLETED,
-    "task.failed": TaskStatus.FAILED,
-    "tool.error": TaskStatus.FAILED,
-    "task.cancelled": TaskStatus.CANCELLED,
-    "user.cancel": TaskStatus.CANCELLED,
-    "user.retry": TaskStatus.RUNNING,
+_TASK_STATUS_BY_EVENT: Dict[str, AvatarTaskStatus] = {
+    "task.queued": AvatarTaskStatus.QUEUED,
+    "task.accepted": AvatarTaskStatus.RUNNING,
+    "task.started": AvatarTaskStatus.RUNNING,
+    "msg.sent": AvatarTaskStatus.RUNNING,
+    "plan.started": AvatarTaskStatus.RUNNING,
+    "plan.done": AvatarTaskStatus.RUNNING,
+    "tool.start": AvatarTaskStatus.RUNNING,
+    "tool.end": AvatarTaskStatus.RUNNING,
+    "approval.requested": AvatarTaskStatus.RUNNING,
+    "approval.granted": AvatarTaskStatus.RUNNING,
+    "user_input.required": AvatarTaskStatus.RUNNING,  # 等待输入，任务未终结
+    "user_input.received": AvatarTaskStatus.RUNNING,
+    "dependency.blocked": AvatarTaskStatus.BLOCKED,
+    "dependency.resolved": AvatarTaskStatus.RUNNING,
+    "collaboration.started": AvatarTaskStatus.RUNNING,
+    "task.done": AvatarTaskStatus.COMPLETED,
+    "task.failed": AvatarTaskStatus.FAILED,
+    "tool.error": AvatarTaskStatus.FAILED,
+    "task.cancelled": AvatarTaskStatus.CANCELLED,
+    "user.cancel": AvatarTaskStatus.CANCELLED,
+    "user.retry": AvatarTaskStatus.RUNNING,
 }
 
 
@@ -391,7 +391,7 @@ class TaskSnapshot:
 
     task_id: str
     employee_id: str
-    status: TaskStatus
+    status: AvatarTaskStatus
     run_id: Optional[str] = None
     detail: Mapping = field(default_factory=dict)
     last_seq: int = -1
@@ -494,7 +494,7 @@ class _Scope:
 
 @dataclass
 class _Task:
-    status: TaskStatus = TaskStatus.QUEUED
+    status: AvatarTaskStatus = AvatarTaskStatus.QUEUED
     run_id: Optional[str] = None
     detail: Dict[str, object] = field(default_factory=dict)
     last_seq: int = -1
@@ -813,14 +813,14 @@ class AvatarStateEngine:
         ):
             # 聊天澄清轮：输入收到即该轮关闭，任务层 completed，
             # 不留 running 僵尸任务误抑制其他受阻/等待聚合。
-            status = TaskStatus.COMPLETED
+            status = AvatarTaskStatus.COMPLETED
         if status is None:
             # approval.rejected 带 task_failed -> failed，否则回 running 池外
             if event.type == "approval.rejected":
                 status = (
-                    TaskStatus.FAILED
+                    AvatarTaskStatus.FAILED
                     if event.payload.get("task_failed") is True
-                    else TaskStatus.RUNNING
+                    else AvatarTaskStatus.RUNNING
                 )
             else:
                 return
@@ -828,7 +828,7 @@ class AvatarStateEngine:
         task.status = status
         if event.run_id:
             task.run_id = event.run_id
-        if status is TaskStatus.BLOCKED:
+        if status is AvatarTaskStatus.BLOCKED:
             task.detail = self._detail_from_payload(
                 event, AvatarState.BLOCKED
             )
@@ -837,10 +837,10 @@ class AvatarStateEngine:
                 event, AvatarState.WAITING_FOR_INPUT
             )
         elif status in (
-            TaskStatus.RUNNING,
-            TaskStatus.COMPLETED,
-            TaskStatus.FAILED,
-            TaskStatus.CANCELLED,
+            AvatarTaskStatus.RUNNING,
+            AvatarTaskStatus.COMPLETED,
+            AvatarTaskStatus.FAILED,
+            AvatarTaskStatus.CANCELLED,
         ) and event.type not in ("user_input.required",):
             if event.type in (
                 "dependency.resolved",
@@ -994,9 +994,9 @@ class AvatarStateEngine:
             scope.state in EXECUTABLE_STATES
             for scope in agent.scopes.values()
         ) or any(
-            task.status in (TaskStatus.QUEUED, TaskStatus.RUNNING)
+            task.status in (AvatarTaskStatus.QUEUED, AvatarTaskStatus.RUNNING)
             and not (
-                task.status is TaskStatus.RUNNING
+                task.status is AvatarTaskStatus.RUNNING
                 and agent.scopes.get(task_id) is not None
                 and agent.scopes[task_id].state
                 in (AvatarState.WAITING_FOR_INPUT, AvatarState.BLOCKED)
@@ -1262,7 +1262,7 @@ class AvatarStateEngine:
                         if task_id is None:
                             continue
                         try:
-                            status = TaskStatus(item.get("status"))
+                            status = AvatarTaskStatus(item.get("status"))
                         except ValueError:
                             continue
                         task_seq = seq_or_none(item.get("last_seq"))
@@ -1323,7 +1323,7 @@ class AvatarStateEngine:
                 stale = [
                     task_id
                     for task_id, task in agent.tasks.items()
-                    if task.status in (TaskStatus.QUEUED, TaskStatus.RUNNING)
+                    if task.status in (AvatarTaskStatus.QUEUED, AvatarTaskStatus.RUNNING)
                     and not (
                         agent.scopes.get(task_id) is not None
                         and agent.scopes[task_id].state in LOCKED_STATES
@@ -1342,9 +1342,9 @@ class AvatarStateEngine:
         （含 seq 高水位）永不清。返回清理的任务数。
         """
         terminal = (
-            TaskStatus.COMPLETED,
-            TaskStatus.FAILED,
-            TaskStatus.CANCELLED,
+            AvatarTaskStatus.COMPLETED,
+            AvatarTaskStatus.FAILED,
+            AvatarTaskStatus.CANCELLED,
         )
         removed = 0
         with self._lock:

@@ -13,7 +13,7 @@ import pathlib
 
 import pytest
 
-from src.avatar_state import AvatarState, AvatarStateEngine, AvatarEvent, TaskStatus
+from src.avatar_state import AvatarState, AvatarStateEngine, AvatarEvent, AvatarTaskStatus
 from src.avatar_state.engine import ApplyReason
 from src.avatar_state_adapters import (
     emit_runtime_event,
@@ -60,7 +60,7 @@ def test_required_carries_ids_prompt_and_seq_then_reply_unlocks():
     snap = get_avatar_engine().snapshot(EMP)
     assert snap.state is AvatarState.THINKING
     assert snap.waiting_tasks == ()
-    assert snap.task_states["chat:s1:turn:2"].status is TaskStatus.COMPLETED
+    assert snap.task_states["chat:s1:turn:2"].status is AvatarTaskStatus.COMPLETED
 
 
 def test_reply_in_other_session_does_not_unlock():
@@ -91,7 +91,7 @@ def test_waiting_suppressed_while_other_task_executing():
     assert emit_runtime_event(EMP, "msg.sent") is True
     snap = engine.snapshot(EMP)
     assert snap.waiting_tasks == ()
-    assert snap.task_states["t-ask"].status is TaskStatus.RUNNING
+    assert snap.task_states["t-ask"].status is AvatarTaskStatus.RUNNING
 
 
 def test_waiting_not_suppressed_by_own_chat_thinking():

@@ -4,7 +4,7 @@ Cost optimization features:
 - Token usage tracking per model, user, project
 - Cost calculation (prompt + completion tokens)
 - Cost projection for tasks
-- Budget tracking per project/user
+- OptimizerBudget tracking per project/user
 - Cost-saving recommendations
 - Prompt caching mechanism
 - Batch request optimization
@@ -23,7 +23,7 @@ from .provider_normalization import Pricing, UnpricedModelError, estimate_cost
 
 
 class BudgetPeriod(str, Enum):
-    """Budget tracking periods."""
+    """OptimizerBudget tracking periods."""
 
     DAILY = "daily"
     WEEKLY = "weekly"
@@ -78,15 +78,15 @@ class TokenUsageRecord:
 
 
 @dataclass
-class Budget:
-    """Budget configuration for a project or user.
+class OptimizerBudget:
+    """OptimizerBudget configuration for a project or user.
 
     Attributes:
         budget_id: Unique budget identifier
         entity_type: Type of entity (user, project, organization)
         entity_id: Entity identifier
-        period: Budget period
-        limit: Budget limit in dollars
+        period: OptimizerBudget period
+        limit: OptimizerBudget limit in dollars
         spent: Amount spent in current period
         threshold: Alert threshold (fraction of limit, e.g., 0.8 for 80%)
         alerts_enabled: Whether budget alerts are enabled
@@ -220,7 +220,7 @@ class CostOptimizer:
     def __init__(self) -> None:
         """Initialize the cost optimizer."""
         self._usage_history: List[TokenUsageRecord] = []
-        self._budgets: Dict[str, Budget] = {}
+        self._budgets: Dict[str, OptimizerBudget] = {}
         self._anomalies: List[CostAnomaly] = []
         self._cost_per_model: Dict[str, Dict[str, float]] = {}
         self._model_cost_per_1k: Dict[str, Tuple[float, float]] = {}
@@ -385,7 +385,7 @@ class CostOptimizer:
         }
 
     # ------------------------------------------------------------------
-    # Budget management
+    # OptimizerBudget management
     # ------------------------------------------------------------------
 
     def set_budget(
@@ -396,14 +396,14 @@ class CostOptimizer:
         entity_type: str = "project",
         period: BudgetPeriod = BudgetPeriod.MONTHLY,
         threshold: float = 0.8,
-    ) -> Budget:
+    ) -> OptimizerBudget:
         """Set a budget for an entity.
 
         Args:
             entity_id: Entity identifier
-            limit: Budget limit in dollars
+            limit: OptimizerBudget limit in dollars
             entity_type: Type of entity
-            period: Budget period
+            period: OptimizerBudget period
             threshold: Alert threshold fraction
 
         Returns:
@@ -417,7 +417,7 @@ class CostOptimizer:
             budget.threshold = threshold
             budget.updated_at = datetime.now(timezone.utc).isoformat()
         else:
-            budget = Budget(
+            budget = OptimizerBudget(
                 entity_type=entity_type,
                 entity_id=entity_id,
                 limit=limit,
@@ -429,7 +429,7 @@ class CostOptimizer:
 
     def get_budget(
         self, entity_id: str, *, entity_type: str = "project"
-    ) -> Optional[Budget]:
+    ) -> Optional[OptimizerBudget]:
         """Get the budget for an entity.
 
         Args:
@@ -437,7 +437,7 @@ class CostOptimizer:
             entity_type: Type of entity
 
         Returns:
-            Budget if found, None otherwise
+            OptimizerBudget if found, None otherwise
         """
         key = f"{entity_type}:{entity_id}"
         return self._budgets.get(key)
@@ -466,7 +466,7 @@ class CostOptimizer:
             request_cost: Cost of the proposed request
 
         Returns:
-            Budget check result with status details
+            OptimizerBudget check result with status details
         """
         budget = self.get_budget(entity_id, entity_type=entity_type)
         if not budget:

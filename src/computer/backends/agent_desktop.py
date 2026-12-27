@@ -25,7 +25,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 from ...automation.contracts import (
     ActionCapability,
     ActionRequest,
-    ActionResult,
+    AutomationActionResult,
     AutomationError,
     BackendKind,
     Observation,
@@ -260,7 +260,7 @@ class AgentDesktopBackend:
                                 reason="desktop_write_cannot_be_undone")
 
     # ------------------------------------------------------------------ 做
-    def execute(self, request: ActionRequest) -> ActionResult:
+    def execute(self, request: ActionRequest) -> AutomationActionResult:
         action = str(request.action or "").strip().lower()
         if action not in ALLOWED_ACTIONS:
             return self._failed(request, "unsupported_action")
@@ -274,7 +274,7 @@ class AgentDesktopBackend:
         with self._lock:
             self._revision += 1
             revision = self._revision
-        return ActionResult(
+        return AutomationActionResult(
             status="executed", action=request.action, ok=True,
             observation=self._observe_best_effort(),
             detail={"detail": detail, "revision": revision,
@@ -352,7 +352,7 @@ class AgentDesktopBackend:
         return ref
 
     def rollback(self, *, request: ActionRequest,
-                 result: ActionResult) -> ActionResult:
+                 result: AutomationActionResult) -> AutomationActionResult:
         if not result.ok:
             return self._failed(request, "rollback_of_failed_action")
         return self._failed(request, "action_not_reversible")
@@ -371,8 +371,8 @@ class AgentDesktopBackend:
             return Observation(focus=self._focus, scope=TargetScope.WINDOW,
                                captured_at=time.time(), backend="agent-desktop")
 
-    def _failed(self, request: ActionRequest, error: str) -> ActionResult:
-        return ActionResult(status="failed", action=request.action, ok=False,
+    def _failed(self, request: ActionRequest, error: str) -> AutomationActionResult:
+        return AutomationActionResult(status="failed", action=request.action, ok=False,
                             error=error,
                             observation=self._observe_best_effort())
 

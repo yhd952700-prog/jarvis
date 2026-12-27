@@ -18,7 +18,7 @@ from typing import Dict, List, Optional, Any
 from src.common.audit_value import epoch_filter_or_none, token_or_none
 from src.common.retention_value import epoch_or_none
 
-from .models import AuditEvent
+from .models import AuditLogEvent
 from ..ai.observability import observe
 
 
@@ -40,7 +40,7 @@ class LegacyJsonAuditStore(HashChainStoreMixin):
             raise ValueError("audit store shape invalid: storage path")
         self.storage_path = Path(storage_path)
         self.storage_path.parent.mkdir(parents=True, exist_ok=True)
-        self._events: Dict[str, AuditEvent] = {}
+        self._events: Dict[str, AuditLogEvent] = {}
         self._hash_chain: Optional[List[str]] = None
         self._hash_alg: str = DEFAULT_HASH_ALG
         self._load()
@@ -63,7 +63,7 @@ class LegacyJsonAuditStore(HashChainStoreMixin):
                 raise ValueError("audit store shape invalid")
             events = {}
             for key, value in data.get("events", {}).items():
-                event = AuditEvent.from_dict(value)
+                event = AuditLogEvent.from_dict(value)
                 if token_or_none(key, 256) != event.event_id \
                         or event.event_id in events:
                     raise ValueError("audit store shape invalid: event id")
@@ -120,7 +120,7 @@ class LegacyJsonAuditStore(HashChainStoreMixin):
     # ==================== Event Operations ====================
 
     @observe("audit.store.emit")
-    def emit(self, event: AuditEvent) -> str:
+    def emit(self, event: AuditLogEvent) -> str:
         """
         Emit (store) an audit event.
 
@@ -130,7 +130,7 @@ class LegacyJsonAuditStore(HashChainStoreMixin):
         Returns:
             The event ID
         """
-        if not isinstance(event, AuditEvent):
+        if not isinstance(event, AuditLogEvent):
             raise ValueError("audit event shape invalid")
         eid = event.event_id
         if eid in self._events:
@@ -155,7 +155,7 @@ class LegacyJsonAuditStore(HashChainStoreMixin):
         Args:
             event_type: Type of event
             source: Event source
-            **kwargs: Additional fields for AuditEvent
+            **kwargs: Additional fields for AuditLogEvent
                 - user_id: Optional user ID
                 - severity: Severity level (default: "medium")
                 - status: Event status (default: "success")
@@ -177,7 +177,7 @@ class LegacyJsonAuditStore(HashChainStoreMixin):
         request_id = kwargs.get('request_id')
         trace_id = kwargs.get('trace_id')
 
-        event = AuditEvent(
+        event = AuditLogEvent(
             event_id=event_id,
             event_type=event_type,
             timestamp=time.time(),
@@ -192,12 +192,12 @@ class LegacyJsonAuditStore(HashChainStoreMixin):
         )
         return self.emit(event)
 
-    def get(self, event_id: str) -> Optional[AuditEvent]:
+    def get(self, event_id: str) -> Optional[AuditLogEvent]:
         """Get a single event by ID; garbage id reads None."""
         judged = token_or_none(event_id, 256)
         return self._events.get(judged) if judged is not None else None
 
-    def list(self, filters: Optional[Dict[str, Any]] = None) -> List[AuditEvent]:
+    def list(self, filters: Optional[Dict[str, Any]] = None) -> List[AuditLogEvent]:
         """
         List events with optional filters.
 
@@ -239,23 +239,23 @@ class LegacyJsonAuditStore(HashChainStoreMixin):
             result.append(event)
         return result
 
-    def filter_by_type(self, event_type: str) -> List[AuditEvent]:
+    def filter_by_type(self, event_type: str) -> List[AuditLogEvent]:
         """Filter events by type."""
         return [e for e in self._events.values() if e.event_type == event_type]
 
-    def filter_by_severity(self, severity: str) -> List[AuditEvent]:
+    def filter_by_severity(self, severity: str) -> List[AuditLogEvent]:
         """Filter events by severity."""
         return [e for e in self._events.values() if e.severity == severity]
 
-    def filter_by_status(self, status: str) -> List[AuditEvent]:
+    def filter_by_status(self, status: str) -> List[AuditLogEvent]:
         """Filter events by status."""
         return [e for e in self._events.values() if e.status == status]
 
-    def filter_by_user(self, user_id: str) -> List[AuditEvent]:
+    def filter_by_user(self, user_id: str) -> List[AuditLogEvent]:
         """Filter events by user ID."""
         return [e for e in self._events.values() if e.user_id == user_id]
 
-    def filter_by_time_range(self, start_time: float, end_time: float) -> List[AuditEvent]:
+    def filter_by_time_range(self, start_time: float, end_time: float) -> List[AuditLogEvent]:
         """Filter events by timestamp range; garbage raises."""
         start = epoch_or_none(start_time)
         end = epoch_or_none(end_time)
@@ -312,7 +312,7 @@ def get_legacy_json_audit_store() -> LegacyJsonAuditStore:
     return _default_store
 
 
-def emit(event: AuditEvent) -> str:
+def emit(event: AuditLogEvent) -> str:
     """Emit (store) an audit event using the default store."""
     return get_legacy_json_audit_store().emit(event)
 

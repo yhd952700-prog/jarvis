@@ -18,7 +18,7 @@ from .engine import (
     AvatarEvent,
     Snapshot,
     TaskSnapshot,
-    TaskStatus,
+    AvatarTaskStatus,
     USER_INPUT_RECEIVED,
     USER_INPUT_REQUIRED,
 )
@@ -31,7 +31,7 @@ from .presentation import (
 
 __all__ = [
     "AvatarState",
-    "TaskStatus",
+    "AvatarTaskStatus",
     "TaskSnapshot",
     "EVENT_ALIASES",
     "EXECUTABLE_STATES",

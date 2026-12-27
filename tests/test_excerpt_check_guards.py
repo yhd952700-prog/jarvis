@@ -1,7 +1,7 @@
 import pytest
 from src.ai.llm_support import _shorten_text
 from src.ai.orchestration import build_brief, build_synthesis_brief
-from src.ai.goal_task_graph import TaskNode, TaskStatus
+from src.ai.goal_task_graph import TaskNode, GraphTaskStatus
 from src.integrations.wordpress_adapter import WordPressAdapter, WPPost, WPPage
 from src.integrations.confluence_adapter import ConfluenceSearchResult
 
@@ -14,7 +14,7 @@ def test_shorten_no_repr_and_limit_judged():
             _shorten_text("hello world long text", bad)
 
 def test_orchestration_excerpt_no_repr():
-    dep = TaskNode(id="t2", description="d", status=TaskStatus.COMPLETED, result={"secret":1})
+    dep = TaskNode(id="t2", description="d", status=GraphTaskStatus.COMPLETED, result={"secret":1})
     task = TaskNode(id="t1", description={"x":1}); task.depends_on=["t2"]
     brief = build_brief({"t2":dep}, task, handover={"from_name":["A"],"error":{"e":1}})
     assert "secret" not in brief and "{'x'" not in brief and "['A']" not in brief

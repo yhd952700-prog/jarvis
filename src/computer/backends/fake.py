@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional
 from ...automation.contracts import (
     ActionCapability,
     ActionRequest,
-    ActionResult,
+    AutomationActionResult,
     BackendKind,
     Observation,
     Reversibility,
@@ -136,7 +136,7 @@ class FakeComputerBackend:
             reversibility=Reversibility.IRREVERSIBLE,
             reason="unknown_action")
 
-    def execute(self, request: ActionRequest) -> ActionResult:
+    def execute(self, request: ActionRequest) -> AutomationActionResult:
         with self._lock:
             action = str(request.action or "")
             self._undo[(request.session_id, request.step_no)] = (
@@ -161,7 +161,7 @@ class FakeComputerBackend:
             return self._failed(request, "unsupported_action")
 
     def rollback(self, *, request: ActionRequest,
-                 result: ActionResult) -> ActionResult:
+                 result: AutomationActionResult) -> AutomationActionResult:
         with self._lock:
             if not result.ok:
                 return self._failed(request, "rollback_of_failed_action")
@@ -173,15 +173,15 @@ class FakeComputerBackend:
             self._revision += 1
             return self._executed(request, "rolled_back")
 
-    def _executed(self, request: ActionRequest, detail: str) -> ActionResult:
+    def _executed(self, request: ActionRequest, detail: str) -> AutomationActionResult:
         self._revision += 1
-        return ActionResult(
+        return AutomationActionResult(
             status="executed", action=request.action, ok=True,
             observation=self._observe_locked(request.target),
             detail={"detail": detail, "revision": self._revision})
 
-    def _failed(self, request: ActionRequest, error: str) -> ActionResult:
-        return ActionResult(
+    def _failed(self, request: ActionRequest, error: str) -> AutomationActionResult:
+        return AutomationActionResult(
             status="failed", action=request.action, ok=False, error=error,
             observation=self._observe_locked(request.target))
 

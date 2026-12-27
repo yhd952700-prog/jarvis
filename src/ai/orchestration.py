@@ -31,7 +31,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from src.ai.delegation_registry import REGISTRY as _DELEGATION_REGISTRY
 from src.ai.delegation_registry import DelegationRejected, current_chain, run_with_chain
-from src.ai.goal_task_graph import GoalDefinition, GoalTaskGraph, TaskNode, TaskStatus
+from src.ai.goal_task_graph import GoalDefinition, GoalTaskGraph, TaskNode, GraphTaskStatus
 from src.common.excerpt_value import excerpt_text as _excerpt_text
 from src.workbench.store import JARVIS_ID
 
@@ -343,7 +343,7 @@ def build_brief(
         )
     for dep_id in task.depends_on:
         dep = tasks_by_id.get(dep_id)
-        if dep is None or dep.status != TaskStatus.COMPLETED or dep.result is None:
+        if dep is None or dep.status != GraphTaskStatus.COMPLETED or dep.result is None:
             continue
         excerpt = _excerpt_text(dep.result, _UPSTREAM_EXCERPT_CHARS)
         parts.append(f"上游结果（来自任务 {dep.id}）：{excerpt}")
@@ -362,7 +362,7 @@ def build_synthesis_brief(
         f"总目标：{_excerpt_text(goal_description)}",
         "请把下面各成员的子任务结果汇总成一份给用户的完整答复。",
     ]
-    failed = [t for t in tasks if t.status != TaskStatus.COMPLETED]
+    failed = [t for t in tasks if t.status != GraphTaskStatus.COMPLETED]
     if failed:
         names = "、".join(
             f"{_excerpt_text(t.id)}（{_excerpt_text(t.metadata.get('bot_name')) or _excerpt_text(t.metadata.get('bot_id')) or '未派'}）："
@@ -375,7 +375,7 @@ def build_synthesis_brief(
         )
     for task in tasks:
         who = _excerpt_text(task.metadata.get("bot_name")) or _excerpt_text(task.metadata.get("bot_id")) or "?"
-        if task.status == TaskStatus.COMPLETED:
+        if task.status == GraphTaskStatus.COMPLETED:
             parts.append(f"[{_excerpt_text(task.id)} · {who} · 已完成] {_excerpt_text(task.result, _UPSTREAM_EXCERPT_CHARS)}")
         else:
             parts.append(f"[{_excerpt_text(task.id)} · {who} · {task.status.value}] 原因：{_excerpt_text(task.error) or '无'}")
@@ -509,7 +509,7 @@ def aggregate(
             except Exception as exc:  # noqa: BLE001 - error kind is the fact
                 fact["label_lookup_error"] = _error_code(exc)
         try:
-            fact["completed"] = bool(task.status == TaskStatus.COMPLETED)
+            fact["completed"] = bool(task.status == GraphTaskStatus.COMPLETED)
         except Exception as exc:  # noqa: BLE001 - error kind is the fact
             fact["status_error"] = _error_code(exc)
         metadata = task.metadata
@@ -892,7 +892,7 @@ class TeamOrchestrator:
                 for task in tasks:
                     if task.metadata.get("kind") == "synthesis":
                         continue
-                    task.status = TaskStatus.FAILED
+                    task.status = GraphTaskStatus.FAILED
                     task.error = pool_error
                     task.metadata.setdefault("attempts", []).append(
                         {"bot_id": task.metadata.get("bot_id"),

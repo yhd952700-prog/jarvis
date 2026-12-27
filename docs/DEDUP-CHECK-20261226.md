@@ -312,3 +312,40 @@ DTO/枚举/ORM 行/私有类，职责域内自洽）。本批处置权威类六�
 守卫 `tests/test_dedup_check_n_guards.py`（先红 2 后绿）。
 剩余如实：同名 28 组其余多为域内 DTO/枚举/ORM/私有，
 后续逐组复审；A57/B1/C44 不清零，B15 真门不变。
+
+## dedup-check-o 同名组续批（2026-12-26）
+复扫 src 顶层类 3957 个、唯一名 3910、同名 28 组。本批处置
+权威类十组，规范名各恰一份，生产调用方全迁，处置后同名
+18 组（余为网关 DTO 与私有类，后续逐组复审）：
+- ActionResult 唯一 `src/kernels/execution`；自动化
+  →`AutomationActionResult`（包导出/后端同步），桌面
+  →`DesktopActionResult`（包导出同步）。
+- AuditEvent 唯一 `src/kernels/audit`；旧审计日志
+  →`AuditLogEvent`（包导出同步），安全轨迹
+  →`AuditTrailEvent`。
+- AuditEventType 唯一 `src/kernels/audit`；安全轨迹
+  →`AuditTrailEventType`，审计策略
+  →`AuditPolicyEventType`。
+- Budget 唯一 `src/cost/cost_tracker`；CLI
+  →`CliBudget`，ORM 行 →`OrmBudget`（表名 budgets 不变），
+  优化器 →`OptimizerBudget`。
+- MemoryTier 唯一 `src/kernels/memory`；知识
+  →`KnowledgeMemoryTier`。
+- Metric 唯一 `src/observability/models`；ORM 行
+  →`OrmMetric`（表名 metrics 不变，storage 同步），可靠性
+  →`ReliabilityMetric`（包导出同步）。
+- Span 唯一 `src/observability/models`；ORM 行
+  →`OrmSpan`（表名 spans 不变，storage 同步），可靠性追踪
+  →`TracingSpan`（包导出同步）。
+- Task 唯一 `src/kernels/execution`；员工
+  →`EmployeeTask`，ORM 行 →`OrmTask`（表名 tasks 不变，
+  storage 同步），工作流 →`WorkflowTask`。
+- TaskStatus 唯一 `src/kernels/execution`；图
+  →`GraphTaskStatus`，员工 →`EmployeeTaskStatus`，吉祥物
+  →`AvatarTaskStatus`（包导出同步），工作流
+  →`WorkflowTaskStatus`。
+- _CheckedRedirectHandler 唯一 `src/ai/rss_monitor`；网页研究
+  →`_WebResearchRedirectHandler`。
+守卫 `tests/test_dedup_check_o_guards.py`（先红 2 后绿）。
+剩余如实：同名 18 组余为网关 DTO 与私有类，后续逐组复审；
+A57/B1/C44 不清零，B15 真门不变。

@@ -19,10 +19,10 @@ def ts_core(monkeypatch):
 
 
 def _task(tid, status="pending", result=None, error=None, **meta):
-    from src.ai.goal_task_graph import TaskNode, TaskStatus
+    from src.ai.goal_task_graph import TaskNode, GraphTaskStatus
 
     task = TaskNode(id=tid, description=tid, result=result, error=error)
-    task.status = TaskStatus(status)
+    task.status = GraphTaskStatus(status)
     task.metadata.update(meta)
     return task
 

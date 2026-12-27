@@ -796,9 +796,9 @@ def _image_media_type(data: bytes) -> Optional[str]:
 
 def _browser_state_result(controller: DesktopController) -> Any:
     st = controller.browser_state()
-    from .models import ActionResult
+    from .models import DesktopActionResult
 
-    return ActionResult(kind="wait", ok=True, verified=True, detail=dict(st))
+    return DesktopActionResult(kind="wait", ok=True, verified=True, detail=dict(st))
 
 
 def _result_dict(result: Any) -> Dict[str, Any]:

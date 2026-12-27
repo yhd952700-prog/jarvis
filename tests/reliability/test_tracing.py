@@ -12,7 +12,7 @@ import pytest
 
 from src.observability import tracing as otel_tracing
 from src.reliability import metrics
-from src.reliability.tracing import Span, Tracer, get_tracer
+from src.reliability.tracing import TracingSpan, Tracer, get_tracer
 
 pytestmark = pytest.mark.skipif(
     not otel_tracing._OTEL_AVAILABLE,
@@ -40,7 +40,7 @@ def test_span_is_real_otel_span_and_exports(in_memory_exporter):
     tracer = Tracer()
     before = metrics.histogram("jarvis_span_duration_seconds").sample()
     with tracer.span("work", attributes={"k": "v", "n": 3}) as span:
-        assert isinstance(span, Span)
+        assert isinstance(span, TracingSpan)
         assert span.is_recording()
         context = span.get_span_context()
         assert context is not None and context.trace_id != 0
@@ -91,7 +91,7 @@ def test_get_tracer_returns_shared_instance():
 def test_span_is_reusable_object():
     tracer = Tracer()
     span = tracer.span("named")
-    assert isinstance(span, Span)
+    assert isinstance(span, TracingSpan)
     assert span.name == "named"
     assert span.attributes == {}
     assert span.otel_span is None  # 未进入 with 前不创建真 span

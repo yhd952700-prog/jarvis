@@ -430,7 +430,7 @@ def _check_target(url: str) -> None:
         raise RuntimeTargetRejected(f"联网检索目标校验失败：{type(exc).__name__}") from exc
 
 
-class _CheckedRedirectHandler(CredentialSafeRedirectHandler):
+class _WebResearchRedirectHandler(CredentialSafeRedirectHandler):
     """跟随重定向前重新校验新目标：防止校验时是公网、302 后跳到内网。
 
     跨源剥凭据头判定归 redirect_guard 唯一权威；本类只加逐跳
@@ -474,7 +474,7 @@ def http_get(url: str, timeout: float, headers: Optional[Dict[str, str]] = None)
     if headers:
         request_headers.update(headers)
     request = urllib.request.Request(url, headers=request_headers)
-    opener = urllib.request.build_opener(_CheckedRedirectHandler())
+    opener = urllib.request.build_opener(_WebResearchRedirectHandler())
     with opener.open(request, timeout=timeout) as response:
         raw = response.read()
         content_type = response.headers.get("Content-Type", "")

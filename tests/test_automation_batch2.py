@@ -22,7 +22,7 @@ from src.automation.confirm import SqliteConfirmationBroker
 from src.automation.contracts import (
     ActionCapability,
     ActionRequest,
-    ActionResult,
+    AutomationActionResult,
     AutomationError,
     Observation,
     Reversibility,
@@ -270,8 +270,8 @@ class _IrreversibleClickBackend(FakeComputerBackend):
 
 
 class _FailingRollbackBackend(FakeComputerBackend):
-    def rollback(self, *, request: ActionRequest, result: ActionResult) -> ActionResult:
-        return ActionResult(
+    def rollback(self, *, request: ActionRequest, result: AutomationActionResult) -> AutomationActionResult:
+        return AutomationActionResult(
             status="failed",
             action=request.action,
             ok=False,
@@ -280,7 +280,7 @@ class _FailingRollbackBackend(FakeComputerBackend):
 
 
 class _ExplodingRollbackBackend(FakeComputerBackend):
-    def rollback(self, *, request: ActionRequest, result: ActionResult) -> ActionResult:
+    def rollback(self, *, request: ActionRequest, result: AutomationActionResult) -> AutomationActionResult:
         raise RuntimeError("rollback crashed")
 
 

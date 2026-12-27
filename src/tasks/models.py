@@ -8,8 +8,8 @@ from enum import Enum
 
 
 @dataclass
-class Task:
-    """Task model for workflow execution."""
+class WorkflowTask:
+    """WorkflowTask model for workflow execution."""
     id: str = field(default_factory=lambda: str(uuid4()))
     title: str = ""
     description: str = ""
@@ -26,7 +26,7 @@ class TaskResult:
     metadata: Dict[str, Any] = field(default_factory=dict)
 
 
-class TaskStatus(str, Enum):
+class WorkflowTaskStatus(str, Enum):
     PENDING = "pending"
     RUNNING = "running"
     COMPLETED = "completed"

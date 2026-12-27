@@ -36,7 +36,7 @@ from typing import Any, Dict, Mapping, Optional, Protocol, Tuple
 __all__ = [
     "ActionCapability",
     "ActionRequest",
-    "ActionResult",
+    "AutomationActionResult",
     "AutomationBackend",
     "AutomationError",
     "BackendKind",
@@ -399,7 +399,7 @@ class Observation:
 
 
 @dataclass
-class ActionResult:
+class AutomationActionResult:
     """动作执行结果。``status`` ∈ ``executed`` / ``rejected`` / ``failed``。"""
 
     status: str
@@ -445,10 +445,10 @@ class AutomationBackend(Protocol):
     def capability(self, request: ActionRequest) -> ActionCapability:
         """声明该动作是否可逆；未知动作必须返回不可逆，不得假装能回滚。"""
 
-    def execute(self, request: ActionRequest) -> ActionResult:
+    def execute(self, request: ActionRequest) -> AutomationActionResult:
         """执行动作，返回真实结果（失败必须如实返回 ``failed``）。"""
 
-    def rollback(self, *, request: ActionRequest, result: ActionResult) -> ActionResult:
+    def rollback(self, *, request: ActionRequest, result: AutomationActionResult) -> AutomationActionResult:
         """对已执行的可逆动作做补偿；做不到时必须如实返回 ``failed``。"""
 
 

@@ -7,10 +7,10 @@ serial ruling on top of the in-process lock.
 """
 from .controller import DesktopController
 from .cross_process_lock import DesktopCrossProcessLock
-from .models import (ActionResult, BlockedError, DesktopPausedError,
+from .models import (DesktopActionResult, BlockedError, DesktopPausedError,
                      LockBusyError, VerificationFailedError)
 from .service import DesktopSessionService
 
 __all__ = ["DesktopController", "DesktopCrossProcessLock", "DesktopSessionService",
-           "ActionResult", "BlockedError", "DesktopPausedError",
+           "DesktopActionResult", "BlockedError", "DesktopPausedError",
            "LockBusyError", "VerificationFailedError"]

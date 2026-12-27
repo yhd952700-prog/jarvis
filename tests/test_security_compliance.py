@@ -67,7 +67,7 @@ from src.security.rate_limit import (
     RateLimitTier,
 )
 from src.security.audit_trail import (
-    AuditEventType,
+    AuditTrailEventType,
     AuditSeverity,
     AuditTrailManager,
     HashChainAuditor,
@@ -708,20 +708,20 @@ class TestAuditTrail:
     def test_log_event(self):
         atm = AuditTrailManager()
         event = atm.log_event(
-            AuditEventType.LOGIN,
+            AuditTrailEventType.LOGIN,
             AuditSeverity.LOW,
             actor_id="user1",
             ip_address="127.0.0.1",
             status="success",
         )
-        assert event.event_type == AuditEventType.LOGIN
+        assert event.event_type == AuditTrailEventType.LOGIN
         assert event.event_hash is not None
 
     def test_hash_chain_integrity(self):
         atm = AuditTrailManager()
         for i in range(5):
             atm.log_event(
-                AuditEventType.DATA_ACCESS,
+                AuditTrailEventType.DATA_ACCESS,
                 AuditSeverity.LOW,
                 actor_id=f"user{i}",
             )
@@ -732,11 +732,11 @@ class TestAuditTrail:
 
     def test_search_events(self):
         atm = AuditTrailManager()
-        atm.log_event(AuditEventType.LOGIN, AuditSeverity.LOW, actor_id="user1")
-        atm.log_event(AuditEventType.LOGIN_FAILED, AuditSeverity.MEDIUM, actor_id="user2")
-        atm.log_event(AuditEventType.LOGOUT, AuditSeverity.LOW, actor_id="user1")
+        atm.log_event(AuditTrailEventType.LOGIN, AuditSeverity.LOW, actor_id="user1")
+        atm.log_event(AuditTrailEventType.LOGIN_FAILED, AuditSeverity.MEDIUM, actor_id="user2")
+        atm.log_event(AuditTrailEventType.LOGOUT, AuditSeverity.LOW, actor_id="user1")
 
-        login_events = atm.search(event_type=AuditEventType.LOGIN)
+        login_events = atm.search(event_type=AuditTrailEventType.LOGIN)
         assert len(login_events) == 1
 
         user1_events = atm.search(actor_id="user1")
@@ -744,9 +744,9 @@ class TestAuditTrail:
 
     def test_compliance_report(self):
         atm = AuditTrailManager()
-        atm.log_event(AuditEventType.LOGIN, AuditSeverity.LOW, actor_id="u1")
-        atm.log_event(AuditEventType.LOGIN_FAILED, AuditSeverity.MEDIUM, actor_id="u2")
-        atm.log_event(AuditEventType.PERMISSION_CHANGE, AuditSeverity.HIGH, actor_id="admin")
+        atm.log_event(AuditTrailEventType.LOGIN, AuditSeverity.LOW, actor_id="u1")
+        atm.log_event(AuditTrailEventType.LOGIN_FAILED, AuditSeverity.MEDIUM, actor_id="u2")
+        atm.log_event(AuditTrailEventType.PERMISSION_CHANGE, AuditSeverity.HIGH, actor_id="admin")
 
         report = atm.generate_compliance_report()
         assert report.total_events == 3
@@ -757,10 +757,10 @@ class TestAuditTrail:
         detector = SuspiciousActivityDetector(failed_login_threshold=3, failed_login_window=300)
         events = []
         for i in range(5):
-            from src.security.audit_trail import AuditEvent
-            events.append(AuditEvent(
+            from src.security.audit_trail import AuditTrailEvent
+            events.append(AuditTrailEvent(
                 event_id=f"evt_{i}",
-                event_type=AuditEventType.LOGIN_FAILED,
+                event_type=AuditTrailEventType.LOGIN_FAILED,
                 severity=AuditSeverity.MEDIUM,
                 timestamp=time.time(),
                 ip_address="10.0.0.1",

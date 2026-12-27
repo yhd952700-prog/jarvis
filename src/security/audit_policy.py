@@ -60,7 +60,7 @@ from src.security.persistence_health import (
 logger = logging.getLogger(__name__)
 
 
-class AuditEventType(str, Enum):
+class AuditPolicyEventType(str, Enum):
     """Predefined audit event types matching kernel operations."""
     RBAC_CHECK = "rbac_check"
     ABAC_CHECK = "abac_check"
@@ -89,7 +89,7 @@ class AuditPolicyEntry:
     """Single audit log entry with hash chain linkage."""
     id: str
     timestamp: datetime
-    event_type: AuditEventType
+    event_type: AuditPolicyEventType
     principal_id: str
     permission: Optional[str]
     scope: str
@@ -113,7 +113,7 @@ class AuditPolicyEntry:
         # Shape judgement (audit-check-b): list principal/scope
         # and string event_type rode into the chain; stats then
         # crashed on .value.  Exact value strings normalize.
-        judged_type = enum_or_none(self.event_type, AuditEventType)
+        judged_type = enum_or_none(self.event_type, AuditPolicyEventType)
         judged_id = token_or_none(self.id, MAX_ID)
         judged_principal = token_or_none(self.principal_id, MAX_ID)
         judged_scope = token_or_none(self.scope)
@@ -147,7 +147,7 @@ class AuditPolicyEntry:
 
     def compute_hash(self) -> str:
         """Compute the cryptographic hash for this entry, chaining to previous."""
-        judged_type = enum_or_none(self.event_type, AuditEventType)
+        judged_type = enum_or_none(self.event_type, AuditPolicyEventType)
         metadata = details_copy_or_none(self.metadata)
         if judged_type is None or metadata is None \
                 or not isinstance(self.timestamp, datetime):
@@ -219,7 +219,7 @@ class AuditKernel(HwmSaveMixin, PersistenceHealthMixin):
 
     def log(
         self,
-        event_type: AuditEventType,
+        event_type: AuditPolicyEventType,
         principal_id: str,
         permission: Optional[str] = None,
         scope: str = "L1",
@@ -229,7 +229,7 @@ class AuditKernel(HwmSaveMixin, PersistenceHealthMixin):
         metadata: Optional[Dict[str, Any]] = None,
     ) -> AuditPolicyEntry:
         """Log an audit event with full chain linkage."""
-        judged_type = enum_or_none(event_type, AuditEventType)
+        judged_type = enum_or_none(event_type, AuditPolicyEventType)
         if judged_type is None:
             raise ValueError("audit entry shape invalid")
         if reason is None or reason == "":
@@ -325,7 +325,7 @@ class AuditKernel(HwmSaveMixin, PersistenceHealthMixin):
         filter_scope: Optional[str] = None,
         filter_since: Optional[datetime] = None,
         filter_until: Optional[datetime] = None,
-        event_types: Optional[List[AuditEventType]] = None,
+        event_types: Optional[List[AuditPolicyEventType]] = None,
     ) -> List[AuditPolicyEntry]:
         """Query audit entries with flexible filtering."""
         # Filter judgement (audit-check-b): None means no
@@ -340,12 +340,12 @@ class AuditKernel(HwmSaveMixin, PersistenceHealthMixin):
                 raise ValueError("audit query shape invalid")
         judged_types = None
         if event_types is not None:
-            if isinstance(event_types, (str, AuditEventType)) or not isinstance(
+            if isinstance(event_types, (str, AuditPolicyEventType)) or not isinstance(
                     event_types, (list, tuple)):
                 raise ValueError("audit query shape invalid")
             judged_types = []
             for item in event_types:
-                judged = enum_or_none(item, AuditEventType)
+                judged = enum_or_none(item, AuditPolicyEventType)
                 if judged is None:
                     raise ValueError("audit query shape invalid")
                 judged_types.append(judged)
@@ -390,7 +390,7 @@ class AuditKernel(HwmSaveMixin, PersistenceHealthMixin):
             by_principal: Dict[str, int] = {}
 
             for entry in self._entries:
-                judged = enum_or_none(entry.event_type, AuditEventType)
+                judged = enum_or_none(entry.event_type, AuditPolicyEventType)
                 et = judged.value if judged is not None else "unknown"
                 by_type[et] = by_type.get(et, 0) + 1
                 for table, value in ((by_result, entry.result),

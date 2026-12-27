@@ -45,7 +45,7 @@ def _employee(name="emp-blocked"):
 # ── Employee 依赖受阻 / 解除 ──────────────────────────────────────────
 
 def test_employee_dependency_blocked_then_resolved():
-    from src.ai.employee import TaskStatus
+    from src.ai.employee import EmployeeTaskStatus
 
     emp = _employee()
     first = emp.add_task("先查数据")
@@ -63,7 +63,7 @@ def test_employee_dependency_blocked_then_resolved():
     emp.distribute_tasks([second])
     assert get_avatar_engine().snapshot(emp.name).last_seq == seq
     # 前置完成后再分派：同 task_id resolved 解除，任务真分派出去。
-    emp.tasks[first].status = TaskStatus.COMPLETED
+    emp.tasks[first].status = EmployeeTaskStatus.COMPLETED
     distributed = emp.distribute_tasks([second])
     assert list(distributed.values()) == [second]
     snap = get_avatar_engine().snapshot(emp.name)

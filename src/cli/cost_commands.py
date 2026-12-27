@@ -16,7 +16,7 @@ probes, truthiness / hashability probes, index
 outcomes) and refills dates / category / budget names
 locally -- original text never crosses IPC. Argparse
 registration / dispatch, demo seed data generation,
-Budget dataclass and in-memory storage, and the
+CliBudget dataclass and in-memory storage, and the
 forecast_series least-squares core stay Python data
 plane; core unavailable fails closed, no cost verdict
 is fabricated.
@@ -53,7 +53,7 @@ class BudgetAlert:
 
 
 @dataclass
-class Budget:
+class CliBudget:
     """A budget configuration."""
     name: str
     amount: float
@@ -214,7 +214,7 @@ class CostReportManager:
 
     def __init__(self) -> None:
         self._cost_records: list[dict[str, Any]] = []
-        self._budgets: dict[str, Budget] = {}
+        self._budgets: dict[str, CliBudget] = {}
         if _demo_seed_enabled():
             self._seed_sample_data()
 
@@ -429,7 +429,7 @@ class CostReportManager:
         result = self._existence("create_budget", name)
         if result["verdict"] == "exists":
             raise ValueError(f"Budget already exists: {name}")
-        budget = Budget(name=name, amount=amount, period=period,
+        budget = CliBudget(name=name, amount=amount, period=period,
                         category=category)
         self._budgets[name] = budget
         return {
