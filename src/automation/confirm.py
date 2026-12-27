@@ -13,6 +13,7 @@ import threading
 import time
 from typing import Callable
 
+from src.common.clock_value import wall_reading_or_none
 from src.common.automation_value import identity_or_none, kind_or_unknown, preview_or_none, step_or_none
 from src.common.duration_value import clamped_duration
 from src.common.hash_chain import sha256_text as _sha256
@@ -111,7 +112,9 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
         ttl = clamped_duration(
             ttl_seconds, default=min(10.0, self._max_ttl),
             low=1.0, high=self._max_ttl)
-        now = self._clock()
+        now = wall_reading_or_none(self._clock)
+        if now is None:
+            raise AutomationError("clock_invalid")
         token = secrets.token_urlsafe(32)
         ticket_id = _sha256(token)
 
@@ -162,7 +165,9 @@ class SqliteConfirmationBroker(SqliteCloseMixin):
             return TicketConsumeResult(ok=False, reason="binding_mismatch")
         ticket_id = _sha256(ticket)
         principal = normalize_principal(principal)
-        now = self._clock()
+        now = wall_reading_or_none(self._clock)
+        if now is None:
+            return TicketConsumeResult(ok=False, reason="clock_invalid")
 
         with self._lock:
             try:

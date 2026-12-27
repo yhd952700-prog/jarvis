@@ -32,7 +32,11 @@ from .contracts import (
     WindowInfo,
 )
 from .gate import AutomationGate
+from src.common.automation_value import clean_label
 from src.common.bool_value import parse_bool
+from src.common.clock_value import monotonic_or_none, monotonic_reading
+from src.common.duration_value import bounded_duration
+from src.common.limit_value import bounded_limit
 
 OBSERVE_ENV = "JARVIS_AUTOMATION_OBSERVE_ENABLED"
 
@@ -88,15 +92,22 @@ class ObservationPolicy:
         env: Optional[Mapping[str, str]] = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        if max_per_window < 1:
+        judged_max = bounded_limit(max_per_window, low=1, high=1000000)
+        if judged_max is None or isinstance(max_per_window, (str, bool)) \
+                or isinstance(max_per_window, float) \
+                and not max_per_window.is_integer():
             raise ValueError("max_per_window 必须 >= 1")
-        if window_seconds <= 0:
+        judged_window = bounded_duration(
+            window_seconds, low=0.0, high=86400.0)
+        if judged_window is None or judged_window <= 0:
             raise ValueError("window_seconds 必须 > 0")
-        configured = observation_enabled(env) if enabled is None else bool(enabled)
+        # Only a real True enables; "false"/1 must never open it.
+        configured = observation_enabled(env) if enabled is None \
+            else enabled is True
         self._configured_enabled = configured
         self._enabled = configured
-        self._max_per_window = int(max_per_window)
-        self._window_seconds = float(window_seconds)
+        self._max_per_window = judged_max
+        self._window_seconds = judged_window
         self._clock = clock
         self._lock = threading.Lock()
         self._events: List[float] = []
@@ -124,7 +135,7 @@ class ObservationPolicy:
     def disable(self, reason: str = "user_disabled") -> Dict[str, Any]:
         with self._lock:
             self._enabled = False
-            self._disabled_reason = str(reason or "user_disabled")
+            self._disabled_reason = clean_label(reason) or "user_disabled"
             self._events.clear()
         return self.snapshot()
 
@@ -139,7 +150,15 @@ class ObservationPolicy:
     def acquire(self, now: Optional[float] = None) -> None:
         """占用一次采集配额。关闭或超限时抛出 ``AutomationError``。"""
 
-        current = self._clock() if now is None else float(now)
+        if now is None:
+            # Garbage injected clock falls back to real monotonic:
+            # the rate limit can neither crash nor be bypassed.
+            current = monotonic_reading(self._clock)
+        else:
+            judged = monotonic_or_none(now)
+            if judged is None:
+                raise AutomationError("clock_invalid")
+            current = judged
         with self._lock:
             if not self._enabled:
                 raise AutomationError(
@@ -158,7 +177,12 @@ class ObservationPolicy:
             self._events.append(current)
 
     def snapshot(self, now: Optional[float] = None) -> Dict[str, Any]:
-        current = self._clock() if now is None else float(now)
+        if now is None:
+            current = monotonic_reading(self._clock)
+        else:
+            judged = monotonic_or_none(now)
+            # Garbage explicit now counts every event (conservative).
+            current = judged if judged is not None else float("-inf")
         with self._lock:
             cutoff = current - self._window_seconds
             used = len([value for value in self._events if value >= cutoff])

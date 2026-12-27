@@ -10,9 +10,10 @@ integrations 13 个适配器的 ``_cached_*`` 此前是裸 dict：外部系统
 
 from __future__ import annotations
 
-import math
 import time
 
+from .clock_value import monotonic_or_none, monotonic_reading
+from .duration_value import bounded_duration
 from .limit_value import bounded_limit
 from typing import Any, Callable, Dict, Iterator
 
@@ -32,8 +33,8 @@ class BoundedTtlDict(dict):
         *,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        ttl = float(ttl_seconds)
-        if not math.isfinite(ttl) or ttl <= 0:
+        ttl = bounded_duration(ttl_seconds, low=0.0)
+        if ttl is None or ttl <= 0:
             raise ValueError("ttl_seconds must be finite and > 0")
         entries = bounded_limit(max_entries, high=1000000)
         if entries is None:
@@ -46,18 +47,22 @@ class BoundedTtlDict(dict):
 
     # -- internal -----------------------------------------------------
     def _prune_expired(self) -> None:
-        now = self._clock()
+        now = monotonic_reading(self._clock)
         expired = [k for k, at in self._stamps.items()
-                   if now - at > self._ttl]
+                   if monotonic_or_none(at) is None or at > now
+                   or now - at > self._ttl]
         for key in expired:
             self._stamps.pop(key, None)
             super().pop(key, None)
 
     def _is_live(self, key: Any) -> bool:
         at = self._stamps.get(key)
-        if at is None:
+        if monotonic_or_none(at) is None:
+            self._stamps.pop(key, None)
+            super().pop(key, None)
             return False
-        if self._clock() - at > self._ttl:
+        now = monotonic_reading(self._clock)
+        if at > now or now - at > self._ttl:
             self._stamps.pop(key, None)
             super().pop(key, None)
             return False
@@ -69,7 +74,7 @@ class BoundedTtlDict(dict):
         # Re-insert so FIFO order tracks last write.
         super().pop(key, None)
         super().__setitem__(key, value)
-        self._stamps[key] = self._clock()
+        self._stamps[key] = monotonic_reading(self._clock)
         while super().__len__() > self._max_entries:
             oldest = next(iter(self))
             super().__delitem__(oldest)

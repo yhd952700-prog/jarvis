@@ -30,6 +30,9 @@ import threading
 import time
 from typing import Callable, Iterable, Optional, Tuple
 
+from src.common.clock_value import monotonic_or_none, monotonic_reading
+from src.common.duration_value import clamped_duration
+
 Step = Tuple[str, Callable[[], None]]
 
 
@@ -64,8 +67,12 @@ class RequestActivity:
         self._last: Optional[float] = None
 
     def note(self, now: Optional[float] = None) -> None:
+        judged = monotonic_reading(time.monotonic) if now is None \
+            else monotonic_or_none(now)
+        if judged is None:
+            return  # garbage stamp never poisons quiet judgement
         with self._lock:
-            self._last = time.monotonic() if now is None else now
+            self._last = judged
 
     def quiet_seconds(self, now: Optional[float] = None) -> float:
         """距最近一次请求多少秒；从未有请求返回 inf（天然静默）。"""
@@ -73,7 +80,13 @@ class RequestActivity:
             last = self._last
         if last is None:
             return math.inf
-        current = time.monotonic() if now is None else now
+        if now is None:
+            current = monotonic_reading(time.monotonic)
+        else:
+            judged = monotonic_or_none(now)
+            if judged is None:
+                return 0.0  # garbage now: never claim quiet
+            current = judged
         return max(0.0, current - last)
 
 
@@ -105,14 +118,24 @@ def wait_for_idle_window(
     封顶优先于最短推迟（max < min 时到 max 即放行）。关停立刻
     放行返回 ``"stopped"``，调用方据此放弃预热。
     """
-    if sleep is None:
+    if sleep is None or not callable(sleep):
         # 默认睡在关停事件上：关停即醒，不拖 lifespan 收尾。
         sleep = stop_event.wait
-    start = clock()
+    # Garbage durations/clock must never loop forever: judged
+    # defaults, garbage clock falls back to real monotonic.
+    min_delay_seconds = clamped_duration(
+        min_delay_seconds, default=0.0, low=0.0, high=86400.0)
+    quiet_seconds = clamped_duration(
+        quiet_seconds, default=0.0, low=0.0, high=86400.0)
+    max_defer_seconds = clamped_duration(
+        max_defer_seconds, default=0.0, low=0.0, high=86400.0)
+    poll_seconds = clamped_duration(
+        poll_seconds, default=0.25, low=0.001, high=60.0)
+    start = monotonic_reading(clock)
     while True:
         if stop_event.is_set():
             return "stopped"
-        now = clock()
+        now = monotonic_reading(clock)
         elapsed = now - start
         quiet = activity.quiet_seconds(now=now)
         if elapsed >= min_delay_seconds and quiet >= quiet_seconds:
@@ -149,6 +172,10 @@ def run_steps_with_yield(
     返回实际跑完的步数；中途停手返回已跑步数，调用方据此决定要不
     要报 finished。
     """
+    yield_seconds = clamped_duration(
+        yield_seconds, default=0.0, low=0.0, high=60.0)
+    if not callable(sleep):
+        sleep = time.sleep
     step_list = list(steps)
     completed = 0
     for index, (name, action) in enumerate(step_list):
@@ -179,7 +206,11 @@ def wait_for_thread(
     """
     if thread is None or thread is threading.current_thread():
         return True
-    deadline = time.monotonic() + max(0.0, timeout_seconds)
+    timeout_seconds = clamped_duration(
+        timeout_seconds, default=0.0, low=0.0, high=86400.0)
+    poll_seconds = clamped_duration(
+        poll_seconds, default=0.2, low=0.001, high=60.0)
+    deadline = time.monotonic() + timeout_seconds
     while thread.is_alive():
         if stop_event.is_set():
             return False

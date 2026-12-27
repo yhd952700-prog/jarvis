@@ -65,6 +65,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Callable, List, Optional
 
+from src.common.clock_value import wall_reading
 from src.common.lease_value import (
     epoch_seconds_or_none, fence_or_none, id_list_or_none, id_or_none,
     optional_text_or_none, stored_switch_on, true_flag,
@@ -390,8 +391,13 @@ class ComputerLeaseRegistry:
             return ComputerIdleClient(sidecar_idle_transport(self._sidecar))
         return default_idle_client()
 
+    def _now(self) -> float:
+        # Garbage injected clock falls back to real wall time:
+        # lease stamps/expiry can neither crash nor go NaN/negative.
+        return wall_reading(self._clock)
+
     def _now_ms(self) -> int:
-        return int(round(self._clock() * 1000))
+        return int(round(self._now() * 1000))
 
     # ------------------------------------------------ per-Space switch
     def set_space_desktop_enabled(self, space_id: str, enabled: bool,
@@ -413,7 +419,7 @@ class ComputerLeaseRegistry:
                 " company_id=excluded.company_id,"
                 " desktop_enabled=excluded.desktop_enabled,"
                 " updated_at=excluded.updated_at",
-                (space, company, 1 if on else 0, self._clock()),
+                (space, company, 1 if on else 0, self._now()),
             )
         return on
 
@@ -505,7 +511,7 @@ class ComputerLeaseRegistry:
             if optional_text_or_none(_val) is None:
                 raise LeaseError(f"{_name}_invalid")
         ttl_ms = _ttl_ms(ttl_seconds)
-        now = self._clock()
+        now = self._now()
         # Lock across snapshot -> verdict -> write so the verdict cannot
         # go stale between decision and persistence.
         with self._lock:
@@ -592,7 +598,7 @@ class ComputerLeaseRegistry:
                     "ttl_ms": _ttl_ms(ttl_seconds)})
             expires = _verdict_ms(verdict, "lease_expires_at_ms")
             fence = _verdict_fence(verdict)
-            now = self._clock()
+            now = self._now()
             with self._conn:
                 self._conn.execute(
                     "UPDATE computer_leases SET lease_expires_at = ?,"
@@ -617,7 +623,7 @@ class ComputerLeaseRegistry:
                     "UPDATE computer_leases SET state = ?,"
                     " lease_expires_at = ?, updated_at = ?"
                     " WHERE computer_id = ?",
-                    (state, expires, self._clock(), computer_id))
+                    (state, expires, self._now(), computer_id))
         released = self.get(computer_id)
         assert released is not None
         return released
@@ -635,7 +641,7 @@ class ComputerLeaseRegistry:
             with self._conn:
                 self._conn.execute(
                     "UPDATE computer_leases SET last_activity_at = ?"
-                    " WHERE computer_id = ?", (self._clock(), computer_id))
+                    " WHERE computer_id = ?", (self._now(), computer_id))
         touched = self.get(computer_id)
         assert touched is not None
         return touched
@@ -653,7 +659,7 @@ class ComputerLeaseRegistry:
                 self._conn.execute(
                     "UPDATE computer_leases SET state = ?, updated_at = ?"
                     " WHERE computer_id = ?",
-                    (state, self._clock(), computer_id))
+                    (state, self._now(), computer_id))
         moved = self.get(computer_id)
         assert moved is not None
         return moved
@@ -673,7 +679,7 @@ class ComputerLeaseRegistry:
             if idle_seconds is not None:
                 env = {**(env or {}),
                        "SANDBOX_IDLE_MS": str(_ttl_ms(idle_seconds))}
-            now = self._clock()
+            now = self._now()
             now_ms = int(now * 1000)
             with self._lock:
                 rows = self._conn.execute(
@@ -728,7 +734,7 @@ class ComputerLeaseRegistry:
             expires = _verdict_ms(verdict, "lease_expires_at_ms")
             if sweep_ids is None:
                 raise LeaseError("verdict_invalid")
-            now = self._clock()
+            now = self._now()
             with self._conn:
                 for cid in sweep_ids:
                     self._conn.execute(
@@ -773,7 +779,7 @@ class ComputerLeaseRegistry:
                                 space_id=space_id, bot_id=bot_id)
                 self.transition(computer_id, ComputerState.RUNNING,
                                 space_id=space_id, bot_id=bot_id)
-            now = self._clock()
+            now = self._now()
             ttl = EXECUTION_LEASE_SECONDS if ttl_seconds is None \
                 else ttl_seconds_or_none(ttl_seconds)
             if ttl is None:
@@ -796,7 +802,7 @@ class ComputerLeaseRegistry:
             state = _verdict_state(verdict)
             expires = _verdict_ms(verdict, "lease_expires_at_ms")
             fence = _verdict_fence(verdict)
-            now = self._clock()
+            now = self._now()
             with self._conn:
                 self._conn.execute(
                     "UPDATE computer_leases SET state = ?,"
@@ -826,7 +832,7 @@ class ComputerLeaseRegistry:
                     " lease_expires_at = ?, updated_at = ?"
                     " WHERE computer_id = ?",
                     (state, expires,
-                     self._clock(), old.computer_id))
+                     self._now(), old.computer_id))
             return self.acquire(
                 company_id=old.company_id, space_id=old.space_id,
                 bot_id=old.bot_id,
