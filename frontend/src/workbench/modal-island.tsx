@@ -67,6 +67,10 @@ export interface ModalBridge {
   onVaultUse?(agentId: string, purpose: string): Promise<string>;
 }
 
+// beauty6-b9: one-time secret / revealed value copy, local only.
+function copyText(t: string) {
+  try { void navigator.clipboard?.writeText(t); } catch { /* noop */ }
+}
 function useSubmit() {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -88,7 +92,7 @@ function Foot({ bridge, confirmLabel, cancelLabel, danger, busy, onConfirm }:
     danger?: boolean; busy?: boolean; onConfirm(): void }) {
   return (
     <div className="modal-foot">
-      <button type="button" className="btn-g" onClick={() => bridge.onClose()}>
+      <button type="button" className="btn-g" disabled={busy} onClick={() => bridge.onClose()}>
         {cancelLabel ?? "取消"}
       </button>
       <button type="button" disabled={busy}
@@ -103,6 +107,12 @@ function Foot({ bridge, confirmLabel, cancelLabel, danger, busy, onConfirm }:
 function ConfirmModal({ snap, bridge }:
   { snap: Extract<ModalSnap, { kind: "confirm" }>; bridge: ModalBridge }) {
   const { err, busy, run } = useSubmit();
+  // beauty6-b9: explicit cancel focus (trap alone left focus on opener).
+  useEffect(() => {
+    const t = setTimeout(() => document.querySelector<HTMLElement>(
+      '[role="dialog"] .modal-foot .btn-g')?.focus(), 400);
+    return () => clearTimeout(t);
+  }, []);
   return (<>
     {snap.eggSrc ? <img className="egg" src={snap.eggSrc} alt="" /> : null}
     <h3>{snap.title}</h3>
@@ -312,7 +322,10 @@ function StagedResultModal({ snap, bridge }:
         <p key={x.name}>{x.name}：已创建，{x.enabled ? "已启用" : "已停用"}
           {x.webhookSecret ? (<><br />
             Webhook 密钥（只显示这一次，请立即保存）：
-            <code>{x.webhookSecret}</code></>) : null}</p>
+            <code>{x.webhookSecret}</code>{" "}
+            <button type="button" className="chip"
+              onClick={() => copyText(x.webhookSecret!)}>复制密钥</button>
+            </>) : null}</p>
       )) : <p className="sub">无暂存例行。</p>}
     </div>
     <div className="modal-foot">
@@ -416,6 +429,8 @@ function VaultRevealModal({ snap, bridge }:
       {snap.rows.map((r) => (
         <div className="jc-detail-row" key={r.label}>
           <span>{r.label}</span><b>{r.value}</b>
+          <button type="button" className="chip"
+            onClick={() => copyText(r.value)}>复制</button>
         </div>
       ))}
     </div>
@@ -521,7 +536,10 @@ function ModalView({ snap, bridge }: { snap: ModalSnap; bridge: ModalBridge }) {
   // every modal is deleted; each modal island owns its close button).
   // Focus trap/restore: shared focus-trap core (a11y.tsx).
   const ref = useRef<HTMLDivElement>(null);
-  useFocusTrap(ref, { initialFocus: "input, textarea, select" });
+  // beauty6-b9: delete/danger confirm must land focus on cancel,
+  // never on confirm or the opener row (Enter would delete).
+  useFocusTrap(ref, { initialFocus: snap.kind === "confirm"
+    ? ".modal-foot .btn-g" : "input, textarea, select" });
   return (
     <div ref={ref} role="dialog" aria-modal="true" tabIndex={-1}
       aria-label={"title" in snap && snap.title
@@ -620,7 +638,7 @@ export function mountInlineConfirm(el: HTMLElement,
       function onKey(e: KeyboardEvent) {
         if (e.key === "Escape") {
           e.preventDefault(); e.stopPropagation(); done(false);
-        } else if (e.key === "Enter"
+        } else if (e.key === "Enter" && !snap.danger
           && document.activeElement !== cancelRef.current
           && document.activeElement !== okRef.current) {
           e.preventDefault(); done(true);

@@ -1,4 +1,5 @@
 // Split-compare + print-export island (suggestions 9/10).
+// beauty6-b9: empty print doc / <2 employees cannot print.
 // Two-pane compare shape follows the mature split-view pattern used
 // by Paperclip/Rakazo detail panes (MIT / Apache-2.0): two
 // independent columns, each bound to one employee, swapped/picked
@@ -123,7 +124,7 @@ export function SplitPrintView({ snap, bridge }:
           <button type="button" className="chip"
             onClick={() => bridge.onBackToCompare()}>返回分屏</button>
           <button type="button" className="chip jc-sp-primary"
-            disabled={snap.printLoading || !!snap.printError}
+            disabled={snap.printLoading || !!snap.printError || !snap.printSections.length}
             onClick={() => bridge.onDoPrint()}>打印 / 导出 PDF</button>
           <button type="button" className="chip"
             onClick={() => bridge.onClose()}>关闭</button>
@@ -135,6 +136,8 @@ export function SplitPrintView({ snap, bridge }:
         <article className="jc-print-doc">
           <h1>{snap.printTitle}</h1>
           <p className="jc-print-sub">{snap.printSubtitle}</p>
+          {!snap.printLoading && !snap.printSections.length &&
+            <p className="jc-empty-line">还没有可打印的内容，先派一个任务或聊几句再来打印。</p>}
           {snap.printSections.map((s, i) => (
             <section key={i}>
               <h2>{s.heading}</h2>
@@ -158,6 +161,9 @@ export function SplitPrintView({ snap, bridge }:
         <button type="button" className="chip"
           onClick={() => bridge.onSwap()}>左右互换</button>
         <button type="button" className="chip jc-sp-primary"
+          disabled={snap.employees.length < 2}
+          title={snap.employees.length < 2
+            ? "至少要有两位员工才能打印对比" : undefined}
           onClick={() => bridge.onPrintCompare()}>打印这两份结果</button>
         <button type="button" className="chip"
           onClick={() => bridge.onClose()}>关闭</button>
