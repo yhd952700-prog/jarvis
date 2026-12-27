@@ -37,6 +37,14 @@ from typing import Any, List
 
 logger = logging.getLogger(__name__)
 
+from src.common.stop_value import (
+    cmdline_text as _cmdline_text,
+    pid_or_none as _pid_or_none,
+    port_or_none as _port_or_none,
+    root_or_none as _root_or_none,
+    stop_timeout as _stop_timeout,
+)
+
 _MARKERS = (
     "jarvis_desktop.py",
     "launch_installed.py",
@@ -71,32 +79,38 @@ def stop_installed(
     timeout: float = 10.0,
 ) -> dict[str, Any]:
     """终止 ``root`` 下属于贾维斯的进程（python 壳/网关 + 双引擎）；无进程直接返回。"""
+    judged_root = _root_or_none(root) if root is not None else None
+    if root is not None and judged_root is None:
+        return {"root": "", "stopped": False,
+                "error": "安装根路径无效，未停止任何进程"}
     try:
         import psutil
     except Exception as exc:  # noqa: BLE001 - 打包环境缺 psutil 时如实报错
         return {
-            "root": str(root),
+            "root": str(judged_root) if judged_root else "",
             "stopped": False,
-            "error": f"psutil 不可用：{type(exc).__name__}: {exc}",
+            "error": f"psutil 不可用：{type(exc).__name__}",
         }
 
-    base = Path(root).resolve() if root else Path(__file__).resolve().parents[2]
+    base = judged_root.resolve() if judged_root else Path(__file__).resolve().parents[2]
     me = os.getpid()
     parent = os.getppid()
     matched: List[dict[str, Any]] = []
     victims: List[Any] = []
 
     for proc in psutil.process_iter(["pid", "name", "exe", "cmdline"]):
-        info = proc.info
-        pid = int(info.get("pid") or 0)
-        if pid <= 0 or pid in (me, parent):
+        info = getattr(proc, "info", None)
+        if not isinstance(info, dict):
             continue
-        exe = info.get("exe") or ""
-        if not exe:
+        pid = _pid_or_none(info.get("pid"))
+        if pid is None or pid in (me, parent):
+            continue
+        exe = info.get("exe")
+        if not isinstance(exe, str) or not exe:
             continue
         exe_path = Path(exe)
         exe_name = exe_path.name.lower()
-        cmdline = " ".join(info.get("cmdline") or [])
+        cmdline = _cmdline_text(info.get("cmdline"))
         if exe_name in _NODE_EXECUTABLES:
             # 随包钉版 node + sidecar 入口 = 双引擎生产进程（孤儿锁根）；
             # --vite + 本根 = 开发 dev server。其余 node 一律不动。
@@ -142,7 +156,7 @@ def stop_installed(
         except Exception:  # noqa: BLE001 - 单个进程拒绝退出不影响继续
             pass
 
-    deadline = time.monotonic() + max(timeout, 0.0)
+    deadline = time.monotonic() + _stop_timeout(timeout)
     while victims and time.monotonic() < deadline:
         alive = []
         for proc in victims:
@@ -159,7 +173,7 @@ def stop_installed(
     for proc in victims:
         try:
             proc.kill()
-            forced.append(proc.pid)
+            forced.append(_pid_or_none(getattr(proc, "pid", None)) or 0)
         except Exception:  # noqa: BLE001
             pass
         try:
@@ -171,7 +185,7 @@ def stop_installed(
     for proc in victims:
         try:
             if proc.is_running() and proc.status() != psutil.STATUS_ZOMBIE:
-                remaining.append(proc.pid)
+                remaining.append(_pid_or_none(getattr(proc, "pid", None)) or 0)
         except Exception:  # noqa: BLE001
             pass
 
@@ -207,10 +221,13 @@ def _candidate_ports(base: Path, matched: List[dict[str, Any]]) -> List[int]:
                 exc,
             )
             continue
-        port = payload.get("port")
-        if isinstance(port, int) and port > 0:
+        if not isinstance(payload, dict):
+            continue
+        port = _port_or_none(payload.get("port"))
+        if port is not None:
             ports.append(port)
-    if any("--https" in item.get("cmd", "") for item in matched):
+    if any(isinstance(item, dict) and isinstance(item.get("cmd"), str)
+           and "--https" in item["cmd"] for item in matched):
         ports.append(_HTTPS_PORT)
     return sorted(set(ports))
 
@@ -222,8 +239,20 @@ def _still_listening(psutil: Any, ports: List[int]) -> List[int]:
         connections = psutil.net_connections(kind="inet")
     except Exception:  # noqa: BLE001 - 无权限时不能证明端口已释放，按未释放报
         return ports
-    busy = {conn.laddr.port for conn in connections
-            if conn.status == psutil.CONN_LISTEN and conn.laddr}
+    if not isinstance(connections, (list, tuple)):
+        return ports
+    busy = set()
+    for conn in connections:
+        status = getattr(conn, "status", None)
+        if not isinstance(status, str):
+            return ports  # 无法判定即不能证明已释放
+        if status != psutil.CONN_LISTEN:
+            continue
+        judged = _port_or_none(getattr(getattr(conn, "laddr", None),
+                                       "port", None))
+        if judged is None:
+            return ports
+        busy.add(judged)
     return [port for port in ports if port in busy]
 
 

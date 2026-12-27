@@ -173,6 +173,9 @@ class ResidentPump:
 
     async def stop(self) -> None:
         caller_cancelled = False
+        # stop-check: tampered _task/state must not crash shutdown.
+        if not isinstance(getattr(self, "_task", None), asyncio.Task):
+            self._task = None
         if self._task is not None and not self._task.done():
             self._task.cancel()
             try:

@@ -1003,12 +1003,22 @@ class TeamService:
         已发出、晚归结果不采用，但不宣称在途调用已确认停止；耗时
         实测写进返回值与审计（目标 5 秒内）。
         """
+        from src.common.stop_value import (
+            principal_or_default,
+            stop_task_id_or_none,
+            task_rows,
+        )
+
+        principal = principal_or_default(principal)
         self._ensure_members()
         started = time.monotonic()
         cancelled: List[str] = []
         for status in ("running", "awaiting_approval"):
-            for task in self._store.list_tasks(status=status, limit=200):
-                task_id = str(task["task_id"])
+            for task in task_rows(
+                    self._store.list_tasks(status=status, limit=200)):
+                task_id = stop_task_id_or_none(task.get("task_id"))
+                if task_id is None:
+                    continue
                 self._mark_final(task_id)
                 try:
                     _sync_team_task_to_ledger(

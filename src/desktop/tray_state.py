@@ -512,9 +512,12 @@ class TrayStatePoller(StoppableThreadMixin):
         self._spawn_thread("jarvis-tray-state", self._run, clear_stop=True)
 
     def stop(self) -> None:
-        self._stop.set()
-        thread = self._thread
-        if thread is not None and thread.is_alive():
+        # stop-check: tampered _stop/_thread must not crash shutdown
+        # (mixin stop already judges; this override bypassed it).
+        if isinstance(getattr(self, "_stop", None), threading.Event):
+            self._stop.set()
+        thread = getattr(self, "_thread", None)
+        if isinstance(thread, threading.Thread) and thread.is_alive():
             thread.join(timeout=2.0)
         self._thread = None
 
