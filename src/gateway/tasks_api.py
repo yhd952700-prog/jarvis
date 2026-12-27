@@ -640,7 +640,9 @@ def build_router(
         ledger = _ledger()
         task = _require_visible_space(ledger, viewer, task_id, space_id)
         real = _as_viewer(viewer)
-        if task.get("human_hold"):
+        from src.common.dispatch_value import dispatch_task_facts
+        task_facts = dispatch_task_facts(task)
+        if task_facts["human_hold"]:
             raise HTTPException(
                 status_code=409,
                 detail={
@@ -694,9 +696,10 @@ def build_router(
         from src.integrations.paperclip.task_dispatch import (
             dispatch_enabled, get_dispatch_store)
         if dispatch_enabled():
+            from src.common.dispatch_value import (
+                dispatch_claim_result, dispatch_wake_id)
             store = get_dispatch_store()
-            task_space = str(task.get("space_id") or "")
-            assignee = task.get("assignee") or {}
+            task_space = task_facts["space_id"]
             # 幂等键世代 = 已结算 claim 数：同世代并发同键 coalesce
             # 不双跑；上次结算后下一次是新世代新键。旧键只认台账
             # step attempt_count（goal retry 不递增它），第二次重试
@@ -705,18 +708,18 @@ def build_router(
                 task_id=task_id, space_id=task_space)
             wake = store.request_wake(
                 task_id=task_id, space_id=task_space,
-                agent_id=str(assignee.get("id") or ""),
+                agent_id=task_facts["agent_id"],
                 source="task_retry", reason=body.reason or "",
                 idempotency_key=(
                     f"task-retry:{task_id}:{step['step_key']}:"
                     f"{int(step.get('attempt_count') or 0)}:{generation}"),
                 actor=principal)
-            claimed = store.claim_dispatch(
+            claimed = dispatch_claim_result(store.claim_dispatch(
                 task_id=task_id, space_id=task_space,
-                agent_id=str(assignee.get("id") or ""),
-                wake_id=wake["wake_id"],
-                approval_state=("human_hold" if task.get("human_hold")
-                                else "approved"))
+                agent_id=task_facts["agent_id"],
+                wake_id=dispatch_wake_id(wake),
+                approval_state=("human_hold" if task_facts["human_hold"]
+                                else "approved")))
             if not claimed["claimed"]:
                 raise HTTPException(
                     status_code=409,
@@ -726,9 +729,9 @@ def build_router(
                         "reason": claimed["reason"],
                     },
                 )
-            dispatch_run_id = claimed["claim"]["run_id"]
+            dispatch_run_id = claimed["run_id"]
         renewer = _DispatchLeaseRenewer(
-            dispatch_run_id, str(task.get("space_id") or "")).start()
+            dispatch_run_id, task_facts["space_id"]).start()
         try:
             ledger.record_retry_request(
                 task_id, step_key=step["step_key"],
@@ -789,12 +792,13 @@ def build_router(
         from src.integrations.paperclip.task_dispatch import (
             DispatchError, get_dispatch_store)
 
+        from src.common.dispatch_value import dispatch_task_facts
         ledger = _ledger()
         task = _require_visible_space(ledger, viewer, task_id, space_id)
         try:
             wake = get_dispatch_store().request_wake(
                 task_id=task_id,
-                space_id=str(task.get("space_id") or ""),
+                space_id=dispatch_task_facts(task)["space_id"],
                 agent_id=req.agent_id, source=req.source,
                 reason=req.reason, idempotency_key=req.idempotency_key,
                 force_fresh=req.force_fresh)
@@ -818,14 +822,16 @@ def build_router(
         from src.integrations.paperclip.task_dispatch import (
             DispatchError, get_dispatch_store)
 
+        from src.common.dispatch_value import dispatch_task_facts
         ledger = _ledger()
         task = _require_visible_space(ledger, viewer, task_id, space_id)
-        approval = ("human_hold" if task.get("human_hold")
+        facts = dispatch_task_facts(task)
+        approval = ("human_hold" if facts["human_hold"]
                     else req.approval_state)
         try:
             result = get_dispatch_store().claim_dispatch(
                 task_id=task_id,
-                space_id=str(task.get("space_id") or ""),
+                space_id=facts["space_id"],
                 agent_id=req.agent_id, wake_id=req.wake_id,
                 approval_state=approval)
         except DispatchError as exc:
@@ -843,10 +849,12 @@ def build_router(
         from src.integrations.paperclip.task_dispatch import (
             get_dispatch_store)
 
+        from src.common.dispatch_value import dispatch_task_facts
         ledger = _ledger()
         task = _require_visible_space(ledger, viewer, task_id, space_id)
         return get_dispatch_store().status(
-            task_id=task_id, space_id=str(task.get("space_id") or ""))
+            task_id=task_id,
+            space_id=dispatch_task_facts(task)["space_id"])
 
     @router.post("/{task_id}/review")
     def review_task_endpoint(

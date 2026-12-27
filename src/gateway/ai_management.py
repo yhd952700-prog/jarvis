@@ -1148,7 +1148,14 @@ class AIStateManager(SingletonMixin):
             raise GoalWorkError(
                 503, "task_ledger_unavailable",
                 "任务台账暂时读不到，无法确认接管状态，本次不重试") from exc
-        if task is not None and task.get("human_hold"):
+        # dispatch-d: human_hold 只认真 True（"false" 不假接管）；
+        # 篡改非 dict 行 fail-closed 503，不崩不放行。
+        from src.common.dispatch_value import dispatch_task_facts
+        if task is not None and not dispatch_task_facts(task)["present"]:
+            raise GoalWorkError(
+                503, "task_ledger_unavailable",
+                "任务台账暂时读不到，无法确认接管状态，本次不重试")
+        if task is not None and dispatch_task_facts(task)["human_hold"]:
             raise GoalWorkError(
                 409, "human_takeover_active",
                 "任务已被人工接管，自动重试不可用")
@@ -1177,21 +1184,26 @@ class AIStateManager(SingletonMixin):
         认领，与 tasks retry 同 (space,task) 唯一活认领，防 goal 直跑
         与 retry 并发双执行。开关关透传旧行为。返回 (run_id, space)。
         human_hold 以台账为准传 approval_state，不绕过接管门。"""
+        from src.common.dispatch_value import (
+            dispatch_claim_result, dispatch_task_facts, dispatch_wake_id,
+            judged_dispatch_id, judged_dispatch_text)
         from src.integrations.paperclip.task_dispatch import (
             dispatch_enabled, get_dispatch_store)
         if not dispatch_enabled():
             return "", ""
+        # dispatch-d: 篡改台账行判定后才进派单店，容器绝不 repr。
+        goal_id = judged_dispatch_id(goal_id)
+        source = judged_dispatch_text(source, 64) or "goal"
         space_id, agent_id, approval = "", "", "approved"
         ledger = self.task_ledger()
         if ledger is not None:
             try:
-                task = ledger.get_task(goal_id) or {}
+                task = ledger.get_task(goal_id)
             except Exception:
-                task = {}
-            space_id = str(task.get("space_id") or "")
-            assignee = task.get("assignee") or {}
-            agent_id = str(assignee.get("id") or "")
-            if task.get("human_hold"):
+                task = None
+            facts = dispatch_task_facts(task)
+            space_id, agent_id = facts["space_id"], facts["agent_id"]
+            if facts["human_hold"]:
                 approval = "human_hold"
         store = get_dispatch_store()
         generation = store.settled_claim_count(
@@ -1201,15 +1213,15 @@ class AIStateManager(SingletonMixin):
             source=source, reason="",
             idempotency_key=f"{source}:{goal_id}:{generation}",
             actor="")
-        claimed = store.claim_dispatch(
+        claimed = dispatch_claim_result(store.claim_dispatch(
             task_id=goal_id, space_id=space_id, agent_id=agent_id,
-            wake_id=wake["wake_id"], approval_state=approval)
+            wake_id=dispatch_wake_id(wake), approval_state=approval))
         if not claimed["claimed"]:
             raise GoalWorkError(
                 409, "goal_already_dispatched",
                 f"目标 {goal_id} 已在执行中（{claimed['reason']}），"
                 "不能重复派发")
-        return claimed["claim"]["run_id"], space_id
+        return claimed["run_id"], space_id
 
     @staticmethod
     def _goal_dispatch_settle(run_id: str, space_id: str,
@@ -1217,24 +1229,22 @@ class AIStateManager(SingletonMixin):
                               error: str = "") -> None:
         """终态/异常结算 goal dispatch claim；仍 running 保持 live
         防双跑（与 tasks retry 同口径）。结算失败只记日志。"""
+        from src.common.dispatch_value import (
+            dispatch_settle_facts, judged_dispatch_id)
+        run_id = judged_dispatch_id(run_id)
         if not run_id:
             return
-        state = ""
-        if isinstance(entry, dict):
-            state = str(entry.get("state") or "")
-        if state and state not in (
-                "completed", "failed", "cancelled", "interrupted"):
+        # dispatch-d: 垃圾 entry/state 也结算（旧崩法让认领永活）。
+        facts = dispatch_settle_facts(entry, error)
+        if facts is None:
             return
         try:
             from src.integrations.paperclip.task_dispatch import (
                 get_dispatch_store)
             get_dispatch_store().settle(
-                run_id=run_id, space_id=space_id,
-                outcome=("completed" if state == "completed"
-                         else "failed"),
-                error=error or ("" if state == "completed"
-                                else str((entry or {}).get("error")
-                                         or "goal run failed")))
+                run_id=run_id,
+                space_id=judged_dispatch_id(space_id),
+                outcome=facts["outcome"], error=facts["error"])
         except Exception:
             logger.exception("goal dispatch settle failed %s", run_id)
 
