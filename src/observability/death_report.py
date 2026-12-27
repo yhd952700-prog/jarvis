@@ -254,9 +254,11 @@ def diagnose(
         base_rendered["rss_peak"] = f"RSS peak {rss_peak_kb} KB"
     if rss_limit_kb is not None:
         base_rendered["rss_limit"] = f"RSS limit {rss_limit_kb} KB"
-    if heartbeat_age_seconds is not None:
+    from src.common.heartbeat_value import heartbeat_age_seconds as _hb_age
+    _age = _hb_age(heartbeat_age_seconds)
+    if _age is not None:
         base_rendered["heartbeat"] = (
-            f"last heartbeat {heartbeat_age_seconds:.1f}s before death")
+            f"last heartbeat {_age:.1f}s before death")
     if tail:
         base_rendered["log_tail"] = f"log tail {len(tail)} lines captured"
 
@@ -447,12 +449,16 @@ def build_report(
             )
         if rss_last_kb is None and sample.get("rss_kb") is not None:
             rss_last_kb = int(sample["rss_kb"])
+        # 心跳判定归 heartbeat_value：容器 at/ready/probe 绝不 repr 骑行。
+        from src.common.heartbeat_value import heartbeat_text as _hb_text
         if last_heartbeat_at is None and sample.get("at"):
-            last_heartbeat_at = str(sample["at"])
+            last_heartbeat_at = _hb_text(sample["at"]) or None
         if last_heartbeat_content is None and "ready" in sample:
-            last_heartbeat_content = f"ready={sample['ready']}" + (
-                f" probe={sample['probe']}" if sample.get("probe") is not None else ""
-            )
+            _ready = sample["ready"]
+            if isinstance(_ready, bool):
+                _probe = _hb_text(sample.get("probe"))
+                last_heartbeat_content = f"ready={_ready}" + (
+                    f" probe={_probe}" if _probe else "")
         if last_heartbeat_source is None:
             last_heartbeat_source = "watchdog-sample"
         if rss_sampled_at is None and sample.get("at"):
@@ -463,6 +469,11 @@ def build_report(
     died_dt = _parse_iso(died_at)
     if uptime_seconds is None and started_dt is not None and died_dt is not None:
         uptime_seconds = round((died_dt - started_dt).total_seconds(), 3)
+    from src.common.heartbeat_value import heartbeat_text as _hb_text2
+    last_heartbeat_at = _hb_text2(last_heartbeat_at) or None
+    last_heartbeat_content = _hb_text2(
+        last_heartbeat_content, limit=500) or None
+    last_heartbeat_source = _hb_text2(last_heartbeat_source) or None
     heartbeat_age: float | None = None
     heartbeat_dt = _parse_iso(last_heartbeat_at)
     if heartbeat_dt is not None and died_dt is not None:
@@ -604,6 +615,12 @@ def validate_report(report: dict[str, Any]) -> list[str]:
     return errors
 
 
+def _hb_age_text(value: Any) -> str:
+    from src.common.heartbeat_value import heartbeat_age_seconds
+    age = heartbeat_age_seconds(value)
+    return "-" if age is None else f"{age:g}"
+
+
 def render_summary(report: dict[str, Any]) -> str:
     """人读摘要（Markdown，与 JSON 同名 .md 落盘）。"""
     report = _ov.report_mapping(report)
@@ -630,9 +647,10 @@ def render_summary(report: dict[str, Any]) -> str:
         f"- loadavg: {system.get('loadavg')} / cpu_count: {system.get('cpu_count')} / "
         f"mem_available_kb: {(system.get('memory_kb') or {}).get('available_kb')} / "
         f"disk_free_bytes: {(system.get('disk') or {}).get('free_bytes')}",
-        f"- last_heartbeat: {heartbeat.get('at')} "
-        f"(age {heartbeat.get('age_seconds')}s, source {heartbeat.get('source')}) "
-        f"content: {heartbeat.get('content')}",
+        f"- last_heartbeat: {_ov.bounded_text(heartbeat.get('at'), '-')} "
+        f"(age {_hb_age_text(heartbeat.get('age_seconds'))}s, "
+        f"source {_ov.bounded_text(heartbeat.get('source'), '-')}) "
+        f"content: {_ov.bounded_text(heartbeat.get('content'), '-')}",
         "",
         "## Diagnosis",
         "",

@@ -44,6 +44,11 @@ __all__ = [
     "last_seen_or_none",
     "now_or_default",
     "stream_heartbeat_ms_value",
+    "stall_threshold_seconds",
+    "stall_max_dumps",
+    "heartbeat_wall_or_none",
+    "heartbeat_age_seconds",
+    "heartbeat_interval_seconds",
 ]
 
 
@@ -112,3 +117,54 @@ def stream_heartbeat_ms_value(configured: Any) -> int:
     if value is None or not 1 <= value <= MAX_STREAM_HEARTBEAT_MS:
         return DEFAULT_STREAM_HEARTBEAT_MS
     return math.floor(value)
+
+
+#: 事件循环停滞看门狗阈值默认/界（秒）：inf 等于关停滞检测。
+DEFAULT_STALL_THRESHOLD = 15.0
+MIN_STALL_THRESHOLD = 1.0
+MAX_STALL_THRESHOLD = 3600.0
+#: 看门狗栈转储次数封顶。
+MAX_STALL_DUMPS = 100
+#: 心跳年龄封顶（秒，约一年）：天文值读无信号。
+MAX_HEARTBEAT_AGE = 366.0 * 86400.0
+
+
+def stall_threshold_seconds(value: Any) -> float:
+    """停滞阈值：垃圾/非有限/bool/非正读默认，钳 [1, 3600]。"""
+    judged = judged_finite_number(value)
+    if judged is None or judged <= 0:
+        return DEFAULT_STALL_THRESHOLD
+    return min(MAX_STALL_THRESHOLD, max(MIN_STALL_THRESHOLD, judged))
+
+
+def stall_max_dumps(value: Any) -> int:
+    """栈转储上限：只认真 int，垃圾读默认 3，钳 [0, 100]。"""
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 3
+    return min(MAX_STALL_DUMPS, max(0, value))
+
+
+def heartbeat_wall_or_none(value: Any) -> Optional[float]:
+    """心跳墙钟 epoch：垃圾读 None（未知态，绝不假 ok）。"""
+    return judged_epoch(value, minimum=0.0)
+
+
+def heartbeat_age_seconds(value: Any) -> Optional[float]:
+    """心跳年龄秒：垃圾/非有限/bool/负/天文读 None 无证据。"""
+    judged = judged_finite_number(value)
+    if judged is None or judged < 0 or judged > MAX_HEARTBEAT_AGE:
+        return None
+    return judged
+
+
+def heartbeat_interval_seconds(last: Any, now: Any) -> float:
+    """距上次心跳间隔：任一端垃圾读 0 并由调用方重置基准。
+
+    篡改 last=inf/nan/容器曾使告警间隔 -inf/nan/崩；现只认
+    判定 epoch，间隔钳 [0, MAX_HEARTBEAT_AGE]。
+    """
+    last_judged = judged_epoch(last, minimum=0.0)
+    now_judged = judged_epoch(now, minimum=0.0)
+    if last_judged is None or now_judged is None:
+        return 0.0
+    return min(MAX_HEARTBEAT_AGE, max(0.0, now_judged - last_judged))

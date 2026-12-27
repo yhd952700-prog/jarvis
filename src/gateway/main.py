@@ -1057,8 +1057,11 @@ class LoopStallWatchdog:
     """
 
     def __init__(self, threshold: float = 15.0, max_dumps: int = 3):
-        self.threshold = threshold
-        self.max_dumps = max_dumps
+        # 判定归 heartbeat_value：inf 阈值等于关停滞检测、容器崩看护线程。
+        from src.common.heartbeat_value import (
+            stall_max_dumps, stall_threshold_seconds)
+        self.threshold = stall_threshold_seconds(threshold)
+        self.max_dumps = stall_max_dumps(max_dumps)
         self._beat = time.monotonic()
         # FULLMARKS Phase 4：与 monotonic 心跳同源的墙钟时间戳，供
         # /v1/metrics 的 watchdog 段读取（看护心跳时间）。进程刚起、尚未
@@ -1078,7 +1081,8 @@ class LoopStallWatchdog:
 
     def last_heartbeat(self) -> dict:
         """看护心跳快照：墙钟时间 + 距今秒数；未起跳时两者皆为 None。"""
-        wall = self._beat_wall
+        from src.common.heartbeat_value import heartbeat_wall_or_none
+        wall = heartbeat_wall_or_none(self._beat_wall)
         if wall is None:
             return {
                 "last_heartbeat_at": None,

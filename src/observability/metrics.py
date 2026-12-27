@@ -805,9 +805,12 @@ class MetricCollector:
         return percentile(window, 99, method="nearest") * 1000.0
 
     def _service_heartbeat_interval(self) -> float:
+        # 判定归 heartbeat_value：篡改 _last_heartbeat inf/nan/容器
+        # 曾使告警间隔 -inf/nan/崩；垃圾读 0 并重置基准自愈。
+        from src.common.heartbeat_value import heartbeat_interval_seconds
         now = time.time()
         with self._lock:
-            delta = now - self._last_heartbeat
+            delta = heartbeat_interval_seconds(self._last_heartbeat, now)
             self._last_heartbeat = now
         return float(delta)
 
