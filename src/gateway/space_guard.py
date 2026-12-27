@@ -19,7 +19,38 @@ from typing import Optional
 
 from fastapi import HTTPException
 
+from ..common.member_value import (
+    member_gate_id, member_gate_name, member_gate_names,
+    member_gate_rows, member_gate_space, member_root_flag,
+    member_space_id_or_none, required_roles_or_none)
+from ..common.principal_names import principal_or_none, principals_or_empty
 from .account_context import AccountContext
+
+
+def _attr(obj, name, default=None):
+    """Judged attribute read: evil property hooks fail closed."""
+    try:
+        return getattr(obj, name, default)
+    except Exception:  # noqa: BLE001
+        return default
+
+
+def _ctx_principal(context):
+    return principal_or_none(_attr(context, "principal"))
+
+
+def _ctx_root(context) -> bool:
+    return member_root_flag(_attr(context, "is_root", False))
+
+
+def _ctx_principals(context):
+    principal = _ctx_principal(context)
+    if _ctx_root(context):
+        judged = set(principals_or_empty(_attr(context, "subtree")))
+        if principal:
+            judged.add(principal)
+        return sorted(judged)
+    return [principal] if principal else []
 
 
 def _404() -> HTTPException:
@@ -38,26 +69,42 @@ def require_space_context(context: AccountContext, space_id: str,
     """
     from ..company_space import (IsolationError, SpaceContext,
                                  get_company_space_store)
+    # member-check-e: judged space/principal/roles; garbage space
+    # is a neutral 404, bare-string role is ONE role, only real
+    # True is root.
+    judged_space = member_gate_space(space_id)
+    principal = _ctx_principal(context)
+    if not judged_space or principal is None:
+        raise _404()
+    roles = required_roles_or_none(required_roles)
     store = get_company_space_store()
     try:
-        return store.resolve_space_context(
-            space_id, context.principal, required_roles)
+        return store.resolve_space_context(judged_space, principal, roles)
     except IsolationError:
         pass
-    owners = list(context.subtree) if context.subtree else [context.principal]
-    sp = store.get_space(space_id, owners) if space_id else None
-    if sp and getattr(context, "is_root", False):
-        ctx = SpaceContext(space_id=space_id,
-                           principal_id=context.principal, role="owner",
-                           company_id=sp["company_id"])
-        if required_roles and not ctx.has_role(*tuple(required_roles)):
+    except Exception:  # noqa: BLE001 - judgement fault fail-closed
+        raise _404() from None
+    try:
+        sp = store.get_space(judged_space, _ctx_principals(context))
+    except Exception:  # noqa: BLE001
+        sp = None
+    if type(sp) is dict and _ctx_root(context):
+        company_id = member_space_id_or_none(sp.get("company_id"))
+        ctx = SpaceContext(space_id=judged_space,
+                           principal_id=principal, role="owner",
+                           company_id=company_id or "")
+        if roles is not None and not ctx.has_role(*roles):
             raise HTTPException(403, detail={
                 "code": "space_role_required",
                 "message": "该操作需要更高的 Space 角色。"})
         return ctx
     # 本人是成员但角色不足时上面已抛 IsolationError 且 sp 可见：
     # 区分 403（已知成员）与 404（非成员不泄漏）。
-    if sp and store.get_membership(space_id, context.principal):
+    try:
+        member = store.get_membership(judged_space, principal) if sp else None
+    except Exception:  # noqa: BLE001
+        member = None
+    if sp and member:
         raise HTTPException(403, detail={
             "code": "space_role_required",
             "message": "该操作需要更高的 Space 角色。"})
@@ -75,10 +122,7 @@ def space_principals(context: AccountContext):
     与 require_space_context 的 root 等效 owner 同口径）。
     账号树可见性（员工/会话列表的子树范围）不受此函数影响。
     """
-    if getattr(context, "is_root", False):
-        return sorted({context.principal,
-                       *[str(p) for p in (context.subtree or ()) if p]})
-    return [context.principal]
+    return _ctx_principals(context)
 
 
 def viewer_space_principals(viewer, owners=None):
@@ -91,14 +135,18 @@ def viewer_space_principals(viewer, owners=None):
     账号归属（owner/approver/子树可见范围）不受本函数影响，
     调用方仍以 owners 做归属过滤，本集合只喂 membership 判定。"""
     if viewer is None:
-        return list(owners) if owners is not None else None
-    if getattr(viewer, "is_root", False) or getattr(
-            viewer, "standalone", False):
+        return sorted(principals_or_empty(owners)) if owners is not None else None
+    if member_root_flag(_attr(viewer, "is_root", False)) or member_root_flag(
+            _attr(viewer, "standalone", False)):
         if owners is not None:
-            return list(owners)
-        return sorted({str(viewer.principal),
-                       *[str(p) for p in (viewer.subtree or ()) if p]})
-    return [str(viewer.principal)]
+            return sorted(principals_or_empty(owners))
+        judged = set(principals_or_empty(_attr(viewer, "subtree")))
+        principal = principal_or_none(_attr(viewer, "principal"))
+        if principal:
+            judged.add(principal)
+        return sorted(judged)
+    principal = principal_or_none(_attr(viewer, "principal"))
+    return [principal] if principal else []
 
 
 def principal_is_root(principal: str) -> bool:
@@ -106,14 +154,17 @@ def principal_is_root(principal: str) -> bool:
     同口径）；判定故障按非 root 收窄。账号树已存在时树外主体
     （无节点 legacy 身份）不是 root——admin 声称不替代活树判定
     （backend-five24）。脚本令牌 ``human:<name>`` 形先归一。"""
+    judged = principal_or_none(principal)
+    if judged is None:
+        return False
     try:
-        from ..kernels.identity import get_identity_manager, normalize_principal
+        from ..kernels.identity import get_identity_manager
 
         manager = get_identity_manager()
-        node = manager.get_account(
-            normalize_principal(str(principal or "")).strip())
-        return bool(node is not None and node.is_root) or (
-            node is None and not manager.account_nodes())
+        node = manager.get_account(judged)
+        if node is not None:
+            return member_root_flag(_attr(node, "is_root", False))
+        return not manager.account_nodes()
     except Exception:  # noqa: BLE001 - fail-closed
         return False
 
@@ -126,13 +177,18 @@ def entity_space_member_ok(principal: str, space_id,
     owner 命中、子树命中、自报省略都不绕门（审批五六口径）；
     root 不限域；无 Space 的 legacy/global 实体沿既有 owner 口径，
     本门不放宽也不收窄。判定故障 fail-closed。"""
-    cleaned = str(space_id or "").strip()
-    if not cleaned or is_root:
+    cleaned = member_gate_space(space_id)
+    if cleaned is None:
+        return False
+    if not cleaned or member_root_flag(is_root):
         return True
+    judged = principal_or_none(principal)
+    if judged is None:
+        return False
     try:
         from ..company_space import get_company_space_store
         return get_company_space_store().get_membership(
-            cleaned, str(principal or "")) is not None
+            cleaned, judged) is not None
     except Exception:  # noqa: BLE001 - fail-closed
         return False
 
@@ -145,16 +201,20 @@ def agent_space_member_ok(principal: str, agent_id,
     （global_legacy/本体）沿既有账号口径放行，绑了 Space 的非
     root 调用者须本人是成员——owner/子树命中不绕门。判定故障
     fail-closed。"""
-    cleaned = str(agent_id or "").strip()
-    if not cleaned or is_root:
+    cleaned = member_gate_id(agent_id)
+    if cleaned is None:
+        return False
+    if not cleaned or member_root_flag(is_root):
         return True
     try:
         from ..company_space import get_company_space_store
         binding = get_company_space_store().bot_binding(cleaned)
     except Exception:  # noqa: BLE001 - fail-closed
         return False
-    if not binding:
+    if binding is None or binding == {}:
         return True
+    if type(binding) is not dict:
+        return False
     return entity_space_member_ok(
         principal, binding.get("space_id"), is_root=is_root)
 
@@ -167,27 +227,34 @@ def agent_name_space_member_ok(principal: str, name,
     workbench Bot id 再走 ``agent_space_member_ok``；解析不到的
     自由文本（legacy 参与者名）沿既有口径放行，绑了 Space 的
     非 root 调用者须本人是成员——owner/子树命中不绕门。"""
-    cleaned = str(name or "").strip()
-    if not cleaned or is_root:
+    cleaned = member_gate_name(name)
+    if cleaned is None:
+        return False
+    if not cleaned or member_root_flag(is_root):
         return True
     candidates = []
     try:
         from ..ai.employee_store import EmployeeStore
-        for row in EmployeeStore().list_summaries():
-            if str(row.get("name") or "") == cleaned:
-                candidates.append(str(row.get("employee_id") or ""))
+        rows = EmployeeStore().list_summaries()
+        if type(rows) in (list, tuple):
+            for row in rows[:1000]:
+                if type(row) is dict and member_gate_name(
+                        row.get("name")) == cleaned:
+                    candidates.append(row.get("employee_id"))
     except Exception:  # noqa: BLE001 - 解析故障不放宽绑定判定
         pass
     try:
         from ..workbench.store import get_workbench_store
         resolution = get_workbench_store().resolve_bot_ref(cleaned)
-        if getattr(resolution, "agent_id", ""):
-            candidates.append(str(resolution.agent_id))
+        agent_id = _attr(resolution, "agent_id", "")
+        if agent_id:
+            candidates.append(agent_id)
     except Exception:  # noqa: BLE001
         pass
     return all(agent_space_member_ok(principal, candidate,
                                      is_root=is_root)
-               for candidate in candidates if candidate)
+               for candidate in candidates
+               if candidate is not None and candidate != "")
 
 
 def bot_group_space_member_ok(principal: str, group_id,
@@ -200,8 +267,10 @@ def bot_group_space_member_ok(principal: str, group_id,
     成员，整组不可见/不可写——祖先借下属 owner、被移出成员
     owner 本人不绕门；空组/无绑定员工的 legacy 分组沿账号
     口径，root 不限域。判定故障 fail-closed。"""
-    cleaned = str(group_id or "").strip()
-    if not cleaned or is_root:
+    cleaned = member_gate_id(group_id)
+    if cleaned is None:
+        return False
+    if not cleaned or member_root_flag(is_root):
         return True
     try:
         store = workbench
@@ -209,8 +278,11 @@ def bot_group_space_member_ok(principal: str, group_id,
             from ..workbench.store import get_workbench_store
 
             store = get_workbench_store()
-        refs = store.group_member_refs(cleaned)
+        raw_refs = store.group_member_refs(cleaned)
+        refs = member_gate_rows(raw_refs) if raw_refs is not None else None
     except Exception:  # noqa: BLE001 - fail-closed
+        return False
+    if refs is None:
         return False
     return all(
         agent_space_member_ok(principal, ref.get("id"))
@@ -229,36 +301,52 @@ def goal_space_member_ok(principal: str, item,
     Space 成员——祖先借下属 owner、被移出成员 owner 本人不绕门；
     未指派/未绑员工沿账号口径。指派字段的员工解析（agent id ->
     employee id/name）由调用方注入既有映射，不在此另造解析。"""
-    if is_root or not isinstance(item, dict):
+    if member_root_flag(is_root):
         return True
+    if type(item) is not dict:
+        return False
+    assigned = member_gate_names(item.get("assigned_employees"))
+    buckets = member_gate_rows(item.get("employees"))
+    tasks = member_gate_rows(item.get("tasks"))
+    if assigned is None or buckets is None or tasks is None:
+        return False
     ids = [item.get("assigned_employee_id"), item.get("avatar_bot_id")]
-    names = [item.get("assigned_employee")]
-    for name in item.get("assigned_employees") or []:
-        names.append(name)
-    for bucket in item.get("employees") or []:
-        if isinstance(bucket, dict):
-            names.append(bucket.get("employee"))
+    names = [item.get("assigned_employee"), *assigned]
+    for bucket in buckets:
+        names.append(bucket.get("employee"))
     agent_ids = [item.get("assigned_agent")]
-    for task in item.get("tasks") or []:
-        if not isinstance(task, dict):
-            continue
+    for task in tasks:
         ids.append(task.get("assigned_employee_id"))
         names.append(task.get("assigned_employee"))
         agent_ids.append(task.get("assigned_agent"))
+        task_assigned = member_gate_names(task.get("assigned_employees"))
+        if task_assigned is None:
+            return False
+        names.extend(task_assigned)
     for agent_id in agent_ids:
-        if not agent_id:
+        if agent_id is None or agent_id == "":
             continue
+        judged_agent = member_gate_id(agent_id)
+        if not judged_agent:
+            return False
         # assigned_agent 本身即绑 Space 的 Bot id 时直查绑定
         # （backend-five23：导出面无员工映射注入时不绕门；未绑
         # agent 沿既有口径放行）。
-        ids.append(str(agent_id))
-        if employee_id_for_agent is not None:
-            ids.append(employee_id_for_agent(str(agent_id)))
-        if employee_name_for_agent is not None:
-            names.append(employee_name_for_agent(str(agent_id)))
-    return (all(agent_space_member_ok(principal, i) for i in ids if i)
+        ids.append(judged_agent)
+        for callback, sink in ((employee_id_for_agent, ids),
+                               (employee_name_for_agent, names)):
+            if callback is None:
+                continue
+            if not callable(callback):
+                return False
+            try:
+                sink.append(callback(judged_agent))
+            except Exception:  # noqa: BLE001 - fail-closed
+                return False
+    return (all(agent_space_member_ok(principal, i) for i in ids
+                if i is not None and i != "")
             and all(agent_name_space_member_ok(principal, n)
-                    for n in names if n))
+                    for n in names if n is not None and n != ""))
 
 
 def artifact_goals_space_member_ok(principal: str, goals,
@@ -270,9 +358,13 @@ def artifact_goals_space_member_ok(principal: str, goals,
     goal 都指派 space-bound 员工且调用者非成员（被移出 owner
     本人/祖先）即过滤。无引用 goal 的 legacy 产物沿既有 owner
     口径，root 不限域。判定仍归 ``goal_space_member_ok``。"""
-    if is_root:
+    if member_root_flag(is_root):
         return True
-    rows = [g for g in (goals or ()) if isinstance(g, dict)]
+    if goals is None:
+        return True
+    rows = member_gate_rows(goals)
+    if rows is None:
+        return False
     if not rows:
         return True
     return any(goal_space_member_ok(principal, goal) for goal in rows)
@@ -285,15 +377,26 @@ def viewer_visible_space_ids(viewer):
     membership 清单（祖先借下属 membership、owner 命中都不进
     清单）；判定故障 fail-closed 只剩无 Space 行。viewer 为
     GoalViewer 形状（principal/is_root），不 import 其类型防环。"""
-    if viewer is None or getattr(viewer, "is_root", False):
+    if viewer is None or member_root_flag(_attr(viewer, "is_root", False)):
         return None
+    principal = principal_or_none(_attr(viewer, "principal"))
+    if principal is None:
+        return []
     try:
         from ..company_space import get_company_space_store
-        return [str(m.get("space_id") or "")
-                for m in get_company_space_store().list_memberships(
-                    str(getattr(viewer, "principal", "") or ""))]
+        rows = get_company_space_store().list_memberships(principal)
     except Exception:  # noqa: BLE001 - fail-closed
         return []
+    if type(rows) not in (list, tuple):
+        return []
+    out = []
+    for row in rows[:1000]:
+        if type(row) is not dict:
+            continue
+        space_id = member_space_id_or_none(row.get("space_id"))
+        if space_id and space_id not in out:
+            out.append(space_id)
+    return out
 
 
 def viewer_visible_space_ids_for_principal(principal: str):
@@ -307,24 +410,32 @@ def viewer_visible_space_ids_for_principal(principal: str):
     from types import SimpleNamespace
 
     viewer = SimpleNamespace(
-        principal=str(principal or ""),
-        is_root=principal_is_root(str(principal or "")))
+        principal=principal_or_none(principal) or "",
+        is_root=principal_is_root(principal))
     return viewer_visible_space_ids(viewer)
 
 
 def require_owner_admin(context: AccountContext) -> None:
     """管理面写/读：仅根账号（含零账号本地会话）。"""
-    if not context.is_root:
+    if not _ctx_root(context):
         raise HTTPException(403, detail={
             "code": "owner_required",
             "message": "该管理操作仅限主人账号。"})
 
 
 def _visible_bot(context: AccountContext, agent_id: str):
+    judged = member_gate_id(agent_id)
+    if not judged:
+        return None
     try:
         from ..workbench.store import get_workbench_store
-        principals = list(context.subtree) if context.subtree else [context.principal]
-        return get_workbench_store().get_bot(principals, agent_id)
+        principals = sorted(principals_or_empty(_attr(context, "subtree")))
+        if not principals:
+            principal = _ctx_principal(context)
+            principals = [principal] if principal else []
+        if not principals:
+            return None
+        return get_workbench_store().get_bot(principals, judged)
     except Exception:
         return None
 
@@ -335,11 +446,14 @@ def require_agent_read(context: AccountContext, agent_id: str,
     带 Space 上下文时先服务端验本人 membership（space-tighten：
     此前只验员工在该 Space，被移出成员/祖先账号仍可借员工归属
     进入该 Space 上下文）。"""
-    if space_id:
-        require_space_context(context, space_id)
-    if not context.is_root and _visible_bot(context, agent_id) is None:
+    judged_space = member_gate_space(space_id)
+    if judged_space is None or member_gate_id(agent_id) is None:
         raise _404()
-    assert_agent_in_space(agent_id, space_id)
+    if judged_space:
+        require_space_context(context, judged_space)
+    if not _ctx_root(context) and _visible_bot(context, agent_id) is None:
+        raise _404()
+    assert_agent_in_space(agent_id, judged_space)
 
 
 def require_agent_admin(context: AccountContext, agent_id: str,
@@ -347,26 +461,43 @@ def require_agent_admin(context: AccountContext, agent_id: str,
     """员工级管理写：仅根；带 Space 上下文时员工须在该 Space，
     且该 Space 须在根子树内可见（require_space_context）。"""
     require_owner_admin(context)
-    if space_id:
-        require_space_context(context, space_id)
-    assert_agent_in_space(agent_id, space_id)
+    judged_space = member_gate_space(space_id)
+    if judged_space is None or member_gate_id(agent_id) is None:
+        raise _404()
+    if judged_space:
+        require_space_context(context, judged_space)
+    assert_agent_in_space(agent_id, judged_space)
 
 
 def assert_agent_in_space(agent_id: str, space_id: Optional[str]) -> None:
-    if not space_id:
+    judged_space = member_gate_space(space_id)
+    if judged_space is None:
+        raise _404()
+    if not judged_space:
         return
+    judged_agent = member_gate_id(agent_id)
+    if not judged_agent:
+        raise _404()
     from ..company_space import JARVIS_AGENT_ID, get_company_space_store
     store = get_company_space_store()
-    if str(agent_id or "").strip() == JARVIS_AGENT_ID:
+    if judged_agent == JARVIS_AGENT_ID:
         # 本体归属=全部空间：真实存在的 Space 上下文不误报跨
         # Space；假 Space 仍中性 404。成员读本体仍先被
         # require_agent_read 可见性拦下、admin 仍仅根，本体
         # 不因此获得跨 Space 读写后门。
-        if not store.get_space(space_id):
+        try:
+            exists = store.get_space(judged_space)
+        except Exception:  # noqa: BLE001
+            exists = None
+        if not exists:
             raise _404()
         return
-    binding = store.bot_binding(agent_id)
-    if not binding or binding.get("space_id") != space_id:
+    try:
+        binding = store.bot_binding(judged_agent)
+    except Exception:  # noqa: BLE001
+        binding = None
+    if type(binding) is not dict or member_gate_space(
+            binding.get("space_id")) != judged_space:
         raise _404()
 
 
@@ -376,26 +507,48 @@ def space_bot_ids_owned(context: AccountContext, space_id: Optional[str]):
     realfix2-B 的列表过滤只校验存在性（当时无账号上下文）；F3 补
     归属校验，成员拿他人 space_id 列表一律 404。
     """
-    if not space_id:
+    judged_space = member_gate_space(space_id)
+    if judged_space is None:
+        raise _404()
+    if not judged_space:
         return None
     from ..company_space import get_company_space_store
     # membership 权威校验（根子树可见等效 owner）；非成员 404。
-    require_space_context(context, space_id)
+    require_space_context(context, judged_space)
     store = get_company_space_store()
-    return {b["bot_id"] for b in store.bots_in_space(space_id)}
+    try:
+        rows = store.bots_in_space(judged_space)
+    except Exception:  # noqa: BLE001
+        raise _404() from None
+    if type(rows) not in (list, tuple):
+        return set()
+    out = set()
+    for row in rows[:1000]:
+        if type(row) is dict:
+            bot_id = member_gate_id(row.get("bot_id"))
+            if bot_id:
+                out.add(bot_id)
+    return out
 
 
 def require_existing_space(space_id: Optional[str],
                            owners=None) -> None:
     """给定 Space 上下文必须真实存在（owners 给定时须属于 owners），
     否则中性 404——假 Space 不得借 legacy 全局可见绕过门控。"""
-    if not space_id:
+    judged_space = member_gate_space(space_id)
+    if judged_space is None:
+        raise _404()
+    if not judged_space:
         return
     from ..company_space import assert_ownership_space_exists
+    judged_owners = (sorted(principals_or_empty(owners))
+                     if owners is not None else None)
     try:
         assert_ownership_space_exists(
-            {"space_id": space_id}, owners=owners)
+            {"space_id": judged_space}, owners=judged_owners)
     except LookupError:
+        raise _404() from None
+    except Exception:  # noqa: BLE001 - fail-closed neutral
         raise _404() from None
 
 
@@ -408,22 +561,38 @@ def effective_space_scope(context: AccountContext,
     - 省略：仅根账号（Owner 全部空间管理视图）不限域 None；
       成员省略只看 global_legacy（""），不得看全量；
     - 显式 ""：只看 global_legacy。"""
-    if space_id:
-        require_space_context(context, space_id)
-        return space_id
+    judged_space = member_gate_space(space_id)
+    if judged_space is None:
+        raise _404()
+    if judged_space:
+        require_space_context(context, judged_space)
+        return judged_space
     if space_id == "":
         return ""
-    return None if getattr(context, "is_root", True) else ""
+    return None if _ctx_root(context) else ""
 
 
 def own_bot_ids(context: AccountContext):
     """成员自己员工 id 集合（根返回 None = 不过滤）。"""
-    if context.is_root:
+    if _ctx_root(context):
         return None
     try:
         from ..workbench.store import get_workbench_store
-        principals = list(context.subtree) if context.subtree else [context.principal]
+        principals = sorted(principals_or_empty(_attr(context, "subtree")))
+        if not principals:
+            principal = _ctx_principal(context)
+            principals = [principal] if principal else []
+        if not principals:
+            return set()
         bots = get_workbench_store().list_bots(principals, include_archived=True)
-        return {str(b["id"]) for b in bots}
     except Exception:
         return set()
+    if type(bots) not in (list, tuple):
+        return set()
+    out = set()
+    for bot in bots[:1000]:
+        if type(bot) is dict:
+            bot_id = member_gate_id(bot.get("id"))
+            if bot_id:
+                out.add(bot_id)
+    return out

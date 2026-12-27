@@ -51,6 +51,18 @@ the existing-owner guard).  Contract shapes delegate to
 ``failure_value``; member authorization keeps no global_legacy
 bucket -- garbage space refuses before IPC, garbage
 existing_role refuses fail-closed, never None.
+
+Member residual e (member-check-e 2026-12-27): the gateway
+space_guard member gates judged no shapes -- is_root="false"/1
+read root on every gate, container space/principal/agent
+str()-rode as repr lookup keys, a garbage agent id read
+unbound, bare-string/dict goal assignees and dict tasks hid
+space-bound assignments, garbage group refs crashed, one
+garbage membership row killed the visible-space list, a
+missing is_root read unlimited scope, and a garbage principal
+read root in a zero-account tree.  Only real True is root;
+present-but-garbage ids/names/collections fail closed, while
+genuinely unset (empty/None) keeps the legacy owner rule.
 """
 
 from __future__ import annotations
@@ -69,6 +81,8 @@ MEMBER_EPOCH_MAX = 4102444800.0
 
 def member_space_id_or_none(value: Any) -> Optional[str]:
     """Bounded single-token space id, or None (empty is invalid)."""
+    if isinstance(value, str):
+        value = str.__str__(value)
     ident = record_id_or_none(value)
     return ident or None
 
@@ -149,6 +163,8 @@ TEAM_MEMBER_STATUSES = ("idle", "running", "failed")
 
 def member_text_or_none(value: Any, cap: int) -> Optional[str]:
     """Bounded single-line member text, else None (no str() ride)."""
+    if isinstance(value, str):
+        value = str.__str__(value)
     return label_or_none(value, cap)
 
 
@@ -295,3 +311,100 @@ def member_error_parts(error: Any) -> Dict[str, Any]:
     if parts["message"] == "model failure core refused":
         parts["message"] = "member policy core refused"
     return parts
+
+
+# --- space_guard member-gate shapes (member-check-e) ---
+
+MEMBER_GATE_ROWS_MAX = 1000
+
+
+def member_root_flag(value: Any) -> bool:
+    """Root flag: only real True is root ("false"/1 never)."""
+    return value is True
+
+
+def _member_exact_text(value: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    return str.__str__(value)
+
+
+def member_gate_space(value: Any) -> Optional[str]:
+    """Gate space id: "" unset (legacy), None garbage, else id."""
+    if value is None:
+        return ""
+    text = _member_exact_text(value)
+    if text is None:
+        return None
+    if not text.strip():
+        return ""
+    return member_space_id_or_none(text)
+
+
+def member_gate_id(value: Any) -> Optional[str]:
+    """Gate agent/group id: "" unset, None garbage, else id."""
+    if value is None:
+        return ""
+    text = _member_exact_text(value)
+    if text is None:
+        return None
+    if not text.strip():
+        return ""
+    judged = label_or_none(text, MEMBER_AGENT_ID_MAX)
+    if judged is None or any(ch.isspace() for ch in judged):
+        return None
+    return judged
+
+
+def member_gate_name(value: Any) -> Optional[str]:
+    """Gate employee name: "" unset, None garbage, else name."""
+    if value is None:
+        return ""
+    text = _member_exact_text(value)
+    if text is None:
+        return None
+    if not text.strip():
+        return ""
+    return label_or_none(text, MEMBER_NAME_MAX)
+
+
+def member_gate_rows(value: Any) -> Optional[list]:
+    """Gate row collection: [] unset, None garbage, else dict rows.
+
+    Bare string/dict/scalar, non-dict rows and over-cap
+    collections are garbage (None): a hidden assignment must
+    never read as unassigned.  Evil subclass hooks never run.
+    """
+    if value is None:
+        return []
+    if type(value) is list:
+        items = list.__getitem__(value, slice(MEMBER_GATE_ROWS_MAX + 1))
+    elif type(value) is tuple:
+        items = list(tuple.__getitem__(value, slice(MEMBER_GATE_ROWS_MAX + 1)))
+    else:
+        return None
+    if len(items) > MEMBER_GATE_ROWS_MAX:
+        return None
+    if any(type(row) is not dict for row in items):
+        return None
+    return items
+
+
+def member_gate_names(value: Any) -> Optional[list]:
+    """Gate name collection: [] unset, bare string is ONE name,
+    None garbage (dict/scalar/over-cap), else the raw entries."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        return [value]
+    if type(value) is list:
+        items = list.__getitem__(value, slice(MEMBER_GATE_ROWS_MAX + 1))
+    elif type(value) is tuple:
+        items = list(tuple.__getitem__(value, slice(MEMBER_GATE_ROWS_MAX + 1)))
+    elif type(value) is set:
+        items = list(value)[:MEMBER_GATE_ROWS_MAX + 1]
+    else:
+        return None
+    if len(items) > MEMBER_GATE_ROWS_MAX:
+        return None
+    return items

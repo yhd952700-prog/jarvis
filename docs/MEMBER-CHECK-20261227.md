@@ -27,3 +27,18 @@
 
 验证：守卫 `tests/test_member_check_d_20261227.py` 先红 5 后绿 5；回归 member 三批+双引擎 member policy+policy guards 29 passed（`--noconftest` 高载标注，终态以 CI 为准）；ruff/premerge 见 journal。
 残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，本线未删数据）。如实未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真 sidecar 判定（回归含 oneshot 真核）。
+
+## 续批 e（2026-12-27）space_guard 成员门残留
+
+范围：`src/gateway/space_guard.py` 全部成员门（entity/agent/name/group/goal/artifact/viewer/owner-admin/agent-read-admin/assert/space-bots/existing-space/effective-scope/own-bots/principal-is-root/space-principals）；Space membership、小队/ai 队员、双引擎成员契约已判定面未重做，探针只临时目录、假 store 先实证。
+
+真缺陷与修复（判定扩唯一权威 `src/common/member_value.py` gate 形状，principal 委托 `principal_names`）：
+1. **假 root 全门绕过**：`is_root="false"`/`1` 在 entity/agent/name/group/goal/artifact/viewer/owner-admin/effective-scope/own-bots 全读 root，缺失 is_root 读不限域，垃圾 principal 在零账号树读 root。现只有真 True 是 root，垃圾 principal 非 root。
+2. 容器 space/principal/agent/group `str()` repr（含 secret）作查找键，垃圾 agent id 读未绑放行，十万字/带空格 id 照收。现 present-but-garbage fail-closed，真未设（空/None）保留 legacy 口径。
+3. **goal 指派隐藏**：裸串 assigned_employees 逐字拆、dict 指派/tasks dict/employees 裸串/非 dict item 全读未指派放行 space-bound goal。现裸串是一个名字，垃圾集合/行 fail-closed，回调垃圾/异常 fail-closed。
+4. group refs 裸串/dict/垃圾行崩 AttributeError；artifact goals 裸串读无引用放行。现垃圾 refs/goals fail-closed 不崩。
+5. 一行垃圾 membership 崩掉整个可见 Space 清单、容器 space_id `str()` 进清单。现逐行判定跳过垃圾、去重封顶。
+6. require_space_context 裸串 required role 逐字拆误拒 root、垃圾 space/principal 照查；space_bots/own_bots 垃圾行崩。现 role 一词、id/principal 判定、垃圾行跳过，中性 404/403 不回吐。
+
+验证：守卫 `tests/test_member_check_e_20261227.py` 先红 5 后绿 5；回归 member 四批+space ownership+share+group 40 passed、backend five23-25 space 负测 9 passed（`--noconftest` 高载标注，终态以 CI 为准）；ruff/premerge 见 journal。
+残留：存量坏行不回写不删（Hughes 已批删，须备份+清单+CI 绿轮，本线未删数据）。如实未验：CI 终态、全量 conftest、常驻旧树、Windows 真机、真账号。
