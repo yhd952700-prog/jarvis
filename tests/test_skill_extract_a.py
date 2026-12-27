@@ -276,6 +276,11 @@ EXTRACTED = {
     "security-bounty-hunter": "MIT",
     "ralphinho-rfc-pipeline": "MIT",
     "agent-runtime-gateway-smoke-test": "MIT",
+    "flox-environments": "MIT",
+    "frontend-design-direction": "MIT",
+    "customer-billing-ops": "MIT",
+    "finance-billing-ops": "MIT",
+    "unified-notifications-ops": "MIT",
 }
 
 SUPERPOWERS = {
