@@ -554,6 +554,17 @@ EXTRACTED = {
     "graphql-schema": "MIT",
     "graphql-operations": "MIT",
     "react-router-framework-mode": "MIT",
+    # 2026-12-26 skills-connect-ap: denoland/elastic/algolia/prisma/redis/expo suitable batch.
+    "deno": "MIT",
+    "migrate-to-deno": "MIT",
+    "deno-frontend": "MIT",
+    "elasticsearch-cluster-health": "Apache-2.0",
+    "elasticsearch-esql": "Apache-2.0",
+    "algolia-index-configuration": "MIT",
+    "algolia-search-implementation": "MIT",
+    "prisma-orm-setup": "MIT",
+    "redis-search": "MIT",
+    "expo-animation": "MIT",
 }
 
 SUPERPOWERS = {

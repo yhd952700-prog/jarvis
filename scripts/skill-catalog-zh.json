@@ -75,9 +75,17 @@
   "Algolia搜索规划",
   "做Algolia搜索的搭建、迁移、改版或审计前，先摸清需求。"
  ],
+ "algolia-index-configuration": [
+  "Algolia 索引配置",
+  "配置或检查 Algolia 索引设置与搜索相关性。"
+ ],
  "algolia-migration": [
   "Algolia 升级迁移",
   "把现有 Algolia 接口客户端代码迁移到更新的大版本。"
+ ],
+ "algolia-search-implementation": [
+  "Algolia 搜索落地清单",
+  "新建 Algolia 搜索时按清单推进数据、索引与界面。"
  ],
  "analytical-method-validation": [
   "分析方法验证",
@@ -531,6 +539,14 @@
   "交付质量门",
   "质量检查没过就不让收尾，防止找借口蒙混过关。"
  ],
+ "deno": [
+  "Deno 项目开发",
+  "在 Deno 项目里写代码、管依赖与权限、用内置工具链。"
+ ],
+ "deno-frontend": [
+  "Deno 前端开发",
+  "用 Deno 做网页前端，或用 Fresh 群岛架构开发。"
+ ],
  "dependency-upgrade": [
   "依赖大版本升级",
   "管理依赖大版本升级，做兼容分析、分阶段上线与全面验证。"
@@ -667,6 +683,14 @@
   "端到端测试",
   "用 Playwright 做端到端测试的写法、配置与 CI 集成。"
  ],
+ "elasticsearch-cluster-health": [
+  "Elasticsearch 集群健康诊断",
+  "诊断集群变黄变红、分片未分配的真正原因。"
+ ],
+ "elasticsearch-esql": [
+  "ES|QL 查询编写",
+  "写 ES|QL 查询分析日志指标，把旧查询翻成新写法。"
+ ],
  "elasticsearch-index-design": [
   "Elasticsearch 索引设计",
   "按实际查询方式设计和审查 Elasticsearch 索引结构。"
@@ -714,6 +738,10 @@
  "exploratory-data-analysis": [
   "探索性数据分析",
   "先摸清数据分布、缺失和泄漏，再决定怎么分析。"
+ ],
+ "expo-animation": [
+  "Expo 动画开发",
+  "用 Reanimated 给 Expo 应用做流畅动画与手势。"
  ],
  "expo-data-fetching": [
   "Expo 数据请求",
@@ -1159,6 +1187,10 @@
   "微服务架构设计",
   "设计分布式架构，把大单体拆成边界清楚的服务。"
  ],
+ "migrate-to-deno": [
+  "迁移到 Deno",
+  "把 Node、npm、Yarn、pnpm 或 Bun 项目迁到 Deno。"
+ ],
  "migrate-to-rust": [
   "迁移到 Rust",
   "克隆分析并规划把旧代码库迁移到 Rust。"
@@ -1415,6 +1447,10 @@
   "Prisma 客户端接口",
   "Prisma 客户端的模型查询、过滤与方法参考。"
  ],
+ "prisma-orm-setup": [
+  "Prisma ORM 安装配置",
+  "安装配置 Prisma ORM 并排查数据库连接问题。"
+ ],
  "prisma-patterns": [
   "Prisma 开发模式",
   "为 TypeScript 后端提供 Prisma 结构设计、查询和事务等做法。"
@@ -1578,6 +1614,10 @@
  "redis-patterns": [
   "Redis 使用模式",
   "提供 Redis 数据结构、缓存、分布式锁和限流等常用做法。"
+ ],
+ "redis-search": [
+  "Redis 搜索设计",
+  "设计 Redis 搜索索引、向量与混合检索。"
  ],
  "redis-security": [
   "Redis安全加固",
