@@ -57,13 +57,22 @@ def is_write_method_name(name: str) -> bool:
     return any(name.startswith(p) for p in WRITE_PREFIXES)
 
 
+def _operation_names(value: Any) -> Set[str]:
+    # 裸串此前逐字拆成单字母名单（adapter-check）。
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return {v for v in value if isinstance(v, str)}
+    return set()
+
+
 def write_methods_of(cls: type) -> List[str]:
     """一个适配器类的写方法名（本类及继承链上的公开方法，含显式登记）。"""
     explicit: Set[str] = set()
     exempt: Set[str] = set()
     for klass in cls.__mro__:
-        explicit |= set(getattr(klass, "WRITE_OPERATIONS", ()) or ())
-        exempt |= set(getattr(klass, "READ_OPERATIONS", ()) or ())
+        explicit |= _operation_names(
+            getattr(klass, "WRITE_OPERATIONS", ()))
+        exempt |= _operation_names(
+            getattr(klass, "READ_OPERATIONS", ()))
     names: Set[str] = set()
     for klass in cls.__mro__:
         if klass is object:
@@ -71,7 +80,10 @@ def write_methods_of(cls: type) -> List[str]:
         for name, member in vars(klass).items():
             if name.startswith("_"):
                 continue
-            if not (inspect.isfunction(member) or inspect.ismethod(member)):
+            # @staticmethod/@classmethod 写方法此前不入表绕门。
+            if not (inspect.isfunction(member)
+                    or inspect.ismethod(member)
+                    or isinstance(member, (staticmethod, classmethod))):
                 continue
             if is_write_method_name(name) or name in explicit:
                 names.add(name)
@@ -146,7 +158,9 @@ def coverage_report() -> Dict[str, Any]:
             registered[public_name] = methods
         for name in methods:
             fn = inspect.getattr_static(cls, name, None)
-            if not getattr(fn, "_approval_gated", False):
+            gated = getattr(fn, "_approval_gated", False) or getattr(
+                getattr(fn, "__func__", None), "_approval_gated", False)
+            if not gated:
                 bypassing.append(f"{public_name}.{name}")
     return {
         "scan": scan,

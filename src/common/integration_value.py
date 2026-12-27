@@ -124,6 +124,9 @@ def probe_value_ok(value: Any) -> bool:
         return False
     if isinstance(value, str):
         return value.strip().lower() not in ("", "false", "0", "no")
+    if isinstance(value, (int, float)):
+        # {"id": 0} 此前键值 0 读健康（adapter-check）。
+        return math.isfinite(float(value)) and float(value) > 0
     return True
 
 
@@ -135,3 +138,136 @@ def metadata_copy(value: Any) -> dict:
     from src.common.enterprise_value import ent_plain
     cleaned = ent_plain(value)
     return cleaned if isinstance(cleaned, dict) else {}
+
+
+def _has_bad_chars(text: str, *, space: bool = False) -> bool:
+    for ch in text:
+        if unicodedata.category(ch) in ("Cc", "Cs", "Cf"):
+            return True
+        if space and ch.isspace():
+            return True
+    return False
+
+
+def base_url_or_raise(value: Any) -> str:
+    """config base_url：空串保留（适配器自声明默认），否则只认
+    http(s) 绝对地址、无 userinfo/query/fragment/空白格式字符。
+    javascript:/file: 此前照收，带凭据请求面只靠 _build_url
+    二次拦截，线性 url = config.base_url 的适配器直通。"""
+    text = config_text(value, "base_url") or ""
+    if not text:
+        return ""
+    if _has_bad_chars(text, space=True):
+        raise ValueError("invalid integration config base_url")
+    from src.common.url_parse import UrlParseError, parse_absolute_url
+
+    try:
+        parsed = parse_absolute_url(
+            text, allowed_schemes=("http", "https"))
+    except UrlParseError:
+        raise ValueError(
+            "invalid integration config base_url") from None
+    if parsed.has_userinfo or "?" in text or "#" in text:
+        raise ValueError("invalid integration config base_url")
+    return text
+
+
+def credential_or_none(value: Any, *, space: bool = False) -> Optional[str]:
+    """凭据文字：单行有界、无控制/格式字符；令牌类另拒空白
+    （请求头注入/双向格式字符此前照收进 Authorization）。"""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text or len(text) > 8192:
+        return None
+    if _has_bad_chars(text, space=space):
+        return None
+    return text
+
+
+def extra_copy(value: Any, _depth: int = 0) -> dict:
+    """config extra 拷贝：容器递归拷贝防别名毒化，transport/
+    checker 等注入对象按引用保留（不走 JSON 清洗丢对象）。"""
+    if not isinstance(value, dict) or _depth > 8:
+        return {}
+
+    def _copy(item: Any, depth: int) -> Any:
+        if depth > 8:
+            return None
+        if isinstance(item, dict):
+            return {k: _copy(v, depth + 1)
+                    for k, v in list(item.items())[:1000]}
+        if isinstance(item, list):
+            return [_copy(v, depth + 1) for v in item[:1000]]
+        if isinstance(item, tuple):
+            return tuple(_copy(v, depth + 1) for v in item[:1000])
+        if isinstance(item, (set, frozenset)):
+            return type(item)(_copy(v, depth + 1)
+                              for v in list(item)[:1000])
+        return item
+
+    return {k: _copy(v, _depth + 1)
+            for k, v in list(value.items())[:1000]}
+
+
+def error_message(value: Any) -> str:
+    """异常消息：脱敏有界单行，容器不 repr 骑行。"""
+    return detail_text(value) or "integration error"
+
+
+def error_body_or_none(value: Any) -> Optional[str]:
+    """异常 response_body：脱敏有界，垃圾读 None。"""
+    if not isinstance(value, str) or not value:
+        return None
+    from src.common.redaction import redact_text
+
+    return redact_text(value)[:4000] or None
+
+
+def status_code_or_none(value: Any) -> Optional[int]:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if 100 <= value <= 599 else None
+
+
+def finite_wait(value: Any, cap: float = 3600.0) -> float:
+    """等待秒数：真有限数钳 [0,cap]，bool/字符串/垃圾读 0。"""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0.0
+    num = float(value)
+    if not math.isfinite(num):
+        return 0.0
+    return min(max(num, 0.0), cap)
+
+
+_CREDENTIAL_HEADER_PARTS = {
+    "authorization", "cookie", "token", "secret", "password",
+    "passwd", "pwd", "bearer", "jwt", "otp", "pin", "dsn",
+    "csrf", "xsrf", "credential", "credentials", "auth",
+}
+
+
+def header_is_credential(name: Any) -> bool:
+    """请求头名是否凭据形（段判定，X-Api-Key-2/Api-Key/
+    X-Auth-Token 此前不在三名白名单，日志原样）。"""
+    if not isinstance(name, str):
+        return True
+    parts = [p for p in name.lower().replace("_", "-").split("-")
+             if p]
+    if "key" in parts or "apikey" in parts:
+        return True
+    return any(p in _CREDENTIAL_HEADER_PARTS for p in parts)
+
+
+def log_line_text(value: Any, limit: int = 500) -> str:
+    """日志单行文字：脱敏、折叠空白、截断（URL 查询令牌与
+    方法换行伪造日志行此前原样）。"""
+    if isinstance(value, (bytes, bytearray)):
+        text = bytes(value).decode("utf-8", errors="replace")
+    elif isinstance(value, str):
+        text = value
+    else:
+        return ""
+    from src.common.redaction import redact_log_text
+
+    return " ".join(redact_log_text(text).split())[:limit]

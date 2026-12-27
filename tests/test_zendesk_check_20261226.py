@@ -29,7 +29,11 @@ def _adapter(ret=None, **cfg):
 
 
 def test_config_garbage_normalized_or_refused():
-    ad, _ = _adapter(name=["zendesk"], timeout=float("nan"))
+    # adapter-check 配套：垃圾 name 构造即拒绝（integration
+    # 唯一权威），timeout 垃圾仍归一默认。
+    with pytest.raises(ValueError):
+        _adapter(name=["zendesk"])
+    ad, _ = _adapter(timeout=float("nan"))
     assert ad.config.name == "zendesk"
     assert ad.config.timeout == 30
     for bad in (["x"], "javascript:alert(1)", "not a url",

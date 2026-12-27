@@ -63,16 +63,21 @@ def test_plain_is_json_safe_and_cycle_safe():
 
 
 def test_adapter_config_garbage_normalized():
+    # adapter-check 配套：integration 判定后垃圾 config 构造
+    # 即拒绝，不再靠适配器归一（旧断言与新唯一权威冲突）。
+    for kw in (dict(name=["hubspot"]), dict(base_url=["x"]),
+               dict(access_token=["x"]), dict(base_url="not a url")):
+        with pytest.raises(ValueError):
+            HubSpotAdapter(IntegrationConfig(
+                name=kw.pop("name", "hubspot"),
+                base_url=kw.pop("base_url", "https://api.hubapi.com/"),
+                **kw))
     ad = HubSpotAdapter(IntegrationConfig(
-        name=["hubspot"], base_url=["x"], access_token=["x"],
-        timeout=float("nan")))
-    assert ad.config.name == "hubspot"
+        name="hubspot", base_url="", timeout=float("nan")))
     assert ad.config.base_url == "https://api.hubapi.com/"
-    assert ad.config.access_token is None
     assert ad.config.timeout == 30
     ad2 = HubSpotAdapter(IntegrationConfig(
-        name="hubspot", base_url="not a url", timeout=-5))
-    assert ad2.config.base_url == "https://api.hubapi.com/"
+        name="hubspot", base_url="", timeout=-5))
     assert 0 < ad2.config.timeout <= 600
 
 
